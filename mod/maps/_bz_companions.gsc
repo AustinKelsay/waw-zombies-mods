@@ -443,7 +443,7 @@ bz_companions_spawn( owner )
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
-	bz_companions_set_anim_state( comp, "idle", false );
+	bz_companions_set_anim_state( comp, "idle", false, false );
 
 	level.bz_companions[level.bz_companions.size] = comp;
 
@@ -1014,12 +1014,13 @@ bz_companions_get_anim_name( state )
 
 // Companion bodies are player-character models, so they take the stock player-body
 // (multiplayer.atr) split: a full-body pb_ pose on the legs branch (SetAnimKnob fades its
-// siblings, 0.2s) plus the pt_ torso shot layered per bone while firing, knob-restarted for
-// each new shot. AI generic_human xanims bend the player skeleton, so they are not used.
-bz_companions_set_anim_state( comp, state, restart )
+// siblings, 0.2s) plus the pt_ torso shot layered per bone for 600ms after each shot (over the
+// run loop too), knob-restarted for each new shot. AI generic_human xanims bend the player skeleton, so they are not used.
+bz_companions_set_anim_state( comp, state, shot, torso_on )
 {
 	prev = comp.bz_anim_state;
-	if ( IsDefined( prev ) && prev == state && !restart )
+	torso_was_on = IsDefined( comp.bz_torso_on ) && comp.bz_torso_on;
+	if ( IsDefined( prev ) && prev == state && !shot && torso_on == torso_was_on )
 	{
 		return;
 	}
@@ -1027,15 +1028,16 @@ bz_companions_set_anim_state( comp, state, restart )
 	{
 		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
 	}
-	if ( state == "fire" )
+	if ( shot || ( torso_on && !torso_was_on ) )
 	{
 		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
 		comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
 	}
-	else if ( IsDefined( prev ) && prev == "fire" )
+	else if ( !torso_on && torso_was_on )
 	{
 		comp ClearAnim( %bz_companion_torso, 0.2 );
 	}
+	comp.bz_torso_on = torso_on || shot;
 	comp.bz_anim_state = state;
 
 	if ( !IsDefined( level.bz_companion_anim_seen ) )
@@ -1070,12 +1072,11 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	{
 		state = "aim";
 	}
-	restart = state == "fire" && IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
-	if ( state != "run" )
-	{
-		comp.bz_fire_restart = false;
-	}
-	bz_companions_set_anim_state( comp, state, restart );
+	// The torso shot layers over whatever the legs play (run included), as stock players shoot on the move.
+	shot = IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
+	comp.bz_fire_restart = false;
+	torso_on = IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until;
+	bz_companions_set_anim_state( comp, state, shot, torso_on );
 	return state;
 }
 

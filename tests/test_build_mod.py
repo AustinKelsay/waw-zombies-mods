@@ -259,6 +259,20 @@ class TestVerifierDeployTargets(unittest.TestCase):
         self.assertEqual(build_mod.verifier_deploy_targets(playtest, steam, False), [playtest])
         self.assertEqual(build_mod.verifier_deploy_targets(playtest, steam, True), [steam, playtest])
 
+    def test_playtest_path_aliasing_steam_is_refused_without_opt_in(self) -> None:
+        import tempfile
+
+        import build_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            steam = Path(tmp) / "steam"
+            steam.mkdir()
+            alias = Path(tmp) / "playtest"
+            alias.symlink_to(steam)
+            with self.assertRaisesRegex(ValueError, "resolves to the Steam AppData"):
+                build_mod.verifier_deploy_targets(alias, steam, False)
+            self.assertEqual(build_mod.verifier_deploy_targets(alias, steam, True), [steam, alias])
+
     def test_every_verifier_routes_deploys_through_the_opt_in(self) -> None:
         scripts = Path(__file__).resolve().parents[1] / "scripts"
         for name in self.VERIFIERS:

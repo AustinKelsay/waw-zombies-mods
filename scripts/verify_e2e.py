@@ -404,7 +404,7 @@ def plan_stages(
     if config.skip_build:
         planned = [s for s in planned if s.category != "build"]
 
-    if config.deploy_steam and not any(s.category == "build" for s in planned):
+    if config.deploy_steam and not any(s.stage_id == "build-deploy" for s in planned):
         raise ValueError("--deploy-steam needs the build-deploy stage (drop --skip-build / --offline-only, or add it to --only).")
 
     if not planned:

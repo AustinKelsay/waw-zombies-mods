@@ -245,6 +245,9 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(comp.method_log.count("setanimknobrestart"), 2)  # knob restart, not a blend
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 2800)
         self.assertEqual(self._tick(gsc, comp, "move", 2800), "run")
+        # A shot taken while following layers the torso shot over the run loop.
+        self.assertEqual(comp.anim_log[-3:], ["%pb_combatrun_forward_loop_rifles", "%bz_companion_torso", "%pt_stand_shoot_ads"])
+        self.assertEqual(comp.method_log.count("setanimknobrestart"), 3)
 
     def test_faces_movement_direction_then_target(self) -> None:
         gsc, player, comp = self._comp()
