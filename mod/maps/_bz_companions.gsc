@@ -613,7 +613,9 @@ bz_companions_sample_owner( owner )
 	last_sample = owner.bz_last_sample;
 	jump = Distance( ( last_sample[0], last_sample[1], 0 ), ( owner.origin[0], owner.origin[1], 0 ) );
 	owner.bz_last_sample = owner.origin;
-	if ( jump > bz_companions_get_teleport_jump() || bz_companions_consume_portal_hop( owner ) )
+	// Always consume the portal marker so one warp never resets the trail twice.
+	portal_hop = bz_companions_consume_portal_hop( owner );
+	if ( jump > bz_companions_get_teleport_jump() || portal_hop )
 	{
 		bz_companions_reset_crumbs( owner );
 		return;
@@ -1095,7 +1097,9 @@ bz_companions_run_selftest()
 				wait( 0.2 );
 			}
 			wait( 2.0 );
-			walk_ok = comp.bz_warps == warps_before_walk && Distance( comp.origin, comp_start ) > 40;
+			// The Companion must travel the trail past the owner's starting point, not just reach the first crumb.
+			along = ( ( comp.origin[0] - walk_start[0] ) * walk_dir[0] ) + ( ( comp.origin[1] - walk_start[1] ) * walk_dir[1] );
+			walk_ok = comp.bz_warps == warps_before_walk && Distance( comp.origin, comp_start ) > 40 && along > 60;
 			p SetOrigin( walk_start );
 			wait( 0.5 );
 		}

@@ -102,8 +102,8 @@ def analyze_bz_p3_log(
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 9:
-            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 9 ({pev.raw})")
+        if not checks_raw.isdigit() or int(checks_raw) < 10:
+            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 10 ({pev.raw})")
         points_raw = pev.fields.get("points", "0")
         if not points_raw.lstrip("-").isdigit() or int(points_raw) <= 0:
             errors.append(f"BZ_P3_SELFTEST_PASS points={points_raw!r}, expected owner-credited points > 0 ({pev.raw})")

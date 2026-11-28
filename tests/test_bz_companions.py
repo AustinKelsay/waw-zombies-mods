@@ -282,6 +282,19 @@ class TestCompanionFollow(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
         self.assertNotEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
 
+    def test_long_portal_hop_resets_the_trail_only_once(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        player.set_pos(250.0, 0.0, 0.0)
+        player.set_field("bz_portal_warp_lock_until", gsc.sim_time_ms + 1500)
+        results = []
+        for _ in range(3):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+            results.append(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1))
+        self.assertEqual(results.count("warp"), 1, results)
+
     def test_follow_steps_are_ground_snapped(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)

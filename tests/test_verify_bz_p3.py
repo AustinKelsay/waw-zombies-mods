@@ -23,7 +23,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|COMPANION_WARP|id=1;reason=teleport;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=kar98k;dist=410
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
-      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=9;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
+      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=10;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
 """
 
 
@@ -51,6 +51,11 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
                 _, errors = vb3.analyze_bz_p3_log(broken)
                 self.assertTrue(any(needle in e for e in errors), errors)
 
+    def test_rejects_stale_nine_check_selftest(self) -> None:
+        log = VALID_P3_FACTORY_LOG.replace("checks=10;", "checks=9;")
+        _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")
+        self.assertTrue(any("checks='9'" in e for e in errors), errors)
+
     def test_rejects_missing_companion_character_xmodel(self) -> None:
         log = VALID_P3_FACTORY_LOG + 'Error: Could not load xmodel "char_ger_ansel_head_zomb".\n'
         _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")
@@ -60,7 +65,7 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
 
     def test_rejects_selftest_fail_fatal_errors_and_missing_pass(self) -> None:
         failed = VALID_P3_FACTORY_LOG.replace(
-            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=9;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1",
+            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=10;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1",
             "BZ_P3_SELFTEST_FAIL|map=nazi_zombie_factory;passed=7;failed=1;reasons=teleport_catch_up",
         )
         _, errors = vb3.analyze_bz_p3_log(failed)
