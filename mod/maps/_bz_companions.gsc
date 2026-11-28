@@ -836,6 +836,24 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
+// Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
+bz_companions_selftest_stage_zombie( pos, look_at )
+{
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( IsDefined( z ) && IsAlive( z ) )
+		{
+			ang = VectorToAngles( look_at - pos );
+			z ForceTeleport( pos, ( 0, ang[1], 0 ) );
+			bz_log_emit( "COMPANION_SELFTEST_STAGE", "x=" + Int( pos[0] ) + ";y=" + Int( pos[1] ) + ";z=" + Int( pos[2] ) );
+			return true;
+		}
+	}
+	return false;
+}
+
 // Self-test diagnostic when no Companion fired: zombie count, nearest zombie to a Companion,
 // and how many were in range with a clear trace.
 bz_companions_selftest_combat_diag( p, waited )
@@ -1315,6 +1333,7 @@ bz_companions_run_selftest()
 	fired = false;
 	scored = false;
 	waited = 0.0;
+	staged = false;
 	while ( waited < 45.0 && !( fired && scored ) )
 	{
 		total_shots = 0;
@@ -1324,6 +1343,12 @@ bz_companions_run_selftest()
 		}
 		fired = total_shots > shots_before;
 		scored = Int( p.score ) > score_before;
+		if ( !fired && !staged && waited >= 15.0 && IsDefined( walk_dir ) )
+		{
+			// Round-1 pathing can keep every zombie behind walls (Nacht): stage one live zombie
+			// on the walk-checked open lane so the Companions' own targeting takes over.
+			staged = bz_companions_selftest_stage_zombie( start_org + ( walk_dir[0] * 200, walk_dir[1] * 200, 0 ), start_org );
+		}
 		if ( !( fired && scored ) )
 		{
 			wait( 0.5 );
@@ -1385,6 +1410,7 @@ bz_companions_run_selftest()
 		fields[4] = bz_log_kv( "follow_dist", follow_dist );
 		fields[5] = bz_log_kv( "points", points_gained );
 		fields[6] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
+		fields[7] = bz_log_kv( "staged", bz_bool_int( staged ) );
 		bz_log_emit( "BZ_P3_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else
