@@ -136,6 +136,12 @@ class TestStagePlanning(unittest.TestCase):
             ["python3", "scripts/build_mod.py", "--deploy"],
         )
         self.assertTrue(verify_e2e.build_parser().parse_args(["--deploy-steam"]).deploy_steam)
+        for config in (
+            verify_e2e.GateConfig(deploy_steam=True, skip_build=True),
+            verify_e2e.GateConfig(deploy_steam=True, only=("hud-menus",)),
+        ):
+            with self.assertRaisesRegex(ValueError, "--deploy-steam needs the build-deploy stage"):
+                verify_e2e.plan_stages(config)
 
     def test_skip_build_omits_build_deploy_and_keeps_others(self) -> None:
         planned = verify_e2e.plan_stages(verify_e2e.GateConfig(skip_build=True))
