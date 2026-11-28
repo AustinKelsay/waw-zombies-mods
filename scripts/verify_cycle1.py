@@ -480,7 +480,7 @@ def run_cycle1_verification(
             log_text = final_log
         (appdata / "__CoDWaW").unlink(missing_ok=True)
 
-    if startup_stall:
+    if startup_stall and time.monotonic() - t0 < timeout_s:
         call_args["_retried"] = True
         call_args["_started_at"] = t0
         return run_cycle1_verification(**call_args)

@@ -89,8 +89,9 @@ bz_companions_get_crumb_max()
 
 bz_companions_get_teleport_jump()
 {
-	// Owner moved further than this between two consecutive 0.1s samples: a teleport.
-	return 300;
+	// Owner moved further than this horizontally between two consecutive 0.1s samples: a teleport
+	// (Der Riese pads, Portal Grenade). Walking or sprinting covers ~30u per sample.
+	return 120;
 }
 
 bz_companions_get_strand_distance()
@@ -314,7 +315,6 @@ bz_companions_get_character( map_name, char_index )
 
 	ch = SpawnStruct();
 	ch.attach = [];
-	ch.index = idx;
 
 	if ( bz_companions_uses_ultimis( map_name ) )
 	{
@@ -424,7 +424,6 @@ bz_companions_spawn( owner )
 	comp.bz_companion_id = level.bz_companion_seq;
 	comp.bz_owner = owner;
 	comp.bz_slot = slot;
-	comp.bz_character = ch;
 	comp.bz_display_name = ch.display_name;
 	comp.bz_weapon = bz_companions_get_base_weapon();
 	comp.bz_next_fire_ms = 0;
@@ -605,13 +604,14 @@ bz_companions_sample_owner( owner )
 		bz_companions_reset_crumbs( owner );
 		return;
 	}
-	// Teleports are detected between consecutive samples, so long falls or jumps
-	// (which only skip crumbs while airborne) never count as a teleport.
+	// Teleports are detected as a horizontal jump between consecutive samples, so long
+	// falls (vertical) or jumps (which only skip crumbs while airborne) never count.
 	if ( !IsDefined( owner.bz_last_sample ) )
 	{
 		owner.bz_last_sample = owner.origin;
 	}
-	jump = Distance( owner.bz_last_sample, owner.origin );
+	last_sample = owner.bz_last_sample;
+	jump = Distance( ( last_sample[0], last_sample[1], 0 ), ( owner.origin[0], owner.origin[1], 0 ) );
 	owner.bz_last_sample = owner.origin;
 	if ( jump > bz_companions_get_teleport_jump() )
 	{
@@ -764,6 +764,12 @@ bz_companions_tick_follow( comp, dt )
 		comp.bz_next_crumb_seq++;
 	}
 
+	ground = BulletTrace( dest + ( 0, 0, 48 ), dest - ( 0, 0, 96 ), false, comp );
+	if ( IsDefined( ground ) && IsDefined( ground["fraction"] ) && ground["fraction"] < 1.0 && IsDefined( ground["position"] ) )
+	{
+		dest = ground["position"];
+	}
+
 	bz_companions_face( comp, dest );
 	comp MoveTo( dest, dt );
 	return "move";
@@ -784,9 +790,17 @@ bz_companions_face( comp, target_pos )
 // Combat
 // ---------------------------------------------------------------------------
 
-bz_companions_get_muzzle( comp )
+// Muzzle once the Companion has turned to face target_pos (so the visibility trace and the shot share one ray).
+bz_companions_get_muzzle( comp, target_pos )
 {
-	fwd = AnglesToForward( ( 0, comp.angles[1], 0 ) );
+	yaw = comp.angles[1];
+	delta = target_pos - comp.origin;
+	if ( ( delta[0] * delta[0] ) + ( delta[1] * delta[1] ) >= 1 )
+	{
+		ang = VectorToAngles( ( delta[0], delta[1], 0 ) );
+		yaw = ang[1];
+	}
+	fwd = AnglesToForward( ( 0, yaw, 0 ) );
 	return comp.origin + ( 0, 0, 52 ) + ( fwd[0] * 16, fwd[1] * 16, 0 );
 }
 
@@ -808,7 +822,6 @@ bz_companions_find_target( comp )
 	}
 	best = undefined;
 	best_dist = bz_companions_get_engage_range();
-	muzzle = bz_companions_get_muzzle( comp );
 	for ( i = 0; i < zombies.size; i++ )
 	{
 		z = zombies[i];
@@ -821,7 +834,7 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		if ( !BulletTracePassed( muzzle, bz_companions_get_aim_point( z ), false, comp ) )
+		if ( !BulletTracePassed( bz_companions_get_muzzle( comp, z.origin ), bz_companions_get_aim_point( z ), false, comp ) )
 		{
 			continue;
 		}
@@ -845,8 +858,8 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 
 	aim = bz_companions_get_aim_point( target );
+	muzzle = bz_companions_get_muzzle( comp, target.origin );
 	bz_companions_face( comp, target.origin );
-	muzzle = bz_companions_get_muzzle( comp );
 	MagicBullet( comp.bz_weapon, muzzle, aim, comp.bz_owner );
 	comp.bz_next_fire_ms = now_ms + bz_companions_get_fire_interval_ms();
 	comp.bz_shots++;

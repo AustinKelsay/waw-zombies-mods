@@ -17,7 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from tests.gsc_runtime import UNDEFINED, FakeDvarStore
+from tests.gsc_runtime import UNDEFINED, FakeDvarStore, GscArray
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD
 from tests.test_bz_special_weapons import SpecialFakeEntity, SpecialWeaponsGscRuntime
 
@@ -113,6 +113,13 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertFalse(any("COMPANION_" in ev for ev in gsc.emitted_events))
                 if case["bz_enabled"] == "1":
                     self.assertEqual(_purchase_status(events), "gate_disabled")
+
+    def test_station_ui_mirrors_host_gate_per_client_for_coop_guests(self) -> None:
+        for enabled, expected in (("1", "1"), ("0", "0")):
+            with self.subTest(companions_enabled=enabled):
+                _, gsc, (player,) = _setup(companions_enabled=enabled)
+                _hire(gsc, player)
+                self.assertEqual(player.client_dvars.get("ui_bz_companions_enabled"), expected)
 
     def test_hire_via_arsenal_charges_points_and_spawns_non_solid_stock_model(self) -> None:
         _, gsc, (player,) = _setup("nazi_zombie_factory")
@@ -247,6 +254,32 @@ class TestCompanionFollow(unittest.TestCase):
         self.assertLess(((cx - 2000.0) ** 2 + (cy - 500.0) ** 2) ** 0.5, 120.0)
         self.assertTrue(any("COMPANION_WARP" in ev and "reason=teleport" in ev for ev in gsc.emitted_events[before:]))
 
+    def test_short_portal_hop_counts_as_teleport_so_companion_never_waits_behind(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        player.set_pos(250.0, 0.0, 0.0)  # Portal Grenade hop shorter than the strand distance
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
+
+    def test_follow_steps_are_ground_snapped(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0.0, 0.0, 0.0)
+
+        def stepped_floor(start, end, _hit_chars, _ignore):
+            if float(start[0]) == float(end[0]) and float(start[1]) == float(end[1]):
+                return {"fraction": 0.5, "position": GscArray([float(end[0]), float(end[1]), 10.0])}
+            return {"fraction": 1.0, "position": end}
+
+        gsc.trace_handler = stepped_floor
+        self._walk(gsc, player, comp, [40.0 * i for i in range(1, 8)])
+        self.assertGreater(len(comp.move_calls), 0)
+        for dest, _dur in comp.move_calls:
+            self.assertAlmostEqual(dest[2], 10.0)
+
     def test_stranded_companion_warps_even_without_teleport(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
@@ -311,6 +344,21 @@ class TestCompanionCombat(unittest.TestCase):
         self.assertIs(shot["owner"], player)
         self.assertEqual([round(float(shot["end"][i])) for i in range(3)], [0, 300, 44])
         self.assertTrue(any("COMPANION_FIRE" in ev for ev in gsc.emitted_events))
+
+    def test_visibility_trace_and_shot_share_the_aimed_muzzle_ray(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0.0, 0.0, 0.0)
+        comp.set_angles(0.0, 0.0, 0.0)  # facing +x, target is off to +y
+        gsc.ai_enemies.append(_zombie("Side", 0.0, 300.0))
+        traced = []
+        gsc.trace_passed_fn = lambda start, end: traced.append(tuple(round(float(start[i]), 3) for i in range(3))) or True
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
+        (shot,) = gsc.magic_bullets
+        muzzle = tuple(round(float(shot["start"][i]), 3) for i in range(3))
+        self.assertIn(muzzle, traced)
+        self.assertAlmostEqual(muzzle[1], 16.0, places=2)
 
     def test_respects_fire_interval(self) -> None:
         _, gsc, (player,) = _setup()

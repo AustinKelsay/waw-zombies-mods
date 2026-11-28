@@ -55,6 +55,11 @@ def analyze_bz_p3_log(
     events = vb1.parse_bz_events(log_text)
     errors: list[str] = []
     vb1._check_fatal_patterns(log_text, errors)
+    missing_char = re.compile(r'Could not load xmodel\s+"(char_[^"]*)"', re.IGNORECASE)
+    for line in log_text.splitlines():
+        if missing_char.search(line):
+            errors.append(f"Missing Companion character xmodel: {line.strip()}")
+            break
 
     if not re.search(r"Loading fastfile '?mod'?", log_text, re.IGNORECASE):
         errors.append("mod.ff was not reported as loaded in console.log")

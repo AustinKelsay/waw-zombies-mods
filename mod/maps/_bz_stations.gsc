@@ -1388,6 +1388,13 @@ bz_stations_sync_player_ui( player, feedback )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 
 	bz_stations_set_client_dvar_cached( player, "ui_bz_score", "POINTS: " + score );
+	// Mirror the host's companions gate per client so co-op guests see the Arsenal hire panel.
+	companions_ui = 0;
+	if ( maps\_bz_hooks::bz_is_gate_open( "companions" ) )
+	{
+		companions_ui = 1;
+	}
+	bz_stations_set_client_dvar_cached( player, "ui_bz_companions_enabled", companions_ui );
 	if ( active_class == "" )
 	{
 		bz_stations_set_client_dvar_cached( player, "ui_bz_class", "CLASS: NONE" );

@@ -1277,9 +1277,10 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
         )
         self.assertIn("rect\t\t\t28 456 584 14", perks_stamped)
 
-        # Phase 3 companions banner hides cleanly when bz_companions_enabled == 0
+        # Phase 3 companions panel follows the host gate, mirrored per client (co-op guests included)
         arsenal_text = (MOD_ROOT / "ui" / "bz_station_arsenal.menu").read_text(encoding="latin1")
-        self.assertGreaterEqual(arsenal_text.count('dvarInt( "bz_companions_enabled" ) == 1'), 3)
+        self.assertGreaterEqual(arsenal_text.count('dvarInt( "ui_bz_companions_enabled" ) == 1'), 4)
+        self.assertEqual(arsenal_text.count('dvarInt( "bz_companions_enabled" )'), 0)
 
 
 if __name__ == "__main__":
