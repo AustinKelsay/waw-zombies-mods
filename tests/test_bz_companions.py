@@ -267,6 +267,33 @@ class TestCompanionFollow(unittest.TestCase):
         self.assertEqual((round(cx), round(cy)), (3000, 0))
 
 
+    def test_long_fall_or_jump_is_not_mistaken_for_a_teleport(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        gen_before = player.get_field("bz_crumb_gen")
+        player.on_ground = False
+        for i in range(1, 16):  # 450u airborne, 30u per sample, no crumbs pushed
+            player.set_pos(30.0 * i, 0.0, -10.0 * i)
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        player.on_ground = True
+        self.assertEqual(player.get_field("bz_crumb_gen"), gen_before)
+        self.assertNotEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
+
+    def test_warp_steps_beside_owner_when_the_spot_behind_is_blocked(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        player.set_pos(3000.0, 0.0, 0.0)
+        # Owner faces +x; everything behind (x < owner) is walled off.
+        gsc.trace_passed_fn = lambda start, end: float(end[0]) >= 2999.0
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
+        cx, cy, _ = comp.get_pos()
+        self.assertAlmostEqual(cx, 3000.0, delta=1.0)
+        self.assertAlmostEqual(abs(cy), 72.0, delta=1.0)
+
+
 class TestCompanionCombat(unittest.TestCase):
     def test_fires_magicbullet_at_nearest_visible_zombie_credited_to_owner(self) -> None:
         _, gsc, (player,) = _setup()

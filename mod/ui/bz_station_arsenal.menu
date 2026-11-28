@@ -827,7 +827,7 @@
 			border			1
 			bordersize		1
 			bordercolor		1.0 0.69 0.13 0.70
-			text			"Hire Companion (2000)"
+			text			"Hire Companion"
 			textfont		UI_FONT_NORMAL
 			textscale		0.22
 			textstyle		ITEM_TEXTSTYLE_SHADOWED

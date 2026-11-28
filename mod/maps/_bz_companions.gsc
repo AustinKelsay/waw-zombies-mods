@@ -10,6 +10,9 @@
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
+//   - Deferred to later Phase 3 tickets: stock soldier animations (#114), weapon tiers and
+//     squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
+//     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
 // Strictly WaW 1.7 GSC compliant:
 //   - Indexed for-loops only (zero foreach).
@@ -57,6 +60,7 @@ bz_companions_get_base_weapon()
 	return "kar98k";
 }
 
+// Distances are world units; speeds are world units per second.
 bz_companions_get_fire_interval_ms()
 {
 	return 900;
@@ -69,7 +73,7 @@ bz_companions_get_engage_range()
 
 bz_companions_get_follow_spacing()
 {
-	// Breadcrumbs between consecutive squad slots (crumbs are >= 40u apart).
+	// Breadcrumbs kept between consecutive squad slots (crumbs are >= 40u apart).
 	return 2;
 }
 
@@ -85,7 +89,7 @@ bz_companions_get_crumb_max()
 
 bz_companions_get_teleport_jump()
 {
-	// Owner moved further than this between samples: treat as a teleport.
+	// Owner moved further than this between two consecutive 0.1s samples: a teleport.
 	return 300;
 }
 
@@ -158,6 +162,8 @@ bz_companions_watch_owner_disconnect()
 {
 	self waittill( "disconnect" );
 	bz_companions_release_owner( self, "disconnect" );
+	// The squad count changed even when this player owned no Companions.
+	bz_companions_sync_status_all();
 }
 
 bz_companions_on_end_game()
@@ -220,9 +226,15 @@ bz_companions_count_for_owner( owner )
 	return count;
 }
 
+// Squad size = human players + active Companions (capped at 4).
+bz_companions_count_squad()
+{
+	return bz_companions_count_active_players() + bz_companions_count_active();
+}
+
 bz_companions_get_open_slots()
 {
-	open = bz_companions_get_squad_cap() - bz_companions_count_active_players() - bz_companions_count_active();
+	open = bz_companions_get_squad_cap() - bz_companions_count_squad();
 	if ( open < 0 )
 	{
 		open = 0;
@@ -375,7 +387,7 @@ bz_companions_spawn( owner )
 	map_name = bz_get_map_name();
 
 	// Pick characters after the human players so Companions never mirror a player.
-	char_index = bz_companions_count_active_players() + bz_companions_count_active();
+	char_index = bz_companions_count_squad();
 	ch = bz_companions_get_character( map_name, char_index );
 
 	slot = bz_companions_count_for_owner( owner );
@@ -430,7 +442,7 @@ bz_companions_spawn( owner )
 	fields[2] = bz_log_kv( "character", ch.display_name );
 	fields[3] = bz_log_kv( "model", ch.body );
 	fields[4] = bz_log_kv( "attach", ch.attach.size );
-	fields[5] = bz_log_kv( "squad", bz_companions_count_active_players() + bz_companions_count_active() );
+	fields[5] = bz_log_kv( "squad", bz_companions_count_squad() );
 	fields[6] = bz_log_kv( "weapon", comp.bz_weapon );
 	bz_log_emit( "COMPANION_SPAWN", bz_log_join( fields ) );
 
@@ -502,6 +514,10 @@ bz_companions_release_all( reason )
 // Owner Breadcrumb Trail
 // ---------------------------------------------------------------------------
 
+// Owner trail state: bz_crumbs (struct pos + seq), bz_crumb_seq (last issued sequence
+// number), bz_crumb_gen (bumped on every teleport so Companions know to warp), and
+// bz_last_sample (owner origin at the previous sample, for teleport detection).
+// Each Companion keeps bz_crumb_gen and bz_next_crumb_seq (the crumb it walks to next).
 bz_companions_reset_crumbs( owner )
 {
 	if ( !IsDefined( owner.bz_crumb_gen ) )
@@ -516,6 +532,7 @@ bz_companions_reset_crumbs( owner )
 	owner.bz_crumbs = [];
 	if ( IsDefined( owner.origin ) )
 	{
+		owner.bz_last_sample = owner.origin;
 		bz_companions_push_crumb( owner, owner.origin );
 	}
 }
@@ -588,14 +605,21 @@ bz_companions_sample_owner( owner )
 		bz_companions_reset_crumbs( owner );
 		return;
 	}
-	last = owner.bz_crumbs[owner.bz_crumbs.size - 1].pos;
-	dist = Distance( last, owner.origin );
-	if ( dist > bz_companions_get_teleport_jump() )
+	// Teleports are detected between consecutive samples, so long falls or jumps
+	// (which only skip crumbs while airborne) never count as a teleport.
+	if ( !IsDefined( owner.bz_last_sample ) )
+	{
+		owner.bz_last_sample = owner.origin;
+	}
+	jump = Distance( owner.bz_last_sample, owner.origin );
+	owner.bz_last_sample = owner.origin;
+	if ( jump > bz_companions_get_teleport_jump() )
 	{
 		bz_companions_reset_crumbs( owner );
 		return;
 	}
-	if ( dist >= bz_companions_get_crumb_step() && owner IsOnGround() )
+	last = owner.bz_crumbs[owner.bz_crumbs.size - 1].pos;
+	if ( Distance( last, owner.origin ) >= bz_companions_get_crumb_step() && owner IsOnGround() )
 	{
 		bz_companions_push_crumb( owner, owner.origin );
 	}
@@ -605,6 +629,31 @@ bz_companions_sample_owner( owner )
 // Follow
 // ---------------------------------------------------------------------------
 
+// Floor-snapped spot near the owner that the owner can see, or undefined.
+bz_companions_try_spot( owner, cand )
+{
+	eye = owner.origin + ( 0, 0, 48 );
+	if ( !BulletTracePassed( eye, cand + ( 0, 0, 48 ), false, owner ) )
+	{
+		return undefined;
+	}
+	trace = BulletTrace( cand + ( 0, 0, 48 ), cand - ( 0, 0, 96 ), false, owner );
+	if ( !IsDefined( trace ) || !IsDefined( trace["fraction"] ) || trace["fraction"] >= 1.0 )
+	{
+		return undefined;
+	}
+	pos = trace["position"];
+	// Never pick a ledge drop or a shelf well above the owner.
+	dz = pos[2] - owner.origin[2];
+	if ( dz > 40 || dz < -40 )
+	{
+		return undefined;
+	}
+	return pos;
+}
+
+// Tries behind, beside, then in front of the owner (slot-staggered) before falling back
+// to the owner's own position, so a Companion never warps into a wall or into the camera.
 bz_companions_get_warp_pos( owner, slot )
 {
 	base = owner.origin;
@@ -621,18 +670,23 @@ bz_companions_get_warp_pos( owner, slot )
 		side = -36;
 	}
 	back = 56 + ( Int( slot / 2 ) * 40 );
-	cand = base - ( fwd[0] * back, fwd[1] * back, 0 ) + ( right[0] * side, right[1] * side, 0 );
 
-	// Only use the offset spot when the owner can see it (never warp into a wall).
-	eye = base + ( 0, 0, 48 );
-	if ( !BulletTracePassed( eye, cand + ( 0, 0, 48 ), false, owner ) )
+	offsets = [];
+	offsets[0] = ( 0 - back, side, 0 );
+	offsets[1] = ( 0 - back, 0 - side, 0 );
+	offsets[2] = ( 0, side * 2, 0 );
+	offsets[3] = ( 0, 0 - ( side * 2 ), 0 );
+	offsets[4] = ( back, side, 0 );
+	offsets[5] = ( back, 0 - side, 0 );
+	for ( i = 0; i < offsets.size; i++ )
 	{
-		cand = base;
-	}
-	trace = BulletTrace( cand + ( 0, 0, 48 ), cand - ( 0, 0, 96 ), false, owner );
-	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
-	{
-		return trace["position"];
+		o = offsets[i];
+		cand = base + ( fwd[0] * o[0], fwd[1] * o[0], 0 ) + ( right[0] * o[1], right[1] * o[1], 0 );
+		pos = bz_companions_try_spot( owner, cand );
+		if ( IsDefined( pos ) )
+		{
+			return pos;
+		}
 	}
 	return base;
 }
@@ -822,11 +876,8 @@ bz_companions_think()
 	dt = bz_companions_get_tick_s();
 	while ( IsDefined( self ) && IsDefined( self.bz_owner ) )
 	{
-		owner = self.bz_owner;
-		if ( self.bz_slot == 0 )
-		{
-			bz_companions_sample_owner( owner );
-		}
+		// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
+		bz_companions_sample_owner( self.bz_owner );
 		bz_companions_tick_follow( self, dt );
 		bz_companions_tick_combat( self, GetTime() );
 		wait( dt );
@@ -839,8 +890,7 @@ bz_companions_think()
 
 bz_companions_get_status_text( player )
 {
-	squad = bz_companions_count_active_players() + bz_companions_count_active();
-	text = "Squad " + squad + "/" + bz_companions_get_squad_cap() + " - Your Companions: " + bz_companions_count_for_owner( player );
+	text = "Squad " + bz_companions_count_squad() + "/" + bz_companions_get_squad_cap() + " - Your Companions: " + bz_companions_count_for_owner( player );
 	if ( bz_companions_get_open_slots() <= 0 )
 	{
 		return text + " - Squad full";
@@ -938,7 +988,17 @@ bz_companions_run_selftest()
 
 	expected = bz_companions_get_character( map_name, 1 );
 	model_ok = IsDefined( comp ) && comp.model == expected.body && comp.bz_contents_cleared;
-	bz_companions_selftest_check( st, model_ok, "per_map_model_non_solid" );
+	bz_companions_selftest_check( st, model_ok, "per_map_model" );
+
+	// Shoot-through: an engine bullet trace across the Companion's chest must not hit it.
+	shoot_through_ok = false;
+	if ( IsDefined( comp ) )
+	{
+		chest = comp.origin + ( 0, 0, 48 );
+		tr = BulletTrace( chest + ( 0, -40, 0 ), chest + ( 0, 40, 0 ), true, p );
+		shoot_through_ok = !IsDefined( tr["entity"] ) || tr["entity"] != comp;
+	}
+	bz_companions_selftest_check( st, shoot_through_ok, "shoot_through_non_solid" );
 
 	// 3. Squad cap: solo fields exactly 3 Companions; the 4th hire is refused.
 	r2 = bz_companions_try_hire( p, "hire" );
