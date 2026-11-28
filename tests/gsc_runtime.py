@@ -185,7 +185,7 @@ def tokenize(source: str, filename: str = "<gsc>") -> list[Token]:
                 i += len("#animtree")
                 continue
 
-        # Anim literal `%name` in operand position (e.g. SetAnim( %exposed_aim_5 )) reads as the
+        # Anim literal `%name` in operand position (e.g. SetAnim( %pb_stand_alert )) reads as the
         # string "%name"; after an operand `%` stays the modulo operator.
         if (
             ch == "%"

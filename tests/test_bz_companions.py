@@ -206,7 +206,7 @@ class TestCompanionAnimation(unittest.TestCase):
         gsc, _player, comp = self._comp()
         self.assertIn("useanimtree", comp.method_log)
         self.assertLess(comp.method_log.index("setmodel"), comp.method_log.index("useanimtree"))
-        self.assertEqual(comp.anim_log, ["%exposed_aim_5"])
+        self.assertEqual(comp.anim_log, ["%bz_companion_legs", "%pb_stand_alert"])
         self.assertEqual(comp.get_field("bz_anim_state"), "idle")
         self.assertTrue(any("COMPANION_ANIM" in ev and "state=idle" in ev for ev in gsc.emitted_events))
 
@@ -222,7 +222,15 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(self._tick(gsc, comp, "warp", 3300), "idle")
         self.assertEqual(
             comp.anim_log,
-            ["%exposed_aim_5", "%drone_stand_run", "%stand_shoot_straight", "%stand_aim_straight", "%exposed_aim_5"],
+            [
+                "%bz_companion_legs",
+                "%pb_stand_alert",
+                "%pb_combatrun_forward_loop_rifles",
+                "%pb_stand_ads",
+                "%bz_companion_torso",
+                "%pt_stand_shoot_ads",
+                "%pb_stand_alert",
+            ],
         )
 
     def test_each_shot_replays_the_fire_pose_and_running_wins_over_firing(self) -> None:
@@ -233,8 +241,8 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(self._tick(gsc, comp, "hold", 1000), "fire")
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1900)
         self.assertEqual(self._tick(gsc, comp, "hold", 1900), "fire")
-        self.assertEqual(comp.anim_log.count("%stand_shoot_straight"), 2)  # second shot restarts the one-shot
-        self.assertEqual(comp.method_log.count("setanimknobrestart"), 2)  # stock drone restart, not a blend
+        self.assertEqual(comp.anim_log.count("%pt_stand_shoot_ads"), 2)  # second shot restarts the torso shot
+        self.assertEqual(comp.method_log.count("setanimknobrestart"), 2)  # knob restart, not a blend
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 2800)
         self.assertEqual(self._tick(gsc, comp, "move", 2800), "run")
 
@@ -516,15 +524,19 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         code = BZ_COMPANIONS_PATH.read_text(encoding="ascii")
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
-        self.assertEqual(used, {"exposed_aim_5", "drone_stand_run", "stand_aim_straight", "stand_shoot_straight"})
+        nodes = {"bz_companion_legs", "bz_companion_torso"}
+        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads"}
+        self.assertEqual(used, nodes | xanims)
+        # Player-body (pb_/pt_) xanims only: AI generic_human anims bend the player-character skeleton.
+        self.assertTrue(all(name.startswith(("pb_", "pt_")) for name in xanims))
 
         atr = (MOD_ROOT / "animtrees" / "bz_companion.atr").read_text(encoding="ascii")
-        listed = {ln.split("//", 1)[0].strip() for ln in atr.splitlines()} - {""}
+        listed = {ln.split("//", 1)[0].strip() for ln in atr.splitlines()} - {"", "{", "}"}
         self.assertEqual(listed, used)
 
         csv_lines = [ln.strip() for ln in (MOD_ROOT / "mod.csv").read_text(encoding="latin1").splitlines()]
         self.assertIn("rawfile,animtrees/bz_companion.atr", csv_lines)
-        self.assertEqual({ln.split(",", 1)[1] for ln in csv_lines if ln.startswith("xanim,")}, used)
+        self.assertEqual({ln.split(",", 1)[1] for ln in csv_lines if ln.startswith("xanim,")}, xanims)
         # xanims cost no FX slots: the manifest still declares zero fx entries.
         self.assertFalse(any(ln.startswith("fx,") for ln in csv_lines))
 

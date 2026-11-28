@@ -10,8 +10,8 @@
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
-//   - Stock soldier xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
-//     idle when stationary, run while following, stand fire / aim pose when shooting.
+//   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
+//     idle when stationary, run while following, ADS pose plus torso shot when shooting.
 //   - Deferred to later Phase 3 tickets: weapon tiers and squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
 //     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
@@ -409,6 +409,7 @@ bz_companions_spawn( owner )
 	comp.angles = ( 0, yaw, 0 );
 	comp SetModel( ch.body );
 	comp UseAnimTree( #animtree );
+	comp SetAnim( %bz_companion_legs, 1.0, 0, 1.0 );
 	for ( i = 0; i < ch.attach.size; i++ )
 	{
 		if ( i == 0 && ch.attach.size > 0 && IsSubStr( ch.attach[0], "head" ) )
@@ -979,52 +980,61 @@ bz_companions_get_anim( state )
 {
 	if ( state == "run" )
 	{
-		return %drone_stand_run;
+		return %pb_combatrun_forward_loop_rifles;
 	}
-	if ( state == "aim" )
+	if ( state == "aim" || state == "fire" )
 	{
-		return %stand_aim_straight;
+		return %pb_stand_ads;
 	}
-	if ( state == "fire" )
+	return %pb_stand_alert;
+}
+
+// Legs-branch pose name (aim and fire share the ADS legs; fire adds the torso shot).
+bz_companions_get_legs_name( state )
+{
+	if ( state == "run" )
 	{
-		return %stand_shoot_straight;
+		return "pb_combatrun_forward_loop_rifles";
 	}
-	return %exposed_aim_5;
+	if ( state == "aim" || state == "fire" )
+	{
+		return "pb_stand_ads";
+	}
+	return "pb_stand_alert";
 }
 
 bz_companions_get_anim_name( state )
 {
-	if ( state == "run" )
-	{
-		return "drone_stand_run";
-	}
-	if ( state == "aim" )
-	{
-		return "stand_aim_straight";
-	}
 	if ( state == "fire" )
 	{
-		return "stand_shoot_straight";
+		return bz_companions_get_legs_name( state ) + "+pt_stand_shoot_ads";
 	}
-	return "exposed_aim_5";
+	return bz_companions_get_legs_name( state );
 }
 
-// Blends to the state's full-body pose (0.2s). SetAnimKnob also fades out the sibling
-// poses, as stock _drones.gsc does on its script_models; restart replays the one-shot
-// stand fire for each new shot (drone shoot timing: 0.05s knob restart).
+// Companion bodies are player-character models, so they take the stock player-body
+// (multiplayer.atr) split: a full-body pb_ pose on the legs branch (SetAnimKnob fades its
+// siblings, 0.2s) plus the pt_ torso shot layered per bone while firing, knob-restarted for
+// each new shot. AI generic_human xanims bend the player skeleton, so they are not used.
 bz_companions_set_anim_state( comp, state, restart )
 {
-	if ( IsDefined( comp.bz_anim_state ) && comp.bz_anim_state == state && !restart )
+	prev = comp.bz_anim_state;
+	if ( IsDefined( prev ) && prev == state && !restart )
 	{
 		return;
 	}
-	if ( restart )
-	{
-		comp SetAnimKnobRestart( bz_companions_get_anim( state ), 1.0, 0.05, 1.0 );
-	}
-	else
+	if ( !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
 	{
 		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+	}
+	if ( state == "fire" )
+	{
+		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
+		comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
+	}
+	else if ( IsDefined( prev ) && prev == "fire" )
+	{
+		comp ClearAnim( %bz_companion_torso, 0.2 );
 	}
 	comp.bz_anim_state = state;
 
