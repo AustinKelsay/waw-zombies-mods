@@ -176,6 +176,31 @@ def read_console_logs(appdata: Path) -> tuple[str, Path | None]:
     return latest.read_text(encoding="latin1", errors="replace"), latest
 
 
+class StartupStallWatch:
+    """Spots the transient Wine hang in the engine's boot-time hardware re-detect.
+
+    The console log stops growing right after ``dvar set sys_configSum`` and before
+    common.ff loads. Callers restart the game once when ``stalled`` returns True.
+    """
+
+    def __init__(self, t0: float, quiet_s: float = 12.0) -> None:
+        self.quiet_s = quiet_s
+        self.last_len = 0
+        self.last_growth_at = t0
+
+    def stalled(self, log_text: str, now: float) -> bool:
+        if len(log_text) != self.last_len:
+            self.last_len = len(log_text)
+            self.last_growth_at = now
+            return False
+        return (
+            self.last_len > 0
+            and "sys_configSum" in log_text
+            and "Loading fastfile 'common'" not in log_text
+            and now - self.last_growth_at >= self.quiet_s
+        )
+
+
 def clear_previous_run_state(appdata: Path) -> None:
     # Remove WaW's crash-recovery sentinel so the "Run in Safe Mode?" modal never triggers.
     (appdata / "__CoDWaW").unlink(missing_ok=True)

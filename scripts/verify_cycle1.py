@@ -327,7 +327,10 @@ def run_cycle1_verification(
     timeout_s: float,
     target_round: int,
     banner_delay: float,
+    _retried: bool = False,
+    _started_at: float | None = None,
 ) -> Cycle1VerifyResult:
+    call_args = dict(locals())
     appdata = (
         playtest_prefix
         / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
@@ -407,7 +410,10 @@ def run_cycle1_verification(
         "nazi_zombie_prototype",
     ]
 
-    t0 = time.monotonic()
+    # --timeout is a total budget, so a stall retry keeps the first attempt's start time.
+    t0 = time.monotonic() if _started_at is None else _started_at
+    stall_watch = smoke_verify.StartupStallWatch(t0)
+    startup_stall = False
     proc = subprocess.Popen(
         cmd,
         cwd=str(steam_game),
@@ -431,6 +437,11 @@ def run_cycle1_verification(
                 last_event_count = len(parsed)
 
             if any(pat.search(log_text) for _, pat in smoke_verify.FATAL_LOG_PATTERNS):
+                break
+
+            if not _retried and stall_watch.stalled(log_text, now):
+                print("    [WARN] Transient Wine early startup stall detected; retrying once...")
+                startup_stall = True
                 break
 
             if is_cycle1_complete(parsed, expected_stage_span=target_round):
@@ -468,6 +479,11 @@ def run_cycle1_verification(
         if len(final_log) >= len(log_text):
             log_text = final_log
         (appdata / "__CoDWaW").unlink(missing_ok=True)
+
+    if startup_stall:
+        call_args["_retried"] = True
+        call_args["_started_at"] = t0
+        return run_cycle1_verification(**call_args)
 
     duration_s = time.monotonic() - t0
     smoke_verify.SMOKE_LOG_DIR.mkdir(parents=True, exist_ok=True)
