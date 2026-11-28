@@ -1388,6 +1388,13 @@ bz_stations_sync_player_ui( player, feedback )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 
 	bz_stations_set_client_dvar_cached( player, "ui_bz_score", "POINTS: " + score );
+	// Mirror the host's companions gate per client so co-op guests see the Arsenal hire panel.
+	companions_ui = 0;
+	if ( maps\_bz_hooks::bz_is_gate_open( "companions" ) )
+	{
+		companions_ui = 1;
+	}
+	bz_stations_set_client_dvar_cached( player, "ui_bz_companions_enabled", companions_ui );
 	if ( active_class == "" )
 	{
 		bz_stations_set_client_dvar_cached( player, "ui_bz_class", "CLASS: NONE" );
@@ -2050,6 +2057,10 @@ bz_stations_give_element_primary( player, weap_name )
 
 bz_stations_format_feedback( category, item_id, res )
 {
+	if ( IsDefined( res.feedback ) )
+	{
+		return res.feedback;
+	}
 	disp = bz_get_item_display_name( category, item_id );
 	if ( !IsDefined( disp ) )
 	{
@@ -2233,6 +2244,11 @@ bz_stations_on_menu_response( player, menu, response )
 			gate = "pap";
 		}
 	}
+	else if ( action == "buy_companion" )
+	{
+		category = "companion";
+		gate = "companions";
+	}
 	else
 	{
 		score_now = bz_state_get_score_safe( player );
@@ -2333,6 +2349,19 @@ bz_stations_on_menu_response( player, menu, response )
 				player.bz_has_bowie = true;
 				player.bz_owns_bowie = true;
 			}
+		}
+	}
+
+	else if ( category == "companion" )
+	{
+		// Companions module installs this pointer at registration (zero cross-file refs).
+		if ( IsDefined( level.bz_companions_try_hire_fn ) )
+		{
+			res = [[ level.bz_companions_try_hire_fn ]]( player, item_id );
+		}
+		else
+		{
+			res = bz_make_purchase_result( "unavailable", item_id, 0, bz_state_get_score_safe( player ) );
 		}
 	}
 

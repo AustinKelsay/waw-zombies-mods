@@ -308,7 +308,10 @@ def run_wipe_scenario(
     playtest_prefix: Path,
     timeout_s: float,
     settle_s: float = 0.8,
+    _retried: bool = False,
+    _started_at: float | None = None,
 ) -> WipeScenarioResult:
+    call_args = dict(locals())
     appdata = (
         playtest_prefix
         / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
@@ -366,6 +369,8 @@ def run_wipe_scenario(
     cmd.extend(["+map", start_map])
 
     t0 = time.monotonic()
+    stall_watch = smoke_verify.StartupStallWatch(t0)
+    startup_stall = False
     proc = subprocess.Popen(
         cmd,
         cwd=str(steam_game),
@@ -390,6 +395,11 @@ def run_wipe_scenario(
                 last_event_count = len(parsed)
 
             if any(pat.search(log_text) for _, pat in smoke_verify.FATAL_LOG_PATTERNS):
+                break
+
+            if not _retried and stall_watch.stalled(log_text, now):
+                print("    [WARN] Transient Wine early startup stall detected; retrying once...")
+                startup_stall = True
                 break
 
             if stop_predicate(parsed):
@@ -430,7 +440,13 @@ def run_wipe_scenario(
             log_text = final_log
         (appdata / "__CoDWaW").unlink(missing_ok=True)
 
-    duration_s = time.monotonic() - t0
+    if startup_stall:
+        call_args["_retried"] = True
+        call_args["_started_at"] = t0 if _started_at is None else _started_at
+        return run_wipe_scenario(**call_args)
+
+    # Like verify_cycle2: each attempt gets the full timeout, duration spans all attempts.
+    duration_s = time.monotonic() - (t0 if _started_at is None else _started_at)
     smoke_verify.SMOKE_LOG_DIR.mkdir(parents=True, exist_ok=True)
     saved_log = smoke_verify.SMOKE_LOG_DIR / log_filename
     saved_log.write_text(log_text, encoding="utf-8", errors="replace")
