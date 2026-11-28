@@ -222,7 +222,7 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(self._tick(gsc, comp, "warp", 3300), "idle")
         self.assertEqual(
             comp.anim_log,
-            ["%exposed_aim_5", "%drone_stand_run", "%exposed_shoot_bolt_v1", "%stand_aim_straight", "%exposed_aim_5"],
+            ["%exposed_aim_5", "%drone_stand_run", "%stand_shoot_straight", "%stand_aim_straight", "%exposed_aim_5"],
         )
 
     def test_each_shot_replays_the_fire_pose_and_running_wins_over_firing(self) -> None:
@@ -233,7 +233,8 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(self._tick(gsc, comp, "hold", 1000), "fire")
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1900)
         self.assertEqual(self._tick(gsc, comp, "hold", 1900), "fire")
-        self.assertEqual(comp.anim_log.count("%exposed_shoot_bolt_v1"), 2)  # second shot restarts the one-shot
+        self.assertEqual(comp.anim_log.count("%stand_shoot_straight"), 2)  # second shot restarts the one-shot
+        self.assertEqual(comp.method_log.count("setanimknobrestart"), 2)  # stock drone restart, not a blend
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 2800)
         self.assertEqual(self._tick(gsc, comp, "move", 2800), "run")
 
@@ -515,7 +516,7 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         code = BZ_COMPANIONS_PATH.read_text(encoding="ascii")
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
-        self.assertEqual(used, {"exposed_aim_5", "drone_stand_run", "stand_aim_straight", "exposed_shoot_bolt_v1"})
+        self.assertEqual(used, {"exposed_aim_5", "drone_stand_run", "stand_aim_straight", "stand_shoot_straight"})
 
         atr = (MOD_ROOT / "animtrees" / "bz_companion.atr").read_text(encoding="ascii")
         listed = {ln.split("//", 1)[0].strip() for ln in atr.splitlines()} - {""}

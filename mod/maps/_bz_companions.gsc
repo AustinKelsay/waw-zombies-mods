@@ -11,7 +11,7 @@
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock soldier xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
-//     idle when stationary, run while following, aim / bolt-fire pose when shooting.
+//     idle when stationary, run while following, stand fire / aim pose when shooting.
 //   - Deferred to later Phase 3 tickets: weapon tiers and squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
 //     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
@@ -930,7 +930,7 @@ bz_companions_get_anim( state )
 	}
 	if ( state == "fire" )
 	{
-		return %exposed_shoot_bolt_v1;
+		return %stand_shoot_straight;
 	}
 	return %exposed_aim_5;
 }
@@ -947,27 +947,28 @@ bz_companions_get_anim_name( state )
 	}
 	if ( state == "fire" )
 	{
-		return "exposed_shoot_bolt_v1";
+		return "stand_shoot_straight";
 	}
 	return "exposed_aim_5";
 }
 
-// Blends to the state's anim (0.2s). restart replays a one-shot (each new shot's fire pose).
+// Blends to the state's full-body pose (0.2s). SetAnimKnob also fades out the sibling
+// poses, as stock _drones.gsc does on its script_models; restart replays the one-shot
+// stand fire for each new shot (drone shoot timing: 0.05s knob restart).
 bz_companions_set_anim_state( comp, state, restart )
 {
 	if ( IsDefined( comp.bz_anim_state ) && comp.bz_anim_state == state && !restart )
 	{
 		return;
 	}
-	if ( IsDefined( comp.bz_anim_state ) && comp.bz_anim_state != state )
-	{
-		comp ClearAnim( bz_companions_get_anim( comp.bz_anim_state ), 0.2 );
-	}
 	if ( restart )
 	{
-		comp ClearAnim( bz_companions_get_anim( state ), 0 );
+		comp SetAnimKnobRestart( bz_companions_get_anim( state ), 1.0, 0.05, 1.0 );
 	}
-	comp SetAnim( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+	else
+	{
+		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+	}
 	comp.bz_anim_state = state;
 
 	if ( !IsDefined( level.bz_companion_anim_seen ) )
@@ -1294,7 +1295,7 @@ bz_companions_run_selftest()
 	bz_companions_selftest_check( st, scored, "owner_credited_points" );
 	points_gained = Int( p.score ) - score_before;
 
-	// 5b. Visual capture of the most recent shooter holding its bolt-fire pose.
+	// 5b. Visual capture of the most recent shooter holding its stand-fire pose.
 	shooter = undefined;
 	for ( ci = 0; ci < level.bz_companions.size; ci++ )
 	{
@@ -1312,6 +1313,12 @@ bz_companions_run_selftest()
 		wait( 0.5 );
 		bz_log_emit( "COMPANION_VISUAL", "phase=firing;map=" + map_name );
 		wait( 1.5 );
+		// Then its post-shot aim hold.
+		shooter.bz_fire_anim_until = 0;
+		shooter.bz_aim_until = GetTime() + 3000;
+		wait( 0.5 );
+		bz_log_emit( "COMPANION_VISUAL", "phase=aiming;map=" + map_name );
+		wait( 0.5 );
 	}
 
 	// 5c. Every pose was driven: idle (spawn), run (walk-follow), fire (combat).

@@ -48,7 +48,7 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
 )
 
 # Stock soldier xanims the Companion animtree packages into mod.ff (#114).
-COMPANION_XANIMS: tuple[str, ...] = ("exposed_aim_5", "drone_stand_run", "stand_aim_straight", "exposed_shoot_bolt_v1")
+COMPANION_XANIMS: tuple[str, ...] = ("exposed_aim_5", "drone_stand_run", "stand_aim_straight", "stand_shoot_straight")
 REQUIRED_ANIM_STATES: tuple[str, ...] = ("idle", "run", "fire")
 
 

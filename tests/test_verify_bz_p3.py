@@ -23,7 +23,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=idle;anim=exposed_aim_5
       dvar set bz_event BZ_EVENT|COMPANION_WARP|id=1;reason=teleport;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=run;anim=drone_stand_run
-      dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=fire;anim=exposed_shoot_bolt_v1
+      dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=fire;anim=stand_shoot_straight
       dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=kar98k;dist=410
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
       dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=11;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
@@ -60,7 +60,7 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
         self.assertTrue(any("checks='10'" in e for e in errors), errors)
 
     def test_requires_idle_run_fire_animation_and_rejects_xanim_errors(self) -> None:
-        no_fire = VALID_P3_FACTORY_LOG.replace("state=fire;anim=exposed_shoot_bolt_v1", "state=aim;anim=stand_aim_straight")
+        no_fire = VALID_P3_FACTORY_LOG.replace("state=fire;anim=stand_shoot_straight", "state=aim;anim=stand_aim_straight")
         _, errors = vb3.analyze_bz_p3_log(no_fire, "nazi_zombie_factory")
         self.assertTrue(any("state='fire'" in e for e in errors), errors)
         bad = VALID_P3_FACTORY_LOG + 'Error: Could not load xanim "drone_stand_run".\n'

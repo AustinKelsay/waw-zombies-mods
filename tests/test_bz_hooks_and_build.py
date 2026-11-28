@@ -618,7 +618,7 @@ class BzGscRuntime(GscRuntime):
             return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED
-        if method == "setanim":
+        if method in ("setanim", "setanimknob", "setanimknobrestart"):
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("anim_log", []).append(_waw_to_str(args[0]) if args else "")
             return UNDEFINED
