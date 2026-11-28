@@ -170,6 +170,36 @@ def tokenize(source: str, filename: str = "<gsc>") -> list[Token]:
             i += 2
             continue
 
+        # Animtree directives: `#using_animtree( "tree" );` is skipped; `#animtree` reads as a
+        # string token so UseAnimTree( #animtree ) runs in the harness.
+        if ch == "#":
+            if source.startswith("#using_animtree", i):
+                while i < n and source[i] != ";":
+                    if source[i] == "\n":
+                        line += 1
+                    i += 1
+                i += 1
+                continue
+            if source.startswith("#animtree", i):
+                tokens.append(Token("STRING", "#animtree", line))
+                i += len("#animtree")
+                continue
+
+        # Anim literal `%name` in operand position (e.g. SetAnim( %exposed_aim_5 )) reads as the
+        # string "%name"; after an operand `%` stays the modulo operator.
+        if (
+            ch == "%"
+            and i + 1 < n
+            and (source[i + 1].isalpha() or source[i + 1] == "_")
+            and (not tokens or tokens[-1].kind not in ("IDENT", "NUMBER", "STRING", ")", "]"))
+        ):
+            start = i
+            i += 1
+            while i < n and (source[i].isalnum() or source[i] == "_"):
+                i += 1
+            tokens.append(Token("STRING", source[start:i], line))
+            continue
+
         # String literal
         if ch == '"':
             start_line = line

@@ -1,0 +1,6 @@
+// Base Zombies Squad Companion script_model animtree (P3C-T2, #114).
+// Stock generic-human soldier xanims packaged into mod.ff (0 FX).
+exposed_aim_5
+drone_stand_run
+stand_aim_straight
+exposed_shoot_bolt_v1

@@ -27,6 +27,12 @@ rawfile,maps/_bz_elem_stock.gsc
 rawfile,maps/_bz_elem_new.gsc
 rawfile,maps/_bz_special_weapons.gsc
 rawfile,maps/_bz_companions.gsc
+// Squad Companion script_model animtree + stock soldier xanims (P3C-T2, #114; 0 FX)
+rawfile,animtrees/bz_companion.atr
+xanim,exposed_aim_5
+xanim,drone_stand_run
+xanim,stand_aim_straight
+xanim,exposed_shoot_bolt_v1
 rawfile,maps/_bz_gauntlet_bridge.gsc
 
 // Frontend Solo & Co-op menus (overrides stock ui/patch_menus.txt)

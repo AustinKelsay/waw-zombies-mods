@@ -10,8 +10,9 @@
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
-//   - Deferred to later Phase 3 tickets: stock soldier animations (#114), weapon tiers and
-//     squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
+//   - Stock soldier xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
+//     idle when stationary, run while following, aim / bolt-fire pose when shooting.
+//   - Deferred to later Phase 3 tickets: weapon tiers and squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
 //     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -19,6 +20,8 @@
 //   - Zero endon() inside synchronous hooks or tick helpers; waits live in child threads.
 //   - Zero LoadFX() calls and zero custom models.
 //   - Cross-file references kept minimal (forwarding helpers at the bottom of the file).
+
+#using_animtree( "bz_companion" );
 
 // ---------------------------------------------------------------------------
 // Idempotent Hook Registration (Gate: "companions")
@@ -405,6 +408,7 @@ bz_companions_spawn( owner )
 	}
 	comp.angles = ( 0, yaw, 0 );
 	comp SetModel( ch.body );
+	comp UseAnimTree( #animtree );
 	for ( i = 0; i < ch.attach.size; i++ )
 	{
 		if ( i == 0 && ch.attach.size > 0 && IsSubStr( ch.attach[0], "head" ) )
@@ -415,6 +419,12 @@ bz_companions_spawn( owner )
 		{
 			comp Attach( ch.attach[i] );
 		}
+	}
+	// The base weapon's stock world model in the right hand, so aim and fire poses hold a rifle.
+	weapon_model = GetWeaponModel( bz_companions_get_base_weapon() );
+	if ( IsDefined( weapon_model ) && weapon_model != "" )
+	{
+		comp Attach( weapon_model, "tag_weapon_right" );
 	}
 	// Order matters: contents must be cleared after SetModel() and every Attach().
 	comp SetContents( 0 );
@@ -432,6 +442,7 @@ bz_companions_spawn( owner )
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
+	bz_companions_set_anim_state( comp, "idle", false );
 
 	level.bz_companions[level.bz_companions.size] = comp;
 
@@ -876,6 +887,10 @@ bz_companions_tick_combat( comp, now_ms )
 	MagicBullet( comp.bz_weapon, muzzle, aim, comp.bz_owner );
 	comp.bz_next_fire_ms = now_ms + bz_companions_get_fire_interval_ms();
 	comp.bz_shots++;
+	comp.bz_last_shot_ms = now_ms;
+	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
+	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
+	comp.bz_fire_restart = true;
 
 	if ( comp.bz_shots == 1 )
 	{
@@ -887,6 +902,113 @@ bz_companions_tick_combat( comp, now_ms )
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
 	return target;
+}
+
+// ---------------------------------------------------------------------------
+// Animation (stock soldier xanims, "bz_companion" animtree in mod.ff, 0 FX)
+// ---------------------------------------------------------------------------
+
+bz_companions_get_fire_pose_ms()
+{
+	return 600;
+}
+
+bz_companions_get_aim_hold_ms()
+{
+	return 2000;
+}
+
+bz_companions_get_anim( state )
+{
+	if ( state == "run" )
+	{
+		return %drone_stand_run;
+	}
+	if ( state == "aim" )
+	{
+		return %stand_aim_straight;
+	}
+	if ( state == "fire" )
+	{
+		return %exposed_shoot_bolt_v1;
+	}
+	return %exposed_aim_5;
+}
+
+bz_companions_get_anim_name( state )
+{
+	if ( state == "run" )
+	{
+		return "drone_stand_run";
+	}
+	if ( state == "aim" )
+	{
+		return "stand_aim_straight";
+	}
+	if ( state == "fire" )
+	{
+		return "exposed_shoot_bolt_v1";
+	}
+	return "exposed_aim_5";
+}
+
+// Blends to the state's anim (0.2s). restart replays a one-shot (each new shot's fire pose).
+bz_companions_set_anim_state( comp, state, restart )
+{
+	if ( IsDefined( comp.bz_anim_state ) && comp.bz_anim_state == state && !restart )
+	{
+		return;
+	}
+	if ( IsDefined( comp.bz_anim_state ) && comp.bz_anim_state != state )
+	{
+		comp ClearAnim( bz_companions_get_anim( comp.bz_anim_state ), 0.2 );
+	}
+	if ( restart )
+	{
+		comp ClearAnim( bz_companions_get_anim( state ), 0 );
+	}
+	comp SetAnim( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+	comp.bz_anim_state = state;
+
+	if ( !IsDefined( level.bz_companion_anim_seen ) )
+	{
+		level.bz_companion_anim_seen = [];
+	}
+	if ( !IsDefined( level.bz_companion_anim_seen[state] ) )
+	{
+		level.bz_companion_anim_seen[state] = true;
+		fields = [];
+		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+		fields[1] = bz_log_kv( "state", state );
+		fields[2] = bz_log_kv( "anim", bz_companions_get_anim_name( state ) );
+		bz_log_emit( "COMPANION_ANIM", bz_log_join( fields ) );
+	}
+}
+
+// Picks the pose for this tick: run while following, else the fire pose just after a shot,
+// else an aim hold while a target was recently engaged, else idle.
+bz_companions_tick_anim( comp, follow_result, now_ms )
+{
+	state = "idle";
+	if ( follow_result == "move" )
+	{
+		state = "run";
+	}
+	else if ( IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until )
+	{
+		state = "fire";
+	}
+	else if ( IsDefined( comp.bz_aim_until ) && now_ms < comp.bz_aim_until )
+	{
+		state = "aim";
+	}
+	restart = state == "fire" && IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
+	if ( state != "run" )
+	{
+		comp.bz_fire_restart = false;
+	}
+	bz_companions_set_anim_state( comp, state, restart );
+	return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -904,8 +1026,10 @@ bz_companions_think()
 	{
 		// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
 		bz_companions_sample_owner( self.bz_owner );
-		bz_companions_tick_follow( self, dt );
-		bz_companions_tick_combat( self, GetTime() );
+		follow_result = bz_companions_tick_follow( self, dt );
+		now_ms = GetTime();
+		bz_companions_tick_combat( self, now_ms );
+		bz_companions_tick_anim( self, follow_result, now_ms );
 		wait( dt );
 	}
 }
@@ -1169,6 +1293,30 @@ bz_companions_run_selftest()
 	bz_companions_selftest_check( st, fired, "companion_fired_magicbullet" );
 	bz_companions_selftest_check( st, scored, "owner_credited_points" );
 	points_gained = Int( p.score ) - score_before;
+
+	// 5b. Visual capture of the most recent shooter holding its bolt-fire pose.
+	shooter = undefined;
+	for ( ci = 0; ci < level.bz_companions.size; ci++ )
+	{
+		c = level.bz_companions[ci];
+		if ( IsDefined( c.bz_last_shot_ms ) && ( !IsDefined( shooter ) || c.bz_last_shot_ms > shooter.bz_last_shot_ms ) )
+		{
+			shooter = c;
+		}
+	}
+	if ( IsDefined( shooter ) )
+	{
+		to_shooter = VectorToAngles( shooter.origin - p.origin );
+		p SetPlayerAngles( ( 10, to_shooter[1], 0 ) );
+		shooter.bz_fire_anim_until = GetTime() + 3000;
+		wait( 0.5 );
+		bz_log_emit( "COMPANION_VISUAL", "phase=firing;map=" + map_name );
+		wait( 1.5 );
+	}
+
+	// 5c. Every pose was driven: idle (spawn), run (walk-follow), fire (combat).
+	anims_ok = IsDefined( level.bz_companion_anim_seen ) && IsDefined( level.bz_companion_anim_seen["idle"] ) && IsDefined( level.bz_companion_anim_seen["run"] ) && IsDefined( level.bz_companion_anim_seen["fire"] );
+	bz_companions_selftest_check( st, anims_ok, "anim_states_idle_run_fire" );
 
 	// 6. Cleanup: releasing the owner leaves zero Companion entities.
 	removed = bz_companions_release_owner( p, "selftest" );
