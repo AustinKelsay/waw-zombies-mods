@@ -613,7 +613,7 @@ bz_companions_sample_owner( owner )
 	last_sample = owner.bz_last_sample;
 	jump = Distance( ( last_sample[0], last_sample[1], 0 ), ( owner.origin[0], owner.origin[1], 0 ) );
 	owner.bz_last_sample = owner.origin;
-	if ( jump > bz_companions_get_teleport_jump() )
+	if ( jump > bz_companions_get_teleport_jump() || bz_companions_consume_portal_hop( owner ) )
 	{
 		bz_companions_reset_crumbs( owner );
 		return;
@@ -623,6 +623,23 @@ bz_companions_sample_owner( owner )
 	{
 		bz_companions_push_crumb( owner, owner.origin );
 	}
+}
+
+// True once per successful Portal Grenade warp of the owner, whatever its distance. The portal
+// sets a 1500ms re-warp lock on a warp (and only a 750ms one for a point-blank throw).
+bz_companions_consume_portal_hop( owner )
+{
+	if ( !IsDefined( owner.bz_portal_warp_lock_until ) )
+	{
+		return false;
+	}
+	lock_until = owner.bz_portal_warp_lock_until;
+	if ( IsDefined( owner.bz_companion_portal_seen ) && owner.bz_companion_portal_seen == lock_until )
+	{
+		return false;
+	}
+	owner.bz_companion_portal_seen = lock_until;
+	return ( lock_until - GetTime() ) > 1000;
 }
 
 // ---------------------------------------------------------------------------
@@ -790,18 +807,11 @@ bz_companions_face( comp, target_pos )
 // Combat
 // ---------------------------------------------------------------------------
 
-// Muzzle once the Companion has turned to face target_pos (so the visibility trace and the shot share one ray).
-bz_companions_get_muzzle( comp, target_pos )
+// Chest-height muzzle shared by the visibility trace and the shot, so the ray never starts
+// past nearby cover (the non-solid model can't block its own MagicBullet).
+bz_companions_get_muzzle( comp )
 {
-	yaw = comp.angles[1];
-	delta = target_pos - comp.origin;
-	if ( ( delta[0] * delta[0] ) + ( delta[1] * delta[1] ) >= 1 )
-	{
-		ang = VectorToAngles( ( delta[0], delta[1], 0 ) );
-		yaw = ang[1];
-	}
-	fwd = AnglesToForward( ( 0, yaw, 0 ) );
-	return comp.origin + ( 0, 0, 52 ) + ( fwd[0] * 16, fwd[1] * 16, 0 );
+	return comp.origin + ( 0, 0, 52 );
 }
 
 bz_companions_get_aim_point( target )
@@ -822,6 +832,7 @@ bz_companions_find_target( comp )
 	}
 	best = undefined;
 	best_dist = bz_companions_get_engage_range();
+	muzzle = bz_companions_get_muzzle( comp );
 	for ( i = 0; i < zombies.size; i++ )
 	{
 		z = zombies[i];
@@ -834,7 +845,7 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		if ( !BulletTracePassed( bz_companions_get_muzzle( comp, z.origin ), bz_companions_get_aim_point( z ), false, comp ) )
+		if ( !BulletTracePassed( muzzle, bz_companions_get_aim_point( z ), false, comp ) )
 		{
 			continue;
 		}
@@ -858,7 +869,7 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 
 	aim = bz_companions_get_aim_point( target );
-	muzzle = bz_companions_get_muzzle( comp, target.origin );
+	muzzle = bz_companions_get_muzzle( comp );
 	bz_companions_face( comp, target.origin );
 	MagicBullet( comp.bz_weapon, muzzle, aim, comp.bz_owner );
 	comp.bz_next_fire_ms = now_ms + bz_companions_get_fire_interval_ms();
@@ -950,6 +961,43 @@ bz_companions_selftest_check( st, ok, label )
 	return false;
 }
 
+// First of 8 yaw directions with a clear knee- and chest-height lane of len units over flat floor.
+bz_companions_selftest_find_walk_dir( p, len )
+{
+	for ( k = 0; k < 8; k++ )
+	{
+		dir = AnglesToForward( ( 0, k * 45, 0 ) );
+		end = p.origin + ( dir[0] * len, dir[1] * len, 0 );
+		if ( !BulletTracePassed( p.origin + ( 0, 0, 16 ), end + ( 0, 0, 16 ), false, p ) )
+		{
+			continue;
+		}
+		if ( !BulletTracePassed( p.origin + ( 0, 0, 56 ), end + ( 0, 0, 56 ), false, p ) )
+		{
+			continue;
+		}
+		flat = true;
+		for ( j = 1; j <= 4 && flat; j++ )
+		{
+			probe = p.origin + ( dir[0] * len * j / 4, dir[1] * len * j / 4, 0 );
+			tr = BulletTrace( probe + ( 0, 0, 24 ), probe - ( 0, 0, 24 ), false, p );
+			if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 1.0 )
+			{
+				flat = false;
+			}
+			else if ( tr["position"][2] > p.origin[2] + 4 || tr["position"][2] < p.origin[2] - 4 )
+			{
+				flat = false;
+			}
+		}
+		if ( flat )
+		{
+			return dir;
+		}
+	}
+	return undefined;
+}
+
 bz_companions_run_selftest()
 {
 	level endon( "end_game" );
@@ -1029,6 +1077,30 @@ bz_companions_run_selftest()
 		bz_log_emit( "COMPANION_VISUAL", "phase=squad_lineup;map=" + map_name );
 		wait( 1.5 );
 	}
+
+	// 3c. Normal follow: walk the owner along a clear, flat lane in grounded 30u steps (below the
+	// teleport jump) and expect the Companion to move along the trail without warping.
+	walk_ok = false;
+	if ( IsDefined( comp ) )
+	{
+		walk_dir = bz_companions_selftest_find_walk_dir( p, 260 );
+		if ( IsDefined( walk_dir ) )
+		{
+			walk_start = p.origin;
+			comp_start = comp.origin;
+			warps_before_walk = comp.bz_warps;
+			for ( wi = 1; wi <= 8; wi++ )
+			{
+				p SetOrigin( walk_start + ( walk_dir[0] * 30 * wi, walk_dir[1] * 30 * wi, 0 ) );
+				wait( 0.2 );
+			}
+			wait( 2.0 );
+			walk_ok = comp.bz_warps == warps_before_walk && Distance( comp.origin, comp_start ) > 40;
+			p SetOrigin( walk_start );
+			wait( 0.5 );
+		}
+	}
+	bz_companions_selftest_check( st, walk_ok, "breadcrumb_walk_follow" );
 
 	// 4. Follow + teleport catch-up: jump the owner to the farthest station and expect a warp.
 	wait( 1.0 );

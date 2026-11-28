@@ -263,6 +263,25 @@ class TestCompanionFollow(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
 
+    def test_successful_portal_warp_of_any_distance_counts_as_teleport(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertFalse(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_consume_portal_hop", player))  # no lock yet
+        # Point-blank throw guard (750ms lock) is not a warp.
+        player.set_field("bz_portal_warp_lock_until", gsc.sim_time_ms + 750)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "hold")
+        # Successful portal warp (1500ms lock) of only 60u.
+        player.set_pos(60.0, 0.0, 0.0)
+        player.set_field("bz_portal_warp_lock_until", gsc.sim_time_ms + 1500)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
+        # Consumed once: the next tick does not warp again.
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        self.assertNotEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1), "warp")
+
     def test_follow_steps_are_ground_snapped(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
@@ -358,7 +377,8 @@ class TestCompanionCombat(unittest.TestCase):
         (shot,) = gsc.magic_bullets
         muzzle = tuple(round(float(shot["start"][i]), 3) for i in range(3))
         self.assertIn(muzzle, traced)
-        self.assertAlmostEqual(muzzle[1], 16.0, places=2)
+        # Chest origin, not a forward offset that could start past nearby cover.
+        self.assertEqual(muzzle, (0.0, 0.0, 52.0))
 
     def test_respects_fire_interval(self) -> None:
         _, gsc, (player,) = _setup()
