@@ -836,6 +836,45 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
+// Self-test diagnostic when no Companion fired: zombie count, nearest zombie to a Companion,
+// and how many were in range with a clear trace.
+bz_companions_selftest_combat_diag( p, waited )
+{
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	alive = 0;
+	nearest = -1;
+	clear = 0;
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) )
+		{
+			continue;
+		}
+		alive++;
+		for ( ci = 0; ci < level.bz_companions.size; ci++ )
+		{
+			c = level.bz_companions[ci];
+			d = Int( Distance( c.origin, z.origin ) );
+			if ( nearest < 0 || d < nearest )
+			{
+				nearest = d;
+			}
+			if ( d <= bz_companions_get_engage_range() && BulletTracePassed( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), false, c ) )
+			{
+				clear++;
+			}
+		}
+	}
+	fields = [];
+	fields[0] = bz_log_kv( "waited", Int( waited ) );
+	fields[1] = bz_log_kv( "zombies", alive );
+	fields[2] = bz_log_kv( "nearest", nearest );
+	fields[3] = bz_log_kv( "clear", clear );
+	fields[4] = bz_log_kv( "player", Int( p.origin[0] ) + " " + Int( p.origin[1] ) + " " + Int( p.origin[2] ) );
+	bz_log_emit( "COMPANION_COMBAT_DIAG", bz_log_join( fields ) );
+}
+
 bz_companions_find_target( comp )
 {
 	zombies = GetAiSpeciesArray( "axis", "all" );
@@ -1290,6 +1329,10 @@ bz_companions_run_selftest()
 			wait( 0.5 );
 			waited = waited + 0.5;
 		}
+	}
+	if ( !fired )
+	{
+		bz_companions_selftest_combat_diag( p, waited );
 	}
 	bz_companions_selftest_check( st, fired, "companion_fired_magicbullet" );
 	bz_companions_selftest_check( st, scored, "owner_credited_points" );
