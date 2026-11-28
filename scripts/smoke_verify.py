@@ -177,10 +177,11 @@ def read_console_logs(appdata: Path) -> tuple[str, Path | None]:
 
 
 class StartupStallWatch:
-    """Spots the transient Wine hang in the engine's boot-time hardware re-detect.
+    """Spots the transient Wine boot hangs before common.ff loads.
 
-    The console log stops growing right after ``dvar set sys_configSum`` and before
-    common.ff loads. Callers restart the game once when ``stalled`` returns True.
+    The console log stops growing either right after the hardware re-detect
+    (``dvar set sys_configSum``) or at ``Waiting for $init to finish.`` with no
+    ``end $init``. Callers restart the game once when ``stalled`` returns True.
     """
 
     def __init__(self, t0: float, quiet_s: float = 12.0) -> None:
@@ -195,7 +196,10 @@ class StartupStallWatch:
             return False
         return (
             self.last_len > 0
-            and "sys_configSum" in log_text
+            and (
+                "sys_configSum" in log_text
+                or ("Waiting for $init to finish." in log_text and "end $init" not in log_text)
+            )
             and "Loading fastfile 'common'" not in log_text
             and now - self.last_growth_at >= self.quiet_s
         )

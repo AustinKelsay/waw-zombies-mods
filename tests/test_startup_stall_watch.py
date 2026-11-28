@@ -16,6 +16,15 @@ class TestStartupStallWatch(unittest.TestCase):
         self.assertFalse(watch.stalled(STALLED, 12.5))
         self.assertTrue(watch.stalled(STALLED, 13.1))
 
+    def test_flags_log_frozen_waiting_for_init(self) -> None:
+        log = "Loading fastfile ui\nWaiting for $init to finish.  There may be assets missing from code_post_gfx.\n"
+        watch = smoke_verify.StartupStallWatch(t0=0.0)
+        watch.stalled(log, 1.0)
+        self.assertTrue(watch.stalled(log, 13.1))
+        done = log + "end $init 588 ms\n"
+        watch.stalled(done, 14.0)
+        self.assertFalse(watch.stalled(done, 40.0))
+
     def test_growing_log_or_loaded_common_is_not_a_stall(self) -> None:
         watch = smoke_verify.StartupStallWatch(t0=0.0)
         watch.stalled(STALLED, 1.0)
