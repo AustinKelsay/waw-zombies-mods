@@ -3938,8 +3938,10 @@ def add_deploy_steam_argument(parser: argparse.ArgumentParser) -> None:
 
 def verifier_deploy_targets(playtest_appdata: Path, steam_appdata: Path, deploy_steam: bool) -> list[Path]:
     """Where a verifier copies dist/: the playtest prefix it launches from, plus Steam only on --deploy-steam."""
-    if not deploy_steam and playtest_appdata.resolve() == steam_appdata.resolve():
-        raise ValueError(f"Playtest AppData {playtest_appdata} resolves to the Steam AppData; pass --deploy-steam to write it.")
+    # Compare the resolved mod folders deploy_mod writes, so an AppData or mods/ symlink can't alias Steam.
+    playtest_mod_dir = (playtest_appdata / "mods" / MOD_NAME).resolve()
+    if not deploy_steam and playtest_mod_dir == (steam_appdata / "mods" / MOD_NAME).resolve():
+        raise ValueError(f"Playtest mod folder {playtest_mod_dir} resolves to the Steam one; pass --deploy-steam to write it.")
     return [steam_appdata, playtest_appdata] if deploy_steam else [playtest_appdata]
 
 

@@ -269,9 +269,17 @@ class TestVerifierDeployTargets(unittest.TestCase):
             steam.mkdir()
             alias = Path(tmp) / "playtest"
             alias.symlink_to(steam)
-            with self.assertRaisesRegex(ValueError, "resolves to the Steam AppData"):
+            with self.assertRaisesRegex(ValueError, "resolves to the Steam one"):
                 build_mod.verifier_deploy_targets(alias, steam, False)
             self.assertEqual(build_mod.verifier_deploy_targets(alias, steam, True), [steam, alias])
+
+            # Distinct AppData folders whose mods/waw_gauntlet is a symlink to Steam's.
+            (steam / "mods" / build_mod.MOD_NAME).mkdir(parents=True)
+            playtest = Path(tmp) / "pt_appdata"
+            (playtest / "mods").mkdir(parents=True)
+            (playtest / "mods" / build_mod.MOD_NAME).symlink_to(steam / "mods" / build_mod.MOD_NAME)
+            with self.assertRaisesRegex(ValueError, "resolves to the Steam one"):
+                build_mod.verifier_deploy_targets(playtest, steam, False)
 
     def test_every_verifier_routes_deploys_through_the_opt_in(self) -> None:
         scripts = Path(__file__).resolve().parents[1] / "scripts"
