@@ -1265,6 +1265,7 @@ bz_companions_run_selftest()
 	// 3c. Normal follow: walk the owner along a clear, flat lane in grounded 30u steps (below the
 	// teleport jump) and expect the Companion to move along the trail without warping.
 	walk_ok = false;
+	walk_dir = undefined;
 	if ( IsDefined( comp ) )
 	{
 		walk_dir = bz_companions_selftest_find_walk_dir( p, 260 );
