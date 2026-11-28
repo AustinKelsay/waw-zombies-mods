@@ -418,6 +418,8 @@ class BzGscRuntime(GscRuntime):
             end = args[1] if len(args) > 1 else GscArray([0.0, 0.0, 0.0])
             fn = getattr(self, "trace_passed_fn", None)
             return True, bool(fn(start, end)) if fn is not None else True
+        if name_lower == "getweaponmodel":
+            return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
         if name_lower == "magicbullet":
             self.__dict__.setdefault("magic_bullets", []).append(
                 {
@@ -614,7 +616,11 @@ class BzGscRuntime(GscRuntime):
                     (_waw_to_str(args[0]) if args else "", _waw_to_str(args[1]) if len(args) > 1 else "")
                 )
             return UNDEFINED
-        if method in ("enableinvulnerability", "disableinvulnerability"):
+        if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
+            return UNDEFINED
+        if method in ("setanim", "setanimknob", "setanimknobrestart"):
+            if isinstance(receiver, FakeEntity):
+                receiver.__dict__.setdefault("anim_log", []).append(_waw_to_str(args[0]) if args else "")
             return UNDEFINED
         if method == "setmodel":
             if isinstance(receiver, FakeEntity):

@@ -3924,6 +3924,27 @@ def _deploy_mod_lock(mod_dir: Path):
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def add_deploy_steam_argument(parser: argparse.ArgumentParser) -> None:
+    """Register the verifiers' opt-in for writing the Steam CoDWaW AppData."""
+    parser.add_argument(
+        "--deploy-steam",
+        action="store_true",
+        help=(
+            "Also copy the build into --steam-appdata (the Steam prefix used for real playtests). "
+            "Off by default: verifiers launch from the isolated playtest prefix."
+        ),
+    )
+
+
+def verifier_deploy_targets(playtest_appdata: Path, steam_appdata: Path, deploy_steam: bool) -> list[Path]:
+    """Where a verifier copies dist/: the playtest prefix it launches from, plus Steam only on --deploy-steam."""
+    # Compare the resolved mod folders deploy_mod writes, so an AppData or mods/ symlink can't alias Steam.
+    playtest_mod_dir = (playtest_appdata / "mods" / MOD_NAME).resolve()
+    if not deploy_steam and playtest_mod_dir == (steam_appdata / "mods" / MOD_NAME).resolve():
+        raise ValueError(f"Playtest mod folder {playtest_mod_dir} resolves to the Steam one; pass --deploy-steam to write it.")
+    return [steam_appdata, playtest_appdata] if deploy_steam else [playtest_appdata]
+
+
 def deploy_mod(dist_dir: Path, appdata: Path) -> list[Path]:
     """Atomically deploy mod.ff and waw_gauntlet.iwd to <appdata>/mods/waw_gauntlet/.
 

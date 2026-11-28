@@ -10,8 +10,9 @@
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
-//   - Deferred to later Phase 3 tickets: stock soldier animations (#114), weapon tiers and
-//     squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
+//   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
+//     idle when stationary, run while following, ADS pose plus torso shot when shooting.
+//   - Deferred to later Phase 3 tickets: weapon tiers and squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
 //     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -19,6 +20,8 @@
 //   - Zero endon() inside synchronous hooks or tick helpers; waits live in child threads.
 //   - Zero LoadFX() calls and zero custom models.
 //   - Cross-file references kept minimal (forwarding helpers at the bottom of the file).
+
+#using_animtree( "bz_companion" );
 
 // ---------------------------------------------------------------------------
 // Idempotent Hook Registration (Gate: "companions")
@@ -405,6 +408,8 @@ bz_companions_spawn( owner )
 	}
 	comp.angles = ( 0, yaw, 0 );
 	comp SetModel( ch.body );
+	comp UseAnimTree( #animtree );
+	comp SetAnim( %bz_companion_legs, 1.0, 0, 1.0 );
 	for ( i = 0; i < ch.attach.size; i++ )
 	{
 		if ( i == 0 && ch.attach.size > 0 && IsSubStr( ch.attach[0], "head" ) )
@@ -415,6 +420,12 @@ bz_companions_spawn( owner )
 		{
 			comp Attach( ch.attach[i] );
 		}
+	}
+	// The base weapon's stock world model in the right hand, so aim and fire poses hold a rifle.
+	weapon_model = GetWeaponModel( bz_companions_get_base_weapon() );
+	if ( IsDefined( weapon_model ) && weapon_model != "" )
+	{
+		comp Attach( weapon_model, "tag_weapon_right" );
 	}
 	// Order matters: contents must be cleared after SetModel() and every Attach().
 	comp SetContents( 0 );
@@ -432,6 +443,7 @@ bz_companions_spawn( owner )
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
+	bz_companions_set_anim_state( comp, "idle", false, false );
 
 	level.bz_companions[level.bz_companions.size] = comp;
 
@@ -825,6 +837,63 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
+// Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
+bz_companions_selftest_stage_zombie( pos, look_at )
+{
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( IsDefined( z ) && IsAlive( z ) )
+		{
+			ang = VectorToAngles( look_at - pos );
+			z ForceTeleport( pos, ( 0, ang[1], 0 ) );
+			bz_log_emit( "COMPANION_SELFTEST_STAGE", "x=" + Int( pos[0] ) + ";y=" + Int( pos[1] ) + ";z=" + Int( pos[2] ) );
+			return true;
+		}
+	}
+	return false;
+}
+
+// Self-test diagnostic when no Companion fired: zombie count, nearest zombie to a Companion,
+// and how many were in range with a clear trace.
+bz_companions_selftest_combat_diag( p, waited )
+{
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	alive = 0;
+	nearest = -1;
+	clear = 0;
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) )
+		{
+			continue;
+		}
+		alive++;
+		for ( ci = 0; ci < level.bz_companions.size; ci++ )
+		{
+			c = level.bz_companions[ci];
+			d = Int( Distance( c.origin, z.origin ) );
+			if ( nearest < 0 || d < nearest )
+			{
+				nearest = d;
+			}
+			if ( d <= bz_companions_get_engage_range() && BulletTracePassed( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), false, c ) )
+			{
+				clear++;
+			}
+		}
+	}
+	fields = [];
+	fields[0] = bz_log_kv( "waited", Int( waited ) );
+	fields[1] = bz_log_kv( "zombies", alive );
+	fields[2] = bz_log_kv( "nearest", nearest );
+	fields[3] = bz_log_kv( "clear", clear );
+	fields[4] = bz_log_kv( "player", Int( p.origin[0] ) + " " + Int( p.origin[1] ) + " " + Int( p.origin[2] ) );
+	bz_log_emit( "COMPANION_COMBAT_DIAG", bz_log_join( fields ) );
+}
+
 bz_companions_find_target( comp )
 {
 	zombies = GetAiSpeciesArray( "axis", "all" );
@@ -876,6 +945,10 @@ bz_companions_tick_combat( comp, now_ms )
 	MagicBullet( comp.bz_weapon, muzzle, aim, comp.bz_owner );
 	comp.bz_next_fire_ms = now_ms + bz_companions_get_fire_interval_ms();
 	comp.bz_shots++;
+	comp.bz_last_shot_ms = now_ms;
+	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
+	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
+	comp.bz_fire_restart = true;
 
 	if ( comp.bz_shots == 1 )
 	{
@@ -887,6 +960,124 @@ bz_companions_tick_combat( comp, now_ms )
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
 	return target;
+}
+
+// ---------------------------------------------------------------------------
+// Animation (stock soldier xanims, "bz_companion" animtree in mod.ff, 0 FX)
+// ---------------------------------------------------------------------------
+
+bz_companions_get_fire_pose_ms()
+{
+	return 600;
+}
+
+bz_companions_get_aim_hold_ms()
+{
+	return 2000;
+}
+
+bz_companions_get_anim( state )
+{
+	if ( state == "run" )
+	{
+		return %pb_combatrun_forward_loop_rifles;
+	}
+	if ( state == "aim" || state == "fire" )
+	{
+		return %pb_stand_ads;
+	}
+	return %pb_stand_alert;
+}
+
+// Legs-branch pose name (aim and fire share the ADS legs; fire adds the torso shot).
+bz_companions_get_legs_name( state )
+{
+	if ( state == "run" )
+	{
+		return "pb_combatrun_forward_loop_rifles";
+	}
+	if ( state == "aim" || state == "fire" )
+	{
+		return "pb_stand_ads";
+	}
+	return "pb_stand_alert";
+}
+
+bz_companions_get_anim_name( state )
+{
+	if ( state == "fire" )
+	{
+		return bz_companions_get_legs_name( state ) + "+pt_stand_shoot_ads";
+	}
+	return bz_companions_get_legs_name( state );
+}
+
+// Companion bodies are player-character models, so they take the stock player-body
+// (multiplayer.atr) split: a full-body pb_ pose on the legs branch (SetAnimKnob fades its
+// siblings, 0.2s) plus the pt_ torso shot layered per bone for 600ms after each shot (over the
+// run loop too), knob-restarted for each new shot. AI generic_human xanims bend the player skeleton, so they are not used.
+bz_companions_set_anim_state( comp, state, shot, torso_on )
+{
+	prev = comp.bz_anim_state;
+	torso_was_on = IsDefined( comp.bz_torso_on ) && comp.bz_torso_on;
+	if ( IsDefined( prev ) && prev == state && !shot && torso_on == torso_was_on )
+	{
+		return;
+	}
+	if ( !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
+	{
+		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+	}
+	if ( shot || ( torso_on && !torso_was_on ) )
+	{
+		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
+		comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
+	}
+	else if ( !torso_on && torso_was_on )
+	{
+		comp ClearAnim( %bz_companion_torso, 0.2 );
+	}
+	comp.bz_torso_on = torso_on || shot;
+	comp.bz_anim_state = state;
+
+	if ( !IsDefined( level.bz_companion_anim_seen ) )
+	{
+		level.bz_companion_anim_seen = [];
+	}
+	if ( !IsDefined( level.bz_companion_anim_seen[state] ) )
+	{
+		level.bz_companion_anim_seen[state] = true;
+		fields = [];
+		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+		fields[1] = bz_log_kv( "state", state );
+		fields[2] = bz_log_kv( "anim", bz_companions_get_anim_name( state ) );
+		bz_log_emit( "COMPANION_ANIM", bz_log_join( fields ) );
+	}
+}
+
+// Picks the pose for this tick: run while following, else the fire pose just after a shot,
+// else an aim hold while a target was recently engaged, else idle.
+bz_companions_tick_anim( comp, follow_result, now_ms )
+{
+	state = "idle";
+	if ( follow_result == "move" )
+	{
+		state = "run";
+	}
+	else if ( IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until )
+	{
+		state = "fire";
+	}
+	else if ( IsDefined( comp.bz_aim_until ) && now_ms < comp.bz_aim_until )
+	{
+		state = "aim";
+	}
+	// The torso shot layers over whatever the legs play (run included), as stock players shoot on the move.
+	shot = IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
+	comp.bz_fire_restart = false;
+	torso_on = IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until;
+	bz_companions_set_anim_state( comp, state, shot, torso_on );
+	return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -904,8 +1095,10 @@ bz_companions_think()
 	{
 		// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
 		bz_companions_sample_owner( self.bz_owner );
-		bz_companions_tick_follow( self, dt );
-		bz_companions_tick_combat( self, GetTime() );
+		follow_result = bz_companions_tick_follow( self, dt );
+		now_ms = GetTime();
+		bz_companions_tick_combat( self, now_ms );
+		bz_companions_tick_anim( self, follow_result, now_ms );
 		wait( dt );
 	}
 }
@@ -1083,6 +1276,7 @@ bz_companions_run_selftest()
 	// 3c. Normal follow: walk the owner along a clear, flat lane in grounded 30u steps (below the
 	// teleport jump) and expect the Companion to move along the trail without warping.
 	walk_ok = false;
+	walk_dir = undefined;
 	if ( IsDefined( comp ) )
 	{
 		walk_dir = bz_companions_selftest_find_walk_dir( p, 260 );
@@ -1151,6 +1345,7 @@ bz_companions_run_selftest()
 	fired = false;
 	scored = false;
 	waited = 0.0;
+	staged = false;
 	while ( waited < 45.0 && !( fired && scored ) )
 	{
 		total_shots = 0;
@@ -1160,15 +1355,55 @@ bz_companions_run_selftest()
 		}
 		fired = total_shots > shots_before;
 		scored = Int( p.score ) > score_before;
+		if ( !fired && !staged && waited >= 15.0 && IsDefined( walk_dir ) )
+		{
+			// Round-1 pathing can keep every zombie behind walls (Nacht): stage one live zombie
+			// on the walk-checked open lane so the Companions' own targeting takes over.
+			staged = bz_companions_selftest_stage_zombie( start_org + ( walk_dir[0] * 200, walk_dir[1] * 200, 0 ), start_org );
+		}
 		if ( !( fired && scored ) )
 		{
 			wait( 0.5 );
 			waited = waited + 0.5;
 		}
 	}
+	if ( !fired )
+	{
+		bz_companions_selftest_combat_diag( p, waited );
+	}
 	bz_companions_selftest_check( st, fired, "companion_fired_magicbullet" );
 	bz_companions_selftest_check( st, scored, "owner_credited_points" );
 	points_gained = Int( p.score ) - score_before;
+
+	// 5b. Visual capture of the most recent shooter holding its stand-fire pose.
+	shooter = undefined;
+	for ( ci = 0; ci < level.bz_companions.size; ci++ )
+	{
+		c = level.bz_companions[ci];
+		if ( IsDefined( c.bz_last_shot_ms ) && ( !IsDefined( shooter ) || c.bz_last_shot_ms > shooter.bz_last_shot_ms ) )
+		{
+			shooter = c;
+		}
+	}
+	if ( IsDefined( shooter ) )
+	{
+		to_shooter = VectorToAngles( shooter.origin - p.origin );
+		p SetPlayerAngles( ( 10, to_shooter[1], 0 ) );
+		shooter.bz_fire_anim_until = GetTime() + 3000;
+		wait( 0.5 );
+		bz_log_emit( "COMPANION_VISUAL", "phase=firing;map=" + map_name );
+		wait( 1.5 );
+		// Then its post-shot aim hold.
+		shooter.bz_fire_anim_until = 0;
+		shooter.bz_aim_until = GetTime() + 3000;
+		wait( 0.5 );
+		bz_log_emit( "COMPANION_VISUAL", "phase=aiming;map=" + map_name );
+		wait( 0.5 );
+	}
+
+	// 5c. Every pose was driven: idle (spawn), run (walk-follow), fire (combat).
+	anims_ok = IsDefined( level.bz_companion_anim_seen ) && IsDefined( level.bz_companion_anim_seen["idle"] ) && IsDefined( level.bz_companion_anim_seen["run"] ) && IsDefined( level.bz_companion_anim_seen["fire"] );
+	bz_companions_selftest_check( st, anims_ok, "anim_states_idle_run_fire" );
 
 	// 6. Cleanup: releasing the owner leaves zero Companion entities.
 	removed = bz_companions_release_owner( p, "selftest" );
@@ -1187,6 +1422,7 @@ bz_companions_run_selftest()
 		fields[4] = bz_log_kv( "follow_dist", follow_dist );
 		fields[5] = bz_log_kv( "points", points_gained );
 		fields[6] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
+		fields[7] = bz_log_kv( "staged", bz_bool_int( staged ) );
 		bz_log_emit( "BZ_P3_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else

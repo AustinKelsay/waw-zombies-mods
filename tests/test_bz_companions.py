@@ -179,12 +179,87 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertEqual(len(comps), 3)
                 for comp, (body, parts) in zip(comps, models):
                     self.assertEqual(comp.get_field("model"), body)
-                    self.assertEqual([a[0] for a in comp.__dict__.get("attachments", [])], parts)
+                    # Character parts, then the base weapon's world model in the right hand (#114).
+                    attachments = comp.__dict__.get("attachments", [])
+                    self.assertEqual([a[0] for a in attachments], parts + ["weapon_kar98k"])
+                    self.assertEqual(attachments[-1][1], "tag_weapon_right")
                     if parts:
                         last_attach = max(i for i, m in enumerate(comp.method_log) if m == "attach")
                         self.assertLess(last_attach, comp.method_log.index("setcontents"))
                     self.assertEqual(comp.contents, 0)
                     self.assertTrue(comp.not_solid)
+
+
+class TestCompanionAnimation(unittest.TestCase):
+    """#114: stock soldier xanims on the script_model through the mod.ff bz_companion animtree."""
+
+    def _comp(self):
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        return gsc, player, comp
+
+    def _tick(self, gsc, comp, follow_result, now_ms):
+        return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_anim", comp, follow_result, now_ms)
+
+    def test_spawns_with_animtree_and_idle_pose(self) -> None:
+        gsc, _player, comp = self._comp()
+        self.assertIn("useanimtree", comp.method_log)
+        self.assertLess(comp.method_log.index("setmodel"), comp.method_log.index("useanimtree"))
+        self.assertEqual(comp.anim_log, ["%bz_companion_legs", "%pb_stand_alert"])
+        self.assertEqual(comp.get_field("bz_anim_state"), "idle")
+        self.assertTrue(any("COMPANION_ANIM" in ev and "state=idle" in ev for ev in gsc.emitted_events))
+
+    def test_state_transitions_idle_run_fire_aim_idle(self) -> None:
+        gsc, _player, comp = self._comp()
+        self.assertEqual(self._tick(gsc, comp, "move", 1000), "run")
+        self.assertEqual(self._tick(gsc, comp, "move", 1100), "run")  # no re-blend while unchanged
+        comp.set_field("bz_fire_anim_until", 1800)
+        comp.set_field("bz_aim_until", 3200)
+        comp.set_field("bz_fire_restart", True)
+        self.assertEqual(self._tick(gsc, comp, "hold", 1200), "fire")
+        self.assertEqual(self._tick(gsc, comp, "hold", 1900), "aim")
+        self.assertEqual(self._tick(gsc, comp, "warp", 3300), "idle")
+        self.assertEqual(
+            comp.anim_log,
+            [
+                "%bz_companion_legs",
+                "%pb_stand_alert",
+                "%pb_combatrun_forward_loop_rifles",
+                "%pb_stand_ads",
+                "%bz_companion_torso",
+                "%pt_stand_shoot_ads",
+                "%pb_stand_alert",
+            ],
+        )
+
+    def test_each_shot_replays_the_fire_pose_and_running_wins_over_firing(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0.0, 0.0, 0.0)
+        gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1000)
+        self.assertEqual(self._tick(gsc, comp, "hold", 1000), "fire")
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1900)
+        self.assertEqual(self._tick(gsc, comp, "hold", 1900), "fire")
+        self.assertEqual(comp.anim_log.count("%pt_stand_shoot_ads"), 2)  # second shot restarts the torso shot
+        self.assertEqual(comp.method_log.count("setanimknobrestart"), 2)  # knob restart, not a blend
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 2800)
+        self.assertEqual(self._tick(gsc, comp, "move", 2800), "run")
+        # A shot taken while following layers the torso shot over the run loop.
+        self.assertEqual(comp.anim_log[-3:], ["%pb_combatrun_forward_loop_rifles", "%bz_companion_torso", "%pt_stand_shoot_ads"])
+        self.assertEqual(comp.method_log.count("setanimknobrestart"), 3)
+
+    def test_faces_movement_direction_then_target(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0.0, 0.0, 0.0)
+        for x in (40.0, 80.0, 120.0, 160.0, 200.0):
+            player.set_pos(x, 0.0, 0.0)
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1)
+        self.assertAlmostEqual(float(comp.get_field("angles")[1]) % 360.0, 0.0, delta=1.0)  # walking +x
+        gsc.ai_enemies.append(_zombie("Side", float(comp.get_pos()[0]), 300.0))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 9000)
+        self.assertAlmostEqual(float(comp.get_field("angles")[1]) % 360.0, 90.0, delta=1.0)  # turned to target
 
 
 class TestCompanionSquadCap(unittest.TestCase):
@@ -445,6 +520,28 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         self.assertNotIn("foreach", code)
         self.assertNotIn("LoadFX", code)
         self.assertNotIn("PrecacheModel", code)
+
+    def test_animtree_and_xanims_are_packaged_in_mod_ff(self) -> None:
+        import re
+
+        code = BZ_COMPANIONS_PATH.read_text(encoding="ascii")
+        self.assertIn('#using_animtree( "bz_companion" );', code)
+        used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
+        nodes = {"bz_companion_legs", "bz_companion_torso"}
+        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads"}
+        self.assertEqual(used, nodes | xanims)
+        # Player-body (pb_/pt_) xanims only: AI generic_human anims bend the player-character skeleton.
+        self.assertTrue(all(name.startswith(("pb_", "pt_")) for name in xanims))
+
+        atr = (MOD_ROOT / "animtrees" / "bz_companion.atr").read_text(encoding="ascii")
+        listed = {ln.split("//", 1)[0].strip() for ln in atr.splitlines()} - {"", "{", "}"}
+        self.assertEqual(listed, used)
+
+        csv_lines = [ln.strip() for ln in (MOD_ROOT / "mod.csv").read_text(encoding="latin1").splitlines()]
+        self.assertIn("rawfile,animtrees/bz_companion.atr", csv_lines)
+        self.assertEqual({ln.split(",", 1)[1] for ln in csv_lines if ln.startswith("xanim,")}, xanims)
+        # xanims cost no FX slots: the manifest still declares zero fx entries.
+        self.assertFalse(any(ln.startswith("fx,") for ln in csv_lines))
 
 
 if __name__ == "__main__":

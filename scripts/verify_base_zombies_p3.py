@@ -44,7 +44,12 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
     "COMPANION_WARP",
     "COMPANION_FIRE",
     "COMPANION_REMOVE",
+    "COMPANION_ANIM",
 )
+
+# Stock soldier xanims the Companion animtree packages into mod.ff (#114).
+COMPANION_XANIMS: tuple[str, ...] = ("pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads")
+REQUIRED_ANIM_STATES: tuple[str, ...] = ("idle", "run", "fire")
 
 
 def analyze_bz_p3_log(
@@ -55,10 +60,20 @@ def analyze_bz_p3_log(
     events = vb1.parse_bz_events(log_text)
     errors: list[str] = []
     vb1._check_fatal_patterns(log_text, errors)
-    missing_char = re.compile(r'Could not load xmodel\s+"(char_[^"]*)"', re.IGNORECASE)
+    missing_char = re.compile(r'Could not load xmodel\s+"((?:char|weapon)_[^"]*)"', re.IGNORECASE)
     for line in log_text.splitlines():
         if missing_char.search(line):
             errors.append(f"Missing Companion character xmodel: {line.strip()}")
+            break
+    anim_error = re.compile(
+        r"(?:error|could not|couldn't|cannot|unknown|missing).*(?:bz_companion|"
+        + "|".join(COMPANION_XANIMS)
+        + r")",
+        re.IGNORECASE,
+    )
+    for line in log_text.splitlines():
+        if anim_error.search(line):
+            errors.append(f"Companion animtree/xanim load error: {line.strip()}")
             break
 
     if not re.search(r"Loading fastfile '?mod'?", log_text, re.IGNORECASE):
@@ -74,6 +89,10 @@ def analyze_bz_p3_log(
     for req_type in REQUIRED_P3_EVENT_TYPES:
         if req_type not in event_types:
             errors.append(f"Missing required Phase 3 telemetry event: BZ_EVENT|{req_type}|...")
+    anim_states = {e.fields.get("state") for e in events if e.event_type == "COMPANION_ANIM"}
+    for state in REQUIRED_ANIM_STATES:
+        if state not in anim_states:
+            errors.append(f"Missing COMPANION_ANIM state={state!r} (Companion animation never entered it)")
 
     if not any(
         e.event_type == "STATION_PURCHASE"
@@ -102,8 +121,8 @@ def analyze_bz_p3_log(
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 10:
-            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 10 ({pev.raw})")
+        if not checks_raw.isdigit() or int(checks_raw) < 11:
+            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 11 ({pev.raw})")
         points_raw = pev.fields.get("points", "0")
         if not points_raw.lstrip("-").isdigit() or int(points_raw) <= 0:
             errors.append(f"BZ_P3_SELFTEST_PASS points={points_raw!r}, expected owner-credited points > 0 ({pev.raw})")
@@ -161,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dev-root", type=Path, default=build_mod.DEFAULT_DEV_ROOT)
     parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
     parser.add_argument("--steam-appdata", type=Path, default=build_mod.DEFAULT_STEAM_APPDATA)
+    build_mod.add_deploy_steam_argument(parser)
     parser.add_argument("--playtest-prefix", type=Path, default=smoke_verify.DEFAULT_PLAYTEST_PREFIX)
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     parser.add_argument("--capture-dir", type=Path, default=None, help="Save COMPANION_VISUAL screenshots here")
@@ -179,9 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Xvfb and xfwm4 must be installed for in-engine verification.", file=sys.stderr)
         return 1
 
-    deploy_targets = [playtest_appdata]
-    if args.steam_appdata.is_dir():
-        deploy_targets.insert(0, args.steam_appdata)
+    deploy_targets = build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
 
     if not args.skip_build:
         print("=== Building and deploying waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")

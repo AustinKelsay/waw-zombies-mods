@@ -548,6 +548,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dev-root", type=Path, default=build_mod.DEFAULT_DEV_ROOT)
     parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
     parser.add_argument("--steam-appdata", type=Path, default=build_mod.DEFAULT_STEAM_APPDATA)
+    build_mod.add_deploy_steam_argument(parser)
     parser.add_argument("--playtest-prefix", type=Path, default=smoke_verify.DEFAULT_PLAYTEST_PREFIX)
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     args = parser.parse_args(argv)
@@ -576,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: Proton launcher not found: {args.proton}", file=sys.stderr)
         return 1
 
-    deploy_targets = [args.steam_appdata, playtest_appdata]
+    deploy_targets = build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
     if not args.skip_build:
         print("=== Building and deploying waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
         artifacts, installed = build_mod.build_and_optionally_deploy(

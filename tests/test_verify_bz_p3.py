@@ -20,10 +20,13 @@ Loading fastfile 'mod'
       dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0
       dvar set bz_event BZ_EVENT|COMPANION_SPAWN|player=WaveTest;id=1;character=Nikolai;model=char_rus_guard_chernova_zomb;attach=0;squad=2;weapon=kar98k
       dvar set bz_event BZ_EVENT|STATION_PURCHASE|player=WaveTest;menu=bz_station_arsenal;category=companion;item=hire;status=ok;cost=2000;score=48000
+      dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=idle;anim=pb_stand_alert
       dvar set bz_event BZ_EVENT|COMPANION_WARP|id=1;reason=teleport;dist=62
+      dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=run;anim=pb_combatrun_forward_loop_rifles
+      dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=fire;anim=pb_stand_ads+pt_stand_shoot_ads
       dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=kar98k;dist=410
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
-      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=10;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
+      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=11;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
 """
 
 
@@ -52,9 +55,17 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
                 self.assertTrue(any(needle in e for e in errors), errors)
 
     def test_rejects_stale_nine_check_selftest(self) -> None:
-        log = VALID_P3_FACTORY_LOG.replace("checks=10;", "checks=9;")
+        log = VALID_P3_FACTORY_LOG.replace("checks=11;", "checks=10;")
         _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")
-        self.assertTrue(any("checks='9'" in e for e in errors), errors)
+        self.assertTrue(any("checks='10'" in e for e in errors), errors)
+
+    def test_requires_idle_run_fire_animation_and_rejects_xanim_errors(self) -> None:
+        no_fire = VALID_P3_FACTORY_LOG.replace("state=fire;anim=pb_stand_ads+pt_stand_shoot_ads", "state=aim;anim=pb_stand_ads")
+        _, errors = vb3.analyze_bz_p3_log(no_fire, "nazi_zombie_factory")
+        self.assertTrue(any("state='fire'" in e for e in errors), errors)
+        bad = VALID_P3_FACTORY_LOG + 'Error: Could not load xanim "pb_combatrun_forward_loop_rifles".\n'
+        _, errors = vb3.analyze_bz_p3_log(bad, "nazi_zombie_factory")
+        self.assertTrue(any("xanim load error" in e for e in errors), errors)
 
     def test_rejects_missing_companion_character_xmodel(self) -> None:
         log = VALID_P3_FACTORY_LOG + 'Error: Could not load xmodel "char_ger_ansel_head_zomb".\n'
@@ -65,7 +76,7 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
 
     def test_rejects_selftest_fail_fatal_errors_and_missing_pass(self) -> None:
         failed = VALID_P3_FACTORY_LOG.replace(
-            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=10;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1",
+            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=11;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1",
             "BZ_P3_SELFTEST_FAIL|map=nazi_zombie_factory;passed=7;failed=1;reasons=teleport_catch_up",
         )
         _, errors = vb3.analyze_bz_p3_log(failed)

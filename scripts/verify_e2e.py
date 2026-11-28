@@ -88,6 +88,7 @@ class StageResult:
 class GateConfig:
     offline_only: bool = False
     skip_build: bool = False
+    deploy_steam: bool = False
     only: tuple[str, ...] = ()
     continue_on_error: bool = False
     allow_missing_scripts: bool = False
@@ -127,6 +128,7 @@ class GateReport:
             "options": {
                 "offline_only": self.config.offline_only,
                 "skip_build": self.config.skip_build,
+                "deploy_steam": self.config.deploy_steam,
                 "only": list(self.config.only),
                 "include_visual_tour": self.config.include_visual_tour,
                 "visual_out_dir": str(self.config.visual_out_dir),
@@ -152,11 +154,14 @@ GATE_STAGES: tuple[StageSpec, ...] = (
     ),
     StageSpec(
         stage_id="build-deploy",
-        name="Build & deploy mod.ff + .iwd",
+        name="Build mod.ff + .iwd",
         category="build",
-        args=("scripts/build_mod.py", "--deploy"),
+        args=("scripts/build_mod.py",),
         script_relpath="scripts/build_mod.py",
-        description="Compile waw_gauntlet mod.ff + waw_gauntlet.iwd via linker_pc.exe and deploy.",
+        description=(
+            "Compile waw_gauntlet mod.ff + waw_gauntlet.iwd via linker_pc.exe; engine stages copy them "
+            "into the playtest prefix. --deploy-steam also deploys to the Steam prefix."
+        ),
     ),
     StageSpec(
         stage_id="classic-gauntlet-smoke",
@@ -365,6 +370,8 @@ def _tail_output(output: str) -> str:
 
 
 def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
+    if stage.stage_id == "build-deploy" and config.deploy_steam:
+        return replace(stage, args=(*stage.args, "--deploy"))
     if stage.stage_id == "bz-visual-tour":
         return replace(stage, args=(*stage.args, "--capture-visuals", str(config.visual_out_dir)))
     return stage
@@ -396,6 +403,9 @@ def plan_stages(
 
     if config.skip_build:
         planned = [s for s in planned if s.category != "build"]
+
+    if config.deploy_steam and not any(s.stage_id == "build-deploy" for s in planned):
+        raise ValueError("--deploy-steam needs the build-deploy stage (drop --skip-build / --offline-only, or add it to --only).")
 
     if not planned:
         raise ValueError(
@@ -714,6 +724,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip build-deploy and assume dist/waw_gauntlet/ artifacts are already built.",
     )
     parser.add_argument(
+        "--deploy-steam",
+        action="store_true",
+        help="Also deploy the build to the Steam CoDWaW AppData used for real playtests (off by default).",
+    )
+    parser.add_argument(
         "--only",
         nargs="+",
         metavar="STAGE",
@@ -777,6 +792,7 @@ def main(
     config = GateConfig(
         offline_only=args.offline_only,
         skip_build=args.skip_build,
+        deploy_steam=args.deploy_steam,
         only=tuple(args.only),
         continue_on_error=args.continue_on_error,
         allow_missing_scripts=args.allow_missing_scripts,
