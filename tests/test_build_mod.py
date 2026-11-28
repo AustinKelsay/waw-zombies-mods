@@ -242,3 +242,29 @@ class TestCycle1LogAnalyzer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVerifierDeployTargets(unittest.TestCase):
+    """Verifiers launch from the playtest prefix and never overwrite the Steam playtest copy unasked."""
+
+    VERIFIERS = (
+        "smoke_verify", "verify_base_zombies_p1", "verify_base_zombies_p2", "verify_base_zombies_p3",
+        "verify_coop", "verify_cycle1", "verify_cycle2", "verify_hud_menus", "verify_perks", "verify_wipe",
+    )
+
+    def test_targets_are_playtest_only_unless_deploy_steam(self) -> None:
+        import build_mod
+
+        playtest, steam = Path("/pt"), Path("/steam")
+        self.assertEqual(build_mod.verifier_deploy_targets(playtest, steam, False), [playtest])
+        self.assertEqual(build_mod.verifier_deploy_targets(playtest, steam, True), [steam, playtest])
+
+    def test_every_verifier_routes_deploys_through_the_opt_in(self) -> None:
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        for name in self.VERIFIERS:
+            with self.subTest(verifier=name):
+                code = (scripts / f"{name}.py").read_text(encoding="utf-8")
+                self.assertIn("build_mod.add_deploy_steam_argument(parser)", code)
+                self.assertIn("build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)", code)
+                self.assertNotIn("insert(0, args.steam_appdata)", code)
+                self.assertNotIn("[args.steam_appdata, playtest_appdata]", code)

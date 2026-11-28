@@ -77,7 +77,7 @@ class TestStagePlanning(unittest.TestCase):
         )
         self.assertEqual(
             cmds["build-deploy"],
-            ["python3", "scripts/build_mod.py", "--deploy"],
+            ["python3", "scripts/build_mod.py"],  # builds only; Steam deploy is opt-in
         )
         self.assertEqual(
             cmds["classic-gauntlet-smoke"],
@@ -124,6 +124,18 @@ class TestStagePlanning(unittest.TestCase):
     def test_offline_only_selects_only_offline_tests(self) -> None:
         planned = verify_e2e.plan_stages(verify_e2e.GateConfig(offline_only=True))
         self.assertEqual([s.stage_id for s in planned], ["offline-tests"])
+
+    def test_deploy_steam_is_the_only_way_the_gate_writes_the_steam_prefix(self) -> None:
+        def build_cmd(config):
+            planned = {s.stage_id: s for s in verify_e2e.plan_stages(config)}
+            return planned["build-deploy"].build_command("python3")
+
+        self.assertNotIn("--deploy", build_cmd(verify_e2e.GateConfig()))
+        self.assertEqual(
+            build_cmd(verify_e2e.GateConfig(deploy_steam=True)),
+            ["python3", "scripts/build_mod.py", "--deploy"],
+        )
+        self.assertTrue(verify_e2e.build_parser().parse_args(["--deploy-steam"]).deploy_steam)
 
     def test_skip_build_omits_build_deploy_and_keeps_others(self) -> None:
         planned = verify_e2e.plan_stages(verify_e2e.GateConfig(skip_build=True))

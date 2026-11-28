@@ -195,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dev-root", type=Path, default=build_mod.DEFAULT_DEV_ROOT)
     parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
     parser.add_argument("--steam-appdata", type=Path, default=build_mod.DEFAULT_STEAM_APPDATA)
+    build_mod.add_deploy_steam_argument(parser)
     parser.add_argument(
         "--playtest-prefix", type=Path, default=smoke_verify.DEFAULT_PLAYTEST_PREFIX
     )
@@ -221,9 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    deploy_targets = [playtest_appdata]
-    if args.steam_appdata.is_dir():
-        deploy_targets.insert(0, args.steam_appdata)
+    deploy_targets = build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
 
     if not args.skip_build:
         print("=== Building and deploying waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")

@@ -8,7 +8,7 @@ This runbook documents how operators and agents run the automated verification q
 
 ### Full hands-off quality gate (`plebdev-ultra`)
 
-Runs offline contract tests, compiles and deploys `mod.ff` + `waw_gauntlet.iwd`, and executes every in-engine Steam/Proton scenario sequentially:
+Runs offline contract tests, compiles `mod.ff` + `waw_gauntlet.iwd`, and executes every in-engine Steam/Proton scenario sequentially. Every stage deploys into and launches from the isolated playtest prefix; the Steam prefix you play from is only written with `--deploy-steam`, so a gate run never overwrites a playtest copy:
 
 ```sh
 python3 scripts/verify_e2e.py
@@ -28,6 +28,7 @@ python3 scripts/verify_e2e.py --offline-only
 | --- | --- |
 | `python3 scripts/verify_e2e.py --list-stages` | Print all configured gate stages, commands, and script presence, then exit `0`. |
 | `python3 scripts/verify_e2e.py --skip-build` | Skip `build-deploy` and reuse already-built `dist/waw_gauntlet/` artifacts. |
+| `python3 scripts/verify_e2e.py --deploy-steam` | Also deploy the build to the Steam CoDWaW AppData (`build_mod.py --deploy`). Each `verify_*.py` / `smoke_verify.py` runner takes the same opt-in flag. |
 | `python3 scripts/verify_e2e.py --only solo-cycle1 solo-cycle2` | Run only the named stage IDs (always executed in canonical gate order). |
 | `python3 scripts/verify_e2e.py --include-visual-tour` | Append the optional 15th stage (`bz-visual-tour`, 4-map screenshot capture; requires ImageMagick `import`). |
 | `python3 scripts/verify_e2e.py --visual-out-dir /tmp/bz_visuals --include-visual-tour` | Redirect visual tour PNG captures and manifest output (default: `.smoke_logs/bz_coop_and_visuals`). |
@@ -45,7 +46,7 @@ python3 scripts/verify_e2e.py --offline-only
 | # | Stage ID | Command | What It Verifies | Issue #1 / #9 Coverage |
 | --- | --- | --- | --- | --- |
 | 1 | `offline-tests` | `python3 -m unittest discover -s tests -v` | Pure-logic Gauntlet Rules math (shuffled Cycle Orders with no-repeat boundaries, continuous `[4, 6]` Stage Spans, Points Floor, Prep Phase, stock zombie HP/speed/spawn decay), host dvar persistence round-trips, `build_mod.py` hook injection & no-`foreach` lint, and log analyzer contracts. | Issue #1 Seam 1; Issue #9 AC #1; #100; #105 |
-| 2 | `build-deploy` | `python3 scripts/build_mod.py --deploy` | Extracts era-specific stock map + `_zombiemode.gsc` scripts, injects `gauntlet_enabled`-gated hooks, compiles `dist/waw_gauntlet/mod.ff` via `linker_pc.exe`, packages `waw_gauntlet.iwd`, and deploys to Steam AppData. | Issue #9 AC #1 |
+| 2 | `build-deploy` | `python3 scripts/build_mod.py` (`--deploy` with `--deploy-steam`) | Extracts era-specific stock map + `_zombiemode.gsc` scripts, injects `gauntlet_enabled`-gated hooks, compiles `dist/waw_gauntlet/mod.ff` via `linker_pc.exe`, packages `waw_gauntlet.iwd`, and (only with `--deploy-steam`) deploys to Steam AppData. | Issue #9 AC #1 |
 | 3 | `classic-gauntlet-smoke` | `python3 scripts/smoke_verify.py --skip-build --modes 0 1` | Boots all 4 stock maps in **Classic Mode** (`gauntlet_enabled 0`) and **Zombie Gauntlet** (`gauntlet_enabled 1`), asserting `mod.ff` loads with zero 400-FX or script errors and emits `GAUNTLET_EVENT\|MOD_LOADED` (and `GAUNTLET_READY` when enabled). | Issue #9 AC #5 (Classic Mode non-regression) |
 | 4 | `solo-cycle1` | `python3 scripts/verify_cycle1.py --skip-build` | Continuous Solo Run across a shuffled 4-map Cycle 1 order + no-repeat Cycle 2 Stage 1 wrap verifying continuous round escalation (`R1 -> R2 -> R3 -> R4 -> R5`), `STAGE_INIT`, `STAGE_CLEAR`, Solo `ChangeLevel` `STAGE_TRANSITION`, and Points Floor carryover. | Issue #105 (GPO-T3) |
 | 5 | `solo-cycle2` | `python3 scripts/verify_cycle2.py --skip-build` | Cycle 1→2 (`R9 -> R10`) and Cycle 2→3 (`R14 -> R15`) wraps, high-round zombie health (`950` at R9, `1045` at R10, `1527` at R14, `1679` at R15) and sprint speed without double-scaling, Hellhound round rescheduling on Der Riese, **Points Floor** top-up vs surplus preservation (`8500 > 5000`), and **Prep Phase** spawn hold ordering. | Issue #105 (GPO-T3) |

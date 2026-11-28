@@ -36,7 +36,7 @@ Omit `--deploy` to build locally into `dist/waw_gauntlet/` without touching Stea
 
 ### 2. Automated in-engine smoke verification (all 4 stock maps)
 
-Builds `mod.ff`, deploys it to both Steam's prefix and the isolated playtest prefix, launches real `CoDWaW.exe` under a headless `Xvfb` display for all four stock Nazi Zombies maps (`nazi_zombie_prototype`, `nazi_zombie_asylum`, `nazi_zombie_sumpf`, `nazi_zombie_factory`), and asserts each loads cleanly without 400-FX or script errors while emitting `GAUNTLET_EVENT|MOD_LOADED`:
+Builds `mod.ff`, deploys it to the isolated playtest prefix (add `--deploy-steam` to also overwrite Steam's prefix, the copy you play from), launches real `CoDWaW.exe` under a headless `Xvfb` display for all four stock Nazi Zombies maps (`nazi_zombie_prototype`, `nazi_zombie_asylum`, `nazi_zombie_sumpf`, `nazi_zombie_factory`), and asserts each loads cleanly without 400-FX or script errors while emitting `GAUNTLET_EVENT|MOD_LOADED`:
 
 ```sh
 python3 scripts/smoke_verify.py
