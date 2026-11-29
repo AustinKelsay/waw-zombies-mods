@@ -287,6 +287,8 @@ class TestVerifierDeployTargets(unittest.TestCase):
             with self.subTest(verifier=name):
                 code = (scripts / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("build_mod.add_deploy_steam_argument(parser)", code)
-                self.assertIn("build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)", code)
+                self.assertIn("build_mod.verifier_build_and_deploy(args, playtest_appdata)", code)
+                self.assertNotIn("build_mod.deploy_mod(", code)
+                self.assertNotIn("build_mod.build_and_optionally_deploy(", code)
                 self.assertNotIn("insert(0, args.steam_appdata)", code)
                 self.assertNotIn("[args.steam_appdata, playtest_appdata]", code)

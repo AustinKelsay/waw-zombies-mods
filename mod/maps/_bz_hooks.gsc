@@ -564,7 +564,7 @@ bz_init()
 		level thread bz_watch_max_ammo_powerups();
 	}
 
-	maps\_bz_selftest::bz_selftest_start_enabled();
+	maps\_bz_test_seam::bz_test_start_selftests();
 }
 
 bz_watch_connecting_players()

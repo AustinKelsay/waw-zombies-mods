@@ -1341,7 +1341,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             rewire_powerups_module="_zombiemode_powerups_bz_factory",
         ).decode("latin1")
         self.assertIn(
-            'if ( maps\\_bz_hooks::bz_enabled() && GetDvarInt( "bz_test_p2_selftest" ) == 1 ) '
+            'if ( maps\\_bz_hooks::bz_enabled() && maps\\_bz_test_seam::bz_test_p2_selftest() ) '
             "{ level.bz_test_full_ammo_powerup = maps\\_zombiemode_powerups_bz_factory::full_ammo_powerup; }",
             factory_map,
         )

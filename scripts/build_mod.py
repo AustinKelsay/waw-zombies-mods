@@ -18,6 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+import build_audit
 import generate_bz_weapon_models as bz_models
 
 MOD_NAME = "waw_gauntlet"
@@ -38,6 +39,17 @@ STOCK_MAP_SLUGS = {
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_SRC_DIR = REPO_ROOT / "mod"
+# Per-profile file overlays (mod/profiles/<profile>/...) replace same-path mod/ files at staging time.
+PROFILE_OVERLAY_DIR = MOD_SRC_DIR / "profiles"
+
+# Build profiles. "release" is what players install: no live self-tests and a test seam that
+# reads no test dvars. "test" is what the live verifiers launch (selftests + test knobs).
+PROFILE_RELEASE = "release"
+PROFILE_TEST = "test"
+PROFILES = (PROFILE_RELEASE, PROFILE_TEST)
+# Compatibility path: dist/waw_gauntlet always holds the test profile (a symlink to
+# dist/test/waw_gauntlet) because every live verifier's --skip-build reuses it. Profile
+# outputs live beside it under dist/<profile>/ (see profile_dist_dir()).
 DIST_DIR = REPO_ROOT / "dist" / MOD_NAME
 OPEN_TOOL_SH = REPO_ROOT / "scripts" / "open_tool.sh"
 
@@ -872,7 +884,7 @@ def inject_map_hooks(
     if map_name == "nazi_zombie_factory" and rewire_dogs_module:
         # Keep the factory-only stock script dependency out of the shared BZ hooks.
         coop_dog_hook = (
-            f'{indent}if ( maps\\_bz_hooks::bz_enabled() && GetDvarInt( "bz_test_coop_selftest" ) == 1 ) '
+            f'{indent}if ( maps\\_bz_hooks::bz_enabled() && maps\\_bz_test_seam::bz_test_coop_selftest() ) '
             f"{{ level.bz_test_coop_spawn_dog = maps\\{rewire_dogs_module}::special_dog_spawn; }}{newline}"
         )
     powerups_flag_hook = ""
@@ -884,7 +896,7 @@ def inject_map_hooks(
     p2_powerup_hook = ""
     if map_name == "nazi_zombie_factory" and rewire_powerups_module:
         p2_powerup_hook = (
-            f'{indent}if ( maps\\_bz_hooks::bz_enabled() && GetDvarInt( "bz_test_p2_selftest" ) == 1 ) '
+            f'{indent}if ( maps\\_bz_hooks::bz_enabled() && maps\\_bz_test_seam::bz_test_p2_selftest() ) '
             f"{{ level.bz_test_full_ammo_powerup = maps\\{rewire_powerups_module}::full_ammo_powerup; }}{newline}"
         )
     replacement = (
@@ -3370,21 +3382,79 @@ def resolve_git_short_sha(repo_root: Path) -> str:
     return commit_sha if BZ_BUILD_COMMIT_RE.fullmatch(commit_sha) else "dev"
 
 
-def stage_mod_files(tools_root: Path, steam_game: Path) -> Path:
-    """Stage mod sources, hooked stock map entry scripts, and per-map _zombiemode wrappers."""
+def profile_dist_dir(profile: str) -> Path:
+    """dist/<profile>/waw_gauntlet: where a profile's mod.ff and waw_gauntlet.iwd land."""
+    return DIST_DIR.parent / profile / MOD_NAME
+
+
+def profile_manifest_path(profile: str) -> Path:
+    return DIST_DIR.parent / profile / "manifest.json"
+
+
+def owned_mod_relpaths(profile: str) -> set[str]:
+    """Staged relpaths that come from mod/ (or its profile overlay) rather than stock fastfiles."""
+    owned: set[str] = set()
+    for root in (MOD_SRC_DIR, PROFILE_OVERLAY_DIR / profile):
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            rel = path.relative_to(root)
+            if path.is_file() and not (root == MOD_SRC_DIR and rel.parts[0] == PROFILE_OVERLAY_DIR.name):
+                owned.add(rel.as_posix())
+    if profile == PROFILE_RELEASE:
+        owned = {rel for rel in owned if not build_audit.is_release_excluded(rel)}
+    # scriptmenus/ copies of the station menus are generated from owned menus.
+    owned |= {f"ui/scriptmenus/{Path(rel).name}" for rel in owned if re.match(r"ui/bz_station_.*\.menu$", rel)}
+    return owned
+
+
+def _copy_mod_sources(stage_dir: Path, profile: str) -> None:
+    """Copy tracked mod/ files, then the profile overlay; release drops selftest/_bzt_ files."""
+    if profile not in PROFILES:
+        raise ValueError(f"Unknown build profile {profile!r}; expected one of {', '.join(PROFILES)}")
+    for src_path in sorted(MOD_SRC_DIR.rglob("*")):
+        if src_path.is_dir():
+            continue
+        rel = src_path.relative_to(MOD_SRC_DIR)
+        if rel.parts[0] == PROFILE_OVERLAY_DIR.name:
+            continue
+        if profile == PROFILE_RELEASE and build_audit.is_release_excluded(rel.as_posix()):
+            continue
+        dst = stage_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_path, dst)
+
+    overlay_root = PROFILE_OVERLAY_DIR / profile
+    if overlay_root.is_dir():
+        for src_path in sorted(overlay_root.rglob("*")):
+            if src_path.is_file():
+                dst = stage_dir / src_path.relative_to(overlay_root)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_path, dst)
+
+    if profile == PROFILE_RELEASE:
+        staged_csv = stage_dir / "mod.csv"
+        if staged_csv.is_file():
+            staged_csv.write_text(
+                build_audit.filter_release_mod_csv(staged_csv.read_text(encoding="latin1")),
+                encoding="latin1",
+            )
+
+
+def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_TEST) -> Path:
+    """Stage mod sources, hooked stock map entry scripts, and per-map _zombiemode wrappers.
+
+    ``profile`` picks the build profile: ``test`` (default; what live verifiers run) stages
+    every tracked file, ``release`` drops maps/_bz_selftest.gsc and any _bzt_* file and swaps
+    in mod/profiles/release/maps/_bz_test_seam.gsc.
+    """
     stage_dir = tools_root / "mods" / MOD_NAME
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
 
-    # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.)
-    for src_path in sorted(MOD_SRC_DIR.rglob("*")):
-        if src_path.is_dir():
-            continue
-        rel = src_path.relative_to(MOD_SRC_DIR)
-        dst = stage_dir / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_path, dst)
+    # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.) for this profile.
+    _copy_mod_sources(stage_dir, profile)
 
     # Both the linker and IWD packager use this staged script.
     build_commit = resolve_git_short_sha(REPO_ROOT)
@@ -3728,8 +3798,9 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
     return errors
 
 
-def run_linker(tools_root: Path, steam_root: Path, dev_root: Path) -> Path:
-    """Compile mod.ff using Treyarch's linker_pc.exe under Proton Experimental."""
+def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path | None = None) -> Path:
+    """Compile mod.ff using Treyarch's linker_pc.exe under Proton Experimental into ``out_dir`` (default DIST_DIR)."""
+    out_dir = DIST_DIR if out_dir is None else out_dir
     stage_dir = tools_root / "mods" / MOD_NAME
     mod_csv_src = stage_dir / "mod.csv"
     zone_source_dir = tools_root / "zone_source"
@@ -3792,9 +3863,9 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path) -> Path:
         if not zone_out.is_file() or zone_out.stat().st_size == 0:
             raise RuntimeError(f"Expected compiled fastfile missing or empty: {zone_out}")
 
-        DIST_DIR.mkdir(parents=True, exist_ok=True)
-        dist_ff = DIST_DIR / "mod.ff"
-        with TemporaryDirectory(dir=DIST_DIR) as tmp:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dist_ff = out_dir / "mod.ff"
+        with TemporaryDirectory(dir=out_dir) as tmp:
             staged_ff = Path(tmp) / "mod.ff"
             shutil.copy2(zone_out, staged_ff)
             staged_ff.replace(dist_ff)
@@ -3872,7 +3943,7 @@ def stage_dlc_iwd_weapon_files(
     return staged_relpaths
 
 
-def build_iwd(stage_dir: Path) -> Path:
+def build_iwd(stage_dir: Path, out_dir: Path | None = None) -> Path:
     """Package staged maps/*.gsc and weapons/sp/* into dist/waw_gauntlet/waw_gauntlet.iwd.
 
     In CoD:WaW 1.7, <map>.ff loads after mod.ff and takes precedence over mod.ff
@@ -3882,8 +3953,9 @@ def build_iwd(stage_dir: Path) -> Path:
     ensures both stock map script overrides and all DLC/Base Zombies weapons load
     cleanly without adding fastfile FX assets.
     """
-    DIST_DIR.mkdir(parents=True, exist_ok=True)
-    dist_iwd = DIST_DIR / f"{MOD_NAME}.iwd"
+    out_dir = DIST_DIR if out_dir is None else out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dist_iwd = out_dir / f"{MOD_NAME}.iwd"
     gsc_files = sorted((stage_dir / "maps").rglob("*.gsc"))
     if not gsc_files:
         raise RuntimeError(f"No staged GSC files found under {stage_dir / 'maps'}")
@@ -3902,7 +3974,7 @@ def build_iwd(stage_dir: Path) -> Path:
         else []
     )
 
-    with TemporaryDirectory(dir=DIST_DIR) as tmp:
+    with TemporaryDirectory(dir=out_dir) as tmp:
         staged_iwd = Path(tmp) / dist_iwd.name
         with ZipFile(staged_iwd, "w") as archive:
             for file_path in (*gsc_files, *csc_files, *weapon_files, *image_files):
@@ -4010,22 +4082,164 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def load_stock_inventory_for_build(steam_game: Path, stage_dir: Path) -> dict:
+    """Stock-zone inventory for the closure audit: the installed zones when present, else the fixture."""
+    zone_dir = steam_game / "zone" / "english"
+    if zone_dir.is_dir() and all((zone_dir / f"{m}.ff").is_file() for m in STOCK_MAPS):
+        refs = build_audit.collect_refs(build_audit.read_staged_text_files(stage_dir))
+        inventory = build_audit.build_stock_inventory(zone_dir, build_audit.union_candidates(refs))
+        inventory["source"] = "installed_zones"
+        return inventory
+    inventory = build_audit.load_stock_inventory()
+    inventory["source"] = "fixture"
+    return inventory
+
+
+def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
+    """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
+    data = mod_ff.read_bytes()
+    if len(data) < 12 or not data.startswith(b"IWff"):
+        raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
+    blob = zlib.decompress(data[12:])
+    hits = {m.group(0).decode("latin1") for m in re.finditer(rb"_bz_selftest|_bzt_", blob, re.IGNORECASE)}
+    hits |= {
+        m.group(1).decode("latin1")
+        for m in re.finditer(rb'"((?:gauntlet|bz)_test_[A-Za-z0-9_]*)"', blob, re.IGNORECASE)
+    }
+    return sorted(hits)
+
+
+def _refresh_compat_dist(test_out_dir: Path) -> None:
+    """Point dist/waw_gauntlet at dist/test/waw_gauntlet (verifiers' --skip-build path)."""
+    link = DIST_DIR
+    target = os.path.relpath(test_out_dir, link.parent)
+    if link.is_symlink():
+        if os.readlink(link) == target:
+            return
+    elif link.exists():
+        shutil.rmtree(link)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    tmp_link = link.with_name(f".{link.name}.link-tmp")
+    tmp_link.unlink(missing_ok=True)
+    tmp_link.symlink_to(target, target_is_directory=True)
+    os.replace(tmp_link, link)
+
+
+def build_profile(
+    profile: str,
+    tools_root: Path = DEFAULT_TOOLS_ROOT,
+    steam_root: Path = DEFAULT_STEAM_ROOT,
+    dev_root: Path = DEFAULT_DEV_ROOT,
+    steam_game: Path = DEFAULT_STEAM_GAME,
+) -> tuple[list[Path], Path]:
+    """Stage, audit, link, and package one profile into dist/<profile>/; returns (artifacts, manifest).
+
+    Audits (test symbols for release, zero FX, asset closure) run on the staged tree before
+    linking and fail the build; the compiled release mod.ff and .iwd are re-checked afterwards.
+    """
+    stage_dir = stage_mod_files(tools_root=tools_root, steam_game=steam_game, profile=profile)
+    audits = build_audit.run_staged_audits(
+        stage_dir,
+        profile,
+        VERIFIED_ALL_4_MAP_FX,
+        load_stock_inventory_for_build(steam_game, stage_dir),
+        owned=owned_mod_relpaths(profile),
+    )
+    if audits["status"] != "pass":
+        raise RuntimeError(
+            f"{profile} build audit failed before linking:\n{build_audit.audit_failure_summary(audits)}"
+        )
+    out_dir = profile_dist_dir(profile)
+    dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
+    dist_iwd = build_iwd(stage_dir=stage_dir, out_dir=out_dir)
+
+    with ZipFile(dist_iwd, "r") as archive:
+        members = sorted(archive.namelist())
+    excluded_members = [m for m in members if build_audit.is_release_excluded(m)]
+    ff_hits = fastfile_test_symbol_hits(dist_ff)
+    audits["artifacts"] = {
+        "iwd_members": len(members),
+        "iwd_excluded_members": excluded_members,
+        "mod_ff_test_symbols": ff_hits,
+        "status": "pass" if profile != PROFILE_RELEASE or not (excluded_members or ff_hits) else "fail",
+    }
+    if audits["artifacts"]["status"] != "pass":
+        audits["status"] = "fail"
+
+    version_text = (stage_dir / "maps" / "_bz_version.gsc").read_text(encoding="ascii")
+    version_parts = re.findall(r'return "([0-9a-zA-Z_.-]+)";', version_text)
+    version_id = "-".join(version_parts[:2]) if len(version_parts) >= 2 else "unknown"
+    manifest = build_audit.build_manifest(profile, MOD_NAME, version_id, stage_dir, dist_ff, dist_iwd, audits)
+    manifest_path = build_audit.write_json(profile_manifest_path(profile), manifest)
+    if audits["status"] != "pass":
+        dist_ff.unlink(missing_ok=True)
+        dist_iwd.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"{profile} artifacts failed the post-link audit (see {manifest_path}): "
+            f"iwd excluded={excluded_members} mod.ff test symbols={ff_hits}"
+        )
+    if profile == PROFILE_TEST:
+        _refresh_compat_dist(out_dir)
+    return [dist_ff, dist_iwd], manifest_path
+
+
 def build_and_optionally_deploy(
     tools_root: Path = DEFAULT_TOOLS_ROOT,
     steam_root: Path = DEFAULT_STEAM_ROOT,
     dev_root: Path = DEFAULT_DEV_ROOT,
     steam_game: Path = DEFAULT_STEAM_GAME,
     deploy_targets: list[Path] | None = None,
+    profile: str = PROFILE_TEST,
 ) -> tuple[list[Path], list[Path]]:
+    """Build one profile (default ``test``, what the live verifiers run) and deploy it to ``deploy_targets``."""
     compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
-    stage_dir = stage_mod_files(tools_root=tools_root, steam_game=steam_game)
-    dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
-    dist_iwd = build_iwd(stage_dir=stage_dir)
-    artifacts = [dist_ff, dist_iwd]
+    artifacts, manifest_path = build_profile(
+        profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
+    )
     installed: list[Path] = []
     for target in deploy_targets or []:
-        installed.extend(deploy_mod(DIST_DIR, target))
-    return artifacts, installed
+        installed.extend(deploy_mod(profile_dist_dir(profile), target))
+    return [*artifacts, manifest_path], installed
+
+
+def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) -> None:
+    """A live verifier's build/deploy step.
+
+    The playtest prefix always gets the ``test`` profile (live self-tests and test knobs).
+    With ``--deploy-steam`` the Steam prefix gets the ``release`` profile, never the test one.
+    ``--skip-build`` reuses dist/waw_gauntlet (test) and, for Steam, dist/release/waw_gauntlet.
+    """
+    deploy_verifier_targets = verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
+    steam_targets = [t for t in deploy_verifier_targets if t is not playtest_appdata]
+    if steam_targets and (playtest_appdata / "mods" / MOD_NAME).resolve() == (
+        args.steam_appdata / "mods" / MOD_NAME
+    ).resolve():
+        raise ValueError(
+            "Playtest and Steam mod folders are the same; --deploy-steam installs the release build there, "
+            "which would replace the test build this verifier needs."
+        )
+    if not args.skip_build:
+        print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
+        compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+        for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
+            artifacts, manifest_path = build_profile(
+                profile,
+                tools_root=args.tools_root,
+                steam_root=args.steam_root,
+                dev_root=args.dev_root,
+                steam_game=args.steam_game,
+            )
+            for artifact in artifacts:
+                print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+            print(f"Wrote {manifest_path}")
+    plan = [(DIST_DIR, playtest_appdata)] + [(profile_dist_dir(PROFILE_RELEASE), t) for t in steam_targets]
+    for dist_dir, _ in plan:
+        for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
+            if not (dist_dir / artifact_name).is_file():
+                raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
+    for dist_dir, target in plan:
+        for dest in deploy_mod(dist_dir, target):
+            print(f"Deployed {dest}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -4035,9 +4249,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dev-root", type=Path, default=DEFAULT_DEV_ROOT)
     parser.add_argument("--steam-game", type=Path, default=DEFAULT_STEAM_GAME)
     parser.add_argument(
+        "--profile",
+        choices=(*PROFILES, "all"),
+        default=PROFILE_RELEASE,
+        help=(
+            "Build profile: release (default; what players install, no self-tests or test dvars) -> "
+            "dist/release/; test (live verifiers) -> dist/test/ and the dist/waw_gauntlet link; all = both."
+        ),
+    )
+    parser.add_argument(
         "--deploy",
         action="store_true",
-        help="Deploy compiled mod.ff and waw_gauntlet.iwd into the Steam/Proton WaW mods directory.",
+        help="Deploy the release mod.ff and waw_gauntlet.iwd into --appdata (the Steam/Proton WaW mods directory).",
     )
     parser.add_argument(
         "--appdata",
@@ -4047,23 +4270,42 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    profiles = PROFILES if args.profile == "all" else (args.profile,)
+    if args.deploy and PROFILE_RELEASE not in profiles:
+        parser.error("--deploy installs the release build; a test build never goes to the Steam prefix")
+
+    built: list[Path] = []
+    manifests: list[Path] = []
+    installed: list[Path] = []
     try:
-        targets = [args.appdata] if args.deploy else []
-        artifacts, installed = build_and_optionally_deploy(
-            tools_root=args.tools_root,
-            steam_root=args.steam_root,
-            dev_root=args.dev_root,
-            steam_game=args.steam_game,
-            deploy_targets=targets,
-        )
+        compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+        for profile in profiles:
+            artifacts, manifest_path = build_profile(
+                profile,
+                tools_root=args.tools_root,
+                steam_root=args.steam_root,
+                dev_root=args.dev_root,
+                steam_game=args.steam_game,
+            )
+            built.extend(artifacts)
+            manifests.append(manifest_path)
+        if args.deploy:
+            installed = deploy_mod(profile_dist_dir(PROFILE_RELEASE), args.appdata)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    for artifact in artifacts:
+    for artifact in built:
         size = artifact.stat().st_size
         digest = sha256_file(artifact)
         print(f"Built {artifact} ({size} bytes, sha256={digest[:16]})")
+    for manifest_path in manifests:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        closure = manifest["audits"]["asset_closure"]["counts"]
+        print(
+            f"Manifest {manifest_path}: profile={manifest['profile']} build_id={manifest['build_id'][:16]} "
+            f"audits={manifest['audits']['status']} closure={closure}"
+        )
     for dest in installed:
         print(f"Deployed {dest}")
     return 0

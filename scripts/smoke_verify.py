@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Build, deploy, and run automated in-engine smoke verification across all 4 stock WaW Zombies maps."""
+"""Build, deploy, and run automated in-engine smoke verification across all 4 stock WaW Zombies maps.
+
+``--clean-prefix`` smokes the shipping build instead: it reflink-copies the playtest prefix to a
+disposable one under the dev root, empties its mods/ folder, stages ONLY the release
+mod.ff + waw_gauntlet.iwd (zero loose files that could mask a missing asset), boots each map,
+records WaW's missingasset.csv, then tears the copy down. The real playtest prefix and the
+Steam prefix are never written.
+"""
 
 from __future__ import annotations
 
@@ -54,6 +61,16 @@ FATAL_LOG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 GAUNTLET_EVENT_RE = re.compile(r"GAUNTLET_EVENT\|([A-Z0-9_]+)\|(.*)")
 
+APPDATA_REL = Path("pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW")
+CLEAN_PREFIX_PARENT = build_mod.DEFAULT_DEV_ROOT
+# missingasset.csv entries that point at waw_gauntlet's own assets (stock maps already log
+# benign stock misses such as ai_flamethrower_* xanims, which are not ours).
+OWN_MISSING_ASSET_RE = re.compile(
+    r"^(?:[a-z]+,)?(?:bz_|bzt_|viewmodel_bz_|weapon_bz_|ui/(?:scriptmenus/)?bz_|"
+    r"maps/_bz_|maps/_gauntlet_|animtrees/bz_|animtrees/dog\.atr|zombie_dog_)",
+    re.IGNORECASE,
+)
+
 
 @dataclass
 class MapSmokeResult:
@@ -104,7 +121,7 @@ def start_virtual_display() -> tuple[int, subprocess.Popen[bytes], subprocess.Po
     wm_env["DISPLAY"] = display_str
     wm_env["XDG_SESSION_TYPE"] = "x11"
     wm_env["XDG_CONFIG_HOME"] = xdg_tmp.name
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID"):
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
         wm_env.pop(key, None)
 
     xfwm = subprocess.Popen(
@@ -277,7 +294,9 @@ def smoke_map(
     env["DISPLAY"] = f":{display_num}"
     env["XDG_SESSION_TYPE"] = "x11"
     env["XDG_CONFIG_HOME"] = xdg_config_home
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID"):
+    # Xvfb only offers Mesa GLX: a host __GLX_VENDOR_LIBRARY_NAME=nvidia makes wined3d hang at
+    # the sys_configSum hardware re-detect, so every headless launcher drops it.
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
         env.pop(key, None)
 
     cmd = [
@@ -322,7 +341,9 @@ def smoke_map(
     t0 = time.monotonic()
     log_text = ""
     timed_out = False
-    for attempt in range(2):
+    # Wine's pre-map $init / sys_configSum stall is intermittent on plebdev-ultra; retry it twice.
+    max_attempts = 3
+    for attempt in range(max_attempts):
         clear_previous_run_state(appdata)
         attempt_t0 = time.monotonic()
         proc = subprocess.Popen(
@@ -362,7 +383,7 @@ def smoke_map(
 
                 # Detect transient Proton/Wine pre-map startup deadlock ($init or early
                 # sys_configSum hang before common.ff loads) and retry once cleanly.
-                if attempt == 0 and "Loading fastfile 'common'" not in log_text:
+                if attempt < max_attempts - 1 and "Loading fastfile 'common'" not in log_text:
                     if (
                         "Waiting for $init to finish." in log_text
                         and "end $init" not in log_text
@@ -370,7 +391,7 @@ def smoke_map(
                         if init_stall_seen_at is None:
                             init_stall_seen_at = now
                         elif now - init_stall_seen_at >= 10.0:
-                            print("    [WARN] Transient Wine $init startup stall detected; retrying once...")
+                            print("    [WARN] Transient Wine $init startup stall detected; retrying...")
                             init_stall_retry = True
                             break
                     elif (
@@ -378,7 +399,7 @@ def smoke_map(
                         and "sys_configSum" in log_text
                         and (now - last_log_growth_at) >= 12.0
                     ):
-                        print("    [WARN] Transient Wine early startup stall detected; retrying once...")
+                        print("    [WARN] Transient Wine early startup stall detected; retrying...")
                         init_stall_retry = True
                         break
 
@@ -439,8 +460,179 @@ def smoke_map(
     )
 
 
+def prepare_clean_prefix(source_prefix: Path, dist_dir: Path, parent: Path = CLEAN_PREFIX_PARENT) -> Path:
+    """Disposable reflink copy of ``source_prefix`` whose mods/ holds only dist's mod.ff + .iwd.
+
+    Lives under the dev root (``/tmp`` is quota-limited on plebdev-ultra). Raises when the
+    staged mod folder holds anything but the two shipped artifacts.
+    """
+    artifacts = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+    for name in artifacts:
+        if not (dist_dir / name).is_file():
+            raise FileNotFoundError(f"Missing built mod artifact: {dist_dir / name}")
+    dest = parent / f"clean-smoke-{os.getpid()}"
+    if dest.exists():
+        shutil.rmtree(dest)
+    parent.mkdir(parents=True, exist_ok=True)
+    cp_proc = subprocess.run(
+        ["cp", "-a", "--reflink=auto", str(source_prefix), str(dest)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if cp_proc.returncode != 0:
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(source_prefix, dest, symlinks=True)
+    appdata = dest / APPDATA_REL
+    if not appdata.is_dir():
+        shutil.rmtree(dest, ignore_errors=True)
+        raise FileNotFoundError(f"Clean prefix copy has no CoDWaW AppData folder: {appdata}")
+    mods_dir = appdata / "mods"
+    if mods_dir.exists():
+        shutil.rmtree(mods_dir)
+    mod_dir = mods_dir / build_mod.MOD_NAME
+    mod_dir.mkdir(parents=True)
+    for name in artifacts:
+        shutil.copyfile(dist_dir / name, mod_dir / name)
+    (appdata / "main" / "missingasset.csv").unlink(missing_ok=True)
+    staged = sorted(p.name for p in mod_dir.iterdir())
+    if staged != sorted(artifacts):
+        raise RuntimeError(f"Clean mod folder holds unexpected files: {staged}")
+    return dest
+
+
+def remove_clean_prefix(proton: Path, prefix: Path) -> None:
+    kill_prefix_wineserver(proton, prefix)
+    shutil.rmtree(prefix, ignore_errors=True)
+
+
+def read_missing_assets(appdata: Path) -> list[str]:
+    """Entries WaW wrote to missingasset.csv (mod folder and main/) during the last run."""
+    entries: list[str] = []
+    for rel in (f"mods/{build_mod.MOD_NAME}/missingasset.csv", "main/missingasset.csv"):
+        path = appdata / rel
+        if path.is_file():
+            entries.extend(line.strip() for line in path.read_text(encoding="latin1").splitlines() if line.strip())
+    return sorted(set(entries))
+
+
+def clear_missing_assets(appdata: Path) -> None:
+    for rel in (f"mods/{build_mod.MOD_NAME}/missingasset.csv", "main/missingasset.csv"):
+        (appdata / rel).unlink(missing_ok=True)
+
+
+def own_missing_assets(entries: list[str]) -> list[str]:
+    return [e for e in entries if OWN_MISSING_ASSET_RE.search(e)]
+
+
+def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
+    """Release clean-prefix smoke: only mod.ff + waw_gauntlet.iwd, every map x mode."""
+    steam_mod_dir = args.steam_game / "mods" / build_mod.MOD_NAME
+    if steam_mod_dir.exists():
+        print(f"ERROR: {steam_mod_dir} exists and would mask missing assets; move it aside first.", file=sys.stderr)
+        return 1
+    dist_dir = build_mod.profile_dist_dir(args.profile)
+    if not args.skip_build:
+        print(f"=== Building waw_gauntlet {args.profile} profile ===")
+        try:
+            build_mod.compile_custom_weapon_assets(
+                tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root
+            )
+            artifacts, manifest_path = build_mod.build_profile(
+                args.profile,
+                tools_root=args.tools_root,
+                steam_root=args.steam_root,
+                dev_root=args.dev_root,
+                steam_game=args.steam_game,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        for artifact in artifacts:
+            print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+        print(f"Wrote {manifest_path}")
+
+    try:
+        clean_prefix = prepare_clean_prefix(args.playtest_prefix, dist_dir, args.clean_prefix_parent)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    appdata = clean_prefix / APPDATA_REL
+    mod_dir = appdata / "mods" / build_mod.MOD_NAME
+    print(f"=== Clean prefix {clean_prefix} (mods/{build_mod.MOD_NAME}: {sorted(p.name for p in mod_dir.iterdir())}) ===")
+    for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+        print(f"    {name} sha256={build_mod.sha256_file(mod_dir / name)[:16]}")
+
+    results: list[MapSmokeResult] = []
+    missing_by_run: dict[str, list[str]] = {}
+    display_handles: tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], TemporaryDirectory[str]] | None = None
+    try:
+        display_num, xvfb, xfwm, xdg_tmp = start_virtual_display()
+        display_handles = (xvfb, xfwm, xdg_tmp)
+        for mode in args.modes:
+            for map_name in args.maps:
+                print(f"\n--> [clean {args.profile}] {map_name} (gauntlet_enabled={mode}) on :{display_num} ...")
+                clear_missing_assets(appdata)
+                res = smoke_map(
+                    map_name=map_name,
+                    gauntlet_enabled=mode,
+                    display_num=display_num,
+                    xdg_config_home=xdg_tmp.name,
+                    proton=args.proton,
+                    steam_root=args.steam_root,
+                    steam_game=args.steam_game,
+                    playtest_prefix=clean_prefix,
+                    timeout_s=args.timeout,
+                    settle_s=args.settle,
+                )
+                extra = sorted(p.name for p in mod_dir.iterdir() if p.name not in (
+                    "mod.ff", f"{build_mod.MOD_NAME}.iwd", "console.log", "missingasset.csv"
+                ))
+                missing = read_missing_assets(appdata)
+                run_key = f"{map_name}_gauntlet{mode}"
+                missing_by_run[run_key] = missing
+                (SMOKE_LOG_DIR / f"clean_{run_key}.missingasset.csv").write_text(
+                    "\n".join(missing) + ("\n" if missing else ""), encoding="utf-8"
+                )
+                own = own_missing_assets(missing)
+                if own:
+                    res.errors.append(f"waw_gauntlet assets missing in clean prefix: {own}")
+                if extra:
+                    res.errors.append(f"Loose files appeared in the clean mod folder: {extra}")
+                res.passed = not res.errors
+                results.append(res)
+                status = "PASS" if res.passed else "FAIL"
+                print(
+                    f"    [{status}] {map_name} (gauntlet_enabled={mode}) in {res.duration_s:.1f}s | "
+                    f"mod.ff={res.mod_ff_loaded} | events={res.events} | missingasset={len(missing)} (own={len(own)})"
+                )
+                for err in res.errors:
+                    print(f"    ERROR: {err}", file=sys.stderr)
+    finally:
+        if display_handles is not None:
+            stop_virtual_display(*display_handles)
+        if args.keep_clean_prefix:
+            print(f"Kept clean prefix {clean_prefix}")
+            kill_prefix_wineserver(args.proton, clean_prefix)
+        else:
+            remove_clean_prefix(args.proton, clean_prefix)
+            print(f"Removed clean prefix {clean_prefix}")
+
+    print(f"\n=== Clean-Prefix {args.profile.title()} Smoke Summary ===")
+    passed_count = sum(1 for r in results if r.passed)
+    for r in results:
+        tag = "PASS" if r.passed else "FAIL"
+        key = f"{r.map_name}_gauntlet{r.gauntlet_enabled}"
+        print(
+            f"  [{tag}] {r.map_name:24s} gauntlet_enabled={r.gauntlet_enabled} ({r.duration_s:.1f}s) "
+            f"events={len(r.events)} missingasset={len(missing_by_run.get(key, []))}"
+        )
+    print(f"Total: {passed_count}/{len(results)} passed")
+    return 0 if passed_count == len(results) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--maps",
         nargs="+",
@@ -467,6 +659,22 @@ def main(argv: list[str] | None = None) -> int:
     build_mod.add_deploy_steam_argument(parser)
     parser.add_argument("--playtest-prefix", type=Path, default=DEFAULT_PLAYTEST_PREFIX)
     parser.add_argument("--proton", type=Path, default=DEFAULT_PROTON)
+    parser.add_argument(
+        "--clean-prefix",
+        action="store_true",
+        help=(
+            "Smoke the shipping build from a disposable copy of --playtest-prefix whose mods/ holds only "
+            "dist/<profile>/waw_gauntlet/mod.ff + waw_gauntlet.iwd (never writes the playtest or Steam prefix)."
+        ),
+    )
+    parser.add_argument(
+        "--profile",
+        choices=build_mod.PROFILES,
+        default=build_mod.PROFILE_RELEASE,
+        help="Build profile --clean-prefix stages (default: release).",
+    )
+    parser.add_argument("--clean-prefix-parent", type=Path, default=CLEAN_PREFIX_PARENT)
+    parser.add_argument("--keep-clean-prefix", action="store_true", help="Leave the disposable prefix for inspection.")
     args = parser.parse_args(argv)
 
     playtest_appdata = (
@@ -482,30 +690,17 @@ def main(argv: list[str] | None = None) -> int:
     if not args.proton.is_file():
         print(f"ERROR: Proton launcher not found: {args.proton}", file=sys.stderr)
         return 1
+    if args.clean_prefix:
+        if args.deploy_steam:
+            print("ERROR: --clean-prefix never deploys; drop --deploy-steam.", file=sys.stderr)
+            return 1
+        return run_clean_prefix_smoke(args)
 
-    deploy_targets = build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
-    if not args.skip_build:
-        print("=== Building and deploying waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
-        artifacts, installed = build_mod.build_and_optionally_deploy(
-            tools_root=args.tools_root,
-            steam_root=args.steam_root,
-            dev_root=args.dev_root,
-            steam_game=args.steam_game,
-            deploy_targets=deploy_targets,
-        )
-        for artifact in artifacts:
-            print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-        for dest in installed:
-            print(f"Deployed {dest}")
-    else:
-        for artifact_name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
-            artifact = build_mod.DIST_DIR / artifact_name
-            if not artifact.is_file():
-                print(f"ERROR: --skip-build specified but {artifact} does not exist", file=sys.stderr)
-                return 1
-        for target in deploy_targets:
-            for dest in build_mod.deploy_mod(build_mod.DIST_DIR, target):
-                print(f"Deployed {dest}")
+    try:
+        build_mod.verifier_build_and_deploy(args, playtest_appdata)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
     print("\n=== Starting headless Xvfb display for CoD:WaW smoke verification ===")
     display_num, xvfb, xfwm, xdg_tmp = start_virtual_display()

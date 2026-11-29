@@ -648,13 +648,16 @@ apply_single_perk_to_player( player, perk )
 maybe_apply_test_grant_perks( player, current_map )
 {
 	granted = [];
-	raw_grant = GetDvar( "gauntlet_test_grant_perks" );
-	if ( raw_grant == "" || !IsDefined( player ) )
+	if ( !IsDefined( player ) )
+	{
+		return granted;
+	}
+	raw_grant = maps\_bz_test_seam::gauntlet_test_take_grant_perks();
+	if ( raw_grant == "" )
 	{
 		return granted;
 	}
 
-	SetDvar( "gauntlet_test_grant_perks", "" );
 	requested = decode_perk_list( raw_grant );
 	for ( i = 0; i < requested.size; i++ )
 	{

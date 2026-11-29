@@ -14,6 +14,7 @@ Documented engineering standards for Call of Duty: World at War (vanilla Steam 1
   - `nazi_zombie_prototype`, `nazi_zombie_asylum`, and `nazi_zombie_sumpf` call `end_game()` directly instead of listening on `level waittill( "end_game" )` (unlike `nazi_zombie_factory`).
   - `nazi_zombie_sumpf` and `nazi_zombie_factory` define local `waw_solo_fov()` patches inside `_patch.ff`.
   - Patch stock scripts minimally at build time via `scripts/build_mod.py` from installed `.ff` / `_patch.ff` archives so stock behavior stays 100% intact.
+- **Test knobs only through the test seam:** Read `gauntlet_test_*` / `bz_test_*` dvars (and start live self-tests) only inside `maps\_bz_test_seam`. Its release twin `mod/profiles/release/maps/_bz_test_seam.gsc` must define the same functions, return production defaults, and read no dvars. Test-only files are named `_bz_selftest.gsc` or `_bzt_*`, so release builds drop them. `scripts/build_mod.py --profile release` audits all of this and fails the build on any leak.
 - **Strict Classic Mode isolation:** Every custom behavior must sit behind an explicit dvar Feature Gate (defaulting to `0` / Classic Mode when unset) and produce zero side effects or HUD artifacts when disabled.
 - **HUD discipline:**
   - Use ASCII-safe strings for `SetText()` (WaW's bitmap font renders non-ASCII punctuation like `·` or `ü` inconsistently).
