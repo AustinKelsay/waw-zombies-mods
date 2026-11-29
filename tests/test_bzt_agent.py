@@ -94,9 +94,11 @@ class TestAgentLint(unittest.TestCase):
     def test_vocabulary_matches_the_bridge(self) -> None:
         code = build_audit.strip_comments(AGENT.read_text(encoding="latin1"))
         verbs = set(re.findall(r'verb == "([a-z_]+)"', code))
-        kinds = set(re.findall(r'kind == "([a-z_]+)"', code))
+        kinds = set(re.findall(r'(?<![a-z_])kind == "([a-z_]+)"', code))
+        trace_kinds = set(re.findall(r'trace_kind == "([a-z_]+)"', code))
         self.assertEqual(verbs, set(bridge.ARRANGE_VERBS) | {"probe"})
         self.assertEqual(kinds, set(bridge.PROBE_KINDS))
+        self.assertEqual(trace_kinds, set(bridge.TRACE_KINDS))
 
     def test_seam_starts_the_agent_only_in_the_test_profile(self) -> None:
         test_seam = (MOD_ROOT / "maps" / "_bz_test_seam.gsc").read_text(encoding="ascii")
@@ -236,7 +238,7 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual(
             probe[0],
             "BZT|PROBE|seq=1;kind=hud;score=1234;round=3;prompt=none;prompt_hud=0;"
-            "station_open=1;station=perks;menu=bz_station_perks",
+            "station_open=1;station=perks;menu=bz_station_perks;icons=0;icon_list=-",
         )
         self.assertTrue(emitted[-1].startswith("BZT|ACK|seq=1;cmd=probe;"))
         if before is not None:
@@ -252,6 +254,153 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(2, "p2", "probe perks")
         probe = [e for e in emitted if e.startswith("BZT|PROBE|")][0]
         self.assertIn(";t1=juggernog;t2=-;apex=-;stock=specialty_armorvest;", probe)
+
+
+class TestAgentTh4Probes(unittest.TestCase):
+    """TH-T4 (#141) read-only additions: perk icon slots, solo charges, blockers/power, trace sampler."""
+
+    def setUp(self) -> None:
+        self.dvars = FakeDvarStore()
+        self.weapon_seq: list[str] = []
+        self.ground_seq: list[bool] = []
+        self.z_seq: list[int] = []
+        self.power_switch = None
+
+        def methods(rt, receiver, method, args, line):
+            if method == "getcurrentweapon":
+                return True, (self.weapon_seq.pop(0) if self.weapon_seq else receiver.current_weapon)
+            if method == "isonground":
+                on = self.ground_seq.pop(0) if self.ground_seq else True
+                if self.z_seq:  # advance to the next tick's origin
+                    receiver.set_field("origin", GscArray([10, 20, self.z_seq.pop(0)]))
+                return True, on
+            return False, None
+
+        def functions(rt, name, args, line):
+            if name == "getent":
+                return True, self.power_switch if self.power_switch is not None else UNDEFINED
+            return False, None
+
+        from tests.waw_sim import UNDEFINED, GscArray  # noqa: F401
+
+        self.rt = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True,
+                             registries=(BuiltinRegistry(methods=methods, functions=functions),))
+        self.player = FakePlayer("WaveTest")
+        self.rt.players.append(self.player)
+        self.dvars.set("bzt_agent", "1")
+        self.rt.call(AGENT_MODULE, "bzt_agent_start_enabled")
+
+    def _send(self, seq: int, cmd: str) -> str:
+        self.dvars.set("bzt_cmd", cmd)
+        self.dvars.set("bzt_seq", str(seq))
+        self.dvars.set("bzt_nonce", f"t{seq}")
+        self.rt.call(AGENT_MODULE, "bzt_agent_poll_once")
+        return self.dvars.get("bzt_event")
+
+    def _probe(self, seq: int, kind: str) -> str:
+        emitted = []
+        original = self.dvars.set
+
+        def spy(name, value):
+            if name.lower() == "bzt_event":
+                emitted.append(str(value))
+            original(name, value)
+
+        self.dvars.set = spy
+        try:
+            self._send(seq, f"probe {kind}")
+        finally:
+            self.dvars.set = original
+        return [e for e in emitted if e.startswith("BZT|PROBE|")][0]
+
+    def test_probe_hud_lists_perk_icon_slots_with_shader_and_position(self) -> None:
+        from tests.waw_sim import GscArray, GscStruct
+
+        hud = GscArray()
+        t2 = GscStruct()
+        t2.set_field("x", 0)
+        t2.set_field("y", -70)
+        t2.set_field("bz_shader", "bz_icon_perk_jugg_t2")
+        stock = GscStruct()
+        stock.set_field("x", 30)
+        stock.set_field("y", -70)
+        hud.set_item("specialty_armorvest", t2)
+        hud.set_item("specialty_quickrevive", stock)
+        self.player.set_field("perk_hud", hud)
+        probe = self._probe(1, "hud")
+        self.assertTrue(probe.endswith(
+            ";icons=2;icon_list=specialty_armorvest:bz_icon_perk_jugg_t2:0:-70,specialty_quickrevive:stock:30:-70"
+        ), probe)
+
+    def test_probe_perks_reports_solo_revive_charges(self) -> None:
+        self.assertIn(";solo_charges=-1", self._probe(1, "perks"))
+        self.player.set_field("bz_extra_solo_revives", 1)
+        self.assertTrue(self._probe(2, "perks").endswith(";solo_charges=1"))
+
+    def test_probe_world_reports_doors_debris_and_power(self) -> None:
+        from tests.waw_sim import GscArray, GscStruct
+        from tests.waw_sim.values import FakeEntity
+
+        def ent(x, y, cost, **extra):
+            e = FakeEntity("trig", ent_num=200 + x, is_player=False)
+            e.set_field("origin", GscArray([x, y, 100]))
+            e.set_field("zombie_cost", cost)
+            for k, v in extra.items():
+                e.set_field(k, v)
+            return e
+
+        bought = ent(-443, -98, 1000, trigger_off=True, realOrigin=GscArray([-443, -98, 123]))
+        bought.set_field("origin", GscArray([-443, -98, -9877]))
+        closed = ent(359, 304, 750)
+        elec = ent(315, -234, 0, script_noteworthy="electric_door")
+        self.rt.world_entities[("targetname", "zombie_door")] = [bought, closed, elec]
+        self.rt.world_entities[("targetname", "zombie_debris")] = [ent(1050, -1007, 1250)]
+        flags = GscArray()
+        flags.set_item("electricity_on", False)
+        self.rt.level.set_field("flag", flags)
+        sw = GscStruct()
+        sw.set_field("origin", GscArray([-1, 2, 3]))
+        self.power_switch = sw
+        probe = self._probe(1, "world")
+        self.assertIn(
+            ";doors=3;doors_open=1;door_list=-443/-98/door/1/1000,359/304/door/0/750,315/-234/elec/0/0"
+            ";debris_left=1;debris_list=1050/-1007/1250;power=0;power_switch=-1,2,3",
+            probe,
+        )
+        flags.set_item("electricity_on", True)
+        self.assertIn(";power=1;", self._probe(2, "world"))
+
+    def test_probe_world_without_blockers_or_power_flag(self) -> None:
+        self.assertTrue(self._probe(1, "world").endswith(
+            ";doors=0;doors_open=0;door_list=-;debris_left=0;debris_list=-;power=-1;power_switch=-"
+        ))
+
+    def test_trace_acks_at_once_and_threads_the_sampler(self) -> None:
+        ack = self._send(1, "trace weapon 40")
+        self.assertIn(";cmd=trace;", ack)
+        self.assertIn(";ok=1;trace=weapon;ticks=40", ack)
+        self.assertTrue(any(t[1].endswith("bzt_agent_trace_weapon") for t in self.rt.thread_intents))
+        self.assertIn(";ok=0;err=trace_ticks_1_80", self._send(2, "trace origin 0"))
+        self.assertIn(";ok=0;err=trace_ticks_1_80", self._send(3, "trace origin 81"))
+        self.assertIn(";ok=0;err=unknown_trace", self._send(4, "trace stance 5"))
+        self.assertIn(";ok=0;err=usage_trace_kind_ticks", self._send(5, "trace weapon"))
+
+    def test_trace_weapon_run_length_encodes_the_timeline(self) -> None:
+        self.weapon_seq = ["kar98k", "kar98k", "bz_war_club", "bz_war_club", "bz_war_club", "kar98k"]
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_weapon", self.player, 7, 6)
+        event = self.dvars.get("bzt_event")
+        self.assertTrue(event.startswith("BZT|TRACE|seq=7;kind=weapon;ticks=6;t0="), event)
+        self.assertTrue(event.endswith(";swaps=2;swing_ticks=0;runs=kar98k@0+2,bz_war_club@2+3,kar98k@5+1"), event)
+
+    def test_trace_origin_reports_apex_and_airborne_window(self) -> None:
+        from tests.waw_sim import GscArray
+
+        self.player.set_field("origin", GscArray([10, 20, 1]))
+        self.z_seq = [40, 117, 80, 2, 1]  # origin for ticks 1..5 (set during tick i's ground check)
+        self.ground_seq = [True, False, False, False, True, True]
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 6)
+        event = self.dvars.get("bzt_event")
+        self.assertIn(";z0=1;zmax=117;zmax_tick=2;zmin=1;apex_xy=10,20;air_ticks=3;air_first=1;air_last=3", event)
 
 
 class TestSelftestFrozen(unittest.TestCase):

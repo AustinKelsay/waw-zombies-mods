@@ -96,3 +96,7 @@ bz_test_coop_selftest()
 bz_test_start_selftests()
 {
 }
+
+bz_test_start_agent()
+{
+}

@@ -33,6 +33,15 @@ def _safe(name: str) -> str:
     return SAFE_NAME_RE.sub("_", name).strip("_") or "step"
 
 
+def _jsonable(value):
+    """Evidence data comes from scenarios: stringify non-JSON keys rather than lose the report."""
+    if isinstance(value, dict):
+        return {k if isinstance(k, (str, int, float, bool)) or k is None else str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
+
+
 def default_run_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
 
@@ -118,6 +127,26 @@ class EvidenceBundle:
             self.errors.append(f"{label}: {detail}" if detail else label)
         return bool(ok)
 
+    def known_issue(self, label: str, ok: bool, issue: str, detail: str = "", *, strict: bool = False) -> bool:
+        """A check that is expected to stay red until ``issue`` lands.
+
+        Non-strict: a red result is recorded as ``known_red`` (the oracle caught the bug) and
+        does not fail the scenario; a green result is recorded as ``known_resolved`` so the
+        report flags that the expectation can become a plain check. Strict (the issue's fix
+        is in the build under test): the check fails like any other.
+        """
+        state = "pass" if ok else ("fail" if strict else "known_red")
+        if ok and not strict:
+            state = "known_resolved"
+        self.checks.append({"label": label, "ok": bool(ok), "detail": detail, "known_issue": issue, "state": state})
+        if not ok and strict:
+            self.errors.append(f"{label} [{issue}, strict]: {detail}" if detail else f"{label} [{issue}, strict]")
+        return bool(ok)
+
+    @property
+    def known_issues(self) -> list[dict]:
+        return [c for c in self.checks if "known_issue" in c]
+
     def add_frame(self, frame: Frame) -> Frame:
         self.frames.append(frame)
         return frame
@@ -129,7 +158,7 @@ class EvidenceBundle:
         return path
 
     def write_json(self, name: str, data) -> Path:
-        return self.write_text(name, json.dumps(data, indent=2, sort_keys=True) + "\n")
+        return self.write_text(name, json.dumps(_jsonable(data), indent=2, sort_keys=True, default=str) + "\n")
 
     @property
     def passed(self) -> bool:
@@ -150,6 +179,7 @@ class EvidenceBundle:
                 dict(f.to_dict(), path=os.path.relpath(f.path, self.dir)) for f in self.frames
             ],
             "errors": list(self.errors),
+            "known_issues": self.known_issues,
         }
 
     def contact_sheet(self) -> str:
@@ -162,12 +192,24 @@ class EvidenceBundle:
                 f"({html.escape(frame.wall_time)})</figcaption></figure>"
             )
         status = "passed" if self.passed else "failed"
+        rows = []
+        for c in self.checks:
+            state = c.get("state", "pass" if c["ok"] else "fail")
+            issue = f" ({html.escape(c['known_issue'])})" if "known_issue" in c else ""
+            rows.append(
+                f'<tr class="{state}"><td>{html.escape(state)}</td><td>{html.escape(c["label"])}{issue}</td>'
+                f"<td>{html.escape(str(c.get('detail', '')))[:400]}</td></tr>"
+            )
+        table = f"<table>{''.join(rows)}</table>" if rows else ""
         return (
             "<!doctype html><meta charset=utf-8><title>"
             + html.escape(f"{self.scenario_id} {self.run_id}")
             + "</title><style>body{font:14px sans-serif;background:#111;color:#ddd}"
-            "figure{display:inline-block;margin:8px}img{width:320px;border:1px solid #444}</style>"
-            f"<h1>{html.escape(self.scenario_id)} &mdash; {status}</h1>" + "".join(cells)
+            "figure{display:inline-block;margin:8px}img{width:320px;border:1px solid #444}"
+            "table{border-collapse:collapse;margin:8px 0}td{border:1px solid #333;padding:2px 6px;vertical-align:top}"
+            ".fail td:first-child{color:#f66}.known_red td:first-child{color:#fb3}.known_resolved td:first-child{color:#6cf}"
+            ".pass td:first-child{color:#6d6}</style>"
+            f"<h1>{html.escape(self.scenario_id)} &mdash; {status}</h1>" + table + "".join(cells)
         )
 
     def finalize(self, *, log_text: str | None = None, dvars: dict | None = None, contact_sheet: bool = True) -> Path:

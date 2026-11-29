@@ -104,12 +104,48 @@ The scenario context (`ctx`) offers:
 - **Replies:** the agent answers `BZT|ACK|seq=<n>;nonce=<nonce>;ok=1|0;...` through `SetDvar("bzt_event", ...)`. A fresh nonce with a stale seq answers `BZT|DUP` and does nothing. Leftover dvars from a previous map are never replayed.
 - **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1` (`EnableInvulnerability`), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker).
 - **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
+  - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
+  - `perks` also reports `solo_charges=<n>` (Quick Revive Solo charges).
+  - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`.
+- **Trace (read-only sampler, #141):** `trace weapon|origin <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
+- **Classic Mode:** the agent also starts from `_gauntlet_bootstrap` through the test seam (`bz_test_start_agent`, empty in release), so Classic Mode control scenarios can probe without `bz_init`.
 - **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
 - **Frozen self-test:** `_bz_selftest.gsc` is frozen against `tests/fixtures/bz_selftest_freeze.json`, so new live coverage belongs in `tests/scenarios/`.
 - **Pitfalls (S1):** script menus swallow F11 (ESC first), and `wait N` inside a `.cfg` is a no-op (send one command per press).
 - **Test build side files:** `build_mod.py --profile test` writes `dist/test/menu_rects.json` (itemDef rects parsed from the staged `.menu` files) and `dist/test/bzt_binds.cfg`. A release build fails if any such file appears under `dist/release/`.
 - **Menu clicks:** these map a 640x480 rect with the verified 4:3 pillarbox `screen = client_origin + (160 + 1.5*x, 1.5*y)` at 1280x720 (S2). The fallback is hover plus Return (`activate_menu_item`).
+- **Menu click approach:** right after a menu opens, WaW can drop the first pointer motion and click the item under the stale centre cursor (a Quick Revive click bought Tier 2), so `XInput.click` moves to a point 4 px away first, then onto the target.
 - **Frame timing:** frames record the real monotonic and wall time of each grab. The visual tour's `manifest.json` now also carries `captured_mono_s` / `captured_wall` next to the event's `game_t_ms`. The windowed frame pipeline trails input by roughly 0.4 s, so assert on pixels with `wait_region_change` rather than grabbing straight after an event.
+
+### Real-input solo playthrough scenarios and oracles (`#141`)
+
+Every playthrough boots with `+map` (never `+devmap`), arranges through the agent, acts only with real XTest input (held F, menu clicks, V melee, Space jump, W walk), and asserts on telemetry, probes, and pixels:
+
+| Scenario | Covers | What it proves |
+| --- | --- | --- |
+| `perk_station_first_buy` | `#129` | Fresh spawn: refused buy at 500 pts, then Juggernog T1 and T2 by real click (`STATION_PURCHASE ... source=ui`, exact debit, `HasPerk`, `probe hud` slot/shader) and the slot-0 pixels against an empty-HUD control. |
+| `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
+| `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
+| `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
+| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs a frozen zombie's head (vertical only), no slam on flat ground, slam on an arranged 200u drop. |
+| `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
+
+`perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.
+
+**Known issues (expected red).** A check that waits for an open fix is `ctx.known_issue(label, ok, "#NNN", detail)` and the issue is declared in `SCENARIO.known_issues`. A red result is recorded as `known_red` (the oracle caught the bug) and does not fail the run; a green one is `known_resolved` (time to make it a plain check). Once the fix is in the build, make them hard checks:
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --scenario perk_station_first_buy --strict-known-issue 129
+WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tier pr
+```
+
+`report.json` lists them under `known_issues`, and `contact_sheet.html` shows every check with its state.
+
+**Oracles (`scripts/waw_harness/oracles.py`, offline-tested in `tests/test_waw_oracles.py`).**
+- Perk icons: `perk_icon_slot_region` / `perk_icon_lane_region` map the stock layout (`x = slot*30`, `y = -70`, 24x24, bottom-left) at `client_h / 480` scale. At 1280x720, slot 0 is client (0, 579)-(36, 615). `hud_region_check` compares against an empty-HUD negative control frame.
+- Obscuration: `burst_metrics` scores each burst frame by centre gradient-energy loss against a pre-swing baseline. It measures lost detail, not its cause: dust, a club viewmodel crossing the crop, and a changed view all count. Read the `swing_full_*` frames before attributing a number to FX.
+- Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head).
+- Shared scenario helpers and the template for `#126` / `#132` / `#133` live in `tests/scenarios/_common.py` (`buy_from_station`, `hud_region_check`, `burst_metrics`, ...).
 
 ### Common operator flags
 

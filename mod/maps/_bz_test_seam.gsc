@@ -105,3 +105,11 @@ bz_test_start_selftests()
 	maps\_bz_selftest::bz_selftest_start_enabled();
 	maps\_bzt_agent::bzt_agent_start_enabled();
 }
+
+// Starts only the harness agent (bzt_agent=1). _gauntlet_bootstrap calls this on every map,
+// Classic Mode included, so Classic control scenarios can probe without bz_init (TH-T4, #141).
+// The agent is read-only until a scenario sends it a command.
+bz_test_start_agent()
+{
+	maps\_bzt_agent::bzt_agent_start_enabled();
+}

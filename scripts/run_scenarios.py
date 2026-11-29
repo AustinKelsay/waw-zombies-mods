@@ -29,6 +29,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scenario", nargs="+", default=[], metavar="ID_OR_GLOB", help="Scenario id(s) or glob(s).")
     parser.add_argument("--tier", choices=scenarios.TIERS, default=None, help="Keep only scenarios tagged for this tier.")
     parser.add_argument("--list", action="store_true", help="List registered scenarios and exit.")
+    parser.add_argument(
+        "--strict-known-issue", action="append", default=[], metavar="ISSUE",
+        help="Turn ctx.known_issue checks for ISSUE (e.g. 129 or #129; 'all' for every issue) into hard checks. "
+        "Also read from WAW_STRICT_KNOWN_ISSUES.",
+    )
     parser.add_argument("--skip-build", action="store_true", help="Reuse dist/waw_gauntlet (test profile).")
     parser.add_argument("--scenario-dir", type=Path, default=scenarios.SCENARIO_DIR)
     parser.add_argument("--log-root", type=Path, default=scenarios.SCENARIO_LOG_ROOT)
@@ -52,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         for sid, loaded in registry.items():
             spec = loaded.spec
-            print(f"  {sid:<28s} map={spec.map_name:<24s} tiers={','.join(spec.tiers):<12s} {spec.title}")
+            known = f" known={','.join(spec.known_issues)}" if spec.known_issues else ""
+            print(f"  {sid:<28s} map={spec.map_name:<24s} {spec.launch_cmd:<8s} tiers={','.join(spec.tiers):<12s} {spec.title}{known}")
         return 0
     if not selected:
         print("No live scenarios selected (nothing to run).")
@@ -81,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         steam_game=args.steam_game,
         dist_test_dir=build_mod.DIST_DIR.parent / build_mod.PROFILE_TEST,
         log_root=args.log_root,
+        strict_known_issues=scenarios.strict_known_issues_from(args.strict_known_issue),
     )
     print(f"=== Running {len(selected)} scenario(s): {', '.join(s.spec.id for s in selected)} ===", flush=True)
     outcomes = scenarios.run_selected(selected, config, out=lambda msg: print(msg, flush=True))

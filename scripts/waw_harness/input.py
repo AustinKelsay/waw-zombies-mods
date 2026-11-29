@@ -27,6 +27,7 @@ from typing import Iterator
 from waw_harness import menu_rects
 
 MAX_HOLD_S = 10.0
+APPROACH_PX = 4
 GAME_WINDOW_RE = re.compile(r"Call of Duty|CoDWaW", re.IGNORECASE)
 
 
@@ -169,6 +170,11 @@ class XInput:
         self._record("move", f"{int(x)},{int(y)}")
 
     def click(self, x: int, y: int, button: int = 1, settle_s: float = 0.12) -> None:
+        # Approach from a few pixels away first: right after a menu opens, WaW (via Wine's
+        # mouse-look pointer warp) can drop the first motion event, and the press then lands on
+        # the item under the stale centre cursor (TH-T4: a Quick Revive click bought Tier 2).
+        self.move(x + APPROACH_PX, y + APPROACH_PX)
+        time.sleep(0.06)
         self.move(x, y)
         time.sleep(settle_s)
         if self.backend == "xlib":
