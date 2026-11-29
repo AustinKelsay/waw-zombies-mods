@@ -2,8 +2,7 @@
 (War Club, Multi-Crossbow, Blade Boomerang & Portal Grenade).
 
 Exercises real WaW 1.7 `.gsc` source (`mod/maps/_bz_special_weapons.gsc`) through
-an extended GSC runtime built on `tests/gsc_runtime.py` + `BzGscRuntime`
-(without modifying `tests/gsc_runtime.py`), covering all 5 seams:
+an synchronous WaW simulator, covering all 5 seams:
   1. Hook registration under Feature Gate `"elements"`, Classic/gate-off noop,
      and War Club per-player melee slot swap + frontal cleave + PaP AOE knockback
      smash with `BulletTrace` wall safety, stock FX, Earthquake, and telemetry.
@@ -27,26 +26,17 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import re
-from typing import Any, Callable
+from typing import Any
 import unittest
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
 
-from tests.gsc_runtime import (  # noqa: E402
-    FakeDvarStore,
-    GscArray,
-    GscRuntimeError,
-    GscStruct,
-    UNDEFINED,
-    _waw_to_str,
-    tokenize,
-)
+from tests.waw_sim.domains.special_weapons import SpecialWeaponsGscRuntime, SpecialFakeEntity
+from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
-    BzGscRuntime,
-    FakeEntity,
     _ast_contains_method_call,
 )
 
@@ -55,269 +45,6 @@ BZ_SPECIAL_PATH = MOD_ROOT / "maps" / "_bz_special_weapons.gsc"
 BZ_STATE_MOD = "maps\\_bz_state"
 BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_PAP_MOD = "maps\\_bz_pap"
-
-
-class SpecialHudElem(GscStruct):
-    """Fake WaW 1.7 client HUD element created by NewClientHudElem(player)."""
-
-    def __init__(self, owner: FakeEntity | None = None) -> None:
-        super().__init__()
-        self.owner = owner
-        self.text_history: list[str] = []
-        self.destroyed: bool = False
-        self.destroy_count: int = 0
-
-    @property
-    def current_text(self) -> str:
-        return self.text_history[-1] if self.text_history else ""
-
-
-class SpecialFakeEntity(FakeEntity):
-    """Extends FakeEntity with aim, movement, linkage, transport, and command logs."""
-
-    def __init__(self, name: str = "player_0", ent_num: int = 0, is_player: bool = True) -> None:
-        super().__init__(name=name, ent_num=ent_num, is_player=is_player)
-        self.set_field("origin", GscArray([0.0, 0.0, 0.0]))
-        self.set_field("angles", GscArray([0.0, 0.0, 0.0]))
-        self.eye_offset_z: float = 60.0
-        self.damage_events: list[dict[str, Any]] = []
-        self.origin_history: list[tuple[float, float, float]] = []
-        self.notify_commands: list[tuple[str, str]] = []
-        self.transported_calls: list[float] = []
-        self.not_solid: bool = False
-        self.linked_to: Any = None
-        self.move_calls: list[tuple[tuple[float, float, float], float]] = []
-        self.rotate_yaw_calls: list[tuple[float, float]] = []
-        self.rotate_roll_calls: list[tuple[float, float]] = []
-        self.delete_count: int = 0
-        self.ads_pressed: bool = False
-
-    def set_pos(self, x: float, y: float, z: float) -> None:
-        self.set_field("origin", GscArray([float(x), float(y), float(z)]))
-
-    def get_pos(self) -> tuple[float, float, float]:
-        org = self.get_field("origin")
-        return (float(org[0]), float(org[1]), float(org[2]))
-
-    def set_angles(self, pitch: float, yaw: float, roll: float = 0.0) -> None:
-        self.set_field("angles", GscArray([float(pitch), float(yaw), float(roll)]))
-
-
-class SpecialWeaponsGscRuntime(BzGscRuntime):
-    """Extends BzGscRuntime with WaW 1.7 FX, Earthquake, vector, trace, and entity builtins."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.ai_enemies: list[SpecialFakeEntity] = []
-        self.hud_elems: list[SpecialHudElem] = []
-        self.earthquakes: list[dict[str, Any]] = []
-        self.played_fx: list[dict[str, Any]] = []
-        self.played_sounds_at_pos: list[dict[str, Any]] = []
-        self.spawned_fx_entities: list[SpecialFakeEntity] = []
-        self.triggered_fx_entities: list[SpecialFakeEntity] = []
-        self.load_fx_calls: list[str] = []
-        self.trace_handler: Callable[[GscArray, GscArray, bool, Any], dict[str, Any]] | None = None
-        self.spawned_special_ents: list[SpecialFakeEntity] = []
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "loadfx":
-            fx_path = _waw_to_str(args[0]) if args else ""
-            self.load_fx_calls.append(fx_path)
-            return True, f"fx:{fx_path}"
-        if name_lower == "playfx":
-            fx_id = args[0] if len(args) > 0 else UNDEFINED
-            pos = args[1] if len(args) > 1 else GscArray([0, 0, 0])
-            self.played_fx.append({"fx": fx_id, "pos": (float(pos[0]), float(pos[1]), float(pos[2]))})
-            return True, UNDEFINED
-        if name_lower == "playsoundatposition":
-            alias = _waw_to_str(args[0]) if len(args) > 0 else ""
-            pos = args[1] if len(args) > 1 else GscArray([0, 0, 0])
-            self.played_sounds_at_pos.append(
-                {"alias": alias, "pos": (float(pos[0]), float(pos[1]), float(pos[2]))}
-            )
-            return True, UNDEFINED
-        if name_lower == "spawnfx":
-            fx_id = args[0] if len(args) > 0 else UNDEFINED
-            pos = args[1] if len(args) > 1 else GscArray([0, 0, 0])
-            ent = SpecialFakeEntity(
-                name="script_fx",
-                ent_num=600 + len(self.spawned_fx_entities),
-                is_player=False,
-            )
-            ent.classname = "script_fx"
-            ent.set_field("classname", "script_fx")
-            ent.set_field("fx_handle", fx_id)
-            ent.set_field("origin", pos)
-            self.spawned_fx_entities.append(ent)
-            self.spawned_entities.append(ent)
-            self.spawned_special_ents.append(ent)
-            return True, ent
-        if name_lower == "triggerfx":
-            ent = args[0] if args else UNDEFINED
-            if isinstance(ent, SpecialFakeEntity):
-                ent.set_field("triggered", True)
-                self.triggered_fx_entities.append(ent)
-            return True, UNDEFINED
-        if name_lower == "earthquake":
-            scale = float(args[0]) if len(args) > 0 else 0.0
-            duration = float(args[1]) if len(args) > 1 else 0.0
-            source = args[2] if len(args) > 2 else GscArray([0, 0, 0])
-            radius = float(args[3]) if len(args) > 3 else 0.0
-            self.earthquakes.append(
-                {
-                    "scale": scale,
-                    "duration": duration,
-                    "source": (float(source[0]), float(source[1]), float(source[2])),
-                    "radius": radius,
-                }
-            )
-            return True, UNDEFINED
-        if name_lower == "anglestoforward":
-            ang = args[0] if args else GscArray([0.0, 0.0, 0.0])
-            pitch = math.radians(float(ang[0]))
-            yaw = math.radians(float(ang[1]))
-            fx = math.cos(pitch) * math.cos(yaw)
-            fy = math.cos(pitch) * math.sin(yaw)
-            fz = -math.sin(pitch)
-            return True, GscArray([fx, fy, fz])
-        if name_lower == "anglestoright":
-            ang = args[0] if args else GscArray([0.0, 0.0, 0.0])
-            yaw = math.radians(float(ang[1]))
-            return True, GscArray([math.sin(yaw), -math.cos(yaw), 0.0])
-        if name_lower == "getaispeciesarray":
-            return True, GscArray([z for z in self.ai_enemies if not z.deleted])
-        if name_lower == "newclienthudelem":
-            if not args or not isinstance(args[0], FakeEntity):
-                raise GscRuntimeError(f"line {line}: NewClientHudElem requires a player entity")
-            hud = SpecialHudElem(owner=args[0])
-            self.hud_elems.append(hud)
-            return True, hud
-        if name_lower == "spawn":
-            classname = _waw_to_str(args[0]) if args else "script_origin"
-            ent = SpecialFakeEntity(
-                name=classname,
-                ent_num=200 + len(self.spawned_entities),
-                is_player=False,
-            )
-            ent.classname = classname
-            ent.set_field("classname", classname)
-            if len(args) > 1:
-                ent.set_field("origin", args[1])
-            self.spawned_entities.append(ent)
-            self.spawned_special_ents.append(ent)
-            return True, ent
-        if name_lower == "bullettrace":
-            start = args[0] if len(args) > 0 else GscArray([0.0, 0.0, 0.0])
-            end = args[1] if len(args) > 1 else GscArray([0.0, 0.0, 0.0])
-            hit_chars = bool(args[2]) if len(args) > 2 else False
-            ignore_ent = args[3] if len(args) > 3 else UNDEFINED
-            trace = GscArray()
-            if self.trace_handler is not None:
-                res = self.trace_handler(start, end, hit_chars, ignore_ent)
-                for k, v in res.items():
-                    trace.set_item(k, v)
-                return True, trace
-            if self.bullet_trace_fn is not None:
-                res = self.bullet_trace_fn(start, end)
-                for k, v in res.items():
-                    trace.set_item(k, v)
-                return True, trace
-            # Default: unobstructed horizontal traces (fraction=1.0), downward floor traces hit z=0
-            if float(end[2]) < float(start[2]) - 50.0 and abs(float(end[0]) - float(start[0])) < 1.0 and abs(float(end[1]) - float(start[1])) < 1.0:
-                trace.set_item("fraction", 0.25)
-                trace.set_item("position", GscArray([float(start[0]), float(start[1]), 0.0]))
-            else:
-                trace.set_item("fraction", 1.0)
-                trace.set_item("position", GscArray([float(end[0]), float(end[1]), float(end[2])]))
-            return True, trace
-        return super()._call_builtin(name_lower, args, line)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if isinstance(receiver, SpecialHudElem):
-            if method == "settext":
-                txt = _waw_to_str(args[0]) if args else ""
-                receiver.text_history.append(txt)
-                return UNDEFINED
-            if method == "destroy":
-                receiver.destroyed = True
-                receiver.destroy_count += 1
-                return UNDEFINED
-
-        if isinstance(receiver, SpecialFakeEntity):
-            if method == "geteye":
-                x, y, z = receiver.get_pos()
-                return GscArray([x, y, z + receiver.eye_offset_z])
-            if method == "adsbuttonpressed":
-                return bool(receiver.ads_pressed)
-            if method == "getplayerangles":
-                ang = receiver.get_field("angles")
-                if ang is UNDEFINED:
-                    return GscArray([0.0, 0.0, 0.0])
-                return ang
-            if method == "setplayerangles":
-                if args:
-                    receiver.set_field("angles", args[0])
-                return UNDEFINED
-            if method in ("setorigin", "forceteleport"):
-                if args:
-                    if method == "setorigin" and not receiver.is_player:
-                        raise RuntimeError(f"WaW 1.7 forbids SetOrigin() on AI actor {receiver}; use ForceTeleport()")
-                    pos = args[0]
-                    receiver.set_field("origin", GscArray([float(pos[0]), float(pos[1]), float(pos[2])]))
-                    receiver.origin_history.append((float(pos[0]), float(pos[1]), float(pos[2])))
-                    if method == "forceteleport" and len(args) > 1:
-                        receiver.set_field("angles", args[1])
-                return UNDEFINED
-            if method == "notsolid":
-                receiver.not_solid = True
-                return UNDEFINED
-            if method == "linkto":
-                receiver.linked_to = args[0] if args else None
-                return UNDEFINED
-            if method == "unlink":
-                receiver.linked_to = None
-                return UNDEFINED
-            if method == "moveto":
-                pos = args[0] if len(args) > 0 else GscArray([0.0, 0.0, 0.0])
-                dur = float(args[1]) if len(args) > 1 else 0.05
-                receiver.set_field("origin", GscArray([float(pos[0]), float(pos[1]), float(pos[2])]))
-                receiver.move_calls.append(((float(pos[0]), float(pos[1]), float(pos[2])), dur))
-                return UNDEFINED
-            if method == "rotateyaw":
-                deg = float(args[0]) if len(args) > 0 else 0.0
-                dur = float(args[1]) if len(args) > 1 else 0.05
-                receiver.rotate_yaw_calls.append((deg, dur))
-                return UNDEFINED
-            if method == "rotateroll":
-                deg = float(args[0]) if len(args) > 0 else 0.0
-                dur = float(args[1]) if len(args) > 1 else 0.05
-                receiver.rotate_roll_calls.append((deg, dur))
-                return UNDEFINED
-            if method == "notifyoncommand":
-                ev = _waw_to_str(args[0]) if len(args) > 0 else ""
-                cmd = _waw_to_str(args[1]) if len(args) > 1 else ""
-                receiver.notify_commands.append((ev, cmd))
-                return UNDEFINED
-            if method == "settransported":
-                dur = float(args[0]) if len(args) > 0 else 1.5
-                receiver.transported_calls.append(dur)
-                return UNDEFINED
-            if method == "playsound":
-                return UNDEFINED
-            if method == "delete":
-                receiver.deleted = True
-                receiver.delete_count += 1
-                return UNDEFINED
-            if method == "dodamage":
-                dmg = int(args[0]) if len(args) > 0 else 0
-                pos = args[1] if len(args) > 1 else UNDEFINED
-                attacker = args[2] if len(args) > 2 else UNDEFINED
-                receiver.damage_events.append({"damage": dmg, "pos": pos, "attacker": attacker})
-                cur_hp = int(receiver.get_field("health"))
-                receiver.set_field("health", max(0, cur_hp - dmg))
-                return UNDEFINED
-
-        return super()._exec_method(receiver, method, args, line)
 
 
 def _seed_stock_effects(gsc: SpecialWeaponsGscRuntime, map_name: str) -> None:
@@ -1318,14 +1045,14 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         hud = player.bz_special_hud
         self.assertEqual(hud.current_text, "PORTAL: 0")
         events = list(gsc.emitted_events)
-        hud_writes = list(hud.text_history)
+        hud_writes = list(hud.set_text_calls)
         owned_fields = player.to_dict()
         for disabled_gate in ("bz_enabled", "bz_elements_enabled"):
             with self.subTest(disabled_gate=disabled_gate):
                 dvars.set(disabled_gate, "0")
                 self.assertFalse(gsc.call(BZ_SPECIAL_MOD, refill, player))
                 self.assertEqual(player.to_dict(), owned_fields)
-                self.assertEqual(hud.text_history, hud_writes)
+                self.assertEqual(hud.set_text_calls, hud_writes)
                 self.assertEqual(gsc.emitted_events, events)
                 dvars.set(disabled_gate, "1")
 
@@ -1590,9 +1317,9 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertGreaterEqual(tracked_huds.size, 1)
 
         # Redundant HUD refresh skips SetText() to protect WaW configstrings
-        writes_before = len(hud1.text_history)
+        writes_before = len(hud1.set_text_calls)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_update_hud", p1)
-        self.assertEqual(len(hud1.text_history), writes_before)
+        self.assertEqual(len(hud1.set_text_calls), writes_before)
 
         # Activating Portal decrements HUD count with live cooldown timer; round_start recharges to 2;
         # once cooldown expires, HUD clears (CD Ns) back to PORTAL: 2
