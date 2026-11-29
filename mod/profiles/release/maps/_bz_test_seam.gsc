@@ -96,3 +96,15 @@ bz_test_coop_selftest()
 bz_test_start_selftests()
 {
 }
+
+bz_test_publish_client_stage( payload )
+{
+}
+
+bz_test_sync_client_stage( player )
+{
+}
+
+bz_test_publish_client_handoff( next_map, status )
+{
+}

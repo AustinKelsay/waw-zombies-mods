@@ -384,6 +384,7 @@ set_lobby_handoff_dvars( next_info )
 	SetDvar( "gauntlet_next_map", "" + next_info.map_name );
 	SetDvar( "gauntlet_next_display", "" + next_info.display_name );
 	SetDvar( "gauntlet_lobby_status", status );
+	maps\_bz_test_seam::bz_test_publish_client_handoff( next_info.map_name, status );
 	return status;
 }
 
@@ -392,6 +393,7 @@ clear_lobby_handoff_dvars()
 	SetDvar( "gauntlet_next_map", "" );
 	SetDvar( "gauntlet_next_display", "" );
 	SetDvar( "gauntlet_lobby_status", "" );
+	maps\_bz_test_seam::bz_test_publish_client_handoff( "", "" );
 }
 
 clear_run_state()
@@ -407,9 +409,7 @@ clear_run_state()
 	SetDvar( "gauntlet_pending_transition", "0" );
 	SetDvar( "gauntlet_player_points", "" );
 	SetDvar( "gauntlet_player_perks", "" );
-	SetDvar( "gauntlet_next_map", "" );
-	SetDvar( "gauntlet_next_display", "" );
-	SetDvar( "gauntlet_lobby_status", "" );
+	clear_lobby_handoff_dvars();
 	SetDvar( "gauntlet_fresh_run", "0" );
 	SetDvar( "gauntlet_disconnected_players", "" );
 	SetDvar( "gauntlet_spectators", "" );

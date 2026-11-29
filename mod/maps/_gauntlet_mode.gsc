@@ -322,7 +322,9 @@ on_stage_init()
 	init_fields[3] = maps\_gauntlet_log::kv( "start_round", stage_info.start_round );
 	init_fields[4] = maps\_gauntlet_log::kv( "target_round", effective_target_round );
 	init_fields[5] = maps\_gauntlet_log::kv( "run_id", state.run_id );
-	maps\_gauntlet_log::emit( "STAGE_INIT", maps\_gauntlet_log::join_fields( init_fields ) );
+	init_payload = maps\_gauntlet_log::join_fields( init_fields );
+	maps\_gauntlet_log::emit( "STAGE_INIT", init_payload );
+	maps\_bz_test_seam::bz_test_publish_client_stage( init_payload );
 
 	// Start late-join listener BEFORE the synchronous initial pass (which may wait up to
 	// 5s per player for stock initialization) so a co-op teammate connecting during that

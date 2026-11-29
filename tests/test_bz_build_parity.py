@@ -83,6 +83,7 @@ class TestBzBuildStamp(unittest.TestCase):
                 patch.object(build_mod, "inject_laststand_hooks", return_value=b""),
                 patch("verify_hud_menus.stage_patched_menus"),
                 patch.object(build_mod, "apply_bz_menu_patches"),
+                patch.object(build_mod, "stage_frontend_beacons"),
                 patch.object(build_mod, "resolve_git_short_sha", return_value="abc1234") as resolve_sha,
                 patch.object(build_mod, "DIST_DIR", root / "dist"),
             ):
@@ -155,8 +156,7 @@ class TestBzBuildParityHooks(unittest.TestCase):
                 "BZ_EVENT|BUILD_PARITY|version=0.9.0;commit=dev;build_id=0.9.0-dev;player=Client;map=nazi_zombie_factory",
             ],
         )
-        banner = "Base Zombies v0.9.0 (dev) - Co-op: all players must share mod.ff + waw_gauntlet.iwd"
-        self.assertEqual(self.runtime.player_prints, [(self.host, banner), (self.client, banner)])
+        self.assertEqual(self.runtime.player_prints, [])
         for player in (self.host, self.client):
             self.assertEqual(player.client_dvars.get("bz_build_id"), "0.9.0-dev")
             self.assertEqual(player.client_dvars.get("bz_host_build_id"), "0.9.0-dev")
@@ -169,7 +169,7 @@ class TestBzBuildParityHooks(unittest.TestCase):
         next_match.players.extend(self.runtime.players)
         next_match.call(BZ_HOOKS_MOD, "bz_init")
         next_match.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.host)
-        self.assertEqual(next_match.player_prints, [(self.host, banner)])
+        self.assertEqual(next_match.player_prints, [])
 
     def test_parity_log_keeps_non_ascii_and_delimiters_out_of_player_field(self) -> None:
         self.dvars.set("bz_enabled", "1")
