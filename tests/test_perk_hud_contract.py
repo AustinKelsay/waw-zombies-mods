@@ -1,0 +1,112 @@
+"""Perk Station and Gauntlet carryover HUD layout, exercised against real GSC."""
+
+from pathlib import Path
+import unittest
+
+from tests.waw_sim import FakeHudElem, FakePlayer, GscRuntime, UNDEFINED
+
+MOD_ROOT = Path(__file__).resolve().parent.parent / "mod"
+HOOKS = r"maps\_bz_hooks"
+PERKS = r"maps\_bz_perks"
+CARRYOVER = r"maps\_gauntlet_perks"
+FACTORY = "nazi_zombie_factory"
+ASYLUM = "nazi_zombie_asylum"
+JUGGERNOG = "specialty_armorvest"
+STAMINUP = "bz_perk_staminup"
+
+
+class TestPerkHudLayoutContract(unittest.TestCase):
+    def setUp(self) -> None:
+        self.runtime = GscRuntime(MOD_ROOT)
+        for key in ("bz_enabled", "bz_perks_enabled", "gauntlet_enabled"):
+            self.runtime.dvars.set(key, "1")
+        self.runtime.call(PERKS, "bz_perks_register")
+        self.runtime.call(HOOKS, "bz_pre_init")
+        self.runtime.call(HOOKS, "bz_init")
+        self.player = self.make_player()
+
+    def make_player(self) -> FakePlayer:
+        player = FakePlayer("Perk Station buyer")
+        player.set_field("guid", "123456")
+        player.set_field("score", 50000)
+        player.set_field("sessionstate", "playing")
+        self.runtime.players.append(player)
+        return player
+
+    def buy(self, player: FakePlayer, token: str) -> None:
+        self.assertTrue(self.runtime.call(HOOKS, "bz_on_menu_response", player, "bz_station_perks", token))
+
+    def icon(self, player: FakePlayer, slot: str):
+        slots = player.perk_hud
+        return slots[slot] if slots is not UNDEFINED else UNDEFINED
+
+    def assert_icon(self, player: FakePlayer, slot: str, shader: str, x: int) -> FakeHudElem:
+        icon = self.icon(player, slot)
+        self.assertIsInstance(icon, FakeHudElem)
+        self.assertIs(icon.owner, player)
+        self.assertIn(icon, self.runtime.live_hud_elems)
+        self.assertEqual(icon.shader_history[-1], (shader, 24, 24))
+        self.assertEqual((icon.x, icon.y), (x, -70))
+        self.assertEqual((icon.alignx, icon.aligny), ("left", "bottom"))
+        return icon
+
+    def down_and_revive(self, player: FakePlayer) -> None:
+        player.set_field("in_last_stand", True)
+        self.runtime.call(HOOKS, "bz_on_player_downed", player)
+        player.set_field("in_last_stand", False)
+        self.runtime.call(HOOKS, "bz_on_player_revived", player, player)
+
+    def test_issue_129_tier_one_stock_station_purchase_grants_perk_without_icon(self) -> None:
+        # Reproduction of #129. Update these assertions when the Station creates the icon.
+        for game_map in (FACTORY, ASYLUM):
+            with self.subTest(game_map=game_map):
+                self.runtime.level.set_field("script", game_map)
+                player = self.make_player()
+                for attempt in ("first buy", "re-buy after revive"):
+                    with self.subTest(attempt=attempt):
+                        self.assertFalse(player.has_perk(JUGGERNOG))
+                        self.buy(player, "buy_perk:juggernog")
+                        self.assertTrue(player.has_perk(JUGGERNOG))
+                        self.assertIs(self.icon(player, JUGGERNOG), UNDEFINED)
+                        self.assertEqual(self.runtime.hud_elems, [])
+                        self.down_and_revive(player)
+
+    def test_standard_tiers_rebuy_and_stock_carryover_share_stock_layout(self) -> None:
+        self.buy(self.player, "buy_perk:staminup")
+        first = self.assert_icon(self.player, STAMINUP, "bz_icon_perk_staminup", 0)
+        self.buy(self.player, "buy_t2:staminup")
+        self.assertIs(self.assert_icon(self.player, STAMINUP, "bz_icon_perk_staminup_t2", 0), first)
+        self.assertEqual(self.runtime.hud_elems, [first])
+
+        self.down_and_revive(self.player)
+        self.assertIs(self.icon(self.player, STAMINUP), UNDEFINED)
+        self.assertEqual(first.destroy_count, 1)
+        self.assertEqual(self.runtime.live_hud_elems, [])
+        self.buy(self.player, "buy_perk:staminup")
+        rebought = self.assert_icon(self.player, STAMINUP, "bz_icon_perk_staminup", 0)
+        self.assertNotEqual(rebought.elem_id, first.elem_id)
+
+        # Stock vending granted this specialty before Gauntlet checkpoints the player.
+        self.player.give_perk(JUGGERNOG)
+        saved = self.runtime.call(CARRYOVER, "snapshot_player_perks", self.player, FACTORY)
+        self.assertEqual(saved.to_list(), [JUGGERNOG])
+        self.runtime.call(HOOKS, "bz_on_player_downed", self.player)
+        self.assertEqual(rebought.destroy_count, 1)
+        self.assertEqual(self.runtime.live_hud_elems, [])
+
+        self.runtime.level.set_field("script", ASYLUM)
+        next_stage = self.make_player()
+        restored = self.runtime.call(CARRYOVER, "restore_player_perks", next_stage, ASYLUM)
+        self.assertEqual(restored.to_list(), [JUGGERNOG])
+        carried = self.assert_icon(next_stage, JUGGERNOG, "specialty_juggernaut_zombies", 0)
+        self.buy(next_stage, "buy_perk:staminup")
+        staminup = self.assert_icon(next_stage, STAMINUP, "bz_icon_perk_staminup", 30)
+        self.buy(next_stage, "buy_t2:juggernog")
+        self.assertIs(self.assert_icon(next_stage, JUGGERNOG, "bz_icon_perk_jugg_t2", 0), carried)
+        self.assertEqual(self.runtime.hud_elems, [first, rebought, carried, staminup])
+        self.assertEqual(self.runtime.live_hud_elems, [carried, staminup])
+
+        self.runtime.call(HOOKS, "bz_on_player_downed", next_stage)
+        self.runtime.call(CARRYOVER, "handle_carried_perk_lost", next_stage, JUGGERNOG)
+        self.assertEqual(self.runtime.live_hud_elems, [])
+        self.assertEqual([hud.destroy_count for hud in self.runtime.hud_elems], [1, 1, 1, 1])

@@ -1,7 +1,7 @@
 """Offline TDD contract tests for P1-T4 (#15): Perks Expansion.
 
 Tests observable behavior of `mod/maps/_bz_perks.gsc` through an extended WaW 1.7
-GSC runtime built on `tests/gsc_runtime.py` + `tests/test_bz_hooks_and_build.py`
+GSC runtime in `tests/waw_sim/`
 (without modifying either):
   1. Hook registration (`bz_perks_register()`), `"perks"` gate / Classic isolation,
      stock perk pickup sync -> `_bz_state` & `bz_stations_sync_player_ui`.
@@ -25,7 +25,6 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
-from typing import Any
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,19 +33,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import (  # noqa: E402
-    FakeDvarStore,
-    GscArray,
-    GscRuntimeError,
-    GscStruct,
-    UNDEFINED,
-    _waw_to_str,
-    tokenize,
-)
+from tests.waw_sim.domains.perks import BzPerksRuntime, PerksFakeEntity
+from tests.waw_sim import FakeHudElem
+from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
-    BzGscRuntime,
-    FakeEntity,
     _ast_contains_method_call,
 )
 
@@ -55,164 +46,6 @@ BZ_PERKS_PATH = MOD_ROOT / "maps" / "_bz_perks.gsc"
 BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_STATE_MOD = "maps\\_bz_state"
 BZ_RULES_MOD = "maps\\_bz_rules"
-
-
-class FakeHudElem(GscStruct):
-    """Fake WaW 1.7 HUD element returned by NewClientHudElem()."""
-
-    def __init__(self, owner: Any = None) -> None:
-        super().__init__()
-        self.owner = owner
-        self.text: str = ""
-        self.set_text_calls: list[str] = []
-        self.shader: str = ""
-        self.shader_history: list[tuple[str, int, int]] = []
-        self.destroyed: bool = False
-
-
-class PerksFakeEntity(FakeEntity):
-    """Extended FakeEntity with WaW 1.7 weapon, ammo, perk, ADS, and HUD methods."""
-
-    def __init__(self, name: str = "player_0", ent_num: int = 0, is_player: bool = True) -> None:
-        super().__init__(name=name, ent_num=ent_num, is_player=is_player)
-        self.primary_weapons: list[str] = []
-        self.weapon_stock: dict[str, int] = {}
-        self.weapon_clip: dict[str, int] = {}
-        self.ads_frac: float = 0.0
-        self.taken_weapons: list[str] = []
-        self.switched_weapons: list[str] = []
-        self.set_field("origin", GscArray([0, 0, 0]))
-
-    def give_weapon(self, weapon: str, make_current: bool = False, stock: int = 120) -> None:
-        norm = weapon.lower()
-        super().give_weapon(norm, make_current=make_current)
-        if norm not in self.primary_weapons:
-            self.primary_weapons.append(norm)
-        self.weapon_stock[norm] = stock
-        if make_current or self.current_weapon == "colt":
-            if make_current:
-                self.current_weapon = norm
-
-    def take_weapon(self, weapon: str) -> None:
-        norm = weapon.lower()
-        self.taken_weapons.append(norm)
-        self.weapons.discard(norm)
-        if norm in self.primary_weapons:
-            self.primary_weapons.remove(norm)
-        self.weapon_stock.pop(norm, None)
-        if self.current_weapon == norm:
-            self.current_weapon = self.primary_weapons[0] if self.primary_weapons else "none"
-
-    def unset_perk(self, perk: str) -> None:
-        self._perks.discard(perk.lower())
-
-
-class BzPerksRuntime(BzGscRuntime):
-    """Extended BzGscRuntime adding WaW 1.7 weapon/ammo/AI/HUD builtins for _bz_perks.gsc."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.zombies: list[PerksFakeEntity] = []
-        self.hud_elems: list[FakeHudElem] = []
-        self.weapon_max_ammo: dict[str, int] = {
-            "colt": 80,
-            "thompson": 200,
-            "thompson_upgraded": 300,
-            "mp40": 192,
-            "stg44": 180,
-            "zombie_mg42": 500,
-            "zombie_mg42_upgraded": 625,
-            "zombie_30cal": 450,
-            "zombie_bar": 140,
-            "panzerschrek": 20,
-            "ray_gun": 160,
-            "m2_flamethrower": 100,
-            "tesla_gun": 15,
-            "ptrs41": 60,
-        }
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "weaponmaxammo":
-            w = _waw_to_str(args[0]).lower() if args else ""
-            return True, self.weapon_max_ammo.get(w, 120)
-        if name_lower == "getaispeciesarray":
-            return True, GscArray(list(self.zombies))
-        if name_lower == "newclienthudelem":
-            owner = args[0] if args else UNDEFINED
-            hud = FakeHudElem(owner=owner)
-            self.hud_elems.append(hud)
-            return True, hud
-        return super()._call_builtin(name_lower, args, line)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if isinstance(receiver, FakeHudElem):
-            if method == "settext":
-                txt = _waw_to_str(args[0]) if args else ""
-                receiver.text = txt
-                receiver.set_text_calls.append(txt)
-                return UNDEFINED
-            if method == "setshader":
-                sh = _waw_to_str(args[0]) if len(args) > 0 else ""
-                w = int(args[1]) if len(args) > 1 else 0
-                h = int(args[2]) if len(args) > 2 else 0
-                receiver.shader = sh
-                receiver.shader_history.append((sh, w, h))
-                return UNDEFINED
-            if method == "destroy":
-                receiver.destroyed = True
-                return UNDEFINED
-            raise GscRuntimeError(f"line {line}: unsupported HUD method {method!r}")
-
-        if method == "setperk":
-            if isinstance(receiver, FakeEntity):
-                receiver.give_perk(_waw_to_str(args[0]) if args else "")
-            return UNDEFINED
-        if method == "unsetperk":
-            if isinstance(receiver, PerksFakeEntity):
-                receiver.unset_perk(_waw_to_str(args[0]) if args else "")
-            elif isinstance(receiver, FakeEntity):
-                receiver._perks.discard((_waw_to_str(args[0]) if args else "").lower())
-            return UNDEFINED
-        if method == "getweaponslistprimaries":
-            if isinstance(receiver, PerksFakeEntity):
-                return GscArray(list(receiver.primary_weapons))
-            if isinstance(receiver, FakeEntity):
-                return GscArray(sorted(receiver.weapons))
-            return GscArray([])
-        if method == "takeweapon":
-            if isinstance(receiver, PerksFakeEntity):
-                receiver.take_weapon(_waw_to_str(args[0]) if args else "")
-            return UNDEFINED
-        if method == "switchtoweapon":
-            if isinstance(receiver, PerksFakeEntity):
-                w = _waw_to_str(args[0]).lower() if args else ""
-                receiver.current_weapon = w
-                receiver.switched_weapons.append(w)
-            return UNDEFINED
-        if method == "getweaponammostock":
-            if isinstance(receiver, PerksFakeEntity):
-                w = _waw_to_str(args[0]).lower() if args else ""
-                return receiver.weapon_stock.get(w, 0)
-            return 0
-        if method == "setweaponammostock":
-            if isinstance(receiver, PerksFakeEntity):
-                w = _waw_to_str(args[0]).lower() if len(args) > 0 else ""
-                amt = int(args[1]) if len(args) > 1 else 0
-                receiver.weapon_stock[w] = amt
-            return UNDEFINED
-        if method == "playerads":
-            if isinstance(receiver, PerksFakeEntity):
-                return receiver.ads_frac
-            return 0.0
-        if method in ("setorigin", "forceteleport"):
-            if isinstance(receiver, FakeEntity) and args:
-                if method == "setorigin" and not getattr(receiver, "is_player", False):
-                    raise RuntimeError(f"WaW 1.7 forbids SetOrigin() on AI actor {receiver}; use ForceTeleport()")
-                receiver.set_field("origin", args[0])
-                if method == "forceteleport" and len(args) > 1:
-                    receiver.set_field("angles", args[1])
-            return UNDEFINED
-        return super()._exec_method(receiver, method, args, line)
 
 
 class TestBzPerksRegistrationAndStockSync(unittest.TestCase):

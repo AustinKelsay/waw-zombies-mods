@@ -24,6 +24,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from tests.waw_sim.domains.stations import StationHudRuntime
 from tests.gsc_runtime import (  # noqa: E402
     FakeDvarStore,
     GscArray,
@@ -111,29 +112,6 @@ def _vec_dist(a: GscArray, b: GscArray) -> float:
     dy = float(a[1]) - float(b[1])
     dz = float(a[2]) - float(b[2])
     return math.sqrt(dx * dx + dy * dy + dz * dz)
-
-
-class StationHudRuntime(BzGscRuntime):
-    """Record client HUD allocation and destruction while executing the station GSC."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore) -> None:
-        super().__init__(mod_root, dvars)
-        self.hud_elems: list[GscStruct] = []
-        self.destroyed_huds: list[GscStruct] = []
-        self.waits: list[tuple[Any, str]] = []
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        handled, result = super()._call_builtin(name_lower, args, line)
-        if name_lower == "newclienthudelem":
-            self.hud_elems.append(result)
-        return handled, result
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if method == "destroy" and receiver in self.hud_elems:
-            self.destroyed_huds.append(receiver)
-        if method == "waittill":
-            self.waits.append((receiver, args[0]))
-        return super()._exec_method(receiver, method, args, line)
 
 
 class TestBzStationCoordinatesAndSpawning(unittest.TestCase):

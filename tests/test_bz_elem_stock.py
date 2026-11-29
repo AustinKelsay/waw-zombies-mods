@@ -27,7 +27,6 @@ from pathlib import Path
 import re
 import sys
 import tempfile
-from typing import Any
 import unittest
 import zlib
 
@@ -37,19 +36,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import (  # noqa: E402
-    FakeDvarStore,
-    GscArray,
-    GscStruct,
-    UNDEFINED,
-    _waw_to_str,
-    tokenize,
-)
+from tests.waw_sim.domains.stock_elements import ElemStockGscRuntime, ElemStockFakeEntity
+from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
     BzGscParser,
-    BzGscRuntime,
-    FakeEntity,
     _ast_contains_method_call,
 )
 
@@ -173,85 +164,6 @@ SYNTHETIC_FACTORY_TESLA_GSC = (
     "\t}\r\n"
     "}\r\n"
 )
-
-
-class ElemStockFakeEntity(FakeEntity):
-    """Fake WaW 1.7 entity with optional C++ player.health -> maxhealth=100 clobber simulation."""
-
-    def __init__(
-        self,
-        name: str = "player_0",
-        ent_num: int = 0,
-        is_player: bool = True,
-        *,
-        simulate_waw_health_clobber: bool = False,
-    ) -> None:
-        self._simulate_clobber = False
-        super().__init__(name=name, ent_num=ent_num, is_player=is_player)
-        self.set_field("origin", GscArray([0, 0, 0]))
-        self.set_field("moveplaybackrate", 1.0)
-        self.damage_events: list[dict[str, Any]] = []
-        self.electrified_calls: list[float] = []
-        self.shellshock_calls: list[tuple[str, float]] = []
-        self.sounds_played: list[str] = []
-        self._simulate_clobber = simulate_waw_health_clobber
-
-    def set_field(self, name: str, value: Any) -> None:
-        super().set_field(name, value)
-        # Replicate WaW 1.7 C++ engine quirk: writing player.health resets player.maxhealth to 100!
-        if self._simulate_clobber and self.is_player and name.lower() == "health":
-            super().set_field("maxhealth", 100)
-
-
-class ElemStockGscRuntime(BzGscRuntime):
-    """Extends BzGscRuntime with AI list, DoDamage, FX call tracking, and inline module loading."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.ai_enemies: list[ElemStockFakeEntity] = []
-        self.fx_loads: list[str] = []
-        self.fx_plays: list[Any] = []
-
-    def load_source_module(self, module_path: str, source_text: str) -> None:
-        key = self.normalize_module_key(module_path)
-        tokens = tokenize(source_text, filename=f"<{key}.gsc>")
-        self._modules[key] = BzGscParser(tokens, filename=f"<{key}.gsc>").parse_module()
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "getaispeciesarray":
-            return True, GscArray([z for z in self.ai_enemies if not z.deleted])
-        if name_lower == "loadfx":
-            self.fx_loads.append(_waw_to_str(args[0]) if args else "")
-            return True, 1
-        if name_lower == "playfx":
-            self.fx_plays.append(args)
-            return True, UNDEFINED
-        return super()._call_builtin(name_lower, args, line)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if isinstance(receiver, ElemStockFakeEntity):
-            if method == "dodamage":
-                dmg = int(args[0]) if len(args) > 0 else 0
-                pos = args[1] if len(args) > 1 else UNDEFINED
-                attacker = args[2] if len(args) > 2 else UNDEFINED
-                receiver.damage_events.append(
-                    {"damage": dmg, "pos": pos, "attacker": attacker}
-                )
-                cur_hp = int(receiver.get_field("health"))
-                receiver.set_field("health", max(0, cur_hp - dmg))
-                return UNDEFINED
-            if method == "setelectrified":
-                receiver.electrified_calls.append(float(args[0]) if args else 0.0)
-                return UNDEFINED
-            if method == "shellshock":
-                receiver.shellshock_calls.append(
-                    (_waw_to_str(args[0]) if args else "", float(args[1]) if len(args) > 1 else 0.0)
-                )
-                return UNDEFINED
-            if method == "playsound":
-                receiver.sounds_played.append(_waw_to_str(args[0]) if args else "")
-                return UNDEFINED
-        return super()._exec_method(receiver, method, args, line)
 
 
 def _extract_tesla_pvp_single_pass_fn(patched_tesla_src: str) -> str:

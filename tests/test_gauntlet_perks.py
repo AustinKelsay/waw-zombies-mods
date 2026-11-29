@@ -17,17 +17,16 @@ from typing import Any
 import unittest
 
 from tests.gsc_runtime import (
-    CallExpr,
-    ExprStmt,
     FakeDvarStore,
-    FieldAccess,
     FunctionDef,
     GscArray,
     GscRuntime,
     GscRuntimeError,
     GscStruct,
-    IndexAccess,
-    Parser,
+    FakeEntity,
+    FakeHudElem as FakeClientHudElem,
+    MethodCallExpr,
+    ThreadCallExpr,
     UNDEFINED,
     VarRef,
     _ReturnSignal,
@@ -41,27 +40,7 @@ PERKS_MOD = "maps\\_gauntlet_perks"
 PERKS_GSC_PATH = MOD_ROOT / "maps" / "_gauntlet_perks.gsc"
 
 
-# ---------------------------------------------------------------------------
-# Extended GSC Parser & Runtime (built on tests/gsc_runtime.py) for WaW 1.7
-# perk builtins, player entity methods, client HUD elements, and notify/waittill.
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class MethodCallExpr:
-    receiver: Any
-    method_name: str
-    args: list[Any]
-    threaded: bool
-    line: int
-
-
-@dataclass
-class ThreadCallExpr:
-    module_path: str | None
-    func_name: str
-    args: list[Any]
-    line: int
+# Frozen perk-loss event fixture. The shared simulator only records async intent.
 
 
 class _EndonSignal(Exception):
@@ -74,21 +53,7 @@ class _WaittillSuspend(Exception):
         self.event_name = event_name
 
 
-class FakeClientHudElem(GscStruct):
-    """Tracks client perk HUD icon properties, shader, and Destroy() lifecycle."""
-
-    def __init__(self, elem_id: int, owner: FakePlayer) -> None:
-        super().__init__()
-        self.elem_id = elem_id
-        self.owner = owner
-        self.shader: str | None = None
-        self.shader_width: int | None = None
-        self.shader_height: int | None = None
-        self.destroyed: bool = False
-        self.destroy_count: int = 0
-
-
-class FakePlayer(GscStruct):
+class PerkFixturePlayer(FakeEntity):
     """Simulates a WaW 1.7 player entity with perks, health, sessionstate, and HUD."""
 
     def __init__(
@@ -100,7 +65,7 @@ class FakePlayer(GscStruct):
         sessionstate: str = "playing",
         perks: list[str] | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(playername, ent_num=entity_num)
         self._entity_num = entity_num
         self._alive = alive
         self._perks: set[str] = set(perks or [])
@@ -126,66 +91,6 @@ class FakePlayer(GscStruct):
         self.unset_perk_calls.append(perk)
 
 
-class PerksGscParser(Parser):
-    """Extends tests.gsc_runtime.Parser with WaW 1.7 entity method and thread calls."""
-
-    def parse_stmt(self) -> Any:
-        tok = self.peek()
-        if tok.kind == "IDENT" and tok.value.lower() == "thread":
-            self.pos += 1
-            call = self._parse_call_target()
-            self.expect(";")
-            return ExprStmt(
-                ThreadCallExpr(
-                    module_path=call.module_path,
-                    func_name=call.func_name,
-                    args=call.args,
-                    line=call.line,
-                )
-            )
-        return super().parse_stmt()
-
-    def _parse_call_target(self) -> CallExpr:
-        tok = self.expect("IDENT")
-        if self.match("::"):
-            fn_tok = self.expect("IDENT")
-            args = self.parse_arg_list()
-            return CallExpr(module_path=tok.value, func_name=fn_tok.value, args=args, line=fn_tok.line)
-        args = self.parse_arg_list()
-        return CallExpr(module_path=None, func_name=tok.value, args=args, line=tok.line)
-
-    def parse_postfix(self) -> Any:
-        expr = super().parse_postfix()
-        if self.peek().kind == "IDENT":
-            next_tok = self.peek()
-            lower = next_tok.value.lower()
-            if lower == "thread":
-                self.pos += 1
-                target = self._parse_call_target()
-                return MethodCallExpr(
-                    receiver=expr,
-                    method_name=(
-                        f"{target.module_path}::{target.func_name}"
-                        if target.module_path
-                        else target.func_name
-                    ),
-                    args=target.args,
-                    threaded=True,
-                    line=target.line,
-                )
-            if self.peek(1).kind == "(":
-                method_tok = self.expect("IDENT")
-                args = self.parse_arg_list()
-                return MethodCallExpr(
-                    receiver=expr,
-                    method_name=method_tok.value,
-                    args=args,
-                    threaded=False,
-                    line=method_tok.line,
-                )
-        return expr
-
-
 @dataclass
 class _SuspendedThread:
     mod_key: str
@@ -203,7 +108,7 @@ class PerksGscRuntime(GscRuntime):
     def __init__(self, mod_root: Path = MOD_ROOT, dvars: FakeDvarStore | None = None) -> None:
         super().__init__(mod_root, dvars)
         self.level = GscStruct()
-        self.players: list[FakePlayer] = []
+        self.players: list[PerkFixturePlayer] = []
         self.precached_shaders: list[str] = []
         self.client_huds: list[FakeClientHudElem] = []
         self.emitted_events: list[str] = []
@@ -218,47 +123,20 @@ class PerksGscRuntime(GscRuntime):
     def live_client_huds(self) -> list[FakeClientHudElem]:
         return [h for h in self.client_huds if not h.destroyed]
 
-    def load_module(self, module_path: str) -> dict[str, FunctionDef]:
-        key = self.normalize_module_key(module_path)
-        if key not in self._modules:
-            gsc_file = self.mod_root / f"{key}.gsc"
-            if not gsc_file.is_file():
-                raise FileNotFoundError(f"GSC module not found: {gsc_file}")
-            source = gsc_file.read_text(encoding="latin1")
-            tokens = tokenize(source, filename=str(gsc_file))
-            self._modules[key] = PerksGscParser(tokens, filename=str(gsc_file)).parse_module()
-        return self._modules[key]
-
-    def _read_target(self, target: Any, mod_key: str, env: dict[str, Any]) -> Any:
-        if isinstance(target, VarRef) and target.name.lower() == "level" and "level" not in env:
-            return self.level
-        return super()._read_target(target, mod_key, env)
-
-    def _write_target(self, target: Any, value: Any, mod_key: str, env: dict[str, Any]) -> None:
-        # In WaW 1.7 GSC, assigning `undefined` to an associative array entry removes
-        # the key and decrements `.size` (used by stock perk_hud_destroy).
-        if isinstance(target, IndexAccess) and value is UNDEFINED:
-            obj = self._eval_expr(target.obj, mod_key, env)
-            idx = self._eval_expr(target.index, mod_key, env)
-            if isinstance(obj, GscArray):
-                obj._data.pop(idx, None)
-                return
-        super()._write_target(target, value, mod_key, env)
-
     def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
         if name_lower == "precacheshader":
             shader = _waw_to_str(args[0]) if args else ""
             self.precached_shaders.append(shader)
             return True, UNDEFINED
         if name_lower == "newclienthudelem":
-            if not args or not isinstance(args[0], FakePlayer):
+            if not args or not isinstance(args[0], PerkFixturePlayer):
                 raise GscRuntimeError(f"line {line}: NewClientHudElem requires a player entity")
-            elem = FakeClientHudElem(len(self.client_huds) + 1, args[0])
+            elem = FakeClientHudElem(args[0], elem_id=len(self.client_huds) + 1)
             self.client_huds.append(elem)
             return True, elem
         if name_lower == "isalive":
             ent = args[0] if args else UNDEFINED
-            if isinstance(ent, FakePlayer):
+            if isinstance(ent, PerkFixturePlayer):
                 return True, ent._alive
             return True, False
         if name_lower == "getplayers":
@@ -293,7 +171,7 @@ class PerksGscRuntime(GscRuntime):
         return super()._eval_expr(expr, mod_key, env)
 
     def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if isinstance(receiver, FakePlayer):
+        if isinstance(receiver, PerkFixturePlayer):
             if method == "hasperk":
                 return receiver.has_perk(_waw_to_str(args[0]))
             if method == "setperk":
@@ -308,15 +186,16 @@ class PerksGscRuntime(GscRuntime):
             if method == "setshader":
                 if receiver.destroyed:
                     raise GscRuntimeError(f"line {line}: SetShader called on destroyed HUD elem")
-                receiver.shader = _waw_to_str(args[0])
-                receiver.shader_width = int(args[1]) if len(args) > 1 else 0
-                receiver.shader_height = int(args[2]) if len(args) > 2 else 0
+                receiver.set_shader(
+                    _waw_to_str(args[0]),
+                    int(args[1]) if len(args) > 1 else 0,
+                    int(args[2]) if len(args) > 2 else 0,
+                )
                 return UNDEFINED
             if method == "destroy":
                 if receiver.destroyed:
                     raise GscRuntimeError(f"line {line}: Destroy called twice on HUD elem")
-                receiver.destroyed = True
-                receiver.destroy_count += 1
+                receiver.destroy()
                 return UNDEFINED
         if method == "endon":
             event_name = _waw_to_str(args[0]) if args else ""
@@ -583,7 +462,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
         )
 
     def test_snapshot_player_perks_alive_vs_dead_and_spectating(self) -> None:
-        alive_player = FakePlayer(
+        alive_player = PerkFixturePlayer(
             entity_num=0,
             guid=20001,
             playername="Takeo",
@@ -604,7 +483,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
 
         # If that same player is now spectating at next Stage Clear, even if a stale
         # perk flag were still set, snapshot saves [] and clears their prior ledger entry.
-        spectator = FakePlayer(
+        spectator = PerkFixturePlayer(
             entity_num=0,
             guid=20001,
             playername="Takeo",
@@ -627,7 +506,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
         self.gsc.call(
             PERKS_MOD, "record_player_perks", 20002, "DeadHero", GscArray(["specialty_fastreload"])
         )
-        dead_player = FakePlayer(
+        dead_player = PerkFixturePlayer(
             entity_num=1,
             guid=20002,
             playername="DeadHero",
@@ -656,7 +535,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
         zombie_vars.set_item("zombie_perk_juggernaut_health", 160)
         self.gsc.level.set_field("zombie_vars", zombie_vars)
 
-        player = FakePlayer(entity_num=0, guid=30001, playername="Dempsey", alive=True)
+        player = PerkFixturePlayer(entity_num=0, guid=30001, playername="Dempsey", alive=True)
         restored = self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_sumpf")
 
         self.assertEqual(restored.to_list(), all_four)
@@ -692,7 +571,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
             self.assertEqual(elem.y, -70)
             self.assertEqual(elem.alpha, 1)
             self.assertEqual(elem.shader, expected_shader)
-            self.assertEqual((elem.shader_width, elem.shader_height), (24, 24))
+            self.assertEqual((elem.shader_w, elem.shader_h), (24, 24))
 
         # Telemetry event emitted
         self.assertIn(
@@ -730,7 +609,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
         self.gsc.call(
             PERKS_MOD, "record_player_perks", 40001, "SoloRunner", GscArray(["specialty_armorvest"])
         )
-        player = FakePlayer(entity_num=0, guid=40001, playername="SoloRunner", alive=True)
+        player = PerkFixturePlayer(entity_num=0, guid=40001, playername="SoloRunner", alive=True)
 
         restored = self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_prototype")
         self.assertEqual(restored.to_list(), ["specialty_armorvest"])
@@ -747,7 +626,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
 
     def test_restore_skips_already_owned_perk_and_emits_none_when_empty(self) -> None:
         # Player with no recorded perks still emits PERKS_RESTORED with perks=none;count=0
-        fresh_player = FakePlayer(entity_num=0, guid=50001, playername="Fresh", alive=True)
+        fresh_player = PerkFixturePlayer(entity_num=0, guid=50001, playername="Fresh", alive=True)
         restored_empty = self.gsc.call(
             PERKS_MOD, "restore_player_perks", fresh_player, "nazi_zombie_prototype"
         )
@@ -766,7 +645,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
             "Partial",
             GscArray(["specialty_armorvest", "specialty_fastreload"]),
         )
-        partial_player = FakePlayer(
+        partial_player = PerkFixturePlayer(
             entity_num=1,
             guid=50002,
             playername="Partial",
@@ -817,7 +696,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
 
         # snapshot_all_players_perks captures alive players and clears dead/spectating players
         self.gsc.players = [
-            FakePlayer(
+            PerkFixturePlayer(
                 entity_num=0,
                 guid=222,
                 playername="Dup",
@@ -825,7 +704,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
                 sessionstate="playing",
                 perks=["specialty_armorvest", "specialty_fastreload"],
             ),
-            FakePlayer(
+            PerkFixturePlayer(
                 entity_num=1,
                 guid=333,
                 playername="Valid",
@@ -854,7 +733,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
             "Stacker",
             GscArray(["specialty_armorvest", "specialty_rof"]),
         )
-        player = FakePlayer(entity_num=0, guid=60001, playername="Stacker", alive=True)
+        player = PerkFixturePlayer(entity_num=0, guid=60001, playername="Stacker", alive=True)
         self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_asylum")
 
         self.assertEqual(player.perk_hud["specialty_armorvest"].x, 0)
@@ -878,7 +757,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
             "Reconnector",
             GscArray(["specialty_armorvest", "specialty_fastreload"]),
         )
-        player = FakePlayer(
+        player = PerkFixturePlayer(
             entity_num=2,
             guid=70001,
             playername="Reconnector",
@@ -905,7 +784,7 @@ class TestGauntletPerksGsc(unittest.TestCase):
 
     def test_one_shot_test_grant_perks_consumes_dvar_once(self) -> None:
         self.dvars.set("gauntlet_test_grant_perks", "j,f")
-        player = FakePlayer(entity_num=0, guid=70002, playername="Tester", alive=True)
+        player = PerkFixturePlayer(entity_num=0, guid=70002, playername="Tester", alive=True)
 
         self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_factory")
         self.assertEqual(self.dvars.get("gauntlet_test_grant_perks"), "")
