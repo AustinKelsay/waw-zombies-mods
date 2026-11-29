@@ -23,9 +23,12 @@
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach).
 
-resolve_cycle_order_override( dvar_name )
+resolve_cycle_order_override( raw )
 {
-	raw = GetDvar( dvar_name );
+	if ( !IsDefined( raw ) )
+	{
+		return undefined;
+	}
 	if ( raw == "" )
 	{
 		return undefined;
@@ -39,7 +42,7 @@ resolve_stage_span_override( explicit_span )
 	{
 		return Int( explicit_span );
 	}
-	override_span = GetDvarInt( "gauntlet_test_stage_span" );
+	override_span = maps\_bz_test_seam::gauntlet_test_stage_span();
 	if ( override_span >= 1 )
 	{
 		return override_span;
@@ -64,7 +67,7 @@ init_fresh_run( run_id, explicit_cycle_order, explicit_stage_span )
 	}
 	if ( !IsDefined( order ) )
 	{
-		order = resolve_cycle_order_override( "gauntlet_test_cycle_order" );
+		order = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_cycle_order() );
 	}
 	if ( !IsDefined( order ) )
 	{
@@ -321,10 +324,10 @@ advance_run_state( state, rounds_cleared_in_stage, completed_round )
 	next_order_override = undefined;
 	if ( Int( state.stage ) >= 4 )
 	{
-		next_order_override = resolve_cycle_order_override( "gauntlet_test_next_cycle_order" );
+		next_order_override = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_next_cycle_order() );
 		if ( !IsDefined( next_order_override ) )
 		{
-			next_order_override = resolve_cycle_order_override( "gauntlet_test_cycle_order" );
+			next_order_override = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_cycle_order() );
 		}
 	}
 

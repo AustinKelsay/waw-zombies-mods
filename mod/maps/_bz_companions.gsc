@@ -144,7 +144,7 @@ bz_companions_on_init()
 	fields[3] = bz_log_kv( "weapon", bz_companions_get_base_weapon() );
 	bz_log_emit( "COMPANION_INIT", bz_log_join( fields ) );
 
-	if ( GetDvarInt( "bz_test_p3_selftest" ) == 1 )
+	if ( maps\_bz_test_seam::bz_test_p3_selftest() )
 	{
 		level thread bz_companions_run_selftest();
 	}

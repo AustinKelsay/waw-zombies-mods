@@ -9,7 +9,7 @@
 
 resolve_summary_delay()
 {
-	override_delay = GetDvarFloat( "gauntlet_test_summary_delay" );
+	override_delay = maps\_bz_test_seam::gauntlet_test_summary_delay();
 	if ( override_delay > 0 )
 	{
 		return override_delay;
@@ -366,7 +366,7 @@ handle_team_wipe()
 
 	// Reset Co-op lobby next map back to Cycle 1 Stage 1 (Nacht der Untoten)
 	// before exiting so relaunching after a wipe never reloads the wiped map.
-	if ( maps\_utility::coopGame() || GetDvarInt( "gauntlet_test_force_coop" ) == 1 )
+	if ( maps\_utility::coopGame() || maps\_bz_test_seam::gauntlet_test_force_coop() )
 	{
 		SetUINextLevel( "nazi_zombie_prototype" );
 	}
@@ -380,12 +380,12 @@ handle_team_wipe()
 
 should_trigger_test_wipe( round_num )
 {
-	if ( GetDvarInt( "gauntlet_test_force_wipe" ) != 1 )
+	if ( !maps\_bz_test_seam::gauntlet_test_force_wipe() )
 	{
 		return false;
 	}
 
-	wipe_round = GetDvarInt( "gauntlet_test_wipe_round" );
+	wipe_round = maps\_bz_test_seam::gauntlet_test_wipe_round();
 	if ( wipe_round > 0 )
 	{
 		return Int( round_num ) >= wipe_round;

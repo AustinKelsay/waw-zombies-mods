@@ -1,0 +1,105 @@
+// Test seam (test profile): the only module that reads test dvars.
+//
+// Every deterministic verification knob (gauntlet_test_* and bz_test_*) is
+// read here. scripts/build_mod.py --profile release replaces this file with
+// mod/profiles/release/maps/_bz_test_seam.gsc, whose functions return the
+// production defaults and read no dvars. Keep both files' function lists in
+// lockstep (enforced offline by tests/test_build_profiles.py).
+//
+// Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach).
+
+bz_test_seam_profile()
+{
+	return "test";
+}
+
+// --- Zombie Gauntlet knobs ---
+
+gauntlet_test_force_coop()
+{
+	return GetDvarInt( "gauntlet_test_force_coop" ) == 1;
+}
+
+gauntlet_test_target_round()
+{
+	return GetDvarInt( "gauntlet_test_target_round" );
+}
+
+gauntlet_test_banner_delay()
+{
+	return GetDvarFloat( "gauntlet_test_banner_delay" );
+}
+
+gauntlet_test_prep_duration()
+{
+	return GetDvarInt( "gauntlet_test_prep_duration" );
+}
+
+gauntlet_test_autoclear()
+{
+	return GetDvarInt( "gauntlet_test_autoclear" ) == 1;
+}
+
+gauntlet_test_stage_span()
+{
+	return GetDvarInt( "gauntlet_test_stage_span" );
+}
+
+gauntlet_test_cycle_order()
+{
+	return GetDvar( "gauntlet_test_cycle_order" );
+}
+
+gauntlet_test_next_cycle_order()
+{
+	return GetDvar( "gauntlet_test_next_cycle_order" );
+}
+
+// Returns the requested perk list once, then clears it so later spawns see "".
+gauntlet_test_take_grant_perks()
+{
+	raw = GetDvar( "gauntlet_test_grant_perks" );
+	if ( raw != "" )
+	{
+		SetDvar( "gauntlet_test_grant_perks", "" );
+	}
+	return raw;
+}
+
+gauntlet_test_summary_delay()
+{
+	return GetDvarFloat( "gauntlet_test_summary_delay" );
+}
+
+gauntlet_test_force_wipe()
+{
+	return GetDvarInt( "gauntlet_test_force_wipe" ) == 1;
+}
+
+gauntlet_test_wipe_round()
+{
+	return GetDvarInt( "gauntlet_test_wipe_round" );
+}
+
+// --- Base Zombies live self-test switches ---
+
+bz_test_p2_selftest()
+{
+	return GetDvarInt( "bz_test_p2_selftest" ) == 1;
+}
+
+bz_test_p3_selftest()
+{
+	return GetDvarInt( "bz_test_p3_selftest" ) == 1;
+}
+
+bz_test_coop_selftest()
+{
+	return GetDvarInt( "bz_test_coop_selftest" ) == 1;
+}
+
+// Starts whichever live self-tests are switched on (bz_init() calls this last).
+bz_test_start_selftests()
+{
+	maps\_bz_selftest::bz_selftest_start_enabled();
+}

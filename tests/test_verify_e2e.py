@@ -77,7 +77,7 @@ class TestStagePlanning(unittest.TestCase):
         )
         self.assertEqual(
             cmds["build-deploy"],
-            ["python3", "scripts/build_mod.py"],  # builds only; Steam deploy is opt-in
+            ["python3", "scripts/build_mod.py", "--profile", "test"],  # test build only; Steam deploy is opt-in
         )
         self.assertEqual(
             cmds["classic-gauntlet-smoke"],
@@ -133,7 +133,10 @@ class TestStagePlanning(unittest.TestCase):
         self.assertNotIn("--deploy", build_cmd(verify_e2e.GateConfig()))
         self.assertEqual(
             build_cmd(verify_e2e.GateConfig(deploy_steam=True)),
-            ["python3", "scripts/build_mod.py", "--deploy"],
+            ["python3", "scripts/build_mod.py", "--profile", "all", "--deploy"],
+        )
+        self.assertEqual(
+            build_cmd(verify_e2e.GateConfig()), ["python3", "scripts/build_mod.py", "--profile", "test"]
         )
         self.assertTrue(verify_e2e.build_parser().parse_args(["--deploy-steam"]).deploy_steam)
         for config in (

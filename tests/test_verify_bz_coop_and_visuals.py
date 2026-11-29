@@ -556,7 +556,7 @@ class TestLiveHookGates(unittest.TestCase):
             with self.subTest(map=slug):
                 if slug == "factory":
                     self.assertIn(
-                        'if ( maps\\_bz_hooks::bz_enabled() && GetDvarInt( "bz_test_coop_selftest" ) == 1 ) '
+                        'if ( maps\\_bz_hooks::bz_enabled() && maps\\_bz_test_seam::bz_test_coop_selftest() ) '
                         '{ level.bz_test_coop_spawn_dog = maps\\_zombiemode_dogs_bz_factory::special_dog_spawn; }',
                         patched,
                     )

@@ -22,13 +22,53 @@ Runs only the pure Python unit and GSC contract tests:
 python3 scripts/verify_e2e.py --offline-only
 ```
 
+### Build profiles, dist layout, and the manifest
+
+`scripts/build_mod.py` builds one of two profiles (`--profile release|test|all`, default `release`):
+
+| Profile | Output | Contents |
+| --- | --- | --- |
+| `release` | `dist/release/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}` + `dist/release/manifest.json` | What players install. Drops `maps/_bz_selftest.gsc` and any `_bzt_*` file from `mod.ff` and the `.iwd`, and stages `mod/profiles/release/maps/_bz_test_seam.gsc`, whose functions return production defaults and read no dvars. |
+| `test` | `dist/test/waw_gauntlet/...` + `dist/test/manifest.json` | What the live verifiers launch: live self-tests plus every `gauntlet_test_*` / `bz_test_*` knob, read only through `maps\_bz_test_seam`. |
+
+- `dist/waw_gauntlet/` is a compatibility symlink to `dist/test/waw_gauntlet/`, so every verifier's `--skip-build` keeps reusing the test build. Only test builds move it.
+- The gate's `build-deploy` stage runs `build_mod.py --profile test`. With `--deploy-steam` it runs `--profile all --deploy`. The Steam prefix only ever receives the **release** build: `build_mod.py --deploy` refuses `--profile test`, and each verifier's `--deploy-steam` builds (or, with `--skip-build`, reuses) `dist/release/` for Steam while the playtest prefix gets the test build.
+- Before linking, each profile is audited on its staged tree and the build fails on any finding:
+  - **Test symbols (release only):** no `_bz_selftest`, no `_bzt_`, and no quoted `gauntlet_test_*` / `bz_test_*` dvar (or any `*_test_*` dvar in mod-owned files) outside comments. After linking, the compiled `mod.ff` and the `.iwd` member list are checked again.
+  - **Zero FX:** no `fx,` entries in the staged `mod.csv`, and no linked `bz_*` weapon file pulls an FX outside the verified stock set.
+  - **Asset closure:** every `#using_animtree`, `%xanim`, weapon (`PrecacheItem`/`GiveWeapon`/...), material, xmodel, and `LoadFX` reference in the staged scripts and menus resolves to `mod.ff`/`.iwd` or to the stock zones of every map that loads the script. This catches the `#123` class (an animtree or dog xanim nobody ships). Builds probe the installed zones. Offline tests use the committed inventory `tests/fixtures/stock_map_assets.json`. Refresh it with `python3 scripts/build_audit.py --refresh-stock-inventory` after a test build.
+- `dist/<profile>/manifest.json` is deterministic (no timestamps). It records `build_id` (SHA-256 over the profile and both artifact digests), `profile`, `version`, the SHA-256 and size of `mod.ff` and `waw_gauntlet.iwd`, every `.iwd` member's SHA-256, every staged fastfile input from `mod.csv` (with the staged file's SHA-256), and the audit results.
+
+### Clean-prefix release smoke (`plebdev-ultra`)
+
+Boots the shipping build with nothing else in the mod folder, so no loose file can mask a missing asset:
+
+```sh
+python3 scripts/build_mod.py --profile release
+python3 scripts/smoke_verify.py --clean-prefix --skip-build --modes 0 1
+```
+
+It reflink-copies `~/Games/waw-zombies-dev/playtest` to a disposable `~/Games/waw-zombies-dev/clean-smoke-<pid>/` (`/tmp` is quota-limited). It then empties `mods/`, stages only `dist/release/waw_gauntlet/mod.ff` + `waw_gauntlet.iwd`, and boots all 4 stock maps in Classic (`0`) and Gauntlet (`1`). Each run fails on the usual fatal signatures, on any `missingasset.csv` entry naming a waw_gauntlet asset, or on loose files appearing in the mod folder. Per-run `missingasset.csv` copies land in `.smoke_logs/clean_<map>_gauntlet<mode>.missingasset.csv`. The disposable prefix is torn down (`wineserver -k`/`-w`, then deleted) unless `--keep-clean-prefix` is passed. Neither the playtest prefix nor the Steam prefix is written.
+
+### Install fingerprints for co-op parity (`#131`)
+
+Each player hashes their own install and the deployed mod, then the reports are diffed:
+
+```sh
+python3 scripts/preflight_fingerprint.py --label host --out host.json          # Linux / macOS (stdlib only)
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Out client.json   # Windows
+python3 scripts/preflight_fingerprint.py --diff host.json client.json          # exit 0 = identical, 1 = differs
+```
+
+Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. The JSON report shape and its `digest` are identical across both scripts, and the PowerShell script also takes `-Diff a.json,b.json`. Compare the mod hashes against `dist/release/manifest.json`.
+
 ### Common operator flags
 
 | Command | Purpose |
 | --- | --- |
 | `python3 scripts/verify_e2e.py --list-stages` | Print all configured gate stages, commands, and script presence, then exit `0`. |
-| `python3 scripts/verify_e2e.py --skip-build` | Skip `build-deploy` and reuse already-built `dist/waw_gauntlet/` artifacts. |
-| `python3 scripts/verify_e2e.py --deploy-steam` | Also deploy the build to the Steam CoDWaW AppData (`build_mod.py --deploy`). Each `verify_*.py` / `smoke_verify.py` runner takes the same opt-in flag. |
+| `python3 scripts/verify_e2e.py --skip-build` | Skip `build-deploy` and reuse already-built `dist/waw_gauntlet/` (test profile) artifacts. |
+| `python3 scripts/verify_e2e.py --deploy-steam` | Also build the release profile and deploy it to the Steam CoDWaW AppData (`build_mod.py --profile all --deploy`). Each `verify_*.py` / `smoke_verify.py` runner takes the same opt-in flag and likewise sends only the release build to Steam. |
 | `python3 scripts/verify_e2e.py --only solo-cycle1 solo-cycle2` | Run only the named stage IDs (always executed in canonical gate order). |
 | `python3 scripts/verify_e2e.py --include-visual-tour` | Append the optional 15th stage (`bz-visual-tour`, 4-map screenshot capture; requires ImageMagick `import`). |
 | `python3 scripts/verify_e2e.py --visual-out-dir /tmp/bz_visuals --include-visual-tour` | Redirect visual tour PNG captures and manifest output (default: `.smoke_logs/bz_coop_and_visuals`). |
@@ -46,7 +86,7 @@ python3 scripts/verify_e2e.py --offline-only
 | # | Stage ID | Command | What It Verifies | Issue #1 / #9 Coverage |
 | --- | --- | --- | --- | --- |
 | 1 | `offline-tests` | `python3 -m unittest discover -s tests -v` | Pure-logic Gauntlet Rules math (shuffled Cycle Orders with no-repeat boundaries, continuous `[4, 6]` Stage Spans, Points Floor, Prep Phase, stock zombie HP/speed/spawn decay), host dvar persistence round-trips, `build_mod.py` hook injection & no-`foreach` lint, and log analyzer contracts. | Issue #1 Seam 1; Issue #9 AC #1; #100; #105 |
-| 2 | `build-deploy` | `python3 scripts/build_mod.py` (`--deploy` with `--deploy-steam`) | Extracts era-specific stock map + `_zombiemode.gsc` scripts, injects `gauntlet_enabled`-gated hooks, compiles `dist/waw_gauntlet/mod.ff` via `linker_pc.exe`, packages `waw_gauntlet.iwd`, and (only with `--deploy-steam`) deploys to Steam AppData. | Issue #9 AC #1 |
+| 2 | `build-deploy` | `python3 scripts/build_mod.py --profile test` (`--profile all --deploy` with `--deploy-steam`) | Extracts era-specific stock map + `_zombiemode.gsc` scripts, injects `gauntlet_enabled`-gated hooks, audits the staged tree (zero FX, asset closure), compiles `dist/test/waw_gauntlet/mod.ff` (linked as `dist/waw_gauntlet/`) via `linker_pc.exe`, packages `waw_gauntlet.iwd`, writes `dist/test/manifest.json`, and (only with `--deploy-steam`) also builds the release profile and deploys it to Steam AppData. | Issue #9 AC #1; #138 |
 | 3 | `classic-gauntlet-smoke` | `python3 scripts/smoke_verify.py --skip-build --modes 0 1` | Boots all 4 stock maps in **Classic Mode** (`gauntlet_enabled 0`) and **Zombie Gauntlet** (`gauntlet_enabled 1`), asserting `mod.ff` loads with zero 400-FX or script errors and emits `GAUNTLET_EVENT\|MOD_LOADED` (and `GAUNTLET_READY` when enabled). | Issue #9 AC #5 (Classic Mode non-regression) |
 | 4 | `solo-cycle1` | `python3 scripts/verify_cycle1.py --skip-build` | Continuous Solo Run across a shuffled 4-map Cycle 1 order + no-repeat Cycle 2 Stage 1 wrap verifying continuous round escalation (`R1 -> R2 -> R3 -> R4 -> R5`), `STAGE_INIT`, `STAGE_CLEAR`, Solo `ChangeLevel` `STAGE_TRANSITION`, and Points Floor carryover. | Issue #105 (GPO-T3) |
 | 5 | `solo-cycle2` | `python3 scripts/verify_cycle2.py --skip-build` | Cycle 1→2 (`R9 -> R10`) and Cycle 2→3 (`R14 -> R15`) wraps, high-round zombie health (`950` at R9, `1045` at R10, `1527` at R14, `1679` at R15) and sprint speed without double-scaling, Hellhound round rescheduling on Der Riese, **Points Floor** top-up vs surplus preservation (`8500 > 5000`), and **Prep Phase** spawn hold ordering. | Issue #105 (GPO-T3) |
@@ -103,7 +143,11 @@ python3 scripts/verify_e2e.py --offline-only
 
 ### 5. `Exceeded limit of 400 'fx' assets`
 - **Symptom:** Engine aborts loading a stock map (especially Der Riese or Shi No Numa) with a 400-FX error.
-- **Fix:** Check `mod/mod.csv`. Per ADR-0003, `waw_gauntlet` must remain strictly script, UI menu, and localized-string only — never include custom FX, weapons, or models globally.
+- **Fix:** Check `mod/mod.csv` and the staged additions recorded in `dist/<profile>/manifest.json` (`audits.zero_fx`). `mod.ff` must add **zero FX assets**. It does ship scripts, menus, the `bz_companion` animtree with stock player-body xanims, and stock HUD materials, plus (appended at staging) zero-FX cloned `bz_*` weapons, custom and Der Riese compat xmodels, and their materials. Custom `.iwi` images and stock DLC weapon files go in `waw_gauntlet.iwd`. Never add an `fx,` entry, and never link a weapon file whose FX fields point outside the verified stock set. The build's zero-FX audit fails on either.
+
+### 5a. Every headless boot stalls right after `dvar set sys_configSum 0`
+- **Symptom:** `Transient Wine early startup stall detected` on every map, with `console.log` ending at `sys_gpu <your real GPU>` / `sys_configSum 0`.
+- **Fix:** A host `__GLX_VENDOR_LIBRARY_NAME=nvidia` reaching Wine on Xvfb (only Mesa GLX works there). The harnesses strip it from the launch environment. If you launch by hand, `env -u __GLX_VENDOR_LIBRARY_NAME ...`.
 
 ### 6. WaW 1.7 `foreach` GSC syntax trap
 - **Symptom:** `script compile error` / `bad syntax` on map load, or `test_no_foreach_in_tracked_gauntlet_gsc_files` fails during `offline-tests`.

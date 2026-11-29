@@ -839,6 +839,12 @@ class GscRuntime:
         if name_lower == "getdvarint":
             key = _waw_to_str(args[0]) if args else ""
             return True, self.dvars.get_int(key)
+        if name_lower == "getdvarfloat":
+            key = _waw_to_str(args[0]) if args else ""
+            try:
+                return True, float(self.dvars.get(key).strip() or 0)
+            except ValueError:
+                return True, 0.0
         if name_lower == "setdvar":
             if len(args) < 2:
                 raise GscRuntimeError(f"line {line}: SetDvar requires 2 arguments")

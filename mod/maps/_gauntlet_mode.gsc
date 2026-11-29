@@ -29,7 +29,7 @@ is_gauntlet_enabled()
 
 is_coop_session()
 {
-	if ( GetDvarInt( "gauntlet_test_force_coop" ) == 1 )
+	if ( maps\_bz_test_seam::gauntlet_test_force_coop() )
 	{
 		return true;
 	}
@@ -92,7 +92,7 @@ generate_run_id()
 
 resolve_effective_target_round( stage_info )
 {
-	override_target = GetDvarInt( "gauntlet_test_target_round" );
+	override_target = maps\_bz_test_seam::gauntlet_test_target_round();
 	if ( override_target > 0 )
 	{
 		return override_target;
@@ -102,7 +102,7 @@ resolve_effective_target_round( stage_info )
 
 resolve_banner_delay()
 {
-	override_delay = GetDvarFloat( "gauntlet_test_banner_delay" );
+	override_delay = maps\_bz_test_seam::gauntlet_test_banner_delay();
 	if ( override_delay > 0 )
 	{
 		return override_delay;
@@ -124,7 +124,7 @@ resolve_prep_phase_duration( stage_info )
 		return 0;
 	}
 
-	override_prep = GetDvarInt( "gauntlet_test_prep_duration" );
+	override_prep = maps\_bz_test_seam::gauntlet_test_prep_duration();
 	if ( override_prep > 0 )
 	{
 		return override_prep;
@@ -227,7 +227,7 @@ redirect_fresh_run_to_nacht( current_map )
 {
 	maps\_gauntlet_state::clear_run_state();
 
-	is_coop = ( maps\_utility::coopGame() || GetDvarInt( "gauntlet_test_force_coop" ) == 1 );
+	is_coop = ( maps\_utility::coopGame() || maps\_bz_test_seam::gauntlet_test_force_coop() );
 	mode_label = "solo";
 	if ( is_coop )
 	{
@@ -885,7 +885,7 @@ on_round_started( round_num )
 	{
 		level thread maps\_gauntlet_wipe::maybe_run_test_force_wipe( round_num );
 	}
-	else if ( GetDvarInt( "gauntlet_test_autoclear" ) == 1 )
+	else if ( maps\_bz_test_seam::gauntlet_test_autoclear() )
 	{
 		level thread run_test_autoclear( round_num );
 	}

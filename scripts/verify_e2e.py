@@ -156,11 +156,12 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         stage_id="build-deploy",
         name="Build mod.ff + .iwd",
         category="build",
-        args=("scripts/build_mod.py",),
+        args=("scripts/build_mod.py", "--profile", "test"),
         script_relpath="scripts/build_mod.py",
         description=(
-            "Compile waw_gauntlet mod.ff + waw_gauntlet.iwd via linker_pc.exe; engine stages copy them "
-            "into the playtest prefix. --deploy-steam also deploys to the Steam prefix."
+            "Compile the test-profile waw_gauntlet mod.ff + waw_gauntlet.iwd via linker_pc.exe into "
+            "dist/test/ (linked as dist/waw_gauntlet/); engine stages copy them into the playtest prefix. "
+            "--deploy-steam builds both profiles and deploys only the release build to the Steam prefix."
         ),
     ),
     StageSpec(
@@ -333,8 +334,8 @@ DIAGNOSIS_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
             r"--skip-build specified but .* does not exist|Missing built mod artifact",
             re.IGNORECASE,
         ),
-        "Built mod artifacts are missing in dist/waw_gauntlet/: run 'python3 scripts/build_mod.py --deploy' "
-        "first or re-run without '--skip-build'.",
+        "Built mod artifacts are missing in dist/waw_gauntlet/ (test) or dist/release/waw_gauntlet/: run "
+        "'python3 scripts/build_mod.py --profile test' (or '--profile all') first or re-run without '--skip-build'.",
     ),
     (
         re.compile(
@@ -371,7 +372,8 @@ def _tail_output(output: str) -> str:
 
 def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
     if stage.stage_id == "build-deploy" and config.deploy_steam:
-        return replace(stage, args=(*stage.args, "--deploy"))
+        # Steam only ever gets the release build; the engine stages still run the test build.
+        return replace(stage, args=("scripts/build_mod.py", "--profile", "all", "--deploy"))
     if stage.stage_id == "bz-visual-tour":
         return replace(stage, args=(*stage.args, "--capture-visuals", str(config.visual_out_dir)))
     return stage

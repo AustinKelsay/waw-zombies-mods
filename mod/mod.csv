@@ -1,6 +1,13 @@
 // Unified Zombie Gauntlet mod fastfile manifest (compiled into mod.ff)
-// Script-only package: zero custom FX, weapon, or model assets to stay well
-// below Call of Duty: World at War's 400-FX ceiling across all 4 stock maps.
+// Zero custom FX: mod.ff adds no fx assets, keeping every stock map well below
+// Call of Duty: World at War's 400-FX ceiling (Der Riese sits at 329/400).
+// mod.ff does carry other assets: GSC/CSC scripts, menus, the bz_companion
+// animtree plus stock player-body xanims, stock HUD materials, and (appended
+// by scripts/build_mod.py at staging time) zero-FX cloned bz_* weapons, custom
+// and Der Riese compat xmodels, and their materials. Custom .iwi images and
+// stock DLC weapon files ship in waw_gauntlet.iwd, outside mod.csv.
+// Build profiles: --profile release drops every maps/_bz_selftest.gsc and
+// _bzt_* entry and swaps in the release maps/_bz_test_seam.gsc stub.
 
 // Core Gauntlet scripts
 rawfile,maps/_gauntlet_log.gsc
@@ -16,6 +23,7 @@ rawfile,maps/_gauntlet_bootstrap.gsc
 rawfile,maps/_bz_log.gsc
 rawfile,maps/_bz_version.gsc
 rawfile,maps/_bz_hooks.gsc
+rawfile,maps/_bz_test_seam.gsc
 rawfile,maps/_bz_selftest.gsc
 rawfile,maps/_bz_rules.gsc
 rawfile,maps/_bz_state.gsc

@@ -261,7 +261,7 @@ def run_bz_scenario(
     env["DISPLAY"] = f":{display_num}"
     env["XDG_SESSION_TYPE"] = "x11"
     env["XDG_CONFIG_HOME"] = xdg_config_home
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID"):
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
         env.pop(key, None)
 
     cmd = [
@@ -442,33 +442,11 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Xvfb and xfwm4 must be installed for in-engine verification.", file=sys.stderr)
         return 1
 
-    deploy_targets = build_mod.verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
-
-    if not args.skip_build:
-        print("=== Building and deploying waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
-        artifacts, installed = build_mod.build_and_optionally_deploy(
-            tools_root=args.tools_root,
-            steam_root=args.steam_root,
-            dev_root=args.dev_root,
-            steam_game=args.steam_game,
-            deploy_targets=deploy_targets,
-        )
-        for artifact in artifacts:
-            print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-        for dest in installed:
-            print(f"Deployed {dest}")
-    else:
-        for artifact_name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
-            artifact = build_mod.DIST_DIR / artifact_name
-            if not artifact.is_file():
-                print(
-                    f"ERROR: --skip-build specified but {artifact} does not exist",
-                    file=sys.stderr,
-                )
-                return 1
-        for target in deploy_targets:
-            for dest in build_mod.deploy_mod(build_mod.DIST_DIR, target):
-                print(f"Deployed {dest}")
+    try:
+        build_mod.verifier_build_and_deploy(args, playtest_appdata)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
     print("\n=== Starting headless Xvfb display for Base Zombies Phase 1 verification ===")
     display_num, xvfb, xfwm, xdg_tmp = smoke_verify.start_virtual_display()
