@@ -26,6 +26,7 @@ import build_audit  # noqa: E402
 import build_mod  # noqa: E402
 import preflight_fingerprint  # noqa: E402
 import smoke_verify  # noqa: E402
+import verify_hud_menus  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MOD_ROOT = REPO_ROOT / "mod"
@@ -189,6 +190,13 @@ class TestReleaseStaging(unittest.TestCase):
     """stage_mod_files() per profile with Steam extraction stubbed out (as in test_bz_build_parity)."""
 
     def _stage(self, root: Path, profile: str) -> Path:
+        def stage_stock_fixture(tools_root, stage_dir):
+            for filename, names in build_mod.FRONTEND_BEACON_MENUS.items():
+                if filename == "pc_gamesetup_coop.menu":
+                    continue
+                body = "\n".join(f'menuDef {{ name {name} onOpen {{ exec "stock"; }} }}' for name in names)
+                (stage_dir / "ui" / filename).write_text("{\n" + body + "\n}", encoding="ascii")
+
         with ExitStack() as stack:
             for target, kwargs in (
                 ("STOCK_MAPS", {"new": ()}),
@@ -200,7 +208,7 @@ class TestReleaseStaging(unittest.TestCase):
                 ("resolve_git_short_sha", {"return_value": "abc1234"}),
             ):
                 stack.enter_context(patch.object(build_mod, target, **kwargs))
-            stack.enter_context(patch("verify_hud_menus.stage_patched_menus"))
+            stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_fixture))
             stack.enter_context(patch.object(build_mod, "DIST_DIR", root / "dist" / build_mod.MOD_NAME))
             stage = build_mod.stage_mod_files(root / "tools", root / "steam", profile=profile)
             snapshot = root / f"stage_{profile}"
@@ -258,6 +266,33 @@ class TestReleaseStaging(unittest.TestCase):
             self.assertIn(("maps/_bzt_agent.gsc", "excluded_path"), kinds)
             self.assertIn(("maps/_bz_test_seam.gsc", "test_dvar"), kinds)
             self.assertIn(("mod.csv", "forbidden_symbol"), kinds)
+
+    def test_beacons_are_test_only_and_both_profiles_stamp_parity(self) -> None:
+        with TemporaryDirectory() as tmp:
+            ids = set()
+            for profile in (build_mod.PROFILE_RELEASE, build_mod.PROFILE_TEST):
+                stage = self._stage(Path(tmp), profile)
+                for filename, names in build_mod.FRONTEND_BEACON_MENUS.items():
+                    source = (stage / "ui" / filename).read_text(encoding="latin1")
+                    self.assertEqual(verify_hud_menus.validate_menu_braces(source), [])
+                    if profile == build_mod.PROFILE_TEST:
+                        for name in names:
+                            self.assertIn(f'setdvar bzt_menu "{name}";', source)
+                    else:
+                        self.assertNotIn("bzt_menu", source)
+                        self.assertNotIn('exec "gauntlet_next_map";', source)
+                rel = "ui/scriptmenus/bz_parity.menu"
+                menu = (stage / rel).read_text(encoding="ascii")
+                digest = GscRuntime(stage).call("maps/_bz_version", "bz_get_parity_build_id")
+                self.assertRegex(digest, r"^[a-f0-9]{64}$")
+                self.assertIn(f'scriptMenuResponse "build:{digest}";', menu)
+                self.assertIn("close self;", menu)
+                self.assertEqual(verify_hud_menus.validate_menu_braces(menu), [])
+                entries = build_audit.parse_mod_csv((stage / "mod.csv").read_text(encoding="latin1"))
+                self.assertIn(("menufile", rel), entries)
+                self.assertFalse([asset for asset in entries if asset[0] == "fx"])
+                ids.add(digest)
+            self.assertEqual(len(ids), 2)
 
     def test_unknown_profile_is_refused(self) -> None:
         with TemporaryDirectory() as tmp:

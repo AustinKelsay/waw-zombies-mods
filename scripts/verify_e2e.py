@@ -110,7 +110,7 @@ class GateConfig:
 
 @dataclass
 class GateReport:
-    status: str  # "PASSED" | "FAILED"
+    status: str  # "PASSED" | "FAILED" | "SKIPPED"
     exit_code: int
     started_at: str
     finished_at: str
@@ -646,8 +646,17 @@ def run_gate(
         stage_duration = max(0.0, clock() - stage_t0)
         stage_finished_at = _utc_now_iso()
 
+        skip_reason = None
+        if stage.stage_id == "scenarios":
+            skip_reason = next(
+                (line.removeprefix("SCENARIOS_BLOCKED ") for line in cmd_result.output.splitlines()
+                 if line.startswith("SCENARIOS_BLOCKED ")),
+                None,
+            )
         if cmd_result.exit_code == 0:
-            out.write(f"    [PASSED] {stage.stage_id} in {stage_duration:.2f}s\n")
+            status = "SKIPPED" if skip_reason else "PASSED"
+            detail = f" ({skip_reason})" if skip_reason else ""
+            out.write(f"    [{status}] {stage.stage_id}{detail} in {stage_duration:.2f}s\n")
             out.flush()
             results.append(
                 StageResult(
@@ -655,8 +664,9 @@ def run_gate(
                     name=stage.name,
                     category=stage.category,
                     command=cmd,
-                    status="PASSED",
+                    status=status,
                     exit_code=0,
+                    skip_reason=skip_reason,
                     duration_s=stage_duration,
                     started_at=stage_started_at,
                     finished_at=stage_finished_at,
@@ -694,9 +704,10 @@ def run_gate(
     total_duration = max(0.0, clock() - gate_t0)
     gate_finished_at = _utc_now_iso()
     any_failed = any(r.status == "FAILED" for r in results)
+    all_skipped = all(r.status == "SKIPPED" for r in results)
 
     return GateReport(
-        status="FAILED" if any_failed else "PASSED",
+        status="FAILED" if any_failed else "SKIPPED" if all_skipped else "PASSED",
         exit_code=1 if any_failed else 0,
         started_at=gate_started_at,
         finished_at=gate_finished_at,

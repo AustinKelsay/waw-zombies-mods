@@ -3319,6 +3319,88 @@ def patch_systemlink_lobby_menu_bz(source: str) -> str:
     return _patch_coop_lobby_menu_bz(source, "ui/systemlink_lobby.menu")
 
 
+FRONTEND_BEACON_MENUS = {
+    "main.menu": ("main", "main_text", "main_solo", "main_online"),
+    "systemlink_lobby.menu": ("menu_systemlink_lobby",),
+    "xboxlive_lobby.menu": ("menu_xboxlive_lobby",),
+    "pc_gamesetup_coop.menu": ("pc_gamesetup_coop",),
+}
+
+
+def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
+    """Insert S4 beacons before existing onOpen actions (some open another menu)."""
+    tokens = list(re.finditer(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|[{}]|[\w]+', source))
+    tokens = [m for m in tokens if not m.group().startswith(("//", "/*"))]
+    seen = set()
+    insertions = []
+    for i, token in enumerate(tokens[:-3]):
+        if [m.group().lower() for m in tokens[i:i + 3]] != ["menudef", "{", "name"]:
+            continue
+        name = tokens[i + 3].group().strip('"')
+        if name not in names:
+            continue
+        depth = 1
+        for j in range(i + 4, len(tokens) - 1):
+            word = tokens[j].group()
+            if depth == 1 and word.lower() == "onopen" and tokens[j + 1].group() == "{":
+                end = tokens[j + 1].end()
+                beacon = (
+                    f'\n\t\t\tsetdvar bzt_menu "opening"; setdvar bzt_menu "{name}";'
+                    '\n\t\t\texec "gauntlet_next_map"; exec "gauntlet_lobby_status";'
+                    '\n\t\t\texec "ui_mapname"; exec "party_playerCount";\n'
+                )
+                if not source.startswith(beacon, end):
+                    insertions.append((end, beacon))
+                seen.add(name)
+                break
+            depth += (word == "{") - (word == "}")
+            if not depth:
+                break
+    if missing := set(names) - seen:
+        raise ValueError(f"Frontend menus missing onOpen: {', '.join(sorted(missing))}")
+    for end, beacon in reversed(insertions):
+        source = source[:end] + beacon + source[end:]
+    return source
+
+
+def stage_frontend_beacons(stage_dir: Path, profile: str) -> None:
+    if profile != PROFILE_TEST:
+        return
+    from verify_hud_menus import validate_menu_braces
+
+    for filename, names in FRONTEND_BEACON_MENUS.items():
+        path = stage_dir / "ui" / filename
+        patched = patch_frontend_beacons(path.read_text(encoding="latin1"), names)
+        if errors := validate_menu_braces(patched, filename=filename):
+            raise ValueError(f"Frontend beacon patch failed: {errors}")
+        path.write_text(patched, encoding="latin1")
+
+
+def stage_parity_menu(stage_dir: Path, profile: str) -> str:
+    """Fingerprint the staged inputs before inserting the fingerprint into them."""
+    from verify_hud_menus import validate_menu_braces
+
+    inputs = [
+        (path.relative_to(stage_dir).as_posix(), build_audit.sha256_file(path))
+        for path in sorted(stage_dir.rglob("*")) if path.is_file()
+    ]
+    build_id = build_audit.sha256_bytes(json.dumps([profile, inputs], ensure_ascii=True).encode("ascii"))
+    source = (stage_dir / "ui" / "bz_parity.menu").read_text(encoding="ascii")
+    if source.count('"build:__BUILD_ID__"') != 1:
+        raise ValueError("Expected one parity build response in bz_parity.menu")
+    stamped = source.replace('"build:__BUILD_ID__"', f'"build:{build_id}"')
+    if errors := validate_menu_braces(stamped, filename="bz_parity.menu"):
+        raise ValueError(f"Parity menu failed brace validation: {errors}")
+    target = stage_dir / "ui" / "scriptmenus" / "bz_parity.menu"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(stamped, encoding="ascii")
+    (stage_dir / "ui" / "bz_parity.menu").unlink()
+    version = stage_dir / "maps" / "_bz_version.gsc"
+    text = version.read_text(encoding="ascii")
+    version.write_text(text + f'\nbz_get_parity_build_id()\n{{\n\treturn "{build_id}";\n}}\n', encoding="ascii")
+    return build_id
+
+
 def apply_bz_menu_patches(stage_dir: Path) -> list[Path]:
     """Apply Base Zombies Solo/Co-op menu patches to staged stock menus and validate braces."""
     import verify_hud_menus
@@ -3418,7 +3500,7 @@ def owned_mod_relpaths(profile: str) -> set[str]:
     if profile == PROFILE_RELEASE:
         owned = {rel for rel in owned if not build_audit.is_release_excluded(rel)}
     # scriptmenus/ copies of the station menus are generated from owned menus.
-    owned |= {f"ui/scriptmenus/{Path(rel).name}" for rel in owned if re.match(r"ui/bz_station_.*\.menu$", rel)}
+    owned |= {f"ui/scriptmenus/{Path(rel).name}" for rel in owned if re.match(r"ui/bz_(?:station_.*|parity)\.menu$", rel)}
     return owned
 
 
@@ -3752,6 +3834,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             raise ValueError(f"Parity-stamped menu {menu_src.name} failed brace validation: {brace_errors}")
         (scriptmenus_dir / menu_src.name).write_text(stamped, encoding="latin1")
 
+    stage_frontend_beacons(stage_dir, profile)
+    stage_parity_menu(stage_dir, profile)
     return stage_dir
 
 
@@ -4115,7 +4199,7 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     if len(data) < 12 or not data.startswith(b"IWff"):
         raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
     blob = zlib.decompress(data[12:])
-    hits = {m.group(0).decode("latin1") for m in re.finditer(rb"_bz_selftest|_bzt_", blob, re.IGNORECASE)}
+    hits = {m.group(0).decode("latin1") for m in re.finditer(rb"_bz_selftest|_bzt_|\bbzt_menu\b|\bbzt_stage_init\b", blob, re.IGNORECASE)}
     hits |= {
         m.group(1).decode("latin1")
         for m in re.finditer(rb'"((?:gauntlet|bz)_test_[A-Za-z0-9_]*)"', blob, re.IGNORECASE)
@@ -4150,7 +4234,7 @@ def write_test_side_files(stage_dir: Path, profile_root: Path, owned: set[str]) 
         harness_menu_rects.build_from_stage(stage_dir, owned), profile_root / "menu_rects.json"
     )
     binds = profile_root / harness_bridge.BINDS_CFG_NAME
-    binds.write_text(harness_bridge.binds_cfg_text(), encoding="ascii", newline="\n")
+    binds.write_bytes(harness_bridge.binds_cfg_text().encode("ascii"))
     return [rects, binds]
 
 

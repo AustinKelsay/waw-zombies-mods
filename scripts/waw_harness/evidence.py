@@ -79,6 +79,7 @@ class EvidenceBundle:
     checks: list[dict] = field(default_factory=list)
     frames: list[Frame] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    blocked_reason: str = ""
     started_mono: float = field(default_factory=time.monotonic)
     started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
@@ -162,14 +163,14 @@ class EvidenceBundle:
 
     @property
     def passed(self) -> bool:
-        return not self.errors and all(s.status == "passed" for s in self.steps)
+        return not self.blocked_reason and not self.errors and all(s.status == "passed" for s in self.steps)
 
     def report(self) -> dict:
         return {
             "schema_version": REPORT_SCHEMA,
             "scenario": self.scenario_id,
             "run_id": self.run_id,
-            "status": "passed" if self.passed else "failed",
+            "status": "blocked" if self.blocked_reason else "passed" if self.passed else "failed",
             "started_at": self.started_at,
             "duration_s": round(time.monotonic() - self.started_mono, 3),
             "meta": self.meta,

@@ -48,6 +48,7 @@ class Scenario:
     fresh_boot: bool = False
     # Issues whose fix the scenario's ctx.known_issue(...) checks are waiting for.
     known_issues: tuple[str, ...] = ()
+    requires_peer: bool = False
 
     @property
     def boot_key(self) -> tuple:
@@ -336,6 +337,11 @@ class ScenarioOutcome:
     duration_s: float
     bundle_dir: Path
     errors: list[str]
+    blocked_reason: str = ""
+
+    @property
+    def status(self) -> str:
+        return "BLOCKED" if self.blocked_reason else "PASS" if self.passed else "FAIL"
 
 
 @dataclass
@@ -438,6 +444,7 @@ def run_selected(
     *,
     session_factory: Callable | None = None,
     out=print,
+    coop_settings: dict | None = None,
 ) -> list[ScenarioOutcome]:
     from waw_harness import evidence as evidence_mod
     from waw_harness import session as session_mod
@@ -450,7 +457,7 @@ def run_selected(
         )
     )
     outcomes: list[ScenarioOutcome] = []
-    for group in group_by_boot(selected):
+    for group in group_by_boot([loaded for loaded in selected if not loaded.spec.requires_peer]):
         session = make_session()
         attached = None
         try:
@@ -525,4 +532,13 @@ def run_selected(
                     bridge_mod.remove_bridge_files(session.appdata)
                 finally:
                     session.close()
+    from waw_harness import coop
+
+    for loaded in selected:
+        if loaded.spec.requires_peer:
+            outcome = coop.run_scenario(loaded, config, coop_settings)
+            outcomes.append(outcome)
+            out(f"    [{outcome.status}] {outcome.scenario_id} -> {outcome.bundle_dir}")
+            for detail in outcome.errors or ([outcome.blocked_reason] if outcome.blocked_reason else []):
+                out(f"      {detail}")
     return outcomes

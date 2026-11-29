@@ -113,3 +113,27 @@ bz_test_start_agent()
 {
 	maps\_bzt_agent::bzt_agent_start_enabled();
 }
+
+// Retail SetDvar telemetry lives on the server. Mirror the same stage event to
+// each real client's console and keep the guest's frontend handoff readable.
+bz_test_publish_client_stage( payload )
+{
+	if ( GetDvarInt( "bzt_agent" ) != 1 )
+	{
+		return;
+	}
+	level.bzt_client_stage_payload = "GAUNTLET_EVENT|STAGE_INIT|" + payload;
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		bz_test_sync_client_stage( players[i] );
+	}
+}
+
+bz_test_sync_client_stage( player )
+{
+	if ( IsDefined( level.bzt_client_stage_payload ) )
+	{
+		player SetClientDvar( "bzt_stage_init", level.bzt_client_stage_payload );
+	}
+}

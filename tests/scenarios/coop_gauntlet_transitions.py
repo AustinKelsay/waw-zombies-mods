@@ -1,0 +1,114 @@
+"""#130: keep a real two-player party across Stage Clear and Team Wipe."""
+
+from __future__ import annotations
+
+import random
+import secrets
+import time
+
+from waw_harness.coop import arrange, assert_stage_entry, start_map, wait_parity
+from waw_harness.scenarios import Scenario, ScenarioFailure
+
+NACHT = "nazi_zombie_prototype"
+DISPLAY = {
+    "nazi_zombie_asylum": "Verruckt",
+    "nazi_zombie_sumpf": "Shi No Numa",
+    "nazi_zombie_factory": "Der Riese",
+}
+SCENARIO = Scenario(
+    id="coop_gauntlet_transitions",
+    title="System Link party reaches two queued Stages and returns after Team Wipe",
+    map_name=NACHT,
+    tiers=("nightly",),
+    requires_peer=True,
+    timeout_s=780,
+)
+
+
+def wait_stage(pair, cursors, map_name, stage, run_id, start_round):
+    def arrived():
+        for role, endpoint in pair.endpoints.items():
+            try:
+                assert_stage_entry(endpoint.tail.slice(cursors[role]), map_name, stage, run_id, start_round)
+            except ScenarioFailure:
+                return False
+        return True
+
+    pair.poll(arrived, 45, f"both endpoints entering Stage {stage} on {map_name}")
+
+
+def verify_control(pair):
+    for role, endpoint in pair.endpoints.items():
+        name = pair.config[f"{role}_name"]
+        before = pair.players()[name]
+        if before["alive"] != "1" or before["downed"] == "1":
+            raise ScenarioFailure(f"{role} did not spawn as a playable party member: {before}")
+        for key in ("w", "s", "a", "d"):
+            endpoint.press(key, 0.45)
+            if pair.players()[name]["origin"] != before["origin"]:
+                break
+        else:
+            raise ScenarioFailure(f"{role} did not move in response to input")
+
+
+def run(pair):
+    seed = int(pair.config.get("seed", secrets.randbits(32)))
+    rest = list(DISPLAY)
+    random.Random(seed).shuffle(rest)
+    order = [NACHT, *rest]
+    for bundle in pair.bundles.values():
+        bundle.meta.update(seed=seed, cycle_order=order)
+    common = (
+        ("gauntlet_test_cycle_order", ",".join(order)),
+        ("gauntlet_test_target_round", "4"),
+        ("gauntlet_test_prep_duration", "16"),
+    )
+
+    with pair.match((*common, ("gauntlet_test_autoclear", "1"))):
+        pair.setup_lobby("gauntlet", NACHT)
+        boot = start_map(pair, NACHT)
+        first = pair.wait_host(boot["host"], "GAUNTLET_EVENT", "STAGE_INIT", stage=1, map=NACHT, target_round=4)
+        run_id = first.fields["run_id"]
+        wait_stage(pair, boot, NACHT, 1, run_id, 1)
+        wait_parity(pair, boot["host"])
+        verify_control(pair)
+        for name in pair.players():
+            arrange(pair, name, "points 6200")
+        pair.frames("stage_1")
+        for stage, next_map in enumerate(order[1:3], start=2):
+            cursors = pair.cursors()
+            clear = pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_CLEAR", timeout=210,
+                                   next_map=next_map, next_stage=stage)
+            pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION",
+                           mode="coop", next_map=next_map, player_count=2)
+            start_round = int(clear.fields["completed_round"]) + 1
+            status = f"NEXT STAGE: C1 S{stage}/4 - {DISPLAY[next_map]} (Starting R{start_round})"
+            saved = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "POINTS_SAVED")
+            pair.handoff(cursors, next_map, status)
+            pair.frames(f"lobby_for_stage_{stage}")
+            boot = start_map(pair, next_map)
+            wait_stage(pair, boot, next_map, stage, run_id, start_round)
+
+            def carried():
+                applied = pair.host.tail.events_since(boot["host"], "GAUNTLET_EVENT", "POINTS_APPLIED")
+                saved_points = {e.fields["player"]: int(e.fields["points"]) for e in saved}
+                return len(saved_points) == 2 and all(
+                    any(e.fields["player"] == name and int(e.fields["points"]) >= points for e in applied)
+                    for name, points in saved_points.items()
+                )
+
+            pair.poll(carried, 15, f"both players' carried points into Stage {stage}")
+            wait_parity(pair, boot["host"])
+            verify_control(pair)
+            pair.frames(f"stage_{stage}")
+
+    with pair.match((*common, ("gauntlet_test_force_wipe", "1"),
+                     ("gauntlet_test_wipe_round", "1"), ("gauntlet_test_summary_delay", "10")), variant="wipe"):
+        pair.setup_lobby("gauntlet", NACHT)
+        boot = start_map(pair, NACHT)
+        pair.wait_host(boot["host"], "GAUNTLET_EVENT", "RUN_RESET", handoff_cleared=1, progression_cleared=1)
+        pair.wait_host(boot["host"], "GAUNTLET_EVENT", "RUN_SUMMARY")
+        time.sleep(0.6)  # summary fade-in before sampling the two framebuffers
+        pair.frames("run_summary")
+        pair.handoff(boot, "", "")
+        pair.frames("lobby_after_wipe")

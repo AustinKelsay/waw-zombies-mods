@@ -211,7 +211,8 @@ class TestScenarioRegistryTh4(unittest.TestCase):
 class TestBridgeTraceValidation(unittest.TestCase):
     def test_trace_commands(self) -> None:
         self.assertEqual(bridge.validate_command("trace  weapon 40"), "trace weapon 40")
-        for bad in ("trace weapon 0", "trace weapon 81", "trace stance 5", "trace weapon", "trace origin x"):
+        self.assertEqual(bridge.validate_command("p1 trace origin 80"), "p1 trace origin 80")
+        for bad in ("trace weapon 0", "p1 trace origin 81", "trace weapon 81", "trace stance 5", "trace weapon", "trace origin x"):
             with self.subTest(bad), self.assertRaises(bridge.BridgeError):
                 bridge.validate_command(bad)
 

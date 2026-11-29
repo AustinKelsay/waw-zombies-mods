@@ -100,3 +100,11 @@ bz_test_start_selftests()
 bz_test_start_agent()
 {
 }
+
+bz_test_publish_client_stage( payload )
+{
+}
+
+bz_test_sync_client_stage( player )
+{
+}

@@ -73,13 +73,14 @@ def validate_command(cmd: str) -> str:
     cmd = " ".join(cmd.split())
     if not SAFE_CMD_RE.match(cmd):
         raise BridgeError(f"Bridge command must be 1-200 safe ASCII chars (no quotes/semicolons): {cmd!r}")
-    verb = cmd.split(" ", 1)[0].lower()
+    action = cmd[3:] if cmd.startswith(("p0 ", "p1 ")) else cmd
+    verb = action.split(" ", 1)[0].lower()
     if verb == "probe":
-        parts = cmd.split()
+        parts = action.split()
         if len(parts) != 2 or parts[1].lower() not in PROBE_KINDS:
             raise BridgeError(f"probe takes one of {', '.join(PROBE_KINDS)}: {cmd!r}")
     elif verb == "trace":
-        parts = cmd.split()
+        parts = action.split()
         if len(parts) != 3 or parts[1].lower() not in TRACE_KINDS or not parts[2].isdigit() or not 1 <= int(parts[2]) <= MAX_TRACE_TICKS:
             raise BridgeError(f"trace takes one of {', '.join(TRACE_KINDS)} and 1-{MAX_TRACE_TICKS} ticks: {cmd!r}")
     elif verb not in ARRANGE_VERBS:
@@ -99,7 +100,7 @@ def format_next_cfg(cmd: str, seq: int, nonce: str) -> str:
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp{os.getpid()}")
-    tmp.write_text(text, encoding="ascii", newline="\n")
+    tmp.write_bytes(text.encode("ascii"))
     os.replace(tmp, path)
 
 

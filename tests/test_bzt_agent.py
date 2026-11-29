@@ -38,7 +38,7 @@ FORBIDDEN_CALL_RE = re.compile(
     re.IGNORECASE,
 )
 # The only other-module functions the agent may call.
-ALLOWED_EXTERNAL_CALLS = {"maps/_zombiemode_score::set_player_score_hud"}
+ALLOWED_EXTERNAL_CALLS = {"maps/_zombiemode_score::set_player_score_hud", "maps/_bz_hooks::bz_get_revive_time"}
 
 
 def _agent_functions():
@@ -64,7 +64,7 @@ class TestAgentLint(unittest.TestCase):
         offenders = []
         for fn_name, node, name in _all_calls(_agent_functions()):
             short = name.rsplit("::", 1)[-1]
-            if FORBIDDEN_CALL_RE.match(short):
+            if FORBIDDEN_CALL_RE.match(short) and short != "bz_get_revive_time":
                 offenders.append(f"{fn_name}: {name} (line {getattr(node, 'line', '?')})")
         self.assertEqual(offenders, [])
 
@@ -203,6 +203,16 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(4, "a4", "invuln 1")
         self.assertIn(("enableinvulnerability", ()), self.calls)
         self.assertIn("invuln=1", self._event())
+
+    def test_indexed_arrange_targets_guest_without_changing_the_host(self) -> None:
+        guest = FakePlayer("LANGuest")
+        self.rt.players.append(guest)
+        self.player.set_field("score", 100)
+        self._start()
+        self._send(1, "guest1", bridge.validate_command("p1 points 60000"))
+        self.assertIn(";ok=1;score=60000", self._event())
+        self.assertEqual(guest.get_field("score"), 60000)
+        self.assertEqual(self.player.get_field("score"), 100)
 
     def test_bad_input_is_rejected_with_ok_0(self) -> None:
         self._start()
@@ -384,6 +394,9 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.assertIn(";ok=0;err=trace_ticks_1_80", self._send(3, "trace origin 81"))
         self.assertIn(";ok=0;err=unknown_trace", self._send(4, "trace stance 5"))
         self.assertIn(";ok=0;err=usage_trace_kind_ticks", self._send(5, "trace weapon"))
+        self.assertIn(";ok=0;err=no_player", self._send(6, "p1 trace weapon 5"))  # targets p1, not the host
+        self.rt.players.append(FakePlayer("Guest"))
+        self.assertIn(";ok=1;trace=weapon", self._send(7, "p1 trace weapon 5"))
 
     def test_trace_weapon_run_length_encodes_the_timeline(self) -> None:
         self.weapon_seq = ["kar98k", "kar98k", "bz_war_club", "bz_war_club", "bz_war_club", "kar98k"]

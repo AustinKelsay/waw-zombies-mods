@@ -258,7 +258,8 @@ def launch_command(
     for key, val in dvars:
         cmd.extend(["+set", str(key), str(val)])
     cmd.extend(extra_args)
-    cmd.extend([launch_cmd, map_name])
+    if launch_cmd:
+        cmd.extend([launch_cmd, map_name])
     return cmd
 
 

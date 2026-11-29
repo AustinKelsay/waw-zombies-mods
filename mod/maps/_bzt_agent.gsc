@@ -14,6 +14,7 @@
 //   BZT|ACK|seq=<n>;cmd=<verb>;nonce=<nonce>;t=<ms>;ok=1|0[;err=...][;...]
 //
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
+// Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
 // spawn_zombie_at x y z, freeze_ai 0|1, set_round n, damage_from_zombie n.
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
@@ -132,20 +133,44 @@ bzt_agent_result( ok, err, detail )
 
 bzt_agent_dispatch( seq, verb, toks )
 {
+	players = GetPlayers();
+	index = 0;
+	if ( verb == "p0" || verb == "p1" )
+	{
+		if ( verb == "p1" )
+		{
+			index = 1;
+		}
+		args = [];
+		for ( i = 1; i < toks.size; i++ )
+		{
+			args[args.size] = toks[i];
+		}
+		if ( args.size == 0 )
+		{
+			return bzt_agent_result( false, "no_player_command", "" );
+		}
+		toks = args;
+		verb = ToLower( toks[0] );
+	}
+	p = undefined;
+	if ( index < players.size )
+	{
+		p = players[index];
+	}
 	if ( verb == "ping" )
 	{
 		return bzt_agent_result( true, "", "pong=1" );
 	}
 	if ( verb == "probe" )
 	{
-		return bzt_agent_probe( seq, toks );
+		return bzt_agent_probe( seq, toks, p );
 	}
 	if ( verb == "trace" )
 	{
-		return bzt_agent_trace( seq, toks );
+		return bzt_agent_trace( seq, toks, p );
 	}
 
-	p = bzt_agent_host();
 	if ( !IsDefined( p ) )
 	{
 		return bzt_agent_result( false, "no_player", "" );
@@ -449,7 +474,7 @@ bzt_agent_damage_from_zombie( p, toks )
 // Probe (read-only)
 // ---------------------------------------------------------------------------
 
-bzt_agent_probe( seq, toks )
+bzt_agent_probe( seq, toks, p )
 {
 	if ( toks.size < 2 )
 	{
@@ -457,7 +482,6 @@ bzt_agent_probe( seq, toks )
 	}
 	kind = ToLower( toks[1] );
 	head = "seq=" + seq + ";kind=" + kind + ";";
-	p = bzt_agent_host();
 	if ( kind == "world" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_world() );
@@ -572,9 +596,28 @@ bzt_agent_probe_perks( p )
 			stock = bzt_agent_csv_add( stock, stock_ids[i] );
 		}
 	}
+	slots = "";
+	if ( IsDefined( p.perk_hud ) )
+	{
+		keys = GetArrayKeys( p.perk_hud );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			icon = p.perk_hud[keys[i]];
+			if ( IsDefined( icon ) )
+			{
+				shader = "stock";
+				if ( IsDefined( icon.bz_shader ) )
+				{
+					shader = icon.bz_shader;
+				}
+				slots = bzt_agent_csv_add( slots, keys[i] + ":" + shader + ":" + Int( icon.x ) );
+			}
+		}
+	}
 	return "class=" + cls + ";t1=" + bzt_agent_true_keys( p.bz_perks ) + ";t2=" + bzt_agent_true_keys( p.bz_perks_t2 ) +
 		";apex=" + bzt_agent_true_keys( p.bz_apex_perks ) + ";stock=" + bzt_agent_dash( stock ) +
-		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";solo_charges=" + bzt_agent_int_field( p.bz_extra_solo_revives );
+		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";slots=" + bzt_agent_dash( slots ) +
+		";revive_time=" + maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) + ";solo_charges=" + bzt_agent_int_field( p.bz_extra_solo_revives );
 }
 
 bzt_agent_probe_weapons( p )
@@ -670,7 +713,7 @@ bzt_agent_probe_blockers()
 // Trace (read-only per-tick sampler)
 // ---------------------------------------------------------------------------
 
-bzt_agent_trace( seq, toks )
+bzt_agent_trace( seq, toks, p )
 {
 	if ( toks.size < 3 )
 	{
@@ -682,7 +725,6 @@ bzt_agent_trace( seq, toks )
 	{
 		return bzt_agent_result( false, "trace_ticks_1_80", "" );
 	}
-	p = bzt_agent_host();
 	if ( !IsDefined( p ) )
 	{
 		return bzt_agent_result( false, "no_player", "" );
@@ -807,7 +849,8 @@ bzt_agent_probe_player( p )
 	downed = IsDefined( p.revivetrigger ) || ( IsDefined( p.is_in_laststand ) && p.is_in_laststand );
 	return "player=" + bzt_agent_label( p ) + ";origin=" + bzt_agent_vec( p.origin ) + ";yaw=" + Int( p.angles[1] ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
-		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed );
+		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
+		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );
 }
 
 bzt_agent_probe_ai()
