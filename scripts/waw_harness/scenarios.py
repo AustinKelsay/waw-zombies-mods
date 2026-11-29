@@ -1,0 +1,450 @@
+"""Scenario registry (``tests/scenarios/*.py``) and the grouped live runner.
+
+A scenario is a plain Python file that defines ``SCENARIO = Scenario(...)`` and
+``run(ctx)``. Adding one needs no ``mod.ff`` rebuild: Arrange and Probe go through the
+test-profile ``_bzt_agent`` over the F11 bridge, Act goes through real XTest input.
+
+The runner groups selected scenarios by boot key (map, launch command, dvars) so one
+Proton boot serves every scenario of a group. A failed scenario stops the game, and the
+next scenario in the group boots a fresh engine.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import importlib.util
+import time
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType
+from typing import Callable, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCENARIO_DIR = REPO_ROOT / "tests" / "scenarios"
+SCENARIO_LOG_ROOT = REPO_ROOT / ".smoke_logs" / "scenarios"
+TIERS = ("offline", "pr", "nightly")
+
+
+class ScenarioFailure(AssertionError):
+    """A scenario expectation did not hold."""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    title: str
+    map_name: str
+    tiers: tuple[str, ...] = ("nightly",)
+    dvars: tuple[tuple[str, str], ...] = ()
+    launch_cmd: str = "+devmap"
+    boot_timeout_s: float = 150.0
+    timeout_s: float = 120.0
+    description: str = ""
+
+    @property
+    def boot_key(self) -> tuple:
+        return (self.map_name, self.launch_cmd, tuple(sorted(self.dvars)))
+
+
+@dataclass(frozen=True)
+class LoadedScenario:
+    spec: Scenario
+    run: Callable
+    path: Path
+
+
+def load_scenario_file(path: Path) -> LoadedScenario:
+    module_name = f"waw_scenario_{path.stem}"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Cannot load scenario {path}")
+    module: ModuleType = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scenario = getattr(module, "SCENARIO", None)
+    run = getattr(module, "run", None)
+    if not isinstance(scenario, Scenario) or not callable(run):
+        raise ValueError(f"{path} must define SCENARIO = Scenario(...) and run(ctx)")
+    if scenario.id != path.stem:
+        raise ValueError(f"{path}: SCENARIO.id {scenario.id!r} must match the file name")
+    bad = [t for t in scenario.tiers if t not in TIERS]
+    if bad:
+        raise ValueError(f"{path}: unknown tier(s) {bad}; expected {TIERS}")
+    return LoadedScenario(scenario, run, path)
+
+
+def discover(scenario_dir: Path = SCENARIO_DIR) -> dict[str, LoadedScenario]:
+    registry: dict[str, LoadedScenario] = {}
+    if not Path(scenario_dir).is_dir():
+        return registry
+    for path in sorted(Path(scenario_dir).glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        loaded = load_scenario_file(path)
+        registry[loaded.spec.id] = loaded
+    return registry
+
+
+def select(
+    registry: dict[str, LoadedScenario],
+    patterns: Sequence[str] = (),
+    tier: str | None = None,
+) -> list[LoadedScenario]:
+    """Scenarios matching any id/glob in ``patterns`` (all when empty), filtered by ``tier``.
+
+    Tiers are cumulative: ``nightly`` runs every live scenario, ``pr`` only those tagged
+    ``pr``, ``offline`` none (live scenarios never run offline). Unmatched patterns raise.
+    """
+    if tier is not None and tier not in TIERS:
+        raise ValueError(f"Unknown tier {tier!r}; expected one of {', '.join(TIERS)}")
+    ids = sorted(registry)
+    if patterns:
+        chosen: list[str] = []
+        for pattern in patterns:
+            hits = [sid for sid in ids if fnmatch.fnmatchcase(sid, pattern)]
+            if not hits:
+                raise ValueError(f"No scenario matches {pattern!r}. Known scenarios: {', '.join(ids) or '(none)'}")
+            chosen.extend(h for h in hits if h not in chosen)
+    else:
+        chosen = ids
+    if tier == "offline":
+        return []
+    if tier == "pr":
+        chosen = [sid for sid in chosen if "pr" in registry[sid].spec.tiers]
+    return [registry[sid] for sid in chosen]
+
+
+def group_by_boot(selected: Sequence[LoadedScenario]) -> list[list[LoadedScenario]]:
+    groups: dict[tuple, list[LoadedScenario]] = {}
+    for loaded in selected:
+        groups.setdefault(loaded.spec.boot_key, []).append(loaded)
+    return list(groups.values())
+
+
+# --------------------------------------------------------------------------------------
+# Live context
+# --------------------------------------------------------------------------------------
+
+
+@dataclass
+class ScenarioContext:
+    spec: Scenario
+    session: object  # EngineSession
+    bridge: object  # Bridge
+    input: object  # XInput
+    window: object  # GameWindow
+    evidence: object  # EvidenceBundle
+    menu_rects_path: Path
+    start_cursor: int = 0
+    replies: list = field(default_factory=list)
+    _menu_rects: dict | None = None
+
+    @property
+    def tail(self):
+        return self.session.tail
+
+    @property
+    def display(self) -> str:
+        return self.session.display_name
+
+    @property
+    def menu_rects(self) -> dict:
+        if self._menu_rects is None:
+            from waw_harness import menu_rects
+
+            if not self.menu_rects_path.is_file():
+                raise ScenarioFailure(f"{self.menu_rects_path} missing: run build_mod.py --profile test")
+            self._menu_rects = menu_rects.load_menu_rects(self.menu_rects_path)
+        return self._menu_rects
+
+    def fail(self, message: str) -> None:
+        raise ScenarioFailure(message)
+
+    def check(self, label: str, ok: bool, detail: str = "") -> bool:
+        return self.evidence.check(label, ok, detail)
+
+    def require(self, label: str, ok: bool, detail: str = "") -> None:
+        if not self.check(label, ok, detail):
+            raise ScenarioFailure(f"{label}: {detail}" if detail else label)
+
+    def step(self, name: str):
+        cursor = self.tail.cursor()
+        return self.evidence.step(name, log_slice=lambda: (self.tail.poll(), self.tail.slice(cursor))[1])
+
+    def send(self, cmd: str):
+        reply = self.bridge.send(cmd)
+        self.replies.append(reply)
+        if self.evidence.steps:
+            self.evidence.steps[-1].data.setdefault("bridge", []).append(
+                {"seq": reply.seq, "cmd": cmd, "ack": reply.ack.raw, "latency_s": round(reply.latency_s, 3), "presses": reply.presses}
+            )
+        if not reply.ok:
+            raise ScenarioFailure(f"Agent rejected {cmd!r}: {reply.ack.raw}")
+        return reply
+
+    def probe(self, kind: str) -> dict[str, str]:
+        reply = self.send(f"probe {kind}")
+        if not reply.probes:
+            raise ScenarioFailure(f"probe {kind} returned no BZT|PROBE line")
+        fields = reply.probe_fields()
+        if self.evidence.steps:
+            self.evidence.steps[-1].data.setdefault("probes", {})[kind] = fields
+        return fields
+
+    def wait_event(self, family: str, event_type: str, *, since: int, timeout_s: float = 10.0, **expected: str):
+        event = self.tail.wait_until(
+            lambda t: t.first_since(since, family, event_type, **expected), timeout_s, alive=self.session.alive
+        )
+        if event is None:
+            want = ";".join(f"{k}={v}" for k, v in expected.items())
+            raise ScenarioFailure(f"No {family}|{event_type}|{want} within {timeout_s:.1f}s")
+        return event
+
+    def refocus(self) -> None:
+        self.input.focus(self.window)
+
+    def client_region(self) -> tuple[int, int, int, int]:
+        (x, y), (w, h) = self.window.client_origin, self.window.client_size
+        return x, y, w, h
+
+    def wait_region_change(
+        self,
+        region: tuple[int, int, int, int],
+        baseline,
+        *,
+        timeout_s: float = 3.0,
+        min_changed: float = 0.3,
+    ):
+        """Poll a screen region until it differs from ``baseline`` (an Image); returns the Diff.
+
+        Use it to prove something was actually drawn (a menu, a HUD element) rather than
+        trusting the telemetry event that requested it.
+        """
+        from waw_harness import capture
+
+        probe = self.evidence.ensure() / ".region_probe.png"
+        deadline = time.monotonic() + timeout_s
+        diff = None
+        try:
+            while True:
+                frame = capture.capture_frame(self.display, probe, label="region_probe", region=region)
+                diff = capture.region_diff(baseline, capture.read_png(frame.path))
+                if diff.changed_fraction >= min_changed:
+                    return diff
+                if time.monotonic() >= deadline:
+                    raise ScenarioFailure(
+                        f"Region {region} did not change within {timeout_s:.1f}s "
+                        f"(changed {diff.changed_fraction:.2f}, mean |d| {diff.mean_abs:.1f})"
+                    )
+                time.sleep(0.1)
+        finally:
+            probe.unlink(missing_ok=True)
+
+    def wait_region_stable(
+        self,
+        region: tuple[int, int, int, int],
+        *,
+        timeout_s: float = 4.0,
+        max_changed: float = 0.02,
+    ):
+        """Poll a region until two consecutive grabs match (the frame pipeline lags input by a
+        few hundred ms, e.g. after a teleport); returns the settled Image as a baseline."""
+        from waw_harness import capture
+
+        probe = self.evidence.ensure() / ".region_probe.png"
+        deadline = time.monotonic() + timeout_s
+        previous = None
+        try:
+            while True:
+                image = capture.read_png(capture.capture_frame(self.display, probe, label="region_probe", region=region).path)
+                if previous is not None and capture.region_diff(previous, image).changed_fraction <= max_changed:
+                    return image
+                if time.monotonic() >= deadline:
+                    raise ScenarioFailure(f"Region {region} never settled within {timeout_s:.1f}s")
+                previous = image
+                time.sleep(0.15)
+        finally:
+            probe.unlink(missing_ok=True)
+
+    def capture(self, label: str, region: tuple[int, int, int, int] | None = None):
+        from waw_harness import capture
+
+        frame = capture.capture_frame(
+            self.display, self.evidence.frame_path(label), label=label, region=region or self.client_region()
+        )
+        self.evidence.add_frame(frame)
+        if self.evidence.steps:
+            self.evidence.steps[-1].data.setdefault("frames", []).append(frame.label)
+        return frame
+
+
+@dataclass
+class ScenarioOutcome:
+    scenario_id: str
+    passed: bool
+    duration_s: float
+    bundle_dir: Path
+    errors: list[str]
+
+
+@dataclass
+class RunnerConfig:
+    prefix: Path
+    proton: Path
+    steam_root: Path
+    steam_game: Path
+    dist_test_dir: Path
+    log_root: Path = SCENARIO_LOG_ROOT
+    window_timeout_s: float = 20.0
+    render_timeout_s: float = 30.0
+    render_min_variance: float = 20.0
+
+
+def wait_rendered(display: str, window, probe_path: Path, timeout_s: float, min_variance: float) -> float:
+    """Block until the client centre shows real pixels (maps fade in from black after spawn).
+
+    Grabs a 320x180 centre crop (cheap to decode) until its luma variance exceeds
+    ``min_variance``; returns the last variance. Raises ScenarioFailure on timeout.
+    """
+    from waw_harness import capture
+
+    (x, y), (w, h) = window.client_origin, window.client_size
+    region = (x + w // 2 - 160, y + h // 2 - 90, 320, 180)
+    deadline = time.monotonic() + timeout_s
+    variance = 0.0
+    try:
+        while True:
+            frame = capture.capture_frame(display, probe_path, label="render_probe", region=region)
+            variance = capture.region_variance(capture.read_png(frame.path))
+            if variance >= min_variance:
+                return variance
+            if time.monotonic() >= deadline:
+                raise ScenarioFailure(f"Client area still blank after {timeout_s:.0f}s (luma variance {variance:.1f})")
+            time.sleep(0.5)
+    finally:
+        probe_path.unlink(missing_ok=True)
+
+
+def _boot(session, spec: Scenario, config: RunnerConfig):
+    from waw_harness import bridge as bridge_mod
+
+    appdata = session.appdata
+    dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *spec.dvars)
+
+    def install() -> None:
+        bridge_mod.install_binds(appdata, config.dist_test_dir / bridge_mod.BINDS_CFG_NAME)
+
+    session.launch(
+        spec.map_name,
+        dvars,
+        ready=lambda tail: tail.first_since(0, "BZT", "READY"),
+        launch_cmd=spec.launch_cmd,
+        extra_args=bridge_mod.launch_args(),
+        timeout_s=spec.boot_timeout_s,
+        before_launch=install,
+    )
+
+
+def _attach(session, config: RunnerConfig):
+    from waw_harness import bridge as bridge_mod
+    from waw_harness import input as input_mod
+
+    xin = input_mod.XInput(session.display_name)
+    deadline = time.monotonic() + config.window_timeout_s
+    window = None
+    while window is None and time.monotonic() < deadline:
+        window = xin.find_game_window()
+        if window is None:
+            time.sleep(0.25)
+    if window is None:
+        xin.close()
+        raise ScenarioFailure("CoDWaW window not found on the scenario display")
+
+    def press(key: str) -> None:
+        xin.focus(window)
+        xin.press(key)
+
+    return xin, window, bridge_mod.Bridge(session.appdata, session.tail, press)
+
+
+def run_selected(
+    selected: Sequence[LoadedScenario],
+    config: RunnerConfig,
+    *,
+    session_factory: Callable | None = None,
+    out=print,
+) -> list[ScenarioOutcome]:
+    from waw_harness import evidence as evidence_mod
+    from waw_harness import session as session_mod
+    from waw_harness import bridge as bridge_mod
+
+    make_session = session_factory or (
+        lambda: session_mod.EngineSession(
+            role="host", prefix=config.prefix, proton=config.proton,
+            steam_root=config.steam_root, steam_game=config.steam_game,
+        )
+    )
+    outcomes: list[ScenarioOutcome] = []
+    for group in group_by_boot(selected):
+        session = make_session()
+        attached = None
+        try:
+            session.open()
+            for loaded in group:
+                spec = loaded.spec
+                bundle = evidence_mod.EvidenceBundle(spec.id, config.log_root)
+                bundle.meta = {
+                    "title": spec.title, "map": spec.map_name, "tiers": list(spec.tiers),
+                    "dvars": [list(d) for d in spec.dvars], "source": str(loaded.path.relative_to(REPO_ROOT))
+                    if loaded.path.is_relative_to(REPO_ROOT) else str(loaded.path),
+                }
+                out(f"--> Scenario {spec.id} on {spec.map_name}")
+                t0 = time.monotonic()
+                start_cursor = 0
+                try:
+                    session.tail.poll()
+                    start_cursor = session.tail.cursor()
+                    if attached is None or not session.alive():
+                        with bundle.step("boot") as boot_step:
+                            _boot(session, spec, config)
+                            attached = _attach(session, config)
+                            if config.render_timeout_s > 0:
+                                boot_step.data["render_variance"] = round(wait_rendered(
+                                    session.display_name, attached[1], bundle.ensure() / ".render_probe.png",
+                                    config.render_timeout_s, config.render_min_variance,
+                                ), 1)
+                        start_cursor = 0  # fresh launch: the whole log belongs to this scenario
+                        bundle.meta["launch_count"] = session.launch_count
+                    else:
+                        bundle.meta["reused_boot"] = True
+                    xin, window, bridge = attached
+                    bundle.meta["window"] = {"origin": list(window.client_origin), "size": list(window.client_size)}
+                    ctx = ScenarioContext(
+                        spec, session, bridge, xin, window, bundle,
+                        config.dist_test_dir / "menu_rects.json", start_cursor=start_cursor,
+                    )
+                    loaded.run(ctx)
+                    session.tail.poll()
+                    fatal = session.tail.fatal_errors(start_cursor)
+                    bundle.check("no_fatal_engine_errors", not fatal, "; ".join(fatal))
+                except Exception as exc:  # noqa: BLE001 - record and reboot
+                    bundle.errors.append(f"{type(exc).__name__}: {exc}")
+                    bundle.meta["traceback"] = traceback.format_exc()
+                passed = bundle.passed
+                session.tail.poll()
+                bundle.finalize(log_text=session.tail.slice(start_cursor), dvars=session.tail.dvar_snapshot())
+                outcomes.append(ScenarioOutcome(spec.id, passed, time.monotonic() - t0, bundle.dir, list(bundle.errors)))
+                out(f"    [{'PASS' if passed else 'FAIL'}] {spec.id} in {time.monotonic() - t0:.1f}s -> {bundle.dir}")
+                for err in bundle.errors:
+                    out(f"      {err}")
+                if not passed:
+                    if attached is not None:
+                        attached[0].close()
+                        attached = None
+                    session.stop_game()
+        finally:
+            if attached is not None:
+                attached[0].close()
+            session.close()
+            bridge_mod.remove_bridge_files(session.appdata)
+    return outcomes

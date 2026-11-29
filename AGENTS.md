@@ -24,3 +24,4 @@ Canonical visual targets, mesh/material budgets, and WaW 1.7 rendering/HUD contr
 - End-to-end build, deploy, and live `CoDWaW.exe` verification runbook (`plebdev-ultra`, `/home/plebdev/Work/waw-zombies-mods`): `docs/verification.md`.
 - Offline check (any machine): `python3 scripts/verify_e2e.py --offline-only`
 - Full live gate (`plebdev-ultra`): `python3 scripts/verify_e2e.py`
+- PR tier / one live scenario (`plebdev-ultra`): `python3 scripts/verify_e2e.py --tier pr`, `python3 scripts/verify_e2e.py --skip-build --scenario <id-or-glob>` (scenarios live in `tests/scenarios/`, harness in `scripts/waw_harness/`)

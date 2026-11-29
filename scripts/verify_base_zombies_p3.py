@@ -29,6 +29,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 import smoke_verify  # noqa: E402
+from waw_harness import session as harness  # noqa: E402
 import verify_base_zombies_p1 as vb1  # noqa: E402
 
 EXPECTED_FIRST_COMPANION_MODEL: dict[str, str] = {
@@ -188,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.capture_dir is not None:
         args.capture_dir.mkdir(parents=True, exist_ok=True)
 
-    playtest_appdata = args.playtest_prefix / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
+    playtest_appdata = harness.appdata_for(args.playtest_prefix)
     if not playtest_appdata.is_dir():
         print(f"ERROR: Playtest AppData folder missing: {playtest_appdata}", file=sys.stderr)
         return 1

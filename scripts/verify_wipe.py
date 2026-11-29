@@ -24,11 +24,7 @@ waw_gauntlet mod:
 from __future__ import annotations
 
 import argparse
-import os
-import signal
-import subprocess
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -39,6 +35,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 import smoke_verify  # noqa: E402
+from waw_harness import session as harness  # noqa: E402
 import verify_cycle1  # noqa: E402
 
 GauntletEvent = verify_cycle1.GauntletEvent
@@ -311,145 +308,26 @@ def run_wipe_scenario(
     _retried: bool = False,
     _started_at: float | None = None,
 ) -> WipeScenarioResult:
-    call_args = dict(locals())
-    appdata = (
-        playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
+    appdata = harness.appdata_for(playtest_prefix)
+    env = harness.launch_env(
+        steam_root=steam_root, prefix=playtest_prefix, steam_game=steam_game,
+        display_num=display_num, xdg_config_home=xdg_config_home,
     )
-    smoke_verify.clear_previous_run_state(appdata)
-
-    env = os.environ.copy()
-    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(steam_root)
-    env["STEAM_COMPAT_DATA_PATH"] = str(playtest_prefix)
-    env["STEAM_COMPAT_INSTALL_PATH"] = str(steam_game)
-    env["SteamAppId"] = "10090"
-    env["SteamGameId"] = "10090"
-    env["PROTON_USE_WINED3D"] = "1"
-    env.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
-    env["DISPLAY"] = f":{display_num}"
-    env["XDG_SESSION_TYPE"] = "x11"
-    env["XDG_CONFIG_HOME"] = xdg_config_home
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
-        env.pop(key, None)
-
-    cmd = [
-        str(proton),
-        "waitforexitandrun",
-        str(steam_game / "CoDWaW.exe"),
-        "+set",
-        "fs_homepath",
-        r"C:\users\steamuser\AppData\Local\Activision\CoDWaW",
-        "+set",
-        "fs_game",
-        f"mods/{build_mod.MOD_NAME}",
-        "+set",
-        "logfile",
-        "2",
-        "+set",
-        "r_fullscreen",
-        "1",
-        "+set",
-        "r_mode",
-        "1280x720",
-        "+set",
-        "com_introPlayed",
-        "1",
-        "+set",
-        "vid_xpos",
-        "0",
-        "+set",
-        "vid_ypos",
-        "0",
-        "+set",
-        "gauntlet_enabled",
-        str(gauntlet_enabled),
-    ]
-    for dvar_key, dvar_val in extra_dvars:
-        cmd.extend(["+set", dvar_key, dvar_val])
-    cmd.extend(["+map", start_map])
-
-    t0 = time.monotonic()
-    stall_watch = smoke_verify.StartupStallWatch(t0)
-    startup_stall = False
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(steam_game),
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+    cmd = harness.launch_command(
+        proton=proton, steam_game=steam_game, map_name=start_map,
+        dvars=[("gauntlet_enabled", str(gauntlet_enabled)), *extra_dvars],
     )
-
-    log_text = ""
-    timed_out = False
-    last_event_count = 0
-    matched_at: float | None = None
-    try:
-        while True:
-            now = time.monotonic()
-            log_text, _ = smoke_verify.read_console_logs(appdata)
-            parsed = verify_cycle1.parse_gauntlet_events(log_text)
-            if len(parsed) > last_event_count:
-                for ev in parsed[last_event_count:]:
-                    print(f"    [{now - t0:5.1f}s] {ev.raw}")
-                last_event_count = len(parsed)
-
-            if any(pat.search(log_text) for _, pat in smoke_verify.FATAL_LOG_PATTERNS):
-                break
-
-            if not _retried and stall_watch.stalled(log_text, now):
-                print("    [WARN] Transient Wine early startup stall detected; retrying once...")
-                startup_stall = True
-                break
-
-            if stop_predicate(parsed):
-                if matched_at is None:
-                    matched_at = now
-                elif now - matched_at >= settle_s:
-                    log_text, _ = smoke_verify.read_console_logs(appdata)
-                    break
-
-            if proc.poll() is not None:
-                time.sleep(0.3)
-                log_text, _ = smoke_verify.read_console_logs(appdata)
-                break
-
-            if now - t0 >= timeout_s:
-                timed_out = True
-                break
-
-            time.sleep(0.4)
-    finally:
-        if proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                proc.wait(timeout=5)
-        smoke_verify.kill_prefix_wineserver(proton, playtest_prefix)
-        time.sleep(0.5)
-        final_log, _ = smoke_verify.read_console_logs(appdata)
-        if len(final_log) >= len(log_text):
-            log_text = final_log
-        (appdata / "__CoDWaW").unlink(missing_ok=True)
-
-    if startup_stall:
-        call_args["_retried"] = True
-        call_args["_started_at"] = t0 if _started_at is None else _started_at
-        return run_wipe_scenario(**call_args)
-
+    printer = harness.EventPrinter(verify_cycle1.parse_gauntlet_events)
     # Like verify_cycle2: each attempt gets the full timeout, duration spans all attempts.
-    duration_s = time.monotonic() - (t0 if _started_at is None else _started_at)
-    smoke_verify.SMOKE_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    saved_log = smoke_verify.SMOKE_LOG_DIR / log_filename
-    saved_log.write_text(log_text, encoding="utf-8", errors="replace")
+    run = harness.run_engine(
+        cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        timeout_s=timeout_s, done=lambda log: stop_predicate(verify_cycle1.parse_gauntlet_events(log)),
+        settle_s=settle_s, on_log=printer, on_attempt=printer.reset, max_attempts=1 if _retried else 2,
+    )
+    log_text = run.log_text
+    timed_out = run.timed_out
+    duration_s = run.duration_s
+    saved_log = harness.save_log(smoke_verify.SMOKE_LOG_DIR, log_filename, log_text)
 
     events, errors = analyzer(log_text)
     if timed_out and not stop_predicate(events):
@@ -493,10 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     args = parser.parse_args(argv)
 
-    playtest_appdata = (
-        args.playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
-    )
+    playtest_appdata = harness.appdata_for(args.playtest_prefix)
     if not playtest_appdata.is_dir():
         print(f"ERROR: Playtest AppData folder missing: {playtest_appdata}", file=sys.stderr)
         return 1

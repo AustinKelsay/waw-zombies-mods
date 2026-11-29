@@ -1,0 +1,589 @@
+"""Offline tests for scripts/waw_harness and verify_e2e tier/scenario dispatch (TH-T3, #140)."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import build_mod  # noqa: E402
+import verify_e2e  # noqa: E402
+from waw_harness import bridge, capture, evidence, lease, logtail, menu_rects, scenarios, session  # noqa: E402
+
+SERVER_INIT = "------ Server Initialization ------\n"
+
+
+def _dvar(name: str, value: str) -> str:
+    return f"      dvar set {name} {value}\n"
+
+
+class TestLogTail(unittest.TestCase):
+    def test_parses_all_three_families_with_offsets_and_dvar_history(self) -> None:
+        tail = logtail.LogTail(None)
+        tail.feed(
+            "Loading fastfile 'nazi_zombie_factory_load'\n"
+            + SERVER_INIT
+            + _dvar("gauntlet_event", "GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0")
+            + _dvar("bz_event", "BZ_EVENT|STATION_OPEN|player=WaveTest;station=perks;menu=bz_station_perks;score=60000")
+            + _dvar("bzt_event", "BZT|ACK|seq=3;cmd=points;nonce=r1n3;t=29200;ok=1;score=60000")
+            + _dvar("bzt_cmd", "teleport -245 -140 1 180")
+        )
+        self.assertEqual([e.family for e in tail.events], ["GAUNTLET_EVENT", "BZ_EVENT", "BZT"])
+        ack = tail.events[2]
+        self.assertEqual((ack.event_type, ack.fields["seq"], ack.fields["score"]), ("ACK", "3", "60000"))
+        self.assertEqual(ack.map_name, "nazi_zombie_factory")
+        self.assertEqual(tail.events[1].fields["menu"], "bz_station_perks")
+        self.assertEqual(tail.dvar_history("bzt_cmd"), ["teleport -245 -140 1 180"])
+        self.assertEqual(tail.dvar_snapshot()["bz_event"].split("|")[1], "STATION_OPEN")
+        self.assertLess(tail.events[0].offset, tail.events[1].offset)
+
+    def test_fresh_cursors_survive_a_change_level(self) -> None:
+        tail = logtail.LogTail(None)
+        stage1 = _dvar("gauntlet_event", "GAUNTLET_EVENT|STAGE_INIT|map=nazi_zombie_prototype;stage=1")
+        tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n" + SERVER_INIT + stage1)
+        cursor = tail.cursor()
+        self.assertEqual(tail.events_since(cursor, "GAUNTLET_EVENT", "STAGE_INIT"), [])
+        tail.feed("Loading fastfile 'nazi_zombie_asylum_load'\n" + SERVER_INIT
+                  + _dvar("gauntlet_event", "GAUNTLET_EVENT|STAGE_INIT|map=nazi_zombie_asylum;stage=2"))
+        fresh = tail.events_since(cursor, "GAUNTLET_EVENT", "STAGE_INIT")
+        self.assertEqual([e.fields["stage"] for e in fresh], ["2"])
+        self.assertEqual((tail.epoch, tail.current_map, fresh[0].epoch), (2, "nazi_zombie_asylum", 2))
+        self.assertEqual(len(tail.events_since(tail.map_cursor(), "GAUNTLET_EVENT")), 1)
+
+    def test_poll_reads_only_complete_lines_and_resets_on_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "console.log"
+            log.write_bytes(b"      dvar set bzt_event BZT|READY|map=x;t=1\n      dvar set bzt_event BZT|ACK|se")
+            tail = logtail.LogTail(log)
+            tail.poll()
+            self.assertEqual([e.event_type for e in tail.events], ["READY"])
+            with log.open("ab") as handle:
+                handle.write(b"q=1;nonce=a;ok=1\n")
+            tail.poll()
+            self.assertEqual(tail.events[-1].fields, {"seq": "1", "nonce": "a", "ok": "1"})
+            generation = tail.generation
+            log.write_bytes(b"fresh\n")
+            tail.poll()
+            self.assertEqual((tail.events, tail.generation), ([], generation + 1))
+
+    def test_fatal_lines_are_tracked_incrementally(self) -> None:
+        tail = logtail.LogTail(None)
+        tail.feed("ok line\n")
+        self.assertFalse(tail.has_fatal())
+        tail.feed("******* script compile error *******\n")
+        self.assertTrue(tail.has_fatal())
+        self.assertIn("Script compile error", tail.fatal[0][1])
+        self.assertEqual(logtail.fatal_errors("Exceeded limit of 400 'fx' assets\n")[0].split(":")[0], "400-FX asset limit exceeded")
+
+    def test_wait_until_stops_on_predicate_or_timeout(self) -> None:
+        tail = logtail.LogTail(None)
+        now = [0.0]
+        tail.feed(_dvar("bzt_event", "BZT|READY|map=m"))
+        hit = tail.wait_until(lambda t: t.first_since(0, "BZT", "READY"), 1.0, clock=lambda: now[0], sleep=lambda s: None)
+        self.assertEqual(hit.event_type, "READY")
+
+        def tick(_s: float) -> None:
+            now[0] += 0.5
+
+        self.assertIsNone(tail.wait_until(lambda t: t.first_since(0, "BZT", "ACK"), 1.0, clock=lambda: now[0], sleep=tick))
+
+
+class TestBridge(unittest.TestCase):
+    def test_cfg_format_and_validation(self) -> None:
+        self.assertEqual(
+            bridge.format_next_cfg("teleport -245 -140 1 180", 7, "r1n7"),
+            'set bzt_cmd "teleport -245 -140 1 180"\nset bzt_seq 7\nset bzt_nonce "r1n7"\n',
+        )
+        self.assertEqual(bridge.binds_cfg_text(), 'bind F11 "exec bzt_next.cfg"\n')
+        for bad in ('points 5; quit', 'say "hi"', "rcon x", "probe everything", "x" * 300):
+            with self.subTest(bad=bad), self.assertRaises(bridge.BridgeError):
+                bridge.validate_command(bad)
+        with self.assertRaises(bridge.BridgeError):
+            bridge.format_next_cfg("ping", 0, "n")
+
+    def _fake_engine(self, appdata: Path, tail: logtail.LogTail, *, swallow_first: bool = False):
+        """Simulates the agent: F11 execs bzt_next.cfg, ACKs a fresh nonce with a higher seq."""
+        state = {"nonce": "boot", "seq": 0, "presses": 0}
+
+        def press(key: str) -> None:
+            self.assertEqual(key, "F11")
+            state["presses"] += 1
+            if swallow_first and state["presses"] == 1:
+                return  # a script menu had focus
+            text = (appdata / "main" / "bzt_next.cfg").read_text(encoding="ascii")
+            values = dict(line.split(" ", 2)[1:] for line in text.splitlines())
+            cmd, seq, nonce = values["bzt_cmd"].strip('"'), int(values["bzt_seq"]), values["bzt_nonce"].strip('"')
+            if nonce == state["nonce"]:
+                return
+            state["nonce"] = nonce
+            if seq <= state["seq"]:
+                tail.feed(_dvar("bzt_event", f"BZT|DUP|seq={seq};last={state['seq']};nonce={nonce}"))
+                return
+            state["seq"] = seq
+            if cmd.startswith("probe"):
+                tail.feed(_dvar("bzt_event", f"BZT|PROBE|seq={seq};kind=hud;score=60000"))
+            tail.feed(_dvar("bzt_event", f"BZT|ACK|seq={seq};cmd={cmd.split()[0]};nonce={nonce};t=1;ok=1"))
+
+        return press, state
+
+    def test_send_round_trip_retry_and_replay_protection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            appdata = Path(tmp)
+            tail = logtail.LogTail(None)
+            press, state = self._fake_engine(appdata, tail, swallow_first=True)
+            now = [0.0]
+
+            def sleep(s: float) -> None:
+                now[0] += s
+
+            b = bridge.Bridge(appdata, tail, press, run_tag="rT", ack_timeout_s=0.2, clock=lambda: now[0], sleep=sleep)
+            bridge.install_binds(appdata)
+            self.assertEqual((appdata / "main" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\n')
+            first = b.send("ping")
+            self.assertEqual((first.seq, first.nonce, first.presses), (1, "rTn1", 2))  # swallowed press retried
+            reply = b.send("probe hud")
+            self.assertEqual(reply.seq, 2)
+            self.assertEqual(reply.probe_fields()["score"], "60000")
+            self.assertEqual([e.event_type for e in reply.events], ["PROBE", "ACK"])
+            nonce = b.replay_stale(2)
+            press("F11")
+            dup = tail.first_since(0, "BZT", "DUP")
+            self.assertEqual((dup.fields["seq"], dup.fields["nonce"]), ("2", nonce))
+            self.assertEqual(state["seq"], 2)
+            self.assertEqual(b.send("ping").seq, 3)
+
+    def test_send_fails_cleanly_when_no_ack_arrives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tail = logtail.LogTail(None)
+            now = [0.0]
+            presses = []
+
+            def sleep(s: float) -> None:
+                now[0] += s
+
+            b = bridge.Bridge(Path(tmp), tail, presses.append, ack_timeout_s=0.1, max_presses=2, clock=lambda: now[0], sleep=sleep)
+            with self.assertRaisesRegex(bridge.BridgeError, "No BZT\\|ACK for seq=1"):
+                b.send("ping")
+            self.assertEqual(presses, ["F11", "F11"])
+
+
+class TestMenuRects(unittest.TestCase):
+    SAMPLE = """
+#include "ui/menudef.h"
+{
+	menuDef
+	{
+		name			"bz_station_perks"
+		fullscreen		0
+		rect			0 0 640 480
+		onEsc { scriptMenuResponse "close"; close self; }
+		itemDef
+		{
+			name			"btn_perk_juggernog"
+			type			ITEM_TYPE_BUTTON
+			rect			26 94 184 38
+			action { play "mouse_click"; scriptMenuResponse "buy_perk:juggernog"; }
+		}
+		itemDef
+		{
+			name			"hud_corner"
+			rect			-260 210 200 195 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP
+		}
+		// itemDef { name "commented_out" rect 0 0 1 1 }
+	}
+}
+"""
+
+    def test_parses_items_rects_and_responses(self) -> None:
+        doc = menu_rects.build_menu_rects([("ui/bz_station_perks.menu", self.SAMPLE)])
+        menu = doc["menus"]["bz_station_perks"]
+        self.assertEqual(menu["rect"], [0, 0, 640, 480])
+        self.assertEqual(sorted(menu["items"]), ["btn_perk_juggernog", "hud_corner"])
+        self.assertEqual(menu["items"]["btn_perk_juggernog"]["responses"], ["buy_perk:juggernog"])
+        self.assertEqual(menu_rects.find_item_by_response(doc, "bz_station_perks", "buy_perk:juggernog"), "btn_perk_juggernog")
+
+    def test_s2_pillarbox_worked_example(self) -> None:
+        # S2 (#137): client at (3, 58) in a 1600x900 Xvfb; Juggernog maps to x 203-478, y 200-256.
+        doc = menu_rects.build_menu_rects([("ui/bz_station_perks.menu", self.SAMPLE)])
+        rect = menu_rects.item_screen_rect(doc, "bz_station_perks", "btn_perk_juggernog", (3, 58), (1280, 720))
+        self.assertEqual((rect.x0, rect.y0, rect.x1, rect.y1), (202.0, 199.0, 478.0, 256.0))
+        self.assertEqual(menu_rects.pillarbox(1280, 720), (1.5, 160.0, 0.0))
+        self.assertEqual(menu_rects.pillarbox(1280, 960), (2.0, 0.0, 0.0))
+        rng = random.Random(4)
+        for _ in range(20):
+            self.assertTrue(rect.contains(*rect.jittered(rng)))
+        with self.assertRaisesRegex(ValueError, "only default alignment"):
+            menu_rects.item_screen_rect(doc, "bz_station_perks", "hud_corner")
+
+    def test_real_station_menus_have_clickable_buy_buttons(self) -> None:
+        owned = build_mod.owned_mod_relpaths(build_mod.PROFILE_TEST)
+        doc = menu_rects.build_from_stage(REPO_ROOT / "mod", owned)
+        self.assertEqual(
+            doc["menus"]["bz_station_perks"]["items"]["btn_perk_juggernog"]["rect"], [26, 94, 184, 38]
+        )
+        for menu in ("bz_station_perks", "bz_station_class", "bz_station_arsenal"):
+            self.assertIn(menu, doc["menus"])
+        # Deterministic serialisation (no timestamps).
+        with tempfile.TemporaryDirectory() as tmp:
+            a = menu_rects.write_menu_rects(doc, Path(tmp) / "a.json").read_bytes()
+            b = menu_rects.write_menu_rects(menu_rects.build_from_stage(REPO_ROOT / "mod", owned), Path(tmp) / "b.json").read_bytes()
+            self.assertEqual(a, b)
+            self.assertEqual(menu_rects.load_menu_rects(Path(tmp) / "a.json")["schema_version"], 1)
+
+
+class TestBuildSideFiles(unittest.TestCase):
+    def test_test_profile_side_files_and_release_leak_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            written = build_mod.write_test_side_files(REPO_ROOT / "mod", root / "test", build_mod.owned_mod_relpaths("test"))
+            self.assertEqual(sorted(p.name for p in written), ["bzt_binds.cfg", "menu_rects.json"])
+            self.assertEqual((root / "test" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\n')
+            release = root / "release"
+            (release / build_mod.MOD_NAME).mkdir(parents=True)
+            (release / build_mod.MOD_NAME / "mod.ff").write_bytes(b"x")
+            (release / "manifest.json").write_text("{}")
+            self.assertEqual(build_mod.release_side_file_leaks(release), [])
+            (release / "menu_rects.json").write_text("{}")
+            (release / build_mod.MOD_NAME / "bzt_binds.cfg").write_text("")
+            self.assertEqual(
+                build_mod.release_side_file_leaks(release), ["menu_rects.json", f"{build_mod.MOD_NAME}/bzt_binds.cfg"]
+            )
+
+
+class TestCapture(unittest.TestCase):
+    def _gradient(self) -> capture.Image:
+        rows = [bytes(v for x in range(16) for v in (x * 16, y * 16, 128)) for y in range(8)]
+        return capture.Image(16, 8, 3, rows)
+
+    def test_png_round_trip_crop_mean_variance_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            img = self._gradient()
+            path = capture.write_png(img, Path(tmp) / "g.png")
+            back = capture.read_png(path)
+            self.assertEqual((back.width, back.height, back.rows), (16, 8, img.rows))
+            self.assertEqual(capture.crop(back, (2, 1, 3, 2)).rows[0], bytes([32, 16, 128, 48, 16, 128, 64, 16, 128]))
+            self.assertEqual(capture.region_mean(back, (0, 0, 2, 1)), (8.0, 0.0, 128.0))
+            flat = capture.solid(16, 8, (10, 20, 30))
+            self.assertEqual(capture.region_variance(flat), 0.0)
+            self.assertGreater(capture.region_variance(back), 100.0)
+            same = capture.region_diff(back, back)
+            self.assertEqual((same.mean_abs, same.changed_fraction), (0.0, 0.0))
+            other = capture.Image(16, 8, 3, list(img.rows))
+            other.rows[0] = bytes([255]) * 48
+            d = capture.region_diff(back, other, (0, 0, 16, 1))
+            self.assertEqual(d.changed_fraction, 1.0)
+            with self.assertRaises(capture.CaptureError):
+                capture.region_diff(back, capture.solid(4, 4, (0, 0, 0)))
+
+    def test_decodes_filtered_palette_and_gray_pngs(self) -> None:
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+        # 2x2 palette PNG, 1-bit depth, Sub filter on the second row.
+        ihdr = struct.pack(">IIBBBBB", 2, 2, 1, 3, 0, 0, 0)
+        raw = b"\x00\x40" + b"\x01\x80"  # row0: [0,1]  row1 (Sub, bpp=1): 0x80 -> [1,0]
+        png = capture.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"PLTE", b"\x00\x00\x00\xff\x00\x00") + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+        img = capture.decode_png(png)
+        self.assertEqual((img.channels, img.pixel(0, 0), img.pixel(1, 0), img.pixel(0, 1)), (3, (0, 0, 0), (255, 0, 0), (255, 0, 0)))
+        # 8-bit gray with Up + Paeth filters.
+        ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 0, 0, 0, 0)
+        raw = b"\x00\x0a\x14" + b"\x02\x01\x01"
+        png = capture.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+        self.assertEqual(capture.decode_png(png).rows, [bytes([10, 20]), bytes([11, 21])])
+
+    def test_capture_records_real_monotonic_time_not_event_time(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+
+            def fake_run(cmd, *, env, **_kw):
+                calls.append((cmd, env["DISPLAY"]))
+                Path(cmd[-1]).write_bytes(capture.encode_png(capture.solid(4, 4, (1, 2, 3))))
+
+            ticks = iter([100.0, 100.25])
+            with patch.object(capture.subprocess, "run", side_effect=fake_run), patch.object(
+                capture.time, "monotonic", side_effect=lambda: next(ticks)
+            ):
+                frame = capture.capture_frame(":131", Path(tmp) / "f.png", region=(3, 58, 1280, 720), backend="import")
+            self.assertEqual(calls[0][0][:6], ["import", "-window", "root", "-crop", "1280x720+3+58", "+repage"])
+            self.assertEqual(calls[0][1], ":131")
+            self.assertEqual((frame.t_mono_start, frame.t_mono_end, frame.t_mono), (100.0, 100.25, 100.125))
+            self.assertEqual(frame.to_dict()["region"], [3, 58, 1280, 720])
+            ff = capture.capture_command("ffmpeg", ":131", Path("o.png"), (3, 58, 1280, 720))
+            self.assertIn(":131+3,58", ff)
+            self.assertIn("1280x720", ff)
+
+
+class TestLease(unittest.TestCase):
+    def test_reentrant_in_process_and_exclusive_across_processes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            with lease.prefix_lease(prefix, label="outer"):
+                with lease.prefix_lease(prefix, label="inner"):
+                    self.assertTrue(lease.is_held(prefix / lease.PREFIX_LEASE_NAME))
+                code = (
+                    "import sys; sys.path.insert(0, %r)\n"
+                    "from waw_harness import lease\n"
+                    "from pathlib import Path\n"
+                    "try:\n"
+                    "    with lease.prefix_lease(Path(%r)): print('acquired')\n"
+                    "except lease.LeaseBusy as e: print('busy', e)\n"
+                ) % (str(REPO_ROOT / "scripts"), str(prefix))
+                out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+                self.assertTrue(out.startswith("busy"), out)
+                self.assertIn("label=outer", out)
+            self.assertFalse(lease.is_held(prefix / lease.PREFIX_LEASE_NAME))
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out.strip(), "acquired")
+
+
+class TestSessionHelpers(unittest.TestCase):
+    def test_windowed_launch_command_and_sanitized_env(self) -> None:
+        cmd = session.launch_command(
+            proton=Path("/p/proton"), steam_game=Path("/g"), map_name="nazi_zombie_factory",
+            dvars=[("bzt_agent", "1")], launch_cmd="+devmap", fullscreen=False, extra_args=bridge.launch_args(),
+        )
+        self.assertEqual(cmd[:3], ["/p/proton", "waitforexitandrun", "/g/CoDWaW.exe"])
+        joined = " ".join(cmd)
+        self.assertIn("+set r_fullscreen 0 +set r_mode 1280x720 +set com_introPlayed 1 +set vid_xpos 0 +set vid_ypos 0", joined)
+        self.assertIn("+set logfile 2", joined)
+        self.assertTrue(joined.endswith("+set bzt_agent 1 +exec bzt_binds.cfg +devmap nazi_zombie_factory"))
+        self.assertIn("r_fullscreen 1", " ".join(session.launch_command(proton=Path("p"), steam_game=Path("g"), map_name="m")))
+        base = {"WAYLAND_DISPLAY": "w", "__GLX_VENDOR_LIBRARY_NAME": "nvidia", "HOME": "/h"}
+        env = session.launch_env(steam_root=Path("/s"), prefix=Path("/x"), steam_game=Path("/g"), display_num=131, xdg_config_home="/c", base=base)
+        self.assertNotIn("__GLX_VENDOR_LIBRARY_NAME", env)
+        self.assertNotIn("WAYLAND_DISPLAY", env)
+        self.assertEqual((env["DISPLAY"], env["STEAM_COMPAT_DATA_PATH"], env["HOME"]), (":131", "/x", "/h"))
+        w, h = session.WINDOWED_GEOMETRY.split("x")[:2]
+        self.assertGreaterEqual((int(w), int(h)), (1600, 900))
+
+    def test_stall_watch_init_seen_window(self) -> None:
+        log = "Waiting for $init to finish.\n"
+        watch = session.StartupStallWatch(0.0, init_seen_s=10.0)
+        self.assertFalse(watch.stalled(log, 1.0))
+        self.assertFalse(watch.stalled(log + "x\n", 6.0))  # still growing
+        self.assertTrue(watch.stalled(log + "x\ny\n", 11.5))  # visible >= 10 s even while growing
+        self.assertFalse(session.StartupStallWatch(0.0, init_seen_s=10.0).stalled(log + "Loading fastfile 'common'\n", 50.0))
+
+    def test_smoke_verify_reexports_the_harness(self) -> None:
+        import smoke_verify
+
+        self.assertIs(smoke_verify.StartupStallWatch, session.StartupStallWatch)
+        self.assertIs(smoke_verify.kill_prefix_wineserver, session.kill_prefix_wineserver)
+        self.assertIs(smoke_verify.FATAL_LOG_PATTERNS, logtail.FATAL_LOG_PATTERNS)
+
+
+class TestEvidence(unittest.TestCase):
+    def test_bundle_layout_report_and_contact_sheet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = evidence.EvidenceBundle("smoke_x", Path(tmp), run_id="run1")
+            with bundle.step("arrange", log_slice=lambda: "line\n") as step:
+                step.data["k"] = 1
+            png = bundle.frame_path("open")
+            png.write_bytes(capture.encode_png(capture.solid(2, 2, (0, 0, 0))))
+            bundle.add_frame(capture.Frame("open", png, "abc", 1.0, 1.5, "2026-11-29T00:00:00Z", "import"))
+            bundle.check("ok_check", True)
+            with self.assertRaises(RuntimeError):
+                with bundle.step("act"):
+                    raise RuntimeError("boom")
+            report_path = bundle.finalize(log_text="log\n", dvars={"bz_event": "x"})
+            report = json.loads(report_path.read_text())
+            self.assertEqual(report_path, Path(tmp) / "smoke_x" / "run1" / "report.json")
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual([s["status"] for s in report["steps"]], ["passed", "failed"])
+            self.assertEqual(report["steps"][0]["log_file"], "steps/01_arrange.log")
+            self.assertEqual(report["frames"][0]["path"], "frames/open.png")
+            self.assertEqual(report["frames"][0]["t_mono"], 1.25)
+            for name in ("console.log", "dvars.json", "contact_sheet.html", "steps/01_arrange.log"):
+                self.assertTrue((bundle.dir / name).is_file(), name)
+            self.assertIn('src="frames/open.png"', (bundle.dir / "contact_sheet.html").read_text())
+
+
+SCENARIO_TEMPLATE = '''
+from waw_harness.scenarios import Scenario
+SCENARIO = Scenario(id={sid!r}, title="t", map_name={map!r}, tiers={tiers!r})
+def run(ctx):
+    pass
+'''
+
+
+class TestScenarioRegistry(unittest.TestCase):
+    def _registry(self, tmp: Path) -> Path:
+        for sid, map_name, tiers in (
+            ("smoke_station_open", "nazi_zombie_factory", ("pr", "nightly")),
+            ("smoke_box", "nazi_zombie_factory", ("nightly",)),
+            ("deep_wipe", "nazi_zombie_asylum", ("nightly",)),
+        ):
+            (tmp / f"{sid}.py").write_text(SCENARIO_TEMPLATE.format(sid=sid, map=map_name, tiers=tiers))
+        (tmp / "_helpers.py").write_text("raise SystemExit('must not be loaded')\n")
+        return tmp
+
+    def test_select_by_glob_and_tier_and_group_by_boot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = scenarios.discover(self._registry(Path(tmp)))
+            self.assertEqual(sorted(reg), ["deep_wipe", "smoke_box", "smoke_station_open"])
+            ids = lambda sel: [s.spec.id for s in sel]  # noqa: E731
+            self.assertEqual(ids(scenarios.select(reg, ["smoke_*"])), ["smoke_box", "smoke_station_open"])
+            self.assertEqual(ids(scenarios.select(reg, [], "pr")), ["smoke_station_open"])
+            self.assertEqual(ids(scenarios.select(reg, [], "nightly")), ["deep_wipe", "smoke_box", "smoke_station_open"])
+            self.assertEqual(scenarios.select(reg, [], "offline"), [])
+            with self.assertRaisesRegex(ValueError, "No scenario matches 'nope'"):
+                scenarios.select(reg, ["nope"])
+            groups = scenarios.group_by_boot(scenarios.select(reg, []))
+            self.assertEqual([[s.spec.id for s in g] for g in groups], [["deep_wipe"], ["smoke_box", "smoke_station_open"]])
+
+    def test_scenario_id_must_match_file_and_tiers_are_known(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.py").write_text(SCENARIO_TEMPLATE.format(sid="b", map="m", tiers=("pr",)))
+            with self.assertRaisesRegex(ValueError, "must match the file name"):
+                scenarios.discover(Path(tmp))
+            (Path(tmp) / "a.py").write_text(SCENARIO_TEMPLATE.format(sid="a", map="m", tiers=("weekly",)))
+            with self.assertRaisesRegex(ValueError, "unknown tier"):
+                scenarios.discover(Path(tmp))
+
+    def test_repo_scenarios_load_and_the_smoke_is_a_pr_scenario(self) -> None:
+        reg = scenarios.discover()
+        self.assertIn("smoke_station_open", reg)
+        spec = reg["smoke_station_open"].spec
+        self.assertEqual((spec.map_name, spec.launch_cmd), ("nazi_zombie_factory", "+devmap"))
+        self.assertIn("pr", spec.tiers)
+        self.assertIn(("bz_enabled", "1"), spec.dvars)
+
+    def test_runner_reboots_after_a_failed_scenario_and_reuses_boot_otherwise(self) -> None:
+        events = []
+
+        class FakeSession:
+            def __init__(self):
+                self.tail = logtail.LogTail(None)
+                self.appdata = Path(tmpdir) / "appdata"
+                self.launch_count = 0
+                self.display_name = ":150"
+                self._alive = False
+
+            def open(self):
+                events.append("open")
+
+            def alive(self):
+                return self._alive
+
+            def launch(self, map_name, dvars, *, ready, launch_cmd, extra_args, timeout_s, before_launch):
+                before_launch()
+                self.launch_count += 1
+                self._alive = True
+                events.append(f"launch:{map_name}")
+                self.tail.feed(_dvar("bzt_event", "BZT|READY|map=" + map_name))
+                assert ready(self.tail)
+                assert ("bzt_agent", "1") in dvars and extra_args == ("+exec", "bzt_binds.cfg")
+
+            def stop_game(self):
+                self._alive = False
+                events.append("stop")
+
+            def close(self):
+                events.append("close")
+
+        class FakeInput:
+            def close(self):
+                pass
+
+        def run_ok(ctx):
+            events.append(f"run:{ctx.spec.id}")
+
+        def run_fail(ctx):
+            events.append(f"run:{ctx.spec.id}")
+            raise scenarios.ScenarioFailure("nope")
+
+        spec = lambda sid: scenarios.Scenario(id=sid, title=sid, map_name="nazi_zombie_factory", tiers=("pr",))  # noqa: E731
+        selected = [
+            scenarios.LoadedScenario(spec("a"), run_fail, Path("/x/a.py")),
+            scenarios.LoadedScenario(spec("b"), run_ok, Path("/x/b.py")),
+            scenarios.LoadedScenario(spec("c"), run_ok, Path("/x/c.py")),
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = scenarios.RunnerConfig(
+                prefix=Path(tmpdir), proton=Path("p"), steam_root=Path("s"), steam_game=Path("g"),
+                dist_test_dir=Path(tmpdir) / "dist", log_root=Path(tmpdir) / "logs", render_timeout_s=0,
+            )
+            (Path(tmpdir) / "appdata" / "main").mkdir(parents=True)
+            with patch.object(scenarios, "_attach", lambda s, c: (FakeInput(), session_window(), object())):
+                outcomes = scenarios.run_selected(selected, config, session_factory=FakeSession, out=lambda m: None)
+            self.assertEqual([o.passed for o in outcomes], [False, True, True])
+            self.assertEqual(
+                events,
+                ["open", "launch:nazi_zombie_factory", "run:a", "stop",
+                 "launch:nazi_zombie_factory", "run:b", "run:c", "close"],
+            )
+            report = json.loads((outcomes[0].bundle_dir / "report.json").read_text())
+            self.assertEqual(report["status"], "failed")
+            self.assertIn("ScenarioFailure: nope", report["errors"][0])
+            self.assertTrue(json.loads((outcomes[2].bundle_dir / "report.json").read_text())["meta"]["reused_boot"])
+            self.assertFalse((Path(tmpdir) / "appdata" / "main" / "bzt_binds.cfg").exists())
+
+
+def session_window():
+    from waw_harness.input import GameWindow
+
+    return GameWindow(1, "Call of Duty", (3, 58), (1280, 720))
+
+
+class TestTieredGate(unittest.TestCase):
+    def _ids(self, **kw) -> list[str]:
+        return [s.stage_id for s in verify_e2e.plan_stages(verify_e2e.GateConfig(**kw))]
+
+    def test_tiers(self) -> None:
+        self.assertEqual(self._ids(tier="offline"), ["offline-tests"])
+        self.assertEqual(self._ids(tier="pr"), ["offline-tests", "build-deploy", "classic-gauntlet-smoke", "scenarios"])
+        nightly = self._ids(tier="nightly")
+        self.assertEqual(nightly[-1], "scenarios")
+        self.assertIn("solo-cycle1", nightly)
+        self.assertNotIn("bz-visual-tour", nightly)
+        self.assertIn("bz-visual-tour", self._ids(tier="nightly", include_visual_tour=True))
+        self.assertNotIn("scenarios", self._ids())  # the no-flag full gate is unchanged
+        pr = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="pr", skip_build=True))
+        self.assertEqual(pr[-1].args, ("scripts/run_scenarios.py", "--skip-build", "--tier", "pr"))
+
+    def test_scenario_selection(self) -> None:
+        planned = verify_e2e.plan_stages(verify_e2e.GateConfig(skip_build=True, scenarios=("smoke_station_open",)))
+        self.assertEqual([s.stage_id for s in planned], ["scenarios"])
+        self.assertEqual(planned[0].args, ("scripts/run_scenarios.py", "--skip-build", "--scenario", "smoke_station_open"))
+        self.assertEqual(self._ids(scenarios=("smoke_*",)), ["build-deploy", "scenarios"])
+        self.assertEqual(self._ids(scenarios=("smoke_*",), only=("classic-gauntlet-smoke",)), ["classic-gauntlet-smoke", "scenarios"])
+        with self.assertRaisesRegex(ValueError, "No scenario matches"):
+            verify_e2e.plan_stages(verify_e2e.GateConfig(scenarios=("does_not_exist",)))
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            verify_e2e.plan_stages(verify_e2e.GateConfig(tier="offline", scenarios=("smoke_*",)))
+
+    def test_cli_flags_reach_the_runner(self) -> None:
+        seen = {}
+
+        def runner(stage, cwd):
+            seen[stage.stage_id] = stage.args
+            return verify_e2e.CommandResult(exit_code=0)
+
+        buf = io.StringIO()
+        rc = verify_e2e.main(["--skip-build", "--scenario", "smoke_station_open", "--json-report", os.devnull],
+                             runner=runner, stream=buf)
+        self.assertEqual(rc, 0)
+        self.assertEqual(list(seen), ["scenarios"])
+        rc = verify_e2e.main(["--tier", "offline"], runner=runner, stream=io.StringIO())
+        self.assertEqual(rc, 0)
+        from contextlib import redirect_stderr
+
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            verify_e2e.main(["--tier", "weekly"], runner=runner, stream=io.StringIO())
+
+
+if __name__ == "__main__":
+    unittest.main()

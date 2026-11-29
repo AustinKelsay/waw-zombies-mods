@@ -217,7 +217,7 @@ class TestReleaseStaging(unittest.TestCase):
             def files(stage: Path) -> set[str]:
                 return {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
 
-            self.assertEqual(files(test) - files(release), {"maps/_bz_selftest.gsc"})
+            self.assertEqual(files(test) - files(release), {"maps/_bz_selftest.gsc", "maps/_bzt_agent.gsc"})
             self.assertEqual(files(release) - files(test), set())
             self.assertNotIn("profiles/release/maps/_bz_test_seam.gsc", files(test))
             self.assertEqual((release / "maps/_bz_test_seam.gsc").read_bytes(), RELEASE_SEAM.read_bytes())
@@ -228,13 +228,14 @@ class TestReleaseStaging(unittest.TestCase):
             self.assertIn(("rawfile", "maps/_bz_test_seam.gsc"), entries)
             self.assertFalse([e for e in entries if re.search(r"_bz_selftest|_bzt_", e[1], re.I)])
             self.assertFalse([e for e in entries if e[0] == "fx"])
-            self.assertIn(("rawfile", "maps/_bz_selftest.gsc"), build_audit.parse_mod_csv(
-                (test / "mod.csv").read_text(encoding="latin1")
-            ))
+            test_entries = build_audit.parse_mod_csv((test / "mod.csv").read_text(encoding="latin1"))
+            self.assertIn(("rawfile", "maps/_bz_selftest.gsc"), test_entries)
+            self.assertIn(("rawfile", "maps/_bzt_agent.gsc"), test_entries)
 
             with ZipFile(root / "dist/release" / build_mod.MOD_NAME / f"{build_mod.MOD_NAME}.iwd") as zf:
                 names = zf.namelist()
                 self.assertNotIn("maps/_bz_selftest.gsc", names)
+                self.assertNotIn("maps/_bzt_agent.gsc", names)
                 self.assertFalse([n for n in names if build_audit.is_release_excluded(n)])
                 for name in names:
                     if name.endswith((".gsc", ".csc")):
@@ -254,6 +255,7 @@ class TestReleaseStaging(unittest.TestCase):
             test_audit = build_audit.audit_forbidden_symbols(build_audit.read_staged_text_files(test), owned)
             kinds = {(f["file"], f["kind"]) for f in test_audit}
             self.assertIn(("maps/_bz_selftest.gsc", "excluded_path"), kinds)
+            self.assertIn(("maps/_bzt_agent.gsc", "excluded_path"), kinds)
             self.assertIn(("maps/_bz_test_seam.gsc", "test_dvar"), kinds)
             self.assertIn(("mod.csv", "forbidden_symbol"), kinds)
 

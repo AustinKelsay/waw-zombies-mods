@@ -20,6 +20,9 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import build_audit
 import generate_bz_weapon_models as bz_models
+from waw_harness import bridge as harness_bridge
+from waw_harness import lease as harness_lease
+from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
 BZ_BUILD_VERSION = "0.9.0"
@@ -2873,6 +2876,17 @@ def compile_custom_weapon_assets(
     dev_root: Path,
     force: bool = False,
 ) -> dict[str, list[str]]:
+    """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
+    with harness_lease.linker_lease(tools_root, label="compile_custom_weapon_assets"):
+        return _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
+
+
+def _compile_custom_weapon_assets_locked(
+    tools_root: Path,
+    steam_root: Path,
+    dev_root: Path,
+    force: bool = False,
+) -> dict[str, list[str]]:
     """Generate and compile custom Phase 2 weapon XMODELs and materials via Treyarch's converter.exe.
 
     Checks the JSON build manifest before invoking generate_all_assets() or converter.exe,
@@ -4125,6 +4139,33 @@ def _refresh_compat_dist(test_out_dir: Path) -> None:
     os.replace(tmp_link, link)
 
 
+# Harness side files a test build writes next to dist/test/manifest.json (never into the mod
+# folder and never for release): calibrated menu rects and the F11 bridge bind (TH-T3, #140).
+TEST_SIDE_FILES = ("menu_rects.json", harness_bridge.BINDS_CFG_NAME)
+
+
+def write_test_side_files(stage_dir: Path, profile_root: Path, owned: set[str]) -> list[Path]:
+    """dist/test/menu_rects.json (from the staged owned menus) and dist/test/bzt_binds.cfg."""
+    rects = harness_menu_rects.write_menu_rects(
+        harness_menu_rects.build_from_stage(stage_dir, owned), profile_root / "menu_rects.json"
+    )
+    binds = profile_root / harness_bridge.BINDS_CFG_NAME
+    binds.write_text(harness_bridge.binds_cfg_text(), encoding="ascii", newline="\n")
+    return [rects, binds]
+
+
+def release_side_file_leaks(profile_root: Path) -> list[str]:
+    """Any harness/test file under dist/release/ (release must carry zero bzt_* artifacts)."""
+    if not profile_root.is_dir():
+        return []
+    return sorted(
+        p.relative_to(profile_root).as_posix()
+        for p in profile_root.rglob("*")
+        if p.is_file() and (p.name in TEST_SIDE_FILES or build_audit.is_release_excluded(p.relative_to(profile_root).as_posix())
+                            or re.search(r"bzt_", p.name, re.IGNORECASE))
+    )
+
+
 def build_profile(
     profile: str,
     tools_root: Path = DEFAULT_TOOLS_ROOT,
@@ -4136,7 +4177,19 @@ def build_profile(
 
     Audits (test symbols for release, zero FX, asset closure) run on the staged tree before
     linking and fail the build; the compiled release mod.ff and .iwd are re-checked afterwards.
+    The shared linker workspace (``tools_root``) is held under an exclusive lease throughout.
     """
+    with harness_lease.linker_lease(tools_root, label=f"build_profile:{profile}"):
+        return _build_profile_locked(profile, tools_root, steam_root, dev_root, steam_game)
+
+
+def _build_profile_locked(
+    profile: str,
+    tools_root: Path,
+    steam_root: Path,
+    dev_root: Path,
+    steam_game: Path,
+) -> tuple[list[Path], Path]:
     stage_dir = stage_mod_files(tools_root=tools_root, steam_game=steam_game, profile=profile)
     audits = build_audit.run_staged_audits(
         stage_dir,
@@ -4178,8 +4231,16 @@ def build_profile(
             f"{profile} artifacts failed the post-link audit (see {manifest_path}): "
             f"iwd excluded={excluded_members} mod.ff test symbols={ff_hits}"
         )
+    profile_root = profile_manifest_path(profile).parent
     if profile == PROFILE_TEST:
+        write_test_side_files(stage_dir, profile_root, owned_mod_relpaths(profile))
         _refresh_compat_dist(out_dir)
+    else:
+        for name in TEST_SIDE_FILES:
+            (profile_root / name).unlink(missing_ok=True)
+        leaks = release_side_file_leaks(profile_root)
+        if leaks:
+            raise RuntimeError(f"Release dist holds test/harness files: {leaks}")
     return [dist_ff, dist_iwd], manifest_path
 
 
