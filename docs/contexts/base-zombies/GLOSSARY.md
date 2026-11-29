@@ -21,20 +21,28 @@ _Avoid_: Vendor, Menu shop, Console command
 ### Perks & Classes
 
 **Standard Perk**:
-A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, and Armor Piercing).
+A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, and Lucky).
 _Avoid_: Normal perk, Basic perk
 
 **Perk Tier 2**:
-A second-level upgrade applied to an already-owned Standard Perk, enhancing its effect until the player goes down.
+A second-level upgrade applied to an already-owned Standard Perk, enhancing its effect until the player goes down. It costs twice that Standard Perk's price.
 _Avoid_: Super perk, Pro perk, Upgraded perk
 
 **Apex Perk**:
-A high-cost (8,000-point) late-game perk granting a powerful passive or survivability effect (Double Ammo, Lightweight Heavy, Second Chance, Blast Shield).
+A high-cost (10,000-point) late-game perk granting a powerful passive or survivability effect (Double Ammo, Lightweight Heavy, Second Chance, Blast Shield, Grenadier).
 _Avoid_: Expensive perk, Mega perk, Ultra perk
 
 **Class**:
-A 5,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Sapper, Daredevil, Assassin, or Broker.
+A 7,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Daredevil, or Broker. Assassin was merged into Daredevil and Sapper was retired (ADR-0008).
 _Avoid_: Class perk, Role, Loadout
+
+**Lucky**:
+A Standard Perk that raises the powerup drop rate from zombies its owner kills, by 25% at Tier 1 and 50% at Perk Tier 2.
+_Avoid_: Luck perk, Drop perk
+
+**Grenadier**:
+An Apex Perk that doubles grenade and special-grenade capacity, refills 50% of that capacity at each round start, and doubles grenade damage and blast radius.
+_Avoid_: Demolitions perk, Bomb perk
 
 ### Weapons, Upgrades & Squad
 
