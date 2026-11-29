@@ -333,7 +333,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         # Keep bz_station_pap precached across all maps for non-Factory compatibility
-        self.assertEqual(tuple(self.gsc.precached_menus), EXPECTED_MENUS)
+        self.assertEqual(tuple(self.gsc.precached_menus), ("bz_parity", *EXPECTED_MENUS))
 
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         stations = self.gsc.level.get_field("bz_stations")

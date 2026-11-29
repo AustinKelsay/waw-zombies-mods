@@ -1,0 +1,12 @@
+{
+	menuDef
+	{
+		name "bz_parity"
+		rect 0 0 1 1
+		onOpen
+		{
+			scriptMenuResponse "build:__BUILD_ID__";
+			close self;
+		}
+	}
+}

@@ -17,4 +17,5 @@
 	loadMenu { "ui/scriptmenus/bz_station_class.menu" }
 	loadMenu { "ui/scriptmenus/bz_station_arsenal.menu" }
 	loadMenu { "ui/scriptmenus/bz_station_pap.menu" }
+	loadMenu { "ui/scriptmenus/bz_parity.menu" }
 }

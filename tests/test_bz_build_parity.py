@@ -83,6 +83,7 @@ class TestBzBuildStamp(unittest.TestCase):
                 patch.object(build_mod, "inject_laststand_hooks", return_value=b""),
                 patch("verify_hud_menus.stage_patched_menus"),
                 patch.object(build_mod, "apply_bz_menu_patches"),
+                patch.object(build_mod, "stage_frontend_beacons"),
                 patch.object(build_mod, "resolve_git_short_sha", return_value="abc1234") as resolve_sha,
                 patch.object(build_mod, "DIST_DIR", root / "dist"),
             ):

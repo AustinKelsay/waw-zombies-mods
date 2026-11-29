@@ -472,6 +472,7 @@ bz_pre_init()
 	ensure_bz_dvars();
 	ensure_hook_registry();
 	bz_ensure_default_modules_registered();
+	PrecacheMenu( "bz_parity" );
 	bz_precache_element_weapons();
 
 	entries = get_hook_entries( "pre_init" );
@@ -824,12 +825,90 @@ bz_build_parity_label( label )
 	return safe;
 }
 
+// Wait until the client has finished loading before opening its read-back menu.
+bz_watch_build_parity()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	wait( 2.0 );
+	bz_begin_build_parity( self );
+	wait( 5.0 );
+	bz_expire_build_parity( self );
+}
+
+bz_begin_build_parity( player )
+{
+	player.bz_build_parity_pending = true;
+	player openMenu( "bz_parity" );
+}
+
+bz_expire_build_parity( player )
+{
+	if ( IsDefined( player.bz_build_parity_pending ) && player.bz_build_parity_pending )
+	{
+		bz_finish_build_parity( player, "none", "timeout" );
+	}
+}
+
+bz_finish_build_parity( player, client_build, reason )
+{
+	player.bz_build_parity_pending = false;
+	host_build = maps\_bz_version::bz_get_parity_build_id();
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_build_parity_label( bz_get_player_label( player ) ) );
+	fields[1] = bz_log_kv( "client_build", client_build );
+	fields[2] = bz_log_kv( "host_build", host_build );
+	fields[3] = bz_log_kv( "match", bz_bool_int( reason == "" ) );
+	if ( reason != "timeout" )
+	{
+		bz_log_emit( "BUILD_PARITY_ACK", bz_log_join( fields ) );
+	}
+	if ( reason != "" )
+	{
+		fields[4] = bz_log_kv( "reason", reason );
+		bz_log_emit( "BUILD_PARITY_MISMATCH", bz_log_join( fields ) );
+		players = GetPlayers();
+		for ( i = 0; i < players.size; i++ )
+		{
+			players[i] IPrintLn( "BUILD MISMATCH: " + bz_get_player_label( player ) + " - install the host's mod.ff and waw_gauntlet.iwd" );
+		}
+	}
+}
+
+bz_handle_build_parity_response( player, response )
+{
+	if ( !IsDefined( player.bz_build_parity_pending ) || !player.bz_build_parity_pending )
+	{
+		return;
+	}
+	host_build = maps\_bz_version::bz_get_parity_build_id();
+	if ( response == "build:" + host_build )
+	{
+		bz_finish_build_parity( player, host_build, "" );
+	}
+	else if ( IsDefined( response ) && response.size > 6 && GetSubStr( response, 0, 6 ) == "build:" )
+	{
+		end = response.size;
+		if ( end > 70 )
+		{
+			end = 70;
+		}
+		bz_finish_build_parity( player, bz_build_parity_label( GetSubStr( response, 6, end ) ), "different_build" );
+	}
+	else
+	{
+		bz_finish_build_parity( player, "invalid", "invalid_response" );
+	}
+}
+
 bz_on_player_spawned( player )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
 		return;
 	}
+
+	maps\_bz_test_seam::bz_test_sync_client_stage( player );
 
 	if ( !IsDefined( player.bz_build_parity_announced ) )
 	{
@@ -847,6 +926,7 @@ bz_on_player_spawned( player )
 		fields[4] = bz_log_kv( "map", bz_build_parity_label( bz_get_map_name() ) );
 		bz_log_emit( "BUILD_PARITY", bz_log_join( fields ) );
 		player IPrintLn( "Base Zombies v" + version + " (" + commit + ") - Co-op: all players must share mod.ff + waw_gauntlet.iwd" );
+		player thread bz_watch_build_parity();
 	}
 
 	ensure_player_modifier_tables( player );
@@ -978,6 +1058,7 @@ bz_on_end_game()
 		if ( IsDefined( player ) )
 		{
 			player.bz_build_parity_announced = undefined;
+			player.bz_build_parity_pending = undefined;
 			player SetClientDvar( "bz_host_build_id", "" );
 		}
 	}
@@ -1555,6 +1636,24 @@ bz_on_menu_response( player, menu, response )
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
 		return false;
+	}
+
+	norm_menu = "";
+	if ( IsDefined( menu ) )
+	{
+		norm_menu = ToLower( "" + menu );
+	}
+	is_parity_menu = ( norm_menu == "bz_parity" || IsSubStr( norm_menu, "bz_parity" ) );
+	if ( !is_parity_menu && ( norm_menu == "" || norm_menu == "-1" ) &&
+		IsDefined( player.bz_build_parity_pending ) && player.bz_build_parity_pending &&
+		IsDefined( response ) && response.size >= 6 && GetSubStr( response, 0, 6 ) == "build:" )
+	{
+		is_parity_menu = true;
+	}
+	if ( is_parity_menu )
+	{
+		bz_handle_build_parity_response( player, response );
+		return true;
 	}
 
 	entries = get_hook_entries( "menu_response" );

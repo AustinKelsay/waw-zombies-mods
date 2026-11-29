@@ -21,7 +21,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import build_mod  # noqa: E402
-from waw_harness import scenarios, session  # noqa: E402
+from waw_harness import coop, scenarios, session  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,21 +58,28 @@ def main(argv: list[str] | None = None) -> int:
         print("No live scenarios selected (nothing to run).")
         return 0
 
-    appdata = session.appdata_for(args.playtest_prefix)
-    if not appdata.is_dir():
-        print(f"ERROR: Playtest AppData folder missing: {appdata}", file=sys.stderr)
-        return 1
-    if not args.proton.is_file():
-        print(f"ERROR: Proton launcher not found: {args.proton}", file=sys.stderr)
-        return 1
-    # The playtest prefix only ever gets the test build here; Steam is never written.
-    args.deploy_steam = False
-    args.steam_appdata = build_mod.DEFAULT_STEAM_APPDATA
     try:
-        build_mod.verifier_build_and_deploy(args, appdata)
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        coop_settings = coop.load_config() if any(s.spec.requires_peer for s in selected) else None
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: Co-op configuration: {exc}", file=sys.stderr)
+        return 2
+    runnable = coop_settings is not None or any(not s.spec.requires_peer for s in selected)
+    if runnable:
+        appdata = session.appdata_for(args.playtest_prefix)
+        if not appdata.is_dir():
+            print(f"ERROR: Playtest AppData folder missing: {appdata}", file=sys.stderr)
+            return 1
+        if not args.proton.is_file():
+            print(f"ERROR: Proton launcher not found: {args.proton}", file=sys.stderr)
+            return 1
+        # The playtest prefix only ever gets the test build here; Steam is never written.
+        args.deploy_steam = False
+        args.steam_appdata = build_mod.DEFAULT_STEAM_APPDATA
+        try:
+            build_mod.verifier_build_and_deploy(args, appdata)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     config = scenarios.RunnerConfig(
         prefix=args.playtest_prefix,
@@ -83,13 +90,18 @@ def main(argv: list[str] | None = None) -> int:
         log_root=args.log_root,
     )
     print(f"=== Running {len(selected)} scenario(s): {', '.join(s.spec.id for s in selected)} ===", flush=True)
-    outcomes = scenarios.run_selected(selected, config, out=lambda msg: print(msg, flush=True))
+    outcomes = scenarios.run_selected(
+        selected, config, coop_settings=coop_settings, out=lambda msg: print(msg, flush=True)
+    )
     passed = sum(1 for o in outcomes if o.passed)
+    blocked = sum(1 for o in outcomes if o.blocked_reason)
     print("\n=== Scenario Summary ===")
     for o in outcomes:
-        print(f"  [{'PASS' if o.passed else 'FAIL'}] {o.scenario_id:<28s} {o.duration_s:6.1f}s  {o.bundle_dir}")
-    print(f"Total: {passed}/{len(outcomes)} passed")
-    return 0 if passed == len(outcomes) else 1
+        print(f"  [{o.status}] {o.scenario_id:<28s} {o.duration_s:6.1f}s  {o.bundle_dir}")
+    print(f"Total: {passed} passed, {blocked} blocked, {len(outcomes) - passed - blocked} failed")
+    if blocked == len(outcomes):
+        print(f"SCENARIOS_BLOCKED {coop.UNAVAILABLE}")
+    return 0 if passed + blocked == len(outcomes) else 1
 
 
 if __name__ == "__main__":

@@ -1,0 +1,232 @@
+"""Offline frontend, parity and paired LAN contracts for TH-T5."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import build_mod
+import verify_hud_menus
+
+
+class FrontendBeaconTests(unittest.TestCase):
+    def test_beacons_preserve_stock_actions_and_scope_to_named_menus(self):
+        source = '''{
+            menuDef { name main onOpen { open main_text; } }
+            // menuDef { name main onOpen { wrong; } }
+            menuDef { name "main_text" onOpen { exec "some { command }"; } }
+            menuDef { name main_lockout onOpen { open other; } }
+        }'''
+        patched = build_mod.patch_frontend_beacons(source, ("main", "main_text"))
+        self.assertEqual(verify_hud_menus.validate_menu_braces(patched), [])
+        self.assertIn('setdvar bzt_menu "main";', patched)
+        self.assertIn('setdvar bzt_menu "main_text";', patched)
+        self.assertNotIn('setdvar bzt_menu "main_lockout";', patched)
+        self.assertEqual(patched.count('exec "gauntlet_next_map";'), 2)
+        self.assertEqual(patched.count('exec "gauntlet_lobby_status";'), 2)
+        self.assertIn("open main_text;", patched)
+        self.assertNotIn('exec "echo', patched)
+
+
+class ParityHandshakeTests(unittest.TestCase):
+    def test_spawned_players_report_match_mismatch_or_timeout_once(self):
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+
+        for response, expected, reason in (
+            ("build:0.9.0-dev", "0.9.0-dev", ""),
+            ("build:older", "older", "different_build"),
+            ("", "none", "timeout"),
+        ):
+            with self.subTest(response=response):
+                dvars = FakeDvarStore()
+                dvars.set("gauntlet_enabled", "1")
+                runtime = BzGscRuntime(MOD_ROOT, dvars)
+                host = FakeEntity("Host", ent_num=0)
+                guest = FakeEntity("Guest", ent_num=1)
+                runtime.players.extend((host, guest))
+                runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+                runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
+                if response:
+                    runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", response)
+                runtime.call(BZ_HOOKS_MOD, "bz_expire_build_parity", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", "build:late")
+                fields = f"player=Guest;client_build={expected};host_build=0.9.0-dev;match={int(not reason)}"
+                acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
+                self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
+                mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
+                self.assertEqual(mismatches, ["BZ_EVENT|BUILD_PARITY_MISMATCH|" + fields + ";reason=" + reason] if reason else [])
+                mismatch_prints = [player for player, msg in runtime.player_prints if msg.startswith("BUILD MISMATCH:")]
+                self.assertEqual(mismatch_prints, [host, guest] if reason else [])
+
+    def test_parity_accepts_retail_menu_path_and_minus_one_and_flags_invalid(self):
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+
+        for menu_arg, response, expected, reason in (
+            ("ui/scriptmenus/bz_parity.menu", "build:0.9.0-dev", "0.9.0-dev", ""),
+            ("-1", "build:0.9.0-dev", "0.9.0-dev", ""),
+            ("bz_parity", "unexpected", "invalid", "invalid_response"),
+        ):
+            with self.subTest(menu_arg=menu_arg, response=response):
+                dvars = FakeDvarStore()
+                dvars.set("bz_enabled", "1")
+                runtime = BzGscRuntime(MOD_ROOT, dvars)
+                guest = FakeEntity("Guest", ent_num=1)
+                runtime.players.append(guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+                runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
+                fields = f"player=Guest;client_build={expected};host_build=0.9.0-dev;match={int(not reason)}"
+                acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
+                self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
+                mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
+                self.assertEqual(mismatches, ["BZ_EVENT|BUILD_PARITY_MISMATCH|" + fields + ";reason=" + reason] if reason else [])
+
+    def test_parity_is_inert_in_classic_mode(self):
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+
+        dvars = FakeDvarStore()
+        dvars.set("bz_enabled", "0")
+        dvars.set("gauntlet_enabled", "0")
+        runtime = BzGscRuntime(MOD_ROOT, dvars)
+        guest = FakeEntity("Guest", ent_num=1)
+        runtime.players.append(guest)
+        runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
+        self.assertEqual(runtime.emitted_events, [])
+        self.assertEqual(runtime.player_prints, [])
+
+
+class LobbyOracleTests(unittest.TestCase):
+    def test_main_fallback_fails_even_with_correct_persisted_dvars(self):
+        from waw_harness.coop import assert_lobby_handoff, assert_stage_entry, parse_menu_beacons
+        from waw_harness.scenarios import ScenarioFailure
+
+        status = "NEXT STAGE: C1 S2/4 - Verruckt (Starting R5)"
+        trace = (
+            "dvar set bzt_menu opening\ndvar set bzt_menu {menu}\n"
+            '"gauntlet_next_map" is: "nazi_zombie_asylum^7"\n'
+            f'"gauntlet_lobby_status" is: "{status}^7"\n'
+            '"ui_mapname" is: "nazi_zombie_asylum^7"\n'
+            '"party_playerCount" is: "2^7"\n'
+            "GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=2;map=nazi_zombie_asylum;start_round=5;run_id=42\n"
+        )
+        for menu in ("main", "main_text", "menu_systemlink_lobby", "menu_xboxlive_lobby"):
+            log = trace.format(menu=menu)
+            with self.subTest(menu=menu):
+                beacons = parse_menu_beacons(log)
+                if menu.startswith("main"):
+                    with self.assertRaisesRegex(ScenarioFailure, "main"):
+                        assert_lobby_handoff(beacons, "nazi_zombie_asylum", status)
+                else:
+                    beacon = assert_lobby_handoff(beacons, "nazi_zombie_asylum", status)
+                    self.assertEqual(beacon.dvars["gauntlet_next_map"], "nazi_zombie_asylum")
+                    assert_stage_entry(log[beacon.offset:], "nazi_zombie_asylum", 2, "42", 5)
+                    with self.assertRaises(ScenarioFailure):
+                        assert_stage_entry(log.split("GAUNTLET_EVENT")[0], "nazi_zombie_asylum", 2, "42", 5)
+
+
+class PairedSessionTests(unittest.TestCase):
+    def test_no_config_blocks_both_nightly_scenarios_without_opening_the_host(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+
+        from waw_harness import scenarios
+
+        selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
+        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy"})
+        self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
+        host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
+        with TemporaryDirectory() as tmp:
+            config = scenarios.RunnerConfig(Path(tmp), Path(tmp), Path(tmp), Path(tmp), Path(tmp), Path(tmp))
+            outcomes = scenarios.run_selected(selected, config, session_factory=host_factory, out=lambda msg: None)
+            host_factory.assert_not_called()
+            for outcome in outcomes:
+                self.assertEqual(outcome.status, "BLOCKED")
+                self.assertFalse(outcome.passed)
+                self.assertIn("Second licensed LAN peer unavailable", outcome.blocked_reason)
+                self.assertEqual(json.loads((outcome.bundle_dir / "report.json").read_text())["status"], "blocked")
+
+    def test_endpoints_keep_independent_logs_frames_and_lifetimes(self):
+        import json
+        from tempfile import TemporaryDirectory
+
+        from waw_harness import capture, coop, scenarios
+        from waw_harness.bridge import BridgeReply
+        from waw_harness.logtail import LogTail, parse_event_line
+
+        trace = (
+            "dvar set bzt_menu menu_systemlink_lobby\n"
+            '"gauntlet_next_map" is: "nazi_zombie_asylum^7"\n'
+            '"gauntlet_lobby_status" is: "NEXT^7"\n'
+            '"ui_mapname" is: "nazi_zombie_asylum^7"\n'
+            '"party_playerCount" is: "2^7"\n'
+        )
+        events = []
+
+        class FakeEndpoint:
+            def __init__(self, role):
+                self.role = role
+                self.tail = LogTail(None)
+                self.bridge = self
+
+            def open(self, dvars):
+                events.append((self.role, "open", dvars))
+                self.tail.feed(f"dvar set player {self.role}\n")
+
+            def close(self):
+                events.append((self.role, "close"))
+
+            def poll(self):
+                pass
+
+            def frame(self, path):
+                width = height = 12
+                rows = [bytes((i * 17 + y * 47) % 256 for i in range(width * 3)) for y in range(height)]
+                capture.write_png(capture.Image(width, height, 3, rows), path)
+
+            def send(self, cmd):
+                ack = parse_event_line("BZT|ACK|seq=1;ok=1")
+                probes = [parse_event_line(f"BZT|PROBE|seq=1;player={name};index={i}")
+                          for i, name in enumerate(("Host", "Guest"))]
+                return BridgeReply(1, cmd, "nonce", ack, [*probes, ack], 0.01, 1)
+
+        host, guest = FakeEndpoint("host"), FakeEndpoint("guest")
+
+        def action(pair):
+            with pair.match((("gauntlet_enabled", "1"),)):
+                self.assertEqual(set(pair.players()), {"Host", "Guest"})
+                cursors = pair.cursors()
+                host.tail.feed(trace)
+                guest.tail.feed(trace)
+                pair.handoff(cursors, "nazi_zombie_asylum", "NEXT")
+                pair.frames("handoff")
+                self.assertEqual([ev[1] for ev in events], ["open", "open"])
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = scenarios.RunnerConfig(root, root, root, root, root, root)
+            spec = scenarios.Scenario("fake_coop", "Fake licensed peer", "sample", requires_peer=True)
+            loaded = scenarios.LoadedScenario(spec, action, root)
+            outcome = coop.run_scenario(loaded, config, {
+                "host_port": 28960, "guest_port": 28961, "host_name": "Host", "guest_name": "Guest",
+            }, pair_factory=lambda: (host, guest))
+            self.assertTrue(outcome.passed, outcome.errors)
+            self.assertEqual(events, [
+                ("host", "open", (("net_port", "28960"), ("gauntlet_enabled", "1"))),
+                ("guest", "open", (("net_port", "28961"),)),
+                ("guest", "close"), ("host", "close"),
+            ])
+            for role in ("host", "guest"):
+                manifest = json.loads((outcome.bundle_dir / "report.json").read_text())
+                folder = outcome.bundle_dir / manifest["meta"]["roles"][role]
+                self.assertIn(f"dvar set player {role}", (folder / "matched.console.log").read_text())
+                self.assertEqual(json.loads((folder / "matched.dvars.json").read_text())["player"], role)
+                self.assertTrue((folder / "frames/handoff.png").is_file())

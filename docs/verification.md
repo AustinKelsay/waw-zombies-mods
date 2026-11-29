@@ -217,3 +217,49 @@ The scenario context (`ctx`) offers:
   - Inspect `.smoke_logs/scenarios/<id>/<run>/console.log` for `execing bzt_next.cfg` lines and for `BZT|READY`.
 - **Symptom:** `Lease ... is held by pid=...`. Another harness process is using that prefix or the linker workspace. Wait for it to finish. `flock` leases are released automatically when the holder exits, so a leftover lock file is harmless.
 
+
+## Nightly two-client System Link
+
+TH-T5 uses a separately licensed LAN client. Both machines need working WaW online
+profiles and the same test-profile Mod Package installed in their playtest prefixes.
+Copy the host's built artifacts to the guest. The mismatch case needs a second guest
+prefix with a **different** test build that also contains `bz_parity.menu` and menu
+beacons. Use a changed staged input to produce that guest build.
+
+Set `WAW_COOP_CONFIG` to the path of an operator-local JSON configuration on the
+host. Calibrate the click paths against the signed-in game in 640×480 virtual
+coordinates. Each step is either an `[x, y]` click or an X11 key name. The same map
+settings path should work after each fresh frontend boot.
+
+| Field | Value |
+| --- | --- |
+| `ssh_host` | SSH alias for the second machine on the game's LAN |
+| `peer_command` | Remote command, e.g. `python3 /path/to/repo/scripts/run_coop_peer.py --prefix /path/to/licensed-playtest` |
+| `mismatch_command` | Same adapter command pointing to the separate mismatched guest prefix |
+| `host_port`, `guest_port` | Distinct WaW ports, e.g. `28960` and `28961` |
+| `host_name`, `guest_name` | Distinct in-game profile names as the server logs them |
+| `host_create` | Actions from the frontend through Cooperative → System Link → Create Game |
+| `guest_join` | Actions from the frontend through Cooperative → System Link → Join Game and selection of the host's lobby |
+| `setup` | Nested map of action lists, keyed by `gauntlet` or `enhanced`, then stock map ID. Include `gauntlet/nazi_zombie_prototype` and `enhanced/nazi_zombie_factory` and `enhanced/nazi_zombie_asylum`. Each path selects the mode and map in Game Setup and returns to the lobby |
+| `start` | Single `[x, y]` click on the host's Start Match button |
+| `seed` | Optional integer to replay a shuffle. The run records the generated seed when omitted |
+| `perk_origin` | Optional `{"host": [x, y], "guest": [x, y]}` for the first perk icon's upper-left corner, measured relative to the framebuffer in 480-high virtual units |
+
+The included SSH entry point uses Proton/XTest on a Linux guest. A Windows
+adapter must run in an interactive desktop and expose the same newline-delimited
+JSON protocol over SSH. Requests have an `action` plus arguments. They include
+`open` with launch dvar pairs, `poll` with a log generation and character cursor,
+`press` with key and duration in seconds, `click` with virtual coordinates, and
+`frame`. Replies use `{"result": ...}` or `{"error": "..."}`. For `poll`, return
+the new generation and log text from the cursor, or the complete log when the
+generation changes. For `frame`, return a base64-encoded PNG of the game client
+area. Close the game and release input when stdin closes.
+
+```sh
+python3 scripts/verify_e2e.py --tier nightly --scenario 'coop_*'
+```
+
+When the peer is unavailable, `python3 scripts/verify_e2e.py --tier nightly
+--skip-build --scenario 'coop_*'` reports both scenarios as blocked. For configured
+runs, the scenario report links to the host and guest evidence directories with
+per-match console logs, dvars, menu beacons, and screenshots.
