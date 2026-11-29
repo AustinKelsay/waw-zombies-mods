@@ -1,8 +1,7 @@
 """Offline TDD contract suite for P1-T6 (#17): Pack-a-Punch Expansion.
 
 Exercises real WaW 1.7 `.gsc` source (`mod/maps/_bz_pap.gsc`) through an
-extended GSC runtime built on `tests/gsc_runtime.py` + `BzGscRuntime`
-(without modifying `tests/gsc_runtime.py`), covering all 5 seams:
+synchronous WaW simulator, covering all 5 seams:
   1. Hook registration, Feature Gate isolation & 4-Map Single PaP (Der Riese
      native `*_upgraded` swap vs Nacht/Verruckt/Sumpf scripted Tier 1 PaP).
   2. Double Pack-a-Punch (+75% bullet damage, +50% reserve ammo composing with
@@ -25,19 +24,17 @@ import unittest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
 
+from tests.waw_sim.domains.pap import PapGscRuntime, PapFakeEntity
+from tests.waw_sim import FakeHudElem
 from tests.gsc_runtime import (  # noqa: E402
     FakeDvarStore,
     GscArray,
-    GscRuntimeError,
     GscStruct,
     UNDEFINED,
-    _waw_to_str,
     tokenize,
 )
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
-    BzGscRuntime,
-    FakeEntity,
     _ast_contains_method_call,
 )
 
@@ -45,173 +42,6 @@ BZ_PAP_MOD = "maps\\_bz_pap"
 BZ_PAP_PATH = MOD_ROOT / "maps" / "_bz_pap.gsc"
 BZ_STATE_MOD = "maps\\_bz_state"
 BZ_STATIONS_MOD = "maps\\_bz_stations"
-
-
-class FakeHudElem(GscStruct):
-    """Fake WaW 1.7 client HUD element created by NewClientHudElem(player)."""
-
-    def __init__(self, owner: FakeEntity | None = None) -> None:
-        super().__init__()
-        self.owner = owner
-        self.text_history: list[str] = []
-        self.shader: str = ""
-        self.shader_history: list[tuple[str, int, int]] = []
-        self.destroyed: bool = False
-        self.destroy_count: int = 0
-
-    @property
-    def current_text(self) -> str:
-        return self.text_history[-1] if self.text_history else ""
-
-
-class PapFakeEntity(FakeEntity):
-    """Extends FakeEntity with weapon inventory, ammo stocks, and damage logs."""
-
-    def __init__(self, name: str = "player_0", ent_num: int = 0, is_player: bool = True) -> None:
-        super().__init__(name=name, ent_num=ent_num, is_player=is_player)
-        self.set_field("origin", GscArray([0, 0, 0]))
-        self.weapon_stock: dict[str, int] = {}
-        self.max_ammo_calls: list[str] = []
-        self.switch_calls: list[str] = []
-        self.taken_weapons: list[str] = []
-        self.given_weapons: list[str] = []
-        self.damage_events: list[dict[str, Any]] = []
-
-    def give_weapon(self, weapon: str, make_current: bool = False, stock: int | None = None) -> None:
-        super().give_weapon(weapon, make_current=make_current)
-        norm = weapon.lower()
-        self.given_weapons.append(norm)
-        if stock is not None:
-            self.weapon_stock[norm] = stock
-        elif norm not in self.weapon_stock:
-            self.weapon_stock[norm] = 100
-
-
-class PapGscRuntime(BzGscRuntime):
-    """Extends BzGscRuntime with WaW 1.7 weapon/ammo, AI, damage, and client HUD builtins."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.weapon_max_ammo: dict[str, int] = {
-            "colt": 80,
-            "thompson": 200,
-            "thompson_upgraded": 220,
-            "stg44": 180,
-            "stg44_upgraded": 240,
-            "zombie_ppsh": 355,
-            "zombie_ppsh_upgraded": 700,
-            "ray_gun": 160,
-            "ray_gun_upgraded": 200,
-            "kar98k": 60,
-            "bz_acid_sprayer": 120,
-            "bz_cryo_cannon": 96,
-            "bz_multi_crossbow": 36,
-            "bz_blade_boomerang": 20,
-        }
-        self.ai_enemies: list[PapFakeEntity] = []
-        self.hud_elems: list[FakeHudElem] = []
-        self.played_sounds: list[tuple[Any, str]] = []
-        self.sound_positions: list[tuple[str, Any]] = []
-        self.played_fx: list[tuple[Any, Any]] = []
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "weaponmaxammo":
-            weap = _waw_to_str(args[0]).lower() if args else ""
-            return True, self.weapon_max_ammo.get(weap, 120)
-        if name_lower == "getaispeciesarray":
-            return True, GscArray([z for z in self.ai_enemies if not z.deleted])
-        if name_lower == "newclienthudelem":
-            if not args or not isinstance(args[0], FakeEntity):
-                raise GscRuntimeError(f"line {line}: NewClientHudElem requires a player entity")
-            hud = FakeHudElem(owner=args[0])
-            self.hud_elems.append(hud)
-            return True, hud
-        if name_lower == "playsoundatposition":
-            snd = _waw_to_str(args[0]) if len(args) > 0 else ""
-            pos = args[1] if len(args) > 1 else UNDEFINED
-            self.sound_positions.append((snd, pos))
-            return True, UNDEFINED
-        if name_lower == "playfx":
-            fx = args[0] if len(args) > 0 else UNDEFINED
-            pos = args[1] if len(args) > 1 else UNDEFINED
-            self.played_fx.append((fx, pos))
-            return True, UNDEFINED
-        if name_lower == "getent":
-            val = _waw_to_str(args[0]).lower() if len(args) > 0 else ""
-            key = _waw_to_str(args[1]).lower() if len(args) > 1 else ""
-            matches = self.world_entities.get((key, val), [])
-            return True, (matches[0] if matches else UNDEFINED)
-        return super()._call_builtin(name_lower, args, line)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if method == "playsound":
-            snd = _waw_to_str(args[0]) if args else ""
-            self.played_sounds.append((receiver, snd))
-            return UNDEFINED
-        if isinstance(receiver, FakeHudElem):
-            if method == "settext":
-                txt = _waw_to_str(args[0]) if args else ""
-                receiver.text_history.append(txt)
-                return UNDEFINED
-            if method == "setshader":
-                sh = _waw_to_str(args[0]) if len(args) > 0 else ""
-                w = int(args[1]) if len(args) > 1 else 0
-                h = int(args[2]) if len(args) > 2 else 0
-                receiver.shader = sh
-                receiver.shader_history.append((sh, w, h))
-                return UNDEFINED
-            if method == "destroy":
-                receiver.destroyed = True
-                receiver.destroy_count += 1
-                return UNDEFINED
-
-        if isinstance(receiver, PapFakeEntity):
-            if method == "takeweapon":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                receiver.weapons.discard(w)
-                receiver.taken_weapons.append(w)
-                if receiver.current_weapon == w:
-                    receiver.current_weapon = next(iter(receiver.weapons), "none")
-                return UNDEFINED
-            if method == "giveweapon":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                receiver.weapons.add(w)
-                receiver.given_weapons.append(w)
-                if w not in receiver.weapon_stock:
-                    receiver.weapon_stock[w] = self.weapon_max_ammo.get(w, 120)
-                return UNDEFINED
-            if method == "givemaxammo":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                receiver.max_ammo_calls.append(w)
-                receiver.weapon_stock[w] = self.weapon_max_ammo.get(w, 120)
-                return UNDEFINED
-            if method == "switchtoweapon":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                receiver.current_weapon = w
-                receiver.switch_calls.append(w)
-                return UNDEFINED
-            if method == "getweaponammostock":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                return receiver.weapon_stock.get(w, 0)
-            if method == "setweaponammostock":
-                w = _waw_to_str(args[0]).lower() if len(args) > 0 else ""
-                amt = int(args[1]) if len(args) > 1 else 0
-                receiver.weapon_stock[w] = amt
-                return UNDEFINED
-            if method == "getweaponslistprimaries":
-                return GscArray(sorted(receiver.weapons))
-            if method == "dodamage":
-                dmg = int(args[0]) if len(args) > 0 else 0
-                pos = args[1] if len(args) > 1 else UNDEFINED
-                attacker = args[2] if len(args) > 2 else UNDEFINED
-                receiver.damage_events.append(
-                    {"damage": dmg, "pos": pos, "attacker": attacker}
-                )
-                cur_hp = int(receiver.get_field("health"))
-                receiver.set_field("health", max(0, cur_hp - dmg))
-                return UNDEFINED
-
-        return super()._exec_method(receiver, method, args, line)
 
 
 def _setup_pap_env(
@@ -918,9 +748,9 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         self.assertGreater(float(pap2_icon.get_field("alpha")), 0.0)
 
         # Redundant HUD refresh with same state skips SetText() to protect configstrings
-        prev_writes = len(hud1.text_history)
+        prev_writes = len(hud1.set_text_calls)
         gsc.call(BZ_PAP_MOD, "bz_pap_update_hud", p1)
-        self.assertEqual(len(hud1.text_history), prev_writes)
+        self.assertEqual(len(hud1.set_text_calls), prev_writes)
 
         # Switching to un-upgraded secondary weapon hides "II" diamond while keeping melee/cluster flags
         p1.give_weapon("colt", make_current=True)

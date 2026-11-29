@@ -3,7 +3,7 @@
 
 Executes real WaW 1.7 `.gsc` scripts (`mod/maps/_bz_classes.gsc` composed with
 `_bz_hooks.gsc`, `_bz_rules.gsc`, `_bz_state.gsc`, `_bz_stations.gsc`, `_bz_log.gsc`)
-through an extended runtime built on `tests/gsc_runtime.py` without modifying it.
+through the synchronous WaW simulator.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
-from typing import Any
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -20,19 +19,10 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import (  # noqa: E402
-    FakeDvarStore,
-    GscArray,
-    GscRuntimeError,
-    GscStruct,
-    UNDEFINED,
-    _waw_to_str,
-    tokenize,
-)
+from tests.waw_sim.domains.classes import BzClassesRuntime, ClassFakeEntity
+from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
-    BzGscRuntime,
-    FakeEntity,
     _ast_contains_method_call,
 )
 
@@ -43,155 +33,6 @@ BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_CLASSES_PATH = MOD_ROOT / "maps" / "_bz_classes.gsc"
 
 ALL_CLASS_IDS = ("medic", "titan", "sapper", "daredevil", "assassin", "broker")
-
-
-class FakeHudElem(GscStruct):
-    """Fake WaW 1.7 NewClientHudElem() handle for HUD lifecycle & leak tests."""
-
-    def __init__(self, owner: Any) -> None:
-        super().__init__()
-        self.owner = owner
-        self.text: str = ""
-        self.set_text_calls: list[str] = []
-        self.shader: str = ""
-        self.shader_history: list[tuple[str, int, int]] = []
-        self.destroyed: bool = False
-
-
-class ClassFakeEntity(FakeEntity):
-    """Extended FakeEntity supporting velocity, ammo, grenades, contents, and damage."""
-
-    def __init__(
-        self,
-        name: str = "player_0",
-        ent_num: int = 0,
-        is_player: bool = True,
-        origin: tuple[float, float, float] = (0.0, 0.0, 64.0),
-    ) -> None:
-        super().__init__(name=name, ent_num=ent_num, is_player=is_player)
-        self.set_field("origin", GscArray([origin[0], origin[1], origin[2]]))
-        self.velocity: list[float] = [0.0, 0.0, 0.0]
-        self.velocity_calls: list[tuple[float, float, float]] = []
-        self.on_ground: bool = True
-        self.ammo_stock: dict[str, int] = {}
-        self.ammo_clip: dict[str, int] = {}
-        self.contents: int = 16777216  # Realistic non-zero WaW actor contents bitmask
-        self.contents_history: list[int] = []
-        self.damage_taken: list[tuple[int, Any, Any]] = []
-        self.notifies: list[str] = []
-
-    def set_origin(self, x: float, y: float, z: float) -> None:
-        self.set_field("origin", GscArray([x, y, z]))
-
-    def set_velocity(self, vx: float, vy: float, vz: float) -> None:
-        self.velocity = [float(vx), float(vy), float(vz)]
-
-
-class BzClassesRuntime(BzGscRuntime):
-    """Extended BzGscRuntime adding WaW 1.7 class-related engine builtins & methods."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.zombies: list[ClassFakeEntity] = []
-        self.hud_elems: list[FakeHudElem] = []
-        self.weapon_clip_sizes: dict[str, int] = {
-            "thompson": 20,
-            "colt": 8,
-            "browning": 100,
-            "stg44": 30,
-        }
-        self.weapon_max_ammo: dict[str, int] = {
-            "thompson": 200,
-            "colt": 80,
-            "browning": 500,
-            "stg44": 180,
-        }
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "newclienthudelem":
-            owner = args[0] if args else UNDEFINED
-            elem = FakeHudElem(owner=owner)
-            self.hud_elems.append(elem)
-            return True, elem
-        if name_lower == "getaispeciesarray":
-            return True, GscArray(list(self.zombies))
-        if name_lower == "weaponclipsize":
-            weap = _waw_to_str(args[0]).lower() if args else ""
-            return True, self.weapon_clip_sizes.get(weap, 30)
-        if name_lower == "weaponmaxammo":
-            weap = _waw_to_str(args[0]).lower() if args else ""
-            return True, self.weapon_max_ammo.get(weap, 240)
-        return super()._call_builtin(name_lower, args, line)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if method == "notsolid" and getattr(receiver, "classname", "") != "script_model":
-            raise AssertionError("Forbidden NotSolid() call! Must use SetContents(0)/restore instead.")
-        if isinstance(receiver, FakeHudElem):
-            if method == "settext":
-                txt = _waw_to_str(args[0]) if args else ""
-                receiver.text = txt
-                receiver.set_text_calls.append(txt)
-                return UNDEFINED
-            if method == "setshader":
-                sh = _waw_to_str(args[0]) if len(args) > 0 else ""
-                w = int(args[1]) if len(args) > 1 else 0
-                h = int(args[2]) if len(args) > 2 else 0
-                receiver.shader = sh
-                receiver.shader_history.append((sh, w, h))
-                return UNDEFINED
-            if method == "destroy":
-                receiver.destroyed = True
-                return UNDEFINED
-        if isinstance(receiver, ClassFakeEntity):
-            if method == "getvelocity":
-                return GscArray(list(receiver.velocity))
-            if method == "setvelocity":
-                vec = args[0]
-                v = (float(vec[0]), float(vec[1]), float(vec[2]))
-                receiver.velocity = [v[0], v[1], v[2]]
-                receiver.velocity_calls.append(v)
-                return UNDEFINED
-            if method == "isonground":
-                return receiver.on_ground
-            if method == "getweaponammostock":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                return receiver.ammo_stock.get(w, 0)
-            if method == "setweaponammostock":
-                w = _waw_to_str(args[0]).lower()
-                amt = int(args[1])
-                receiver.ammo_stock[w] = amt
-                return UNDEFINED
-            if method == "getweaponammoclip":
-                w = _waw_to_str(args[0]).lower() if args else ""
-                return receiver.ammo_clip.get(w, 0)
-            if method == "setweaponammoclip":
-                w = _waw_to_str(args[0]).lower()
-                amt = int(args[1])
-                receiver.ammo_clip[w] = amt
-                return UNDEFINED
-            if method == "giveweapon":
-                w = _waw_to_str(args[0]).lower()
-                receiver.give_weapon(w)
-                return UNDEFINED
-            if method == "setcontents":
-                prev = receiver.contents
-                new_val = int(args[0])
-                receiver.contents = new_val
-                receiver.contents_history.append(new_val)
-                return prev
-            if method == "dodamage":
-                dmg = int(args[0])
-                origin = args[1] if len(args) > 1 else UNDEFINED
-                attacker = args[2] if len(args) > 2 else UNDEFINED
-                receiver.damage_taken.append((dmg, origin, attacker))
-                cur_hp = int(receiver.get_field("health"))
-                receiver.set_field("health", cur_hp - dmg)
-                return UNDEFINED
-            if method == "notify":
-                evt = _waw_to_str(args[0]) if args else ""
-                receiver.notifies.append(evt)
-                return UNDEFINED
-        return super()._exec_method(receiver, method, args, line)
 
 
 class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):

@@ -4116,7 +4116,6 @@ def _refresh_compat_dist(test_out_dir: Path) -> None:
     if link.is_symlink():
         if os.readlink(link) == target:
             return
-        link.unlink()
     elif link.exists():
         shutil.rmtree(link)
     link.parent.mkdir(parents=True, exist_ok=True)
@@ -4173,6 +4172,8 @@ def build_profile(
     manifest = build_audit.build_manifest(profile, MOD_NAME, version_id, stage_dir, dist_ff, dist_iwd, audits)
     manifest_path = build_audit.write_json(profile_manifest_path(profile), manifest)
     if audits["status"] != "pass":
+        dist_ff.unlink(missing_ok=True)
+        dist_iwd.unlink(missing_ok=True)
         raise RuntimeError(
             f"{profile} artifacts failed the post-link audit (see {manifest_path}): "
             f"iwd excluded={excluded_members} mod.ff test symbols={ff_hits}"

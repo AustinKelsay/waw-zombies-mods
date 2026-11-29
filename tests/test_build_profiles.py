@@ -459,7 +459,7 @@ class TestAssetClosure(unittest.TestCase):
 
     def test_modulo_and_strings_are_not_xanims(self) -> None:
         refs = build_audit.extract_script_refs('f() { x = i % 2; y = a%b; s = "100%done"; z = %pb_stand_alert; }')
-        self.assertEqual(refs.xanim, {"b", "pb_stand_alert"})
+        self.assertEqual(refs.xanim, {"pb_stand_alert"})
 
 
 class TestManifest(unittest.TestCase):

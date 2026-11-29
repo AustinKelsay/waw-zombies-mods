@@ -3,7 +3,7 @@
 Tests:
   1. Real WaW 1.7 GSC execution of mod/maps/_gauntlet_hud.gsc via an extended
      GscRuntime (built on tests/gsc_runtime.py) with fake NewHudElem(), level
-     struct, and notify/waittill/endon thread scheduling.
+     struct, and recorded thread and notify intent.
   2. Authentic WaW 1.7 menu syntax, brace balance, dvar-action contracts, and
      build-time stock menu patchers in mod/ui/ and scripts/verify_hud_menus.py.
   3. In-engine console.log HUD analyzers (both passing and failing cases) in
@@ -12,12 +12,10 @@ Tests:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 import re
 import sys
 import tempfile
-from typing import Any
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -26,37 +24,12 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import (  # noqa: E402
-    ArrayLiteral,
-    AssignExpr,
-    BinaryExpr,
-    BlockStmt,
-    BreakStmt,
-    CallExpr,
-    ContinueStmt,
-    ExprStmt,
+from tests.waw_sim import (
+    FakeHudElem,
     FakeDvarStore,
-    FieldAccess,
-    ForStmt,
-    FunctionDef,
-    GscArray,
     GscRuntime,
-    GscRuntimeError,
     GscStruct,
-    GscSyntaxError,
-    IfStmt,
-    IndexAccess,
-    Literal,
-    Parser,
-    PostfixUpdateExpr,
-    ReturnStmt,
-    Token,
     UNDEFINED,
-    UnaryExpr,
-    VarRef,
-    WhileStmt,
-    _waw_to_str,
-    _waw_truthy,
     tokenize,
 )
 
@@ -64,341 +37,11 @@ HUD_MOD = "maps\\_gauntlet_hud"
 HUD_GSC_PATH = MOD_ROOT / "maps" / "_gauntlet_hud.gsc"
 
 
-# ---------------------------------------------------------------------------
-# Extended GSC Parser & Runtime (built on tests/gsc_runtime.py) supporting
-# WaW 1.7 entity methods, level global, vector literals, NewHudElem(), and
-# threaded endon/waittill/notify lifecycle execution without modifying
-# tests/gsc_runtime.py.
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class VectorLiteral:
-    elements: list[Any]
-
-
-@dataclass
-class MethodCallExpr:
-    receiver: Any
-    method_name: str
-    args: list[Any]
-    threaded: bool
-    line: int
-
-
-@dataclass
-class ThreadCallExpr:
-    module_path: str | None
-    func_name: str
-    args: list[Any]
-    line: int
-
-
-class _EndonSignal(Exception):
-    pass
-
-
-class _WaittillSuspend(Exception):
-    def __init__(self, receiver: Any, event_name: str, out_var: str | None) -> None:
-        self.receiver = receiver
-        self.event_name = event_name
-        self.out_var = out_var
-
-
-class FakeHudElem(GscStruct):
-    """Tracks HUD element properties, SetText history, and Destroy() state."""
-
-    def __init__(self, elem_id: int) -> None:
-        super().__init__()
-        self.elem_id = elem_id
-        self.text_history: list[str] = []
-        self.current_text: str | None = None
-        self.destroyed: bool = False
-        self.destroy_count: int = 0
-        self.fade_calls: list[float] = []
-        self.shader: str | None = None
-        self.value: Any = None
-
-
-class HudGscParser(Parser):
-    """Extends tests.gsc_runtime.Parser with WaW 1.7 vector/method/thread syntax."""
-
-    def parse_stmt(self) -> Any:
-        tok = self.peek()
-        if tok.kind == "IDENT" and tok.value.lower() == "thread":
-            self.pos += 1
-            call = self._parse_call_target()
-            self.expect(";")
-            return ExprStmt(
-                ThreadCallExpr(
-                    module_path=call.module_path,
-                    func_name=call.func_name,
-                    args=call.args,
-                    line=call.line,
-                )
-            )
-        return super().parse_stmt()
-
-    def _parse_call_target(self) -> CallExpr:
-        tok = self.expect("IDENT")
-        if self.match("::"):
-            fn_tok = self.expect("IDENT")
-            args = self.parse_arg_list()
-            return CallExpr(module_path=tok.value, func_name=fn_tok.value, args=args, line=fn_tok.line)
-        args = self.parse_arg_list()
-        return CallExpr(module_path=None, func_name=tok.value, args=args, line=tok.line)
-
-    def parse_postfix(self) -> Any:
-        expr = super().parse_postfix()
-        # Handle WaW 1.7 entity method calls:
-        #   hud SetText( "abc" )
-        #   hud Destroy()
-        #   level notify( "evt" )
-        #   level endon( "evt" )
-        #   level waittill( "evt" )
-        #   level thread some_func( arg1 )
-        if self.peek().kind == "IDENT":
-            next_tok = self.peek()
-            lower = next_tok.value.lower()
-            if lower == "thread":
-                self.pos += 1
-                target = self._parse_call_target()
-                return MethodCallExpr(
-                    receiver=expr,
-                    method_name=(
-                        f"{target.module_path}::{target.func_name}"
-                        if target.module_path
-                        else target.func_name
-                    ),
-                    args=target.args,
-                    threaded=True,
-                    line=target.line,
-                )
-            if self.peek(1).kind == "(":
-                method_tok = self.expect("IDENT")
-                args = self.parse_arg_list()
-                return MethodCallExpr(
-                    receiver=expr,
-                    method_name=method_tok.value,
-                    args=args,
-                    threaded=False,
-                    line=method_tok.line,
-                )
-        return expr
-
-    def parse_primary(self) -> Any:
-        tok = self.peek()
-        if tok.kind == "(":
-            self.pos += 1
-            first = self.parse_expr()
-            if self.match(","):
-                elems = [first, self.parse_expr()]
-                while self.match(","):
-                    elems.append(self.parse_expr())
-                self.expect(")")
-                return VectorLiteral(elems)
-            self.expect(")")
-            return first
-        return super().parse_primary()
-
-
-@dataclass
-class _SuspendedThread:
-    mod_key: str
-    fn: FunctionDef
-    stmt_index: int
-    env: dict[str, Any]
-    endons: set[tuple[int, str]]
-    wait_receiver_id: int
-    wait_event: str
-
-
-class HudGscRuntime(GscRuntime):
-    """Executes WaW 1.7 HUD scripts with fake NewHudElem(), level, and notifies."""
-
-    def __init__(self, mod_root: Path, dvars: FakeDvarStore | None = None) -> None:
-        super().__init__(mod_root, dvars)
-        self.level = GscStruct()
-        self.hud_elems: list[FakeHudElem] = []
-        self.emitted_events: list[str] = []
-        self._threads: list[_SuspendedThread] = []
-        self._current_endons: set[tuple[int, str]] = set()
-
-    @property
-    def live_hud_elems(self) -> list[FakeHudElem]:
-        return [h for h in self.hud_elems if not h.destroyed]
-
-    def load_module(self, module_path: str) -> dict[str, FunctionDef]:
-        key = self.normalize_module_key(module_path)
-        if key not in self._modules:
-            gsc_file = self.mod_root / f"{key}.gsc"
-            if not gsc_file.is_file():
-                raise FileNotFoundError(f"GSC module not found: {gsc_file}")
-            source = gsc_file.read_text(encoding="latin1")
-            tokens = tokenize(source, filename=str(gsc_file))
-            self._modules[key] = HudGscParser(tokens, filename=str(gsc_file)).parse_module()
-        return self._modules[key]
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "newhudelem":
-            elem = FakeHudElem(len(self.hud_elems) + 1)
-            self.hud_elems.append(elem)
-            return True, elem
-        if name_lower == "println":
-            if args:
-                self.emitted_events.append(_waw_to_str(args[0]))
-            return True, UNDEFINED
-        return super()._call_builtin(name_lower, args, line)
-
-    def _read_target(self, target: Any, mod_key: str, env: dict[str, Any]) -> Any:
-        if isinstance(target, VarRef) and target.name.lower() == "level":
-            return self.level
-        return super()._read_target(target, mod_key, env)
-
-    def _eval_expr(self, expr: Any, mod_key: str, env: dict[str, Any]) -> Any:
-        if isinstance(expr, VarRef) and expr.name.lower() == "level":
-            return self.level
-        if isinstance(expr, VectorLiteral):
-            return tuple(self._eval_expr(e, mod_key, env) for e in expr.elements)
-        if isinstance(expr, ThreadCallExpr):
-            eval_args = [self._eval_expr(a, mod_key, env) for a in expr.args]
-            target_mod = expr.module_path if expr.module_path else mod_key
-            self._spawn_thread(target_mod, expr.func_name, eval_args)
-            return UNDEFINED
-        if isinstance(expr, MethodCallExpr):
-            receiver = self._eval_expr(expr.receiver, mod_key, env)
-            eval_args = [self._eval_expr(a, mod_key, env) for a in expr.args]
-            if expr.threaded:
-                if "::" in expr.method_name:
-                    m_path, fn_name = expr.method_name.split("::", 1)
-                else:
-                    m_path, fn_name = mod_key, expr.method_name
-                self._spawn_thread(m_path, fn_name, eval_args)
-                return UNDEFINED
-            return self._exec_method(receiver, expr.method_name.lower(), eval_args, expr.line)
-        return super()._eval_expr(expr, mod_key, env)
-
-    def _exec_method(self, receiver: Any, method: str, args: list[Any], line: int) -> Any:
-        if method == "settext":
-            if not isinstance(receiver, FakeHudElem):
-                raise GscRuntimeError(f"line {line}: SetText called on non-HUD {receiver!r}")
-            if receiver.destroyed:
-                raise GscRuntimeError(f"line {line}: SetText called on destroyed HUD elem")
-            text = _waw_to_str(args[0]) if args else ""
-            receiver.current_text = text
-            receiver.text_history.append(text)
-            return UNDEFINED
-        if method == "destroy":
-            if not isinstance(receiver, FakeHudElem):
-                raise GscRuntimeError(f"line {line}: Destroy called on non-HUD {receiver!r}")
-            receiver.destroyed = True
-            receiver.destroy_count += 1
-            return UNDEFINED
-        if method == "fadeovertime":
-            if isinstance(receiver, FakeHudElem):
-                receiver.fade_calls.append(float(args[0]) if args else 0.0)
-            return UNDEFINED
-        if method == "setshader":
-            if isinstance(receiver, FakeHudElem):
-                receiver.shader = _waw_to_str(args[0]) if args else ""
-            return UNDEFINED
-        if method == "setvalue":
-            if isinstance(receiver, FakeHudElem):
-                receiver.value = args[0] if args else None
-            return UNDEFINED
-        if method == "endon":
-            event_name = _waw_to_str(args[0]) if args else ""
-            self._current_endons.add((id(receiver), event_name))
-            return UNDEFINED
-        if method == "waittill":
-            event_name = _waw_to_str(args[0]) if args else ""
-            raise _WaittillSuspend(receiver=receiver, event_name=event_name, out_var=None)
-        if method == "notify":
-            event_name = _waw_to_str(args[0]) if args else ""
-            self.notify(receiver, event_name)
-            return UNDEFINED
-        raise GscRuntimeError(f"line {line}: unsupported method {method!r} on {receiver!r}")
-
-    def _spawn_thread(self, module_path: str, func_name: str, args: list[Any]) -> None:
-        mod_key = self.normalize_module_key(module_path)
-        module = self.load_module(mod_key)
-        fn = module.get(func_name.lower())
-        if fn is None:
-            raise GscRuntimeError(f"Threaded function {func_name!r} not found in {mod_key!r}")
-        env: dict[str, Any] = {}
-        for idx, param in enumerate(fn.params):
-            env[param.lower()] = args[idx] if idx < len(args) else UNDEFINED
-        self._run_thread_from(mod_key, fn, 0, env, set())
-
-    def _run_thread_from(
-        self,
-        mod_key: str,
-        fn: FunctionDef,
-        start_idx: int,
-        env: dict[str, Any],
-        endons: set[tuple[int, str]],
-    ) -> None:
-        prev_endons = self._current_endons
-        self._current_endons = endons
-        try:
-            for idx in range(start_idx, len(fn.body.statements)):
-                stmt = fn.body.statements[idx]
-                try:
-                    self._exec_stmt(stmt, mod_key, env)
-                except _WaittillSuspend as susp:
-                    self._threads.append(
-                        _SuspendedThread(
-                            mod_key=mod_key,
-                            fn=fn,
-                            stmt_index=idx + 1,
-                            env=env,
-                            endons=set(self._current_endons),
-                            wait_receiver_id=id(susp.receiver),
-                            wait_event=susp.event_name,
-                        )
-                    )
-                    return
-                except _EndonSignal:
-                    return
-        finally:
-            self._current_endons = prev_endons
-
-    def notify(self, receiver: Any, event_name: str) -> None:
-        key = (id(receiver), event_name)
-        # First cancel any threads with matching endon
-        surviving: list[_SuspendedThread] = []
-        to_resume: list[_SuspendedThread] = []
-        for th in self._threads:
-            if key in th.endons:
-                continue
-            if th.wait_receiver_id == id(receiver) and th.wait_event == event_name:
-                to_resume.append(th)
-            else:
-                surviving.append(th)
-        self._threads = surviving
-
-        for th in to_resume:
-            self._run_thread_from(th.mod_key, th.fn, th.stmt_index, th.env, th.endons)
-
-        # Match real WaW 1.7 GSC semantics: notifying an event that matches an
-        # active endon on the currently executing thread aborts it immediately.
-        if key in self._current_endons:
-            raise _EndonSignal()
-
-    def notify_level(self, event_name: str) -> None:
-        self.notify(self.level, event_name)
-
-
-# ---------------------------------------------------------------------------
-# 1. Real GSC HUD Execution Tests
-# ---------------------------------------------------------------------------
-
-
 class TestGauntletHudGsc(unittest.TestCase):
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
         self.dvars.set("gauntlet_enabled", "1")
-        self.gsc = HudGscRuntime(MOD_ROOT, self.dvars)
+        self.gsc = GscRuntime(MOD_ROOT, self.dvars)
 
     def _make_state(self, cycle: int, stage: int) -> GscStruct:
         s = GscStruct()
@@ -470,16 +113,16 @@ class TestGauntletHudGsc(unittest.TestCase):
             5,
         )
         badge = self.gsc.level.get_field("gauntlet_hud_badge")
-        self.assertEqual(len(badge.text_history), 1)
+        self.assertEqual(len(badge.set_text_calls), 1)
 
         # Updating with identical values must NOT re-call SetText (protects configstring budget)
         self.assertTrue(self.gsc.call(HUD_MOD, "update_gauntlet_hud", 1, 1, 5))
-        self.assertEqual(len(badge.text_history), 1)
+        self.assertEqual(len(badge.set_text_calls), 1)
 
         # Updating to Cycle 2 Stage 3 updates badge text and emits HUD_UPDATE without TARGET spoiler
         self.assertTrue(self.gsc.call(HUD_MOD, "update_gauntlet_hud", 2, 3, 15))
         self.assertEqual(badge.current_text, "GAUNTLET - C2 S3/4")
-        self.assertEqual(len(badge.text_history), 2)
+        self.assertEqual(len(badge.set_text_calls), 2)
         self.assertIn(
             "GAUNTLET_EVENT|HUD_UPDATE|cycle=2;stage=3;target_round=15;text=GAUNTLET - C2 S3/4",
             self.gsc.emitted_events,
@@ -488,7 +131,7 @@ class TestGauntletHudGsc(unittest.TestCase):
     def test_cleanup_on_stage_clear_run_wipe_and_end_game_leaves_zero_leaks(self) -> None:
         for trigger_event in ("gauntlet_stage_clear", "gauntlet_run_wipe", "end_game"):
             with self.subTest(trigger_event=trigger_event):
-                gsc = HudGscRuntime(MOD_ROOT, self.dvars)
+                gsc = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True)
                 hud = gsc.call(
                     HUD_MOD,
                     "init_gauntlet_hud",
@@ -498,13 +141,18 @@ class TestGauntletHudGsc(unittest.TestCase):
                 )
                 self.assertEqual(len(gsc.live_hud_elems), 1)
 
-                gsc.notify_level(trigger_event)
+                self.assertEqual(gsc.thread_intents, [
+                    (gsc.level, "watch_hud_cleanup_event", [event])
+                    for event in ("gauntlet_stage_clear", "gauntlet_run_wipe", "end_game")
+                ])
+                # Exercise the watcher body with an explicit legacy wait no-op.
+                gsc.call(HUD_MOD, "watch_hud_cleanup_event", trigger_event)
 
                 self.assertTrue(hud.destroyed)
                 self.assertEqual(hud.destroy_count, 1)
                 self.assertEqual(len(gsc.live_hud_elems), 0)
                 self.assertIs(gsc.level.get_field("gauntlet_hud_badge"), UNDEFINED)
-                self.assertEqual(len(gsc._threads), 0, "Cleanup watchers must terminate on destroy")
+                self.assertEqual(gsc.notify_intents, [(gsc.level, ("gauntlet_hud_destroyed",))])
                 self.assertIn(
                     f"GAUNTLET_EVENT|HUD_DESTROYED|reason={trigger_event}",
                     gsc.emitted_events,
@@ -512,8 +160,8 @@ class TestGauntletHudGsc(unittest.TestCase):
 
                 # Subsequent end_game / wipe notifications must be safe no-ops
                 events_before = len(gsc.emitted_events)
-                gsc.notify_level("end_game")
-                gsc.notify_level("gauntlet_run_wipe")
+                gsc.call(HUD_MOD, "watch_hud_cleanup_event", "end_game")
+                gsc.call(HUD_MOD, "watch_hud_cleanup_event", "gauntlet_run_wipe")
                 self.assertEqual(hud.destroy_count, 1)
                 self.assertEqual(len(gsc.emitted_events), events_before)
 

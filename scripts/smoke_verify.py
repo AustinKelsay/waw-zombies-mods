@@ -66,7 +66,9 @@ CLEAN_PREFIX_PARENT = build_mod.DEFAULT_DEV_ROOT
 # missingasset.csv entries that point at waw_gauntlet's own assets (stock maps already log
 # benign stock misses such as ai_flamethrower_* xanims, which are not ours).
 OWN_MISSING_ASSET_RE = re.compile(
-    r"^(?:[a-z]+,)?(?:bz_|maps/_bz_|maps/_gauntlet_|animtrees/bz_)", re.IGNORECASE
+    r"^(?:[a-z]+,)?(?:bz_|bzt_|viewmodel_bz_|weapon_bz_|ui/(?:scriptmenus/)?bz_|"
+    r"maps/_bz_|maps/_gauntlet_|animtrees/bz_|animtrees/dog\.atr|zombie_dog_)",
+    re.IGNORECASE,
 )
 
 
@@ -472,7 +474,15 @@ def prepare_clean_prefix(source_prefix: Path, dist_dir: Path, parent: Path = CLE
     if dest.exists():
         shutil.rmtree(dest)
     parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["cp", "-a", "--reflink=auto", str(source_prefix), str(dest)], check=True)
+    cp_proc = subprocess.run(
+        ["cp", "-a", "--reflink=auto", str(source_prefix), str(dest)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if cp_proc.returncode != 0:
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(source_prefix, dest, symlinks=True)
     appdata = dest / APPDATA_REL
     if not appdata.is_dir():
         shutil.rmtree(dest, ignore_errors=True)
@@ -555,8 +565,10 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
 
     results: list[MapSmokeResult] = []
     missing_by_run: dict[str, list[str]] = {}
-    display_num, xvfb, xfwm, xdg_tmp = start_virtual_display()
+    display_handles: tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], TemporaryDirectory[str]] | None = None
     try:
+        display_num, xvfb, xfwm, xdg_tmp = start_virtual_display()
+        display_handles = (xvfb, xfwm, xdg_tmp)
         for mode in args.modes:
             for map_name in args.maps:
                 print(f"\n--> [clean {args.profile}] {map_name} (gauntlet_enabled={mode}) on :{display_num} ...")
@@ -597,7 +609,8 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
                 for err in res.errors:
                     print(f"    ERROR: {err}", file=sys.stderr)
     finally:
-        stop_virtual_display(xvfb, xfwm, xdg_tmp)
+        if display_handles is not None:
+            stop_virtual_display(*display_handles)
         if args.keep_clean_prefix:
             print(f"Kept clean prefix {clean_prefix}")
             kill_prefix_wineserver(args.proton, clean_prefix)

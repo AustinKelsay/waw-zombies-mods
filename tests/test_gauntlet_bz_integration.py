@@ -27,9 +27,11 @@ for p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
 
 import build_mod  # noqa: E402
 import verify_hud_menus  # noqa: E402
+from tests.waw_sim.domains.gauntlet import GauntletBzRuntime
 from tests.gsc_runtime import FakeDvarStore, UNDEFINED, _waw_to_str, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import _ast_contains_method_call  # noqa: E402
-from tests.test_bz_perks import BzPerksRuntime, FakeHudElem, PerksFakeEntity  # noqa: E402
+from tests.waw_sim import FakeHudElem
+from tests.waw_sim.domains.perks import PerksFakeEntity
 from tests.test_gauntlet_hud_menus import (  # noqa: E402
     SYNTHETIC_STOCK_LEVELS_MENU,
     SYNTHETIC_STOCK_MAIN_MENU,
@@ -46,41 +48,6 @@ BZ_STATIONS_MOD = "maps\\_bz_stations"
 GAUNTLET_STATE_MOD = "maps\\_gauntlet_state"
 GAUNTLET_PERKS_MOD = "maps\\_gauntlet_perks"
 GAUNTLET_MODE_MOD = "maps\\_gauntlet_mode"
-
-
-class GauntletBzRuntime(BzPerksRuntime):
-    """Extends BzPerksRuntime with Gauntlet player/HUD methods needed by _gauntlet_mode/_gauntlet_perks."""
-
-    def _exec_method(self, receiver, method: str, args, line: int):
-        if isinstance(receiver, FakeHudElem) and method == "setshader":
-            receiver.shader = _waw_to_str(args[0]) if args else ""
-            return UNDEFINED
-        if isinstance(receiver, FakeHudElem) and method == "setvalue":
-            receiver.value = args[0] if args else None
-            return UNDEFINED
-        if isinstance(receiver, FakeHudElem) and method in ("scaleovertime", "fadeovertime"):
-            return UNDEFINED
-        if method == "closemenu":
-            receiver.closed_menus = getattr(receiver, "closed_menus", 0) + 1
-            return UNDEFINED
-        if method == "getguid":
-            return receiver.get_field("guid") or ""
-        if method == "enableinvulnerability":
-            return UNDEFINED
-        if method == "setclientdvar":
-            if len(args) >= 2:
-                if not hasattr(receiver, "client_dvars"):
-                    receiver.client_dvars = {}
-                receiver.client_dvars[_waw_to_str(args[0])] = _waw_to_str(args[1])
-            return UNDEFINED
-        if method == "getweaponammoclip":
-            w = _waw_to_str(args[0]).lower() if args else ""
-            return getattr(receiver, "weapon_clip", {}).get(w, 0)
-        if method == "setweaponammoclip":
-            if len(args) >= 2 and hasattr(receiver, "weapon_clip"):
-                receiver.weapon_clip[_waw_to_str(args[0]).lower()] = int(args[1])
-            return UNDEFINED
-        return super()._exec_method(receiver, method, args, line)
 
 
 def _make_enhanced_dvars() -> FakeDvarStore:
@@ -608,17 +575,14 @@ class TestGauntletBzIntegration(unittest.TestCase):
         ):
             with self.subTest(start_round=start_round):
                 gsc = GauntletBzRuntime(MOD_ROOT, _make_enhanced_dvars())
-                h1 = FakeHudElem(1)
-                h2 = FakeHudElem(2)
-                h1.shader = None
-                h2.shader = None
-                h1.value = None
+                h1 = FakeHudElem(elem_id=1)
+                h2 = FakeHudElem(elem_id=2)
                 gsc.level.set_field("chalk_hud1", h1)
                 gsc.level.set_field("chalk_hud2", h2)
                 gsc.call(GAUNTLET_MODE_MOD, "init_high_round_chalk_hud", start_round)
-                self.assertEqual(h1.shader, exp_hud1_shader)
-                self.assertEqual(h2.shader, exp_hud2_shader)
-                self.assertEqual(h1.value, exp_hud1_val)
+                self.assertEqual(h1.shader, exp_hud1_shader or UNDEFINED)
+                self.assertEqual(h2.shader, exp_hud2_shader or UNDEFINED)
+                self.assertEqual(h1.value, UNDEFINED if exp_hud1_val is None else exp_hud1_val)
                 self.assertEqual(h2.destroyed, exp_hud2_destroyed)
 
 

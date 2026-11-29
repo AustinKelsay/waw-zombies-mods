@@ -53,7 +53,7 @@ ADVISORY_KINDS = ("fx_key",)
 # --------------------------------------------------------------------------------------
 
 # Staged paths that never ship in a release build.
-RELEASE_EXCLUDED_PATH_RE = re.compile(r"(?:^|/)(?:_bz_selftest\.gsc|_bzt_[^/]*)$", re.IGNORECASE)
+RELEASE_EXCLUDED_PATH_RE = re.compile(r"(?:^|/)(?:_bz_selftest\.gsc|_?bzt_[^/]*)$", re.IGNORECASE)
 # Symbols that must not appear in release text (after comments are stripped).
 FORBIDDEN_RELEASE_SYMBOL_RE = re.compile(r"_bz_selftest|_bzt_", re.IGNORECASE)
 # A quoted test knob: our gauntlet_test_* / bz_test_* namespaces anywhere, and any dvar-shaped
@@ -214,7 +214,7 @@ def audit_zero_fx(
 
 _Q = r'"([^"\\\n]+)"\s*[,)]'
 ANIMTREE_RE = re.compile(r'#using_animtree\s*\(\s*"([^"]+)"\s*\)', re.IGNORECASE)
-XANIM_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)")
+XANIM_RE = re.compile(r"(?<![A-Za-z0-9_)])%([A-Za-z_][A-Za-z0-9_]*)")
 WEAPON_REF_RE = re.compile(
     r"\b(?:PrecacheItem|GiveWeapon|SwitchToWeapon|MagicBullet|include_weapon|include_zombie_weapon|add_zombie_weapon)"
     r"\s*\(\s*" + _Q,

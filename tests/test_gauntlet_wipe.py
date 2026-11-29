@@ -8,11 +8,9 @@ scripts/verify_wipe.py's console.log analyzers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 import re
 import sys
-from typing import Any
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -21,229 +19,14 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import (  # noqa: E402
-    ExprStmt,
-    FakeDvarStore,
-    FunctionDef,
-    GscRuntime,
-    GscRuntimeError,
-    GscStruct,
-    Parser,
-    UNDEFINED,
-    _waw_to_str,
-    tokenize,
-)
+from tests.gsc_runtime import FakeDvarStore, GscStruct, UNDEFINED, tokenize  # noqa: E402
 
 WIPE_MOD = "maps\\_gauntlet_wipe"
 STATE_MOD = "maps\\_gauntlet_state"
 RULES_MOD = "maps\\_gauntlet_rules"
 
 
-# ---------------------------------------------------------------------------
-# Engine-level GSC harness extending tests/gsc_runtime.py for WaW 1.7 HUD /
-# level / vector syntax used by _gauntlet_wipe.gsc.
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class VectorLiteral:
-    x: Any
-    y: Any
-    z: Any
-
-
-@dataclass
-class MethodCallExpr:
-    receiver: Any
-    method: str
-    args: list[Any]
-    line: int
-
-
-class FakeHudElem(GscStruct):
-    """Tracks HUD element lifecycle and mutations for zero-leak verification."""
-
-    def __init__(self, elem_id: int) -> None:
-        super().__init__()
-        self._elem_id = elem_id
-        self._destroyed = False
-        self._texts: list[str] = []
-        self._fades: list[float] = []
-
-    @property
-    def destroyed(self) -> bool:
-        return self._destroyed
-
-    @property
-    def texts(self) -> list[str]:
-        return list(self._texts)
-
-    @property
-    def fades(self) -> list[float]:
-        return list(self._fades)
-
-
-class EngineGscParser(Parser):
-    """Extends gsc_runtime.Parser with WaW 1.7 3-vectors and entity method calls."""
-
-    def parse_stmt(self) -> Any:
-        tok = self.peek()
-        if tok.kind in ("{", "IF", "FOR", "WHILE", "RETURN", "BREAK", "CONTINUE", ";"):
-            return super().parse_stmt()
-        expr = self.parse_expr()
-        if self.peek().kind == "IDENT" and self.peek(1).kind == "(":
-            method_tok = self.expect("IDENT")
-            args = self.parse_arg_list()
-            self.expect(";")
-            return ExprStmt(MethodCallExpr(receiver=expr, method=method_tok.value, args=args, line=method_tok.line))
-        self.expect(";")
-        return ExprStmt(expr)
-
-    def parse_primary(self) -> Any:
-        if self.peek().kind == "(":
-            self.pos += 1
-            first = self.parse_expr()
-            if self.match(","):
-                second = self.parse_expr()
-                self.expect(",")
-                third = self.parse_expr()
-                self.expect(")")
-                return VectorLiteral(first, second, third)
-            self.expect(")")
-            return first
-        return super().parse_primary()
-
-
-class WipeGscRuntime(GscRuntime):
-    """Executes real mod/maps/_gauntlet_*.gsc scripts with fake WaW level & HUD engine."""
-
-    def __init__(
-        self,
-        mod_root: Path = MOD_ROOT,
-        dvars: FakeDvarStore | None = None,
-        coop_game: bool = False,
-    ) -> None:
-        super().__init__(mod_root, dvars)
-        self.level = GscStruct()
-        self.coop_game = coop_game
-        self.created_huds: list[FakeHudElem] = []
-        self.notifications: list[str] = []
-        self.endons: list[str] = []
-        self.waits: list[float] = []
-        self.dvar_snapshots_at_wait: list[dict[str, str]] = []
-        self.exit_level_calls: list[bool] = []
-        self.emitted_events: list[str] = []
-
-    def load_module(self, module_path: str) -> dict[str, FunctionDef]:
-        key = self.normalize_module_key(module_path)
-        if key not in self._modules:
-            gsc_file = self.mod_root / f"{key}.gsc"
-            if not gsc_file.is_file():
-                raise FileNotFoundError(f"GSC module not found: {gsc_file}")
-            source = gsc_file.read_text(encoding="latin1")
-            tokens = tokenize(source, filename=str(gsc_file))
-            self._modules[key] = EngineGscParser(tokens, filename=str(gsc_file)).parse_module()
-        return self._modules[key]
-
-    def call(self, module_path: str, func_name: str, *args: Any) -> Any:
-        mod_key = self.normalize_module_key(module_path)
-        fn_lower = func_name.lower()
-
-        # Engine / parent seams outside the wipe/rules/state/log modules
-        if mod_key == "maps/_utility" and fn_lower == "coopgame":
-            return self.coop_game
-        if mod_key == "maps/_gauntlet_mode":
-            if fn_lower == "is_gauntlet_enabled":
-                if self.dvars.get("gauntlet_enabled") == "":
-                    self.dvars.set("gauntlet_enabled", "0")
-                return self.dvars.get_int("gauntlet_enabled") == 1
-            if fn_lower == "get_current_map_name":
-                lvl_script = self.level.get_field("script")
-                if lvl_script is not UNDEFINED and _waw_to_str(lvl_script) != "":
-                    return _waw_to_str(lvl_script).lower()
-                return self.dvars.get("mapname").lower()
-            if fn_lower == "on_end_game":
-                if self.dvars.get_int("gauntlet_enabled") != 1:
-                    return False
-                return self.call(WIPE_MOD, "handle_team_wipe")
-
-        return super().call(module_path, func_name, *args)
-
-    def _read_target(self, target: Any, mod_key: str, env: dict[str, Any]) -> Any:
-        if hasattr(target, "name") and target.name.lower() == "level" and "level" not in env:
-            return self.level
-        return super()._read_target(target, mod_key, env)
-
-    def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
-        if name_lower == "setuinextlevel":
-            if not hasattr(self, "next_level_calls"):
-                self.next_level_calls = []
-            self.next_level_calls.append(_waw_to_str(args[0]) if args else "")
-            return True, UNDEFINED
-        if name_lower == "getdvarfloat":
-            raw = self.dvars.get(_waw_to_str(args[0])) if args else ""
-            try:
-                return True, float(raw)
-            except ValueError:
-                return True, 0.0
-        if name_lower == "newhudelem":
-            hud = FakeHudElem(len(self.created_huds))
-            self.created_huds.append(hud)
-            return True, hud
-        if name_lower == "wait":
-            dur = float(args[0]) if args else 0.0
-            self.waits.append(dur)
-            self.dvar_snapshots_at_wait.append(self.dvars.snapshot())
-            return True, UNDEFINED
-        if name_lower == "exitlevel":
-            save = bool(args[0]) if args else False
-            self.exit_level_calls.append(save)
-            return True, UNDEFINED
-        if name_lower == "println":
-            msg = _waw_to_str(args[0]) if args else ""
-            if msg.startswith("GAUNTLET_EVENT|"):
-                self.emitted_events.append(msg)
-            return True, UNDEFINED
-        return super()._call_builtin(name_lower, args, line)
-
-    def _eval_expr(self, expr: Any, mod_key: str, env: dict[str, Any]) -> Any:
-        if isinstance(expr, VectorLiteral):
-            return (
-                self._eval_expr(expr.x, mod_key, env),
-                self._eval_expr(expr.y, mod_key, env),
-                self._eval_expr(expr.z, mod_key, env),
-            )
-        if isinstance(expr, MethodCallExpr):
-            recv = self._eval_expr(expr.receiver, mod_key, env)
-            eval_args = [self._eval_expr(a, mod_key, env) for a in expr.args]
-            method = expr.method.lower()
-            if recv is self.level:
-                if method == "notify":
-                    self.notifications.append(_waw_to_str(eval_args[0]))
-                    return UNDEFINED
-                if method == "endon":
-                    self.endons.append(_waw_to_str(eval_args[0]))
-                    return UNDEFINED
-            if isinstance(recv, FakeHudElem):
-                if method == "settext":
-                    if recv.destroyed:
-                        raise GscRuntimeError(f"line {expr.line}: SetText called on destroyed HUD elem")
-                    recv._texts.append(_waw_to_str(eval_args[0]))
-                    return UNDEFINED
-                if method == "fadeovertime":
-                    if recv.destroyed:
-                        raise GscRuntimeError(f"line {expr.line}: FadeOverTime called on destroyed HUD elem")
-                    recv._fades.append(float(eval_args[0]))
-                    return UNDEFINED
-                if method == "destroy":
-                    if recv.destroyed:
-                        raise GscRuntimeError(f"line {expr.line}: Destroy called twice on HUD elem")
-                    recv._destroyed = True
-                    return UNDEFINED
-            raise GscRuntimeError(f"line {expr.line}: unsupported method {expr.method!r} on {recv!r}")
-        if hasattr(expr, "name") and expr.__class__.__name__ == "VarRef" and expr.name.lower() == "level":
-            return self.level
-        return super()._eval_expr(expr, mod_key, env)
+from tests.waw_sim.domains.wipe import WipeGscRuntime
 
 
 # ---------------------------------------------------------------------------
@@ -395,7 +178,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
 
         # HUD lifecycle: 4 lines created with exact text, and every single one destroyed cleanly
         self.assertEqual(len(self.gsc.created_huds), 4)
-        rendered_texts = [h.texts[-1] for h in self.gsc.created_huds]
+        rendered_texts = [h.set_text_calls[-1] for h in self.gsc.created_huds]
         self.assertEqual(
             rendered_texts,
             [
@@ -577,7 +360,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.assertEqual(self.gsc.notifications, ["end_game"])
 
         # Skips if stage already cleared
-        self.gsc.notifications.clear()
+        self.gsc.notifies.clear()
         self.gsc.level.set_field("gauntlet_stage_cleared", True)
         self.assertFalse(self.gsc.call(WIPE_MOD, "maybe_run_test_force_wipe", 12))
         self.assertEqual(self.gsc.notifications, [])
