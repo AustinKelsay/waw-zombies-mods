@@ -129,17 +129,3 @@ bz_test_sync_client_stage( player )
 		player SetClientDvar( "bzt_stage_init", level.bzt_client_stage_payload );
 	}
 }
-
-bz_test_publish_client_handoff( next_map, status )
-{
-	if ( GetDvarInt( "bzt_agent" ) != 1 )
-	{
-		return;
-	}
-	players = GetPlayers();
-	for ( i = 0; i < players.size; i++ )
-	{
-		players[i] SetClientDvar( "gauntlet_next_map", next_map );
-		players[i] SetClientDvar( "gauntlet_lobby_status", status );
-	}
-}

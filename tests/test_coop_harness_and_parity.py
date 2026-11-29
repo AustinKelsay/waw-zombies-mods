@@ -60,7 +60,47 @@ class ParityHandshakeTests(unittest.TestCase):
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
                 self.assertEqual(mismatches, ["BZ_EVENT|BUILD_PARITY_MISMATCH|" + fields + ";reason=" + reason] if reason else [])
-                self.assertEqual([player for player, _ in runtime.player_prints], [host, guest] if reason else [])
+                mismatch_prints = [player for player, msg in runtime.player_prints if msg.startswith("BUILD MISMATCH:")]
+                self.assertEqual(mismatch_prints, [host, guest] if reason else [])
+
+    def test_parity_accepts_retail_menu_path_and_minus_one_and_flags_invalid(self):
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+
+        for menu_arg, response, expected, reason in (
+            ("ui/scriptmenus/bz_parity.menu", "build:0.9.0-dev", "0.9.0-dev", ""),
+            ("-1", "build:0.9.0-dev", "0.9.0-dev", ""),
+            ("bz_parity", "unexpected", "invalid", "invalid_response"),
+        ):
+            with self.subTest(menu_arg=menu_arg, response=response):
+                dvars = FakeDvarStore()
+                dvars.set("bz_enabled", "1")
+                runtime = BzGscRuntime(MOD_ROOT, dvars)
+                guest = FakeEntity("Guest", ent_num=1)
+                runtime.players.append(guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+                runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
+                fields = f"player=Guest;client_build={expected};host_build=0.9.0-dev;match={int(not reason)}"
+                acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
+                self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
+                mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
+                self.assertEqual(mismatches, ["BZ_EVENT|BUILD_PARITY_MISMATCH|" + fields + ";reason=" + reason] if reason else [])
+
+    def test_parity_is_inert_in_classic_mode(self):
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+
+        dvars = FakeDvarStore()
+        dvars.set("bz_enabled", "0")
+        dvars.set("gauntlet_enabled", "0")
+        runtime = BzGscRuntime(MOD_ROOT, dvars)
+        guest = FakeEntity("Guest", ent_num=1)
+        runtime.players.append(guest)
+        runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
+        self.assertEqual(runtime.emitted_events, [])
+        self.assertEqual(runtime.player_prints, [])
 
 
 class LobbyOracleTests(unittest.TestCase):

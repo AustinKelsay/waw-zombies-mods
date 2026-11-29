@@ -211,14 +211,21 @@ class RemotePeerSession:
         proc, self.proc = self.proc, None
         if proc is None:
             return
-        proc.stdin.close()  # EOF tells the adapter to release input and close CoDWaW.
         try:
-            proc.wait(timeout=12)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
+            try:
+                proc.stdin.close()  # EOF tells the adapter to release input and close CoDWaW.
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
         finally:
-            proc.stdout.close()
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
 
 
 def load_config() -> dict | None:
@@ -300,15 +307,20 @@ class CoopSession:
                 beacons = self.beacons(role, cursor)
                 if any(b.menu.startswith("main") for b in beacons):
                     raise scenarios.ScenarioFailure(f"{role} fell back to {beacons[-1].menu}")
-                if not beacons or not HANDOFF_KEYS <= beacons[-1].dvars.keys():
+                if not beacons:
                     return False
-                beacon = assert_lobby_handoff(beacons, next_map, status)
-                expected_ui_map = next_map or "nazi_zombie_prototype"
                 if role == "host":
+                    if not HANDOFF_KEYS <= beacons[-1].dvars.keys():
+                        return False
+                    beacon = assert_lobby_handoff(beacons, next_map, status)
+                    expected_ui_map = next_map or "nazi_zombie_prototype"
                     if beacon.dvars["ui_mapname"] != expected_ui_map:
                         raise scenarios.ScenarioFailure(f"Host did not select {expected_ui_map}: {beacon.dvars}")
                     if beacon.dvars["party_playerCount"] != "2":
                         raise scenarios.ScenarioFailure(f"Host lobby lost a party member: {beacon.dvars}")
+                else:
+                    if beacons[-1].menu not in LOBBIES:
+                        return False
             return True
 
         self.poll(check, 45, "both co-op lobby beacons and queued map")

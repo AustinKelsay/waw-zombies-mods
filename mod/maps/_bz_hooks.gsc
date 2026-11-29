@@ -925,6 +925,7 @@ bz_on_player_spawned( player )
 		fields[3] = bz_log_kv( "player", bz_build_parity_label( bz_get_player_label( player ) ) );
 		fields[4] = bz_log_kv( "map", bz_build_parity_label( bz_get_map_name() ) );
 		bz_log_emit( "BUILD_PARITY", bz_log_join( fields ) );
+		player IPrintLn( "Base Zombies v" + version + " (" + commit + ") - Co-op: all players must share mod.ff + waw_gauntlet.iwd" );
 		player thread bz_watch_build_parity();
 	}
 
@@ -1637,7 +1638,19 @@ bz_on_menu_response( player, menu, response )
 		return false;
 	}
 
-	if ( menu == "bz_parity" )
+	norm_menu = "";
+	if ( IsDefined( menu ) )
+	{
+		norm_menu = ToLower( "" + menu );
+	}
+	is_parity_menu = ( norm_menu == "bz_parity" || IsSubStr( norm_menu, "bz_parity" ) );
+	if ( !is_parity_menu && ( norm_menu == "" || norm_menu == "-1" ) &&
+		IsDefined( player.bz_build_parity_pending ) && player.bz_build_parity_pending &&
+		IsDefined( response ) && response.size >= 6 && GetSubStr( response, 0, 6 ) == "build:" )
+	{
+		is_parity_menu = true;
+	}
+	if ( is_parity_menu )
 	{
 		bz_handle_build_parity_response( player, response );
 		return true;

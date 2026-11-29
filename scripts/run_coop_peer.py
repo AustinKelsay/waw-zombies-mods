@@ -12,6 +12,7 @@ import argparse
 import base64
 import contextlib
 import json
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -65,6 +66,12 @@ def main() -> None:
         role="guest", prefix=args.prefix, proton=args.proton, steam_root=args.steam_root,
         steam_game=args.steam_game,
     ), config)
+
+    def _handle_stop(_signum: int, _frame: object) -> None:
+        raise SystemExit(0)
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _handle_stop)
     try:
         serve(endpoint)
     finally:

@@ -156,7 +156,8 @@ class TestBzBuildParityHooks(unittest.TestCase):
                 "BZ_EVENT|BUILD_PARITY|version=0.9.0;commit=dev;build_id=0.9.0-dev;player=Client;map=nazi_zombie_factory",
             ],
         )
-        self.assertEqual(self.runtime.player_prints, [])
+        banner = "Base Zombies v0.9.0 (dev) - Co-op: all players must share mod.ff + waw_gauntlet.iwd"
+        self.assertEqual(self.runtime.player_prints, [(self.host, banner), (self.client, banner)])
         for player in (self.host, self.client):
             self.assertEqual(player.client_dvars.get("bz_build_id"), "0.9.0-dev")
             self.assertEqual(player.client_dvars.get("bz_host_build_id"), "0.9.0-dev")
@@ -169,7 +170,7 @@ class TestBzBuildParityHooks(unittest.TestCase):
         next_match.players.extend(self.runtime.players)
         next_match.call(BZ_HOOKS_MOD, "bz_init")
         next_match.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.host)
-        self.assertEqual(next_match.player_prints, [])
+        self.assertEqual(next_match.player_prints, [(self.host, banner)])
 
     def test_parity_log_keeps_non_ascii_and_delimiters_out_of_player_field(self) -> None:
         self.dvars.set("bz_enabled", "1")
