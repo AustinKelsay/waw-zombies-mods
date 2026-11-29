@@ -427,6 +427,12 @@ def run_selected(
                     session.tail.poll()
                     fatal = session.tail.fatal_errors(start_cursor)
                     bundle.check("no_fatal_engine_errors", not fatal, "; ".join(fatal))
+                    elapsed_s = time.monotonic() - t0
+                    bundle.check(
+                        "within_scenario_timeout",
+                        elapsed_s <= spec.timeout_s,
+                        f"elapsed={elapsed_s:.1f}s timeout={spec.timeout_s:.1f}s",
+                    )
                 except Exception as exc:  # noqa: BLE001 - record and reboot
                     bundle.errors.append(f"{type(exc).__name__}: {exc}")
                     bundle.meta["traceback"] = traceback.format_exc()
@@ -443,8 +449,12 @@ def run_selected(
                         attached = None
                     session.stop_game()
         finally:
-            if attached is not None:
-                attached[0].close()
-            session.close()
-            bridge_mod.remove_bridge_files(session.appdata)
+            try:
+                if attached is not None:
+                    attached[0].close()
+            finally:
+                try:
+                    bridge_mod.remove_bridge_files(session.appdata)
+                finally:
+                    session.close()
     return outcomes

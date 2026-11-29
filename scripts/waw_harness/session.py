@@ -114,6 +114,11 @@ def start_virtual_display(
         time.sleep(0.1)
     else:
         xvfb.terminate()
+        try:
+            xvfb.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            xvfb.kill()
+            xvfb.wait(timeout=5)
         xdg_tmp.cleanup()
         raise RuntimeError(f"Timed out waiting for Xvfb socket {socket_path}")
 
@@ -121,12 +126,22 @@ def start_virtual_display(
     wm_env["DISPLAY"] = display_str
     wm_env["XDG_SESSION_TYPE"] = "x11"
     wm_env["XDG_CONFIG_HOME"] = xdg_tmp.name
-    xfwm = subprocess.Popen(
-        ["xfwm4", "--compositor=off"],
-        env=wm_env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        xfwm = subprocess.Popen(
+            ["xfwm4", "--compositor=off"],
+            env=wm_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except BaseException:
+        xvfb.terminate()
+        try:
+            xvfb.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            xvfb.kill()
+            xvfb.wait(timeout=5)
+        xdg_tmp.cleanup()
+        raise
     time.sleep(0.6)
     return display_num, xvfb, xfwm, xdg_tmp
 
@@ -676,16 +691,20 @@ class EngineSession:
         if self._lease_cm is None:
             self._lease_cm = _lease.prefix_lease(self.prefix, label=f"EngineSession:{self.role}")
             self._lease_cm.__enter__()
-        if self.display is None:
-            self.display = VirtualDisplay(self.geometry)
-            self._owns_display = True
-        self.display.start()
-        if self._responder is None:
-            try:
-                require_dialog_responder()
-                self._responder = DialogResponder(self.display.name).start()
-            except RuntimeError:
-                self._responder = None
+        try:
+            if self.display is None:
+                self.display = VirtualDisplay(self.geometry)
+                self._owns_display = True
+            self.display.start()
+            if self._responder is None:
+                try:
+                    require_dialog_responder()
+                    self._responder = DialogResponder(self.display.name).start()
+                except RuntimeError:
+                    self._responder = None
+        except BaseException:
+            self.close()
+            raise
         return self
 
     def launch(
@@ -728,7 +747,9 @@ class EngineSession:
                 if value:
                     return value
                 if self.tail.fatal:
-                    raise SessionError(f"Fatal engine error during boot: {self.tail.fatal[0][1]}")
+                    err = self.tail.fatal[0][1]
+                    self.stop_game()
+                    raise SessionError(f"Fatal engine error during boot: {err}")
                 if not self.alive():
                     last_error = "CoDWaW.exe exited during boot"
                     break
@@ -737,6 +758,7 @@ class EngineSession:
                     last_error = "startup stall"
                     break
                 if now - t0 >= timeout_s:
+                    self.stop_game()
                     raise SessionError(f"Timed out after {timeout_s:.0f}s booting {map_name}")
                 time.sleep(0.1)
         self.stop_game()
@@ -755,16 +777,19 @@ class EngineSession:
         try:
             self.stop_game()
         finally:
-            if self._responder is not None:
-                self._responder.stop()
-                self._responder = None
-            if self._owns_display and self.display is not None:
-                self.display.stop()
-                self.display = None
-                self._owns_display = False
-            if self._lease_cm is not None:
-                cm, self._lease_cm = self._lease_cm, None
-                cm.__exit__(None, None, None)
+            try:
+                if self._responder is not None:
+                    resp, self._responder = self._responder, None
+                    resp.stop()
+            finally:
+                try:
+                    if self._owns_display and self.display is not None:
+                        disp, self.display, self._owns_display = self.display, None, False
+                        disp.stop()
+                finally:
+                    if self._lease_cm is not None:
+                        cm, self._lease_cm = self._lease_cm, None
+                        cm.__exit__(None, None, None)
 
     def __enter__(self) -> "EngineSession":
         return self.open()

@@ -136,6 +136,9 @@ class BridgeReply:
             merged.update(event.fields)
         return merged
 
+    def probe_records(self) -> list[dict[str, str]]:
+        return [dict(event.fields) for event in self.probes]
+
 
 @dataclass
 class Bridge:

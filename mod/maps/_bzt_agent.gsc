@@ -325,6 +325,10 @@ bzt_agent_spawn_zombie_at( toks )
 		return bzt_agent_result( false, "no_zombie", "" );
 	}
 	z ForceTeleport( pos, ( 0, 0, 0 ) );
+	if ( IsDefined( z.bzt_frozen_origin ) )
+	{
+		z.bzt_frozen_origin = pos;
+	}
 	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( z.origin ) );
 }
 

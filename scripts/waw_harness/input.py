@@ -188,7 +188,10 @@ class XInput:
 
     def find_game_window(self, title_re: re.Pattern[str] = GAME_WINDOW_RE) -> GameWindow | None:
         if self.backend != "xlib":
-            out = self._xdotool("search", "--onlyvisible", "--name", title_re.pattern)
+            try:
+                out = self._xdotool("search", "--onlyvisible", "--name", title_re.pattern)
+            except InputError:
+                return None
             ids = [int(w) for w in out.split()]
             if not ids:
                 return None
