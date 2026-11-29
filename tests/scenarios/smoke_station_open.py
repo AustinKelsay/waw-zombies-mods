@@ -39,6 +39,7 @@ JUGGERNOG_COST = 2500
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
+        ctx.wait_build_parity()
         ctx.send("ping")
         ctx.send("invuln 1")
         ctx.send(f"points {POINTS}")

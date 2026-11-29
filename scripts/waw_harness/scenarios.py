@@ -239,6 +239,11 @@ class ScenarioContext:
             raise ScenarioFailure(f"No {family}|{event_type}|{want} within {timeout_s:.1f}s")
         return event
 
+    def wait_build_parity(self, timeout_s: float = 15.0) -> None:
+        """Wait out the connect-time parity menu (#148). It opens ~2 s after connect and replaces
+        any Station menu opened before it, so a click would land on nothing. Enhanced Mode only."""
+        self.wait_event("BZ_EVENT", "BUILD_PARITY_ACK", since=self.tail.map_cursor(), timeout_s=timeout_s)
+
     def refocus(self) -> None:
         self.input.focus(self.window)
 

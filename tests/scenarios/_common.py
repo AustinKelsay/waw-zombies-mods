@@ -84,6 +84,7 @@ FACTORY_OPEN_FLOOR = (-40, -260, 1)
 
 def arrange_solo(ctx, *, points: int, invuln: bool = True, freeze: bool = True) -> dict[str, str]:
     """Ping the agent, make the host invulnerable, set points, pin every zombie."""
+    ctx.wait_build_parity()
     ctx.send("ping")
     ctx.send(f"invuln {1 if invuln else 0}")
     if freeze:
