@@ -22,13 +22,9 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
-import signal
-import subprocess
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -39,6 +35,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 import smoke_verify  # noqa: E402
+from waw_harness import session as harness  # noqa: E402
 
 REPO_ROOT = build_mod.REPO_ROOT
 DEFAULT_LOG_DIR = REPO_ROOT / ".smoke_logs"
@@ -244,160 +241,24 @@ def run_bz_scenario(
     launch_cmd: str = "+devmap",
 ) -> BzScenarioResult:
     """Launch CoDWaW.exe via Proton + Xvfb, collect console.log, tear down wineserver cleanly."""
-    appdata = (
-        playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
+    appdata = harness.appdata_for(playtest_prefix)
+    env = harness.launch_env(
+        steam_root=steam_root, prefix=playtest_prefix, steam_game=steam_game,
+        display_num=display_num, xdg_config_home=xdg_config_home,
     )
-    smoke_verify.clear_previous_run_state(appdata)
-
-    env = os.environ.copy()
-    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(steam_root)
-    env["STEAM_COMPAT_DATA_PATH"] = str(playtest_prefix)
-    env["STEAM_COMPAT_INSTALL_PATH"] = str(steam_game)
-    env["SteamAppId"] = "10090"
-    env["SteamGameId"] = "10090"
-    env["PROTON_USE_WINED3D"] = "1"
-    env.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
-    env["DISPLAY"] = f":{display_num}"
-    env["XDG_SESSION_TYPE"] = "x11"
-    env["XDG_CONFIG_HOME"] = xdg_config_home
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
-        env.pop(key, None)
-
-    cmd = [
-        str(proton),
-        "waitforexitandrun",
-        str(steam_game / "CoDWaW.exe"),
-        "+set",
-        "fs_homepath",
-        r"C:\users\steamuser\AppData\Local\Activision\CoDWaW",
-        "+set",
-        "fs_game",
-        f"mods/{build_mod.MOD_NAME}",
-        "+set",
-        "logfile",
-        "2",
-        "+set",
-        "r_fullscreen",
-        "1",
-        "+set",
-        "r_mode",
-        "1280x720",
-        "+set",
-        "com_introPlayed",
-        "1",
-        "+set",
-        "vid_xpos",
-        "0",
-        "+set",
-        "vid_ypos",
-        "0",
-    ]
-    for key, val in dvars:
-        cmd.extend(["+set", key, str(val)])
-    cmd.extend([launch_cmd, map_name])
-
-    t0 = time.monotonic()
-    log_text = ""
-    timed_out = False
-    for attempt in range(2):
-        smoke_verify.clear_previous_run_state(appdata)
-        attempt_t0 = time.monotonic()
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(steam_game),
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-
-        log_text = ""
-        settled_at: float | None = None
-        timed_out = False
-        init_stall_retry = False
-        init_stall_seen_at: float | None = None
-        last_log_len = 0
-        last_log_growth_at = attempt_t0
-        try:
-            while True:
-                now = time.monotonic()
-                log_text, _ = smoke_verify.read_console_logs(appdata)
-                if len(log_text) != last_log_len:
-                    last_log_len = len(log_text)
-                    last_log_growth_at = now
-                    if observe_log is not None:
-                        observe_log(log_text)
-
-                if any(pat.search(log_text) for _, pat in smoke_verify.FATAL_LOG_PATTERNS):
-                    break
-
-                if stop_predicate(log_text):
-                    if settled_at is None:
-                        settled_at = now
-                    elif now - settled_at >= settle_s:
-                        break
-
-                # Detect transient Proton/Wine pre-map startup deadlock ($init or early
-                # sys_configSum hang before common.ff loads) and retry once cleanly.
-                if attempt == 0 and "Loading fastfile 'common'" not in log_text:
-                    if (
-                        "Waiting for $init to finish." in log_text
-                        and "end $init" not in log_text
-                    ):
-                        if init_stall_seen_at is None:
-                            init_stall_seen_at = now
-                        elif now - init_stall_seen_at >= 10.0:
-                            print("    [WARN] Transient Wine $init startup stall detected; retrying once...")
-                            init_stall_retry = True
-                            break
-                    elif (
-                        last_log_len > 0
-                        and "sys_configSum" in log_text
-                        and (now - last_log_growth_at) >= 12.0
-                    ):
-                        print("    [WARN] Transient Wine early startup stall detected; retrying once...")
-                        init_stall_retry = True
-                        break
-
-                if proc.poll() is not None:
-                    time.sleep(0.3)
-                    log_text, _ = smoke_verify.read_console_logs(appdata)
-                    break
-
-                if now - attempt_t0 >= timeout_s:
-                    timed_out = True
-                    break
-
-                time.sleep(0.05 if observe_log is not None else 0.4)
-        finally:
-            if proc.poll() is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait(timeout=5)
-            smoke_verify.kill_prefix_wineserver(proton, playtest_prefix)
-            time.sleep(0.5)
-            final_log, _ = smoke_verify.read_console_logs(appdata)
-            if len(final_log) >= len(log_text):
-                log_text = final_log
-            (appdata / "__CoDWaW").unlink(missing_ok=True)
-
-        if not init_stall_retry:
-            break
-
-    duration_s = time.monotonic() - t0
-    log_dir.mkdir(parents=True, exist_ok=True)
-    saved_log = log_dir / log_filename
-    saved_log.write_text(log_text, encoding="utf-8", errors="replace")
+    cmd = harness.launch_command(
+        proton=proton, steam_game=steam_game, map_name=map_name, dvars=dvars, launch_cmd=launch_cmd,
+    )
+    run = harness.run_engine(
+        cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        timeout_s=timeout_s, done=stop_predicate, settle_s=settle_s,
+        on_log=(lambda text, _elapsed: observe_log(text)) if observe_log is not None else None,
+        max_attempts=2, poll_s=0.05 if observe_log is not None else 0.4,
+    )
+    log_text = run.log_text
+    timed_out = run.timed_out
+    duration_s = run.duration_s
+    saved_log = harness.save_log(log_dir, log_filename, log_text)
 
     events, errors = analyzer(log_text)
     if timed_out and not stop_predicate(log_text):
@@ -428,10 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     args = parser.parse_args(argv)
 
-    playtest_appdata = (
-        args.playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
-    )
+    playtest_appdata = harness.appdata_for(args.playtest_prefix)
     if not playtest_appdata.is_dir():
         print(f"ERROR: Playtest AppData folder missing: {playtest_appdata}", file=sys.stderr)
         return 1

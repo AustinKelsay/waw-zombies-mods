@@ -588,7 +588,15 @@ class TestLiveHookGates(unittest.TestCase):
         self.assertIn('launch_cmd="+map" if gauntlet else "+devmap"', source)
         p1_source = (REPO_ROOT / "scripts" / "verify_base_zombies_p1.py").read_text(encoding="utf-8")
         self.assertIn('launch_cmd: str = "+devmap"', p1_source)
-        self.assertIn("cmd.extend([launch_cmd, map_name])", p1_source)
+        self.assertIn("launch_cmd=launch_cmd", p1_source)
+        from waw_harness import session as harness_session
+
+        cmd = harness_session.launch_command(
+            proton=Path("/p/proton"), steam_game=Path("/g"), map_name="nazi_zombie_factory",
+            dvars=[("bz_enabled", "1")], launch_cmd="+devmap",
+        )
+        self.assertEqual(cmd[-2:], ["+devmap", "nazi_zombie_factory"])
+        self.assertEqual(cmd[cmd.index("bz_enabled") - 1 : cmd.index("bz_enabled") + 2], ["+set", "bz_enabled", "1"])
 
     def test_visual_tour_analyzer_enforces_station_audit_and_inspect_extra_frames(self) -> None:
         with TemporaryDirectory() as tmp:

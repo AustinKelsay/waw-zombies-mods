@@ -26,6 +26,10 @@ OUTPUT_TAIL_MAX_LINES = 40
 OUTPUT_TAIL_MAX_CHARS = 4000
 BZ_COOP_VISUALS_SCRIPT = "scripts/verify_bz_coop_and_visuals.py"
 DEFAULT_VISUAL_OUT_DIR = Path(".smoke_logs/bz_coop_and_visuals")
+SCENARIOS_SCRIPT = "scripts/run_scenarios.py"
+TIERS = ("offline", "pr", "nightly")
+ALL_TIERS = TIERS
+LIVE_TIERS = ("pr", "nightly")
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,10 @@ class StageSpec:
     script_relpath: str | None
     description: str
     optional: bool = False
+    # Tiers that run this stage (--tier); tiers are cumulative (nightly runs everything).
+    tiers: tuple[str, ...] = ("nightly",)
+    # Part of the no-flag full gate (kept stable since #9); tier-only stages set this False.
+    in_default: bool = True
 
     def build_command(self, python_executable: str = sys.executable) -> list[str]:
         return [python_executable, *self.args]
@@ -96,6 +104,8 @@ class GateConfig:
     python_executable: str = sys.executable
     include_visual_tour: bool = False
     visual_out_dir: Path = DEFAULT_VISUAL_OUT_DIR
+    tier: str | None = None
+    scenarios: tuple[str, ...] = ()
 
 
 @dataclass
@@ -134,6 +144,8 @@ class GateReport:
                 "visual_out_dir": str(self.config.visual_out_dir),
                 "continue_on_error": self.config.continue_on_error,
                 "allow_missing_scripts": self.config.allow_missing_scripts,
+                "tier": self.config.tier,
+                "scenarios": list(self.config.scenarios),
             },
             "summary": self.summary_counts(),
             "stages": [r.to_dict() for r in self.results],
@@ -151,6 +163,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         args=("-m", "unittest", "discover", "-s", "tests", "-v"),
         script_relpath=None,
         description="Run all offline Python contract, rules, persistence, and harness unit tests.",
+        tiers=ALL_TIERS,
     ),
     StageSpec(
         stage_id="build-deploy",
@@ -163,6 +176,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
             "dist/test/ (linked as dist/waw_gauntlet/); engine stages copy them into the playtest prefix. "
             "--deploy-steam builds both profiles and deploys only the release build to the Steam prefix."
         ),
+        tiers=LIVE_TIERS,
     ),
     StageSpec(
         stage_id="classic-gauntlet-smoke",
@@ -171,6 +185,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         args=("scripts/smoke_verify.py", "--skip-build", "--modes", "0", "1"),
         script_relpath="scripts/smoke_verify.py",
         description="Boot all 4 stock maps in Classic Mode (0) and Zombie Gauntlet (1) with zero fatal errors.",
+        tiers=LIVE_TIERS,
     ),
     StageSpec(
         stage_id="solo-cycle1",
@@ -268,6 +283,19 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         script_relpath=BZ_COOP_VISUALS_SCRIPT,
         description="Capture Base Zombies screenshots across all four stock maps.",
         optional=True,
+    ),
+    StageSpec(
+        stage_id="scenarios",
+        name="Live harness scenarios",
+        category="engine",
+        args=(SCENARIOS_SCRIPT, "--skip-build"),
+        script_relpath=SCENARIOS_SCRIPT,
+        description=(
+            "Run tests/scenarios/ through scripts/waw_harness (F11 bridge Arrange, real XTest Act, "
+            "Probe + frame capture, evidence bundles under .smoke_logs/scenarios/); --tier/--scenario narrow it."
+        ),
+        tiers=LIVE_TIERS,
+        in_default=False,
     ),
 )
 
@@ -376,16 +404,44 @@ def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
         return replace(stage, args=("scripts/build_mod.py", "--profile", "all", "--deploy"))
     if stage.stage_id == "bz-visual-tour":
         return replace(stage, args=(*stage.args, "--capture-visuals", str(config.visual_out_dir)))
+    if stage.stage_id == "scenarios":
+        extra: tuple[str, ...] = ()
+        if config.tier in LIVE_TIERS:
+            extra += ("--tier", config.tier)
+        if config.scenarios:
+            extra += ("--scenario", *config.scenarios)
+        return replace(stage, args=(*stage.args, *extra))
     return stage
+
+
+def resolve_scenarios(patterns: Sequence[str], tier: str | None, repo_root: Path = REPO_ROOT) -> list[str]:
+    """Scenario ids selected by ``patterns`` (ids or globs) and ``tier``; raises ValueError if unmatched."""
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from waw_harness import scenarios as scenario_registry
+
+    registry = scenario_registry.discover(repo_root / "tests" / "scenarios")
+    return [s.spec.id for s in scenario_registry.select(registry, patterns, tier)]
 
 
 def plan_stages(
     config: GateConfig,
     stages: Sequence[StageSpec] = GATE_STAGES,
 ) -> list[StageSpec]:
-    """Resolve the ordered list of stages to execute for the given GateConfig."""
-    if config.offline_only and config.include_visual_tour:
+    """Resolve the ordered list of stages to execute for the given GateConfig.
+
+    ``tier`` keeps the stages tagged for it (``offline`` == ``--offline-only``, ``pr`` = offline
+    tests + build + 4-map smoke + PR scenarios, ``nightly`` = every stage). ``scenarios`` selects
+    the ``scenarios`` stage (plus ``build-deploy`` unless ``--skip-build``) for those ids/globs.
+    """
+    if config.tier is not None and config.tier not in TIERS:
+        raise ValueError(f"Unknown tier {config.tier!r}; expected one of {', '.join(TIERS)}.")
+    offline_only = config.offline_only or config.tier == "offline"
+    if offline_only and config.include_visual_tour:
         raise ValueError("--offline-only cannot be combined with --include-visual-tour.")
+    if offline_only and config.scenarios:
+        raise ValueError("--scenario runs live scenarios; it cannot be combined with --offline-only / --tier offline.")
 
     known_ids = {s.stage_id for s in stages}
     if config.only:
@@ -395,12 +451,19 @@ def plan_stages(
             raise ValueError(
                 f"Unknown stage ID(s): {', '.join(unknown)}. Valid stages: {valid_list}"
             )
+    if config.only or config.scenarios:
         selected_set = set(config.only)
+        if config.scenarios:
+            selected_set |= {"scenarios"} | (set() if config.only else {"build-deploy"})
         planned = [s for s in stages if s.stage_id in selected_set]
     else:
         planned = [s for s in stages if not s.optional or config.include_visual_tour]
+        if config.tier is None:
+            planned = [s for s in planned if s.in_default]
+        else:
+            planned = [s for s in planned if config.tier in s.tiers]
 
-    if config.offline_only:
+    if offline_only:
         planned = [s for s in planned if s.category == "offline"]
 
     if config.skip_build:
@@ -413,6 +476,9 @@ def plan_stages(
         raise ValueError(
             "Stage filters selected 0 stages to run (check --offline-only, --skip-build, and --only)."
         )
+    if config.scenarios and any(s.stage_id == "scenarios" for s in planned):
+        if not resolve_scenarios(config.scenarios, config.tier):
+            raise ValueError(f"--scenario {' '.join(config.scenarios)} selects no scenario for tier {config.tier!r}.")
     return [_configure_stage(stage, config) for stage in planned]
 
 
@@ -660,6 +726,7 @@ def format_stage_list(
         lines.append(
             f"  {idx}. {stage.stage_id:<22s} [{stage.category:<7s}] [{presence:<7s}]{optional} {cmd_str}"
         )
+        lines.append(f"     tiers: {', '.join(stage.tiers)}")
         lines.append(f"     {stage.description}")
     return "\n".join(lines) + "\n"
 
@@ -767,6 +834,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write structured JSON verification report to PATH.",
     )
     parser.add_argument(
+        "--tier",
+        choices=TIERS,
+        default=None,
+        help=(
+            "Run one verification tier: offline (= --offline-only), pr (offline tests, build, 4-map smoke, "
+            "PR scenarios), or nightly (every stage and scenario). Default: the full gate."
+        ),
+    )
+    parser.add_argument(
+        "--scenario",
+        nargs="+",
+        metavar="ID_OR_GLOB",
+        default=[],
+        help="Run only these live scenarios from tests/scenarios/ (ids or globs, e.g. 'smoke_*').",
+    )
+    parser.add_argument(
         "--list-stages",
         action="store_true",
         help="Print all configured verification gate stages and exit 0.",
@@ -802,6 +885,8 @@ def main(
         python_executable=sys.executable,
         include_visual_tour=args.include_visual_tour,
         visual_out_dir=args.visual_out_dir,
+        tier=args.tier,
+        scenarios=tuple(args.scenario),
     )
 
     try:

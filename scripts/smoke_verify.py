@@ -14,13 +14,10 @@ import argparse
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -28,40 +25,25 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 
+from waw_harness import session as harness  # noqa: E402
+from waw_harness.logtail import FATAL_LOG_PATTERNS, GAUNTLET_EVENT_RE  # noqa: E402,F401
+
 REPO_ROOT = SCRIPT_DIR.parent
 SMOKE_LOG_DIR = REPO_ROOT / ".smoke_logs"
-DEFAULT_PLAYTEST_PREFIX = build_mod.DEFAULT_DEV_ROOT / "playtest"
-DEFAULT_PROTON = Path(
-    os.environ.get(
-        "WAW_PROTON",
-        build_mod.DEFAULT_STEAM_ROOT / "steamapps/common/Proton - Experimental/proton",
-    )
-)
+DEFAULT_PLAYTEST_PREFIX = harness.DEFAULT_PLAYTEST_PREFIX
+DEFAULT_PROTON = harness.DEFAULT_PROTON
+APPDATA_REL = harness.APPDATA_REL
 
-# Fatal / script / asset-limit signatures that must NEVER appear in console.log.
-# (Stock WaW emits benign "Error: Could not load xanim/material" messages during
-# normal startup; those are intentionally excluded.)
-FATAL_LOG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("400-FX asset limit exceeded", re.compile(r"Exceeded limit of 400 'fx' assets", re.IGNORECASE)),
-    ("Asset limit exceeded", re.compile(r"Exceeded limit of \d+ '[^']+' assets", re.IGNORECASE)),
-    ("Script compile error", re.compile(r"script compile error", re.IGNORECASE)),
-    ("Script runtime error", re.compile(r"script runtime error", re.IGNORECASE)),
-    (
-        "Missing server script",
-        re.compile(r"Could not find script '(?!clientscripts/_zombie_mode')[^']+'", re.IGNORECASE),
-    ),
-    ("Unknown GSC function", re.compile(r"unknown function", re.IGNORECASE)),
-    ("Sys_Error", re.compile(r"Sys_Error|Fatal error", re.IGNORECASE)),
-    ("Fastfile load failure", re.compile(r"ERROR: Could not find zone 'mod'", re.IGNORECASE)),
-    (
-        "Missing weapon file",
-        re.compile(r"WARNING:\s*Could not load weapon file\s+'weapons/sp/", re.IGNORECASE),
-    ),
-)
+# Shared launch / display / teardown helpers now live in scripts/waw_harness/session.py.
+# These names stay importable from smoke_verify for the verifiers and tests that use them.
+find_free_display = harness.find_free_display
+start_virtual_display = harness.start_virtual_display
+stop_virtual_display = harness.stop_virtual_display
+kill_prefix_wineserver = harness.kill_prefix_wineserver
+read_console_logs = harness.read_console_logs
+StartupStallWatch = harness.StartupStallWatch
+clear_previous_run_state = harness.clear_previous_run_state
 
-GAUNTLET_EVENT_RE = re.compile(r"GAUNTLET_EVENT\|([A-Z0-9_]+)\|(.*)")
-
-APPDATA_REL = Path("pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW")
 CLEAN_PREFIX_PARENT = build_mod.DEFAULT_DEV_ROOT
 # missingasset.csv entries that point at waw_gauntlet's own assets (stock maps already log
 # benign stock misses such as ai_flamethrower_* xanims, which are not ours).
@@ -82,151 +64,6 @@ class MapSmokeResult:
     events: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     saved_log: Path | None = None
-
-
-def find_free_display(start: int = 110, end: int = 160) -> int:
-    for display_num in range(start, end):
-        socket_path = Path(f"/tmp/.X11-unix/X{display_num}")
-        lock_path = Path(f"/tmp/.X{display_num}-lock")
-        if not socket_path.exists() and not lock_path.exists():
-            return display_num
-    raise RuntimeError(f"No free X11 display found in :{start}-:{end - 1}")
-
-
-def start_virtual_display() -> tuple[int, subprocess.Popen[bytes], subprocess.Popen[bytes], TemporaryDirectory[str]]:
-    display_num = find_free_display()
-    display_str = f":{display_num}"
-    xdg_tmp = TemporaryDirectory(prefix="waw_smoke_xdg_")
-
-    xvfb = subprocess.Popen(
-        ["Xvfb", display_str, "-screen", "0", "1280x720x24", "-nolisten", "tcp"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    socket_path = Path(f"/tmp/.X11-unix/X{display_num}")
-    deadline = time.monotonic() + 10.0
-    while time.monotonic() < deadline:
-        if xvfb.poll() is not None:
-            xdg_tmp.cleanup()
-            raise RuntimeError(f"Xvfb exited unexpectedly with code {xvfb.returncode}")
-        if socket_path.exists():
-            break
-        time.sleep(0.1)
-    else:
-        xvfb.terminate()
-        xdg_tmp.cleanup()
-        raise RuntimeError(f"Timed out waiting for Xvfb socket {socket_path}")
-
-    wm_env = os.environ.copy()
-    wm_env["DISPLAY"] = display_str
-    wm_env["XDG_SESSION_TYPE"] = "x11"
-    wm_env["XDG_CONFIG_HOME"] = xdg_tmp.name
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
-        wm_env.pop(key, None)
-
-    xfwm = subprocess.Popen(
-        ["xfwm4", "--compositor=off"],
-        env=wm_env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    time.sleep(0.6)
-    return display_num, xvfb, xfwm, xdg_tmp
-
-
-def stop_virtual_display(
-    xvfb: subprocess.Popen[bytes],
-    xfwm: subprocess.Popen[bytes],
-    xdg_tmp: TemporaryDirectory[str],
-) -> None:
-    for proc in (xfwm, xvfb):
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
-    xdg_tmp.cleanup()
-
-
-def kill_prefix_wineserver(proton: Path, playtest_prefix: Path) -> None:
-    wineserver = proton.parent / "files" / "bin" / "wineserver"
-    pfx = playtest_prefix / "pfx"
-    if wineserver.is_file() and pfx.is_dir():
-        env = os.environ.copy()
-        env["WINEPREFIX"] = str(pfx)
-        try:
-            subprocess.run(
-                [str(wineserver), "-k"],
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=10,
-            )
-        except subprocess.TimeoutExpired:
-            pass
-        try:
-            subprocess.run(
-                [str(wineserver), "-w"],
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=10,
-            )
-        except subprocess.TimeoutExpired:
-            pass
-
-
-def read_console_logs(appdata: Path) -> tuple[str, Path | None]:
-    candidates = [
-        appdata / "mods" / build_mod.MOD_NAME / "console.log",
-        appdata / "main" / "console.log",
-    ]
-    existing = [p for p in candidates if p.is_file() and p.stat().st_size > 0]
-    if not existing:
-        return "", None
-    # Prefer the most recently modified non-empty log
-    latest = max(existing, key=lambda p: p.stat().st_mtime)
-    return latest.read_text(encoding="latin1", errors="replace"), latest
-
-
-class StartupStallWatch:
-    """Spots the transient Wine boot hangs before common.ff loads.
-
-    The console log stops growing either right after the hardware re-detect
-    (``dvar set sys_configSum``) or at ``Waiting for $init to finish.`` with no
-    ``end $init``. Callers restart the game once when ``stalled`` returns True.
-    """
-
-    def __init__(self, t0: float, quiet_s: float = 12.0) -> None:
-        self.quiet_s = quiet_s
-        self.last_len = 0
-        self.last_growth_at = t0
-
-    def stalled(self, log_text: str, now: float) -> bool:
-        if len(log_text) != self.last_len:
-            self.last_len = len(log_text)
-            self.last_growth_at = now
-            return False
-        return (
-            self.last_len > 0
-            and (
-                "sys_configSum" in log_text
-                or ("Waiting for $init to finish." in log_text and "end $init" not in log_text)
-            )
-            and "Loading fastfile 'common'" not in log_text
-            and now - self.last_growth_at >= self.quiet_s
-        )
-
-
-def clear_previous_run_state(appdata: Path) -> None:
-    # Remove WaW's crash-recovery sentinel so the "Run in Safe Mode?" modal never triggers.
-    (appdata / "__CoDWaW").unlink(missing_ok=True)
-    for rel in (f"mods/{build_mod.MOD_NAME}/console.log", "main/console.log"):
-        (appdata / rel).unlink(missing_ok=True)
 
 
 def analyze_log(
@@ -277,182 +114,34 @@ def smoke_map(
     timeout_s: float,
     settle_s: float,
 ) -> MapSmokeResult:
-    appdata = (
-        playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
+    appdata = harness.appdata_for(playtest_prefix)
+    env = harness.launch_env(
+        steam_root=steam_root, prefix=playtest_prefix, steam_game=steam_game,
+        display_num=display_num, xdg_config_home=xdg_config_home,
     )
-    clear_previous_run_state(appdata)
-
-    env = os.environ.copy()
-    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(steam_root)
-    env["STEAM_COMPAT_DATA_PATH"] = str(playtest_prefix)
-    env["STEAM_COMPAT_INSTALL_PATH"] = str(steam_game)
-    env["SteamAppId"] = "10090"
-    env["SteamGameId"] = "10090"
-    env["PROTON_USE_WINED3D"] = "1"
-    env.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
-    env["DISPLAY"] = f":{display_num}"
-    env["XDG_SESSION_TYPE"] = "x11"
-    env["XDG_CONFIG_HOME"] = xdg_config_home
-    # Xvfb only offers Mesa GLX: a host __GLX_VENDOR_LIBRARY_NAME=nvidia makes wined3d hang at
-    # the sys_configSum hardware re-detect, so every headless launcher drops it.
-    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DESKTOP_STARTUP_ID", "__GLX_VENDOR_LIBRARY_NAME"):
-        env.pop(key, None)
-
-    cmd = [
-        str(proton),
-        "waitforexitandrun",
-        str(steam_game / "CoDWaW.exe"),
-        "+set",
-        "fs_homepath",
-        r"C:\users\steamuser\AppData\Local\Activision\CoDWaW",
-        "+set",
-        "fs_game",
-        f"mods/{build_mod.MOD_NAME}",
-        "+set",
-        "logfile",
-        "2",
-        "+set",
-        "r_fullscreen",
-        "1",
-        "+set",
-        "r_mode",
-        "1280x720",
-        "+set",
-        "com_introPlayed",
-        "1",
-        "+set",
-        "vid_xpos",
-        "0",
-        "+set",
-        "vid_ypos",
-        "0",
-        "+set",
-        "gauntlet_enabled",
-        str(gauntlet_enabled),
-        "+map",
-        map_name,
-    ]
-
+    cmd = harness.launch_command(
+        proton=proton, steam_game=steam_game, map_name=map_name,
+        dvars=[("gauntlet_enabled", str(gauntlet_enabled))],
+    )
     expected_mod_loaded = (
         f"GAUNTLET_EVENT|MOD_LOADED|map={map_name};gauntlet_enabled={gauntlet_enabled}"
     )
-
-    t0 = time.monotonic()
-    log_text = ""
-    timed_out = False
     # Wine's pre-map $init / sys_configSum stall is intermittent on plebdev-ultra; retry it twice.
-    max_attempts = 3
-    for attempt in range(max_attempts):
-        clear_previous_run_state(appdata)
-        attempt_t0 = time.monotonic()
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(steam_game),
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+    run = harness.run_engine(
+        cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        timeout_s=timeout_s, done=lambda log: expected_mod_loaded in log, settle_s=settle_s, max_attempts=3,
+    )
+    saved_log = harness.save_log(SMOKE_LOG_DIR, f"{map_name}_gauntlet{gauntlet_enabled}.console.log", run.log_text)
 
-        log_text = ""
-        found_at: float | None = None
-        timed_out = False
-        init_stall_retry = False
-        init_stall_seen_at: float | None = None
-        last_log_len = 0
-        last_log_growth_at = attempt_t0
-        try:
-            while True:
-                now = time.monotonic()
-                log_text, _ = read_console_logs(appdata)
-                if len(log_text) != last_log_len:
-                    last_log_len = len(log_text)
-                    last_log_growth_at = now
-
-                # Fast-fail if a fatal error appears in the log
-                fatal_hit = any(pat.search(log_text) for _, pat in FATAL_LOG_PATTERNS)
-                if fatal_hit:
-                    break
-
-                if expected_mod_loaded in log_text:
-                    if found_at is None:
-                        found_at = now
-                    elif now - found_at >= settle_s:
-                        break
-
-                # Detect transient Proton/Wine pre-map startup deadlock ($init or early
-                # sys_configSum hang before common.ff loads) and retry once cleanly.
-                if attempt < max_attempts - 1 and "Loading fastfile 'common'" not in log_text:
-                    if (
-                        "Waiting for $init to finish." in log_text
-                        and "end $init" not in log_text
-                    ):
-                        if init_stall_seen_at is None:
-                            init_stall_seen_at = now
-                        elif now - init_stall_seen_at >= 10.0:
-                            print("    [WARN] Transient Wine $init startup stall detected; retrying...")
-                            init_stall_retry = True
-                            break
-                    elif (
-                        last_log_len > 0
-                        and "sys_configSum" in log_text
-                        and (now - last_log_growth_at) >= 12.0
-                    ):
-                        print("    [WARN] Transient Wine early startup stall detected; retrying...")
-                        init_stall_retry = True
-                        break
-
-                if proc.poll() is not None:
-                    # Re-read once after exit in case the final buffer flushed
-                    time.sleep(0.3)
-                    log_text, _ = read_console_logs(appdata)
-                    break
-
-                if now - attempt_t0 >= timeout_s:
-                    timed_out = True
-                    break
-
-                time.sleep(0.4)
-        finally:
-            if proc.poll() is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait(timeout=5)
-            kill_prefix_wineserver(proton, playtest_prefix)
-            time.sleep(0.5)
-            # Re-read log after process teardown to capture flushed lines
-            final_log, _ = read_console_logs(appdata)
-            if len(final_log) >= len(log_text):
-                log_text = final_log
-            (appdata / "__CoDWaW").unlink(missing_ok=True)
-
-        if not init_stall_retry:
-            break
-
-    duration_s = time.monotonic() - t0
-    SMOKE_LOG_DIR.mkdir(parents=True, exist_ok=True)
-    saved_log = SMOKE_LOG_DIR / f"{map_name}_gauntlet{gauntlet_enabled}.console.log"
-    saved_log.write_text(log_text, encoding="utf-8", errors="replace")
-
-    mod_ff_loaded, events, errors = analyze_log(log_text, map_name, gauntlet_enabled)
-    if timed_out and expected_mod_loaded not in events:
+    mod_ff_loaded, events, errors = analyze_log(run.log_text, map_name, gauntlet_enabled)
+    if run.timed_out and expected_mod_loaded not in events:
         errors.insert(0, f"Timed out after {timeout_s:.1f}s waiting for {expected_mod_loaded}")
 
     return MapSmokeResult(
         map_name=map_name,
         gauntlet_enabled=gauntlet_enabled,
         passed=len(errors) == 0,
-        duration_s=duration_s,
+        duration_s=run.duration_s,
         mod_ff_loaded=mod_ff_loaded,
         events=events,
         errors=errors,
@@ -565,7 +254,7 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
 
     results: list[MapSmokeResult] = []
     missing_by_run: dict[str, list[str]] = {}
-    display_handles: tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], TemporaryDirectory[str]] | None = None
+    display_handles: tuple | None = None
     try:
         display_num, xvfb, xfwm, xdg_tmp = start_virtual_display()
         display_handles = (xvfb, xfwm, xdg_tmp)
@@ -677,10 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-clean-prefix", action="store_true", help="Leave the disposable prefix for inspection.")
     args = parser.parse_args(argv)
 
-    playtest_appdata = (
-        args.playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
-    )
+    playtest_appdata = harness.appdata_for(args.playtest_prefix)
     if not playtest_appdata.is_dir():
         print(
             f"ERROR: Playtest Proton prefix AppData folder is missing: {playtest_appdata}",

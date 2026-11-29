@@ -35,6 +35,7 @@ DEFAULT_STAGE_IDS = [
     "enhanced-gauntlet",
 ]
 ALL_STAGE_IDS = [*DEFAULT_STAGE_IDS, "bz-visual-tour"]
+LISTED_STAGE_IDS = [*ALL_STAGE_IDS, "scenarios"]
 
 
 def _make_fake_repo(tmp_dir: Path, existing_scripts: list[str] | None = None) -> Path:
@@ -55,6 +56,7 @@ def _make_fake_repo(tmp_dir: Path, existing_scripts: list[str] | None = None) ->
             "scripts/verify_base_zombies_p2.py",
             "scripts/verify_base_zombies_p3.py",
             "scripts/verify_bz_coop_and_visuals.py",
+            "scripts/run_scenarios.py",
         ]
     )
     for rel in scripts_to_create:
@@ -434,9 +436,10 @@ class TestReportingAndCLI(unittest.TestCase):
             self.assertEqual(rc, 0)
             output = buf.getvalue()
             stage_lines = [line for line in output.splitlines() if line.split(".", 1)[0].strip().isdigit()]
-            self.assertEqual([line.split()[1] for line in stage_lines], ALL_STAGE_IDS)
+            self.assertEqual([line.split()[1] for line in stage_lines], LISTED_STAGE_IDS)
             self.assertEqual([line.split()[1] for line in stage_lines if "[optional]" in line], ["bz-visual-tour"])
-            self.assertIn("--mode visual-tour --capture-visuals .smoke_logs/bz_coop_and_visuals", stage_lines[-1])
+            self.assertIn("--mode visual-tour --capture-visuals .smoke_logs/bz_coop_and_visuals", stage_lines[-2])
+            self.assertIn("scripts/run_scenarios.py --skip-build", stage_lines[-1])
             self.assertIn("--modes 0 1", output)
             self.assertIn("missing", output.lower())
 
@@ -493,7 +496,8 @@ class TestReportingAndCLI(unittest.TestCase):
                     self.assertEqual(
                         seen["bz-visual-tour"],
                         (
-                            "scripts/verify_bz_coop_and_visuals.py", "--skip-build", "--mode", "visual-tour",
+                            "scripts/verify_bz_coop_and_visuals.py",
+                            "--skip-build", "--mode", "visual-tour",
                             "--capture-visuals", str(capture_dir),
                         ),
                     )

@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
+import importlib.util  # noqa: F401 - tests patch verifier.importlib.util
 import json
 import os
 import re
 import shutil
 import struct
-import subprocess
+import subprocess  # noqa: F401 - tests patch verifier.subprocess
 import zlib
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -27,6 +27,8 @@ from threading import Event, Thread
 
 import build_mod
 import smoke_verify
+from waw_harness import capture
+from waw_harness import session as harness
 import verify_base_zombies_p1 as bz
 from verify_cycle1 import GauntletEvent, parse_gauntlet_events
 
@@ -471,7 +473,10 @@ class CapturedFrame:
     phase: str
     path: Path
     sha256: str
-    game_t_ms: int
+    game_t_ms: int  # game time of the VISUAL_TOUR_PHASE event that requested the frame
+    # Real monotonic/wall time of the grab itself (not copied from the event's t=).
+    captured_mono_s: float | None = None
+    captured_wall: str | None = None
 
 
 def analyze_visual_tour_result(
@@ -626,88 +631,9 @@ def analyze_visual_tour_result(
     return events, errors
 
 
-def require_dialog_responder() -> str:
-    """Return the available X11 responder backend or raise an actionable dependency error."""
-    if shutil.which("xdotool") is not None:
-        return "xdotool"
-    if importlib.util.find_spec("Xlib") is not None:
-        return "xlib"
-    raise RuntimeError(
-        "Missing X11 startup-dialog responder: install python-xlib or xdotool so "
-        "'Set Optimal Settings?' cannot hang headless runs."
-    )
-
-
-def dismiss_optimal_settings(display_name: str, stop: Event) -> None:
-    """Decline the optional hardware-settings dialog on the isolated X11 display."""
-    if shutil.which("xdotool") is not None:
-        env = dict(os.environ, DISPLAY=display_name)
-        while not stop.is_set():
-            try:
-                res = subprocess.run(
-                    ["xdotool", "search", "--onlyvisible", "--name", "^Set Optimal Settings\\?$"],
-                    env=env, capture_output=True, text=True, timeout=2, check=False,
-                )
-                for wid in res.stdout.split():
-                    subprocess.run(
-                        ["xdotool", "windowfocus", "--sync", wid, "key", "Alt+n"],
-                        env=env, capture_output=True, timeout=2, check=False,
-                    )
-            except (OSError, subprocess.SubprocessError):
-                pass
-            stop.wait(0.25)
-        return
-
-    try:
-        from Xlib import X, XK, display, error
-        from Xlib.ext import xtest
-    except ImportError as exc:
-        raise RuntimeError(
-            "Missing X11 startup-dialog responder: install python-xlib or xdotool so "
-            "'Set Optimal Settings?' cannot hang headless runs."
-        ) from exc
-
-    try:
-        connection = display.Display(display_name)
-    except (OSError, error.DisplayError):
-        return
-
-    try:
-        if not connection.has_extension("XTEST"):
-            return
-        root = connection.screen().root
-        net_name = connection.intern_atom("_NET_WM_NAME")
-        utf8 = connection.intern_atom("UTF8_STRING")
-        while not stop.is_set():
-            for frame in root.query_tree().children:
-                try:
-                    for window in [frame, *frame.query_tree().children]:
-                        if window.get_attributes().map_state != X.IsViewable:
-                            continue
-                        title = window.get_wm_name()
-                        if not title:
-                            prop = window.get_full_property(net_name, utf8)
-                            if prop is not None:
-                                title = prop.value.decode("utf-8", errors="replace")
-                        if title != "Set Optimal Settings?":
-                            continue
-                        window.set_input_focus(X.RevertToParent, X.CurrentTime)
-                        # Alt+N selects No and preserves the requested capture resolution.
-                        alt = connection.keysym_to_keycode(XK.string_to_keysym("Alt_L"))
-                        no = connection.keysym_to_keycode(XK.string_to_keysym("n"))
-                        for action, key in (
-                            (X.KeyPress, alt), (X.KeyPress, no), (X.KeyRelease, no), (X.KeyRelease, alt),
-                        ):
-                            xtest.fake_input(connection, action, key)
-                        connection.sync()
-                except error.BadWindow:
-                    # Wine and xfwm can destroy startup windows between queries.
-                    continue
-            stop.wait(0.25)
-    except (OSError, error.XError, error.DisplayError):
-        pass
-    finally:
-        connection.close()
+# The startup-dialog responder is shared harness code (scripts/waw_harness/session.py).
+require_dialog_responder = harness.require_dialog_responder
+dismiss_optimal_settings = harness.dismiss_optimal_settings
 
 
 class VisualCapture:
@@ -742,17 +668,14 @@ class VisualCapture:
                 continue
             self.seen.add(phase)
             path = self.out_dir / f"{phase}.png"
-            path.unlink(missing_ok=True)
             try:
-                subprocess.run(
-                    ["import", "-window", "root", str(path)],
-                    env=self.env, check=True, capture_output=True, timeout=3,
-                )
-                checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-            except (OSError, subprocess.SubprocessError) as exc:
+                grabbed = capture.capture_frame(self.env["DISPLAY"], path, label=phase, backend="import", timeout_s=3)
+            except capture.CaptureError as exc:
                 self.errors.append(f"Failed to capture {phase} at {timestamp}ms: {exc}")
                 continue
-            frame = CapturedFrame(phase, path, checksum, int(timestamp))
+            frame = CapturedFrame(
+                phase, path, grabbed.sha256, int(timestamp), round(grabbed.t_mono, 4), grabbed.wall_time
+            )
             if is_expected:
                 self.frames.append(frame)
             else:
@@ -793,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     args = parser.parse_args(argv)
 
-    appdata = args.playtest_prefix / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
+    appdata = harness.appdata_for(args.playtest_prefix)
     has_visual_tour = args.mode in ("all", "visual-tour")
     required_tools = ("Xvfb", "xfwm4", "import") if has_visual_tour else ("Xvfb", "xfwm4")
     missing = [tool for tool in required_tools if shutil.which(tool) is None]

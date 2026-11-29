@@ -62,6 +62,55 @@ python3 scripts/preflight_fingerprint.py --diff host.json client.json          #
 
 Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. The JSON report shape and its `digest` are identical across both scripts, and the PowerShell script also takes `-Diff a.json,b.json`. Compare the mod hashes against `dist/release/manifest.json`.
 
+### Verification tiers and live scenarios (`#140`)
+
+`verify_e2e.py --tier` picks a cumulative tier; with no `--tier` the full gate below runs unchanged:
+
+| Tier | Stages |
+| --- | --- |
+| `offline` | `offline-tests` only (same as `--offline-only`; any machine). |
+| `pr` | `offline-tests`, `build-deploy`, `classic-gauntlet-smoke`, and `scenarios` restricted to scenarios tagged `pr`. |
+| `nightly` | Every gate stage plus every scenario (add `--include-visual-tour` for the optional tour). |
+
+```sh
+python3 scripts/verify_e2e.py --tier pr
+python3 scripts/verify_e2e.py --skip-build --scenario smoke_station_open    # one scenario, no rebuild
+python3 scripts/verify_e2e.py --skip-build --scenario 'smoke_*'             # ids or globs
+python3 scripts/run_scenarios.py --list                                     # the registry
+```
+
+A scenario is one Python file in `tests/scenarios/<id>.py` that defines `SCENARIO = Scenario(...)` (map, dvars, tiers) and `run(ctx)`. Adding or editing a scenario never needs a `mod.ff` rebuild: it arranges state through the test-only agent, acts with real input, and probes/captures. `scripts/run_scenarios.py` groups scenarios that share a map and dvars onto one Proton boot, and reboots cleanly after a failed scenario. Each run writes an evidence bundle to `.smoke_logs/scenarios/<id>/<run>/`: `report.json` (steps, checks, bridge round trips, probes, frames, errors), `console.log`, `dvars.json` (last value of every `dvar set`), `steps/NN_<step>.log`, `frames/*.png`, and `contact_sheet.html`.
+
+The scenario context (`ctx`) offers:
+
+- `ctx.send("<verb> ...")` / `ctx.probe("<kind>")` for the F11 bridge.
+- `ctx.input.press/hold/hold_until(...)` and `ctx.input.click_menu_item(ctx.menu_rects, ctx.window, menu, item)` for real XTest input.
+- `ctx.wait_event(family, type, since=cursor, **fields)` to wait on fresh telemetry.
+- `ctx.capture(label, region=None)`, `ctx.wait_region_stable(...)`, and `ctx.wait_region_change(...)` for frames and pixel checks.
+- `ctx.step(name)` and `ctx.check(...)` / `ctx.require(...)` to record evidence.
+
+**Shared live harness (`scripts/waw_harness/`).** Every verifier now launches through these modules:
+
+- `session.py`: the Xvfb + `xfwm4` display, the sanitized Proton environment (Wayland and `__GLX_VENDOR_LIBRARY_NAME` stripped), the canonical `CoDWaW.exe` command line, startup-stall retry, `wineserver -k`/`-w` teardown, the "Set Optimal Settings?" responder, and `EngineSession`.
+  - `EngineSession` is windowed (`r_fullscreen 0`, `r_mode 1280x720`) on a 1600x900 Xvfb, so the decorated window is never clipped. Its client area sits at (3, 58).
+- `logtail.py`: incremental `console.log` reading, `BZ_EVENT`/`GAUNTLET_EVENT`/`BZT` parsing, map-load epochs (`Loading fastfile '<map>_load'` + `Server Initialization`), fresh-event cursors, and `dvar set` history.
+- `bridge.py`, `input.py`, `menu_rects.py`, `capture.py`, `evidence.py`, `scenarios.py`.
+- `lease.py`: an exclusive, reentrant `fcntl.flock` lease on each prefix (`<prefix>/.waw_harness.lease`) and on the shared linker workspace (`<tools_root>/.waw_harness_linker.lease`, held by `build_mod.py`). Two harness processes can never boot one prefix or link into one stage at the same time.
+- Scratch directories go under `~/Games/waw-zombies-dev/harness-tmp/`, because `/tmp` is quota-limited on plebdev-ultra.
+
+**F11 bridge and the test-only agent.** `mod/maps/_bzt_agent.gsc` ships only in the test profile, and `--profile release` drops every `_bzt_*` file. It starts from the test seam when `bzt_agent=1`, which the scenario runner sets. It polls every 0.05 s.
+
+- **Transport:** the runner writes `<AppData>/CoDWaW/main/bzt_binds.cfg` (`bind F11 "exec bzt_next.cfg"`) and launches with `+exec bzt_binds.cfg`. Each command is one `bzt_next.cfg` (`set bzt_cmd "..."`, `set bzt_seq <n>`, `set bzt_nonce "<nonce>"`) followed by one F11 press.
+- **Replies:** the agent answers `BZT|ACK|seq=<n>;nonce=<nonce>;ok=1|0;...` through `SetDvar("bzt_event", ...)`. A fresh nonce with a stale seq answers `BZT|DUP` and does nothing. Leftover dvars from a previous map are never replayed.
+- **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1` (`EnableInvulnerability`), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker).
+- **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
+- **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
+- **Frozen self-test:** `_bz_selftest.gsc` is frozen against `tests/fixtures/bz_selftest_freeze.json`, so new live coverage belongs in `tests/scenarios/`.
+- **Pitfalls (S1):** script menus swallow F11 (ESC first), and `wait N` inside a `.cfg` is a no-op (send one command per press).
+- **Test build side files:** `build_mod.py --profile test` writes `dist/test/menu_rects.json` (itemDef rects parsed from the staged `.menu` files) and `dist/test/bzt_binds.cfg`. A release build fails if any such file appears under `dist/release/`.
+- **Menu clicks:** these map a 640x480 rect with the verified 4:3 pillarbox `screen = client_origin + (160 + 1.5*x, 1.5*y)` at 1280x720 (S2). The fallback is hover plus Return (`activate_menu_item`).
+- **Frame timing:** frames record the real monotonic and wall time of each grab. The visual tour's `manifest.json` now also carries `captured_mono_s` / `captured_wall` next to the event's `game_t_ms`. The windowed frame pipeline trails input by roughly 0.4 s, so assert on pixels with `wait_region_change` rather than grabbing straight after an event.
+
 ### Common operator flags
 
 | Command | Purpose |
@@ -74,6 +123,8 @@ Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_
 | `python3 scripts/verify_e2e.py --visual-out-dir /tmp/bz_visuals --include-visual-tour` | Redirect visual tour PNG captures and manifest output (default: `.smoke_logs/bz_coop_and_visuals`). |
 | `python3 scripts/verify_e2e.py --continue-on-error` | Keep running remaining stages after a failure so every broken scenario surfaces in one pass (still exits `1`). |
 | `python3 scripts/verify_e2e.py --allow-missing-scripts` | Mark not-yet-merged stage scripts as `SKIPPED` instead of failing strict gate mode. |
+| `python3 scripts/verify_e2e.py --tier offline\|pr\|nightly` | Run one cumulative verification tier (see above). |
+| `python3 scripts/verify_e2e.py --skip-build --scenario <id-or-glob>` | Run only the selected live scenarios from `tests/scenarios/` (plus `build-deploy` unless `--skip-build`). |
 | `python3 scripts/verify_e2e.py --json-report .smoke_logs/e2e_report.json` | Emit a structured JSON summary with timestamps, durations, exit codes, and diagnostics. |
 
 > **Fail-fast default:** Without `--continue-on-error`, `verify_e2e.py` stops immediately on the first failed stage (such as broken offline tests or a failed linker build) and marks remaining stages `NOT_RUN`.
@@ -100,6 +151,7 @@ Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_
 | 13 | `bz-coop` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode coop` | Single-map Enhanced Mode Co-op self-test on Der Riese (build parity telemetry, native Pack-a-Punch console Double PaP, Hellhound scaling/floor checks; requires `xdotool` or `python-xlib`). | Issues #45, #53 |
 | 14 | `enhanced-gauntlet` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode enhanced-gauntlet` | Unified Zombie Gauntlet run (launched with `gauntlet_enabled=1` alone to verify ADR-0006 auto-coupling) through all four Cycle 1 handoffs into Cycle 2 Nacht, verifying Class, War Club + PaP War Club, Perks, Elemental Weapons + PaP tiers, Der Riese stations, and Team Wipe cleanup. | Issues #51, #100, #105 |
 | 15 | `bz-visual-tour` *(optional)* | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode visual-tour --capture-visuals <dir>` | Optional 4-map visual tour (40 PNGs: stations in both Verrückt wings and on the other Stock Maps, Elemental Weapons, native PaP II, War Club smash, Portal Grenade, and all 4 open Station menus; enabled via `--include-visual-tour` or `--only bz-visual-tour`; requires ImageMagick `import`). | Issues #52, #53, #60 |
+| 16 | `scenarios` *(tiers `pr`/`nightly` or `--scenario`)* | `python3 scripts/run_scenarios.py --skip-build [--tier T] [--scenario ...]` | Live harness scenarios from `tests/scenarios/`: F11-bridge Arrange via the test-only `_bzt_agent`, real XTest Act, Probe + frame capture, evidence bundles under `.smoke_logs/scenarios/`. Not part of the no-flag full gate. | Issue #140 (TH-T3) |
 
 ---
 
@@ -156,3 +208,12 @@ Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_
 ### 7. Incremental integration before all tickets merge
 - **Symptom:** Strict gate fails with `Required verification script not found: scripts/verify_<name>.py`.
 - **Fix:** During branch integration before Tickets #6/#7/#8 are all present, run with `--allow-missing-scripts` to verify all currently available stages; remove the flag for the final pre-ship quality gate.
+
+### 8. Scenario bridge times out (`No BZT|ACK for seq=...`)
+- **Symptom:** a scenario fails with `No BZT|ACK for seq=<n> ... after 3 F11 presses (menu open?)`.
+- **Fix:**
+  - A script menu has keyboard focus and swallows F11; send ESC (or close the menu) before the next bridge command.
+  - Confirm the run used the **test** build: `dist/waw_gauntlet` must point at `dist/test/waw_gauntlet`, and the agent never exists in release.
+  - Inspect `.smoke_logs/scenarios/<id>/<run>/console.log` for `execing bzt_next.cfg` lines and for `BZT|READY`.
+- **Symptom:** `Lease ... is held by pid=...`. Another harness process is using that prefix or the linker workspace. Wait for it to finish. `flock` leases are released automatically when the holder exits, so a leftover lock file is harmless.
+

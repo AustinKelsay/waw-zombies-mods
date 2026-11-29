@@ -35,6 +35,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 import smoke_verify  # noqa: E402
+from waw_harness import session as harness  # noqa: E402
 import verify_base_zombies_p1 as vb1  # noqa: E402
 
 REPO_ROOT = build_mod.REPO_ROOT
@@ -202,10 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proton", type=Path, default=smoke_verify.DEFAULT_PROTON)
     args = parser.parse_args(argv)
 
-    playtest_appdata = (
-        args.playtest_prefix
-        / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
-    )
+    playtest_appdata = harness.appdata_for(args.playtest_prefix)
     if not playtest_appdata.is_dir():
         print(
             f"ERROR: Playtest AppData folder missing: {playtest_appdata}",

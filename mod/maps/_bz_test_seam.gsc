@@ -98,8 +98,10 @@ bz_test_coop_selftest()
 	return GetDvarInt( "bz_test_coop_selftest" ) == 1;
 }
 
-// Starts whichever live self-tests are switched on (bz_init() calls this last).
+// Starts whichever live self-tests are switched on (bz_init() calls this last),
+// plus the harness Arrange/Probe agent when bzt_agent=1 (TH-T3, #140).
 bz_test_start_selftests()
 {
 	maps\_bz_selftest::bz_selftest_start_enabled();
+	maps\_bzt_agent::bzt_agent_start_enabled();
 }
