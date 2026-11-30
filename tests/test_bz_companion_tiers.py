@@ -304,10 +304,11 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
         self._fire(gsc, comp, 1000, 1100)
         self.assertTrue(gsc.magic_bullets)
-        self.assertTrue(all(float(b["end"][2]) == 60.0 for b in gsc.magic_bullets))
+        # The shot stays at the chest: live, a bullet passes the Nuke, and one at 60u flies over the zombie.
+        self.assertTrue(all(float(b["end"][2]) == 44.0 for b in gsc.magic_bullets))
         self.assertIn("impact", [h["src"] for h in self._events(gsc, "COMPANION_HIT")])
 
-    def test_splash_starts_at_the_point_fired_at_and_also_tries_higher(self) -> None:
+    def test_splash_starts_at_the_chest_and_also_tries_higher(self) -> None:
         gsc, _, comp = self._armed(3)
         self._bullets_hit(gsc, 130)
         near = _zombie("Near", 600.0, 100.0, health=100000)
@@ -321,7 +322,7 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc.trace_passed_fn = passed
         self._fire(gsc, comp, 1000, 1100)
         self.assertEqual(near.get_field("health"), 100000 - 500)
-        self.assertIn((60.0, [600.0, 100.0, 60.0]), traces)
+        self.assertIn((44.0, [600.0, 100.0, 60.0]), traces)
 
     def test_a_low_target_gets_no_higher_second_try(self) -> None:
         gsc, _, comp = self._armed(0)
