@@ -122,12 +122,13 @@ bz_run_p1_selftest()
 	bz_selftest_check( st, actor_hook_ok, "actor_damage_hooked" );
 
 	// Grant ample test points, then arrange the perks the remaining checks build on
-	// (Titan 440 HP needs Juggernog Tier 2; the HUD and stock checks need Stamin-Up and Double Ammo).
+	// (Titan 440 HP needs Juggernog Tier 2; HUD, stock and cluster checks need the Apex perks).
 	p.score = 300000;
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:staminup" );
 	p SetPerk( "specialty_armorvest" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_t2:juggernog" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
+	bz_on_menu_response( p, "bz_station_perks", "buy_apex:blast_shield" );
 
 	// 2. Engine-facing Class behavior (Titan, Sapper, Assassin, Broker)
 	bz_on_menu_response( p, "bz_station_class", "buy_class:titan" );

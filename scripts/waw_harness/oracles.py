@@ -380,8 +380,8 @@ def parse_vec(value: str) -> tuple[int, int, int]:
 GAIT_MIN_FRAMES = 3
 GAIT_MIN_SPACING_S = 0.2
 # Upper-quartile pose change between neighbouring frames that counts as an animating gait.
-# Measured on Der Riese (plebdev-ultra, 12 live bursts): bind-pose glide 0.05-0.07, running dog
-# 0.12-0.18.
+# Measured on the Der Riese lane (plebdev-ultra, final thresholds): bind-pose glide 0.04-0.05,
+# running dog 0.13-0.17.
 GAIT_MIN_POSE_CHANGE = 0.095
 GAIT_MIN_AREA = 300  # sampled cells; smaller blobs are noise, not a dog
 
@@ -553,8 +553,8 @@ class GaitCheck:
 
     @property
     def score(self) -> float:
-        """Upper-quartile change: a gait cycle aliases some neighbouring frames, and one noisy
-        pair must not pass a bind pose."""
+        """Upper-quartile change: a gait cycle aliases some neighbouring frames, and with four or
+        more pairs a single noisy one cannot pass a bind pose."""
         ordered = sorted(self.changes)
         return ordered[int(0.75 * (len(ordered) - 1) + 0.5)] if ordered else 0.0
 
