@@ -646,7 +646,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 	attacker.bz_war_club_cleaving = false;
 
-	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 6.0 ) );
+	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 

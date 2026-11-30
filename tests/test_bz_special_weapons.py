@@ -514,8 +514,8 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         p1.set_pos(10.0, 20.0, 64.0)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         self.assertEqual([fx["fx"] for fx in gsc.played_fx], ["fx:wood_chunk_destory"])
-        # 56u ahead of the player and 6u above their feet, not at eye height.
-        self.assertEqual(gsc.played_fx[0]["pos"], (66.0, 20.0, 70.0))
+        # 56u ahead of the player and 20u above their feet, not at eye height.
+        self.assertEqual(gsc.played_fx[0]["pos"], (66.0, 20.0, 84.0))
         self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.14)
         self.assertEqual(gsc.played_sounds_at_pos[0]["alias"], "couch_slam")
         # No large dirt burst may come back as a fallback.
