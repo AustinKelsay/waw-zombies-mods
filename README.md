@@ -3,7 +3,9 @@
 Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
 - **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal, Squad Companions) on any individual Stock Map.
-- **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)).
+- **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)). Doors, debris, and power stay as the squad left them when a later Cycle revisits a map ([Gauntlet ADR-0002](docs/contexts/zombie-gauntlet/docs/adr/0002-map-world-state-carryover-on-cycle-revisits.md)).
+
+Players: see the [playtest guide](docs/playtest-guide.md) for Classes, perks, weapon balance, and what is not verified live yet.
 
 See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
 
@@ -17,7 +19,7 @@ See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/)
   - `~/Games/waw-zombies-dev/game` (Mod Tools + `bin/linker_pc.exe`)
   - `~/Games/waw-zombies-dev/compatdata` (linker/converter Proton prefix)
   - `~/Games/waw-zombies-dev/playtest` (isolated CoD:WaW playtest Proton prefix with an initialized profile)
-- **Headless X11 tooling** for automated verification: `Xvfb`, `xfwm4`, and `xdotool` (or `python-xlib`) for the default 13-stage E2E gate (`bz-coop` / `enhanced-gauntlet`), plus ImageMagick's `import` when running the optional `--include-visual-tour` / `bz-visual-tour` screenshot stage (`python3` standard library otherwise; no extra pip packages required).
+- **Headless X11 tooling** for automated verification: `Xvfb`, `xfwm4`, and `xdotool` (or `python-xlib`) for the default 14-stage E2E gate (`bz-coop` / `enhanced-gauntlet`), plus ImageMagick's `import` when running the optional `--include-visual-tour` / `bz-visual-tour` screenshot stage (`python3` standard library otherwise; no extra pip packages required).
 
 Environment overrides supported by `scripts/open_tool.sh`, `scripts/build_mod.py`, and `scripts/smoke_verify.py`:
 `WAW_STEAM_ROOT`, `WAW_DEV_ROOT`, `WAW_PROTON`.
@@ -52,13 +54,13 @@ Per-map engine console logs are saved under `.smoke_logs/` (gitignored). The com
 
 ### 3. Full end-to-end verification gate
 
-Run the complete 13-stage default quality gate (offline contract tests, `mod.ff` + `waw_gauntlet.iwd` build/deploy, Classic & Gauntlet 4-map smoke, Solo Cycle 1/2+, Co-op transition, team wipe, HUD/menu checks, Perk Carryover, Base Zombies Phase 1 & Phase 2, Base Zombies Co-op self-test, and unified Zombie Gauntlet carryover):
+Run the complete 14-stage default quality gate (offline contract tests, `mod.ff` + `waw_gauntlet.iwd` build/deploy, Classic & Gauntlet 4-map smoke, Solo Cycle 1/2+, Co-op transition, team wipe, HUD/menu checks, Perk Carryover, Base Zombies API self-tests, Base Zombies Co-op self-test, and unified Zombie Gauntlet carryover):
 
 ```sh
 python3 scripts/verify_e2e.py
 ```
 
-Add `--include-visual-tour` (requires ImageMagick `import`) to also run the optional 14th stage capturing the 4-map visual tour:
+Add `--include-visual-tour` (requires ImageMagick `import`) to also run the optional 15th stage capturing the 4-map visual tour:
 
 ```sh
 python3 scripts/verify_e2e.py --include-visual-tour
@@ -91,7 +93,7 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 
 ## Mod Layout & Architecture
 
-- `mod/mod.csv`: Unified fastfile manifest (script-only; adds zero custom FX, weapons, or models to stay well under WaW's 400-FX limit).
+- `mod/mod.csv`: Base fastfile manifest (scripts, menus, HUD materials, animations). `scripts/build_mod.py` adds the custom weapons and models at build time. Zero custom FX, to stay under WaW's 400-FX limit.
 - `mod/maps/_gauntlet_log.gsc`: Structured engine telemetry logger emitting `GAUNTLET_EVENT|<TYPE>|<k1=v1;k2=v2;...>` lines into `console.log` (`+set logfile 2`).
 - `mod/maps/_gauntlet_bootstrap.gsc`: Unified mode gate (`gauntlet_enabled`, defaulting to `0`) and pre/post `_zombiemode::main` hook seam.
 - **Stock-safe 4-map hooking**: Each of the four stock Nazi Zombies maps ships its own era-specific `maps/_zombiemode.gsc` (Nacht der Untoten lacks perks/dogs/DLC3 scripts; Verrückt lacks DLC2/DLC3 scripts; Shi No Numa and Der Riese have distinct weapon/blocker scripts and local `waw_solo_fov()` patches). At build time, `scripts/build_mod.py` extracts each map's installed stock entry script (`maps/nazi_zombie_<map>.gsc`) from its `.ff` fastfile and injects minimal pre/post hooks around `maps\_zombiemode::main(...)`, leaving each map's stock/patched `_zombiemode.gsc` 100% intact in Classic Mode.
@@ -105,7 +107,10 @@ Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from ther
 | Class (any) | 7,000 |
 | Apex Perk (any) | 10,000 |
 | Perk Tier 2 | 2x that perk's Standard price |
-| Pack-a-Punch upgrades, Elemental Weapons, Special Gear (each) | 5,000 |
+| Pack-a-Punch, Double Pack-a-Punch, PaP Knife, PaP Bowie Knife, PaP Cluster Grenade (each) | 5,000 |
+| Acid Sprayer, Cryo Cannon, Multi-Crossbow, Blade Boomerang (each) | 5,000 |
+| War Club, PaP War Club, Portal Grenade (each) | 5,000 |
+| Bowie Knife (Arsenal) | 3,000 |
 
 Companions (Enhanced Mode only; off in Classic Mode and Zombie Gauntlet) cost 2,000 to hire with an SMG. Each weapon tier is bought per Companion, in order, and lasts while that Companion is in the squad:
 
@@ -128,6 +133,16 @@ Zombies go for a Companion in sight within 512u when it is nearer than every pla
 | Mule Kick | 4,000 | 8,000 |
 | Armor Piercing | 3,000 | 6,000 |
 | Lucky | 2,500 | 5,000 |
+
+## Enhanced Mode gameplay
+
+Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
+
+- **Classes:** Field Medic, Titan, Daredevil, Broker. Assassin merged into Daredevil and Sapper is retired ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md)).
+- **Daredevil:** tuned for a 4x jump. Press crouch or melee in mid-air to ground pound; prone does nothing.
+- **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
+- **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
+- **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.
 
 ## Authoring Tools Helper
 
