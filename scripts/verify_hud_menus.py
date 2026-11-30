@@ -158,6 +158,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('setdvar gauntlet_next_map ""', "Solo next map handoff reset"),
             ('setdvar gauntlet_next_display ""', "Solo next display handoff reset"),
             ('setdvar gauntlet_lobby_status ""', "Solo lobby status reset"),
+            ('setdvar gauntlet_world_state ""', "Map World State ledger reset"),
             ("map nazi_zombie_prototype", "Solo launch Nacht der Untoten"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode disable macro"),
             ("set gauntlet_enabled 0", "Classic Mode explicit disable"),
