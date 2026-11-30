@@ -755,6 +755,10 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 receiver.set_field("allow_melee", bool(args[0]) if args else True)
             return UNDEFINED
+        if method in ("hideviewmodel", "showviewmodel"):
+            if isinstance(receiver, FakeEntity):
+                receiver.set_field("viewmodel_hidden", method == "hideviewmodel")
+            return UNDEFINED
         if method == "getplayerangles":
             if isinstance(receiver, FakeEntity):
                 return receiver.get_field("angles")
