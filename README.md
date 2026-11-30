@@ -2,7 +2,7 @@
 
 Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
-- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal) on any individual Stock Map.
+- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal, Squad Companions) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)). Doors, debris, and power stay as the squad left them when a later Cycle revisits a map ([Gauntlet ADR-0002](docs/contexts/zombie-gauntlet/docs/adr/0002-map-world-state-carryover-on-cycle-revisits.md)).
 
 Players: see the [playtest guide](docs/playtest-guide.md) for Classes, perks, weapon balance, and what is not verified live yet.
@@ -83,7 +83,7 @@ Close World at War before rebuilding an active mod so the game reloads `mod.ff`.
 steam -applaunch 10090 +set fs_game mods/waw_gauntlet +map nazi_zombie_prototype
 
 # Enhanced Mode on any single Stock Map
-steam -applaunch 10090 +set fs_game mods/waw_gauntlet +set bz_enabled 1 +set bz_perks_enabled 1 +set bz_classes_enabled 1 +set bz_pap_enabled 1 +set bz_elements_enabled 1 +map nazi_zombie_factory
+steam -applaunch 10090 +set fs_game mods/waw_gauntlet +set bz_enabled 1 +set bz_perks_enabled 1 +set bz_classes_enabled 1 +set bz_pap_enabled 1 +set bz_elements_enabled 1 +set bz_companions_enabled 1 +map nazi_zombie_factory
 
 # Zombie Gauntlet (automatically enables Enhanced Mode + shuffled continuous progression)
 steam -applaunch 10090 +set fs_game mods/waw_gauntlet +set gauntlet_enabled 1 +map nazi_zombie_prototype
@@ -111,6 +111,17 @@ Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from ther
 | Acid Sprayer, Cryo Cannon, Multi-Crossbow, Blade Boomerang (each) | 5,000 |
 | War Club, PaP War Club, Portal Grenade (each) | 5,000 |
 | Bowie Knife (Arsenal) | 3,000 |
+
+Companions (Enhanced Mode only; off in Classic Mode and Zombie Gauntlet) cost 2,000 to hire with an SMG. Each weapon tier is bought per Companion, in order, and lasts while that Companion is in the squad:
+
+| Companion weapon tier | Price | Nacht, Verrückt | Shi No Numa, Der Riese |
+|---|---|---|---|
+| SMG | with hire | Thompson | Thompson |
+| Rifle | 3,000 | M1 Garand | M1 Garand |
+| LMG | 5,000 | MG42 | MG42 |
+| Wonder | 10,000 | Ray Gun in hand, fires the MG42 plus impact damage | Ray Gun in hand, fires the MG42 plus impact damage |
+
+Zombies go for a Companion in sight within 512u when it is nearer than every player; a Titan counts at half distance, so it still draws zombies first but does not shield a Companion they stand next to. A zombie that gets no closer for 1s (a Companion on a balcony) returns to the players and ignores Companions for 4s, then 8s, then 16s until it reaches one. Hellhounds bite a Companion they pass. A Companion has 400 health and loses 45 per hit from a zombie or Hellhound within 64u. Hits land on a 0.25s tick: the first after 0.5s in reach, then every 1.25s per attacker, and at most one per 0.5s on the same Companion, so a lone zombie downs it in about 10.5s and a mob in about 4.5s. At zero it is down for the round and returns at the next round start with its weapon tier and full health. When a player joins a full squad, the newest Companion leaves without a refund. A joining player holds a squad slot from the moment they connect, so a hire that would not fit is refused, not charged.
 
 | Perk | Standard | Tier 2 |
 |---|---|---|

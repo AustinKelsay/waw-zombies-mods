@@ -22,9 +22,10 @@
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
-// BZT|TRACE|kind=drops with the drop counts).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
-// Read-only sampler (TH-T4, #141): trace weapon|origin ticks (1-80) ACKs at once,
+// BZT|TRACE|kind=drops with the drop counts),
+// zombie_health n (#115: health and maxhealth of every live zombie).
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
+// Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
 // so a scenario can drive real input while the agent records per-frame state.
@@ -233,6 +234,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "roll_drops" )
 	{
 		return bzt_agent_roll_drops( p, seq, toks );
+	}
+	if ( verb == "zombie_health" )
+	{
+		return bzt_agent_zombie_health( toks );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
@@ -548,6 +553,32 @@ bzt_agent_apply_freeze()
 	}
 }
 
+// Every live zombie and Hellhound, so a health drop measures damage without killing the target.
+bzt_agent_zombie_health( toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_zombie_health_n", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 1 )
+	{
+		return bzt_agent_result( false, "health_below_1", "" );
+	}
+	ai = GetAiSpeciesArray( "axis", "all" );
+	count = 0;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+		{
+			ai[i].maxhealth = n;
+			ai[i].health = n;
+			count++;
+		}
+	}
+	return bzt_agent_result( true, "", "zombies=" + count );
+}
+
 // Applies from the next round start (stock reads round_number when a round begins).
 bzt_agent_set_round( toks )
 {
@@ -657,6 +688,11 @@ bzt_agent_probe( seq, toks, p )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_ai() );
 		return bzt_agent_result( true, "", "kind=ai" );
+	}
+	if ( kind == "companions" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_companions() );
+		return bzt_agent_result( true, "", "kind=companions" );
 	}
 	if ( kind == "players" )
 	{
@@ -947,6 +983,11 @@ bzt_agent_trace( seq, toks, p )
 		level thread bzt_agent_trace_origin( p, seq, ticks );
 		return bzt_agent_result( true, "", "trace=origin;ticks=" + ticks );
 	}
+	if ( trace_kind == "spine" )
+	{
+		level thread bzt_agent_trace_spine( seq );
+		return bzt_agent_result( true, "", "trace=spine;ticks=" + ticks );
+	}
 	return bzt_agent_result( false, "unknown_trace", "kind=" + trace_kind );
 }
 
@@ -993,6 +1034,26 @@ bzt_agent_trace_weapon( p, seq, ticks )
 	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=weapon;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
 		";swaps=" + ( run_count - 1 ) + ";swing_ticks=" + swing_ticks + ";runs=" + bzt_agent_dash( runs ) );
+}
+
+// Where j_spine4 sits on each Companion (#117, what the ADR-0007 rig model must be authored against):
+// s<i>=<model>/<entity yaw>/<tag offset from the entity>/<tag pitch,yaw,roll>. Runs on its own thread
+// because a body without the tag is a script error, which must not end the agent's poll loop.
+bzt_agent_trace_spine( seq )
+{
+	// The reader looks for TRACE after the ACK, which goes out when this thread first waits.
+	wait( 0.05 );
+	out = "seq=" + seq + ";kind=spine";
+	if ( IsDefined( level.bz_companions ) )
+	{
+		for ( i = 0; i < level.bz_companions.size && i < 4; i++ )
+		{
+			c = level.bz_companions[i];
+			out = out + ";s" + i + "=" + c.model + "/" + Int( c.angles[1] ) + "/" +
+				bzt_agent_vec( c GetTagOrigin( "j_spine4" ) - c.origin ) + "/" + bzt_agent_vec( c GetTagAngles( "j_spine4" ) );
+		}
+	}
+	bzt_agent_emit( "TRACE", out );
 }
 
 // Vertical profile: z0 (first tick), zmax/zmax_tick, zmin, airborne ticks, first/last airborne tick.
@@ -1080,6 +1141,23 @@ bzt_agent_probe_ai()
 			out = out + ";z" + listed + "=" + bzt_agent_vec( z.origin ) + "/" + z.health;
 			listed++;
 		}
+	}
+	return out;
+}
+
+// count=<n>;c<i>=<id>/<origin>/<yaw>/<model>/<down>/<health>, in hire order.
+bzt_agent_probe_companions()
+{
+	if ( !IsDefined( level.bz_companions ) )
+	{
+		return "count=0";
+	}
+	out = "count=" + level.bz_companions.size;
+	for ( i = 0; i < level.bz_companions.size && i < 4; i++ )
+	{
+		c = level.bz_companions[i];
+		out = out + ";c" + i + "=" + c.bz_companion_id + "/" + bzt_agent_vec( c.origin ) + "/" + Int( c.angles[1] ) + "/" +
+			c.model + "/" + bzt_agent_bool( c.bz_down ) + "/" + bzt_agent_int_field( c.bz_health );
 	}
 	return out;
 }

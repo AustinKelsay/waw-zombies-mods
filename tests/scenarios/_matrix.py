@@ -82,9 +82,11 @@ def gauntlet_dvars(short: str) -> tuple[tuple[str, str], ...]:
 
 
 def mode_dvars(mode: str, short: str) -> tuple[tuple[str, str], ...]:
-    if mode == "gauntlet":
-        return gauntlet_dvars(short)
-    return {"classic": common.CLASSIC_DVARS, "enhanced": common.ENHANCED_DVARS}[mode]
+    """Classic and Gauntlet boot with the Companions gate an Enhanced session left on (#117)."""
+    if mode == "enhanced":
+        return common.ENHANCED_DVARS
+    base = gauntlet_dvars(short) if mode == "gauntlet" else common.CLASSIC_DVARS
+    return base + (("bz_companions_enabled", "1"),)
 
 
 def scenario(mode: str, short: str) -> Scenario:
@@ -151,6 +153,14 @@ def require_parity(ctx) -> None:
     ctx.wait_build_parity()
     ack = ctx.tail.first_since(ctx.tail.map_cursor(), "BZ_EVENT", "BUILD_PARITY_ACK")
     ctx.require("build_parity_match", ack.fields.get("match") == "1", ack.raw)
+
+
+def require_companions_gate(ctx, plan: MapPlan, want: str) -> None:
+    """Every ``BZ_INIT`` of this boot says whether Companions can be hired (#117)."""
+    ctx.tail.poll()
+    inits = ctx.tail.events_since(0, "BZ_EVENT", "BZ_INIT", map=plan.map_name)
+    got = [e.fields.get("companions") for e in inits]
+    ctx.require("companions_gate", bool(got) and set(got) == {want}, f"expected {want}, got {got}")
 
 
 def require_station_spawns(ctx, plan: MapPlan) -> None:
@@ -230,6 +240,7 @@ def run_classic(ctx, plan: MapPlan) -> None:
 def run_enhanced(ctx, plan: MapPlan) -> None:
     with ctx.step("arrange_parity_and_world"):
         require_parity(ctx)
+        require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=FUNDS)
         require_station_spawns(ctx, plan)
         stock_world(ctx, plan)
@@ -249,6 +260,7 @@ def run_gauntlet(ctx, plan: MapPlan) -> None:
         want = str(CYCLE_ORDER.index(plan.map_name.removeprefix("nazi_zombie_")) + 1)
         ctx.require("stage_number", (stage.fields.get("cycle"), stage.fields.get("stage")) == ("1", want), stage.raw)
         require_parity(ctx)
+        require_companions_gate(ctx, plan, "0")
         common.arrange_solo(ctx, points=FUNDS)
         require_station_spawns(ctx, plan)
         stock_world(ctx, plan)
