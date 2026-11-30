@@ -11,6 +11,8 @@ so each oracle runs offline in milliseconds (``tests/test_waw_oracles.py``):
 - ``weapon_swap_metrics``: swap count and recovery time from the agent's run-length
   ``trace weapon`` timeline (#122).
 - ``jump_clearance``: apex height from ``trace origin`` above a zombie's head (#120/#121).
+- ``jump_trace_complete`` / ``diagnose_jump``: was the whole flight sampled, and which #121
+  hypothesis the ``DAREDEVIL_JUMP`` telemetry of that jump supports.
 - ``parse_icon_list`` / ``parse_door_list`` / ``parse_ai``: probe field parsers.
 - ``hellhound_gait_check``: a moving Hellhound's limbs must change pose relative to its torso;
   a bind-pose dog sliding or growing on screen fails (#123, TH-T6).
@@ -270,6 +272,39 @@ def jump_clearance(trace: dict, zombie_z: float, head_height: float = ZOMBIE_HEA
         "clears_head": apex_above_zombie > head_height,
         "air_ticks": int(trace.get("air_ticks", "0")),
     }
+
+
+def jump_trace_complete(trace: dict) -> bool:
+    """The sampler saw the ground before and after the flight, so ``zmax`` is the real apex."""
+    first, last = int(trace.get("air_first", "-1")), int(trace.get("air_last", "-1"))
+    return int(trace.get("air_ticks", "0")) > 0 and first > 0 and last < int(trace["ticks"]) - 1
+
+
+def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list[str]:
+    """#121 findings for one ``DAREDEVIL_JUMP`` event (empty: boost, apex, and trace all agree).
+
+    ``vz1`` is the speed the script read one 0.05 s tick after its ``SetVelocity``: an untouched
+    boost reads ``boost - gravity * 0.05``.
+    """
+    value = {k: int(fields.get(k, "0")) for k in ("apex", "target", "rise0", "boost", "vz1", "fixes", "air_tick", "gravity")}
+    gravity = value["gravity"] or 800
+    out = []
+    if gravity != 800:
+        out.append("gravity_not_800")
+    if value["air_tick"] > 2 or value["rise0"] > 24:
+        out.append("late_application")
+    lost_at_once = value["vz1"] < value["boost"] - gravity * TICK_MS / 1000 - 30
+    if lost_at_once:
+        out.append("setvelocity_lost_at_once")
+    elif value["fixes"] > 0:
+        out.append("boost_lost_later")
+    if value["apex"] < value["target"] - tolerance:
+        out.append("apex_below_target")
+        if not lost_at_once and value["fixes"] == 0:
+            out.append("clean_boost_but_low")
+    if abs(trace_apex - value["apex"]) > tolerance:
+        out.append("trace_disagrees_with_script")
+    return out
 
 
 # --------------------------------------------------------------------------------------

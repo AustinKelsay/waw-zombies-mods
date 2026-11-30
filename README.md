@@ -2,10 +2,10 @@
 
 Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
-- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 6 Classes, Pack-a-Punch Expansion, Elemental & Special Arsenal) on any individual Stock Map.
+- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)).
 
-See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, traps, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
+See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
 
 ## Prerequisites (`plebdev-ultra`)
 
@@ -95,6 +95,27 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 - `mod/maps/_gauntlet_log.gsc`: Structured engine telemetry logger emitting `GAUNTLET_EVENT|<TYPE>|<k1=v1;k2=v2;...>` lines into `console.log` (`+set logfile 2`).
 - `mod/maps/_gauntlet_bootstrap.gsc`: Unified mode gate (`gauntlet_enabled`, defaulting to `0`) and pre/post `_zombiemode::main` hook seam.
 - **Stock-safe 4-map hooking**: Each of the four stock Nazi Zombies maps ships its own era-specific `maps/_zombiemode.gsc` (Nacht der Untoten lacks perks/dogs/DLC3 scripts; Verrückt lacks DLC2/DLC3 scripts; Shi No Numa and Der Riese have distinct weapon/blocker scripts and local `waw_solo_fov()` patches). At build time, `scripts/build_mod.py` extracts each map's installed stock entry script (`maps/nazi_zombie_<map>.gsc`) from its `.ff` fastfile and injects minimal pre/post hooks around `maps\_zombiemode::main(...)`, leaving each map's stock/patched `_zombiemode.gsc` 100% intact in Classic Mode.
+
+## Enhanced Mode economy
+
+Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from there; the Class and Apex menu headers are static text, so update both when retuning.
+
+| Item | Price |
+|---|---|
+| Class (any) | 7,000 |
+| Apex Perk (any) | 10,000 |
+| Perk Tier 2 | 2x that perk's Standard price |
+| Pack-a-Punch upgrades, Elemental Weapons, Special Gear (each) | 5,000 |
+
+| Perk | Standard | Tier 2 |
+|---|---|---|
+| Juggernog | 2,500 | 5,000 |
+| Speed Cola | 3,000 | 6,000 |
+| Double Tap | 2,000 | 4,000 |
+| Quick Revive | 1,500 | 3,000 |
+| Stamin-Up | 2,000 | 4,000 |
+| Mule Kick | 4,000 | 8,000 |
+| Armor Piercing | 3,000 | 6,000 |
 
 ## Authoring Tools Helper
 

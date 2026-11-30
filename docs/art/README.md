@@ -8,6 +8,8 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
+> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and `19` HUD icons (`4` Class Shields).
+
 ## Core Visual Pillar & Governing Rules
 
 - **Era & Style:** **1945 Group 935 Field-Retrofitted Dieselpunk (Engine-Honest WaW 1.7)** — Panzergrau (`#363c42`), Parkerized Steel (`#2a2e33`), Olivgruen (`#424b3a`), Rotbraun (`#5c3528`), chipped Wintertarnung whitewash (`#9da4a8`, `≤25%` coverage), oiled walnut (`#583520`), charred ash (`#563824`), stitched leather (`#4a2e1e`), and weathered brass strictly `≤10%` (`≤15%` Pack-a-Punch exception).

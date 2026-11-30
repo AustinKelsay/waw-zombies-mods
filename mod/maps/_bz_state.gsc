@@ -7,7 +7,7 @@
 //     bz_try_buy_apex, bz_try_buy_class, bz_try_buy_pap_upgrade)
 //   - Double Pack-a-Punch per-weapon flag tracking
 //   - Down/bleedout reset boundary vs permanent-per-match preservation
-//   - Round-start recharge for Second Chance and Sapper 10-grenade refill
+//   - Round-start recharge for Second Chance and Portal Grenade
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon).
 
@@ -33,8 +33,6 @@ bz_state_init_player( player )
 	player.bz_pap_bowie = false;
 	player.bz_pap_cluster = false;
 	player.bz_second_chance_ready = false;
-	player.bz_sapper_grenade_refill_ready = false;
-	player.bz_grenades_to_refill = 0;
 
 	// Phase 2 Elemental Arsenal & Special Weapons per-player state
 	player.bz_melee_slot = "knife";
@@ -162,11 +160,13 @@ bz_state_get_class( player )
 		return "";
 	}
 
-	if ( !IsDefined( player.bz_class ) )
+	if ( !IsDefined( player.bz_class ) || player.bz_class == "" )
 	{
 		return "";
 	}
 
+	// Write the migrated ID back so raw player.bz_class readers agree.
+	player.bz_class = maps\_bz_rules::bz_migrate_class_id( player.bz_class );
 	return player.bz_class;
 }
 
@@ -277,7 +277,7 @@ bz_state_get_max_health( player )
 
 bz_state_get_max_grenades( player )
 {
-	return maps\_bz_rules::bz_calc_max_grenades( bz_state_get_class( player ) );
+	return maps\_bz_rules::bz_get_max_grenades();
 }
 
 bz_state_get_melee_slot( player )
@@ -526,11 +526,6 @@ bz_try_buy_class( player, class_id )
 
 	player.score = score - cost;
 	player.bz_class = id;
-	if ( id != "sapper" )
-	{
-		player.bz_sapper_grenade_refill_ready = false;
-		player.bz_grenades_to_refill = 0;
-	}
 
 	res = bz_make_purchase_result( "ok", id, cost, player.score );
 	res.previous_class = prev_class;
@@ -898,8 +893,6 @@ bz_state_on_round_start( player )
 {
 	summary = SpawnStruct();
 	summary.second_chance_recharged = false;
-	summary.sapper_grenade_refill = false;
-	summary.target_grenades = 4;
 	summary.portal_recharged = false;
 	summary.portal_charges = 0;
 
@@ -918,22 +911,6 @@ bz_state_on_round_start( player )
 		player.bz_second_chance_ready = false;
 	}
 
-	active_class = bz_state_get_class( player );
-	max_nades = maps\_bz_rules::bz_calc_max_grenades( active_class );
-	summary.target_grenades = max_nades;
-
-	if ( active_class == "sapper" )
-	{
-		player.bz_sapper_grenade_refill_ready = true;
-		player.bz_grenades_to_refill = max_nades;
-		summary.sapper_grenade_refill = true;
-	}
-	else
-	{
-		player.bz_sapper_grenade_refill_ready = false;
-		player.bz_grenades_to_refill = 0;
-	}
-
 	if ( bz_state_owns_portal_grenade( player ) )
 	{
 		max_portals = maps\_bz_rules::bz_get_portal_max_charges();
@@ -947,31 +924,6 @@ bz_state_on_round_start( player )
 	}
 
 	return summary;
-}
-
-bz_state_consume_sapper_grenade_refill( player )
-{
-	if ( !bz_state_ensure_init( player ) )
-	{
-		return 0;
-	}
-
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		player.bz_sapper_grenade_refill_ready = false;
-		player.bz_grenades_to_refill = 0;
-		return 0;
-	}
-
-	if ( !IsDefined( player.bz_sapper_grenade_refill_ready ) || !player.bz_sapper_grenade_refill_ready )
-	{
-		return 0;
-	}
-
-	count = player.bz_grenades_to_refill;
-	player.bz_sapper_grenade_refill_ready = false;
-	player.bz_grenades_to_refill = 0;
-	return count;
 }
 
 // Grouped local function pointers used by _bz_stations.gsc to stay within WaW 1.7 precache budgets.

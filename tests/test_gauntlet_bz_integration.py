@@ -211,9 +211,9 @@ class TestGauntletBzIntegration(unittest.TestCase):
         gsc1.call(BZ_HOOKS_MOD, "bz_on_player_connect", alive_p)
         gsc1.call(BZ_HOOKS_MOD, "bz_on_player_connect", dead_p)
 
-        # Both buy Sapper + PaP Cluster + Portal Grenade + Stamin-Up + Blast Shield
+        # Both pick Daredevil + PaP Cluster + Portal Grenade + Stamin-Up + Blast Shield
         for p in (alive_p, dead_p):
-            p.set_field("bz_class", "sapper")
+            p.set_field("bz_class", "daredevil")
             p.set_field("bz_pap_cluster", True)
             p.set_field("bz_owns_portal_grenade", True)
             r1 = gsc1.call(BZ_STATE_MOD, "bz_try_buy_perk", p, "staminup")
@@ -239,16 +239,14 @@ class TestGauntletBzIntegration(unittest.TestCase):
         gsc2.call(BRIDGE_MOD, "restore_player_bz_state", dead_p2, "nazi_zombie_sumpf")
 
         # Host kept everything including Stamin-Up & Blast Shield
-        self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_class", alive_p2), "sapper")
+        self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_class", alive_p2), "daredevil")
         self.assertTrue(gsc2.call(BZ_STATE_MOD, "bz_state_has_perk", alive_p2, "staminup"))
         self.assertTrue(gsc2.call(BZ_STATE_MOD, "bz_state_has_apex", alive_p2, "blast_shield"))
-        self.assertEqual(alive_p2.get_field("bz_max_grenades"), 10)
 
-        # Friend kept Sapper + PaP Cluster + Portal Grenade, lost Stamin-Up & Blast Shield
-        self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_class", dead_p2), "sapper")
+        # Friend kept Daredevil + PaP Cluster + Portal Grenade, lost Stamin-Up & Blast Shield
+        self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_class", dead_p2), "daredevil")
         self.assertTrue(dead_p2.get_field("bz_pap_cluster"))
         self.assertTrue(dead_p2.get_field("bz_owns_portal_grenade"))
-        self.assertEqual(dead_p2.get_field("bz_max_grenades"), 10)
         self.assertFalse(gsc2.call(BZ_STATE_MOD, "bz_state_has_perk", dead_p2, "staminup"))
         self.assertFalse(gsc2.call(BZ_STATE_MOD, "bz_state_has_apex", dead_p2, "blast_shield"))
 

@@ -4,7 +4,7 @@
 //     and PaP War Club frontal AOE knockback smash with BulletTrace wall safety.
 //   - Multi-Crossbow (bz_multi_crossbow): 3-bolt sticky explosive spread.
 //   - Blade Boomerang (bz_blade_boomerang): spinning stock blade primary slot.
-//   - Portal Grenade: Coop-safe tactical chord (USE+MELEE) squad warp.
+//   - Portal Grenade: Coop-safe ActionSlot 2 weapon (ADR-0006) squad warp.
 //   - Top-right ASCII HUD badge on lane y = bz_get_hud_lane_y(68) with zero leaks.
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -1798,7 +1798,7 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 }
 
 // ---------------------------------------------------------------------------
-// 4. Portal Grenade (Coop-Safe Tactical Chord USE+MELEE, Squad Spawn Warp)
+// 4. Portal Grenade (Coop-Safe ActionSlot 2 Weapon, Squad Spawn Warp)
 // ---------------------------------------------------------------------------
 
 bz_special_resolve_portal_fx_name()

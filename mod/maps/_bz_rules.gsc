@@ -3,9 +3,9 @@
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
 //   - 7 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap)
-//   - 7 Perk Tier 2 upgrades (5,000 pts each, requires matching Standard Perk)
-//   - 4 Apex Perks (8,000 pts each under the current cap)
-//   - 6 Classes (5,000 pts each under the current cap, permanent until swapped, never lost on down)
+//   - 7 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
+//   - 4 Apex Perks (10,000 pts each)
+//   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap, pap_knife, pap_bowie, pap_cluster)
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon;
@@ -83,10 +83,8 @@ bz_get_class_ids()
 	ids = [];
 	ids[0] = "medic";
 	ids[1] = "titan";
-	ids[2] = "sapper";
-	ids[3] = "daredevil";
-	ids[4] = "assassin";
-	ids[5] = "broker";
+	ids[2] = "daredevil";
+	ids[3] = "broker";
 	return ids;
 }
 
@@ -141,6 +139,23 @@ bz_is_valid_apex_perk( apex_id )
 bz_is_valid_class( class_id )
 {
 	return bz_array_contains_id( bz_get_class_ids(), class_id );
+}
+
+// Carried-over Class IDs from older builds (ADR-0008): Assassin merged into Daredevil;
+// any other retired or unknown Class loads as no Class.
+bz_migrate_class_id( class_id )
+{
+	id = bz_normalize_id( class_id );
+	if ( id == "assassin" )
+	{
+		return "daredevil";
+	}
+	if ( !bz_is_valid_class( id ) )
+	{
+		return "";
+	}
+
+	return id;
 }
 
 bz_is_valid_pap_upgrade( upgrade_id )
@@ -204,7 +219,7 @@ bz_get_perk_t2_price( perk_id )
 		return undefined;
 	}
 
-	return 5000;
+	return 2 * bz_get_standard_perk_price( perk_id );
 }
 
 bz_get_perk_t2_prereq( perk_id )
@@ -224,8 +239,7 @@ bz_get_apex_perk_price( apex_id )
 		return undefined;
 	}
 
-	// Apex Perks use the tuned 8,000-point cap.
-	return 8000;
+	return 10000;
 }
 
 bz_get_class_price( class_id )
@@ -235,8 +249,7 @@ bz_get_class_price( class_id )
 		return undefined;
 	}
 
-	// Classes use the tuned 5,000-point cap.
-	return 5000;
+	return 7000;
 }
 
 bz_get_pap_upgrade_price( upgrade_id )
@@ -697,17 +710,9 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Titan";
 		}
-		if ( id == "sapper" )
-		{
-			return "Sapper";
-		}
 		if ( id == "daredevil" )
 		{
 			return "Daredevil";
-		}
-		if ( id == "assassin" )
-		{
-			return "Assassin";
 		}
 		if ( id == "broker" )
 		{
@@ -858,6 +863,56 @@ bz_get_item_info( category, item_id )
 // Pure Gameplay Constants
 // ---------------------------------------------------------------------------
 
+// Daredevil jump height as a multiple of the stock jump. THE tuning knob (#121): 5x is 5.0 here.
+bz_get_daredevil_jump_mult()
+{
+	return 4.0;
+}
+
+// Stock WaW jump apex in units (stock dvar default; never read or written per map).
+bz_get_stock_jump_rise()
+{
+	return 39.0;
+}
+
+bz_get_daredevil_jump_rise()
+{
+	return bz_get_stock_jump_rise() * bz_get_daredevil_jump_mult();
+}
+
+// Hard ceiling on the launch speed (4x needs 500 u/s, 5x needs 559 u/s).
+bz_get_daredevil_launch_vz_cap()
+{
+	return 650.0;
+}
+
+// How far a drop must beat a flat boosted jump before it slams without any input.
+bz_get_daredevil_flat_jump_margin()
+{
+	return 28.0;
+}
+
+bz_get_daredevil_pound_min_height()
+{
+	return 100.0;
+}
+
+// Height from the take-off floor before a pound fires, so curbs and stairs never slam.
+bz_get_daredevil_pound_clearance()
+{
+	return 24.0;
+}
+
+bz_get_daredevil_pound_dive_speed()
+{
+	return 700.0;
+}
+
+bz_get_daredevil_pound_cooldown_ms()
+{
+	return 1200;
+}
+
 bz_get_daredevil_burst_duration()
 {
 	return 2.5;
@@ -890,12 +945,7 @@ bz_get_titan_stationary_threshold()
 
 bz_get_medic_ammo_regen_interval()
 {
-	return 15.0;
-}
-
-bz_get_sapper_wall_trap_cooldown()
-{
-	return 10.0;
+	return 23.0;
 }
 
 bz_get_flopper_min_height()
@@ -1019,7 +1069,7 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 		mult = mult * 2.0;
 	}
 
-	if ( norm_class == "assassin" && bz_is_true( is_headshot ) )
+	if ( norm_class == "daredevil" && bz_is_true( is_headshot ) )
 	{
 		mult = mult * 5.0;
 	}
@@ -1129,34 +1179,9 @@ bz_calc_box_cost( base_cost, class_id )
 	return cost;
 }
 
-bz_calc_max_grenades( class_id )
+bz_get_max_grenades()
 {
-	if ( bz_normalize_id( class_id ) == "sapper" )
-	{
-		return 10;
-	}
-
 	return 4;
-}
-
-bz_calc_grenade_radius( base_radius, class_id )
-{
-	radius = 256;
-	if ( IsDefined( base_radius ) )
-	{
-		radius = Int( base_radius );
-		if ( radius < 0 )
-		{
-			radius = 0;
-		}
-	}
-
-	if ( bz_normalize_id( class_id ) == "sapper" )
-	{
-		return Int( radius * 1.5 );
-	}
-
-	return radius;
 }
 
 // Local stock WaW 1.7 zombie health fallback so _bz_rules.gsc stays self-contained.
@@ -1215,6 +1240,93 @@ bz_calc_cluster_grenade_damage( round_num, zombie_health )
 	res.primary_radius = 256;
 	res.mini_radius = 160;
 	return res;
+}
+
+// Newton's method: no engine sqrt dependency.
+bz_calc_sqrt( value )
+{
+	if ( !IsDefined( value ) || value <= 0 )
+	{
+		return 0.0;
+	}
+
+	root = 1.0 + ( value * 0.5 );
+	for ( i = 0; i < 24; i++ )
+	{
+		root = ( root + ( value / root ) ) * 0.5;
+	}
+	return root;
+}
+
+// Upward speed that still reaches the Daredevil apex from "rise" units above the take-off floor.
+bz_calc_daredevil_launch_vz( rise, gravity )
+{
+	r = 0.0;
+	if ( IsDefined( rise ) && rise > 0 )
+	{
+		r = rise;
+	}
+	g = 800.0;
+	if ( IsDefined( gravity ) && gravity > 0 )
+	{
+		g = gravity;
+	}
+
+	vz = bz_calc_sqrt( 2.0 * g * ( bz_get_daredevil_jump_rise() - r ) );
+	cap = bz_get_daredevil_launch_vz_cap();
+	if ( vz > cap )
+	{
+		return cap;
+	}
+	return vz;
+}
+
+// Fresh mid-air press: "melee", "crouch", "prone", or "". Undefined history never counts as a press.
+bz_calc_daredevil_pound_input( prev_stance, stance, prev_melee, melee )
+{
+	if ( IsDefined( prev_melee ) && !prev_melee && bz_is_true( melee ) )
+	{
+		return "melee";
+	}
+	if ( !IsDefined( prev_stance ) || !IsDefined( stance ) )
+	{
+		return "";
+	}
+	if ( stance == "prone" && prev_stance != "prone" )
+	{
+		return "prone";
+	}
+	if ( stance == "crouch" && prev_stance == "stand" )
+	{
+		return "crouch";
+	}
+	return "";
+}
+
+// Height to score a Daredevil landing with; 0 means no slam. A pound always slams. Without input
+// the landing must be a real ledge drop, or beat a flat boosted jump at any jump multiplier.
+bz_calc_daredevil_slam_height( fall_height, net_drop, pounded )
+{
+	if ( bz_is_true( pounded ) )
+	{
+		min_pound = bz_get_daredevil_pound_min_height();
+		if ( fall_height < min_pound )
+		{
+			return min_pound;
+		}
+		return fall_height;
+	}
+
+	min_h = bz_get_flopper_min_height();
+	if ( fall_height < min_h )
+	{
+		return 0;
+	}
+	if ( net_drop >= min_h || fall_height >= bz_get_daredevil_jump_rise() + bz_get_daredevil_flat_jump_margin() )
+	{
+		return fall_height;
+	}
+	return 0;
 }
 
 bz_calc_flopper_slam_damage( fall_height, round_num )
@@ -1370,12 +1482,12 @@ bz_get_acid_slow_scale()
 
 bz_get_acid_brittle_mult()
 {
-	return 1.50;
+	return 1.25;
 }
 
 bz_get_cryo_freeze_duration()
 {
-	return 4.0;
+	return 5.0;
 }
 
 bz_get_cryo_shatter_mult()
@@ -1387,13 +1499,13 @@ bz_get_cryo_max_chain( is_pap, is_dpap )
 {
 	if ( bz_is_true( is_dpap ) )
 	{
-		return 14;
+		return 16;
 	}
 	if ( bz_is_true( is_pap ) )
 	{
-		return 10;
+		return 12;
 	}
-	return 7;
+	return 9;
 }
 
 bz_get_cryo_chain_radius_start( is_pap, is_dpap )
@@ -1441,17 +1553,17 @@ bz_get_cryo_chain_config( is_pap, is_dpap )
 bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.25;
-	floor_dmg = 140;
+	pct = 0.175;
+	floor_dmg = 98;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.60;
-		floor_dmg = 450;
+		pct = 0.42;
+		floor_dmg = 315;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.40;
-		floor_dmg = 280;
+		pct = 0.28;
+		floor_dmg = 196;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1465,17 +1577,17 @@ bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 bz_calc_acid_tick_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.08;
-	floor_dmg = 45;
+	pct = 0.056;
+	floor_dmg = 32;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.20;
-		floor_dmg = 140;
+		pct = 0.14;
+		floor_dmg = 98;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.13;
-		floor_dmg = 85;
+		pct = 0.091;
+		floor_dmg = 60;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1489,17 +1601,17 @@ bz_calc_acid_tick_damage( round_num, zombie_health, is_pap, is_dpap )
 bz_calc_cryo_blast_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.45;
-	floor_dmg = 350;
+	pct = 0.63;
+	floor_dmg = 490;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.90;
-		floor_dmg = 1200;
+		pct = 1.26;
+		floor_dmg = 1680;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.65;
-		floor_dmg = 700;
+		pct = 0.91;
+		floor_dmg = 980;
 	}
 
 	dmg = Int( zhp * pct );

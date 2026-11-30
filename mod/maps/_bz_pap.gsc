@@ -10,8 +10,8 @@
 //   - PaP Knife (5,000 pts, 3x melee) & PaP Bowie Knife (5,000 pts, 1-hit kill
 //     regular zombies on any round, 3x on boss/special).
 //   - PaP Cluster Grenade (5,000 pts): round-scaled lethal primary blast +
-//     4 staggered secondary mini-clusters, stacking with Sapper radius/capacity
-//     and Blast Shield self-damage immunity.
+//     4 staggered secondary mini-clusters, with Blast Shield
+//     self-damage immunity.
 //   - Compact top-right ASCII PaP HUD badge with zero leaks on disconnect /
 //     end_game.
 //
@@ -1055,7 +1055,6 @@ bz_pap_apply_cluster_upgrade( player )
 		player TakeWeapon( "stielhandgranate" );
 		player GiveWeapon( "bz_pap_cluster_grenade" );
 		player SetWeaponAmmoClip( "bz_pap_cluster_grenade", prev_clip );
-		player.bz_frag_weapon = "bz_pap_cluster_grenade";
 	}
 	bz_pap_ensure_player_watchers( player );
 
@@ -1169,8 +1168,8 @@ bz_pap_detonate_cluster( player, origin, weapon_name )
 	spec = maps\_bz_rules::bz_calc_cluster_grenade_damage( round_num, zombie_hp );
 
 	active_class = maps\_bz_state::bz_state_get_class( player );
-	primary_radius = maps\_bz_rules::bz_calc_grenade_radius( spec.primary_radius, active_class );
-	mini_radius = maps\_bz_rules::bz_calc_grenade_radius( spec.mini_radius, active_class );
+	primary_radius = spec.primary_radius;
+	mini_radius = spec.mini_radius;
 
 	has_blast_shield = maps\_bz_state::bz_state_has_apex( player, "blast_shield" );
 	self_immune = maps\_bz_rules::bz_is_self_damage_immune( has_blast_shield, active_class, "explosive" );

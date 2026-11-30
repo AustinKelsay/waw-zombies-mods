@@ -1,0 +1,120 @@
+"""Shared Daredevil live steps: a measured flat jump and a real-input ground pound (#120, #121)."""
+
+from __future__ import annotations
+
+import time
+
+import _common as common
+from waw_harness import oracles
+
+TARGET_RISE = 156  # 4x the 39u stock jump
+APEX_TOLERANCE = 12
+TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight
+COOLDOWN_S = 1.5  # pound cooldown is 1.2 s from impact
+POUND_DELAY_S = 0.25  # after Space: rising and over the 24u clearance
+# Real keys tried in order. Crouch/prone binds differ between installs; the first one that
+# produces a POUND event wins and is recorded.
+POUND_KEYS = {"melee": ("v",), "crouch": ("c",), "prone": ("Control_L", "z")}
+
+
+def flat_jump(ctx, label: str, *, frames: int = 4) -> dict:
+    """One real Space jump. Returns trace, apex, DAREDEVIL_JUMP fields, findings, and slam events."""
+    cursor = ctx.tail.cursor()
+    trace = ctx.start_trace("origin", TRACE_TICKS)
+    ctx.refocus()
+    ctx.input.press("space", 0.1)
+    ctx.capture_burst(label, frames, 0.15)
+    profile = ctx.wait_trace(trace)
+    ctx.tail.poll()
+    jumps = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_JUMP")
+    slams = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_SLAM")
+    pounds = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_POUND")
+    apex = int(profile["zmax"]) - int(profile["z0"])
+    fields = dict(jumps[0].fields) if jumps else {}
+    findings = oracles.diagnose_jump(fields, apex) if fields else ["no_jump_event"]
+    result = {
+        "trace": profile, "complete": oracles.jump_trace_complete(profile), "apex": apex,
+        "jump": fields, "findings": findings,
+        "slams": [e.raw for e in slams], "pounds": [e.raw for e in pounds],
+    }
+    common.record(ctx, label, result)
+    return result
+
+
+def check_flat_jump(ctx, result: dict) -> None:
+    ctx.require("jump_left_ground", int(result["trace"]["air_ticks"]) > 0, str(result["trace"]))
+    ctx.require("jump_trace_complete", result["complete"], str(result["trace"]))
+    ctx.require("jump_boosted", bool(result["jump"]), "no DAREDEVIL_JUMP event")
+    ctx.require("flat_jump_no_slam", not result["slams"], "; ".join(result["slams"]))
+    ctx.require("flat_jump_no_pound", not result["pounds"], "; ".join(result["pounds"]))
+
+
+def check_jump_height(ctx, result: dict, clears_head: bool, stock_height: int) -> None:
+    """The #121 height proof. Expected red by default: only ``--strict-known-issue 121`` fails on it.
+
+    ``jump_findings_empty`` is the part that says *why* the height is right: an apex reached only
+    through corrections, a late boost, or a trace that disagrees with the script is not a pass.
+    """
+    detail = (f"apex {result['apex']}u, target {TARGET_RISE}u, stock {stock_height}u, "
+              f"findings {result['findings']}, jump {result['jump']}")
+    ctx.known_issue("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_TOLERANCE, "#121", detail)
+    ctx.known_issue("apex_clears_zombie_head", clears_head, "#121", detail)
+    ctx.known_issue("jump_findings_empty", not result["findings"], "#121", detail)
+    ctx.check("apex_not_above_target", result["apex"] <= TARGET_RISE + APEX_TOLERANCE, detail)
+
+
+def stand_up(ctx) -> None:
+    """Space stands a crouched or prone player up (or is a plain jump); wait until it is over."""
+    ctx.refocus()
+    ctx.input.press("space", 0.1)
+    time.sleep(2.0)
+
+
+def pound(ctx, kind: str, key: str):
+    """Real Space, then ``key`` in mid-air. Returns the POUND and SLAM events (or ``None``)."""
+    cursor = ctx.tail.cursor()
+    ctx.refocus()
+    ctx.input.press("space", 0.08)
+    time.sleep(POUND_DELAY_S)
+    ctx.input.press(key, 0.1)
+    ctx.capture_burst(f"pound_{kind}_{key}", 6, 0.1)
+    time.sleep(1.2)
+    ctx.tail.poll()
+    pounds = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_POUND")
+    slams = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_SLAM")
+    return (pounds[0] if pounds else None, slams[0] if slams else None, len(slams))
+
+
+def pound_each_input(ctx, stand: tuple[int, int, int], yaw: int, zombie_at: tuple[int, int, int] | None) -> None:
+    """Every input must dive and slam exactly once; with ``zombie_at`` it must also hit."""
+    for kind, keys in POUND_KEYS.items():
+        with ctx.step(f"act_pound_{kind}"):
+            tried = []
+            for key in keys:
+                if zombie_at is not None:
+                    ctx.send("spawn_zombie_at {} {} {}".format(*zombie_at))
+                common.stand_at(ctx, stand, yaw)
+                common.settle(ctx)
+                time.sleep(COOLDOWN_S)
+                event, slam, slams = pound(ctx, kind, key)
+                tried.append({
+                    "key": key, "pound": event.raw if event else None, "slam": slam.raw if slam else None, "slams": slams,
+                })
+                stand_up(ctx)
+                if event is not None:
+                    break
+            common.record(ctx, f"pound_{kind}", tried)
+            ctx.check(f"pound_{kind}_triggers", event is not None, str(tried))
+            if event is None:
+                continue
+            # The engine may report a mid-air prone as crouch; record it, only melee must match.
+            if kind == "melee":
+                ctx.check("pound_melee_input", event.fields.get("input") == "melee", event.raw)
+            ctx.check(f"pound_{kind}_slams_once", slam is not None and slams == 1, str(tried))
+            if slam is None:
+                continue
+            ctx.check(f"pound_{kind}_trigger_field", slam.fields.get("trigger") == "pound", slam.raw)
+            ctx.check(f"pound_{kind}_never_a_no_op", int(slam.fields.get("height", "0")) >= 100
+                      and int(slam.fields.get("damage", "0")) > 0, slam.raw)
+            if zombie_at is not None:
+                ctx.check(f"pound_{kind}_hits", int(slam.fields.get("hits", "0")) >= 1, slam.raw)

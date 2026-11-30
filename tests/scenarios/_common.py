@@ -16,7 +16,7 @@ Scenario pattern (copy it for #126 4-Class, #132 Lucky, #133 Grenadier)::
         with ctx.step("arrange"):      # F11 bridge -> _bzt_agent: invuln, points, teleport, freeze
             common.arrange_solo(ctx, points=20000)
         with ctx.step("act_buy"):      # real held F + real click through the Station menu
-            bought = common.buy_from_station(ctx, "class", "btn_class_<id>", "<id>", cost=5000)
+            bought = common.buy_from_station(ctx, "class", "btn_class_<id>", "<id>", cost=common.CLASS_COST)
         with ctx.step("assert"):       # probes + pixels; known-bad -> ctx.known_issue(..., "#NNN")
             ...
 
@@ -59,8 +59,8 @@ CLASSIC_DVARS: tuple[tuple[str, str], ...] = (
 # Worked-example prices (independent literals, from the shipped rules tables).
 JUGGERNOG_COST = 2500
 QUICK_REVIVE_COST = 1500
-PERK_T2_COST = 5000
-CLASS_COST = 5000
+JUGGERNOG_T2_COST = 5000  # Perk Tier 2 is 2x the Standard Perk price (#125)
+CLASS_COST = 7000
 WAR_CLUB_COST = 5000
 
 
