@@ -121,10 +121,10 @@ bz_run_p1_selftest()
 		level.global_damage_func_ads == hooks.bz_global_damage_ads_wrapper;
 	bz_selftest_check( st, actor_hook_ok, "actor_damage_hooked" );
 
-	// Grant ample test points, then arrange the perks the remaining checks build on
-	// (Titan 440 HP needs Juggernog Tier 2; HUD, stock and cluster checks need the Apex perks).
+	// Grant points and the perks later checks need (Titan 440 HP: Jugg T2; stock, cluster: Apex; STATUS HUD: solo QR charge).
 	p.score = 300000;
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:staminup" );
+	bz_on_menu_response( p, "bz_station_perks", "buy_perk:quick_revive" );
 	p SetPerk( "specialty_armorvest" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_t2:juggernog" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
