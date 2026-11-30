@@ -453,7 +453,24 @@ class TestAgentTh4Probes(unittest.TestCase):
     def test_probe_world_without_blockers_or_power_flag(self) -> None:
         self.assertTrue(self._probe(1, "world").endswith(
             ";doors=0;doors_open=0;door_list=-;debris_left=0;debris_list=-;power=-1;power_switch=-"
+            ";ddoors_left=0;ddoor_list=-;switch_used=-1"
         ))
+
+    def test_probe_world_reports_shi_no_numa_double_doors_and_the_verruckt_switch(self) -> None:
+        from tests.waw_sim import GscArray
+        from tests.waw_sim.values import FakeEntity
+
+        door = FakeEntity("trig", ent_num=300, is_player=False)
+        door.set_field("origin", GscArray([9533, 260, -606]))
+        door.set_field("zombie_cost", 1000)
+        self.rt.world_entities[("targetname", "zombie_double_door")] = [door]
+        flags = GscArray()
+        flags.set_item("electric_switch_used", False)
+        self.rt.level.set_field("flag", flags)
+        self.assertTrue(self._probe(1, "world").endswith(
+            ";ddoors_left=1;ddoor_list=9533/260/1000;switch_used=0"))
+        flags.set_item("electric_switch_used", True)
+        self.assertTrue(self._probe(2, "world").endswith(";switch_used=1"))
 
     def test_trace_acks_at_once_and_threads_the_sampler(self) -> None:
         ack = self._send(1, "trace weapon 40")

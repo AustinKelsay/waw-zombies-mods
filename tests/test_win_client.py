@@ -394,6 +394,7 @@ class TestOperatorBundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             appdata = self._appdata(root, "log\n")
+            (root / "zone").mkdir()  # enough to count as a game folder
             with patch("sys.stdout", io.StringIO()) as out:
                 rc = run_coop_peer_win.main([
                     "--collect-bundle", str(root / "b"), "--no-frames", "--game-dir", str(root), "--appdata", str(appdata)])
