@@ -953,6 +953,32 @@ SYNTHETIC_ZOMBIEMODE_SCORE = (
 ).encode("latin1")
 
 
+class TestBzPlayerFov(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dvars = FakeDvarStore()
+        self.gsc = BzGscRuntime(MOD_ROOT, self.dvars)
+
+    def _fov_after_apply(self, player: FakeEntity) -> str | None:
+        self.gsc.call_on(player, BZ_HOOKS_MOD, "bz_apply_player_fov")
+        return player.client_dvars.get("cg_fov")
+
+    def test_fov_defaults_to_90_and_clamps_to_the_supported_range(self) -> None:
+        for raw, expected in (("", 90), ("0", 90), ("64", 90), ("65", 65), ("100", 100), ("120", 120), ("121", 90)):
+            self.dvars.set("bz_fov", raw)
+            self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_get_player_fov"), expected, raw)
+
+    def test_classic_mode_never_writes_cg_fov(self) -> None:
+        self.assertIsNone(self._fov_after_apply(FakeEntity("p", 0, is_player=True)))
+
+    def test_enabled_modes_write_cg_fov_but_leave_a_downed_player_alone(self) -> None:
+        self.dvars.set("bz_enabled", "1")
+        player = FakeEntity("p", 0, is_player=True)
+        self.assertEqual(self._fov_after_apply(player), "90")
+        downed = FakeEntity("d", 1, is_player=True)
+        downed.set_field("revivetrigger", FakeEntity("trigger", 2))
+        self.assertIsNone(self._fov_after_apply(downed))
+
+
 class TestBzBuildPatchersAndMenus(unittest.TestCase):
     def setUp(self) -> None:
         import build_mod
