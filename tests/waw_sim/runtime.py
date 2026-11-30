@@ -35,6 +35,14 @@ def is_async_primitive(name: str) -> bool:
     return name in {"wait", "waitframe", "endon"} or name.startswith("waittill")
 
 
+# Stock weapons whose weapon file is projectile-class: the engine's MagicBullet() refuses them.
+_PROJECTILE_WEAPON_RE = re.compile(r"^(?:ray_gun|tesla_gun|panzerschrek|bazooka|m7_launcher|mosin_launcher|m2_flamethrower)")
+
+
+def is_projectile_weapon(weapon: str) -> bool:
+    return _PROJECTILE_WEAPON_RE.match(weapon.lower()) is not None
+
+
 class _ReturnSignal(Exception):
     def __init__(self, value: Any) -> None:
         self.value = value
@@ -278,14 +286,21 @@ class GscRuntime:
         if name_lower == "getweaponmodel":
             return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
         if name_lower == "magicbullet":
-            self.__dict__.setdefault("magic_bullets", []).append(
-                {
-                    "weapon": _waw_to_str(args[0]) if len(args) > 0 else "",
-                    "start": args[1] if len(args) > 1 else UNDEFINED,
-                    "end": args[2] if len(args) > 2 else UNDEFINED,
-                    "owner": args[3] if len(args) > 3 else UNDEFINED,
-                }
-            )
+            weapon = _waw_to_str(args[0]) if len(args) > 0 else ""
+            if is_projectile_weapon(weapon):
+                # Live on every Stock Map (p3 rig run, build 764c0ce): nothing is launched.
+                raise GscRuntimeError(f"line {line}: MagicBullet(): Unhandled projectile weapClass. ({weapon})")
+            shot = {
+                "weapon": weapon,
+                "start": args[1] if len(args) > 1 else UNDEFINED,
+                "end": args[2] if len(args) > 2 else UNDEFINED,
+                "owner": args[3] if len(args) > 3 else UNDEFINED,
+            }
+            self.__dict__.setdefault("magic_bullets", []).append(shot)
+            # A bullet hits at once: tests may set magic_bullet_fn( shot ) to apply its damage.
+            hit_fn = getattr(self, "magic_bullet_fn", None)
+            if hit_fn is not None:
+                hit_fn(shot)
             return True, UNDEFINED
         if name_lower == "issubstr":
             haystack = _waw_to_str(args[0]) if len(args) > 0 else ""

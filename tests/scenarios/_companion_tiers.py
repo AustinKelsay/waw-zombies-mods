@@ -1,0 +1,118 @@
+"""Companion weapon tiers: confirmed damage per tier on one stock map (#115).
+
+A tier passes only when a zombie really loses health and the owner is credited. ``COMPANION_FIRE``
+alone is not proof: the engine refuses some weapons and carries on.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import _common as common
+import _matrix
+from waw_harness import oracles
+from waw_harness.scenarios import Scenario
+
+DVARS = common.ENHANCED_DVARS[:-1] + (("bz_companions_enabled", "1"),)
+FUNDS = 50000
+ZOMBIE_HEALTH = 5000000
+PLAYER_HEALTH = 100000
+# Inside the Wonder impact's 128u splash of the target, out of a frozen zombie's reach.
+TARGET_DISTANCE = 100
+FIRE_WINDOW_S = 8.0
+# (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
+OLD_TIERS = (
+    ("SMG", 2000, "thompson", "thompson"),
+    ("RIFLE", 3000, "m1garand", "m1garand"),
+    ("LMG", 5000, "mg42_bipod", "mg42_bipod"),
+    ("WONDER", 10000, "ray_gun", "mg42_bipod"),
+)
+NEW_TIERS = (
+    ("SMG", 2000, "zombie_thompson", "zombie_thompson"),
+    ("RIFLE", 3000, "zombie_m1garand", "zombie_m1garand"),
+    ("LMG", 5000, "zombie_mg42", "zombie_mg42"),
+    ("WONDER", 10000, "ray_gun", "zombie_mg42"),
+)
+TIERS = {"prototype": OLD_TIERS, "asylum": OLD_TIERS, "sumpf": NEW_TIERS, "factory": NEW_TIERS}
+
+
+def scenario(short: str) -> Scenario:
+    plan = _matrix.PLANS[short]
+    return Scenario(
+        id=f"companion_tiers_{short}",
+        title=f"Companion SMG, Rifle, LMG and Wonder tiers hurt zombies on {plan.map_name}",
+        map_name=plan.map_name,
+        tiers=("nightly",),
+        dvars=DVARS,
+        launch_cmd="+map",
+        fresh_boot=True,
+        timeout_s=300.0,
+        render_timeout_s=0.0 if short == "sumpf" else None,
+    )
+
+
+def _buy(ctx, item: str, price: int, spots) -> None:
+    """Real F and click. No exact debit: Companions score hits for the owner in the meantime."""
+    common.open_station(ctx, "arsenal", spots=spots)
+    event = common.click_item(ctx, "arsenal", f"btn_companion_{item}", item, spots=spots)
+    common.close_station(ctx)
+    ctx.require(f"bought_{item}", (event.fields.get("status"), event.fields.get("cost")) == ("ok", str(price)), event.raw)
+
+
+def _hit(ctx, cursor: int, src: str, held: str, weapon: str) -> None:
+    event = ctx.wait_event("BZ_EVENT", "COMPANION_HIT", since=cursor, timeout_s=15.0, src=src, held=held)
+    common.record(ctx, f"hit_{src}", event.fields)
+    ctx.require(f"{src}_weapon", event.fields.get("weapon") == weapon, event.raw)
+    ctx.require(f"{src}_damage", int(event.fields.get("dmg", "0")) > 0, event.raw)
+
+
+def measure(ctx) -> int:
+    """Health the worst-hit listed zombie lost over one window of fire."""
+    ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
+    time.sleep(FIRE_WINDOW_S)
+    return ZOMBIE_HEALTH - min(z.health for z in oracles.parse_ai(ctx.probe("ai")))
+
+
+def run(ctx, short: str) -> None:
+    plan = _matrix.PLANS[short]
+    spots = next(iter(plan.wings.values()))
+    arsenal = spots["arsenal"]
+    yaw = math.radians(arsenal.yaw)
+    x, y, z = arsenal.stand
+    target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
+    dealt: dict[str, int] = {}
+
+    with ctx.step("arrange"):
+        common.arrange_solo(ctx, points=FUNDS)
+        common.stand_at(ctx, arsenal)
+        ctx.send("spawn_zombie_at {} {} {}".format(*target))
+        ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
+
+    for row, (label, price, held, fired) in enumerate(TIERS[short]):
+        item = "upgrade_1" if row else "hire"
+        with ctx.step(f"tier_{label.lower()}"):
+            cursor = ctx.tail.cursor()
+            ctx.send(f"points {FUNDS}")
+            _buy(ctx, item, price, spots)
+            fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
+            ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
+            _hit(ctx, cursor, "bullet", held, fired)
+            if label == "WONDER":
+                _hit(ctx, cursor, "impact", held, fired)
+            ctx.send("invuln 0")
+            ctx.send(f"health {PLAYER_HEALTH}")
+            score_before = int(ctx.probe("hud")["score"])
+            dealt[label] = measure(ctx)
+            player = ctx.probe("players")
+            score_after = int(ctx.probe("hud")["score"])
+            ctx.send("invuln 1")
+            common.record(ctx, "dealt", dealt[label])
+            ctx.require("zombie_lost_health", dealt[label] > 0, str(dealt[label]))
+            ctx.require("owner_credited", score_after > score_before, f"{score_before} -> {score_after}")
+            ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
+            ctx.capture(f"{short}_{label.lower()}")
+
+    with ctx.step("assert_wonder_is_best"):
+        common.record(ctx, "dealt_by_tier", dealt)
+        ctx.require("wonder_beats_lmg", dealt["WONDER"] > 1.5 * dealt["LMG"], str(dealt))

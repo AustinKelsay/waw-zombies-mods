@@ -7,7 +7,9 @@
 //   - Follows its owner along the owner's breadcrumb trail, warping behind the owner
 //     after teleports (Der Riese teleporters, Portal Grenade) or when stranded.
 //   - Fires a stock weapon of the current map at the nearest visible zombie via 4-argument
-//     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
+//     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner. Bullet-class weapons
+//     only: the engine refuses projectile classes, so the Wonder tier holds the Ray Gun, fires the LMG's
+//     weapon and adds scripted owner-credited impact damage to zombies (players are never touched).
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
@@ -66,7 +68,7 @@ bz_companions_get_max_rows()
 	return 3;
 }
 
-// The current map's stock weapon tier fired through MagicBullet; undefined past the last tier.
+// The current map's weapon tier; undefined past the last tier.
 bz_companions_get_tier( tier )
 {
 	return maps\_bz_rules::bz_get_companion_tier( tier, bz_get_map_name() );
@@ -106,16 +108,22 @@ bz_companions_get_strand_distance()
 	return 900;
 }
 
-// Player body distance kept clear of an explosive shot's path.
-bz_companions_get_shot_clearance()
+// Zombies one Wonder impact can splash besides its target.
+bz_companions_get_splash_max()
 {
-	return 48;
+	return 6;
 }
 
-// How far an explosive shot is followed past its target to find the wall it would reach.
-bz_companions_get_shot_trace_range()
+// An impact not resolved by now (the Companion stopped fighting) is dropped.
+bz_companions_get_impact_expiry_ms()
 {
-	return 8192;
+	return 500;
+}
+
+// Shots in a row without a confirmed hit before COMPANION_NO_HIT is logged.
+bz_companions_get_miss_streak()
+{
+	return 10;
 }
 
 bz_companions_get_move_speed()
@@ -411,8 +419,12 @@ bz_companions_set_tier( comp, tier )
 	comp.bz_tier = tier;
 	comp.bz_tier_label = spec.label;
 	comp.bz_weapon = spec.weapon;
+	comp.bz_fire_weapon = spec.fire_weapon;
 	comp.bz_fire_interval_ms = spec.fire_interval_ms;
+	comp.bz_impact_damage = spec.impact_damage;
+	comp.bz_splash_damage = spec.splash_damage;
 	comp.bz_splash_radius = spec.splash_radius;
+	comp.bz_miss_streak = 0;
 }
 
 // Puts the current tier's world model in the Companion's right hand.
@@ -570,6 +582,7 @@ bz_companions_spawn( owner )
 	comp.bz_display_name = ch.display_name;
 	comp.bz_next_fire_ms = 0;
 	comp.bz_shots = 0;
+	comp.bz_bullet_hits = 0;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
@@ -1038,7 +1051,8 @@ bz_companions_find_target( comp )
 	for ( i = 0; i < zombies.size; i++ )
 	{
 		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
+		// Hellhounds still spawning are hidden and cannot be hurt.
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
 		{
 			continue;
 		}
@@ -1057,91 +1071,155 @@ bz_companions_find_target( comp )
 	return best;
 }
 
-// Where a shot fired from muzzle through aim would meet the world if nothing living stopped it.
-bz_companions_get_shot_stop( comp, muzzle, aim )
+// Remaining health that counts as alive: 0 once dead or gone.
+bz_companions_get_health( target )
 {
-	scale = bz_companions_get_shot_trace_range() / Distance( muzzle, aim );
-	far = muzzle + ( ( aim - muzzle ) * scale );
-	trace = BulletTrace( muzzle, far, false, comp );
-	if ( IsDefined( trace ) && IsDefined( trace["position"] ) )
+	if ( !IsDefined( target ) || !IsAlive( target ) || !IsDefined( target.health ) )
 	{
-		return trace["position"];
+		return 0;
 	}
-	return far;
+	return Int( target.health );
 }
 
-// Shortest distance from a standing player's body (a 72u upright line) to the segment from -> to.
-bz_companions_body_distance( player, from, to )
+// Logs the first confirmed damage of each held weapon and source ("bullet" or "impact"). Only called
+// with health a zombie really lost.
+bz_companions_log_hit( comp, src, dealt, zombies, killed )
 {
-	seg = to - from;
-	len_sq = ( seg[0] * seg[0] ) + ( seg[1] * seg[1] ) + ( seg[2] * seg[2] );
-	body = player.origin + ( 0, 0, 36 );
-	dist = 0;
-	// Nearest point on the segment, then on the body, alternately; three passes settle it.
-	for ( pass = 0; pass < 3; pass++ )
+	if ( !IsDefined( comp.bz_hit_logged ) )
 	{
-		near = from;
-		if ( len_sq > 0 )
-		{
-			rel = body - from;
-			along = ( ( rel[0] * seg[0] ) + ( rel[1] * seg[1] ) + ( rel[2] * seg[2] ) ) / len_sq;
-			if ( along > 1 )
-			{
-				along = 1;
-			}
-			if ( along > 0 )
-			{
-				near = from + ( seg * along );
-			}
-		}
-		height = near[2] - player.origin[2];
-		if ( height < 0 )
-		{
-			height = 0;
-		}
-		else if ( height > 72 )
-		{
-			height = 72;
-		}
-		body = player.origin + ( 0, 0, height );
-		dist = Distance( body, near );
+		comp.bz_hit_logged = [];
 	}
-	return dist;
+	key = comp.bz_weapon + ":" + src;
+	if ( IsDefined( comp.bz_hit_logged[key] ) )
+	{
+		return;
+	}
+	comp.bz_hit_logged[key] = true;
+	fields = [];
+	fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+	fields[1] = bz_log_kv( "owner", bz_get_player_label( comp.bz_owner ) );
+	fields[2] = bz_log_kv( "src", src );
+	fields[3] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+	fields[4] = bz_log_kv( "held", comp.bz_weapon );
+	fields[5] = bz_log_kv( "dmg", dealt );
+	fields[6] = bz_log_kv( "zombies", zombies );
+	fields[7] = bz_log_kv( "killed", killed );
+	bz_log_emit( "COMPANION_HIT", bz_log_join( fields ) );
 }
 
-// True when an explosive shot could hurt a living player: one stands in the line of flight, or within
-// the splash radius of anywhere the shot can end, from the target to the wall behind it (it may miss,
-// or the target may die first). The owner counts like any other player.
-bz_companions_blast_reaches_player( comp, muzzle, aim )
+// Compares the target's health around a bullet, which the engine applies at once. A long run of shots
+// that hurt nothing is logged, so a weapon that stops working shows up.
+bz_companions_note_bullet( comp, target, health_before )
 {
-	players = GetPlayers();
-	if ( !IsDefined( players ) )
+	health_after = bz_companions_get_health( target );
+	if ( health_after < health_before )
 	{
-		return false;
+		comp.bz_bullet_hits++;
+		comp.bz_miss_streak = 0;
+		bz_companions_log_hit( comp, "bullet", health_before - health_after, 1, bz_bool_int( health_after <= 0 ) );
+		return;
 	}
-	stop = bz_companions_get_shot_stop( comp, muzzle, aim );
-	for ( i = 0; i < players.size; i++ )
+	comp.bz_miss_streak++;
+	if ( comp.bz_miss_streak == bz_companions_get_miss_streak() )
 	{
-		p = players[i];
-		if ( !IsDefined( p ) || !IsAlive( p ) )
+		fields = [];
+		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+		fields[1] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+		fields[2] = bz_log_kv( "held", comp.bz_weapon );
+		fields[3] = bz_log_kv( "shots", comp.bz_miss_streak );
+		bz_log_emit( "COMPANION_NO_HIT", bz_log_join( fields ) );
+	}
+}
+
+// Scripted owner-credited damage, marked as scripted like every other Base Zombies source so the owner's
+// hit points and damage bonuses are not applied to it. Returns the health the zombie really lost.
+bz_companions_impact_damage( zombie, damage, point, owner )
+{
+	before = bz_companions_get_health( zombie );
+	zombie.bz_in_damage_dispatch = true;
+	zombie.bz_in_damage_dispatch_fallback = false;
+	zombie.bz_damage_dispatch_time = GetTime();
+	zombie DoDamage( damage, point, owner );
+	after = bz_companions_get_health( zombie );
+	if ( after == before )
+	{
+		// The weapon the owner holds can scale DoDamage to zero (Flamethrower, Wunderwaffe).
+		zombie.bz_in_damage_dispatch = true;
+		zombie.bz_in_damage_dispatch_fallback = true;
+		zombie.bz_damage_dispatch_time = GetTime();
+		zombie DoDamage( damage, point, owner, undefined, "riflebullet" );
+		after = bz_companions_get_health( zombie );
+	}
+	return before - after;
+}
+
+// Resolves the Wonder shot of an earlier tick: the target, then up to six visible zombies around the
+// impact. A tick after the bullet, so the engine's hit callback for the bullet has already run.
+bz_companions_tick_impact( comp, now_ms )
+{
+	if ( !IsDefined( comp.bz_impact_ms ) || now_ms <= comp.bz_impact_ms )
+	{
+		return;
+	}
+	age = now_ms - comp.bz_impact_ms;
+	target = comp.bz_impact_target;
+	point = comp.bz_impact_point;
+	owner = comp.bz_owner;
+	comp.bz_impact_ms = undefined;
+	comp.bz_impact_target = undefined;
+	if ( !IsDefined( owner ) || age > bz_companions_get_impact_expiry_ms() )
+	{
+		return;
+	}
+
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	dealt = 0;
+	hurt = 0;
+	killed = 0;
+	splashed = 0;
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
 		{
 			continue;
 		}
-		if ( bz_companions_body_distance( p, muzzle, aim ) < bz_companions_get_shot_clearance() )
+		damage = comp.bz_impact_damage;
+		if ( !IsDefined( target ) || z != target )
 		{
-			return true;
+			aim = bz_companions_get_aim_point( z );
+			if ( splashed >= bz_companions_get_splash_max() || Distance( z.origin, comp.bz_impact_origin ) > comp.bz_splash_radius )
+			{
+				continue;
+			}
+			if ( !BulletTracePassed( point, aim, false, comp ) )
+			{
+				continue;
+			}
+			splashed++;
+			damage = comp.bz_splash_damage;
 		}
-		if ( bz_companions_body_distance( p, aim, stop ) < comp.bz_splash_radius )
+		lost = bz_companions_impact_damage( z, damage, point, owner );
+		if ( lost > 0 )
 		{
-			return true;
+			dealt = dealt + lost;
+			hurt++;
+			if ( bz_companions_get_health( z ) <= 0 )
+			{
+				killed++;
+			}
 		}
 	}
-	return false;
+	if ( hurt > 0 )
+	{
+		bz_companions_log_hit( comp, "impact", dealt, hurt, killed );
+	}
 }
 
 // One combat step at time now_ms. Returns the target fired at, or undefined.
 bz_companions_tick_combat( comp, now_ms )
 {
+	bz_companions_tick_impact( comp, now_ms );
 	if ( !IsDefined( comp.bz_owner ) || now_ms < comp.bz_next_fire_ms )
 	{
 		return undefined;
@@ -1154,38 +1232,42 @@ bz_companions_tick_combat( comp, now_ms )
 
 	aim = bz_companions_get_aim_point( target );
 	muzzle = bz_companions_get_muzzle( comp );
-	weapon = comp.bz_weapon;
-	interval = comp.bz_fire_interval_ms;
-	if ( comp.bz_splash_radius > 0 && bz_companions_blast_reaches_player( comp, muzzle, aim ) )
-	{
-		// A player could be caught in it: fall back to the previous (bullet) tier for this shot.
-		fallback = bz_companions_get_tier( comp.bz_tier - 1 );
-		weapon = fallback.weapon;
-		interval = fallback.fire_interval_ms;
-	}
 	bz_companions_face( comp, target.origin );
-	MagicBullet( weapon, muzzle, aim, comp.bz_owner );
-	comp.bz_next_fire_ms = now_ms + interval;
+	dist = Int( Distance( comp.origin, target.origin ) );
+	if ( comp.bz_impact_damage > 0 )
+	{
+		comp.bz_impact_ms = now_ms;
+		comp.bz_impact_target = target;
+		comp.bz_impact_point = aim;
+		comp.bz_impact_origin = target.origin;
+	}
+	health_before = bz_companions_get_health( target );
+	MagicBullet( comp.bz_fire_weapon, muzzle, aim, comp.bz_owner );
+	comp.bz_next_fire_ms = now_ms + comp.bz_fire_interval_ms;
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;
 	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
 	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
 	comp.bz_fire_restart = true;
 
+	// The weapon call was made, not that it hit anything: COMPANION_HIT reports that. Keyed by the
+	// weapon in hand because the LMG and Wonder tiers call the same one.
 	if ( !IsDefined( comp.bz_fired_weapons ) )
 	{
 		comp.bz_fired_weapons = [];
 	}
-	if ( !IsDefined( comp.bz_fired_weapons[weapon] ) )
+	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) )
 	{
-		comp.bz_fired_weapons[weapon] = true;
+		comp.bz_fired_weapons[comp.bz_weapon] = true;
 		fields = [];
 		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
 		fields[1] = bz_log_kv( "owner", bz_get_player_label( comp.bz_owner ) );
-		fields[2] = bz_log_kv( "weapon", weapon );
-		fields[3] = bz_log_kv( "dist", Int( Distance( comp.origin, target.origin ) ) );
+		fields[2] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+		fields[3] = bz_log_kv( "held", comp.bz_weapon );
+		fields[4] = bz_log_kv( "dist", dist );
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
+	bz_companions_note_bullet( comp, target, health_before );
 	return target;
 }
 
@@ -1883,6 +1965,11 @@ bz_get_map_name()
 bz_get_hud_lane_y( base_y )
 {
 	return maps\_bz_hooks::bz_get_hud_lane_y( base_y );
+}
+
+bz_is_spawning_dog( ent )
+{
+	return maps\_bz_hooks::bz_is_spawning_dog( ent );
 }
 
 bz_is_dog_entity( ent )
