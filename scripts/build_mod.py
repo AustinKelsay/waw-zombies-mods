@@ -4,15 +4,18 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+import base64
+from contextlib import ExitStack, contextmanager
 import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -3107,7 +3110,7 @@ def compile_custom_weapon_assets(
     force: bool = False,
 ) -> dict[str, list[str]]:
     """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
-    with harness_lease.linker_lease(tools_root, label="compile_custom_weapon_assets"):
+    with _exclusive_build(tools_root, label="compile_custom_weapon_assets"):
         return _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
 
 
@@ -4075,6 +4078,82 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     return stage_dir
 
 
+# Stock bytes of every raw/ui file a running build has overlaid; left behind only by a killed build.
+RAW_UI_BACKUP_NAME = f"{MOD_NAME}_raw_ui_backup.json"
+
+
+def _raw_ui_backup_digest(files: dict[str, str | None]) -> str:
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode("ascii")).hexdigest()
+
+
+def _recover_raw_ui_overlay(tools_root: Path) -> None:
+    """Undo the raw/ui overlay of a killed build from its on-disk backup, if there is one.
+
+    Call only while holding the linker lease, so the backup cannot belong to a live build.
+    """
+    backup_path = tools_root / RAW_UI_BACKUP_NAME
+    if not backup_path.exists():
+        return
+    try:
+        data = json.loads(backup_path.read_bytes())
+        files = data["files"]
+        if data["sha256"] != _raw_ui_backup_digest(files):
+            raise ValueError("checksum mismatch")
+        backups: list[tuple[Path, bytes | None]] = []
+        for rel, prior in files.items():
+            if not rel.startswith("ui/") or ".." in rel.split("/"):
+                raise ValueError(f"path outside raw/ui: {rel}")
+            backups.append((tools_root / "raw" / rel, None if prior is None else base64.b64decode(prior, validate=True)))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise RuntimeError(
+            f"raw/ui backup {backup_path} from a killed build is corrupt ({exc!r}); nothing was changed. "
+            f"Restore {tools_root / 'raw' / 'ui'} from the Mod Tools install, then delete the backup."
+        ) from exc
+    errors = _restore_raw_ui_overlay(backups)
+    if errors:
+        raise RuntimeError(f"Failed to restore raw/ui from {backup_path} (kept): " + "; ".join(errors))
+    backup_path.unlink()
+    print(f"Restored {len(backups)} raw/ui files left overlaid by a killed build (from {backup_path})")
+
+
+@contextmanager
+def _sigterm_as_exit():
+    """Turn SIGTERM into SystemExit so ``finally`` cleanup runs (main thread, default handler only)."""
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(signal.SIGTERM) != signal.SIG_DFL
+    ):
+        yield
+        return
+
+    def _handle_sigterm(signum: int, frame: object) -> None:
+        signal.signal(signum, signal.SIG_IGN)  # A repeat must not interrupt the cleanup.
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+@contextmanager
+def _exclusive_build(tools_root: Path, label: str):
+    """Own the shared linker workspace: refuse a second live build, then clean up after a killed one.
+
+    The kernel drops the lease's ``flock`` when its holder dies, so a busy lease always means a
+    live build, and a lock file left by a dead pid is simply taken over.
+    """
+    with ExitStack() as stack:
+        stack.enter_context(_sigterm_as_exit())
+        try:
+            stack.enter_context(harness_lease.linker_lease(tools_root, label=label, timeout_s=0.0))
+        except harness_lease.LeaseBusy as exc:
+            raise harness_lease.LeaseBusy(f"Another build is running; wait for it to finish. {exc}") from None
+        _recover_raw_ui_overlay(tools_root)
+        yield
+
+
 def _overlay_staged_ui_into_raw(
     stage_dir: Path,
     tools_root: Path,
@@ -4086,6 +4165,7 @@ def _overlay_staged_ui_into_raw(
     from raw/ ahead of mods/<moddir>/ whenever a stock file of the same name exists in
     raw/. Overlaying staged ui/ files before linking and restoring them immediately
     afterward guarantees mod.ff compiles our patched menus while leaving raw/ untouched.
+    The backups also go to disk first, so the next build can restore raw/ui if this one is killed.
     """
     staged_ui_dir = stage_dir / "ui"
     raw_dir = tools_root / "raw"
@@ -4094,14 +4174,25 @@ def _overlay_staged_ui_into_raw(
     if not staged_ui_dir.is_dir():
         return backups
 
-    for src_path in sorted(staged_ui_dir.rglob("*")):
-        if not src_path.is_file():
-            continue
+    backup_path = tools_root / RAW_UI_BACKUP_NAME
+    if backup_path.exists():
+        raise RuntimeError(f"Refusing to overlay raw/ui: unrestored raw/ui backup {backup_path}")
+    src_paths = [p for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
+    if not src_paths:
+        return backups
+    files: dict[str, str | None] = {}
+    planned: list[tuple[Path, bytes | None]] = []
+    for src_path in src_paths:
         rel = src_path.relative_to(stage_dir)
         dst_path = raw_dir / rel
-        dst_path.parent.mkdir(parents=True, exist_ok=True)
         prior = dst_path.read_bytes() if dst_path.is_file() else None
-        backups.append((dst_path, prior))
+        files[rel.as_posix()] = None if prior is None else base64.b64encode(prior).decode("ascii")
+        planned.append((dst_path, prior))
+    build_audit.write_json(backup_path, {"files": files, "sha256": _raw_ui_backup_digest(files)})
+    backups.extend(planned)
+
+    for src_path, (dst_path, _) in zip(src_paths, planned):
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
         # Preserve destination permissions instead of copying staged file modes
         # (a read-only staged file must not make a writable stock menu unwritable).
         shutil.copyfile(src_path, dst_path)
@@ -4211,6 +4302,11 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         raise
     finally:
         restore_errors = _restore_raw_ui_overlay(raw_ui_backups)
+        if raw_ui_backups and not restore_errors:
+            try:
+                (tools_root / RAW_UI_BACKUP_NAME).unlink(missing_ok=True)
+            except OSError as exc:
+                restore_errors.append(f"{tools_root / RAW_UI_BACKUP_NAME}: {exc}")
         for target_path, prior_bytes in (
             (zone_csv, prior_zone_csv),
             (assetlist_csv, prior_assetlist_csv),
@@ -4497,9 +4593,10 @@ def build_profile(
 
     Audits (test symbols for release, zero FX, asset closure) run on the staged tree before
     linking and fail the build; the compiled release mod.ff and .iwd are re-checked afterwards.
-    The shared linker workspace (``tools_root``) is held under an exclusive lease throughout.
+    The shared linker workspace (``tools_root``) is held under an exclusive lease throughout;
+    a second live build is refused.
     """
-    with harness_lease.linker_lease(tools_root, label=f"build_profile:{profile}"):
+    with _exclusive_build(tools_root, label=f"build_profile:{profile}"):
         return _build_profile_locked(profile, tools_root, steam_root, dev_root, steam_game)
 
 
