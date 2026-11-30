@@ -103,37 +103,15 @@ bz_run_p1_selftest()
 
 	map_name = bz_get_map_name();
 
-	// 1. Stations spawned with visible precached stock models:
-	//    Der Riese spawns 3 courtyard stations (real native PaP console handles Double PaP + bz_* Tier 1);
-	//    Nacht, Verruckt, and Shi No Numa spawn all 4 including standalone PaP Station.
+	// Stations, perks, Tier 2, Apex, Medic, Daredevil and the down-reset boundary are covered by
+	// the offline contracts (tests/test_bz_*.py) and the real-input scenarios (tests/scenarios/).
 	expected_stations = 4;
 	if ( map_name == "nazi_zombie_factory" )
 	{
 		expected_stations = 3;
 	}
-	stations_ok = IsDefined( level.bz_stations ) &&
-		IsDefined( level.bz_stations["perks"] ) &&
-		IsDefined( level.bz_stations["class"] ) &&
-		IsDefined( level.bz_stations["arsenal"] ) &&
-		IsDefined( level.bz_stations["perks"].model ) &&
-		level.bz_stations["perks"].model_name == "bz_station_perks_kiosk" &&
-		IsDefined( level.bz_stations["class"].model ) &&
-		level.bz_stations["class"].model_name == "bz_station_class_kiosk" &&
-		IsDefined( level.bz_stations["arsenal"].model ) &&
-		level.bz_stations["arsenal"].model_name == "bz_station_arsenal_kiosk";
-	if ( expected_stations == 4 )
-	{
-		stations_ok = stations_ok && IsDefined( level.bz_stations["pap"] ) &&
-			IsDefined( level.bz_stations["pap"].model ) &&
-			level.bz_stations["pap"].model_name == "bz_station_pap_kiosk";
-	}
-	else
-	{
-		stations_ok = stations_ok && !IsDefined( level.bz_stations["pap"] );
-	}
-	bz_selftest_check( st, stations_ok, "stations_spawned" );
 
-	// 1b. Actor damage hook wired onto stock level.global_damage_func & _ads
+	// 1. Actor damage hook wired onto stock level.global_damage_func & _ads
 	hooks = bz_selftest_get_hooks_api();
 	actor_hook_ok = IsDefined( level.bz_actor_damage_hooked ) &&
 		level.bz_actor_damage_hooked &&
@@ -143,57 +121,16 @@ bz_run_p1_selftest()
 		level.global_damage_func_ads == hooks.bz_global_damage_ads_wrapper;
 	bz_selftest_check( st, actor_hook_ok, "actor_damage_hooked" );
 
-	// Grant ample test points for full Station purchase sweep
+	// Grant ample test points, then arrange the perks the remaining checks build on
+	// (Titan 440 HP needs Juggernog Tier 2; HUD, stock and cluster checks need the Apex perks).
 	p.score = 300000;
-
-	// 2. Specialty Perk Station: Standard Perks, Tier 2, and all 4 Apex Perks
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:staminup" );
-	bz_selftest_check( st, bz_has_perk_safe( p, "staminup" ) && p.bz_move_speed_scale > 1.0, "perk_staminup" );
-
-	bz_on_menu_response( p, "bz_station_perks", "buy_perk:mule_kick" );
-	bz_selftest_check( st, bz_get_max_primary_weapons( p ) == 3, "perk_mule_kick_3" );
-
-	bz_on_menu_response( p, "bz_station_perks", "buy_t2:mule_kick" );
-	bz_selftest_check( st, bz_get_max_primary_weapons( p ) == 4, "perk_mule_kick_t2_4" );
-
-	bz_on_menu_response( p, "bz_station_perks", "buy_perk:ap" );
-	bz_on_menu_response( p, "bz_station_perks", "buy_t2:ap" );
-	ap_dmg = bz_actor_damage_dispatch( undefined, p, p, 100, 0, "MOD_RIFLE_BULLET", p GetCurrentWeapon(), p.origin, ( 0, 0, 0 ), "torso_upper", 0 );
-	bz_selftest_check( st, bz_state_has_perk_t2( p, "ap" ) && ap_dmg > 100, "perk_ap_t2" );
-
 	p SetPerk( "specialty_armorvest" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_t2:juggernog" );
-	bz_selftest_check( st, bz_state_has_perk_t2( p, "juggernog" ) && Int( p.maxhealth ) == 220, "perk_jugg_t2_220" );
-
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
-	bz_selftest_check( st, bz_has_apex_safe( p, "double_ammo" ), "apex_double_ammo" );
-
-	bz_on_menu_response( p, "bz_station_perks", "buy_apex:lightweight_heavy" );
-	bz_selftest_check( st, bz_has_apex_safe( p, "lightweight_heavy" ), "apex_lightweight_heavy" );
-
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:blast_shield" );
-	bs_dmg = p bz_player_damage_override( p, p, 80, 0, "MOD_GRENADE_SPLASH", "stielhandgranate", p.origin, ( 0, 0, 0 ), "none", 0, 0 );
-	bz_selftest_check( st, bz_has_apex_safe( p, "blast_shield" ) && bs_dmg == 0, "apex_blast_shield" );
 
-	bz_on_menu_response( p, "bz_station_perks", "buy_apex:second_chance" );
-	sc_ready_before = IsDefined( p.bz_second_chance_ready ) && p.bz_second_chance_ready;
-	sc_dmg = p bz_player_damage_override( undefined, undefined, 9999, 0, "MOD_MELEE", "none", p.origin, ( 0, 0, 0 ), "none", 0, 0 );
-	sc_consumed = sc_ready_before && sc_dmg == 0 && ( !IsDefined( p.bz_second_chance_ready ) || !p.bz_second_chance_ready );
-	bz_selftest_check( st, sc_consumed, "apex_second_chance_trigger" );
-
-	// Clear temporary Second Chance invuln window before subsequent damage hook tests
-	p.bz_invuln_until = 0;
-
-	// Verify round-start recharges Second Chance
-	bz_on_round_start( 2 );
-	bz_selftest_check( st, IsDefined( p.bz_second_chance_ready ) && p.bz_second_chance_ready, "apex_second_chance_recharge" );
-
-	// 3. Class Altar: Swap across all 6 Classes
-	bz_on_menu_response( p, "bz_station_class", "buy_class:medic" );
-	p SetPerk( "specialty_quickrevive" );
-	medic_rev_time = bz_get_revive_time( p, 3.0 );
-	bz_selftest_check( st, bz_get_class_safe( p ) == "medic" && medic_rev_time <= 0.1, "class_medic" );
-
+	// 2. Engine-facing Class behavior (Titan, Sapper, Assassin, Broker)
 	bz_on_menu_response( p, "bz_station_class", "buy_class:titan" );
 	titan_hp = Int( p.maxhealth );
 	bz_selftest_check( st, bz_get_class_safe( p ) == "titan" && titan_hp == 440, "class_titan_440hp" );
@@ -224,20 +161,6 @@ bz_run_p1_selftest()
 		traps_after = level.bz_class_traps.size;
 	}
 	bz_selftest_check( st, bz_get_class_safe( p ) == "sapper" && sapper_nades == 10 && sapper_after_throw == 9 && Int( p.maxhealth ) == 220 && traps_after > traps_before, "class_sapper_10nades" );
-
-	bz_on_menu_response( p, "bz_station_class", "buy_class:daredevil" );
-	dd_fall = p bz_player_damage_override( undefined, undefined, 150, 0, "MOD_FALLING", "none", p.origin, ( 0, 0, 0 ), "none", 0, 0 );
-	dd_slam = bz_daredevil_execute_slam( p, 120, p.origin );
-	dd_vel = p GetVelocity();
-	if ( IsDefined( dd_vel ) )
-	{
-		p SetVelocity( ( dd_vel[0], dd_vel[1], 100 ) );
-	}
-	dd_ok = bz_get_class_safe( p ) == "daredevil" &&
-		dd_fall == 0 &&
-		IsDefined( dd_slam ) && dd_slam.damage > 0 &&
-		IsDefined( p.bz_daredevil_burst_active ) && p.bz_daredevil_burst_active;
-	bz_selftest_check( st, dd_ok, "class_daredevil_slam_burst" );
 
 	bz_on_menu_response( p, "bz_station_class", "buy_class:assassin" );
 	hs_dmg = bz_actor_damage_dispatch( undefined, p, p, 100, 0, "MOD_HEAD_SHOT", p GetCurrentWeapon(), p.origin, ( 0, 0, 0 ), "head", 0 );
@@ -298,7 +221,7 @@ bz_run_p1_selftest()
 	live_score_delta = Int( p.score ) - score_before_live;
 	bz_selftest_check( st, bz_get_class_safe( p ) == "broker" && broker_pts == 200 && broker_box == 475 && live_score_delta == 200, "class_broker_2x_475" );
 
-	// 4. Pack-a-Punch Expansion: Single PaP -> Double PaP (via real native vending_upgrade trigger on Der Riese) + PaP Bowie + PaP Cluster
+	// 3. Pack-a-Punch Expansion: Single PaP -> Double PaP (via real native vending_upgrade trigger on Der Riese) + PaP Bowie + PaP Cluster
 	cur_w = "";
 	if ( map_name == "nazi_zombie_factory" )
 	{
@@ -419,27 +342,13 @@ bz_run_p1_selftest()
 	cluster_res = bz_pap_detonate_cluster( p, p.origin, "stielhandgranate" );
 	bz_selftest_check( st, bz_state_has_pap_upgrade( p, "pap_cluster", "" ) && IsDefined( cluster_res ) && cluster_res.mini_count == 4 && cluster_res.self_immune, "pap_cluster" );
 
-	// 5. Verify HUD creation across all 3 Phase 1 HUD systems (Perks STATUS + Class Shield + PaP badge)
+	// 4. Verify HUD creation across all 3 Phase 1 HUD systems (Perks STATUS + Class Shield + PaP badge)
 	huds_created = IsDefined( p.bz_perks_hud ) &&
 		IsDefined( p.bz_class_icon_hud ) &&
 		( IsDefined( p.bz_pap_hud ) || IsDefined( p.bz_pap2_icon_hud ) );
 	bz_selftest_check( st, huds_created, "huds_created" );
 
-	// 6. Down-Reset vs Class/PaP Persistence Boundary
-	bz_on_player_downed( p );
-	down_reset_ok = !bz_has_perk_safe( p, "staminup" ) &&
-		!bz_has_perk_safe( p, "mule_kick" ) &&
-		!bz_state_has_perk_t2( p, "juggernog" ) &&
-		!bz_has_apex_safe( p, "second_chance" ) &&
-		!bz_has_apex_safe( p, "blast_shield" ) &&
-		bz_get_max_primary_weapons( p ) == 2 &&
-		bz_get_class_safe( p ) == "broker" &&
-		bz_is_double_pap_safe( p, cur_w ) &&
-		bz_state_has_pap_upgrade( p, "pap_bowie", "" ) &&
-		bz_state_has_pap_upgrade( p, "pap_cluster", "" );
-	bz_selftest_check( st, down_reset_ok, "down_reset_boundary" );
-
-	// 7. End-Game HUD & Station Cleanup
+	// 5. End-Game HUD & Station Cleanup
 	bz_on_end_game();
 	cleanup_ok = !IsDefined( p.bz_perks_hud ) &&
 		!IsDefined( p.bz_class_hud ) &&
@@ -2073,12 +1982,6 @@ bz_on_menu_response( player, menu, response )
 	return [[ api.bz_on_menu_response ]]( player, menu, response );
 }
 
-bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, modelIndex, psOffsetTime )
-{
-	api = bz_selftest_get_hooks_api();
-	return self [[ api.bz_player_damage_override ]]( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, modelIndex, psOffsetTime );
-}
-
 bz_recompute_zombie_move_rate( zombie )
 {
 	api = bz_selftest_get_hooks_api();
@@ -2089,18 +1992,6 @@ bz_global_damage_wrapper( mod, hit_location, hit_origin, player )
 {
 	api = bz_selftest_get_hooks_api();
 	self [[ api.bz_global_damage_wrapper ]]( mod, hit_location, hit_origin, player );
-}
-
-bz_on_round_start( round_num )
-{
-	api = bz_selftest_get_hooks_api();
-	[[ api.bz_on_round_start ]]( round_num );
-}
-
-bz_get_revive_time( reviver, base_time )
-{
-	api = bz_selftest_get_hooks_api();
-	return [[ api.bz_get_revive_time ]]( reviver, base_time );
 }
 
 bz_on_wall_buy( player, weapon_name, origin, is_ammo )
@@ -2119,12 +2010,6 @@ bz_box_cost_modify( player, base_cost )
 {
 	api = bz_selftest_get_hooks_api();
 	return [[ api.bz_box_cost_modify ]]( player, base_cost );
-}
-
-bz_on_player_downed( player )
-{
-	api = bz_selftest_get_hooks_api();
-	[[ api.bz_on_player_downed ]]( player );
 }
 
 bz_elements_enabled()
@@ -2343,12 +2228,6 @@ bz_state_has_pap_war_club( player )
 	return [[ api.bz_state_has_pap_war_club ]]( player );
 }
 
-bz_state_has_perk_t2( player, perk_id )
-{
-	api = bz_selftest_get_state_api();
-	return [[ api.bz_state_has_perk_t2 ]]( player, perk_id );
-}
-
 bz_state_owns_war_club( player )
 {
 	api = bz_selftest_get_state_api();
@@ -2387,12 +2266,6 @@ bz_assassin_restore_all_zombies( player )
 {
 	api = bz_selftest_get_classes_api();
 	[[ api.bz_assassin_restore_all_zombies ]]( player );
-}
-
-bz_daredevil_execute_slam( player, fall_height, origin )
-{
-	api = bz_selftest_get_classes_api();
-	return [[ api.bz_daredevil_execute_slam ]]( player, fall_height, origin );
 }
 
 bz_sapper_get_total_grenades( player )

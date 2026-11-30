@@ -50,6 +50,10 @@ _Avoid_: Map win, Level clear, Round cap hit
 The handoff from a cleared Stage to the next Stage in the Run, persisting Run state across maps (automatic level load in Solo, or lobby-assisted handoff with the next map pre-selected in Co-op).
 _Avoid_: Map swap, Level change, Map switch
 
+**Map World State**:
+The doors and debris a squad has opened on one Stock Map, plus whether its power is on. It is remembered for the rest of the Run and restored when a later Cycle revisits that map (Gauntlet ADR-0002).
+_Avoid_: Map save, Door memory, Level state
+
 **Run Summary**:
 The end-of-Run overlay displayed on team wipe reporting the final Cycle, Stage and map reached, final round, and total rounds cleared across the Run.
 _Avoid_: Game over screen, Scoreboard, End card

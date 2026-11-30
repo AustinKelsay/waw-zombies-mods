@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Automated in-engine verification for Base Zombies Phase 1 on Der Riese (Issue #18 / P1-T7).
+"""Automated in-engine API selftest for Base Zombies Phase 1 on Der Riese (Issue #18 / P1-T7).
 
 Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
   1. Run A (Der Riese Base Zombies Phase 1):
      +set fs_game mods/waw_gauntlet +set bz_enabled 1 +set bz_perks_enabled 1
      +set bz_classes_enabled 1 +set bz_pap_enabled 1 +set gauntlet_enabled 0
      +set bz_test_selftest 1 +devmap nazi_zombie_factory
-     Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT,
-     all 4 Stations spawned (perks, class, arsenal, pap), and BZ_SELFTEST_PASS
-     covering Perks (Standard, T2, Apex), all 6 Classes (Titan 440 HP, Sapper
-     10 nades, Daredevil slam+burst, Assassin SetContents(0), Broker 2x & 475),
-     Double PaP + PaP Bowie + PaP Cluster, down-reset persistence boundary,
-     and HUD creation/cleanup.
+     Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT, every
+     expected STATION_SPAWN, and BZ_SELFTEST_PASS. The self-test calls GSC directly
+     (API selftest, not UI coverage): actor damage hook, Titan 440 HP, Sapper 10 nades,
+     Assassin ghosting, Broker 2x & 475, native Double PaP, PaP Bowie + Cluster, HUD
+     creation/cleanup. Stations, perks, Medic, Daredevil, and the down reset live in
+     tests/test_bz_*.py and tests/scenarios/ (TH-T6, #143).
   2. Run B (Classic Mode Untouched):
      +set fs_game mods/waw_gauntlet +set bz_enabled 0 +set gauntlet_enabled 0
      +devmap nazi_zombie_factory

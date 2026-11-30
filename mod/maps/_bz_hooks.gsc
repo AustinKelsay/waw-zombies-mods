@@ -845,6 +845,11 @@ bz_watch_build_parity()
 	self endon( "disconnect" );
 	level endon( "end_game" );
 	wait( 2.0 );
+	// openMenu replaces whatever menu is up: never displace a Station opened in the first 2 s (#149).
+	while ( IsDefined( self.bz_station_open ) && self.bz_station_open )
+	{
+		wait( 0.25 );
+	}
 	bz_begin_build_parity( self );
 	wait( 5.0 );
 	bz_expire_build_parity( self );
