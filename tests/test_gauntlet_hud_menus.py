@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import sys
+import shutil
 import tempfile
 import unittest
 
@@ -367,6 +368,18 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
             self.assertIn("Unbalanced", joined)
             self.assertIn("gauntlet_enabled", joined)
             self.assertIn("gauntlet_lobby_status", joined)
+
+    def test_validate_ui_contracts_requires_the_map_world_state_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ui = Path(tmp) / "ui"
+            shutil.copytree(MOD_ROOT / "ui", ui)
+            inc = ui / "gauntlet_menus.inc"
+            text = inc.read_text(encoding="latin1")
+            self.assertEqual(text.count('setdvar gauntlet_world_state ""'), 1)
+            inc.write_text(text.replace('setdvar gauntlet_world_state ""', ""), encoding="latin1")
+            errors = self.vhm.validate_ui_contracts(ui)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("gauntlet_world_state", errors[0])
 
 
 # ---------------------------------------------------------------------------

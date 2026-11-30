@@ -816,7 +816,35 @@ bzt_agent_probe_blockers()
 		switch_at = bzt_agent_vec( sw.origin );
 	}
 	return ";doors=" + doors.size + ";doors_open=" + open + ";door_list=" + bzt_agent_dash( list ) +
-		";debris_left=" + debris.size + ";debris_list=" + bzt_agent_dash( dlist ) + ";power=" + power + ";power_switch=" + switch_at;
+		";debris_left=" + debris.size + ";debris_list=" + bzt_agent_dash( dlist ) + ";power=" + power + ";power_switch=" + switch_at +
+		bzt_agent_probe_map_blockers();
+}
+
+// Per-map extras (#128): Shi No Numa double doors still closed (a bought one deletes its trigger)
+// and the Verruckt switch flag (-1 = this map has no such switch).
+bzt_agent_probe_map_blockers()
+{
+	doors = GetEntArray( "zombie_double_door", "targetname" );
+	list = "";
+	for ( i = 0; i < doors.size; i++ )
+	{
+		cost = -1;
+		if ( IsDefined( doors[i].zombie_cost ) )
+		{
+			cost = doors[i].zombie_cost;
+		}
+		list = bzt_agent_csv_add( list, Int( doors[i].origin[0] ) + "/" + Int( doors[i].origin[1] ) + "/" + bzt_agent_int_field( cost ) );
+	}
+	used = -1;
+	if ( IsDefined( level.flag ) && IsDefined( level.flag["electric_switch_used"] ) )
+	{
+		used = 0;
+		if ( level.flag["electric_switch_used"] )
+		{
+			used = 1;
+		}
+	}
+	return ";ddoors_left=" + doors.size + ";ddoor_list=" + bzt_agent_dash( list ) + ";switch_used=" + used;
 }
 
 // ---------------------------------------------------------------------------

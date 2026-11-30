@@ -714,6 +714,17 @@
         -531.0,
         77.0
       ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "use_power_switch",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        532.0,
+        -1764.0,
+        104.0
+      ]
     }
   ],
   "nazi_zombie_prototype": [
@@ -1829,6 +1840,17 @@
         435.5,
         78.0
       ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "use_master_switch",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        -302.0,
+        -225.0,
+        275.0
+      ]
     }
   ],
   "nazi_zombie_sumpf": [
@@ -2303,6 +2325,94 @@
         10193.0,
         344.0,
         -500.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "magic_blocker",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        9533.0,
+        260.0,
+        -606.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "magic_blocker",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        9554.0,
+        1270.0,
+        -626.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "magic_blocker",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10701.0,
+        1355.0,
+        -608.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "magic_blocker",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10732.0,
+        272.0,
+        -607.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        7968.0,
+        -1043.0,
+        -619.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        11320.0,
+        3299.0,
+        -599.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        8315.0,
+        3028.0,
+        -603.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "zombie_double_door",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        12236.0,
+        -1083.0,
+        -584.0
       ]
     }
   ]
