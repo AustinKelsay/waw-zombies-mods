@@ -312,6 +312,10 @@ A `FLAKY` scenario does not fail the nightly gate, but it is named in the stage 
 - **Symptom:** `Transient Wine early startup stall detected` on every map, with `console.log` ending at `sys_gpu <your real GPU>` / `sys_configSum 0`.
 - **Fix:** A host `__GLX_VENDOR_LIBRARY_NAME=nvidia` reaching Wine on Xvfb (only Mesa GLX works there). The harnesses strip it from the launch environment. If you launch by hand, `env -u __GLX_VENDOR_LIBRARY_NAME ...`.
 
+### 5b. `CoDWaW.exe exited with code 5` after several map loads (address space, `#147`)
+
+`CoDWaW.exe` is 32-bit. With wined3d on Xvfb, host-side GL memory grows over consecutive map loads, and the game dies with `GL_OUT_OF_MEMORY in glBufferStorage` when no ~9 MB block is left (`console.log` just stops, usually at `dvar set r_warm_dpvs 0`). `launch_env` sets `VK_LOADER_DRIVERS_DISABLE=*`, because the host NVIDIA Vulkan driver alone took ~500 MB without rendering anything. `run_engine` samples the largest free block; `verify_cycle1` prints the minimum on every run and puts it in the error when the game exits early. `PROTON_LOG=1` shows the `err:d3d` line.
+
 ### 6. WaW 1.7 `foreach` GSC syntax trap
 - **Symptom:** `script compile error` / `bad syntax` on map load, or `test_no_foreach_in_tracked_gauntlet_gsc_files` fails during `offline-tests`.
 - **Fix:** Vanilla CoD:WaW 1.7 GSC does **not** support `foreach`. Replace any `foreach ( item in arr )` with an indexed `for ( i = 0; i < arr.size; i++ )` loop.

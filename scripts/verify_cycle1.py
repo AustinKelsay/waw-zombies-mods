@@ -67,6 +67,7 @@ class Cycle1VerifyResult:
     events: list[GauntletEvent] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     saved_log: Path | None = None
+    min_free_block_mb: int | None = None
 
 
 def parse_gauntlet_events(log_text: str) -> list[GauntletEvent]:
@@ -366,6 +367,9 @@ def run_cycle1_verification(
     events, errors = analyze_cycle1_log(log_text, expected_stage_span=target_round)
     if timed_out and not is_cycle1_complete(events, expected_stage_span=target_round):
         errors.insert(0, f"Timed out after {timeout_s:.1f}s before completing 4-map Cycle 1 run")
+    exit_error = harness.describe_engine_exit(run)
+    if exit_error:
+        errors.insert(0, exit_error)
 
     return Cycle1VerifyResult(
         passed=len(errors) == 0,
@@ -373,6 +377,7 @@ def run_cycle1_verification(
         events=events,
         errors=errors,
         saved_log=saved_log,
+        min_free_block_mb=run.min_free_block_mb,
     )
 
 
@@ -430,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     status = "PASS" if res.passed else "FAIL"
     print(f"\n=== Solo 4-Map Cycle 1 Verification: [{status}] ({res.duration_s:.1f}s) ===")
     print(f"Total GAUNTLET_EVENT lines captured: {len(res.events)}")
+    if res.min_free_block_mb is not None:
+        print(f"Smallest 'largest free 32-bit block' during the run: {res.min_free_block_mb} MB")
     if res.saved_log:
         print(f"Saved console log: {res.saved_log}")
     for err in res.errors:
