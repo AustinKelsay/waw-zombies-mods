@@ -49,6 +49,20 @@ def check_flat_jump(ctx, result: dict) -> None:
     ctx.require("flat_jump_no_pound", not result["pounds"], "; ".join(result["pounds"]))
 
 
+def check_jump_height(ctx, result: dict, clears_head: bool, stock_height: int) -> None:
+    """The #121 height proof. Expected red by default: only ``--strict-known-issue 121`` fails on it.
+
+    ``jump_findings_empty`` is the part that says *why* the height is right: an apex reached only
+    through corrections, a late boost, or a trace that disagrees with the script is not a pass.
+    """
+    detail = (f"apex {result['apex']}u, target {TARGET_RISE}u, stock {stock_height}u, "
+              f"findings {result['findings']}, jump {result['jump']}")
+    ctx.known_issue("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_TOLERANCE, "#121", detail)
+    ctx.known_issue("apex_clears_zombie_head", clears_head, "#121", detail)
+    ctx.known_issue("jump_findings_empty", not result["findings"], "#121", detail)
+    ctx.check("apex_not_above_target", result["apex"] <= TARGET_RISE + APEX_TOLERANCE, detail)
+
+
 def stand_up(ctx) -> None:
     """Space stands a crouched or prone player up (or is a plain jump); wait until it is over."""
     ctx.refocus()

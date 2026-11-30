@@ -610,6 +610,11 @@ class TestDaredevilClass(unittest.TestCase):
         z_far.set_field("health", 2000)
         self.gsc.zombies.extend([z_near, z_far])
 
+        # Falling: 184u to 64u in a single 0.05 s tick would be a warp, not a fall.
+        self.p1.set_origin(0, 0, 100)
+        self.p1.set_velocity(120, 0, -400)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
+
         # Land at Z=64 -> triggers height-scaled slam (round 3, h=120 -> dmg=1080, radius=208)
         self.p1.on_ground = True
         self.p1.set_origin(0, 0, 64)

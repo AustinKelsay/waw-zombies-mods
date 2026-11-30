@@ -108,6 +108,10 @@ bz_class_ensure_player_fields( player )
 	{
 		player.bz_daredevil_pound_pending = "";
 	}
+	if ( !IsDefined( player.bz_daredevil_drop_spent ) )
+	{
+		player.bz_daredevil_drop_spent = false;
+	}
 	if ( !IsDefined( player.bz_daredevil_pound_ready_at ) )
 	{
 		player.bz_daredevil_pound_ready_at = 0;
@@ -1403,25 +1407,49 @@ bz_daredevil_movement_tick( player )
 	// Polled on the ground too, so an input already held at take-off is never a fresh press.
 	input = bz_daredevil_poll_pound_input( player );
 
+	if ( player.bz_daredevil_in_air && bz_daredevil_warped( player, origin, vel ) )
+	{
+		bz_daredevil_on_warp( player, z );
+	}
+
+	on_zombie = false;
 	if ( player IsOnGround() )
 	{
-		res = undefined;
-		if ( player.bz_daredevil_in_air )
+		on_zombie = bz_daredevil_on_zombie( player, origin );
+		if ( !on_zombie )
 		{
-			res = bz_daredevil_land( player, origin );
+			res = undefined;
+			if ( player.bz_daredevil_in_air )
+			{
+				res = bz_daredevil_impact( player, origin );
+				player.bz_daredevil_in_air = false;
+			}
+			player.bz_daredevil_drop_spent = false;
+			player.bz_daredevil_ground_z = z;
+			return res;
 		}
-		player.bz_daredevil_ground_z = z;
-		return res;
 	}
 
 	if ( !player.bz_daredevil_in_air )
 	{
 		bz_daredevil_begin_air( player, z );
 	}
+	player.bz_daredevil_last_origin = origin;
+	player.bz_daredevil_last_vz = vel[2];
 	player.bz_daredevil_air_ticks = player.bz_daredevil_air_ticks + 1;
 	if ( z > player.bz_daredevil_peak_z )
 	{
 		player.bz_daredevil_peak_z = z;
+	}
+
+	if ( on_zombie )
+	{
+		// A zombie's head stops the fall but is not a floor: the take-off floor is kept.
+		if ( !IsDefined( player.bz_daredevil_ground_z ) )
+		{
+			player.bz_daredevil_drop_spent = true;
+		}
+		return bz_daredevil_impact( player, origin );
 	}
 
 	if ( player.bz_daredevil_pounding )
@@ -1448,6 +1476,84 @@ bz_daredevil_movement_tick( player )
 	return undefined;
 }
 
+// True when one tick cannot explain the move since the last airborne sample: a SetOrigin (Portal
+// Grenade, teleporter). A remote client's moves may arrive bunched, so up to 0.15 s of flight in
+// the direction of travel is allowed on top of the slack.
+bz_daredevil_warped( player, origin, vel )
+{
+	last = player.bz_daredevil_last_origin;
+	lo = 0.0;
+	hi = 0.0;
+	if ( player.bz_daredevil_last_vz < lo )
+	{
+		lo = player.bz_daredevil_last_vz;
+	}
+	if ( vel[2] < lo )
+	{
+		lo = vel[2];
+	}
+	if ( player.bz_daredevil_last_vz > hi )
+	{
+		hi = player.bz_daredevil_last_vz;
+	}
+	if ( vel[2] > hi )
+	{
+		hi = vel[2];
+	}
+	dz = origin[2] - last[2];
+	if ( dz < ( lo * 0.15 ) - 40.0 || dz > ( hi * 0.15 ) + 40.0 )
+	{
+		return true;
+	}
+	return Distance( ( origin[0], origin[1], 0 ), ( last[0], last[1], 0 ) ) > 128.0;
+}
+
+// The take-off floor means nothing any more: measure from here, drop the dive and any kept press,
+// and until a floor is touched neither boost the jump nor read the fall as a ledge drop. A fresh
+// press still pounds.
+bz_daredevil_on_warp( player, z )
+{
+	player.bz_daredevil_drop_spent = true;
+	player.bz_daredevil_launch_z = z;
+	player.bz_daredevil_peak_z = z;
+	player.bz_daredevil_boosted = false;
+	player.bz_daredevil_boost_spent = true;
+	player.bz_daredevil_pounding = false;
+	player.bz_daredevil_pound_pending = "";
+}
+
+// Standing on a live zombie (or dog) with no world floor underfoot.
+bz_daredevil_on_zombie( player, origin )
+{
+	found = false;
+	zombies = bz_class_get_zombies_safe();
+	for ( i = 0; i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
+		{
+			continue;
+		}
+		above = origin[2] - z.origin[2];
+		if ( above < 16.0 || above > 96.0 )
+		{
+			continue;
+		}
+		// 15u half-width boxes touch at up to 42u corner to corner.
+		if ( Distance( ( origin[0], origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) ) <= 48.0 )
+		{
+			found = true;
+			break;
+		}
+	}
+	if ( !found )
+	{
+		return false;
+	}
+	tr = BulletTrace( ( origin[0], origin[1], origin[2] + 8 ), ( origin[0], origin[1], origin[2] - 16 ), false, player );
+	return !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 1.0;
+}
+
 bz_daredevil_poll_pound_input( player )
 {
 	stance = player GetStance();
@@ -1455,11 +1561,6 @@ bz_daredevil_poll_pound_input( player )
 	input = maps\_bz_rules::bz_calc_daredevil_pound_input( player.bz_daredevil_prev_stance, stance, player.bz_daredevil_prev_melee, melee );
 	player.bz_daredevil_prev_stance = stance;
 	player.bz_daredevil_prev_melee = melee;
-	// USE + MELEE is the Portal Grenade chord, not a pound.
-	if ( input == "melee" && player UseButtonPressed() )
-	{
-		return "";
-	}
 	return input;
 }
 
@@ -1467,6 +1568,7 @@ bz_daredevil_begin_air( player, z )
 {
 	player.bz_daredevil_in_air = true;
 	player.bz_daredevil_boosted = false;
+	player.bz_daredevil_boost_spent = false;
 	player.bz_daredevil_pounding = false;
 	player.bz_daredevil_pound_pending = "";
 	player.bz_daredevil_air_ticks = 0;
@@ -1490,13 +1592,23 @@ bz_daredevil_begin_air( player, z )
 	}
 }
 
+bz_daredevil_set_vz( player, vel, vz )
+{
+	player.bz_daredevil_last_vz = vz;
+	player SetVelocity( ( vel[0], vel[1], vz ) );
+}
+
 // Per-player jump boost through SetVelocity only: no global jump dvar is ever written, so Co-op
 // teammates keep stock physics. The launch speed comes from the height still missing, so a late
 // tick does not shorten the jump. If the engine drops or overwrites the boost while the player is
-// still rising, it is re-applied (at most 5 times); it can never push past the target apex, and a
-// ceiling hit (no upward speed left) is never fought.
+// still rising, it is re-applied (at most 5 times, never below the take-off floor), aiming at the
+// same apex. A ceiling hit (no upward speed left) is never fought.
 bz_daredevil_boost_tick( player, vel, rise )
 {
+	if ( player.bz_daredevil_boost_spent )
+	{
+		return;
+	}
 	vz = vel[2];
 	gravity = GetDvarInt( "g_gravity" );
 	if ( gravity <= 0 )
@@ -1518,7 +1630,7 @@ bz_daredevil_boost_tick( player, vel, rise )
 		player.bz_daredevil_boost_vz0 = vz;
 		player.bz_daredevil_boost_vz = want;
 		player.bz_daredevil_boost_tick_num = player.bz_daredevil_air_ticks;
-		player SetVelocity( ( vel[0], vel[1], want ) );
+		bz_daredevil_set_vz( player, vel, want );
 		return;
 	}
 
@@ -1526,10 +1638,10 @@ bz_daredevil_boost_tick( player, vel, rise )
 	{
 		player.bz_daredevil_boost_vz1 = vz;
 	}
-	if ( vz > 40.0 && want - vz > 60.0 && player.bz_daredevil_fixes < 5 )
+	if ( rise > -16.0 && vz > 40.0 && want - vz > 60.0 && player.bz_daredevil_fixes < 5 )
 	{
 		player.bz_daredevil_fixes = player.bz_daredevil_fixes + 1;
-		player SetVelocity( ( vel[0], vel[1], want ) );
+		bz_daredevil_set_vz( player, vel, want );
 	}
 }
 
@@ -1544,39 +1656,56 @@ bz_daredevil_start_pound( player, vel, rise )
 	player.bz_daredevil_pound_pending = "";
 	player.bz_daredevil_pound_ready_at = GetTime() + maps\_bz_rules::bz_get_daredevil_pound_cooldown_ms();
 	player.bz_daredevil_pound_stall = 0;
+	player.bz_daredevil_pound_descended = false;
 	player.bz_daredevil_pound_last_z = player.origin[2];
-	player SetVelocity( ( vel[0], vel[1], 0 - maps\_bz_rules::bz_get_daredevil_pound_dive_speed() ) );
+	bz_daredevil_set_vz( player, vel, 0 - maps\_bz_rules::bz_get_daredevil_pound_dive_speed() );
 
 	bz_log_emit( "DAREDEVIL_POUND", bz_log_join( fields ) );
 }
 
 // Keeps the dive fast until impact. A dive that stops falling without reaching "ground" (zombie
-// head, clip brush) for 4 ticks counts as the impact.
+// head, clip brush) for 4 ticks counts as the impact. Before it has descended only a frozen player
+// counts, and for 8 ticks: one the engine lets rise on, over the top, is not stuck.
 bz_daredevil_pound_tick( player, vel, origin )
 {
-	if ( origin[2] > player.bz_daredevil_pound_last_z - 2.0 )
+	step = origin[2] - player.bz_daredevil_pound_last_z;
+	player.bz_daredevil_pound_last_z = origin[2];
+	stall_limit = 8;
+	if ( player.bz_daredevil_pound_descended )
 	{
-		player.bz_daredevil_pound_stall = player.bz_daredevil_pound_stall + 1;
-		if ( player.bz_daredevil_pound_stall >= 4 )
-		{
-			return bz_daredevil_land( player, origin );
-		}
+		stall_limit = 4;
 	}
-	else
+
+	if ( step < -2.0 )
+	{
+		player.bz_daredevil_pound_descended = true;
+		player.bz_daredevil_pound_stall = 0;
+	}
+	else if ( step > 2.0 && !player.bz_daredevil_pound_descended )
 	{
 		player.bz_daredevil_pound_stall = 0;
 	}
-	player.bz_daredevil_pound_last_z = origin[2];
+	else
+	{
+		player.bz_daredevil_pound_stall = player.bz_daredevil_pound_stall + 1;
+		if ( player.bz_daredevil_pound_stall >= stall_limit )
+		{
+			return bz_daredevil_impact( player, origin );
+		}
+	}
 
 	dive = 0 - maps\_bz_rules::bz_get_daredevil_pound_dive_speed();
 	if ( vel[2] > dive * 0.8 )
 	{
-		player SetVelocity( ( vel[0], vel[1], dive ) );
+		bz_daredevil_set_vz( player, vel, dive );
 	}
 	return undefined;
 }
 
-bz_daredevil_land( player, origin )
+// Ends the jump or dive and slams if it earned one: on a floor, on a zombie's head, or on a stalled
+// dive. Only a floor ends the airtime (the caller clears in_air); after the other two the take-off
+// floor is kept, and once something slammed only another pound can slam before a floor is touched.
+bz_daredevil_impact( player, origin )
 {
 	z = origin[2];
 	pounded = player.bz_daredevil_pounding;
@@ -1587,8 +1716,8 @@ bz_daredevil_land( player, origin )
 	{
 		bz_daredevil_emit_jump( player, pounded );
 	}
-	player.bz_daredevil_in_air = false;
 	player.bz_daredevil_boosted = false;
+	player.bz_daredevil_boost_spent = true;
 	player.bz_daredevil_pounding = false;
 	player.bz_daredevil_pound_pending = "";
 	if ( pounded )
@@ -1596,12 +1725,18 @@ bz_daredevil_land( player, origin )
 		// Cooldown runs from impact, so a long dive cannot use it up in the air.
 		player.bz_daredevil_pound_ready_at = GetTime() + maps\_bz_rules::bz_get_daredevil_pound_cooldown_ms();
 	}
+	else if ( player.bz_daredevil_drop_spent )
+	{
+		return undefined;
+	}
 
 	slam_height = maps\_bz_rules::bz_calc_daredevil_slam_height( fall_height, net_drop, pounded );
 	if ( slam_height <= 0 )
 	{
 		return undefined;
 	}
+	player.bz_daredevil_drop_spent = true;
+	player.bz_daredevil_peak_z = z;
 	trigger = "drop";
 	if ( pounded )
 	{

@@ -128,7 +128,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
-| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs the 156u target and a frozen zombie's head (vertical only, whole flight inside the trace), no slam on flat ground, `trigger=drop` slam on an arranged 200u drop, then a `trigger=pound` slam from real mid-air melee, crouch, and prone. `daredevil_pound_prototype` (nightly) repeats the flat jump and pounds on Nacht. |
+| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs the 156u target and a frozen zombie's head (vertical only, whole flight inside the trace), no slam on flat ground, `trigger=drop` slam on an arranged 200u drop, then a `trigger=pound` slam from real mid-air melee, crouch, and prone. The height checks (`apex_reaches_target`, `apex_clears_zombie_head`, `jump_findings_empty`) are known issue `#121`: a plain PASS does not prove them, so the live proof MUST run with `--strict-known-issue 121` (see below). `daredevil_pound_prototype` (nightly) repeats the flat jump and pounds on Nacht; its height is recorded, never judged. |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
 
 `perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.
@@ -137,6 +137,8 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 
 ```sh
 python3 scripts/run_scenarios.py --skip-build --scenario perk_station_first_buy --strict-known-issue 129
+# Required live proof for the Daredevil jump height: fails on any oracles.diagnose_jump finding.
+python3 scripts/run_scenarios.py --skip-build --scenario daredevil_jump_slam --strict-known-issue 121
 WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tier pr
 ```
 

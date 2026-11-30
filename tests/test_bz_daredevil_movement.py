@@ -139,6 +139,7 @@ class MovementBase(unittest.TestCase):
         self.buy("daredevil")
         self.gsc.sim_time_ms = 10000
         self.vz = 0.0
+        self.x = 0.0
         self.z = FLOOR
         self.floor = FLOOR
         self.trace: list[float] = []
@@ -147,7 +148,7 @@ class MovementBase(unittest.TestCase):
         self.gsc.call(HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", f"buy_class:{class_id}")
 
     def tick(self) -> None:
-        self.p1.set_origin(0, 0, self.z)
+        self.p1.set_origin(self.x, 0, self.z)
         self.p1.set_velocity(0, 0, self.vz)
         calls = len(self.p1.velocity_calls)
         self.gsc.call(CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
@@ -231,15 +232,55 @@ class TestJumpHeight(MovementBase):
         self.take_off()
         self.assertGreaterEqual(self.fly(on_tick=revert), 130)
 
-    def test_corrections_are_bounded_and_never_overshoot(self) -> None:
-        def starve(_i: int) -> None:
-            if self.vz > 60.0:
+    def test_corrections_stop_at_five_however_often_the_engine_eats_them(self) -> None:
+        def starve(i: int) -> None:
+            if 1 <= i <= 12:  # after the boost, while still rising
                 self.vz = 60.0
 
         self.take_off()
         apex = self.fly(on_tick=starve)
+        self.assertEqual(int(self.events("DAREDEVIL_JUMP")[0]["fixes"]), 5)
+        self.assertEqual(len(self.p1.velocity_calls), 6)  # 1 boost + 5 corrections
+        self.assertGreater(apex, 100)
         self.assertLessEqual(apex, TARGET_4X + 4)
-        self.assertLessEqual(len(self.p1.velocity_calls), 6)  # 1 boost + at most 5 corrections
+
+    def test_correction_is_refused_clearly_below_the_take_off_floor(self) -> None:
+        def dip(i: int) -> None:
+            if i == 1:
+                self.z, self.vz = FLOOR - 25, 100.0  # too small a move to read as a warp
+
+        self.floor = FLOOR - 40
+        self.take_off()
+        self.fly(on_tick=dip)
+        self.assertEqual(len(self.p1.velocity_calls), 1)
+
+    def test_boost_window_is_six_airborne_ticks(self) -> None:
+        """Knocked upward later in a fall (explosion, jump pad) is not a jump."""
+        for quiet, boosts in ((5, 1), (6, 0)):
+            with self.subTest(quiet_ticks=quiet):
+                self.setUp()
+                self.tick()
+                self.p1.on_ground = False
+                self.vz = 0.0
+                for _ in range(quiet):
+                    self.tick()
+                self.vz = 250.0
+                self.tick()
+                self.assertEqual(len(self.p1.velocity_calls), boosts)
+
+    def test_laggy_client_moving_three_ticks_at_once_still_jumps_cleanly(self) -> None:
+        """A remote client's moves arrive bunched: 0.15 s of flight in one server tick is not a warp."""
+        self.take_off(0.05)
+        for _ in range(40):
+            landed = self.p1.on_ground
+            self.tick()
+            if landed:
+                break
+            for _ in range(3):
+                self.physics()
+        self.assertEqual(len(self.events("DAREDEVIL_JUMP")), 1)
+        self.assertGreater(int(self.events("DAREDEVIL_JUMP")[0]["apex"]), 130)
+        self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
 
     def test_ceiling_hit_is_not_fought(self) -> None:
         def ceiling(_i: int) -> None:
@@ -384,8 +425,8 @@ class TestGroundPound(MovementBase):
         self.fly(on_tick=lambda i: setattr(self.p1, "stance", "stand") if i == 3 else None)
         self.assertEqual(self.events("DAREDEVIL_POUND"), [])
 
-    def test_portal_use_melee_chord_does_not_pound(self) -> None:
-        """USE + MELEE throws the Portal Grenade; releasing USE first must not turn it into a pound."""
+    def test_melee_pounds_while_use_is_held(self) -> None:
+        """USE + MELEE is no Portal chord any more (ActionSlot 2, Base Zombies ADR-0006)."""
 
         def act(i: int) -> None:
             self.p1.use_pressed = 4 <= i < 8
@@ -393,7 +434,8 @@ class TestGroundPound(MovementBase):
 
         self.take_off()
         self.fly(on_tick=act)
-        self.assertEqual(self.events("DAREDEVIL_POUND"), [])
+        self.assertEqual([p["input"] for p in self.events("DAREDEVIL_POUND")], ["melee"])
+        self.assertEqual([s["trigger"] for s in self.events("DAREDEVIL_SLAM")], ["pound"])
 
     def test_press_before_the_clearance_height_is_kept_not_lost(self) -> None:
         # Pressed on the very first airborne tick (6u up): fires once 24u clear, still airborne.
@@ -447,6 +489,17 @@ class TestGroundPound(MovementBase):
         self.assertEqual(len(self.events("DAREDEVIL_POUND")), 2)
         self.assertEqual(len(self.events("DAREDEVIL_SLAM")), 2)
 
+    def test_cooldown_runs_from_impact_not_from_the_press(self) -> None:
+        self.take_off()
+        self.floor = FLOOR - 1500  # a dive longer than the 1.2 s cooldown
+        self.fly(ticks=90, on_tick=lambda i: self.press("melee") if i == 6 else None)
+        self.release()
+        self.assertEqual(len(self.events("DAREDEVIL_SLAM")), 1)
+        impact = self.gsc.sim_time_ms - TICK_MS
+        self.assertEqual(int(self.p1.get_field("bz_daredevil_pound_ready_at")), impact + 1200)
+        self.pound()
+        self.assertEqual(len(self.events("DAREDEVIL_POUND")), 1)
+
     def test_second_press_during_one_dive_is_ignored(self) -> None:
         def act(i: int) -> None:
             self.p1.melee_pressed = i % 2 == 0
@@ -484,6 +537,34 @@ class TestGroundPound(MovementBase):
         slams = self.events("DAREDEVIL_SLAM")
         self.assertEqual(len(slams), 1)
         self.assertAlmostEqual(int(slams[0]["height"]), 200, delta=2)
+
+    def test_floor_gap_over_64u_is_a_teleport_not_a_take_off(self) -> None:
+        # (airborne spot, floor below it, slam expected) relative to the floor left behind
+        for start, floor, slams in ((100, 0, 1), (-100, -130, 0)):
+            with self.subTest(start=start):
+                self.setUp()
+                self.tick()
+                self.z, self.vz, self.p1.on_ground = FLOOR + start, 0.0, False
+                self.floor = FLOOR + floor
+                self.fly()
+                self.assertEqual(len(self.events("DAREDEVIL_SLAM")), slams)
+
+    def test_leaving_the_class_forgets_the_floor_and_the_held_inputs(self) -> None:
+        for field in ("floor", "melee", "stance"):
+            with self.subTest(field=field):
+                self.setUp()
+                self.tick()
+                self.buy("titan")
+                self.p1.on_ground = False
+                if field == "floor":
+                    self.z, self.floor = FLOOR - 60, FLOOR - 70  # 70u under the stale floor
+                else:
+                    self.z = FLOOR + 40
+                    self.press("melee" if field == "melee" else "crouch")
+                self.buy("daredevil")
+                self.fly()
+                self.assertEqual(self.events("DAREDEVIL_POUND"), [])
+                self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
 
     def test_dive_is_reasserted_when_the_engine_drops_it(self) -> None:
         def act(i: int) -> None:
@@ -561,6 +642,354 @@ class TestGroundPound(MovementBase):
                 self.p1.on_ground, self.z, self.vz = True, FLOOR, 0.0
                 self.tick()
                 self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+
+class TestAirborneWarp(MovementBase):
+    """SetOrigin in mid-air (Portal Grenade, Der Riese teleporter): the take-off floor is gone."""
+
+    def jump_and_warp(self, at: int, dz: float, *, floor: float, dx: float = 0.0, pound_at: int = -1,
+                      grounded: bool = False) -> float:
+        """Returns the apex above the arrival floor, from the warp on."""
+        peak = [-9999.0]
+
+        def act(i: int) -> None:
+            if i == pound_at:
+                self.p1.melee_pressed = True
+            if i == at:
+                self.z += dz
+                self.x += dx
+                self.floor = floor
+                self.calls_before = len(self.p1.velocity_calls)
+                if grounded:
+                    self.z, self.vz, self.p1.on_ground = floor, 0.0, True
+            if i >= at:
+                peak[0] = max(peak[0], self.z)
+
+        self.take_off()
+        self.fly(on_tick=act)
+        self.p1.melee_pressed = False
+        return peak[0] - floor
+
+    def test_downward_warp_never_boosts_again_or_slams(self) -> None:
+        for at in (1, 3, 6, 9):
+            with self.subTest(at=at):
+                self.setUp()
+                apex = self.jump_and_warp(at, -300, floor=FLOOR - 300)
+                self.assertEqual(len(self.p1.velocity_calls), self.calls_before)
+                self.assertLessEqual(apex, TARGET_4X + 4)
+                self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+    def test_velocity_killed_by_the_warp_is_not_restored(self) -> None:
+        def act(i: int) -> None:
+            if i == 6:
+                self.z, self.floor = self.z - 300, FLOOR - 300
+            if i in (6, 8, 10):
+                self.vz = 100.0
+
+        self.take_off()
+        self.fly(on_tick=act)
+        self.assertEqual(len(self.p1.velocity_calls), 1)
+        self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+    def test_upward_warp_does_not_slam(self) -> None:
+        for floor in (FLOOR, FLOOR + 300, FLOOR + 450):
+            self.setUp()
+            self.jump_and_warp(13, 300, floor=floor)
+            self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+    def test_pound_after_a_warp_is_measured_from_where_the_warp_ended(self) -> None:
+        self.jump_and_warp(13, -300, floor=FLOOR - 300, pound_at=16)
+        slams = self.events("DAREDEVIL_SLAM")
+        self.assertEqual([s["trigger"] for s in slams], ["pound"])
+        self.assertAlmostEqual(int(slams[0]["height"]), 156, delta=6)
+        rise = int(self.events("DAREDEVIL_POUND")[0]["rise"])  # 24u clearance from the warp's end
+        self.assertTrue(-60 <= rise <= -24, rise)
+
+    def test_what_one_tick_can_explain(self) -> None:
+        cases = (  # (speed last tick, speed now, dz, dx, warped); 0.15 s of either speed plus 40u
+            (500, 460, 25, 14, False), (500, 460, 110, 0, False), (500, 460, 120, 0, True),
+            (500, 460, -45, 0, True), (-700, 0, -140, 0, False), (-700, 0, -150, 0, True),
+            (0, -700, -140, 0, False), (-700, 460, 105, 0, False), (0, 0, 39, 0, False), (0, 0, 41, 0, True),
+            (0, 0, 0, 120, False), (0, 0, 0, 130, True), (0, 0, 0, -130, True),
+        )
+        for last_vz, vz, dz, dx, expected in cases:
+            with self.subTest(case=(last_vz, vz, dz, dx)):
+                self.p1.set_field("bz_daredevil_last_origin", GscArray([10.0, 0.0, 500.0]))
+                self.p1.set_field("bz_daredevil_last_vz", float(last_vz))
+                got = self.gsc.call(CLASSES_MOD, "bz_daredevil_warped", self.p1,
+                                    GscArray([10.0 + dx, 0.0, 500.0 + dz]), GscArray([0.0, 0.0, float(vz)]))
+                self.assertEqual(bool(got), expected)
+
+    def test_dive_a_laggy_client_lands_in_one_tick_still_slams(self) -> None:
+        self.take_off()
+        for i in range(7):
+            self.p1.melee_pressed = i == 6
+            self.tick()
+            if i < 6:
+                self.physics()
+        self.assertTrue(self.p1.get_field("bz_daredevil_pounding"))
+        self.z, self.vz, self.p1.on_ground = self.z - 100, 0.0, True
+        self.tick()
+        self.assertEqual([s["trigger"] for s in self.events("DAREDEVIL_SLAM")], ["pound"])
+
+    def test_same_height_warp_is_seen_by_its_horizontal_move(self) -> None:
+        self.jump_and_warp(6, 0, dx=2000, floor=FLOOR)
+        self.assertEqual(len(self.p1.velocity_calls), self.calls_before)
+        self.assertEqual(self.events("DAREDEVIL_JUMP"), [], "a warped jump is no #121 measurement")
+
+    def test_warp_straight_onto_a_floor_does_not_slam(self) -> None:
+        for pound_at in (-1, 5):
+            with self.subTest(pound_at=pound_at):
+                self.setUp()
+                self.jump_and_warp(7, 0, floor=FLOOR - 300, pound_at=pound_at, grounded=True)
+                self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+                # The floor it arrived on is a normal floor again: the next jump is a full one.
+                self.take_off()
+                self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+
+    def test_warp_cancels_a_dive_and_a_kept_press(self) -> None:
+        self.jump_and_warp(8, 0, dx=2000, floor=FLOOR, pound_at=6)
+        self.assertEqual(len(self.events("DAREDEVIL_POUND")), 1)
+        self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+        self.setUp()
+        self.take_off(0.001)
+        self.p1.melee_pressed = True
+        self.tick()  # kept: not 24u clear yet
+        self.assertEqual(self.p1.get_field("bz_daredevil_pound_pending"), "melee")
+        self.x += 2000
+        self.z += 10
+        self.tick()
+        self.assertEqual(self.p1.get_field("bz_daredevil_pound_pending"), "")
+
+    def test_jump_after_a_warp_landing_is_boosted_again(self) -> None:
+        self.jump_and_warp(6, -300, floor=FLOOR - 300)
+        self.take_off()
+        self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+
+
+class TestZombieHeadsAndStalls(MovementBase):
+    """A zombie's head is never a floor, and one pound is one slam."""
+
+    HEAD = FLOOR + 72
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.zombie.set_field("origin", GscArray([0, 0, FLOOR]))
+        self.world_floor = False
+        self.gsc.bullet_trace_fn = lambda start, end: {
+            "fraction": 0.4 if self.world_floor and end[2] < start[2] - 10 else 1.0, "position": end}
+
+    def rest(self, z: float, ticks: int = 3) -> None:
+        self.z, self.vz, self.p1.on_ground = z, 0.0, True
+        for _ in range(ticks):
+            self.tick()
+
+    def step_off(self) -> None:
+        self.p1.on_ground = False
+        self.fly()
+
+    def triggers(self) -> list[str]:
+        return [s["trigger"] for s in self.events("DAREDEVIL_SLAM")]
+
+    def test_landing_on_a_head_and_stepping_off_is_no_ledge_drop(self) -> None:
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), [])
+
+    def test_jumping_off_a_head_is_not_boosted_and_does_not_slam(self) -> None:
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        calls = len(self.p1.velocity_calls)
+        self.p1.on_ground = False
+        self.vz = 250.0
+        self.fly()
+        self.assertEqual(len(self.p1.velocity_calls), calls)
+        self.assertEqual(self.triggers(), [])
+
+    def test_jumping_off_a_head_within_the_boost_window_is_not_boosted(self) -> None:
+        self.tick()
+        self.rest(self.HEAD - 30, ticks=1)
+        self.p1.on_ground = False
+        self.vz = 250.0
+        self.fly()
+        self.assertEqual(self.p1.velocity_calls, [])
+
+    def stall(self, fall_ticks: int, quiet: int) -> None:
+        """Press in mid-air, fall ``fall_ticks``, hang for ``quiet`` ticks, then fall free."""
+        self.zombie.set_field("origin", GscArray([900, 0, FLOOR]))
+        self.take_off()
+        for i in range(13 + fall_ticks + quiet):
+            self.p1.melee_pressed = i == 12
+            self.tick()
+            if i < 12 + fall_ticks:
+                self.physics()
+        self.at_release = self.triggers()
+
+    def test_stall_limits_are_four_ticks_falling_and_eight_from_the_press(self) -> None:
+        for fall_ticks, limit in ((1, 4), (0, 8)):
+            with self.subTest(fall_ticks=fall_ticks):
+                self.setUp()
+                self.stall(fall_ticks, limit - 1)
+                self.assertEqual(self.at_release, [])
+                self.fly()
+                self.assertEqual(self.triggers(), ["pound"])
+                self.setUp()
+                self.stall(fall_ticks, limit)
+                self.assertEqual(self.at_release, ["pound"])
+                self.fly()
+                self.assertEqual(self.triggers(), ["pound"])
+
+    def test_second_pound_after_a_stall_is_not_scored_with_the_first_fall(self) -> None:
+        self.stall(3, 4)
+        self.assertGreater(int(self.events("DAREDEVIL_SLAM")[0]["height"]), 100)
+        self.gsc.sim_time_ms += 1300
+        self.p1.melee_pressed = True
+        for _ in range(9):
+            self.tick()
+        self.assertEqual(self.triggers(), ["pound", "pound"])
+        self.assertEqual(self.events("DAREDEVIL_SLAM")[1]["height"], "100")
+
+    def test_class_picked_on_a_head_has_no_floor_to_drop_from(self) -> None:
+        self.buy("titan")
+        self.z, self.vz, self.p1.on_ground = self.HEAD, 0.0, True
+        self.buy("daredevil")
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), [])
+
+    def test_pound_on_a_head_slams_once_even_after_stepping_off(self) -> None:
+        self.take_off()
+        self.p1.melee_pressed = False
+        for i in range(8):
+            self.p1.melee_pressed = i >= 6
+            self.tick()
+            self.physics()
+        self.p1.melee_pressed = False
+        self.rest(self.HEAD)
+        self.assertEqual(self.triggers(), ["pound"])
+        self.step_off()
+        self.assertEqual(self.triggers(), ["pound"])
+        # Real floor again: a real ledge slams, still inside the pound cooldown.
+        self.zombie.set_field("origin", GscArray([900, 0, FLOOR]))
+        self.floor = FLOOR - 80
+        self.p1.on_ground = False
+        self.fly()
+        self.assertEqual(self.triggers(), ["pound", "drop"])
+
+    def test_presses_while_standing_on_a_head_do_nothing(self) -> None:
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        self.p1.melee_pressed = True
+        self.rest(self.HEAD)
+        self.assertEqual(self.events("DAREDEVIL_POUND"), [])
+
+    def test_ledge_drop_onto_a_head_slams_once(self) -> None:
+        # Walked off 200u: the head is a 128u drop and the floor under it must not slam again.
+        self.zombie.set_field("origin", GscArray([0, 0, FLOOR - 200]))
+        self.tick()
+        self.floor = FLOOR - 200
+        self.p1.on_ground = False
+        while self.z > self.HEAD - 200:
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD - 200)
+        self.assertEqual(self.triggers(), ["drop"])
+        self.step_off()
+        self.assertEqual(self.triggers(), ["drop"])
+
+    def test_ledge_drop_broken_by_a_head_still_slams_on_the_floor(self) -> None:
+        # 100u ledge: the head is only 28u down, so the floor is the ledge drop.
+        self.zombie.set_field("origin", GscArray([0, 0, FLOOR - 100]))
+        self.tick()
+        self.floor = FLOOR - 100
+        self.p1.on_ground = False
+        self.tick()
+        self.physics()
+        self.rest(self.HEAD - 100)
+        self.assertEqual(self.triggers(), [])
+        self.step_off()
+        self.assertEqual(self.triggers(), ["drop"])
+
+    def test_real_floor_above_a_zombie_is_still_a_floor(self) -> None:
+        # A catwalk with a zombie under it: the world trace finds the floor, so the edge is a ledge.
+        self.world_floor = True
+        self.rest(self.HEAD)
+        self.floor = FLOOR
+        self.step_off()
+        self.assertEqual(self.triggers(), ["drop"])
+
+    def test_zombie_beside_or_level_with_the_player_is_not_underfoot(self) -> None:
+        for origin in ((60, 0, FLOOR), (0, 0, FLOOR + 72), (0, 0, FLOOR - 60)):
+            with self.subTest(origin=origin):
+                self.setUp()
+                self.zombie.set_field("origin", GscArray(list(origin)))
+                self.rest(self.HEAD)
+                self.floor = FLOOR
+                self.step_off()
+                self.assertEqual(self.triggers(), ["drop"])
+
+    def test_dead_zombie_is_not_underfoot(self) -> None:
+        self.zombie.set_field("health", 0)
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), ["drop"])
+
+    def test_stalled_dive_slams_once_and_the_fall_after_it_does_not(self) -> None:
+        self.take_off()
+        for i in range(30):
+            self.p1.melee_pressed = i == 13
+            self.tick()
+            if i < 14:  # descends for a tick, then wedges without "ground"
+                self.physics()
+            else:
+                self.vz = 0.0
+            if self.triggers():
+                break
+        self.assertEqual(self.triggers(), ["pound"])
+        self.assertGreater(self.z, FLOOR + 72)  # a 72u+ fall is still to come
+        self.zombie.set_field("origin", GscArray([900, 0, FLOOR]))
+        self.fly()
+        self.assertTrue(self.p1.on_ground)
+        self.assertEqual(self.triggers(), ["pound"])
+        self.assertEqual(len(self.events("DAREDEVIL_JUMP")), 1)
+
+    def test_dive_the_engine_ignores_slams_once_on_the_floor(self) -> None:
+        self.take_off()
+        seen = []
+
+        def act(i: int) -> None:
+            self.p1.melee_pressed = i == 4
+            if i >= 5:  # every dive SetVelocity is overwritten by the plain jump curve
+                self.vz = curve[0]
+            seen.append((self.z, len(self.triggers())))
+
+        curve = [0.0]
+        for i in range(60):
+            act(i)
+            landed = self.p1.on_ground
+            before = self.vz
+            self.tick()
+            if landed:
+                break
+            if i == 4:
+                self.vz = before
+            elif i > 4:
+                self.vz = before
+            self.physics()
+            curve[0] = self.vz
+        self.assertTrue(self.p1.on_ground)
+        self.assertEqual(self.triggers(), ["pound"])
+        self.assertTrue(all(n == 0 for z, n in seen if z > FLOOR + 1), "slammed in mid-air")
 
 
 class TestSlamFx(MovementBase):
