@@ -241,7 +241,8 @@ world_emit( event_type, payload )
 
 // ---- Capture ----------------------------------------------------------------------------------
 
-// level.gauntlet_world_open_func, called by the hooked stock purchase branch on a paid opening.
+// level.gauntlet_world_open_func, called by the hooked stock routine when a player opens a blocker.
+// Der Riese stock opens a door for an invalid player too, unpaid: that opening is recorded as well.
 world_record_open( trig )
 {
 	// A Team Wipe or Run Reset ends the Run before the Stage ends: nothing may re-seed the ledger.
@@ -364,8 +365,14 @@ world_run_replay( map_name )
 		return;
 	}
 
-	// Shi No Numa area threads start listening 3 s into the Stage; elsewhere let main() finish.
+	// Shi No Numa area threads start listening 3 s into the Stage. Der Riese bridge_init() raises the
+	// bridge for 1 s, and power lowering it sooner would leave it at a wrong angle. Elsewhere let
+	// main() finish.
 	settle = 0.5;
+	if ( map_name == "nazi_zombie_factory" )
+	{
+		settle = 1.5;
+	}
 	if ( map_name == "nazi_zombie_sumpf" )
 	{
 		settle = 3.5;

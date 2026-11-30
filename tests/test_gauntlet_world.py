@@ -11,6 +11,7 @@ import json
 import re
 import sys
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch as mock_patch
@@ -197,8 +198,14 @@ door_think()
 				}
 			}
 		}
-		play_sound_at_pos( "door_slide_open", self.origin );
-		play_sound_at_pos( "purchase", self.origin );
+		for(i=0;i<self.doors.size;i++)
+		{
+			play_sound_at_pos( "door_slide_open", self.doors[i].origin );
+			if( i == 0 )
+			{
+				play_sound_at_pos( "purchase", self.doors[i].origin );
+			}
+		}
 		if( IsDefined( self.script_flag ) )
 		{
 			flag_set( self.script_flag );
@@ -296,8 +303,23 @@ double_door_think()
 """
 
 
+OLD_REL = "maps/_zombiemode_blockers.gsc"
+NEW_REL = "maps/_zombiemode_blockers_new.gsc"
+DOUBLE_REL = "maps/nazi_zombie_sumpf_blockers.gsc"
+# (stock-shaped source, map, retail script path) for every script the build must hook.
+HOOKED = (
+    (OLD_BLOCKERS, "nazi_zombie_prototype", OLD_REL),
+    (OLD_BLOCKERS, "nazi_zombie_asylum", OLD_REL),
+    (OLD_BLOCKERS, "nazi_zombie_sumpf", OLD_REL),
+    (DOUBLE_DOOR_BLOCKERS, "nazi_zombie_sumpf", DOUBLE_REL),
+    (NEW_BLOCKERS, "nazi_zombie_factory", NEW_REL),
+)
+ELECTRIC = "electric_door"
+
+
 def patch(source: str) -> str:
-    return build_mod.inject_world_state_hooks(source.encode("latin1")).decode("latin1")
+    map_name, rel = next((m, r) for src, m, r in HOOKED if src is source)
+    return build_mod.inject_world_state_hooks(source.encode("latin1"), map_name, rel).decode("latin1")
 
 
 class WorldSim:
@@ -315,6 +337,9 @@ class WorldSim:
         self.actions: list[tuple[str, object]] = []
         self.charges: list[int] = []
         self.ent_by_name: dict[str, FakeEntity] = {}
+        self.valid_player = True
+        self.in_revive = False
+        self.on_wait = None  # called at each wait, as another thread would run there
         self.rt = GscRuntime(
             MOD_ROOT, self.dvars, legacy_noop_async=True,
             registries=(BuiltinRegistry(functions=self._functions, methods=self._methods),),
@@ -340,6 +365,13 @@ class WorldSim:
         if name == "wait":
             self.waits.append(float(args[0]))
             self.actions.append(("wait", float(args[0])))
+            if self.on_wait:
+                self.on_wait()
+        elif name == "isdefined":
+            # As in the engine, a deleted entity reads as undefined.
+            if isinstance(args[0], FakeEntity) and args[0].deleted:
+                return True, False
+            return False, None
         elif name == "play_sound_at_pos":
             self.sounds.append(str(args[0]))
         elif name == "flag_set":
@@ -348,7 +380,9 @@ class WorldSim:
         elif name == "flag_wait":
             return True, UNDEFINED
         elif name == "is_player_valid":
-            return True, isinstance(args[0], FakePlayer)
+            if not isinstance(args[0], FakePlayer):
+                raise AssertionError("is_player_valid() on a playerless trigger")
+            return True, self.valid_player
         elif name == "bbprint":
             self.sounds.append("bbprint")
         elif name == "getent":
@@ -360,12 +394,17 @@ class WorldSim:
     def _methods(self, rt, receiver, method, args, line):
         if method == "waittill" and len(args) == 2:
             return True, UNDEFINED
+        if method == "endon":
+            self.actions.append(("endon", str(args[0])))
+            return True, UNDEFINED
+        if method in ("usebuttonpressed", "in_revive_trigger") and not isinstance(receiver, FakePlayer):
+            raise AssertionError(f"{method} on a playerless trigger")
         if method in ("connectpaths", "trigger_off"):
             if method == "trigger_off":
                 receiver.set_field("trigger_off", True)
             return True, UNDEFINED
         if method == "in_revive_trigger":
-            return True, False
+            return True, self.in_revive
         if method == "add_new_zombie_spawners":
             return False, None
         if method.endswith("minus_to_player_score"):
@@ -407,6 +446,7 @@ class WorldSim:
         door = FakeEntity("door", ent_num=900, is_player=False)
         door.set_field("origin", GscArray([x, y, 100]))
         ent.set_field("door", door)
+        ent.set_field("doors", GscArray([door]))
         if flag:
             ent.set_field("script_flag", flag)
         if noteworthy:
@@ -424,6 +464,39 @@ class WorldSim:
 
     def call(self, fn: str, *args):
         return self.rt.call(WORLD, fn, *args)
+
+    def watch_achievements(self) -> list[str]:
+        """Der Riese sets level.achievement_notify_func; returns the list it fills."""
+        self.rt.load_source_module(
+            "maps/test_ach", 'arm()\n{\n\tlevel.achievement_notify_func = ::note;\n}\n\nnote( name )\n{\n\tplay_sound_at_pos( name, 0 );\n}\n'
+        )
+        self.rt.call("maps/test_ach", "arm")
+        return self.sounds
+
+    def buy(self, ent: FakeEntity, source: str | None = None) -> None:
+        """A real purchase. The simulator's waittill is a no-op, so bind ``who`` as the engine would."""
+        kind = ent.get_field("targetname")
+        if source is None:
+            source = NEW_BLOCKERS if self.map_name == "nazi_zombie_factory" else OLD_BLOCKERS
+            if kind == "zombie_double_door":
+                source = DOUBLE_DOOR_BLOCKERS
+        # A refused purchase loops back to waittill in the engine; here it ends the thread.
+        bought = patch(source).replace("continue;", "return;")
+        bought = bought.replace('self waittill( "trigger", who );', "who = level.test_who;")
+        self.player.use_pressed = True
+        self.rt.level.set_field("test_who", self.player)
+        self.rt.load_source_module("maps/test_buy", bought)
+        self.rt.call_on(ent, "maps/test_buy", self.THINK[kind])
+
+    def waited_before_first(self, target=None) -> float:
+        """Seconds of wait before the first trigger notify (or before ``target`` gets one)."""
+        total = 0.0
+        for kind, value in self.actions:
+            if kind == "trigger" and (target is None or value is target):
+                return total
+            if kind == "wait":
+                total += value
+        raise AssertionError("never triggered")
 
     def keys(self, map_name: str) -> list[str]:
         return self.call("world_load", map_name).keys.to_list()
@@ -560,15 +633,116 @@ class TestStockInjection(unittest.TestCase):
             self.assertEqual(ref.findall(patch(source)), ref.findall(source))
 
     def test_crlf_is_kept(self) -> None:
-        out = build_mod.inject_world_state_hooks(OLD_BLOCKERS.replace("\n", "\r\n").encode("latin1"))
+        out = build_mod.inject_world_state_hooks(
+            OLD_BLOCKERS.replace("\n", "\r\n").encode("latin1"), "nazi_zombie_asylum", OLD_REL
+        )
         self.assertEqual(out.count(b"\n"), out.count(b"\r\n"))
 
-    def test_drifted_stock_script_fails_the_build(self) -> None:
-        for broken in (OLD_BLOCKERS.replace("UseButtonPressed", "AttackButtonPressed"),
-                       OLD_BLOCKERS.replace('"purchase"', '"buy"'),
-                       "init()\n{\n}\n"):
+    def inject(self, source: str, map_name: str, rel: str) -> str:
+        return build_mod.inject_world_state_hooks(source.encode("latin1"), map_name, rel).decode("latin1")
+
+    def test_every_hooked_line_is_required_in_every_think_function(self) -> None:
+        # One edit at a time, in each function body: any missing line must fail the build.
+        lines = {
+            "use button": ("who UseButtonPressed()", "who AttackButtonPressed()"),
+            "revive": ("who in_revive_trigger()", "who in_other_trigger()"),
+            "player": ("is_player_valid( who )", "is_other_valid( who )"),
+            "cost": ("who.score >= self.zombie_cost", "who.score > self.zombie_cost"),
+            "charge": ("minus_to_player_score(", "minus_other("),
+            "purchase sound": ('"purchase"', '"buy"'),
+        }
+        dlc3 = {
+            "achievement": ("isDefined( level.achievement_notify_func )", "isDefined( level.other_func )"),
+            "stat": ("bbPrint(", "bbOther("),
+            "opening loop": ("i<self.doors.size", "i<self.parts.size"),
+        }
+        for source, map_name, rel in HOOKED:
+            self.inject(source, map_name, rel)
+            for think in build_mod.WORLD_STATE_SCRIPTS[map_name][rel]:
+                start = source.index(f"{think}()")
+                end = source.index("\n}\n", start)
+                body = source[start:end]
+                cases = dict(lines)
+                if rel == NEW_REL:
+                    cases.update(dlc3)
+                    if think != "door_think":
+                        del cases["opening loop"]
+                for label, (old, new) in cases.items():
+                    with self.subTest(map=map_name, think=think, missing=label):
+                        self.assertEqual(body.count(old), 1)
+                        broken = source[:start] + body.replace(old, new) + source[end:]
+                        with self.assertRaisesRegex(ValueError, think):
+                            self.inject(broken, map_name, rel)
+
+    def test_a_missing_or_extra_think_function_fails_the_build(self) -> None:
+        for source, map_name, rel in HOOKED:
+            for think in build_mod.WORLD_STATE_SCRIPTS[map_name][rel]:
+                with self.subTest(map=map_name, think=think), self.assertRaisesRegex(ValueError, think):
+                    self.inject(source.replace(f"\n{think}()", f"\n{think}_2()"), map_name, rel)
+                with self.subTest(map=map_name, twice=think), self.assertRaisesRegex(ValueError, think):
+                    self.inject(source + f"\n{think}()\n{{\n}}\n", map_name, rel)
+        with self.assertRaisesRegex(ValueError, "double_door_think"):
+            self.inject(OLD_BLOCKERS + DOUBLE_DOOR_BLOCKERS.replace("init()", "init_2()"), "nazi_zombie_asylum", OLD_REL)
+
+    def test_dlc3_lines_where_retail_has_none_fail_the_build(self) -> None:
+        for extra in ("if( isDefined( level.achievement_notify_func ) )\n{\n}\n", 'bbPrint( "zombie_uses: x" );\n'):
+            broken = OLD_BLOCKERS.replace("self.door connectpaths();", extra + "self.door connectpaths();")
+            with self.assertRaisesRegex(ValueError, "door_think"):
+                self.inject(broken, "nazi_zombie_asylum", OLD_REL)
+
+    def test_required_scripts_are_listed_per_map_and_unknown_ones_refused(self) -> None:
+        old = ("door_think", "debris_think")
+        self.assertEqual(build_mod.WORLD_STATE_SCRIPTS, {
+            "nazi_zombie_prototype": {OLD_REL: old},
+            "nazi_zombie_asylum": {OLD_REL: old},
+            "nazi_zombie_sumpf": {OLD_REL: old, DOUBLE_REL: ("double_door_think",)},
+            "nazi_zombie_factory": {NEW_REL: old},
+        })
+        for map_name, rel in (("nazi_zombie_custom", OLD_REL), ("nazi_zombie_factory", OLD_REL)):
             with self.assertRaises(ValueError):
-                build_mod.inject_world_state_hooks(broken.encode("latin1"))
+                self.inject(OLD_BLOCKERS, map_name, rel)
+        with TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            build_mod.stage_world_state_scripts("nazi_zombie_custom", Path(tmp), Path("steam"), Path("tools"))
+
+    def test_stage_mod_files_stages_the_hooked_blockers_of_every_map(self) -> None:
+        stock = {OLD_REL: OLD_BLOCKERS, NEW_REL: NEW_BLOCKERS, DOUBLE_REL: DOUBLE_DOOR_BLOCKERS}
+        caller = b"main()\n{\n\tmaps\\_zombiemode_blockers::init();\n\tmaps\\_zombiemode_blockers_new::init();\n}\n"
+
+        def extract(map_name, rel, steam, tools):
+            return stock[rel].encode("latin1") if rel in stock else caller
+
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            for target, kwargs in (
+                ("extract_stock_script", {"side_effect": extract}),
+                ("try_extract_stock_script", {"return_value": None}),
+                ("extract_rawfile_from_ff", {"return_value": caller}),
+                ("resolve_stock_ff", {"return_value": Path("stock.ff")}),
+                ("inject_zombiemode_weapons_hooks", {"return_value": b""}),
+                ("inject_map_hooks", {"side_effect": lambda b, *a, **k: b}),
+                ("inject_zombiemode_hooks", {"side_effect": lambda b, *a, **k: b}),
+                ("inject_zombiemode_score_hooks", {"return_value": b""}),
+                ("inject_laststand_hooks", {"return_value": b""}),
+                ("apply_bz_menu_patches", {}),
+                ("stage_frontend_beacons", {}),
+                ("resolve_git_short_sha", {"return_value": "abc1234"}),
+                ("DIST_DIR", {"new": root / "dist" / build_mod.MOD_NAME}),
+            ):
+                stack.enter_context(mock_patch.object(build_mod, target, **kwargs))
+            stack.enter_context(mock_patch("verify_hud_menus.stage_patched_menus"))
+            stage = build_mod.stage_mod_files(root / "tools", root / "steam")
+            csv = (stage / "mod.csv").read_text(encoding="latin1")
+            for m in STOCK_MAPS:
+                slug = m.removeprefix("nazi_zombie_")
+                module = f"_zombiemode_blockers_gauntlet_{slug}"
+                with self.subTest(map=m):
+                    hooked = (stage / "maps" / f"{module}.gsc").read_text(encoding="latin1")
+                    self.assertEqual(hooked.count("self.gauntlet_world_hooked = true;"), 2)
+                    self.assertIn(f"rawfile,maps/{module}.gsc", csv)
+                    for stem in (m, f"_zombiemode_gauntlet_{slug}"):
+                        staged = (stage / "maps" / f"{stem}.gsc").read_text(encoding="latin1")
+                        self.assertEqual(staged.count(f"maps\\{module}::init"), 2, stem)
+            self.assertIn("gauntlet_world_hooked", (stage / DOUBLE_REL).read_text(encoding="latin1"))
 
     def test_rewire_points_every_caller_at_the_hooked_blockers(self) -> None:
         text = "a() { maps\\_zombiemode_blockers::init(); maps\\_zombiemode_blockers_new::remove_chunk(); maps\\nazi_zombie_sumpf_blockers::init(); }"
@@ -625,19 +799,9 @@ class TestCapture(unittest.TestCase):
         self.door = self.sim.blocker("zombie_door", 1009, 492, "auto50", flag="north_door1")
         self.twin = self.sim.blocker("zombie_door", 1012, 484, "auto50", flag="north_door1")
 
-    def buy(self, ent: FakeEntity) -> None:
-        """A real purchase. The simulator's waittill is a no-op, so bind ``who`` as the engine would."""
-        kind = ent.get_field("targetname")
-        source = DOUBLE_DOOR_BLOCKERS if kind == "zombie_double_door" else OLD_BLOCKERS
-        bought = patch(source).replace('self waittill( "trigger", who );', "who = level.test_who;")
-        self.sim.player.use_pressed = True
-        self.sim.rt.level.set_field("test_who", self.sim.player)
-        self.sim.rt.load_source_module("maps/test_buy", bought)
-        self.sim.rt.call_on(ent, "maps/test_buy", WorldSim.THINK[kind])
-
     def test_a_purchase_charges_and_records_the_bought_trigger(self) -> None:
         self.sim.call("world_stage_init", "nazi_zombie_asylum")
-        self.buy(self.door)
+        self.sim.buy(self.door)
         self.assertEqual(self.sim.charges, [750])
         self.assertEqual(self.sim.player.get_field("score"), 4321 - 750)
         self.assertIn("purchase", self.sim.sounds)
@@ -649,14 +813,68 @@ class TestCapture(unittest.TestCase):
         sim = self.sim = WorldSim("nazi_zombie_sumpf")
         door = sim.blocker("zombie_double_door", 9533, 260, "sw_blocker", flag="sw_magic_box", cost=1000)
         sim.call("world_stage_init", "nazi_zombie_sumpf")
-        self.buy(door)
+        sim.buy(door)
         self.assertEqual(sim.dvars.get(DVAR), "sumpf:0:9533/260")
         self.assertEqual(sim.charges, [1000])
+
+    def test_a_player_in_a_revive_trigger_buys_and_records_nothing(self) -> None:
+        self.sim.call("world_stage_init", "nazi_zombie_asylum")
+        self.sim.in_revive = True
+        self.sim.buy(self.door)
+        self.assertEqual((self.sim.charges, self.sim.dvars.get(DVAR)), ([], ""))
+        self.assertFalse(self.door.deleted)
+
+    def test_an_invalid_player_buys_and_records_nothing_before_der_riese(self) -> None:
+        self.sim.call("world_stage_init", "nazi_zombie_asylum")
+        self.sim.valid_player = False
+        self.sim.buy(self.door)
+        self.assertEqual((self.sim.charges, self.sim.dvars.get(DVAR)), ([], ""))
+        self.assertFalse(self.door.deleted)
+
+    def factory(self) -> tuple[WorldSim, FakeEntity]:
+        sim = WorldSim("nazi_zombie_factory")
+        door = sim.blocker("zombie_door", 359, 304, "outside_east_door", flag="enter_outside_east")
+        sim.call("world_stage_init", "nazi_zombie_factory")
+        return sim, door
+
+    def test_der_riese_purchase_charges_records_once_and_runs_the_dlc3_lines(self) -> None:
+        sim, door = self.factory()
+        sounds = sim.watch_achievements()
+        sim.buy(door)
+        self.assertEqual(sim.charges, [750])
+        self.assertEqual(sounds, ["DLC3_ZOMBIE_ALL_DOORS", "bbprint", "door_slide_open", "purchase"])
+        self.assertEqual(sim.dvars.get(DVAR), "factory:0:359/304")
+        self.assertEqual(len(sim.events("WORLD_STATE_CAPTURE")), 1)
+        debris = sim.blocker("zombie_debris", -422, -1043, "junk", cost=1000)
+        sim.buy(debris)
+        self.assertEqual(sim.dvars.get(DVAR), "factory:0:359/304,-422/-1043")
+
+    def test_der_riese_door_opened_by_an_invalid_player_is_recorded_without_a_charge(self) -> None:
+        # Stock falls through to the opening code when is_player_valid( who ) is false.
+        sim, door = self.factory()
+        sim.valid_player = False
+        sim.buy(door)
+        self.assertTrue(door.get_field("trigger_off"))
+        self.assertEqual((sim.charges, sim.player.get_field("score")), ([], 4321))
+        self.assertEqual(sim.dvars.get(DVAR), "factory:0:359/304")
+
+    def test_der_riese_refused_purchase_records_nothing(self) -> None:
+        sim, door = self.factory()
+        sim.player.set_field("score", 100)
+        sim.buy(door)
+        self.assertEqual((sim.charges, sim.dvars.get(DVAR)), ([], ""))
+
+    def test_der_riese_electric_door_opened_by_power_is_not_recorded(self) -> None:
+        sim, _ = self.factory()
+        elec = sim.blocker("zombie_door", 315, -234, "outside_south_east_door", noteworthy=ELECTRIC)
+        sim.buy(elec)
+        self.assertTrue(elec.get_field("trigger_off"))
+        self.assertEqual(sim.dvars.get(DVAR), "")
 
     def test_classic_and_single_map_enhanced_record_nothing(self) -> None:
         # No world_stage_init: the hooked stock script sees no level function pointer.
         self.sim.dvars.set("gauntlet_active", "0")
-        self.buy(self.door)
+        self.sim.buy(self.door)
         self.assertEqual(self.sim.charges, [750])
         self.assertIn("purchase", self.sim.sounds)
         self.assertEqual(self.sim.dvars.get(DVAR), "")
@@ -665,7 +883,7 @@ class TestCapture(unittest.TestCase):
     def test_nothing_is_recorded_once_the_run_is_over(self) -> None:
         self.sim.call("world_stage_init", "nazi_zombie_asylum")
         self.sim.rt.call(WIPE, "clear_all_run_dvars")
-        self.buy(self.door)
+        self.sim.buy(self.door)
         self.sim.call("world_record_power", "nazi_zombie_asylum")
         self.assertEqual(self.sim.dvars.get(DVAR), "")
 
@@ -745,6 +963,72 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(sim.flags, ["enter_outside_east"])
         self.assertTrue(a.get_field("trigger_off") and b.get_field("trigger_off"))
         self.assertEqual(sim.sounds, ["door_slide_open"])  # no purchase, achievement, or bbprint
+
+    def test_der_riese_replay_gives_no_achievement_or_stat_line(self) -> None:
+        sim = WorldSim("nazi_zombie_factory")
+        sounds = sim.watch_achievements()
+        sim.blocker("zombie_door", 359, 304, "outside_east_door", flag="enter_outside_east")
+        sim.blocker("zombie_debris", -422, -1043, "junk", cost=1000)
+        sim.dvars.set(DVAR, "factory:0:359/304,-422/-1043")
+        self.replay(sim)
+        self.assertEqual(sounds, ["door_slide_open"])
+
+    def test_a_blocker_gone_before_its_turn_is_left_alone(self) -> None:
+        # Another thread deletes the second group's trigger during the pause after the first.
+        sim = WorldSim("nazi_zombie_asylum")
+        first = sim.blocker("zombie_door", 1009, 492, "auto50")
+        second = sim.blocker("zombie_door", 1257, 349, "auto91")
+        sim.dvars.set(DVAR, "asylum:0:1009/492,1257/349")
+
+        def delete_second() -> None:
+            if first in sim.opened:
+                second.deleted = True
+
+        sim.on_wait = delete_second
+        self.replay(sim)
+        self.assertEqual(sim.opened, [first])
+        self.assertIn(";saved=2;opened=1;", sim.events("WORLD_STATE_REPLAY")[0])
+
+    def test_the_replay_ends_with_the_game_before_it_waits_or_opens_anything(self) -> None:
+        sim = WorldSim("nazi_zombie_asylum")
+        sim.blocker("zombie_door", 1009, 492, "auto50")
+        sim.dvars.set(DVAR, "asylum:0:1009/492")
+        self.replay(sim)
+        self.assertEqual(sim.actions[0], ("endon", "end_game"))
+
+    def test_replay_lets_the_map_settle_first(self) -> None:
+        for m, seconds in (("nazi_zombie_prototype", 0.5), ("nazi_zombie_asylum", 0.5),
+                           ("nazi_zombie_sumpf", 3.0), ("nazi_zombie_factory", 1.5)):
+            with self.subTest(map=m):
+                sim = WorldSim(m)
+                sim.blocker("zombie_door", 10, 20, "some_door")
+                sim.dvars.set(DVAR, f"{m.removeprefix('nazi_zombie_')}:0:10/20")
+                self.replay(sim)
+                self.assertGreaterEqual(sim.waited_before_first(), seconds)
+
+    def test_der_riese_power_waits_for_the_raised_bridge_even_with_no_doors(self) -> None:
+        # bridge_init raises the bridge for 1 s; lowering it earlier leaves it at a wrong angle.
+        for keys in ([], ["10/20"], ["10/20", "30/40"]):
+            with self.subTest(keys=keys):
+                sim = WorldSim("nazi_zombie_factory")
+                zones = sim.rt.level.get_field("zones")
+                sim.rt.level.set_field("zones", UNDEFINED)
+                ticks = []
+
+                def appear() -> None:  # zones exist only from the fifth tick on
+                    ticks.append(1)
+                    if len(ticks) == 5:
+                        sim.rt.level.set_field("zones", zones)
+                        sim.actions.clear()
+
+                sim.on_wait = appear
+                for i, key in enumerate(keys):
+                    x, y = key.split("/")
+                    sim.blocker("zombie_door", int(x), int(y), f"door{i}")
+                sw = sim.power_switch("use_power_switch", "electricity_on")
+                sim.dvars.set(DVAR, "factory:1:" + ",".join(keys))
+                self.replay(sim)
+                self.assertGreaterEqual(sim.waited_before_first(sw), 1.5)
 
     def test_second_replay_in_one_stage_opens_nothing_again(self) -> None:
         sim = WorldSim("nazi_zombie_factory")
@@ -827,15 +1111,33 @@ class TestReplay(unittest.TestCase):
                          ["GAUNTLET_EVENT|WORLD_STATE_SKIPPED|map=nazi_zombie_factory;reason=blockers_unhooked"])
         self.assertFalse(sim.rt.level.get_field("gauntlet_world_replaying"))
 
-    def test_map_that_never_gets_ready_skips_and_keeps_the_ledger(self) -> None:
-        sim = WorldSim("nazi_zombie_factory")
-        sim.rt.level.set_field("zones", UNDEFINED)
-        sim.blocker("zombie_door", 359, 304, "outside_east_door")
-        sim.dvars.set(DVAR, "factory:0:359/304")
-        self.replay(sim)
-        self.assertEqual(sim.opened, [])
-        self.assertTrue(sim.events("WORLD_STATE_SKIPPED")[0].endswith("reason=map_not_ready"))
-        self.assertEqual(sim.dvars.get(DVAR), "factory:0:359/304")
+    def test_map_that_never_gets_ready_skips_keeps_the_ledger_and_releases_the_stage(self) -> None:
+        def gone(sim: WorldSim, field: str) -> None:
+            sim.rt.level.set_field(field, UNDEFINED)
+
+        def flagless(sim: WorldSim, flag: str) -> None:
+            sim.flag_array.set_item(flag, UNDEFINED)
+
+        for m, unready, what in (
+            ("nazi_zombie_asylum", flagless, "electric_switch_used"),
+            ("nazi_zombie_sumpf", gone, "open_chest_location"),
+            ("nazi_zombie_factory", gone, "zones"),
+            ("nazi_zombie_factory", flagless, "electricity_on"),
+        ):
+            with self.subTest(map=m, missing=what):
+                sim = WorldSim(m)
+                unready(sim, what)
+                sim.blocker("zombie_door", 10, 20, "some_door")
+                ledger = f"{m.removeprefix('nazi_zombie_')}:0:10/20"
+                sim.dvars.set(DVAR, ledger)
+                sim.call("world_stage_init", m)
+                self.assertTrue(sim.rt.level.get_field("gauntlet_world_replaying"))
+                self.replay(sim)
+                self.assertEqual(sim.opened, [])
+                self.assertEqual(sim.events("WORLD_STATE_SKIPPED"),
+                                 [f"GAUNTLET_EVENT|WORLD_STATE_SKIPPED|map={m};reason=map_not_ready"])
+                self.assertEqual(sim.dvars.get(DVAR), ledger)
+                self.assertFalse(sim.rt.level.get_field("gauntlet_world_replaying"))
 
     def test_capture_then_replay_round_trip_across_a_revisit(self) -> None:
         dvars = FakeDvarStore()
@@ -923,6 +1225,18 @@ class TestLiveScenarioPlans(unittest.TestCase):
         sim.dvars.set(DVAR, dvars[DVAR])
         self.assertEqual(sim.keys("nazi_zombie_factory"), ["359/304", "-422/-1043"])
         self.assertTrue(sim.power("nazi_zombie_factory"))
+
+    def test_seeded_wipe_ledger_holds_power_until_the_bridge_is_up(self) -> None:
+        sim = WorldSim("nazi_zombie_factory")
+        sim.dvars.set(DVAR, dict(self.registry["world_state_wipe_clears"].spec.dvars)[DVAR])
+        door = sim.blocker("zombie_door", 359, 304, "outside_east_door")
+        debris = sim.blocker("zombie_debris", -422, -1043, "junk", cost=1000)
+        sw = sim.power_switch("use_power_switch", "electricity_on")
+        sim.call("world_run_replay", "nazi_zombie_factory")
+        self.assertEqual(sim.opened, [door, debris, sw])
+        self.assertGreaterEqual(sim.waited_before_first(sw), 1.5)
+        # The scenario expects exactly these fields.
+        self.assertIn(";opened=2;missing=0;power=1", sim.events("WORLD_STATE_REPLAY")[0])
 
 
 if __name__ == "__main__":

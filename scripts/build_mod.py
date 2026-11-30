@@ -876,42 +876,67 @@ def rewire_blockers_refs(text: str, blockers_module: str) -> str:
 
 
 WORLD_STATE_THINK_FUNCTIONS = ("door_think", "debris_think", "double_door_think")
+# Retail scripts each Stock Map must hook, and the think functions each one must define.
+WORLD_STATE_SCRIPTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "nazi_zombie_prototype": {"maps/_zombiemode_blockers.gsc": ("door_think", "debris_think")},
+    "nazi_zombie_asylum": {"maps/_zombiemode_blockers.gsc": ("door_think", "debris_think")},
+    "nazi_zombie_sumpf": {
+        "maps/_zombiemode_blockers.gsc": ("door_think", "debris_think"),
+        "maps/nazi_zombie_sumpf_blockers.gsc": ("double_door_think",),
+    },
+    "nazi_zombie_factory": {"maps/_zombiemode_blockers_new.gsc": ("door_think", "debris_think")},
+}
+# Scripts whose think functions also hold the DLC3 achievement check and stat line.
+WORLD_STATE_DLC3_SCRIPTS = frozenset({"maps/_zombiemode_blockers_new.gsc"})
 
 
-def inject_world_state_hooks(script_bytes: bytes) -> bytes:
+def inject_world_state_hooks(script_bytes: bytes, map_name: str, rel: str) -> bytes:
     """Hook stock door/debris purchase threads for Gauntlet Map World State (#128).
 
-    In each stock ``*_think`` body found:
+    ``WORLD_STATE_SCRIPTS`` lists the think functions this retail script must define. In each one:
       - mark the trigger as hooked, so replay never notifies an unpatched thread;
       - a trigger flagged ``gauntlet_world_replay`` skips the use-button, revive, player and cost
         checks, the charge, the purchase sound, and the DLC3 achievement and stat lines;
-      - a paid opening reports its trigger through ``level.gauntlet_world_open_func``.
+      - an opening by a player reports its trigger through ``level.gauntlet_world_open_func``.
     Without those fields (Classic, single-map Enhanced) every branch evaluates as stock. The opening
-    code itself is not touched. Adds no cross-file reference. Raises ValueError on stock drift.
+    code itself is not touched. Adds no cross-file reference. Raises ValueError on stock drift: a
+    think function or a hooked line missing, duplicated, or present where it is not expected.
     """
+    required = WORLD_STATE_SCRIPTS.get(map_name, {}).get(rel)
+    if required is None:
+        raise ValueError(f"No Map World State hooks defined for {rel} on {map_name}")
+    dlc3 = rel in WORLD_STATE_DLC3_SCRIPTS
     text = script_bytes.decode("latin1")
     newline = "\r\n" if "\r\n" in text else "\n"
     text = text.replace("\r\n", "\n")
     replay = "IsDefined( self.gauntlet_world_replay )"
-    hooked = 0
+    capture = (
+        "if ( IsDefined( level.gauntlet_world_open_func ) )\n{\n"
+        "level [[ level.gauntlet_world_open_func ]]( self );\n}\n"
+    )
 
     for name in WORLD_STATE_THINK_FUNCTIONS:
         heads = list(re.finditer(rf"(?m)^{name}\(\s*\)\s*\{{", text))
+        expected_heads = 1 if name in required else 0
+        if len(heads) != expected_heads:
+            raise ValueError(f"Expected {expected_heads} {name}() in {rel} on {map_name}, found {len(heads)}")
         if not heads:
             continue
-        if len(heads) != 1:
-            raise ValueError(f"Expected at most 1 {name}() definition in stock blockers, found {len(heads)}")
         start = heads[0].end()
         end_match = re.compile(r"(?m)^\}").search(text, start)
         if end_match is None:
-            raise ValueError(f"Unterminated {name}() in stock blockers")
+            raise ValueError(f"Unterminated {name}() in {rel} on {map_name}")
         body = text[start : end_match.start()]
 
-        def sub(pattern: str, repl, label: str, minimum: int = 1) -> None:
+        # Der Riese door_think() also opens for an invalid player (a downed one, say): stock falls
+        # through to the opening loop without a charge. Capture there, so every opening is recorded.
+        falls_through = dlc3 and name == "door_think"
+
+        def sub(pattern: str, repl, label: str, expected: int = 1) -> None:
             nonlocal body
             body, count = re.subn(pattern, repl, body)
-            if count != 1 and (minimum == 1 or count > 1):
-                raise ValueError(f"Expected exactly 1 {label} in stock {name}(), found {count}")
+            if count != expected:
+                raise ValueError(f"Expected {expected} {label} in {name}() of {rel} on {map_name}, found {count}")
 
         sub(r"!\s*who\s+UseButtonPressed\(\)", f"!{replay} && !who UseButtonPressed()", "use-button check")
         sub(r"(?<=if\( )who\s+in_revive_trigger\(\)", f"!{replay} && who in_revive_trigger()", "revive check")
@@ -924,12 +949,19 @@ def inject_world_state_hooks(script_bytes: bytes) -> bytes:
         sub(
             r"who maps\\_zombiemode_score::minus_to_player_score\( self\.zombie_cost \);",
             lambda m: (
-                f"if ( !{replay} )\n{{\n{m.group(0)}\n"
-                "if ( IsDefined( level.gauntlet_world_open_func ) )\n{\n"
-                "level [[ level.gauntlet_world_open_func ]]( self );\n}\n}"
+                f"if ( !{replay} )\n{{\n{m.group(0)}\n{'' if falls_through else capture}}}"
             ),
             "charge",
         )
+        if falls_through:
+            sub(
+                r"for\(\s*i\s*=\s*0;\s*i\s*<\s*self\.doors\.size;",
+                lambda m: (
+                    f"if ( !{replay} && !( IsDefined( self.script_noteworthy ) && "
+                    f'self.script_noteworthy == "electric_door" ) )\n{{\n{capture}}}\n{m.group(0)}'
+                ),
+                "opening loop",
+            )
         sub(
             r'play_sound_at_pos\( "purchase", [^;]*\);',
             lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
@@ -940,19 +972,16 @@ def inject_world_state_hooks(script_bytes: bytes) -> bytes:
             r"isDefined\( level\.achievement_notify_func \)",
             f"!{replay} && isDefined( level.achievement_notify_func )",
             "achievement check",
-            minimum=0,
+            expected=1 if dlc3 else 0,
         )
         sub(
             r'bbPrint\( "zombie_uses:[^;]*;',
             lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
             "stat line",
-            minimum=0,
+            expected=1 if dlc3 else 0,
         )
         text = text[:start] + "\n\tself.gauntlet_world_hooked = true;" + body + text[end_match.start() :]
-        hooked += 1
 
-    if hooked == 0:
-        raise ValueError("No door_think/debris_think/double_door_think found in stock blockers script")
     return text.replace("\n", newline).encode("latin1")
 
 
@@ -960,17 +989,16 @@ def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, 
     """Stage the map's hooked blockers scripts and rewire its staged stock callers (#128)."""
     maps_dir = stage_dir / "maps"
     maps_dir.mkdir(parents=True, exist_ok=True)
+    if map_name not in WORLD_STATE_SCRIPTS:
+        raise ValueError(f"No Map World State hooks defined for {map_name}")
     module = blockers_module_for_map(map_name)
-    stock = extract_stock_script(map_name, blockers_stock_rel_for_map(map_name), steam_game, tools_root)
-    patched = rewire_blockers_refs(inject_world_state_hooks(stock).decode("latin1"), module)
-    (maps_dir / f"{module}.gsc").write_bytes(patched.encode("latin1"))
-
-    if map_name == "nazi_zombie_sumpf":
-        # Shi No Numa hut and outer doors. The stock map scripts #include this module by name, so
-        # it keeps that name and wins from the iwd like the other patched stock scripts.
-        rel = "maps/nazi_zombie_sumpf_blockers.gsc"
-        double_doors = inject_world_state_hooks(extract_stock_script(map_name, rel, steam_game, tools_root))
-        (stage_dir / rel).write_bytes(rewire_blockers_refs(double_doors.decode("latin1"), module).encode("latin1"))
+    for rel in WORLD_STATE_SCRIPTS[map_name]:
+        stock = extract_stock_script(map_name, rel, steam_game, tools_root)
+        patched = rewire_blockers_refs(inject_world_state_hooks(stock, map_name, rel).decode("latin1"), module)
+        # nazi_zombie_sumpf_blockers (Shi No Numa hut and outer doors) keeps its name: the stock map
+        # scripts #include it, and the iwd copy wins like the other patched stock scripts.
+        dst = f"maps/{module}.gsc" if rel == blockers_stock_rel_for_map(map_name) else rel
+        (stage_dir / dst).write_bytes(patched.encode("latin1"))
 
     slug = map_name.removeprefix("nazi_zombie_")
     callers = {zombiemode_module_for_map(map_name), map_name, f"{map_name}_teleporter"}

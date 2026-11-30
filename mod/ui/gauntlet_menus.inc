@@ -9,7 +9,7 @@
 #define GAUNTLET_COLOR_GOLD		0.95 0.85 0.45 1
 #define GAUNTLET_COLOR_SUBTEXT	0.85 0.92 1.0 0.9
 
-// Clears all 20 persisted Gauntlet Run state dvars without altering mode gates.
+// Clears all 21 persisted Gauntlet Run state dvars without altering mode gates.
 // Uses native menu setdvar instead of escaped empty quotes inside exec strings
 // (linker_pc.exe strips the backslashes, which breaks UI_RunMenuScript).
 #define GAUNTLET_CLEAR_RUN_STATE_EXEC \
@@ -32,7 +32,8 @@
 	setdvar gauntlet_next_display ""; \
 	setdvar gauntlet_disconnected_players ""; \
 	setdvar gauntlet_spectators ""; \
-	setdvar gauntlet_lobby_status "";
+	setdvar gauntlet_lobby_status ""; \
+	setdvar gauntlet_world_state "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped
 // Enhanced Mode (Base Zombies) gates, clears stale Run state, and launches Nacht.
@@ -42,7 +43,7 @@
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0; map nazi_zombie_prototype";
 
-// Classic Mode guard: disables Zombie Gauntlet and Enhanced Mode, clearing all 20 Run dvars.
+// Classic Mode guard: disables Zombie Gauntlet and Enhanced Mode, clearing all 21 Run dvars.
 #define GAUNTLET_CLASSIC_MODE_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set waw_game_mode 0; set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
@@ -62,7 +63,7 @@
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory";
 
 // Co-op Host Setup 3-Mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet).
-// Each mode updates mode gates then clears all 20 persisted Run dvars via setdvar.
+// Each mode updates mode gates then clears all 21 persisted Run dvars via setdvar.
 #define GAUNTLET_COOP_MODE_ACTION \
 	execOnDvarIntValue waw_game_mode 0 "set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0"; \
 	execOnDvarIntValue waw_game_mode 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0"; \
