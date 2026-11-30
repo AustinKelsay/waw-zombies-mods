@@ -1860,11 +1860,16 @@ bz_companions_pick_threat( z )
 			return undefined;
 		}
 	}
-	if ( !BulletTracePassed( z.origin + ( 0, 0, 40 ), best.origin + ( 0, 0, 40 ), false, z ) )
+	if ( BulletTracePassed( z.origin + ( 0, 0, 40 ), best.origin + ( 0, 0, 40 ), false, z ) )
 	{
-		return undefined;
+		return best;
 	}
-	return best;
+	// A power-up at either end (about 41u up) blocks that trace: a standing zombie gets a higher line.
+	if ( !bz_is_dog_entity( z ) && !( IsDefined( z.has_legs ) && !z.has_legs ) && BulletTracePassed( z.origin + ( 0, 0, 60 ), best.origin + ( 0, 0, 60 ), false, z ) )
+	{
+		return best;
+	}
+	return undefined;
 }
 
 // Steers z to comp under the lease. Maps whose find_flesh() has no path timer are never steered.

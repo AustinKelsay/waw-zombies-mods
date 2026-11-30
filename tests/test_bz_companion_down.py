@@ -154,6 +154,17 @@ class TestZombieTargeting(unittest.TestCase):
         _threat(gsc, 5250)
         self.assertEqual(_goals(far), [])
 
+    def test_a_power_up_on_the_waist_line_does_not_shield_a_companion(self) -> None:
+        """A dropped Nuke blocks the 40u trace; only a standing zombie gets the 60u one."""
+        for legs, goals in ((True, 1), (False, 0)):
+            with self.subTest(legs=legs):
+                gsc, _, _ = _squad()
+                z = _hunter(gsc, 300.0)
+                z.set_field("has_legs", legs)
+                gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0 and float(start[2]) == 60.0
+                _threat(gsc, 5000)
+                self.assertEqual(len(_goals(z)), goals)
+
     def test_stock_controlled_zombies_are_left_alone(self) -> None:
         for field, value in (
             ("favoriteenemy", UNDEFINED),  # still breaking in
