@@ -431,3 +431,24 @@ When the peer is unavailable, `python3 scripts/verify_e2e.py --tier nightly
 --skip-build --scenario 'coop_*'` reports all three scenarios as blocked. For configured
 runs, the scenario report links to the host and guest evidence directories with
 per-match console logs, dvars, menu beacons, and screenshots.
+
+## Reading a co-op Stage Transition playtest log (#130)
+
+Collect `console.log` from the host **and** every client (`+set logfile 2`). Host telemetry works in
+release builds; the client lines are `dvar set` changes pushed with `SetClientDvar`.
+
+| Line in the host log | Meaning |
+| --- | --- |
+| `SESSION_MODE\|coop=1;systemlink=1;...` at Stage start | The Stage latched co-op. `coop=0` with `players=2` means the match was not started from a System Link / Online lobby, so stock `coopGame()` is false and there is no party to return to. |
+| `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=1` | The lobby handoff ran (`SetUINextLevel` + `exitLevel(false)`). A main menu after this line is an engine / party problem, not a wrong script branch. |
+| `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=0` | Hypothesis A happened: `systemlink` / `onlinegame` changed mid-Stage, and the latch overrode it. |
+| `TRANSITION_PATH\|...;branch=solo_changelevel` | The session was solo at Stage start and at the transition. |
+| `map_rotate...` then `No map specified in sv_mapRotation - forcing map_restart.` | `exitLevel(false)` took the engine's map-rotation path. The partyless rig prints it on every forced-co-op run. Compare it with a run that does reach the lobby. |
+| `dvar set gauntlet_enabled 0` after the transition | A frontend menu ran `LOCAL_ZOMBIE_RESET` (`main_online` / `main_solo`) on the way back, so the next Stage would start in Classic Mode. |
+
+On a client, `dvar set gauntlet_lobby_status NEXT STAGE: ...` before the disconnect proves it was still
+connected and received the handoff. It is a readout only: no menu on a client navigates by it.
+
+`verify_coop.py` forces co-op on one partyless client. It proves the branch, the host dvars and the map
+teardown, but not that the lobby opens or that the map is pre-selected. Only
+`coop_gauntlet_transitions` (two licensed peers) proves those.

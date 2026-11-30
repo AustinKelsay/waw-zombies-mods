@@ -361,19 +361,23 @@ handle_team_wipe()
 	reset_fields[5] = maps\_gauntlet_log::kv( "progression_cleared", progression_cleared );
 	maps\_gauntlet_log::emit( "RUN_RESET", maps\_gauntlet_log::join_fields( reset_fields ) );
 
+	// Clients drop any queued-Stage readout too (the cleared lobby dvars are the handoff here).
+	maps\_gauntlet_transition::push_client_handoff();
+
 	summary_delay = resolve_summary_delay();
 	show_run_summary_overlay( summary, summary_delay );
 
 	// Reset Co-op lobby next map back to Cycle 1 Stage 1 (Nacht der Untoten)
 	// before exiting so relaunching after a wipe never reloads the wiped map.
-	if ( maps\_utility::coopGame() || maps\_bz_test_seam::gauntlet_test_force_coop() )
+	if ( maps\_gauntlet_transition::use_coop_path() )
 	{
-		SetUINextLevel( "nazi_zombie_prototype" );
+		maps\_gauntlet_transition::exit_to_lobby( "team_wipe", "nazi_zombie_prototype" );
+		return true;
 	}
 
-	// Return cleanly to the Co-op lobby (party intact) or Solo main menu
-	// without looping/restarting the map or falling into stock game-over UI.
-	exitLevel( false );
+	// Return cleanly to the Solo main menu without looping/restarting the map
+	// or falling into stock game-over UI.
+	maps\_gauntlet_transition::exit_solo( "team_wipe" );
 
 	return true;
 }

@@ -227,7 +227,7 @@ redirect_fresh_run_to_nacht( current_map )
 {
 	maps\_gauntlet_state::clear_run_state();
 
-	is_coop = ( maps\_utility::coopGame() || maps\_bz_test_seam::gauntlet_test_force_coop() );
+	is_coop = maps\_gauntlet_transition::use_coop_path();
 	mode_label = "solo";
 	if ( is_coop )
 	{
@@ -247,11 +247,11 @@ redirect_fresh_run_to_nacht( current_map )
 
 	if ( is_coop )
 	{
-		SetUINextLevel( "nazi_zombie_prototype" );
-		exitLevel( false );
+		maps\_gauntlet_transition::exit_to_lobby( "fresh_run_redirect", "nazi_zombie_prototype" );
 		return true;
 	}
 
+	maps\_gauntlet_transition::log_path( "fresh_run_redirect", "solo_changelevel", "nazi_zombie_prototype" );
 	ChangeLevel( "nazi_zombie_prototype", false );
 	return true;
 }
@@ -265,6 +265,7 @@ on_stage_init()
 
 	maps\_bz_hooks::ensure_bz_dvars();
 	ensure_handoff_dvars_registered();
+	maps\_gauntlet_transition::latch_session_mode();
 
 	current_map = get_current_map_name();
 	state = maps\_gauntlet_state::load_run_state();
@@ -1264,6 +1265,7 @@ handle_stage_clear( completed_round )
 
 	// Populate Co-op lobby handoff dvars for Ticket #8 UI and post-transition checks.
 	maps\_gauntlet_state::set_lobby_handoff_dvars( next_info );
+	maps\_gauntlet_transition::push_client_handoff();
 
 	level.gauntlet_state = next_state;
 
@@ -1351,8 +1353,10 @@ show_stage_clear_banner( prev_state, prev_info, next_state, next_info, duration 
 
 execute_stage_transition( next_state, next_info )
 {
-	if ( !is_coop_session() )
+	if ( !maps\_gauntlet_transition::use_coop_path() )
 	{
+		maps\_gauntlet_transition::log_path( "stage_clear", "solo_changelevel", next_info.map_name );
+
 		trans_fields = [];
 		trans_fields[0] = maps\_gauntlet_log::kv( "mode", "solo" );
 		trans_fields[1] = maps\_gauntlet_log::kv( "next_map", next_info.map_name );
@@ -1387,8 +1391,7 @@ execute_coop_stage_transition( next_state, next_info )
 	// Pre-select the next stock map for the Co-op lobby via native SetUINextLevel()
 	// (WaW 1.7 forbids GSC SetDvar("ui_mapname", ...) as an internal UI dvar; Ticket #8
 	// lobby menus also read gauntlet_next_map / gauntlet_lobby_status directly).
-	SetUINextLevel( next_info.map_name );
-	exitLevel( false );
+	maps\_gauntlet_transition::exit_to_lobby( "stage_clear", next_info.map_name );
 }
 
 // Seam called inside end_game() immediately after level.intermission = true when

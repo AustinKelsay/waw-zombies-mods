@@ -332,6 +332,34 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
         self.assertIn("GAUNTLET_COOP_LOBBY_STATUS_PANEL", patched_syslink)
         self.assertIn("GAUNTLET_CLEAR_RUN_STATE_EXEC", patched_syslink)
 
+    def test_queued_start_match_reasserts_the_queued_map_and_leaves_classic_start_stock(self) -> None:
+        # #130: the host's Start Match sets ui_mapname from gauntlet_next_map, beside SetUINextLevel().
+        inc = (self.vhm.DEFAULT_MOD_UI_DIR / "gauntlet_menus.inc").read_text(encoding="ascii")
+        macro = inc.split("#define GAUNTLET_COOP_QUEUED_START_ACTION", 1)[1].split("\n\n", 1)[0]
+        for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
+            self.assertIn(
+                f'execOnDvarStringValue "gauntlet_next_map" {map_name} "set ui_mapname {map_name}";', macro
+            )
+        for patched in (
+            self.vhm.patch_xboxlive_lobby_menu(SYNTHETIC_STOCK_XBOXLIVE_LOBBY_MENU),
+            self.vhm.patch_systemlink_lobby_menu(SYNTHETIC_STOCK_SYSTEMLINK_LOBBY_MENU),
+        ):
+            starts = [line for line in patched.splitlines() if '( 1, "@MPUI_START_MATCH", ' in line and "SETUP_ACTION_STARTMATCH" in line]
+            by_action = {line.split('"@MPUI_START_MATCH", ', 1)[1].split("SETUP_ACTION_STARTMATCH", 1)[0].strip(): line for line in starts}
+            self.assertEqual(
+                set(by_action), {"", "GAUNTLET_COOP_QUEUED_START_ACTION", "GAUNTLET_COOP_FRESH_LOCK_ACTION"}
+            )
+            self.assertIn("dvarInt( gauntlet_enabled ) == 0 )", by_action[""])
+            self.assertNotIn("gauntlet_pending_transition", by_action[""])
+            self.assertIn(
+                "dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 )",
+                by_action["GAUNTLET_COOP_QUEUED_START_ACTION"],
+            )
+            self.assertIn(
+                "dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 )",
+                by_action["GAUNTLET_COOP_FRESH_LOCK_ACTION"],
+            )
+
     def test_stage_patched_menus_stages_all_four_stock_menus(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
