@@ -547,6 +547,68 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 if not downed_mid_swing:
                     self.assertEqual(p1.current_weapon, "thompson")
 
+    def swing_timeline(self, gsc, p1, *, switch_after: float) -> list[tuple[float, bool]]:
+        """Run one swing with an engine-like delayed switch: (seconds waited, viewmodel hidden)."""
+        timeline: list[tuple[float, bool]] = []
+        clock = [0.0]
+        pending: list[str] = []
+        original_builtin, original_method = gsc._call_builtin, gsc._exec_method
+
+        def builtin(name, args, line):
+            if name == "wait":
+                timeline.append((clock[0], bool(p1.get_field("viewmodel_hidden"))))
+                clock[0] = round(clock[0] + float(args[0]), 3)
+                if pending and clock[0] >= switch_after:
+                    p1.current_weapon = pending.pop()
+            return original_builtin(name, args, line)
+
+        def method(receiver, name, args, line):
+            if name == "switchtoweapon" and args[0] == "bz_war_club":
+                pending.append("bz_war_club")
+                return UNDEFINED
+            return original_method(receiver, name, args, line)
+
+        with patch.object(gsc, "_call_builtin", side_effect=builtin), patch.object(
+            gsc, "_exec_method", side_effect=method
+        ):
+            gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+            gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+        return timeline
+
+    def test_issue_122_viewmodel_stays_hidden_until_the_club_is_held_then_shows_for_the_hold(self) -> None:
+        for switch_after, hidden_until in ((0.35, 0.35), (2.0, 0.8)):  # 0.8 s is the cap
+            with self.subTest(switch_after=switch_after):
+                _, gsc, p1 = _setup_special_env()
+                self._equip_war_club(gsc, p1)
+                p1.current_weapon = "thompson"
+                timeline = self.swing_timeline(gsc, p1, switch_after=switch_after)
+                self.assertTrue(all(hidden == (t < hidden_until - 0.001) for t, hidden in timeline), timeline)
+                self.assertAlmostEqual(timeline[-1][0], hidden_until, places=3)
+                self.assertFalse(timeline[-1][1])  # the 0.30 s hold itself is visible
+
+    def test_issue_122_end_game_mid_swing_shows_the_viewmodel(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertTrue(p1.get_field("viewmodel_hidden"))
+        gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+        self.assertFalse(p1.get_field("viewmodel_hidden"))
+        self.assertFalse(p1.get_field("bz_war_club_swinging"))
+
+    def test_issue_122_gate_allows_one_smash_per_750_ms(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+
+        def smashes():
+            return sum("SPECIAL_WAR_CLUB_SMASH" in e for e in gsc.emitted_events)
+
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertEqual(smashes(), 1)
+        for ms, expected in ((740, 1), (20, 2)):
+            gsc.sim_time_ms += ms
+            gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+            self.assertEqual(smashes(), expected)
+
     def test_issue_122_second_press_inside_the_gate_does_not_stack_a_swap(self) -> None:
         _, gsc, p1 = _setup_special_env()
         self._equip_war_club(gsc, p1)
