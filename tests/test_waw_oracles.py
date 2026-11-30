@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -546,6 +547,19 @@ class TestCompanionVisualsScenario(unittest.TestCase):
             )
             self.assertEqual(got, models, short)
             self.assertIn(f"companion_visuals_{short}", scenarios.discover())
+
+
+    def test_a_screen_that_stays_black_is_recorded_not_failed(self) -> None:
+        for lit, key in ((True, "render_variance"), (False, "frames_skipped")):
+            recorded = {}
+            ctx = mock.MagicMock()
+            outcome = {"return_value": 31.0} if lit else {"side_effect": scenarios.ScenarioFailure("still blank")}
+            with mock.patch.object(self.visuals, "wait_rendered", **outcome), mock.patch.object(
+                self.visuals.common, "record", lambda _ctx, name, value: recorded.update({name: value})
+            ):
+                self.visuals.wait_for_picture(ctx)
+            self.assertEqual(list(recorded), [key])
+        self.assertEqual(scenarios.discover()["companion_visuals_sumpf"].spec.render_timeout_s, 0.0)
 
 
 class TestDaredevilScenarios(unittest.TestCase):
