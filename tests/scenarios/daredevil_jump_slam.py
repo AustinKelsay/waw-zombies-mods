@@ -6,16 +6,26 @@ Control: the same real jump before Daredevil (stock height).
 Act 2 (flat jump): stand 64u from a frozen zombie and press the real jump key (Space =
 ``+gostand``) while the agent samples ``origin[2]`` every 0.05 s. This measures pure vertical
 clearance (apex feet height above the zombie's head), not ADR-0008 horizontal contact
-slip-through. A flat jump must not slam (current rule: land >= 64u below take-off, or a
->= 145u fall).
+slip-through. The trace must hold the whole flight, the apex must reach the 4x target (156u),
+and the ``DAREDEVIL_JUMP`` event must leave ``oracles.diagnose_jump`` nothing to report (apex 154u
+or more; corrections are normal, the engine cuts upward speed to about 300 u/s). Those three
+checks are ``known_issue`` #121: a plain run records them red and still PASSES, so it proves nothing
+about jump height. The live run that closes #121 MUST be
+``run_scenarios.py --scenario daredevil_jump_slam --strict-known-issue 121``, which fails on a low
+apex, an uncleared head, or any finding. A flat jump must not slam or pound (always hard).
 Act 3 (elevated drop): from 200u above the floor beside the zombie (an arranged ledge),
-landing must slam: ``DAREDEVIL_SLAM`` with hits >= 1 and the zombie damaged, while zombies
+landing must slam with ``trigger=drop``: hits >= 1 and the zombie damaged, while zombies
 beyond the slam radius keep their health.
+Act 4 (ground pound): real Space, then real melee or crouch in mid-air. Each must dive, slam once
+with ``trigger=pound``, and hit a frozen zombie ~139u away: out of the knife's reach (at 64u the
+knife killed it before the slam), inside the smallest slam radius (198u). Prone is not an input:
+the engine holds it back until landing.
 """
 
 import time
 
 import _common as common
+import _daredevil as daredevil
 from waw_harness import oracles
 from waw_harness.scenarios import Scenario
 
@@ -27,15 +37,14 @@ SCENARIO = Scenario(
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     known_issues=("#121",),
-    timeout_s=180.0,
+    timeout_s=360.0,
 )
 
 FUNDS = 20000
 STAND = (-40, -260, 1)
 FACE_YAW = 90
 ZOMBIE_AT = (-40, -196, 1)  # 64u ahead
-STOCK_JUMP_HEIGHT = 39  # jump_height dvar default; Daredevil multiplies it (3x today, #121 wants 4x)
-PREDICTED_3X_HEIGHT = 117  # offline math in _bz_classes.gsc: vz * 1.732 (floor 430 u/s)
+POUND_ZOMBIE_AT = (-5, -125, 1)  # 139u off, clear floor war_club_swing uses too
 DROP_HEIGHT = 200
 DROP_OFFSET = 40  # land 40u short of the zombie (inside the >=180u slam radius)
 SLAM_MIN_RADIUS = 180
@@ -74,32 +83,19 @@ def run(ctx) -> None:
         ctx.capture("before_flat_jump")
 
     with ctx.step("act_flat_jump"):
-        cursor = ctx.tail.cursor()
-        trace = ctx.start_trace("origin", 30)
-        ctx.refocus()
-        ctx.input.press("space", 0.1)
-        frames = ctx.capture_burst("flat_jump", 4, 0.15)
-        profile = ctx.wait_trace(trace)
-        time.sleep(1.0)
-        ctx.tail.poll()
-        slams = ctx.tail.events_since(cursor, "BZ_EVENT", "DAREDEVIL_SLAM")
+        jump = daredevil.flat_jump(ctx, "flat_jump")
 
     with ctx.step("assert_flat_jump"):
-        clearance = oracles.jump_clearance(profile, target.z)
-        common.record(ctx, "flat_jump", dict(clearance, trace=profile, frames=[f.label for f in frames]))
-        common.record(ctx, "jump_ratio", {"stock": stock_height, "daredevil": clearance["jump_height"],
-                                          "ratio": round(clearance["jump_height"] / max(1, stock_height), 2),
-                                          "predicted_3x": PREDICTED_3X_HEIGHT})
-        ctx.require("jump_left_ground", clearance["air_ticks"] > 0, str(profile))
-        ctx.require("jump_boosted_above_stock", clearance["jump_height"] >= stock_height + 16,
-                    f"daredevil={clearance['jump_height']}u stock={stock_height}u")
-        # #121: Daredevil should clear a standing zombie. Live, the 3x boost lands well short of
-        # the offline 117u prediction, so the apex does not clear the head yet.
-        ctx.known_issue("apex_clears_zombie_head", clearance["clears_head"], "#121",
-                        f"apex feet z={clearance['zmax']} vs head z={clearance['head_z']} "
-                        f"(clearance {clearance['apex_above_head']}u; jump {clearance['jump_height']}u, "
-                        f"stock {stock_height}u, offline 3x prediction {PREDICTED_3X_HEIGHT}u)")
-        ctx.require("flat_jump_no_slam", not slams, "; ".join(e.raw for e in slams))
+        daredevil.check_flat_jump(ctx, jump)
+        clearance = oracles.jump_clearance(jump["trace"], target.z)
+        common.record(ctx, "clearance", clearance)
+        common.record(ctx, "jump_ratio", {"stock": stock_height, "daredevil": jump["apex"],
+                                          "ratio": round(jump["apex"] / max(1, stock_height), 2),
+                                          "target": daredevil.TARGET_RISE})
+        ctx.require("jump_boosted_above_stock", jump["apex"] >= stock_height + 16,
+                    f"daredevil={jump['apex']}u stock={stock_height}u")
+        # #121: the old 3x boost measured 58-74u against 117u on paper. Soft until the strict live run.
+        daredevil.check_jump_height(ctx, jump, clearance["clears_head"], stock_height)
 
     with ctx.step("act_elevated_drop"):
         before = oracles.parse_ai(ctx.probe("ai"))
@@ -112,6 +108,7 @@ def run(ctx) -> None:
 
     with ctx.step("assert_slam"):
         common.record(ctx, "slam", dict(slam.fields, trace=profile))
+        ctx.require("slam_trigger_drop", slam.fields.get("trigger") == "drop", slam.raw)
         ctx.require("slam_height_from_drop", int(slam.fields.get("height", "0")) >= 64, slam.raw)
         ctx.require("slam_hits_target", int(slam.fields.get("hits", "0")) >= 1, slam.raw)
         radius = max(SLAM_MIN_RADIUS, int(slam.fields.get("radius", "0")))
@@ -136,3 +133,5 @@ def run(ctx) -> None:
         # A vanished zombie is not "unharmed", and no control zombie at all proves nothing.
         ctx.check("out_of_range_zombies_unharmed", bool(pairs) and all(a is not None and a.health == z.health for z, a in pairs),
                   str([(z, a) for z, a in pairs]))
+
+    daredevil.pound_each_input(ctx, STAND, FACE_YAW, POUND_ZOMBIE_AT)

@@ -254,7 +254,7 @@
 			name			"desc_class_daredevil"
 			type			ITEM_TYPE_TEXT
 			rect			48 282 254 100
-			text			"3x jump height, height-scaled Flopper slam, fall immunity, and 2.5s Sprint Burst. 5x headshot damage, plus Ghost Slip-Through so zombies cannot body-block you while moving."
+			text			"4x jump. Press crouch or melee in mid-air to ground pound, or drop off a ledge to slam. Fall immunity, 2.5s Sprint Burst, 5x headshot damage, and Ghost Slip-Through past zombies."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
 			textalign		ITEM_ALIGN_TOP_LEFT

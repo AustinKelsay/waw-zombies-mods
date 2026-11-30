@@ -179,8 +179,8 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
-| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs a frozen zombie's head (vertical only), no slam on flat ground, slam on an arranged 200u drop. |
 | `default_fov_enhanced`, `default_fov_gauntlet`, `default_fov_classic` | `#150` | `cg_fov` ends at 90 after spawn in Enhanced and Gauntlet and never changes from 65 in Classic. Reads stock script writes, not engine dvar dumps. Host override: `set bz_fov <65-120>` (default 90). |
+| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs the 156u target and a frozen zombie's head (vertical only, whole flight inside the trace), no slam on flat ground, `trigger=drop` slam on an arranged 200u drop, then a `trigger=pound` slam from real mid-air melee and crouch that hits a zombie ~139u away (past the knife, which killed a nearer one before the slam). Prone is not a pound input: the engine holds it back until landing. The engine also cuts upward speed to about 300 u/s, so corrections (`fixes`) are normal and the bar is an apex of at least 154u. The height checks (`apex_reaches_target`, `apex_clears_zombie_head`, `jump_findings_empty`) are known issue `#121`: a plain PASS does not prove them, so the live proof MUST run with `--strict-known-issue 121` (see below). `daredevil_pound_prototype` (nightly) repeats the flat jump and pounds on Nacht; its height is recorded, never judged. |
 | `lucky_drop_rate` | `#132` | Perk Station buys of Lucky (2,500) and Lucky II (5,000) by real click, icon slot, then forced kills through the live patched `powerup_drop()`: +25% / +50% drops against the pre-purchase baseline. |
 | `lucky_station_{prototype,asylum,sumpf}` | `#132` | Both Lucky tiers bought by real click on the other three maps, with the icon slot. |
 | `grenadier_capacity` | `#133` | Apex buy by real click (10,000, icon), 8 frags (clip 4 + reserve 4), five real throws that empty the reserve first and leave 3 in the clip, then a real round end and the +4 refill (3 to 7). |
@@ -195,6 +195,8 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 
 ```sh
 python3 scripts/run_scenarios.py --skip-build --scenario perk_station_first_buy --strict-known-issue 129
+# Required live proof for the Daredevil jump height: fails on any oracles.diagnose_jump finding.
+python3 scripts/run_scenarios.py --skip-build --scenario daredevil_jump_slam --strict-known-issue 121
 WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tier pr
 ```
 
@@ -203,7 +205,7 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 **Oracles (`scripts/waw_harness/oracles.py`, offline-tested in `tests/test_waw_oracles.py`).**
 - Perk icons: `perk_icon_slot_region` / `perk_icon_lane_region` map the stock layout (`x = slot*30`, `y = -70`, 24x24, bottom-left) at `client_h / 480` scale. At 1280x720, slot 0 is client (0, 579)-(36, 615). `hud_region_check` compares against an empty-HUD negative control frame.
 - Obscuration: `burst_metrics` scores each burst frame by centre gradient-energy loss against a pre-swing baseline. It measures lost detail, not its cause: dust, a club viewmodel crossing the crop, and a changed view all count. Read the `swing_full_*` frames before attributing a number to FX.
-- Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head).
+- Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head). `diagnose_jump` grades the `DAREDEVIL_JUMP` event each boosted jump emits on landing (`apex`, `target`, `rise0`/`vz0` when the boost was applied, `boost`, `vz1` one tick later, `fixes`, `air_tick`, `gravity`) and names the `#121` hypothesis it supports.
 - Shared scenario helpers and the template for `#126` / `#132` / `#133` live in `tests/scenarios/_common.py` (`buy_from_station`, `hud_region_check`, `burst_metrics`, ...).
 
 ### Nightly 4-map x mode matrix (`#143`)
