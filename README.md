@@ -116,6 +116,8 @@ Companions (off by default until #117) cost 2,000 to hire with an SMG. Each weap
 | LMG | 5,000 | MG42 | MG42 |
 | Wonder | 10,000 | Ray Gun | Ray Gun |
 
+Zombies go for a Companion when it is the nearest target, and Hellhounds bite one they pass. A Companion has 400 health and loses 45 per hit. At zero it is down for the round and returns at the next round start with its weapon tier and full health. When a player joins a full squad, the newest Companion leaves without a refund.
+
 | Perk | Standard | Tier 2 |
 |---|---|---|
 | Juggernog | 2,500 | 5,000 |

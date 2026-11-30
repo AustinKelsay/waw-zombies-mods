@@ -112,6 +112,7 @@ class FakeEntity(GscStruct):
         self.cursor_hint: str = ""
         self.deleted: bool = False
         self.not_solid: bool = False
+        self.hidden: bool = False
 
     def give_perk(self, perk: str) -> None:
         self._perks.add(perk.lower())

@@ -761,6 +761,16 @@ class GscRuntime:
                     raise GscRuntimeError(f"line {line}: Detach of model {part} that is not attached")
                 attached.remove(part)
             return UNDEFINED
+        if method in ("hide", "show"):
+            if isinstance(receiver, FakeEntity):
+                receiver.hidden = method == "hide"
+            return UNDEFINED
+        if method == "setgoalpos":
+            if isinstance(receiver, FakeEntity):
+                receiver.__dict__.setdefault("goal_positions", []).append(tuple(float(args[0][i]) for i in range(3)))
+            return UNDEFINED
+        if method == "animscripted":
+            return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED
         if method in ("setanim", "setanimknob", "setanimknobrestart"):
