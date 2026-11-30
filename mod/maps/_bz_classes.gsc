@@ -1412,11 +1412,11 @@ bz_daredevil_movement_tick( player )
 		bz_daredevil_on_warp( player, z );
 	}
 
-	on_zombie = false;
+	on_head = false;
 	if ( player IsOnGround() )
 	{
-		on_zombie = bz_daredevil_on_zombie( player, origin );
-		if ( !on_zombie )
+		on_head = bz_daredevil_on_head( player, origin );
+		if ( !on_head )
 		{
 			res = undefined;
 			if ( player.bz_daredevil_in_air )
@@ -1442,9 +1442,9 @@ bz_daredevil_movement_tick( player )
 		player.bz_daredevil_peak_z = z;
 	}
 
-	if ( on_zombie )
+	if ( on_head )
 	{
-		// A zombie's head stops the fall but is not a floor: the take-off floor is kept.
+		// A head stops the fall but is not a floor: the take-off floor is kept.
 		if ( !IsDefined( player.bz_daredevil_ground_z ) )
 		{
 			player.bz_daredevil_drop_spent = true;
@@ -1522,36 +1522,65 @@ bz_daredevil_on_warp( player, z )
 	player.bz_daredevil_pound_pending = "";
 }
 
-// Standing on a live zombie (or dog) with no world floor underfoot.
-bz_daredevil_on_zombie( player, origin )
+// Standing on a live zombie, dog or teammate with no world floor underfoot.
+bz_daredevil_on_head( player, origin )
 {
 	found = false;
 	zombies = bz_class_get_zombies_safe();
 	for ( i = 0; i < zombies.size; i++ )
 	{
-		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
-		{
-			continue;
-		}
-		above = origin[2] - z.origin[2];
-		if ( above < 16.0 || above > 96.0 )
-		{
-			continue;
-		}
-		// 15u half-width boxes touch at up to 42u corner to corner.
-		if ( Distance( ( origin[0], origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) ) <= 48.0 )
+		if ( bz_daredevil_is_underfoot( origin, zombies[i] ) )
 		{
 			found = true;
 			break;
+		}
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size && !found; i++ )
+	{
+		if ( IsDefined( players[i] ) && players[i] != player && bz_daredevil_is_underfoot( origin, players[i] ) )
+		{
+			found = true;
 		}
 	}
 	if ( !found )
 	{
 		return false;
 	}
-	tr = BulletTrace( ( origin[0], origin[1], origin[2] + 8 ), ( origin[0], origin[1], origin[2] - 16 ), false, player );
-	return !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 1.0;
+	// The hull (15u half-width) stays grounded with its centre past an edge, so any corner
+	// with world floor under it makes this a floor. Characters are not traced.
+	if ( bz_daredevil_floor_below( player, origin, 0, 0 ) )
+	{
+		return false;
+	}
+	if ( bz_daredevil_floor_below( player, origin, 14, 14 ) || bz_daredevil_floor_below( player, origin, 14, -14 ) )
+	{
+		return false;
+	}
+	return !bz_daredevil_floor_below( player, origin, -14, 14 ) && !bz_daredevil_floor_below( player, origin, -14, -14 );
+}
+
+bz_daredevil_is_underfoot( origin, ent )
+{
+	if ( !IsDefined( ent ) || !IsAlive( ent ) || !IsDefined( ent.origin ) )
+	{
+		return false;
+	}
+	above = origin[2] - ent.origin[2];
+	if ( above < 16.0 || above > 96.0 )
+	{
+		return false;
+	}
+	// 15u half-width boxes touch at up to 42u corner to corner.
+	return Distance( ( origin[0], origin[1], 0 ), ( ent.origin[0], ent.origin[1], 0 ) ) <= 48.0;
+}
+
+bz_daredevil_floor_below( player, origin, dx, dy )
+{
+	x = origin[0] + dx;
+	y = origin[1] + dy;
+	tr = BulletTrace( ( x, y, origin[2] + 8 ), ( x, y, origin[2] - 16 ), false, player );
+	return IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] < 1.0;
 }
 
 bz_daredevil_poll_pound_input( player )
