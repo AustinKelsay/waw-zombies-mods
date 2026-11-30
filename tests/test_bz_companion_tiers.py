@@ -318,6 +318,16 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertTrue(gsc.magic_bullets)
         self.assertEqual(z.get_field("health"), 100000)
 
+    def test_the_over_cover_rule_ends_with_the_target_it_was_made_for(self) -> None:
+        gsc, _, comp = self._armed(3)
+        z = _zombie("Z", 600.0, 0.0, health=100000)
+        gsc.ai_enemies.append(z)
+        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
+        self._fire(gsc, comp, 1000, 2000)
+        gsc.trace_passed_fn = lambda start, end: True
+        self._fire(gsc, comp, 3000, 3100)
+        self.assertEqual(z.get_field("health"), 100000 - 1000)  # the impact lands though no bullet hurt it
+
     def test_a_chest_clear_zombie_beats_a_nearer_one_seen_only_over_cover(self) -> None:
         gsc, _, comp = self._armed(0)
         gsc.ai_enemies.extend([_zombie("Near", 300.0, 0.0), _zombie("Far", 600.0, 0.0)])
