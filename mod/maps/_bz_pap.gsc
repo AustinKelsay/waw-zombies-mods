@@ -42,6 +42,11 @@ bz_pap_register()
 	bz_register_hook( "end_game", ::bz_pap_on_end_game, "pap" );
 	bz_register_hook( "item_purchased", ::bz_pap_on_item_purchased, "pap" );
 	bz_register_hook( "actor_damage", ::bz_pap_on_actor_damage, "pap" );
+
+	bz_register_hook( "actor_damage", ::bz_grenadier_on_actor_damage, "perks" );
+	bz_register_hook( "round_start", ::bz_grenadier_on_round_start, "perks" );
+	bz_register_hook( "wall_buy", ::bz_grenadier_on_wall_buy, "perks" );
+	bz_register_hook( "player_downed", ::bz_grenadier_on_player_downed, "perks" );
 }
 
 // ---------------------------------------------------------------------------
@@ -1092,7 +1097,9 @@ bz_pap_resolve_cluster_fx()
 	return undefined;
 }
 
-bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self_immune )
+// self_radius: how far the thrower's own capped damage reaches. inner_radius (Grenadier ring):
+// leave out everything the stock blast covers or just hit.
+bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self_immune, self_radius, inner_radius )
 {
 	hits = 0;
 	trace_origin = ( center[0], center[1], center[2] + 16 );
@@ -1111,6 +1118,10 @@ bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self
 				continue;
 			}
 			dist = Distance( enemy.origin, center );
+			if ( IsDefined( inner_radius ) && ( dist <= inner_radius || bz_grenadier_just_hit( enemy, player ) ) )
+			{
+				continue;
+			}
 			if ( dist <= radius )
 			{
 				if ( dist > 24.0 )
@@ -1135,9 +1146,9 @@ bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self
 	if ( !self_immune && IsDefined( player ) && IsAlive( player ) && IsDefined( player.origin ) && self_cap_damage > 0 )
 	{
 		pdist = Distance( player.origin, center );
-		if ( pdist <= radius )
+		if ( pdist <= self_radius )
 		{
-			falloff = 1.0 - ( pdist / ( radius + 1.0 ) );
+			falloff = 1.0 - ( pdist / ( self_radius + 1.0 ) );
 			if ( falloff < 0.25 )
 			{
 				falloff = 0.25;
@@ -1165,16 +1176,16 @@ bz_pap_detonate_cluster( player, origin, weapon_name )
 
 	round_num = bz_pap_get_current_round();
 	zombie_hp = bz_pap_get_round_zombie_health( round_num );
-	spec = maps\_bz_rules::bz_calc_cluster_grenade_damage( round_num, zombie_hp );
+	spec = maps\_bz_rules::bz_calc_cluster_grenade_damage( round_num, zombie_hp, bz_grenadier_has( player ) );
 
 	active_class = maps\_bz_state::bz_state_get_class( player );
 	primary_radius = spec.primary_radius;
 	mini_radius = spec.mini_radius;
 
-	has_blast_shield = maps\_bz_state::bz_state_has_apex( player, "blast_shield" );
+	has_blast_shield = bz_state_has_apex( player, "blast_shield" );
 	self_immune = maps\_bz_rules::bz_is_self_damage_immune( has_blast_shield, active_class, "explosive" );
 
-	total_hits = bz_pap_apply_radial_blast( player, origin, primary_radius, spec.primary_damage, 40, self_immune );
+	total_hits = bz_pap_apply_radial_blast( player, origin, primary_radius, spec.primary_damage, 40, self_immune, spec.primary_self_radius );
 
 	// 4 staggered secondary mini-clusters around detonation origin (zero extra FX assets)
 	ox = origin[0];
@@ -1237,7 +1248,7 @@ bz_pap_detonate_cluster( player, origin, weapon_name )
 		}
 		PlaySoundAtPosition( "grenade_explode_default", m_pos );
 		Earthquake( 0.20, 0.20, m_pos, 160 );
-		total_hits = total_hits + bz_pap_apply_radial_blast( player, m_pos, mini_radius, spec.mini_damage, 12, self_immune );
+		total_hits = total_hits + bz_pap_apply_radial_blast( player, m_pos, mini_radius, spec.mini_damage, 12, self_immune, spec.mini_self_radius );
 	}
 
 	fields = [];
@@ -1262,6 +1273,331 @@ bz_pap_detonate_cluster( player, origin, weapon_name )
 	res.hits = total_hits;
 	res.self_immune = self_immune;
 	return res;
+}
+
+// ---------------------------------------------------------------------------
+// Grenadier Apex Perk (#133)
+// Weapon files clamp a grenade clip to its stock size and the blast radius is a weapon-file value,
+// so the doubled capacity is a script-held reserve that feeds the clip, and the second radius is a
+// scripted ring from r to 2r. Registered under the "perks" gate; lives here for the cluster grenade.
+// ---------------------------------------------------------------------------
+
+bz_grenade_spec( weapon )
+{
+	return maps\_bz_rules::bz_get_grenade_spec( weapon );
+}
+
+bz_grenadier_has( player )
+{
+	return IsDefined( player ) && IsPlayer( player ) && bz_state_has_apex( player, "grenadier" );
+}
+
+bz_grenadier_can_hold( player )
+{
+	return bz_grenadier_has( player ) && IsDefined( player.bz_grenade_totals ) && IsAlive( player ) &&
+		!bz_pap_player_is_downed( player );
+}
+
+// Purchase and Gauntlet restore.
+bz_grenadier_apply( player )
+{
+	if ( !IsDefined( player.bz_grenadier_watchers_started ) )
+	{
+		player.bz_grenadier_watchers_started = true;
+		player thread bz_grenadier_monitor();
+		player thread bz_grenadier_watch_throws();
+		player thread bz_grenadier_watch_max_ammo();
+	}
+	bz_grenadier_fill( player, "apply" );
+	maps\_bz_state::bz_state_fill_portal_charges( player );
+}
+
+bz_grenadier_fill( player, reason )
+{
+	bz_grenadier_reset( player );
+	bz_grenadier_tick( player, reason );
+}
+
+bz_grenadier_reset( player )
+{
+	player.bz_grenade_totals = [];
+	player.bz_grenade_reserve = [];
+}
+
+// Held grenade pools keyed by name. GetWeaponsList() is used because HasWeapon() throws for
+// weapons a map never precached.
+bz_grenadier_pools( player )
+{
+	pools = [];
+	list = player GetWeaponsList();
+	for ( i = 0; i < list.size; i++ )
+	{
+		spec = bz_grenade_spec( list[i] );
+		if ( !IsDefined( spec ) )
+		{
+			continue;
+		}
+		if ( !IsDefined( pools[spec.pool] ) )
+		{
+			pool = SpawnStruct();
+			pool.name = spec.pool;
+			pool.clip = spec.clip;
+			pool.cap = spec.cap;
+			pool.total = 0;
+			if ( IsDefined( player.bz_grenade_reserve[spec.pool] ) )
+			{
+				pool.total = player.bz_grenade_reserve[spec.pool];
+			}
+			pool.weapons = [];
+			pools[spec.pool] = pool;
+		}
+		pool = pools[spec.pool];
+		pool.weapons[pool.weapons.size] = list[i];
+		pool.total += player GetWeaponAmmoClip( list[i] );
+	}
+	return pools;
+}
+
+bz_grenadier_set_total( player, pool, total )
+{
+	left = total;
+	for ( i = 0; i < pool.weapons.size; i++ )
+	{
+		give = left;
+		if ( give > pool.clip )
+		{
+			give = pool.clip;
+		}
+		if ( player GetWeaponAmmoClip( pool.weapons[i] ) != give )
+		{
+			player SetWeaponAmmoClip( pool.weapons[i], give );
+		}
+		left -= player GetWeaponAmmoClip( pool.weapons[i] );
+	}
+	player.bz_grenade_reserve[pool.name] = left;
+	player.bz_grenade_totals[pool.name] = total;
+}
+
+// Feeds clips from the reserve. A pool with no known total was just gained or reset: fill it.
+bz_grenadier_tick( player, reason )
+{
+	if ( !bz_grenadier_can_hold( player ) )
+	{
+		return;
+	}
+	pools = bz_grenadier_pools( player );
+	prev_totals = player.bz_grenade_totals;
+	player.bz_grenade_totals = [];
+	player.bz_grenade_reserve = [];
+	keys = GetArrayKeys( pools );
+	for ( i = 0; i < keys.size; i++ )
+	{
+		pool = pools[keys[i]];
+		if ( IsDefined( prev_totals[pool.name] ) )
+		{
+			total = pool.total;
+			if ( total > pool.cap )
+			{
+				total = pool.cap;
+			}
+			bz_grenadier_set_total( player, pool, total );
+		}
+		else
+		{
+			bz_grenadier_set_total( player, pool, pool.cap );
+			bz_grenadier_log_refill( player, pool, reason );
+		}
+	}
+}
+
+bz_grenadier_log_refill( player, pool, reason )
+{
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "pool", pool.name );
+	fields[2] = bz_log_kv( "total", player.bz_grenade_totals[pool.name] );
+	fields[3] = bz_log_kv( "cap", pool.cap );
+	fields[4] = bz_log_kv( "reason", reason );
+	bz_log_emit( "GRENADIER_REFILL", bz_log_join( fields ) );
+}
+
+// Stock award_grenades_for_survivors() has already reset the frag clip this frame, so the refill
+// counts from the last monitored total: exactly half the doubled capacity.
+bz_grenadier_on_round_start( round_num )
+{
+	players = GetPlayers();
+	for ( p = 0; p < players.size; p++ )
+	{
+		player = players[p];
+		if ( !bz_grenadier_can_hold( player ) )
+		{
+			continue;
+		}
+		pools = bz_grenadier_pools( player );
+		keys = GetArrayKeys( pools );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			pool = pools[keys[i]];
+			total = pool.cap;
+			if ( IsDefined( player.bz_grenade_totals[pool.name] ) )
+			{
+				total = maps\_bz_rules::bz_calc_grenade_refill( player.bz_grenade_totals[pool.name], pool.cap );
+			}
+			bz_grenadier_set_total( player, pool, total );
+			bz_grenadier_log_refill( player, pool, "round" );
+		}
+	}
+}
+
+bz_grenadier_on_wall_buy( player, weapon_name, origin, is_ammo )
+{
+	spec = bz_grenade_spec( weapon_name );
+	if ( !IsDefined( spec ) || !bz_grenadier_can_hold( player ) )
+	{
+		return;
+	}
+	player.bz_grenade_totals[spec.pool] = undefined;
+	bz_grenadier_tick( player, "wall_buy" );
+}
+
+bz_grenadier_on_player_downed( player )
+{
+	if ( IsDefined( player.bz_grenade_totals ) )
+	{
+		bz_grenadier_reset( player );
+	}
+}
+
+bz_grenadier_monitor()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.1 );
+		bz_grenadier_tick( self, "pickup" );
+	}
+}
+
+bz_grenadier_watch_max_ammo()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		self waittill( "zmb_max_ammo" );
+		wait( 0.05 );
+		bz_grenadier_fill( self, "max_ammo" );
+	}
+}
+
+bz_grenadier_watch_throws()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		self waittill( "grenade_fire", grenade, weapon_name );
+		spec = bz_grenade_spec( weapon_name );
+		if ( IsDefined( grenade ) && IsDefined( spec ) && bz_grenadier_has( self ) )
+		{
+			self thread bz_grenadier_track_grenade( grenade, weapon_name, spec );
+		}
+	}
+}
+
+bz_grenadier_track_grenade( grenade, weapon_name, spec )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	last_origin = self.origin;
+	while ( IsDefined( grenade ) )
+	{
+		last_origin = grenade.origin;
+		wait( 0.05 );
+	}
+	bz_grenadier_detonate( self, last_origin, weapon_name, spec );
+}
+
+// Outer ring, r to 2r. The stock blast (doubled in bz_grenadier_on_actor_damage) owns everything
+// inside r, and any zombie it hit a moment ago past r (the engine measures to the body) is skipped.
+bz_grenadier_detonate( player, origin, weapon_name, spec )
+{
+	if ( !bz_grenadier_has( player ) )
+	{
+		return 0;
+	}
+	// Der Riese's bonus is randomintrange( 100, 500 ). The other maps call randomint( 100, 500 ),
+	// which only reads the 100.
+	roll = RandomInt( 100 );
+	if ( bz_get_map_name() == "nazi_zombie_factory" )
+	{
+		roll = RandomIntRange( 100, 500 );
+	}
+	damage = maps\_bz_rules::bz_calc_grenadier_ring_damage( spec.edge_damage, bz_pap_get_current_round(), roll );
+	hits = bz_pap_apply_radial_blast( player, origin, spec.ring_radius, damage, 0, true, 0, spec.radius );
+
+	direct_hits = 0;
+	direct_bonus = 0;
+	if ( IsDefined( player.bz_grenadier_direct_hits ) )
+	{
+		direct_hits = player.bz_grenadier_direct_hits;
+		direct_bonus = player.bz_grenadier_direct_bonus;
+	}
+	player.bz_grenadier_direct_hits = 0;
+	player.bz_grenadier_direct_bonus = 0;
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "weapon", weapon_name );
+	fields[2] = bz_log_kv( "radius", spec.radius );
+	fields[3] = bz_log_kv( "ring_radius", spec.ring_radius );
+	fields[4] = bz_log_kv( "ring_hits", hits );
+	fields[5] = bz_log_kv( "ring_damage", damage );
+	fields[6] = bz_log_kv( "direct_hits", direct_hits );
+	fields[7] = bz_log_kv( "direct_bonus", direct_bonus );
+	bz_log_emit( "GRENADIER_BLAST", bz_log_join( fields ) );
+	return hits;
+}
+
+// Doubles what stock dealt to a zombie that survived the hit.
+bz_grenadier_on_actor_damage( zombie, ctx )
+{
+	mod = bz_normalize_id( ctx.mod );
+	if ( mod != "mod_grenade" && mod != "mod_grenade_splash" )
+	{
+		return;
+	}
+	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_stock_dealt ) || !IsDefined( bz_grenade_spec( ctx.weapon ) ) )
+	{
+		return;
+	}
+	player = ctx.attacker;
+	if ( !bz_grenadier_has( player ) )
+	{
+		return;
+	}
+	zombie.bz_grenadier_hit_by = player;
+	zombie.bz_grenadier_hit_time = GetTime();
+	ctx.bonus_damage = ctx.bonus_damage + zombie.bz_stock_dealt;
+
+	if ( !IsDefined( player.bz_grenadier_direct_hits ) )
+	{
+		player.bz_grenadier_direct_hits = 0;
+		player.bz_grenadier_direct_bonus = 0;
+	}
+	player.bz_grenadier_direct_hits++;
+	player.bz_grenadier_direct_bonus += zombie.bz_stock_dealt;
+}
+
+bz_grenadier_just_hit( zombie, player )
+{
+	return IsDefined( zombie.bz_grenadier_hit_by ) && zombie.bz_grenadier_hit_by == player &&
+		GetTime() - zombie.bz_grenadier_hit_time <= 250;
 }
 
 // ---------------------------------------------------------------------------
@@ -2408,6 +2744,11 @@ bz_state_has_pap_upgrade( player, upgrade_id, weapon_name )
 bz_state_is_weapon_double_pap( player, weapon_name )
 {
 	return maps\_bz_state::bz_state_is_weapon_double_pap( player, weapon_name );
+}
+
+bz_state_has_apex( player, apex_id )
+{
+	return maps\_bz_state::bz_state_has_apex( player, apex_id );
 }
 
 bz_get_player_label( player )

@@ -229,7 +229,7 @@ class TestMenuRects(unittest.TestCase):
         owned = build_mod.owned_mod_relpaths(build_mod.PROFILE_TEST)
         doc = menu_rects.build_from_stage(REPO_ROOT / "mod", owned)
         self.assertEqual(
-            doc["menus"]["bz_station_perks"]["items"]["btn_perk_juggernog"]["rect"], [26, 94, 184, 38]
+            doc["menus"]["bz_station_perks"]["items"]["btn_perk_juggernog"]["rect"], [26, 94, 184, 34]
         )
         for menu in ("bz_station_perks", "bz_station_class", "bz_station_arsenal"):
             self.assertIn(menu, doc["menus"])

@@ -57,6 +57,10 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "ap";
 	}
+	if ( id == "lucky" )
+	{
+		return "lk";
+	}
 	return "";
 }
 
@@ -91,6 +95,10 @@ bz_gauntlet_code_to_perk( code )
 	{
 		return "ap";
 	}
+	if ( c == "lk" )
+	{
+		return "lucky";
+	}
 	return "";
 }
 
@@ -113,6 +121,10 @@ bz_gauntlet_apex_to_code( apex_id )
 	{
 		return "bs";
 	}
+	if ( id == "grenadier" )
+	{
+		return "gr";
+	}
 	return "";
 }
 
@@ -134,6 +146,10 @@ bz_gauntlet_code_to_apex( code )
 	if ( c == "bs" )
 	{
 		return "blast_shield";
+	}
+	if ( c == "gr" )
+	{
+		return "grenadier";
 	}
 	return "";
 }
@@ -997,7 +1013,7 @@ restore_player_bz_state( player, current_map )
 			if ( perm.owns_portal_grenade )
 			{
 				player.bz_owns_portal_grenade = true;
-				player.bz_portal_charges = maps\_bz_rules::bz_get_portal_max_charges();
+				maps\_bz_state::bz_state_fill_portal_charges( player );
 			}
 			if ( perm.melee_slot == "war_club" && perm.owns_war_club )
 			{

@@ -2,8 +2,8 @@
 //
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
-//   - 7 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap)
-//   - 7 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
+//   - 8 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky)
+//   - 8 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
 //   - 4 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap, pap_knife, pap_bowie, pap_cluster)
@@ -60,6 +60,7 @@ bz_get_standard_perk_ids()
 	ids[4] = "staminup";
 	ids[5] = "mule_kick";
 	ids[6] = "ap";
+	ids[7] = "lucky";
 	return ids;
 }
 
@@ -75,6 +76,7 @@ bz_get_apex_perk_ids()
 	ids[1] = "lightweight_heavy";
 	ids[2] = "second_chance";
 	ids[3] = "blast_shield";
+	ids[4] = "grenadier";
 	return ids;
 }
 
@@ -207,6 +209,10 @@ bz_get_standard_perk_price( perk_id )
 	if ( id == "ap" )
 	{
 		return 3000;
+	}
+	if ( id == "lucky" )
+	{
+		return 2500;
 	}
 
 	return undefined;
@@ -666,6 +672,10 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Armor Piercing";
 		}
+		if ( id == "lucky" )
+		{
+			return "Lucky";
+		}
 		return undefined;
 	}
 
@@ -696,6 +706,10 @@ bz_get_item_display_name( category, item_id )
 		if ( id == "blast_shield" )
 		{
 			return "Blast Shield";
+		}
+		if ( id == "grenadier" )
+		{
+			return "Grenadier";
 		}
 		return undefined;
 	}
@@ -1179,9 +1193,69 @@ bz_calc_box_cost( base_cost, class_id )
 	return cost;
 }
 
-bz_get_max_grenades()
+bz_get_max_grenades( has_grenadier )
 {
+	if ( bz_is_true( has_grenadier ) )
+	{
+		return 8;
+	}
 	return 4;
+}
+
+// ---------------------------------------------------------------------------
+// Grenadier (#133): doubled grenade capacity, 50% round refill, 2x damage and blast radius
+// ---------------------------------------------------------------------------
+
+// Thrown grenades only (a placed mine or a launcher is not one). Values mirror the stock weapon
+// files: clip size, explosion radius and damage at the edge of that radius.
+bz_get_grenade_spec( weapon )
+{
+	id = bz_normalize_id( weapon );
+	spec = SpawnStruct();
+	if ( id == "stielhandgranate" || id == "bz_pap_cluster_grenade" )
+	{
+		spec.pool = "frag";
+		spec.clip = 4;
+		spec.radius = 256;
+		spec.edge_damage = 50;
+	}
+	else if ( id == "zombie_cymbal_monkey" )
+	{
+		spec.pool = "monkey";
+		spec.clip = 3;
+		spec.radius = 100;
+		spec.edge_damage = 450;
+	}
+	else if ( id == "molotov" )
+	{
+		spec.pool = "molotov";
+		spec.clip = 4;
+		spec.radius = 200;
+		spec.edge_damage = 40;
+	}
+	else
+	{
+		return undefined;
+	}
+	spec.cap = spec.clip * 2;
+	spec.ring_radius = spec.radius * 2;
+	return spec;
+}
+
+bz_calc_grenade_refill( total, cap )
+{
+	refilled = total + Int( cap / 2 );
+	if ( refilled > cap )
+	{
+		return cap;
+	}
+	return refilled;
+}
+
+// The outer ring hit doubles the weakest stock hit: edge damage plus stock's script bonus.
+bz_calc_grenadier_ring_damage( edge_damage, round_num, stock_roll )
+{
+	return 2 * ( edge_damage + round_num + stock_roll );
 }
 
 // Local stock WaW 1.7 zombie health fallback so _bz_rules.gsc stays self-contained.
@@ -1209,7 +1283,7 @@ bz_estimate_round_zombie_health( round_num )
 	return hp;
 }
 
-bz_calc_cluster_grenade_damage( round_num, zombie_health )
+bz_calc_cluster_grenade_damage( round_num, zombie_health, has_grenadier )
 {
 	zhp = 0;
 	if ( IsDefined( zombie_health ) && Int( zombie_health ) > 0 )
@@ -1239,6 +1313,16 @@ bz_calc_cluster_grenade_damage( round_num, zombie_health )
 	res.mini_count = 4;
 	res.primary_radius = 256;
 	res.mini_radius = 160;
+	// The thrower's own blast never grows (#133).
+	res.primary_self_radius = res.primary_radius;
+	res.mini_self_radius = res.mini_radius;
+	if ( bz_is_true( has_grenadier ) )
+	{
+		res.primary_damage = primary * 2;
+		res.mini_damage = mini * 2;
+		res.primary_radius = res.primary_radius * 2;
+		res.mini_radius = res.mini_radius * 2;
+	}
 	return res;
 }
 
@@ -1464,6 +1548,29 @@ bz_is_self_damage_immune( has_blast_shield, class_id, damage_type )
 	}
 
 	return false;
+}
+
+// ---------------------------------------------------------------------------
+// Lucky (#132): chance that a drop from the owner's kill earns one bonus drop, and
+// how far the owner's kills may go past the stock per-round drop cap
+// ---------------------------------------------------------------------------
+
+bz_get_lucky_bonus_pct( has_lucky, has_lucky_t2 )
+{
+	return 25 * bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 );
+}
+
+bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 )
+{
+	if ( !bz_is_true( has_lucky ) )
+	{
+		return 0;
+	}
+	if ( bz_is_true( has_lucky_t2 ) )
+	{
+		return 2;
+	}
+	return 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -1819,8 +1926,12 @@ bz_get_portal_cooldown()
 	return 25.0;
 }
 
-bz_get_portal_max_charges()
+bz_get_portal_max_charges( has_grenadier )
 {
+	if ( bz_is_true( has_grenadier ) )
+	{
+		return 4;
+	}
 	return 2;
 }
 
