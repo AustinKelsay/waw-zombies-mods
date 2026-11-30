@@ -7,7 +7,8 @@ Act 2 (flat jump): stand 64u from a frozen zombie and press the real jump key (S
 ``+gostand``) while the agent samples ``origin[2]`` every 0.05 s. This measures pure vertical
 clearance (apex feet height above the zombie's head), not ADR-0008 horizontal contact
 slip-through. The trace must hold the whole flight, the apex must reach the 4x target (156u),
-and the ``DAREDEVIL_JUMP`` event must leave ``oracles.diagnose_jump`` nothing to report. Those three
+and the ``DAREDEVIL_JUMP`` event must leave ``oracles.diagnose_jump`` nothing to report (apex 154u
+or more; corrections are normal, the engine cuts upward speed to about 300 u/s). Those three
 checks are ``known_issue`` #121: a plain run records them red and still PASSES, so it proves nothing
 about jump height. The live run that closes #121 MUST be
 ``run_scenarios.py --scenario daredevil_jump_slam --strict-known-issue 121``, which fails on a low
@@ -15,8 +16,10 @@ apex, an uncleared head, or any finding. A flat jump must not slam or pound (alw
 Act 3 (elevated drop): from 200u above the floor beside the zombie (an arranged ledge),
 landing must slam with ``trigger=drop``: hits >= 1 and the zombie damaged, while zombies
 beyond the slam radius keep their health.
-Act 4 (ground pound): real Space, then real melee, crouch, or prone in mid-air. Each must dive,
-slam once with ``trigger=pound``, and hit a frozen zombie 64u away.
+Act 4 (ground pound): real Space, then real melee or crouch in mid-air. Each must dive, slam once
+with ``trigger=pound``, and hit a frozen zombie ~139u away: out of the knife's reach (at 64u the
+knife killed it before the slam), inside the smallest slam radius (198u). Prone is not an input:
+the engine holds it back until landing.
 """
 
 import time
@@ -41,6 +44,7 @@ FUNDS = 20000
 STAND = (-40, -260, 1)
 FACE_YAW = 90
 ZOMBIE_AT = (-40, -196, 1)  # 64u ahead
+POUND_ZOMBIE_AT = (-5, -125, 1)  # 139u off, clear floor war_club_swing uses too
 DROP_HEIGHT = 200
 DROP_OFFSET = 40  # land 40u short of the zombie (inside the >=180u slam radius)
 SLAM_MIN_RADIUS = 180
@@ -130,4 +134,4 @@ def run(ctx) -> None:
         ctx.check("out_of_range_zombies_unharmed", bool(pairs) and all(a is not None and a.health == z.health for z, a in pairs),
                   str([(z, a) for z, a in pairs]))
 
-    daredevil.pound_each_input(ctx, STAND, FACE_YAW, ZOMBIE_AT)
+    daredevil.pound_each_input(ctx, STAND, FACE_YAW, POUND_ZOMBIE_AT)

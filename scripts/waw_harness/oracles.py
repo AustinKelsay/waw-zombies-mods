@@ -280,11 +280,19 @@ def jump_trace_complete(trace: dict) -> bool:
     return int(trace.get("air_ticks", "0")) > 0 and first > 0 and last < int(trace["ticks"]) - 1
 
 
+# Measured on the rig (2026-11-30): the next move cuts an upward SetVelocity to about 300 u/s, so a
+# 4x jump needs several corrections. Downward speed is not cut.
+JUMP_ENGINE_UP_CAP = 300
+JUMP_MAX_FIXES = 12  # the shipped correction bound
+JUMP_APEX_SHORTFALL = 2  # 154u of 156u counts as reached (measured 154-155u)
+
+
 def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list[str]:
     """#121 findings for one ``DAREDEVIL_JUMP`` event (empty: boost, apex, and trace all agree).
 
-    ``vz1`` is the speed the script read one 0.05 s tick after its ``SetVelocity``: an untouched
-    boost reads ``boost - gravity * 0.05``.
+    ``vz1`` is the speed the script read one 0.05 s tick after its ``SetVelocity``: a boost reads
+    ``min(boost, engine cap) - gravity * 0.05``. Corrections of a capped boost are expected, and are
+    a finding only when the apex is still too low.
     """
     value = {k: int(fields.get(k, "0")) for k in ("apex", "target", "rise0", "boost", "vz1", "fixes", "air_tick", "gravity")}
     gravity = value["gravity"] or 800
@@ -293,13 +301,16 @@ def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list
         out.append("gravity_not_800")
     if value["air_tick"] > 2 or value["rise0"] > 24:
         out.append("late_application")
-    lost_at_once = value["vz1"] < value["boost"] - gravity * TICK_MS / 1000 - 30
+    too_low = value["apex"] < value["target"] - JUMP_APEX_SHORTFALL
+    lost_at_once = value["vz1"] < min(value["boost"], JUMP_ENGINE_UP_CAP) - gravity * TICK_MS / 1000 - 30
     if lost_at_once:
         out.append("setvelocity_lost_at_once")
-    elif value["fixes"] > 0:
+    elif value["fixes"] > 0 and (too_low or value["boost"] <= JUMP_ENGINE_UP_CAP):
         out.append("boost_lost_later")
-    if value["apex"] < value["target"] - tolerance:
+    if too_low:
         out.append("apex_below_target")
+        if value["fixes"] >= JUMP_MAX_FIXES:
+            out.append("corrections_exhausted")
         if not lost_at_once and value["fixes"] == 0:
             out.append("clean_boost_but_low")
     if abs(trace_apex - value["apex"]) > tolerance:
