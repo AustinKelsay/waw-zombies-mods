@@ -92,11 +92,6 @@ CUSTOM_OFFHAND_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_pap_cluster_grenade": "world_bz_pap_cluster",
 }
 
-CUSTOM_TRAP_XMODELS: tuple[str, ...] = (
-    "bz_sapper_trap_fire",
-    "bz_sapper_trap_betty",
-)
-
 CUSTOM_STATION_XMODELS: tuple[str, ...] = (
     "bz_station_perks_kiosk",
     "bz_station_class_kiosk",
@@ -124,7 +119,7 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "bz_station_class_kiosk",
     "bz_station_arsenal_kiosk",
     "bz_station_pap_kiosk",
-    # Wave 2 (NSV-W2, Sheet 09 — 9 XMODELs, +3 weapons, 0 FX)
+    # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs, +3 weapons, 0 FX)
     "viewmodel_bz_pap_cluster",
     "world_bz_pap_cluster",
     "bz_pap_cluster_sub",
@@ -132,8 +127,6 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "world_bz_pap_knife",
     "viewmodel_bz_pap_bowie",
     "world_bz_pap_bowie",
-    "bz_sapper_trap_fire",
-    "bz_sapper_trap_betty",
     # Wave 3 (NSV-W3, Sheet 10 — 16 XMODELs, +8 weapons, 0 FX)
     "viewmodel_bz_acid_sprayer_pap1",
     "world_bz_acid_sprayer_pap1",
@@ -194,10 +187,6 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_pap_melee_steel",
     "mtl_bz_pap_knife_glow",
     "mtl_bz_pap_bowie_glow",
-    "mtl_bz_trap_fire_body",
-    "mtl_bz_trap_fire_glow",
-    "mtl_bz_trap_betty_body",
-    "mtl_bz_trap_betty_glow",
     # Wave 3 (NSV-W3, Sheet 10 — Stage 1 & Stage 2 PaP weapon finishes, zero violet bleed)
     "mtl_bz_pap1_steel",
     "mtl_bz_pap1_brass",
@@ -211,12 +200,10 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Wave 4 (NSV-W4, Sheet 11 — 21 linked 2D HUD icon materials, 0 FX)
+    # Wave 4 (NSV-W4, Sheet 11 — 19 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
-    "bz_icon_class_sapper",
     "bz_icon_class_daredevil",
-    "bz_icon_class_assassin",
     "bz_icon_class_broker",
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
@@ -245,9 +232,7 @@ EFFECT_MATERIALS: tuple[str, ...] = (
 HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_class_medic",
     "bz_icon_class_titan",
-    "bz_icon_class_sapper",
     "bz_icon_class_daredevil",
-    "bz_icon_class_assassin",
     "bz_icon_class_broker",
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
@@ -2007,7 +1992,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
 
 
 # ---------------------------------------------------------------------------
-# 8. WAVE 2: ARSENAL UPGRADES & SAPPER DEPLOYABLE TRAPS (Sheet 09 — 9 XMODELs)
+# 8. WAVE 2: ARSENAL UPGRADES (Sheet 09 — 7 XMODELs)
 # ---------------------------------------------------------------------------
 
 
@@ -2099,43 +2084,6 @@ def build_pap_bowie(name: str, is_world: bool = False) -> MeshBuilder:
         wx = 1.08 + w_idx * 0.52
         for side in (-1.0, +1.0):
             m.add_box(glow, (wx * s, side * 0.14 * s, wz * s), (0.34 * s, 0.06 * s, 1.35 * s), bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
-    return m
-
-
-def build_sapper_trap_fire() -> MeshBuilder:
-    """Sapper BRANDSATZ Fire Trap (11u dia x 6u H, flat z=-1..0 base, 2 material slots, <=650 verts)."""
-    m = MeshBuilder("bz_sapper_trap_fire", BONES_RIGID, model_type="rigid")
-    body = "mtl_bz_trap_fire_body"
-    glow = "mtl_bz_trap_fire_glow"
-    m.add_tapered_prism(body, (0.0, 0.0, -1.0), (0.0, 0.0, 0.6), 6.0, 5.8, sides=10, bone_idx=0)
-    m.add_tapered_prism(body, (0.0, 0.0, 0.5), (0.0, 0.0, 5.6), 5.4, 5.4, sides=10, bone_idx=0)
-    m.add_tapered_prism(body, (0.0, 0.0, 5.4), (0.0, 0.0, 6.0), 5.6, 5.3, sides=10, bone_idx=0)
-    m.add_tapered_prism(glow, (0.0, 0.0, 5.85), (0.0, 0.0, 6.12), 4.3, 4.3, sides=10, bone_idx=0, cap_start=False)
-    m.add_box(body, (0.0, 0.0, 6.18), (8.6, 0.62, 0.24), bone_idx=0, rot_xyz=(0.0, 0.0, 45.0))
-    m.add_box(body, (0.0, 0.0, 6.18), (8.6, 0.62, 0.24), bone_idx=0, rot_xyz=(0.0, 0.0, -45.0))
-    return m
-
-
-def build_sapper_trap_betty() -> MeshBuilder:
-    """Sapper S-Mine 35 Blast Mine (5.2u body / 6.6u flange x 13.8u overall H w/ 3 prongs, 2 slots, <=600 verts)."""
-    m = MeshBuilder("bz_sapper_trap_betty", BONES_RIGID, model_type="rigid")
-    body = "mtl_bz_trap_betty_body"
-    glow = "mtl_bz_trap_betty_glow"
-    m.add_tapered_prism(body, (0.0, 0.0, -1.0), (0.0, 0.0, 0.6), 3.3, 3.2, sides=10, bone_idx=0)
-    m.add_tapered_prism(body, (0.0, 0.0, 0.5), (0.0, 0.0, 9.2), 2.6, 2.6, sides=10, bone_idx=0)
-    m.add_tapered_prism(glow, (0.0, 0.0, 9.1), (0.0, 0.0, 10.3), 2.85, 2.75, sides=10, bone_idx=0)
-    m.add_tapered_prism(body, (0.0, 0.0, 10.2), (0.0, 0.0, 11.0), 0.72, 0.56, sides=6, bone_idx=0)
-    for pdeg in (0.0, 120.0, 240.0):
-        rad = math.radians(pdeg)
-        m.add_tapered_prism(
-            body,
-            (math.cos(rad) * 0.25, math.sin(rad) * 0.25, 10.8),
-            (math.cos(rad) * 1.45, math.sin(rad) * 1.45, 13.8),
-            0.14,
-            0.05,
-            sides=4,
-            bone_idx=0,
-        )
     return m
 
 
@@ -2245,17 +2193,13 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_kiosk_class_glow", "model unlit", "glass", "kiosk_class_map", (26, 86, 174), (96, 162, 218)),
     MaterialSpec("mtl_bz_kiosk_arsenal_glow", "model unlit", "glass", "kiosk_arsenal_pegboard", (176, 76, 12), (214, 118, 26)),
     MaterialSpec("mtl_bz_kiosk_pap_glow", "model unlit", "glass", "kiosk_pap_slit", (142, 34, 218), (212, 118, 248)),
-    # Wave 2: Arsenal Upgrades & Sapper Traps (Sheet 09 — 100% opaque WaW 1.7)
+    # Wave 2: Arsenal Upgrades (Sheet 09 — 100% opaque WaW 1.7)
     MaterialSpec("mtl_bz_pap_cluster_steel", "model phong", "metal", "panel_metal", (54, 60, 66), (80, 88, 96), (48, 52, 56), 165),
     MaterialSpec("mtl_bz_pap_cluster_wood", "model phong", "wood", "wood_grain", (88, 53, 32), (48, 26, 12), (20, 16, 12), 78),
     MaterialSpec("mtl_bz_pap_cluster_glow", "model unlit", "glass", "amber_glow", (255, 196, 72), (255, 232, 152)),
     MaterialSpec("mtl_bz_pap_melee_steel", "model phong", "metal", "brushed_metal", (42, 46, 51), (78, 84, 92), (56, 60, 64), 195),
     MaterialSpec("mtl_bz_pap_knife_glow", "model unlit", "glass", "amber_glow", (255, 106, 26), (255, 196, 110)),
     MaterialSpec("mtl_bz_pap_bowie_glow", "model unlit", "glass", "solenoid_coil", (255, 74, 18), (255, 178, 92)),
-    MaterialSpec("mtl_bz_trap_fire_body", "model phong", "metal", "panel_metal", (92, 53, 40), (54, 60, 66), (46, 48, 50), 150),
-    MaterialSpec("mtl_bz_trap_fire_glow", "model unlit", "glass", "amber_glow", (255, 120, 24), (255, 204, 102)),
-    MaterialSpec("mtl_bz_trap_betty_body", "model phong", "metal", "olivgruen_enamel", (66, 75, 58), (94, 106, 80), (40, 44, 36), 140),
-    MaterialSpec("mtl_bz_trap_betty_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (255, 138, 168)),
     # Wave 3: Custom Primary Pack-a-Punch Stage 1 & Stage 2 Finishes (Sheet 10 — 0 violet bleed, +/-8 deg hue lock)
     MaterialSpec("mtl_bz_pap1_steel", "model phong", "metal", "pap1_etched", (37, 42, 50), (155, 123, 60), (54, 56, 58), 185),
     MaterialSpec("mtl_bz_pap1_brass", "model phong", "metal", "brushed_metal", (155, 123, 60), (108, 82, 36), (64, 52, 26), 205),
@@ -2269,12 +2213,10 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_xbow_glow_pap2", "model unlit", "glass", "amber_glow", (255, 220, 130), (255, 246, 206)),
     MaterialSpec("mtl_bz_blade_glow_pap1", "model unlit", "glass", "crimson_glow", (242, 66, 112), (255, 164, 190)),
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
-    # Wave 4: 21 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
+    # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
-    MaterialSpec("bz_icon_class_sapper", "2d", "<none>", "hud_class_sapper", (42, 48, 54), (255, 148, 42), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_daredevil", "2d", "<none>", "hud_class_daredevil", (42, 48, 54), (255, 204, 56), blend_func="Blend", fogable=False),
-    MaterialSpec("bz_icon_class_assassin", "2d", "<none>", "hud_class_assassin", (42, 48, 54), (232, 30, 80), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_broker", "2d", "<none>", "hud_class_broker", (42, 48, 54), (222, 182, 74), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_staminup", "2d", "<none>", "hud_perk_staminup", (54, 44, 24), (255, 192, 52), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_mulekick", "2d", "<none>", "hud_perk_mulekick", (28, 56, 36), (92, 224, 118), blend_func="Blend", fogable=False),
@@ -2329,13 +2271,8 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 glyph = (ax < 0.16 and -0.48 < ny < 0.36) or (ax < 0.44 and -0.22 < ny < 0.10)
             elif style == "hud_class_titan":
                 glyph = (ax < 0.46 and abs(ny - (-0.18 + ax * 0.55)) < 0.11) or (ax < 0.40 and abs(ny - (0.14 + ax * 0.55)) < 0.10)
-            elif style == "hud_class_sapper":
-                d = math.hypot(nx, ny - 0.06)
-                glyph = (d < 0.34) or (ax < 0.10 and -0.52 < ny < -0.22) or (abs(ax - 0.24) < 0.07 and -0.44 < ny < -0.20)
             elif style == "hud_class_daredevil":
                 glyph = (abs(nx + ny * 0.38) < 0.13 and -0.50 < ny < 0.05) or (abs(nx - 0.14 + ny * 0.38) < 0.13 and -0.10 < ny < 0.48)
-            elif style == "hud_class_assassin":
-                glyph = (ax < 0.09 and -0.52 < ny < 0.48) or (ax < 0.36 and abs(ny - 0.10) < 0.07) or (abs(math.hypot(nx, ny + 0.10) - 0.34) < 0.06)
             elif style == "hud_class_broker":
                 glyph = (ax < 0.42 and abs(ny + 0.28) < 0.08) or (ax < 0.34 and abs(ny + 0.02) < 0.08) or (ax < 0.44 and abs(ny - 0.24) < 0.08)
             if glyph:
@@ -3436,7 +3373,7 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_station_kiosk("bz_station_class_kiosk", "class"),
         build_station_kiosk("bz_station_arsenal_kiosk", "arsenal"),
         build_station_kiosk("bz_station_pap_kiosk", "pap"),
-        # Wave 2 (NSV-W2, Sheet 09 — 9 XMODELs)
+        # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs)
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),
         build_pap_cluster_grenade("world_bz_pap_cluster", is_world=True),
         build_pap_cluster_submunition(),
@@ -3444,8 +3381,6 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_pap_knife("world_bz_pap_knife", is_world=True),
         build_pap_bowie("viewmodel_bz_pap_bowie", is_world=False),
         build_pap_bowie("world_bz_pap_bowie", is_world=True),
-        build_sapper_trap_fire(),
-        build_sapper_trap_betty(),
         # Wave 3 (NSV-W3, Sheet 10 — 16 XMODELs)
         *pap_variants,
     ]

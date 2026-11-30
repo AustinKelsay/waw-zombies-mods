@@ -5,7 +5,7 @@
 //   - 7 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap)
 //   - 7 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
 //   - 4 Apex Perks (10,000 pts each)
-//   - 6 Classes (7,000 pts each, permanent until swapped, never lost on down)
+//   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap, pap_knife, pap_bowie, pap_cluster)
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon;
@@ -83,10 +83,8 @@ bz_get_class_ids()
 	ids = [];
 	ids[0] = "medic";
 	ids[1] = "titan";
-	ids[2] = "sapper";
-	ids[3] = "daredevil";
-	ids[4] = "assassin";
-	ids[5] = "broker";
+	ids[2] = "daredevil";
+	ids[3] = "broker";
 	return ids;
 }
 
@@ -141,6 +139,23 @@ bz_is_valid_apex_perk( apex_id )
 bz_is_valid_class( class_id )
 {
 	return bz_array_contains_id( bz_get_class_ids(), class_id );
+}
+
+// Carried-over Class IDs from older builds (ADR-0008): Assassin merged into Daredevil;
+// any other retired or unknown Class loads as no Class.
+bz_migrate_class_id( class_id )
+{
+	id = bz_normalize_id( class_id );
+	if ( id == "assassin" )
+	{
+		return "daredevil";
+	}
+	if ( !bz_is_valid_class( id ) )
+	{
+		return "";
+	}
+
+	return id;
 }
 
 bz_is_valid_pap_upgrade( upgrade_id )
@@ -695,17 +710,9 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Titan";
 		}
-		if ( id == "sapper" )
-		{
-			return "Sapper";
-		}
 		if ( id == "daredevil" )
 		{
 			return "Daredevil";
-		}
-		if ( id == "assassin" )
-		{
-			return "Assassin";
 		}
 		if ( id == "broker" )
 		{
@@ -891,11 +898,6 @@ bz_get_medic_ammo_regen_interval()
 	return 23.0;
 }
 
-bz_get_sapper_wall_trap_cooldown()
-{
-	return 10.0;
-}
-
 bz_get_flopper_min_height()
 {
 	return 64;
@@ -1017,7 +1019,7 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 		mult = mult * 2.0;
 	}
 
-	if ( norm_class == "assassin" && bz_is_true( is_headshot ) )
+	if ( norm_class == "daredevil" && bz_is_true( is_headshot ) )
 	{
 		mult = mult * 5.0;
 	}
@@ -1127,34 +1129,9 @@ bz_calc_box_cost( base_cost, class_id )
 	return cost;
 }
 
-bz_calc_max_grenades( class_id )
+bz_get_max_grenades()
 {
-	if ( bz_normalize_id( class_id ) == "sapper" )
-	{
-		return 10;
-	}
-
 	return 4;
-}
-
-bz_calc_grenade_radius( base_radius, class_id )
-{
-	radius = 256;
-	if ( IsDefined( base_radius ) )
-	{
-		radius = Int( base_radius );
-		if ( radius < 0 )
-		{
-			radius = 0;
-		}
-	}
-
-	if ( bz_normalize_id( class_id ) == "sapper" )
-	{
-		return Int( radius * 1.5 );
-	}
-
-	return radius;
 }
 
 // Local stock WaW 1.7 zombie health fallback so _bz_rules.gsc stays self-contained.

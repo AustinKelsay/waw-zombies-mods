@@ -249,7 +249,7 @@ encode_perm_record( player )
 
 	cls = maps\_bz_state::bz_state_get_class( player );
 	cls_tok = "-";
-	if ( cls != "" && maps\_bz_rules::bz_is_valid_class( cls ) )
+	if ( cls != "" )
 	{
 		cls_tok = cls;
 	}
@@ -322,11 +322,7 @@ parse_perm_record( raw )
 		return rec;
 	}
 
-	cls = bz_normalize_id( parts[0] );
-	if ( cls != "-" && maps\_bz_rules::bz_is_valid_class( cls ) )
-	{
-		rec.class_id = cls;
-	}
+	rec.class_id = maps\_bz_rules::bz_migrate_class_id( parts[0] );
 
 	if ( parts[1] != "-" && parts[1] != "" )
 	{

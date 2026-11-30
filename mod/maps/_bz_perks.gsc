@@ -2087,29 +2087,11 @@ bz_perks_collect_hud_tokens( player )
 	}
 
 	// Consolidated live dynamic gameplay readouts ONLY (static perk/class badges moved to 2D icons):
-	// 1-3. Live Class combat readouts (GREN: clip+reserve, 2X DMG, BURST)
+	// 1-3. Live Class combat readouts (2X DMG, BURST)
 	if ( GetDvarInt( "bz_classes_enabled" ) == 1 )
 	{
 		active_class = maps\_bz_state::bz_state_get_class( player );
-		if ( active_class == "sapper" && IsDefined( player.bz_sapper_grenade_reserve ) && Int( player.bz_sapper_grenade_reserve ) > 0 )
-		{
-			frag = "stielhandgranate";
-			if ( GetDvarInt( "bz_pap_enabled" ) == 1 && player HasWeapon( "bz_pap_cluster_grenade" ) )
-			{
-				frag = "bz_pap_cluster_grenade";
-			}
-			else if ( IsDefined( player.bz_frag_weapon ) && player.bz_frag_weapon != "" )
-			{
-				frag = player.bz_frag_weapon;
-			}
-			cur_clip = Int( player GetWeaponAmmoClip( frag ) );
-			if ( cur_clip < 0 )
-			{
-				cur_clip = 0;
-			}
-			tokens[tokens.size] = "GREN: " + cur_clip + "+" + Int( player.bz_sapper_grenade_reserve );
-		}
-		else if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
+		if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
 		{
 			tokens[tokens.size] = "2X DMG";
 		}

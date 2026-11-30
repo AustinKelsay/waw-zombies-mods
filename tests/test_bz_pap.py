@@ -9,7 +9,7 @@ synchronous WaW simulator, covering all 5 seams:
   3. PaP Knife (3x melee) & PaP Bowie Knife (1-hit kill regular zombies on any
      round, 3x on boss/dogs, down persistence).
   4. PaP Cluster Grenade (round-scaled primary + 4 staggered mini-clusters,
-     Sapper radius/capacity stacking, Blast Shield self-damage immunity).
+     Blast Shield self-damage immunity).
   5. Top-right ASCII PaP HUD badge, disconnect/end_game zero-leak cleanup,
      and WaW 1.7 syntax compliance (zero `foreach`, zero `endon` in sync callers).
 """
@@ -618,9 +618,9 @@ class TestBzPapMeleeUpgrades(unittest.TestCase):
 
 
 class TestBzPapClusterGrenade(unittest.TestCase):
-    """Seam 4: PaP Cluster Grenade round-scaled primary + mini-clusters, Sapper & Blast Shield stacking."""
+    """Seam 4: PaP Cluster Grenade round-scaled primary + mini-clusters & Blast Shield immunity."""
 
-    def test_cluster_grenade_scales_lethally_spawns_mini_clusters_and_respects_sapper_and_blast_shield(self) -> None:
+    def test_cluster_grenade_scales_lethally_spawns_mini_clusters_and_respects_blast_shield(self) -> None:
         _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
 
         self.assertTrue(
@@ -641,19 +641,19 @@ class TestBzPapClusterGrenade(unittest.TestCase):
         z_center.set_field("health", 5240)
         z_center.set_field("origin", GscArray([100, 100, 0]))
 
-        z_sapper_ring = PapFakeEntity("ZSapperRing", ent_num=31, is_player=False)
-        z_sapper_ring.set_field("health", 5240)
-        z_sapper_ring.set_field("origin", GscArray([440, 100, 0]))  # dist = 340 (> 256 base, <= 384 Sapper)
+        z_outer_ring = PapFakeEntity("ZOuterRing", ent_num=31, is_player=False)
+        z_outer_ring.set_field("health", 5240)
+        z_outer_ring.set_field("origin", GscArray([440, 100, 0]))  # dist = 340 (> 256 primary radius)
 
         z_far = PapFakeEntity("ZFar", ent_num=32, is_player=False)
         z_far.set_field("health", 5240)
         z_far.set_field("origin", GscArray([1200, 1200, 0]))
 
-        gsc.ai_enemies.extend([z_center, z_sapper_ring, z_far])
+        gsc.ai_enemies.extend([z_center, z_outer_ring, z_far])
         player.set_field("origin", GscArray([100, 100, 0]))
         player.set_field("health", 100)
 
-        # Non-Sapper, no Blast Shield detonation at (100, 100, 0)
+        # No Blast Shield detonation at (100, 100, 0)
         res1 = gsc.call(BZ_PAP_MOD, "bz_pap_detonate_cluster", player, GscArray([100, 100, 0]), "stielhandgranate")
         self.assertEqual(res1.get_field("primary_damage"), 6550)
         self.assertEqual(res1.get_field("mini_damage"), 3406)
@@ -661,7 +661,7 @@ class TestBzPapClusterGrenade(unittest.TestCase):
         self.assertEqual(res1.get_field("primary_radius"), 256)
         self.assertEqual(res1.get_field("mini_radius"), 160)
         self.assertEqual(z_center.get_field("health"), 0)  # killed lethally
-        self.assertEqual(z_sapper_ring.get_field("health"), 5240)  # outside non-Sapper 256 radius
+        self.assertEqual(z_outer_ring.get_field("health"), 5240)  # outside the 256 radius
         self.assertEqual(z_far.get_field("health"), 5240)
         self.assertGreater(len(player.damage_events), 0)  # took capped self-damage without Blast Shield
         self.assertGreater(player.get_field("health"), 0)  # self-damage is capped, not 6550 instant self-kill
@@ -676,29 +676,29 @@ class TestBzPapClusterGrenade(unittest.TestCase):
             )
         )
 
-        # Now equip Sapper (1.5x radius -> 384/240, 10 grenades) + Blast Shield (0 self-damage)
+        # A Class never changes blast radius or grenade capacity (ADR-0008); Blast Shield = 0 self-damage
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "buy_class:sapper")
+            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "buy_class:daredevil")
         )
         self.assertTrue(
             gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_apex:blast_shield")
         )
-        self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_max_grenades", player), 10)
+        self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_max_grenades", player), 4)
         player.damage_events.clear()
         player.set_field("health", 100)
 
         res2 = gsc.call(BZ_PAP_MOD, "bz_pap_detonate_cluster", player, GscArray([100, 100, 0]), "stielhandgranate")
-        self.assertEqual(res2.get_field("primary_radius"), 384)
-        self.assertEqual(res2.get_field("mini_radius"), 240)
-        self.assertEqual(z_sapper_ring.get_field("health"), 0)  # now killed inside Sapper's 384 radius!
+        self.assertEqual(res2.get_field("primary_radius"), 256)
+        self.assertEqual(res2.get_field("mini_radius"), 160)
+        self.assertEqual(z_outer_ring.get_field("health"), 5240)  # still outside
         self.assertEqual(z_far.get_field("health"), 5240)
         self.assertEqual(player.damage_events, [])  # 100% Blast Shield self-damage immunity
         self.assertEqual(player.get_field("health"), 100)
         self.assertTrue(
             any(
                 e.startswith("BZ_EVENT|PAP_CLUSTER_DETONATE|")
-                and "primary_radius=384" in e
-                and "mini_radius=240" in e
+                and "primary_radius=256" in e
+                and "mini_radius=160" in e
                 and "self_immune=1" in e
                 for e in gsc.emitted_events
             )
@@ -1291,11 +1291,10 @@ class TestBzNativePapConsoleIntegration(unittest.TestCase):
             gsc.call("maps/_bz_special_weapons.gsc", "bz_special_get_owned_boomerang_weapon", player),
             "",
         )
-        self.assertEqual(gsc.call("maps/_bz_classes.gsc", "bz_class_get_frag_weapon", player), "stielhandgranate")
-        player.set_field("bz_class", "sapper")
-        player.set_field("bz_sapper_grenade_reserve", 4)
+        player.set_field("bz_class", "daredevil")
+        player.set_field("bz_daredevil_burst_active", True)
         tokens = gsc.call("maps/_bz_perks.gsc", "bz_perks_collect_hud_tokens", player)
-        self.assertTrue(any("GREN:" in str(tokens[i]) for i in range(tokens.size)))
+        self.assertEqual([str(tokens[i]) for i in range(tokens.size)], ["BURST"])
 
 
 if __name__ == "__main__":

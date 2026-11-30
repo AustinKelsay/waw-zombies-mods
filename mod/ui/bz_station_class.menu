@@ -1,7 +1,7 @@
 #include "ui/menudef.h"
 
 // Base Zombies - Class Altar Popup (Call of Duty: WaW 1.7)
-// 6 permanent-until-swapped Classes (7000 pts each, never lost on down).
+// 4 permanent-until-swapped Classes (7000 pts each, never lost on down).
 // Strictly ASCII-only strings and balanced braces.
 
 {
@@ -113,7 +113,7 @@
 		{
 			name			"btn_class_medic"
 			type			ITEM_TYPE_BUTTON
-			rect			38 102 274 90
+			rect			38 102 274 140
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.09 0.16 0.20 0.92
 			border			1
@@ -139,7 +139,7 @@
 		{
 			name			"desc_class_medic"
 			type			ITEM_TYPE_TEXT
-			rect			48 128 254 44
+			rect			48 132 254 100
 			text			"Instant revive with Quick Revive (2x without). Regenerates +1 reserve mag every 23s + ally ammo trickle."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -170,7 +170,7 @@
 		{
 			name			"btn_class_titan"
 			type			ITEM_TYPE_BUTTON
-			rect			328 102 274 90
+			rect			328 102 274 140
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.14 0.12 0.20 0.92
 			border			1
@@ -196,7 +196,7 @@
 		{
 			name			"desc_class_titan"
 			type			ITEM_TYPE_TEXT
-			rect			338 128 254 44
+			rect			338 132 254 100
 			text			"2x Max HP (up to 440 with Juggernog II), 2x zombie aggro priority, and 2x weapon damage while standing still."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -222,69 +222,12 @@
 			decoration
 		}
 
-		// Row 2 Left: Sapper
-		itemDef
-		{
-			name			"btn_class_sapper"
-			type			ITEM_TYPE_BUTTON
-			rect			38 202 274 90
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.18 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.62 0.28 0.50
-			text			"SAPPER"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_class:sapper";
-			}
-		}
-		itemDef
-		{
-			name			"desc_class_sapper"
-			type			ITEM_TYPE_TEXT
-			rect			48 228 254 44
-			text			"10 max frag grenades (refilled each round), +50% blast radius, and Wall-Buy Traps (10s per-wall cooldown)."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_sapper"
-			type			ITEM_TYPE_TEXT
-			rect			160 207 142 18
-			exp				text( dvarString( "ui_bz_class_sapper" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
-
-		// Row 2 Right: Daredevil
+		// Row 2 Left: Daredevil
 		itemDef
 		{
 			name			"btn_class_daredevil"
 			type			ITEM_TYPE_BUTTON
-			rect			328 202 274 90
+			rect			38 252 274 140
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.18 0.09 0.13 0.92
 			border			1
@@ -310,8 +253,8 @@
 		{
 			name			"desc_class_daredevil"
 			type			ITEM_TYPE_TEXT
-			rect			338 228 254 44
-			text			"3x per-player jump height, height-scaled Flopper explosive slam on landing, fall immunity, and 2.5s Sprint Burst."
+			rect			48 282 254 100
+			text			"3x jump height, height-scaled Flopper slam, fall immunity, and 2.5s Sprint Burst. 5x headshot damage, plus Ghost Slip-Through so zombies cannot body-block you while moving."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
 			textalign		ITEM_ALIGN_TOP_LEFT
@@ -324,7 +267,7 @@
 		{
 			name			"stat_class_daredevil"
 			type			ITEM_TYPE_TEXT
-			rect			450 207 142 18
+			rect			160 257 142 18
 			exp				text( dvarString( "ui_bz_class_daredevil" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.24
@@ -336,69 +279,12 @@
 			decoration
 		}
 
-		// Row 3 Left: Assassin
-		itemDef
-		{
-			name			"btn_class_assassin"
-			type			ITEM_TYPE_BUTTON
-			rect			38 302 274 90
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.08 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.35 0.35 0.50
-			text			"ASSASSIN"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_class:assassin";
-			}
-		}
-		itemDef
-		{
-			name			"desc_class_assassin"
-			type			ITEM_TYPE_TEXT
-			rect			48 328 254 44
-			text			"5x headshot/critical damage and Ghost Slip-Through so zombies cannot body-block you while moving."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_assassin"
-			type			ITEM_TYPE_TEXT
-			rect			160 307 142 18
-			exp				text( dvarString( "ui_bz_class_assassin" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
-
-		// Row 3 Right: Broker
+		// Row 2 Right: Broker
 		itemDef
 		{
 			name			"btn_class_broker"
 			type			ITEM_TYPE_BUTTON
-			rect			328 302 274 90
+			rect			328 252 274 140
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.12 0.16 0.08 0.92
 			border			1
@@ -424,7 +310,7 @@
 		{
 			name			"desc_class_broker"
 			type			ITEM_TYPE_TEXT
-			rect			338 328 254 44
+			rect			338 282 254 100
 			text			"2x personal points, 1.5x Team Points Aura for nearby Co-op allies, and 50% off Mystery Box spins (475 pts)."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -438,7 +324,7 @@
 		{
 			name			"stat_class_broker"
 			type			ITEM_TYPE_TEXT
-			rect			450 307 142 18
+			rect			450 257 142 18
 			exp				text( dvarString( "ui_bz_class_broker" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.24

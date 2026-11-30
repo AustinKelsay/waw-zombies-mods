@@ -25,7 +25,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|STATION_SPAWN|map=nazi_zombie_factory;station=arsenal;menu=bz_station_arsenal;x=180;y=120;z=0;paired_native=0
       dvar set bz_event BZ_EVENT|PAP_DOUBLE_UPGRADE|player=Host;map=nazi_zombie_factory;weapon=zombie_colt_upgraded;dmg_mult=1.75;ammo_mult=3;stock=240;console=native
       dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0
-      dvar set bz_event BZ_EVENT|BZ_SELFTEST_PASS|map=nazi_zombie_factory;checks=23;stations=3;titan_hp=440;sapper_nades=10;broker_pts=200;broker_box=475;dpap_weapon=zombie_colt_upgraded;assassin_ghost=1
+      dvar set bz_event BZ_EVENT|BZ_SELFTEST_PASS|map=nazi_zombie_factory;checks=23;stations=3;titan_hp=440;broker_pts=200;broker_box=475;dpap_weapon=zombie_colt_upgraded;daredevil_ghost=1
 """
 
 VALID_RUN_B_CLASSIC_LOG = """
@@ -124,44 +124,6 @@ class TestBzHudLaneOffsetGsc(unittest.TestCase):
         self.assertEqual(gsc.call("maps\\_bz_hooks", "bz_get_hud_lane_y", 14), 32)
         self.assertEqual(gsc.call("maps\\_bz_hooks", "bz_get_hud_lane_y", 32), 50)
         self.assertEqual(gsc.call("maps\\_bz_hooks", "bz_get_hud_lane_y", 50), 68)
-
-    def test_sapper_virtual_grenade_pouch_handles_waw17_4_clip_cap(self) -> None:
-        from tests.test_bz_classes import BzClassesRuntime, ClassFakeEntity
-
-        dvars = FakeDvarStore()
-        dvars.set("bz_enabled", "1")
-        dvars.set("bz_classes_enabled", "1")
-
-        class ClampingClassesRuntime(BzClassesRuntime):
-            def _exec_method(self, receiver, method, args, line):
-                if method == "setweaponammoclip" and isinstance(receiver, ClassFakeEntity):
-                    weap = str(args[0]).lower()
-                    val = int(args[1])
-                    if weap == "stielhandgranate" and val > 4:
-                        val = 4  # Real WaW 1.7 engine clipSize=4 clamp
-                    receiver.ammo_clip[weap] = val
-                    return None
-                return super()._exec_method(receiver, method, args, line)
-
-        gsc = ClampingClassesRuntime(MOD_ROOT, dvars)
-        p = ClassFakeEntity(name="SapperReal", ent_num=0)
-        p.set_field("score", 50000)
-        p.give_weapon("stielhandgranate")
-        p.ammo_clip["stielhandgranate"] = 4
-        gsc.players = [p]
-        gsc.call("maps\\_bz_hooks", "bz_init")
-
-        gsc.call("maps\\_bz_hooks", "bz_on_menu_response", p, "bz_station_class", "buy_class:sapper")
-        self.assertEqual(p.ammo_clip["stielhandgranate"], 4)
-        self.assertEqual(p.get_field("bz_sapper_grenade_reserve"), 6)
-        self.assertEqual(gsc.call("maps\\_bz_classes", "bz_sapper_get_total_grenades", p), 10)
-
-        # Simulate throwing a grenade: engine decrements clip 4 -> 3, watcher tops clip back to 4 from reserve (6 -> 5)
-        p.ammo_clip["stielhandgranate"] = 3
-        remaining = gsc.call("maps\\_bz_classes", "bz_sapper_on_grenade_thrown", p, "stielhandgranate")
-        self.assertEqual(remaining, 9)
-        self.assertEqual(p.ammo_clip["stielhandgranate"], 4)
-        self.assertEqual(p.get_field("bz_sapper_grenade_reserve"), 5)
 
 
 if __name__ == "__main__":
