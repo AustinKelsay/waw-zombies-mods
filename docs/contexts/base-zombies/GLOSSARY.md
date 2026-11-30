@@ -67,7 +67,7 @@ A hireable AI squad ally that follows its owner, keeps purchased weapons permane
 _Avoid_: Bot, Mercenary, Turret
 
 **Companion Weapon Tier**:
-One step of a Companion's weapon progression (SMG, Rifle, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock weapon of the current Stock Map.
+One step of a Companion's weapon progression (SMG, Rifle, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
 _Avoid_: Companion level, Loadout, Companion gun
 
 **Companion Down**:

@@ -50,7 +50,7 @@ NONCE_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
 ARRANGE_VERBS = (
     "ping", "teleport", "face", "points", "health", "invuln", "give_weapon",
     "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "trace",
-    "roll_drops",
+    "roll_drops", "zombie_health",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai")
 TRACE_KINDS = ("weapon", "origin")

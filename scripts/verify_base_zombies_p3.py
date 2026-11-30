@@ -45,6 +45,7 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
     "COMPANION_SPAWN",
     "COMPANION_WARP",
     "COMPANION_FIRE",
+    "COMPANION_HIT",
     "COMPANION_REMOVE",
     "COMPANION_ANIM",
     "COMPANION_UPGRADE",
@@ -139,6 +140,16 @@ def analyze_bz_p3_log(
         errors.append(f"No COMPANION_UPGRADE to tier=RIFLE weapon={rifle!r} cost=3000")
     if not any(e.event_type == "COMPANION_FIRE" and e.fields.get("weapon") == rifle for e in events):
         errors.append(f"No COMPANION_FIRE with the upgraded weapon {rifle!r}")
+    # Firing only says the call was made; a hit says a zombie lost health to it.
+    if not any(
+        e.event_type == "COMPANION_HIT"
+        and e.fields.get("src") == "bullet"
+        and e.fields.get("held") == rifle
+        and e.fields.get("dmg", "").isdigit()
+        and int(e.fields["dmg"]) > 0
+        for e in events
+    ):
+        errors.append(f"No COMPANION_HIT bullet damage with the upgraded weapon {rifle!r}")
 
     if not any(e.event_type == "COMPANION_DOWN" and e.fields.get("reason") == "selftest" for e in events):
         errors.append("No forced down (COMPANION_DOWN reason=selftest)")

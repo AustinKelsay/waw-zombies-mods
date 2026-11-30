@@ -1809,12 +1809,16 @@ bz_get_portal_max_charges( has_grenadier )
 // ---------------------------------------------------------------------------
 
 // Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
-// Weapon names come from each Stock Map's own zone inventory; damage is whatever the stock weapon file says.
-// Nacht and Verruckt ship no zombie_* variants. splash_radius is the distance players must keep from the
-// impact before an explosive weapon is fired (0 = bullets). Undefined outside tiers 0..3.
+// Weapon names come from each Stock Map's own zone inventory; bullet damage is whatever the stock weapon file says.
+// Nacht and Verruckt ship no zombie_* variants. weapon is the one in hand, fire_weapon the one given to
+// MagicBullet(), which refuses projectile-class weapons (Ray Gun). impact_damage (the target) and
+// splash_damage (zombies within splash_radius of it) are scripted on top of the bullet; 0 = none.
+// Undefined outside tiers 0..3.
 bz_get_companion_tier( tier, map_name )
 {
 	spec = SpawnStruct();
+	spec.impact_damage = 0;
+	spec.splash_damage = 0;
 	spec.splash_radius = 0;
 	has_zombie_variants = map_name == "nazi_zombie_sumpf" || map_name == "nazi_zombie_factory";
 
@@ -1828,6 +1832,7 @@ bz_get_companion_tier( tier, map_name )
 		{
 			spec.weapon = "zombie_thompson";
 		}
+		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
 	if ( tier == 1 )
@@ -1840,6 +1845,7 @@ bz_get_companion_tier( tier, map_name )
 		{
 			spec.weapon = "zombie_m1garand";
 		}
+		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
 	if ( tier == 2 )
@@ -1852,6 +1858,7 @@ bz_get_companion_tier( tier, map_name )
 		{
 			spec.weapon = "zombie_mg42";
 		}
+		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
 	if ( tier == 3 )
@@ -1859,8 +1866,12 @@ bz_get_companion_tier( tier, map_name )
 		spec.label = "WONDER";
 		spec.price = 10000;
 		spec.weapon = "ray_gun";
+		lmg = bz_get_companion_tier( 2, map_name );
+		spec.fire_weapon = lmg.weapon;
 		spec.fire_interval_ms = 1000;
-		spec.splash_radius = 192;
+		spec.impact_damage = 1000;
+		spec.splash_damage = 500;
+		spec.splash_radius = 128;
 		return spec;
 	}
 	return undefined;

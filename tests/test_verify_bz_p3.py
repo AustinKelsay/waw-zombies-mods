@@ -26,7 +26,8 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|COMPANION_WARP|id=1;reason=teleport;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=run;anim=pb_combatrun_forward_loop_rifles
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=fire;anim=pb_stand_ads+pt_stand_shoot_ads
-      dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=zombie_m1garand;dist=410
+      dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=zombie_m1garand;held=zombie_m1garand;dist=410
+      dvar set bz_event BZ_EVENT|COMPANION_HIT|id=1;owner=WaveTest;src=bullet;weapon=zombie_m1garand;held=zombie_m1garand;dmg=110;zombies=1;killed=0
       dvar set bz_event BZ_EVENT|COMPANION_DOWN|id=1;tier=RIFLE;reason=selftest
       dvar set bz_event BZ_EVENT|COMPANION_RESPAWN|id=1;tier=RIFLE;weapon=zombie_m1garand;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
@@ -69,6 +70,15 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
             (
                 VALID_P3_FACTORY_LOG.replace("owner=WaveTest;weapon=zombie_m1garand", "owner=WaveTest;weapon=zombie_thompson"),
                 "COMPANION_FIRE",
+            ),
+            # Fired is not enough: the Wonder tier logged fire for shots the engine refused.
+            (VALID_P3_FACTORY_LOG.replace("COMPANION_HIT", "COMPANION_OTHER"), "COMPANION_HIT"),
+            (VALID_P3_FACTORY_LOG.replace("held=zombie_m1garand;dmg=110", "held=zombie_thompson;dmg=110"), "COMPANION_HIT"),
+            (VALID_P3_FACTORY_LOG.replace("src=bullet", "src=impact"), "COMPANION_HIT"),
+            (VALID_P3_FACTORY_LOG.replace("dmg=110", "dmg=0"), "COMPANION_HIT"),
+            (
+                VALID_P3_FACTORY_LOG + "******* script runtime error *******\nMagicBullet(): Unhandled projectile weapClass.\n",
+                "script runtime error",
             ),
         ):
             with self.subTest(needle=needle):
