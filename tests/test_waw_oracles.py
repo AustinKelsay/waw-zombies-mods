@@ -119,6 +119,229 @@ class TestTraceOracles(unittest.TestCase):
         self.assertFalse(stock["clears_head"])
 
 
+# --------------------------------------------------------------------------------------
+# Hellhound gait (#123) and elemental FX (#131): deterministic synthetic fixtures
+# --------------------------------------------------------------------------------------
+
+def yard(width: int = 360, height: int = 160) -> Image:
+    """A textured but static lit yard (fixed pseudo-noise, no randomness)."""
+    rows = []
+    for y in range(height):
+        row = bytearray()
+        for x in range(width):
+            v = 90 + (x * 7 + y * 13) % 17
+            row += bytes((v - 6, v, v + 8))
+        rows.append(bytes(row))
+    return Image(width, height, 3, rows)
+
+
+# Leg angles (dx at the paw) per stride phase: gathered, extended, and in between.
+STRIDE = ((-14, 10, -8, 16), (16, -12, 14, -10), (2, -4, 4, -2), (-18, 14, -16, 12), (14, -16, 18, -14))
+
+
+def draw_dog(scene: Image, at: tuple[int, int], legs: tuple[int, int, int, int], scale: float = 1.0) -> Image:
+    """Dark dog silhouette: ellipse torso, head, tail, and four legs whose paws move by ``legs``."""
+    rows = [bytearray(r) for r in scene.rows]
+
+    def put(x: float, y: float) -> None:
+        px, py = round(at[0] + scale * x), round(at[1] + scale * y)
+        if 0 <= px < scene.width and 0 <= py < scene.height:
+            rows[py][px * 3 : px * 3 + 3] = bytes((24, 22, 26))
+
+    step = 0.5 / scale
+    n = lambda lo, hi: (lo + step * i for i in range(int((hi - lo) / step) + 1))  # noqa: E731
+    for y in n(-12, 12):
+        for x in n(-34, 34):
+            if (x / 34) ** 2 + (y / 12) ** 2 <= 1 or ((x - 38) / 10) ** 2 + ((y + 10) / 8) ** 2 <= 1:
+                put(x, y)
+    for x in n(-52, -30):
+        for y in n(-10, -6):
+            put(x, y)
+    for hip, paw in zip((-26, -18, 18, 26), legs):
+        for t in n(0, 30):
+            for w in n(-2.5, 2.5):
+                put(hip + paw * t / 30 + w, 6 + t)
+    return Image(scene.width, scene.height, 3, [bytes(r) for r in rows])
+
+
+def gallop(count: int = 4, *, animate: bool, scale_step: float = 0.0, spacing: float = 0.25) -> list[tuple[float, Image]]:
+    scene = yard()
+    frames = []
+    for i in range(count):
+        legs = STRIDE[i % len(STRIDE)] if animate else STRIDE[0]
+        frames.append((10.0 + i * spacing, draw_dog(scene, (90 + 45 * i, 70 + i), legs, 1.0 + scale_step * i)))
+    return frames
+
+
+class TestHellhoundGaitOracle(unittest.TestCase):
+    def test_animating_limbs_pass(self) -> None:
+        check = oracles.hellhound_gait_check(gallop(animate=True), yard())
+        self.assertTrue(check.ok, check.as_dict())
+        self.assertEqual(check.reason, "limbs animate")
+        self.assertEqual(len(check.changes), 3)
+
+    def test_rigid_bind_pose_glide_fails_although_it_moves(self) -> None:
+        check = oracles.hellhound_gait_check(gallop(animate=False), yard())
+        self.assertTrue(check.moved)
+        self.assertFalse(check.animated)
+        self.assertFalse(check.ok)
+        self.assertIn("bind pose", check.reason)
+        self.assertLess(check.score, 0.04)
+
+    def test_bind_pose_running_at_the_camera_still_fails(self) -> None:
+        check = oracles.hellhound_gait_check(gallop(animate=False, scale_step=0.15), yard())
+        self.assertTrue(check.moved)
+        self.assertFalse(check.ok, check.as_dict())
+
+    def test_animating_dog_growing_at_the_camera_passes(self) -> None:
+        self.assertTrue(oracles.hellhound_gait_check(gallop(animate=True, scale_step=0.1), yard()).ok)
+
+    def test_three_frames_are_enough_and_two_are_not(self) -> None:
+        self.assertTrue(oracles.hellhound_gait_check(gallop(3, animate=True), yard()).ok)
+        self.assertFalse(oracles.hellhound_gait_check(gallop(3, animate=False), yard()).ok)
+        with self.assertRaisesRegex(ValueError, "at least 3"):
+            oracles.hellhound_gait_check(gallop(2, animate=True), yard())
+
+    def test_frames_closer_than_200ms_are_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "200 ms apart"):
+            oracles.hellhound_gait_check(gallop(animate=True, spacing=0.1), yard())
+
+    def test_an_idle_or_absent_dog_is_never_graded_as_running(self) -> None:
+        scene = yard()
+        idle = [(i * 0.25, draw_dog(scene, (150, 70), STRIDE[i])) for i in range(4)]
+        check = oracles.hellhound_gait_check(idle, scene)
+        self.assertFalse(check.ok)
+        self.assertEqual(check.reason, "the dog never moved across the frames")
+        empty = oracles.hellhound_gait_check([(i * 0.25, scene) for i in range(4)], scene)
+        self.assertFalse(empty.ok)
+        self.assertIn("only 0 consecutive complete Hellhound", empty.reason)
+
+    def test_frames_before_entry_and_after_exit_are_dropped(self) -> None:
+        scene = yard()
+        frames = gallop(animate=True)
+        burst = [(9.5, scene), (9.75, draw_dog(scene, (0, 70), STRIDE[1]))] + frames + [(11.25, scene)]
+        check = oracles.hellhound_gait_check(burst, scene)
+        self.assertTrue(check.ok, check.as_dict())
+        self.assertEqual(len(check.path), 4)  # the clipped entry frame and the empty ones are not graded
+
+    def test_background_defaults_to_the_burst_median(self) -> None:
+        frames = gallop(5, animate=False)
+        self.assertFalse(oracles.hellhound_gait_check(frames).ok)
+        self.assertTrue(oracles.hellhound_gait_check(gallop(5, animate=True)).ok)
+
+    def test_fire_trail_flicker_does_not_animate_a_bind_pose_dog(self) -> None:
+        frames = []
+        for i, (t, image) in enumerate(gallop(animate=False)):
+            x = 90 + 45 * i
+            flame = solid(14 + 5 * (i % 3), 10 + 6 * (i % 2), (250, 150, 40))
+            frames.append((t, paste(image, flame, (max(0, x - 80), 40 + 5 * i))))
+        check = oracles.hellhound_gait_check(frames, yard())
+        self.assertFalse(check.ok, check.as_dict())
+
+
+def blast(rgb: tuple[int, int, int], radius: int = 22, core: bool = True) -> Image:
+    """A dim scene with a coloured glow (and a clipped white core) in the middle."""
+    scene = yard(160, 120)
+    rows = [bytearray(bytes(max(0, v - 60) for v in r)) for r in scene.rows]
+    for y in range(120):
+        for x in range(160):
+            d = ((x - 80) ** 2 + (y - 60) ** 2) ** 0.5
+            if d <= radius:
+                fall = 1 - d / radius
+                px = [min(255, round(rows[y][x * 3 + c] + rgb[c] * (0.35 + 0.65 * fall))) for c in range(3)]
+                if core and d <= 4:
+                    px = [255, 255, 255]
+                rows[y][x * 3 : x * 3 + 3] = bytes(px)
+    return Image(160, 120, 3, [bytes(r) for r in rows])
+
+
+DARK = Image(160, 120, 3, [bytes(max(0, v - 60) for v in r) for r in yard(160, 120).rows])
+ACID_RGB, CRYO_RGB, CYAN_RGB = (70, 190, 105), (120, 124, 160), (60, 150, 165)
+
+
+class TestElementalFxOracle(unittest.TestCase):
+    def test_signatures_classify_each_element(self) -> None:
+        self.assertEqual(oracles.fx_signature(DARK, blast(ACID_RGB)).kind, "acid")
+        self.assertEqual(oracles.fx_signature(DARK, blast(CRYO_RGB)).kind, "cryo")
+        self.assertEqual(oracles.fx_signature(DARK, blast(CYAN_RGB)).kind, "cryo")  # cyan-dominant
+        self.assertEqual(oracles.fx_signature(DARK, DARK).kind, "none")
+        self.assertEqual(oracles.fx_signature(DARK, blast((190, 120, 40))).kind, "other")  # plain fire
+        self.assertEqual(oracles.fx_signature(DARK, blast((150, 150, 150))).kind, "other")  # white flash
+
+    def test_matched_views_pass_from_different_distances(self) -> None:
+        for element, rgb in (("acid", ACID_RGB), ("cryo", CRYO_RGB)):
+            near, far = blast(rgb, radius=30), blast(rgb, radius=14)
+            check = oracles.elemental_fx_check(element, (DARK, near), (DARK, far))
+            self.assertTrue(check.ok, check.as_dict())
+
+    def test_swapped_missing_or_shifted_client_fx_fail(self) -> None:
+        acid, cryo = blast(ACID_RGB), blast(CRYO_RGB)
+        swapped = oracles.elemental_fx_check("acid", (DARK, acid), (DARK, cryo))
+        self.assertFalse(swapped.ok)
+        self.assertIn("client drew cryo FX, expected acid", swapped.reason)
+        missing = oracles.elemental_fx_check("cryo", (DARK, cryo), (DARK, DARK))
+        self.assertFalse(missing.ok)
+        self.assertIn("client drew none FX", missing.reason)
+        host_missing = oracles.elemental_fx_check("cryo", (DARK, DARK), (DARK, cryo))
+        self.assertIn("host drew none FX", host_missing.reason)
+        # Both are "acid" hues, but the client's is far more saturated than the host's.
+        shifted = oracles.elemental_fx_check("acid", (DARK, blast((100, 170, 120))), (DARK, blast((0, 230, 10))))
+        self.assertFalse(shifted.ok)
+        self.assertIn("colours differ", shifted.reason)
+        with self.assertRaises(ValueError):
+            oracles.elemental_fx_check("fire", (DARK, acid), (DARK, acid))
+
+    def test_region_ignores_colour_outside_the_blast(self) -> None:
+        # A green HUD or viewmodel in the corner must not turn a missing blast into acid.
+        hud = paste(DARK, solid(40, 30, (10, 220, 40)), (118, 88))
+        self.assertEqual(oracles.fx_signature(DARK, hud).kind, "acid")
+        self.assertEqual(oracles.fx_signature(DARK, hud, (50, 30, 60, 55)).kind, "none")
+
+    def test_peak_picks_the_frame_that_shows_the_element(self) -> None:
+        ember = blast((190, 120, 40), radius=34)
+        frames = [DARK, blast(ACID_RGB, radius=18), ember]
+        self.assertIs(oracles.fx_peak("acid", DARK, frames, step=1), frames[1])
+        # No acid frame anywhere: the peak is still not acid, so the check fails.
+        peak = oracles.fx_peak("acid", DARK, [DARK, ember], step=1)
+        self.assertNotEqual(oracles.fx_signature(DARK, peak).kind, "acid")
+
+
+class TestVisualScenarioGeometry(unittest.TestCase):
+    def test_lane_commands_fit_the_bridge_vocabulary(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tests" / "scenarios"))
+        import _visuals
+
+        lane = _visuals.FACTORY_LANE
+        self.assertEqual(bridge.validate_command(lane.spawn_command()), lane.spawn_command())
+        self.assertEqual(bridge.validate_command(lane.glide_command()), lane.glide_command())
+        self.assertGreaterEqual(_visuals.GAIT_INTERVAL_S, oracles.GAIT_MIN_SPACING_S)
+        self.assertEqual(_visuals.pixel_region((0.5, 0.25, 0.25, 0.5), 1280, 720), (640, 180, 320, 360))
+        self.assertEqual(_visuals.yaw_to((0, 0, 0), (0, 100, 0)), 90)
+
+    def test_client_visual_scenario_is_nightly_and_needs_a_peer(self) -> None:
+        registry = scenarios.discover()
+        spec = registry["coop_client_visuals"].spec
+        self.assertEqual((spec.tiers, spec.requires_peer), (("nightly",), True))
+        self.assertFalse(registry["client_visual_calibration"].spec.requires_peer)
+
+    def test_nightly_matrix_covers_every_map_in_every_mode(self) -> None:
+        registry = scenarios.discover()
+        maps = {"prototype", "asylum", "sumpf", "factory"}
+        for mode, dvars in (("classic", ("bz_enabled", "0")), ("enhanced", ("bz_enabled", "1")), ("gauntlet", ("gauntlet_enabled", "1"))):
+            for short in maps:
+                spec = registry[f"matrix_{mode}_{short}"].spec
+                self.assertEqual((spec.map_name, spec.tiers, spec.launch_cmd), (f"nazi_zombie_{short}", ("nightly",), "+map"))
+                self.assertTrue(spec.fresh_boot)
+                self.assertIn(dvars, spec.dvars)
+        import _matrix
+
+        self.assertEqual(set(_matrix.VERRUCKT.wings), {"north", "south"})
+        self.assertEqual({s for wing in _matrix.VERRUCKT.wings.values() for s in wing}, {"perks", "class", "arsenal", "pap"})
+        self.assertNotIn("pap", _matrix.DER_RIESE.wings["courtyard"])  # native Pack-a-Punch there
+        selected = {s.spec.id for s in scenarios.select(registry, [], "pr")}
+        self.assertFalse({sid for sid in selected if sid.startswith("matrix_")})
+
+
 class TestProbeParsers(unittest.TestCase):
     def test_icon_list_and_layout_problems(self) -> None:
         icons = oracles.parse_icon_list("specialty_armorvest:bz_icon_perk_jugg_t2:0:-70,bz_perk_ap:bz_icon_perk_armorpiercing:30:-70")

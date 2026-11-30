@@ -114,7 +114,7 @@ def _engine_doubles():
 
     def methods(rt, receiver, method, args, line):
         if method in ("setplayerangles", "enableinvulnerability", "disableinvulnerability", "giveweapon",
-                      "switchtoweapon", "forceteleport", "dodamage"):
+                      "switchtoweapon", "forceteleport", "dodamage", "show", "clearenemy", "setgoalpos", "setmodel", "moveto"):
             calls.append((method, tuple(args)))
             if method == "setplayerangles":
                 receiver.set_field("angles", args[0])
@@ -132,7 +132,19 @@ def _engine_doubles():
             return True, receiver.has_perk(str(args[0]))
         return False, None
 
-    return calls, BuiltinRegistry(methods=methods)
+    def functions(rt, name, args, line):
+        if name == "getaispeciesarray":
+            from tests.waw_sim import GscArray
+
+            live = getattr(rt, "test_dogs", [])
+            return True, GscArray(live)
+        if name == "spawn" and args and args[0] == "script_model":
+            from tests.waw_sim import FakeEntity
+
+            return True, FakeEntity("script_model", ent_num=90)
+        return False, None
+
+    return calls, BuiltinRegistry(functions=functions, methods=methods)
 
 
 class TestAgentRuntime(unittest.TestCase):
@@ -224,6 +236,49 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(";ok=0;err=weapon_not_precached", self._event())
         self._send(4, "b4", "damage_from_zombie 50")
         self.assertIn(";ok=0;err=no_zombie", self._event())
+
+    def _dog(self, **fields):
+        from tests.waw_sim import FakeEntity, GscArray
+
+        dog = FakeEntity("dog", ent_num=40)
+        dog.set_field("origin", GscArray([0, 0, 0]))
+        dog.set_field("angles", GscArray([0, 90, 0]))
+        dog.set_field("model", "zombie_wolf")
+        dog.set_field("health", 100)
+        for key, value in fields.items():
+            dog.set_field(key, value)
+        return dog
+
+    def test_spawn_dog_at_hunts_the_player_or_runs_to_a_goal(self) -> None:
+        self._start()
+        self._send(1, "d1", bridge.validate_command("spawn_dog_at 10 20 1 270"))
+        self.assertIn(";ok=0;err=no_dog_spawner", self._event())  # no Hellhounds on this map
+        dog = self._dog()
+        self.rt.test_dogs = [dog]
+        self._send(2, "d2", "spawn_dog_at 10 20 1 270")
+        self.assertIn(";ok=1;src=existing", self._event())
+        self.assertIs(dog.get_field("favoriteenemy"), self.player)
+        self.assertFalse(dog.get_field("ignoreall"))
+        self._send(3, "d3", "spawn_dog_at 10 20 1 270 10 -400 1")
+        self.assertTrue(dog.get_field("ignoreall"))
+        goals = [args[0] for name, args in self.calls if name == "setgoalpos"]
+        self.assertEqual([[g[0], g[1], g[2]] for g in goals], [[10, -400, 1]])
+        self._send(5, "d5", "spawn_dog_at 10 20")
+        self.assertIn(";ok=0;err=usage_spawn_dog_at_x_y_z_yaw", self._event())
+
+    def test_glide_dog_model_is_an_unanimated_negative_control(self) -> None:
+        self._start()
+        self._send(1, "g1", bridge.validate_command("glide_dog_model 0 0 0 0 100 0 0 1300"))
+        self.assertIn(";ok=0;err=no_dog", self._event())
+        self.rt.test_dogs = [self._dog()]
+        self._send(2, "g2", "glide_dog_model 0 0 0 0 100 0 0 1300")
+        self.assertIn(";ok=1;model=zombie_wolf;ms=1300", self._event())
+        self.assertEqual([args for name, args in self.calls if name == "setmodel"], [("zombie_wolf",)])
+        moves = [args for name, args in self.calls if name == "moveto"]
+        self.assertAlmostEqual(moves[0][1], 1.3, places=6)
+        self.assertNotIn("setanim", " ".join(name for name, _ in self.calls))
+        self._send(3, "g3", "glide_dog_model 0 0 0 0 0 0 0 0")
+        self.assertIn(";ok=1;removed=1", self._event())
 
     def test_probe_hud_and_perks_are_read_only(self) -> None:
         self._start()
@@ -416,20 +471,50 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.assertIn(";z0=1;zmax=117;zmax_tick=2;zmin=1;apex_xy=10,20;air_ticks=3;air_first=1;air_last=3", event)
 
 
+def _check_labels(code: str) -> set[str]:
+    """Label (last string literal) of every ``bz_selftest_check( st, ok, "label" )`` call."""
+    labels = set()
+    for match in re.finditer(r"\bbz_selftest_check\s*\(", code):
+        depth, end = 1, match.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        label = re.search(r'"([a-z0-9_]+)"\s*$', code[match.end() : end - 1].strip())
+        if label:
+            labels.add(label.group(1))
+    return labels
+
+
 class TestSelftestFrozen(unittest.TestCase):
     """New live checks go to tests/scenarios/ (waw_harness), not into the in-engine self-test."""
 
-    def test_selftest_gains_no_functions_or_checks(self) -> None:
+    def test_selftest_matches_the_shrinking_baseline_exactly(self) -> None:
+        """Adding fails, and so does removing without tightening the baseline in the same change."""
         baseline = json.loads(FREEZE.read_text(encoding="utf-8"))
         src = SELFTEST.read_text(encoding="latin1")
         code = build_audit.strip_comments(src)
         functions = set(parse_source(src).keys())
         new_functions = sorted(functions - set(baseline["functions"]))
         self.assertEqual(new_functions, [], "add new live coverage as a tests/scenarios/ scenario")
+        self.assertEqual(sorted(functions), sorted(baseline["functions"]), "tighten tests/fixtures/bz_selftest_freeze.json")
         calls = len(re.findall(r"\bbz_selftest_check\s*\(", code))
-        self.assertLessEqual(calls, baseline["max_check_calls"])
-        labels = set(re.findall(r'bz_selftest_check\s*\([^;]*?"([a-z0-9_]+)"\s*\)', code, re.S))
-        self.assertEqual(sorted(labels - set(baseline["check_labels"])), [])
+        self.assertEqual(calls, baseline["max_check_calls"])
+        self.assertLessEqual(len(src.splitlines()), baseline["max_lines"])
+        self.assertEqual(sorted(_check_labels(code)), sorted(baseline["check_labels"]))
+
+    def test_retired_phase_1_checks_stay_retired(self) -> None:
+        """Station / Perk / Class / Down API checks moved to offline contracts and real-input scenarios."""
+        labels = _check_labels(build_audit.strip_comments(SELFTEST.read_text(encoding="latin1")))
+        for label in (
+            "stations_spawned", "perk_staminup", "perk_mule_kick_3", "perk_mule_kick_t2_4", "perk_ap_t2",
+            "perk_jugg_t2_220", "apex_double_ammo", "apex_lightweight_heavy", "apex_blast_shield",
+            "apex_second_chance_trigger", "apex_second_chance_recharge", "class_medic",
+            "class_daredevil_slam_burst", "down_reset_boundary",
+        ):
+            self.assertNotIn(label, labels)
+        for label in ("class_titan_440hp", "class_sapper_10nades", "class_assassin_ghost", "class_broker_2x_475",
+                      "pap_double_native_console", "pap_bowie", "pap_cluster", "hud_station_cleanup"):
+            self.assertIn(label, labels)  # engine-facing: no offline or real-input replacement yet
 
 
 if __name__ == "__main__":

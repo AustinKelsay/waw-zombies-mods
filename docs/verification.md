@@ -70,12 +70,13 @@ Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_
 | --- | --- |
 | `offline` | `offline-tests` only (same as `--offline-only`; any machine). |
 | `pr` | `offline-tests`, `build-deploy`, `classic-gauntlet-smoke`, and `scenarios` restricted to scenarios tagged `pr`. |
-| `nightly` | Every gate stage plus every scenario (add `--include-visual-tour` for the optional tour). |
+| `nightly` | Every gate stage plus every scenario: the 4-map x mode matrix, the visual-oracle calibration, and the co-op scenarios (add `--include-visual-tour` for the optional tour). Failed scenarios are retried once on a fresh boot (see [flake accounting](#report-schema-v2-and-flake-accounting)). |
 
 ```sh
 python3 scripts/verify_e2e.py --tier pr
 python3 scripts/verify_e2e.py --skip-build --scenario smoke_station_open    # one scenario, no rebuild
 python3 scripts/verify_e2e.py --skip-build --scenario 'smoke_*'             # ids or globs
+python3 scripts/verify_e2e.py --skip-build --scenario 'matrix_*'            # nightly 4-map x mode matrix only
 python3 scripts/run_scenarios.py --list                                     # the registry
 ```
 
@@ -102,7 +103,7 @@ The scenario context (`ctx`) offers:
 
 - **Transport:** the runner writes `<AppData>/CoDWaW/main/bzt_binds.cfg` (`bind F11 "exec bzt_next.cfg"`) and launches with `+exec bzt_binds.cfg`. Each command is one `bzt_next.cfg` (`set bzt_cmd "..."`, `set bzt_seq <n>`, `set bzt_nonce "<nonce>"`) followed by one F11 press.
 - **Replies:** the agent answers `BZT|ACK|seq=<n>;nonce=<nonce>;ok=1|0;...` through `SetDvar("bzt_event", ...)`. A fresh nonce with a stale seq answers `BZT|DUP` and does nothing. Leftover dvars from a previous map are never replayed.
-- **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1` (`EnableInvulnerability`), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker).
+- **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1` (`EnableInvulnerability`), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `spawn_dog_at x y z [yaw [goal_x goal_y goal_z]]` (a live Hellhound that hunts the targeted player, or runs to the goal), `glide_dog_model x y z yaw goal_x goal_y goal_z ms` (the bind-pose negative control: the dog xmodel as an un-animated `script_model`; `ms 0` removes it), `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker).
 - **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
   - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
   - `perks` also reports `solo_charges=<n>` (Quick Revive Solo charges).
@@ -110,7 +111,7 @@ The scenario context (`ctx`) offers:
 - **Trace (read-only sampler, #141):** `trace weapon|origin <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
 - **Classic Mode:** the agent also starts from `_gauntlet_bootstrap` through the test seam (`bz_test_start_agent`, empty in release), so Classic Mode control scenarios can probe without `bz_init`.
 - **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
-- **Frozen self-test:** `_bz_selftest.gsc` is frozen against `tests/fixtures/bz_selftest_freeze.json`, so new live coverage belongs in `tests/scenarios/`.
+- **Shrinking self-test:** `_bz_selftest.gsc` must match `tests/fixtures/bz_selftest_freeze.json` exactly (functions, check labels, call and line counts), and the fixture only ever shrinks. New live coverage belongs in `tests/scenarios/`. See [API self-tests](#api-self-tests-not-ui-coverage).
 - **Pitfalls (S1):** script menus swallow F11 (ESC first), and `wait N` inside a `.cfg` is a no-op (send one command per press).
 - **Test build side files:** `build_mod.py --profile test` writes `dist/test/menu_rects.json` (itemDef rects parsed from the staged `.menu` files) and `dist/test/bzt_binds.cfg`. A release build fails if any such file appears under `dist/release/`.
 - **Menu clicks:** these map a 640x480 rect with the verified 4:3 pillarbox `screen = client_origin + (160 + 1.5*x, 1.5*y)` at 1280x720 (S2). The fallback is hover plus Return (`activate_menu_item`).
@@ -147,6 +148,50 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 - Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head).
 - Shared scenario helpers and the template for `#126` / `#132` / `#133` live in `tests/scenarios/_common.py` (`buy_from_station`, `hud_region_check`, `burst_metrics`, ...).
 
+### Nightly 4-map x mode matrix (`#143`)
+
+`tests/scenarios/matrix_<classic|enhanced|gauntlet>_<prototype|asylum|sumpf|factory>.py` (shared steps in `_matrix.py`): 12 boots with real held F and real clicks, all `nightly` only.
+
+| Mode | Asserted on each of the four stock maps |
+| --- | --- |
+| Classic | Stock 500 points, no custom HUD; held F at every Station spot is inert (zero `BZ_EVENT`, no `ui_bz_*` dvars); a stock door still opens with its exact debit. |
+| Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on Nacht and Shi No Numa, 8 on Verrückt); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage. |
+| Gauntlet | `STAGE_INIT` for the map with `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. |
+
+A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stage 2-4 of a Run in progress. Verrückt visits both starting wings (north and south): Juggernog Tier 1 is bought in the north wing, Tier 2 from the south wing's kiosk. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
+
+### Host-vs-client visuals (`#123`, `#131`)
+
+Two pure oracles in `scripts/waw_harness/oracles.py`, with synthetic red/green fixtures in `tests/test_waw_oracles.py`:
+
+- **`hellhound_gait_check`**: 3+ frames at least 200 ms apart from one static camera plus a background frame. It segments the dog, rigidly registers neighbouring silhouettes (translation plus one scale), and measures what is left. A bind-pose dog sliding or growing on screen fails; an idle dog is never graded as running.
+- **`elemental_fx_check`**: the colour of the light a shot adds over the pre-shot frame. Acid is green dominant, Cryo white-blue. Both views must classify as the expected element and agree within `FX_SHARE_TOLERANCE`. Grade the peak frame of a burst (`fx_peak`): Acid decays through yellow to orange embers.
+
+`client_visual_calibration` (nightly, no peer) proves both oracles against real engine frames on the host: a running dog is green and the same dog xmodel gliding without animation is red, from both camera spots; Acid and Cryo classify correctly and swapped or missing views fail. Measured on plebdev-ultra: running dog 0.12-0.18, bind-pose glide 0.04-0.07, threshold 0.095.
+
+`coop_client_visuals` (nightly, needs a peer) runs them on host and client frames of the same match, swaps Acid/Cryo shooter and observer, and pairs both `developer 1` logs. Shi No Numa contributes paired frames for review and the log scan; its dark spawn hut is not calibrated for an automatic gait verdict. Without a peer it reports `BLOCKED`.
+
+`waw_harness/client_log.py` scrapes missing xanim / FX / material / model / script / weapon lines. Stock WaW prints hundreds of benign ones, so only what the **client** misses and the host loaded is graded; zone, menu, and raw-file differences are listed without failing.
+
+### Native Windows client kit (`scripts/run_coop_peer_win.py`)
+
+Python 3 standard library only (`ctypes`): `SendInput` scan-code keys and clicks, `BitBlt`/`GetDIBits` frames, and a `+set logfile 2 +set developer 1` launch.
+
+```bat
+:: One command for a human playtester. Hold still and tap F6 at a running Hellhound, F7 on an Acid
+:: shot, F8 on a Cryo shot (4 frames each, 250 ms apart); F9 finishes and writes waw_bundle.zip.
+py scripts\run_coop_peer_win.py --collect-bundle waw_bundle --launch
+:: Afterwards, pair the client log with the host's console.log:
+py scripts\run_coop_peer_win.py --collect-bundle waw_bundle --no-frames --host-log host.console.log
+:: LAN peer for the co-op scenarios (same JSON-line protocol as run_coop_peer.py):
+py scripts\run_coop_peer_win.py --game-dir "C:\...\Call of Duty World at War"
+```
+
+- The bundle holds `logs/`, `asset_errors.json`, `fingerprint.json` (`preflight_fingerprint.ps1`), `frames/`, and a hashed `manifest.json`. It contains the player's console log (profile name, file paths): share it only with the host.
+- Run it on a normal interactive desktop. `SendInput` and `BitBlt` do not work from a service session, so a plain `sshd` login cannot drive the game: start the adapter inside the logged-in session (for example an interactive scheduled task that bridges stdin/stdout).
+- The mod must already be installed in `%LOCALAPPDATA%\Activision\CoDWaW\mods\waw_gauntlet`, Steam running and signed in. Peer mode needs the test-profile build (menu beacons).
+- Offline coverage on any OS: `python3 -m unittest tests.test_win_client`. The Win32 calls themselves have not been exercised on real Windows yet.
+
 ### Common operator flags
 
 | Command | Purpose |
@@ -161,7 +206,9 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 | `python3 scripts/verify_e2e.py --allow-missing-scripts` | Mark not-yet-merged stage scripts as `SKIPPED` instead of failing strict gate mode. |
 | `python3 scripts/verify_e2e.py --tier offline\|pr\|nightly` | Run one cumulative verification tier (see above). |
 | `python3 scripts/verify_e2e.py --skip-build --scenario <id-or-glob>` | Run only the selected live scenarios from `tests/scenarios/` (plus `build-deploy` unless `--skip-build`). |
-| `python3 scripts/verify_e2e.py --json-report .smoke_logs/e2e_report.json` | Emit a structured JSON summary with timestamps, durations, exit codes, and diagnostics. |
+| `python3 scripts/run_scenarios.py --strict-known-issue 129` | Turn the `ctx.known_issue` checks of an issue into hard checks (`WAW_STRICT_KNOWN_ISSUES` for `verify_e2e.py`). |
+| `python3 scripts/run_scenarios.py --retries N` | Re-run failed scenarios up to N times (default 1 for `--tier nightly`, else 0). |
+| `python3 scripts/verify_e2e.py --json-report .smoke_logs/e2e_report.json` | Emit the schema v2 JSON report (see below). |
 
 > **Fail-fast default:** Without `--continue-on-error`, `verify_e2e.py` stops immediately on the first failed stage (such as broken offline tests or a failed linker build) and marks remaining stages `NOT_RUN`.
 > **Strict script presence default:** Without `--allow-missing-scripts`, any missing verification script fails the gate cleanly so incomplete branches cannot report a false green.
@@ -181,13 +228,25 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 | 7 | `team-wipe` | `python3 scripts/verify_wipe.py --skip-build` | Team wipe detection, **Run Summary** telemetry/overlay emission, and complete Run dvar reset (including `gauntlet_cycle_order`, `gauntlet_start_round`, `gauntlet_target_round`) so the next Run begins cleanly at Cycle 1, Stage 1, Round 1. | Issue #9 AC #4; #105 |
 | 8 | `hud-menus` | `python3 scripts/verify_hud_menus.py --skip-build` | Persistent Gauntlet corner HUD overlay (`GAUNTLET - C<cycle> S<stage>/4`, hidden Target Round per Gauntlet ADR-0001) and 3-mode Solo / Co-op menu contracts (Classic Mode, Enhanced Mode, unified Zombie Gauntlet per ADR-0006). | Issues #100, #105 |
 | 9 | `perk-carryover` | `python3 scripts/verify_perks.py --skip-build` | Cross-map Perk Carryover (Der Riese R9 → Cycle 2 Nacht der Untoten R10 with Juggernog `160` HP and stock perk HUD icons) plus Classic Mode isolation. | ADR-0004, ADR-0006 |
-| 10 | `base-zombies-p1` | `python3 scripts/verify_base_zombies_p1.py --skip-build` | Der Riese Enhanced Mode Phase 1 live self-test (4 Stations, Perks + Tier 2 + Apex, 6 Classes, Pack-a-Punch Expansion, down-reset persistence boundary, HUD cleanup) plus Classic Mode (`bz_enabled 0`) isolation. | Issue #18 (P1-T7) |
-| 11 | `base-zombies-p2` | `python3 scripts/verify_base_zombies_p2.py --skip-build` | Der Riese Enhanced Mode Phase 2 live self-test (4 zero-FX cloned primaries in Mystery Box + Arsenal + Mule Kick II 4-slot, Wunderwaffe DG-2 Juggernog/Titan 440 HP fix & 3.5s stun, Enhanced Flamethrower melt + % burn DOT, Acid Sprayer slow + 1.5x brittle, Cryo Cannon freeze + 2.5x shatter, War Club Bowie swap + PaP AOE smash, Multi-Crossbow 3 sticky bolts, Blade Boomerang flight/return, Portal Grenade spawn warp & zombie exclusion) plus Classic Mode (`bz_enabled 0`, `bz_elements_enabled 0`) isolation. | Issue #27 (P2-T5) |
-| 12 | `base-zombies-p3` | `python3 scripts/verify_base_zombies_p3.py --skip-build` | Phase 3 Squad Companions live self-test on Der Riese (Ultimis Heroes) and Nacht der Untoten (US Marine bodies): Arsenal & Squad Station hire (2000 pts), per-map stock character model with `SetContents(0)` + `NotSolid()`, `Players + Companions <= 4` cap, teleport catch-up warp, owner-credited `MagicBullet` points, and release cleanup, plus Classic Mode isolation. | Issue #113 (P3C-T1) |
-| 13 | `bz-coop` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode coop` | Single-map Enhanced Mode Co-op self-test on Der Riese (build parity telemetry, native Pack-a-Punch console Double PaP, Hellhound scaling/floor checks; requires `xdotool` or `python-xlib`). | Issues #45, #53 |
-| 14 | `enhanced-gauntlet` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode enhanced-gauntlet` | Unified Zombie Gauntlet run (launched with `gauntlet_enabled=1` alone to verify ADR-0006 auto-coupling) through all four Cycle 1 handoffs into Cycle 2 Nacht, verifying Class, War Club + PaP War Club, Perks, Elemental Weapons + PaP tiers, Der Riese stations, and Team Wipe cleanup. | Issues #51, #100, #105 |
+| 10 | `base-zombies-p1` | `python3 scripts/verify_base_zombies_p1.py --skip-build` | **API selftest** (GSC calls, no player input or menus) on Der Riese: actor damage hook and live extra damage, Titan 440 HP, Sapper pouch, Assassin ghosting, Broker, native Pack-a-Punch / Double PaP, PaP Bowie and Cluster, HUD creation and cleanup, plus Classic Mode (`bz_enabled 0`) isolation. Stations, perks, Medic, Daredevil and the down reset moved out (see [API self-tests](#api-self-tests-not-ui-coverage)). | Issue #18 (P1-T7); #143 |
+| 11 | `base-zombies-p2` | `python3 scripts/verify_base_zombies_p2.py --skip-build` | **API selftest** (GSC calls, no player input or menus), Der Riese Enhanced Mode Phase 2 (4 zero-FX cloned primaries in Mystery Box + Arsenal + Mule Kick II 4-slot, Wunderwaffe DG-2 Juggernog/Titan 440 HP fix & 3.5s stun, Enhanced Flamethrower melt + % burn DOT, Acid Sprayer slow + 1.5x brittle, Cryo Cannon freeze + 2.5x shatter, War Club Bowie swap + PaP AOE smash, Multi-Crossbow 3 sticky bolts, Blade Boomerang flight/return, Portal Grenade spawn warp & zombie exclusion) plus Classic Mode (`bz_enabled 0`, `bz_elements_enabled 0`) isolation. | Issue #27 (P2-T5) |
+| 12 | `base-zombies-p3` | `python3 scripts/verify_base_zombies_p3.py --skip-build` | **API selftest** (GSC calls, no player input or menus), Phase 3 Squad Companions on Der Riese (Ultimis Heroes) and Nacht der Untoten (US Marine bodies): Arsenal & Squad Station hire (2000 pts), per-map stock character model with `SetContents(0)` + `NotSolid()`, `Players + Companions <= 4` cap, teleport catch-up warp, owner-credited `MagicBullet` points, and release cleanup, plus Classic Mode isolation. | Issue #113 (P3C-T1) |
+| 13 | `bz-coop` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode coop` | **API selftest** (GSC calls on one client, no second player), Enhanced Mode Co-op rules on Der Riese (build parity telemetry, native Pack-a-Punch console Double PaP, Hellhound scaling/floor checks; requires `xdotool` or `python-xlib`). | Issues #45, #53 |
+| 14 | `enhanced-gauntlet` | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode enhanced-gauntlet` | **API selftest** seed (GSC calls), then a unified Zombie Gauntlet run (launched with `gauntlet_enabled=1` alone to verify ADR-0006 auto-coupling) through all four Cycle 1 handoffs into Cycle 2 Nacht, verifying Class, War Club + PaP War Club, Perks, Elemental Weapons + PaP tiers, Der Riese stations, and Team Wipe cleanup. | Issues #51, #100, #105 |
 | 15 | `bz-visual-tour` *(optional)* | `python3 scripts/verify_bz_coop_and_visuals.py --skip-build --mode visual-tour --capture-visuals <dir>` | Optional 4-map visual tour (40 PNGs: stations in both Verrückt wings and on the other Stock Maps, Elemental Weapons, native PaP II, War Club smash, Portal Grenade, and all 4 open Station menus; enabled via `--include-visual-tour` or `--only bz-visual-tour`; requires ImageMagick `import`). | Issues #52, #53, #60 |
 | 16 | `scenarios` *(tiers `pr`/`nightly` or `--scenario`)* | `python3 scripts/run_scenarios.py --skip-build [--tier T] [--scenario ...]` | Live harness scenarios from `tests/scenarios/`: F11-bridge Arrange via the test-only `_bzt_agent`, real XTest Act, Probe + frame capture, evidence bundles under `.smoke_logs/scenarios/`. Not part of the no-flag full gate. | Issue #140 (TH-T3) |
+
+### API self-tests (not UI coverage)
+
+Stages 10-14 call Base Zombies GSC functions directly and grade self-reported telemetry. A green one says the engine-side rules work; it says nothing about Station menus, clicks, HUD pixels, or another client. Phase 1 checks are retired as equivalents land:
+
+| Retired Phase 1 check | Replacement |
+| --- | --- |
+| `stations_spawned` | `verify_base_zombies_p1.py` `STATION_SPAWN` analysis, `matrix_*` scenarios (real held F), `tests/test_bz_stations.py` |
+| `perk_staminup`, `perk_mule_kick_3`, `perk_mule_kick_t2_4`, `perk_ap_t2`, `perk_jugg_t2_220` | `tests/test_bz_perks.py`, `perk_station_first_buy`, `matrix_enhanced_*` |
+| `apex_double_ammo`, `apex_lightweight_heavy`, `apex_blast_shield`, `apex_second_chance_trigger`, `apex_second_chance_recharge` | `tests/test_bz_perks.py` |
+| `class_medic`, `class_daredevil_slam_burst` | `tests/test_bz_classes.py`, `daredevil_jump_slam` |
+| `down_reset_boundary` | `tests/test_bz_perks.py`, `solo_down_controls`, `coop_down_revive_rebuy` |
 
 ---
 
@@ -201,8 +260,22 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 - **Live WaW console log inside the playtest Proton prefix:**
   - `~/Games/waw-zombies-dev/playtest/pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW/mods/waw_gauntlet/console.log`
   - Fallback before mod mount: `.../CoDWaW/main/console.log`
-- **Structured JSON reports (`--json-report <path>`):**
-  - Schema v1 containing `status`, `exit_code`, `started_at`, `finished_at`, `total_duration_s`, `options`, `summary` (`total`, `passed`, `failed`, `skipped`, `not_run`), and per-stage entries (`stage_id`, `status`, `exit_code`, `duration_s`, `command`, `failure_reason`, `skip_reason`, `hints`, `output_tail`).
+- **Scenario run summaries:** `.smoke_logs/scenarios/_runs/<time>-<pid>.json`, one per `run_scenarios.py` call; the gate folds it into its report.
+
+### Report schema v2 and flake accounting
+
+`--json-report <path>` writes `schema_version: 2`. Every v1 field keeps its meaning (`status`, `exit_code`, `started_at`, `finished_at`, `total_duration_s`, `options`, `summary` with `total`/`passed`/`failed`/`skipped`/`not_run`, and `stages` with `stage_id`, `status`, `exit_code`, `duration_s`, `command`, `failure_reason`, `skip_reason`, `hints`, `output_tail`). v2 adds:
+
+| Field | Content |
+| --- | --- |
+| `tier` | The `--tier` that ran, or `null`. |
+| `scenario_summary` | `total`, `passed`, `flaky`, `failed`, `blocked` scenario counts (`null` when the `scenarios` stage did not run). |
+| `scenarios[]` | Per scenario: `status` (`PASS`, `FLAKY`, `FAIL`, `BLOCKED`), `attempts`, `steps`, check totals, `known_issues`, `errors`, and `artifacts` (report, console log, HTML contact sheet, host/guest bundles). |
+| `flake_quarantine` | `max_retries`, `retried`, `flaky` (failed, then passed on a fresh boot), `hard_failed`, `extra_attempts`, plus `startup_stall_retries` per engine stage (Wine boot stalls recovered before any mod script ran). |
+| `blocked_count` | Scenarios that did not run because no LAN peer is configured. |
+| `stages[].blocked_count` / `note` / `startup_stall_retries` | The same, per stage. |
+
+A `FLAKY` scenario does not fail the nightly gate, but it is named in the stage note, the summary table, and the report with its earlier errors and bundles: treat it as a bug to fix, not as green. `PASSED` with blocked scenarios prints `(N BLOCKED (no LAN peer): <ids>)`; a stage whose every scenario is blocked stays `SKIPPED`.
 
 ---
 
@@ -276,14 +349,14 @@ settings path should work after each fresh frontend boot.
 | `host_name`, `guest_name` | Distinct in-game profile names as the server logs them |
 | `host_create` | Actions from the frontend through Cooperative → System Link → Create Game |
 | `guest_join` | Actions from the frontend through Cooperative → System Link → Join Game and selection of the host's lobby |
-| `setup` | Nested map of action lists, keyed by `gauntlet` or `enhanced`, then stock map ID. Include `gauntlet/nazi_zombie_prototype` and `enhanced/nazi_zombie_factory` and `enhanced/nazi_zombie_asylum`. Each path selects the mode and map in Game Setup and returns to the lobby |
+| `setup` | Nested map of action lists, keyed by `gauntlet` or `enhanced`, then stock map ID. Include `gauntlet/nazi_zombie_prototype` and `enhanced/nazi_zombie_factory` and `enhanced/nazi_zombie_asylum`; `enhanced/nazi_zombie_sumpf` is optional (Shi No Numa half of `coop_client_visuals`). Each path selects the mode and map in Game Setup and returns to the lobby |
 | `start` | Single `[x, y]` click on the host's Start Match button |
 | `seed` | Optional integer to replay a shuffle. The run records the generated seed when omitted |
 | `perk_origin` | Optional `{"host": [x, y], "guest": [x, y]}` for the first perk icon's upper-left corner, measured relative to the framebuffer in 480-high virtual units |
 
-The included SSH entry point uses Proton/XTest on a Linux guest. A Windows
-adapter must run in an interactive desktop and expose the same newline-delimited
-JSON protocol over SSH. Requests have an `action` plus arguments. They include
+`run_coop_peer.py` is the Proton/XTest adapter for a Linux guest and
+`run_coop_peer_win.py` the native Windows one; both serve the newline-delimited JSON
+protocol in `waw_harness/peer_protocol.py`. Requests have an `action` plus arguments. They include
 `open` with launch dvar pairs, `poll` with a log generation and character cursor,
 `press` with key and duration in seconds, `click` with virtual coordinates, and
 `frame`. Replies use `{"result": ...}` or `{"error": "..."}`. For `poll`, return
@@ -296,6 +369,6 @@ python3 scripts/verify_e2e.py --tier nightly --scenario 'coop_*'
 ```
 
 When the peer is unavailable, `python3 scripts/verify_e2e.py --tier nightly
---skip-build --scenario 'coop_*'` reports both scenarios as blocked. For configured
+--skip-build --scenario 'coop_*'` reports all three scenarios as blocked. For configured
 runs, the scenario report links to the host and guest evidence directories with
 per-match console logs, dvars, menu beacons, and screenshots.

@@ -122,9 +122,9 @@ def settle(ctx, region: tuple[int, int, int, int] | None = None, *, strict: bool
         return None
 
 
-def open_station(ctx, station: str, *, max_hold_s: float = 4.0):
+def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str, StationSpot] | None = None):
     """Teleport in front of ``station`` and hold real F until ``STATION_OPEN|source=ui``."""
-    spot = FACTORY_STATIONS[station]
+    spot = (spots or FACTORY_STATIONS)[station]
     stand_at(ctx, spot)
     settle(ctx)
     cursor = ctx.tail.cursor()
@@ -143,9 +143,11 @@ def open_station(ctx, station: str, *, max_hold_s: float = 4.0):
     return opened
 
 
-def click_item(ctx, station: str, button: str, item: str, *, timeout_s: float = 4.0):
+def click_item(
+    ctx, station: str, button: str, item: str, *, timeout_s: float = 4.0, spots: dict[str, StationSpot] | None = None,
+):
     """Real click on a Station button; returns the ``STATION_PURCHASE`` event for ``item``."""
-    spot = FACTORY_STATIONS[station]
+    spot = (spots or FACTORY_STATIONS)[station]
     cursor = ctx.tail.cursor()
     point = ctx.input.click_menu_item(ctx.menu_rects, ctx.window, spot.menu, button)
     if ctx.evidence.steps:
@@ -179,13 +181,13 @@ def expect_purchase(ctx, event, *, status: str, cost: int, score_before: int) ->
 
 def buy_from_station(
     ctx, station: str, button: str, item: str, *, cost: int, status: str = "ok", score_before: int | None = None,
-    close: bool = True,
+    close: bool = True, spots: dict[str, StationSpot] | None = None,
 ) -> int:
     """Open ``station`` with real F, click ``button``, check status + exact debit; returns score after."""
     if score_before is None:
         score_before = int(ctx.probe("hud")["score"])
-    open_station(ctx, station)
-    event = click_item(ctx, station, button, item)
+    open_station(ctx, station, spots=spots)
+    event = click_item(ctx, station, button, item, spots=spots)
     if close:
         close_station(ctx)
     return expect_purchase(ctx, event, status=status, cost=cost, score_before=score_before)

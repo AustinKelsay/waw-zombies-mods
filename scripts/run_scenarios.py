@@ -13,7 +13,10 @@ deploys to the Steam prefix.
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -33,6 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict-known-issue", action="append", default=[], metavar="ISSUE",
         help="Turn ctx.known_issue checks for ISSUE (e.g. 129 or #129; 'all' for every issue) into hard checks. "
         "Also read from WAW_STRICT_KNOWN_ISSUES.",
+    )
+    parser.add_argument(
+        "--retries", type=int, default=None, metavar="N",
+        help="Re-run failed scenarios up to N times; a later pass is FLAKY (default: 1 for --tier nightly, else 0).",
+    )
+    parser.add_argument(
+        "--json-summary", type=Path, default=None, metavar="PATH",
+        help="Run summary path (default: <log-root>/_runs/<timestamp>-<pid>.json).",
     )
     parser.add_argument("--skip-build", action="store_true", help="Reuse dist/waw_gauntlet (test profile).")
     parser.add_argument("--scenario-dir", type=Path, default=scenarios.SCENARIO_DIR)
@@ -97,18 +108,37 @@ def main(argv: list[str] | None = None) -> int:
         strict_known_issues=scenarios.strict_known_issues_from(args.strict_known_issue),
     )
     print(f"=== Running {len(selected)} scenario(s): {', '.join(s.spec.id for s in selected)} ===", flush=True)
-    outcomes = scenarios.run_selected(
-        selected, config, coop_settings=coop_settings, out=lambda msg: print(msg, flush=True)
+    retries = scenarios.RETRIES_BY_TIER.get(args.tier, 0) if args.retries is None else max(0, args.retries)
+
+    def out(msg: str) -> None:
+        print(msg, flush=True)
+
+    outcomes = scenarios.run_with_retries(
+        selected,
+        lambda batch: scenarios.run_selected(batch, config, coop_settings=coop_settings, out=out),
+        retries=retries, out=out,
     )
-    passed = sum(1 for o in outcomes if o.passed)
-    blocked = sum(1 for o in outcomes if o.blocked_reason)
+    summary = scenarios.run_summary(outcomes, registry, tier=args.tier, retries=retries)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    summary_path = args.json_summary or args.log_root / "_runs" / f"{stamp}-{os.getpid()}.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    counts = summary["counts"]
     print("\n=== Scenario Summary ===")
     for o in outcomes:
         print(f"  [{o.status}] {o.scenario_id:<28s} {o.duration_s:6.1f}s  {o.bundle_dir}")
-    print(f"Total: {passed} passed, {blocked} blocked, {len(outcomes) - passed - blocked} failed")
-    if blocked == len(outcomes):
+        for attempt in o.earlier:
+            print(f"           earlier attempt failed: {'; '.join(attempt.errors) or 'no error recorded'}")
+    blocked = counts["blocked"]
+    flaky = f", {counts['flaky']} flaky (passed on retry)" if counts["flaky"] else ""
+    print(f"Total: {counts['passed']} passed{flaky}, {blocked} blocked, {counts['failed']} failed")
+    print(f"SCENARIOS_SUMMARY {summary_path.resolve()}")
+    if blocked and blocked == counts["total"]:
         print(f"SCENARIOS_BLOCKED {coop.UNAVAILABLE}")
-    return 0 if passed + blocked == len(outcomes) else 1
+    elif blocked:
+        ids = ", ".join(b["id"] for b in summary["blocked"])
+        print(f"SCENARIOS_PARTIALLY_BLOCKED {blocked} scenario(s) did NOT run ({ids}): {coop.UNAVAILABLE}")
+    return 0 if counts["failed"] == 0 else 1
 
 
 if __name__ == "__main__":

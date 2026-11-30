@@ -12,11 +12,16 @@ so each oracle runs offline in milliseconds (``tests/test_waw_oracles.py``):
   ``trace weapon`` timeline (#122).
 - ``jump_clearance``: apex height from ``trace origin`` above a zombie's head (#120/#121).
 - ``parse_icon_list`` / ``parse_door_list`` / ``parse_ai``: probe field parsers.
+- ``hellhound_gait_check``: a moving Hellhound's limbs must change pose relative to its torso;
+  a bind-pose dog sliding or growing on screen fails (#123, TH-T6).
+- ``elemental_fx_check``: Acid (green) vs Cryo (white-blue) FX colour signature on the host's
+  and the client's view of the same shot (#131, TH-T6).
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from typing import Sequence
 
 from waw_harness.capture import Image, region_diff
 
@@ -366,3 +371,372 @@ def parse_ai(fields: dict[str, str]) -> list[ZombieSample]:
 def parse_vec(value: str) -> tuple[int, int, int]:
     x, y, z = (int(v) for v in value.split(","))
     return x, y, z
+
+
+# --------------------------------------------------------------------------------------
+# Hellhound gait oracle (#123)
+# --------------------------------------------------------------------------------------
+
+GAIT_MIN_FRAMES = 3
+GAIT_MIN_SPACING_S = 0.2
+# Upper-quartile pose change between neighbouring frames that counts as an animating gait.
+# Measured on Der Riese (plebdev-ultra, 12 live bursts): bind-pose glide 0.05-0.07, running dog
+# 0.12-0.18.
+GAIT_MIN_POSE_CHANGE = 0.095
+GAIT_MIN_AREA = 300  # sampled cells; smaller blobs are noise, not a dog
+
+
+@dataclass(frozen=True)
+class Silhouette:
+    cells: frozenset  # (column, row) sample cells of the largest foreground blob
+    area: int
+    cx: float
+    cy: float
+    touches_edge: bool  # clipped by the region: shape is incomplete
+
+
+def _is_emissive(r: int, g: int, b: int) -> bool:
+    """Fire trail, eye glow, lightning: animated FX that must not count as limb motion."""
+    return min(r, g, b) >= 200 or (r >= 110 and r - b >= 55)
+
+
+def median_background(frames: Sequence[Image]) -> Image:
+    """Per-pixel channel median of a static-camera burst (the moving subject drops out)."""
+    first = frames[0]
+    if any((f.width, f.height, f.channels) != (first.width, first.height, first.channels) for f in frames):
+        raise ValueError("background needs frames of one size")
+    mid = len(frames) // 2
+    rows = [bytes(sorted(column)[mid] for column in zip(*(f.rows[y] for f in frames))) for y in range(first.height)]
+    return Image(first.width, first.height, first.channels, rows)
+
+
+def _is_shadow(pixel: tuple[int, int, int], back: tuple[int, int, int]) -> bool:
+    """A cast shadow dims a lit floor evenly (measured live: 0.60-0.80x, channel spread <= 0.09)."""
+    if max(back) < 50:
+        return False
+    ratios = [p / max(1, b) for p, b in zip(pixel, back)]
+    return 0.56 <= min(ratios) and max(ratios) <= 0.86 and max(ratios) - min(ratios) <= 0.10
+
+
+LINK = tuple((dx, dy) for dx in range(-3, 4) for dy in range(-3, 4) if dx or dy)  # bridges a leg cut by camouflage
+AROUND = tuple((dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy)
+
+
+def _grow(cells: set, around) -> set:
+    return cells | {(x + dx, y + dy) for x, y in cells for dx, dy in around}
+
+
+def silhouette(
+    frame: Image, background: Image, region: tuple[int, int, int, int] | None = None,
+    *, min_delta: int = 6, rel_delta: float = 0.20, step: int = 2,
+) -> Silhouette | None:
+    """Largest connected foreground blob (sampled every ``step`` px), or None below the area floor.
+
+    Foreground differs from ``background`` by ``max(min_delta, rel_delta * brightness)``: a
+    black dog on an unlit stairwell is only a few levels darker than it. Emissive pixels and
+    cast shadows (which join and leave the body as it crosses a light pool) are dropped, then a
+    one-cell closing bridges camouflaged gaps.
+    """
+    if (frame.width, frame.height) != (background.width, background.height):
+        raise ValueError("gait frames and background differ in size")
+    x0, y0, w, h = region or (0, 0, frame.width, frame.height)
+    x0, y0 = max(0, x0), max(0, y0)
+    w, h = min(w, frame.width - x0), min(h, frame.height - y0)
+    cf, cb = frame.channels, background.channels
+    mask = set()
+    for row, y in enumerate(range(y0, y0 + h, step)):
+        fr, br = frame.rows[y], background.rows[y]
+        for col, x in enumerate(range(x0, x0 + w, step)):
+            i, j = x * cf, x * cb
+            f3 = (fr[i], fr[i + 1], fr[i + 2]) if cf >= 3 else (fr[i],) * 3
+            b3 = (br[j], br[j + 1], br[j + 2]) if cb >= 3 else (br[j],) * 3
+            delta = max(abs(p - q) for p, q in zip(f3, b3))
+            if delta > max(min_delta, rel_delta * max(b3)) and not _is_emissive(*f3) and not _is_shadow(f3, b3):
+                mask.add((col, row))
+    # Denoise (embers and dither specks rarely have 3 of 8 foreground neighbours), then close.
+    mask = {c for c in mask if sum((c[0] + dx, c[1] + dy) in mask for dx, dy in AROUND) >= 3}
+    grown = _grow(mask, AROUND)
+    mask = {c for c in grown if all((c[0] + dx, c[1] + dy) in grown for dx, dy in AROUND)} | mask
+    best: set = set()
+    while mask:
+        seed = mask.pop()
+        blob, stack = {seed}, [seed]
+        while stack:
+            cx, cy = stack.pop()
+            for dx, dy in LINK:
+                n = (cx + dx, cy + dy)
+                if n in mask:
+                    mask.discard(n)
+                    blob.add(n)
+                    stack.append(n)
+        if len(blob) > len(best):
+            best = blob
+    if len(best) < GAIT_MIN_AREA:
+        return None
+    n = len(best)
+    last_col, last_row = (w - 1) // step, (h - 1) // step
+    edge = any(c[0] <= 1 or c[1] <= 1 or c[0] >= last_col - 1 or c[1] >= last_row - 1 for c in best)
+    return Silhouette(frozenset(best), n, sum(c[0] for c in best) / n, sum(c[1] for c in best) / n, edge)
+
+
+def _disk(radius: int) -> tuple[tuple[int, int], ...]:
+    return tuple((dx, dy) for dx in range(-radius, radius + 1) for dy in range(-radius, radius + 1)
+                 if dx * dx + dy * dy <= radius * radius)
+
+
+def _dilate(cells, radius: int) -> set:
+    disk = _disk(radius)
+    return {(x + dx, y + dy) for x, y in cells for dx, dy in disk}
+
+
+def _solid(cells, radius: int = 3) -> set:
+    """Closing: fills camouflage holes inside the body so both shapes compare as solids."""
+    grown, disk = _dilate(cells, radius), _disk(radius)
+    return {(x, y) for x, y in grown if all((x + dx, y + dy) in grown for dx, dy in disk)} | set(cells)
+
+
+def _centroid(cells) -> tuple[float, float]:
+    n = len(cells)
+    return sum(x for x, _ in cells) / n, sum(y for _, y in cells) / n
+
+
+def _registered(a: set, b: set) -> set:
+    """``a`` moved and uniformly scaled onto ``b`` for the best overlap (rigid registration).
+
+    Starts from the centroids; the scale covers a dog running towards the camera. Limbs that
+    changed pose cannot be registered away by a translation plus one scale.
+    """
+    (ax, ay), (bx, by) = _centroid(a), _centroid(b)
+    size = max(8.0, len(b) ** 0.5)
+    ratio = (len(b) / len(a)) ** 0.5
+
+    def placed(scale: float, dx: int, dy: int) -> set:
+        return {(round(bx + dx + scale * (x - ax)), round(by + dy + scale * (y - ay))) for x, y in a}
+
+    best, best_key = -1.0, (1.0, 0, 0)
+    for scale in sorted({1.0, *(ratio * m for m in (0.9, 0.95, 1.0, 1.05, 1.1))}):
+        base = placed(scale, 0, 0)
+        sample = sorted(base)[:: max(1, len(base) // 400)]
+        weight = len(base) / len(sample)
+        coarse = max(1, round(size / 20))
+        for dx in range(-6 * coarse, 6 * coarse + 1, coarse):
+            for dy in range(-4 * coarse, 4 * coarse + 1, coarse):
+                hit = sum(1 for x, y in sample if (x + dx, y + dy) in b) * weight
+                value = hit / (len(base) + len(b) - min(hit, len(b)) + 1e-9)
+                if value > best:
+                    best, best_key = value, (scale, dx, dy)
+    scale, dx0, dy0 = best_key
+    candidates = [placed(scale, dx0 + dx, dy0 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+    return max(candidates, key=lambda c: len(c & b) / len(c | b))
+
+
+def pose_change(a: Silhouette, b: Silhouette) -> float:
+    """Pose difference (0-1) left over after ``a`` is rigidly registered onto ``b``.
+
+    Counts cells of either shape farther than a tolerance (about 1/20 of the body) from the
+    other. Sliding, growing, resampling, and a one-cell fringe all cancel; a stride does not.
+    """
+    target = _solid(b.cells)
+    moved = _registered(_solid(a.cells), target)
+    tolerance = max(1, round(len(target) ** 0.5 / 22))
+    far = len(moved - _dilate(target, tolerance)) + len(target - _dilate(moved, tolerance))
+    return far / (len(moved) + len(target))
+
+
+@dataclass(frozen=True)
+class GaitCheck:
+    changes: tuple[float, ...]  # neighbouring usable frames, in order
+    path: tuple[tuple[float, float, int], ...]  # (centroid x, centroid y, area) per frame
+    moved: bool
+    min_change: float
+    problem: str = ""
+
+    @property
+    def score(self) -> float:
+        """Upper-quartile change: a gait cycle aliases some neighbouring frames, and one noisy
+        pair must not pass a bind pose."""
+        ordered = sorted(self.changes)
+        return ordered[int(0.75 * (len(ordered) - 1) + 0.5)] if ordered else 0.0
+
+    @property
+    def animated(self) -> bool:
+        return not self.problem and self.score >= self.min_change
+
+    @property
+    def ok(self) -> bool:
+        return self.moved and self.animated
+
+    @property
+    def reason(self) -> str:
+        if self.problem:
+            return self.problem
+        if not self.moved:
+            return "the dog never moved across the frames"
+        if not self.animated:
+            return f"bind pose: pose change {self.score:.3f} < {self.min_change}"
+        return "limbs animate"
+
+    def as_dict(self) -> dict:
+        return {
+            "ok": self.ok, "animated": self.animated, "moved": self.moved, "score": round(self.score, 4),
+            "min_change": self.min_change, "changes": [round(c, 4) for c in self.changes],
+            "path": [[round(x, 1), round(y, 1), a] for x, y, a in self.path], "reason": self.reason,
+        }
+
+
+def hellhound_gait_check(
+    frames: Sequence[tuple[float, Image]], background: Image | None = None,
+    region: tuple[int, int, int, int] | None = None,
+    *, min_change: float = GAIT_MIN_POSE_CHANGE, min_travel: float = 0.3, step: int = 2,
+) -> GaitCheck:
+    """Does a moving Hellhound change limb pose, or does one fixed pose slide across the screen?
+
+    ``frames`` = [(t_s, image), ...], at least three, each >= 200 ms after the previous one,
+    from one static camera. ``background`` is the same view without the dog (the per-pixel
+    median of the burst when omitted). Frames where the dog has not entered, already left, or
+    is clipped by ``region`` are dropped; the longest run of complete silhouettes is graded.
+    ``moved`` needs the centroid to travel, or the area to grow, by ``min_travel`` of the dog's
+    own size, so an idle dog is never graded as running.
+    """
+    if len(frames) < GAIT_MIN_FRAMES:
+        raise ValueError(f"gait needs at least {GAIT_MIN_FRAMES} frames, got {len(frames)}")
+    times = [t for t, _ in frames]
+    if any(b - a < GAIT_MIN_SPACING_S - 1e-6 for a, b in zip(times, times[1:])):
+        raise ValueError(f"gait frames must be >= {GAIT_MIN_SPACING_S * 1000:.0f} ms apart: {times}")
+    back = background or median_background([image for _, image in frames])
+    runs: list[list[Silhouette]] = [[]]
+    for _, image in frames:
+        sil = silhouette(image, back, region, step=step)
+        if sil is None or sil.touches_edge:
+            runs.append([])
+        else:
+            runs[-1].append(sil)
+    sils = max(runs, key=len)
+    path = tuple((s.cx, s.cy, s.area) for s in sils)
+    if len(sils) < GAIT_MIN_FRAMES:
+        return GaitCheck((), path, False, min_change,
+                         f"only {len(sils)} consecutive complete Hellhound silhouette(s), need {GAIT_MIN_FRAMES}")
+    size = max(s.area for s in sils) ** 0.5
+    travel = max(((a.cx - b.cx) ** 2 + (a.cy - b.cy) ** 2) ** 0.5 for a in sils for b in sils) / size
+    growth = max(s.area for s in sils) / min(s.area for s in sils) - 1
+    changes = tuple(pose_change(a, b) for a, b in zip(sils, sils[1:]))
+    return GaitCheck(changes, path, max(travel, growth) >= min_travel, min_change)
+
+
+# --------------------------------------------------------------------------------------
+# Elemental FX oracle (#131)
+# --------------------------------------------------------------------------------------
+
+# Colour shares of the light a shot adds to the blast region (see fx_signature). Measured live on
+# plebdev-ultra at each element's peak frame: Acid (0.13-0.23, 0.51-0.56, 0.22-0.33), Cryo
+# (0.28-0.30, 0.30-0.31, 0.39-0.42). Acid decays through yellow to orange embers, so grade the peak
+# frame of a burst (fx_peak), not a fixed moment.
+FX_MIN_COVERAGE = 0.01
+FX_MIN_DELTA = 40
+FX_CLIPPED = 240  # a pixel with every channel above this is a clipped highlight: no hue left
+FX_SHARE_TOLERANCE = 0.14
+
+
+@dataclass(frozen=True)
+class FxSignature:
+    coverage: float  # fraction of the region the FX brightened
+    share: tuple[float, float, float]  # R, G, B share of the added light
+
+    @property
+    def kind(self) -> str:
+        r, g, b = self.share
+        if self.coverage < FX_MIN_COVERAGE:
+            return "none"
+        if g >= 0.40 and g >= 1.25 * max(r, b):
+            return "acid"
+        if b >= 1.10 * r and b >= 0.95 * g:
+            return "cryo"
+        return "other"
+
+    def strength(self, element: str) -> float:
+        """How strongly (coverage x colour margin) this frame shows ``element``; < 0 when it does not."""
+        r, g, b = self.share
+        return self.coverage * ((g - max(r, b)) if element == "acid" else (b - max(r, g)))
+
+    def as_dict(self) -> dict:
+        return {"kind": self.kind, "coverage": round(self.coverage, 4), "share": [round(v, 3) for v in self.share]}
+
+
+def fx_signature(
+    baseline: Image, frame: Image, region: tuple[int, int, int, int] | None = None, *, step: int = 2,
+) -> FxSignature:
+    """Colour of the light ``frame`` adds over ``baseline`` (the same view before the shot)."""
+    if (baseline.width, baseline.height) != (frame.width, frame.height):
+        raise ValueError("FX frames differ in size")
+    if min(baseline.channels, frame.channels) < 3:
+        raise ValueError("FX signature needs colour frames")
+    x0, y0, w, h = region or (0, 0, frame.width, frame.height)
+    total = [0, 0, 0]
+    hits = count = 0
+    ca, cb = baseline.channels, frame.channels
+    for y in range(max(0, y0), min(frame.height, y0 + h), step):
+        ra, rb = baseline.rows[y], frame.rows[y]
+        for x in range(max(0, x0), min(frame.width, x0 + w), step):
+            i, j = x * ca, x * cb
+            added = (rb[j] - ra[i], rb[j + 1] - ra[i + 1], rb[j + 2] - ra[i + 2])
+            count += 1
+            if max(added) >= FX_MIN_DELTA:
+                hits += 1
+                if min(rb[j], rb[j + 1], rb[j + 2]) < FX_CLIPPED:
+                    for c in range(3):
+                        total[c] += max(0, added[c])
+    light = sum(total)
+    share = tuple(t / light for t in total) if light else (0.0, 0.0, 0.0)
+    return FxSignature(hits / count if count else 0.0, share)
+
+
+def fx_peak(
+    element: str, baseline: Image, frames: Sequence[Image], region: tuple[int, int, int, int] | None = None, *, step: int = 4,
+) -> Image:
+    """The burst frame that shows ``element`` most clearly (FX last a few hundred ms)."""
+    return max(frames, key=lambda f: fx_signature(baseline, f, region, step=step).strength(element))
+
+
+@dataclass(frozen=True)
+class FxCheck:
+    expected: str
+    host: FxSignature
+    client: FxSignature
+    tolerance: float
+
+    @property
+    def share_distance(self) -> float:
+        return max(abs(a - b) for a, b in zip(self.host.share, self.client.share))
+
+    @property
+    def ok(self) -> bool:
+        return self.host.kind == self.client.kind == self.expected and self.share_distance <= self.tolerance
+
+    @property
+    def reason(self) -> str:
+        for role, sig in (("host", self.host), ("client", self.client)):
+            if sig.kind != self.expected:
+                return f"{role} drew {sig.kind} FX, expected {self.expected} ({sig.as_dict()})"
+        if self.share_distance > self.tolerance:
+            return f"host and client {self.expected} colours differ by {self.share_distance:.3f} > {self.tolerance}"
+        return "matched"
+
+    def as_dict(self) -> dict:
+        return {
+            "ok": self.ok, "expected": self.expected, "host": self.host.as_dict(), "client": self.client.as_dict(),
+            "share_distance": round(self.share_distance, 3), "tolerance": self.tolerance, "reason": self.reason,
+        }
+
+
+def elemental_fx_check(
+    expected: str, host: tuple[Image, Image], client: tuple[Image, Image], *,
+    host_region: tuple[int, int, int, int] | None = None, client_region: tuple[int, int, int, int] | None = None,
+    tolerance: float = FX_SHARE_TOLERANCE, step: int = 2,
+) -> FxCheck:
+    """``host`` / ``client`` = (baseline, frame) of one shot. Both views must show ``expected``
+    (``acid`` green, ``cryo`` white-blue) with colour shares within ``tolerance``."""
+    if expected not in ("acid", "cryo"):
+        raise ValueError(f"expected must be 'acid' or 'cryo', got {expected!r}")
+    return FxCheck(
+        expected, fx_signature(*host, host_region, step=step), fx_signature(*client, client_region, step=step), tolerance,
+    )

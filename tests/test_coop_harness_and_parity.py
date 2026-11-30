@@ -88,6 +88,40 @@ class ParityHandshakeTests(unittest.TestCase):
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
                 self.assertEqual(mismatches, ["BZ_EVENT|BUILD_PARITY_MISMATCH|" + fields + ";reason=" + reason] if reason else [])
 
+    def test_parity_menu_waits_for_an_open_station(self):
+        """#149: a Station opened in the first 2 s must never be replaced by bz_parity.menu."""
+        from tests.gsc_runtime import FakeDvarStore
+        from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
+        from tests.waw_sim import UNDEFINED, BuiltinRegistry
+
+        for open_waits in (0, 1, 5):
+            with self.subTest(open_waits=open_waits):
+                dvars = FakeDvarStore()
+                dvars.set("bz_enabled", "1")
+                guest = FakeEntity("Guest", ent_num=0)
+                waits = []
+
+                def functions(rt, name, args, line):
+                    if name != "wait":
+                        return False, None
+                    waits.append((args[0], list(guest.opened_menus)))
+                    # The player opens a Station during the 2 s connect wait and closes it later.
+                    if open_waits:
+                        guest.set_field("bz_station_open", len(waits) <= open_waits)
+                    if len(waits) > 50:
+                        raise AssertionError("parity never resumed after the Station closed")
+                    return True, UNDEFINED
+
+                runtime = BzGscRuntime(MOD_ROOT, dvars)
+                runtime.registries = (BuiltinRegistry(functions=functions), *runtime.registries)
+                runtime.players.append(guest)
+                runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+                runtime.call_on(guest, BZ_HOOKS_MOD, "bz_watch_build_parity")
+                # 2.0 s connect wait, one 0.25 s poll per tick the Station stayed open, then the reply window.
+                self.assertEqual([w for w, _ in waits], [2.0] + [0.25] * open_waits + [5.0])
+                self.assertEqual([menus for _, menus in waits[:-1]], [[]] * (1 + open_waits))
+                self.assertEqual(guest.opened_menus, ["bz_parity"])
+
     def test_parity_is_inert_in_classic_mode(self):
         from tests.gsc_runtime import FakeDvarStore
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
@@ -133,7 +167,7 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
-    def test_no_config_blocks_both_nightly_scenarios_without_opening_the_host(self):
+    def test_no_config_blocks_every_nightly_scenario_without_opening_the_host(self):
         import json
         from tempfile import TemporaryDirectory
         from unittest.mock import Mock
@@ -141,7 +175,7 @@ class PairedSessionTests(unittest.TestCase):
         from waw_harness import scenarios
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
-        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy"})
+        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals"})
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
         host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
         with TemporaryDirectory() as tmp:
@@ -201,7 +235,7 @@ class PairedSessionTests(unittest.TestCase):
         host, guest = FakeEndpoint("host"), FakeEndpoint("guest")
 
         def action(pair):
-            with pair.match((("gauntlet_enabled", "1"),)):
+            with pair.match((("gauntlet_enabled", "1"),), shared_dvars=(("developer", "1"),)):
                 self.assertEqual(set(pair.players()), {"Host", "Guest"})
                 cursors = pair.cursors()
                 host.tail.feed(trace)
@@ -220,8 +254,8 @@ class PairedSessionTests(unittest.TestCase):
             }, pair_factory=lambda: (host, guest))
             self.assertTrue(outcome.passed, outcome.errors)
             self.assertEqual(events, [
-                ("host", "open", (("net_port", "28960"), ("gauntlet_enabled", "1"))),
-                ("guest", "open", (("net_port", "28961"),)),
+                ("host", "open", (("net_port", "28960"), ("developer", "1"), ("gauntlet_enabled", "1"))),
+                ("guest", "open", (("net_port", "28961"), ("developer", "1"))),
                 ("guest", "close"), ("host", "close"),
             ])
             for role in ("host", "guest"):

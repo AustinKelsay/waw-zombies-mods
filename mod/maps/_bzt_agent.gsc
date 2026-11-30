@@ -16,7 +16,11 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z, freeze_ai 0|1, set_round n, damage_from_zombie n.
+// spawn_zombie_at x y z, freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
+// targeted player, or ignores everyone and runs to the goal when one is given),
+// glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
+// plain script_model, so it has no animation and slides in bind pose; ms 0 removes it).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
 // Read-only sampler (TH-T4, #141): trace weapon|origin ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -204,6 +208,14 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_spawn_zombie_at( toks );
 	}
+	if ( verb == "spawn_dog_at" )
+	{
+		return bzt_agent_spawn_dog_at( p, toks );
+	}
+	if ( verb == "glide_dog_model" )
+	{
+		return bzt_agent_glide_dog_model( toks );
+	}
 	if ( verb == "freeze_ai" )
 	{
 		return bzt_agent_freeze_ai( toks );
@@ -363,6 +375,104 @@ bzt_agent_spawn_zombie_at( toks )
 		z.bzt_frozen_origin = pos;
 	}
 	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( z.origin ) );
+}
+
+// Moves a live Hellhound to the spot, spawning one from the stock dog spawner when none is up
+// (maps without Hellhounds answer no_dog_spawner). It hunts p and keeps its spawn-time magic
+// bullet shield, so nothing kills it mid-capture. freeze_ai pins it like any other AI.
+bzt_agent_spawn_dog_at( p, toks )
+{
+	if ( toks.size < 4 )
+	{
+		return bzt_agent_result( false, "usage_spawn_dog_at_x_y_z_yaw", "" );
+	}
+	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
+	yaw = 0;
+	if ( toks.size >= 5 )
+	{
+		yaw = Int( toks[4] );
+	}
+	dog = bzt_agent_first_live_dog();
+	src = "existing";
+	if ( !IsDefined( dog ) )
+	{
+		if ( !IsDefined( level.enemy_dog_spawns ) || level.enemy_dog_spawns.size < 1 )
+		{
+			return bzt_agent_result( false, "no_dog_spawner", "" );
+		}
+		spawner = level.enemy_dog_spawns[0];
+		spawner.script_moveoverride = true;
+		// Stock dog_init() picks a fire or an ash trail at random; the fire's flame and light swamp a
+		// silhouette, so arranged dogs always take the ash trail.
+		fire_percent = level.zombie_vars["dog_fire_trail_percent"];
+		level.zombie_vars["dog_fire_trail_percent"] = -1;
+		dog = spawner StalingradSpawn();
+		spawner.count = 666;
+		src = "spawned";
+		wait( 0.5 );
+		level.zombie_vars["dog_fire_trail_percent"] = fire_percent;
+	}
+	if ( !IsDefined( dog ) || !IsAlive( dog ) )
+	{
+		return bzt_agent_result( false, "no_dog", "" );
+	}
+	dog ForceTeleport( pos, ( 0, yaw, 0 ) );
+	if ( toks.size >= 8 )
+	{
+		dog.ignoreall = true;
+		dog ClearEnemy();
+		dog.goalradius = 32;
+		dog SetGoalPos( ( Int( toks[5] ), Int( toks[6] ), Int( toks[7] ) ) );
+	}
+	else
+	{
+		dog.ignoreall = false;
+		dog.favoriteenemy = p;
+	}
+	if ( src == "spawned" )
+	{
+		dog.pathEnemyFightDist = 64;
+		dog.meleeAttackDist = 64;
+		dog.disableArrivals = true;
+		dog.disableExits = true;
+		dog.bz_spawning_dog = false;
+		dog Show();
+	}
+	if ( IsDefined( dog.bzt_frozen_origin ) )
+	{
+		dog.bzt_frozen_origin = pos;
+	}
+	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( dog.origin ) );
+}
+
+// The #123 failure on purpose: the live dog's own xmodel with no xanim, sliding to the goal.
+bzt_agent_glide_dog_model( toks )
+{
+	if ( toks.size < 9 )
+	{
+		return bzt_agent_result( false, "usage_glide_dog_model_x_y_z_yaw_goal_ms", "" );
+	}
+	if ( IsDefined( level.bzt_dog_model ) )
+	{
+		level.bzt_dog_model Delete();
+		level.bzt_dog_model = undefined;
+	}
+	ms = Int( toks[8] );
+	if ( ms <= 0 )
+	{
+		return bzt_agent_result( true, "", "removed=1" );
+	}
+	dog = bzt_agent_first_live_dog();
+	if ( !IsDefined( dog ) )
+	{
+		return bzt_agent_result( false, "no_dog", "" );
+	}
+	m = Spawn( "script_model", ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) ) );
+	m.angles = ( 0, Int( toks[4] ), 0 );
+	m SetModel( dog.model );
+	m MoveTo( ( Int( toks[5] ), Int( toks[6] ), Int( toks[7] ) ), ms * 0.001 );
+	level.bzt_dog_model = m;
+	return bzt_agent_result( true, "", "model=" + dog.model + ";ms=" + ms );
 }
 
 bzt_agent_freeze_ai( toks )
@@ -856,7 +966,13 @@ bzt_agent_probe_player( p )
 bzt_agent_probe_ai()
 {
 	ai = GetAiSpeciesArray( "axis", "all" );
-	out = "count=" + ai.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen );
+	dogs = GetAiSpeciesArray( "axis", "dog" );
+	out = "count=" + ai.size + ";dogs=" + dogs.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen );
+	dog = bzt_agent_first_live_dog();
+	if ( IsDefined( dog ) )
+	{
+		out = out + ";dog=" + bzt_agent_vec( dog.origin ) + "/" + Int( dog.angles[1] );
+	}
 	listed = 0;
 	for ( i = 0; i < ai.size && listed < 4; i++ )
 	{
@@ -983,6 +1099,19 @@ bzt_agent_first_live_zombie()
 		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
 		{
 			return ai[i];
+		}
+	}
+	return undefined;
+}
+
+bzt_agent_first_live_dog()
+{
+	dogs = GetAiSpeciesArray( "axis", "dog" );
+	for ( i = 0; i < dogs.size; i++ )
+	{
+		if ( IsDefined( dogs[i] ) && IsAlive( dogs[i] ) )
+		{
+			return dogs[i];
 		}
 	}
 	return undefined;
