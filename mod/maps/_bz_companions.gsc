@@ -1199,15 +1199,23 @@ bz_companions_get_aim_point( target )
 
 // True when bullets get from `from` to `to`. BulletTracePassed() also stops at things they pass: a dropped
 // power-up, which lies about 41u up where a zombie stands, and a fresh corpse (measured live, #115).
+// Both ways, because a trace that starts inside a wall, board or door leaves it unhindered (also measured live).
 bz_companions_line_clear( from, to, ignore )
 {
 	if ( BulletTracePassed( from, to, false, ignore ) )
 	{
 		return true;
 	}
+	return bz_companions_walk_line( from, to, ignore ) && bz_companions_walk_line( to, from, ignore );
+}
+
+// Follows the line past everything bullets pass. A trace ignores one entity, so each step starts 8u beyond the
+// last hit: from the hit itself, two corpses that overlap would stop it in turn for ever.
+bz_companions_walk_line( from, to, ignore )
+{
 	start = from;
 	skip = ignore;
-	for ( i = 0; i < 4; i++ )
+	for ( i = 0; i < 8; i++ )
 	{
 		tr = BulletTrace( start, to, false, skip );
 		if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) )
@@ -1222,7 +1230,12 @@ bz_companions_line_clear( from, to, ignore )
 		{
 			return false;
 		}
-		start = tr["position"];
+		if ( Distance( tr["position"], to ) <= 8 )
+		{
+			return true;
+		}
+		step = VectorNormalize( to - from );
+		start = tr["position"] + ( step[0] * 8, step[1] * 8, step[2] * 8 );
 		skip = tr["entity"];
 	}
 	return false;

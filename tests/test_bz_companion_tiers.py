@@ -296,80 +296,137 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(bullet[0]["weapon"], FIRED_WEAPONS["nazi_zombie_factory"][tier])
                 self.assertEqual(comp.get_field("bz_bullet_hits"), 2)
 
-    def _blocked_passed_check(self, gsc, blockers) -> list:
-        """BulletTracePassed() says no; BulletTrace() then stops at each blocker in turn, then gets through.
+    def _block_line(self, gsc, blockers, axis: int = 0) -> list:
+        """Puts (near, far, entity) slabs across `axis`, with the engine's trace rules as measured live.
 
-        Returns (start, ignored entity) of every trace made.
+        BulletTracePassed() stops at any of them. BulletTrace() ignores one entity, stops where it starts inside
+        another, and leaves a world slab (entity UNDEFINED) it starts inside unhindered.
+        Returns (start, end, ignored entity) of every BulletTrace() made.
         """
-        gsc.trace_passed_fn = lambda start, end: False
-        queue = list(blockers)
         calls = []
 
-        def trace(start, end, _hit_chars, ignore):
-            calls.append((float(start[0]), ignore))
-            if not queue:
-                return {"fraction": 1.0, "position": end}
-            step = len(calls)
-            return {"fraction": 0.5, "position": GscArray([100.0 * step, 0.0, 50.0]), "entity": queue.pop(0)}
+        def first_hit(start, end, ignore, inside_world: bool):
+            a, b = float(start[axis]), float(end[axis])
+            hits = []
+            for near, far, ent in blockers:
+                if ent is not UNDEFINED and ent is ignore:
+                    continue
+                if near <= a <= far:
+                    if ent is not UNDEFINED or inside_world:
+                        hits.append((0.0, ent))
+                    continue
+                face = near if b > a else far
+                if a != b and 0 < (face - a) / (b - a) <= 1:
+                    hits.append(((face - a) / (b - a), ent))
+            return min(hits, key=lambda hit: hit[0]) if hits else None
 
+        def trace(start, end, _hit_chars, ignore):
+            calls.append((float(start[axis]), float(end[axis]), ignore))
+            hit = first_hit(start, end, ignore, False)
+            if hit is None:
+                return {"fraction": 1.0, "position": end}
+            at = GscArray([float(start[i]) + hit[0] * (float(end[i]) - float(start[i])) for i in range(3)])
+            return {"fraction": min(hit[0], 0.999), "position": at, "entity": hit[1]}
+
+        gsc.trace_passed_fn = lambda start, end: first_hit(start, end, None, True) is None
         gsc.trace_handler = trace
         return calls
+
+    def _power_up(self) -> SpecialFakeEntity:
+        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
+        power_up.set_field("powerup_name", "nuke")
+        return power_up
 
     def _corpse(self) -> SpecialFakeEntity:
         corpse = _zombie("Corpse", 500.0, 0.0, health=0)
         corpse.set_field("classname", "actor_zombie")
         return corpse
 
+    def _shots_at_600(self, blockers, blocked_calls: list | None = None) -> int:
+        gsc, _, comp = self._armed(0)
+        gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
+        calls = self._block_line(gsc, blockers)
+        if blocked_calls is not None:
+            blocked_calls.append((comp, calls))
+        return len(self._fire(gsc, comp, 1000))
+
     def test_power_ups_and_corpses_do_not_hide_a_zombie_behind_them(self) -> None:
         # Live: a Nuke at the target's chest makes BulletTracePassed() fail though BulletTrace() reaches it, and
         # a killed zombie stops the trace for about 1.5 s. Bullets pass both.
-        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
-        power_up.set_field("powerup_name", "nuke")
-        for blockers in ((), (power_up,), (self._corpse(),), (self._corpse(), power_up)):
-            with self.subTest(blockers=len(blockers)):
-                gsc, _, comp = self._armed(0)
-                gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-                self._blocked_passed_check(gsc, blockers)
-                self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)
+        rows = {
+            "nuke on the target": ((590, 610, self._power_up()),),
+            "corpse": ((400, 430, self._corpse()),),
+            "corpse on the target": ((580, 610, self._corpse()),),
+            "corpse and nuke": ((400, 430, self._corpse()), (500, 520, self._power_up())),
+            "three corpses": tuple((x, x + 30, self._corpse()) for x in (300, 400, 500)),
+            # Live, overlapping bodies stopped the trace in turn at one spot for as long as they lay there.
+            "two overlapping corpses": ((400, 430, self._corpse()), (402, 432, self._corpse())),
+            "three overlapping corpses": tuple((x, x + 30, self._corpse()) for x in (400, 410, 420)),
+        }
+        # 8u past this corpse is inside the living zombie behind the target, which is not on the line.
+        behind = _zombie("Behind", 620.0, 0.0, health=100)
+        behind.set_field("classname", "actor_zombie")
+        rows["corpse at the target, a zombie behind it"] = ((598, 604, self._corpse()), (605, 640, behind))
+        for name, blockers in rows.items():
+            with self.subTest(name):
+                self.assertEqual(self._shots_at_600(blockers), 1)
 
     def test_walls_and_living_things_still_hide_a_zombie(self) -> None:
-        # Each is hit once and then the line is clear, so only refusing to look past it can hide the zombie.
         alive = _zombie("Alive", 500.0, 0.0, health=100)
         alive.set_field("classname", "actor_zombie")
         kiosk = SpecialFakeEntity(name="kiosk", ent_num=901, is_player=False)
         kiosk.set_field("health", 0)
         kiosk.set_field("classname", "script_model")
-        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
-        power_up.set_field("powerup_name", "nuke")
-        for blockers in ((UNDEFINED,), (alive,), (kiosk,), (power_up, UNDEFINED), (self._corpse(), alive)):
-            with self.subTest(blockers=str(blockers)):
-                gsc, _, comp = self._armed(0)
-                gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-                self._blocked_passed_check(gsc, blockers)
-                self.assertEqual(self._fire(gsc, comp, 1000), [])
+        rows = {
+            "wall": ((400, 410, UNDEFINED),),
+            "living zombie": ((400, 430, alive),),
+            "kiosk": ((400, 430, kiosk),),
+            "nuke before a wall": ((300, 320, self._power_up()), (400, 410, UNDEFINED)),
+            "corpse before a living zombie": ((300, 330, self._corpse()), (400, 430, alive)),
+            # Stepping 8u past the corpse jumps this wall; only the way back meets it.
+            "corpse against a thin wall": ((300, 330, self._corpse()), (302, 304, UNDEFINED)),
+        }
+        for name, blockers in rows.items():
+            with self.subTest(name):
+                self.assertEqual(self._shots_at_600(blockers), 0)
 
-    def test_each_step_starts_where_the_last_stopped_and_ignores_what_stopped_it(self) -> None:
-        corpses = [self._corpse() for _ in range(3)]
-        gsc, _, comp = self._armed(0)
-        gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        calls = self._blocked_passed_check(gsc, corpses)
-        self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)  # the fourth look is the one that gets through
-        self.assertEqual(calls, [(0.0, comp), (100.0, corpses[0]), (200.0, corpses[1]), (300.0, corpses[2])])
+    def test_nothing_is_seen_from_inside_a_wall_or_into_one(self) -> None:
+        # Live: BulletTrace() leaves a wall it starts in with fraction 1, so a Companion in one shot through it.
+        for name, wall in (("muzzle inside", (-10, 10)), ("target inside", (590, 610))):
+            with self.subTest(name):
+                self.assertEqual(self._shots_at_600((wall + (UNDEFINED,),)), 0)
+
+    def test_each_step_starts_past_what_stopped_it_and_ignores_that(self) -> None:
+        corpses = [self._corpse() for _ in range(2)]
+        seen: list = []
+        self.assertEqual(self._shots_at_600(((200, 230, corpses[0]), (400, 430, corpses[1])), seen), 1)
+        ((comp, calls),) = seen
+        self.assertEqual([c[2] for c in calls], [comp, *corpses, comp, *reversed(corpses)])
+        for (start, end, _), expected in zip(calls, (0, 208, 408, 600, 422, 222)):
+            self.assertAlmostEqual(start, expected, delta=0.1)
 
     def test_a_long_row_of_corpses_ends_the_search(self) -> None:
-        gsc, _, comp = self._armed(0)
-        gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        calls = self._blocked_passed_check(gsc, [self._corpse() for _ in range(9)])
-        self.assertEqual(self._fire(gsc, comp, 1000), [])
-        self.assertEqual(len(calls), 4)
+        seen: list = []
+        self.assertEqual(self._shots_at_600(tuple((x, x + 30, self._corpse()) for x in range(100, 580, 40)), seen), 0)
+        self.assertEqual(len(seen[0][1]), 8)
 
-    def test_splash_reaches_a_zombie_past_a_corpse(self) -> None:
+    def test_splash_reaches_a_zombie_past_a_corpse_and_not_past_a_wall(self) -> None:
+        for name, blocker, damage in (("corpse", self._corpse(), [500]), ("wall", UNDEFINED, [])):
+            with self.subTest(name):
+                near = _zombie("Near", 600.0, 100.0, health=100000)
+                gsc, _, comp = self._wonder(_zombie("Z", 600.0, 0.0, health=100000), near)
+                self._fire(gsc, comp, 1000)
+                self._block_line(gsc, ((40, 60, blocker),), axis=1)
+                self._fire(gsc, comp, 1100)
+                self.assertEqual(self._damage(near), damage)
+
+    def test_splash_does_not_leave_a_wall_it_starts_in(self) -> None:
         near = _zombie("Near", 600.0, 100.0, health=100000)
         gsc, _, comp = self._wonder(_zombie("Z", 600.0, 0.0, health=100000), near)
         self._fire(gsc, comp, 1000)
-        self._blocked_passed_check(gsc, [self._corpse()])
+        self._block_line(gsc, ((-5, 5, UNDEFINED),), axis=1)
         self._fire(gsc, comp, 1100)
-        self.assertEqual(self._damage(near), [500])
+        self.assertEqual(self._damage(near), [])
 
     def test_hit_that_kills_reports_the_health_it_took(self) -> None:
         gsc, _, comp = self._armed(0)
