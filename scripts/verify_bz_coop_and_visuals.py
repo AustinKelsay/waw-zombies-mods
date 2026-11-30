@@ -737,10 +737,13 @@ def main(argv: list[str] | None = None) -> int:
                 parser.exit(1, f"ERROR: --skip-build specified but {build_mod.DIST_DIR / name} does not exist\n")
         build_mod.deploy_mod(build_mod.DIST_DIR, appdata)
     else:
-        build_mod.build_and_optionally_deploy(
-            tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root,
-            steam_game=args.steam_game, deploy_targets=[appdata],
-        )
+        try:
+            build_mod.build_and_optionally_deploy(
+                tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root,
+                steam_game=args.steam_game, deploy_targets=[appdata],
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            parser.exit(1, f"ERROR: {exc}\n")
 
     results: list[bz.BzScenarioResult] = []
     frames: list[CapturedFrame] = []
