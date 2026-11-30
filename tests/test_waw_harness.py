@@ -532,6 +532,123 @@ class TestScenarioRegistry(unittest.TestCase):
             self.assertFalse((Path(tmpdir) / "appdata" / "main" / "bzt_binds.cfg").exists())
 
 
+class TestSessionOpenFailure(unittest.TestCase):
+    def test_a_group_that_cannot_open_fails_without_losing_the_rest(self) -> None:
+        """One Xvfb failure (full /tmp quota) must not abort a whole nightly run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            class BrokenSession:
+                appdata = Path(tmp) / "appdata"
+
+                def open(self):
+                    raise RuntimeError("Xvfb exited unexpectedly with code 1")
+
+                def close(self):
+                    pass
+
+            (BrokenSession.appdata / "main").mkdir(parents=True)
+            selected = [
+                scenarios.LoadedScenario(scenarios.Scenario(id=s, title=s, map_name=m), lambda ctx: None, Path(f"/x/{s}.py"))
+                for s, m in (("a", "nazi_zombie_factory"), ("b", "nazi_zombie_asylum"))
+            ]
+            config = scenarios.RunnerConfig(
+                prefix=Path(tmp), proton=Path("p"), steam_root=Path("s"), steam_game=Path("g"),
+                dist_test_dir=Path(tmp), log_root=Path(tmp) / "logs",
+            )
+            outcomes = scenarios.run_selected(selected, config, session_factory=BrokenSession, out=lambda m: None)
+            self.assertEqual([(o.scenario_id, o.status) for o in outcomes], [("a", "FAIL"), ("b", "FAIL")])
+            self.assertIn("Xvfb exited unexpectedly", outcomes[0].errors[0])
+            self.assertEqual(json.loads((outcomes[1].bundle_dir / "report.json").read_text())["status"], "failed")
+
+
+class TestRetriesAndRunSummary(unittest.TestCase):
+    def _loaded(self, sid: str, **kw) -> scenarios.LoadedScenario:
+        return scenarios.LoadedScenario(
+            scenarios.Scenario(id=sid, title=sid, map_name="nazi_zombie_factory", **kw), lambda ctx: None, Path(f"/x/{sid}.py"))
+
+    def _fake_result(self, sid: str, root: Path, passed: bool, *, blocked: str = "", tag: str = "a"):
+        bundle = root / sid / tag
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / "report.json").write_text(json.dumps({
+            "steps": [{"index": 1, "name": "arrange", "status": "passed", "duration_s": 1.5, "notes": ["x"]}],
+            "checks": [{"label": "ok", "ok": True}, {"label": "bad", "ok": passed}], "frames": [{}, {}],
+            "known_issues": [{"label": "icon", "known_issue": "#129", "state": "known_red", "ok": False}],
+        }))
+        (bundle / "contact_sheet.html").write_text("<p>")
+        return scenarios.ScenarioOutcome(sid, passed, 2.0, bundle, [] if passed else ["boom"], blocked)
+
+    def test_only_failures_are_retried_and_a_later_pass_is_flaky(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, calls = Path(tmp), []
+            selected = [self._loaded(s) for s in ("solid", "flappy", "broken")] + [self._loaded("coop_x", requires_peer=True)]
+
+            def run(batch):
+                calls.append([b.spec.id for b in batch])
+                n = len(calls)
+                return [
+                    self._fake_result(b.spec.id, root, False, blocked="no peer") if b.spec.requires_peer
+                    else self._fake_result(b.spec.id, root, b.spec.id == "solid" or (b.spec.id == "flappy" and n > 1), tag=str(n))
+                    for b in batch
+                ]
+
+            outcomes = scenarios.run_with_retries(selected, run, retries=1, out=lambda m: None)
+            self.assertEqual(calls, [["solid", "flappy", "broken", "coop_x"], ["flappy", "broken"]])
+            self.assertEqual([o.status for o in outcomes], ["PASS", "FLAKY", "FAIL", "BLOCKED"])
+            summary = scenarios.run_summary(outcomes, {s.spec.id: s for s in selected}, tier="nightly", retries=1)
+            self.assertEqual(summary["counts"], {"total": 4, "passed": 1, "flaky": 1, "failed": 1, "blocked": 1})
+            self.assertEqual(summary["flake_quarantine"], {
+                "max_retries": 1, "retried": ["flappy", "broken"], "flaky": ["flappy"], "hard_failed": ["broken"], "extra_attempts": 2})
+            self.assertEqual(summary["blocked"], [{"id": "coop_x", "reason": "no peer"}])
+            flappy = summary["scenarios"][1]
+            self.assertEqual((flappy["attempts"], flappy["earlier_attempts"][0]["errors"]), (2, ["boom"]))
+            self.assertEqual(flappy["steps"], [{"index": 1, "name": "arrange", "status": "passed", "duration_s": 1.5}])
+            self.assertEqual((flappy["checks"], flappy["frames"]), ({"total": 2, "failed": 0}, 2))
+            self.assertEqual(flappy["known_issues"], [{"label": "icon", "known_issue": "#129", "state": "known_red"}])
+            self.assertEqual(set(flappy["artifacts"]), {"report", "contact_sheet"})
+
+    def test_no_retries_by_default_outside_nightly(self) -> None:
+        self.assertEqual(scenarios.RETRIES_BY_TIER, {"nightly": 1})
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+
+            def run(batch):
+                calls.append(1)
+                return [self._fake_result(b.spec.id, Path(tmp), False) for b in batch]
+
+            outcomes = scenarios.run_with_retries([self._loaded("a")], run, out=lambda m: None)
+            self.assertEqual((len(calls), outcomes[0].status), (1, "FAIL"))
+
+    def _main(self, outcomes, *argv: str) -> tuple[int, str, dict]:
+        import run_scenarios
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(run_scenarios.scenarios, "discover", return_value={o.scenario_id: self._loaded(o.scenario_id, requires_peer=True) for o in outcomes}), \
+                patch.object(run_scenarios.coop, "load_config", return_value=None), \
+                patch.object(run_scenarios.scenarios, "run_selected", return_value=outcomes):
+            buf, path = io.StringIO(), Path(tmp) / "s" / "run.json"
+            with redirect_stdout(buf):
+                rc = run_scenarios.main(["--skip-build", "--json-summary", str(path), "--log-root", tmp, *argv])
+            return rc, buf.getvalue(), json.loads(path.read_text())
+
+    def test_mixed_run_names_the_blocked_scenarios(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outcomes = [self._fake_result("solid", Path(tmp), True), self._fake_result("coop_x", Path(tmp), False, blocked="no peer")]
+            rc, out, summary = self._main(outcomes)
+            self.assertEqual(rc, 0)
+            self.assertIn("Total: 1 passed, 1 blocked, 0 failed", out)
+            self.assertIn("SCENARIOS_PARTIALLY_BLOCKED 1 scenario(s) did NOT run (coop_x)", out)
+            self.assertNotIn("SCENARIOS_BLOCKED ", out)
+            self.assertIn("SCENARIOS_SUMMARY ", out)
+            self.assertEqual(summary["counts"]["blocked"], 1)
+
+    def test_fully_blocked_run_is_reported_as_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, _ = self._main([self._fake_result("coop_x", Path(tmp), False, blocked="no peer")])
+            self.assertEqual(rc, 0)
+            self.assertIn("SCENARIOS_BLOCKED ", out)
+            self.assertNotIn("PARTIALLY", out)
+
+
 def session_window():
     from waw_harness.input import GameWindow
 

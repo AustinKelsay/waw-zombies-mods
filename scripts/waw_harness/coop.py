@@ -6,56 +6,21 @@ import base64
 import hashlib
 import json
 import os
-import re
 import select
 import subprocess
 import time
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
 from waw_harness import bridge, capture, evidence, menu_rects, scenarios, session
+from waw_harness.frontend import FRONTEND_DVARS, HANDOFF_KEYS, LOBBIES, MenuBeacon, parse_menu_beacons
 from waw_harness.logtail import LogTail, parse_events
 
-LOBBIES = {"menu_systemlink_lobby", "menu_xboxlive_lobby"}
-BEACON = re.compile(r'^\s*dvar set bzt_menu "?([\w]+)"?\s*$')
-DVAR_READ = re.compile(r'^\s*"([^"]+)" is:\s*"([^"]*)"')
-HANDOFF_KEYS = {"gauntlet_next_map", "gauntlet_lobby_status", "ui_mapname", "party_playerCount"}
-FRONTEND_DVARS = (
-    ("net_ip", "0.0.0.0"), ("bzt_menu", "boot"), ("bzt_stage_init", "boot"),
-    ("gauntlet_next_map", ""), ("gauntlet_lobby_status", ""),
-)
 CONFIG_ENV = "WAW_COOP_CONFIG"
 UNAVAILABLE = f"Second licensed LAN peer unavailable. Set {CONFIG_ENV} on the host."
-
-
-@dataclass(frozen=True)
-class MenuBeacon:
-    menu: str
-    offset: int
-    dvars: dict[str, str]
-
-
-def parse_menu_beacons(log: str) -> list[MenuBeacon]:
-    """Pair each onOpen with its own dvar reads, preserving empty values."""
-    beacons = []
-    current = None
-    offset = 0
-    for line in log.splitlines(keepends=True):
-        match = BEACON.match(line)
-        value = DVAR_READ.match(line)
-        if match:
-            name = match[1]
-            current = None
-            if name not in {"opening", "boot"}:
-                current = MenuBeacon(name, offset, {})
-                beacons.append(current)
-        elif current is not None and value and value[1] in HANDOFF_KEYS:
-            current.dvars.setdefault(value[1], value[2].removesuffix("^7"))
-        offset += len(line)
-    return beacons
 
 
 def assert_lobby_handoff(beacons: list[MenuBeacon], next_map: str, status: str) -> MenuBeacon:
@@ -358,8 +323,12 @@ class CoopSession:
             self.capture(label, role)
 
     @contextmanager
-    def match(self, dvars: tuple, *, variant: str = "matched"):
-        """Own both endpoints for one lobby lifetime, including every stage reload."""
+    def match(self, dvars: tuple, *, variant: str = "matched", shared_dvars: tuple = ()):
+        """Own both endpoints for one lobby lifetime, including every stage reload.
+
+        ``dvars`` go to the host only; ``shared_dvars`` (e.g. ``developer 1`` for paired asset
+        logs) go on both launch lines.
+        """
         guest = self.endpoints["guest"]
         if variant == "mismatched" and isinstance(guest, RemotePeerSession):
             if not self.config.get("mismatch_command"):
@@ -370,7 +339,7 @@ class CoopSession:
                 for role, endpoint in self.endpoints.items():
                     stack.callback(endpoint.close)
                     stack.callback(self._save, role, variant)
-                    boot_dvars = (("net_port", str(self.config[f"{role}_port"])),)
+                    boot_dvars = (("net_port", str(self.config[f"{role}_port"])), *shared_dvars)
                     endpoint.open((*boot_dvars, *dvars) if role == "host" else boot_dvars)
                 self.frames(f"{variant}_frontend")
                 try:

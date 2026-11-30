@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -391,7 +392,13 @@ class TestReportingAndCLI(unittest.TestCase):
             self.assertTrue(report_path.is_file())
 
             payload = json.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(payload["schema_version"], 1)
+            self.assertEqual(payload["schema_version"], 2)
+            # Every v1 field survives with its meaning; v2 only adds.
+            for key in ("status", "exit_code", "started_at", "finished_at", "total_duration_s", "options", "summary", "stages"):
+                self.assertIn(key, payload)
+            self.assertEqual((payload["tier"], payload["scenarios"], payload["blocked_count"]), (None, [], 0))
+            self.assertIsNone(payload["scenario_summary"])
+            self.assertEqual(payload["flake_quarantine"]["extra_attempts"], 0)
             self.assertEqual(payload["status"], "FAILED")
             self.assertEqual(payload["exit_code"], 1)
             self.assertIn("started_at", payload)
@@ -532,6 +539,86 @@ class TestReportingAndCLI(unittest.TestCase):
             rc = verify_e2e.main(["--offline-only", "--include-visual-tour"], stream=io.StringIO())
         self.assertEqual(rc, 2)
         self.assertIn("--offline-only cannot be combined with --include-visual-tour", err.getvalue())
+
+
+class TestReportSchemaV2(unittest.TestCase):
+    SUMMARY = {
+        "schema_version": 1, "tier": "nightly",
+        "counts": {"total": 4, "passed": 1, "flaky": 1, "failed": 0, "blocked": 2},
+        "blocked": [{"id": "coop_a", "reason": "no peer"}, {"id": "coop_b", "reason": "no peer"}],
+        "flake_quarantine": {"max_retries": 1, "retried": ["flappy"], "flaky": ["flappy"], "hard_failed": [], "extra_attempts": 1},
+        "scenarios": [{"id": "solid", "status": "PASS", "steps": [{"name": "arrange", "status": "passed"}],
+                       "artifacts": {"report": "/x/report.json"}}],
+    }
+
+    def _run(self, output_tail: str, *, summary: dict | None = None, exit_code: int = 0):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_repo = _make_fake_repo(Path(tmp))
+            report_path, summary_path = Path(tmp) / "r.json", Path(tmp) / "run.json"
+            if summary is not None:
+                summary_path.write_text(json.dumps(summary), encoding="utf-8")
+                output_tail += f"SCENARIOS_SUMMARY {summary_path}\n"
+
+            def fake_runner(stage, cwd):
+                if stage.stage_id == "scenarios":
+                    return verify_e2e.CommandResult(exit_code=exit_code, output=output_tail)
+                return verify_e2e.CommandResult(
+                    exit_code=0,
+                    output="    [WARN] Transient Wine early startup stall detected; relaunching...\n" * 2
+                    if stage.stage_id == "classic-gauntlet-smoke" else "ok\n",
+                )
+
+            buf = io.StringIO()
+            with unittest.mock.patch.object(verify_e2e, "resolve_scenarios", return_value=["solid"]):
+                rc = verify_e2e.main(
+                    ["--skip-build", "--tier", "pr", "--json-report", str(report_path)],
+                    repo_root=fake_repo, runner=fake_runner, stream=buf,
+                )
+            return rc, json.loads(report_path.read_text(encoding="utf-8")), buf.getvalue()
+
+    def test_scenarios_steps_artifacts_and_flake_accounting_reach_the_report(self) -> None:
+        rc, payload, rendered = self._run("Total: ...\n", summary=self.SUMMARY)
+        self.assertEqual(rc, 0)
+        self.assertEqual((payload["schema_version"], payload["tier"], payload["status"]), (2, "pr", "PASSED"))
+        self.assertEqual(payload["scenario_summary"]["blocked"], 2)
+        self.assertEqual(payload["scenarios"][0]["steps"][0]["name"], "arrange")
+        self.assertEqual(payload["scenarios"][0]["artifacts"], {"report": "/x/report.json"})
+        flakes = payload["flake_quarantine"]
+        self.assertEqual((flakes["flaky"], flakes["extra_attempts"], flakes["max_retries"]), (["flappy"], 1, 1))
+        self.assertEqual(flakes["startup_stall_retries"], {"classic-gauntlet-smoke": 2})
+        self.assertEqual(flakes["startup_stall_total"], 2)
+        self.assertIn("FLAKY: flappy", rendered)
+
+    def test_a_passed_stage_never_hides_blocked_scenarios(self) -> None:
+        rc, payload, rendered = self._run("", summary=self.SUMMARY)
+        stage = next(s for s in payload["stages"] if s["stage_id"] == "scenarios")
+        self.assertEqual((rc, stage["status"], stage["blocked_count"], payload["blocked_count"]), (0, "PASSED", 2, 2))
+        self.assertIn("2 BLOCKED (no LAN peer): coop_a, coop_b", stage["note"])
+        self.assertIn("blocked_scenarios=2", rendered)
+        self.assertIn("[PASSED] scenarios (2 BLOCKED", rendered)
+
+    def test_all_blocked_is_still_skipped(self) -> None:
+        summary = dict(self.SUMMARY, counts={"total": 2, "passed": 0, "flaky": 0, "failed": 0, "blocked": 2})
+        _, payload, _ = self._run("SCENARIOS_BLOCKED no peer\n", summary=summary)
+        stage = next(s for s in payload["stages"] if s["stage_id"] == "scenarios")
+        self.assertEqual((stage["status"], stage["skip_reason"], stage["blocked_count"]), ("SKIPPED", "no peer", 2))
+
+    def test_failed_stage_keeps_its_scenario_detail(self) -> None:
+        rc, payload, _ = self._run("boom\n", summary=self.SUMMARY, exit_code=1)
+        self.assertEqual((rc, payload["status"], payload["blocked_count"]), (1, "FAILED", 2))
+        self.assertEqual(len(payload["scenarios"]), 1)
+
+    def test_missing_or_corrupt_summary_degrades_to_empty(self) -> None:
+        _, payload, _ = self._run("SCENARIOS_SUMMARY /nonexistent/run.json\n")
+        self.assertEqual((payload["scenarios"], payload["blocked_count"], payload["scenario_summary"]), ([], 0, None))
+
+    def test_selftest_stages_are_labelled_api_selftest(self) -> None:
+        """Legacy in-engine self-tests call GSC directly: no report may read them as UI coverage."""
+        stages = {s.stage_id: s for s in verify_e2e.GATE_STAGES}
+        for stage_id in ("base-zombies-p1", "base-zombies-p2", "base-zombies-p3", "bz-coop", "enhanced-gauntlet"):
+            self.assertTrue(stages[stage_id].description.startswith("API selftest"), stage_id)
+        for stage_id in ("base-zombies-p1", "base-zombies-p2", "base-zombies-p3", "bz-coop"):
+            self.assertIn("API selftest", stages[stage_id].name)
 
 
 class TestFailureDiagnosis(unittest.TestCase):

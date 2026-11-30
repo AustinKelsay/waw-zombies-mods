@@ -30,6 +30,10 @@ SCENARIOS_SCRIPT = "scripts/run_scenarios.py"
 TIERS = ("offline", "pr", "nightly")
 ALL_TIERS = TIERS
 LIVE_TIERS = ("pr", "nightly")
+REPORT_SCHEMA_VERSION = 2
+SCENARIOS_SUMMARY_PREFIX = "SCENARIOS_SUMMARY "
+# Boot retries the engine harness reports on stdout (Wine stalls before any mod script runs).
+STARTUP_STALL_RE = re.compile(r"Transient Wine early startup stall detected")
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,10 @@ class StageResult:
     skip_reason: str | None = None
     hints: list[str] = field(default_factory=list)
     output_tail: str = ""
+    # v2: scenarios this stage could not run (no LAN peer), and Wine boot stalls it retried.
+    blocked_count: int = 0
+    note: str | None = None
+    startup_stall_retries: int = 0
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -89,6 +97,9 @@ class StageResult:
             "skip_reason": self.skip_reason,
             "hints": list(self.hints),
             "output_tail": self.output_tail,
+            "blocked_count": self.blocked_count,
+            "note": self.note,
+            "startup_stall_retries": self.startup_stall_retries,
         }
 
 
@@ -117,6 +128,26 @@ class GateReport:
     total_duration_s: float
     config: GateConfig
     results: list[StageResult]
+    # Run summary of the ``scenarios`` stage (``waw_harness.scenarios.run_summary``), None if it did not run.
+    scenario_run: dict | None = None
+
+    @property
+    def blocked_count(self) -> int:
+        return sum(r.blocked_count for r in self.results)
+
+    def flake_quarantine(self) -> dict[str, object]:
+        """Retry accounting: scenario retries plus Wine boot stalls each engine stage recovered from."""
+        run = (self.scenario_run or {}).get("flake_quarantine", {})
+        stalls = {r.stage_id: r.startup_stall_retries for r in self.results if r.startup_stall_retries}
+        return {
+            "max_retries": run.get("max_retries", 0),
+            "retried": list(run.get("retried", [])),
+            "flaky": list(run.get("flaky", [])),
+            "hard_failed": list(run.get("hard_failed", [])),
+            "extra_attempts": run.get("extra_attempts", 0),
+            "startup_stall_retries": stalls,
+            "startup_stall_total": sum(stalls.values()),
+        }
 
     def summary_counts(self) -> dict[str, int]:
         return {
@@ -129,7 +160,7 @@ class GateReport:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema_version": 1,
+            "schema_version": REPORT_SCHEMA_VERSION,
             "status": self.status,
             "exit_code": self.exit_code,
             "started_at": self.started_at,
@@ -149,6 +180,12 @@ class GateReport:
             },
             "summary": self.summary_counts(),
             "stages": [r.to_dict() for r in self.results],
+            # --- schema v2 (additive; every v1 field above keeps its meaning) ---
+            "tier": self.config.tier,
+            "blocked_count": self.blocked_count,
+            "scenario_summary": (self.scenario_run or {}).get("counts"),
+            "scenarios": list((self.scenario_run or {}).get("scenarios", [])),
+            "flake_quarantine": self.flake_quarantine(),
         }
 
 
@@ -237,43 +274,43 @@ GATE_STAGES: tuple[StageSpec, ...] = (
     ),
     StageSpec(
         stage_id="base-zombies-p1",
-        name="Base Zombies Phase 1 Der Riese E2E",
+        name="Base Zombies Phase 1 API selftest",
         category="engine",
         args=("scripts/verify_base_zombies_p1.py", "--skip-build"),
         script_relpath="scripts/verify_base_zombies_p1.py",
-        description="Verify Der Riese Base Zombies Phase 1 (4 Stations, Perks, 6 Classes, PaP, HUD) and Classic Mode isolation.",
+        description="API selftest (GSC calls, no player input or menus): Der Riese Phase 1 Class, damage-hook, PaP and HUD-cleanup behavior, plus Classic Mode isolation.",
     ),
     StageSpec(
         stage_id="base-zombies-p2",
-        name="Base Zombies Phase 2 Der Riese E2E",
+        name="Base Zombies Phase 2 API selftest",
         category="engine",
         args=("scripts/verify_base_zombies_p2.py", "--skip-build"),
         script_relpath="scripts/verify_base_zombies_p2.py",
-        description="Verify Der Riese Base Zombies Phase 2 (4 cloned weapons, Wunderwaffe HP fix & stun, Flamethrower, Acid, Cryo, War Club, Crossbow, Boomerang, Portal) and Classic Mode isolation.",
+        description="API selftest (GSC calls, no player input or menus): Der Riese Phase 2 (4 cloned weapons, Wunderwaffe HP fix & stun, Flamethrower, Acid, Cryo, War Club, Crossbow, Boomerang, Portal) and Classic Mode isolation.",
     ),
     StageSpec(
         stage_id="base-zombies-p3",
-        name="Base Zombies Phase 3 Squad Companions E2E",
+        name="Base Zombies Phase 3 Squad Companions API selftest",
         category="engine",
         args=("scripts/verify_base_zombies_p3.py", "--skip-build"),
         script_relpath="scripts/verify_base_zombies_p3.py",
-        description="Verify Squad Companions on Der Riese and Nacht (Arsenal hire, per-map stock model, squad cap, teleport catch-up, owner-credited MagicBullet points, cleanup) and Classic Mode isolation.",
+        description="API selftest (GSC calls, no player input or menus): Squad Companions on Der Riese and Nacht (Arsenal hire, per-map stock model, squad cap, teleport catch-up, owner-credited MagicBullet points, cleanup) and Classic Mode isolation.",
     ),
     StageSpec(
         stage_id="bz-coop",
-        name="Base Zombies Co-op self-test",
+        name="Base Zombies Co-op API selftest",
         category="engine",
         args=(BZ_COOP_VISUALS_SCRIPT, "--skip-build", "--mode", "coop"),
         script_relpath=BZ_COOP_VISUALS_SCRIPT,
-        description="Verify Base Zombies Co-op behavior on Der Riese.",
+        description="API selftest (GSC calls on one client; no second player or UI): Co-op build parity, native Double PaP and Hellhound rules on Der Riese.",
     ),
     StageSpec(
         stage_id="enhanced-gauntlet",
-        name="Enhanced Gauntlet carryover",
+        name="Enhanced Gauntlet carryover (API-seeded)",
         category="engine",
         args=(BZ_COOP_VISUALS_SCRIPT, "--skip-build", "--mode", "enhanced-gauntlet"),
         script_relpath=BZ_COOP_VISUALS_SCRIPT,
-        description="Verify Base Zombies state through four Gauntlet handoffs and Cycle 2 Stage 1 wipe cleanup.",
+        description="API selftest seed (GSC calls, no player input): Base Zombies state through four Gauntlet handoffs and Cycle 2 Stage 1 wipe cleanup.",
     ),
     StageSpec(
         stage_id="bz-visual-tour",
@@ -540,6 +577,35 @@ def run_subprocess_stage(
     return CommandResult(exit_code=returncode, output="".join(captured))
 
 
+def load_scenario_summary(output: str) -> dict | None:
+    """The ``run_scenarios.py`` summary document named on its ``SCENARIOS_SUMMARY`` line."""
+    path = next(
+        (line.removeprefix(SCENARIOS_SUMMARY_PREFIX).strip() for line in output.splitlines()
+         if line.startswith(SCENARIOS_SUMMARY_PREFIX)),
+        None,
+    )
+    if path is None:
+        return None
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def scenario_note(run: dict | None) -> str | None:
+    """Short stage note: what a plain PASSED would otherwise hide."""
+    if not run:
+        return None
+    counts, parts = run.get("counts", {}), []
+    if counts.get("blocked"):
+        ids = ", ".join(b.get("id", "?") for b in run.get("blocked", []))
+        parts.append(f"{counts['blocked']} BLOCKED (no LAN peer): {ids}")
+    if counts.get("flaky"):
+        parts.append(f"{counts['flaky']} FLAKY: {', '.join(run['flake_quarantine']['flaky'])}")
+    return "; ".join(parts) or None
+
+
 def run_gate(
     config: GateConfig,
     repo_root: Path = REPO_ROOT,
@@ -565,6 +631,7 @@ def run_gate(
     gate_started_at = _utc_now_iso()
     gate_t0 = clock()
     results: list[StageResult] = []
+    scenario_run: dict | None = None
     total = len(planned)
     aborted = False
 
@@ -647,7 +714,13 @@ def run_gate(
         stage_finished_at = _utc_now_iso()
 
         skip_reason = None
+        note = None
+        blocked_count = 0
+        stalls = len(STARTUP_STALL_RE.findall(cmd_result.output))
         if stage.stage_id == "scenarios":
+            scenario_run = load_scenario_summary(cmd_result.output)
+            note = scenario_note(scenario_run)
+            blocked_count = (scenario_run or {}).get("counts", {}).get("blocked", 0)
             skip_reason = next(
                 (line.removeprefix("SCENARIOS_BLOCKED ") for line in cmd_result.output.splitlines()
                  if line.startswith("SCENARIOS_BLOCKED ")),
@@ -655,7 +728,7 @@ def run_gate(
             )
         if cmd_result.exit_code == 0:
             status = "SKIPPED" if skip_reason else "PASSED"
-            detail = f" ({skip_reason})" if skip_reason else ""
+            detail = f" ({skip_reason or note})" if skip_reason or note else ""
             out.write(f"    [{status}] {stage.stage_id}{detail} in {stage_duration:.2f}s\n")
             out.flush()
             results.append(
@@ -672,6 +745,9 @@ def run_gate(
                     finished_at=stage_finished_at,
                     script_path=stage.script_relpath,
                     output_tail=_tail_output(cmd_result.output),
+                    blocked_count=blocked_count,
+                    note=note,
+                    startup_stall_retries=stalls,
                 )
             )
         else:
@@ -696,6 +772,9 @@ def run_gate(
                     failure_reason=reason,
                     hints=hints,
                     output_tail=_tail_output(cmd_result.output),
+                    blocked_count=blocked_count,
+                    note=note,
+                    startup_stall_retries=stalls,
                 )
             )
             if not config.continue_on_error:
@@ -714,6 +793,7 @@ def run_gate(
         total_duration_s=total_duration,
         config=config,
         results=results,
+        scenario_run=scenario_run,
     )
 
 
@@ -753,7 +833,7 @@ def format_summary_table(report: GateReport) -> str:
     for res in report.results:
         exit_str = "-" if res.exit_code is None else str(res.exit_code)
         dur_str = f"{res.duration_s:8.2f}s"
-        note = res.failure_reason or res.skip_reason or ""
+        note = "; ".join(n for n in (res.failure_reason or res.skip_reason, res.note) if n)
         lines.append(
             f"  {res.stage_id:<24s} {res.status:<9s} {exit_str:<6s} {dur_str}  {note}".rstrip()
         )
@@ -764,6 +844,7 @@ def format_summary_table(report: GateReport) -> str:
         f"  Overall: [{report.status}] "
         f"passed={counts['passed']}/{counts['total']} "
         f"failed={counts['failed']} skipped={counts['skipped']} not_run={counts['not_run']} "
+        f"blocked_scenarios={report.blocked_count} flaky_scenarios={len(report.flake_quarantine()['flaky'])} "
         f"({report.total_duration_s:.2f}s total)"
     )
 

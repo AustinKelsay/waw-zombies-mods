@@ -17,7 +17,7 @@ import os
 import sys
 import time
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Callable, Sequence
@@ -49,6 +49,9 @@ class Scenario:
     # Issues whose fix the scenario's ctx.known_issue(...) checks are waiting for.
     known_issues: tuple[str, ...] = ()
     requires_peer: bool = False
+    # Override RunnerConfig.render_timeout_s; 0 skips the "client area is not blank" wait (Shi No
+    # Numa's intro fade starts anywhere from 12 s to over 2 min after spawn on the rig).
+    render_timeout_s: float | None = None
 
     @property
     def boot_key(self) -> tuple:
@@ -343,10 +346,20 @@ class ScenarioOutcome:
     bundle_dir: Path
     errors: list[str]
     blocked_reason: str = ""
+    # Earlier failed attempts of the same scenario (flake retries), oldest first.
+    earlier: tuple["ScenarioOutcome", ...] = ()
+
+    @property
+    def flaky(self) -> bool:
+        return self.passed and bool(self.earlier)
 
     @property
     def status(self) -> str:
-        return "BLOCKED" if self.blocked_reason else "PASS" if self.passed else "FAIL"
+        if self.blocked_reason:
+            return "BLOCKED"
+        if not self.passed:
+            return "FAIL"
+        return "FLAKY" if self.flaky else "PASS"
 
 
 @dataclass
@@ -443,6 +456,16 @@ def _attach(session, config: RunnerConfig):
     return xin, window, bridge_mod.Bridge(session.appdata, session.tail, press)
 
 
+def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: Exception, out) -> ScenarioOutcome:
+    from waw_harness import evidence as evidence_mod
+
+    bundle = evidence_mod.EvidenceBundle(loaded.spec.id, config.log_root)
+    bundle.errors.append(f"session could not open: {type(exc).__name__}: {exc}")
+    bundle.finalize()
+    out(f"    [FAIL] {loaded.spec.id}: {bundle.errors[0]}")
+    return ScenarioOutcome(loaded.spec.id, False, 0.0, bundle.dir, list(bundle.errors))
+
+
 def run_selected(
     selected: Sequence[LoadedScenario],
     config: RunnerConfig,
@@ -466,7 +489,11 @@ def run_selected(
         session = make_session()
         attached = None
         try:
-            session.open()
+            try:
+                session.open()
+            except Exception as exc:  # noqa: BLE001 - no display or prefix: this group fails, the rest still runs
+                outcomes.extend(_infrastructure_failure(loaded, config, exc, out) for loaded in group)
+                continue
             for loaded in group:
                 spec = loaded.spec
                 bundle = evidence_mod.EvidenceBundle(spec.id, config.log_root)
@@ -485,10 +512,11 @@ def run_selected(
                         with bundle.step("boot") as boot_step:
                             _boot(session, spec, config)
                             attached = _attach(session, config)
-                            if config.render_timeout_s > 0:
+                            render_timeout_s = config.render_timeout_s if spec.render_timeout_s is None else spec.render_timeout_s
+                            if config.render_timeout_s > 0 and render_timeout_s > 0:
                                 boot_step.data["render_variance"] = round(wait_rendered(
                                     session.display_name, attached[1], bundle.ensure() / ".render_probe.png",
-                                    config.render_timeout_s, config.render_min_variance,
+                                    render_timeout_s, config.render_min_variance,
                                 ), 1)
                         start_cursor = 0  # fresh launch: the whole log belongs to this scenario
                         bundle.meta["launch_count"] = session.launch_count
@@ -547,3 +575,104 @@ def run_selected(
             for detail in outcome.errors or ([outcome.blocked_reason] if outcome.blocked_reason else []):
                 out(f"      {detail}")
     return outcomes
+
+
+# --------------------------------------------------------------------------------------
+# Retries and the run summary (report schema v2 building blocks)
+# --------------------------------------------------------------------------------------
+
+RUN_SUMMARY_SCHEMA = 1
+RETRIES_BY_TIER = {"nightly": 1}  # PR and single-scenario runs never hide a first failure
+
+
+def run_with_retries(
+    selected: Sequence[LoadedScenario], run: Callable[[Sequence[LoadedScenario]], list[ScenarioOutcome]],
+    *, retries: int = 0, out=print,
+) -> list[ScenarioOutcome]:
+    """Run ``selected``, then re-run only the failures up to ``retries`` times on fresh boots.
+
+    A scenario that fails and then passes is ``FLAKY``: it does not fail the run, but every
+    attempt stays in the outcome (``earlier``) and in the report's flake accounting.
+    """
+    by_id = {o.scenario_id: o for o in run(selected)}
+    for attempt in range(1, retries + 1):
+        failed = [s for s in selected if by_id[s.spec.id].status == "FAIL"]
+        if not failed:
+            break
+        out(f"--> Flake retry {attempt}/{retries}: {', '.join(s.spec.id for s in failed)}")
+        for outcome in run(failed):
+            previous = by_id[outcome.scenario_id]
+            by_id[outcome.scenario_id] = replace(outcome, earlier=(*previous.earlier, replace(previous, earlier=())))
+    return [by_id[s.spec.id] for s in selected]
+
+
+def _bundle_report(bundle_dir: Path) -> dict:
+    import json
+
+    try:
+        return json.loads((Path(bundle_dir) / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def outcome_summary(outcome: ScenarioOutcome, spec: Scenario) -> dict:
+    """One scenario's steps, checks, and artifact paths for the gate's JSON report."""
+    report = _bundle_report(outcome.bundle_dir)
+    bundle = Path(outcome.bundle_dir)
+    artifacts = {
+        name: str(bundle / filename)
+        for name, filename in (("report", "report.json"), ("console_log", "console.log"),
+                               ("dvars", "dvars.json"), ("contact_sheet", "contact_sheet.html"))
+        if (bundle / filename).is_file()
+    }
+    for role, rel in report.get("meta", {}).get("roles", {}).items():
+        artifacts[f"{role}_bundle"] = str(bundle / rel)
+    checks = report.get("checks", [])
+    return {
+        "id": outcome.scenario_id,
+        "title": spec.title,
+        "map": spec.map_name,
+        "tiers": list(spec.tiers),
+        "requires_peer": spec.requires_peer,
+        "status": outcome.status,
+        "attempts": len(outcome.earlier) + 1,
+        "duration_s": round(outcome.duration_s, 3),
+        "blocked_reason": outcome.blocked_reason or None,
+        "errors": list(outcome.errors),
+        "steps": [{k: step.get(k) for k in ("index", "name", "status", "duration_s")} for step in report.get("steps", [])],
+        "checks": {"total": len(checks), "failed": sum(1 for c in checks if not c.get("ok"))},
+        "known_issues": [
+            {k: c.get(k) for k in ("label", "known_issue", "state")} for c in report.get("known_issues", [])
+        ],
+        "frames": len(report.get("frames", [])),
+        "artifacts": artifacts,
+        "bundle_dir": str(bundle),
+        "earlier_attempts": [
+            {"errors": list(o.errors), "duration_s": round(o.duration_s, 3), "bundle_dir": str(o.bundle_dir)}
+            for o in outcome.earlier
+        ],
+    }
+
+
+def run_summary(
+    outcomes: Sequence[ScenarioOutcome], registry: dict[str, LoadedScenario], *, tier: str | None, retries: int,
+) -> dict:
+    """The document ``run_scenarios.py`` writes and ``verify_e2e.py`` folds into report schema v2."""
+    by_status = lambda status: [o.scenario_id for o in outcomes if o.status == status]  # noqa: E731
+    return {
+        "schema_version": RUN_SUMMARY_SCHEMA,
+        "tier": tier,
+        "counts": {
+            "total": len(outcomes), "passed": len(by_status("PASS")), "flaky": len(by_status("FLAKY")),
+            "failed": len(by_status("FAIL")), "blocked": len(by_status("BLOCKED")),
+        },
+        "blocked": [{"id": o.scenario_id, "reason": o.blocked_reason} for o in outcomes if o.blocked_reason],
+        "flake_quarantine": {
+            "max_retries": retries,
+            "retried": [o.scenario_id for o in outcomes if o.earlier],
+            "flaky": by_status("FLAKY"),
+            "hard_failed": by_status("FAIL"),
+            "extra_attempts": sum(len(o.earlier) for o in outcomes),
+        },
+        "scenarios": [outcome_summary(o, registry[o.scenario_id].spec) for o in outcomes],
+    }
