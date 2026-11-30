@@ -210,6 +210,54 @@ class TestMergedDaredevil(unittest.TestCase):
         self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
         self._assert_clean()
 
+    def _origin(self) -> tuple[float, ...]:
+        return tuple(float(v) for v in self.p1.get_field("origin").to_list())
+
+    def _airborne_over_zombie(self) -> None:
+        self._buy("daredevil")
+        self._ghost()
+        self.p1.on_ground = False
+        self.p1.set_origin(19, 0, 103)
+        self.p1.set_velocity(200, 0, 100)
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+
+    def test_jumping_over_a_zombie_never_moves_the_player_and_lands_cleanly(self) -> None:
+        self._airborne_over_zombie()
+        self.assertEqual(self._origin(), (19, 0, 103))
+        self.assertEqual(self.p1.contents, 0, "still inside the zombie's body: stay slip-through")
+        # Landed while still overlapping: the ground tick nudges once (36u clear) and restores.
+        self.p1.on_ground = True
+        self.p1.set_origin(19, 0, 64)
+        self.p1.set_velocity(0, 0, 0)
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.assertEqual(self._origin(), (0, 0, 64))
+        self._assert_clean()
+
+    def test_leaving_a_zombie_behind_in_mid_air_restores_without_a_nudge(self) -> None:
+        self._airborne_over_zombie()
+        self.p1.set_origin(80, 0, 103)
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.assertEqual(self._origin(), (80, 0, 103))
+        self._assert_clean()
+
+    def test_teardown_in_mid_air_restores_contents_without_moving_the_player(self) -> None:
+        self._airborne_over_zombie()
+        self._buy("medic")
+        self.assertEqual(self._origin(), (19, 0, 103))
+        self._assert_clean()
+
+    def test_zombie_on_another_floor_never_nudges_the_player(self) -> None:
+        self._buy("daredevil")
+        self._ghost()
+        below = ClassFakeEntity("ZBelow", ent_num=51, is_player=False, origin=(5, 0, -136))
+        below.set_field("health", 1000)
+        self.gsc.zombies.append(below)
+        self.p1.set_velocity(0, 0, 0)
+        start = self._origin()
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.assertEqual(self._origin(), start)
+        self._assert_clean()
+
     def test_class_swap_clears_movement_and_ghost_state_for_every_target(self) -> None:
         for target in ("medic", "titan", "broker"):
             with self.subTest(target=target):

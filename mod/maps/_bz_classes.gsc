@@ -1647,12 +1647,9 @@ bz_daredevil_acquire_ghost_on_zombie( player, zombie )
 	player.bz_ghost_zombies[idx] = zombie;
 }
 
-bz_daredevil_unwedge_player_if_overlapping( player )
+// The alive non-dog zombie whose standing body (30u around, 72u tall) the player is inside, if any.
+bz_daredevil_get_overlapping_zombie( player )
 {
-	if ( !IsDefined( player ) || !IsAlive( player ) || !IsDefined( player.origin ) )
-	{
-		return;
-	}
 	zombies = bz_class_get_zombies_safe();
 	for ( i = 0; i < zombies.size; i++ )
 	{
@@ -1661,26 +1658,61 @@ bz_daredevil_unwedge_player_if_overlapping( player )
 		{
 			continue;
 		}
-		hdist = Distance( ( player.origin[0], player.origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) );
-		if ( hdist < 30.0 )
+		dz = player.origin[2] - z.origin[2];
+		if ( dz > 72.0 || dz < -72.0 )
 		{
-			nx = 1.0;
-			ny = 0.0;
-			if ( hdist > 0.5 )
-			{
-				nx = ( player.origin[0] - z.origin[0] ) / hdist;
-				ny = ( player.origin[1] - z.origin[1] ) / hdist;
-			}
-			push = 36.0 - hdist;
-			target = ( player.origin[0] + ( nx * push ), player.origin[1] + ( ny * push ), player.origin[2] );
-			tr = BulletTrace( ( player.origin[0], player.origin[1], player.origin[2] + 24 ), ( target[0], target[1], target[2] + 24 ), false, player );
-			if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 0.95 )
-			{
-				player SetOrigin( target );
-			}
+			continue;
+		}
+		if ( Distance( ( player.origin[0], player.origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) ) < 30.0 )
+		{
+			return z;
+		}
+	}
+	return undefined;
+}
+
+bz_daredevil_unwedge_player_if_overlapping( player )
+{
+	// Never move an airborne player: a nudge would cut a boosted jump short.
+	if ( !IsDefined( player ) || !IsAlive( player ) || !IsDefined( player.origin ) || !( player IsOnGround() ) )
+	{
+		return;
+	}
+	z = bz_daredevil_get_overlapping_zombie( player );
+	if ( !IsDefined( z ) )
+	{
+		return;
+	}
+	hdist = Distance( ( player.origin[0], player.origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) );
+	nx = 1.0;
+	ny = 0.0;
+	if ( hdist > 0.5 )
+	{
+		nx = ( player.origin[0] - z.origin[0] ) / hdist;
+		ny = ( player.origin[1] - z.origin[1] ) / hdist;
+	}
+	push = 36.0 - hdist;
+	target = ( player.origin[0] + ( nx * push ), player.origin[1] + ( ny * push ), player.origin[2] );
+	tr = BulletTrace( ( player.origin[0], player.origin[1], player.origin[2] + 24 ), ( target[0], target[1], target[2] + 24 ), false, player );
+	if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 0.95 )
+	{
+		player SetOrigin( target );
+	}
+}
+
+// Ends slip-through, except in mid-air inside a zombie's body: contents stay off until the
+// player clears the zombie or lands, so restoring them cannot wedge the player in mid-jump.
+bz_daredevil_release_ghost( player )
+{
+	if ( IsDefined( player.bz_daredevil_ghosting ) && player.bz_daredevil_ghosting && IsDefined( player.origin ) && !( player IsOnGround() ) )
+	{
+		z = bz_daredevil_get_overlapping_zombie( player );
+		if ( IsDefined( z ) )
+		{
 			return;
 		}
 	}
+	bz_daredevil_restore_contents( player );
 }
 
 bz_daredevil_restore_contents( player )
@@ -1729,7 +1761,7 @@ bz_daredevil_ghost_tick( player )
 	// Active only while moving purposefully into contact (horizontal speed >= 40 u/s)
 	if ( hspeed_sq < 1600.0 || !IsDefined( player.origin ) )
 	{
-		bz_daredevil_restore_contents( player );
+		bz_daredevil_release_ghost( player );
 		return 0;
 	}
 
@@ -1791,7 +1823,7 @@ bz_daredevil_ghost_tick( player )
 
 	if ( player.bz_ghost_zombies.size == 0 )
 	{
-		bz_daredevil_restore_contents( player );
+		bz_daredevil_release_ghost( player );
 	}
 	return player.bz_ghost_zombies.size;
 }
