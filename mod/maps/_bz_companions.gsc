@@ -1197,22 +1197,20 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
-// The aim point to shoot at with a clear line from `from`, or undefined. A power-up lying where a
-// zombie stands (about 41u up) blocks the trace to the chest but not bullets, so for a standing target
-// a clear line to 60u counts as sight of it. The shot stays at the chest: 60u passes over the zombie.
-bz_companions_get_clear_aim( from, target, ignore )
+// How well `from` sees target: 2 its aim point, 1 only the 60u line over it, 0 not at all. A power-up
+// lying where a standing zombie is (about 41u up) blocks the trace to the aim point but not bullets.
+bz_companions_get_sight( from, target, ignore )
 {
 	aim = bz_companions_get_aim_point( target );
 	if ( BulletTracePassed( from, aim, false, ignore ) )
 	{
-		return aim;
+		return 2;
 	}
-	high = target.origin + ( 0, 0, 60 );
-	if ( aim[2] > target.origin[2] + 40 && BulletTracePassed( from, high, false, ignore ) )
+	if ( aim[2] > target.origin[2] + 40 && BulletTracePassed( from, target.origin + ( 0, 0, 60 ), false, ignore ) )
 	{
-		return aim;
+		return 1;
 	}
-	return undefined;
+	return 0;
 }
 
 // Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
@@ -1257,7 +1255,7 @@ bz_companions_selftest_combat_diag( p, waited )
 			{
 				nearest = d;
 			}
-			if ( d <= bz_companions_get_engage_range() && IsDefined( bz_companions_get_clear_aim( bz_companions_get_muzzle( c ), z, c ) ) )
+			if ( d <= bz_companions_get_engage_range() && bz_companions_get_sight( bz_companions_get_muzzle( c ), z, c ) > 0 )
 			{
 				clear++;
 			}
@@ -1280,6 +1278,9 @@ bz_companions_find_target( comp )
 		return undefined;
 	}
 	best = undefined;
+	// Nearest zombie seen only over something at its chest: shot at when nothing better is in range.
+	over = undefined;
+	over_dist = bz_companions_get_engage_range();
 	best_dist = bz_companions_get_engage_range();
 	muzzle = bz_companions_get_muzzle( comp );
 	for ( i = 0; i < zombies.size; i++ )
@@ -1295,12 +1296,22 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		if ( !IsDefined( bz_companions_get_clear_aim( muzzle, z, comp ) ) )
+		sight = bz_companions_get_sight( muzzle, z, comp );
+		if ( sight == 2 )
 		{
-			continue;
+			best = z;
+			best_dist = d;
 		}
-		best = z;
-		best_dist = d;
+		else if ( sight == 1 && d <= over_dist )
+		{
+			over = z;
+			over_dist = d;
+		}
+	}
+	comp.bz_target_over = !IsDefined( best ) && IsDefined( over );
+	if ( comp.bz_target_over )
+	{
+		return over;
 	}
 	return best;
 }
@@ -1425,7 +1436,7 @@ bz_companions_tick_impact( comp, now_ms )
 			{
 				continue;
 			}
-			if ( !IsDefined( bz_companions_get_clear_aim( point, z, comp ) ) )
+			if ( bz_companions_get_sight( point, z, comp ) == 0 )
 			{
 				continue;
 			}
@@ -1464,7 +1475,7 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 
 	muzzle = bz_companions_get_muzzle( comp );
-	aim = bz_companions_get_clear_aim( muzzle, target, comp );
+	aim = bz_companions_get_aim_point( target );
 	bz_companions_face( comp, target.origin );
 	dist = Int( Distance( comp.origin, target.origin ) );
 	if ( comp.bz_impact_damage > 0 )
@@ -1476,6 +1487,12 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 	health_before = bz_companions_get_health( target );
 	MagicBullet( comp.bz_fire_weapon, muzzle, aim, comp.bz_owner );
+	// Seen only over something at its chest, which may be cover: no scripted impact unless the bullet got through.
+	if ( comp.bz_target_over && bz_companions_get_health( target ) >= health_before )
+	{
+		comp.bz_impact_ms = undefined;
+		comp.bz_impact_target = undefined;
+	}
 	comp.bz_next_fire_ms = now_ms + comp.bz_fire_interval_ms;
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;

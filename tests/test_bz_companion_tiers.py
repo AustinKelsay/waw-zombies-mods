@@ -303,10 +303,27 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc.ai_enemies.append(z)
         gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
         self._fire(gsc, comp, 1000, 1100)
-        self.assertTrue(gsc.magic_bullets)
+        self.assertTrue(getattr(gsc, "magic_bullets", []))
         # The shot stays at the chest: live, a bullet passes the Nuke, and one at 60u flies over the zombie.
         self.assertTrue(all(float(b["end"][2]) == 44.0 for b in gsc.magic_bullets))
         self.assertIn("impact", [h["src"] for h in self._events(gsc, "COMPANION_HIT")])
+
+    def test_wonder_does_not_hurt_a_zombie_through_cover_it_only_sees_over(self) -> None:
+        # Bullets stop in the cover, so nothing may come from the scripted impact either.
+        gsc, _, comp = self._armed(3)
+        z = _zombie("Z", 600.0, 0.0, health=100000)
+        gsc.ai_enemies.append(z)
+        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
+        self._fire(gsc, comp, *range(1000, 12000, 100))
+        self.assertTrue(gsc.magic_bullets)
+        self.assertEqual(z.get_field("health"), 100000)
+
+    def test_a_chest_clear_zombie_beats_a_nearer_one_seen_only_over_cover(self) -> None:
+        gsc, _, comp = self._armed(0)
+        gsc.ai_enemies.extend([_zombie("Near", 300.0, 0.0), _zombie("Far", 600.0, 0.0)])
+        gsc.trace_passed_fn = lambda start, end: float(end[0]) != 300.0 or float(end[2]) != 44.0
+        self._fire(gsc, comp, 1000)
+        self.assertEqual([round(float(b["end"][0])) for b in gsc.magic_bullets], [600])
 
     def test_splash_starts_at_the_chest_and_also_tries_higher(self) -> None:
         gsc, _, comp = self._armed(3)
