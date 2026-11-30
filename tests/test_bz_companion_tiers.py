@@ -307,6 +307,22 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertTrue(all(float(b["end"][2]) == 60.0 for b in gsc.magic_bullets))
         self.assertIn("impact", [h["src"] for h in self._events(gsc, "COMPANION_HIT")])
 
+    def test_splash_starts_at_the_point_fired_at_and_also_tries_higher(self) -> None:
+        gsc, _, comp = self._armed(3)
+        self._bullets_hit(gsc, 130)
+        near = _zombie("Near", 600.0, 100.0, health=100000)
+        gsc.ai_enemies.extend([_zombie("Z", 600.0, 0.0, health=100000), near])
+        traces = []
+
+        def passed(start, end):
+            traces.append((float(start[2]), [float(end[i]) for i in range(3)]))
+            return float(end[2]) != 44.0
+
+        gsc.trace_passed_fn = passed
+        self._fire(gsc, comp, 1000, 1100)
+        self.assertEqual(near.get_field("health"), 100000 - 500)
+        self.assertIn((60.0, [600.0, 100.0, 60.0]), traces)
+
     def test_a_low_target_gets_no_higher_second_try(self) -> None:
         gsc, _, comp = self._armed(0)
         z = _zombie("Z", 600.0, 0.0, health=100000)
