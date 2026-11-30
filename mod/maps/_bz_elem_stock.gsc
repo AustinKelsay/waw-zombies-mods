@@ -209,9 +209,9 @@ bz_tesla_on_self_shock( player, damage, blocked_by_immunity )
 	}
 
 	fields = [];
-	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 	fields[1] = bz_log_kv( "damage", dmg_val );
-	fields[2] = bz_log_kv( "blocked", maps\_bz_hooks::bz_bool_int( blocked_by_immunity ) );
+	fields[2] = bz_log_kv( "blocked", bz_bool_int( blocked_by_immunity ) );
 	fields[3] = bz_log_kv( "maxhealth", max_hp );
 	fields[4] = bz_log_kv( "health", cur_hp );
 	fields[5] = bz_log_kv( "source", "pvp_thread" );
@@ -246,7 +246,7 @@ bz_elem_stock_on_player_damage( player, ctx )
 			max_hp = Int( player.maxhealth );
 		}
 		fields = [];
-		fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 		fields[1] = bz_log_kv( "weapon", bz_normalize_id( ctx.weapon ) );
 		fields[2] = bz_log_kv( "damage", Int( ctx.damage ) );
 		fields[3] = bz_log_kv( "blocked", 1 );
@@ -263,7 +263,7 @@ bz_elem_stock_apply_tesla_stun_to_zombie( zombie, stun_sec, stun_until )
 	{
 		return false;
 	}
-	if ( maps\_bz_hooks::bz_is_spawning_dog( zombie ) )
+	if ( bz_is_spawning_dog( zombie ) )
 	{
 		return false;
 	}
@@ -274,7 +274,7 @@ bz_elem_stock_apply_tesla_stun_to_zombie( zombie, stun_sec, stun_until )
 
 	zombie.bz_tesla_stun_until = stun_until;
 	zombie.bz_tesla_stunned = true;
-	maps\_bz_hooks::bz_recompute_zombie_move_rate( zombie );
+	bz_recompute_zombie_move_rate( zombie );
 	zombie thread bz_elem_stock_tesla_stun_timer( stun_sec, stun_until );
 	return true;
 }
@@ -291,7 +291,7 @@ bz_tesla_on_chain_hit( zombie, player )
 	{
 		return 0;
 	}
-	if ( maps\_bz_hooks::bz_is_spawning_dog( zombie ) )
+	if ( bz_is_spawning_dog( zombie ) )
 	{
 		return 0;
 	}
@@ -326,7 +326,7 @@ bz_tesla_on_chain_hit( zombie, player )
 				{
 					continue;
 				}
-				if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
+				if ( bz_is_spawning_dog( z ) )
 				{
 					continue;
 				}
@@ -344,11 +344,11 @@ bz_tesla_on_chain_hit( zombie, player )
 	if ( stunned_count > 0 )
 	{
 		fields = [];
-		fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 		fields[1] = bz_log_kv( "stunned", stunned_count );
 		fields[2] = bz_log_kv( "duration", stun_sec );
 		fields[3] = bz_log_kv( "radius", radius );
-		fields[4] = bz_log_kv( "map", maps\_bz_hooks::bz_get_map_name() );
+		fields[4] = bz_log_kv( "map", bz_get_map_name() );
 		bz_log_emit( "ELEM_TESLA_STUN", bz_log_join( fields ) );
 	}
 
@@ -374,7 +374,7 @@ bz_elem_stock_tesla_stun_timer( stun_sec, expected_until )
 
 	self.bz_tesla_stun_until = 0;
 	self.bz_tesla_stunned = false;
-	maps\_bz_hooks::bz_recompute_zombie_move_rate( self );
+	bz_recompute_zombie_move_rate( self );
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +394,7 @@ bz_elem_stock_is_flamethrower_hit( ctx )
 		return false;
 	}
 
-	norm_weap = maps\_bz_rules::bz_strip_pap_suffix( ctx.weapon );
+	norm_weap = bz_strip_pap_suffix( ctx.weapon );
 	if ( norm_weap == "bz_acid_sprayer" )
 	{
 		return false;
@@ -412,7 +412,7 @@ bz_elem_stock_is_flamethrower_hit( ctx )
 	{
 		if ( IsDefined( ctx.attacker ) && IsPlayer( ctx.attacker ) )
 		{
-			cur_w = maps\_bz_rules::bz_strip_pap_suffix( ctx.attacker GetCurrentWeapon() );
+			cur_w = bz_strip_pap_suffix( ctx.attacker GetCurrentWeapon() );
 			if ( cur_w == "bz_acid_sprayer" )
 			{
 				return false;
@@ -474,7 +474,7 @@ bz_elem_stock_on_actor_damage( zombie, ctx )
 
 	if ( is_close )
 	{
-		melt_dmg = maps\_bz_rules::bz_calc_flame_dot_damage( round_num, zombie_hp, true, is_upgraded );
+		melt_dmg = bz_calc_flame_dot_damage( round_num, zombie_hp, true, is_upgraded );
 		ctx.bonus_damage = ctx.bonus_damage + melt_dmg;
 	}
 
@@ -497,7 +497,7 @@ bz_flame_apply_dot_tick( zombie, player, tick_dmg, is_close_range, is_upgraded, 
 		return false;
 	}
 
-	maps\_bz_hooks::bz_recompute_zombie_move_rate( zombie );
+	bz_recompute_zombie_move_rate( zombie );
 
 	origin = zombie.origin;
 	if ( !IsDefined( origin ) )
@@ -513,12 +513,12 @@ bz_flame_apply_dot_tick( zombie, player, tick_dmg, is_close_range, is_upgraded, 
 	zombie DoDamage( final_tick_dmg, origin, player );
 
 	fields = [];
-	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 	fields[1] = bz_log_kv( "damage", final_tick_dmg );
-	fields[2] = bz_log_kv( "close", maps\_bz_hooks::bz_bool_int( is_close_range ) );
-	fields[3] = bz_log_kv( "upgraded", maps\_bz_hooks::bz_bool_int( is_upgraded ) );
+	fields[2] = bz_log_kv( "close", bz_bool_int( is_close_range ) );
+	fields[3] = bz_log_kv( "upgraded", bz_bool_int( is_upgraded ) );
 	fields[4] = bz_log_kv( "tick", tick_index );
-	fields[5] = bz_log_kv( "map", maps\_bz_hooks::bz_get_map_name() );
+	fields[5] = bz_log_kv( "map", bz_get_map_name() );
 	bz_log_emit( "ELEM_FLAME_DOT", bz_log_join( fields ) );
 	return true;
 }
@@ -534,7 +534,7 @@ bz_flame_start_burn_dot( zombie, player, round_num, zombie_hp, is_close_range, i
 	{
 		return false;
 	}
-	if ( maps\_bz_hooks::bz_is_spawning_dog( zombie ) )
+	if ( bz_is_spawning_dog( zombie ) )
 	{
 		return false;
 	}
@@ -545,7 +545,7 @@ bz_flame_start_burn_dot( zombie, player, round_num, zombie_hp, is_close_range, i
 		return false;
 	}
 
-	tick_dmg = maps\_bz_rules::bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded );
+	tick_dmg = bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded );
 	was_active = ( IsDefined( zombie.bz_flame_dot_active ) && zombie.bz_flame_dot_active );
 	zombie.bz_flame_dot_active = true;
 	zombie.bz_flame_dot_damage = tick_dmg;
@@ -554,7 +554,7 @@ bz_flame_start_burn_dot( zombie, player, round_num, zombie_hp, is_close_range, i
 	zombie.bz_flame_dot_player = player;
 	zombie.bz_flame_dot_ticks_left = bz_get_flame_dot_ticks();
 	zombie.bz_flame_last_ignite_ms = now;
-	maps\_bz_hooks::bz_recompute_zombie_move_rate( zombie );
+	bz_recompute_zombie_move_rate( zombie );
 
 	if ( !was_active )
 	{
@@ -599,7 +599,7 @@ bz_flame_spread_nearby( source_zombie, player, round_num, zombie_hp, is_upgraded
 		{
 			continue;
 		}
-		if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
+		if ( bz_is_spawning_dog( z ) )
 		{
 			continue;
 		}
@@ -626,7 +626,7 @@ bz_flame_burn_dot_thread( player, round_num, zombie_hp, is_close_range, is_upgra
 	self endon( "bz_flame_dot_restart" );
 	level endon( "end_game" );
 
-	default_dmg = maps\_bz_rules::bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded );
+	default_dmg = bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded );
 	if ( !IsDefined( self.bz_flame_dot_ticks_left ) || Int( self.bz_flame_dot_ticks_left ) <= 0 )
 	{
 		self.bz_flame_dot_ticks_left = bz_get_flame_dot_ticks();
@@ -677,7 +677,7 @@ bz_flame_burn_dot_thread( player, round_num, zombie_hp, is_close_range, is_upgra
 		self.bz_flame_dot_ticks_left = 0;
 		if ( IsAlive( self ) )
 		{
-			maps\_bz_hooks::bz_recompute_zombie_move_rate( self );
+			bz_recompute_zombie_move_rate( self );
 		}
 	}
 }
@@ -714,4 +714,39 @@ bz_log_kv( key, value )
 bz_normalize_id( raw_id )
 {
 	return maps\_bz_rules::bz_normalize_id( raw_id );
+}
+
+bz_get_player_label( player )
+{
+	return maps\_bz_hooks::bz_get_player_label( player );
+}
+
+bz_bool_int( flag )
+{
+	return maps\_bz_hooks::bz_bool_int( flag );
+}
+
+bz_is_spawning_dog( ent )
+{
+	return maps\_bz_hooks::bz_is_spawning_dog( ent );
+}
+
+bz_recompute_zombie_move_rate( zombie )
+{
+	maps\_bz_hooks::bz_recompute_zombie_move_rate( zombie );
+}
+
+bz_get_map_name()
+{
+	return maps\_bz_hooks::bz_get_map_name();
+}
+
+bz_strip_pap_suffix( weapon_name )
+{
+	return maps\_bz_rules::bz_strip_pap_suffix( weapon_name );
+}
+
+bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded )
+{
+	return maps\_bz_rules::bz_calc_flame_dot_damage( round_num, zombie_hp, is_close_range, is_upgraded );
 }

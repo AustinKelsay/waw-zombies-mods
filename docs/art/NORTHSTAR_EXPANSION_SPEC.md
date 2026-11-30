@@ -31,7 +31,7 @@ This companion spec extends [NORTHSTAR_SPEC.md](NORTHSTAR_SPEC.md) (19 core Weap
   - `6` Class Shields: `bz_icon_class_{medic,titan,sapper,daredevil,assassin,broker}` (**Pointed Dark-Steel Heraldic Shield**)
   - `3` New Standard Perks: `bz_icon_perk_{staminup,mulekick,armorpiercing}` (**Beveled Steel Square**)
   - `7` Baked Tier-2 (`II`) Gold-Bezel Perks: `bz_icon_perk_{jugg,speed,dtap,revive,staminup,mulekick,armorpiercing}_t2` (bright-gold outer bezel + dark inner separator ring + crisp high-gap bottom-right `"II"` pip — swapped in-place via `SetShader()` on existing `player.perk_hud` slot = **0 extra HUD elements!**)
-  - `4` Apex Perks: `bz_icon_apex_{dblammo,lightheavy,secondchance,blastshield}` (**Stamped Circular Antique-Bronze Medallion**)
+  - `5` Apex Perks: `bz_icon_apex_{dblammo,lightheavy,secondchance,blastshield,grenadier}` (**Stamped Circular Antique-Bronze Medallion**)
   - `1` Double-PaP `II` Badge: `bz_icon_pap2_badge` (**Obsidian/Brushed-Steel Diamond w/ `#ffdc82` Pale-Gold `"II"`** — synced to Sheet 10 Stage 2, eliminating Assassin/Portal violet overlap!)
 
 ## 2. Asset-by-Asset V3.1 Engineering & Visual Contracts

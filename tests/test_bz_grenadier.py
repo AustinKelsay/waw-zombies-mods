@@ -132,7 +132,7 @@ class TestGrenadierRules(GrenadierCase):
         self.boot()
         expected = {
             "stielhandgranate": ("frag", 4, 8, 256, 512, 50),
-            "bz_pap_cluster_grenade": ("frag", 4, 8, 256, 512, 50),
+            "bz_pap_cluster_grenade": ("cluster", 4, 8, 256, 512, 50),
             "zombie_cymbal_monkey": ("monkey", 3, 6, 100, 200, 450),
             "molotov": ("molotov", 4, 8, 200, 400, 40),
         }
@@ -149,8 +149,8 @@ class TestGrenadierRules(GrenadierCase):
 
     def test_ring_damage_is_double_the_stock_edge_hit(self) -> None:
         self.boot()
-        # 2 x (50 edge + round 5 + a stock bonus roll of 250)
-        self.assertEqual(self.rt.call(RULES, "bz_calc_grenadier_ring_damage", 50, 5, 250), 610)
+        # 2 x (50 edge + a stock bonus of round 5 + roll 250)
+        self.assertEqual(self.rt.call(RULES, "bz_calc_grenadier_ring_damage", 50, 255), 610)
 
     def test_cluster_doubles_damage_and_enemy_radius_but_not_the_self_radius(self) -> None:
         self.boot()
@@ -193,18 +193,102 @@ class TestGrenadierCapacity(GrenadierCase):
         self.assertEqual(self.total(weapon="molotov", pool="molotov"), 8)
         self.assertEqual(self.total(), 8)
 
-    def test_cluster_owner_gets_eight_frags_total_even_with_the_stock_award_frag(self) -> None:
+    def test_cluster_owner_with_four_and_four_doubles_both_pools(self) -> None:
+        self.boot()
+        self.give_grenades(self.owner, "stielhandgranate", 4)
+        self.give_grenades(self.owner, "bz_pap_cluster_grenade", 4)
+        self.buy("buy_apex:grenadier")
+        cluster = lambda: self.total(weapon="bz_pap_cluster_grenade", pool="cluster")  # noqa: E731
+        self.assertEqual((cluster(), self.total()), (8, 8))
+        self.throw(6, "bz_pap_cluster_grenade")
+        self.throw(8)
+        self.assertEqual((cluster(), self.total()), (2, 0))
+        self.round_start()
+        self.assertEqual((cluster(), self.total()), (6, 4))
+
+    def test_plain_frags_stock_hands_a_cluster_owner_count_as_a_refill_from_zero(self) -> None:
         self.boot()
         self.owner.weapons.discard("stielhandgranate")
         self.owner.weapon_clips.pop("stielhandgranate")
         self.give_grenades(self.owner, "bz_pap_cluster_grenade", 1)
         self.buy("buy_apex:grenadier")
-        self.assertEqual(self.total(weapon="bz_pap_cluster_grenade"), 8)
-        # Stock re-gives a stielhandgranate each round to a player without one.
+        self.assertEqual(self.total(weapon="bz_pap_cluster_grenade", pool="cluster"), 8)
+        # Stock re-gives a stielhandgranate (2) each round to a player without one: doubled to 4.
         self.give_grenades(self.owner, "stielhandgranate", 2)
         self.round_start()
-        clips = self.owner.weapon_clips
-        self.assertEqual(clips["bz_pap_cluster_grenade"] + self.total(), 8)
+        self.tick()
+        self.assertEqual(self.total(weapon="bz_pap_cluster_grenade", pool="cluster"), 8)
+        self.assertEqual(self.total(), 4)
+
+    def test_cluster_upgrade_converts_the_frag_pool(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.buy("buy_pap:pap_cluster", menu="bz_station_arsenal")
+        self.owner.weapon_clips.pop("stielhandgranate")
+        self.tick()
+        self.assertEqual(self.total(weapon="bz_pap_cluster_grenade", pool="cluster"), 8)
+        self.give_grenades(self.owner, "stielhandgranate", 2)
+        self.round_start()
+        self.assertEqual(self.total(), 4, "the frags that became cluster grenades must not come back")
+
+    def test_an_emptied_grenade_missing_for_a_tick_is_not_a_new_pool(self) -> None:
+        for thrown, left in ((8, 0), (5, 3), (2, 6)):
+            with self.subTest(left=left):
+                self.boot()
+                self.buy("buy_apex:grenadier")
+                self.throw(thrown)
+                for ticks in (1, 3):
+                    self.owner.weapons.discard("stielhandgranate")
+                    for _ in range(ticks):
+                        self.tick()
+                    self.owner.weapons.add("stielhandgranate")
+                    self.tick()
+                    self.assertEqual(self.total(), left)
+
+    def test_an_emptied_grenade_missing_at_round_start_gets_the_normal_refill(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.throw(8)
+        self.owner.weapons.discard("stielhandgranate")
+        self.tick()
+        self.give_grenades(self.owner, "stielhandgranate", 2)  # stock award re-gives it
+        self.round_start()
+        self.tick()
+        self.assertEqual(self.total(), 4)
+
+    def test_a_clip_that_grows_while_held_is_not_a_refill(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.throw(8)
+        self.owner.weapon_clips["stielhandgranate"] = 2
+        self.tick()
+        self.assertEqual(self.total(), 2)
+
+    def test_a_special_picked_up_again_after_running_out_is_full(self) -> None:
+        self.boot()
+        self.give_grenades(self.owner, "zombie_cymbal_monkey", 3)
+        self.buy("buy_apex:grenadier")
+        self.throw(6, "zombie_cymbal_monkey")
+        self.owner.weapons.discard("zombie_cymbal_monkey")
+        self.tick()
+        self.give_grenades(self.owner, "zombie_cymbal_monkey", 3)  # Mystery Box
+        self.tick()
+        self.assertEqual(self.total(weapon="zombie_cymbal_monkey", pool="monkey"), 6)
+
+    def test_tick_clamps_to_the_cap_and_ignores_a_downed_or_dead_owner(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.owner.get_field("bz_grenade_reserve").set_item("frag", 9)
+        self.tick()
+        self.assertEqual(self.total(), 8)
+        self.throw(5)
+        self.owner.weapon_clips["stielhandgranate"] = 1
+        for field, value, restore in (("health", 0, 100), ("revivetrigger", self.zombie(0), UNDEFINED)):
+            self.owner.set_field(field, value)
+            self.round_start()
+            self.rt.call(HOOKS, "bz_on_wall_buy", self.owner, "stielhandgranate", GscArray([0, 0, 0]), True)
+            self.assertEqual(self.owner.weapon_clips["stielhandgranate"], 1, field)
+            self.owner.set_field(field, restore)
 
     def test_round_refill_is_four_frags_and_ignores_the_stock_award(self) -> None:
         for before, after in ((0, 4), (1, 5), (3, 7), (5, 8), (8, 8)):
@@ -247,16 +331,6 @@ class TestGrenadierCapacity(GrenadierCase):
         self.rt.call(HOOKS, "bz_on_wall_buy", mate, "stielhandgranate", GscArray([0, 0, 0]), True)
         self.assertEqual(self.total(mate), 2)
 
-    def test_watchers_are_threaded_once_and_listen_for_throws_and_max_ammo(self) -> None:
-        src = (MOD_ROOT / "maps" / "_bz_pap.gsc").read_text(encoding="latin1")
-        for fn, wait in (("bz_grenadier_watch_throws", '"grenade_fire", grenade, weapon_name'),
-                         ("bz_grenadier_watch_max_ammo", '"zmb_max_ammo"'), ("bz_grenadier_monitor", None)):
-            body = re.search(rf"^{fn}\(.*?^\}}", src, re.M | re.S).group(0)
-            self.assertIn('self endon( "disconnect" );', body)
-            self.assertEqual(src.count(f"player thread {fn}();"), 1)
-            if wait:
-                self.assertIn(f"self waittill( {wait} );", body)
-
     def test_down_drops_the_reserve_and_rebuy_restores_it(self) -> None:
         self.boot()
         self.buy("buy_apex:grenadier")
@@ -286,9 +360,12 @@ class TestGrenadierCapacity(GrenadierCase):
         o.set_field("bz_portal_charges", 1)
         self.rt.call(SPECIAL, "bz_special_on_max_ammo", o)
         self.assertEqual(charges(), 4)
-        # Losing Grenadier drops the extra charges; everyone else keeps 2 and the full round refill.
+        # Losing Grenadier drops the extra charges, on the HUD too; everyone else keeps 2 and the
+        # full round refill.
+        self.assertEqual(o.get_field("bz_special_hud_text"), "PORTAL: 4")
         self.rt.call(HOOKS, "bz_on_player_downed", o)
         self.assertEqual(charges(), 2)
+        self.assertEqual(o.get_field("bz_special_hud_text"), "PORTAL: 2")
         mate = self.players[1]
         mate.set_field("bz_owns_portal_grenade", True)
         mate.set_field("bz_portal_charges", 0)
@@ -296,8 +373,137 @@ class TestGrenadierCapacity(GrenadierCase):
         self.assertEqual(charges(mate), 2)
 
 
+    def test_portal_grenade_bought_by_a_grenadier_starts_with_four(self) -> None:
+        self.boot(elements=True)
+        self.buy("buy_apex:grenadier")
+        for player, count in ((self.owner, 4), (self.players[1], 2)):
+            self.buy("buy_gear:portal_grenade", player=player, menu="bz_station_arsenal")
+            self.assertEqual(self.rt.call(STATE, "bz_state_get_portal_charges", player), count)
+
+
+class LoopEnded(Exception):
+    pass
+
+
+class TestGrenadierWatchers(GrenadierCase):
+    """Runs the real watcher loops: each yields once per scripted step, then the loop is ended."""
+
+    def run_loop(self, fn: str, *args, steps=()) -> list[str]:
+        """`steps`: one callable per wait/waittill; a waittill step returns its out parameters."""
+        pending = list(steps)
+        calls = []
+
+        def driver(receiver, name, call_args):
+            calls.append(" ".join([name, *(str(a) for a in call_args[:1])]))
+            if name == "endon":
+                return None
+            if not pending:
+                raise LoopEnded
+            return pending.pop(0)()
+
+        self.rt.async_driver = driver
+        try:
+            self.rt.call_on(self.owner, PAP, fn, *args)
+        except LoopEnded:
+            pass
+        finally:
+            self.rt.async_driver = None
+        self.assertEqual(pending, [], "the loop stopped early")
+        self.assertIn("endon disconnect", calls)
+        self.assertIn("endon end_game", calls)
+        return calls
+
+    def threads(self, name: str) -> list:
+        return [args for receiver, fn, args in self.rt.thread_intents if fn == name and receiver is self.owner]
+
+    def grenade(self, x: float):
+        g = PapFakeEntity("grenade", ent_num=99, is_player=False)
+        g.set_field("origin", GscArray([x, 0, 0]))
+        return g
+
+    def test_monitor_feeds_the_clip_on_every_pass(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+
+        def throw_one():
+            self.assertEqual(self.owner.weapon_clips["stielhandgranate"], 4)
+            self.owner.weapon_clips["stielhandgranate"] -= 1
+
+        calls = self.run_loop("bz_grenadier_monitor", steps=[throw_one] * 3)
+        self.assertEqual(calls[-1], "wait 0.1")
+        self.assertEqual((self.owner.weapon_clips["stielhandgranate"], self.total()), (4, 5))
+
+    def test_max_ammo_fills_every_time(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.throw(6)
+        refill = lambda: None  # noqa: E731
+        calls = self.run_loop("bz_grenadier_watch_max_ammo", steps=[refill, refill])
+        self.assertIn("waittill zmb_max_ammo", calls)
+        self.assertEqual(self.total(), 8)
+        self.run_loop("bz_grenadier_watch_max_ammo", steps=[refill, refill, lambda: self.throw_in_loop(3), refill])
+        self.assertEqual(self.total(), 8)
+
+    def throw_in_loop(self, count: int) -> None:
+        driver, self.rt.async_driver = self.rt.async_driver, None
+        self.throw(count)
+        self.rt.async_driver = driver
+
+    def test_throws_are_tracked_for_owners_thrown_grenades_only(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        g = self.grenade(10)
+        calls = self.run_loop("bz_grenadier_watch_throws", steps=[
+            lambda: (g, "stielhandgranate"), lambda: (g, "mine_bouncing_betty"),
+            lambda: (UNDEFINED, "stielhandgranate"), lambda: (g, "zombie_cymbal_monkey")])
+        self.assertIn("waittill grenade_fire", calls)
+        tracked = self.threads("bz_grenadier_track_grenade")
+        self.assertEqual([(a[0], a[1]) for a in tracked], [(g, "stielhandgranate"), (g, "zombie_cymbal_monkey")])
+        self.rt.call(HOOKS, "bz_on_player_downed", self.owner)
+        self.run_loop("bz_grenadier_watch_throws", steps=[lambda: (g, "stielhandgranate")])
+        self.assertEqual(len(self.threads("bz_grenadier_track_grenade")), 2)
+
+    def test_tracker_detonates_once_where_the_grenade_was_last_seen(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.owner.set_field("origin", GscArray([0, 0, 0]))
+        at_owner, at_grenade = self.zombie(-300), self.zombie(1300)
+        g = self.grenade(100)
+        spec = self.rt.call(RULES, "bz_get_grenade_spec", "stielhandgranate")
+
+        def roll_to(x):
+            return lambda: g.set_field("origin", GscArray([x, 0, 0]))
+
+        def explode():
+            g.deleted = True
+
+        # A deleted entity reads as undefined in the engine.
+        registry = self.rt.registries[0]
+        functions = lambda rt, name, args, line: (  # noqa: E731
+            (True, False) if name == "isdefined" and args and args[0] is g and g.deleted
+            else registry.functions(rt, name, args, line))
+        self.rt.registries = (type(registry)(functions, registry.methods, registry.initialize),)
+        calls = self.run_loop("bz_grenadier_track_grenade", g, "stielhandgranate", spec,
+                              steps=[roll_to(500), roll_to(1000), explode])
+        self.assertEqual(calls.count("wait 0.05"), 3)
+        self.assertEqual(at_owner.damage_events, [])
+        self.assertEqual(len(at_grenade.damage_events), 1)
+        self.assertEqual(len(self.events("GRENADIER_BLAST")), 1)
+
+    def test_down_and_rebuy_do_not_thread_the_watchers_again(self) -> None:
+        self.boot()
+        watchers = ("bz_grenadier_monitor", "bz_grenadier_watch_throws", "bz_grenadier_watch_max_ammo")
+        self.assertEqual([len(self.threads(w)) for w in watchers], [0, 0, 0])
+        self.buy("buy_apex:grenadier")
+        self.assertEqual([len(self.threads(w)) for w in watchers], [1, 1, 1])
+        self.rt.call(HOOKS, "bz_on_player_downed", self.owner)
+        self.buy("buy_apex:grenadier")
+        self.assertEqual([len(self.threads(w)) for w in watchers], [1, 1, 1])
+
+
 class TestGrenadierBlast(GrenadierCase):
-    def stock_hit(self, zombie, attacker, weapon="stielhandgranate", mod="MOD_GRENADE_SPLASH", hit=120, bonus=300) -> int:
+    def stock_hit(self, zombie, attacker, weapon="stielhandgranate", mod="MOD_GRENADE_SPLASH", hit=120, bonus=300,
+                  damagetaken="bonus") -> int:
         """One engine grenade hit (already applied) plus stock zombie_damage()'s bonus DoDamage."""
         before = zombie.get_field("health")
         zombie.set_field("health", before - hit)
@@ -309,7 +515,7 @@ stock_damage( mod, hit_location, hit_origin, player )
 	if ( mod == "MOD_GRENADE" || mod == "MOD_GRENADE_SPLASH" )
 	{{
 		self DoDamage( {bonus}, self.origin, player );
-		self.damagetaken = {bonus};
+		self.damagetaken = {bonus if damagetaken == "bonus" else hit};
 	}}
 }}
 install()
@@ -329,6 +535,45 @@ install()
         for weapon in ("stielhandgranate", "bz_pap_cluster_grenade", "zombie_cymbal_monkey", "molotov"):
             self.assertEqual(self.stock_hit(self.zombie(100), self.owner, weapon), 840, weapon)
         self.assertEqual(self.stock_hit(self.zombie(100), mate), 420)
+
+    def titan(self, player) -> None:
+        player.set_field("bz_class", "titan")
+        player.set_field("bz_titan_is_stationary", True)
+
+    def test_class_and_status_multipliers_are_doubled_too(self) -> None:
+        """A Grenadier deals exactly twice what the same player would deal without the perk."""
+        # 120 engine + 300 stock bonus; the multiplier applies to whatever damagetaken reads.
+        for damagetaken, base in (("bonus", 300), ("hit", 120)):
+            for label, is_titan, frozen, mult in (("plain", False, False, 1.0), ("titan", True, False, 2.0),
+                                                  ("cryo", False, True, 2.5), ("titan+cryo", True, True, 5.0)):
+                with self.subTest(damagetaken=damagetaken, case=label):
+                    dealt = []
+                    for grenadier in (False, True):
+                        self.boot(elements=True)
+                        if is_titan:
+                            self.titan(self.owner)
+                        if grenadier:
+                            self.buy("buy_apex:grenadier")
+                        z = self.zombie(100, health=50000)
+                        if frozen:
+                            self.freeze(z)
+                        dealt.append(self.stock_hit(z, self.owner, damagetaken=damagetaken))
+                    self.assertEqual(dealt, [420 + int(base * (mult - 1)), 2 * (420 + int(base * (mult - 1)))])
+
+    def freeze(self, z) -> None:
+        z.set_field("bz_is_frozen", True)
+        z.set_field("bz_cryo_frozen_until", self.rt.sim_time_ms + 1000)
+
+    def test_titan_ring_is_twice_the_titans_own_edge_hit(self) -> None:
+        self.boot()
+        # Edge of the stock blast: 50 engine + (round 5 + roll 250) stock bonus, no Grenadier.
+        self.titan(self.owner)
+        edge = self.stock_hit(self.zombie(250), self.owner, hit=50, bonus=255)
+        self.assertEqual(edge, 560)
+        self.buy("buy_apex:grenadier")
+        z = self.zombie(400)
+        self.assertEqual(self.ring(), 1)
+        self.assertEqual(5000 - z.get_field("health"), 2 * 560)
 
     def test_other_weapons_and_damage_types_are_untouched(self) -> None:
         self.boot()
@@ -372,6 +617,78 @@ install()
         self.assertEqual(self.ring(), 0)
         self.assertEqual(edge.get_field("health"), 5000 - 840)
         self.rt.sim_time_ms = 12000
+        self.assertEqual(self.ring(), 1)
+
+    def test_two_grenadiers_on_one_zombie_keep_their_own_hits(self) -> None:
+        self.boot()
+        mate = self.players[1]
+        self.buy("buy_apex:grenadier")
+        self.buy("buy_apex:grenadier", player=mate)
+        edge = self.zombie(260)
+        self.stock_hit(edge, self.owner)
+        self.stock_hit(edge, mate)
+        dealt = 5000 - edge.get_field("health")
+        self.assertEqual((self.ring(), self.ring(player=mate)), (0, 0))
+        self.assertEqual(5000 - edge.get_field("health"), dealt)
+
+    def test_a_teammates_hit_does_not_cost_the_owner_their_ring(self) -> None:
+        self.boot()
+        mate = self.players[1]
+        self.buy("buy_apex:grenadier")
+        self.buy("buy_apex:grenadier", player=mate)
+        self.stock_hit(self.zombie(260), mate)
+        self.assertEqual(self.ring(), 1)
+
+    def test_a_second_grenade_within_the_window_still_pays_its_ring_once(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        edge = self.zombie(260)
+        self.stock_hit(edge, self.owner)
+        self.assertEqual(self.ring(), 0, "the grenade that hit it")
+        self.rt.sim_time_ms += 100
+        self.assertEqual(self.ring(), 1, "the next grenade did not hit it")
+
+    def test_an_unspent_hit_expires(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        for later, hits in ((250, 0), (251, 1)):
+            self.rt.ai_enemies.clear()
+            self.stock_hit(self.zombie(260), self.owner)
+            self.rt.sim_time_ms += later
+            self.assertEqual(self.ring(), hits)
+
+    def test_an_inside_hit_is_spent_by_its_own_grenade(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        z = self.zombie(200)
+        self.stock_hit(z, self.owner)
+        self.assertEqual(self.ring(), 0)
+        z.set_field("origin", GscArray([300, 0, 0]))  # 300u from the second grenade
+        self.rt.sim_time_ms += 50
+        self.assertEqual(self.ring(), 1)
+
+    def test_two_grenades_that_both_hit_never_pay_a_ring(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        edge = self.zombie(260)
+        self.stock_hit(edge, self.owner)
+        self.stock_hit(edge, self.owner)
+        self.assertEqual((self.ring(), self.ring()), (0, 0))
+
+    def test_a_ring_too_far_to_have_hit_ignores_another_grenades_hit(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        z = self.zombie(450)  # hit by some other grenade of the owner, not by this one
+        self.stock_hit(z, self.owner)
+        self.assertEqual(self.ring(), 1)
+        # ... and does not spend that hit: the grenade that did it is still refused its ring.
+        z.set_field("origin", GscArray([260, 0, 0]))
+        self.assertEqual(self.ring(), 0)
+
+    def test_a_monkey_hit_does_not_cost_the_frag_its_ring(self) -> None:
+        self.boot()
+        self.buy("buy_apex:grenadier")
+        self.stock_hit(self.zombie(260), self.owner, "zombie_cymbal_monkey")
         self.assertEqual(self.ring(), 1)
 
     def test_ring_is_blocked_by_walls_and_skipped_without_grenadier(self) -> None:

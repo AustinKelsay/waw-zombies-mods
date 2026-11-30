@@ -230,7 +230,7 @@ bz_pap_apply_reserve_ammo( player, weapon_name )
 	{
 		return 0;
 	}
-	if ( maps\_bz_rules::bz_is_infinite_single_item_weapon( weap ) )
+	if ( bz_is_infinite_single_item_weapon( weap ) )
 	{
 		player SetWeaponAmmoStock( weap, 0 );
 		if ( !IsDefined( player.bz_boomerang_in_flight ) || !player.bz_boomerang_in_flight )
@@ -241,9 +241,9 @@ bz_pap_apply_reserve_ammo( player, weapon_name )
 		return 0;
 	}
 
-	has_double_ammo = maps\_bz_state::bz_state_has_apex( player, "double_ammo" );
+	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
 	is_dpap = bz_state_is_weapon_double_pap( player, weap );
-	ammo_mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_dpap );
+	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, is_dpap );
 
 	base_max = maps\_bz_rules::bz_get_canonical_base_reserve( weap, WeaponMaxAmmo( weap ) );
 	if ( !IsDefined( base_max ) || Int( base_max ) <= 0 )
@@ -327,7 +327,7 @@ bz_pap_swap_custom_variant_preserve_slot( player, old_weap, new_weap )
 		return false;
 	}
 
-	if ( maps\_bz_rules::bz_is_infinite_single_item_weapon( new_weap ) )
+	if ( bz_is_infinite_single_item_weapon( new_weap ) )
 	{
 		player SetWeaponAmmoClip( new_weap, 1 );
 		player SetWeaponAmmoStock( new_weap, 0 );
@@ -387,7 +387,7 @@ bz_pap_apply_single_pap_with_source( player, weapon_name, console_source )
 	map_name = bz_get_map_name();
 	base_weap = bz_strip_pap_suffix( weap );
 	native_weap = bz_pap_resolve_native_upgrade( weap );
-	custom_pap1 = maps\_bz_rules::bz_get_custom_pap_variant( base_weap, 1 );
+	custom_pap1 = bz_get_custom_pap_variant( base_weap, 1 );
 	final_weap = weap;
 	mode = "scripted";
 
@@ -481,7 +481,7 @@ bz_pap_apply_double_pap_effect( player, weapon_name, console_source )
 	base_weap = bz_strip_pap_suffix( weap );
 	maps\_bz_state::bz_state_mark_weapon_double_pap( player, base_weap );
 
-	custom_pap2 = maps\_bz_rules::bz_get_custom_pap_variant( base_weap, 2 );
+	custom_pap2 = bz_get_custom_pap_variant( base_weap, 2 );
 	if ( custom_pap2 != "" )
 	{
 		player.bz_single_pap_weapons[base_weap] = true;
@@ -499,11 +499,11 @@ bz_pap_apply_double_pap_effect( player, weapon_name, console_source )
 		}
 	}
 
-	has_double_ammo = maps\_bz_state::bz_state_has_apex( player, "double_ammo" );
-	ammo_mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, true );
+	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
+	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, true );
 	target_stock = bz_pap_apply_reserve_ammo( player, weap );
 
-	dmg_mult = maps\_bz_rules::bz_calc_bullet_damage_mult( false, false, false, true, "", false, false );
+	dmg_mult = bz_pap_double_damage_mult();
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
@@ -531,7 +531,7 @@ bz_pap_apply_double_pap_effect( player, weapon_name, console_source )
 
 bz_pap_get_single_pap_price()
 {
-	price = maps\_bz_rules::bz_get_pap_upgrade_price( "single_pap" );
+	price = bz_get_pap_upgrade_price( "single_pap" );
 	if ( IsDefined( price ) && Int( price ) > 0 )
 	{
 		return Int( price );
@@ -733,7 +733,7 @@ bz_pap_try_native_console_upgrade( trigger, player, current_weapon, perk_machine
 	if ( is_papped )
 	{
 		player.bz_pap_console_next_ms = now + 750;
-		dpap_cost = maps\_bz_rules::bz_get_pap_upgrade_price( "double_pap" );
+		dpap_cost = bz_get_pap_upgrade_price( "double_pap" );
 		res = maps\_bz_state::bz_try_buy_pap_upgrade( player, "double_pap", weap, true );
 		if ( !IsDefined( res ) || !res.ok )
 		{
@@ -743,12 +743,12 @@ bz_pap_try_native_console_upgrade( trigger, player, current_weapon, perk_machine
 
 		if ( IsDefined( res.cost ) && Int( res.cost ) > 0 && IsDefined( player.old_score ) )
 		{
-			player maps\_zombiemode_score::set_player_score_hud();
+			bz_pap_set_score_hud( player );
 		}
 
 		bz_pap_play_console_upgrade_fx( trigger, perk_machine, packa_rollers );
 		bz_pap_apply_double_pap_effect( player, weap, "native" );
-		maps\_bz_stations::bz_stations_sync_player_ui(
+		bz_stations_sync_player_ui(
 			player,
 			"Purchased Double Pack-a-Punch (-" + dpap_cost + " pts)"
 		);
@@ -772,12 +772,12 @@ bz_pap_try_native_console_upgrade( trigger, player, current_weapon, perk_machine
 		player.score = score - spap_cost;
 		if ( IsDefined( player.old_score ) )
 		{
-			player maps\_zombiemode_score::set_player_score_hud();
+			bz_pap_set_score_hud( player );
 		}
 
 		bz_pap_play_console_upgrade_fx( trigger, perk_machine, packa_rollers );
 		bz_pap_apply_single_pap_with_source( player, weap, "native" );
-		maps\_bz_stations::bz_stations_sync_player_ui(
+		bz_stations_sync_player_ui(
 			player,
 			"Purchased Pack-a-Punch (-" + spap_cost + " pts)"
 		);
@@ -876,7 +876,7 @@ bz_pap_on_native_weapon_taken( player, weapon_name )
 	bz_pap_apply_reserve_ammo( player, weap );
 	bz_pap_update_hud( player );
 	bz_pap_update_native_prompt_hud( player );
-	maps\_bz_stations::bz_stations_sync_player_ui( player, undefined );
+	bz_stations_sync_player_ui( player, undefined );
 }
 
 // ---------------------------------------------------------------------------
@@ -966,7 +966,7 @@ bz_pap_apply_melee_upgrade( player, upgrade_id )
 		player.bz_owns_bowie = true;
 		player.bz_has_bowie = true;
 		SetDvar( "perk_altMeleeDamage", 1000 );
-		if ( maps\_bz_state::bz_state_get_melee_slot( player ) != "war_club" )
+		if ( bz_state_get_melee_slot( player ) != "war_club" )
 		{
 			player.bz_melee_slot = "bowie";
 			player SetPerk( "specialty_altmelee" );
@@ -1058,6 +1058,7 @@ bz_pap_apply_cluster_upgrade( player )
 			prev_clip = 4;
 		}
 		player TakeWeapon( "stielhandgranate" );
+		bz_grenadier_forget_pool( player, "frag" );
 		player GiveWeapon( "bz_pap_cluster_grenade" );
 		player SetWeaponAmmoClip( "bz_pap_cluster_grenade", prev_clip );
 	}
@@ -1097,9 +1098,9 @@ bz_pap_resolve_cluster_fx()
 	return undefined;
 }
 
-// self_radius: how far the thrower's own capped damage reaches. inner_radius (Grenadier ring):
-// leave out everything the stock blast covers or just hit.
-bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self_immune, self_radius, inner_radius )
+// self_radius: how far the thrower's own capped damage reaches. ring (Grenadier, a grenade spec):
+// damage is the stock bonus, and everything this grenade's stock blast covers or hit is left out.
+bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self_immune, self_radius, ring )
 {
 	hits = 0;
 	trace_origin = ( center[0], center[1], center[2] + 16 );
@@ -1118,10 +1119,6 @@ bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self
 				continue;
 			}
 			dist = Distance( enemy.origin, center );
-			if ( IsDefined( inner_radius ) && ( dist <= inner_radius || bz_grenadier_just_hit( enemy, player ) ) )
-			{
-				continue;
-			}
 			if ( dist <= radius )
 			{
 				if ( dist > 24.0 )
@@ -1133,7 +1130,17 @@ bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self
 						continue;
 					}
 				}
+				// The engine measures to the body, so a stock blast can hit a little past its radius.
+				if ( IsDefined( ring ) && dist <= ring.radius + 128 &&
+					( bz_grenadier_spend_hit( enemy, player, ring.pool ) || dist <= ring.radius ) )
+				{
+					continue;
+				}
 				final_dmg = maps\_bz_elem_new::bz_elem_new_apply_status_damage_mult( enemy, damage, "MOD_GRENADE_SPLASH", "stielhandgranate", player, center );
+				if ( IsDefined( ring ) )
+				{
+					final_dmg = bz_calc_grenadier_ring_damage( ring.edge_damage, final_dmg );
+				}
 				enemy.bz_in_damage_dispatch = true;
 				enemy.bz_damage_dispatch_time = GetTime();
 				enemy DoDamage( final_dmg, center, player );
@@ -1322,6 +1329,16 @@ bz_grenadier_reset( player )
 {
 	player.bz_grenade_totals = [];
 	player.bz_grenade_reserve = [];
+	player.bz_grenade_held = [];
+}
+
+bz_grenadier_forget_pool( player, pool_name )
+{
+	if ( IsDefined( player.bz_grenade_totals ) )
+	{
+		player.bz_grenade_totals[pool_name] = undefined;
+		player.bz_grenade_reserve[pool_name] = undefined;
+	}
 }
 
 // Held grenade pools keyed by name. GetWeaponsList() is used because HasWeapon() throws for
@@ -1378,7 +1395,9 @@ bz_grenadier_set_total( player, pool, total )
 	player.bz_grenade_totals[pool.name] = total;
 }
 
-// Feeds clips from the reserve. A pool with no known total was just gained or reset: fill it.
+// Feeds clips from the reserve. A pool with no known total was just gained or reset: fill it. One
+// that left GetWeaponsList() (an emptied grenade may) keeps its total, and only counts as gained again
+// when it comes back with more than it left with.
 bz_grenadier_tick( player, reason )
 {
 	if ( !bz_grenadier_can_hold( player ) )
@@ -1386,14 +1405,15 @@ bz_grenadier_tick( player, reason )
 		return;
 	}
 	pools = bz_grenadier_pools( player );
-	prev_totals = player.bz_grenade_totals;
-	player.bz_grenade_totals = [];
-	player.bz_grenade_reserve = [];
+	was_held = player.bz_grenade_held;
+	player.bz_grenade_held = [];
 	keys = GetArrayKeys( pools );
 	for ( i = 0; i < keys.size; i++ )
 	{
 		pool = pools[keys[i]];
-		if ( IsDefined( prev_totals[pool.name] ) )
+		player.bz_grenade_held[pool.name] = true;
+		known = player.bz_grenade_totals[pool.name];
+		if ( IsDefined( known ) && ( IsDefined( was_held[pool.name] ) || pool.total <= known ) )
 		{
 			total = pool.total;
 			if ( total > pool.cap )
@@ -1422,7 +1442,8 @@ bz_grenadier_log_refill( player, pool, reason )
 }
 
 // Stock award_grenades_for_survivors() has already reset the frag clip this frame, so the refill
-// counts from the last monitored total: exactly half the doubled capacity.
+// counts from the last monitored total (0 for frags stock just handed out): exactly half the doubled
+// capacity.
 bz_grenadier_on_round_start( round_num )
 {
 	players = GetPlayers();
@@ -1438,12 +1459,12 @@ bz_grenadier_on_round_start( round_num )
 		for ( i = 0; i < keys.size; i++ )
 		{
 			pool = pools[keys[i]];
-			total = pool.cap;
+			known = 0;
 			if ( IsDefined( player.bz_grenade_totals[pool.name] ) )
 			{
-				total = maps\_bz_rules::bz_calc_grenade_refill( player.bz_grenade_totals[pool.name], pool.cap );
+				known = player.bz_grenade_totals[pool.name];
 			}
-			bz_grenadier_set_total( player, pool, total );
+			bz_grenadier_set_total( player, pool, maps\_bz_rules::bz_calc_grenade_refill( known, pool.cap ) );
 			bz_grenadier_log_refill( player, pool, "round" );
 		}
 	}
@@ -1456,7 +1477,7 @@ bz_grenadier_on_wall_buy( player, weapon_name, origin, is_ammo )
 	{
 		return;
 	}
-	player.bz_grenade_totals[spec.pool] = undefined;
+	bz_grenadier_forget_pool( player, spec.pool );
 	bz_grenadier_tick( player, "wall_buy" );
 }
 
@@ -1501,11 +1522,16 @@ bz_grenadier_watch_throws()
 	for ( ;; )
 	{
 		self waittill( "grenade_fire", grenade, weapon_name );
-		spec = bz_grenade_spec( weapon_name );
-		if ( IsDefined( grenade ) && IsDefined( spec ) && bz_grenadier_has( self ) )
-		{
-			self thread bz_grenadier_track_grenade( grenade, weapon_name, spec );
-		}
+		bz_grenadier_on_throw( self, grenade, weapon_name );
+	}
+}
+
+bz_grenadier_on_throw( player, grenade, weapon_name )
+{
+	spec = bz_grenade_spec( weapon_name );
+	if ( IsDefined( grenade ) && IsDefined( spec ) && bz_grenadier_has( player ) )
+	{
+		player thread bz_grenadier_track_grenade( grenade, weapon_name, spec );
 	}
 }
 
@@ -1524,7 +1550,7 @@ bz_grenadier_track_grenade( grenade, weapon_name, spec )
 }
 
 // Outer ring, r to 2r. The stock blast (doubled in bz_grenadier_on_actor_damage) owns everything
-// inside r, and any zombie it hit a moment ago past r (the engine measures to the body) is skipped.
+// inside r and any zombie it hit past r.
 bz_grenadier_detonate( player, origin, weapon_name, spec )
 {
 	if ( !bz_grenadier_has( player ) )
@@ -1538,8 +1564,8 @@ bz_grenadier_detonate( player, origin, weapon_name, spec )
 	{
 		roll = RandomIntRange( 100, 500 );
 	}
-	damage = maps\_bz_rules::bz_calc_grenadier_ring_damage( spec.edge_damage, bz_pap_get_current_round(), roll );
-	hits = bz_pap_apply_radial_blast( player, origin, spec.ring_radius, damage, 0, true, 0, spec.radius );
+	bonus = bz_pap_get_current_round() + roll;
+	hits = bz_pap_apply_radial_blast( player, origin, spec.ring_radius, bonus, 0, true, 0, spec );
 
 	direct_hits = 0;
 	direct_bonus = 0;
@@ -1557,14 +1583,14 @@ bz_grenadier_detonate( player, origin, weapon_name, spec )
 	fields[2] = bz_log_kv( "radius", spec.radius );
 	fields[3] = bz_log_kv( "ring_radius", spec.ring_radius );
 	fields[4] = bz_log_kv( "ring_hits", hits );
-	fields[5] = bz_log_kv( "ring_damage", damage );
+	fields[5] = bz_log_kv( "ring_damage", bz_calc_grenadier_ring_damage( spec.edge_damage, bonus ) );
 	fields[6] = bz_log_kv( "direct_hits", direct_hits );
 	fields[7] = bz_log_kv( "direct_bonus", direct_bonus );
 	bz_log_emit( "GRENADIER_BLAST", bz_log_join( fields ) );
 	return hits;
 }
 
-// Doubles what stock dealt to a zombie that survived the hit.
+// Doubles the whole hit on a zombie that survived it (Class and status multipliers included).
 bz_grenadier_on_actor_damage( zombie, ctx )
 {
 	mod = bz_normalize_id( ctx.mod );
@@ -1572,7 +1598,8 @@ bz_grenadier_on_actor_damage( zombie, ctx )
 	{
 		return;
 	}
-	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_stock_dealt ) || !IsDefined( bz_grenade_spec( ctx.weapon ) ) )
+	spec = bz_grenade_spec( ctx.weapon );
+	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_stock_dealt ) || !IsDefined( spec ) )
 	{
 		return;
 	}
@@ -1581,9 +1608,16 @@ bz_grenadier_on_actor_damage( zombie, ctx )
 	{
 		return;
 	}
-	zombie.bz_grenadier_hit_by = player;
-	zombie.bz_grenadier_hit_time = GetTime();
-	ctx.bonus_damage = ctx.bonus_damage + zombie.bz_stock_dealt;
+	ctx.double_stock_dealt = zombie.bz_stock_dealt;
+
+	if ( !IsDefined( zombie.bz_grenadier_hits ) )
+	{
+		zombie.bz_grenadier_hits = [];
+	}
+	key = bz_grenadier_hit_key( player, spec.pool );
+	hits = bz_grenadier_fresh_hits( zombie, key, 0 );
+	hits[hits.size] = GetTime();
+	zombie.bz_grenadier_hits[key] = hits;
 
 	if ( !IsDefined( player.bz_grenadier_direct_hits ) )
 	{
@@ -1594,10 +1628,53 @@ bz_grenadier_on_actor_damage( zombie, ctx )
 	player.bz_grenadier_direct_bonus += zombie.bz_stock_dealt;
 }
 
-bz_grenadier_just_hit( zombie, player )
+// The damage callback does not name the grenade, so each stock hit is one entry per owner and pool,
+// and the ring of one grenade spends one entry. The next grenade's ring then pays as normal.
+bz_grenadier_hit_key( player, pool_name )
 {
-	return IsDefined( zombie.bz_grenadier_hit_by ) && zombie.bz_grenadier_hit_by == player &&
-		GetTime() - zombie.bz_grenadier_hit_time <= 250;
+	num = player GetEntityNumber();
+	return pool_name + "_" + num;
+}
+
+// Hits from the last 250 ms, oldest first, without the first `skip`.
+bz_grenadier_fresh_hits( zombie, key, skip )
+{
+	fresh = [];
+	hits = zombie.bz_grenadier_hits[key];
+	if ( !IsDefined( hits ) )
+	{
+		return fresh;
+	}
+	for ( i = 0; i < hits.size; i++ )
+	{
+		if ( GetTime() - hits[i] > 250 )
+		{
+			continue;
+		}
+		if ( skip > 0 )
+		{
+			skip--;
+			continue;
+		}
+		fresh[fresh.size] = hits[i];
+	}
+	return fresh;
+}
+
+bz_grenadier_spend_hit( zombie, player, pool_name )
+{
+	if ( !IsDefined( zombie.bz_grenadier_hits ) )
+	{
+		return false;
+	}
+	key = bz_grenadier_hit_key( player, pool_name );
+	hits = bz_grenadier_fresh_hits( zombie, key, 0 );
+	if ( hits.size == 0 )
+	{
+		return false;
+	}
+	zombie.bz_grenadier_hits[key] = bz_grenadier_fresh_hits( zombie, key, 1 );
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1682,7 +1759,7 @@ bz_pap_update_hud( player )
 			icon.horzAlign = "right";
 			icon.vertAlign = "top";
 			icon.x = -12;
-			icon.y = maps\_bz_hooks::bz_get_hud_lane_y( 68 );
+			icon.y = bz_get_hud_lane_y( 68 );
 			icon.foreground = true;
 			icon.sort = 6;
 			icon.hidewheninmenu = true;
@@ -1723,7 +1800,7 @@ bz_pap_update_hud( player )
 		hud.horzAlign = "right";
 		hud.vertAlign = "top";
 		hud.x = -12;
-		hud.y = maps\_bz_hooks::bz_get_hud_lane_y( 14 );
+		hud.y = bz_get_hud_lane_y( 14 );
 		hud.foreground = true;
 		hud.sort = 6;
 		hud.hidewheninmenu = true;
@@ -1821,7 +1898,7 @@ bz_pap_format_native_prompt_text( player, weapon_name )
 
 	if ( bz_pap_is_weapon_papped( player, weap ) )
 	{
-		dpap_cost = maps\_bz_rules::bz_get_pap_upgrade_price( "double_pap" );
+		dpap_cost = bz_get_pap_upgrade_price( "double_pap" );
 		return "Press [{+activate}] for Double Pack-a-Punch [Cost: " + dpap_cost + "]";
 	}
 
@@ -2168,7 +2245,7 @@ bz_pap_resolve_melee_viewmodel( player )
 	{
 		return "";
 	}
-	slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	slot = bz_state_get_melee_slot( player );
 	if ( slot == "war_club" )
 	{
 		return "";
@@ -2600,13 +2677,13 @@ bz_pap_on_actor_damage( zombie, ctx )
 		if ( attacker HasPerk( "specialty_altmelee" ) || ( IsDefined( attacker.has_altmelee ) && attacker.has_altmelee ) )
 		{
 			maps\_bz_state::bz_state_sync_bowie_ownership( attacker, true );
-			if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) == "war_club" )
+			if ( bz_state_get_melee_slot( attacker ) == "war_club" )
 			{
 				attacker.bz_melee_slot = "bowie";
 			}
 		}
 
-		if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) == "war_club" )
+		if ( bz_state_get_melee_slot( attacker ) == "war_club" )
 		{
 			return;
 		}
@@ -2639,7 +2716,7 @@ bz_pap_on_actor_damage( zombie, ctx )
 				return;
 			}
 			// Boss or special (e.g. Hellhound): 3x melee damage via rules engine
-			calc_boss = maps\_bz_rules::bz_calc_melee_damage( ctx.base_damage, zhp, has_pap_knife, has_pap_bowie, true, false );
+			calc_boss = bz_calc_melee_damage( ctx.base_damage, zhp, has_pap_knife, has_pap_bowie, true, false );
 			if ( IsDefined( ctx.base_damage ) && Int( ctx.base_damage ) > 0 )
 			{
 				ctx.damage_mult = ctx.damage_mult * ( ( calc_boss * 1.0 ) / Int( ctx.base_damage ) );
@@ -2654,7 +2731,7 @@ bz_pap_on_actor_damage( zombie, ctx )
 		// Standard knife with PaP Knife (3x melee damage; Bowie without pap_bowie stays unupgraded)
 		if ( !is_bowie && has_pap_knife )
 		{
-			calc_knife = maps\_bz_rules::bz_calc_melee_damage( ctx.base_damage, zhp, true, false, false, is_regular );
+			calc_knife = bz_calc_melee_damage( ctx.base_damage, zhp, true, false, false, is_regular );
 			if ( IsDefined( ctx.base_damage ) && Int( ctx.base_damage ) > 0 )
 			{
 				ctx.damage_mult = ctx.damage_mult * ( ( calc_knife * 1.0 ) / Int( ctx.base_damage ) );
@@ -2687,7 +2764,7 @@ bz_pap_on_actor_damage( zombie, ctx )
 	// Double Pack-a-Punch grants +75% bullet damage (strictly independent of Elemental Weapons).
 	if ( bz_state_is_weapon_double_pap( attacker, weap ) )
 	{
-		dpap_mult = maps\_bz_rules::bz_calc_bullet_damage_mult( false, false, false, true, "", false, false );
+		dpap_mult = bz_pap_double_damage_mult();
 		ctx.damage_mult = ctx.damage_mult * dpap_mult;
 	}
 }
@@ -2754,6 +2831,61 @@ bz_state_has_apex( player, apex_id )
 bz_get_player_label( player )
 {
 	return maps\_bz_hooks::bz_get_player_label( player );
+}
+
+bz_state_get_melee_slot( player )
+{
+	return maps\_bz_state::bz_state_get_melee_slot( player );
+}
+
+bz_stations_sync_player_ui( player, feedback )
+{
+	maps\_bz_stations::bz_stations_sync_player_ui( player, feedback );
+}
+
+bz_get_pap_upgrade_price( upgrade_id )
+{
+	return maps\_bz_rules::bz_get_pap_upgrade_price( upgrade_id );
+}
+
+bz_calc_grenadier_ring_damage( edge_damage, stock_bonus )
+{
+	return maps\_bz_rules::bz_calc_grenadier_ring_damage( edge_damage, stock_bonus );
+}
+
+bz_is_infinite_single_item_weapon( weapon_name )
+{
+	return maps\_bz_rules::bz_is_infinite_single_item_weapon( weapon_name );
+}
+
+bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap )
+{
+	return maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap );
+}
+
+bz_get_custom_pap_variant( weapon_name, tier )
+{
+	return maps\_bz_rules::bz_get_custom_pap_variant( weapon_name, tier );
+}
+
+bz_get_hud_lane_y( base_y )
+{
+	return maps\_bz_hooks::bz_get_hud_lane_y( base_y );
+}
+
+bz_calc_melee_damage( base_damage, zombie_health, has_pap_knife, has_pap_bowie, is_bowie, is_regular )
+{
+	return maps\_bz_rules::bz_calc_melee_damage( base_damage, zombie_health, has_pap_knife, has_pap_bowie, is_bowie, is_regular );
+}
+
+bz_pap_double_damage_mult()
+{
+	return maps\_bz_rules::bz_calc_bullet_damage_mult( false, false, false, true, "", false, false );
+}
+
+bz_pap_set_score_hud( player )
+{
+	player maps\_zombiemode_score::set_player_score_hud();
 }
 
 // Local function pointers used by the gated live selftests.

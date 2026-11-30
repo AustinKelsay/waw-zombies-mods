@@ -1214,7 +1214,12 @@ bz_get_grenade_spec( weapon )
 	spec = SpawnStruct();
 	if ( id == "stielhandgranate" || id == "bz_pap_cluster_grenade" )
 	{
+		// A Cluster owner can hold 4 of each, so each is its own pool.
 		spec.pool = "frag";
+		if ( id == "bz_pap_cluster_grenade" )
+		{
+			spec.pool = "cluster";
+		}
 		spec.clip = 4;
 		spec.radius = 256;
 		spec.edge_damage = 50;
@@ -1252,10 +1257,11 @@ bz_calc_grenade_refill( total, cap )
 	return refilled;
 }
 
-// The outer ring hit doubles the weakest stock hit: edge damage plus stock's script bonus.
-bz_calc_grenadier_ring_damage( edge_damage, round_num, stock_roll )
+// The outer ring hit doubles the weakest stock hit: edge damage plus stock's script bonus (the part
+// Class and status multipliers scale, as on a direct hit).
+bz_calc_grenadier_ring_damage( edge_damage, stock_bonus )
 {
-	return 2 * ( edge_damage + round_num + stock_roll );
+	return 2 * ( edge_damage + stock_bonus );
 }
 
 // Local stock WaW 1.7 zombie health fallback so _bz_rules.gsc stays self-contained.
