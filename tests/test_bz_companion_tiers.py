@@ -75,7 +75,13 @@ class TestCompanionTierRules(unittest.TestCase):
         tiers = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, "nazi_zombie_factory") for t in range(4)]
         self.assertEqual([t.get_field("label") for t in tiers], ["SMG", "RIFLE", "LMG", "WONDER"])
         self.assertEqual([t.get_field("price") for t in tiers], [0, 3000, 5000, 10000])
-        self.assertEqual([t.get_field("fire_interval_ms") for t in tiers], [500, 600, 300, 1000])
+        self.assertEqual([t.get_field("fire_interval_ms") for t in tiers], [500, 400, 300, 1000])
+        # Damage per shot measured live: every paid upgrade must out-damage the tier below it.
+        for map_name in TIER_WEAPONS:
+            shot = (120, 131 if map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory") else 85, 130, 130 + 1000)
+            specs = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, map_name) for t in range(4)]
+            dps = [dmg * 1000 / spec.get_field("fire_interval_ms") for dmg, spec in zip(shot, specs)]
+            self.assertTrue(all(low < high for low, high in zip(dps, dps[1:])), f"{map_name}: {dps}")
         # Only the Wonder tier adds scripted impact damage.
         self.assertEqual([t.get_field("impact_damage") for t in tiers], [0, 0, 0, 1000])
         self.assertEqual([t.get_field("splash_damage") for t in tiers], [0, 0, 0, 500])
@@ -241,7 +247,8 @@ class TestCompanionTierCombat(unittest.TestCase):
 
     def test_every_tier_fires_a_bullet_weapon_at_its_own_rate_on_every_map(self) -> None:
         for map_name, weapons in FIRED_WEAPONS.items():
-            for tier, interval in enumerate((500, 600, 300, 1000)):
+            rifle = 400 if weapons[1] == "zombie_m1garand" else 300
+            for tier, interval in enumerate((500, rifle, 300, 1000)):
                 with self.subTest(map=map_name, tier=tier):
                     gsc, (player,), comp = self._armed(tier, map_name)
                     gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0, health=100000))
