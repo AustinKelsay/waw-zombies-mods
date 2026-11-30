@@ -295,6 +295,26 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(bullet[0]["weapon"], FIRED_WEAPONS["nazi_zombie_factory"][tier])
                 self.assertEqual(comp.get_field("bz_bullet_hits"), 2)
 
+    def test_a_power_up_on_the_chest_point_does_not_hide_a_standing_zombie(self) -> None:
+        # Live on Nacht: a Nuke lying where the zombie stood blocked every trace to its chest (44u up).
+        gsc, _, comp = self._armed(3)
+        self._bullets_hit(gsc, 130)
+        z = _zombie("Z", 600.0, 0.0, health=100000)
+        gsc.ai_enemies.append(z)
+        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
+        self._fire(gsc, comp, 1000, 1100)
+        self.assertTrue(gsc.magic_bullets)
+        self.assertTrue(all(float(b["end"][2]) == 60.0 for b in gsc.magic_bullets))
+        self.assertIn("impact", [h["src"] for h in self._events(gsc, "COMPANION_HIT")])
+
+    def test_a_low_target_gets_no_higher_second_try(self) -> None:
+        gsc, _, comp = self._armed(0)
+        z = _zombie("Z", 600.0, 0.0, health=100000)
+        z.set_field("has_legs", False)
+        gsc.ai_enemies.append(z)
+        gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0
+        self.assertEqual(self._fire(gsc, comp, 1000), [])
+
     def test_hit_that_kills_reports_the_health_it_took(self) -> None:
         gsc, _, comp = self._armed(0)
         self._bullets_hit(gsc, 130)
