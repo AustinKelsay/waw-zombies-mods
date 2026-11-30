@@ -773,12 +773,29 @@ class TestScriptedSwingAnim(unittest.TestCase):
 
         def nuke(start, end):  # hit 41u up from above it; the floor from below it
             high = float(start[2]) > 41.0
-            return {"fraction": 0.5, "position": GscArray([start[0], start[1], 41.0 if high else 0.0])}
+            hit = {"fraction": 0.5, "position": GscArray([start[0], start[1], 41.0 if high else 0.0])}
+            if high:
+                hit["entity"] = "power_up"
+            return hit
 
         gsc.bullet_trace_fn = nuke
         for now in range(5000, 6501, 250):
             _threat(gsc, now)
         self.assertGreater(_starts(gsc.ai_enemies[0]), 0)
+
+    def test_no_anim_for_a_zombie_with_a_sill_between_it_and_the_floor(self) -> None:
+        gsc, _, _, _ = self._arm()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.5, "position": GscArray([start[0], start[1], 41.0 if float(start[2]) > 41.0 else 0.0])}
+        for now in range(5000, 6501, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(gsc.ai_enemies[0]), 0)
+
+    def test_no_anim_when_the_floor_found_is_above_the_feet(self) -> None:
+        gsc, _, _, _ = self._arm()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.5, "position": GscArray([start[0], start[1], 20.0])}
+        for now in range(5000, 6501, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(gsc.ai_enemies[0]), 0)
 
     def test_no_anim_for_a_zombie_creeping_through_a_traverse(self) -> None:
         gsc, _, _, z = self._arm()
