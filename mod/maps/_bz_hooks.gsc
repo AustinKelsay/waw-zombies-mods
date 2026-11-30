@@ -1027,8 +1027,8 @@ bz_on_player_revived( player, reviver )
 	player thread bz_apply_player_fov();
 }
 
-// Enhanced + Gauntlet: stock co-op _zombiemode forces cg_fov 65 on spawn and on
-// revive (set_third_person( 0 )). Re-apply a wider FOV just after stock does.
+// Enhanced + Gauntlet: stock _zombiemode writes cg_fov at connect and spawn (65 in Co-op).
+// Re-apply a wider FOV just after stock does; a revive re-applies it as a safety net.
 // Override with `set bz_fov <65-120>` on the host; Classic Mode never runs this.
 bz_get_player_fov()
 {
@@ -1045,6 +1045,7 @@ bz_apply_player_fov()
 	self endon( "disconnect" );
 	self notify( "bz_apply_player_fov" );
 	self endon( "bz_apply_player_fov" );
+	level endon( "end_game" );
 
 	// Re-apply for ~2 s so it lands after stock spawn/revive resets in any order.
 	for ( i = 0; i < 8; i++ )
@@ -1056,7 +1057,7 @@ bz_apply_player_fov()
 		}
 		if ( IsDefined( self.revivetrigger ) )
 		{
-			// Still downed / mid-revive: leave stock last-stand camera alone.
+			// Still downed / mid-revive: wait until the player is back up.
 			continue;
 		}
 		self SetClientDvar( "cg_fov", "" + bz_get_player_fov() );

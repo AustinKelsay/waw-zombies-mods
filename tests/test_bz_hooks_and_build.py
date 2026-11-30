@@ -978,6 +978,44 @@ class TestBzPlayerFov(unittest.TestCase):
         downed.set_field("revivetrigger", FakeEntity("trigger", 2))
         self.assertIsNone(self._fov_after_apply(downed))
 
+    def test_a_player_revived_mid_window_still_gets_the_default_fov(self) -> None:
+        player = FakeEntity("p", 0, is_player=True)
+        player.set_field("revivetrigger", FakeEntity("trigger", 2))
+        waits: list[float] = []
+
+        class WaitSpy(BzGscRuntime):
+            def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
+                if name_lower == "wait":
+                    waits.append(args[0])
+                    if len(waits) == 2:
+                        player.set_field("revivetrigger", UNDEFINED)
+                return super()._call_builtin(name_lower, args, line)
+
+        self.dvars.set("bz_enabled", "1")
+        WaitSpy(MOD_ROOT, self.dvars).call_on(player, BZ_HOOKS_MOD, "bz_apply_player_fov")
+        self.assertEqual(player.client_dvars.get("cg_fov"), "90")
+        self.assertEqual(waits, [0.25] * 8)
+
+    def test_spawn_and_revive_both_apply_the_default_fov(self) -> None:
+        self.dvars.set("bz_enabled", "1")
+        for hook, args in (("bz_on_player_spawned", ()), ("bz_on_player_revived", (UNDEFINED,))):
+            with self.subTest(hook=hook):
+                player = FakeEntity("p", 0, is_player=True)
+                self.gsc.players = [player]
+                before = len(self.gsc._threads)
+                self.gsc.call(BZ_HOOKS_MOD, hook, player, *args)
+                self.assertIn("bz_apply_player_fov", [entry[1] for entry in self.gsc._threads[before:]])
+
+    def test_scenario_counts_only_stock_script_writes(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tests" / "scenarios"))
+        import _fov
+        from types import SimpleNamespace as N
+
+        dump = [N(name=n, value=v) for n, v in (("cg_drawGun", "1"), ("cg_fov", "65"), ("cg_fovScale", "1"))]
+        stock = [N(name=n, value=v) for n, v in (("cg_thirdPerson", "0"), ("cg_fov", "65"), ("cg_thirdPersonAngle", "0"))]
+        self.assertEqual(_fov.stock_script_fov_writes(dump * 4), [])
+        self.assertEqual(_fov.stock_script_fov_writes(dump + stock + dump + stock), ["65", "65"])
+
 
 class TestBzBuildPatchersAndMenus(unittest.TestCase):
     def setUp(self) -> None:
