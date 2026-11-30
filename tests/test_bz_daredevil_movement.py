@@ -517,6 +517,23 @@ class TestGroundPound(MovementBase):
             )
             self.assertEqual(dmg, 0)
 
+    def test_pound_while_slipping_through_a_zombie_restores_contents_after_landing(self) -> None:
+        solid = self.p1.contents
+        self.take_off()
+        self.zombie.set_field("origin", GscArray([20, 0, FLOOR]))
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_acquire_ghost_on_zombie", self.p1, self.zombie)
+        self.assertEqual(self.p1.contents, 0)
+
+        def act(i: int) -> None:
+            if i == 6:
+                self.press("melee")
+            self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+
+        self.fly(on_tick=act)
+        self.assertEqual(len(self.events("DAREDEVIL_SLAM")), 1)
+        self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.assertEqual(self.p1.contents, solid)
+
     def test_swap_down_respawn_and_end_game_clear_a_dive(self) -> None:
         exits = {
             "swap": lambda: self.buy("titan"),

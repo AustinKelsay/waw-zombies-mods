@@ -118,6 +118,31 @@ class TestTraceOracles(unittest.TestCase):
         stock = oracles.jump_clearance({"z0": "1", "zmax": "40"}, zombie_z=1)
         self.assertFalse(stock["clears_head"])
 
+    def test_jump_trace_must_contain_the_whole_flight(self) -> None:
+        whole = {"ticks": "50", "z0": "1", "air_ticks": "25", "air_first": "9", "air_last": "33"}
+        self.assertTrue(oracles.jump_trace_complete(whole))
+        for cut in ({"air_last": "49"}, {"air_first": "0"}, {"air_ticks": "0", "air_first": "-1", "air_last": "-1"}):
+            self.assertFalse(oracles.jump_trace_complete(dict(whole, **cut)), cut)
+
+    def test_jump_diagnosis_separates_the_121_hypotheses(self) -> None:
+        ok = {"apex": "155", "target": "156", "rise0": "6", "vz0": "230", "boost": "489", "vz1": "449", "fixes": "0",
+              "air_tick": "1", "gravity": "800"}
+        self.assertEqual(oracles.diagnose_jump(ok, trace_apex=154), [])
+        cases = {
+            "late_application": dict(ok, air_tick="4", rise0="30"),
+            "setvelocity_lost_at_once": dict(ok, vz1="200"),
+            "boost_lost_later": dict(ok, fixes="3"),
+            "gravity_not_800": dict(ok, gravity="600"),
+            "apex_below_target": dict(ok, apex="66"),
+        }
+        for label, fields in cases.items():
+            with self.subTest(label):
+                self.assertIn(label, oracles.diagnose_jump(fields, trace_apex=int(fields["apex"])))
+        self.assertEqual(oracles.diagnose_jump(ok, trace_apex=70), ["trace_disagrees_with_script"])
+        # Low with a clean boost: the engine ended the climb (ceiling, clip), not the script.
+        self.assertIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66"), trace_apex=66))
+        self.assertNotIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66", fixes="5"), trace_apex=66))
+
 
 # --------------------------------------------------------------------------------------
 # Hellhound gait (#123) and elemental FX (#131): deterministic synthetic fixtures
@@ -429,6 +454,28 @@ class TestScenarioRegistryTh4(unittest.TestCase):
             src = loaded.path.read_text()
             for issue in set(__import__("re").findall(r'known_issue\([^)]*?"(#\d+)"', src, __import__("re").S)):
                 self.assertIn(issue, loaded.spec.known_issues, f"{loaded.spec.id} uses undeclared {issue}")
+
+
+class TestDaredevilScenarios(unittest.TestCase):
+    def test_pound_scenarios_cover_der_riese_and_nacht(self) -> None:
+        reg = scenarios.discover()
+        nacht = reg["daredevil_pound_prototype"].spec
+        self.assertEqual((nacht.map_name, nacht.tiers, nacht.launch_cmd), ("nazi_zombie_prototype", ("nightly",), "+map"))
+        self.assertEqual(reg["daredevil_jump_slam"].spec.known_issues, ("#121",))
+        import _daredevil
+
+        self.assertEqual(set(_daredevil.POUND_KEYS), {"crouch", "prone", "melee"})
+        self.assertEqual(_daredevil.TARGET_RISE, 156)
+
+    def test_shared_constants_match_the_shipped_rules(self) -> None:
+        scenarios.discover()
+        import _daredevil
+        from tests.gsc_runtime import GscRuntime
+
+        gsc = GscRuntime(Path(__file__).resolve().parent.parent / "mod")
+        rules = "maps\\_bz_rules"
+        self.assertEqual(gsc.call(rules, "bz_get_daredevil_jump_rise"), _daredevil.TARGET_RISE)
+        self.assertGreater(_daredevil.COOLDOWN_S * 1000, gsc.call(rules, "bz_get_daredevil_pound_cooldown_ms"))
 
 
 class TestBridgeTraceValidation(unittest.TestCase):

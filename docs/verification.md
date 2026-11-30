@@ -128,7 +128,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
-| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs a frozen zombie's head (vertical only), no slam on flat ground, slam on an arranged 200u drop. |
+| `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs the 156u target and a frozen zombie's head (vertical only, whole flight inside the trace), no slam on flat ground, `trigger=drop` slam on an arranged 200u drop, then a `trigger=pound` slam from real mid-air melee, crouch, and prone. `daredevil_pound_prototype` (nightly) repeats the flat jump and pounds on Nacht. |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
 
 `perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.
@@ -145,7 +145,7 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 **Oracles (`scripts/waw_harness/oracles.py`, offline-tested in `tests/test_waw_oracles.py`).**
 - Perk icons: `perk_icon_slot_region` / `perk_icon_lane_region` map the stock layout (`x = slot*30`, `y = -70`, 24x24, bottom-left) at `client_h / 480` scale. At 1280x720, slot 0 is client (0, 579)-(36, 615). `hud_region_check` compares against an empty-HUD negative control frame.
 - Obscuration: `burst_metrics` scores each burst frame by centre gradient-energy loss against a pre-swing baseline. It measures lost detail, not its cause: dust, a club viewmodel crossing the crop, and a changed view all count. Read the `swing_full_*` frames before attributing a number to FX.
-- Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head).
+- Traces: `weapon_swap_metrics` (swaps, recovery ms) and `jump_clearance` (apex feet height above a 72u zombie head). `diagnose_jump` grades the `DAREDEVIL_JUMP` event each boosted jump emits on landing (`apex`, `target`, `rise0`/`vz0` when the boost was applied, `boost`, `vz1` one tick later, `fixes`, `air_tick`, `gravity`) and names the `#121` hypothesis it supports.
 - Shared scenario helpers and the template for `#126` / `#132` / `#133` live in `tests/scenarios/_common.py` (`buy_from_station`, `hud_region_check`, `burst_metrics`, ...).
 
 ### Nightly 4-map x mode matrix (`#143`)
