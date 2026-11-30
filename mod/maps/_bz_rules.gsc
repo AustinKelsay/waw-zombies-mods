@@ -1974,10 +1974,13 @@ bz_get_companion_tier( tier, map_name )
 		spec.label = "RIFLE";
 		spec.price = 3000;
 		spec.weapon = "m1garand";
-		spec.fire_interval_ms = 600;
+		// The stock rifle does 85 a shot and the zombie variant 131 (the SMG: 120 every 500ms), so
+		// the interval follows the weapon to keep this tier between the SMG and the LMG on every map.
+		spec.fire_interval_ms = 250;
 		if ( has_zombie_variants )
 		{
 			spec.weapon = "zombie_m1garand";
+			spec.fire_interval_ms = 400;
 		}
 		spec.fire_weapon = spec.weapon;
 		return spec;

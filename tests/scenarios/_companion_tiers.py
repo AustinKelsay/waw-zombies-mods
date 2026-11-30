@@ -22,7 +22,9 @@ PLAYER_HEALTH = 100000
 HEALTH_FLOOR = 4000000
 # Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
 TARGET_DISTANCE = 115
-FIRE_WINDOW_S = 8.0
+# Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
+FIRE_WINDOW_S = 2.5
+FIRE_WINDOWS = 3
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("SMG", 2000, "thompson", "thompson"),
@@ -74,11 +76,20 @@ def lost_health(zombies) -> int:
     return max((ZOMBIE_HEALTH - z.health for z in zombies if z.health > HEALTH_FLOOR), default=0)
 
 
-def measure(ctx) -> int:
-    """``lost_health`` over one window of fire."""
+def _place(ctx, target) -> None:
+    """Put a fresh zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
+    ctx.send("spawn_zombie_at {} {} {}".format(*target))
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
-    time.sleep(FIRE_WINDOW_S)
-    return lost_health(oracles.parse_ai(ctx.probe("ai")))
+
+
+def measure(ctx, target) -> int:
+    """The best of a few short windows of ``lost_health``: one may lose its target early."""
+    best = 0
+    for _ in range(FIRE_WINDOWS):
+        _place(ctx, target)
+        time.sleep(FIRE_WINDOW_S)
+        best = max(best, lost_health(oracles.parse_ai(ctx.probe("ai"))))
+    return best
 
 
 def run(ctx, short: str) -> None:
@@ -93,8 +104,6 @@ def run(ctx, short: str) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         common.stand_at(ctx, arsenal)
-        ctx.send("spawn_zombie_at {} {} {}".format(*target))
-        ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
 
     for row, (label, price, held, fired) in enumerate(TIERS[short]):
         item = "upgrade_1" if row else "hire"
@@ -102,6 +111,7 @@ def run(ctx, short: str) -> None:
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
+            _place(ctx, target)
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
             _hit(ctx, cursor, "bullet", held, fired)
@@ -110,7 +120,7 @@ def run(ctx, short: str) -> None:
             ctx.send("invuln 0")
             ctx.send(f"health {PLAYER_HEALTH}")
             score_before = int(ctx.probe("hud")["score"])
-            dealt[label] = measure(ctx)
+            dealt[label] = measure(ctx, target)
             player = ctx.probe("players")
             score_after = int(ctx.probe("hud")["score"])
             ctx.send("invuln 1")
