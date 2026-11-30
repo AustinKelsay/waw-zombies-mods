@@ -160,6 +160,8 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 
 A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stage 2-4 of a Run in progress. Verrückt visits both starting wings (north and south): Juggernog Tier 1 is bought in the north wing, Tier 2 from the south wing's kiosk. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
 
+`parity_waits_for_station` (nightly) opens the Perk Station right after spawn, inside the 2 s parity timer: a click must still land on the Station, and `BUILD_PARITY_ACK` must come only after it closes (`parity_window_exercised` in the report says whether that boot was fast enough).
+
 ### Host-vs-client visuals (`#123`, `#131`)
 
 Two pure oracles in `scripts/waw_harness/oracles.py`, with synthetic red/green fixtures in `tests/test_waw_oracles.py`:
