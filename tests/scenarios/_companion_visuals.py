@@ -60,9 +60,9 @@ def scenario(short: str) -> Scenario:
         dvars=common.ENHANCED_DVARS,
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=420.0 if short == "sumpf" else 240.0,
-        # The frames are the point, so wait for a rendered world; Shi No Numa can fade in 2 min after spawn.
-        render_timeout_s=150.0 if short == "sumpf" else None,
+        timeout_s=600.0 if short == "sumpf" else 240.0,
+        # The frames are the point, so wait for a rendered world; Shi No Numa stays black for 8 s to over 2.5 min after spawn.
+        render_timeout_s=300.0 if short == "sumpf" else None,
     )
 
 
