@@ -75,9 +75,9 @@ def check_gait(pair, results: dict, failures: list[str]) -> None:
     place(pair, "host", lane.camera)
     place(pair, "guest", lane.observer_camera)
     time.sleep(1.5)
+    backgrounds = {role: image(pair, role, "gait_background") for role in ROLES}
     for role in ROLES:
-        background = image(pair, role, "gait_background")
-        check = visuals.grade_gait(film(pair, role, "gait", lane.spawn_command()), background)
+        check = visuals.grade_gait(film(pair, role, "gait", lane.spawn_command()), backgrounds[role])
         results[f"gait_{role}"] = check.as_dict()
         if not check.ok:
             failures.append(f"#123 {role}: {check.reason}")

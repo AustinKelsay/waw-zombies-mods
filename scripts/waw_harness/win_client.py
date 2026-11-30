@@ -314,14 +314,26 @@ class Win32:
     def grab(self, rect: tuple[int, int, int, int]) -> bytes:
         """PNG of a screen rectangle: ``BitBlt`` off the desktop DC, then top-down 32-bit ``GetDIBits``."""
         x, y, w, h = rect
-        screen = self.user32.GetDC(None)
-        memory = self.gdi32.CreateCompatibleDC(screen)
-        bitmap = self.gdi32.CreateCompatibleBitmap(screen, w, h)
-        old = self.gdi32.SelectObject(memory, bitmap)
+        screen = memory = bitmap = old = None
+        selected = False
         try:
+            screen = self.user32.GetDC(None)
+            if not screen:
+                raise WinClientError("GetDC(None) returned NULL")
+            memory = self.gdi32.CreateCompatibleDC(screen)
+            if not memory:
+                raise WinClientError("CreateCompatibleDC returned NULL")
+            bitmap = self.gdi32.CreateCompatibleBitmap(screen, w, h)
+            if not bitmap:
+                raise WinClientError("CreateCompatibleBitmap returned NULL")
+            old = self.gdi32.SelectObject(memory, bitmap)
+            if not old:
+                raise WinClientError("SelectObject(bitmap) failed")
+            selected = True
             if not self.gdi32.BitBlt(memory, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT):
                 raise WinClientError(f"BitBlt failed ({ctypes.get_last_error()})")
             self.gdi32.SelectObject(memory, old)  # GetDIBits needs the bitmap deselected
+            selected = False
             header = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0)
             buffer = ctypes.create_string_buffer(w * h * 4)
             lines = self.gdi32.GetDIBits(memory, bitmap, 0, h, buffer, ctypes.byref(header), DIB_RGB_COLORS)
@@ -329,9 +341,14 @@ class Win32:
                 raise WinClientError(f"GetDIBits returned {lines}/{h} rows")
             return dib_to_png(buffer.raw, w, h)
         finally:
-            self.gdi32.DeleteObject(bitmap)
-            self.gdi32.DeleteDC(memory)
-            self.user32.ReleaseDC(None, screen)
+            if selected and memory and old:
+                self.gdi32.SelectObject(memory, old)
+            if bitmap:
+                self.gdi32.DeleteObject(bitmap)
+            if memory:
+                self.gdi32.DeleteDC(memory)
+            if screen:
+                self.user32.ReleaseDC(None, screen)
 
 
 # --------------------------------------------------------------------------------------
@@ -375,19 +392,23 @@ class WinEndpoint:
         )
         self.proc = self.popen(cmd, cwd=str(self.game_dir), env=launch_env(),
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = self.clock() + self.open_timeout_s
-        while not parse_menu_beacons(self.tail.text):
-            self.tail.poll()
-            if self.tail.fatal:
-                raise WinClientError(f"Fatal engine error during boot: {self.tail.fatal[0][1]}")
-            if not self.alive():
-                raise WinClientError("CoDWaW.exe exited during boot (is Steam running and signed in?)")
-            if self.clock() >= deadline:
-                raise WinClientError(f"No frontend menu beacon within {self.open_timeout_s:.0f}s (test-profile mod.ff installed?)")
-            self.sleep(0.2)
-        self.hwnd = self.api.find_window()
-        if self.hwnd is None:
-            raise WinClientError("CoDWaW window not found")
+        try:
+            deadline = self.clock() + self.open_timeout_s
+            while not parse_menu_beacons(self.tail.text):
+                self.tail.poll()
+                if self.tail.fatal:
+                    raise WinClientError(f"Fatal engine error during boot: {self.tail.fatal[0][1]}")
+                if not self.alive():
+                    raise WinClientError("CoDWaW.exe exited during boot (is Steam running and signed in?)")
+                if self.clock() >= deadline:
+                    raise WinClientError(f"No frontend menu beacon within {self.open_timeout_s:.0f}s (test-profile mod.ff installed?)")
+                self.sleep(0.2)
+            self.hwnd = self.api.find_window()
+            if self.hwnd is None:
+                raise WinClientError("CoDWaW window not found")
+        except BaseException:
+            self.close()
+            raise
 
     def poll(self) -> None:
         self.tail.poll()
@@ -420,8 +441,8 @@ class WinEndpoint:
         vk = vk_for_key(key)
         self._window()
         self.api.focus(self.hwnd)
-        self.held.append(vk)
         self.api.key(vk, up=False)
+        self.held.append(vk)
         try:
             self.sleep(seconds)
         finally:
