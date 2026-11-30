@@ -1126,6 +1126,20 @@ bz_stations_sync_stock_perks( player )
 	}
 }
 
+bz_stations_is_drinking_perk( player )
+{
+	// Searched as a list: the current weapon lags the switch, and HasWeapon() needs a precached name.
+	weapons = player GetWeaponsList();
+	for ( i = 0; IsDefined( weapons ) && i < weapons.size; i++ )
+	{
+		if ( IsSubStr( weapons[i], "zombie_perk_bottle_" ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bz_stations_get_player_weapon_safe( player )
 {
 	if ( !IsDefined( player ) )
@@ -2119,6 +2133,10 @@ bz_stations_format_feedback( category, item_id, res )
 	{
 		return "Missing prerequisite for " + disp;
 	}
+	if ( res.status == "unavailable" && ( category == "perk" || category == "perk_t2" ) )
+	{
+		return "Finish your perk drink first";
+	}
 	return "Invalid item: " + item_id;
 }
 
@@ -2359,7 +2377,13 @@ bz_stations_on_menu_response( player, menu, response )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 	res = undefined;
 
-	if ( category == "perk" )
+	if ( ( category == "perk" || category == "perk_t2" ) && bz_stations_is_drinking_perk( player ) )
+	{
+		// A stock machine is mid-purchase: it has charged the player but not set the perk or
+		// drawn its icon yet, so buying now would charge twice and orphan an icon.
+		res = bz_make_purchase_result( "unavailable", item_id, 0, bz_state_get_score_safe( player ) );
+	}
+	else if ( category == "perk" )
 	{
 		bz_stations_sync_stock_perks( player );
 		res = [[ state.bz_try_buy_perk ]]( player, item_id );
