@@ -1198,8 +1198,9 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
-// The aim point with a clear line from `from`, or undefined. A power-up lying where a zombie stands
-// (about 41u up) blocks the trace to the chest, so a standing target gets a second, higher try.
+// The aim point to shoot at with a clear line from `from`, or undefined. A power-up lying where a
+// zombie stands (about 41u up) blocks the trace to the chest but not bullets, so for a standing target
+// a clear line to 60u counts as sight of it. The shot stays at the chest: 60u passes over the zombie.
 bz_companions_get_clear_aim( from, target, ignore )
 {
 	aim = bz_companions_get_aim_point( target );
@@ -1210,7 +1211,7 @@ bz_companions_get_clear_aim( from, target, ignore )
 	high = target.origin + ( 0, 0, 60 );
 	if ( aim[2] > target.origin[2] + 40 && BulletTracePassed( from, high, false, ignore ) )
 	{
-		return high;
+		return aim;
 	}
 	return undefined;
 }
