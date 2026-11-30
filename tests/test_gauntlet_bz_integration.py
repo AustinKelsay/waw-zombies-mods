@@ -268,11 +268,11 @@ class TestGauntletBzIntegration(unittest.TestCase):
             p.set_field("bz_owns_bowie", True)
             p.set_field("bz_owns_portal_grenade", True)
             p.set_field("bz_melee_slot", "war_club")
-            for pid in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap"):
-                gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", p, pid)
-                gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", p, pid)
-            for aid in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
-                gsc.call(BZ_STATE_MOD, "bz_try_buy_apex", p, aid)
+            for pid in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
+                self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", p, pid).ok, pid)
+                self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", p, pid).ok, pid)
+            for aid in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
+                self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_apex", p, aid).ok, aid)
             gsc.call(BRIDGE_MOD, "snapshot_player_bz_state", p, "nazi_zombie_factory")
 
         perm_dvar = dvars.get("gauntlet_bz_perm")
@@ -388,7 +388,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         for forbidden in ("GAUNTLET_ENHANCED_SOLO_START_ACTION", "ENHANCED GAUNTLET", "Classic Gauntlet"):
             self.assertNotIn(forbidden, gauntlet_inc)
 
-        # 3. Every Run reset / launch macro clears all 20 persisted Run dvars and keeps every
+        # 3. Every Run reset / launch macro clears all 21 persisted Run dvars and keeps every
         #    quoted exec token safely below WaW 1.7's 1024-byte MAX_TOKEN_CHARS limit.
         all_persisted_run_dvars = (
             "gauntlet_active",
@@ -411,11 +411,20 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_disconnected_players",
             "gauntlet_spectators",
             "gauntlet_lobby_status",
+            "gauntlet_world_state",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
         self.assertIsNotNone(clear_m)
         for dvar in all_persisted_run_dvars:
             self.assertRegex(clear_m.group(0), rf'setdvar {dvar} "[^"]*"')
+        # The macro clears exactly what clear_run_state() clears, so a new Run dvar cannot miss it.
+        state = (REPO_ROOT / "mod" / "maps" / "_gauntlet_state.gsc").read_text(encoding="ascii")
+        cleared = set()
+        for fn in ("clear_run_state", "clear_lobby_handoff_dvars"):
+            body = re.search(rf"(?ms)^{fn}\(\)\n\{{\n(.*?)^\}}", state).group(1)
+            cleared.update(re.findall(r'SetDvar\( "(\w+)"', body))
+        self.assertEqual(cleared, set(all_persisted_run_dvars))
+        self.assertEqual(set(re.findall(r"setdvar (\w+)", clear_m.group(0))), cleared)
         for macro in (
             "GAUNTLET_SOLO_START_ACTION",
             "GAUNTLET_CLASSIC_MODE_ACTION",
@@ -555,7 +564,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         coop_gsc.coop_game = True
         coop_gsc.level.set_field("script", "nazi_zombie_factory")
         coop_gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
-        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype"])
+        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype", "nazi_zombie_prototype"])
         self.assertEqual(coop_gsc.exit_level_calls, [False])
         self.assertEqual(coop_dvars.get("gauntlet_active"), "0")
         self.assertTrue(

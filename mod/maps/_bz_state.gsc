@@ -277,7 +277,20 @@ bz_state_get_max_health( player )
 
 bz_state_get_max_grenades( player )
 {
-	return maps\_bz_rules::bz_get_max_grenades();
+	return maps\_bz_rules::bz_get_max_grenades( bz_state_has_apex( player, "grenadier" ) );
+}
+
+bz_state_get_portal_max_charges( player )
+{
+	return maps\_bz_rules::bz_get_portal_max_charges( bz_state_has_apex( player, "grenadier" ) );
+}
+
+bz_state_fill_portal_charges( player )
+{
+	if ( bz_state_owns_portal_grenade( player ) )
+	{
+		player.bz_portal_charges = bz_state_get_portal_max_charges( player );
+	}
 }
 
 bz_state_get_melee_slot( player )
@@ -370,7 +383,14 @@ bz_state_get_portal_charges( player )
 	{
 		return 0;
 	}
-	return Int( player.bz_portal_charges );
+	// Losing Grenadier drops the charges above the base count.
+	charges = Int( player.bz_portal_charges );
+	max_charges = bz_state_get_portal_max_charges( player );
+	if ( charges > max_charges )
+	{
+		return max_charges;
+	}
+	return charges;
 }
 
 bz_state_try_consume_portal_charge( player )
@@ -765,7 +785,7 @@ bz_try_buy_special_gear( player, item_id, owns_bowie_override )
 
 		player.score = score - cost;
 		player.bz_owns_portal_grenade = true;
-		player.bz_portal_charges = maps\_bz_rules::bz_get_portal_max_charges();
+		bz_state_fill_portal_charges( player );
 		return bz_make_purchase_result( "ok", id, cost, player.score );
 	}
 
@@ -913,10 +933,26 @@ bz_state_on_round_start( player )
 
 	if ( bz_state_owns_portal_grenade( player ) )
 	{
-		max_portals = maps\_bz_rules::bz_get_portal_max_charges();
-		player.bz_portal_charges = max_portals;
+		if ( bz_state_has_apex( player, "grenadier" ) )
+		{
+			// Grenadier refills half of its doubled count. Perks and special weapons both run
+			// this each round, so only the first call per round pays out.
+			if ( !IsDefined( level.bz_current_round ) || !IsDefined( player.bz_portal_refill_round ) ||
+				player.bz_portal_refill_round != level.bz_current_round )
+			{
+				player.bz_portal_refill_round = level.bz_current_round;
+				player.bz_portal_charges = maps\_bz_rules::bz_calc_grenade_refill(
+					bz_state_get_portal_charges( player ),
+					bz_state_get_portal_max_charges( player )
+				);
+			}
+		}
+		else
+		{
+			bz_state_fill_portal_charges( player );
+		}
 		summary.portal_recharged = true;
-		summary.portal_charges = max_portals;
+		summary.portal_charges = bz_state_get_portal_charges( player );
 	}
 	else
 	{

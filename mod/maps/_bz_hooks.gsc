@@ -528,6 +528,10 @@ bz_init()
 	bz_install_actor_damage_hooks();
 	bz_register_box_weapons();
 
+	// Patched stock powerup_drop() calls these pointers; Classic Mode never sets them.
+	level.bz_powerup_drop_plan_fn = ::bz_powerup_drop_plan;
+	level.bz_powerup_dropped_fn = ::bz_powerup_dropped;
+
 	fields = [];
 	fields[0] = bz_log_kv( "map", bz_get_map_name() );
 	fields[1] = bz_log_kv( "perks", bz_bool_int( bz_perks_enabled() ) );
@@ -966,6 +970,7 @@ bz_on_player_spawned( player )
 
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
+	player thread bz_apply_player_fov();
 
 	if ( IsDefined( player.gauntlet_bz_restore_pending ) && player.gauntlet_bz_restore_pending && IsDefined( player.bz_deferred_restore_fn ) )
 	{
@@ -1023,6 +1028,44 @@ bz_on_player_revived( player, reviver )
 
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
+	player thread bz_apply_player_fov();
+}
+
+// Enhanced + Gauntlet: stock _zombiemode writes cg_fov at connect and spawn (65 in Co-op).
+// Re-apply a wider FOV just after stock does; a revive re-applies it as a safety net.
+// Override with `set bz_fov <65-120>` on the host; Classic Mode never runs this.
+bz_get_player_fov()
+{
+	fov = GetDvarInt( "bz_fov" );
+	if ( fov < 65 || fov > 120 )
+	{
+		fov = 90;
+	}
+	return fov;
+}
+
+bz_apply_player_fov()
+{
+	self endon( "disconnect" );
+	self notify( "bz_apply_player_fov" );
+	self endon( "bz_apply_player_fov" );
+	level endon( "end_game" );
+
+	// Re-apply for ~2 s so it lands after stock spawn/revive resets in any order.
+	for ( i = 0; i < 8; i++ )
+	{
+		wait( 0.25 );
+		if ( !IsDefined( self ) || !bz_enabled() )
+		{
+			return;
+		}
+		if ( IsDefined( self.revivetrigger ) )
+		{
+			// Still downed / mid-revive: wait until the player is back up.
+			continue;
+		}
+		self SetClientDvar( "cg_fov", "" + bz_get_player_fov() );
+	}
 }
 
 bz_on_round_start( round_num )
@@ -1407,6 +1450,19 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 		}
 	}
 
+	// What stock takes from this hit: the engine damage (already applied) plus the DoDamage its own
+	// callback adds. damagetaken alone can read either one after the callback (#133).
+	stock_dealt = 0;
+	stock_hp = 0;
+	if ( IsDefined( self.damagetaken ) )
+	{
+		stock_dealt = Int( self.damagetaken );
+	}
+	if ( IsDefined( self.health ) )
+	{
+		stock_hp = Int( self.health );
+	}
+
 	if ( IsDefined( prev_cb ) )
 	{
 		if ( IsDefined( is_dog ) )
@@ -1423,6 +1479,12 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	{
 		return;
 	}
+
+	if ( IsDefined( self.health ) && Int( self.health ) < stock_hp )
+	{
+		stock_dealt += stock_hp - Int( self.health );
+	}
+	self.bz_stock_dealt = stock_dealt;
 
 	is_alive_target = IsAlive( self );
 	is_war_club_melee = IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" &&
@@ -1566,6 +1628,12 @@ bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMean
 	{
 		final_dmg = 0;
 	}
+	// Grenadier (#133): the zombie takes stock_dealt plus what the hooks add past iDamage. Adding that
+	// whole sum again deals exactly twice what the same hit deals without the perk.
+	if ( IsDefined( ctx.double_stock_dealt ) )
+	{
+		final_dmg += ctx.double_stock_dealt + final_dmg - iDamage;
+	}
 	return final_dmg;
 }
 
@@ -1610,6 +1678,49 @@ bz_points_modify( player, amount, source )
 		final_amount = 0;
 	}
 	return final_amount;
+}
+
+// One plan per stock powerup_drop() call. Stock decides a drop like this (all four Stock Maps):
+//   1. rand_drop = RandomInt( 100 ).
+//   2. No drop once level.powerup_drop_count reaches zombie_powerup_drop_max_per_round (4). The count
+//      resets each round and at the end of a dog round.
+//   3. rand_drop 0-2 drops (3%). Anything else drops only when zombie_drop_item is set, which
+//      watch_for_drop() does when the team's score_total passes a threshold that grows by
+//      zombie_powerup_drop_increment (2000, then x1.14 each time).
+//   4. The spot must touch a playable_area. A drop raises the count and clears zombie_drop_item.
+// Modules may lower rand_drop to force a drop or raise the cap for this one kill.
+bz_powerup_drop_plan( rand_drop, killer )
+{
+	plan = SpawnStruct();
+	plan.killer = killer;
+	plan.rand_drop = rand_drop;
+	plan.base_cap = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	plan.cap = plan.base_cap;
+	plan.is_bonus = false;
+	bz_dispatch_powerup_plan( "powerup_drop_plan", plan );
+	return plan;
+}
+
+bz_powerup_dropped( plan )
+{
+	bz_dispatch_powerup_plan( "powerup_dropped", plan );
+}
+
+bz_dispatch_powerup_plan( hook_name, plan )
+{
+	entries = get_hook_entries( hook_name );
+	if ( !IsDefined( entries ) )
+	{
+		return;
+	}
+	for ( i = 0; i < entries.size; i++ )
+	{
+		entry = entries[i];
+		if ( bz_is_gate_open( entry.gate ) )
+		{
+			[[ entry.fn ]]( plan );
+		}
+	}
 }
 
 bz_box_cost_modify( player, base_cost )

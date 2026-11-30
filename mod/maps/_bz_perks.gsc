@@ -1,10 +1,10 @@
 // Base Zombies Perks Expansion Runtime (Call of Duty: WaW 1.7).
 // Implements P1-T4 (#15), part of Parent Spec #11:
-//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP)
+//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lucky
 //   - All 7 Perk Tier 2 upgrades (5k each, lost on down): Juggernog II, Speed Cola II,
 //     Double Tap II, Quick Revive II, Stamin-Up II, Mule Kick II (4th slot), AP II
-//   - All 4 Apex Perks (20k each, lost on down): Double Ammo, Lightweight Heavy,
-//     Second Chance, Blast Shield
+//   - All 5 Apex Perks (10k each, lost on down): Double Ammo, Lightweight Heavy,
+//     Second Chance, Blast Shield, Grenadier (grenade runtime in _bz_pap.gsc)
 //   - Stock perk machine sync -> _bz_state & Specialty Perk Station UI
 //   - Down reset (Mule Kick 3rd/4th weapon stripping, modifier clear, Class/PaP preservation)
 //   - Compact ASCII right-lane HUD (zero leaks on disconnect / end_game)
@@ -42,6 +42,8 @@ bz_perks_register()
 	bz_register_hook( "speed_scale", ::bz_perks_on_speed_scale, "perks" );
 	bz_register_hook( "max_health", ::bz_perks_on_max_health, "perks" );
 	bz_register_hook( "wall_buy", ::bz_perks_on_wall_buy, "perks" );
+	bz_register_hook( "powerup_drop_plan", ::bz_perks_on_powerup_drop_plan, "perks" );
+	bz_register_hook( "powerup_dropped", ::bz_perks_on_powerup_dropped, "perks" );
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +515,7 @@ bz_perks_on_player_downed( player )
 		player.bz_overflow_reserve = [];
 	}
 	player.bz_invuln_until = 0;
+	player.bz_lucky_bonus = 0;
 
 	bz_perks_update_revive_state( player );
 	bz_recompute_player_speed( player );
@@ -825,6 +828,109 @@ bz_perks_on_actor_damage( zombie, ctx )
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Lucky (#132): every powerup dropped by the owner's kill has a 25% (50% at Lucky II) chance to
+// earn one bonus drop, paid out by a later kill of theirs that would have dropped nothing. That
+// scales both stock sources (3% roll and score threshold) by exactly 1.25 / 1.5 and leaves the
+// odds of everyone else's kills untouched.
+// ---------------------------------------------------------------------------
+
+bz_perks_lucky_tier( player )
+{
+	if ( !IsDefined( player ) || !IsPlayer( player ) )
+	{
+		return 0;
+	}
+	has_lucky = bz_state_has_perk( player, "lucky" );
+	return maps\_bz_rules::bz_get_lucky_round_cap_bonus( has_lucky, bz_state_has_perk_t2( player, "lucky" ) );
+}
+
+bz_perks_on_powerup_drop_plan( plan )
+{
+	// Stock resets the count each round and after dog rounds. A drop still waiting for its spawn
+	// slot can land after that, so a count that went down is a new round even if it is not 0.
+	if ( !IsDefined( level.bz_lucky_bonus_drops ) || level.powerup_drop_count == 0 || level.powerup_drop_count < level.bz_lucky_last_count )
+	{
+		level.bz_lucky_bonus_drops = 0;
+	}
+	level.bz_lucky_last_count = level.powerup_drop_count;
+	// Bonus drops never use up the stock drops other players can still earn this round.
+	plan.cap = plan.base_cap + level.bz_lucky_bonus_drops;
+
+	tier = bz_perks_lucky_tier( plan.killer );
+	if ( tier == 0 )
+	{
+		return;
+	}
+
+	killer = plan.killer;
+	lucky_cap = plan.base_cap + tier;
+	if ( plan.cap < lucky_cap )
+	{
+		plan.cap = lucky_cap;
+	}
+	stock_drops = plan.rand_drop <= 2 || level.zombie_vars["zombie_drop_item"];
+	has_bonus = IsDefined( killer.bz_lucky_bonus ) && killer.bz_lucky_bonus > 0;
+	if ( stock_drops || !has_bonus || level.powerup_drop_count >= lucky_cap || level.bz_lucky_bonus_drops >= tier )
+	{
+		return;
+	}
+
+	// The drop can wait a few frames for a spawn slot, or fail outside the playable area, so
+	// hold the bonus for a moment instead of spending it here.
+	if ( IsDefined( killer.bz_lucky_spend_until ) && GetTime() < killer.bz_lucky_spend_until )
+	{
+		return;
+	}
+	killer.bz_lucky_spend_until = GetTime() + 500;
+	plan.is_bonus = true;
+	plan.rand_drop = 0;
+}
+
+bz_perks_on_powerup_dropped( plan )
+{
+	killer = plan.killer;
+	tier = bz_perks_lucky_tier( killer );
+	event = "";
+	if ( plan.is_bonus )
+	{
+		level.bz_lucky_bonus_drops++;
+		if ( IsDefined( killer ) )
+		{
+			killer.bz_lucky_spend_until = 0;
+			if ( killer.bz_lucky_bonus > 0 )
+			{
+				killer.bz_lucky_bonus--;
+			}
+		}
+		event = "LUCKY_BONUS_DROP";
+	}
+	else if ( tier > 0 )
+	{
+		if ( RandomInt( 100 ) >= maps\_bz_rules::bz_get_lucky_bonus_pct( true, tier == 2 ) )
+		{
+			return;
+		}
+		if ( !IsDefined( killer.bz_lucky_bonus ) )
+		{
+			killer.bz_lucky_bonus = 0;
+		}
+		killer.bz_lucky_bonus++;
+		event = "LUCKY_BONUS_EARNED";
+	}
+	if ( event == "" )
+	{
+		return;
+	}
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( killer ) );
+	fields[1] = bz_log_kv( "tier", tier );
+	fields[2] = bz_log_kv( "round_drops", level.powerup_drop_count );
+	fields[3] = bz_log_kv( "cap", plan.cap );
+	bz_log_emit( event, bz_log_join( fields ) );
+}
+
 bz_perks_on_speed_scale( player, ctx )
 {
 	if ( !bz_perks_enabled() || !IsDefined( player ) || !IsDefined( ctx ) )
@@ -902,6 +1008,14 @@ bz_perks_apply_standard_perk( player, perk_id )
 	}
 
 	id = bz_normalize_id( perk_id );
+	// Only perks granted here draw a Tier 1 icon. Stock vending machines draw their own, and they
+	// do it 0.1 s after SetPerk, so drawing from HasPerk alone would leave a duplicate.
+	if ( !IsDefined( player.bz_station_perk_icons ) )
+	{
+		player.bz_station_perk_icons = [];
+	}
+	player.bz_station_perk_icons[id] = true;
+
 	if ( id == "juggernog" )
 	{
 		if ( !player HasPerk( "specialty_armorvest" ) )
@@ -1092,6 +1206,10 @@ bz_perks_apply_apex_perk( player, apex_id )
 	else if ( id == "blast_shield" )
 	{
 		player.bz_blast_shield_active = true;
+	}
+	else if ( id == "grenadier" )
+	{
+		maps\_bz_pap::bz_grenadier_apply( player );
 	}
 
 	bz_perks_update_hud( player );
@@ -1790,9 +1908,15 @@ bz_perks_pre_init()
 		return;
 	}
 	level.bz_perks_precached = true;
+	// Tier 1 stock icons: Nacht has no vending machines, so stock does not precache them there.
+	PrecacheShader( "specialty_juggernaut_zombies" );
+	PrecacheShader( "specialty_fastreload_zombies" );
+	PrecacheShader( "specialty_doubletap_zombies" );
+	PrecacheShader( "specialty_quickrevive_zombies" );
 	PrecacheShader( "bz_icon_perk_staminup" );
 	PrecacheShader( "bz_icon_perk_mulekick" );
 	PrecacheShader( "bz_icon_perk_armorpiercing" );
+	PrecacheShader( "bz_icon_perk_lucky" );
 	PrecacheShader( "bz_icon_perk_jugg_t2" );
 	PrecacheShader( "bz_icon_perk_speed_t2" );
 	PrecacheShader( "bz_icon_perk_dtap_t2" );
@@ -1804,6 +1928,7 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_apex_lightheavy" );
 	PrecacheShader( "bz_icon_apex_secondchance" );
 	PrecacheShader( "bz_icon_apex_blastshield" );
+	PrecacheShader( "bz_icon_apex_grenadier" );
 }
 
 // ---------------------------------------------------------------------------
@@ -1856,6 +1981,11 @@ bz_perks_get_icon_shader( perk_id, is_t2 )
 		if ( is_t2 ) { return "bz_icon_perk_armorpiercing_t2"; }
 		return "bz_icon_perk_armorpiercing";
 	}
+	if ( perk_id == "lucky" )
+	{
+		// One material for both tiers (asset budget).
+		return "bz_icon_perk_lucky";
+	}
 	return "";
 }
 
@@ -1865,6 +1995,7 @@ bz_perks_get_apex_icon_shader( apex_id )
 	if ( apex_id == "lightweight_heavy" ) { return "bz_icon_apex_lightheavy"; }
 	if ( apex_id == "second_chance" ) { return "bz_icon_apex_secondchance"; }
 	if ( apex_id == "blast_shield" ) { return "bz_icon_apex_blastshield"; }
+	if ( apex_id == "grenadier" ) { return "bz_icon_apex_grenadier"; }
 	return "";
 }
 
@@ -1990,7 +2121,8 @@ bz_perks_sync_perk_icons( player )
 		return;
 	}
 
-	// 1. Stock perks: upgrade existing player.perk_hud[stock_key] in-place on Tier 2 (0 extra elems!)
+	// 1. Stock perks: Station Tier 1 draws the stock icon; Tier 2 upgrades player.perk_hud[stock_key]
+	// in-place (0 extra elems!)
 	stock_ids = [];
 	stock_ids[0] = "juggernog";
 	stock_ids[1] = "speed_cola";
@@ -2006,8 +2138,19 @@ bz_perks_sync_perk_icons( player )
 		{
 			bz_perks_ensure_perk_icon_slot( player, skey, bz_perks_get_icon_shader( pid, true ) );
 		}
-		else if ( !has_p )
+		else if ( has_p )
 		{
+			if ( IsDefined( player.bz_station_perk_icons ) && IsDefined( player.bz_station_perk_icons[pid] ) )
+			{
+				bz_perks_ensure_perk_icon_slot( player, skey, bz_perks_get_icon_shader( pid, false ) );
+			}
+		}
+		else
+		{
+			if ( IsDefined( player.bz_station_perk_icons ) )
+			{
+				player.bz_station_perk_icons[pid] = undefined;
+			}
 			bz_perks_remove_owned_perk_icon( player, skey );
 		}
 	}
@@ -2017,6 +2160,7 @@ bz_perks_sync_perk_icons( player )
 	new_ids[0] = "staminup";
 	new_ids[1] = "mule_kick";
 	new_ids[2] = "ap";
+	new_ids[3] = "lucky";
 	for ( i = 0; i < new_ids.size; i++ )
 	{
 		pid = new_ids[i];
@@ -2038,6 +2182,7 @@ bz_perks_sync_perk_icons( player )
 	apex_ids[1] = "lightweight_heavy";
 	apex_ids[2] = "second_chance";
 	apex_ids[3] = "blast_shield";
+	apex_ids[4] = "grenadier";
 	for ( i = 0; i < apex_ids.size; i++ )
 	{
 		aid = apex_ids[i];

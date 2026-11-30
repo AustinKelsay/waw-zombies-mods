@@ -2,8 +2,7 @@
 
 (b) Quick Revive bought by real F + click grants one Solo charge. A lethal claw from a natural
     zombie is cancelled: no ``PLAYER_DOWNED``, no ``END_GAME``, the player stays up, and the
-    charge drops to 0 without changing or duplicating HUD icons. (Until #129 lands the Tier 1
-    icon list is empty, so the no-duplicate check only bites under that fix.)
+    charge drops to 0 without changing or duplicating HUD icons (#129).
 (a) With the charge spent (Quick Revive still owned, nothing left to save the player) the next
     lethal claw counts a stock down (``player0downs`` = 1) and ends the game. ``PLAYER_DOWNED``
     and ``PERK_DOWN_RESET`` do NOT fire here, unlike #141's text: stock ``player_damage_override``
@@ -29,7 +28,6 @@ SCENARIO = Scenario(
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     fresh_boot=True,
-    known_issues=("#129",),
     timeout_s=360.0,
 )
 
@@ -72,8 +70,8 @@ def run(ctx) -> None:
         ctx.require("qr_hasperk", "specialty_quickrevive" in perks.get("stock", "").split(","), perks.get("stock", ""))
         ctx.require("qr_one_solo_charge", perks.get("solo_charges") == "1", perks.get("solo_charges", ""))
         icons = common.icons(ctx)
-        ctx.known_issue("qr_t1_icon_present", any(i.key == "specialty_quickrevive" for i in icons), "#129",
-                        f"icon_list={[(i.key, i.shader, i.x, i.y) for i in icons]}")
+        ctx.require("qr_t1_icon_present", any(i.key == "specialty_quickrevive" for i in icons),
+                    f"icon_list={[(i.key, i.shader, i.x, i.y) for i in icons]}")
         icons_before = [(i.key, i.shader, i.x, i.y) for i in icons]
         common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
 

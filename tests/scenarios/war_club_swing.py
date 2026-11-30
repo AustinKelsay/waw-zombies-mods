@@ -6,9 +6,10 @@ key (V = ``+melee``) while the agent samples the held weapon every 0.05 s and th
 grabs a burst of centre-screen frames.
 Assert (hard): the smash registers (``SPECIAL_WAR_CLUB_SMASH`` + zombie damage), the club is
 raised, and the player ends back on the primary within the sanity bound.
-Budgets (#122, open): one smooth swing with no primary-drop/club-raise swap cycle, fast
-recovery, and the impact dust leaving the centre readable. They are ``ctx.known_issue``
-checks with the measured values in evidence until #122 lands.
+Budget (#122, fixed): the impact dust leaves the centre readable (hard check).
+Budgets (#122, open): no engine weapon swap at all, and recovery within 200 ms. The club is still
+a swapped-in weapon (its swap is only hidden), so both stay ``ctx.known_issue`` checks with the
+measured values in evidence.
 """
 
 import time
@@ -114,9 +115,9 @@ def run(ctx) -> None:
         burst = common.burst_metrics(ctx, "swing", baseline, frames, center, over=OBSCURED, interval_s=BURST_INTERVAL_S)
         ctx.require("burst_captured", len(frames) == BURST_FRAMES and frames[0].t_mono_start > pressed_at,
                     f"{len(frames)} frames")
-        ctx.known_issue("center_obscuration_budget", burst.obscured_s <= BUDGET_OBSCURED_S, "#122",
-                        f"peak detail loss {burst.peak:.2f}, {burst.frames_over} frames >= {OBSCURED}, "
-                        f"obscured {burst.obscured_s:.2f}s (budget {BUDGET_OBSCURED_S}s)")
+        ctx.require("center_obscuration_budget", burst.obscured_s <= BUDGET_OBSCURED_S,
+                    f"peak detail loss {burst.peak:.2f}, {burst.frames_over} frames >= {OBSCURED}, "
+                    f"obscured {burst.obscured_s:.2f}s (budget {BUDGET_OBSCURED_S}s)")
 
     with ctx.step("evidence_full_frames"):
         # A second swing captured full-frame: shows what fills the measured crop (club, dust, view).

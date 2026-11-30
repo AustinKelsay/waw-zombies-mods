@@ -57,6 +57,10 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "ap";
 	}
+	if ( id == "lucky" )
+	{
+		return "lk";
+	}
 	return "";
 }
 
@@ -91,6 +95,10 @@ bz_gauntlet_code_to_perk( code )
 	{
 		return "ap";
 	}
+	if ( c == "lk" )
+	{
+		return "lucky";
+	}
 	return "";
 }
 
@@ -113,6 +121,10 @@ bz_gauntlet_apex_to_code( apex_id )
 	{
 		return "bs";
 	}
+	if ( id == "grenadier" )
+	{
+		return "gr";
+	}
 	return "";
 }
 
@@ -134,6 +146,10 @@ bz_gauntlet_code_to_apex( code )
 	if ( c == "bs" )
 	{
 		return "blast_shield";
+	}
+	if ( c == "gr" )
+	{
+		return "grenadier";
 	}
 	return "";
 }
@@ -675,6 +691,15 @@ get_dvar_entry( dvar_name, player_key )
 	return "";
 }
 
+get_player_ledger_identity( player )
+{
+	identity = SpawnStruct();
+	identity.guid = maps\_gauntlet_mode::get_player_guid( player );
+	identity.name = maps\_gauntlet_mode::get_player_name( player );
+	identity.key = maps\_gauntlet_state::make_player_key( identity.guid, identity.name );
+	return identity;
+}
+
 record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str )
 {
 	key = maps\_gauntlet_state::make_player_key( player_guid, player_name );
@@ -700,9 +725,8 @@ snapshot_player_bz_state( player, current_map )
 		return false;
 	}
 
-	guid = maps\_gauntlet_mode::get_player_guid( player );
-	name = maps\_gauntlet_mode::get_player_name( player );
-	player_key = maps\_gauntlet_state::make_player_key( guid, name );
+	identity = get_player_ledger_identity( player );
+	player_key = identity.key;
 	if ( player_key == "" )
 	{
 		return false;
@@ -731,7 +755,7 @@ snapshot_player_bz_state( player, current_map )
 			weapons_str = encode_weapons_record( player );
 		}
 	}
-	record_player_bz_state( guid, name, perm_str, perks_str, weapons_str );
+	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str );
 
 	map_label = "";
 	if ( IsDefined( current_map ) )
@@ -936,9 +960,8 @@ restore_player_bz_state( player, current_map )
 	maps\_bz_hooks::bz_on_player_connect( player );
 	maps\_bz_state::bz_state_ensure_init( player );
 
-	guid = maps\_gauntlet_mode::get_player_guid( player );
-	name = maps\_gauntlet_mode::get_player_name( player );
-	player_key = maps\_gauntlet_state::make_player_key( guid, name );
+	identity = get_player_ledger_identity( player );
+	player_key = identity.key;
 
 	perm_raw = get_dvar_entry( "gauntlet_bz_perm", player_key );
 	perks_raw = get_dvar_entry( "gauntlet_bz_perks", player_key );
@@ -997,7 +1020,7 @@ restore_player_bz_state( player, current_map )
 			if ( perm.owns_portal_grenade )
 			{
 				player.bz_owns_portal_grenade = true;
-				player.bz_portal_charges = maps\_bz_rules::bz_get_portal_max_charges();
+				maps\_bz_state::bz_state_fill_portal_charges( player );
 			}
 			if ( perm.melee_slot == "war_club" && perm.owns_war_club )
 			{
@@ -1075,6 +1098,10 @@ restore_player_bz_state( player, current_map )
 
 	// 3. Restore primaries after Mule Kick sets the slot cap and Double Ammo is active.
 	applied_loadout = restore_weapons_record( player, weapons_raw );
+
+	// The spawn sync ran before ownership was restored. Without this the Portal Grenade is
+	// missing until the next round start, so not held in the Prep Phase.
+	maps\_bz_special_weapons::bz_special_sync_portal_actionslot( player );
 
 	// 4. Recompute composed runtime modifiers (Titan + Jugg I/II, Stamin-Up, Lightweight Heavy)
 	//    and sync per-player station menu dvars with carried-over/floored Gauntlet points.

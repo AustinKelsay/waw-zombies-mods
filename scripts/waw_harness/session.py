@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -223,6 +224,10 @@ def launch_env(
     env["SteamAppId"] = "10090"
     env["SteamGameId"] = "10090"
     env["PROTON_USE_WINED3D"] = "1"
+    # Rendering is Mesa GL on Xvfb, so no Vulkan driver is needed. Wine still loads every installed
+    # one into the 32-bit game (the host NVIDIA driver costs ~500 MB of its 4 GB address space),
+    # and a long run then dies in glBufferStorage (GL_OUT_OF_MEMORY, #147).
+    env["VK_LOADER_DRIVERS_DISABLE"] = "*"
     env.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
     env["DISPLAY"] = f":{display_num}"
     env["XDG_SESSION_TYPE"] = "x11"
@@ -330,6 +335,54 @@ def clear_previous_run_state(appdata: Path) -> None:
         (appdata / rel).unlink(missing_ok=True)
 
 
+# --------------------------------------------------------------------------------------
+# 32-bit address space (#147)
+# --------------------------------------------------------------------------------------
+
+ADDRESS_SPACE_LOW = 0x10000
+ADDRESS_SPACE_HIGH = 0x100000000
+# WaW allocates vertex buffers of ~9 MB per map; below this a map load is expected to die.
+EXHAUSTED_BLOCK_MB = 16
+
+
+def parse_free_address_space(maps_text: str) -> tuple[int, int]:
+    """``(total_free, largest_free_block)`` bytes below 4 GiB, from ``/proc/<pid>/maps`` text."""
+    free = largest = 0
+    previous = ADDRESS_SPACE_LOW
+    for line in maps_text.splitlines():
+        try:
+            start, end = (int(part, 16) for part in line.split(None, 1)[0].split("-"))
+        except (IndexError, ValueError):
+            continue
+        if start >= ADDRESS_SPACE_HIGH:
+            break
+        gap = max(0, start - previous)
+        free += gap
+        largest = max(largest, gap)
+        previous = max(previous, end)
+    gap = max(0, ADDRESS_SPACE_HIGH - previous)
+    return free + gap, max(largest, gap)
+
+
+def largest_free_block_mb(prefix: Path) -> int | None:
+    """Largest free block (MB) of the CoDWaW.exe running in ``prefix``; None when not found."""
+    # Not STEAM_COMPAT_DATA_PATH: the running Steam client rewrites that to its own prefix.
+    marker = f"WINEPREFIX={Path(prefix) / 'pfx'}".encode()
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            if not comm.read_text().startswith("CoDWaW"):
+                continue
+            environ = (comm.parent / "environ").read_bytes().split(b"\0")
+            if marker not in (entry.rstrip(b"/") for entry in environ):
+                continue
+            maps = (comm.parent / "maps").read_text()
+        except OSError:
+            continue
+        if maps:
+            return parse_free_address_space(maps)[1] >> 20
+    return None
+
+
 class StartupStallWatch:
     """Spots the transient Wine boot hangs before common.ff loads.
 
@@ -379,6 +432,22 @@ class EngineRun:
     attempts: int
     stall_retries: int
     duration_s: float
+    exit_code: int | None = None
+    min_free_block_mb: int | None = None
+
+
+def describe_engine_exit(run: EngineRun) -> str:
+    """One error line for a game that exited before ``done``; empty when it did not."""
+    if not run.exited or run.completed:
+        return ""
+    loads = re.findall(r"Loading fastfile '([A-Za-z0-9_]+)_load'", run.log_text)
+    where = f" in or after map load {len(loads)} ({loads[-1]})" if loads else " before any map load"
+    text = f"CoDWaW.exe exited with code {run.exit_code}{where} after {run.duration_s:.1f}s"
+    if run.min_free_block_mb is not None:
+        text += f"; largest free 32-bit address space block fell to {run.min_free_block_mb} MB"
+        if run.min_free_block_mb < EXHAUSTED_BLOCK_MB:
+            text += " (exhausted: the next large buffer allocation fails, see #147)"
+    return text
 
 
 def run_engine(
@@ -411,6 +480,8 @@ def run_engine(
         t0 = time.monotonic()
         log_text = ""
         timed_out = completed = fatal = exited = False
+        exit_code: int | None = None
+        min_free_block_mb: int | None = None
         attempt = 0
         stall_retries = 0
         while True:
@@ -427,9 +498,16 @@ def run_engine(
             stall = False
             done_at: float | None = None
             last_len = 0
+            exit_code = min_free_block_mb = None
+            next_space_sample = attempt_t0
             try:
                 while True:
                     now = time.monotonic()
+                    if now >= next_space_sample:
+                        next_space_sample = now + 1.0
+                        block = largest_free_block_mb(prefix)
+                        if block is not None:
+                            min_free_block_mb = block if min_free_block_mb is None else min(min_free_block_mb, block)
                     log_text, _ = read_console_logs(appdata)
                     if len(log_text) != last_len:
                         last_len = len(log_text)
@@ -453,6 +531,7 @@ def run_engine(
                         time.sleep(0.3)
                         log_text, _ = read_console_logs(appdata)
                         exited = True
+                        exit_code = proc.returncode
                         completed = done(log_text)
                         break
                     if now - budget_t0 >= timeout_s:
@@ -482,6 +561,8 @@ def run_engine(
             attempts=attempt,
             stall_retries=stall_retries,
             duration_s=time.monotonic() - t0,
+            exit_code=exit_code,
+            min_free_block_mb=min_free_block_mb,
         )
 
 

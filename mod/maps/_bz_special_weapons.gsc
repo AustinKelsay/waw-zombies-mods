@@ -34,6 +34,7 @@ bz_special_weapons_register()
 	bz_register_hook( "item_purchased", ::bz_special_on_item_purchased, "elements" );
 	bz_register_hook( "weapon_fired", ::bz_special_on_weapon_fired, "elements" );
 	bz_register_hook( "actor_damage", ::bz_special_on_actor_damage, "elements" );
+	bz_register_hook( "player_downed", ::bz_special_update_hud, "elements" );
 	bz_register_hook( "end_game", ::bz_special_on_end_game, "elements" );
 }
 
@@ -173,17 +174,11 @@ bz_special_resolve_stock_fx( kind )
 {
 	if ( kind == "war_club" )
 	{
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["rise_burst"] ) )
+		// Small debris chips every stock map already loads. Never the zombie-riser or ceiling dirt
+		// bursts: they fill the screen right after a smash (#122).
+		if ( IsDefined( level._effect ) && IsDefined( level._effect["wood_chunk_destory"] ) )
 		{
-			return level._effect["rise_burst"];
-		}
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["large_ceiling_dust"] ) )
-		{
-			return level._effect["large_ceiling_dust"];
-		}
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["rise_billow"] ) )
-		{
-			return level._effect["rise_billow"];
+			return level._effect["wood_chunk_destory"];
 		}
 		return undefined;
 	}
@@ -522,7 +517,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	stagger_sec = 1.4;
 	min_dot = 0.25;
 	cleave_dmg = Int( smash_damage * 0.75 );
-	eq_scale = 0.20;
+	eq_scale = 0.14;
 	eq_dur = 0.20;
 	eq_rad = 112;
 	if ( has_pap_wc )
@@ -652,7 +647,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 	attacker.bz_war_club_cleaving = false;
 
-	bz_special_play_stock_fx( "war_club", smash_pos );
+	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 
@@ -684,6 +679,11 @@ bz_special_restore_war_club_viewmodel( prev_weap )
 	{
 		wait( 0.05 );
 	}
+	if ( !IsDefined( self ) )
+	{
+		return;
+	}
+	self ShowViewModel();
 	wait( 0.30 );
 	if ( !IsDefined( self ) )
 	{
@@ -737,6 +737,8 @@ bz_special_trigger_war_club_swing( player )
 		}
 		player SetWeaponAmmoClip( "bz_war_club", 1 );
 		player SetWeaponAmmoStock( "bz_war_club", 0 );
+		// Hide the previous weapon's drop animation: the next thing on screen is the club's swing (#122).
+		player HideViewModel();
 		player SwitchToWeapon( "bz_war_club" );
 		player thread bz_special_restore_war_club_viewmodel( prev_weap );
 	}
@@ -2885,8 +2887,8 @@ bz_special_on_max_ammo( player )
 		return false;
 	}
 
-	charges = maps\_bz_rules::bz_get_portal_max_charges();
-	player.bz_portal_charges = charges;
+	maps\_bz_state::bz_state_fill_portal_charges( player );
+	charges = player.bz_portal_charges;
 	bz_special_sync_portal_actionslot( player );
 	bz_special_update_hud( player );
 
@@ -2909,6 +2911,11 @@ bz_special_on_item_purchased( ctx )
 	if ( cat == "special_gear" )
 	{
 		bz_special_sync_melee_slot_perk( ctx.player );
+		bz_special_sync_portal_actionslot( ctx.player );
+		bz_special_update_hud( ctx.player );
+	}
+	else if ( cat == "apex" && bz_normalize_id( ctx.item_id ) == "grenadier" )
+	{
 		bz_special_sync_portal_actionslot( ctx.player );
 		bz_special_update_hud( ctx.player );
 	}
@@ -3051,6 +3058,11 @@ bz_special_on_end_game()
 			{
 				player AllowMelee( true );
 				player.bz_war_club_melee_suppressed = false;
+			}
+			if ( IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging )
+			{
+				player ShowViewModel();
+				player.bz_war_club_swinging = false;
 			}
 			player.bz_special_watchers_started = undefined;
 			player.bz_special_max_ammo_watch_started = undefined;

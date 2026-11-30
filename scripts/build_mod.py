@@ -856,6 +856,163 @@ def _rewire_stock_module_refs(
     return text
 
 
+BLOCKERS_REF_RE = re.compile(r"\bmaps\\_zombiemode_blockers(?:_new)?::")
+
+
+def blockers_module_for_map(map_name: str) -> str:
+    """Per-map hooked stock blockers module (doors and debris), e.g. _zombiemode_blockers_gauntlet_sumpf."""
+    return f"_zombiemode_blockers_gauntlet_{map_name.removeprefix('nazi_zombie_')}"
+
+
+def blockers_stock_rel_for_map(map_name: str) -> str:
+    """Stock blockers script a map runs: Der Riese uses the DLC3 rewrite, the others the original."""
+    stem = "_zombiemode_blockers_new" if map_name == "nazi_zombie_factory" else "_zombiemode_blockers"
+    return f"maps/{stem}.gsc"
+
+
+def rewire_blockers_refs(text: str, blockers_module: str) -> str:
+    """Point stock blockers callers at the hooked module, so the stock one is not loaded beside it."""
+    return BLOCKERS_REF_RE.sub(lambda _: f"maps\\{blockers_module}::", text)
+
+
+WORLD_STATE_THINK_FUNCTIONS = ("door_think", "debris_think", "double_door_think")
+# Retail scripts each Stock Map must hook, and the think functions each one must define.
+WORLD_STATE_SCRIPTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "nazi_zombie_prototype": {"maps/_zombiemode_blockers.gsc": ("door_think", "debris_think")},
+    "nazi_zombie_asylum": {"maps/_zombiemode_blockers.gsc": ("door_think", "debris_think")},
+    "nazi_zombie_sumpf": {
+        "maps/_zombiemode_blockers.gsc": ("door_think", "debris_think"),
+        "maps/nazi_zombie_sumpf_blockers.gsc": ("double_door_think",),
+    },
+    "nazi_zombie_factory": {"maps/_zombiemode_blockers_new.gsc": ("door_think", "debris_think")},
+}
+# Scripts whose think functions also hold the DLC3 achievement check and stat line.
+WORLD_STATE_DLC3_SCRIPTS = frozenset({"maps/_zombiemode_blockers_new.gsc"})
+
+
+def inject_world_state_hooks(script_bytes: bytes, map_name: str, rel: str) -> bytes:
+    """Hook stock door/debris purchase threads for Gauntlet Map World State (#128).
+
+    ``WORLD_STATE_SCRIPTS`` lists the think functions this retail script must define. In each one:
+      - mark the trigger as hooked, so replay never notifies an unpatched thread;
+      - a trigger flagged ``gauntlet_world_replay`` skips the use-button, revive, player and cost
+        checks, the charge, the purchase sound, and the DLC3 achievement and stat lines;
+      - an opening by a player reports its trigger through ``level.gauntlet_world_open_func``.
+    Without those fields (Classic, single-map Enhanced) every branch evaluates as stock. The opening
+    code itself is not touched. Adds no cross-file reference. Raises ValueError on stock drift: a
+    think function or a hooked line missing, duplicated, or present where it is not expected.
+    """
+    required = WORLD_STATE_SCRIPTS.get(map_name, {}).get(rel)
+    if required is None:
+        raise ValueError(f"No Map World State hooks defined for {rel} on {map_name}")
+    dlc3 = rel in WORLD_STATE_DLC3_SCRIPTS
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
+    replay = "IsDefined( self.gauntlet_world_replay )"
+    capture = (
+        "if ( IsDefined( level.gauntlet_world_open_func ) )\n{\n"
+        "level [[ level.gauntlet_world_open_func ]]( self );\n}\n"
+    )
+
+    for name in WORLD_STATE_THINK_FUNCTIONS:
+        heads = list(re.finditer(rf"(?m)^{name}\(\s*\)\s*\{{", text))
+        expected_heads = 1 if name in required else 0
+        if len(heads) != expected_heads:
+            raise ValueError(f"Expected {expected_heads} {name}() in {rel} on {map_name}, found {len(heads)}")
+        if not heads:
+            continue
+        start = heads[0].end()
+        end_match = re.compile(r"(?m)^\}").search(text, start)
+        if end_match is None:
+            raise ValueError(f"Unterminated {name}() in {rel} on {map_name}")
+        body = text[start : end_match.start()]
+
+        # Der Riese door_think() also opens for an invalid player (a downed one, say): stock falls
+        # through to the opening loop without a charge. Capture there, so every opening is recorded.
+        falls_through = dlc3 and name == "door_think"
+
+        def sub(pattern: str, repl, label: str, expected: int = 1) -> None:
+            nonlocal body
+            body, count = re.subn(pattern, repl, body)
+            if count != expected:
+                raise ValueError(f"Expected {expected} {label} in {name}() of {rel} on {map_name}, found {count}")
+
+        sub(r"!\s*who\s+UseButtonPressed\(\)", f"!{replay} && !who UseButtonPressed()", "use-button check")
+        sub(r"(?<=if\( )who\s+in_revive_trigger\(\)", f"!{replay} && who in_revive_trigger()", "revive check")
+        sub(r"is_player_valid\( who \)", f"{replay} || is_player_valid( who )", "player check")
+        sub(
+            r"who\.score\s*>=\s*self\.zombie_cost",
+            f"{replay} || ( who.score >= self.zombie_cost )",
+            "cost check",
+        )
+        sub(
+            r"who maps\\_zombiemode_score::minus_to_player_score\( self\.zombie_cost \);",
+            lambda m: (
+                f"if ( !{replay} )\n{{\n{m.group(0)}\n{'' if falls_through else capture}}}"
+            ),
+            "charge",
+        )
+        if falls_through:
+            sub(
+                r"for\(\s*i\s*=\s*0;\s*i\s*<\s*self\.doors\.size;",
+                lambda m: (
+                    f"if ( !{replay} && !( IsDefined( self.script_noteworthy ) && "
+                    f'self.script_noteworthy == "electric_door" ) )\n{{\n{capture}}}\n{m.group(0)}'
+                ),
+                "opening loop",
+            )
+        sub(
+            r'play_sound_at_pos\( "purchase", [^;]*\);',
+            lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
+            "purchase sound",
+        )
+        # DLC3 only: achievement check and stat line, both about a player buying.
+        sub(
+            r"isDefined\( level\.achievement_notify_func \)",
+            f"!{replay} && isDefined( level.achievement_notify_func )",
+            "achievement check",
+            expected=1 if dlc3 else 0,
+        )
+        sub(
+            r'bbPrint\( "zombie_uses:[^;]*;',
+            lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
+            "stat line",
+            expected=1 if dlc3 else 0,
+        )
+        text = text[:start] + "\n\tself.gauntlet_world_hooked = true;" + body + text[end_match.start() :]
+
+    return text.replace("\n", newline).encode("latin1")
+
+
+def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, tools_root: Path) -> None:
+    """Stage the map's hooked blockers scripts and rewire its staged stock callers (#128)."""
+    maps_dir = stage_dir / "maps"
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    if map_name not in WORLD_STATE_SCRIPTS:
+        raise ValueError(f"No Map World State hooks defined for {map_name}")
+    module = blockers_module_for_map(map_name)
+    for rel in WORLD_STATE_SCRIPTS[map_name]:
+        stock = extract_stock_script(map_name, rel, steam_game, tools_root)
+        patched = rewire_blockers_refs(inject_world_state_hooks(stock, map_name, rel).decode("latin1"), module)
+        # nazi_zombie_sumpf_blockers (Shi No Numa hut and outer doors) keeps its name: the stock map
+        # scripts #include it, and the iwd copy wins like the other patched stock scripts.
+        dst = f"maps/{module}.gsc" if rel == blockers_stock_rel_for_map(map_name) else rel
+        (stage_dir / dst).write_bytes(patched.encode("latin1"))
+
+    slug = map_name.removeprefix("nazi_zombie_")
+    callers = {zombiemode_module_for_map(map_name), map_name, f"{map_name}_teleporter"}
+    for path in sorted(maps_dir.glob("*.gsc")):
+        if path.stem not in callers and not (
+            path.stem.startswith("_zombiemode_") and path.stem.endswith(f"_bz_{slug}")
+        ):
+            continue
+        text = path.read_bytes().decode("latin1")
+        rewired = rewire_blockers_refs(text, module)
+        if rewired != text:
+            path.write_bytes(rewired.encode("latin1"))
+
+
 def inject_map_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -1588,6 +1745,79 @@ def inject_zombiemode_powerups_hooks(
     return text.encode("latin1")
 
 
+POWERUP_DROP_DEF_RE = re.compile(r"^powerup_drop\s*\(\s*drop_point\s*\)\s*\{", re.MULTILINE)
+POWERUP_ROLL_RE = re.compile(r"^(?P<indent>[ \t]*)rand_drop\s*=\s*randomint\(\s*100\s*\);", re.MULTILINE | re.IGNORECASE)
+POWERUP_CAP_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if\s*\(\s*(?P<cond>level\.powerup_drop_count\s*(?:==|>=)\s*"
+    r"level\.zombie_vars\[\"zombie_powerup_drop_max_per_round\"\])\s*\)",
+    re.MULTILINE,
+)
+POWERUP_COUNT_RE = re.compile(r"^(?P<indent>[ \t]*)level\.powerup_drop_count\+\+;", re.MULTILINE)
+SPAWNER_DROP_RE = re.compile(r"(?P<call>maps\\_zombiemode_powerups(?:_bz_\w+)?::powerup_drop\(\s*origin)\s*\)\s*;")
+
+
+def inject_powerup_drop_hooks(script_bytes: bytes, map_name: str) -> bytes:
+    """Let Base Zombies plan each stock powerup_drop(): per-killer cap and bonus drops (Lucky, #132).
+
+    Classic Mode never sets the level function pointers, so it evaluates stock's own roll and cap
+    condition. Enhanced Mode must use >=: three maps test the cap with ==, which a raised cap skips past.
+    """
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    definition = POWERUP_DROP_DEF_RE.search(text)
+    close_idx = _find_matching_close_brace(text, definition.end() - 1) if definition else -1
+    if definition is None or close_idx == -1:
+        raise ValueError(f"Could not locate powerup_drop( drop_point ) in {map_name} _zombiemode_powerups.gsc")
+    body = text[definition.start() : close_idx]
+
+    def _after_roll(match: re.Match[str]) -> str:
+        indent = match.group("indent")
+        return newline.join(
+            (
+                match.group(0),
+                f"{indent}bz_plan = undefined;",
+                f"{indent}if ( IsDefined( level.bz_powerup_drop_plan_fn ) )",
+                f"{indent}{{",
+                f"{indent}\tbz_plan = [[ level.bz_powerup_drop_plan_fn ]]( rand_drop, bz_killer );",
+                f"{indent}\trand_drop = bz_plan.rand_drop;",
+                f"{indent}}}",
+            )
+        )
+
+    def _cap(match: re.Match[str]) -> str:
+        return (
+            f"{match.group('indent')}if( ( !IsDefined( bz_plan ) && {match.group('cond')} ) || "
+            f"( IsDefined( bz_plan ) && level.powerup_drop_count >= bz_plan.cap ) )"
+        )
+
+    def _after_count(match: re.Match[str]) -> str:
+        indent = match.group("indent")
+        return (
+            f"{match.group(0)}{newline}{indent}if ( IsDefined( bz_plan ) ) "
+            f"{{ [[ level.bz_powerup_dropped_fn ]]( bz_plan ); }}"
+        )
+
+    for label, pattern, repl in (
+        ("signature", re.compile(r"\(\s*drop_point\s*\)"), "(drop_point, bz_killer)"),
+        ("roll", POWERUP_ROLL_RE, _after_roll),
+        ("round cap", POWERUP_CAP_RE, _cap),
+        ("drop count", POWERUP_COUNT_RE, _after_count),
+    ):
+        hits = len(pattern.findall(body))
+        if hits != 1:
+            raise ValueError(f"Expected exactly 1 powerup_drop() {label} in {map_name}, found {hits}")
+        body = pattern.sub(repl, body)
+    return (text[: definition.start()] + body + text[close_idx:]).encode("latin1")
+
+
+def inject_spawner_drop_killer(text: str, map_name: str) -> str:
+    """Pass zombie_death_points()'s player to powerup_drop() so drops know whose kill it was (#132)."""
+    text, hits = SPAWNER_DROP_RE.subn(r"\g<call>, player );", text)
+    if hits != 1:
+        raise ValueError(f"Expected exactly 1 powerup_drop( origin ) in {map_name} _zombiemode_spawner.gsc, found {hits}")
+    return text
+
+
 def inject_zombiemode_score_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_score.gsc with guarded bz_points_modify on all point awards."""
     text = script_bytes.decode("latin1")
@@ -1932,7 +2162,7 @@ def inject_zombiemode_tesla_hooks(source_text: str | bytes) -> str | bytes:
         (
             rf"\g<indent>if ( IsDefined( level.bz_powerup_drop_fn ) ){newline}"
             rf"\g<indent>{{{newline}"
-            rf"\g<indent>\tlevel thread [[ level.bz_powerup_drop_fn ]]( \g<args> );{newline}"
+            rf"\g<indent>\tlevel thread [[ level.bz_powerup_drop_fn ]]( \g<args>, player );{newline}"
             rf"\g<indent>}}"
         ),
         text,
@@ -3152,6 +3382,7 @@ def generate_staged_mod_csv(
             or stem.startswith("_zombiemode_dogs_bz_")
             or stem.startswith("_zombiemode_powerups_bz_")
             or stem.startswith("_zombiemode_spawner_bz_")
+            or stem.startswith("_zombiemode_blockers_gauntlet_")
             or stem
             in (
                 "_zombiemode_score.gsc",
@@ -3159,6 +3390,7 @@ def generate_staged_mod_csv(
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
                 "nazi_zombie_factory_teleporter.gsc",
+                "nazi_zombie_sumpf_blockers.gsc",
             )
         )
         if not is_bz_script:
@@ -3623,6 +3855,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_powerups_module=powerups_mod,
                 rewire_spawner_module=spawner_mod,
             )
+            spawner_text = inject_spawner_drop_killer(spawner_text, map_name)
             # Prevent stock orange flame ignition when sprayed by bz_acid_sprayer (or _pap1/_pap2) (ADR-0004/ADR-0007).
             spawner_text = re.sub(
                 r"(zombie_flame_damage\s*\(\s*mod\s*,\s*player\s*\)\s*\{)",
@@ -3642,6 +3875,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_dogs_module=dogs_mod,
                 rewire_powerups_module=powerups_mod,
             )
+            powerups_patched = inject_powerup_drop_hooks(powerups_patched, map_name)
             if spawner_mod is not None:
                 powerups_patched = _rewire_stock_module_refs(
                     powerups_patched.decode("latin1"),
@@ -3710,6 +3944,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         zm_dst = stage_dir / "maps" / f"{zombiemode_module_for_map(map_name)}.gsc"
         zm_dst.parent.mkdir(parents=True, exist_ok=True)
         zm_dst.write_bytes(zm_patched_bytes)
+
+        stage_world_state_scripts(map_name, stage_dir, steam_game, tools_root)
 
     # Stage unified, era-safe patched maps/_zombiemode_score.gsc and maps/_laststand.gsc
     # from Der Riese (which is a clean superset across all 4 stock maps) so every stock

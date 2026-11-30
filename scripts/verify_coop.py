@@ -5,8 +5,10 @@ Runs focused CoDWaW.exe verification scenarios against the built waw_gauntlet mo
   1. Co-op Stage Clear on Nacht der Untoten (gauntlet_test_force_coop=1):
      - Verifies STAGE_CLEAR, POINTS_SAVED, and STAGE_TRANSITION|mode=coop
        with next_map=nazi_zombie_asylum and player_count>=1.
-     - Verifies SetUINextLevel + ui_mapname + exitLevel(false) without calling
-       in-game ChangeLevel() (no nazi_zombie_asylum fastfile load / second STAGE_INIT).
+     - Verifies TRANSITION_PATH|branch=coop_lobby and that exitLevel(false) tears the map down
+       without calling in-game ChangeLevel() (no nazi_zombie_asylum fastfile load / second
+       STAGE_INIT). There is no party here, so this cannot prove the lobby opens or that
+       SetUINextLevel pre-selects the map: that needs coop_gauntlet_transitions (#130).
      - Verifies persisted host dvars: gauntlet_active=1, gauntlet_pending_transition=1,
        gauntlet_next_map=nazi_zombie_asylum, gauntlet_next_display=Verruckt,
        gauntlet_lobby_status="NEXT STAGE: C1 S2/4 - Verruckt (R1-R10)".
@@ -147,14 +149,25 @@ def analyze_coop_stage_clear_log(
             if pc < 1:
                 errors.append(f"STAGE_TRANSITION player_count={pc}, expected >= 1")
 
-    # Ensure exitLevel(false) returned cleanly to UI/lobby without calling ChangeLevel
-    returned_to_ui = bool(
-        re.search(r"Loading fastfile\s+'?ui'?", log_text, re.IGNORECASE)
-        or re.search(r"^\s*dvar set\s+cl_ingame\s+0\b", log_text, re.MULTILINE)
-    )
-    if not returned_to_ui:
+    path_events = [e for e in events if e.event_type == "TRANSITION_PATH"]
+    expected_path = {"path": "stage_clear", "branch": "coop_lobby", "latched": "1", "next_map": expected_next_map}
+    if len(path_events) != 1 or any(path_events[0].fields.get(k) != v for k, v in expected_path.items()):
         errors.append(
-            "Expected exitLevel(false) to unload map and return to UI/lobby (missing ui load / cl_ingame 0)"
+            f"Expected exactly one TRANSITION_PATH with {expected_path}, saw {[e.raw for e in path_events]}"
+        )
+
+    # exitLevel(false) must tear the map down AFTER the transition: the boot-time UI load is in
+    # every log. This forced-co-op scenario has no party, so it cannot prove the lobby opens (#130).
+    after_transition = log_text.rpartition("GAUNTLET_EVENT|STAGE_TRANSITION|")[2]
+    level_exited = bool(
+        re.search(r"-+ Server Shutdown -+", after_transition)
+        or re.search(r"Loading fastfile\s+'?ui'?", after_transition, re.IGNORECASE)
+        or re.search(r"^\s*dvar set\s+cl_ingame\s+0\b", after_transition, re.MULTILINE)
+    )
+    if not level_exited:
+        errors.append(
+            "Expected exitLevel(false) to tear down the map after STAGE_TRANSITION "
+            "(no Server Shutdown / ui load / cl_ingame 0)"
         )
 
     dvars = latest_dvar_values(log_text)

@@ -473,7 +473,7 @@ class TestScenarioRegistryTh4(unittest.TestCase):
 
     def test_known_issues_are_declared_where_expected(self) -> None:
         reg = scenarios.discover()
-        self.assertIn("#129", reg["perk_station_first_buy"].spec.known_issues)
+        self.assertNotIn("#129", reg["perk_station_first_buy"].spec.known_issues)  # fixed: plain checks now
         self.assertIn("#122", reg["war_club_swing"].spec.known_issues)
         for loaded in reg.values():
             src = loaded.path.read_text()

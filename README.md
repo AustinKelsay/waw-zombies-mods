@@ -116,6 +116,7 @@ Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from ther
 | Stamin-Up | 2,000 | 4,000 |
 | Mule Kick | 4,000 | 8,000 |
 | Armor Piercing | 3,000 | 6,000 |
+| Lucky | 2,500 | 5,000 |
 
 ## Authoring Tools Helper
 

@@ -229,7 +229,7 @@ class TestMenuRects(unittest.TestCase):
         owned = build_mod.owned_mod_relpaths(build_mod.PROFILE_TEST)
         doc = menu_rects.build_from_stage(REPO_ROOT / "mod", owned)
         self.assertEqual(
-            doc["menus"]["bz_station_perks"]["items"]["btn_perk_juggernog"]["rect"], [26, 94, 184, 38]
+            doc["menus"]["bz_station_perks"]["items"]["btn_perk_juggernog"]["rect"], [26, 94, 184, 34]
         )
         for menu in ("bz_station_perks", "bz_station_class", "bz_station_arsenal"):
             self.assertIn(menu, doc["menus"])
@@ -383,6 +383,91 @@ class TestSessionHelpers(unittest.TestCase):
         self.assertIs(smoke_verify.StartupStallWatch, session.StartupStallWatch)
         self.assertIs(smoke_verify.kill_prefix_wineserver, session.kill_prefix_wineserver)
         self.assertIs(smoke_verify.FATAL_LOG_PATTERNS, logtail.FATAL_LOG_PATTERNS)
+
+
+class TestAddressSpace(unittest.TestCase):
+    """#147: CoDWaW.exe is 32-bit, so a long run dies when no large free block is left."""
+
+    MAPS = (
+        "00010000-00400000 rw-p 00000000 00:00 0 \n"
+        "00400000-00a00000 r-xp 00000000 00:00 0 /g/CoDWaW.exe\n"
+        "10000000-e0000000 rw-p 00000000 00:00 0 \n"
+        "e0800000-ffff0000 rw-p 00000000 00:00 0 /usr/lib32/libLLVM.so\n"
+        "7f0000000000-7f0000100000 rw-p 00000000 00:00 0 \n"
+    )
+
+    def test_free_space_counts_only_gaps_below_4_gib(self) -> None:
+        free, largest = session.parse_free_address_space(self.MAPS)
+        # Gaps: 0xa00000-0x10000000, 0xe0000000-0xe0800000 and the last 64 KiB.
+        self.assertEqual(largest, 0x10000000 - 0xA00000)
+        self.assertEqual(free, (0x10000000 - 0xA00000) + 0x800000 + 0x10000)
+
+    def test_software_rendered_rig_never_loads_host_vulkan_drivers(self) -> None:
+        env = session.launch_env(
+            steam_root=Path("/s"), prefix=Path("/x"), steam_game=Path("/g"), display_num=3, xdg_config_home="/c",
+            base={"VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/nvidia_icd.json"},
+        )
+        self.assertEqual(env["VK_LOADER_DRIVERS_DISABLE"], "*")
+        self.assertEqual(env["PROTON_USE_WINED3D"], "1")
+
+    def test_exit_diagnosis_names_the_map_load_and_the_exhaustion(self) -> None:
+        log = "".join(f"Loading fastfile 'nazi_zombie_{m}_load'\n{SERVER_INIT}" for m in ("factory", "asylum"))
+        run = session.EngineRun(log_text=log, completed=False, timed_out=False, fatal=False, exited=True, attempts=1,
+                                stall_retries=0, duration_s=80.0, exit_code=5, min_free_block_mb=3)
+        text = session.describe_engine_exit(run)
+        self.assertIn("exited with code 5", text)
+        self.assertIn("nazi_zombie_asylum", text)
+        self.assertIn("map load 2", text)
+        self.assertIn("3 MB", text)
+        self.assertIn("address space", text)
+
+    def test_exit_diagnosis_does_not_blame_memory_without_evidence(self) -> None:
+        run = session.EngineRun(log_text="", completed=False, timed_out=False, fatal=False, exited=True, attempts=1,
+                                stall_retries=0, duration_s=1.0, exit_code=1, min_free_block_mb=120)
+        self.assertNotIn("exhaust", session.describe_engine_exit(run))
+        run.min_free_block_mb = None
+        self.assertNotIn("exhaust", session.describe_engine_exit(run))
+        self.assertEqual(session.describe_engine_exit(session.EngineRun(
+            log_text="", completed=True, timed_out=False, fatal=False, exited=False, attempts=1, stall_retries=0,
+            duration_s=1.0)), "")
+
+    def test_cycle1_fails_with_the_exit_diagnosis(self) -> None:
+        import verify_cycle1
+
+        run = session.EngineRun(log_text="", completed=False, timed_out=False, fatal=False, exited=True, attempts=1,
+                                stall_retries=0, duration_s=80.0, exit_code=5, min_free_block_mb=2)
+        with patch.object(verify_cycle1.harness, "run_engine", return_value=run), \
+                patch.object(verify_cycle1.harness, "save_log", return_value=None):
+            res = verify_cycle1.run_cycle1_verification(
+                display_num=1, xdg_config_home="/c", proton=Path("/p"), steam_root=Path("/s"), steam_game=Path("/g"),
+                playtest_prefix=Path("/x"), timeout_s=1.0, target_round=1, banner_delay=1.0)
+        self.assertFalse(res.passed)
+        self.assertIn("exited with code 5", res.errors[0])
+        self.assertTrue(any("found 0" in e for e in res.errors))
+
+    def test_cycle1_fails_below_the_memory_floor_and_passes_at_it(self) -> None:
+        import verify_cycle1
+
+        for block, low in ((63, True), (64, False), (120, False), (None, False)):
+            with self.subTest(block=block):
+                run = session.EngineRun(log_text="", completed=True, timed_out=False, fatal=False, exited=False,
+                                        attempts=1, stall_retries=0, duration_s=80.0, min_free_block_mb=block)
+                with patch.object(verify_cycle1.harness, "run_engine", return_value=run), \
+                        patch.object(verify_cycle1.harness, "save_log", return_value=None), \
+                        patch.object(verify_cycle1, "analyze_cycle1_log", return_value=([], [])):
+                    res = verify_cycle1.run_cycle1_verification(
+                        display_num=1, xdg_config_home="/c", proton=Path("/p"), steam_root=Path("/s"),
+                        steam_game=Path("/g"), playtest_prefix=Path("/x"), timeout_s=1.0, target_round=1,
+                        banner_delay=1.0)
+                self.assertEqual(res.passed, not low)
+                self.assertEqual(any("memory regression" in e for e in res.errors), low)
+                self.assertEqual(res.min_free_block_mb, block)
+
+    def test_largest_free_block_is_the_largest_gap_not_the_total(self) -> None:
+        maps = "00010000-10000000 r-xp 0 0 0\n20000000-30000000 r-xp 0 0 0\n30000000-f0000000 r-xp 0 0 0\n"
+        total, largest = session.parse_free_address_space(maps)
+        self.assertEqual(largest, 0x10000000)
+        self.assertEqual(total, 0x20000000)
 
 
 class TestEvidence(unittest.TestCase):
