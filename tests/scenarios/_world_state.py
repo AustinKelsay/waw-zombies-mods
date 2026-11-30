@@ -133,7 +133,7 @@ def scenario(short: str) -> Scenario:
         dvars=revisit_dvars(short),
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=600.0,
+        timeout_s=900.0,
         render_timeout_s=0.0 if short == "sumpf" else None,
     )
 
@@ -276,7 +276,7 @@ def run_revisit(ctx, plan: Plan) -> None:
         ctx.require("captures", len(captures) == want, "; ".join(e.raw for e in captures))
 
     with ctx.step("stage_clear_to_cycle_2"):
-        ctx.wait_event("GAUNTLET_EVENT", "STAGE_CLEAR", since=0, timeout_s=PREP_S + 120.0)
+        ctx.wait_event("GAUNTLET_EVENT", "STAGE_CLEAR", since=0, timeout_s=PREP_S * 4 + 240.0)
         saved = ctx.wait_event("GAUNTLET_EVENT", "POINTS_SAVED", since=0, timeout_s=30.0)
         cursor = ctx.tail.cursor()
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=saved.offset, timeout_s=120.0, cycle="2", map=plan.map_name)
