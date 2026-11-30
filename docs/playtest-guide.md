@@ -35,6 +35,16 @@ Assassin merged into Daredevil and Sapper is retired. A carried-over Assassin lo
   - Refills half of that capacity at each round start.
   - Doubles grenade damage and blast radius. Cluster Grenades get the same; your own blast against you does not grow.
 
+## Companions (Enhanced Mode only)
+
+Hire Companions at the Arsenal & Squad Station for 2,000 each; players and Companions together never exceed four. They are off in Classic Mode and Zombie Gauntlet.
+
+- **Weapons:** each Companion starts with an SMG. Buy Rifle (3,000), LMG (5,000) and Wonder (10,000) in order, per Companion. Wonder holds a Ray Gun but fires the MG42 plus impact damage.
+- **Points:** their kills pay their owner.
+- **Aggro and downs:** zombies go for a Companion that is nearer than every player. A Companion has 400 health and loses 45 per hit. At zero it is down for the round and returns at the next round start, beside its owner, with its tier and full health.
+- **Line of fire:** they shoot past dropped power-ups and fresh bodies, not through walls or boarded windows.
+- **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
+
 ## Weapon balance
 
 | Weapon | Now | Before |
@@ -55,6 +65,7 @@ Assassin merged into Daredevil and Sapper is retired. A carried-over Assassin lo
 Treat these as the things most worth trying, and report what you see:
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
+- Companions with a guest: the guest's hire, squad line and tier menus, and a join while the squad is full.
 - Daredevil 5x headshots from real gunfire.
 - A Daredevil jump while climbing a ledge, or through a ladder.
 - A second Daredevil jump pressed exactly as you land: it can, rarely, be a normal-height jump.
