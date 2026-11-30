@@ -19,7 +19,7 @@ import json
 import re
 import unittest
 
-from tests.gsc_runtime import UNDEFINED, GscRuntimeError
+from tests.gsc_runtime import UNDEFINED, GscArray, GscRuntimeError
 from tests.test_bz_companions import (
     ARSENAL,
     BZ_COMPANIONS_MOD,
@@ -296,17 +296,24 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(bullet[0]["weapon"], FIRED_WEAPONS["nazi_zombie_factory"][tier])
                 self.assertEqual(comp.get_field("bz_bullet_hits"), 2)
 
-    def _blocked_passed_check(self, gsc, blockers) -> None:
-        """BulletTracePassed() says no; BulletTrace() then stops at each blocker in turn, then gets through."""
+    def _blocked_passed_check(self, gsc, blockers) -> list:
+        """BulletTracePassed() says no; BulletTrace() then stops at each blocker in turn, then gets through.
+
+        Returns (start, ignored entity) of every trace made.
+        """
         gsc.trace_passed_fn = lambda start, end: False
         queue = list(blockers)
+        calls = []
 
-        def trace(start, end):
+        def trace(start, end, _hit_chars, ignore):
+            calls.append((float(start[0]), ignore))
             if not queue:
                 return {"fraction": 1.0, "position": end}
-            return {"fraction": 0.5, "position": start, "entity": queue.pop(0)}
+            step = len(calls)
+            return {"fraction": 0.5, "position": GscArray([100.0 * step, 0.0, 50.0]), "entity": queue.pop(0)}
 
-        gsc.bullet_trace_fn = trace
+        gsc.trace_handler = trace
+        return calls
 
     def _corpse(self) -> SpecialFakeEntity:
         corpse = _zombie("Corpse", 500.0, 0.0, health=0)
@@ -326,22 +333,35 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)
 
     def test_walls_and_living_things_still_hide_a_zombie(self) -> None:
+        # Each is hit once and then the line is clear, so only refusing to look past it can hide the zombie.
         alive = _zombie("Alive", 500.0, 0.0, health=100)
         alive.set_field("classname", "actor_zombie")
         kiosk = SpecialFakeEntity(name="kiosk", ent_num=901, is_player=False)
-        for blocker in (UNDEFINED, alive, kiosk):
-            with self.subTest(blocker=str(blocker)):
+        kiosk.set_field("health", 0)
+        kiosk.set_field("classname", "script_model")
+        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
+        power_up.set_field("powerup_name", "nuke")
+        for blockers in ((UNDEFINED,), (alive,), (kiosk,), (power_up, UNDEFINED), (self._corpse(), alive)):
+            with self.subTest(blockers=str(blockers)):
                 gsc, _, comp = self._armed(0)
                 gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-                gsc.trace_passed_fn = lambda start, end: False
-                gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.5, "position": start, "entity": blocker}
+                self._blocked_passed_check(gsc, blockers)
                 self.assertEqual(self._fire(gsc, comp, 1000), [])
+
+    def test_each_step_starts_where_the_last_stopped_and_ignores_what_stopped_it(self) -> None:
+        corpses = [self._corpse() for _ in range(3)]
+        gsc, _, comp = self._armed(0)
+        gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
+        calls = self._blocked_passed_check(gsc, corpses)
+        self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)  # the fourth look is the one that gets through
+        self.assertEqual(calls, [(0.0, comp), (100.0, corpses[0]), (200.0, corpses[1]), (300.0, corpses[2])])
 
     def test_a_long_row_of_corpses_ends_the_search(self) -> None:
         gsc, _, comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        self._blocked_passed_check(gsc, [self._corpse() for _ in range(9)])
+        calls = self._blocked_passed_check(gsc, [self._corpse() for _ in range(9)])
         self.assertEqual(self._fire(gsc, comp, 1000), [])
+        self.assertEqual(len(calls), 4)
 
     def test_splash_reaches_a_zombie_past_a_corpse(self) -> None:
         near = _zombie("Near", 600.0, 100.0, health=100000)
