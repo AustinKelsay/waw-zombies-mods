@@ -28,6 +28,7 @@ SCENARIO = Scenario(
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
+    fresh_boot=True,
     timeout_s=150.0,
 )
 

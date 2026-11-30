@@ -215,11 +215,21 @@ def hud_region_check(ctx, label: str, negative: Image, region: tuple[int, int, i
 
 
 def burst_metrics(ctx, label: str, baseline: Image, frames, region, *, over: float = 0.5, interval_s: float = 0.1):
-    """Obscuration metrics for a captured burst (frames captured at ``region``)."""
-    images = [(f.t_mono, read_png(f.path)) for f in frames]
-    metrics = oracles.burst_metrics(baseline, images, over=over, interval_s=interval_s)
+    """Obscuration metrics for a captured burst (crops full frames to ``region`` if needed)."""
+    from waw_harness.capture import crop
+
+    def _fit(img: Image) -> Image:
+        if region is not None and (img.width != region[2] or img.height != region[3]):
+            return crop(img, *region)
+        return img
+
+    fitted_baseline = _fit(baseline)
+    images = [(f.t_mono, _fit(read_png(f.path))) for f in frames]
+    metrics = oracles.burst_metrics(fitted_baseline, images, over=over, interval_s=interval_s)
     if ctx.evidence.steps:
-        ctx.evidence.steps[-1].data.setdefault("bursts", {})[label] = metrics.as_dict()
+        ctx.evidence.steps[-1].data.setdefault("bursts", {})[label] = dict(
+            metrics.as_dict(), region=list(region) if region is not None else None
+        )
     return metrics
 
 

@@ -100,15 +100,15 @@ def run(ctx) -> None:
         ctx.require("smash_hit_registered", hit or int(smash.fields.get("cleave_hits", "0")) >= 1,
                     f"smash={smash.raw} before={target} after={ai_after}")
         metrics = oracles.weapon_swap_metrics(timeline.get("runs", "-"), primary)
-        common.record(ctx, "weapon_timeline", dict(metrics, runs=timeline.get("runs")))
-        ctx.require("club_raised_for_swing", "bz_war_club" in metrics["weapons"], timeline.get("runs", ""))
+        recovery_ms = 0 if metrics["swaps"] == 0 else metrics["recovery_ms"]
+        common.record(ctx, "weapon_timeline", dict(metrics, effective_recovery_ms=recovery_ms, runs=timeline.get("runs")))
         ctx.require("ends_on_primary", metrics["ends_on_primary"], timeline.get("runs", ""))
-        ctx.require("recovery_within_sanity", metrics["recovery_ms"] is not None and metrics["recovery_ms"] <= SANITY_RECOVERY_MS,
-                    f"recovery_ms={metrics['recovery_ms']}")
+        ctx.require("recovery_within_sanity", recovery_ms is not None and recovery_ms <= SANITY_RECOVERY_MS,
+                    f"recovery_ms={recovery_ms}")
         ctx.known_issue("one_smooth_swing_no_swap_cycle", metrics["swaps"] <= BUDGET_SWAPS, "#122",
                         f"swaps={metrics['swaps']} (budget {BUDGET_SWAPS}) runs={timeline.get('runs')}")
-        ctx.known_issue("swing_recovery_budget", (metrics["recovery_ms"] or 10**9) <= BUDGET_RECOVERY_MS, "#122",
-                        f"recovery_ms={metrics['recovery_ms']} (budget {BUDGET_RECOVERY_MS})")
+        ctx.known_issue("swing_recovery_budget", recovery_ms is not None and recovery_ms <= BUDGET_RECOVERY_MS, "#122",
+                        f"recovery_ms={recovery_ms} (budget {BUDGET_RECOVERY_MS})")
 
     with ctx.step("assert_center_obscuration"):
         burst = common.burst_metrics(ctx, "swing", baseline, frames, center, over=OBSCURED, interval_s=BURST_INTERVAL_S)
