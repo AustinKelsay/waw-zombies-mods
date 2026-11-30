@@ -1006,6 +1006,14 @@ bz_perks_apply_standard_perk( player, perk_id )
 	}
 
 	id = bz_normalize_id( perk_id );
+	// Only perks granted here draw a Tier 1 icon. Stock vending machines draw their own, and they
+	// do it 0.1 s after SetPerk, so drawing from HasPerk alone would leave a duplicate.
+	if ( !IsDefined( player.bz_station_perk_icons ) )
+	{
+		player.bz_station_perk_icons = [];
+	}
+	player.bz_station_perk_icons[id] = true;
+
 	if ( id == "juggernog" )
 	{
 		if ( !player HasPerk( "specialty_armorvest" ) )
@@ -1898,6 +1906,11 @@ bz_perks_pre_init()
 		return;
 	}
 	level.bz_perks_precached = true;
+	// Tier 1 stock icons: Nacht has no vending machines, so stock does not precache them there.
+	PrecacheShader( "specialty_juggernaut_zombies" );
+	PrecacheShader( "specialty_fastreload_zombies" );
+	PrecacheShader( "specialty_doubletap_zombies" );
+	PrecacheShader( "specialty_quickrevive_zombies" );
 	PrecacheShader( "bz_icon_perk_staminup" );
 	PrecacheShader( "bz_icon_perk_mulekick" );
 	PrecacheShader( "bz_icon_perk_armorpiercing" );
@@ -2106,7 +2119,8 @@ bz_perks_sync_perk_icons( player )
 		return;
 	}
 
-	// 1. Stock perks: upgrade existing player.perk_hud[stock_key] in-place on Tier 2 (0 extra elems!)
+	// 1. Stock perks: Station Tier 1 draws the stock icon; Tier 2 upgrades player.perk_hud[stock_key]
+	// in-place (0 extra elems!)
 	stock_ids = [];
 	stock_ids[0] = "juggernog";
 	stock_ids[1] = "speed_cola";
@@ -2122,8 +2136,19 @@ bz_perks_sync_perk_icons( player )
 		{
 			bz_perks_ensure_perk_icon_slot( player, skey, bz_perks_get_icon_shader( pid, true ) );
 		}
-		else if ( !has_p )
+		else if ( has_p )
 		{
+			if ( IsDefined( player.bz_station_perk_icons ) && IsDefined( player.bz_station_perk_icons[pid] ) )
+			{
+				bz_perks_ensure_perk_icon_slot( player, skey, bz_perks_get_icon_shader( pid, false ) );
+			}
+		}
+		else
+		{
+			if ( IsDefined( player.bz_station_perk_icons ) )
+			{
+				player.bz_station_perk_icons[pid] = undefined;
+			}
 			bz_perks_remove_owned_perk_icon( player, skey );
 		}
 	}

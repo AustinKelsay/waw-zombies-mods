@@ -56,20 +56,52 @@ class TestPerkHudLayoutContract(unittest.TestCase):
         player.set_field("in_last_stand", False)
         self.runtime.call(HOOKS, "bz_on_player_revived", player, player)
 
-    def test_issue_129_tier_one_stock_station_purchase_grants_perk_without_icon(self) -> None:
-        # Reproduction of #129. Update these assertions when the Station creates the icon.
+    def test_issue_129_tier_one_stock_station_purchases_draw_and_rebuild_icons(self) -> None:
+        wanted = (
+            ("juggernog", "specialty_armorvest", "specialty_juggernaut_zombies", 0),
+            ("speed_cola", "specialty_fastreload", "specialty_fastreload_zombies", 30),
+            ("double_tap", "specialty_rof", "specialty_doubletap_zombies", 60),
+            ("quick_revive", "specialty_quickrevive", "specialty_quickrevive_zombies", 90),
+        )
         for game_map in (FACTORY, ASYLUM):
-            with self.subTest(game_map=game_map):
-                self.runtime.level.set_field("script", game_map)
-                player = self.make_player()
-                for attempt in ("first buy", "re-buy after revive"):
-                    with self.subTest(attempt=attempt):
-                        self.assertFalse(player.has_perk(JUGGERNOG))
-                        self.buy(player, "buy_perk:juggernog")
-                        self.assertTrue(player.has_perk(JUGGERNOG))
-                        self.assertIs(self.icon(player, JUGGERNOG), UNDEFINED)
-                        self.assertEqual(self.runtime.hud_elems, [])
+            for buyer in ("first buyer", "second buyer"):
+                with self.subTest(game_map=game_map, buyer=buyer):
+                    self.runtime.level.set_field("script", game_map)
+                    player = self.make_player()
+                    previous: list[FakeHudElem] = []
+                    for _life in range(2):  # first buy, then a re-buy after down and revive
+                        icons = []
+                        for token, slot, shader, x in wanted:
+                            self.assertFalse(player.has_perk(slot))
+                            self.buy(player, "buy_perk:" + token)
+                            self.assertTrue(player.has_perk(slot))
+                            icons.append(self.assert_icon(player, slot, shader, x))
+                        self.assertEqual([h for h in self.runtime.live_hud_elems if h.owner is player], icons)
+                        self.assertTrue(all(icon not in previous for icon in icons))
+                        # Tier 2 reuses the Tier 1 element in its slot.
+                        self.buy(player, "buy_t2:juggernog")
+                        self.assertIs(self.assert_icon(player, JUGGERNOG, "bz_icon_perk_jugg_t2", 0), icons[0])
                         self.down_and_revive(player)
+                        self.assertTrue(all(self.icon(player, slot) is UNDEFINED for _, slot, _, _ in wanted))
+                        self.assertEqual([icon.destroy_count for icon in icons], [1, 1, 1, 1])
+                        self.assertEqual([h for h in self.runtime.live_hud_elems if h.owner is player], [])
+                        previous = icons
+
+    def test_issue_129_every_map_precaches_the_tier_one_stock_icons(self) -> None:
+        # Nacht has no stock vending machines, so nothing else precaches these in Enhanced Mode.
+        source = (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text()
+        pre_init = source.split("bz_perks_pre_init()", 1)[1].split("\n}", 1)[0]
+        for shader in ("specialty_juggernaut_zombies", "specialty_fastreload_zombies",
+                       "specialty_doubletap_zombies", "specialty_quickrevive_zombies"):
+            self.assertIn(f'PrecacheShader( "{shader}" );', pre_init)
+
+    def test_issue_129_stock_vending_icon_is_left_to_stock(self) -> None:
+        # Stock sets the perk 0.1 s before it creates its own icon: the Station sync that runs in
+        # between must not draw a second one.
+        self.player.give_perk(JUGGERNOG)
+        self.runtime.call(PERKS, "bz_perks_sync_stock_perks", self.player)
+        self.assertIs(self.icon(self.player, JUGGERNOG), UNDEFINED)
+        self.assertEqual(self.runtime.hud_elems, [])
 
     def test_standard_tiers_rebuy_and_stock_carryover_share_stock_layout(self) -> None:
         self.buy(self.player, "buy_perk:staminup")
