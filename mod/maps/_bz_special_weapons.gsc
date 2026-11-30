@@ -34,6 +34,7 @@ bz_special_weapons_register()
 	bz_register_hook( "item_purchased", ::bz_special_on_item_purchased, "elements" );
 	bz_register_hook( "weapon_fired", ::bz_special_on_weapon_fired, "elements" );
 	bz_register_hook( "actor_damage", ::bz_special_on_actor_damage, "elements" );
+	bz_register_hook( "player_downed", ::bz_special_update_hud, "elements" );
 	bz_register_hook( "end_game", ::bz_special_on_end_game, "elements" );
 }
 

@@ -131,6 +131,10 @@ class GscRuntime:
         self._modules: dict[str, dict[str, FunctionDef]] = {}
         self._rng = random.Random(rng_seed)
         self.legacy_noop_async = legacy_noop_async
+        # Scripted stand-in for wait/endon/waittill so a contract can step a real watcher loop. It
+        # gets (receiver, name, args); for waittill it returns the values for the out parameters.
+        # Raise from it to end the loop.
+        self.async_driver: Callable[[Any, str, list[Any]], Any] | None = None
         self.registries = registries
         self.level = GscStruct()
         self.level.set_field("script", "nazi_zombie_factory")
@@ -222,6 +226,9 @@ class GscRuntime:
 
     def _call_builtin(self, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
         if is_async_primitive(name_lower):
+            if self.async_driver is not None:
+                self.async_driver(self._current_self, name_lower, args)
+                return True, UNDEFINED
             self._require_legacy_async(name_lower, line)
         for registry in self.registries:
             if registry.functions is not None:
@@ -593,6 +600,11 @@ class GscRuntime:
                 self._threads.append((receiver, expr.method_name, eval_args))
                 return UNDEFINED
             m_lower = expr.method_name.lower()
+            if self.async_driver is not None and is_async_primitive(m_lower):
+                values = self.async_driver(receiver, m_lower, eval_args) or ()
+                for target, value in zip(expr.args[1:], values):
+                    self._write_target(target, value, mod_key, env)
+                return UNDEFINED
             if "::" not in m_lower and m_lower in self.load_module(mod_key):
                 return self.call_on(receiver, mod_key, m_lower, *eval_args)
             return self._exec_method(receiver, m_lower, eval_args, expr.line)

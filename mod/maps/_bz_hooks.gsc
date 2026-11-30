@@ -1589,6 +1589,12 @@ bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMean
 	{
 		final_dmg = 0;
 	}
+	// Grenadier (#133): the zombie takes stock_dealt plus what the hooks add past iDamage. Adding that
+	// whole sum again deals exactly twice what the same hit deals without the perk.
+	if ( IsDefined( ctx.double_stock_dealt ) )
+	{
+		final_dmg += ctx.double_stock_dealt + final_dmg - iDamage;
+	}
 	return final_dmg;
 }
 
