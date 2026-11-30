@@ -52,15 +52,55 @@ It reflink-copies `~/Games/waw-zombies-dev/playtest` to a disposable `~/Games/wa
 
 ### Install fingerprints for co-op parity (`#131`)
 
-Each player hashes their own install and the deployed mod, then the reports are diffed:
+Each player hashes their own install and the deployed mod, then the reports are diffed. Both scripts only read: nothing is uploaded, and the only file they write is the report you ask for with `--out` / `-Out`.
+
+Linux / macOS (stdlib only):
 
 ```sh
-python3 scripts/preflight_fingerprint.py --label host --out host.json          # Linux / macOS (stdlib only)
-powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Out client.json   # Windows
-python3 scripts/preflight_fingerprint.py --diff host.json client.json          # exit 0 = identical, 1 = differs
+python3 scripts/preflight_fingerprint.py --label host --include-main-iwds --paste > host.txt
 ```
 
-Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. The JSON report shape and its `digest` are identical across both scripts, and the PowerShell script also takes `-Diff a.json,b.json`. Compare the mod hashes against `dist/release/manifest.json`.
+Windows (paste the output to the host, who saves it as `client.txt`):
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -IncludeMainIwds -Paste
+```
+
+Compare, on either machine (exit 0 = match, 1 = differs or incomplete, 2 = unreadable, or the same report twice):
+
+```sh
+python3 scripts/preflight_fingerprint.py --diff host.txt client.txt
+```
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Diff host.txt,client.txt
+```
+
+- `--paste` (`-Paste`) prints full hashes, sizes, and no folder paths. The only text a player chose that it prints is `--label`. Stock file names are printed. Stray mod files appear as `<known folder>:<known extension> x<count> #<hash>` (`top` is the mod folder itself, `other` hides any other name), stray `.iwd` files as `other x<count> #<hash>`, loose folders as `<folder> x<count> #<hash>`, and a zone or `.iwd` without a stock name is printed as `other-<start of its hash>`. The JSON report (`--out` / `-Out`) contains local folder paths; prefer the paste block for sharing.
+- `--diff` (`-Diff`) reads saved blocks (chat quoting is fine) or JSON reports. It rejects a truncated or edited report (a check covers every line of the block, and the same content in JSON, except the local `roots`), two blocks in one file (a `WAW-FINGERPRINT BEGIN` or `END` more than once anywhere in it, so save only the block), repeated lines, and reports from an older script. It also refuses two copies of the same report (equal `check`, exit 2): save the other machine's block, and give the two sides different `--label`s. The check is not a signature: it catches accidents, not someone who recomputes it.
+- `MATCH` needs at least one hashed file, the same language, every required file on both sides (an empty file counts as missing), and equal stray files (`layout loose_game_dirs`, `main_iwds`, `mod_extra_files`). `MISSING` lines name what each side lacks; when nothing else differs, the result is `INCOMPLETE` (exit 1). With `--no-mod` the mod files count as missing, so the result is never `MATCH`.
+- Hashed: `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd` and `main/localized_*.iwd`. `<lang>` is `english` when installed, else the stock language folder found (`--lang` / `-Lang` overrides). Keys are lowercase and lookups ignore letter case.
+- Listed (`layout`): zone language folders (advisory in a diff), `main/*.iwd` names, loose `raw`/`fx`/`xanim`/`animtrees`/`maps`/`weapons`/`mods` folders in the game folder, and unexpected files in the deployed mod folder. The `#<hash>` is the start of one hash over the group's file contents in path order, so different strays never look the same. It covers the file paths too for loose folders except `mods`; elsewhere names are left out, so a pure rename there is not seen. Large loose folders make the run slower.
+- An unreadable file or a wrong folder stops the run with one `ERROR` line and exit 2. The message holds no path.
+- The report shape, `digest`, and diff output are the same in both scripts; `tests/test_build_profiles.py` runs the two side by side when `pwsh` is installed. Compare the mod hashes against `dist/release/manifest.json`.
+
+Reading the result for frozen Hellhounds (`#123`) and different elemental FX (`#131`). The client's player runs the Windows steps; the host runs the rest. Work down the table: fix the first row that applies and run the fingerprint again. "Observed on the host" marks facts read from the host's zones that this repo cannot reproduce.
+
+| Evidence | Who | Meaning and next step |
+| --- | --- | --- |
+| `EMPTY`, or exit 2 | that side | Wrong game folder, an unreadable file (close the game), a damaged, edited, or old report, or the same report saved twice. Run it again (`--game-dir` / `-GameDir`). Nothing is compared yet. |
+| `LANGUAGE` line | both | The zone folders have different languages, so no zone was compared and nothing here says a zone is missing. If both installs have one language (`layout zone_langs`), re-run both with it (`--lang` / `-Lang`). Otherwise set both games to one language in Steam and re-run. A language difference is itself a possible `#131` cause: retest after it is gone. |
+| `mod/mod.ff` or `mod/waw_gauntlet.iwd` missing or different | both | Different mod builds. Install the same release on both sides (check `dist/release/manifest.json`) and retest before reading anything else into the symptom. |
+| `nazi_zombie_factory_patch.ff` or `nazi_zombie_sumpf_patch.ff` missing or different (also when `MISSING` on both sides) | the side that lacks it, or both | The map's `dog.atr` resolves to this zone (`tests/fixtures/stock_map_assets.json`). Observed on the host: no other zone read has its `zombie_dog_*` nodes, and `common.ff`'s `dog.atr` has none. Repair the install (Steam: verify files), retest, then extend the parity check. |
+| A base map zone, `common*.ff`, or `codwaw.exe` missing or different | both | Observed on the host: the dog xanim names and the Acid/Cryo FX are in the base map zone. Same install repair. |
+| `patch.ff`, `code_post_gfx*.ff`, or `nazi_zombie_asylum_patch.ff` missing or different | both | Not a stock 1.7 match, so the games may differ in engine or shared assets. Same install repair and retest. |
+| `localized_*` zones or `main/localized_*.iwd` differ, same language | both | Text and voice only, as far as known. Repair the install, but do not expect it to change dogs or FX. |
+| Another `*_patch.ff` (`mp_*`, campaign) or an `other-<hash>` key differs or is on one side | that side | Not expected to load on a stock zombies map. A stock-named file points to a partial or older install: repair it. An `other-<hash>` file is a custom zone or `.iwd`: move it out of the game folder as in the stray-files row. |
+| `main/iw_*.iwd` differ or are on one side | both | FX and model images are in these. If only one side hashed them (`NOTE` line), re-run both with `--include-main-iwds`. Otherwise same install repair. |
+| `LAYOUT` line for `loose_game_dirs`, `mod_extra_files`, or `main_iwds` (`MISMATCH: stray files differ`), also when only the `#<hash>` differs | the side that lists strays, or both | `players:*` files are each player's own settings and saves, so they normally differ. Look inside first: the player opens the folder and sees what it is (`mods` in the game folder may hold other mods, and `players` may hold saves). Move the stray files to a backup folder outside the game and AppData folders, retest, and put them back if nothing changed. Delete nothing. |
+| `MATCH` with `--include-main-iwds` on both sides (no `NOTE` line, and no `LAYOUT` line except `zone_langs`), and the paired client log (`--collect-bundle`) lists `zombie_dog_*` xanims or FX only the client misses | client, then host | The client fails to load stock assets. Only then is shipping the xanims and the map's own `dog.atr` a supported fix. |
+| `MATCH` with `--include-main-iwds` on both sides (no `NOTE` line, and no `LAYOUT` line except `zone_langs`), and no client-only log lines | client | Co-op dog round on stock Der Riese without the mod, same two machines. Frozen there too: stock engine or driver. Animated there: the mod, and the next step is a build without the `bz_companion` animtree (playtest.2 and later) and without the `.iwd`'s `_callbacks.csc`. |
+| FX differ, dogs aside | both | Compare the same shot with roles swapped, and the two players' graphics settings. The shooter draws the first-person Acid flame table and the observer the third-person one, so one Acid shot need not look the same on both screens. |
 
 ### Verification tiers and live scenarios (`#140`)
 
