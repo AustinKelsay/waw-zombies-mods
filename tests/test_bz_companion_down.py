@@ -157,21 +157,32 @@ class TestZombieTargeting(unittest.TestCase):
     def test_a_power_up_or_corpse_does_not_shield_a_companion_but_a_wall_does(self) -> None:
         power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
         power_up.set_field("powerup_name", "nuke")
+        corpse = _zombie("Corpse", 150.0, 0.0, health=0)
+        corpse.set_field("classname", "actor_zombie")
+
+        def look(entity):
+            hits = [entity]
+            return lambda start, end: {"fraction": 0.5, "position": start, "entity": hits.pop()} if hits else {"fraction": 1.0, "position": end}
+
         for legs in (True, False):
-            for entity, goals in ((power_up, 1), (UNDEFINED, 0)):
+            for entity, goals in ((power_up, 1), (corpse, 1), (UNDEFINED, 0)):
                 with self.subTest(legs=legs, entity=str(entity)):
                     gsc, _, _ = _squad()
                     z = _hunter(gsc, 300.0)
                     z.set_field("has_legs", legs)
                     gsc.trace_passed_fn = lambda start, end: False
-                    hits = [entity]
-
-                    def trace(start, end):
-                        return {"fraction": 0.5, "position": start, "entity": hits.pop()} if hits else {"fraction": 1.0, "position": end}
-
-                    gsc.bullet_trace_fn = trace
+                    gsc.bullet_trace_fn = look(entity)
                     _threat(gsc, 5000)
                     self.assertEqual(len(_goals(z)), goals)
+        for entity, hurt in ((power_up, True), (UNDEFINED, False)):
+            with self.subTest(hound=True, entity=str(entity)):
+                gsc, (player,), (comp,) = _squad()
+                _hound(gsc, 40.0, player)
+                gsc.trace_passed_fn = lambda start, end: False
+                for now in (5000, 5500):
+                    gsc.bullet_trace_fn = look(entity)
+                    _threat(gsc, now)
+                self.assertEqual(comp.get_field("bz_health") < MAX_HEALTH, hurt)
 
     def test_stock_controlled_zombies_are_left_alone(self) -> None:
         for field, value in (
