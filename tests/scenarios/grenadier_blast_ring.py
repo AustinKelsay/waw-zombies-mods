@@ -24,7 +24,7 @@ SCENARIO = Scenario(
 )
 
 STAND = common.FACTORY_OPEN_FLOOR
-ZOMBIE_AT = (STAND[0], STAND[1] + 380, STAND[2])
+ZOMBIE_AT = (STAND[0], STAND[1] - 380, STAND[2])
 
 
 def target(ctx):
@@ -35,6 +35,7 @@ def target(ctx):
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=gren.FUNDS)
+        gren.wait_spawn_frags(ctx)
         ctx.send("spawn_zombie_at {} {} {}".format(*ZOMBIE_AT))
         placed = target(ctx)
         ctx.require("zombie_placed", placed is not None, str(ctx.probe("ai")))

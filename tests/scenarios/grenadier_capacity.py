@@ -38,7 +38,7 @@ KNIFE_RANGE = 90.0
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=gren.FUNDS)
-        clip, reserve = gren.frags(ctx)
+        clip, reserve = gren.wait_spawn_frags(ctx)
         ctx.require("stock_frags_before", clip <= 4 and reserve == 0, f"{clip}+{reserve}")
 
     with ctx.step("act_buy"):
@@ -50,8 +50,7 @@ def run(ctx) -> None:
 
     with ctx.step("act_throw_five"):
         for _ in range(5):
-            gren.throw_at_feet(ctx, SPOT, wait_blast=False)
-            time.sleep(1.0)
+            gren.throw_at_feet(ctx, SPOT)  # a press inside the fuse throws the live frag back
         ctx.require("three_left_in_the_clip", gren.frags(ctx) == (3, 0), str(gren.frags(ctx)))
 
     with ctx.step("act_clear_round_one"):
