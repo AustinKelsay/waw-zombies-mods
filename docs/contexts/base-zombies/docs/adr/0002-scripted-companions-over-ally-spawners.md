@@ -16,3 +16,4 @@ In Track A (Phase 3), hireable Companions are implemented as scripted combat uni
 
 - Companions work identically across all four Stock Maps without risking Der Riese's 400-FX ceiling.
 - Follow movement, target acquisition, damageability, and round respawn are governed by pure, testable GSC logic rather than unpredictable campaign AI nodes.
+- Companions ship in Enhanced Mode (#117) and stay off in Classic Mode and Zombie Gauntlet, see [ADR-0006](../../../../adr/0006-three-mode-architecture-and-unified-gauntlet.md). They use stock character models only: the ADR-0007 `bz_companion_rig` is deferred.

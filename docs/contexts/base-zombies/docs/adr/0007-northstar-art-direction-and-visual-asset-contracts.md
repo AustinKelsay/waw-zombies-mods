@@ -32,6 +32,11 @@ To prevent drift across modeling, shader authoring, and GSC wiring, we produced 
 
 4. **Phase 3 Squad Companion Field-Relay Pack (`bz_companion_rig`, Forward-Looking ADR-0002):**
    - Rigid `j_spine4` mount (`12u × 6u × 14u` body, `~24u` incl. centered whip antenna) with 360° Workshop Amber (`#ffb020`) IFF readability. Must execute `SetModel()` -> `Attach("bz_companion_rig", "j_spine4")` -> `SetContents(0)` + `NotSolid()` and pass Phase 3 Ultimis/Marine fit, shoot-through, and distance-scaled `~500u` fog acceptance gates.
+   - **Deferred by #117; Companions ship without it.** The Python mesh generator and `converter.exe` path can build a rigid one-bone model, and `1` XMODEL with `2` materials and `0` FX is within the art budget. What is missing is the mount:
+     - `Attach()` takes no offset, so the mesh must be authored in `j_spine4` local axes. Neither those axes nor the spine-to-back distance of the six stock bodies is recorded in this repo: the bodies are compiled stock assets on the build rig. A wrong guess puts the pack on the chest or inside the body.
+     - Fit (Ultimis and Marine), clipping in the idle, run and aim poses, shoot-through and `~500u` fog legibility are live gates. So is the 4-map linked XMODEL pool, which no offline test measures.
+     - On the Marines the pack replaces `char_usa_raider_gear2/3`, so a pack that does not fit leaves a worse body than today's.
+   - **To resume:** `companion_visuals_*` records where `j_spine4` sits on each body hired solo (`trace spine`; five of six, never Dempsey). Author the mesh against those numbers, then run the gates above.
 
 5. **21-Material 2D HUD Icon System, Consolidated `STATUS` Lane & Shared `player.perk_hud` Contract:**
    - Package `21` linked `mod.ff` materials (`64×64` DXT5 `.iwi` textures in `waw_gauntlet.iwd`, `0` FX) with a monochrome-distinct shape hierarchy at `24u` (`36px @ 720p`): **Pointed Steel Shield** (6 Classes), **Beveled Steel Square** (3 new Standard Perks), **Dark-Separated Gold-Bezel Square w/ High-Gap Bottom-Right `"II"` Pip** (7 Baked Tier-2 Perks swapped in-place via `SetShader()` on shared `player.perk_hud` slots `x = perk_hud.size * 30` = `0` extra HUD elements), **Pure Circular Antique-Bronze Medallion** (4 Apex Perks), and **Obsidian/Brushed-Steel `#ffdc82` `"II"` Diamond** (Double-PaP badge).

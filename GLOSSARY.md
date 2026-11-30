@@ -9,7 +9,7 @@ Standard, unmodified World at War Nazi Zombies gameplay on any individual Stock 
 _Avoid_: Vanilla mode, Normal mode, Default mode
 
 **Enhanced Mode**:
-Single-map Nazi Zombies gameplay on any of the four Stock Maps with all shipped Base Zombies enhancements enabled and Zombie Gauntlet progression disabled.
+Single-map Nazi Zombies gameplay on any of the four Stock Maps with all shipped Base Zombies enhancements enabled, Companions included, and Zombie Gauntlet progression disabled.
 _Avoid_: Base Zombies mode, Modded classic, Single-map enhanced
 
 **Stock Map**:
