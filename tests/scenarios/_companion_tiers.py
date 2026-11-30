@@ -12,7 +12,7 @@ import time
 import _common as common
 import _matrix
 from waw_harness import oracles
-from waw_harness.scenarios import Scenario
+from waw_harness.scenarios import Scenario, ScenarioFailure
 
 DVARS = common.ENHANCED_DVARS[:-1] + (("bz_companions_enabled", "1"),)
 FUNDS = 50000
@@ -25,6 +25,12 @@ TARGET_DISTANCE = 115
 # Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
+# About 8 LMG shots fit a window: fewer than this means the 1.5x check has no real LMG to beat.
+MIN_LMG_SHOTS = 4
+PLACE_TRIES = 5
+# bz_get_companion_tier fire intervals for SMG, RIFLE and LMG: shots are too few per window to rank tiers by.
+OLD_INTERVALS_MS = (500, 300, 300)
+NEW_INTERVALS_MS = (500, 400, 300)
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("SMG", 2000, "thompson", "thompson"),
@@ -38,6 +44,7 @@ NEW_TIERS = (
     ("LMG", 5000, "zombie_mg42", "zombie_mg42"),
     ("WONDER", 10000, "ray_gun", "zombie_mg42"),
 )
+INTERVALS_MS = {"prototype": OLD_INTERVALS_MS, "asylum": OLD_INTERVALS_MS, "sumpf": NEW_INTERVALS_MS, "factory": NEW_INTERVALS_MS}
 TIERS = {"prototype": OLD_TIERS, "asylum": OLD_TIERS, "sumpf": NEW_TIERS, "factory": NEW_TIERS}
 
 
@@ -64,11 +71,13 @@ def _buy(ctx, item: str, price: int, spots) -> None:
     ctx.require(f"bought_{item}", (event.fields.get("status"), event.fields.get("cost")) == ("ok", str(price)), event.raw)
 
 
-def _hit(ctx, cursor: int, src: str, held: str, weapon: str) -> None:
+def _hit(ctx, cursor: int, src: str, held: str, weapon: str) -> int:
     event = ctx.wait_event("BZ_EVENT", "COMPANION_HIT", since=cursor, timeout_s=15.0, src=src, held=held)
     common.record(ctx, f"hit_{src}", event.fields)
     ctx.require(f"{src}_weapon", event.fields.get("weapon") == weapon, event.raw)
-    ctx.require(f"{src}_damage", int(event.fields.get("dmg", "0")) > 0, event.raw)
+    dmg = int(event.fields.get("dmg", "0"))
+    ctx.require(f"{src}_damage", dmg > 0, event.raw)
+    return dmg
 
 
 def lost_health(zombies) -> int:
@@ -77,8 +86,16 @@ def lost_health(zombies) -> int:
 
 
 def _place(ctx, target) -> None:
-    """Put a fresh zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
-    ctx.send("spawn_zombie_at {} {} {}".format(*target))
+    """Put a live zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
+    for attempt in range(PLACE_TRIES):
+        try:
+            ctx.send("spawn_zombie_at {} {} {}".format(*target))
+            break
+        except ScenarioFailure as exc:
+            # A spawner can come up empty just after the last zombie died.
+            if "no_zombie" not in str(exc) or attempt == PLACE_TRIES - 1:
+                raise
+            time.sleep(0.5)
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
 
 
@@ -100,6 +117,7 @@ def run(ctx, short: str) -> None:
     x, y, z = arsenal.stand
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
+    bullet: list[int] = []
 
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
@@ -114,7 +132,7 @@ def run(ctx, short: str) -> None:
             _place(ctx, target)
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
-            _hit(ctx, cursor, "bullet", held, fired)
+            bullet.append(_hit(ctx, cursor, "bullet", held, fired))
             if label == "WONDER":
                 _hit(ctx, cursor, "impact", held, fired)
             ctx.send("invuln 0")
@@ -130,6 +148,10 @@ def run(ctx, short: str) -> None:
             ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
             ctx.capture(f"{short}_{label.lower()}")
 
-    with ctx.step("assert_wonder_is_best"):
+    with ctx.step("assert_tiers_rank"):
         common.record(ctx, "dealt_by_tier", dealt)
+        rates = [dmg * 1000 // ms for dmg, ms in zip(bullet, INTERVALS_MS[short])]
+        common.record(ctx, "bullet_rates", rates)
+        ctx.require("smg_rifle_lmg_rank", rates[0] < rates[1] < rates[2], str(rates))
+        ctx.require("lmg_had_a_target", dealt["LMG"] >= MIN_LMG_SHOTS * bullet[2], str(dealt))
         ctx.require("wonder_beats_lmg", dealt["WONDER"] > 1.5 * dealt["LMG"], str(dealt))

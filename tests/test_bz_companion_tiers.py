@@ -80,6 +80,8 @@ class TestCompanionTierRules(unittest.TestCase):
         for map_name in TIER_WEAPONS:
             shot = (120, 131 if map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory") else 85, 130, 130 + 1000)
             specs = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, map_name) for t in range(4)]
+            # The Companion loop ticks every 100 ms and cannot keep a finer interval.
+            self.assertTrue(all(spec.get_field("fire_interval_ms") % 100 == 0 for spec in specs), map_name)
             dps = [dmg * 1000 / spec.get_field("fire_interval_ms") for dmg, spec in zip(shot, specs)]
             self.assertTrue(all(low < high for low, high in zip(dps, dps[1:])), f"{map_name}: {dps}")
         # Only the Wonder tier adds scripted impact damage.
