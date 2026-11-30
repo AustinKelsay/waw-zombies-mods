@@ -296,19 +296,19 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(bullet[0]["weapon"], FIRED_WEAPONS["nazi_zombie_factory"][tier])
                 self.assertEqual(comp.get_field("bz_bullet_hits"), 2)
 
-    def _block_line(self, gsc, blockers, axis: int = 0) -> list:
+    def _block_line(self, gsc, blockers, axis: int = 0, see_through_world: bool = False) -> list:
         """Puts (near, far, entity) slabs across `axis`, with the engine's trace rules as measured live.
 
-        BulletTracePassed() stops at any of them. BulletTrace() ignores one entity, stops where it starts inside
+        BulletTracePassed() stops at any of them, SightTracePassed() at world slabs. BulletTrace() ignores one entity, stops where it starts inside
         another, and leaves a world slab (entity UNDEFINED) it starts inside unhindered.
         Returns (start, end, ignored entity) of every BulletTrace() made.
         """
         calls = []
 
-        def first_hit(start, end, ignore, inside_world: bool):
+        def first_hit(start, end, ignore, inside_world: bool, slabs=tuple(blockers)):
             a, b = float(start[axis]), float(end[axis])
             hits = []
-            for near, far, ent in blockers:
+            for near, far, ent in slabs:
                 if ent is not UNDEFINED and ent is ignore:
                     continue
                 if near <= a <= far:
@@ -320,7 +320,8 @@ class TestCompanionTierCombat(unittest.TestCase):
                     hits.append(((face - a) / (b - a), ent))
             return min(hits, key=lambda hit: hit[0]) if hits else None
 
-        def trace(start, end, _hit_chars, ignore):
+        def trace(start, end, hit_chars, ignore):
+            self.assertFalse(hit_chars)  # else the target's own body would stop the line
             calls.append((float(start[axis]), float(end[axis]), ignore))
             hit = first_hit(start, end, ignore, False)
             if hit is None:
@@ -328,7 +329,9 @@ class TestCompanionTierCombat(unittest.TestCase):
             at = GscArray([float(start[i]) + hit[0] * (float(end[i]) - float(start[i])) for i in range(3)])
             return {"fraction": min(hit[0], 0.999), "position": at, "entity": hit[1]}
 
+        world = tuple(slab for slab in blockers if slab[2] is UNDEFINED)
         gsc.trace_passed_fn = lambda start, end: first_hit(start, end, None, True) is None
+        gsc.sight_passed_fn = lambda start, end: see_through_world or first_hit(start, end, None, True, world) is None
         gsc.trace_handler = trace
         return calls
 
@@ -342,10 +345,10 @@ class TestCompanionTierCombat(unittest.TestCase):
         corpse.set_field("classname", "actor_zombie")
         return corpse
 
-    def _shots_at_600(self, blockers, blocked_calls: list | None = None) -> int:
+    def _shots_at_600(self, blockers, blocked_calls: list | None = None, see_through_world: bool = False) -> int:
         gsc, _, comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        calls = self._block_line(gsc, blockers)
+        calls = self._block_line(gsc, blockers, see_through_world=see_through_world)
         if blocked_calls is not None:
             blocked_calls.append((comp, calls))
         return len(self._fire(gsc, comp, 1000))
@@ -387,14 +390,37 @@ class TestCompanionTierCombat(unittest.TestCase):
             "corpse against a thin wall": ((300, 330, self._corpse()), (302, 304, UNDEFINED)),
         }
         for name, blockers in rows.items():
+            # A few surfaces (metal stairs, live) do not stop sight: the walk alone must refuse these.
+            for see_through_world in (False, True):
+                with self.subTest(name, see_through_world=see_through_world):
+                    self.assertEqual(self._shots_at_600(blockers, see_through_world=see_through_world), 0)
+
+    def test_corpses_on_both_sides_of_a_board_do_not_open_it(self) -> None:
+        # The 8u steps jump the board from both ends; sight does not.
+        board = (301, 303, UNDEFINED)
+        rows = {
+            "one on each side": ((296, 300, self._corpse()), board, (304, 308, self._corpse())),
+            "one through it": ((298, 306, self._corpse()), board),
+            "two poking through it": ((297, 325, self._corpse()), (297, 325, self._corpse()), board),
+            "target in a wall, corpse at its face": ((597, 620, UNDEFINED), (595, 599, self._corpse())),
+            "muzzle in a wall, corpse through its face": ((-10, 3, UNDEFINED), (-10, 6, self._corpse())),
+        }
+        for name, blockers in rows.items():
             with self.subTest(name):
                 self.assertEqual(self._shots_at_600(blockers), 0)
 
     def test_nothing_is_seen_from_inside_a_wall_or_into_one(self) -> None:
         # Live: BulletTrace() leaves a wall it starts in with fraction 1, so a Companion in one shot through it.
-        for name, wall in (("muzzle inside", (-10, 10)), ("target inside", (590, 610))):
-            with self.subTest(name):
-                self.assertEqual(self._shots_at_600((wall + (UNDEFINED,),)), 0)
+        # A few of the walls it was measured in let sight out too.
+        far_corpse = (560, 575, self._corpse())
+        for name, blockers in (
+            ("muzzle inside", ((-10, 10, UNDEFINED),)),
+            ("target inside", ((590, 610, UNDEFINED),)),
+            ("target inside, corpse well before it", ((590, 610, UNDEFINED), far_corpse)),
+        ):
+            for see_through_world in (False, True):
+                with self.subTest(name, see_through_world=see_through_world):
+                    self.assertEqual(self._shots_at_600(blockers, see_through_world=see_through_world), 0)
 
     def test_each_step_starts_past_what_stopped_it_and_ignores_that(self) -> None:
         corpses = [self._corpse() for _ in range(2)]
@@ -404,6 +430,25 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertEqual([c[2] for c in calls], [comp, *corpses, comp, *reversed(corpses)])
         for (start, end, _), expected in zip(calls, (0, 208, 408, 600, 422, 222)):
             self.assertAlmostEqual(start, expected, delta=0.1)
+
+    def test_steps_follow_the_line_not_one_axis(self) -> None:
+        gsc, _, comp = self._armed(0)
+        gsc.ai_enemies.append(_zombie("Z", 300.0, 400.0))
+        starts = []
+        corpse = self._corpse()
+        gsc.trace_passed_fn = lambda start, end: False
+
+        def trace(start, end, _hit_chars, ignore):
+            starts.append([float(start[i]) for i in range(3)])
+            if ignore is corpse:
+                return {"fraction": 1.0, "position": end}
+            return {"fraction": 0.5, "position": GscArray([150.0, 200.0, 48.0]), "entity": corpse}
+
+        gsc.trace_handler = trace
+        self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)
+        length = (300.0**2 + 400.0**2 + 8.0**2) ** 0.5  # muzzle 52u up to chest 44u
+        for got, want in zip(starts[1], (150.0 + 8 * 300 / length, 200.0 + 8 * 400 / length, 48.0 - 8 * 8 / length)):
+            self.assertAlmostEqual(got, want, delta=0.01)
 
     def test_a_long_row_of_corpses_ends_the_search(self) -> None:
         seen: list = []
