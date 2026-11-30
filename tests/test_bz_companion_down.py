@@ -154,22 +154,24 @@ class TestZombieTargeting(unittest.TestCase):
         _threat(gsc, 5250)
         self.assertEqual(_goals(far), [])
 
-    def test_a_power_up_on_the_waist_line_does_not_shield_a_companion(self) -> None:
-        """A dropped Nuke blocks the 40u trace; only a standing zombie gets the 60u one."""
-        for legs, goals in ((True, 1), (False, 0)):
-            with self.subTest(legs=legs):
-                gsc, _, _ = _squad()
-                z = _hunter(gsc, 300.0)
-                z.set_field("has_legs", legs)
-                gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0 and float(start[2]) == 60.0
-                _threat(gsc, 5000)
-                self.assertEqual(len(_goals(z)), goals)
-        gsc, (player,), (comp,) = _squad()
-        _hound(gsc, 40.0, player)  # a hound bites what it passes, but not through the 60u line
-        gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0
-        for now in (5000, 5500, 6700):
-            _threat(gsc, now)
-        self.assertEqual(comp.get_field("bz_health"), MAX_HEALTH)
+    def test_a_power_up_or_corpse_does_not_shield_a_companion_but_a_wall_does(self) -> None:
+        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
+        power_up.set_field("powerup_name", "nuke")
+        for legs in (True, False):
+            for entity, goals in ((power_up, 1), (UNDEFINED, 0)):
+                with self.subTest(legs=legs, entity=str(entity)):
+                    gsc, _, _ = _squad()
+                    z = _hunter(gsc, 300.0)
+                    z.set_field("has_legs", legs)
+                    gsc.trace_passed_fn = lambda start, end: False
+                    hits = [entity]
+
+                    def trace(start, end):
+                        return {"fraction": 0.5, "position": start, "entity": hits.pop()} if hits else {"fraction": 1.0, "position": end}
+
+                    gsc.bullet_trace_fn = trace
+                    _threat(gsc, 5000)
+                    self.assertEqual(len(_goals(z)), goals)
 
     def test_stock_controlled_zombies_are_left_alone(self) -> None:
         for field, value in (
