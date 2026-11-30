@@ -1198,6 +1198,23 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
+// The aim point with a clear line from `from`, or undefined. A power-up lying where a zombie stands
+// (about 41u up) blocks the trace to the chest, so a standing target gets a second, higher try.
+bz_companions_get_clear_aim( from, target, ignore )
+{
+	aim = bz_companions_get_aim_point( target );
+	if ( BulletTracePassed( from, aim, false, ignore ) )
+	{
+		return aim;
+	}
+	high = target.origin + ( 0, 0, 60 );
+	if ( aim[2] > target.origin[2] + 40 && BulletTracePassed( from, high, false, ignore ) )
+	{
+		return high;
+	}
+	return undefined;
+}
+
 // Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
 bz_companions_selftest_stage_zombie( pos, look_at )
 {
@@ -1240,7 +1257,7 @@ bz_companions_selftest_combat_diag( p, waited )
 			{
 				nearest = d;
 			}
-			if ( d <= bz_companions_get_engage_range() && BulletTracePassed( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), false, c ) )
+			if ( d <= bz_companions_get_engage_range() && IsDefined( bz_companions_get_clear_aim( bz_companions_get_muzzle( c ), z, c ) ) )
 			{
 				clear++;
 			}
@@ -1278,7 +1295,7 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		if ( !BulletTracePassed( muzzle, bz_companions_get_aim_point( z ), false, comp ) )
+		if ( !IsDefined( bz_companions_get_clear_aim( muzzle, z, comp ) ) )
 		{
 			continue;
 		}
@@ -1404,12 +1421,11 @@ bz_companions_tick_impact( comp, now_ms )
 		damage = comp.bz_impact_damage;
 		if ( !IsDefined( target ) || z != target )
 		{
-			aim = bz_companions_get_aim_point( z );
 			if ( splashed >= bz_companions_get_splash_max() || Distance( z.origin, comp.bz_impact_origin ) > comp.bz_splash_radius )
 			{
 				continue;
 			}
-			if ( !BulletTracePassed( point, aim, false, comp ) )
+			if ( !IsDefined( bz_companions_get_clear_aim( point, z, comp ) ) )
 			{
 				continue;
 			}
@@ -1447,8 +1463,8 @@ bz_companions_tick_combat( comp, now_ms )
 		return undefined;
 	}
 
-	aim = bz_companions_get_aim_point( target );
 	muzzle = bz_companions_get_muzzle( comp );
+	aim = bz_companions_get_clear_aim( muzzle, target, comp );
 	bz_companions_face( comp, target.origin );
 	dist = Int( Distance( comp.origin, target.origin ) );
 	if ( comp.bz_impact_damage > 0 )
