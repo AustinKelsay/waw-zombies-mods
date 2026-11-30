@@ -49,6 +49,8 @@ post_zombiemode_init()
 	fields[1] = maps\_gauntlet_log::kv( "gauntlet_enabled", enabled );
 
 	maps\_gauntlet_log::emit( "MOD_LOADED", maps\_gauntlet_log::join_fields( fields ) );
+	// Test profile only (release twin is empty): harness agent when bzt_agent=1.
+	maps\_bz_test_seam::bz_test_start_agent();
 
 	if ( !enabled )
 	{

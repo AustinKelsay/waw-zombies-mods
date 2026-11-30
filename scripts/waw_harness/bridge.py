@@ -49,9 +49,11 @@ SAFE_CMD_RE = re.compile(r"^[A-Za-z0-9_ .,:\-+]{1,200}$")
 NONCE_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
 ARRANGE_VERBS = (
     "ping", "teleport", "face", "points", "health", "invuln", "give_weapon",
-    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie",
+    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "trace",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai")
+TRACE_KINDS = ("weapon", "origin")
+MAX_TRACE_TICKS = 80
 
 
 class BridgeError(RuntimeError):
@@ -77,6 +79,10 @@ def validate_command(cmd: str) -> str:
         parts = action.split()
         if len(parts) != 2 or parts[1].lower() not in PROBE_KINDS:
             raise BridgeError(f"probe takes one of {', '.join(PROBE_KINDS)}: {cmd!r}")
+    elif verb == "trace":
+        parts = action.split()
+        if len(parts) != 3 or parts[1].lower() not in TRACE_KINDS or not parts[2].isdigit() or not 1 <= int(parts[2]) <= MAX_TRACE_TICKS:
+            raise BridgeError(f"trace takes one of {', '.join(TRACE_KINDS)} and 1-{MAX_TRACE_TICKS} ticks: {cmd!r}")
     elif verb not in ARRANGE_VERBS:
         raise BridgeError(f"Unknown bridge verb {verb!r}; closed vocabulary: {', '.join(ARRANGE_VERBS + ('probe',))}")
     return cmd

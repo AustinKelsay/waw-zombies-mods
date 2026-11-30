@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
+import os
+import sys
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -41,11 +43,17 @@ class Scenario:
     boot_timeout_s: float = 150.0
     timeout_s: float = 120.0
     description: str = ""
+    # True: never share a boot (fresh spawn with no earlier purchases, or the scenario ends the
+    # game, e.g. a Solo down -> END_GAME). The engine is stopped after the scenario.
+    fresh_boot: bool = False
+    # Issues whose fix the scenario's ctx.known_issue(...) checks are waiting for.
+    known_issues: tuple[str, ...] = ()
     requires_peer: bool = False
 
     @property
     def boot_key(self) -> tuple:
-        return (self.map_name, self.launch_cmd, tuple(sorted(self.dvars)))
+        key = (self.map_name, self.launch_cmd, tuple(sorted(self.dvars)))
+        return key + (("fresh", self.id),) if self.fresh_boot else key
 
 
 @dataclass(frozen=True)
@@ -56,6 +64,10 @@ class LoadedScenario:
 
 
 def load_scenario_file(path: Path) -> LoadedScenario:
+    # Scenarios share helpers through ``tests/scenarios/_common.py`` (``import _common``).
+    scenario_dir = str(Path(path).resolve().parent)
+    if scenario_dir not in sys.path:
+        sys.path.insert(0, scenario_dir)
     module_name = f"waw_scenario_{path.stem}"
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
@@ -138,6 +150,7 @@ class ScenarioContext:
     menu_rects_path: Path
     start_cursor: int = 0
     replies: list = field(default_factory=list)
+    strict_known_issues: frozenset = frozenset()
     _menu_rects: dict | None = None
 
     @property
@@ -167,6 +180,31 @@ class ScenarioContext:
     def require(self, label: str, ok: bool, detail: str = "") -> None:
         if not self.check(label, ok, detail):
             raise ScenarioFailure(f"{label}: {detail}" if detail else label)
+
+    def is_strict(self, issue: str) -> bool:
+        return "all" in self.strict_known_issues or issue in self.strict_known_issues
+
+    def known_issue(self, label: str, ok: bool, issue: str, detail: str = "") -> bool:
+        """Expected-red check for an unfixed ``issue`` (see ``EvidenceBundle.known_issue``).
+
+        ``run_scenarios.py --strict-known-issue <issue>`` (or ``WAW_STRICT_KNOWN_ISSUES``)
+        turns it into a hard check once the fix is in the build.
+        """
+        if issue not in self.spec.known_issues:
+            raise ScenarioFailure(f"{label}: {issue} is not declared in SCENARIO.known_issues")
+        return self.evidence.known_issue(label, ok, issue, detail, strict=self.is_strict(issue))
+
+    def start_trace(self, kind: str, ticks: int):
+        """Start the agent's per-tick sampler; returns the ACK reply (pass it to ``wait_trace``)."""
+        return self.send(f"trace {kind} {ticks}")
+
+    def wait_trace(self, reply, *, timeout_s: float | None = None) -> dict[str, str]:
+        ticks = int(reply.ack.fields.get("ticks", "40"))
+        limit = timeout_s if timeout_s is not None else ticks * 0.05 + 4.0
+        event = self.wait_event("BZT", "TRACE", since=reply.ack.offset, timeout_s=limit, seq=str(reply.seq))
+        if self.evidence.steps:
+            self.evidence.steps[-1].data.setdefault("traces", []).append(dict(event.fields))
+        return dict(event.fields)
 
     def step(self, name: str):
         cursor = self.tail.cursor()
@@ -200,6 +238,11 @@ class ScenarioContext:
             want = ";".join(f"{k}={v}" for k, v in expected.items())
             raise ScenarioFailure(f"No {family}|{event_type}|{want} within {timeout_s:.1f}s")
         return event
+
+    def wait_build_parity(self, timeout_s: float = 15.0) -> None:
+        """Wait out the connect-time parity menu (#148). It opens ~2 s after connect and replaces
+        any Station menu opened before it, so a click would land on nothing. Enhanced Mode only."""
+        self.wait_event("BZ_EVENT", "BUILD_PARITY_ACK", since=self.tail.map_cursor(), timeout_s=timeout_s)
 
     def refocus(self) -> None:
         self.input.focus(self.window)
@@ -267,6 +310,19 @@ class ScenarioContext:
         finally:
             probe.unlink(missing_ok=True)
 
+    def capture_burst(self, label: str, count: int, interval_s: float, region: tuple[int, int, int, int] | None = None):
+        """``count`` real-timestamped frames ``interval_s`` apart, all added to the bundle."""
+        from waw_harness import capture
+
+        frames = capture.capture_burst(
+            self.display, self.evidence.frames_dir, label, count, interval_s, region=region or self.client_region()
+        )
+        for frame in frames:
+            self.evidence.add_frame(frame)
+        if self.evidence.steps:
+            self.evidence.steps[-1].data.setdefault("frames", []).extend(f.label for f in frames)
+        return frames
+
     def capture(self, label: str, region: tuple[int, int, int, int] | None = None):
         from waw_harness import capture
 
@@ -304,6 +360,20 @@ class RunnerConfig:
     window_timeout_s: float = 20.0
     render_timeout_s: float = 30.0
     render_min_variance: float = 20.0
+    strict_known_issues: frozenset = frozenset()
+
+
+def strict_known_issues_from(values=(), env: dict | None = None) -> frozenset:
+    """Merge ``--strict-known-issue`` values with ``WAW_STRICT_KNOWN_ISSUES`` (comma separated)."""
+    env = os.environ if env is None else env
+    raw = list(values) + [v for v in env.get("WAW_STRICT_KNOWN_ISSUES", "").split(",")]
+    out = set()
+    for value in raw:
+        value = value.strip()
+        if not value:
+            continue
+        out.add(value if value == "all" or value.startswith("#") else f"#{value}")
+    return frozenset(out)
 
 
 def wait_rendered(display: str, window, probe_path: Path, timeout_s: float, min_variance: float) -> float:
@@ -429,6 +499,7 @@ def run_selected(
                     ctx = ScenarioContext(
                         spec, session, bridge, xin, window, bundle,
                         config.dist_test_dir / "menu_rects.json", start_cursor=start_cursor,
+                        strict_known_issues=config.strict_known_issues,
                     )
                     loaded.run(ctx)
                     session.tail.poll()
@@ -450,7 +521,9 @@ def run_selected(
                 out(f"    [{'PASS' if passed else 'FAIL'}] {spec.id} in {time.monotonic() - t0:.1f}s -> {bundle.dir}")
                 for err in bundle.errors:
                     out(f"      {err}")
-                if not passed:
+                for known in bundle.known_issues:
+                    out(f"      [{known['state'].upper()}] {known['label']} ({known['known_issue']}): {known['detail']}")
+                if not passed or spec.fresh_boot:
                     if attached is not None:
                         attached[0].close()
                         attached = None

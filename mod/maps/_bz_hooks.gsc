@@ -804,8 +804,22 @@ bz_watch_player_menu_response()
 	for ( ;; )
 	{
 		self waittill( "menuresponse", menu, response );
-		bz_on_menu_response( self, menu, response );
+		bz_on_menu_response_from_ui( self, menu, response );
 	}
+}
+
+// Real engine menuresponse: tags the dispatch source=ui so Stations require the menu the server
+// opened for this player (bz_station_open + matching menu + in range) before any purchase (#141).
+bz_on_menu_response_from_ui( player, menu, response )
+{
+	if ( !IsDefined( player ) )
+	{
+		return false;
+	}
+	player.bz_menu_source = "ui";
+	handled = bz_on_menu_response( player, menu, response );
+	player.bz_menu_source = undefined;
+	return handled;
 }
 
 // Keep display names and map names inside the ASCII telemetry field format.

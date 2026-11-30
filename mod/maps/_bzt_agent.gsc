@@ -18,6 +18,10 @@
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
 // spawn_zombie_at x y z, freeze_ai 0|1, set_round n, damage_from_zombie n.
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
+// Read-only sampler (TH-T4, #141): trace weapon|origin ticks (1-80) ACKs at once,
+// samples the host every 0.05 s on its own thread, then emits one
+//   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
+// so a scenario can drive real input while the agent records per-frame state.
 //
 // Arrange never calls production purchase, menu, down, or revive entry points
 // (enforced offline by tests/test_bzt_agent.py); real player input (XTest) is
@@ -161,6 +165,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "probe" )
 	{
 		return bzt_agent_probe( seq, toks, p );
+	}
+	if ( verb == "trace" )
+	{
+		return bzt_agent_trace( seq, toks, p );
 	}
 
 	if ( !IsDefined( p ) )
@@ -536,7 +544,36 @@ bzt_agent_probe_hud( p )
 	prompt_hud = IsDefined( p.bz_station_prompt_hud );
 	return "score=" + bzt_agent_int_field( p.score ) + ";round=" + bzt_agent_int_field( level.round_number ) +
 		";prompt=" + prompt + ";prompt_hud=" + bzt_agent_bool( prompt_hud ) +
-		";station_open=" + bzt_agent_bool( open ) + ";station=" + station + ";menu=" + menu;
+		";station_open=" + bzt_agent_bool( open ) + ";station=" + station + ";menu=" + menu +
+		bzt_agent_probe_perk_icons( p );
+}
+
+// Bottom-left perk icon slots (shared stock/BZ player.perk_hud): ";icons=<n>;icon_list=key:shader:x:y,..."
+// Stock-created icons carry no bz_shader, so their shader reads "stock".
+bzt_agent_probe_perk_icons( p )
+{
+	count = 0;
+	list = "";
+	if ( IsDefined( p.perk_hud ) )
+	{
+		keys = GetArrayKeys( p.perk_hud );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			hud = p.perk_hud[keys[i]];
+			if ( !IsDefined( hud ) )
+			{
+				continue;
+			}
+			shader = "stock";
+			if ( IsDefined( hud.bz_shader ) )
+			{
+				shader = hud.bz_shader;
+			}
+			list = bzt_agent_csv_add( list, keys[i] + ":" + shader + ":" + bzt_agent_int_field( hud.x ) + ":" + bzt_agent_int_field( hud.y ) );
+			count++;
+		}
+	}
+	return ";icons=" + count + ";icon_list=" + bzt_agent_dash( list );
 }
 
 bzt_agent_probe_perks( p )
@@ -580,7 +617,7 @@ bzt_agent_probe_perks( p )
 	return "class=" + cls + ";t1=" + bzt_agent_true_keys( p.bz_perks ) + ";t2=" + bzt_agent_true_keys( p.bz_perks_t2 ) +
 		";apex=" + bzt_agent_true_keys( p.bz_apex_perks ) + ";stock=" + bzt_agent_dash( stock ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";slots=" + bzt_agent_dash( slots ) +
-		";revive_time=" + maps\_bz_hooks::bz_get_revive_time( p, 3.0 );
+		";revive_time=" + maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) + ";solo_charges=" + bzt_agent_int_field( p.bz_extra_solo_revives );
 }
 
 bzt_agent_probe_weapons( p )
@@ -606,7 +643,201 @@ bzt_agent_probe_world()
 	}
 	return "map=" + bzt_agent_map_name() + ";round=" + bzt_agent_int_field( level.round_number ) + ";ai=" + ai.size +
 		";zombie_total=" + total + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
-		";t=" + GetTime();
+		";t=" + GetTime() + bzt_agent_probe_blockers();
+}
+
+// Stock blocker + power state (read-only). A bought zombie_door is trigger_off'd (trigger_off = true,
+// origin dropped 10000u, realOrigin kept); a bought zombie_debris trigger is deleted, so only the
+// unbought ones remain. Power is the stock electricity_on level flag (Nacht has none: power=-1).
+bzt_agent_probe_blockers()
+{
+	doors = GetEntArray( "zombie_door", "targetname" );
+	open = 0;
+	list = "";
+	for ( i = 0; i < doors.size; i++ )
+	{
+		d = doors[i];
+		pos = d.origin;
+		is_open = IsDefined( d.trigger_off ) && d.trigger_off;
+		if ( IsDefined( d.realOrigin ) )
+		{
+			pos = d.realOrigin;
+		}
+		if ( is_open )
+		{
+			open++;
+		}
+		cost = -1;
+		if ( IsDefined( d.zombie_cost ) )
+		{
+			cost = d.zombie_cost;
+		}
+		kind = "door";
+		if ( IsDefined( d.script_noteworthy ) && d.script_noteworthy == "electric_door" )
+		{
+			kind = "elec";
+		}
+		list = bzt_agent_csv_add( list, Int( pos[0] ) + "/" + Int( pos[1] ) + "/" + kind + "/" + bzt_agent_bool( is_open ) + "/" + bzt_agent_int_field( cost ) );
+	}
+	debris = GetEntArray( "zombie_debris", "targetname" );
+	dlist = "";
+	for ( i = 0; i < debris.size; i++ )
+	{
+		cost = -1;
+		if ( IsDefined( debris[i].zombie_cost ) )
+		{
+			cost = debris[i].zombie_cost;
+		}
+		dlist = bzt_agent_csv_add( dlist, Int( debris[i].origin[0] ) + "/" + Int( debris[i].origin[1] ) + "/" + bzt_agent_int_field( cost ) );
+	}
+	power = -1;
+	if ( IsDefined( level.flag ) && IsDefined( level.flag["electricity_on"] ) )
+	{
+		power = 0;
+		if ( level.flag["electricity_on"] )
+		{
+			power = 1;
+		}
+	}
+	switch_at = "-";
+	sw = GetEnt( "use_power_switch", "targetname" );
+	if ( IsDefined( sw ) )
+	{
+		switch_at = bzt_agent_vec( sw.origin );
+	}
+	return ";doors=" + doors.size + ";doors_open=" + open + ";door_list=" + bzt_agent_dash( list ) +
+		";debris_left=" + debris.size + ";debris_list=" + bzt_agent_dash( dlist ) + ";power=" + power + ";power_switch=" + switch_at;
+}
+
+// ---------------------------------------------------------------------------
+// Trace (read-only per-tick sampler)
+// ---------------------------------------------------------------------------
+
+bzt_agent_trace( seq, toks, p )
+{
+	if ( toks.size < 3 )
+	{
+		return bzt_agent_result( false, "usage_trace_kind_ticks", "" );
+	}
+	trace_kind = ToLower( toks[1] );
+	ticks = Int( toks[2] );
+	if ( ticks < 1 || ticks > 80 )
+	{
+		return bzt_agent_result( false, "trace_ticks_1_80", "" );
+	}
+	if ( !IsDefined( p ) )
+	{
+		return bzt_agent_result( false, "no_player", "" );
+	}
+	if ( trace_kind == "weapon" )
+	{
+		level thread bzt_agent_trace_weapon( p, seq, ticks );
+		return bzt_agent_result( true, "", "trace=weapon;ticks=" + ticks );
+	}
+	if ( trace_kind == "origin" )
+	{
+		level thread bzt_agent_trace_origin( p, seq, ticks );
+		return bzt_agent_result( true, "", "trace=origin;ticks=" + ticks );
+	}
+	return bzt_agent_result( false, "unknown_trace", "kind=" + trace_kind );
+}
+
+// Run-length weapon timeline: runs=<weapon>@<first tick>+<ticks>,...; swaps = run count - 1.
+bzt_agent_trace_weapon( p, seq, ticks )
+{
+	level endon( "end_game" );
+	runs = "";
+	run_weap = "";
+	run_start = 0;
+	run_count = 0;
+	swing_ticks = 0;
+	t0 = GetTime();
+	for ( i = 0; i < ticks; i++ )
+	{
+		if ( !IsDefined( p ) )
+		{
+			break;
+		}
+		w = p GetCurrentWeapon();
+		if ( !IsDefined( w ) || w == "" )
+		{
+			w = "none";
+		}
+		if ( IsDefined( p.bz_war_club_swinging ) && p.bz_war_club_swinging )
+		{
+			swing_ticks++;
+		}
+		if ( run_count == 0 || w != run_weap )
+		{
+			if ( run_count > 0 )
+			{
+				runs = bzt_agent_csv_add( runs, run_weap + "@" + run_start + "+" + ( i - run_start ) );
+			}
+			run_weap = w;
+			run_start = i;
+			run_count++;
+		}
+		wait( 0.05 );
+	}
+	if ( run_count > 0 )
+	{
+		runs = bzt_agent_csv_add( runs, run_weap + "@" + run_start + "+" + ( ticks - run_start ) );
+	}
+	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=weapon;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
+		";swaps=" + ( run_count - 1 ) + ";swing_ticks=" + swing_ticks + ";runs=" + bzt_agent_dash( runs ) );
+}
+
+// Vertical profile: z0 (first tick), zmax/zmax_tick, zmin, airborne ticks, first/last airborne tick.
+bzt_agent_trace_origin( p, seq, ticks )
+{
+	level endon( "end_game" );
+	z0 = 0;
+	zmax = 0;
+	zmax_tick = 0;
+	zmin = 0;
+	air = 0;
+	air_first = -1;
+	air_last = -1;
+	xy = "-";
+	t0 = GetTime();
+	for ( i = 0; i < ticks; i++ )
+	{
+		if ( !IsDefined( p ) )
+		{
+			break;
+		}
+		z = Int( p.origin[2] );
+		if ( i == 0 )
+		{
+			z0 = z;
+			zmax = z;
+			zmin = z;
+			xy = Int( p.origin[0] ) + "," + Int( p.origin[1] );
+		}
+		if ( z > zmax )
+		{
+			zmax = z;
+			zmax_tick = i;
+			xy = Int( p.origin[0] ) + "," + Int( p.origin[1] );
+		}
+		if ( z < zmin )
+		{
+			zmin = z;
+		}
+		if ( !( p IsOnGround() ) )
+		{
+			air++;
+			if ( air_first < 0 )
+			{
+				air_first = i;
+			}
+			air_last = i;
+		}
+		wait( 0.05 );
+	}
+	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=origin;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
+		";z0=" + z0 + ";zmax=" + zmax + ";zmax_tick=" + zmax_tick + ";zmin=" + zmin + ";apex_xy=" + xy +
+		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last );
 }
 
 bzt_agent_probe_player( p )

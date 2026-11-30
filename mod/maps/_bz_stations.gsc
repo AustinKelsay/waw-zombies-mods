@@ -758,7 +758,8 @@ bz_station_trigger_think()
 		}
 		player.bz_station_next_use_time = now + 450;
 
-		bz_stations_open_for_player( player, target_id );
+		// A held +activate on the kiosk trigger is real player input (#141).
+		bz_stations_open_for_player( player, target_id, "ui" );
 	}
 }
 
@@ -1865,7 +1866,7 @@ bz_stations_close_for_player( player )
 	return true;
 }
 
-bz_stations_open_for_player( player, station_id )
+bz_stations_open_for_player( player, station_id, source )
 {
 	if ( !bz_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
 	{
@@ -1898,6 +1899,10 @@ bz_stations_open_for_player( player, station_id )
 	fields[1] = bz_log_kv( "station", sid );
 	fields[2] = bz_log_kv( "menu", menu_name );
 	fields[3] = bz_log_kv( "score", score );
+	if ( IsDefined( source ) && source == "ui" )
+	{
+		fields[4] = bz_log_kv( "source", source );
+	}
 	bz_log_emit( "STATION_OPEN", bz_log_join( fields ) );
 	return true;
 }
@@ -2117,7 +2122,7 @@ bz_stations_format_feedback( category, item_id, res )
 	return "Invalid item: " + item_id;
 }
 
-bz_stations_emit_purchase_event( player, menu, category, item_id, status, cost, score )
+bz_stations_emit_purchase_event( player, menu, category, item_id, status, cost, score, source )
 {
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
@@ -2127,7 +2132,72 @@ bz_stations_emit_purchase_event( player, menu, category, item_id, status, cost, 
 	fields[4] = bz_log_kv( "status", status );
 	fields[5] = bz_log_kv( "cost", cost );
 	fields[6] = bz_log_kv( "score", score );
+	// Real UI menuresponse purchases are tagged source=ui; direct API callers keep the legacy payload.
+	if ( IsDefined( source ) && source == "ui" )
+	{
+		fields[7] = bz_log_kv( "source", source );
+	}
 	bz_log_emit( "STATION_PURCHASE", bz_log_join( fields ) );
+}
+
+// "ui" while bz_watch_player_menu_response is dispatching a real engine menuresponse,
+// "api" for every direct script caller (offline contracts, frozen self-test, companions).
+bz_stations_menu_source( player )
+{
+	if ( IsDefined( player ) && IsDefined( player.bz_menu_source ) && player.bz_menu_source == "ui" )
+	{
+		return "ui";
+	}
+	return "api";
+}
+
+// Loose "still standing at the kiosk" check for an open menu: the player cannot walk while a
+// script menu has focus, but a zombie shove or a teleport can move them (#141).
+bz_stations_player_near_station_id( player, station_id )
+{
+	if ( !IsDefined( player ) || !IsDefined( player.origin ) || !IsDefined( station_id ) || station_id == "" )
+	{
+		return false;
+	}
+	stations = bz_stations_get_instances();
+	for ( i = 0; i < stations.size; i++ )
+	{
+		st = stations[i];
+		if ( !IsDefined( st ) || !IsDefined( st.id ) || st.id != station_id || !IsDefined( st.origin ) )
+		{
+			continue;
+		}
+		dz = player.origin[2] - st.origin[2];
+		if ( dz < -48.0 || dz > 96.0 )
+		{
+			continue;
+		}
+		if ( Distance( ( player.origin[0], player.origin[1], 0 ), ( st.origin[0], st.origin[1], 0 ) ) <= 96.0 )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Open gate for real UI purchases (#141): the menuresponse must come from the station menu the
+// server opened for this player, and the player must still be at that station. Returns "" when
+// allowed, otherwise the rejection status.
+bz_stations_ui_gate_status( player, norm_menu )
+{
+	if ( !IsDefined( player.bz_station_open ) || !player.bz_station_open )
+	{
+		return "station_closed";
+	}
+	if ( !IsDefined( player.bz_active_station_menu ) || bz_normalize_id( player.bz_active_station_menu ) != norm_menu )
+	{
+		return "menu_mismatch";
+	}
+	if ( !IsDefined( player.bz_active_station_id ) || !bz_stations_player_near_station_id( player, player.bz_active_station_id ) )
+	{
+		return "out_of_range";
+	}
+	return "";
 }
 
 bz_stations_on_menu_response( player, menu, response )
@@ -2166,6 +2236,7 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 
 	resp = bz_normalize_id( response );
+	source = bz_stations_menu_source( player );
 	if ( resp == "close" || resp == "back" )
 	{
 		if ( !bz_stations_close_for_player( player ) )
@@ -2180,11 +2251,28 @@ bz_stations_on_menu_response( player, menu, response )
 		return true;
 	}
 
+	if ( source == "ui" )
+	{
+		gate_status = bz_stations_ui_gate_status( player, norm_menu );
+		if ( gate_status != "" )
+		{
+			// A forged, stale, or out-of-range UI response never reaches a purchase (#141).
+			if ( gate_status == "out_of_range" )
+			{
+				bz_stations_close_for_player( player );
+			}
+			score_now = bz_state_get_score_safe( player );
+			bz_stations_emit_purchase_event( player, norm_menu, "blocked", resp, gate_status, 0, score_now, source );
+			bz_stations_play_sound( player, "no_cha_ching" );
+			return true;
+		}
+	}
+
 	if ( !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
 	{
 		bz_stations_close_for_player( player );
 		score_now = bz_state_get_score_safe( player );
-		bz_stations_emit_purchase_event( player, norm_menu, "blocked", resp, "unavailable", 0, score_now );
+		bz_stations_emit_purchase_event( player, norm_menu, "blocked", resp, "unavailable", 0, score_now, source );
 		if ( !bz_stations_is_match_locked() )
 		{
 			bz_stations_play_sound( player, "no_cha_ching" );
@@ -2252,7 +2340,7 @@ bz_stations_on_menu_response( player, menu, response )
 	else
 	{
 		score_now = bz_state_get_score_safe( player );
-		bz_stations_emit_purchase_event( player, norm_menu, "unknown", item_id, "invalid_action", 0, score_now );
+		bz_stations_emit_purchase_event( player, norm_menu, "unknown", item_id, "invalid_action", 0, score_now, source );
 		bz_stations_play_sound( player, "no_cha_ching" );
 		bz_stations_sync_player_ui( player, "Unknown station command." );
 		return true;
@@ -2261,7 +2349,7 @@ bz_stations_on_menu_response( player, menu, response )
 	if ( !maps\_bz_hooks::bz_is_gate_open( gate ) )
 	{
 		score_now = bz_state_get_score_safe( player );
-		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "gate_disabled", 0, score_now );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "gate_disabled", 0, score_now, source );
 		bz_stations_play_sound( player, "no_cha_ching" );
 		bz_stations_sync_player_ui( player, "Feature disabled in this match." );
 		return true;
@@ -2366,7 +2454,7 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 
 	feedback = bz_stations_format_feedback( category, item_id, res );
-	bz_stations_emit_purchase_event( player, norm_menu, category, item_id, res.status, res.cost, res.remaining_score );
+	bz_stations_emit_purchase_event( player, norm_menu, category, item_id, res.status, res.cost, res.remaining_score, source );
 
 	if ( res.status == "ok" )
 	{
