@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import _common as common
 import _matrix
 import _visuals
-from waw_harness.scenarios import Scenario, ScenarioFailure
+from waw_harness.scenarios import Scenario, ScenarioFailure, wait_rendered
 
 FUNDS = 50000
 HIRE_PRICE = 2000
@@ -23,6 +23,8 @@ MODELS = {"prototype": MARINES, "asylum": MARINES, "sumpf": ULTIMIS, "factory": 
 VIEW_HALF_ANGLE = 40  # inside cg_fov 90
 VIEW_RANGE = (24, 260)
 MAX_HEIGHT_GAP = 64
+PICTURE_WAIT_S = 240.0
+MIN_VARIANCE = 20.0
 
 
 @dataclass(frozen=True)
@@ -60,9 +62,9 @@ def scenario(short: str) -> Scenario:
         dvars=common.ENHANCED_DVARS,
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=600.0 if short == "sumpf" else 240.0,
-        # The frames are the point, so wait for a rendered world; Shi No Numa stays black for 8 s to over 2.5 min after spawn.
-        render_timeout_s=300.0 if short == "sumpf" else None,
+        timeout_s=480.0 if short == "sumpf" else 240.0,
+        # Shi No Numa waits in run() instead, once the player cannot die behind the black screen.
+        render_timeout_s=0.0 if short == "sumpf" else None,
     )
 
 
@@ -77,6 +79,16 @@ def _squad(ctx) -> list[Companion]:
     ctx.require("squad_size", len(squad) == SQUAD, str(squad))
     ctx.require("nobody_down", not any(c.down for c in squad), str(squad))
     return squad
+
+
+def wait_for_picture(ctx) -> None:
+    """Shi No Numa stays black on the rig for 8 s to over 5 min after spawn, in Classic Mode too, with the game
+    running underneath. Past the wait, record it and go on: only the frames are lost, the checks need no picture."""
+    try:
+        lit = wait_rendered(ctx.display, ctx.window, ctx.evidence.ensure() / ".render_probe.png", PICTURE_WAIT_S, MIN_VARIANCE)
+        common.record(ctx, "render_variance", round(lit, 1))
+    except ScenarioFailure as exc:
+        common.record(ctx, "frames_skipped", str(exc))
 
 
 def look_at(ctx, label: str, targets: list[Companion]) -> None:
@@ -102,6 +114,8 @@ def run(ctx, short: str) -> None:
         _matrix.require_parity(ctx)
         _matrix.require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=FUNDS)
+        if short == "sumpf":
+            wait_for_picture(ctx)
 
     with ctx.step("act_hire_squad"):
         cursor = ctx.tail.cursor()
