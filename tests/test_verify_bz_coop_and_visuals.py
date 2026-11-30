@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import re
 import sys
 import unittest
@@ -411,6 +413,26 @@ class TestVisualTourAnalyzer(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 verifier.main(["--capture-visuals", "/tmp/unused_bz_visuals"])
             self.assertEqual(ctx.exception.code, 1)
+
+    def test_busy_linker_lease_is_reported_as_an_error(self) -> None:
+        busy = verifier.build_mod.harness_lease.LeaseBusy("Another build is running; pid=7")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            verifier.harness.appdata_for(root).mkdir(parents=True)
+            (root / "proton").touch()
+            err = io.StringIO()
+            with (
+                patch.object(verifier.shutil, "which", return_value="/usr/bin/tool"),
+                patch.object(verifier, "require_dialog_responder"),
+                patch.object(verifier.build_mod, "build_and_optionally_deploy", side_effect=busy),
+                patch.object(verifier.smoke_verify, "start_virtual_display") as display,
+                contextlib.redirect_stderr(err),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                verifier.main([f"--playtest-prefix={root}", f"--proton={root / 'proton'}", f"--out-dir={root / 'out'}"])
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn("ERROR: Another build is running; pid=7", err.getvalue())
+            display.assert_not_called()
 
 
 class TestVisualCapture(unittest.TestCase):
