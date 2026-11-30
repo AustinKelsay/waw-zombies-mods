@@ -216,11 +216,11 @@ bz_classes_apply_status_mult( zombie, dmg )
 	now = GetTime();
 	if ( IsDefined( zombie.bz_acid_brittle_until ) && now < Int( zombie.bz_acid_brittle_until ) )
 	{
-		mult = mult * 1.5;
+		mult = mult * maps\_bz_rules::bz_get_acid_brittle_mult();
 	}
 	if ( IsDefined( zombie.bz_is_frozen ) && zombie.bz_is_frozen )
 	{
-		mult = mult * 2.5;
+		mult = mult * maps\_bz_rules::bz_get_cryo_shatter_mult();
 	}
 	return Int( out * mult );
 }
