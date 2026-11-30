@@ -288,6 +288,44 @@ class TestLuckyRoundCap(LuckyCase):
         self.assertEqual(self.fill(mate), 3)  # with the owner's stock drop: 4 non-bonus drops
         self.assertEqual(self.fill(mate, 3), 0)
 
+    def arm(self, owner: FakePlayer, bonuses: int) -> None:
+        owner.set_field("bz_lucky_bonus", bonuses)
+
+    def test_armed_bonuses_never_push_the_round_past_the_tier_cap(self) -> None:
+        for cmp in BOTH:
+            for tokens, cap in ((("buy_perk:lucky",), 5), (("buy_perk:lucky", "buy_t2:lucky"), 6)):
+                for armed in (2, 3, 8):
+                    with self.subTest(cmp=cmp, cap=cap, armed=armed):
+                        self.boot(cmp=cmp)
+                        self.buy(*tokens)
+                        owner = self.players[0]
+                        self.arm(owner, armed)
+                        for _ in range(30):
+                            self.kill(owner)
+                            owner.set_field("bz_lucky_spend_until", 0)
+                        self.fill(owner)
+                        self.assertEqual(self.count, cap)
+                        self.assertEqual(self.rt.level.get_field("bz_lucky_bonus_drops"), cap - 4)
+                        self.assertGreater(owner.get_field("bz_lucky_bonus"), 0)
+
+    def test_last_rounds_bonuses_never_raise_this_rounds_cap(self) -> None:
+        # Also when a drop that waited for its spawn slot lands after stock's reset.
+        for late_drop in (0, 1):
+            with self.subTest(late_drop=late_drop):
+                self.boot(players=2)
+                owner, mate = self.players
+                self.buy("buy_perk:lucky")
+                self.arm(owner, 1)
+                for _ in range(30):
+                    self.kill(owner)
+                self.assertEqual(self.rt.level.get_field("bz_lucky_bonus_drops"), 1)
+                self.fill(owner)
+                self.assertEqual(self.count, 5)
+                self.rt.level.set_field("powerup_drop_count", late_drop)
+                self.kill(mate, flag=True)
+                self.assertEqual(self.rt.level.get_field("bz_lucky_bonus_drops"), 0)
+                self.assertEqual(self.fill(mate), 3 - late_drop)
+
     def test_bonus_waits_for_the_next_round_when_the_raised_cap_is_full(self) -> None:
         self.boot()
         self.buy("buy_perk:lucky")
@@ -318,6 +356,16 @@ class TestLuckyFeatureGate(LuckyCase):
 
 
 class TestLuckyBuildPatches(unittest.TestCase):
+    def test_both_stock_stages_are_wired_into_the_build(self) -> None:
+        import inspect
+
+        source = inspect.getsource(build_mod)
+        for call in (
+            "spawner_text = inject_spawner_drop_killer(spawner_text, map_name)",
+            "powerups_patched = inject_powerup_drop_hooks(powerups_patched, map_name)",
+        ):
+            self.assertEqual(source.count("            " + call), 1, call)
+
     def test_powerup_drop_patch_keeps_stock_line_endings_and_other_functions(self) -> None:
         for newline in ("\n", "\r\n"):
             stock = STOCK_DROP.format(cmp="==").replace("\n", newline)
