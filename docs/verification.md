@@ -129,6 +129,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
 | `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs a frozen zombie's head (vertical only), no slam on flat ground, slam on an arranged 200u drop. |
+| `default_fov_enhanced`, `default_fov_gauntlet`, `default_fov_classic` | `#150` | `cg_fov` ends at 90 after spawn in Enhanced and Gauntlet and never changes from 65 in Classic. Reads stock script writes, not engine dvar dumps. Host override: `set bz_fov <65-120>` (default 90). |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
 
 `perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.

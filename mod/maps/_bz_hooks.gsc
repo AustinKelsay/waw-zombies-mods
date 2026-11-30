@@ -966,6 +966,7 @@ bz_on_player_spawned( player )
 
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
+	player thread bz_apply_player_fov();
 
 	if ( IsDefined( player.gauntlet_bz_restore_pending ) && player.gauntlet_bz_restore_pending && IsDefined( player.bz_deferred_restore_fn ) )
 	{
@@ -1023,6 +1024,44 @@ bz_on_player_revived( player, reviver )
 
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
+	player thread bz_apply_player_fov();
+}
+
+// Enhanced + Gauntlet: stock _zombiemode writes cg_fov at connect and spawn (65 in Co-op).
+// Re-apply a wider FOV just after stock does; a revive re-applies it as a safety net.
+// Override with `set bz_fov <65-120>` on the host; Classic Mode never runs this.
+bz_get_player_fov()
+{
+	fov = GetDvarInt( "bz_fov" );
+	if ( fov < 65 || fov > 120 )
+	{
+		fov = 90;
+	}
+	return fov;
+}
+
+bz_apply_player_fov()
+{
+	self endon( "disconnect" );
+	self notify( "bz_apply_player_fov" );
+	self endon( "bz_apply_player_fov" );
+	level endon( "end_game" );
+
+	// Re-apply for ~2 s so it lands after stock spawn/revive resets in any order.
+	for ( i = 0; i < 8; i++ )
+	{
+		wait( 0.25 );
+		if ( !IsDefined( self ) || !bz_enabled() )
+		{
+			return;
+		}
+		if ( IsDefined( self.revivetrigger ) )
+		{
+			// Still downed / mid-revive: wait until the player is back up.
+			continue;
+		}
+		self SetClientDvar( "cg_fov", "" + bz_get_player_fov() );
+	}
 }
 
 bz_on_round_start( round_num )

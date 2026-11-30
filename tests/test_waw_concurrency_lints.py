@@ -15,6 +15,7 @@ MOD_MAPS = Path(__file__).resolve().parent.parent / "mod" / "maps"
 # continues without holding the matching endon. Keep exceptions site-specific.
 OTHER_THREAD_NOTIFIES = {
     ("maps/_bz_classes", "bz_class_apply", "bz_class_changed"),  # Replace prior class watchers.
+    ("maps/_bz_hooks", "bz_apply_player_fov", "bz_apply_player_fov"),  # Replace an earlier FOV thread; own endon is registered after the notify.
     ("maps/_bz_companions", "bz_companions_remove_at", "bz_companion_removed"),  # Cancel the companion's think thread before deletion.
     ("maps/_bz_elem_stock", "bz_flame_start_burn_dot", "bz_flame_dot_restart"),  # Replace the zombie's previous DOT thread.
     ("maps/_gauntlet_mode", "run_prep_phase", "gauntlet_prep_phase_done"),  # Cancel the child HUD cleanup watcher.
