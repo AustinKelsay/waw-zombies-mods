@@ -130,39 +130,12 @@ bz_run_p1_selftest()
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:blast_shield" );
 
-	// 2. Engine-facing Class behavior (Titan, Sapper, Assassin, Broker)
+	// 2. Engine-facing Class behavior (Titan, Daredevil, Broker)
 	bz_on_menu_response( p, "bz_station_class", "buy_class:titan" );
 	titan_hp = Int( p.maxhealth );
 	bz_selftest_check( st, bz_get_class_safe( p ) == "titan" && titan_hp == 440, "class_titan_440hp" );
 
-	bz_on_menu_response( p, "bz_station_class", "buy_class:sapper" );
-	sapper_nades = bz_sapper_get_total_grenades( p );
-	// Simulate grenade draw from virtual pouch (engine clip clamped to 4 + 6 reserve = 10)
-	sapper_clip = Int( p GetWeaponAmmoClip( "stielhandgranate" ) );
-	if ( sapper_clip > 0 )
-	{
-		p SetWeaponAmmoClip( "stielhandgranate", sapper_clip - 1 );
-	}
-	sapper_after_throw = bz_sapper_on_grenade_thrown( p, "stielhandgranate" );
-	traps_before = 0;
-	if ( IsDefined( level.bz_class_traps ) )
-	{
-		traps_before = level.bz_class_traps.size;
-	}
-	wall_weap = p GetCurrentWeapon();
-	if ( !IsDefined( wall_weap ) || wall_weap == "" || wall_weap == "none" )
-	{
-		wall_weap = "zombie_colt";
-	}
-	bz_on_wall_buy( p, wall_weap, p.origin, true );
-	traps_after = 0;
-	if ( IsDefined( level.bz_class_traps ) )
-	{
-		traps_after = level.bz_class_traps.size;
-	}
-	bz_selftest_check( st, bz_get_class_safe( p ) == "sapper" && sapper_nades == 10 && sapper_after_throw == 9 && Int( p.maxhealth ) == 220 && traps_after > traps_before, "class_sapper_10nades" );
-
-	bz_on_menu_response( p, "bz_station_class", "buy_class:assassin" );
+	bz_on_menu_response( p, "bz_station_class", "buy_class:daredevil" );
 	hs_dmg = bz_actor_damage_dispatch( undefined, p, p, 100, 0, "MOD_HEAD_SHOT", p GetCurrentWeapon(), p.origin, ( 0, 0, 0 ), "head", 0 );
 
 	// Wait briefly for a real live Der Riese zombie to verify SetContents(0) + restore
@@ -194,12 +167,12 @@ bz_run_p1_selftest()
 	live_actor_dmg_ok = false;
 	if ( IsDefined( ghost_z ) )
 	{
-		bz_assassin_acquire_ghost_on_zombie( p, ghost_z );
-		was_ghosted = IsDefined( p.bz_assassin_ghosting ) && p.bz_assassin_ghosting &&
+		bz_daredevil_acquire_ghost_on_zombie( p, ghost_z );
+		was_ghosted = IsDefined( p.bz_daredevil_ghosting ) && p.bz_daredevil_ghosting &&
 			IsDefined( p.bz_orig_player_contents ) &&
 			!IsDefined( ghost_z.bz_orig_contents );
-		bz_assassin_restore_all_zombies( p );
-		was_restored = ( !IsDefined( p.bz_assassin_ghosting ) || !p.bz_assassin_ghosting ) &&
+		bz_daredevil_restore_contents( p );
+		was_restored = ( !IsDefined( p.bz_daredevil_ghosting ) || !p.bz_daredevil_ghosting ) &&
 			!IsDefined( p.bz_orig_player_contents );
 		ghost_ok = was_ghosted && was_restored;
 
@@ -210,7 +183,7 @@ bz_run_p1_selftest()
 		wait( 0.1 );
 		live_actor_dmg_ok = IsDefined( ghost_z ) && IsAlive( ghost_z ) && Int( ghost_z.health ) < 5000 && Int( ghost_z.health ) > 0;
 	}
-	bz_selftest_check( st, bz_get_class_safe( p ) == "assassin" && hs_dmg >= 500 && ghost_ok, "class_assassin_ghost" );
+	bz_selftest_check( st, bz_get_class_safe( p ) == "daredevil" && hs_dmg >= 500 && Int( p.maxhealth ) == 220 && ghost_ok, "class_daredevil_ghost" );
 	bz_selftest_check( st, live_actor_dmg_ok, "live_actor_damage_extra" );
 
 	bz_on_menu_response( p, "bz_station_class", "buy_class:broker" );
@@ -367,11 +340,10 @@ bz_run_p1_selftest()
 		fields[1] = bz_log_kv( "checks", st.passed );
 		fields[2] = bz_log_kv( "stations", expected_stations );
 		fields[3] = bz_log_kv( "titan_hp", titan_hp );
-		fields[4] = bz_log_kv( "sapper_nades", sapper_nades );
-		fields[5] = bz_log_kv( "broker_pts", broker_pts );
-		fields[6] = bz_log_kv( "broker_box", broker_box );
-		fields[7] = bz_log_kv( "dpap_weapon", cur_w );
-		fields[8] = bz_log_kv( "assassin_ghost", bz_bool_int( ghost_ok ) );
+		fields[4] = bz_log_kv( "broker_pts", broker_pts );
+		fields[5] = bz_log_kv( "broker_box", broker_box );
+		fields[6] = bz_log_kv( "dpap_weapon", cur_w );
+		fields[7] = bz_log_kv( "daredevil_ghost", bz_bool_int( ghost_ok ) );
 		bz_log_emit( "BZ_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else
@@ -1994,12 +1966,6 @@ bz_global_damage_wrapper( mod, hit_location, hit_origin, player )
 	self [[ api.bz_global_damage_wrapper ]]( mod, hit_location, hit_origin, player );
 }
 
-bz_on_wall_buy( player, weapon_name, origin, is_ammo )
-{
-	api = bz_selftest_get_hooks_api();
-	[[ api.bz_on_wall_buy ]]( player, weapon_name, origin, is_ammo );
-}
-
 bz_points_modify( player, amount, source )
 {
 	api = bz_selftest_get_hooks_api();
@@ -2256,28 +2222,16 @@ bz_selftest_get_classes_api()
 	return level.bz_selftest_classes_api;
 }
 
-bz_assassin_acquire_ghost_on_zombie( player, zombie )
+bz_daredevil_acquire_ghost_on_zombie( player, zombie )
 {
 	api = bz_selftest_get_classes_api();
-	[[ api.bz_assassin_acquire_ghost_on_zombie ]]( player, zombie );
+	[[ api.bz_daredevil_acquire_ghost_on_zombie ]]( player, zombie );
 }
 
-bz_assassin_restore_all_zombies( player )
+bz_daredevil_restore_contents( player )
 {
 	api = bz_selftest_get_classes_api();
-	[[ api.bz_assassin_restore_all_zombies ]]( player );
-}
-
-bz_sapper_get_total_grenades( player )
-{
-	api = bz_selftest_get_classes_api();
-	return [[ api.bz_sapper_get_total_grenades ]]( player );
-}
-
-bz_sapper_on_grenade_thrown( player, weap_name )
-{
-	api = bz_selftest_get_classes_api();
-	return [[ api.bz_sapper_on_grenade_thrown ]]( player, weap_name );
+	[[ api.bz_daredevil_restore_contents ]]( player );
 }
 
 bz_selftest_get_stations_api()

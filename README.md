@@ -2,10 +2,10 @@
 
 Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
-- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 6 Classes, Pack-a-Punch Expansion, Elemental & Special Arsenal) on any individual Stock Map.
+- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)).
 
-See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, traps, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
+See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
 
 ## Prerequisites (`plebdev-ultra`)
 

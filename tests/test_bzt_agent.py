@@ -512,7 +512,7 @@ class TestSelftestFrozen(unittest.TestCase):
             "class_daredevil_slam_burst", "down_reset_boundary",
         ):
             self.assertNotIn(label, labels)
-        for label in ("class_titan_440hp", "class_sapper_10nades", "class_assassin_ghost", "class_broker_2x_475",
+        for label in ("class_titan_440hp", "class_daredevil_ghost", "class_broker_2x_475",
                       "pap_double_native_console", "pap_bowie", "pap_cluster", "hud_station_cleanup"):
             self.assertIn(label, labels)  # engine-facing: no offline or real-input replacement yet
 

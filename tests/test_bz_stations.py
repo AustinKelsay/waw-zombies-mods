@@ -1080,9 +1080,7 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
     "bz_station_class": {
         "buy_class:medic",
         "buy_class:titan",
-        "buy_class:sapper",
         "buy_class:daredevil",
-        "buy_class:assassin",
         "buy_class:broker",
         "close",
     },

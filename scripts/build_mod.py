@@ -1183,7 +1183,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
 
     text = bear_refund_re.sub(_patch_bear_refund, text)
 
-    # Inject guarded wall-buy weapon purchase hook (Sapper Wall-Buy Traps)
+    # Inject guarded wall-buy weapon purchase hook
     def _inject_wall_weapon(match: re.Match[str]) -> str:
         indent = match.group("indent")
         orig = match.group(0).rstrip("\r")
@@ -1196,7 +1196,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
 
     text = WALL_WEAPON_GIVE_RE.sub(_inject_wall_weapon, text)
 
-    # Inject guarded wall-buy ammo purchase hook (Double Ammo 2x refill + Sapper Wall-Buy Traps)
+    # Inject guarded wall-buy ammo purchase hook (Double Ammo 2x refill)
     def _inject_wall_ammo(match: re.Match[str]) -> str:
         indent = match.group("indent")
         orig = match.group(0)

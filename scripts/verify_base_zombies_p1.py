@@ -8,9 +8,9 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
      +set bz_test_selftest 1 +devmap nazi_zombie_factory
      Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT, every
      expected STATION_SPAWN, and BZ_SELFTEST_PASS. The self-test calls GSC directly
-     (API selftest, not UI coverage): actor damage hook, Titan 440 HP, Sapper 10 nades,
-     Assassin ghosting, Broker 2x & 475, native Double PaP, PaP Bowie + Cluster, HUD
-     creation/cleanup. Stations, perks, Medic, Daredevil, and the down reset live in
+     (API selftest, not UI coverage): actor damage hook, Titan 440 HP,
+     Daredevil headshot + ghosting, Broker 2x & 475, native Double PaP, PaP Bowie + Cluster, HUD
+     creation/cleanup. Stations, perks, Medic, the Daredevil slam and burst, and the down reset live in
      tests/test_bz_*.py and tests/scenarios/ (TH-T6, #143).
   2. Run B (Classic Mode Untouched):
      +set fs_game mods/waw_gauntlet +set bz_enabled 0 +set gauntlet_enabled 0
@@ -179,10 +179,9 @@ def analyze_bz_p1_log(
             ("map", map_name),
             ("stations", str(len(expected_stations))),
             ("titan_hp", "440"),
-            ("sapper_nades", "10"),
             ("broker_pts", "200"),
             ("broker_box", "475"),
-            ("assassin_ghost", "1"),
+            ("daredevil_ghost", "1"),
         )
         for key, exp in expected_fields:
             actual = pev.fields.get(key)

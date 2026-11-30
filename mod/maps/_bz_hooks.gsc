@@ -1323,7 +1323,7 @@ bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeat
 }
 
 // ---------------------------------------------------------------------------
-// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Assassin, Double PaP, Melee)
+// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Daredevil, Double PaP, Melee)
 // ---------------------------------------------------------------------------
 
 bz_install_actor_damage_hooks()
@@ -1725,7 +1725,7 @@ bz_on_item_purchased( player, category, item_id, result, weapon_name )
 }
 
 // Dispatches real wall-buy weapon and ammo purchases from _zombiemode_weapons.gsc
-// to Double Ammo (2x wall ammo refill) and Sapper (Wall-Buy Traps).
+// to Double Ammo (2x wall ammo refill).
 bz_on_wall_buy( player, weapon_name, origin, is_ammo )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
@@ -2289,7 +2289,6 @@ bz_hooks_get_selftest_api()
 	api.bz_on_menu_response = ::bz_on_menu_response;
 	api.bz_on_player_downed = ::bz_on_player_downed;
 	api.bz_on_round_start = ::bz_on_round_start;
-	api.bz_on_wall_buy = ::bz_on_wall_buy;
 	api.bz_on_weapon_fired = ::bz_on_weapon_fired;
 	api.bz_player_damage_override = ::bz_player_damage_override;
 	api.bz_points_modify = ::bz_points_modify;

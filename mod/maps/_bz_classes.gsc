@@ -1,5 +1,5 @@
-// Base Zombies Phase 1 6-Class System (Call of Duty: WaW 1.7).
-// Implements Field Medic, Titan, Sapper, Daredevil, Assassin, and Broker:
+// Base Zombies 4-Class System (Call of Duty: WaW 1.7, ADR-0008).
+// Implements Field Medic, Titan, Daredevil, and Broker:
 //   - 7,000 pts at the Class Altar, 1 active at a time, swappable
 //   - Permanent per match (never lost on player down or bleedout)
 //   - Clean teardown of prior Class modifiers and child threads on swap
@@ -30,14 +30,12 @@ bz_classes_register()
 	bz_register_hook( "player_spawned", ::bz_classes_on_player_spawned, "classes" );
 	bz_register_hook( "player_downed", ::bz_classes_on_player_downed, "classes" );
 	bz_register_hook( "player_revived", ::bz_classes_on_player_revived, "classes" );
-	bz_register_hook( "round_start", ::bz_classes_on_round_start, "classes" );
 	bz_register_hook( "end_game", ::bz_classes_on_end_game, "classes" );
 	bz_register_hook( "item_purchased", ::bz_classes_on_item_purchased, "classes" );
 	bz_register_hook( "player_damage", ::bz_classes_on_player_damage, "classes" );
 	bz_register_hook( "actor_damage", ::bz_classes_on_actor_damage, "classes" );
 	bz_register_hook( "points_modify", ::bz_classes_on_points_modify, "classes" );
 	bz_register_hook( "box_cost_modify", ::bz_classes_on_box_cost_modify, "classes" );
-	bz_register_hook( "wall_buy", ::bz_classes_on_wall_buy, "classes" );
 }
 
 // ---------------------------------------------------------------------------
@@ -89,22 +87,6 @@ bz_class_ensure_player_fields( player )
 	if ( !IsDefined( player.bz_titan_is_stationary ) )
 	{
 		player.bz_titan_is_stationary = false;
-	}
-	if ( !IsDefined( player.bz_max_grenades ) )
-	{
-		player.bz_max_grenades = 4;
-	}
-	if ( !IsDefined( player.bz_sapper_grenade_reserve ) )
-	{
-		player.bz_sapper_grenade_reserve = 0;
-	}
-	if ( !IsDefined( player.bz_sapper_trap_next_type ) )
-	{
-		player.bz_sapper_trap_next_type = "fire";
-	}
-	if ( !IsDefined( player.bz_sapper_last_refill_round ) )
-	{
-		player.bz_sapper_last_refill_round = 0;
 	}
 	if ( !IsDefined( player.bz_daredevil_in_air ) )
 	{
@@ -170,35 +152,10 @@ bz_classes_pre_init()
 		return;
 	}
 	level.bz_classes_precached = true;
-	PrecacheModel( "bz_sapper_trap_fire" );
-	PrecacheModel( "bz_sapper_trap_betty" );
 	PrecacheShader( "bz_icon_class_medic" );
 	PrecacheShader( "bz_icon_class_titan" );
-	PrecacheShader( "bz_icon_class_sapper" );
 	PrecacheShader( "bz_icon_class_daredevil" );
-	PrecacheShader( "bz_icon_class_assassin" );
 	PrecacheShader( "bz_icon_class_broker" );
-}
-
-bz_class_get_frag_weapon( player )
-{
-	if ( !IsDefined( player ) )
-	{
-		return "stielhandgranate";
-	}
-	if ( GetDvarInt( "bz_pap_enabled" ) == 1 && player HasWeapon( "bz_pap_cluster_grenade" ) )
-	{
-		return "bz_pap_cluster_grenade";
-	}
-	if ( player HasWeapon( "stielhandgranate" ) )
-	{
-		return "stielhandgranate";
-	}
-	if ( IsDefined( player.bz_frag_weapon ) && player.bz_frag_weapon != "" )
-	{
-		return player.bz_frag_weapon;
-	}
-	return "stielhandgranate";
 }
 
 bz_classes_apply_status_mult( zombie, dmg )
@@ -227,39 +184,6 @@ bz_classes_apply_status_mult( zombie, dmg )
 
 bz_classes_resolve_stock_fx( kind )
 {
-	if ( kind == "marker" )
-	{
-		if ( IsDefined( level._effect ) )
-		{
-			if ( IsDefined( level._effect["zapper_light_ready"] ) )
-			{
-				return level._effect["zapper_light_ready"];
-			}
-			if ( IsDefined( level._effect["powerup_on"] ) )
-			{
-				return level._effect["powerup_on"];
-			}
-		}
-		return undefined;
-	}
-	if ( kind == "blast" )
-	{
-		if ( IsDefined( level._effect ) )
-		{
-			if ( IsDefined( level._effect["betty_explode"] ) )
-			{
-				return level._effect["betty_explode"];
-			}
-			if ( IsDefined( level._effect["molotov_exp"] ) )
-			{
-				return level._effect["molotov_exp"];
-			}
-			if ( IsDefined( level._effect["powerup_grabbed_wave"] ) )
-			{
-				return level._effect["powerup_grabbed_wave"];
-			}
-		}
-	}
 	if ( kind == "slam" )
 	{
 		if ( IsDefined( level._effect ) )
@@ -292,17 +216,9 @@ bz_class_format_hud_text( class_id )
 	{
 		return "CLASS: TITAN";
 	}
-	if ( id == "sapper" )
-	{
-		return "CLASS: SAPPER";
-	}
 	if ( id == "daredevil" )
 	{
 		return "CLASS: DAREDEVIL";
-	}
-	if ( id == "assassin" )
-	{
-		return "CLASS: ASSASSIN";
 	}
 	if ( id == "broker" )
 	{
@@ -318,7 +234,7 @@ bz_class_format_hud_text( class_id )
 bz_class_get_icon_shader( class_id )
 {
 	id = bz_normalize_id( class_id );
-	if ( id == "medic" || id == "titan" || id == "sapper" || id == "daredevil" || id == "assassin" || id == "broker" )
+	if ( id == "medic" || id == "titan" || id == "daredevil" || id == "broker" )
 	{
 		return "bz_icon_class_" + id;
 	}
@@ -332,16 +248,6 @@ bz_class_format_dynamic_status( player )
 		return "";
 	}
 	active_class = bz_state_get_class( player );
-	if ( active_class == "sapper" && IsDefined( player.bz_sapper_grenade_reserve ) && Int( player.bz_sapper_grenade_reserve ) > 0 )
-	{
-		frag = bz_class_get_frag_weapon( player );
-		cur_clip = Int( player GetWeaponAmmoClip( frag ) );
-		if ( cur_clip < 0 )
-		{
-			cur_clip = 0;
-		}
-		return "GREN: " + cur_clip + "+" + Int( player.bz_sapper_grenade_reserve );
-	}
 	if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
 	{
 		return "2X DMG";
@@ -409,7 +315,7 @@ bz_class_update_hud( player )
 		player.bz_class_icon_shader = shader;
 	}
 
-	// Dynamic class status readouts (GREN: clip+reserve, 2X DMG, BURST) feed the consolidated
+	// Dynamic class status readouts (2X DMG, BURST) feed the consolidated
 	// STATUS lane at y(50): delegated to _bz_perks when registered & enabled, or rendered directly otherwise.
 	if ( IsDefined( level.bz_perks_registered ) && level.bz_perks_registered && GetDvarInt( "bz_perks_enabled" ) == 1 )
 	{
@@ -533,8 +439,6 @@ bz_classes_init()
 	}
 	level.bz_classes_initialized = true;
 
-	level.bz_class_traps = [];
-	level.bz_sapper_wall_cooldowns = [];
 	level.bz_class_hud_elems = [];
 }
 
@@ -594,7 +498,7 @@ bz_classes_on_player_spawned( player )
 	active_class = bz_state_get_class( player );
 	if ( active_class != "" )
 	{
-		bz_class_apply( player, active_class, true );
+		bz_class_apply( player, active_class );
 		bz_class_update_hud( player );
 	}
 }
@@ -614,7 +518,7 @@ bz_classes_on_player_downed( player )
 	player.bz_titan_stationary_time = 0.0;
 	player.bz_titan_is_stationary = false;
 	bz_titan_clear_aggro_bias( player );
-	bz_assassin_restore_all_zombies( player );
+	bz_daredevil_restore_contents( player );
 	player.bz_daredevil_in_air = false;
 	player.bz_daredevil_boosted = false;
 	if ( IsDefined( player.bz_daredevil_burst_active ) && player.bz_daredevil_burst_active )
@@ -622,60 +526,6 @@ bz_classes_on_player_downed( player )
 		player.bz_daredevil_burst_active = false;
 		player.bz_daredevil_burst_gen = player.bz_daredevil_burst_gen + 1;
 		maps\_bz_hooks::bz_clear_speed_modifier( player, "bz_daredevil_burst" );
-	}
-}
-
-bz_sapper_apply_pending_round_refill( player )
-{
-	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_class_player_is_downed( player ) )
-	{
-		return 0;
-	}
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return 0;
-	}
-	if ( !IsDefined( player.bz_sapper_pending_refill_round ) || Int( player.bz_sapper_pending_refill_round ) <= 0 )
-	{
-		return 0;
-	}
-
-	r = Int( player.bz_sapper_pending_refill_round );
-	player.bz_sapper_pending_refill_round = 0;
-	if ( ( !IsDefined( player.bz_sapper_grenade_refill_ready ) || !player.bz_sapper_grenade_refill_ready ) && player.bz_sapper_last_refill_round != r )
-	{
-		maps\_bz_state::bz_state_on_round_start( player );
-	}
-	refill_count = maps\_bz_state::bz_state_consume_sapper_grenade_refill( player );
-	if ( refill_count > 0 )
-	{
-		player.bz_sapper_last_refill_round = r;
-		bz_sapper_set_grenades( player, refill_count );
-
-		fields = [];
-		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
-		fields[1] = bz_log_kv( "count", refill_count );
-		fields[2] = bz_log_kv( "round", r );
-		bz_log_emit( "SAPPER_GRENADE_REFILL", bz_log_join( fields ) );
-	}
-	return refill_count;
-}
-
-bz_sapper_finish_revive_refill()
-{
-	self endon( "disconnect" );
-	self endon( "bz_class_changed" );
-	level endon( "end_game" );
-
-	waited = 0;
-	while ( IsDefined( self ) && bz_class_player_is_downed( self ) && waited < 40 )
-	{
-		wait( 0.05 );
-		waited++;
-	}
-	if ( IsDefined( self ) )
-	{
-		bz_sapper_apply_pending_round_refill( self );
 	}
 }
 
@@ -692,81 +542,8 @@ bz_classes_on_player_revived( player, reviver )
 	active_class = bz_state_get_class( player );
 	if ( active_class != "" )
 	{
-		bz_class_apply( player, active_class, true );
+		bz_class_apply( player, active_class );
 		bz_class_update_hud( player );
-	}
-
-	// S10: If this Sapper was downed at round start, deliver their deferred round refill
-	// once standing and revivetrigger is gone (after stock laststand_giveback_player_weapons).
-	if ( active_class == "sapper" && IsDefined( player.bz_sapper_pending_refill_round ) && Int( player.bz_sapper_pending_refill_round ) > 0 )
-	{
-		if ( !bz_class_player_is_downed( player ) )
-		{
-			bz_sapper_apply_pending_round_refill( player );
-		}
-		else
-		{
-			player thread bz_sapper_finish_revive_refill();
-		}
-	}
-}
-
-bz_classes_on_round_start( round_num )
-{
-	if ( !bz_classes_enabled() )
-	{
-		return;
-	}
-
-	r = 1;
-	if ( IsDefined( round_num ) && Int( round_num ) > 0 )
-	{
-		r = Int( round_num );
-	}
-
-	players = GetPlayers();
-	if ( !IsDefined( players ) )
-	{
-		return;
-	}
-
-	for ( i = 0; i < players.size; i++ )
-	{
-		p = players[i];
-		if ( !IsDefined( p ) )
-		{
-			continue;
-		}
-		bz_class_ensure_player_fields( p );
-
-		if ( bz_state_get_class( p ) == "sapper" )
-		{
-			if ( !IsAlive( p ) || bz_class_player_is_downed( p ) )
-			{
-				if ( p.bz_sapper_last_refill_round != r )
-				{
-					p.bz_sapper_pending_refill_round = r;
-				}
-				continue;
-			}
-			p.bz_sapper_pending_refill_round = 0;
-			if ( ( !IsDefined( p.bz_sapper_grenade_refill_ready ) || !p.bz_sapper_grenade_refill_ready ) && p.bz_sapper_last_refill_round != r )
-			{
-				maps\_bz_state::bz_state_on_round_start( p );
-			}
-			refill_count = maps\_bz_state::bz_state_consume_sapper_grenade_refill( p );
-			if ( refill_count > 0 )
-			{
-				p.bz_sapper_last_refill_round = r;
-				bz_sapper_set_grenades( p, refill_count );
-
-				fields = [];
-				fields[0] = bz_log_kv( "player", bz_get_player_label( p ) );
-				fields[1] = bz_log_kv( "count", refill_count );
-				fields[2] = bz_log_kv( "round", r );
-				bz_log_emit( "SAPPER_GRENADE_REFILL", bz_log_join( fields ) );
-			}
-		}
 	}
 }
 
@@ -794,19 +571,6 @@ bz_classes_on_end_game()
 		}
 	}
 
-	if ( IsDefined( level.bz_class_traps ) )
-	{
-		for ( i = 0; i < level.bz_class_traps.size; i++ )
-		{
-			ent = level.bz_class_traps[i];
-			if ( IsDefined( ent ) )
-			{
-				ent Delete();
-			}
-		}
-		level.bz_class_traps = [];
-	}
-
 	if ( IsDefined( level.bz_class_hud_elems ) )
 	{
 		for ( i = 0; i < level.bz_class_hud_elems.size; i++ )
@@ -820,7 +584,6 @@ bz_classes_on_end_game()
 		level.bz_class_hud_elems = [];
 	}
 
-	level.bz_sapper_wall_cooldowns = [];
 	level.bz_classes_initialized = false;
 }
 
@@ -903,17 +666,6 @@ bz_class_teardown( player, previous_class )
 		bz_titan_clear_aggro_bias( player );
 		maps\_bz_hooks::bz_recompute_player_max_health( player );
 	}
-	else if ( prev == "sapper" )
-	{
-		base_max = maps\_bz_rules::bz_calc_max_grenades( "" );
-		player.bz_max_grenades = base_max;
-		player.bz_sapper_grenade_reserve = 0;
-		frag = bz_class_get_frag_weapon( player );
-		if ( player GetWeaponAmmoClip( frag ) > base_max )
-		{
-			player SetWeaponAmmoClip( frag, base_max );
-		}
-	}
 	else if ( prev == "daredevil" )
 	{
 		player.bz_daredevil_in_air = false;
@@ -923,17 +675,14 @@ bz_class_teardown( player, previous_class )
 		player.bz_daredevil_slamming = false;
 		maps\_bz_hooks::bz_clear_speed_modifier( player, "bz_daredevil_burst" );
 		maps\_bz_hooks::bz_recompute_player_speed( player );
-	}
-	else if ( prev == "assassin" )
-	{
-		bz_assassin_restore_all_zombies( player );
+		bz_daredevil_restore_contents( player );
 	}
 
 	player.bz_active_class_applied = "";
 	player notify( "bz_class_changed" );
 }
 
-bz_class_apply( player, class_id, skip_nade_refill )
+bz_class_apply( player, class_id )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) )
 	{
@@ -968,29 +717,15 @@ bz_class_apply( player, class_id, skip_nade_refill )
 		player thread bz_titan_stationary_loop();
 		player thread bz_titan_aggro_loop();
 	}
-	else if ( id == "sapper" )
-	{
-		max_nades = maps\_bz_rules::bz_calc_max_grenades( "sapper" );
-		player.bz_max_grenades = max_nades;
-		if ( !IsDefined( skip_nade_refill ) || !skip_nade_refill || !IsDefined( player.bz_sapper_nades_seeded ) || !player.bz_sapper_nades_seeded )
-		{
-			bz_sapper_set_grenades( player, max_nades );
-			player.bz_sapper_nades_seeded = true;
-		}
-		player thread bz_sapper_grenade_watch();
-		player thread bz_sapper_max_ammo_watch();
-	}
 	else if ( id == "daredevil" )
 	{
 		player.bz_daredevil_in_air = false;
 		player.bz_daredevil_boosted = false;
 		player.bz_daredevil_slamming = false;
+		// Re-application on respawn/revive must not orphan a saved slip-through contents mask.
+		bz_daredevil_restore_contents( player );
 		player thread bz_daredevil_movement_loop();
-	}
-	else if ( id == "assassin" )
-	{
-		player.bz_ghost_zombies = [];
-		player thread bz_assassin_ghost_loop();
+		player thread bz_daredevil_ghost_loop();
 	}
 
 	return true;
@@ -1057,9 +792,9 @@ bz_classes_on_actor_damage( zombie, ctx )
 			ctx.damage_mult = ctx.damage_mult * 2.0;
 		}
 	}
-	else if ( class_id == "assassin" )
+	else if ( class_id == "daredevil" )
 	{
-		if ( bz_assassin_is_headshot_hit( ctx.hit_loc, ctx.mod ) )
+		if ( bz_daredevil_is_headshot_hit( ctx.hit_loc, ctx.mod ) )
 		{
 			ctx.damage_mult = ctx.damage_mult * 5.0;
 		}
@@ -1596,264 +1331,6 @@ bz_classes_on_box_cost_modify( player, ctx )
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Class 3: Sapper (10 Grenades + 1.5x Blast Radius + Alternating Wall-Buy Traps)
-// ---------------------------------------------------------------------------
-
-bz_sapper_get_grenade_radius( player, base_radius )
-{
-	class_id = "";
-	if ( IsDefined( player ) )
-	{
-		class_id = bz_state_get_class( player );
-	}
-	return maps\_bz_rules::bz_calc_grenade_radius( base_radius, class_id );
-}
-
-bz_sapper_on_grenade_detonate( player, origin, base_radius, base_damage )
-{
-	res = SpawnStruct();
-	base_r = 256;
-	if ( IsDefined( base_radius ) && Int( base_radius ) > 0 )
-	{
-		base_r = Int( base_radius );
-	}
-	res.base_radius = base_r;
-	res.expanded_radius = bz_sapper_get_grenade_radius( player, base_r );
-	res.hits = 0;
-
-	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsDefined( origin ) )
-	{
-		return res;
-	}
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return res;
-	}
-
-	dmg_max = 300;
-	if ( IsDefined( base_damage ) && Int( base_damage ) > 0 )
-	{
-		dmg_max = Int( base_damage );
-	}
-
-	// Apply expanded outer-ring blast damage (base_r < dist <= expanded_radius)
-	// so stock blast inner hits are not double-counted while 1.5x radius reaches farther.
-	zombies = bz_class_get_zombies_safe();
-	ring_span = res.expanded_radius - base_r;
-	if ( ring_span <= 0 )
-	{
-		return res;
-	}
-
-	for ( i = 0; i < zombies.size; i++ )
-	{
-		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
-		{
-			continue;
-		}
-		if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
-		{
-			continue;
-		}
-		dist = Distance( origin, z.origin );
-		if ( dist > base_r && dist <= res.expanded_radius )
-		{
-			falloff = 1.0 - ( ( dist - base_r ) / ( ring_span * 2.0 ) );
-			if ( falloff < 0.4 )
-			{
-				falloff = 0.4;
-			}
-			hit_dmg = bz_classes_apply_status_mult( z, Int( dmg_max * falloff ) );
-			if ( hit_dmg < 1 )
-			{
-				hit_dmg = 1;
-			}
-			z.bz_in_damage_dispatch = true;
-			z.bz_damage_dispatch_time = GetTime();
-			z DoDamage( hit_dmg, origin, player );
-			res.hits = res.hits + 1;
-		}
-	}
-
-	return res;
-}
-
-// WaW 1.7's stock stielhandgranate weapon file clamps engine clip size to 4.
-// Track overflow grenades in player.bz_sapper_grenade_reserve so Sapper can
-// hold and throw all 10 grenades per round without custom weapon assets.
-bz_sapper_set_grenades( player, total_count )
-{
-	if ( !IsDefined( player ) )
-	{
-		return 0;
-	}
-	bz_class_ensure_player_fields( player );
-
-	target = Int( total_count );
-	if ( target < 0 )
-	{
-		target = 0;
-	}
-
-	frag = bz_class_get_frag_weapon( player );
-	player SetWeaponAmmoClip( frag, target );
-	actual_clip = Int( player GetWeaponAmmoClip( frag ) );
-	if ( actual_clip < 0 )
-	{
-		actual_clip = 0;
-	}
-
-	reserve = target - actual_clip;
-	if ( reserve < 0 )
-	{
-		reserve = 0;
-	}
-	player.bz_sapper_grenade_reserve = reserve;
-	bz_class_update_hud( player );
-	return actual_clip + reserve;
-}
-
-bz_sapper_get_total_grenades( player )
-{
-	if ( !IsDefined( player ) )
-	{
-		return 0;
-	}
-	bz_class_ensure_player_fields( player );
-	frag = bz_class_get_frag_weapon( player );
-	clip = Int( player GetWeaponAmmoClip( frag ) );
-	if ( clip < 0 )
-	{
-		clip = 0;
-	}
-	reserve = 0;
-	if ( IsDefined( player.bz_sapper_grenade_reserve ) && Int( player.bz_sapper_grenade_reserve ) > 0 )
-	{
-		reserve = Int( player.bz_sapper_grenade_reserve );
-	}
-	return clip + reserve;
-}
-
-bz_sapper_is_frag_weapon( player, weap_name )
-{
-	if ( !IsDefined( weap_name ) || weap_name == "" )
-	{
-		return true;
-	}
-	frag = bz_class_get_frag_weapon( player );
-	wn = bz_normalize_id( weap_name );
-	return ( wn == frag || IsSubStr( wn, "stielhandgranate" ) || IsSubStr( wn, "frag" ) );
-}
-
-bz_sapper_on_grenade_thrown( player, weap_name )
-{
-	if ( !IsDefined( player ) )
-	{
-		return 0;
-	}
-	bz_class_ensure_player_fields( player );
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return 0;
-	}
-
-	if ( !bz_sapper_is_frag_weapon( player, weap_name ) )
-	{
-		return bz_sapper_get_total_grenades( player );
-	}
-
-	frag = bz_class_get_frag_weapon( player );
-	if ( IsDefined( player.bz_sapper_grenade_reserve ) && Int( player.bz_sapper_grenade_reserve ) > 0 )
-	{
-		player.bz_sapper_grenade_reserve = Int( player.bz_sapper_grenade_reserve ) - 1;
-		cur_clip = Int( player GetWeaponAmmoClip( frag ) );
-		player SetWeaponAmmoClip( frag, cur_clip + 1 );
-		bz_class_update_hud( player );
-	}
-	return bz_sapper_get_total_grenades( player );
-}
-
-bz_sapper_grenade_watch()
-{
-	self endon( "disconnect" );
-	self endon( "bz_class_changed" );
-	level endon( "end_game" );
-
-	for ( ;; )
-	{
-		self waittill( "grenade_fire", grenade, weap_name );
-		if ( bz_state_get_class( self ) != "sapper" )
-		{
-			return;
-		}
-		if ( !bz_sapper_is_frag_weapon( self, weap_name ) )
-		{
-			continue;
-		}
-		bz_sapper_on_grenade_thrown( self, weap_name );
-		if ( IsDefined( grenade ) )
-		{
-			self thread bz_sapper_track_thrown_grenade( grenade );
-		}
-	}
-}
-
-bz_sapper_on_max_ammo( player )
-{
-	if ( !bz_classes_enabled() || !IsDefined( player ) )
-	{
-		return 0;
-	}
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return 0;
-	}
-	max_nades = maps\_bz_rules::bz_calc_max_grenades( "sapper" );
-	return bz_sapper_set_grenades( player, max_nades );
-}
-
-bz_sapper_max_ammo_watch()
-{
-	self endon( "disconnect" );
-	self endon( "bz_class_changed" );
-	level endon( "end_game" );
-
-	for ( ;; )
-	{
-		self waittill( "zmb_max_ammo" );
-		if ( bz_state_get_class( self ) != "sapper" )
-		{
-			return;
-		}
-		bz_sapper_on_max_ammo( self );
-	}
-}
-
-bz_sapper_track_thrown_grenade( grenade )
-{
-	self endon( "disconnect" );
-	level endon( "end_game" );
-
-	last_origin = self.origin;
-	while ( IsDefined( grenade ) )
-	{
-		if ( IsDefined( grenade.origin ) )
-		{
-			last_origin = grenade.origin;
-		}
-		wait( 0.05 );
-	}
-
-	if ( bz_state_get_class( self ) == "sapper" )
-	{
-		r = bz_classes_get_round_safe();
-		outer_dmg = 300 + ( ( r - 1 ) * 140 );
-		bz_sapper_on_grenade_detonate( self, last_origin, 256, outer_dmg );
-	}
-}
-
 bz_classes_get_round_safe()
 {
 	if ( IsDefined( level.bz_current_round ) && Int( level.bz_current_round ) > 0 )
@@ -1867,385 +1344,8 @@ bz_classes_get_round_safe()
 	return 1;
 }
 
-bz_classes_on_wall_buy( player, weapon_name, origin, is_ammo )
-{
-	if ( !bz_classes_enabled() || !IsDefined( player ) )
-	{
-		return undefined;
-	}
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return undefined;
-	}
-	return bz_sapper_on_wall_buy( player, weapon_name, origin );
-}
-
-bz_sapper_on_wall_buy( player, wall_id, origin )
-{
-	if ( !bz_classes_enabled() || !IsDefined( player ) )
-	{
-		return undefined;
-	}
-	bz_class_ensure_player_fields( player );
-	if ( bz_state_get_class( player ) != "sapper" )
-	{
-		return undefined;
-	}
-
-	wid = bz_normalize_id( wall_id );
-	if ( wid == "" )
-	{
-		wid = "wall_default";
-	}
-
-	pos = origin;
-	if ( !IsDefined( pos ) )
-	{
-		pos = player.origin;
-	}
-	if ( !IsDefined( pos ) )
-	{
-		pos = ( 0, 0, 0 );
-	}
-
-	if ( !IsDefined( level.bz_sapper_wall_cooldowns ) )
-	{
-		level.bz_sapper_wall_cooldowns = [];
-	}
-
-	now = GetTime();
-	cooldown_ms = Int( maps\_bz_rules::bz_get_sapper_wall_trap_cooldown() * 1000 );
-	next_ready = level.bz_sapper_wall_cooldowns[wid];
-	if ( IsDefined( next_ready ) && now < next_ready )
-	{
-		return undefined;
-	}
-
-	// ADR-0007 / NSV-W2: derive flattened outward pushoff from player->wall vector (18u),
-	// BulletTrace floor snap w/ player-floor fallback BEFORE committing the 10s wall cooldown!
-	spawn_pos = pos;
-	spawn_angles = ( 0, 0, 0 );
-	dir_x = 1.0;
-	dir_y = 0.0;
-	if ( IsDefined( player.origin ) )
-	{
-		dx = player.origin[0] - pos[0];
-		dy = player.origin[1] - pos[1];
-		dist2d = Distance( ( player.origin[0], player.origin[1], 0 ), ( pos[0], pos[1], 0 ) );
-		if ( dist2d > 0.01 )
-		{
-			dir_x = dx / dist2d;
-			dir_y = dy / dist2d;
-		}
-	}
-	push_pos = ( pos[0] + ( dir_x * 18.0 ), pos[1] + ( dir_y * 18.0 ), pos[2] + 12.0 );
-	tr = BulletTrace( push_pos, ( push_pos[0], push_pos[1], push_pos[2] - 128.0 ), false, undefined );
-	hit_floor = IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] < 1.0 && IsDefined( tr["position"] );
-	if ( !hit_floor && IsDefined( player.origin ) )
-	{
-		p_start = ( player.origin[0], player.origin[1], player.origin[2] + 12.0 );
-		tr = BulletTrace( p_start, ( p_start[0], p_start[1], p_start[2] - 128.0 ), false, undefined );
-		hit_floor = IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] < 1.0 && IsDefined( tr["position"] );
-	}
-	if ( hit_floor )
-	{
-		spawn_pos = tr["position"];
-		if ( IsDefined( tr["normal"] ) )
-		{
-			norm = tr["normal"];
-			pitch = 0.0 - ( norm[0] * 45.0 );
-			roll = norm[1] * 45.0;
-			spawn_angles = ( pitch, 0, roll );
-		}
-	}
-
-	level.bz_sapper_wall_cooldowns[wid] = now + cooldown_ms;
-
-	trap_type = player.bz_sapper_trap_next_type;
-	if ( !IsDefined( trap_type ) || ( trap_type != "fire" && trap_type != "betty" ) )
-	{
-		trap_type = "fire";
-	}
-	if ( trap_type == "fire" )
-	{
-		player.bz_sapper_trap_next_type = "betty";
-	}
-	else
-	{
-		player.bz_sapper_trap_next_type = "fire";
-	}
-
-	if ( !IsDefined( level.bz_class_traps ) )
-	{
-		level.bz_class_traps = [];
-	}
-
-	anchor = Spawn( "script_origin", spawn_pos );
-	level.bz_class_traps[level.bz_class_traps.size] = anchor;
-
-	// Replace old generic green marker FX with custom non-solid 3D Sapper trap prop (0 added FX!)
-	trap_model_name = "bz_sapper_trap_betty";
-	if ( trap_type == "fire" )
-	{
-		trap_model_name = "bz_sapper_trap_fire";
-	}
-	model_ent = Spawn( "script_model", spawn_pos );
-	if ( IsDefined( model_ent ) )
-	{
-		model_ent.angles = spawn_angles;
-		model_ent SetModel( trap_model_name );
-		model_ent SetContents( 0 );
-		level.bz_class_traps[level.bz_class_traps.size] = model_ent;
-	}
-
-	r = bz_classes_get_round_safe();
-	trap = SpawnStruct();
-	trap.owner = player;
-	trap.wall_id = wid;
-	trap.trap_type = trap_type;
-	trap.origin = spawn_pos;
-	trap.anchor = anchor;
-	trap.model_ent = model_ent;
-	trap.model_name = trap_model_name;
-	trap.fx_ent = undefined;
-	trap.active = true;
-	trap.detonated = false;
-
-	if ( trap_type == "fire" )
-	{
-		trap.radius = 128;
-		trap.tick_damage = 120 + ( ( r - 1 ) * 35 );
-		trap.duration = 8.0;
-	}
-	else
-	{
-		trap.trigger_radius = 96;
-		trap.blast_radius = 220;
-		trap.blast_damage = 1200 + ( ( r - 1 ) * 250 );
-	}
-
-	fields = [];
-	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
-	fields[1] = bz_log_kv( "wall", wid );
-	fields[2] = bz_log_kv( "type", trap_type );
-	fields[3] = bz_log_kv( "x", Int( spawn_pos[0] ) );
-	fields[4] = bz_log_kv( "y", Int( spawn_pos[1] ) );
-	fields[5] = bz_log_kv( "z", Int( spawn_pos[2] ) );
-	bz_log_emit( "SAPPER_TRAP_PLANTED", bz_log_join( fields ) );
-
-	if ( trap_type == "fire" )
-	{
-		trap thread bz_sapper_fire_trap_think();
-	}
-	else
-	{
-		trap thread bz_sapper_betty_trap_think();
-	}
-
-	return trap;
-}
-
-bz_sapper_fire_trap_tick( trap )
-{
-	if ( !IsDefined( trap ) || !IsDefined( trap.active ) || !trap.active )
-	{
-		return 0;
-	}
-
-	hits = 0;
-	zombies = bz_class_get_zombies_safe();
-	for ( i = 0; i < zombies.size; i++ )
-	{
-		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
-		{
-			continue;
-		}
-		if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
-		{
-			continue;
-		}
-		if ( Distance( trap.origin, z.origin ) <= trap.radius )
-		{
-			fdmg = bz_classes_apply_status_mult( z, trap.tick_damage );
-			z.bz_in_damage_dispatch = true;
-			z.bz_damage_dispatch_time = GetTime();
-			z DoDamage( fdmg, trap.origin, trap.owner );
-			hits = hits + 1;
-		}
-	}
-	if ( hits > 0 )
-	{
-		fire_fx = bz_classes_resolve_stock_fx( "blast" );
-		if ( IsDefined( fire_fx ) )
-		{
-			PlayFX( fire_fx, trap.origin );
-		}
-	}
-	return hits;
-}
-
-bz_sapper_cleanup_trap_visuals( trap )
-{
-	if ( !IsDefined( trap ) )
-	{
-		return;
-	}
-	if ( IsDefined( trap.model_ent ) )
-	{
-		m_ent = trap.model_ent;
-		trap.model_ent = undefined;
-		bz_sapper_untrack_trap_anchor( m_ent );
-		m_ent Delete();
-	}
-	if ( IsDefined( trap.fx_ent ) )
-	{
-		fx_e = trap.fx_ent;
-		trap.fx_ent = undefined;
-		bz_sapper_untrack_trap_anchor( fx_e );
-		fx_e Delete();
-	}
-	if ( IsDefined( trap.anchor ) )
-	{
-		anchor = trap.anchor;
-		trap.anchor = undefined;
-		bz_sapper_untrack_trap_anchor( anchor );
-		anchor Delete();
-	}
-}
-
-bz_sapper_untrack_trap_anchor( anchor )
-{
-	if ( !IsDefined( level.bz_class_traps ) )
-	{
-		return;
-	}
-	kept = [];
-	for ( i = 0; i < level.bz_class_traps.size; i++ )
-	{
-		ent = level.bz_class_traps[i];
-		if ( IsDefined( ent ) && ( !IsDefined( anchor ) || ent != anchor ) )
-		{
-			kept[kept.size] = ent;
-		}
-	}
-	level.bz_class_traps = kept;
-}
-
-bz_sapper_fire_trap_think()
-{
-	level endon( "end_game" );
-
-	elapsed = 0.0;
-	while ( IsDefined( self.active ) && self.active && elapsed < self.duration )
-	{
-		bz_sapper_fire_trap_tick( self );
-		wait( 0.5 );
-		elapsed = elapsed + 0.5;
-	}
-
-	self.active = false;
-	bz_sapper_cleanup_trap_visuals( self );
-}
-
-bz_sapper_betty_trap_check( trap )
-{
-	if ( !IsDefined( trap ) || !IsDefined( trap.active ) || !trap.active )
-	{
-		return false;
-	}
-	if ( IsDefined( trap.detonated ) && trap.detonated )
-	{
-		return false;
-	}
-
-	zombies = bz_class_get_zombies_safe();
-	triggered = false;
-	for ( i = 0; i < zombies.size; i++ )
-	{
-		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
-		{
-			continue;
-		}
-		if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
-		{
-			continue;
-		}
-		if ( Distance( trap.origin, z.origin ) <= trap.trigger_radius )
-		{
-			triggered = true;
-			break;
-		}
-	}
-
-	if ( !triggered )
-	{
-		return false;
-	}
-
-	trap.detonated = true;
-	trap.active = false;
-	blast_fx = bz_classes_resolve_stock_fx( "blast" );
-	if ( IsDefined( blast_fx ) )
-	{
-		PlayFX( blast_fx, trap.origin );
-	}
-	PlaySoundAtPosition( "grenade_explode_default", trap.origin );
-	Earthquake( 0.26, 0.24, trap.origin, 180 );
-	if ( IsDefined( trap.fx_ent ) )
-	{
-		fx_e = trap.fx_ent;
-		trap.fx_ent = undefined;
-		bz_sapper_untrack_trap_anchor( fx_e );
-		fx_e Delete();
-	}
-
-	for ( i = 0; i < zombies.size; i++ )
-	{
-		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
-		{
-			continue;
-		}
-		if ( maps\_bz_hooks::bz_is_spawning_dog( z ) )
-		{
-			continue;
-		}
-		if ( Distance( trap.origin, z.origin ) <= trap.blast_radius )
-		{
-			bdmg = bz_classes_apply_status_mult( z, trap.blast_damage );
-			z.bz_in_damage_dispatch = true;
-			z.bz_damage_dispatch_time = GetTime();
-			z DoDamage( bdmg, trap.origin, trap.owner );
-		}
-	}
-
-	return true;
-}
-
-bz_sapper_betty_trap_think()
-{
-	level endon( "end_game" );
-
-	elapsed = 0.0;
-	max_life = 45.0;
-	while ( IsDefined( self.active ) && self.active && elapsed < max_life )
-	{
-		if ( bz_sapper_betty_trap_check( self ) )
-		{
-			break;
-		}
-		wait( 0.1 );
-		elapsed = elapsed + 0.1;
-	}
-
-	self.active = false;
-	bz_sapper_cleanup_trap_visuals( self );
-}
-
 // ---------------------------------------------------------------------------
-// Class 4: Daredevil (Per-Player 3x Jump + Height-Scaled Flopper Slam + 2.5s Sprint Burst)
+// Class 3: Daredevil (Per-Player 3x Jump + Height-Scaled Flopper Slam + 2.5s Sprint Burst)
 // ---------------------------------------------------------------------------
 
 bz_daredevil_movement_tick( player )
@@ -2485,10 +1585,10 @@ bz_daredevil_movement_loop()
 }
 
 // ---------------------------------------------------------------------------
-// Class 5: Assassin (5x Headshot/Critical + Safe SetContents(0)/Restore Ghost Slip-Through)
+// Daredevil: 5x Headshot/Critical + Safe SetContents(0)/Restore Ghost Slip-Through (ADR-0008)
 // ---------------------------------------------------------------------------
 
-bz_assassin_is_headshot_hit( hit_loc, mod_str )
+bz_daredevil_is_headshot_hit( hit_loc, mod_str )
 {
 	loc = bz_normalize_id( hit_loc );
 	if ( loc == "head" || loc == "helmet" || loc == "neck" )
@@ -2503,7 +1603,7 @@ bz_assassin_is_headshot_hit( hit_loc, mod_str )
 	return false;
 }
 
-bz_assassin_has_ghosted_zombie( player, zombie )
+bz_daredevil_has_ghosted_zombie( player, zombie )
 {
 	if ( !IsDefined( player.bz_ghost_zombies ) )
 	{
@@ -2519,7 +1619,7 @@ bz_assassin_has_ghosted_zombie( player, zombie )
 	return false;
 }
 
-bz_assassin_acquire_ghost_on_zombie( player, zombie )
+bz_daredevil_acquire_ghost_on_zombie( player, zombie )
 {
 	if ( !IsDefined( player ) || !IsDefined( zombie ) || !IsAlive( zombie ) )
 	{
@@ -2529,34 +1629,25 @@ bz_assassin_acquire_ghost_on_zombie( player, zombie )
 	{
 		return;
 	}
-	if ( bz_assassin_has_ghosted_zombie( player, zombie ) )
+	if ( bz_daredevil_has_ghosted_zombie( player, zombie ) )
 	{
 		return;
 	}
 
 	// Never strip zombie contents (doing so makes zombies bulletproof in Solo & Co-op).
-	// Apply player-side slip-through contents on the Assassin only while slipping past contact zombies.
-	if ( !IsDefined( player.bz_assassin_ghosting ) || !player.bz_assassin_ghosting )
+	// Apply player-side slip-through contents on the Daredevil only while slipping past contact zombies.
+	if ( !IsDefined( player.bz_daredevil_ghosting ) || !player.bz_daredevil_ghosting )
 	{
 		old_p_contents = player SetContents( 0 );
 		player.bz_orig_player_contents = old_p_contents;
-		player.bz_assassin_ghosting = true;
+		player.bz_daredevil_ghosting = true;
 	}
 
 	idx = player.bz_ghost_zombies.size;
 	player.bz_ghost_zombies[idx] = zombie;
 }
 
-bz_assassin_release_ghost_on_zombie( zombie )
-{
-	// Zombies never lose their contents; kept as safe no-op helper for legacy callers.
-	if ( !IsDefined( zombie ) )
-	{
-		return;
-	}
-}
-
-bz_assassin_unwedge_player_if_overlapping( player )
+bz_daredevil_unwedge_player_if_overlapping( player )
 {
 	if ( !IsDefined( player ) || !IsAlive( player ) || !IsDefined( player.origin ) )
 	{
@@ -2592,26 +1683,26 @@ bz_assassin_unwedge_player_if_overlapping( player )
 	}
 }
 
-bz_assassin_restore_all_zombies( player )
+bz_daredevil_restore_contents( player )
 {
 	if ( !IsDefined( player ) )
 	{
 		return;
 	}
-	if ( IsDefined( player.bz_assassin_ghosting ) && player.bz_assassin_ghosting )
+	if ( IsDefined( player.bz_daredevil_ghosting ) && player.bz_daredevil_ghosting )
 	{
-		bz_assassin_unwedge_player_if_overlapping( player );
+		bz_daredevil_unwedge_player_if_overlapping( player );
 		if ( IsDefined( player.bz_orig_player_contents ) )
 		{
 			player SetContents( player.bz_orig_player_contents );
 			player.bz_orig_player_contents = undefined;
 		}
-		player.bz_assassin_ghosting = false;
+		player.bz_daredevil_ghosting = false;
 	}
 	player.bz_ghost_zombies = [];
 }
 
-bz_assassin_ghost_tick( player )
+bz_daredevil_ghost_tick( player )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) )
 	{
@@ -2619,9 +1710,9 @@ bz_assassin_ghost_tick( player )
 	}
 	bz_class_ensure_player_fields( player );
 
-	if ( bz_state_get_class( player ) != "assassin" || !IsAlive( player ) || bz_class_player_is_downed( player ) )
+	if ( bz_state_get_class( player ) != "daredevil" || !IsAlive( player ) || bz_class_player_is_downed( player ) )
 	{
-		bz_assassin_restore_all_zombies( player );
+		bz_daredevil_restore_contents( player );
 		return 0;
 	}
 
@@ -2638,7 +1729,7 @@ bz_assassin_ghost_tick( player )
 	// Active only while moving purposefully into contact (horizontal speed >= 40 u/s)
 	if ( hspeed_sq < 1600.0 || !IsDefined( player.origin ) )
 	{
-		bz_assassin_restore_all_zombies( player );
+		bz_daredevil_restore_contents( player );
 		return 0;
 	}
 
@@ -2646,7 +1737,7 @@ bz_assassin_ghost_tick( player )
 	release_radius = 42;
 
 	// First restore any previously ghosted zombies that died, exited contact radius (> 42u),
-	// or that the Assassin is no longer moving toward outside tight body overlap (> 16u)
+	// or that the Daredevil is no longer moving toward outside tight body overlap (> 16u)
 	kept = [];
 	for ( i = 0; i < player.bz_ghost_zombies.size; i++ )
 	{
@@ -2665,14 +1756,7 @@ bz_assassin_ghost_tick( player )
 				}
 			}
 		}
-		if ( !keep_z )
-		{
-			if ( IsDefined( z ) )
-			{
-				bz_assassin_release_ghost_on_zombie( z );
-			}
-		}
-		else
+		if ( keep_z )
 		{
 			kept[kept.size] = z;
 		}
@@ -2700,19 +1784,19 @@ bz_assassin_ghost_tick( player )
 			toward_dot = ( vx * dx ) + ( vy * dy );
 			if ( toward_dot > 0.0 || dist <= 16.0 )
 			{
-				bz_assassin_acquire_ghost_on_zombie( player, z );
+				bz_daredevil_acquire_ghost_on_zombie( player, z );
 			}
 		}
 	}
 
 	if ( player.bz_ghost_zombies.size == 0 )
 	{
-		bz_assassin_restore_all_zombies( player );
+		bz_daredevil_restore_contents( player );
 	}
 	return player.bz_ghost_zombies.size;
 }
 
-bz_assassin_ghost_loop()
+bz_daredevil_ghost_loop()
 {
 	self endon( "disconnect" );
 	self endon( "bz_class_changed" );
@@ -2721,17 +1805,17 @@ bz_assassin_ghost_loop()
 	for ( ;; )
 	{
 		wait( 0.05 );
-		if ( bz_state_get_class( self ) != "assassin" )
+		if ( bz_state_get_class( self ) != "daredevil" )
 		{
-			bz_assassin_restore_all_zombies( self );
+			bz_daredevil_restore_contents( self );
 			return;
 		}
-		bz_assassin_ghost_tick( self );
+		bz_daredevil_ghost_tick( self );
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Class 6: Broker (2x Personal Points + 1.5x Team Aura + 50% Mystery Box)
+// Class 4: Broker (2x Personal Points + 1.5x Team Aura + 50% Mystery Box)
 // ---------------------------------------------------------------------------
 
 bz_broker_is_near_ally( player )
@@ -2830,10 +1914,8 @@ bz_class_sync_perks_hud( player )
 bz_classes_get_selftest_api()
 {
 	api = SpawnStruct();
-	api.bz_assassin_acquire_ghost_on_zombie = ::bz_assassin_acquire_ghost_on_zombie;
-	api.bz_assassin_restore_all_zombies = ::bz_assassin_restore_all_zombies;
+	api.bz_daredevil_acquire_ghost_on_zombie = ::bz_daredevil_acquire_ghost_on_zombie;
+	api.bz_daredevil_restore_contents = ::bz_daredevil_restore_contents;
 	api.bz_daredevil_execute_slam = ::bz_daredevil_execute_slam;
-	api.bz_sapper_get_total_grenades = ::bz_sapper_get_total_grenades;
-	api.bz_sapper_on_grenade_thrown = ::bz_sapper_on_grenade_thrown;
 	return api;
 }

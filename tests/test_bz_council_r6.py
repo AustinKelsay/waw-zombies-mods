@@ -337,42 +337,6 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         rt.call(BZ_HOOKS_MOD, "bz_recompute_zombie_move_rate", z2)
         self.assertFalse(z2.get_field("ignoreall"))
 
-    def test_s8_f5_sapper_skips_monkey_bomb_blast_and_downed_round_refill(self) -> None:
-        class StopAfterOne(Exception):
-            pass
-
-        class SingleThrowRt(GauntletBzRuntime):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, **kw)
-                self.delivered = False
-                self.thrown = SpecialFakeEntity("monkey", ent_num=77, is_player=False)
-
-            def _eval_expr(self, expr, module, env):
-                if isinstance(expr, MethodCallExpr) and expr.method_name == "waittill":
-                    if self.delivered:
-                        raise StopAfterOne
-                    self.delivered = True
-                    env[expr.args[1].name] = self.thrown
-                    env[expr.args[2].name] = "zombie_cymbal_monkey"
-                    return UNDEFINED
-                return super()._eval_expr(expr, module, env)
-
-        rt = SingleThrowRt(MOD_ROOT, _make_enhanced_dvars())
-        rt.call(BZ_HOOKS_MOD, "bz_init")
-        p = _make_player(rt, "7", "Sapper")
-        p.set_field("score", 50000)
-        rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_class", "buy_class:sapper")
-        rt._threads.clear()
-        with self.assertRaises(StopAfterOne):
-            rt.call_on(p, BZ_CLASSES_MOD, "bz_sapper_grenade_watch")
-        self.assertFalse(any(t[1] == "bz_sapper_track_thrown_grenade" for t in rt._threads))
-
-        # F5: downed Sapper skips round-start refill (doesn't inflate reserve to 10 while clip is saved)
-        p.set_field("revivetrigger", GscStruct())
-        p.set_field("bz_sapper_grenade_reserve", 2)
-        rt.call(BZ_CLASSES_MOD, "bz_classes_on_round_start", 5)
-        self.assertEqual(int(p.get_field("bz_sapper_grenade_reserve")), 2)
-
     def test_s9_deploy_mod_rolls_back_mod_ff_if_iwd_replace_fails(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -532,7 +496,7 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         order = rt.call(BZ_PERKS_MOD, "bz_perks_sync_weapon_order", p).to_list()
         self.assertEqual(order, ["stg44", "thompson_upgraded", first_gun])
 
-    def test_r2_s7_s10_s11_instakill_flag_sapper_revive_refill_and_midstun_ignoreall(self) -> None:
+    def test_r2_s7_s11_instakill_flag_and_midstun_ignoreall(self) -> None:
         # S7: HUD-only zombie_powerup_insta_kill_on without zombie_insta_kill must NOT kill
         rt = ElemStockGscRuntime(MOD_ROOT, _make_enhanced_dvars())
         rt.level.set_field("script", "nazi_zombie_factory")
@@ -569,24 +533,6 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         rt.sim_time_ms = 6000
         rt.call(BZ_HOOKS_MOD, "bz_recompute_zombie_move_rate", z2)
         self.assertFalse(z2.get_field("ignoreall"))
-
-        # S10: Sapper downed at round start receives pending grenade refill once revived
-        crt = GauntletBzRuntime(MOD_ROOT, _make_enhanced_dvars())
-        crt.call(BZ_HOOKS_MOD, "bz_init")
-        sp = _make_player(crt, "8", "DownedSapper")
-        sp.set_field("score", 50000)
-        crt.call(BZ_HOOKS_MOD, "bz_on_menu_response", sp, "bz_station_class", "buy_class:sapper")
-        sp.set_field("revivetrigger", GscStruct())
-        sp.set_field("bz_sapper_grenade_reserve", 1)
-        crt.call(BZ_CLASSES_MOD, "bz_classes_on_round_start", 6)
-        self.assertEqual(int(sp.get_field("bz_sapper_pending_refill_round")), 6)
-        self.assertEqual(int(sp.get_field("bz_sapper_grenade_reserve")), 1)
-        # Revive completes (revivetrigger cleared) -> pending refill is delivered!
-        sp.set_field("revivetrigger", UNDEFINED)
-        crt.call(BZ_CLASSES_MOD, "bz_classes_on_player_revived", sp, sp)
-        self.assertEqual(int(sp.get_field("bz_sapper_pending_refill_round")), 0)
-        self.assertEqual(int(sp.get_field("bz_sapper_last_refill_round")), 6)
-        self.assertEqual(int(crt.call(BZ_CLASSES_MOD, "bz_sapper_get_total_grenades", sp)), 10)
 
 
 if __name__ == "__main__":

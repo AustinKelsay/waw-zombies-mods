@@ -158,15 +158,13 @@ class TestBzRulesCatalog(unittest.TestCase):
         ids = self.gsc.call(RULES_MOD, "bz_get_class_ids").to_list()
         self.assertEqual(
             ids,
-            ["medic", "titan", "sapper", "daredevil", "assassin", "broker"],
+            ["medic", "titan", "daredevil", "broker"],
         )
 
         expected = [
             ("medic", 7000, "Field Medic"),
             ("titan", 7000, "Titan"),
-            ("sapper", 7000, "Sapper"),
             ("daredevil", 7000, "Daredevil"),
-            ("assassin", 7000, "Assassin"),
             ("broker", 7000, "Broker"),
         ]
         for class_id, price, display_name in expected:
@@ -263,7 +261,7 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, False, ""), 160)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, ""), 220)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "medic"), 220)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "assassin"), 220)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "daredevil"), 220)
 
         # Titan 2x health stacking (200 / 320 / 440)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", False, False, "titan"), 200)
@@ -375,14 +373,14 @@ class TestBzRulesMath(unittest.TestCase):
             1.0,
             places=6,
         )
-        # Assassin headshot 5x (only on headshot)
+        # Daredevil headshot 5x (only on headshot)
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "assassin", False, True),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "daredevil", False, True),
             5.0,
             places=6,
         )
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "assassin", False, False),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "daredevil", False, False),
             1.0,
             places=6,
         )
@@ -398,9 +396,9 @@ class TestBzRulesMath(unittest.TestCase):
             7.0,
             places=6,
         )
-        # Full Assassin headshot stack = 3.5 * 5.0 = 17.5
+        # Full Daredevil headshot stack = 3.5 * 5.0 = 17.5
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "assassin", False, True),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "daredevil", False, True),
             17.5,
             places=6,
         )
@@ -488,16 +486,11 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "broker"), 475)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 10, "broker"), 5)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, ""), 950)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "sapper"), 950)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "daredevil"), 950)
 
-    def test_sapper_grenades_cluster_grenade_flopper_slam_and_reserve_ammo(self) -> None:
+    def test_max_grenades_cluster_grenade_flopper_slam_and_reserve_ammo(self) -> None:
         # Max grenades
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_grenades", "sapper"), 10)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_grenades", "SAPPER"), 10)
-        for cls in ("", "medic", "titan", "daredevil", "assassin", "broker"):
-            self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_grenades", cls), 4)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_grenade_radius", 256, "sapper"), 384)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_grenade_radius", 256, "medic"), 256)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_max_grenades"), 4)
 
         # PaP Cluster Grenade round-scaled lethal blast + mini-clusters
         c1 = self.gsc.call(RULES_MOD, "bz_calc_cluster_grenade_damage", 1, 150)
@@ -617,7 +610,6 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertFalse(p.bz_pap_bowie)
         self.assertFalse(p.bz_pap_cluster)
         self.assertFalse(p.bz_second_chance_ready)
-        self.assertFalse(p.bz_sapper_grenade_refill_ready)
 
         # Undefined score initializes cleanly to 0
         p_no_score = _make_player(None)
@@ -771,21 +763,21 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(same.status, "already_owned")
         self.assertEqual(p.score, 9500)
 
-        # Swapping to Sapper (7,000) reports previous_class="titan", drops HP back to 220, raises grenades to 10
-        c2 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "sapper")
+        # Swapping to Daredevil (7,000) reports previous_class="titan" and drops HP back to 220; grenade cap stays 4
+        c2 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "daredevil")
         self.assertTrue(c2.ok)
         self.assertEqual(c2.status, "ok")
         self.assertEqual(c2.previous_class, "titan")
         self.assertTrue(c2.swapped)
         self.assertEqual(p.score, 2500)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "sapper")
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "daredevil")
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 220)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_grenades", p), 10)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_grenades", p), 4)
 
         # Insufficient points to swap to Broker (need 7000, have 2500)
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "broker")
         self.assertEqual(insuff.status, "insufficient_points")
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "sapper")
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "daredevil")
         self.assertEqual(p.score, 2500)
 
         # Invalid class rejected
@@ -964,49 +956,36 @@ class TestBzStateLifecycle(unittest.TestCase):
         s4 = self.gsc.call(STATE_MOD, "bz_state_on_player_downed", p4, 2)
         self.assertEqual((s4.prev_max_weapons, s4.new_max_weapons, s4.excess_weapon_slots), (2, 2, 0))
 
-    def test_round_start_recharges_second_chance_and_sapper_grenades(self) -> None:
+    def test_round_start_recharges_second_chance(self) -> None:
         p = _make_player(40000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
-        # Without Second Chance or Sapper
+        # Without Second Chance
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_try_consume_second_chance", p))
         r0 = self.gsc.call(STATE_MOD, "bz_state_on_round_start", p)
         self.assertFalse(r0.second_chance_recharged)
-        self.assertFalse(r0.sapper_grenade_refill)
-        self.assertEqual(r0.target_grenades, 4)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_consume_sapper_grenade_refill", p), 0)
 
-        # Buy Second Chance (10k) + Sapper (7k)
+        # Buy Second Chance (10k)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, "second_chance").ok)
-        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "sapper").ok)
 
         # Second Chance triggers once per round, then rejects a second lethal hit in the same round
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_try_consume_second_chance", p))
         self.assertFalse(p.bz_second_chance_ready)
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_try_consume_second_chance", p))
 
-        # Round start recharges Second Chance and arms Sapper 10-grenade refill
+        # Round start recharges Second Chance
         r1 = self.gsc.call(STATE_MOD, "bz_state_on_round_start", p)
         self.assertTrue(r1.second_chance_recharged)
-        self.assertTrue(r1.sapper_grenade_refill)
-        self.assertEqual(r1.target_grenades, 10)
         self.assertTrue(p.bz_second_chance_ready)
-        self.assertTrue(p.bz_sapper_grenade_refill_ready)
-        self.assertEqual(p.bz_grenades_to_refill, 10)
 
-        # Second Chance works again in the new round; Sapper refill consumes cleanly once per round
+        # Second Chance works again in the new round
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_try_consume_second_chance", p))
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_consume_sapper_grenade_refill", p), 10)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_consume_sapper_grenade_refill", p), 0)
 
-        # After going down: Second Chance is lost (not recharged next round), but Sapper class persists and still refills!
+        # After going down: Second Chance is lost (not recharged next round)
         self.gsc.call(STATE_MOD, "bz_state_on_player_downed", p, 2)
         r2 = self.gsc.call(STATE_MOD, "bz_state_on_round_start", p)
         self.assertFalse(r2.second_chance_recharged)
         self.assertFalse(p.bz_second_chance_ready)
-        self.assertTrue(r2.sapper_grenade_refill)
-        self.assertEqual(r2.target_grenades, 10)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_consume_sapper_grenade_refill", p), 10)
 
 
 class TestBzWaw17SyntaxCompliance(unittest.TestCase):
