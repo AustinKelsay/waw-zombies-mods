@@ -76,6 +76,7 @@ bz_get_apex_perk_ids()
 	ids[1] = "lightweight_heavy";
 	ids[2] = "second_chance";
 	ids[3] = "blast_shield";
+	ids[4] = "grenadier";
 	return ids;
 }
 
@@ -706,6 +707,10 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Blast Shield";
 		}
+		if ( id == "grenadier" )
+		{
+			return "Grenadier";
+		}
 		return undefined;
 	}
 
@@ -1138,9 +1143,75 @@ bz_calc_box_cost( base_cost, class_id )
 	return cost;
 }
 
-bz_get_max_grenades()
+bz_get_max_grenades( has_grenadier )
 {
+	if ( bz_is_true( has_grenadier ) )
+	{
+		return 8;
+	}
 	return 4;
+}
+
+// ---------------------------------------------------------------------------
+// Grenadier (#133): doubled grenade capacity, 50% round refill, 2x damage and blast radius
+// ---------------------------------------------------------------------------
+
+// Thrown grenades only (a placed mine or a launcher is not one). Values mirror the stock weapon
+// files: clip size, explosion radius and damage at the edge of that radius.
+bz_get_grenade_spec( weapon )
+{
+	id = bz_normalize_id( weapon );
+	spec = SpawnStruct();
+	if ( id == "stielhandgranate" || id == "bz_pap_cluster_grenade" )
+	{
+		// A Cluster owner can hold 4 of each, so each is its own pool.
+		spec.pool = "frag";
+		if ( id == "bz_pap_cluster_grenade" )
+		{
+			spec.pool = "cluster";
+		}
+		spec.clip = 4;
+		spec.radius = 256;
+		spec.edge_damage = 50;
+	}
+	else if ( id == "zombie_cymbal_monkey" )
+	{
+		spec.pool = "monkey";
+		spec.clip = 3;
+		spec.radius = 100;
+		spec.edge_damage = 450;
+	}
+	else if ( id == "molotov" )
+	{
+		spec.pool = "molotov";
+		spec.clip = 4;
+		spec.radius = 200;
+		spec.edge_damage = 40;
+	}
+	else
+	{
+		return undefined;
+	}
+	spec.cap = spec.clip * 2;
+	spec.ring_radius = spec.radius * 2;
+	return spec;
+}
+
+bz_calc_grenade_refill( total, cap )
+{
+	refilled = total + Int( cap / 2 );
+	if ( refilled > cap )
+	{
+		return cap;
+	}
+	return refilled;
+}
+
+// The outer ring hit doubles the weakest stock hit: edge damage plus stock's script bonus (the part
+// Class and status multipliers scale, as on a direct hit).
+bz_calc_grenadier_ring_damage( edge_damage, stock_bonus )
+{
+	return 2 * ( edge_damage + stock_bonus );
 }
 
 // Local stock WaW 1.7 zombie health fallback so _bz_rules.gsc stays self-contained.
@@ -1168,7 +1239,7 @@ bz_estimate_round_zombie_health( round_num )
 	return hp;
 }
 
-bz_calc_cluster_grenade_damage( round_num, zombie_health )
+bz_calc_cluster_grenade_damage( round_num, zombie_health, has_grenadier )
 {
 	zhp = 0;
 	if ( IsDefined( zombie_health ) && Int( zombie_health ) > 0 )
@@ -1198,6 +1269,16 @@ bz_calc_cluster_grenade_damage( round_num, zombie_health )
 	res.mini_count = 4;
 	res.primary_radius = 256;
 	res.mini_radius = 160;
+	// The thrower's own blast never grows (#133).
+	res.primary_self_radius = res.primary_radius;
+	res.mini_self_radius = res.mini_radius;
+	if ( bz_is_true( has_grenadier ) )
+	{
+		res.primary_damage = primary * 2;
+		res.mini_damage = mini * 2;
+		res.primary_radius = res.primary_radius * 2;
+		res.mini_radius = res.mini_radius * 2;
+	}
 	return res;
 }
 
@@ -1714,8 +1795,12 @@ bz_get_portal_cooldown()
 	return 25.0;
 }
 
-bz_get_portal_max_charges()
+bz_get_portal_max_charges( has_grenadier )
 {
+	if ( bz_is_true( has_grenadier ) )
+	{
+		return 4;
+	}
 	return 2;
 }
 

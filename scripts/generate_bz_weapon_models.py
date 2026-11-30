@@ -200,7 +200,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Wave 4 (NSV-W4, Sheet 11 — 20 linked 2D HUD icon materials, 0 FX)
+    # Wave 4 (NSV-W4, Sheet 11 — 21 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
     "bz_icon_class_daredevil",
@@ -220,6 +220,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
     "bz_icon_apex_blastshield",
+    "bz_icon_apex_grenadier",
     "bz_icon_pap2_badge",
 )
 
@@ -250,6 +251,7 @@ HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
     "bz_icon_apex_blastshield",
+    "bz_icon_apex_grenadier",
     "bz_icon_pap2_badge",
 )
 
@@ -2235,6 +2237,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_apex_lightheavy", "2d", "<none>", "hud_apex_lightheavy", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_secondchance", "2d", "<none>", "hud_apex_secondchance", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_blastshield", "2d", "<none>", "hud_apex_blastshield", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_apex_grenadier", "2d", "<none>", "hud_apex_grenadier", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_pap2_badge", "2d", "<none>", "hud_pap2_diamond", (42, 48, 56), (255, 220, 130), blend_func="Blend", fogable=False),
 )
 
@@ -2357,6 +2360,10 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 sym = (dist < 0.20) or (ax < 0.08 and ay < 0.46) or (ay < 0.08 and ax < 0.46) or (abs(ax - ay) < 0.08 and dist < 0.44)
             elif style == "hud_apex_blastshield":
                 sym = (abs(dist - 0.36) < 0.10 and ny < 0.20) or (ax < 0.12 and -0.22 < ny < 0.36)
+            elif style == "hud_apex_grenadier":
+                # Frag grenade: round body, fuse neck, lever and pin ring
+                sym = math.hypot(nx, ny - 0.14) < 0.27 or (ax < 0.10 and -0.36 < ny < -0.08)
+                sym = sym or (abs(ny + 0.32) < 0.06 and -0.10 < nx < 0.30) or abs(math.hypot(nx + 0.24, ny + 0.28) - 0.11) < 0.045
             if sym:
                 return (ar, ag, ab, 255)
             return (br, bg, bb, 255)

@@ -3,8 +3,8 @@
 //   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lucky
 //   - All 7 Perk Tier 2 upgrades (5k each, lost on down): Juggernog II, Speed Cola II,
 //     Double Tap II, Quick Revive II, Stamin-Up II, Mule Kick II (4th slot), AP II
-//   - All 4 Apex Perks (20k each, lost on down): Double Ammo, Lightweight Heavy,
-//     Second Chance, Blast Shield
+//   - All 5 Apex Perks (10k each, lost on down): Double Ammo, Lightweight Heavy,
+//     Second Chance, Blast Shield, Grenadier (grenade runtime in _bz_pap.gsc)
 //   - Stock perk machine sync -> _bz_state & Specialty Perk Station UI
 //   - Down reset (Mule Kick 3rd/4th weapon stripping, modifier clear, Class/PaP preservation)
 //   - Compact ASCII right-lane HUD (zero leaks on disconnect / end_game)
@@ -1207,6 +1207,10 @@ bz_perks_apply_apex_perk( player, apex_id )
 	{
 		player.bz_blast_shield_active = true;
 	}
+	else if ( id == "grenadier" )
+	{
+		maps\_bz_pap::bz_grenadier_apply( player );
+	}
 
 	bz_perks_update_hud( player );
 
@@ -1924,6 +1928,7 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_apex_lightheavy" );
 	PrecacheShader( "bz_icon_apex_secondchance" );
 	PrecacheShader( "bz_icon_apex_blastshield" );
+	PrecacheShader( "bz_icon_apex_grenadier" );
 }
 
 // ---------------------------------------------------------------------------
@@ -1990,6 +1995,7 @@ bz_perks_get_apex_icon_shader( apex_id )
 	if ( apex_id == "lightweight_heavy" ) { return "bz_icon_apex_lightheavy"; }
 	if ( apex_id == "second_chance" ) { return "bz_icon_apex_secondchance"; }
 	if ( apex_id == "blast_shield" ) { return "bz_icon_apex_blastshield"; }
+	if ( apex_id == "grenadier" ) { return "bz_icon_apex_grenadier"; }
 	return "";
 }
 
@@ -2176,6 +2182,7 @@ bz_perks_sync_perk_icons( player )
 	apex_ids[1] = "lightweight_heavy";
 	apex_ids[2] = "second_chance";
 	apex_ids[3] = "blast_shield";
+	apex_ids[4] = "grenadier";
 	for ( i = 0; i < apex_ids.size; i++ )
 	{
 		aid = apex_ids[i];
