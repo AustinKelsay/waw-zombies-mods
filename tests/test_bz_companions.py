@@ -27,6 +27,13 @@ BZ_COMPANIONS_MOD = "maps\\_bz_companions"
 BZ_COMPANIONS_PATH = MOD_ROOT / "maps" / "_bz_companions.gsc"
 ARSENAL = "bz_station_arsenal"
 HIRE = "buy_companion:hire"
+# World model of the SMG every hired Companion starts with (#115).
+SMG_MODEL = {
+    "nazi_zombie_factory": "weapon_zombie_thompson",
+    "nazi_zombie_sumpf": "weapon_zombie_thompson",
+    "nazi_zombie_prototype": "weapon_thompson",
+    "nazi_zombie_asylum": "weapon_thompson",
+}
 
 
 def _setup(
@@ -179,9 +186,9 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertEqual(len(comps), 3)
                 for comp, (body, parts) in zip(comps, models):
                     self.assertEqual(comp.get_field("model"), body)
-                    # Character parts, then the base weapon's world model in the right hand (#114).
+                    # Character parts, then the hired SMG's world model in the right hand (#114, #115).
                     attachments = comp.__dict__.get("attachments", [])
-                    self.assertEqual([a[0] for a in attachments], parts + ["weapon_kar98k"])
+                    self.assertEqual([a[0] for a in attachments], parts + [SMG_MODEL[map_name]])
                     self.assertEqual(attachments[-1][1], "tag_weapon_right")
                     if parts:
                         last_attach = max(i for i, m in enumerate(comp.method_log) if m == "attach")
@@ -447,7 +454,7 @@ class TestCompanionCombat(unittest.TestCase):
         target = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
         self.assertIs(target, near)
         (shot,) = gsc.magic_bullets
-        self.assertEqual(shot["weapon"], "kar98k")
+        self.assertEqual(shot["weapon"], "zombie_thompson")
         self.assertIs(shot["owner"], player)
         self.assertEqual([round(float(shot["end"][i])) for i in range(3)], [0, 300, 44])
         self.assertTrue(any("COMPANION_FIRE" in ev for ev in gsc.emitted_events))
@@ -474,9 +481,9 @@ class TestCompanionCombat(unittest.TestCase):
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
         gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
-        for now in (1000, 1100, 1899, 1900, 2800):
+        for now in (1000, 1100, 1499, 1500, 2000):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
-        self.assertEqual(len(gsc.magic_bullets), 3)  # 1000, 1900, 2800
+        self.assertEqual(len(gsc.magic_bullets), 3)  # hired SMG fires every 500ms: 1000, 1500, 2000
 
     def test_ignores_dead_out_of_range_and_hidden_zombies(self) -> None:
         _, gsc, (player,) = _setup()

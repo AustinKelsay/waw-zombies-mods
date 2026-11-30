@@ -22,7 +22,8 @@
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
-// BZT|TRACE|kind=drops with the drop counts).
+// BZT|TRACE|kind=drops with the drop counts),
+// zombie_health n (#115: health and maxhealth of every live zombie).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
 // Read-only sampler (TH-T4, #141): trace weapon|origin ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -233,6 +234,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "roll_drops" )
 	{
 		return bzt_agent_roll_drops( p, seq, toks );
+	}
+	if ( verb == "zombie_health" )
+	{
+		return bzt_agent_zombie_health( toks );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
@@ -546,6 +551,32 @@ bzt_agent_apply_freeze()
 			z ForceTeleport( z.bzt_frozen_origin, z.angles );
 		}
 	}
+}
+
+// Every live zombie and Hellhound, so a health drop measures damage without killing the target.
+bzt_agent_zombie_health( toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_zombie_health_n", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 1 )
+	{
+		return bzt_agent_result( false, "health_below_1", "" );
+	}
+	ai = GetAiSpeciesArray( "axis", "all" );
+	count = 0;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+		{
+			ai[i].maxhealth = n;
+			ai[i].health = n;
+			count++;
+		}
+	}
+	return bzt_agent_result( true, "", "zombies=" + count );
 }
 
 // Applies from the next round start (stock reads round_number when a round begins).

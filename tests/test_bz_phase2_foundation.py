@@ -1640,6 +1640,9 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
             "buy_gear:equip_bowie",
             "buy_gear:portal_grenade",
             "buy_companion:hire",
+            "buy_companion:upgrade_1",
+            "buy_companion:upgrade_2",
+            "buy_companion:upgrade_3",
             "close",
         }
         self.assertEqual(found_tokens, expected_tokens)

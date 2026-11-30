@@ -35,6 +35,14 @@ def is_async_primitive(name: str) -> bool:
     return name in {"wait", "waitframe", "endon"} or name.startswith("waittill")
 
 
+# Stock weapons whose weapon file is projectile-class: the engine's MagicBullet() refuses them.
+_PROJECTILE_WEAPON_RE = re.compile(r"^(?:ray_gun|tesla_gun|panzerschrek|bazooka|m7_launcher|mosin_launcher|m2_flamethrower)")
+
+
+def is_projectile_weapon(weapon: str) -> bool:
+    return _PROJECTILE_WEAPON_RE.match(weapon.lower()) is not None
+
+
 class _ReturnSignal(Exception):
     def __init__(self, value: Any) -> None:
         self.value = value
@@ -264,6 +272,10 @@ class GscRuntime:
             ang = args[0] if args else GscArray([0.0, 0.0, 0.0])
             yaw = math.radians(float(ang[1]))
             return True, GscArray([math.sin(yaw), -math.cos(yaw), 0.0])
+        if name_lower == "vectornormalize":
+            vec = [float(args[0][i]) for i in range(3)]
+            length = math.hypot(*vec) or 1.0
+            return True, GscArray([c / length for c in vec])
         if name_lower == "vectortoangles":
             vec = args[0] if args else GscArray([1.0, 0.0, 0.0])
             vx, vy, vz = float(vec[0]), float(vec[1]), float(vec[2])
@@ -275,17 +287,27 @@ class GscRuntime:
             end = args[1] if len(args) > 1 else GscArray([0.0, 0.0, 0.0])
             fn = getattr(self, "trace_passed_fn", None)
             return True, bool(fn(start, end)) if fn is not None else True
+        if name_lower == "sighttracepassed":
+            fn = getattr(self, "sight_passed_fn", None)
+            return True, bool(fn(args[0], args[1])) if fn is not None else True
         if name_lower == "getweaponmodel":
             return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
         if name_lower == "magicbullet":
-            self.__dict__.setdefault("magic_bullets", []).append(
-                {
-                    "weapon": _waw_to_str(args[0]) if len(args) > 0 else "",
-                    "start": args[1] if len(args) > 1 else UNDEFINED,
-                    "end": args[2] if len(args) > 2 else UNDEFINED,
-                    "owner": args[3] if len(args) > 3 else UNDEFINED,
-                }
-            )
+            weapon = _waw_to_str(args[0]) if len(args) > 0 else ""
+            if is_projectile_weapon(weapon):
+                # Live on every Stock Map (p3 rig run, build 764c0ce): nothing is launched.
+                raise GscRuntimeError(f"line {line}: MagicBullet(): Unhandled projectile weapClass. ({weapon})")
+            shot = {
+                "weapon": weapon,
+                "start": args[1] if len(args) > 1 else UNDEFINED,
+                "end": args[2] if len(args) > 2 else UNDEFINED,
+                "owner": args[3] if len(args) > 3 else UNDEFINED,
+            }
+            self.__dict__.setdefault("magic_bullets", []).append(shot)
+            # A bullet hits at once: tests may set magic_bullet_fn( shot ) to apply its damage.
+            hit_fn = getattr(self, "magic_bullet_fn", None)
+            if hit_fn is not None:
+                hit_fn(shot)
             return True, UNDEFINED
         if name_lower == "issubstr":
             haystack = _waw_to_str(args[0]) if len(args) > 0 else ""
@@ -752,6 +774,14 @@ class GscRuntime:
                 receiver.__dict__.setdefault("attachments", []).append(
                     (_waw_to_str(args[0]) if args else "", _waw_to_str(args[1]) if len(args) > 1 else "")
                 )
+            return UNDEFINED
+        if method == "detach":
+            if isinstance(receiver, FakeEntity):
+                part = (_waw_to_str(args[0]) if args else "", _waw_to_str(args[1]) if len(args) > 1 else "")
+                attached = receiver.__dict__.setdefault("attachments", [])
+                if part not in attached:
+                    raise GscRuntimeError(f"line {line}: Detach of model {part} that is not attached")
+                attached.remove(part)
             return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED

@@ -6,13 +6,18 @@
 //     SetModel() and Attach() first, then SetContents( 0 ) + NotSolid().
 //   - Follows its owner along the owner's breadcrumb trail, warping behind the owner
 //     after teleports (Der Riese teleporters, Portal Grenade) or when stranded.
-//   - Fires a map-safe stock weapon at the nearest visible zombie via 4-argument
-//     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
+//   - Fires a stock weapon of the current map at the nearest visible zombie via 4-argument
+//     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner. Bullet-class weapons
+//     only: the engine refuses projectile classes, so the Wonder tier holds the Ray Gun, fires the LMG's
+//     weapon and adds scripted owner-credited impact damage to zombies (players are never touched).
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
 //     idle when stationary, run while following, ADS pose plus torso shot when shooting.
-//   - Deferred to later Phase 3 tickets: weapon tiers and squad HUD (#115), damage / down / round respawn and co-op cap reconciliation (#116),
+//   - Weapon tiers SMG -> Rifle -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
+//     kept on the Companion for the match, priced and resolved per Stock Map in _bz_rules.
+//   - Squad HUD (#115): one ASCII client element per owner, tracked for zero leaks.
+//   - Deferred to later Phase 3 tickets: damage / down / round respawn and co-op cap reconciliation (#116),
 //     Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -36,7 +41,7 @@ bz_companions_register()
 	level.bz_companions_registered = true;
 
 	// Stations dispatch buy_companion:* through this pointer (no cross-file reference).
-	level.bz_companions_try_hire_fn = ::bz_companions_try_hire;
+	level.bz_companions_try_buy_fn = ::bz_companions_try_buy;
 
 	bz_register_hook( "init", ::bz_companions_on_init, "companions" );
 	bz_register_hook( "player_connect", ::bz_companions_on_player_connect, "companions" );
@@ -57,18 +62,19 @@ bz_companions_get_squad_cap()
 	return 4;
 }
 
-// Map-safe stock weapon fired through MagicBullet (precached on all 4 Stock Maps).
-bz_companions_get_base_weapon()
+// Companions an owner can field (solo: cap minus the player), and the Arsenal upgrade rows.
+bz_companions_get_max_rows()
 {
-	return "kar98k";
+	return 3;
+}
+
+// The current map's weapon tier; undefined past the last tier.
+bz_companions_get_tier( tier )
+{
+	return maps\_bz_rules::bz_get_companion_tier( tier, bz_get_map_name() );
 }
 
 // Distances are world units; speeds are world units per second.
-bz_companions_get_fire_interval_ms()
-{
-	return 900;
-}
-
 bz_companions_get_engage_range()
 {
 	return 1100;
@@ -100,6 +106,24 @@ bz_companions_get_teleport_jump()
 bz_companions_get_strand_distance()
 {
 	return 900;
+}
+
+// Zombies one Wonder impact can splash besides its target.
+bz_companions_get_splash_max()
+{
+	return 6;
+}
+
+// An impact not resolved by now (the Companion stopped fighting) is dropped.
+bz_companions_get_impact_expiry_ms()
+{
+	return 500;
+}
+
+// Shots in a row without a confirmed hit before COMPANION_NO_HIT is logged.
+bz_companions_get_miss_streak()
+{
+	return 10;
 }
 
 bz_companions_get_move_speed()
@@ -141,7 +165,8 @@ bz_companions_on_init()
 	fields[0] = bz_log_kv( "map", bz_get_map_name() );
 	fields[1] = bz_log_kv( "cap", bz_companions_get_squad_cap() );
 	fields[2] = bz_log_kv( "price", bz_companions_get_hire_price() );
-	fields[3] = bz_log_kv( "weapon", bz_companions_get_base_weapon() );
+	base = bz_companions_get_tier( 0 );
+	fields[3] = bz_log_kv( "weapon", base.weapon );
 	bz_log_emit( "COMPANION_INIT", bz_log_join( fields ) );
 
 	if ( maps\_bz_test_seam::bz_test_p3_selftest() )
@@ -165,7 +190,13 @@ bz_companions_on_player_connect( player )
 bz_companions_watch_owner_disconnect()
 {
 	self waittill( "disconnect" );
-	bz_companions_release_owner( self, "disconnect" );
+	bz_companions_on_owner_disconnect( self );
+}
+
+bz_companions_on_owner_disconnect( player )
+{
+	bz_companions_release_owner( player, "disconnect" );
+	bz_companions_destroy_hud( player );
 	// The squad count changed even when this player owned no Companions.
 	bz_companions_sync_status_all();
 }
@@ -174,6 +205,7 @@ bz_companions_on_end_game()
 {
 	bz_companions_ensure_level_tables();
 	removed = bz_companions_release_all( "end_game" );
+	bz_companions_destroy_all_huds();
 	fields = [];
 	fields[0] = bz_log_kv( "removed", removed );
 	bz_log_emit( "COMPANION_CLEANUP", bz_log_join( fields ) );
@@ -230,6 +262,26 @@ bz_companions_count_for_owner( owner )
 	return count;
 }
 
+// The owner's Companion shown on Arsenal upgrade row 1..3 (hire order), or undefined.
+bz_companions_get_owned( owner, row )
+{
+	bz_companions_ensure_level_tables();
+	seen = 0;
+	for ( i = 0; i < level.bz_companions.size; i++ )
+	{
+		comp = level.bz_companions[i];
+		if ( IsDefined( comp ) && IsDefined( comp.bz_owner ) && comp.bz_owner == owner )
+		{
+			seen++;
+			if ( seen == row )
+			{
+				return comp;
+			}
+		}
+	}
+	return undefined;
+}
+
 // Squad size = human players + active Companions (capped at 4).
 bz_companions_count_squad()
 {
@@ -259,6 +311,22 @@ bz_companions_make_result( status, cost, remaining_score, feedback )
 	res.remaining_score = remaining_score;
 	res.feedback = feedback;
 	return res;
+}
+
+// Arsenal dispatch: buy_companion:hire and buy_companion:upgrade_1..3 (one tier per purchase).
+bz_companions_try_buy( player, item_id )
+{
+	if ( IsDefined( item_id ) )
+	{
+		for ( row = 1; row <= bz_companions_get_max_rows(); row++ )
+		{
+			if ( item_id == "upgrade_" + row )
+			{
+				return bz_companions_try_upgrade( player, row );
+			}
+		}
+	}
+	return bz_companions_try_hire( player, item_id );
 }
 
 bz_companions_try_hire( player, item_id )
@@ -296,6 +364,88 @@ bz_companions_try_hire( player, item_id )
 	player.score = score - price;
 	bz_companions_sync_status_all();
 	return bz_companions_make_result( "ok", price, player.score, "Hired " + comp.bz_display_name + " (-" + price + " pts)" );
+}
+
+// Buys the next weapon tier for the owner's Companion on this row. Tiers are only ever bought
+// one step at a time, so none can be skipped.
+bz_companions_try_upgrade( player, row )
+{
+	score = 0;
+	if ( IsDefined( player ) && IsDefined( player.score ) )
+	{
+		score = Int( player.score );
+	}
+	if ( !IsDefined( player ) || !bz_companions_enabled() )
+	{
+		return bz_companions_make_result( "unavailable", 0, score, "Companions unavailable." );
+	}
+	comp = bz_companions_get_owned( player, row );
+	if ( !IsDefined( comp ) )
+	{
+		return bz_companions_make_result( "no_companion", 0, score, "No Companion to upgrade - hire one first." );
+	}
+	next = bz_companions_get_tier( comp.bz_tier + 1 );
+	if ( !IsDefined( next ) )
+	{
+		return bz_companions_make_result( "max_tier", 0, score, comp.bz_display_name + " is already at max tier" );
+	}
+	if ( score < next.price )
+	{
+		return bz_companions_make_result( "insufficient_points", next.price, score, "Need " + next.price + " pts for " + next.label );
+	}
+
+	// Pay and raise the tier together, and swap the hand model last: a rejected Attach ends this thread.
+	player.score = score - next.price;
+	bz_companions_set_tier( comp, comp.bz_tier + 1 );
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "id", comp.bz_companion_id );
+	fields[2] = bz_log_kv( "tier", comp.bz_tier_label );
+	fields[3] = bz_log_kv( "weapon", comp.bz_weapon );
+	fields[4] = bz_log_kv( "cost", next.price );
+	bz_log_emit( "COMPANION_UPGRADE", bz_log_join( fields ) );
+
+	bz_companions_sync_status_all();
+	bz_companions_swap_weapon_model( comp );
+	return bz_companions_make_result( "ok", next.price, player.score, comp.bz_display_name + " upgraded to " + next.label + " (-" + next.price + " pts)" );
+}
+
+// Gives the Companion a tier's weapon. The tier lives on the Companion entity, so it lasts for rounds
+// and the owner's downs until the Companion is released.
+bz_companions_set_tier( comp, tier )
+{
+	spec = bz_companions_get_tier( tier );
+	comp.bz_tier = tier;
+	comp.bz_tier_label = spec.label;
+	comp.bz_weapon = spec.weapon;
+	comp.bz_fire_weapon = spec.fire_weapon;
+	comp.bz_fire_interval_ms = spec.fire_interval_ms;
+	comp.bz_impact_damage = spec.impact_damage;
+	comp.bz_splash_damage = spec.splash_damage;
+	comp.bz_splash_radius = spec.splash_radius;
+	comp.bz_miss_streak = 0;
+}
+
+// Puts the current tier's world model in the Companion's right hand.
+bz_companions_swap_weapon_model( comp )
+{
+	if ( IsDefined( comp.bz_weapon_model ) )
+	{
+		old_model = comp.bz_weapon_model;
+		comp.bz_weapon_model = undefined;
+		comp Detach( old_model, "tag_weapon_right" );
+	}
+	weapon_model = GetWeaponModel( comp.bz_weapon );
+	if ( IsDefined( weapon_model ) && weapon_model != "" )
+	{
+		comp Attach( weapon_model, "tag_weapon_right" );
+		comp.bz_weapon_model = weapon_model;
+	}
+	// Order matters: contents must be cleared after SetModel() and every Attach().
+	comp SetContents( 0 );
+	comp NotSolid();
+	comp.bz_contents_cleared = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -421,25 +571,18 @@ bz_companions_spawn( owner )
 			comp Attach( ch.attach[i] );
 		}
 	}
-	// The base weapon's stock world model in the right hand, so aim and fire poses hold a rifle.
-	weapon_model = GetWeaponModel( bz_companions_get_base_weapon() );
-	if ( IsDefined( weapon_model ) && weapon_model != "" )
-	{
-		comp Attach( weapon_model, "tag_weapon_right" );
-	}
-	// Order matters: contents must be cleared after SetModel() and every Attach().
-	comp SetContents( 0 );
-	comp NotSolid();
+	// Last attachment: the SMG tier's world model in the right hand, then contents are cleared.
+	bz_companions_set_tier( comp, 0 );
+	bz_companions_swap_weapon_model( comp );
 
 	level.bz_companion_seq++;
 	comp.bz_companion_id = level.bz_companion_seq;
 	comp.bz_owner = owner;
 	comp.bz_slot = slot;
 	comp.bz_display_name = ch.display_name;
-	comp.bz_weapon = bz_companions_get_base_weapon();
 	comp.bz_next_fire_ms = 0;
 	comp.bz_shots = 0;
-	comp.bz_contents_cleared = true;
+	comp.bz_bullet_hits = 0;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
@@ -830,11 +973,75 @@ bz_companions_get_muzzle( comp )
 
 bz_companions_get_aim_point( target )
 {
-	if ( bz_is_dog_entity( target ) )
+	// Hellhounds and crawlers (legs gibbed off) are low: a chest-height shot passes over them.
+	if ( bz_is_dog_entity( target ) || ( IsDefined( target.has_legs ) && !target.has_legs ) )
 	{
 		return target.origin + ( 0, 0, 20 );
 	}
 	return target.origin + ( 0, 0, 44 );
+}
+
+// True when bullets get from `from` to `to`. BulletTracePassed() also stops at things they pass: a dropped
+// power-up, which lies about 41u up where a zombie stands, and a fresh corpse (measured live, #115).
+// Both ways, because a trace that starts inside a wall, board or door leaves it unhindered (also measured live).
+// Sight too: the walk's steps can jump a thin board with a corpse against each side, and sight passes corpses.
+bz_companions_line_clear( from, to, ignore )
+{
+	if ( BulletTracePassed( from, to, false, ignore ) )
+	{
+		return true;
+	}
+	if ( !SightTracePassed( from, to, false, ignore ) )
+	{
+		return false;
+	}
+	return bz_companions_walk_line( from, to, ignore ) && bz_companions_walk_line( to, from, ignore );
+}
+
+// Follows the line past everything bullets pass. A trace ignores one entity, so each step starts 8u beyond the
+// last hit: from the hit itself, two corpses that overlap would stop it in turn for ever.
+bz_companions_walk_line( from, to, ignore )
+{
+	start = from;
+	skip = ignore;
+	for ( i = 0; i < 8; i++ )
+	{
+		tr = BulletTrace( start, to, false, skip );
+		if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) )
+		{
+			return false;
+		}
+		if ( tr["fraction"] >= 1.0 )
+		{
+			return true;
+		}
+		if ( !bz_companions_is_bullet_transparent( tr["entity"] ) || !IsDefined( tr["position"] ) )
+		{
+			return false;
+		}
+		// The next step would start past the end and trace back into whatever is behind it.
+		if ( Distance( tr["position"], to ) <= 8 )
+		{
+			return true;
+		}
+		step = VectorNormalize( to - from );
+		start = tr["position"] + ( step[0] * 8, step[1] * 8, step[2] * 8 );
+		skip = tr["entity"];
+	}
+	return false;
+}
+
+bz_companions_is_bullet_transparent( ent )
+{
+	if ( !IsDefined( ent ) )
+	{
+		return false;
+	}
+	if ( IsDefined( ent.powerup_name ) )
+	{
+		return true;
+	}
+	return IsDefined( ent.classname ) && IsSubStr( ent.classname, "actor" ) && !IsAlive( ent );
 }
 
 // Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
@@ -879,7 +1086,7 @@ bz_companions_selftest_combat_diag( p, waited )
 			{
 				nearest = d;
 			}
-			if ( d <= bz_companions_get_engage_range() && BulletTracePassed( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), false, c ) )
+			if ( d <= bz_companions_get_engage_range() && bz_companions_line_clear( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), c ) )
 			{
 				clear++;
 			}
@@ -907,7 +1114,8 @@ bz_companions_find_target( comp )
 	for ( i = 0; i < zombies.size; i++ )
 	{
 		z = zombies[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) )
+		// Hellhounds still spawning are hidden and cannot be hurt.
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
 		{
 			continue;
 		}
@@ -916,7 +1124,7 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		if ( !BulletTracePassed( muzzle, bz_companions_get_aim_point( z ), false, comp ) )
+		if ( !bz_companions_line_clear( muzzle, bz_companions_get_aim_point( z ), comp ) )
 		{
 			continue;
 		}
@@ -926,9 +1134,154 @@ bz_companions_find_target( comp )
 	return best;
 }
 
+// Remaining health that counts as alive: 0 once dead or gone.
+bz_companions_get_health( target )
+{
+	if ( !IsDefined( target ) || !IsAlive( target ) || !IsDefined( target.health ) )
+	{
+		return 0;
+	}
+	return Int( target.health );
+}
+
+// Logs the first confirmed damage of each held weapon and source ("bullet" or "impact"). Only called
+// with health a zombie really lost.
+bz_companions_log_hit( comp, src, dealt, zombies, killed )
+{
+	if ( !IsDefined( comp.bz_hit_logged ) )
+	{
+		comp.bz_hit_logged = [];
+	}
+	key = comp.bz_weapon + ":" + src;
+	if ( IsDefined( comp.bz_hit_logged[key] ) )
+	{
+		return;
+	}
+	comp.bz_hit_logged[key] = true;
+	fields = [];
+	fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+	fields[1] = bz_log_kv( "owner", bz_get_player_label( comp.bz_owner ) );
+	fields[2] = bz_log_kv( "src", src );
+	fields[3] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+	fields[4] = bz_log_kv( "held", comp.bz_weapon );
+	fields[5] = bz_log_kv( "dmg", dealt );
+	fields[6] = bz_log_kv( "zombies", zombies );
+	fields[7] = bz_log_kv( "killed", killed );
+	bz_log_emit( "COMPANION_HIT", bz_log_join( fields ) );
+}
+
+// Compares the target's health around a bullet, which the engine applies at once. A long run of shots
+// that hurt nothing is logged, so a weapon that stops working shows up.
+bz_companions_note_bullet( comp, target, health_before )
+{
+	health_after = bz_companions_get_health( target );
+	if ( health_after < health_before )
+	{
+		comp.bz_bullet_hits++;
+		comp.bz_miss_streak = 0;
+		bz_companions_log_hit( comp, "bullet", health_before - health_after, 1, bz_bool_int( health_after <= 0 ) );
+		return;
+	}
+	comp.bz_miss_streak++;
+	if ( comp.bz_miss_streak == bz_companions_get_miss_streak() )
+	{
+		fields = [];
+		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
+		fields[1] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+		fields[2] = bz_log_kv( "held", comp.bz_weapon );
+		fields[3] = bz_log_kv( "shots", comp.bz_miss_streak );
+		bz_log_emit( "COMPANION_NO_HIT", bz_log_join( fields ) );
+	}
+}
+
+// Scripted owner-credited damage, marked as scripted like every other Base Zombies source so the owner's
+// hit points and damage bonuses are not applied to it. Returns the health the zombie really lost.
+bz_companions_impact_damage( zombie, damage, point, owner )
+{
+	before = bz_companions_get_health( zombie );
+	zombie.bz_in_damage_dispatch = true;
+	zombie.bz_in_damage_dispatch_fallback = false;
+	zombie.bz_damage_dispatch_time = GetTime();
+	zombie DoDamage( damage, point, owner );
+	after = bz_companions_get_health( zombie );
+	if ( after == before )
+	{
+		// The weapon the owner holds can scale DoDamage to zero (Flamethrower, Wunderwaffe).
+		zombie.bz_in_damage_dispatch = true;
+		zombie.bz_in_damage_dispatch_fallback = true;
+		zombie.bz_damage_dispatch_time = GetTime();
+		zombie DoDamage( damage, point, owner, undefined, "riflebullet" );
+		after = bz_companions_get_health( zombie );
+	}
+	return before - after;
+}
+
+// Resolves the Wonder shot of an earlier tick: the target, then up to six visible zombies around the
+// impact. A tick after the bullet, so the engine's hit callback for the bullet has already run.
+bz_companions_tick_impact( comp, now_ms )
+{
+	if ( !IsDefined( comp.bz_impact_ms ) || now_ms <= comp.bz_impact_ms )
+	{
+		return;
+	}
+	age = now_ms - comp.bz_impact_ms;
+	target = comp.bz_impact_target;
+	point = comp.bz_impact_point;
+	owner = comp.bz_owner;
+	comp.bz_impact_ms = undefined;
+	comp.bz_impact_target = undefined;
+	if ( !IsDefined( owner ) || age > bz_companions_get_impact_expiry_ms() )
+	{
+		return;
+	}
+
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	dealt = 0;
+	hurt = 0;
+	killed = 0;
+	splashed = 0;
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
+		{
+			continue;
+		}
+		damage = comp.bz_impact_damage;
+		if ( !IsDefined( target ) || z != target )
+		{
+			if ( splashed >= bz_companions_get_splash_max() || Distance( z.origin, comp.bz_impact_origin ) > comp.bz_splash_radius )
+			{
+				continue;
+			}
+			if ( !bz_companions_line_clear( point, bz_companions_get_aim_point( z ), comp ) )
+			{
+				continue;
+			}
+			splashed++;
+			damage = comp.bz_splash_damage;
+		}
+		lost = bz_companions_impact_damage( z, damage, point, owner );
+		if ( lost > 0 )
+		{
+			dealt = dealt + lost;
+			hurt++;
+			if ( bz_companions_get_health( z ) <= 0 )
+			{
+				killed++;
+			}
+		}
+	}
+	if ( hurt > 0 )
+	{
+		bz_companions_log_hit( comp, "impact", dealt, hurt, killed );
+	}
+}
+
 // One combat step at time now_ms. Returns the target fired at, or undefined.
 bz_companions_tick_combat( comp, now_ms )
 {
+	bz_companions_tick_impact( comp, now_ms );
 	if ( !IsDefined( comp.bz_owner ) || now_ms < comp.bz_next_fire_ms )
 	{
 		return undefined;
@@ -939,26 +1292,44 @@ bz_companions_tick_combat( comp, now_ms )
 		return undefined;
 	}
 
-	aim = bz_companions_get_aim_point( target );
 	muzzle = bz_companions_get_muzzle( comp );
+	aim = bz_companions_get_aim_point( target );
 	bz_companions_face( comp, target.origin );
-	MagicBullet( comp.bz_weapon, muzzle, aim, comp.bz_owner );
-	comp.bz_next_fire_ms = now_ms + bz_companions_get_fire_interval_ms();
+	dist = Int( Distance( comp.origin, target.origin ) );
+	if ( comp.bz_impact_damage > 0 )
+	{
+		comp.bz_impact_ms = now_ms;
+		comp.bz_impact_target = target;
+		comp.bz_impact_point = aim;
+		comp.bz_impact_origin = target.origin;
+	}
+	health_before = bz_companions_get_health( target );
+	MagicBullet( comp.bz_fire_weapon, muzzle, aim, comp.bz_owner );
+	comp.bz_next_fire_ms = now_ms + comp.bz_fire_interval_ms;
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;
 	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
 	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
 	comp.bz_fire_restart = true;
 
-	if ( comp.bz_shots == 1 )
+	// The weapon call was made, not that it hit anything: COMPANION_HIT reports that. Keyed by the
+	// weapon in hand because the LMG and Wonder tiers call the same one.
+	if ( !IsDefined( comp.bz_fired_weapons ) )
 	{
+		comp.bz_fired_weapons = [];
+	}
+	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) )
+	{
+		comp.bz_fired_weapons[comp.bz_weapon] = true;
 		fields = [];
 		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
 		fields[1] = bz_log_kv( "owner", bz_get_player_label( comp.bz_owner ) );
-		fields[2] = bz_log_kv( "weapon", comp.bz_weapon );
-		fields[3] = bz_log_kv( "dist", Int( Distance( comp.origin, target.origin ) ) );
+		fields[2] = bz_log_kv( "weapon", comp.bz_fire_weapon );
+		fields[3] = bz_log_kv( "held", comp.bz_weapon );
+		fields[4] = bz_log_kv( "dist", dist );
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
+	bz_companions_note_bullet( comp, target, health_before );
 	return target;
 }
 
@@ -1129,8 +1500,154 @@ bz_companions_sync_status_all()
 		if ( IsDefined( players[i] ) )
 		{
 			players[i] SetClientDvar( "ui_bz_companion_status", bz_companions_get_status_text( players[i] ) );
+			for ( row = 1; row <= bz_companions_get_max_rows(); row++ )
+			{
+				bz_companions_set_client_dvar( players[i], "ui_bz_companion_up" + row, bz_companions_get_upgrade_text( players[i], row ) );
+			}
+			bz_companions_update_hud( players[i] );
 		}
 	}
+}
+
+// Arsenal upgrade row text: the Companion's current tier, the next tier and its price.
+bz_companions_get_upgrade_text( player, row )
+{
+	comp = bz_companions_get_owned( player, row );
+	if ( !IsDefined( comp ) )
+	{
+		return "No Companion";
+	}
+	next = bz_companions_get_tier( comp.bz_tier + 1 );
+	if ( !IsDefined( next ) )
+	{
+		return comp.bz_display_name + ": " + comp.bz_tier_label + " (MAX)";
+	}
+	return comp.bz_display_name + ": " + comp.bz_tier_label + " to " + next.label + " (" + next.price + ")";
+}
+
+// Only sends changed values (each SetClientDvar is a reliable command).
+bz_companions_set_client_dvar( player, key, val )
+{
+	if ( !IsDefined( player.bz_companion_dvars ) )
+	{
+		player.bz_companion_dvars = [];
+	}
+	if ( IsDefined( player.bz_companion_dvars[key] ) && player.bz_companion_dvars[key] == val )
+	{
+		return;
+	}
+	player.bz_companion_dvars[key] = val;
+	player SetClientDvar( key, val );
+}
+
+// ---------------------------------------------------------------------------
+// Squad HUD (one ASCII client element per owner)
+// ---------------------------------------------------------------------------
+
+// "SQUAD 2: SMG LMG" in hire order, or "" without Companions.
+bz_companions_get_hud_text( player )
+{
+	count = bz_companions_count_for_owner( player );
+	if ( count <= 0 )
+	{
+		return "";
+	}
+	text = "SQUAD " + count + ":";
+	for ( row = 1; row <= count; row++ )
+	{
+		comp = bz_companions_get_owned( player, row );
+		text = text + " " + comp.bz_tier_label;
+	}
+	return text;
+}
+
+// Right-hand lane below the Double-PaP badge (28 high at 68).
+bz_companions_update_hud( player )
+{
+	text = bz_companions_get_hud_text( player );
+	if ( text == "" )
+	{
+		bz_companions_destroy_hud( player );
+		return;
+	}
+	if ( !IsDefined( player.bz_companion_hud ) )
+	{
+		hud = NewClientHudElem( player );
+		hud.alignX = "right";
+		hud.alignY = "top";
+		hud.horzAlign = "right";
+		hud.vertAlign = "top";
+		hud.x = -12;
+		hud.y = bz_get_hud_lane_y( 100 );
+		hud.foreground = true;
+		hud.sort = 6;
+		hud.hidewheninmenu = true;
+		hud.fontScale = 1.15;
+		hud.color = ( 1.0, 0.78, 0.35 );
+		hud.alpha = 0.92;
+		player.bz_companion_hud = hud;
+		player.bz_companion_hud_text = "";
+		if ( !IsDefined( level.bz_companion_hud_elems ) )
+		{
+			level.bz_companion_hud_elems = [];
+		}
+		level.bz_companion_hud_elems[level.bz_companion_hud_elems.size] = hud;
+	}
+	if ( player.bz_companion_hud_text != text )
+	{
+		player.bz_companion_hud SetText( text );
+		player.bz_companion_hud_text = text;
+	}
+}
+
+bz_companions_destroy_hud( player )
+{
+	if ( !IsDefined( player ) || !IsDefined( player.bz_companion_hud ) )
+	{
+		return;
+	}
+	hud = player.bz_companion_hud;
+	player.bz_companion_hud = undefined;
+	player.bz_companion_hud_text = undefined;
+	kept = [];
+	for ( i = 0; IsDefined( level.bz_companion_hud_elems ) && i < level.bz_companion_hud_elems.size; i++ )
+	{
+		elem = level.bz_companion_hud_elems[i];
+		if ( IsDefined( elem ) && elem != hud )
+		{
+			kept[kept.size] = elem;
+		}
+	}
+	level.bz_companion_hud_elems = kept;
+	hud Destroy();
+}
+
+// Squad HUD elements still tracked; the list only exists once an owner got one.
+bz_companions_count_huds()
+{
+	if ( !IsDefined( level.bz_companion_hud_elems ) )
+	{
+		return 0;
+	}
+	return level.bz_companion_hud_elems.size;
+}
+
+// Live owners first, then any tracked element whose owner already left.
+bz_companions_destroy_all_huds()
+{
+	players = GetPlayers();
+	for ( i = 0; IsDefined( players ) && i < players.size; i++ )
+	{
+		bz_companions_destroy_hud( players[i] );
+	}
+	for ( i = 0; IsDefined( level.bz_companion_hud_elems ) && i < level.bz_companion_hud_elems.size; i++ )
+	{
+		if ( IsDefined( level.bz_companion_hud_elems[i] ) )
+		{
+			level.bz_companion_hud_elems[i] Destroy();
+		}
+	}
+	level.bz_companion_hud_elems = [];
 }
 
 // ---------------------------------------------------------------------------
@@ -1256,12 +1773,28 @@ bz_companions_run_selftest()
 	}
 	bz_companions_selftest_check( st, shoot_through_ok, "shoot_through_non_solid" );
 
+	// 2b. Weapon tiers (#115): the Arsenal charges for one tier, swaps the weapon and updates the squad HUD.
+	rifle = bz_companions_get_tier( 1 );
+	p.score = rifle.price - 1;
+	poor_up = bz_companions_try_buy( p, "upgrade_1" );
+	upgrade_refused = poor_up.status == "insufficient_points" && IsDefined( comp ) && comp.bz_tier == 0;
+	bz_companions_selftest_check( st, upgrade_refused, "upgrade_insufficient_refused" );
+	p.score = 50000;
+	bz_stations_on_menu_response( p, "bz_station_arsenal", "buy_companion:upgrade_1" );
+	upgrade_ok = IsDefined( comp ) && comp.bz_tier == 1 && comp.bz_weapon == rifle.weapon && Int( p.score ) == 50000 - rifle.price;
+	bz_companions_selftest_check( st, upgrade_ok, "upgrade_via_arsenal_charges_points" );
+	hud_ok = IsDefined( p.bz_companion_hud ) && p.bz_companion_hud_text == "SQUAD 1: RIFLE";
+	bz_companions_selftest_check( st, hud_ok, "squad_hud_count_and_tier" );
+
 	// 3. Squad cap: solo fields exactly 3 Companions; the 4th hire is refused.
 	r2 = bz_companions_try_hire( p, "hire" );
 	r3 = bz_companions_try_hire( p, "hire" );
 	r4 = bz_companions_try_hire( p, "hire" );
 	cap_ok = r2.ok && r3.ok && r4.status == "squad_full" && bz_companions_count_active() == 3;
 	bz_companions_selftest_check( st, cap_ok, "squad_cap_players_plus_companions_4" );
+	// Arm the whole squad with the Rifle tier so whichever Companion engages proves the upgrade fires.
+	bz_companions_try_buy( p, "upgrade_2" );
+	bz_companions_try_buy( p, "upgrade_3" );
 
 	// 3b. Visual capture hold: face the squad so the harness can screenshot it.
 	if ( IsDefined( comp ) )
@@ -1372,6 +1905,16 @@ bz_companions_run_selftest()
 		bz_companions_selftest_combat_diag( p, waited );
 	}
 	bz_companions_selftest_check( st, fired, "companion_fired_magicbullet" );
+	upgraded_fired = false;
+	for ( ci = 0; ci < level.bz_companions.size; ci++ )
+	{
+		c = level.bz_companions[ci];
+		if ( IsDefined( c.bz_fired_weapons ) && IsDefined( c.bz_fired_weapons[rifle.weapon] ) )
+		{
+			upgraded_fired = true;
+		}
+	}
+	bz_companions_selftest_check( st, upgraded_fired, "upgraded_weapon_fired" );
 	bz_companions_selftest_check( st, scored, "owner_credited_points" );
 	points_gained = Int( p.score ) - score_before;
 
@@ -1407,7 +1950,7 @@ bz_companions_run_selftest()
 
 	// 6. Cleanup: releasing the owner leaves zero Companion entities.
 	removed = bz_companions_release_owner( p, "selftest" );
-	cleanup_ok = removed == 3 && bz_companions_count_active() == 0 && !IsDefined( comp );
+	cleanup_ok = removed == 3 && bz_companions_count_active() == 0 && !IsDefined( comp ) && !IsDefined( p.bz_companion_hud ) && bz_companions_count_huds() == 0;
 	bz_companions_selftest_check( st, cleanup_ok, "release_cleanup" );
 
 	p DisableInvulnerability();
@@ -1423,6 +1966,7 @@ bz_companions_run_selftest()
 		fields[5] = bz_log_kv( "points", points_gained );
 		fields[6] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
 		fields[7] = bz_log_kv( "staged", bz_bool_int( staged ) );
+		fields[8] = bz_log_kv( "upgrade", rifle.weapon );
 		bz_log_emit( "BZ_P3_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else
@@ -1478,6 +2022,16 @@ bz_bool_int( flag )
 bz_get_map_name()
 {
 	return maps\_bz_hooks::bz_get_map_name();
+}
+
+bz_get_hud_lane_y( base_y )
+{
+	return maps\_bz_hooks::bz_get_hud_lane_y( base_y );
+}
+
+bz_is_spawning_dog( ent )
+{
+	return maps\_bz_hooks::bz_is_spawning_dog( ent );
 }
 
 bz_is_dog_entity( ent )

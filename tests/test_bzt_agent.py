@@ -216,6 +216,21 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(("enableinvulnerability", ()), self.calls)
         self.assertIn("invuln=1", self._event())
 
+    def test_zombie_health_sets_every_live_zombie(self) -> None:
+        self._start()
+        zombies = [FakePlayer(f"Z{i}") for i in range(3)]
+        for z, health in zip(zombies, (150, 20, 0)):
+            z.set_field("health", health)
+        self.rt.test_dogs = zombies  # every GetAiSpeciesArray() double answers with these
+        self._send(1, "h1", bridge.validate_command("zombie_health 5000000"))
+        self.assertIn(";ok=1;zombies=2", self._event())
+        self.assertEqual([z.get_field("health") for z in zombies], [5000000, 5000000, 0])
+        self.assertEqual(zombies[1].get_field("maxhealth"), 5000000)
+        self._send(2, "h2", "zombie_health")
+        self.assertIn(";ok=0;err=usage_zombie_health_n", self._event())
+        self._send(3, "h3", "zombie_health 0")
+        self.assertIn(";ok=0;err=health_below_1", self._event())
+
     def test_indexed_arrange_targets_guest_without_changing_the_host(self) -> None:
         guest = FakePlayer("LANGuest")
         self.rt.players.append(guest)

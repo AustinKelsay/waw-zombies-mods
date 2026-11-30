@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Automated in-engine verification for Base Zombies Phase 3 Squad Companions (Issue #113 / P3C-T1).
+"""Automated in-engine verification for Base Zombies Phase 3 Squad Companions (Issues #113, #115).
 
 Verifies real Steam/Proton CoD:WaW 1.7 execution across three live runs:
   1. Run A (Der Riese, Ultimis Heroes): Enhanced Mode with every Base Zombies gate on,
      bz_companions_enabled=1 and bz_test_p3_selftest=1. The self-test hires through the
-     Arsenal & Squad Station menu response, checks the per-map stock character model,
-     the 4-member squad cap, teleport catch-up, owner-attributed MagicBullet points,
+     Arsenal & Squad Station menu response, buys the Rifle weapon tier there, checks the
+     squad HUD line, the upgraded weapon firing, the per-map stock character model, the 4-member squad cap, teleport catch-up, owner-attributed MagicBullet points,
      and release cleanup, then emits BZ_P3_SELFTEST_PASS.
   2. Run B (Nacht der Untoten, US Marine player bodies): the same self-test on the map
      that does not precache the Ultimis Heroes.
@@ -44,9 +44,19 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
     "COMPANION_SPAWN",
     "COMPANION_WARP",
     "COMPANION_FIRE",
+    "COMPANION_HIT",
     "COMPANION_REMOVE",
     "COMPANION_ANIM",
+    "COMPANION_UPGRADE",
 )
+
+# Rifle tier (#115) the self-test buys at the Arsenal and must then see fired, per Stock Map.
+EXPECTED_RIFLE_WEAPON: dict[str, str] = {
+    "nazi_zombie_factory": "zombie_m1garand",
+    "nazi_zombie_sumpf": "zombie_m1garand",
+    "nazi_zombie_prototype": "m1garand",
+    "nazi_zombie_asylum": "m1garand",
+}
 
 # Stock soldier xanims the Companion animtree packages into mod.ff (#114).
 COMPANION_XANIMS: tuple[str, ...] = ("pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads")
@@ -99,11 +109,44 @@ def analyze_bz_p3_log(
         e.event_type == "STATION_PURCHASE"
         and e.fields.get("menu") == "bz_station_arsenal"
         and e.fields.get("category") == "companion"
+        and e.fields.get("item") == "hire"
         and e.fields.get("status") == "ok"
         and e.fields.get("cost") == "2000"
         for e in events
     ):
         errors.append("Missing successful 2000-point Companion hire from the Arsenal & Squad Station")
+
+    if not any(
+        e.event_type == "STATION_PURCHASE"
+        and e.fields.get("menu") == "bz_station_arsenal"
+        and e.fields.get("category") == "companion"
+        and e.fields.get("item") == "upgrade_1"
+        and e.fields.get("status") == "ok"
+        and e.fields.get("cost") == "3000"
+        for e in events
+    ):
+        errors.append("Missing successful 3000-point upgrade_1 (Rifle tier) from the Arsenal & Squad Station")
+    rifle = EXPECTED_RIFLE_WEAPON.get(map_name, "")
+    if not any(
+        e.event_type == "COMPANION_UPGRADE"
+        and e.fields.get("tier") == "RIFLE"
+        and e.fields.get("weapon") == rifle
+        and e.fields.get("cost") == "3000"
+        for e in events
+    ):
+        errors.append(f"No COMPANION_UPGRADE to tier=RIFLE weapon={rifle!r} cost=3000")
+    if not any(e.event_type == "COMPANION_FIRE" and e.fields.get("weapon") == rifle for e in events):
+        errors.append(f"No COMPANION_FIRE with the upgraded weapon {rifle!r}")
+    # Firing only says the call was made; a hit says a zombie lost health to it.
+    if not any(
+        e.event_type == "COMPANION_HIT"
+        and e.fields.get("src") == "bullet"
+        and e.fields.get("held") == rifle
+        and e.fields.get("dmg", "").isdigit()
+        and int(e.fields["dmg"]) > 0
+        for e in events
+    ):
+        errors.append(f"No COMPANION_HIT bullet damage with the upgraded weapon {rifle!r}")
 
     expected_model = EXPECTED_FIRST_COMPANION_MODEL.get(map_name, "")
     spawns = [e for e in events if e.event_type == "COMPANION_SPAWN"]
@@ -118,12 +161,12 @@ def analyze_bz_p3_log(
         errors.append("Missing BZ_EVENT|BZ_P3_SELFTEST_PASS|... telemetry")
     else:
         pev = pass_events[-1]
-        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1")):
+        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1"), ("upgrade", rifle)):
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 11:
-            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 11 ({pev.raw})")
+        if not checks_raw.isdigit() or int(checks_raw) < 15:
+            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 15 ({pev.raw})")
         points_raw = pev.fields.get("points", "0")
         if not points_raw.lstrip("-").isdigit() or int(points_raw) <= 0:
             errors.append(f"BZ_P3_SELFTEST_PASS points={points_raw!r}, expected owner-credited points > 0 ({pev.raw})")

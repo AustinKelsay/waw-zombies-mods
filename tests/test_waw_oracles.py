@@ -481,6 +481,30 @@ class TestScenarioRegistryTh4(unittest.TestCase):
                 self.assertIn(issue, loaded.spec.known_issues, f"{loaded.spec.id} uses undeclared {issue}")
 
 
+class TestCompanionTiersScenario(unittest.TestCase):
+    def test_damage_is_read_from_the_arranged_zombie_only(self) -> None:
+        scenarios.discover()
+        import _companion_tiers as tiers
+
+        def loss(*healths: int) -> int:
+            return tiers.lost_health([oracles.ZombieSample(0, 0, 0, h) for h in healths])
+
+        self.assertEqual(loss(tiers.ZOMBIE_HEALTH, 150), 0)  # a fresh spawn is not damage
+        self.assertEqual(loss(tiers.ZOMBIE_HEALTH - 1140, 150, tiers.ZOMBIE_HEALTH), 1140)
+        self.assertEqual(loss(), 0)
+        self.assertTrue(64 + 46 < tiers.TARGET_DISTANCE < 128)  # Companion out of swing reach, player in the splash
+
+    def test_the_rank_check_uses_the_shipped_fire_intervals(self) -> None:
+        scenarios.discover()
+        import _companion_tiers as tiers
+        from tests.test_bz_companions import _setup
+
+        _, gsc, _ = _setup()
+        for short, intervals in tiers.INTERVALS_MS.items():
+            specs = [gsc.call("maps\\_bz_rules", "bz_get_companion_tier", t, f"nazi_zombie_{short}") for t in range(3)]
+            self.assertEqual(tuple(s.get_field("fire_interval_ms") for s in specs), intervals, short)
+
+
 class TestDaredevilScenarios(unittest.TestCase):
     def height_run(self, *, strict: bool, **jump) -> list[str]:
         scenarios.discover()  # puts tests/scenarios on the path
