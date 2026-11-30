@@ -52,15 +52,29 @@ It reflink-copies `~/Games/waw-zombies-dev/playtest` to a disposable `~/Games/wa
 
 ### Install fingerprints for co-op parity (`#131`)
 
-Each player hashes their own install and the deployed mod, then the reports are diffed:
+Each player hashes their own install and the deployed mod, then the reports are diffed. Both scripts only read: nothing is uploaded, and the only file they write is the report you ask for with `--out` / `-Out`.
 
 ```sh
-python3 scripts/preflight_fingerprint.py --label host --out host.json          # Linux / macOS (stdlib only)
-powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Out client.json   # Windows
-python3 scripts/preflight_fingerprint.py --diff host.json client.json          # exit 0 = identical, 1 = differs
+python3 scripts/preflight_fingerprint.py --label host --paste > host.txt       # Linux / macOS (stdlib only)
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Paste   # Windows: paste the output to the host
+python3 scripts/preflight_fingerprint.py --diff host.txt client.txt            # exit 0 = identical, 1 = differs, 2 = unreadable
 ```
 
-Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. The JSON report shape and its `digest` are identical across both scripts, and the PowerShell script also takes `-Diff a.json,b.json`. Compare the mod hashes against `dist/release/manifest.json`.
+- `--paste` (`-Paste`) prints a block with full hashes, sizes, and no folder paths. `--diff` reads saved blocks (chat quoting is fine) or JSON reports (`--out` / `-Out`), and rejects a block whose digest does not match its lines. The JSON report contains local folder paths; prefer the paste block for sharing.
+- Hashed: `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. `<lang>` is `english` when installed, else the language folder found (`--lang` / `-Lang` overrides). Different language packs report different zone names.
+- Listed only (`layout`, advisory in a diff): zone language folders, `main/*.iwd` names, loose `raw`/`fx`/`xanim`/`animtrees`/`maps`/`weapons`/`mods` folders in the game folder, and unexpected files in the deployed mod folder.
+- The report shape and `digest` are identical across both scripts. Compare the mod hashes against `dist/release/manifest.json`.
+
+Reading the result for frozen Hellhounds (`#123`) and different elemental FX (`#131`). The client's player runs the Windows steps; the host runs the rest:
+
+| Evidence | Who | Meaning and next step |
+| --- | --- | --- |
+| `nazi_zombie_factory_patch.ff` or `nazi_zombie_sumpf_patch.ff` missing or different | both | These are the only stock zones with those maps' `zombie_dog_*` animtree; `common.ff`'s `dog.atr` has none of its nodes. Repair the install (Steam: verify files), retest, then extend the parity check. |
+| A base map zone, `common*.ff`, or `CoDWaW.exe` differs | both | The dog xanims and the Acid/Cryo FX come from the base map zone. Same install repair. |
+| `layout loose_game_dirs` / `mod_extra_files` not empty on one side | both | Remove the stray files on that side and retest. |
+| All identical, and the paired client log (`--collect-bundle`) lists `zombie_dog_*` xanims or FX only the client misses | client, then host | The client fails to load stock assets. Only then is shipping the xanims and the map's own `dog.atr` a supported fix. |
+| All identical and no client-only log lines | client | Co-op dog round on stock Der Riese without the mod, same two machines. Frozen there too: stock engine or driver. Animated there: the mod, and the next step is a build without the `bz_companion` animtree (playtest.2 and later) and without the `.iwd`'s `_callbacks.csc`. |
+| FX differ, dogs aside | both | Compare the same shot with roles swapped. The shooter draws the first-person Acid flame table and the observer the third-person one, so one Acid shot need not look the same on both screens. |
 
 ### Verification tiers and live scenarios (`#140`)
 

@@ -687,7 +687,10 @@ class TestFingerprint(unittest.TestCase):
             self.assertEqual(report["files"]["mod/mod.ff"]["sha256"], build_audit.sha256_bytes(b"ff"))
             self.assertEqual(
                 report["missing"],
-                ["zone/english/nazi_zombie_prototype.ff", "zone/english/nazi_zombie_asylum.ff", "zone/english/nazi_zombie_sumpf.ff"],
+                [
+                    "zone/english/nazi_zombie_prototype.ff", "zone/english/nazi_zombie_asylum.ff", "zone/english/nazi_zombie_sumpf.ff",
+                    "zone/english/nazi_zombie_asylum_patch.ff", "zone/english/nazi_zombie_sumpf_patch.ff",
+                ],
             )
             self.assertTrue(preflight_fingerprint.diff_reports(report, report)["identical"])
 
@@ -717,15 +720,154 @@ class TestFingerprint(unittest.TestCase):
                 self.assertEqual(preflight_fingerprint.main(["--diff", str(client_json), str(client_json)]), 0)
             self.assertIn("MATCH: installs are identical", out.getvalue())
 
+    def test_paste_block_has_no_paths_and_diffs_like_json(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._install(root)
+            host = preflight_fingerprint.build_report(game, appdata, label="host")
+            (game / "zone/english/nazi_zombie_factory_patch.ff").unlink()
+            argv = ["--game-dir", str(game), "--appdata", str(appdata), "--label", "client", "--paste"]
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+                self.assertEqual(preflight_fingerprint.main(argv), 0)
+            pasted = out.getvalue()
+            self.assertNotIn(tmp, pasted)
+            self.assertIn(f"file {build_audit.sha256_bytes(b'ff')} 2 mod/mod.ff\n", pasted)
+            self.assertIn("missing zone/english/nazi_zombie_factory_patch.ff\n", pasted)
+            self.assertIn("layout zone_langs=english\n", pasted)
+
+            host_json = root / "host.json"
+            host_json.write_text(json.dumps(host))
+            # A chat quote, and the UTF-16 file PowerShell 5.1 writes on ">".
+            for name, data in (
+                ("quoted.txt", "hi\n" + "".join(f"> {line}\n" for line in pasted.splitlines()) + "bye\n"),
+                ("utf16.txt", pasted.replace("\n", "\r\n")),
+            ):
+                client_txt = root / name
+                client_txt.write_text(data, encoding="utf-16" if name.startswith("utf16") else "utf-8")
+                with redirect_stdout(StringIO()) as out:
+                    self.assertEqual(preflight_fingerprint.main(["--diff", str(host_json), str(client_txt)]), 1)
+                self.assertIn(
+                    "ONLY host  zone/english/nazi_zombie_factory_patch.ff  (only stock zone with Der Riese's zombie_dog animtree)",
+                    out.getvalue(),
+                )
+
+    def test_truncated_or_edited_paste_is_rejected(self) -> None:
+        with TemporaryDirectory() as tmp:
+            game, appdata = self._install(Path(tmp))
+            pasted = preflight_fingerprint.format_paste(preflight_fingerprint.build_report(game, appdata))
+            lines = pasted.splitlines()
+            file_line = next(i for i, line in enumerate(lines) if line.startswith("file "))
+            for broken in (
+                "\n".join(lines[:-1]),
+                "\n".join(lines[:file_line] + lines[file_line + 1 :]),
+                pasted.replace("patch.ff", "common2.ff", 1),
+                "\n".join(lines[1:]),
+            ):
+                with self.assertRaises(ValueError):
+                    preflight_fingerprint.parse_paste(broken)
+                bad = Path(tmp) / "bad.txt"
+                bad.write_text(broken)
+                with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as err:
+                    self.assertEqual(preflight_fingerprint.main(["--diff", str(bad), str(bad)]), 2)
+                self.assertIn("ERROR", err.getvalue())
+
+    def test_layout_lists_loose_assets_and_stray_mod_files(self) -> None:
+        with TemporaryDirectory() as tmp:
+            game, appdata = self._install(Path(tmp))
+            host = preflight_fingerprint.build_report(game, appdata, label="host")
+            self.assertEqual(
+                host["layout"], {"loose_game_dirs": [], "main_iwds": [], "mod_extra_files": [], "zone_langs": ["english"]}
+            )
+            (game / "raw").mkdir()
+            (game / "main").mkdir()
+            (game / "main/iw_00.iwd").write_bytes(b"iwd")
+            nested = appdata / "mods/waw_gauntlet/waw_gauntlet"
+            nested.mkdir()
+            (nested / "mod.ff").write_bytes(b"old")
+            client = preflight_fingerprint.build_report(game, appdata, label="client")
+            self.assertEqual(
+                client["layout"],
+                {
+                    "loose_game_dirs": ["raw"], "main_iwds": ["iw_00.iwd"],
+                    "mod_extra_files": ["waw_gauntlet/mod.ff"], "zone_langs": ["english"],
+                },
+            )
+            diff = preflight_fingerprint.diff_reports(host, client)
+            # Hashes match, so the installs are "identical"; layout differences are advisory lines.
+            self.assertTrue(diff["identical"])
+            self.assertEqual(diff["layout"], ["loose_game_dirs", "main_iwds", "mod_extra_files"])
+            self.assertIn(
+                "LAYOUT    mod_extra_files  host=[none] client=[waw_gauntlet/mod.ff]",
+                preflight_fingerprint.format_diff(host, client, diff),
+            )
+
+    def test_auto_language_finds_a_non_english_install(self) -> None:
+        with TemporaryDirectory() as tmp:
+            game, _ = self._install(Path(tmp))
+            (game / "zone/german").mkdir()
+            (game / "zone/german/common.ff").write_bytes(b"de")
+            self.assertEqual(preflight_fingerprint.build_report(game, None)["lang"], "english")
+            shutil.rmtree(game / "zone/english")
+            report = preflight_fingerprint.build_report(game, None)
+            self.assertEqual(report["lang"], "german")
+            self.assertIn("zone/german/common.ff", report["files"])
+            self.assertEqual(preflight_fingerprint.build_report(game, None, lang="french")["lang"], "french")
+
+    def test_run_changes_nothing_in_the_install(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._install(root)
+
+            def snapshot() -> dict:
+                return {p: (p.stat().st_mtime_ns, p.is_file() and p.read_bytes()) for p in sorted(root.rglob("*"))}
+
+            before = snapshot()
+            for extra in ([], ["--paste"], ["--json"], ["--include-main-iwds"]):
+                with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    preflight_fingerprint.main(["--game-dir", str(game), "--appdata", str(appdata), *extra])
+            self.assertEqual(snapshot(), before)
+
+    def test_fingerprint_scripts_cannot_upload(self) -> None:
+        py = (REPO_ROOT / "scripts/preflight_fingerprint.py").read_text(encoding="utf-8")
+        imported = set(re.findall(r"^(?:import|from)\s+(\w+)", py, re.MULTILINE))
+        self.assertEqual(
+            imported, {"__future__", "argparse", "fnmatch", "hashlib", "json", "os", "pathlib", "platform", "re", "sys"}
+        )
+        self.assertNotRegex(py, r"os\.(?:system|popen|exec|spawn)")
+        ps1 = (REPO_ROOT / "scripts/preflight_fingerprint.ps1").read_text(encoding="utf-8")
+        self.assertNotRegex(
+            ps1, r"(?i)Invoke-(?:WebRequest|RestMethod|Expression|Command)|System\.Net|Net\.|BitsTransfer|Start-Process|\bcurl\b|\biwr\b"
+        )
+        self.assertNotRegex(ps1, r"(?i)\b(?:Remove|Move|Rename|Copy|Set|Add|Clear)-(?:Item|Content|ItemProperty)\b")
+
+    def test_every_hellhound_animtree_zone_is_a_required_file(self) -> None:
+        # Der Riese and Shi No Numa get their dog animtree from <map>_patch.ff: an install
+        # without that zone falls back to common.ff's tree, which has no zombie_dog nodes (#123).
+        inventory = build_audit.load_stock_inventory()
+        for map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory"):
+            zone = inventory["maps"][map_name]["animtree_nodes"]["dog"]["zone"]
+            self.assertEqual(zone, f"{map_name}_patch.ff")
+            self.assertIn(f"zone/{{lang}}/{zone}", preflight_fingerprint.REQUIRED_KEYS)
+            self.assertIn(zone, preflight_fingerprint.ZONE_HINTS)
+
     def test_powershell_twin_writes_the_same_report_shape(self) -> None:
         ps1 = (REPO_ROOT / "scripts/preflight_fingerprint.ps1").read_text(encoding="utf-8")
         self.assertTrue(ps1.isascii())
-        for key in ("schema", "tool", "label", "platform", "lang", "roots", "files", "missing", "digest"):
+        for key in ("schema", "tool", "label", "platform", "lang", "roots", "files", "missing", "layout", "digest"):
             self.assertRegex(ps1, rf"\b{key}\s*=")
         for pattern in preflight_fingerprint.ZONE_PATTERNS:
             self.assertIn(f'"{pattern}"', ps1)
         self.assertIn(f'"{preflight_fingerprint.TOOL_NAME}"', ps1)
         self.assertIn("[System.StringComparer]::Ordinal", ps1)
+        for key in preflight_fingerprint.REQUIRED_KEYS:
+            self.assertIn(f'"{key}"'.replace("mod/waw_gauntlet.iwd", "mod/$ModName.iwd"), ps1)
+        for name in (
+            *preflight_fingerprint.LOOSE_GAME_DIRS, *preflight_fingerprint.MOD_RUNTIME_FILES,
+            preflight_fingerprint.PASTE_BEGIN, preflight_fingerprint.PASTE_END,
+        ):
+            self.assertIn(f'"{name}"', ps1)
+        for name in ("loose_game_dirs", "main_iwds", "mod_extra_files", "zone_langs"):
+            self.assertRegex(ps1, rf"\b{name}\s*=")
 
 
 if __name__ == "__main__":

@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   Windows twin of scripts/preflight_fingerprint.py (same JSON report shape, no dependencies beyond
-  Windows PowerShell 5.1 or PowerShell 7). Each player runs it and shares the JSON report;
-  -Diff (here) or `python3 scripts/preflight_fingerprint.py --diff a.json b.json` lists every file
+  Windows PowerShell 5.1 or PowerShell 7). It only reads: nothing is uploaded, and the one file it
+  can write is the -Out report. Each player runs it and shares the -Paste block (full hashes, no
+  folder paths) or the JSON report; -Diff (here) or `python3 scripts/preflight_fingerprint.py --diff a.json b.json` lists every file
   that differs between two installs.
 
   Hashed (SHA-256):
@@ -13,6 +14,11 @@
     zone/<lang>/nazi_zombie_*.ff, localized_nazi_zombie_*.ff, *_patch.ff, patch.ff, common*.ff, code_post_gfx*.ff
     mod/mod.ff, mod/waw_gauntlet.iwd   (from <AppData>\mods\waw_gauntlet\)
     main/iw_*.iwd, main/localized_*.iwd (only with -IncludeMainIwds; slower)
+  Listed, not hashed ("layout"): zone language folders, main/*.iwd names, loose asset folders in
+  the game folder, and unexpected files in the deployed mod folder.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Paste
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Out client.json
@@ -25,11 +31,12 @@ param(
     [string]$GameDir = "",
     [string]$AppData = "",
     [switch]$NoMod,
-    [string]$Lang = "english",
+    [string]$Lang = "auto",
     [string]$Label = "",
     [switch]$IncludeMainIwds,
     [string]$Out = "",
     [switch]$Json,
+    [switch]$Paste,
     [string[]]$Diff = @()
 )
 
@@ -49,9 +56,19 @@ $RequiredKeys = @(
     "zone/{lang}/nazi_zombie_asylum.ff",
     "zone/{lang}/nazi_zombie_sumpf.ff",
     "zone/{lang}/nazi_zombie_factory.ff",
+    "zone/{lang}/nazi_zombie_asylum_patch.ff",
+    "zone/{lang}/nazi_zombie_sumpf_patch.ff",
+    "zone/{lang}/nazi_zombie_factory_patch.ff",
     "mod/mod.ff",
     "mod/$ModName.iwd"
 )
+# Folders that let the game load loose files a clean install does not have.
+$LooseGameDirs = @("animtrees", "fx", "maps", "mods", "raw", "weapons", "xanim")
+# Written by the game itself next to the deployed mod.
+$ModRuntimeFiles = @("console.log", "console_mp.log", "missingasset.csv")
+$DefaultLang = "english"
+$PasteBegin = "WAW-FINGERPRINT BEGIN"
+$PasteEnd = "WAW-FINGERPRINT END"
 
 function Get-DefaultGameDir {
     if ($env:WAW_GAME_DIR) { return $env:WAW_GAME_DIR }
@@ -87,6 +104,56 @@ function Get-Utf8Sha256([string]$Text) {
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
         return (($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") }) -join "")
     } finally { $sha.Dispose() }
+}
+
+function Get-SortedNames([string[]]$Names) {
+    # Ordinal order, like Python's sorted(). Callers wrap the result in @().
+    $list = New-Object System.Collections.Generic.List[string]
+    foreach ($n in @($Names)) { if ($n) { $list.Add($n) } }
+    $list.Sort([System.StringComparer]::Ordinal)
+    return $list.ToArray()
+}
+
+function Get-ZoneLangs([string]$Game) {
+    $zone = Join-Path $Game "zone"
+    if (-not (Test-Path -LiteralPath $zone -PathType Container)) { return }
+    $names = @(Get-ChildItem -LiteralPath $zone -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "common.ff") -PathType Leaf } |
+        ForEach-Object { $_.Name })
+    return (Get-SortedNames $names)
+}
+
+function Resolve-Lang([string]$Game, [string]$Wanted) {
+    if ($Wanted -ne "auto") { return $Wanted }
+    $langs = @(Get-ZoneLangs $Game)
+    if ($langs.Count -eq 0 -or $langs -ccontains $DefaultLang) { return $DefaultLang }
+    return $langs[0]
+}
+
+function Get-Layout([string]$Game, [string]$ModAppData) {
+    $loose = @($LooseGameDirs | Where-Object { Test-Path -LiteralPath (Join-Path $Game $_) -PathType Container })
+    $iwds = @()
+    $mainDir = Join-Path $Game "main"
+    if (Test-Path -LiteralPath $mainDir -PathType Container) {
+        $iwds = @(Get-ChildItem -LiteralPath $mainDir | Where-Object { $_.Name.ToLowerInvariant().EndsWith(".iwd") } | ForEach-Object { $_.Name })
+    }
+    $extra = @()
+    if ($ModAppData) {
+        $modDir = Join-Path (Join-Path $ModAppData "mods") $ModName
+        if (Test-Path -LiteralPath $modDir -PathType Container) {
+            $base = (Get-Item -LiteralPath $modDir).FullName
+            $expected = @("mod.ff", "$ModName.iwd") + $ModRuntimeFiles
+            $extra = @(Get-ChildItem -LiteralPath $modDir -Recurse -File |
+                ForEach-Object { $_.FullName.Substring($base.Length + 1).Replace("\", "/") } |
+                Where-Object { $expected -cnotcontains $_.ToLowerInvariant() })
+        }
+    }
+    return [ordered]@{
+        loose_game_dirs = @($loose)
+        main_iwds       = @(Get-SortedNames $iwds)
+        mod_extra_files = @(Get-SortedNames $extra)
+        zone_langs      = @(Get-ZoneLangs $Game)
+    }
 }
 
 function Get-Targets([string]$Game, [string]$ModAppData) {
@@ -146,8 +213,20 @@ function New-Report([string]$Game, [string]$ModAppData) {
         roots    = [ordered]@{ game = $Game; appdata = $ModAppData }
         files    = $files
         missing  = @($missing)
+        layout   = (Get-Layout $Game $ModAppData)
         digest   = (Get-Utf8Sha256 ($digestLines -join "`n"))
     }
+}
+
+function Format-Paste($Report) {
+    # Same block as format_paste() in the Python twin.
+    $lines = @($PasteBegin, "schema $($Report.schema)")
+    foreach ($k in @("label", "platform", "lang")) { $lines += "$k $($Report[$k])".TrimEnd() }
+    foreach ($k in $Report.files.Keys) { $lines += "file $($Report.files[$k].sha256) $($Report.files[$k].size) $k" }
+    foreach ($k in $Report.missing) { $lines += "missing $k" }
+    foreach ($k in $Report.layout.Keys) { $lines += "layout $k=" + (@($Report.layout[$k]) -join "|") }
+    $lines += @("digest $($Report.digest)", $PasteEnd)
+    return ($lines -join "`n")
 }
 
 function Compare-Reports($A, $B) {
@@ -196,6 +275,7 @@ if (-not $GameDir -or -not (Test-Path -LiteralPath $GameDir -PathType Container)
 $modRoot = ""
 if (-not $NoMod) { $modRoot = if ($AppData) { $AppData } else { Get-DefaultAppData } }
 
+$Lang = Resolve-Lang $GameDir $Lang
 $report = New-Report $GameDir $modRoot
 $text = $report | ConvertTo-Json -Depth 5
 if ($Out) {
@@ -206,7 +286,10 @@ if ($Out) {
 }
 if ($Json) {
     Write-Output $text
-} elseif (-not $Out) {
+}
+if ($Paste) {
+    Write-Output (Format-Paste $report)
+} elseif (-not $Json -and -not $Out) {
     $name = if ($Label) { $Label } else { "unlabeled" }
     Write-Output "$ToolName ($name, $($report.platform), lang=$Lang)"
     foreach ($k in $report.files.Keys) {
@@ -214,6 +297,11 @@ if ($Json) {
         Write-Output ("  {0}  {1,12}  {2}" -f $f.sha256.Substring(0, 16), $f.size, $k)
     }
     if ($report.missing.Count -gt 0) { Write-Output ("  MISSING: " + ($report.missing -join ", ")) }
+    foreach ($k in $report.layout.Keys) {
+        $values = @($report.layout[$k]) -join ", "
+        if (-not $values) { $values = "none" }
+        Write-Output "  layout ${k}: $values"
+    }
     Write-Output "  digest $($report.digest)"
 }
 if ($report.missing.Count -gt 0) { Write-Warning ("missing " + ($report.missing -join ", ")) }
