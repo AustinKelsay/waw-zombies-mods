@@ -1745,7 +1745,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         assert isinstance(patched_tesla, str)
         self.assertNotIn(r"maps\_zombiemode_powerups::powerup_drop", patched_tesla)
         self.assertIn("if ( IsDefined( level.bz_powerup_drop_fn ) )", patched_tesla)
-        self.assertIn("level thread [[ level.bz_powerup_drop_fn ]]( self.origin );", patched_tesla)
+        self.assertIn("level thread [[ level.bz_powerup_drop_fn ]]( self.origin, player );", patched_tesla)
 
         map_src = b'main()\n{\n\tmaps\\_zombiemode::main("spawners");\n}\n'
         for slug in ("sumpf", "factory"):

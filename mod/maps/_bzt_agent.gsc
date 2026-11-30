@@ -20,7 +20,9 @@
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
-// plain script_model, so it has no animation and slides in bind pose; ms 0 removes it).
+// plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
+// roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
+// BZT|TRACE|kind=drops with the drop counts).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai.
 // Read-only sampler (TH-T4, #141): trace weapon|origin ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -227,6 +229,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "damage_from_zombie" )
 	{
 		return bzt_agent_damage_from_zombie( p, toks );
+	}
+	if ( verb == "roll_drops" )
+	{
+		return bzt_agent_roll_drops( p, seq, toks );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
@@ -578,6 +584,56 @@ bzt_agent_damage_from_zombie( p, toks )
 	before = p.health;
 	p DoDamage( n, z.origin, z );
 	return bzt_agent_result( true, "", "damage=" + n + ";health_before=" + before + ";health_after=" + p.health );
+}
+
+// Runs the live patched stock powerup_drop() for n pairs of kills credited to the player: one with
+// the score-threshold flag set (stock always drops) and one plain kill (3% stock). The per-round
+// count is cleared before each, so only the drop rate is measured. Drops expire on their own.
+bzt_agent_roll_drops( p, seq, toks )
+{
+	if ( toks.size < 5 )
+	{
+		return bzt_agent_result( false, "usage_roll_drops_n_x_y_z", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 1 || n > 40 )
+	{
+		return bzt_agent_result( false, "roll_drops_1_40", "" );
+	}
+	if ( !IsDefined( level.bz_powerup_drop_fn ) )
+	{
+		return bzt_agent_result( false, "no_drop_fn", "" );
+	}
+	spot = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
+	level thread bzt_agent_roll_drops_run( p, seq, n, spot );
+	return bzt_agent_result( true, "", "trace=drops;ticks=" + ( n * 12 ) );
+}
+
+bzt_agent_roll_drops_run( p, seq, n, spot )
+{
+	level endon( "end_game" );
+	flagged = 0;
+	plain = 0;
+	for ( i = 0; i < n; i++ )
+	{
+		flagged += bzt_agent_roll_drop( p, spot, 1 );
+		plain += bzt_agent_roll_drop( p, spot, 0 );
+	}
+	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=drops;ticks=" + ( n * 12 ) + ";kills=" + ( n * 2 ) +
+		";flagged=" + flagged + ";plain=" + plain );
+}
+
+bzt_agent_roll_drop( p, spot, flag )
+{
+	level.powerup_drop_count = 0;
+	level.zombie_vars["zombie_drop_item"] = flag;
+	level thread [[ level.bz_powerup_drop_fn ]]( spot, p );
+	wait( 0.3 );
+	if ( level.powerup_drop_count > 0 )
+	{
+		return 1;
+	}
+	return 0;
 }
 
 // ---------------------------------------------------------------------------

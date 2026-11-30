@@ -200,7 +200,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Wave 4 (NSV-W4, Sheet 11 — 19 linked 2D HUD icon materials, 0 FX)
+    # Wave 4 (NSV-W4, Sheet 11 — 20 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
     "bz_icon_class_daredevil",
@@ -208,6 +208,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
     "bz_icon_perk_armorpiercing",
+    "bz_icon_perk_lucky",
     "bz_icon_perk_jugg_t2",
     "bz_icon_perk_speed_t2",
     "bz_icon_perk_dtap_t2",
@@ -237,6 +238,7 @@ HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
     "bz_icon_perk_armorpiercing",
+    "bz_icon_perk_lucky",
     "bz_icon_perk_jugg_t2",
     "bz_icon_perk_speed_t2",
     "bz_icon_perk_dtap_t2",
@@ -2221,6 +2223,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_perk_staminup", "2d", "<none>", "hud_perk_staminup", (54, 44, 24), (255, 192, 52), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_mulekick", "2d", "<none>", "hud_perk_mulekick", (28, 56, 36), (92, 224, 118), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_armorpiercing", "2d", "<none>", "hud_perk_armorpiercing", (28, 44, 62), (76, 198, 255), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_perk_lucky", "2d", "<none>", "hud_perk_lucky", (24, 52, 44), (122, 226, 84), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_jugg_t2", "2d", "<none>", "hud_t2_jugg", (128, 28, 36), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_speed_t2", "2d", "<none>", "hud_t2_speed", (28, 108, 54), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_dtap_t2", "2d", "<none>", "hud_t2_dtap", (152, 86, 20), (255, 220, 130), blend_func="Blend", fogable=False),
@@ -2318,6 +2321,10 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 sym = (-0.44 < sx < 0.44) and (abs(sy + 0.26) < 0.09 or abs(sy) < 0.09 or abs(sy - 0.26) < 0.09)
             elif "armorpiercing" in style:
                 sym = (abs(sx) < 0.38 and abs(sy + 0.28 - abs(sx) * 0.9) < 0.11) or (abs(sx) < 0.12 and -0.18 < sy < 0.44)
+            elif "lucky" in style:
+                # Four-leaf clover: four round leaves and a short stem
+                leaf = math.hypot(abs(sx) - 0.21, abs(sy + 0.08) - 0.21)
+                sym = leaf < 0.20 or (abs(sx - 0.06) < 0.07 and 0.02 < sy < 0.56)
             elif "jugg" in style:
                 sym = (abs(sx) < 0.15 and -0.44 < sy < 0.40) or (abs(sx) < 0.42 and -0.15 < sy < 0.15)
             elif "speed" in style:
