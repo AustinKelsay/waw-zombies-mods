@@ -856,6 +856,135 @@ def _rewire_stock_module_refs(
     return text
 
 
+BLOCKERS_REF_RE = re.compile(r"\bmaps\\_zombiemode_blockers(?:_new)?::")
+
+
+def blockers_module_for_map(map_name: str) -> str:
+    """Per-map hooked stock blockers module (doors and debris), e.g. _zombiemode_blockers_gauntlet_sumpf."""
+    return f"_zombiemode_blockers_gauntlet_{map_name.removeprefix('nazi_zombie_')}"
+
+
+def blockers_stock_rel_for_map(map_name: str) -> str:
+    """Stock blockers script a map runs: Der Riese uses the DLC3 rewrite, the others the original."""
+    stem = "_zombiemode_blockers_new" if map_name == "nazi_zombie_factory" else "_zombiemode_blockers"
+    return f"maps/{stem}.gsc"
+
+
+def rewire_blockers_refs(text: str, blockers_module: str) -> str:
+    """Point stock blockers callers at the hooked module, so the stock one is not loaded beside it."""
+    return BLOCKERS_REF_RE.sub(lambda _: f"maps\\{blockers_module}::", text)
+
+
+WORLD_STATE_THINK_FUNCTIONS = ("door_think", "debris_think", "double_door_think")
+
+
+def inject_world_state_hooks(script_bytes: bytes) -> bytes:
+    """Hook stock door/debris purchase threads for Gauntlet Map World State (#128).
+
+    In each stock ``*_think`` body found:
+      - mark the trigger as hooked, so replay never notifies an unpatched thread;
+      - a trigger flagged ``gauntlet_world_replay`` skips the use-button, revive, player and cost
+        checks, the charge, the purchase sound, and the DLC3 achievement and stat lines;
+      - a paid opening reports its trigger through ``level.gauntlet_world_open_func``.
+    Without those fields (Classic, single-map Enhanced) every branch evaluates as stock. The opening
+    code itself is not touched. Adds no cross-file reference. Raises ValueError on stock drift.
+    """
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
+    replay = "IsDefined( self.gauntlet_world_replay )"
+    hooked = 0
+
+    for name in WORLD_STATE_THINK_FUNCTIONS:
+        heads = list(re.finditer(rf"(?m)^{name}\(\s*\)\s*\{{", text))
+        if not heads:
+            continue
+        if len(heads) != 1:
+            raise ValueError(f"Expected at most 1 {name}() definition in stock blockers, found {len(heads)}")
+        start = heads[0].end()
+        end_match = re.compile(r"(?m)^\}").search(text, start)
+        if end_match is None:
+            raise ValueError(f"Unterminated {name}() in stock blockers")
+        body = text[start : end_match.start()]
+
+        def sub(pattern: str, repl, label: str, minimum: int = 1) -> None:
+            nonlocal body
+            body, count = re.subn(pattern, repl, body)
+            if count != 1 and (minimum == 1 or count > 1):
+                raise ValueError(f"Expected exactly 1 {label} in stock {name}(), found {count}")
+
+        sub(r"!\s*who\s+UseButtonPressed\(\)", f"!{replay} && !who UseButtonPressed()", "use-button check")
+        sub(r"(?<=if\( )who\s+in_revive_trigger\(\)", f"!{replay} && who in_revive_trigger()", "revive check")
+        sub(r"is_player_valid\( who \)", f"{replay} || is_player_valid( who )", "player check")
+        sub(
+            r"who\.score\s*>=\s*self\.zombie_cost",
+            f"{replay} || ( who.score >= self.zombie_cost )",
+            "cost check",
+        )
+        sub(
+            r"who maps\\_zombiemode_score::minus_to_player_score\( self\.zombie_cost \);",
+            lambda m: (
+                f"if ( !{replay} )\n{{\n{m.group(0)}\n"
+                "if ( IsDefined( level.gauntlet_world_open_func ) )\n{\n"
+                "level [[ level.gauntlet_world_open_func ]]( self );\n}\n}"
+            ),
+            "charge",
+        )
+        sub(
+            r'play_sound_at_pos\( "purchase", [^;]*\);',
+            lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
+            "purchase sound",
+        )
+        # DLC3 only: achievement check and stat line, both about a player buying.
+        sub(
+            r"isDefined\( level\.achievement_notify_func \)",
+            f"!{replay} && isDefined( level.achievement_notify_func )",
+            "achievement check",
+            minimum=0,
+        )
+        sub(
+            r'bbPrint\( "zombie_uses:[^;]*;',
+            lambda m: f"if ( !{replay} )\n{{\n{m.group(0)}\n}}",
+            "stat line",
+            minimum=0,
+        )
+        text = text[:start] + "\n\tself.gauntlet_world_hooked = true;" + body + text[end_match.start() :]
+        hooked += 1
+
+    if hooked == 0:
+        raise ValueError("No door_think/debris_think/double_door_think found in stock blockers script")
+    return text.replace("\n", newline).encode("latin1")
+
+
+def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, tools_root: Path) -> None:
+    """Stage the map's hooked blockers scripts and rewire its staged stock callers (#128)."""
+    maps_dir = stage_dir / "maps"
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    module = blockers_module_for_map(map_name)
+    stock = extract_stock_script(map_name, blockers_stock_rel_for_map(map_name), steam_game, tools_root)
+    patched = rewire_blockers_refs(inject_world_state_hooks(stock).decode("latin1"), module)
+    (maps_dir / f"{module}.gsc").write_bytes(patched.encode("latin1"))
+
+    if map_name == "nazi_zombie_sumpf":
+        # Shi No Numa hut and outer doors. The stock map scripts #include this module by name, so
+        # it keeps that name and wins from the iwd like the other patched stock scripts.
+        rel = "maps/nazi_zombie_sumpf_blockers.gsc"
+        double_doors = inject_world_state_hooks(extract_stock_script(map_name, rel, steam_game, tools_root))
+        (stage_dir / rel).write_bytes(rewire_blockers_refs(double_doors.decode("latin1"), module).encode("latin1"))
+
+    slug = map_name.removeprefix("nazi_zombie_")
+    callers = {zombiemode_module_for_map(map_name), map_name, f"{map_name}_teleporter"}
+    for path in sorted(maps_dir.glob("*.gsc")):
+        if path.stem not in callers and not (
+            path.stem.startswith("_zombiemode_") and path.stem.endswith(f"_bz_{slug}")
+        ):
+            continue
+        text = path.read_bytes().decode("latin1")
+        rewired = rewire_blockers_refs(text, module)
+        if rewired != text:
+            path.write_bytes(rewired.encode("latin1"))
+
+
 def inject_map_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -3225,6 +3354,7 @@ def generate_staged_mod_csv(
             or stem.startswith("_zombiemode_dogs_bz_")
             or stem.startswith("_zombiemode_powerups_bz_")
             or stem.startswith("_zombiemode_spawner_bz_")
+            or stem.startswith("_zombiemode_blockers_gauntlet_")
             or stem
             in (
                 "_zombiemode_score.gsc",
@@ -3232,6 +3362,7 @@ def generate_staged_mod_csv(
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
                 "nazi_zombie_factory_teleporter.gsc",
+                "nazi_zombie_sumpf_blockers.gsc",
             )
         )
         if not is_bz_script:
@@ -3785,6 +3916,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         zm_dst = stage_dir / "maps" / f"{zombiemode_module_for_map(map_name)}.gsc"
         zm_dst.parent.mkdir(parents=True, exist_ok=True)
         zm_dst.write_bytes(zm_patched_bytes)
+
+        stage_world_state_scripts(map_name, stage_dir, steam_game, tools_root)
 
     # Stage unified, era-safe patched maps/_zombiemode_score.gsc and maps/_laststand.gsc
     # from Der Riese (which is a clean superset across all 4 stock maps) so every stock

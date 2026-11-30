@@ -108,7 +108,7 @@ The scenario context (`ctx`) offers:
   - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
   - `weapons` also lists `clips=<weapon>:<n>,...` and Grenadier's `grenade_reserve=<pool>:<n>,...` (`-` when empty).
   - `perks` also reports `solo_charges=<n>` (Quick Revive Solo charges).
-  - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`.
+  - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`, the Shi No Numa double doors still closed (`ddoors_left`, `ddoor_list=<x>/<y>/<cost>,...`), and `switch_used=0|1|-1` (the Verrückt `electric_switch_used` flag).
 - **Trace (read-only sampler, #141):** `trace weapon|origin <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
 - **Classic Mode:** the agent also starts from `_gauntlet_bootstrap` through the test seam (`bz_test_start_agent`, empty in release), so Classic Mode control scenarios can probe without `bz_init`.
 - **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
@@ -118,6 +118,12 @@ The scenario context (`ctx`) offers:
 - **Menu clicks:** these map a 640x480 rect with the verified 4:3 pillarbox `screen = client_origin + (160 + 1.5*x, 1.5*y)` at 1280x720 (S2). The fallback is hover plus Return (`activate_menu_item`).
 - **Menu click approach:** right after a menu opens, WaW can drop the first pointer motion and click the item under the stale centre cursor (a Quick Revive click bought Tier 2), so `XInput.click` moves to a point 4 px away first, then onto the target.
 - **Frame timing:** frames record the real monotonic and wall time of each grab. The visual tour's `manifest.json` now also carries `captured_mono_s` / `captured_wall` next to the event's `game_t_ms`. The windowed frame pipeline trails input by roughly 0.4 s, so assert on pixels with `wait_region_change` rather than grabbing straight after an event.
+
+### Map World State (`#128`, Gauntlet ADR-0002)
+
+- **Ledger:** host dvar `gauntlet_world_state` = `<slug>:<power 0|1>:<x>/<y>,<x>/<y>;<slug>:...`. A key is the bought trigger's origin rounded to integers, in purchase order. All 49 stock triggers on four maps fit in under 512 of the 1024 characters a dvar holds; a write over 1000 is refused and logged.
+- **Build:** `inject_world_state_hooks` patches `door_think`, `debris_think` and `double_door_think` in each map's retail blockers script. The result is staged as `_zombiemode_blockers_gauntlet_<slug>` and the map's other staged scripts are pointed at it, so the stock module is not loaded beside it. Shi No Numa's `nazi_zombie_sumpf_blockers` keeps its name because the map scripts `#include` it. The build fails if a retail script stops matching.
+- **Telemetry:** `WORLD_STATE_CAPTURE` (`map`, `kind`, `key`), `WORLD_STATE_REPLAY` (`map`, `saved`, `opened`, `missing`, `power`), `WORLD_STATE_SKIPPED` (`map`, `reason=map_not_ready|blockers_unhooked|ledger_full`).
 
 ### Real-input solo playthrough scenarios and oracles (`#141`)
 
@@ -137,6 +143,8 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `grenadier_capacity` | `#133` | Apex buy by real click (10,000, icon), 8 frags (clip 4 + reserve 4), real throws of all of them draining both, then a real round end and the +4 refill. |
 | `grenadier_blast_ring` | `#133` | A frozen zombie at 380u survives a real frag before the buy and takes ring damage from one after it, with `GRENADIER_BLAST`. |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
+| `world_state_revisit_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | `#128` | Boots the map as Cycle 1 Stage 4 of a Run in progress with `gauntlet_test_next_cycle_order` starting Cycle 2 on the same map (two loads, not a whole Cycle). Opens doors, debris and power by real held F, clears the Stage, then on the revisit: `WORLD_STATE_REPLAY` before `PREP_PHASE_START`, exactly the same blockers open, the control still closed, power restored, score equal to `POINTS_SAVED`, no zombie yet. Debris, double-door and Verrückt switch stands are searched around the trigger and need a first rig run. |
+| `world_state_wipe_clears` (nightly) | `#128` | Seeds `gauntlet_world_state`, checks the replay on a Cycle 2 Der Riese, then a forced Team Wipe leaves the ledger empty. |
 
 `perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.
 

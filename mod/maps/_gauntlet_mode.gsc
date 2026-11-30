@@ -327,6 +327,10 @@ on_stage_init()
 	maps\_gauntlet_log::emit( "STAGE_INIT", init_payload );
 	maps\_bz_test_seam::bz_test_publish_client_stage( init_payload );
 
+	// Map World State (#128): replay this map's saved doors, debris and power on a revisit. Runs
+	// beside the players' point restore, and on_stage_ready() waits for it.
+	maps\_gauntlet_world::world_stage_init( current_map );
+
 	// Start late-join listener BEFORE the synchronous initial pass (which may wait up to
 	// 5s per player for stock initialization) so a co-op teammate connecting during that
 	// window cannot slip between the initial GetPlayers() snapshot and the listener.
@@ -349,6 +353,12 @@ on_stage_ready( state, stage_info )
 	if ( !IsDefined( stage_info ) )
 	{
 		return;
+	}
+
+	// Saved Map World State opens before the Prep Phase and the first zombie (bounded wait).
+	for ( waited = 0; waited < 600 && IsDefined( level.gauntlet_world_replaying ) && level.gauntlet_world_replaying; waited++ )
+	{
+		wait( 0.05 );
 	}
 
 	if ( stage_info.start_round > 1 )
