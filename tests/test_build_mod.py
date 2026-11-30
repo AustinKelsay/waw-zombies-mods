@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -20,6 +21,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import build_mod  # noqa: E402
+import smoke_verify  # noqa: E402
 import verify_cycle1  # noqa: E402
 
 SYNTHETIC_MAP_PROTOTYPE = (
@@ -394,18 +396,20 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         before = self.raw_files()
         good = json.loads(self.backup.read_text(encoding="utf-8"))
         edited = {**good, "files": {**good["files"], "ui/main.menu": None}}
-        escaping = {"../../outside.txt": None}
         corrupt = {
             "truncated": self.backup.read_bytes()[:-20],
             "empty": b"",
             "not an object": b"[]",
             "edited": json.dumps(edited).encode(),
             "missing entry": json.dumps({"files": {}, "sha256": good["sha256"]}).encode(),
-            "escaping path": json.dumps(
-                {"files": escaping, "sha256": build_mod._raw_ui_backup_digest(escaping)}
-            ).encode(),
+            "bare stock bytes": self.sealed({"ui/main.menu": "c3RvY2s="}),
         }
-        (self.root / "outside.txt").write_bytes(b"keep")
+        for bad in ("../outside.txt", "ui/../../outside.txt", "ui/a\0b", "ui/", "ui", "", "ui//a", "ui/./a", "/ui/a"):
+            corrupt[f"path {bad!r}"] = self.sealed(
+                # A valid entry first: one bad path must stop the whole restore before any write.
+                {"ui/a_added.menu": {"stock": None, "overlay": "YWRkZWQ="}, bad: {"stock": None, "overlay": ""}}
+            )
+        (self.root / "outside.txt").write_bytes(b"")
         for name, data in corrupt.items():
             with self.subTest(name):
                 self.backup.write_bytes(data)
@@ -416,11 +420,81 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
                 self.assertIn(str(self.backup), str(caught.exception))
                 self.assertEqual(self.raw_files(), before)
                 self.assertEqual(self.backup.read_bytes(), data)
-        self.assertEqual((self.root / "outside.txt").read_bytes(), b"keep")
+        self.assertTrue((self.root / "outside.txt").is_file())
+
+    def sealed(self, files: dict) -> bytes:
+        return json.dumps({"files": files, "sha256": build_mod._raw_ui_backup_digest(files)}).encode()
+
+    def assert_recovery_refused(self, message: str) -> None:
+        before, kept = self.raw_files(), self.backup.read_bytes()
+        with patch.object(build_mod, "_build_profile_locked") as build:
+            with self.assertRaisesRegex(RuntimeError, message) as caught:
+                build_mod.build_profile("release", tools_root=self.root)
+        build.assert_not_called()
+        self.assertIn(str(self.backup), str(caught.exception))
+        self.assertEqual((self.raw_files(), self.backup.read_bytes()), (before, kept))
+
+    def test_edits_made_after_the_kill_are_never_overwritten(self) -> None:
+        for name, edit in {
+            "edited stock menu": ("main.menu", b"user edit"),
+            "overlay plus an edit": ("main.menu", b"patched main + user edit"),
+            "user file at an added path": ("a_added.menu", b"user file"),
+            "user file at a path never copied": ("scriptmenus/z_added.menu", b"user file"),
+        }.items():
+            with self.subTest(name):
+                self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+                target = self.raw_ui / edit[0]
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(edit[1])
+                self.assert_recovery_refused(f"changed after the kill.*{edit[0]}")
+                # Moving the edit aside, as the message says, lets the next build recover.
+                target.rename(self.root / "aside")
+                self.assertEqual(self.next_build()[0], self.stock)
+
+    def test_non_file_at_a_recorded_path_is_refused(self) -> None:
+        self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+        (self.raw_ui / "a_added.menu").unlink()
+        (self.raw_ui / "a_added.menu").mkdir()
+        self.assert_recovery_refused("changed after the kill")
+
+    def test_half_written_files_are_restored(self) -> None:
+        # A kill inside copyfile() truncates the overlay; one inside a restore truncates the stock bytes.
+        for data in (b"", b"patched m", b"stock m", b"stock main \xe9\r\n"):
+            with self.subTest(data):
+                self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+                (self.raw_ui / "main.menu").write_bytes(data)
+                (self.raw_ui / "a_added.menu").write_bytes(b"add")
+                self.assertEqual(self.next_build()[0], self.stock)
+
+    def test_symlinked_directory_out_of_raw_ui_is_refused(self) -> None:
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.raw_ui / "scriptmenus").symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "outside raw/ui"):
+            build_mod._overlay_staged_ui_into_raw(self.root / "mods" / build_mod.MOD_NAME, self.root)
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(self.raw_files(), self.stock)
+
+        (self.raw_ui / "scriptmenus").unlink()
+        self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+        (self.raw_ui / "scriptmenus").rmdir()
+        (self.raw_ui / "scriptmenus").symlink_to(outside)
+        (outside / "z_added.menu").write_bytes(b"added popup")
+        self.assert_recovery_refused("outside raw/ui")
+        self.assertEqual((outside / "z_added.menu").read_bytes(), b"added popup")
+
+    def test_symlinked_raw_ui_itself_is_supported(self) -> None:
+        real = self.root / "real_ui"
+        self.raw_ui.rename(real)
+        self.raw_ui.symlink_to(real)
+        self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+        self.assertEqual((real / "main.menu").read_bytes(), b"patched main")
+        self.next_build()
+        self.assertEqual({p.name: p.read_bytes() for p in real.iterdir() if p.is_file()}, self.stock)
 
     def test_concurrent_live_build_is_refused(self) -> None:
         body = (
-            "with build_mod._exclusive_build(root, label='first'):\n"
+            "with build_mod.exclusive_build(root, label='first'):\n"
             "    build_mod._overlay_staged_ui_into_raw(root / 'mods' / build_mod.MOD_NAME, root)\n"
             "    print('ready', flush=True)\n"
             "    sys.stdin.read()\n"
@@ -442,7 +516,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
 
     def test_stale_lock_from_a_dead_pid_is_reclaimed(self) -> None:
         killed = self.run_child(
-            "with build_mod._exclusive_build(root, label='dead'):\n    os.kill(os.getpid(), signal.SIGKILL)\n"
+            "with build_mod.exclusive_build(root, label='dead'):\n    os.kill(os.getpid(), signal.SIGKILL)\n"
         )
         self.assertEqual(killed.returncode, -signal.SIGKILL, killed.stderr)
         lock = self.root / ".waw_harness_linker.lease"
@@ -456,7 +530,25 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
             "    os.kill(os.getpid(), signal.SIGTERM)\n"
             "    time.sleep(30)\n"
             "build_mod.subprocess.run = linker\n"
-            "with build_mod._exclusive_build(root, label='term'):\n"
+            "with build_mod.exclusive_build(root, label='term'):\n"
+            "    build_mod.run_linker(root, root, root)\n"
+        )
+        self.assertEqual(stopped.returncode, 128 + signal.SIGTERM, stopped.stderr)
+        self.assertEqual(self.raw_files(), self.stock)
+        self.assertFalse(self.backup.exists())
+
+    def test_second_sigterm_does_not_interrupt_the_restore(self) -> None:
+        stopped = self.run_child(
+            "real = build_mod._restore_raw_ui_overlay\n"
+            "def term(*a, **kw):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    time.sleep(0.2)\n"
+            "def restore(backups):\n"
+            "    term()\n"
+            "    return real(backups)\n"
+            "build_mod.subprocess.run = term\n"
+            "build_mod._restore_raw_ui_overlay = restore\n"
+            "with build_mod.exclusive_build(root, label='term'):\n"
             "    build_mod.run_linker(root, root, root)\n"
         )
         self.assertEqual(stopped.returncode, 128 + signal.SIGTERM, stopped.stderr)
@@ -465,21 +557,17 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
 
     def test_exclusive_build_puts_the_sigterm_handler_back(self) -> None:
         before = signal.getsignal(signal.SIGTERM)
-        with build_mod._exclusive_build(self.root, label="outer"):
-            with build_mod._exclusive_build(self.root, label="inner"):
+        with build_mod.exclusive_build(self.root, label="outer"):
+            with build_mod.exclusive_build(self.root, label="inner"):
                 pass
             self.assertNotEqual(signal.getsignal(signal.SIGTERM), before)
         self.assertEqual(signal.getsignal(signal.SIGTERM), before)
 
     def test_successful_link_removes_the_backup(self) -> None:
-        zone_out = self.root / "zone" / "english" / "mod.ff"
-
         def linker(*args, **kwargs):
             self.assertTrue(self.backup.is_file())
             self.assertEqual(self.raw_files()["main.menu"], b"patched main")
-            zone_out.parent.mkdir(parents=True)
-            zone_out.write_bytes(b"IWff linked")
-            return subprocess.CompletedProcess(args, 0, stdout="")
+            return self.fake_link()
 
         with patch.object(build_mod.subprocess, "run", side_effect=linker):
             built = build_mod.run_linker(self.root, self.root, self.root, out_dir=self.root / "out")
@@ -492,6 +580,23 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         self.assertEqual(build_mod._overlay_staged_ui_into_raw(self.root / "empty", self.root), [])
         self.assertFalse(self.backup.exists())
 
+    def test_failed_restore_inside_run_linker_keeps_the_backup(self) -> None:
+        with (
+            patch.object(build_mod.subprocess, "run", side_effect=lambda *a, **kw: self.fake_link()),
+            patch.object(build_mod, "_restore_raw_ui_overlay", return_value=["main.menu: disk full"]),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "disk full"):
+                build_mod.run_linker(self.root, self.root, self.root, out_dir=self.root / "out")
+        self.assertEqual(self.raw_files()["main.menu"], b"patched main")
+        self.assertTrue(self.backup.is_file())
+        self.assertEqual(self.next_build()[0], self.stock)
+
+    def fake_link(self) -> subprocess.CompletedProcess:
+        zone_out = self.root / "zone" / "english" / "mod.ff"
+        zone_out.parent.mkdir(parents=True)
+        zone_out.write_bytes(b"IWff linked")
+        return subprocess.CompletedProcess([], 0, stdout="")
+
     def test_failed_restore_keeps_the_backup(self) -> None:
         self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
         kept = self.backup.read_bytes()
@@ -500,3 +605,100 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
                 self.next_build()
         self.assertEqual(self.backup.read_bytes(), kept)
         self.assertEqual(self.next_build()[0], self.stock)
+
+
+class TestBuildSequenceLease(unittest.TestCase):
+    """One lease covers a whole build sequence, so no other build can start between its steps."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "dist").mkdir()
+        for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+            (self.root / "dist" / name).write_bytes(b"built")
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps(
+            {"profile": "x", "build_id": "0" * 64, "audits": {"status": "pass", "asset_closure": {"counts": {}}}}
+        ))
+        self.steps: list[str] = []
+        for name, result in (
+            ("compile_custom_weapon_assets", {}), ("build_profile", ([], manifest)), ("deploy_mod", []),
+        ):
+            patcher = patch.object(build_mod, name, side_effect=lambda *a, n=name, r=result, **kw: self.step(n, r))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (("DIST_DIR", self.root / "dist"), ("profile_dist_dir", lambda profile: self.root / "dist")):
+            patcher = patch.object(build_mod, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def step(self, name: str, result):
+        self.assertTrue(
+            build_mod.harness_lease.is_held(self.root / build_mod.harness_lease.LINKER_LEASE_NAME),
+            f"lease dropped before {name}",
+        )
+        self.steps.append(name)
+        return result
+
+    def args(self, **extra) -> argparse.Namespace:
+        return argparse.Namespace(
+            tools_root=self.root, steam_root=self.root, dev_root=self.root, steam_game=self.root,
+            steam_appdata=self.root / "steam", skip_build=False, **extra,
+        )
+
+    def test_sequences_hold_one_lease(self) -> None:
+        compile_, profile, deploy = "compile_custom_weapon_assets", "build_profile", "deploy_mod"
+        roots = [f"--{flag}={self.root}" for flag in ("tools-root", "steam-root", "dev-root", "steam-game")]
+
+        def smoke() -> None:
+            with patch.object(smoke_verify, "prepare_clean_prefix", side_effect=RuntimeError("stop here")):
+                smoke_verify.run_clean_prefix_smoke(
+                    self.args(profile="release", playtest_prefix=self.root, clean_prefix_parent=self.root)
+                )
+
+        sequences = {
+            "main": (
+                lambda: build_mod.main([*roots, "--profile", "all", "--deploy"]), [compile_, profile, profile, deploy]
+            ),
+            "build_and_optionally_deploy": (
+                lambda: build_mod.build_and_optionally_deploy(
+                    self.root, self.root, self.root, self.root, deploy_targets=[self.root]
+                ),
+                [compile_, profile, deploy],
+            ),
+            "verifier_build_and_deploy": (
+                lambda: build_mod.verifier_build_and_deploy(self.args(deploy_steam=True), self.root / "playtest"),
+                [compile_, profile, profile, deploy, deploy],
+            ),
+            "run_clean_prefix_smoke": (smoke, [compile_, profile]),
+        }
+        for name, (run, expected) in sequences.items():
+            with self.subTest(name):
+                self.steps.clear()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    run()
+                self.assertEqual(self.steps, expected)
+
+    def test_skip_build_deploy_needs_no_linker_lease(self) -> None:
+        args = self.args(deploy_steam=False)
+        args.skip_build = True
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1])\n"
+            "import build_mod\n"
+            "from pathlib import Path\n"
+            "with build_mod.exclusive_build(Path(sys.argv[2]), label='other'):\n"
+            "    print('ready', flush=True)\n"
+            "    sys.stdin.read()\n"
+        )
+        with subprocess.Popen(
+            [sys.executable, "-c", code, str(SCRIPTS_DIR), str(self.root)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(), "ready")
+                with patch.object(build_mod, "deploy_mod", return_value=[]) as deploy:
+                    build_mod.verifier_build_and_deploy(args, self.root / "playtest")
+                deploy.assert_called_once()
+            finally:
+                child.kill()

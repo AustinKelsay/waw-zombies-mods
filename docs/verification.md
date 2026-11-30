@@ -392,7 +392,7 @@ A `FLAKY` scenario does not fail the nightly gate, but it is named in the stage 
   - Inspect `.smoke_logs/scenarios/<id>/<run>/console.log` for `execing bzt_next.cfg` lines and for `BZT|READY`.
 - **Symptom:** `Lease ... is held by pid=...`. Another harness process is using that prefix or the linker workspace. Wait for it to finish. `flock` leases are released automatically when the holder exits, so a leftover lock file is harmless.
 - **Symptom:** `Another build is running`. `build_mod.py` refuses to start while a live build holds the linker workspace (it does not queue). Wait for the named pid, then rerun.
-- **Symptom:** `Restored N raw/ui files left overlaid by a killed build`. Informational: the previous build was killed while its menus were overlaid on the Mod Tools' `raw/ui`, and this build put the stock files back from `<tools_root>/waw_gauntlet_raw_ui_backup.json`. If that file is reported corrupt, nothing is changed: restore `raw/ui` from the Mod Tools install, then delete the file.
+- **Symptom:** `Restored N raw/ui files left overlaid by a killed build`. Informational: the previous build was killed while its menus were overlaid on the Mod Tools' `raw/ui`, and this build put the stock files back from `<tools_root>/waw_gauntlet_raw_ui_backup.json`. If that file is reported corrupt or unsafe, nothing is changed: restore `raw/ui` from the Mod Tools install, then delete the file. If it reports `raw/ui files changed after the kill`, nothing is changed either: move the listed files out of `raw/ui` and rebuild.
 
 
 ## Nightly two-client System Link

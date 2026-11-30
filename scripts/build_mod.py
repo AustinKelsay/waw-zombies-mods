@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
 import hashlib
 import json
@@ -3110,7 +3110,7 @@ def compile_custom_weapon_assets(
     force: bool = False,
 ) -> dict[str, list[str]]:
     """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
-    with _exclusive_build(tools_root, label="compile_custom_weapon_assets"):
+    with exclusive_build(tools_root, label="compile_custom_weapon_assets"):
         return _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
 
 
@@ -4078,12 +4078,33 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     return stage_dir
 
 
-# Stock bytes of every raw/ui file a running build has overlaid; left behind only by a killed build.
+# Stock and overlay bytes of every raw/ui file a running build overlays; left behind only by a killed build.
 RAW_UI_BACKUP_NAME = f"{MOD_NAME}_raw_ui_backup.json"
 
 
-def _raw_ui_backup_digest(files: dict[str, str | None]) -> str:
+def _raw_ui_backup_digest(files: dict[str, dict[str, str | None]]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode("ascii")).hexdigest()
+
+
+def _raw_ui_target(tools_root: Path, rel: str) -> Path:
+    """``tools_root/raw/<rel>``, refusing any path that is not a file path inside raw/ui (symlinks resolved)."""
+    parts = rel.split("/")
+    target = tools_root / "raw" / rel
+    if parts[0] != "ui" or len(parts) < 2 or "\0" in rel or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"path outside raw/ui: {rel!r}")
+    if not target.parent.resolve().is_relative_to((tools_root / "raw" / "ui").resolve()):
+        raise ValueError(f"path outside raw/ui: {rel!r} (symlinked directory)")
+    return target
+
+
+def _raw_ui_file_is_ours(path: Path, prior: bytes | None, overlay: bytes) -> bool:
+    """True when ``path`` is missing, stock, or overlaid, whole or cut short by a kill (not a later edit)."""
+    if not path.exists() and not path.is_symlink():
+        return True
+    if not path.is_file():
+        return False
+    current = path.read_bytes()
+    return overlay.startswith(current) or (prior is not None and prior.startswith(current))
 
 
 def _recover_raw_ui_overlay(tools_root: Path) -> None:
@@ -4100,15 +4121,24 @@ def _recover_raw_ui_overlay(tools_root: Path) -> None:
         if data["sha256"] != _raw_ui_backup_digest(files):
             raise ValueError("checksum mismatch")
         backups: list[tuple[Path, bytes | None]] = []
-        for rel, prior in files.items():
-            if not rel.startswith("ui/") or ".." in rel.split("/"):
-                raise ValueError(f"path outside raw/ui: {rel}")
-            backups.append((tools_root / "raw" / rel, None if prior is None else base64.b64decode(prior, validate=True)))
+        overlays: list[bytes] = []
+        for rel, entry in files.items():
+            prior = None if entry["stock"] is None else base64.b64decode(entry["stock"], validate=True)
+            backups.append((_raw_ui_target(tools_root, rel), prior))
+            overlays.append(base64.b64decode(entry["overlay"], validate=True))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise RuntimeError(
-            f"raw/ui backup {backup_path} from a killed build is corrupt ({exc!r}); nothing was changed. "
+            f"raw/ui backup {backup_path} from a killed build is corrupt or unsafe ({exc}); nothing was changed. "
             f"Restore {tools_root / 'raw' / 'ui'} from the Mod Tools install, then delete the backup."
         ) from exc
+    changed = [
+        str(path) for (path, prior), overlay in zip(backups, overlays) if not _raw_ui_file_is_ours(path, prior, overlay)
+    ]
+    if changed:
+        raise RuntimeError(
+            f"raw/ui files changed after the kill: {', '.join(changed)}; nothing was changed. Move them out of "
+            f"raw/ui and rebuild to restore the rest from {backup_path}."
+        )
     errors = _restore_raw_ui_overlay(backups)
     if errors:
         raise RuntimeError(f"Failed to restore raw/ui from {backup_path} (kept): " + "; ".join(errors))
@@ -4138,11 +4168,13 @@ def _sigterm_as_exit():
 
 
 @contextmanager
-def _exclusive_build(tools_root: Path, label: str):
+def exclusive_build(tools_root: Path, label: str):
     """Own the shared linker workspace: refuse a second live build, then clean up after a killed one.
 
     The kernel drops the lease's ``flock`` when its holder dies, so a busy lease always means a
-    live build, and a lock file left by a dead pid is simply taken over.
+    live build, and a lock file left by a dead pid is simply taken over. Reentrant, so a caller can
+    hold it over a whole build sequence. Building from two threads of one process is not supported:
+    the lease is per process.
     """
     with ExitStack() as stack:
         stack.enter_context(_sigterm_as_exit())
@@ -4168,7 +4200,6 @@ def _overlay_staged_ui_into_raw(
     The backups also go to disk first, so the next build can restore raw/ui if this one is killed.
     """
     staged_ui_dir = stage_dir / "ui"
-    raw_dir = tools_root / "raw"
     if backups is None:
         backups = []
     if not staged_ui_dir.is_dir():
@@ -4180,13 +4211,16 @@ def _overlay_staged_ui_into_raw(
     src_paths = [p for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
     if not src_paths:
         return backups
-    files: dict[str, str | None] = {}
+    files: dict[str, dict[str, str | None]] = {}
     planned: list[tuple[Path, bytes | None]] = []
     for src_path in src_paths:
-        rel = src_path.relative_to(stage_dir)
-        dst_path = raw_dir / rel
+        rel = src_path.relative_to(stage_dir).as_posix()
+        dst_path = _raw_ui_target(tools_root, rel)
         prior = dst_path.read_bytes() if dst_path.is_file() else None
-        files[rel.as_posix()] = None if prior is None else base64.b64encode(prior).decode("ascii")
+        files[rel] = {
+            "stock": None if prior is None else base64.b64encode(prior).decode("ascii"),
+            "overlay": base64.b64encode(src_path.read_bytes()).decode("ascii"),
+        }
         planned.append((dst_path, prior))
     build_audit.write_json(backup_path, {"files": files, "sha256": _raw_ui_backup_digest(files)})
     backups.extend(planned)
@@ -4596,7 +4630,7 @@ def build_profile(
     The shared linker workspace (``tools_root``) is held under an exclusive lease throughout;
     a second live build is refused.
     """
-    with _exclusive_build(tools_root, label=f"build_profile:{profile}"):
+    with exclusive_build(tools_root, label=f"build_profile:{profile}"):
         return _build_profile_locked(profile, tools_root, steam_root, dev_root, steam_game)
 
 
@@ -4670,13 +4704,14 @@ def build_and_optionally_deploy(
     profile: str = PROFILE_TEST,
 ) -> tuple[list[Path], list[Path]]:
     """Build one profile (default ``test``, what the live verifiers run) and deploy it to ``deploy_targets``."""
-    compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
-    artifacts, manifest_path = build_profile(
-        profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
-    )
     installed: list[Path] = []
-    for target in deploy_targets or []:
-        installed.extend(deploy_mod(profile_dist_dir(profile), target))
+    with exclusive_build(tools_root, label=f"build_and_optionally_deploy:{profile}"):
+        compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
+        artifacts, manifest_path = build_profile(
+            profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
+        )
+        for target in deploy_targets or []:
+            installed.extend(deploy_mod(profile_dist_dir(profile), target))
     return [*artifacts, manifest_path], installed
 
 
@@ -4696,28 +4731,29 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
             "Playtest and Steam mod folders are the same; --deploy-steam installs the release build there, "
             "which would replace the test build this verifier needs."
         )
-    if not args.skip_build:
-        print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
-        compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
-        for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
-            artifacts, manifest_path = build_profile(
-                profile,
-                tools_root=args.tools_root,
-                steam_root=args.steam_root,
-                dev_root=args.dev_root,
-                steam_game=args.steam_game,
-            )
-            for artifact in artifacts:
-                print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-            print(f"Wrote {manifest_path}")
-    plan = [(DIST_DIR, playtest_appdata)] + [(profile_dist_dir(PROFILE_RELEASE), t) for t in steam_targets]
-    for dist_dir, _ in plan:
-        for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
-            if not (dist_dir / artifact_name).is_file():
-                raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
-    for dist_dir, target in plan:
-        for dest in deploy_mod(dist_dir, target):
-            print(f"Deployed {dest}")
+    with nullcontext() if args.skip_build else exclusive_build(args.tools_root, label="verifier_build_and_deploy"):
+        if not args.skip_build:
+            print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
+            compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+            for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
+                artifacts, manifest_path = build_profile(
+                    profile,
+                    tools_root=args.tools_root,
+                    steam_root=args.steam_root,
+                    dev_root=args.dev_root,
+                    steam_game=args.steam_game,
+                )
+                for artifact in artifacts:
+                    print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+                print(f"Wrote {manifest_path}")
+        plan = [(DIST_DIR, playtest_appdata)] + [(profile_dist_dir(PROFILE_RELEASE), t) for t in steam_targets]
+        for dist_dir, _ in plan:
+            for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
+                if not (dist_dir / artifact_name).is_file():
+                    raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
+        for dist_dir, target in plan:
+            for dest in deploy_mod(dist_dir, target):
+                print(f"Deployed {dest}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -4756,19 +4792,20 @@ def main(argv: list[str] | None = None) -> int:
     manifests: list[Path] = []
     installed: list[Path] = []
     try:
-        compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
-        for profile in profiles:
-            artifacts, manifest_path = build_profile(
-                profile,
-                tools_root=args.tools_root,
-                steam_root=args.steam_root,
-                dev_root=args.dev_root,
-                steam_game=args.steam_game,
-            )
-            built.extend(artifacts)
-            manifests.append(manifest_path)
-        if args.deploy:
-            installed = deploy_mod(profile_dist_dir(PROFILE_RELEASE), args.appdata)
+        with exclusive_build(args.tools_root, label=f"build_mod:{args.profile}"):
+            compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+            for profile in profiles:
+                artifacts, manifest_path = build_profile(
+                    profile,
+                    tools_root=args.tools_root,
+                    steam_root=args.steam_root,
+                    dev_root=args.dev_root,
+                    steam_game=args.steam_game,
+                )
+                built.extend(artifacts)
+                manifests.append(manifest_path)
+            if args.deploy:
+                installed = deploy_mod(profile_dist_dir(PROFILE_RELEASE), args.appdata)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

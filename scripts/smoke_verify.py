@@ -224,16 +224,17 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
     if not args.skip_build:
         print(f"=== Building waw_gauntlet {args.profile} profile ===")
         try:
-            build_mod.compile_custom_weapon_assets(
-                tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root
-            )
-            artifacts, manifest_path = build_mod.build_profile(
-                args.profile,
-                tools_root=args.tools_root,
-                steam_root=args.steam_root,
-                dev_root=args.dev_root,
-                steam_game=args.steam_game,
-            )
+            with build_mod.exclusive_build(args.tools_root, label="clean_prefix_smoke"):
+                build_mod.compile_custom_weapon_assets(
+                    tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root
+                )
+                artifacts, manifest_path = build_mod.build_profile(
+                    args.profile,
+                    tools_root=args.tools_root,
+                    steam_root=args.steam_root,
+                    dev_root=args.dev_root,
+                    steam_game=args.steam_game,
+                )
         except (OSError, ValueError, RuntimeError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
