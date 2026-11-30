@@ -272,6 +272,10 @@ class GscRuntime:
             ang = args[0] if args else GscArray([0.0, 0.0, 0.0])
             yaw = math.radians(float(ang[1]))
             return True, GscArray([math.sin(yaw), -math.cos(yaw), 0.0])
+        if name_lower == "vectornormalize":
+            vec = [float(args[0][i]) for i in range(3)]
+            length = math.hypot(*vec) or 1.0
+            return True, GscArray([c / length for c in vec])
         if name_lower == "vectortoangles":
             vec = args[0] if args else GscArray([1.0, 0.0, 0.0])
             vx, vy, vz = float(vec[0]), float(vec[1]), float(vec[2])
