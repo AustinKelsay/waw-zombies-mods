@@ -56,5 +56,6 @@ Treat these as the things most worth trying, and report what you see:
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
 - Daredevil 5x headshots from real gunfire.
-- The current Daredevil build: jump height and both pound inputs. The last measured build jumped lower than 4x on some jumps and was changed since.
-- The Portal Grenade Prep Phase fix on the fixed build.
+- A Daredevil jump while climbing a ledge, or through a ladder.
+- A second Daredevil jump pressed exactly as you land: it can, rarely, be a normal-height jump.
+- The full four Portal Grenade charges with Grenadier (the weapon shows at most two).
