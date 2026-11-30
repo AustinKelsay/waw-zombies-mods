@@ -2054,13 +2054,24 @@ bz_companions_stop_swing_anim( z, now_ms )
 // Standing on a floor: a zombie holding still in a window or on a ledge mid-traverse is not.
 bz_companions_is_grounded( z )
 {
-	tr = BulletTrace( z.origin + ( 0, 0, 64 ), z.origin - ( 0, 0, 64 ), false, z );
+	// The lower start passes under a power-up the zombie stands in (about 41u up).
+	dz = bz_companions_floor_offset( z, 64 );
+	if ( !IsDefined( dz ) || dz <= -8 )
+	{
+		dz = bz_companions_floor_offset( z, 24 );
+	}
+	return IsDefined( dz ) && dz < 8 && dz > -8;
+}
+
+// Feet height over the first thing under a point `up` above them, or undefined when nothing is hit.
+bz_companions_floor_offset( z, up )
+{
+	tr = BulletTrace( z.origin + ( 0, 0, up ), z.origin - ( 0, 0, 64 ), false, z );
 	if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 1.0 || !IsDefined( tr["position"] ) )
 	{
-		return false;
+		return undefined;
 	}
-	dz = z.origin[2] - tr["position"][2];
-	return dz < 8 && dz > -8;
+	return z.origin[2] - tr["position"][2];
 }
 
 // One of the map's stock melee anims, or undefined. Der Riese keys level._zombie_melee by animname
