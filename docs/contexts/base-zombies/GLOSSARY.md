@@ -69,3 +69,11 @@ _Avoid_: Bot, Mercenary, Turret
 **Companion Weapon Tier**:
 One step of a Companion's weapon progression (SMG, Rifle, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
 _Avoid_: Companion level, Loadout, Companion gun
+
+**Companion Down**:
+A Companion at zero health, or one whose owner bled out. It is hidden, does not fire, and draws no zombies until the next round start, when it returns beside its owner with its Companion Weapon Tier and full health. It keeps its squad slot.
+_Avoid_: Dead Companion, Companion death
+
+**Squad Cap Reconciliation**:
+Releasing the newest Companions, whoever owns them, when a joining player would push the squad past four members. A joining player counts from the moment they connect. The released Companion and its tiers are not refunded.
+_Avoid_: Kick, Despawn

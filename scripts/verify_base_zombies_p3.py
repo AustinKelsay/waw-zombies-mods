@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Automated in-engine verification for Base Zombies Phase 3 Squad Companions (Issues #113, #115).
+"""Automated in-engine verification for Base Zombies Phase 3 Squad Companions (Issues #113, #115, #116).
 
 Verifies real Steam/Proton CoD:WaW 1.7 execution across three live runs:
   1. Run A (Der Riese, Ultimis Heroes): Enhanced Mode with every Base Zombies gate on,
      bz_companions_enabled=1 and bz_test_p3_selftest=1. The self-test hires through the
      Arsenal & Squad Station menu response, buys the Rifle weapon tier there, checks the
-     squad HUD line, the upgraded weapon firing, the per-map stock character model, the 4-member squad cap, teleport catch-up, owner-attributed MagicBullet points,
-     and release cleanup, then emits BZ_P3_SELFTEST_PASS.
+     squad HUD line, the upgraded weapon firing, the per-map stock character model, the 4-member squad cap,
+     teleport catch-up, owner-attributed MagicBullet points, a forced down, a round-start respawn with the
+     Rifle tier intact, and release cleanup, then emits BZ_P3_SELFTEST_PASS.
   2. Run B (Nacht der Untoten, US Marine player bodies): the same self-test on the map
      that does not precache the Ultimis Heroes.
   3. Run C (Classic Mode untouched on Der Riese): zero BZ_EVENT emissions and zero fatal
@@ -48,6 +49,8 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
     "COMPANION_REMOVE",
     "COMPANION_ANIM",
     "COMPANION_UPGRADE",
+    "COMPANION_DOWN",
+    "COMPANION_RESPAWN",
 )
 
 # Rifle tier (#115) the self-test buys at the Arsenal and must then see fired, per Stock Map.
@@ -148,6 +151,11 @@ def analyze_bz_p3_log(
     ):
         errors.append(f"No COMPANION_HIT bullet damage with the upgraded weapon {rifle!r}")
 
+    if not any(e.event_type == "COMPANION_DOWN" and e.fields.get("reason") == "selftest" for e in events):
+        errors.append("No forced down (COMPANION_DOWN reason=selftest)")
+    if not any(e.event_type == "COMPANION_RESPAWN" and e.fields.get("weapon") == rifle for e in events):
+        errors.append(f"No COMPANION_RESPAWN with the purchased weapon {rifle!r}")
+
     expected_model = EXPECTED_FIRST_COMPANION_MODEL.get(map_name, "")
     spawns = [e for e in events if e.event_type == "COMPANION_SPAWN"]
     if spawns and expected_model and spawns[0].fields.get("model") != expected_model:
@@ -161,12 +169,12 @@ def analyze_bz_p3_log(
         errors.append("Missing BZ_EVENT|BZ_P3_SELFTEST_PASS|... telemetry")
     else:
         pev = pass_events[-1]
-        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1"), ("upgrade", rifle)):
+        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1"), ("upgrade", rifle), ("down", "1"), ("respawn", "1")):
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 15:
-            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 15 ({pev.raw})")
+        if not checks_raw.isdigit() or int(checks_raw) < 17:
+            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 17 ({pev.raw})")
         points_raw = pev.fields.get("points", "0")
         if not points_raw.lstrip("-").isdigit() or int(points_raw) <= 0:
             errors.append(f"BZ_P3_SELFTEST_PASS points={points_raw!r}, expected owner-credited points > 0 ({pev.raw})")
