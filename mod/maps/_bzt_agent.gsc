@@ -1041,6 +1041,8 @@ bzt_agent_trace_weapon( p, seq, ticks )
 // because a body without the tag is a script error, which must not end the agent's poll loop.
 bzt_agent_trace_spine( seq )
 {
+	// The reader looks for TRACE after the ACK, which goes out when this thread first waits.
+	wait( 0.05 );
 	out = "seq=" + seq + ";kind=spine";
 	if ( IsDefined( level.bz_companions ) )
 	{
