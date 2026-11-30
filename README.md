@@ -129,7 +129,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 
 - **Classes:** Field Medic, Titan, Daredevil, Broker. Assassin merged into Daredevil and Sapper is retired ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md)).
 - **Daredevil:** tuned for a 4x jump. Press crouch or melee in mid-air to ground pound; prone does nothing.
-- **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round.
+- **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
 - **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.
 
