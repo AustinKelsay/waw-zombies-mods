@@ -7,9 +7,7 @@ Act: fund to 20000, real click Juggernog (Tier 1), then Juggernog II (Tier 2).
 Assert: ``STATION_PURCHASE|source=ui``, exact debit, ``HasPerk``, ``probe hud`` icon slot and
 shader, and the perk-lane pixels against the empty-HUD control.
 
-#129 (Tier 1 Station perks get no HUD icon) is not fixed on ``main``: the Tier 1 icon checks
-are ``ctx.known_issue(..., "#129")``, red today. Run with ``--strict-known-issue 129`` once the
-fix lands to make them hard checks. Tier 2 icons already work and are asserted strictly.
+Regression for #129: Tier 1 Station perks used to get no HUD icon.
 """
 
 import _common as common
@@ -23,7 +21,6 @@ SCENARIO = Scenario(
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     fresh_boot=True,
-    known_issues=("#129",),
     timeout_s=150.0,
 )
 
@@ -70,13 +67,13 @@ def run(ctx) -> None:
         icons = common.icons(ctx)
         common.record(ctx, "t1_icons", [i.__dict__ for i in icons])
         jugg = [i for i in icons if i.key == "specialty_armorvest"]
-        ctx.known_issue(
-            "t1_juggernog_icon_slot_present", len(jugg) == 1 and jugg[0].x == 0 and jugg[0].y == -70, "#129",
+        ctx.require(
+            "t1_juggernog_icon_slot_present", len(jugg) == 1 and jugg[0].x == 0 and jugg[0].y == -70,
             f"probe hud icon_list={[(i.key, i.shader, i.x, i.y) for i in icons]} (want specialty_armorvest at slot 0, y=-70)",
         )
         t1 = common.hud_region_check(ctx, "slot0_after_t1", negative, slot0, min_changed=SLOT_DRAWN)
         ctx.capture("lane_after_t1", region=lane)
-        ctx.known_issue("t1_juggernog_icon_pixels_drawn", t1.drawn, "#129", f"slot 0 vs empty-HUD control: {t1.as_dict()}")
+        ctx.require("t1_juggernog_icon_pixels_drawn", t1.drawn, f"slot 0 vs empty-HUD control: {t1.as_dict()}")
         ctx.capture("after_t1_full_frame")
 
     with ctx.step("act_buy_juggernog_t2"):
