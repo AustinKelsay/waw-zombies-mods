@@ -483,6 +483,25 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         self.assert_recovery_refused("outside raw/ui")
         self.assertEqual((outside / "z_added.menu").read_bytes(), b"added popup")
 
+    def test_symlinked_file_out_of_raw_ui_is_refused(self) -> None:
+        outside = self.root / "outside.menu"
+        for target in (outside, self.root / "gone.menu"):  # live, then dangling
+            outside.write_bytes(b"not ours")
+            (self.raw_ui / "a_added.menu").symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "outside raw/ui"):
+                build_mod._overlay_staged_ui_into_raw(self.root / "mods" / build_mod.MOD_NAME, self.root)
+            self.assertFalse(self.backup.exists())
+            self.assertEqual(outside.read_bytes(), b"not ours")
+            (self.raw_ui / "a_added.menu").unlink()
+        self.assertEqual(self.raw_files(), self.stock)
+
+        self.run_child("kill_at(4)\nbuild_mod.run_linker(root, root, root)\n")
+        (self.raw_ui / "main.menu").unlink()
+        outside.write_bytes(b"")  # an empty file would pass for a half-written overlay
+        (self.raw_ui / "main.menu").symlink_to(outside)
+        self.assert_recovery_refused("outside raw/ui")
+        self.assertEqual(outside.read_bytes(), b"")
+
     def test_symlinked_raw_ui_itself_is_supported(self) -> None:
         real = self.root / "real_ui"
         self.raw_ui.rename(real)
@@ -652,7 +671,11 @@ class TestBuildSequenceLease(unittest.TestCase):
         roots = [f"--{flag}={self.root}" for flag in ("tools-root", "steam-root", "dev-root", "steam-game")]
 
         def smoke() -> None:
-            with patch.object(smoke_verify, "prepare_clean_prefix", side_effect=RuntimeError("stop here")):
+            def prepare(*args, **kw):
+                self.step("prepare_clean_prefix", None)
+                raise RuntimeError("stop here")
+
+            with patch.object(smoke_verify, "prepare_clean_prefix", side_effect=prepare):
                 smoke_verify.run_clean_prefix_smoke(
                     self.args(profile="release", playtest_prefix=self.root, clean_prefix_parent=self.root)
                 )
@@ -671,7 +694,7 @@ class TestBuildSequenceLease(unittest.TestCase):
                 lambda: build_mod.verifier_build_and_deploy(self.args(deploy_steam=True), self.root / "playtest"),
                 [compile_, profile, profile, deploy, deploy],
             ),
-            "run_clean_prefix_smoke": (smoke, [compile_, profile]),
+            "run_clean_prefix_smoke": (smoke, [compile_, profile, "prepare_clean_prefix"]),
         }
         for name, (run, expected) in sequences.items():
             with self.subTest(name):

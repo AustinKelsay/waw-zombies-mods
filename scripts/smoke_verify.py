@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -221,10 +222,11 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
         print(f"ERROR: {steam_mod_dir} exists and would mask missing assets; move it aside first.", file=sys.stderr)
         return 1
     dist_dir = build_mod.profile_dist_dir(args.profile)
-    if not args.skip_build:
-        print(f"=== Building waw_gauntlet {args.profile} profile ===")
-        try:
-            with build_mod.exclusive_build(args.tools_root, label="clean_prefix_smoke"):
+    try:
+        # One lease from the build through the copy of dist, so no other build can swap artifacts in between.
+        with nullcontext() if args.skip_build else build_mod.exclusive_build(args.tools_root, label="clean_prefix_smoke"):
+            if not args.skip_build:
+                print(f"=== Building waw_gauntlet {args.profile} profile ===")
                 build_mod.compile_custom_weapon_assets(
                     tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root
                 )
@@ -235,16 +237,11 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
                     dev_root=args.dev_root,
                     steam_game=args.steam_game,
                 )
-        except (OSError, ValueError, RuntimeError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-        for artifact in artifacts:
-            print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-        print(f"Wrote {manifest_path}")
-
-    try:
-        clean_prefix = prepare_clean_prefix(args.playtest_prefix, dist_dir, args.clean_prefix_parent)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+                for artifact in artifacts:
+                    print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+                print(f"Wrote {manifest_path}")
+            clean_prefix = prepare_clean_prefix(args.playtest_prefix, dist_dir, args.clean_prefix_parent)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     appdata = clean_prefix / APPDATA_REL

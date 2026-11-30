@@ -4094,6 +4094,8 @@ def _raw_ui_target(tools_root: Path, rel: str) -> Path:
         raise ValueError(f"path outside raw/ui: {rel!r}")
     if not target.parent.resolve().is_relative_to((tools_root / "raw" / "ui").resolve()):
         raise ValueError(f"path outside raw/ui: {rel!r} (symlinked directory)")
+    if target.is_symlink():
+        raise ValueError(f"path outside raw/ui: {rel!r} (symlinked file)")
     return target
 
 
