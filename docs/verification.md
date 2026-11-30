@@ -52,15 +52,55 @@ It reflink-copies `~/Games/waw-zombies-dev/playtest` to a disposable `~/Games/wa
 
 ### Install fingerprints for co-op parity (`#131`)
 
-Each player hashes their own install and the deployed mod, then the reports are diffed:
+Each player hashes their own install and the deployed mod, then the reports are diffed. Both scripts only read: nothing is uploaded, and the only file they write is the report you ask for with `--out` / `-Out`.
+
+Linux / macOS (stdlib only):
 
 ```sh
-python3 scripts/preflight_fingerprint.py --label host --out host.json          # Linux / macOS (stdlib only)
-powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Out client.json   # Windows
-python3 scripts/preflight_fingerprint.py --diff host.json client.json          # exit 0 = identical, 1 = differs
+python3 scripts/preflight_fingerprint.py --label host --include-main-iwds --paste > host.txt
 ```
 
-Both scripts hash `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd`. The JSON report shape and its `digest` are identical across both scripts, and the PowerShell script also takes `-Diff a.json,b.json`. Compare the mod hashes against `dist/release/manifest.json`.
+Windows (paste the output to the host, who saves it as `client.txt`):
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -IncludeMainIwds -Paste
+```
+
+Compare, on either machine (exit 0 = match, 1 = differs or incomplete, 2 = unreadable, or the same report twice):
+
+```sh
+python3 scripts/preflight_fingerprint.py --diff host.txt client.txt
+```
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Diff host.txt,client.txt
+```
+
+- `--paste` (`-Paste`) prints full hashes, sizes, and no folder paths. The only text a player chose that it prints is `--label`. Stock file names are printed. Stray mod files appear as `<known folder>:<known extension> x<count> #<hash>` (`top` is the mod folder itself, `other` hides any other name), stray `.iwd` files as `other x<count> #<hash>`, loose folders as `<folder> x<count> #<hash>`, and a zone or `.iwd` without a stock name is printed as `other-<start of its hash>`. The JSON report (`--out` / `-Out`) contains local folder paths; prefer the paste block for sharing.
+- `--diff` (`-Diff`) reads saved blocks (chat quoting is fine) or JSON reports. It rejects a truncated or edited report (a check covers every line of the block, and the same content in JSON, except the local `roots`), two blocks in one file (a `WAW-FINGERPRINT BEGIN` or `END` more than once anywhere in it, so save only the block), repeated lines, and reports from an older script. It also refuses two copies of the same report (equal `check`, exit 2): save the other machine's block, and give the two sides different `--label`s. The check is not a signature: it catches accidents, not someone who recomputes it.
+- `MATCH` needs at least one hashed file, the same language, every required file on both sides (an empty file counts as missing), and equal stray files (`layout loose_game_dirs`, `main_iwds`, `mod_extra_files`). `MISSING` lines name what each side lacks; when nothing else differs, the result is `INCOMPLETE` (exit 1). With `--no-mod` the mod files count as missing, so the result is never `MATCH`.
+- Hashed: `CoDWaW.exe`, `zone/<lang>/nazi_zombie_*.ff`, `localized_nazi_zombie_*.ff`, `*_patch.ff`, `patch.ff`, `common*.ff`, `code_post_gfx*.ff`, and `<AppData>/mods/waw_gauntlet/{mod.ff,waw_gauntlet.iwd}`. `--include-main-iwds` (`-IncludeMainIwds`) adds `main/iw_*.iwd` and `main/localized_*.iwd`. `<lang>` is `english` when installed, else the stock language folder found (`--lang` / `-Lang` overrides). Keys are lowercase and lookups ignore letter case.
+- Listed (`layout`): zone language folders (advisory in a diff), `main/*.iwd` names, loose `raw`/`fx`/`xanim`/`animtrees`/`maps`/`weapons`/`mods` folders in the game folder, and unexpected files in the deployed mod folder. The `#<hash>` is the start of one hash over the group's file contents in path order, so different strays never look the same. It covers the file paths too for loose folders except `mods`; elsewhere names are left out, so a pure rename there is not seen. Large loose folders make the run slower.
+- An unreadable file or a wrong folder stops the run with one `ERROR` line and exit 2. The message holds no path.
+- The report shape, `digest`, and diff output are the same in both scripts; `tests/test_build_profiles.py` runs the two side by side when `pwsh` is installed. Compare the mod hashes against `dist/release/manifest.json`.
+
+Reading the result for frozen Hellhounds (`#123`) and different elemental FX (`#131`). The client's player runs the Windows steps; the host runs the rest. Work down the table: fix the first row that applies and run the fingerprint again. "Observed on the host" marks facts read from the host's zones that this repo cannot reproduce.
+
+| Evidence | Who | Meaning and next step |
+| --- | --- | --- |
+| `EMPTY`, or exit 2 | that side | Wrong game folder, an unreadable file (close the game), a damaged, edited, or old report, or the same report saved twice. Run it again (`--game-dir` / `-GameDir`). Nothing is compared yet. |
+| `LANGUAGE` line | both | The zone folders have different languages, so no zone was compared and nothing here says a zone is missing. If both installs have one language (`layout zone_langs`), re-run both with it (`--lang` / `-Lang`). Otherwise set both games to one language in Steam and re-run. A language difference is itself a possible `#131` cause: retest after it is gone. |
+| `mod/mod.ff` or `mod/waw_gauntlet.iwd` missing or different | both | Different mod builds. Install the same release on both sides (check `dist/release/manifest.json`) and retest before reading anything else into the symptom. |
+| `nazi_zombie_factory_patch.ff` or `nazi_zombie_sumpf_patch.ff` missing or different (also when `MISSING` on both sides) | the side that lacks it, or both | The map's `dog.atr` resolves to this zone (`tests/fixtures/stock_map_assets.json`). Observed on the host: no other zone read has its `zombie_dog_*` nodes, and `common.ff`'s `dog.atr` has none. Repair the install (Steam: verify files), retest, then extend the parity check. |
+| A base map zone, `common*.ff`, or `codwaw.exe` missing or different | both | Observed on the host: the dog xanim names and the Acid/Cryo FX are in the base map zone. Same install repair. |
+| `patch.ff`, `code_post_gfx*.ff`, or `nazi_zombie_asylum_patch.ff` missing or different | both | Not a stock 1.7 match, so the games may differ in engine or shared assets. Same install repair and retest. |
+| `localized_*` zones or `main/localized_*.iwd` differ, same language | both | Text and voice only, as far as known. Repair the install, but do not expect it to change dogs or FX. |
+| Another `*_patch.ff` (`mp_*`, campaign) or an `other-<hash>` key differs or is on one side | that side | Not expected to load on a stock zombies map. A stock-named file points to a partial or older install: repair it. An `other-<hash>` file is a custom zone or `.iwd`: move it out of the game folder as in the stray-files row. |
+| `main/iw_*.iwd` differ or are on one side | both | FX and model images are in these. If only one side hashed them (`NOTE` line), re-run both with `--include-main-iwds`. Otherwise same install repair. |
+| `LAYOUT` line for `loose_game_dirs`, `mod_extra_files`, or `main_iwds` (`MISMATCH: stray files differ`), also when only the `#<hash>` differs | the side that lists strays, or both | `players:*` files are each player's own settings and saves, so they normally differ. Look inside first: the player opens the folder and sees what it is (`mods` in the game folder may hold other mods, and `players` may hold saves). Move the stray files to a backup folder outside the game and AppData folders, retest, and put them back if nothing changed. Delete nothing. |
+| `MATCH` with `--include-main-iwds` on both sides (no `NOTE` line, and no `LAYOUT` line except `zone_langs`), and the paired client log (`--collect-bundle`) lists `zombie_dog_*` xanims or FX only the client misses | client, then host | The client fails to load stock assets. Only then is shipping the xanims and the map's own `dog.atr` a supported fix. |
+| `MATCH` with `--include-main-iwds` on both sides (no `NOTE` line, and no `LAYOUT` line except `zone_langs`), and no client-only log lines | client | Co-op dog round on stock Der Riese without the mod, same two machines. Frozen there too: stock engine or driver. Animated there: the mod, and the next step is a build without the `bz_companion` animtree (playtest.2 and later) and without the `.iwd`'s `_callbacks.csc`. |
+| FX differ, dogs aside | both | Compare the same shot with roles swapped, and the two players' graphics settings. The shooter draws the first-person Acid flame table and the observer the third-person one, so one Acid shot need not look the same on both screens. |
 
 ### Verification tiers and live scenarios (`#140`)
 
@@ -107,7 +147,7 @@ The scenario context (`ctx`) offers:
 - **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
   - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
   - `perks` also reports `solo_charges=<n>` (Quick Revive Solo charges).
-  - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`.
+  - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`, the Shi No Numa double doors still closed (`ddoors_left`, `ddoor_list=<x>/<y>/<cost>,...`), and `switch_used=0|1|-1` (the Verrückt `electric_switch_used` flag).
 - **Trace (read-only sampler, #141):** `trace weapon|origin <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
 - **Classic Mode:** the agent also starts from `_gauntlet_bootstrap` through the test seam (`bz_test_start_agent`, empty in release), so Classic Mode control scenarios can probe without `bz_init`.
 - **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
@@ -118,6 +158,15 @@ The scenario context (`ctx`) offers:
 - **Menu click approach:** right after a menu opens, WaW can drop the first pointer motion and click the item under the stale centre cursor (a Quick Revive click bought Tier 2), so `XInput.click` moves to a point 4 px away first, then onto the target.
 - **Frame timing:** frames record the real monotonic and wall time of each grab. The visual tour's `manifest.json` now also carries `captured_mono_s` / `captured_wall` next to the event's `game_t_ms`. The windowed frame pipeline trails input by roughly 0.4 s, so assert on pixels with `wait_region_change` rather than grabbing straight after an event.
 
+### Map World State (`#128`, Gauntlet ADR-0002)
+
+- **Ledger:** host dvar `gauntlet_world_state` = `<slug>:<power 0|1>:<x>/<y>,<x>/<y>;<slug>:...`. A key is the bought trigger's origin rounded to integers, in purchase order. All 49 stock triggers on four maps fit in under 512 of the 1024 characters a dvar holds; a write over 1000 is refused and logged.
+- **Build:** `inject_world_state_hooks` patches `door_think`, `debris_think` and `double_door_think` in each map's retail blockers script. The result is staged as `_zombiemode_blockers_gauntlet_<slug>` and the map's other staged scripts are pointed at it, so the entry path runs only the hooked copy. Shi No Numa's `nazi_zombie_sumpf_blockers` keeps its name because the map scripts `#include` it. `WORLD_STATE_SCRIPTS` lists the scripts and think functions each map must have; the build fails if one is missing, extra or duplicated, or if any hooked line (including the Der Riese achievement and stat lines) does not match exactly once.
+- **Script load:** on Nacht and Verrückt the hooked copy replaces the stock module. On Shi No Numa (through stock `_zombiemode_spawner`) and Der Riese (through stock `_zombiemode`) the stock blockers still load beside it, unused. Cross-file references reached per map, measured on the retail scripts for main and then #128: Nacht 954 to 956, Verrückt 1173 to 1175, Shi No Numa 1308 to 1313, Der Riese 1487 to 1492. Booting Der Riese and Shi No Numa without a precache overflow is the real gate.
+- **Replay timing:** after the map is ready, replay settles 0.5 s (Shi No Numa 3.5 s, Der Riese 1.5 s because `bridge_init` raises the bridge for 1 s and power lowers it), then opens one door group every 0.25 s and the power last. A purchase in that window charges normally and cannot open a blocker twice; on Der Riese `opened` can then read one too high.
+- **Der Riese free door:** stock `door_think` also opens a door, unpaid, when `is_player_valid( who )` is false. The capture sits at the opening loop, so that opening is recorded too.
+- **Telemetry:** `WORLD_STATE_CAPTURE` (`map`, `kind`, `key`), `WORLD_STATE_REPLAY` (`map`, `saved`, `opened`, `missing`, `power`), `WORLD_STATE_SKIPPED` (`map`, `reason=map_not_ready|blockers_unhooked|ledger_full`).
+
 ### Real-input solo playthrough scenarios and oracles (`#141`)
 
 Every playthrough boots with `+map` (never `+devmap`), arranges through the agent, acts only with real XTest input (held F, menu clicks, V melee, Space jump, W walk), and asserts on telemetry, probes, and pixels:
@@ -125,11 +174,15 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | Scenario | Covers | What it proves |
 | --- | --- | --- |
 | `perk_station_first_buy` | `#129` | Fresh spawn: refused buy at 500 pts, then Juggernog T1 and T2 by real click (`STATION_PURCHASE ... source=ui`, exact debit, `HasPerk`, `probe hud` slot/shader) and the slot-0 pixels against an empty-HUD control. |
+| `perk_icons_tier1_row` | `#129` | Verruckt: the four Tier 1 stock perks bought by real click draw the stock icons in slots 0-3 with no duplicate, and the pixels change slot by slot. |
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
 | `daredevil_jump_slam` | `#120`, `#121` | Stock-jump control, Class Station pick, real Space jump apex vs a frozen zombie's head (vertical only), no slam on flat ground, slam on an arranged 200u drop. |
+| `default_fov_enhanced`, `default_fov_gauntlet`, `default_fov_classic` | `#150` | `cg_fov` ends at 90 after spawn in Enhanced and Gauntlet and never changes from 65 in Classic. Reads stock script writes, not engine dvar dumps. Host override: `set bz_fov <65-120>` (default 90). |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
+| `world_state_revisit_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | `#128` | Boots the map as Cycle 1 Stage 4 of a Run in progress with `gauntlet_test_next_cycle_order` starting Cycle 2 on the same map (two loads, not a whole Cycle). Opens doors, debris and power by real held F, clears the Stage, then on the revisit: `WORLD_STATE_REPLAY` before `PREP_PHASE_START`, exactly the same blockers open, the control still closed, power restored, score equal to `POINTS_SAVED`, no zombie yet. Debris, double-door and Verrückt switch stands are searched around the trigger and need a first rig run. |
+| `world_state_wipe_clears` (nightly) | `#128` | Seeds `gauntlet_world_state`, checks the replay on a Cycle 2 Der Riese, then a forced Team Wipe leaves the ledger empty. |
 
 `perk_station_first_buy`, `classic_mode_isolation`, and `solo_down_controls` set `fresh_boot=True` (never share a boot; the engine stops afterwards). The others share one Enhanced Mode boot.
 
@@ -311,6 +364,10 @@ A `FLAKY` scenario does not fail the nightly gate, but it is named in the stage 
 ### 5a. Every headless boot stalls right after `dvar set sys_configSum 0`
 - **Symptom:** `Transient Wine early startup stall detected` on every map, with `console.log` ending at `sys_gpu <your real GPU>` / `sys_configSum 0`.
 - **Fix:** A host `__GLX_VENDOR_LIBRARY_NAME=nvidia` reaching Wine on Xvfb (only Mesa GLX works there). The harnesses strip it from the launch environment. If you launch by hand, `env -u __GLX_VENDOR_LIBRARY_NAME ...`.
+
+### 5b. `CoDWaW.exe exited with code 5` after several map loads (address space, `#147`)
+
+`CoDWaW.exe` is 32-bit. With wined3d on Xvfb, host-side GL memory grows over consecutive map loads, and the game dies with `GL_OUT_OF_MEMORY in glBufferStorage` when no ~9 MB block is left (`console.log` just stops, usually at `dvar set r_warm_dpvs 0`). `launch_env` sets `VK_LOADER_DRIVERS_DISABLE=*`, because the host NVIDIA Vulkan driver alone took ~500 MB without rendering anything. `run_engine` samples the largest free block; `verify_cycle1` prints the minimum on every run and puts it in the error when the game exits early. `PROTON_LOG=1` shows the `err:d3d` line.
 
 ### 6. WaW 1.7 `foreach` GSC syntax trap
 - **Symptom:** `script compile error` / `bad syntax` on map load, or `test_no_foreach_in_tracked_gauntlet_gsc_files` fails during `offline-tests`.

@@ -50,6 +50,7 @@ BZ_PAP_MOD = "maps\\_bz_pap"
 def _seed_stock_effects(gsc: SpecialWeaponsGscRuntime, map_name: str) -> None:
     fx = GscArray()
     fx.set_item("large_ceiling_dust", "stock_fx:large_ceiling_dust")
+    fx.set_item("wood_chunk_destory", "stock_fx:wood_chunk_destory")
     fx.set_item("powerup_on", "stock_fx:powerup_on")
     fx.set_item("powerup_grabbed", "stock_fx:powerup_grabbed")
     fx.set_item("powerup_grabbed_wave", "stock_fx:powerup_grabbed_wave")
@@ -234,7 +235,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertEqual(base_wc_dmg, 1250)
         self.assertEqual(gsc.played_sounds_at_pos, [{"alias": "couch_slam", "pos": (48.0, 0.0, 0.0)}])
         self.assertEqual(len(gsc.earthquakes), 1)
-        self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.20)
+        self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.14)
         self.assertGreater(len(gsc.played_fx), 0)
         # Immediate frame-0 impact impulse (~34% of distance-scaled push) + smooth 4-frame kinetic slide queued
         self.assertGreater(z_cone.get_pos()[0], 102.0)
@@ -502,6 +503,120 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         # Full primary damage goes to the zombie in the crosshairs, cleave damage to the one behind.
         self.assertLess(int(front.get_field("health")), int(rear.get_field("health")))
+
+    def test_issue_122_smash_fx_is_small_low_and_gentle(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        effects = GscArray()
+        for key in ("rise_burst", "large_ceiling_dust", "rise_billow", "wood_chunk_destory"):
+            effects.set_item(key, "fx:" + key)
+        gsc.level.set_field("_effect", effects)
+        p1.set_pos(10.0, 20.0, 64.0)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertEqual([fx["fx"] for fx in gsc.played_fx], ["fx:wood_chunk_destory"])
+        # 56u ahead of the player and 20u above their feet, not at eye height.
+        self.assertEqual(gsc.played_fx[0]["pos"], (66.0, 20.0, 84.0))
+        self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.14)
+        self.assertEqual(gsc.played_sounds_at_pos[0]["alias"], "couch_slam")
+        # No large dirt burst may come back as a fallback.
+        gsc.played_fx.clear()
+        gsc.sim_time_ms += 2000
+        bursts = GscArray()
+        for key in ("rise_burst", "large_ceiling_dust", "rise_billow"):
+            bursts.set_item(key, "fx:" + key)
+        gsc.level.set_field("_effect", bursts)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertEqual(gsc.played_fx, [])
+
+    def test_issue_122_swing_hides_the_primary_drop_and_always_shows_the_viewmodel_again(self) -> None:
+        for downed_mid_swing in (False, True):
+            with self.subTest(downed_mid_swing=downed_mid_swing):
+                _, gsc, p1 = _setup_special_env()
+                self._equip_war_club(gsc, p1)
+                p1.give_weapon("thompson")
+                p1.current_weapon = "thompson"
+                gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+                self.assertTrue(p1.get_field("viewmodel_hidden"))
+                if downed_mid_swing:
+                    p1.weapons = [w for w in p1.weapons if w != "bz_war_club"]
+                    p1.current_weapon = "zombie_colt"
+                gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+                self.assertFalse(p1.get_field("viewmodel_hidden"))
+                self.assertFalse(p1.get_field("bz_war_club_swinging"))
+                self.assertNotIn("bz_war_club", p1.weapons)
+                if not downed_mid_swing:
+                    self.assertEqual(p1.current_weapon, "thompson")
+
+    def swing_timeline(self, gsc, p1, *, switch_after: float) -> list[tuple[float, bool]]:
+        """Run one swing with an engine-like delayed switch: (seconds waited, viewmodel hidden)."""
+        timeline: list[tuple[float, bool]] = []
+        clock = [0.0]
+        pending: list[str] = []
+        original_builtin, original_method = gsc._call_builtin, gsc._exec_method
+
+        def builtin(name, args, line):
+            if name == "wait":
+                timeline.append((clock[0], bool(p1.get_field("viewmodel_hidden"))))
+                clock[0] = round(clock[0] + float(args[0]), 3)
+                if pending and clock[0] >= switch_after:
+                    p1.current_weapon = pending.pop()
+            return original_builtin(name, args, line)
+
+        def method(receiver, name, args, line):
+            if name == "switchtoweapon" and args[0] == "bz_war_club":
+                pending.append("bz_war_club")
+                return UNDEFINED
+            return original_method(receiver, name, args, line)
+
+        with patch.object(gsc, "_call_builtin", side_effect=builtin), patch.object(
+            gsc, "_exec_method", side_effect=method
+        ):
+            gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+            gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+        return timeline
+
+    def test_issue_122_viewmodel_stays_hidden_until_the_club_is_held_then_shows_for_the_hold(self) -> None:
+        for switch_after, hidden_until in ((0.35, 0.35), (2.0, 0.8)):  # 0.8 s is the cap
+            with self.subTest(switch_after=switch_after):
+                _, gsc, p1 = _setup_special_env()
+                self._equip_war_club(gsc, p1)
+                p1.current_weapon = "thompson"
+                timeline = self.swing_timeline(gsc, p1, switch_after=switch_after)
+                self.assertTrue(all(hidden == (t < hidden_until - 0.001) for t, hidden in timeline), timeline)
+                self.assertAlmostEqual(timeline[-1][0], hidden_until, places=3)
+                self.assertFalse(timeline[-1][1])  # the 0.30 s hold itself is visible
+
+    def test_issue_122_end_game_mid_swing_shows_the_viewmodel(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertTrue(p1.get_field("viewmodel_hidden"))
+        gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+        self.assertFalse(p1.get_field("viewmodel_hidden"))
+        self.assertFalse(p1.get_field("bz_war_club_swinging"))
+
+    def test_issue_122_gate_allows_one_smash_per_750_ms(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+
+        def smashes():
+            return sum("SPECIAL_WAR_CLUB_SMASH" in e for e in gsc.emitted_events)
+
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertEqual(smashes(), 1)
+        for ms, expected in ((740, 1), (20, 2)):
+            gsc.sim_time_ms += ms
+            gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+            self.assertEqual(smashes(), expected)
+
+    def test_issue_122_second_press_inside_the_gate_does_not_stack_a_swap(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        restores = [t for t in gsc._threads if t[1] == "bz_special_restore_war_club_viewmodel"]
+        gsc.sim_time_ms += 700
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertEqual([t for t in gsc._threads if t[1] == "bz_special_restore_war_club_viewmodel"], restores)
 
     def test_war_club_lock_hands_melee_to_wall_bowie_bought_while_club_equipped(self) -> None:
         _, gsc, p1 = _setup_special_env()
