@@ -1879,6 +1879,17 @@ bz_daredevil_acquire_ghost_on_zombie( player, zombie )
 	player.bz_ghost_zombies[idx] = zombie;
 }
 
+// Horizontal distance to a zombie level with the player (within its 72u body height), else undefined.
+bz_daredevil_get_contact_dist( player, zombie )
+{
+	dz = player.origin[2] - zombie.origin[2];
+	if ( dz > 72.0 || dz < -72.0 )
+	{
+		return undefined;
+	}
+	return Distance( ( player.origin[0], player.origin[1], 0 ), ( zombie.origin[0], zombie.origin[1], 0 ) );
+}
+
 // The alive non-dog zombie whose standing body (30u around, 72u tall) the player is inside, if any.
 bz_daredevil_get_overlapping_zombie( player )
 {
@@ -1890,12 +1901,8 @@ bz_daredevil_get_overlapping_zombie( player )
 		{
 			continue;
 		}
-		dz = player.origin[2] - z.origin[2];
-		if ( dz > 72.0 || dz < -72.0 )
-		{
-			continue;
-		}
-		if ( Distance( ( player.origin[0], player.origin[1], 0 ), ( z.origin[0], z.origin[1], 0 ) ) < 30.0 )
+		dist = bz_daredevil_get_contact_dist( player, z );
+		if ( IsDefined( dist ) && dist < 30.0 )
 		{
 			return z;
 		}
@@ -2009,8 +2016,8 @@ bz_daredevil_ghost_tick( player )
 		keep_z = false;
 		if ( IsDefined( z ) && IsAlive( z ) && IsDefined( z.origin ) )
 		{
-			z_dist = Distance( player.origin, z.origin );
-			if ( z_dist <= release_radius )
+			z_dist = bz_daredevil_get_contact_dist( player, z );
+			if ( IsDefined( z_dist ) && z_dist <= release_radius )
 			{
 				z_dx = z.origin[0] - player.origin[0];
 				z_dy = z.origin[1] - player.origin[1];
@@ -2040,8 +2047,8 @@ bz_daredevil_ghost_tick( player )
 		{
 			continue;
 		}
-		dist = Distance( player.origin, z.origin );
-		if ( dist <= ghost_radius )
+		dist = bz_daredevil_get_contact_dist( player, z );
+		if ( IsDefined( dist ) && dist <= ghost_radius )
 		{
 			dx = z.origin[0] - player.origin[0];
 			dy = z.origin[1] - player.origin[1];

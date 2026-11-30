@@ -98,7 +98,7 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 
 ## Enhanced Mode economy
 
-Prices live in `mod/maps/_bz_rules.gsc`; Station menus read them from there.
+Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from there; the Class and Apex menu headers are static text, so update both when retuning.
 
 | Item | Price |
 |---|---|

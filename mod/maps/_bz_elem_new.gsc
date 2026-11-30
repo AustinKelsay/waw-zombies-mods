@@ -2,7 +2,7 @@
 // Implements P2-T3 (#25), part of Parent Spec #19:
 //   - Acid Sprayer (bz_acid_sprayer): ~6s glowing acid puddles with 40% slow,
 //     25% brittle debuff (1.25x all subsequent damage), and modest tick damage.
-//   - Cryo Cannon (bz_cryo_cannon): beam/cone freeze for ~4s with icy stock FX,
+//   - Cryo Cannon (bz_cryo_cannon): beam/cone freeze for ~5s with icy stock FX,
 //     clean thaw restoration, and 2.50x shatter bonus on bullet/melee/explosive hits.
 //   - Zero Added FX: resolves already-loaded level._effect handles on Der Riese
 //     and falls back strictly to verified all-4-map stock FX paths (0 mod.csv FX).
