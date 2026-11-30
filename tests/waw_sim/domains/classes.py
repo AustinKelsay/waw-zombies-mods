@@ -31,6 +31,8 @@ class ClassFakeEntity(FakeEntity):
         self.velocity: list[float] = [0.0, 0.0, 0.0]
         self.velocity_calls: list[tuple[float, float, float]] = []
         self.on_ground: bool = True
+        self.stance: str = "stand"
+        self.melee_pressed: bool = False
         self.ammo_stock: dict[str, int] = {}
         self.ammo_clip: dict[str, int] = {}
         self.contents: int = 16777216  # Realistic non-zero WaW actor contents bitmask
@@ -46,6 +48,20 @@ class ClassFakeEntity(FakeEntity):
 
 
 def _functions(runtime, name_lower: str, args: list[Any], line: int) -> tuple[bool, Any]:
+    if name_lower == "loadfx":
+        path = _waw_to_str(args[0]) if args else ""
+        runtime.load_fx_calls.append(path)
+        return True, f"fx:{path}"
+    if name_lower == "playfx":
+        pos = args[1]
+        runtime.played_fx.append((args[0], (float(pos[0]), float(pos[1]), float(pos[2]))))
+        return True, UNDEFINED
+    if name_lower == "playsoundatposition":
+        runtime.played_sounds_at_pos.append(_waw_to_str(args[0]))
+        return True, UNDEFINED
+    if name_lower == "earthquake":
+        runtime.earthquakes.append(tuple(args))
+        return True, UNDEFINED
     if name_lower == "getaispeciesarray":
         return True, GscArray(list(runtime.zombies))
     if name_lower == "weaponclipsize":
@@ -71,6 +87,10 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
             return True, UNDEFINED
         if method == "isonground":
             return True, receiver.on_ground
+        if method == "getstance":
+            return True, receiver.stance
+        if method == "meleebuttonpressed":
+            return True, receiver.melee_pressed
         if method == "getweaponammostock":
             w = _waw_to_str(args[0]).lower() if args else ""
             return True, receiver.ammo_stock.get(w, 0)
@@ -114,6 +134,10 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
 
 def _initialize(runtime) -> None:
     runtime.zombies: list[ClassFakeEntity] = []
+    runtime.load_fx_calls: list[str] = []
+    runtime.played_fx: list[tuple[Any, tuple[float, float, float]]] = []
+    runtime.played_sounds_at_pos: list[str] = []
+    runtime.earthquakes: list[tuple[Any, ...]] = []
     runtime.weapon_clip_sizes: dict[str, int] = {
         "thompson": 20,
         "colt": 8,

@@ -863,6 +863,56 @@ bz_get_item_info( category, item_id )
 // Pure Gameplay Constants
 // ---------------------------------------------------------------------------
 
+// Daredevil jump height as a multiple of the stock jump. THE tuning knob (#121): 5x is 5.0 here.
+bz_get_daredevil_jump_mult()
+{
+	return 4.0;
+}
+
+// Stock WaW jump apex in units (stock dvar default; never read or written per map).
+bz_get_stock_jump_rise()
+{
+	return 39.0;
+}
+
+bz_get_daredevil_jump_rise()
+{
+	return bz_get_stock_jump_rise() * bz_get_daredevil_jump_mult();
+}
+
+// Hard ceiling on the launch speed (4x needs 500 u/s, 5x needs 559 u/s).
+bz_get_daredevil_launch_vz_cap()
+{
+	return 650.0;
+}
+
+// How far a drop must beat a flat boosted jump before it slams without any input.
+bz_get_daredevil_flat_jump_margin()
+{
+	return 28.0;
+}
+
+bz_get_daredevil_pound_min_height()
+{
+	return 100.0;
+}
+
+// Height from the take-off floor before a pound fires, so curbs and stairs never slam.
+bz_get_daredevil_pound_clearance()
+{
+	return 24.0;
+}
+
+bz_get_daredevil_pound_dive_speed()
+{
+	return 700.0;
+}
+
+bz_get_daredevil_pound_cooldown_ms()
+{
+	return 1200;
+}
+
 bz_get_daredevil_burst_duration()
 {
 	return 2.5;
@@ -1190,6 +1240,93 @@ bz_calc_cluster_grenade_damage( round_num, zombie_health )
 	res.primary_radius = 256;
 	res.mini_radius = 160;
 	return res;
+}
+
+// Newton's method: no engine sqrt dependency.
+bz_calc_sqrt( value )
+{
+	if ( !IsDefined( value ) || value <= 0 )
+	{
+		return 0.0;
+	}
+
+	root = 1.0 + ( value * 0.5 );
+	for ( i = 0; i < 24; i++ )
+	{
+		root = ( root + ( value / root ) ) * 0.5;
+	}
+	return root;
+}
+
+// Upward speed that still reaches the Daredevil apex from "rise" units above the take-off floor.
+bz_calc_daredevil_launch_vz( rise, gravity )
+{
+	r = 0.0;
+	if ( IsDefined( rise ) && rise > 0 )
+	{
+		r = rise;
+	}
+	g = 800.0;
+	if ( IsDefined( gravity ) && gravity > 0 )
+	{
+		g = gravity;
+	}
+
+	vz = bz_calc_sqrt( 2.0 * g * ( bz_get_daredevil_jump_rise() - r ) );
+	cap = bz_get_daredevil_launch_vz_cap();
+	if ( vz > cap )
+	{
+		return cap;
+	}
+	return vz;
+}
+
+// Fresh mid-air press: "melee", "crouch", "prone", or "". Undefined history never counts as a press.
+bz_calc_daredevil_pound_input( prev_stance, stance, prev_melee, melee )
+{
+	if ( IsDefined( prev_melee ) && !prev_melee && bz_is_true( melee ) )
+	{
+		return "melee";
+	}
+	if ( !IsDefined( prev_stance ) || !IsDefined( stance ) )
+	{
+		return "";
+	}
+	if ( stance == "prone" && prev_stance != "prone" )
+	{
+		return "prone";
+	}
+	if ( stance == "crouch" && prev_stance == "stand" )
+	{
+		return "crouch";
+	}
+	return "";
+}
+
+// Height to score a Daredevil landing with; 0 means no slam. A pound always slams. Without input
+// the landing must be a real ledge drop, or beat a flat boosted jump at any jump multiplier.
+bz_calc_daredevil_slam_height( fall_height, net_drop, pounded )
+{
+	if ( bz_is_true( pounded ) )
+	{
+		min_pound = bz_get_daredevil_pound_min_height();
+		if ( fall_height < min_pound )
+		{
+			return min_pound;
+		}
+		return fall_height;
+	}
+
+	min_h = bz_get_flopper_min_height();
+	if ( fall_height < min_h )
+	{
+		return 0;
+	}
+	if ( net_drop >= min_h || fall_height >= bz_get_daredevil_jump_rise() + bz_get_daredevil_flat_jump_margin() )
+	{
+		return fall_height;
+	}
+	return 0;
 }
 
 bz_calc_flopper_slam_damage( fall_height, round_num )
