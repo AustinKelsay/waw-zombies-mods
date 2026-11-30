@@ -1198,20 +1198,48 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
-// How well `from` sees target: 2 its aim point, 1 only the 60u line over it, 0 not at all. A power-up
-// lying where a standing zombie is (about 41u up) blocks the trace to the aim point but not bullets.
-bz_companions_get_sight( from, target, ignore )
+// True when bullets get from `from` to `to`. BulletTracePassed() also stops at things they pass: a dropped
+// power-up, which lies about 41u up where a zombie stands, and a fresh corpse (measured live, #115).
+bz_companions_line_clear( from, to, ignore )
 {
-	aim = bz_companions_get_aim_point( target );
-	if ( BulletTracePassed( from, aim, false, ignore ) )
+	if ( BulletTracePassed( from, to, false, ignore ) )
 	{
-		return 2;
+		return true;
 	}
-	if ( aim[2] > target.origin[2] + 40 && BulletTracePassed( from, target.origin + ( 0, 0, 60 ), false, ignore ) )
+	start = from;
+	skip = ignore;
+	for ( i = 0; i < 4; i++ )
 	{
-		return 1;
+		tr = BulletTrace( start, to, false, skip );
+		if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) )
+		{
+			return false;
+		}
+		if ( tr["fraction"] >= 1.0 )
+		{
+			return true;
+		}
+		if ( !bz_companions_is_bullet_transparent( tr["entity"] ) || !IsDefined( tr["position"] ) )
+		{
+			return false;
+		}
+		start = tr["position"];
+		skip = tr["entity"];
 	}
-	return 0;
+	return false;
+}
+
+bz_companions_is_bullet_transparent( ent )
+{
+	if ( !IsDefined( ent ) )
+	{
+		return false;
+	}
+	if ( IsDefined( ent.powerup_name ) )
+	{
+		return true;
+	}
+	return IsDefined( ent.classname ) && IsSubStr( ent.classname, "actor" ) && !IsAlive( ent );
 }
 
 // Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
@@ -1256,7 +1284,7 @@ bz_companions_selftest_combat_diag( p, waited )
 			{
 				nearest = d;
 			}
-			if ( d <= bz_companions_get_engage_range() && bz_companions_get_sight( bz_companions_get_muzzle( c ), z, c ) > 0 )
+			if ( d <= bz_companions_get_engage_range() && bz_companions_line_clear( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), c ) )
 			{
 				clear++;
 			}
@@ -1279,9 +1307,6 @@ bz_companions_find_target( comp )
 		return undefined;
 	}
 	best = undefined;
-	// Nearest zombie seen only over something at its chest: shot at when nothing better is in range.
-	over = undefined;
-	over_dist = bz_companions_get_engage_range();
 	best_dist = bz_companions_get_engage_range();
 	muzzle = bz_companions_get_muzzle( comp );
 	for ( i = 0; i < zombies.size; i++ )
@@ -1297,22 +1322,12 @@ bz_companions_find_target( comp )
 		{
 			continue;
 		}
-		sight = bz_companions_get_sight( muzzle, z, comp );
-		if ( sight == 2 )
+		if ( !bz_companions_line_clear( muzzle, bz_companions_get_aim_point( z ), comp ) )
 		{
-			best = z;
-			best_dist = d;
+			continue;
 		}
-		else if ( sight == 1 && d <= over_dist )
-		{
-			over = z;
-			over_dist = d;
-		}
-	}
-	comp.bz_target_over = !IsDefined( best ) && IsDefined( over );
-	if ( comp.bz_target_over )
-	{
-		return over;
+		best = z;
+		best_dist = d;
 	}
 	return best;
 }
@@ -1437,7 +1452,7 @@ bz_companions_tick_impact( comp, now_ms )
 			{
 				continue;
 			}
-			if ( bz_companions_get_sight( point, z, comp ) == 0 )
+			if ( !bz_companions_line_clear( point, bz_companions_get_aim_point( z ), comp ) )
 			{
 				continue;
 			}
@@ -1488,12 +1503,6 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 	health_before = bz_companions_get_health( target );
 	MagicBullet( comp.bz_fire_weapon, muzzle, aim, comp.bz_owner );
-	// Seen only over something at its chest, which may be cover: no scripted impact unless the bullet got through.
-	if ( comp.bz_target_over && bz_companions_get_health( target ) >= health_before )
-	{
-		comp.bz_impact_ms = undefined;
-		comp.bz_impact_target = undefined;
-	}
 	comp.bz_next_fire_ms = now_ms + comp.bz_fire_interval_ms;
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;
@@ -1877,12 +1886,7 @@ bz_companions_pick_threat( z )
 			return undefined;
 		}
 	}
-	if ( BulletTracePassed( z.origin + ( 0, 0, 40 ), best.origin + ( 0, 0, 40 ), false, z ) )
-	{
-		return best;
-	}
-	// A power-up at either end (about 41u up) blocks that trace: a standing zombie gets a higher line.
-	if ( !bz_is_dog_entity( z ) && !( IsDefined( z.has_legs ) && !z.has_legs ) && BulletTracePassed( z.origin + ( 0, 0, 60 ), best.origin + ( 0, 0, 60 ), false, z ) )
+	if ( bz_companions_line_clear( z.origin + ( 0, 0, 40 ), best.origin + ( 0, 0, 40 ), z ) )
 	{
 		return best;
 	}
