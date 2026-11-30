@@ -246,6 +246,17 @@ class TestMergedDaredevil(unittest.TestCase):
         self.assertEqual(self._origin(), (19, 0, 103))
         self._assert_clean()
 
+    def test_a_jump_into_the_upper_body_slips_through_but_clearing_the_head_does_not(self) -> None:
+        self._buy("daredevil")
+        self.p1.on_ground = False
+        self.p1.set_velocity(200, 0, 100)
+        # 16u away, 50u up: 52u in 3D, but inside the zombie's 72u body height.
+        self.p1.set_origin(20, 0, 114)
+        self.assertEqual(self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 1)
+        self.p1.set_origin(20, 0, 137)
+        self.assertEqual(self.gsc.call(CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 0)
+        self._assert_clean()
+
     def test_zombie_on_another_floor_never_nudges_the_player(self) -> None:
         self._buy("daredevil")
         self._ghost()

@@ -1,4 +1,4 @@
-"""Offline TDD contract suite for P1-T5 (#16): 6-Class System
+"""Offline TDD contract suite for P1-T5 (#16): four-Class roster
 (Field Medic, Titan, Daredevil, Broker).
 
 Executes real WaW 1.7 `.gsc` scripts (`mod/maps/_bz_classes.gsc` composed with
