@@ -28,8 +28,8 @@ Template notes for the upcoming tickets:
 - **#132 Lucky kill-drop:** arrange a frozen zombie with ``spawn_zombie_at``, kill it with a real
   melee (``ctx.input.press("v")``, as ``war_club_swing`` does) or real fire (left click =
   ``+attack``), then wait on the drop event and ``probe world`` / ``probe ai``.
-- **#133 Grenadier:** buy via Class Station, then ``set_round n`` + a real round transition, and
-  ``probe weapons`` for the grenade refill; blast checks reuse ``probe ai`` health deltas.
+- **#133 Grenadier:** see ``grenadier_capacity`` (``probe weapons`` clips and reserve across a real
+  round) and ``grenadier_blast_ring`` (``probe ai`` health deltas).
 """
 
 from __future__ import annotations

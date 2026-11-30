@@ -960,7 +960,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         cases = [("bz_station_perks", f"buy_t2:{p}", f"ui_bz_t2_{p}", "UPGRADE", t2, f"buy_perk:{p}", t1)
                  for p, (t1, t2) in tier_2.items()]
         cases += [("bz_station_perks", f"buy_apex:{a}", f"ui_bz_apex_{a}", "BUY", 10000, None, 0)
-                  for a in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield")]
+                  for a in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier")]
         cases += [("bz_station_class", f"buy_class:{c}", f"ui_bz_class_{c}", "SELECT", 7000, None, 0)
                   for c in ("medic", "titan", "daredevil", "broker")]
         for menu, token, dvar, verb, price, prereq, prereq_price in cases:
@@ -1077,6 +1077,7 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_apex:lightweight_heavy",
         "buy_apex:second_chance",
         "buy_apex:blast_shield",
+        "buy_apex:grenadier",
         "close",
     },
     "bz_station_class": {

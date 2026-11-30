@@ -1411,6 +1411,19 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 		}
 	}
 
+	// What stock takes from this hit: the engine damage (already applied) plus the DoDamage its own
+	// callback adds. damagetaken alone can read either one after the callback (#133).
+	stock_dealt = 0;
+	stock_hp = 0;
+	if ( IsDefined( self.damagetaken ) )
+	{
+		stock_dealt = Int( self.damagetaken );
+	}
+	if ( IsDefined( self.health ) )
+	{
+		stock_hp = Int( self.health );
+	}
+
 	if ( IsDefined( prev_cb ) )
 	{
 		if ( IsDefined( is_dog ) )
@@ -1427,6 +1440,12 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	{
 		return;
 	}
+
+	if ( IsDefined( self.health ) && Int( self.health ) < stock_hp )
+	{
+		stock_dealt += stock_hp - Int( self.health );
+	}
+	self.bz_stock_dealt = stock_dealt;
 
 	is_alive_target = IsAlive( self );
 	is_war_club_melee = IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" &&

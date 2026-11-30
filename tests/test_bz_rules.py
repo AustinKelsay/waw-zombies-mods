@@ -137,7 +137,7 @@ class TestBzRulesCatalog(unittest.TestCase):
         ids = self.gsc.call(RULES_MOD, "bz_get_apex_perk_ids").to_list()
         self.assertEqual(
             ids,
-            ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield"],
+            ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"],
         )
 
         expected = [
@@ -145,6 +145,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             ("lightweight_heavy", 10000, "Lightweight Heavy"),
             ("second_chance", 10000, "Second Chance"),
             ("blast_shield", 10000, "Blast Shield"),
+            ("grenadier", 10000, "Grenadier"),
         ]
         for apex_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_apex_perk", apex_id))
@@ -715,10 +716,10 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(inv.status, "invalid_item")
 
     def test_buy_apex_perks_and_second_chance_arming(self) -> None:
-        p = _make_player(45000)
+        p = _make_player(55000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
-        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
+        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
             res = self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, apex_id)
             self.assertTrue(res.ok)
             self.assertEqual(res.status, "ok")
@@ -867,11 +868,11 @@ class TestBzStateLifecycle(unittest.TestCase):
         p = _make_player(250000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
-        # Equip full endgame build: all 8 perks, all 8 T2, all 4 Apex, Titan class, Double PaP x2, PaP Knife/Bowie/Cluster
+        # Equip full endgame build: all 8 perks, all 8 T2, all 5 Apex, Titan class, Double PaP x2, PaP Knife/Bowie/Cluster
         for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, perk_id).ok)
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, perk_id).ok)
-        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
+        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, apex_id).ok)
 
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "titan").ok)
@@ -898,13 +899,13 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertEqual(summary.excess_weapon_slots, 2)
         self.assertEqual(summary.cleared_perks.size, 8)
         self.assertEqual(summary.cleared_perks_t2.size, 8)
-        self.assertEqual(summary.cleared_apex.size, 4)
+        self.assertEqual(summary.cleared_apex.size, 5)
 
         # All Standard Perks, Perk Tier 2, Apex Perks, and Second Chance cleared
         for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", p, perk_id))
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk_t2", p, perk_id))
-        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
+        for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_apex", p, apex_id))
         self.assertFalse(p.bz_second_chance_ready)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_primary_weapons", p), 2)

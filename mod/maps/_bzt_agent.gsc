@@ -790,12 +790,26 @@ bzt_agent_probe_weapons( p )
 {
 	list = p GetWeaponsList();
 	names = "";
+	clips = "";
 	for ( i = 0; i < list.size; i++ )
 	{
 		names = bzt_agent_csv_add( names, list[i] );
+		clip = p GetWeaponAmmoClip( list[i] );
+		clips = bzt_agent_csv_add( clips, list[i] + ":" + clip );
+	}
+	// Grenadier's script-held grenades behind the engine clip (#133), per pool.
+	reserve = "";
+	if ( IsDefined( p.bz_grenade_reserve ) )
+	{
+		keys = GetArrayKeys( p.bz_grenade_reserve );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			reserve = bzt_agent_csv_add( reserve, keys[i] + ":" + p.bz_grenade_reserve[keys[i]] );
+		}
 	}
 	current = p GetCurrentWeapon();
-	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size;
+	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
+		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve );
 }
 
 bzt_agent_probe_world()

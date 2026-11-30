@@ -2885,8 +2885,8 @@ bz_special_on_max_ammo( player )
 		return false;
 	}
 
-	charges = maps\_bz_rules::bz_get_portal_max_charges();
-	player.bz_portal_charges = charges;
+	maps\_bz_state::bz_state_fill_portal_charges( player );
+	charges = player.bz_portal_charges;
 	bz_special_sync_portal_actionslot( player );
 	bz_special_update_hud( player );
 
@@ -2909,6 +2909,11 @@ bz_special_on_item_purchased( ctx )
 	if ( cat == "special_gear" )
 	{
 		bz_special_sync_melee_slot_perk( ctx.player );
+		bz_special_sync_portal_actionslot( ctx.player );
+		bz_special_update_hud( ctx.player );
+	}
+	else if ( cat == "apex" && bz_normalize_id( ctx.item_id ) == "grenadier" )
+	{
 		bz_special_sync_portal_actionslot( ctx.player );
 		bz_special_update_hud( ctx.player );
 	}

@@ -843,7 +843,7 @@
 		{
 			name			"btn_apex_double_ammo"
 			type			ITEM_TYPE_BUTTON
-			rect			430 94 184 62
+			rect			430 94 184 56
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.16 0.12 0.08 0.92
 			border			1
@@ -869,7 +869,7 @@
 		{
 			name			"desc_apex_double_ammo"
 			type			ITEM_TYPE_TEXT
-			rect			438 114 168 18
+			rect			438 112 168 18
 			text			"2x max reserve ammo"
 			textfont		UI_FONT_NORMAL
 			textscale		0.20
@@ -883,7 +883,7 @@
 		{
 			name			"stat_apex_double_ammo"
 			type			ITEM_TYPE_TEXT
-			rect			438 134 168 18
+			rect			438 130 168 18
 			exp				text( dvarString( "ui_bz_apex_double_ammo" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.22
@@ -900,7 +900,7 @@
 		{
 			name			"btn_apex_lightweight_heavy"
 			type			ITEM_TYPE_BUTTON
-			rect			430 166 184 62
+			rect			430 156 184 56
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.16 0.12 0.08 0.92
 			border			1
@@ -926,7 +926,7 @@
 		{
 			name			"desc_apex_lightweight_heavy"
 			type			ITEM_TYPE_TEXT
-			rect			438 186 168 18
+			rect			438 174 168 18
 			text			"No LMG/heavy slow"
 			textfont		UI_FONT_NORMAL
 			textscale		0.20
@@ -940,7 +940,7 @@
 		{
 			name			"stat_apex_lightweight_heavy"
 			type			ITEM_TYPE_TEXT
-			rect			438 206 168 18
+			rect			438 192 168 18
 			exp				text( dvarString( "ui_bz_apex_lightweight_heavy" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.22
@@ -957,7 +957,7 @@
 		{
 			name			"btn_apex_second_chance"
 			type			ITEM_TYPE_BUTTON
-			rect			430 238 184 62
+			rect			430 218 184 56
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.16 0.12 0.08 0.92
 			border			1
@@ -983,7 +983,7 @@
 		{
 			name			"desc_apex_second_chance"
 			type			ITEM_TYPE_TEXT
-			rect			438 258 168 18
+			rect			438 236 168 18
 			text			"1x/rnd lethal save + stun"
 			textfont		UI_FONT_NORMAL
 			textscale		0.20
@@ -997,7 +997,7 @@
 		{
 			name			"stat_apex_second_chance"
 			type			ITEM_TYPE_TEXT
-			rect			438 278 168 18
+			rect			438 254 168 18
 			exp				text( dvarString( "ui_bz_apex_second_chance" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.22
@@ -1014,7 +1014,7 @@
 		{
 			name			"btn_apex_blast_shield"
 			type			ITEM_TYPE_BUTTON
-			rect			430 310 184 62
+			rect			430 280 184 56
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.16 0.12 0.08 0.92
 			border			1
@@ -1040,7 +1040,7 @@
 		{
 			name			"desc_apex_blast_shield"
 			type			ITEM_TYPE_TEXT
-			rect			438 330 168 18
+			rect			438 298 168 18
 			text			"Self blast/fire/fall immune"
 			textfont		UI_FONT_NORMAL
 			textscale		0.20
@@ -1054,8 +1054,65 @@
 		{
 			name			"stat_apex_blast_shield"
 			type			ITEM_TYPE_TEXT
-			rect			438 350 168 18
+			rect			438 316 168 18
 			exp				text( dvarString( "ui_bz_apex_blast_shield" ) );
+			textfont		UI_FONT_NORMAL
+			textscale		0.22
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_RIGHT
+			textaligny		13
+			forecolor		1.0 0.85 0.35 1
+			visible			1
+			decoration
+		}
+
+		// Grenadier
+		itemDef
+		{
+			name			"btn_apex_grenadier"
+			type			ITEM_TYPE_BUTTON
+			rect			430 342 184 56
+			style			WINDOW_STYLE_FILLED
+			backcolor		0.16 0.12 0.08 0.92
+			border			1
+			bordersize		1
+			bordercolor		1.0 0.72 0.28 0.45
+			text			"Grenadier"
+			textfont		UI_FONT_NORMAL
+			textscale		0.25
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_LEFT
+			textalignx		8
+			textaligny		17
+			forecolor		1 1 1 1
+			visible			1
+			mouseEnter		{ play "mouse_over"; }
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_apex:grenadier";
+			}
+		}
+		itemDef
+		{
+			name			"desc_apex_grenadier"
+			type			ITEM_TYPE_TEXT
+			rect			438 360 168 18
+			text			"2x grenades, damage, radius"
+			textfont		UI_FONT_NORMAL
+			textscale		0.20
+			textalign		ITEM_ALIGN_LEFT
+			textaligny		13
+			forecolor		0.85 0.85 0.85 0.9
+			visible			1
+			decoration
+		}
+		itemDef
+		{
+			name			"stat_apex_grenadier"
+			type			ITEM_TYPE_TEXT
+			rect			438 378 168 18
+			exp				text( dvarString( "ui_bz_apex_grenadier" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.22
 			textstyle		ITEM_TEXTSTYLE_SHADOWED
