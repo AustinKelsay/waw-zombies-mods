@@ -135,7 +135,9 @@ def run(ctx, short: str) -> None:
 
     with ctx.step("record_rig_mount"):
         # Evidence for the deferred ADR-0007 bz_companion_rig, not a gate: the tag's axes are unknown offline.
+        trace = ctx.start_trace("spine", 1)  # a refused command is a failure
         try:
-            common.record(ctx, "j_spine4", ctx.wait_trace(ctx.start_trace("spine", 1)))
+            common.record(ctx, "j_spine4", ctx.wait_trace(trace))
         except ScenarioFailure as exc:
+            ctx.require("game_alive_after_rig_trace", ctx.session.alive(), str(exc))
             common.record(ctx, "j_spine4", f"no tag data: {exc}")

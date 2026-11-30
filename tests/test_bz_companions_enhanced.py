@@ -309,6 +309,23 @@ class TestSessionsReachTheRuntimeGate(MenuSession):
             self.assertEqual(menus.dvars.get("bz_companions_enabled"), "0")
 
 
+    def test_the_companion_module_refuses_by_itself_outside_enhanced(self) -> None:
+        """The Station gate is in front of it today; a later caller must not get past the module's own."""
+        for mode in (CLASSIC, GAUNTLET):
+            for item in ("hire", "upgrade_1"):
+                with self.subTest(mode=mode, item=item):
+                    menus = self.session()
+                    menus.select_mode(ENHANCED)
+                    menus.accept_coop_setup()
+                    gsc = boot(menus.dvars)
+                    menus.select_mode(mode)
+                    menus.dvars.set("bz_companions_enabled", "1")  # leaked
+                    player = gsc.players[0]
+                    result = gsc.call(r"maps\_bz_companions", "bz_companions_try_buy", player, item)
+                    self.assertEqual(result.get_field("status"), "unavailable")
+                    self.assertEqual(_script_models(gsc), [])
+
+
 class TestHostDecidesForEveryPlayer(MenuSession):
     def guest_view(self, host_mode: int, stale: str) -> tuple[str, str]:
         host = self.session()

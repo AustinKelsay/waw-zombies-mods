@@ -219,7 +219,7 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 | --- | --- |
 | Classic | Stock 500 points, no custom HUD; held F at every Station spot is inert (zero `BZ_EVENT`, no `ui_bz_*` dvars); a stock door still opens with its exact debit. Boots with a leaked `bz_companions_enabled=1` (`#117`). |
 | Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on Nacht and Shi No Numa, 8 on Verrückt); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage; `BZ_INIT companions=1` (`#117`). |
-| Gauntlet | `STAGE_INIT` for the map with `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. Boots with a leaked `bz_companions_enabled=1` and must log `BZ_INIT companions=0` (`#117`). |
+| Gauntlet | `STAGE_INIT` for the map with the other `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. Boots with a leaked `bz_companions_enabled=1` and must log `BZ_INIT companions=0` (`#117`). |
 
 A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stage 2-4 of a Run in progress. Verrückt visits both starting wings (north and south): Juggernog Tier 1 is bought in the north wing, Tier 2 from the south wing's kiosk. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
 
