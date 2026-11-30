@@ -247,7 +247,7 @@ class TestCompanionTierCombat(unittest.TestCase):
 
     def test_every_tier_fires_a_bullet_weapon_at_its_own_rate_on_every_map(self) -> None:
         for map_name, weapons in FIRED_WEAPONS.items():
-            rifle = 400 if weapons[1] == "zombie_m1garand" else 250
+            rifle = 400 if weapons[1] == "zombie_m1garand" else 300
             for tier, interval in enumerate((500, rifle, 300, 1000)):
                 with self.subTest(map=map_name, tier=tier):
                     gsc, (player,), comp = self._armed(tier, map_name)
