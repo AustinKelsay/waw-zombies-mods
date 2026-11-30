@@ -82,9 +82,11 @@ def placed_zombie(zombies, spot: tuple[int, int, int]):
 
 
 def zombie_hurt(before, zombies, spot: tuple[int, int, int]) -> bool:
-    """True when the zombie placed on ``spot`` is gone or has less health than ``before``."""
-    after = placed_zombie(zombies, spot)
-    return before is not None and (after is None or after.health < before.health)
+    """True when the zombie placed on ``spot`` lost health or is gone from the whole slam area."""
+    if before is None:
+        return False
+    near = [z for z in zombies if z.health > 0 and abs(z.x - spot[0]) <= 200 and abs(z.y - spot[1]) <= 200]
+    return not near or min(z.health for z in near) < before.health
 
 
 def pound(ctx, kind: str, key: str):
