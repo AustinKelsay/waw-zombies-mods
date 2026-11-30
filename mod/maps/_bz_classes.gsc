@@ -1430,18 +1430,6 @@ bz_daredevil_movement_tick( player )
 		}
 	}
 
-	landed = undefined;
-	if ( !on_head && player.bz_daredevil_in_air )
-	{
-		floor_z = bz_daredevil_missed_landing( player, vel, origin );
-		if ( IsDefined( floor_z ) )
-		{
-			landed = bz_daredevil_impact( player, ( origin[0], origin[1], floor_z ) );
-			player.bz_daredevil_in_air = false;
-			player.bz_daredevil_drop_spent = false;
-			player.bz_daredevil_ground_z = floor_z;
-		}
-	}
 	if ( !player.bz_daredevil_in_air )
 	{
 		bz_daredevil_begin_air( player, z );
@@ -1485,7 +1473,7 @@ bz_daredevil_movement_tick( player )
 	}
 
 	bz_daredevil_boost_tick( player, vel, rise );
-	return landed;
+	return undefined;
 }
 
 // True when one tick cannot explain the move since the last airborne sample: a SetOrigin (Portal
@@ -1603,54 +1591,6 @@ bz_daredevil_poll_pound_input( player )
 	player.bz_daredevil_prev_stance = stance;
 	player.bz_daredevil_prev_melee = melee;
 	return input;
-}
-
-// Landed and jumped again between two samples: the z of the floor left, else undefined. A boosted
-// flight was falling fast and now rises fast, close over a floor that fall could reach in one tick.
-// A blast in that last tick looks the same, and is a take-off from that floor too. A warp or a
-// head clears "boosted", and a dive write the engine ignored has not descended: neither counts.
-bz_daredevil_missed_landing( player, vel, origin )
-{
-	if ( !player.bz_daredevil_boosted || player.bz_daredevil_last_vz > -150.0 || vel[2] < 100.0 )
-	{
-		return undefined;
-	}
-	if ( player.bz_daredevil_pounding && !player.bz_daredevil_pound_descended )
-	{
-		return undefined;
-	}
-	floor_z = bz_daredevil_floor_z( player, origin, 0, 0, undefined );
-	floor_z = bz_daredevil_floor_z( player, origin, 14, 14, floor_z );
-	floor_z = bz_daredevil_floor_z( player, origin, 14, -14, floor_z );
-	floor_z = bz_daredevil_floor_z( player, origin, -14, 14, floor_z );
-	floor_z = bz_daredevil_floor_z( player, origin, -14, -14, floor_z );
-	if ( !IsDefined( floor_z ) )
-	{
-		return undefined;
-	}
-	if ( floor_z < player.bz_daredevil_last_origin[2] + ( player.bz_daredevil_last_vz * 0.06 ) - 4.0 )
-	{
-		return undefined;
-	}
-	return floor_z;
-}
-
-// The higher of "best" and the world floor at most 32u under this hull point.
-bz_daredevil_floor_z( player, origin, dx, dy, best )
-{
-	x = origin[0] + dx;
-	y = origin[1] + dy;
-	tr = BulletTrace( ( x, y, origin[2] + 8 ), ( x, y, origin[2] - 32 ), false, player );
-	if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) || tr["fraction"] >= 1.0 || !IsDefined( tr["position"] ) )
-	{
-		return best;
-	}
-	pos = tr["position"];
-	if ( IsDefined( best ) && best >= pos[2] )
-	{
-		return best;
-	}
-	return pos[2];
 }
 
 bz_daredevil_begin_air( player, z )
