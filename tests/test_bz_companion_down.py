@@ -266,6 +266,26 @@ class TestZombieTargeting(unittest.TestCase):
             self.assertIs(z.get_field("bz_companion_target"), comp, now)
             x -= 6.0  # 24u per second
 
+    def test_a_companion_on_the_move_is_chased_not_given_up_on(self) -> None:
+        # The squad walks away at the zombie's own speed: the gap never closes, yet it is reachable.
+        gsc, _, (comp,) = _squad()
+        z = _hunter(gsc, 300.0)
+        for i, now in enumerate(range(5000, 20001, 250)):
+            comp.set_pos(-10.0 * i, 0.0, 0.0)
+            z.set_pos(300.0 - 10.0 * i, 0.0, 0.0)
+            gsc.players[0].set_pos(-10.0 * i, 600.0, 0.0)
+            _threat(gsc, now)
+            self.assertNotEqual(z.get_field("bz_companion_stalls"), 1, now)
+        self.assertNotIn(z.get_field("bz_companion_stalls"), (1, 2, 3))
+
+    def test_reaching_a_companion_while_resting_ends_the_rest(self) -> None:
+        gsc, _, _ = _squad()
+        z = _hunter(gsc, 300.0)
+        self._lured_ms(gsc, z, 5000, 8000)  # resting
+        z.set_pos(40.0, 0.0, 0.0)
+        _threat(gsc, 8000)
+        self.assertLessEqual(z.get_field("bz_companion_rest_until"), 8000)
+
     def test_flipping_between_two_unreachable_companions_still_gives_up(self) -> None:
         gsc, _, comps = _squad(companions=2)
         z = _hunter(gsc, 300.0)
@@ -287,6 +307,22 @@ class TestZombieTargeting(unittest.TestCase):
         self.assertEqual(len(_goals(z)), goals)
         _threat(gsc, 8500)
         self.assertEqual(len(_goals(z)), goals + 1)
+
+    def test_one_companion_going_down_leaves_the_others_zombies_alone(self) -> None:
+        gsc, (player,), comps = _squad(companions=2)
+        player.set_pos(0.0, 600.0, 0.0)
+        lured = _hunter(gsc, 2300.0, name="Lured")  # 300u from the second Companion
+        swinging = _hunter(gsc, 2040.0, name="Swinging")  # in reach of it
+        near_first = _hunter(gsc, 300.0, name="First")
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        self.assertIs(lured.get_field("bz_companion_target"), comps[1])
+        self.assertIs(near_first.get_field("bz_companion_target"), comps[0])
+        _down(gsc, comps[0])
+        self.assertIs(lured.get_field("bz_companion_target"), comps[1])
+        self.assertIs(swinging.get_field("bz_companion_swing_at"), comps[1])
+        self.assertIsNot(swinging.get_field("bz_companion_swing_ms"), UNDEFINED)
+        self.assertIs(near_first.get_field("bz_companion_target"), UNDEFINED)
 
     def test_hidden_or_removed_companions_free_their_zombies_at_once(self) -> None:
         for how in ("down", "release", "end_game"):
@@ -624,6 +660,22 @@ class TestScriptedSwingAnim(unittest.TestCase):
         _threat(gsc, 5500)
         self.assertEqual((_starts(z), _stops(z)), (1, 1))
 
+    def test_a_corpse_is_never_told_to_stop_its_anim(self) -> None:
+        gsc, _, comp, z = self._arm()
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        z.set_field("health", 0)
+        stops = _stops(z)
+        _down(gsc, comp)
+        self.assertEqual(_stops(z), stops)
+
+    def test_a_zombie_held_at_one_health_starts_no_new_swing(self) -> None:
+        gsc, _, _, z = self._arm()
+        z.set_field("health", 1)
+        for now in range(5000, 8001, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 0)
+
     def test_no_anim_for_a_zombie_stationary_mid_traverse(self) -> None:
         # Hanging in a window or on a ledge: not moving, but no floor under its feet.
         gsc, _, comp, z = self._arm()
@@ -900,6 +952,13 @@ class TestSquadCapReconciliation(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", guest)
         self.assertIn("Squad 3/4", p1.client_dvars["ui_bz_companion_status"])
         self.assertEqual(_purchase_status(_hire(gsc, p1)), "ok")
+
+    def test_one_joiner_dropping_keeps_the_others_slot(self) -> None:
+        gsc, p1, guest = self._join_unlisted(1)
+        other = _join(gsc, "Other", 5, listed=False)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", guest)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_open_slots"), 1)
+        self.assertIsNot(other, guest)
 
     def test_a_joiner_listed_and_then_gone_frees_the_slot(self) -> None:
         gsc, p1, guest = self._join_unlisted(2)

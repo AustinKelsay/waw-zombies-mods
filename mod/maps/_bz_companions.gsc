@@ -1276,7 +1276,12 @@ bz_companions_find_target( comp )
 // Where a shot fired from muzzle through aim would meet the world if nothing living stopped it.
 bz_companions_get_shot_stop( comp, muzzle, aim )
 {
-	scale = bz_companions_get_shot_trace_range() / Distance( muzzle, aim );
+	len = Distance( muzzle, aim );
+	if ( len < 1 )
+	{
+		return aim;
+	}
+	scale = bz_companions_get_shot_trace_range() / len;
 	far = muzzle + ( ( aim - muzzle ) * scale );
 	trace = BulletTrace( muzzle, far, false, comp );
 	if ( IsDefined( trace ) && IsDefined( trace["position"] ) )
@@ -1779,6 +1784,11 @@ bz_companions_tick_lure( z, comp, now_ms )
 	in_reach = dist <= bz_companions_get_swing_range();
 	if ( in_reach )
 	{
+		// Only a give-up rest ends early: the brief stock pass after a long lure is kept.
+		if ( IsDefined( z.bz_companion_stalls ) && z.bz_companion_stalls > 0 )
+		{
+			z.bz_companion_rest_until = now_ms;
+		}
 		z.bz_companion_stalls = 0;
 	}
 	if ( bz_companions_is_resting( z, now_ms ) )
@@ -1796,11 +1806,20 @@ bz_companions_tick_lure( z, comp, now_ms )
 	{
 		z.bz_companion_target = comp;
 		z.bz_companion_mark_dist = dist;
+		z.bz_companion_mark_origin = comp.origin;
+	}
+	// A Companion on the move is being chased, not out of reach: only one that holds still can be.
+	if ( Distance( comp.origin, z.bz_companion_mark_origin ) > bz_companions_get_stall_step() )
+	{
+		z.bz_companion_mark_dist = dist;
+		z.bz_companion_mark_ms = now_ms;
+		z.bz_companion_mark_origin = comp.origin;
 	}
 	if ( in_reach || dist <= z.bz_companion_mark_dist - bz_companions_get_stall_step() )
 	{
 		z.bz_companion_mark_dist = dist;
 		z.bz_companion_mark_ms = now_ms;
+		z.bz_companion_mark_origin = comp.origin;
 	}
 	else if ( now_ms - z.bz_companion_mark_ms >= bz_companions_get_stall_ms() )
 	{
