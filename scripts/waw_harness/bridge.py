@@ -52,8 +52,8 @@ ARRANGE_VERBS = (
     "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "trace",
     "roll_drops", "zombie_health",
 )
-PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai")
-TRACE_KINDS = ("weapon", "origin")
+PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions")
+TRACE_KINDS = ("weapon", "origin", "spine")
 MAX_TRACE_TICKS = 80
 
 

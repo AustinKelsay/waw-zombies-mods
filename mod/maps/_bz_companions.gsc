@@ -20,7 +20,8 @@
 //   - Damage, down and respawn (#116): zombies target a Companion through a short goal lease, swing at it
 //     when in reach, and at zero health it hides until the next round start.
 //   - Cap reconciliation (#116): newest Companions leave first when a human joins.
-//   - Deferred to a later Phase 3 ticket: Enhanced Mode menu defaults and the ADR-0007 bz_companion_rig attachment (#117).
+//   - On in Enhanced Mode from the menus (#117); off in Classic Mode and Zombie Gauntlet.
+//   - Deferred: the ADR-0007 bz_companion_rig attachment (reason recorded in ADR-0007).
 //
 // Strictly WaW 1.7 GSC compliant:
 //   - Indexed for-loops only (zero foreach).

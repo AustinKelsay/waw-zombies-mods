@@ -63,7 +63,7 @@ The single active close-quarters melee loadout carried by a player (Combat Knife
 _Avoid_: Knife perk, Secondary melee, Melee weapon slot
 
 **Companion**:
-A hireable AI squad ally that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
+A hireable AI squad ally, available in Enhanced Mode only (never in Classic Mode or Zombie Gauntlet), that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
 _Avoid_: Bot, Mercenary, Turret
 
 **Companion Weapon Tier**:

@@ -767,7 +767,8 @@ def main(argv: list[str] | None = None) -> int:
             ("bz_classes_enabled", "0" if gauntlet else "1"),
             ("bz_pap_enabled", "0" if gauntlet else "1"),
             ("bz_elements_enabled", "0" if gauntlet else "1"),
-            ("bz_companions_enabled", "0"),
+            # As the Enhanced Mode menus start it (#117); the Gauntlet keeps Companions off.
+            ("bz_companions_enabled", "0" if gauntlet else "1"),
         ]
         for key in ("bz_test_coop_selftest", "bz_test_visual_tour", "bz_test_gauntlet_seed"):
             dvars.append((key, str(int(key == test_dvar))))

@@ -14,7 +14,6 @@ import _matrix
 from waw_harness import oracles
 from waw_harness.scenarios import Scenario
 
-DVARS = common.ENHANCED_DVARS[:-1] + (("bz_companions_enabled", "1"),)
 FUNDS = 50000
 ZOMBIE_HEALTH = 5000000
 PLAYER_HEALTH = 100000
@@ -46,7 +45,7 @@ def scenario(short: str) -> Scenario:
         title=f"Companion SMG, Rifle, LMG and Wonder tiers hurt zombies on {plan.map_name}",
         map_name=plan.map_name,
         tiers=("nightly",),
-        dvars=DVARS,
+        dvars=common.ENHANCED_DVARS,
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=300.0,

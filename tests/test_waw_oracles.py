@@ -495,6 +495,49 @@ class TestCompanionTiersScenario(unittest.TestCase):
         self.assertTrue(64 + 46 < tiers.TARGET_DISTANCE < 128)  # Companion out of swing reach, player in the splash
 
 
+class TestCompanionVisualsScenario(unittest.TestCase):
+    def setUp(self) -> None:
+        scenarios.discover()
+        import _companion_visuals
+
+        self.visuals = _companion_visuals
+
+    def test_probe_rows_parse_in_hire_order(self) -> None:
+        squad = self.visuals.parse_companions({
+            "count": "2",
+            "c0": "1/-20,30,1/180/char_rus_guard_chernova_zomb/0/400",
+            "c1": "2/5,-6,-527/90/char_ger_ansel_body_zomb/1/0",
+        })
+        self.assertEqual([(c.ident, c.origin, c.model, c.down) for c in squad], [
+            ("1", (-20, 30, 1), "char_rus_guard_chernova_zomb", False),
+            ("2", (5, -6, -527), "char_ger_ansel_body_zomb", True),
+        ])
+        self.assertEqual(self.visuals.parse_companions({"count": "0"}), [])
+
+    def test_view_check_rejects_behind_too_near_too_far_and_other_floors(self) -> None:
+        view = self.visuals.in_view
+        self.assertTrue(view((0, 0, 0), 0, (100, 60, 0)))  # 31 degrees off centre
+        self.assertFalse(view((0, 0, 0), 0, (100, 100, 0)))  # 45 degrees: at the frame's edge
+        self.assertFalse(view((0, 0, 0), 0, (-100, 0, 0)))
+        self.assertFalse(view((0, 0, 0), 0, (20, 0, 0)))
+        self.assertFalse(view((0, 0, 0), 0, (300, 0, 0)))
+        self.assertFalse(view((0, 0, 0), 0, (100, 0, 100)))
+        self.assertTrue(view((0, 0, 0), 350, (100, 0, 0)))  # wraps at 360
+        self.assertTrue(view((0, 0, 0), 180, (-100, 0, 0)))
+
+    def test_all_four_maps_expect_the_bodies_the_mod_hires(self) -> None:
+        from tests.gsc_runtime import FakeDvarStore, GscRuntime
+
+        gsc = GscRuntime(REPO_ROOT / "mod", FakeDvarStore())
+        for short, models in self.visuals.MODELS.items():
+            got = tuple(
+                gsc.call("maps\\_bz_companions", "bz_companions_get_character", f"nazi_zombie_{short}", slot).get_field("body")
+                for slot in (1, 2, 3)  # solo: slot 0 is the player
+            )
+            self.assertEqual(got, models, short)
+            self.assertIn(f"companion_visuals_{short}", scenarios.discover())
+
+
 class TestDaredevilScenarios(unittest.TestCase):
     def height_run(self, *, strict: bool, **jump) -> list[str]:
         scenarios.discover()  # puts tests/scenarios on the path

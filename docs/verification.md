@@ -144,12 +144,13 @@ The scenario context (`ctx`) offers:
 - **Transport:** the runner writes `<AppData>/CoDWaW/main/bzt_binds.cfg` (`bind F11 "exec bzt_next.cfg"`) and launches with `+exec bzt_binds.cfg`. Each command is one `bzt_next.cfg` (`set bzt_cmd "..."`, `set bzt_seq <n>`, `set bzt_nonce "<nonce>"`) followed by one F11 press.
 - **Replies:** the agent answers `BZT|ACK|seq=<n>;nonce=<nonce>;ok=1|0;...` through `SetDvar("bzt_event", ...)`. A fresh nonce with a stale seq answers `BZT|DUP` and does nothing. Leftover dvars from a previous map are never replayed.
 - **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1` (`EnableInvulnerability`), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `spawn_dog_at x y z [yaw [goal_x goal_y goal_z]]` (a live Hellhound that hunts the targeted player, or runs to the goal), `glide_dog_model x y z yaw goal_x goal_y goal_z ms` (the bind-pose negative control: the dog xmodel as an un-animated `script_model`; `ms 0` removes it), `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker), `roll_drops n x y z` (`#132`: `n` pairs of kills credited to the player through the live patched `powerup_drop()`, 1-40; ends with one `BZT|TRACE|kind=drops;flagged=;plain=`), `zombie_health n` (`#115`: health of every live zombie).
-- **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
+- **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai|companions` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK.
   - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
   - `weapons` also lists `clips=<weapon>:<n>,...` and Grenadier's `grenade_reserve=<pool>:<n>,...` (`-` when empty).
+  - `companions` (`#117`) lists `count=<n>;c<i>=<id>/<x,y,z>/<yaw>/<model>/<down>/<health>` in hire order.
   - `perks` also reports `solo_charges=<n>` (Quick Revive Solo charges).
   - `world` also reports stock blockers and power: `doors`, `doors_open`, `door_list=<x>/<y>/<door|elec>/<open>/<cost>,...`, `debris_left`, `debris_list=<x>/<y>/<cost>,...`, `power=0|1|-1` (the `electricity_on` flag; `-1` = no power on this map), `power_switch=<x,y,z>|-`, the Shi No Numa double doors still closed (`ddoors_left`, `ddoor_list=<x>/<y>/<cost>,...`), and `switch_used=0|1|-1` (the Verrückt `electric_switch_used` flag).
-- **Trace (read-only sampler, #141):** `trace weapon|origin <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
+- **Trace (read-only sampler, #141):** `trace weapon|origin|spine <1-80 ticks>` ACKs at once and samples the host every 0.05 s on its own thread, then emits one `BZT|TRACE|seq=<n>;kind=...`. `weapon` gives a run-length timeline (`runs=<weapon>@<first tick>+<ticks>,...`, `swaps`, `swing_ticks`); `origin` gives `z0`, `zmax`, `zmax_tick`, `zmin`, `apex_xy`, `air_ticks`; `spine` (`#117`) is one sample of `j_spine4` on each Companion, `s<i>=<model>/<entity yaw>/<offset>/<pitch,yaw,roll>`, and never answers if a body has no such tag. Scenarios call `ctx.start_trace(kind, ticks)`, act with real input, then `ctx.wait_trace(reply)`.
 - **Classic Mode:** the agent also starts from `_gauntlet_bootstrap` through the test seam (`bz_test_start_agent`, empty in release), so Classic Mode control scenarios can probe without `bz_init`.
 - **Offline guarantees:** `tests/test_bzt_agent.py` proves the agent never calls production purchase, menu, down, or revive entry points, never fakes notifies, and never writes `level.zombie_total` or uses `Float()`. It also proves the vocabulary matches `bridge.py`.
 - **Shrinking self-test:** `_bz_selftest.gsc` must match `tests/fixtures/bz_selftest_freeze.json` exactly (functions, check labels, call and line counts), and the fixture only ever shrinks. New live coverage belongs in `tests/scenarios/`. See [API self-tests](#api-self-tests-not-ui-coverage).
@@ -184,6 +185,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `lucky_drop_rate` | `#132` | Perk Station buys of Lucky (2,500) and Lucky II (5,000) by real click, icon slot, then forced kills through the live patched `powerup_drop()`: +25% / +50% drops against the pre-purchase baseline. |
 | `lucky_station_{prototype,asylum,sumpf}` | `#132` | Both Lucky tiers bought by real click on the other three maps, with the icon slot. |
 | `companion_tiers_{prototype,asylum,sumpf,factory}` | `#115` | All four Companion weapon tiers bought by real click: `COMPANION_FIRE` names the weapon called, `COMPANION_HIT` reports health a zombie really lost (bullet, plus the Wonder impact), the target's health drops, the owner is credited for bullet hits (impact credit is an offline test), a player inside the impact is unhurt, and Wonder deals over 1.5x the LMG. |
+| `companion_visuals_{prototype,asylum,sumpf,factory}` (nightly) | `#117` | Enhanced Mode boots with `BZ_INIT companions=1`. Three Companions hired by real click (2,000 each, a fourth is refused) with the map's own bodies (Ultimis or Marines). Frames: Arsenal panel empty and full, the squad with its SQUAD line, each Companion up close (must be in view), and the squad after a warp. Records `trace spine` for the deferred rig model. The frames need a human: the checks do not judge how a body looks. |
 | `grenadier_capacity` | `#133` | Apex buy by real click (10,000, icon), 8 frags (clip 4 + reserve 4), five real throws that empty the reserve first and leave 3 in the clip, then a real round end and the +4 refill (3 to 7). |
 | `grenadier_blast_ring` | `#133` | A frozen zombie at 380u survives a real frag before the buy and takes ring damage from one after it, with `GRENADIER_BLAST`. |
 | `world_state_door_power` | `#128` foundation | Real held F opens a door (exact debit, walk-through), clears both debris piles, flips power (zero debit, electric doors open); a control door stays closed and blocks a real walk. Records the per-map keys a `#128` revisit must restore. |
@@ -215,13 +217,34 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 
 | Mode | Asserted on each of the four stock maps |
 | --- | --- |
-| Classic | Stock 500 points, no custom HUD; held F at every Station spot is inert (zero `BZ_EVENT`, no `ui_bz_*` dvars); a stock door still opens with its exact debit. |
-| Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on Nacht and Shi No Numa, 8 on Verrückt); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage. |
-| Gauntlet | `STAGE_INIT` for the map with `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. |
+| Classic | Stock 500 points, no custom HUD; held F at every Station spot is inert (zero `BZ_EVENT`, no `ui_bz_*` dvars); a stock door still opens with its exact debit. Boots with a leaked `bz_companions_enabled=1` (`#117`). |
+| Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on Nacht and Shi No Numa, 8 on Verrückt); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage; `BZ_INIT companions=1` (`#117`). |
+| Gauntlet | `STAGE_INIT` for the map with `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. Boots with a leaked `bz_companions_enabled=1` and must log `BZ_INIT companions=0` (`#117`). |
 
 A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stage 2-4 of a Run in progress. Verrückt visits both starting wings (north and south): Juggernog Tier 1 is bought in the north wing, Tier 2 from the south wing's kiosk. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
 
 `parity_waits_for_station` (nightly) opens the Perk Station right after spawn, inside the 2 s parity timer: a click must still land on the Station, and `BUILD_PARITY_ACK` must come only after it closes (`parity_window_exercised` in the report says whether that boot was fast enough).
+
+### Companions in Enhanced Mode (`#117`)
+
+`tests/test_bz_companions_enhanced.py` runs every menu action offline. On the rig, in this order:
+
+```sh
+python3 scripts/build_mod.py --profile all
+python3 scripts/verify_e2e.py --skip-build --include-visual-tour
+python3 scripts/verify_base_zombies_p3.py --skip-build --capture-dir .smoke_logs/p3_captures
+python3 scripts/verify_e2e.py --skip-build --scenario 'companion_visuals_*'
+python3 scripts/verify_e2e.py --skip-build --scenario 'companion_tiers_*'
+python3 scripts/verify_e2e.py --skip-build --scenario 'matrix_*'
+python3 scripts/smoke_verify.py --clean-prefix --skip-build --modes 0 1
+```
+
+Then by hand, on the release build, in one game session so dvars carry over. No scenario clicks the frontend mode entries:
+
+1. Solo **ENHANCED MODE**, then each **ENHANCED:** map entry: the Arsenal shows the hire panel and a hire works. Quit to the menu each time.
+2. Solo **ZOMBIE GAUNTLET**, then a Classic map from Mission Select: no hire panel in Gauntlet, no Stations at all in Classic.
+3. Co-op Host Setup: GAME MODE Enhanced, Gauntlet, Classic, Enhanced, then OK and start: hire works for the host and for a guest who last played another mode. Repeat with Gauntlet and Classic as the final choice: no hire.
+4. Look at the `companion_visuals_*` frames: no missing-model boxes, no floating or sunk bodies, weapon in the right hand, SQUAD line readable and clear of other text. Copy the recorded `j_spine4` values to ADR-0007 for the deferred rig model.
 
 ### Host-vs-client visuals (`#123`, `#131`)
 

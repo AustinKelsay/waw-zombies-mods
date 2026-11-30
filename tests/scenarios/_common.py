@@ -41,7 +41,7 @@ from waw_harness import oracles
 from waw_harness.capture import Image, read_png
 from waw_harness.scenarios import ScenarioFailure
 
-# Der Riese Enhanced Mode, every Phase 1-3 feature on (War Club and Arsenal gear need elements).
+# Enhanced Mode as the menus start it: every gate on, Companions included (#117).
 ENHANCED_DVARS: tuple[tuple[str, str], ...] = (
     ("gauntlet_enabled", "0"),
     ("bz_enabled", "1"),
@@ -49,7 +49,7 @@ ENHANCED_DVARS: tuple[tuple[str, str], ...] = (
     ("bz_classes_enabled", "1"),
     ("bz_pap_enabled", "1"),
     ("bz_elements_enabled", "1"),
-    ("bz_companions_enabled", "0"),
+    ("bz_companions_enabled", "1"),
 )
 CLASSIC_DVARS: tuple[tuple[str, str], ...] = (
     ("gauntlet_enabled", "0"),

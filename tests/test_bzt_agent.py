@@ -151,7 +151,12 @@ class TestAgentRuntime(unittest.TestCase):
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
         self.calls, registry = _engine_doubles()
-        self.rt = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True, registries=(registry,))
+        self.tags = {}
+
+        def tag_methods(rt, receiver, method, args, line):
+            return (True, self.tags[method]) if method in self.tags and args == ["j_spine4"] else (False, None)
+
+        self.rt = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True, registries=(registry, BuiltinRegistry(methods=tag_methods)))
         self.player = FakePlayer("WaveTest")
         self.rt.players.append(self.player)
 
@@ -230,6 +235,30 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(";ok=0;err=usage_zombie_health_n", self._event())
         self._send(3, "h3", "zombie_health 0")
         self.assertIn(";ok=0;err=health_below_1", self._event())
+
+    def test_companion_probe_and_spine_trace_are_read_only(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray
+
+        self._start()
+        self._send(1, "c1", bridge.validate_command("probe companions"))
+        self.assertIn(";ok=1;kind=companions", self._event())
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_probe_companions"), "count=0")
+        comp = FakeEntity("comp", ent_num=70)
+        for name, value in {"origin": GscArray([10, 20, 30]), "angles": GscArray([0, 90, 0]), "model": "char_ger_ansel_body_zomb",
+                            "bz_companion_id": 3, "bz_down": True, "bz_health": 0}.items():
+            comp.set_field(name, value)
+        self.rt.level.set_field("bz_companions", GscArray([comp]))
+        self.assertEqual(
+            self.rt.call(AGENT_MODULE, "bzt_agent_probe_companions"),
+            "count=1;c0=3/10,20,30/90/char_ger_ansel_body_zomb/1/0",
+        )
+        self._send(2, "c2", bridge.validate_command("trace spine 1"))
+        self.assertIn(";ok=1;trace=spine;ticks=1", self._event())
+        # On its own thread: a body without the tag must not end the poll loop.
+        self.assertTrue(any(t[1].endswith("bzt_agent_trace_spine") for t in self.rt.thread_intents))
+        self.tags.update({"gettagorigin": GscArray([8, 20, 82]), "gettagangles": GscArray([-80, 270, 5])})
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_spine", 2)
+        self.assertEqual(self._event(), "BZT|TRACE|seq=2;kind=spine;s0=char_ger_ansel_body_zomb/90/-2,0,52/-80,270,5")
 
     def test_indexed_arrange_targets_guest_without_changing_the_host(self) -> None:
         guest = FakePlayer("LANGuest")
