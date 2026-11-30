@@ -18,9 +18,12 @@
     mod/mod.ff, mod/waw_gauntlet.iwd   (from <AppData>\mods\waw_gauntlet\)
     main/iw_*.iwd, main/localized_*.iwd (only with -IncludeMainIwds; slower)
     Zones and .iwd files without a stock name are reported as other-<start of hash>.
-  Listed, not hashed ("layout"): zone language folders, main/*.iwd names, loose asset folders in
-  the game folder, and counts of unexpected files in the deployed mod folder. Names that are not
-  stock are only counted.
+  Listed ("layout"): zone language folders, main/*.iwd names, loose asset folders in the game
+  folder, and unexpected files in the deployed mod folder. Names that are not stock are replaced by
+  a count and a short hash of the contents (stray .iwd files, loose folders and mod files are read
+  for this).
+
+  The -Paste block goes to the console output: to save it, redirect the "powershell -File" command.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\preflight_fingerprint.ps1 -Label client -Paste
@@ -48,7 +51,7 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = "Stop"
 
-$ReportSchema = 2
+$ReportSchema = 3
 $ToolName = "waw_gauntlet-preflight-fingerprint"
 $ModName = "waw_gauntlet"
 $ZonePatterns = @("nazi_zombie_*.ff", "localized_nazi_zombie_*.ff", "*_patch.ff", "patch.ff", "common*.ff", "code_post_gfx*.ff")
@@ -69,6 +72,8 @@ $RequiredKeys = @(
 )
 # Folders that let the game load loose files a clean install does not have.
 $LooseGameDirs = @("animtrees", "fx", "maps", "mods", "raw", "weapons", "xanim")
+# Layout groups that must be equal for a MATCH.
+$StrayGroups = @("loose_game_dirs", "main_iwds", "mod_extra_files")
 # Written next to the deployed mod by the game, or by build_mod.deploy_mod (.deploy.lock).
 $ModRuntimeFiles = @("console.log", "console_mp.log", "missingasset.csv", ".deploy.lock")
 # Why a zone matters, appended to its line in a diff (#123, #131).
@@ -102,6 +107,7 @@ $KnownExts = @(
     "str", "txt", "vision", "wav", "zip"
 )
 $DefaultLang = "english"
+$PasteMark = "WAW-FINGERPRINT"
 $PasteBegin = "WAW-FINGERPRINT BEGIN"
 $PasteEnd = "WAW-FINGERPRINT END"
 
@@ -199,29 +205,43 @@ function Resolve-Lang([string]$Game, [string]$Wanted) {
     return $langs[0]
 }
 
-function Get-StockNames([string[]]$Names, [string[]]$Stock) {
-    # Stock names as they are; any other name may be a player's own, so those are only counted.
-    $others = @($Names).Count - @($Stock).Count
-    $list = @(Get-SortedNames $Stock)
-    if ($others -gt 0) { $list += "other x$others" }
-    return $list
+function Get-WalkedFiles([string]$Dir) {
+    # Relative path (forward slashes) -> full path of every file below Dir.
+    $map = New-Object "System.Collections.Generic.Dictionary[string,string]"
+    if ($Dir) {
+        $base = (Get-Item -LiteralPath $Dir -Force).FullName.TrimEnd("\", "/")
+        foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force)) {
+            $map[$f.FullName.Substring($base.Length + 1).Replace("\", "/")] = $f.FullName
+        }
+    }
+    return , $map
 }
 
-function Get-MaskedModFiles([string[]]$Rels) {
-    # players/profiles/Someone/config.cfg -> "players:cfg x1": no name a player chose survives.
-    $counts = @{}
-    foreach ($rel in @($Rels)) {
-        if (-not $rel) { continue }
-        $parts = @($rel.Split("/"))
+function Get-StrayToken([string]$Name, $Files, [bool]$WithNames) {
+    # "name x<count> #<start of a hash>"; see _stray_token() in the Python twin.
+    $zero = [char]0
+    $rows = @(Get-SortedNames @($Files.Keys | ForEach-Object { $_.ToLowerInvariant() + [string]$zero + (Get-Sha256 $Files[$_]) }))
+    $count = $rows.Count
+    if (-not $WithNames) { $rows = @($rows | ForEach-Object { $_.Substring($_.LastIndexOf($zero) + 1) }) }
+    return "$Name x$count #" + (Get-Utf8Sha256 ($rows -join "`n")).Substring(0, 12)
+}
+
+function Get-MaskedModFiles($Files) {
+    # players/profiles/Someone/config.cfg -> "players:cfg x1 #<hash>": no name a player chose survives.
+    $groups = @{}
+    foreach ($rel in @($Files.Keys)) {
+        $parts = @($rel.ToLowerInvariant().Split("/"))
         $name = $parts[$parts.Count - 1]
         $top = "other"
         if ($parts.Count -eq 1) { $top = "top" } elseif ($KnownModDirs -ccontains $parts[0]) { $top = $parts[0] }
         $ext = "other"
         $dot = $name.LastIndexOf(".")
         if ($dot -ge 0 -and $KnownExts -ccontains $name.Substring($dot + 1)) { $ext = $name.Substring($dot + 1) }
-        $counts["${top}:$ext"] = 1 + [int]$counts["${top}:$ext"]
+        $group = "${top}:$ext"
+        if (-not $groups.ContainsKey($group)) { $groups[$group] = New-Object "System.Collections.Generic.Dictionary[string,string]" }
+        $groups[$group][$rel] = $Files[$rel]
     }
-    return (Get-SortedNames @($counts.Keys | ForEach-Object { "$_ x$($counts[$_])" }))
+    return @(Get-SortedNames @($groups.Keys) | ForEach-Object { Get-StrayToken $_ $groups[$_] $false })
 }
 
 function Get-Layout([string]$Game, [string]$ModAppData) {
@@ -229,22 +249,27 @@ function Get-Layout([string]$Game, [string]$ModAppData) {
     $loose = @($LooseGameDirs | Where-Object { $entries.ContainsKey($_) -and $entries[$_].PSIsContainer })
     $main = Get-Entries (Find-Entry $Game @("main"))
     $iwds = @($main.Keys | Where-Object { $_.EndsWith(".iwd") -and -not $main[$_].PSIsContainer })
+    $otherIwds = New-Object "System.Collections.Generic.Dictionary[string,string]"
+    foreach ($n in @($iwds | Where-Object { $_ -cnotmatch $StockIwdPattern })) { $otherIwds[$n] = $main[$n].FullName }
+    $iwdNames = @(Get-SortedNames @($iwds | Where-Object { $_ -cmatch $StockIwdPattern }))
+    if ($otherIwds.Count -gt 0) { $iwdNames += (Get-StrayToken "other" $otherIwds $false) }
     $langs = @(Get-InstalledLangs $Game)
-    $extra = @()
-    $modDir = ""
-    if ($ModAppData) { $modDir = Find-Entry $ModAppData @("mods", $ModName) }
-    if ($modDir) {
-        $base = (Get-Item -LiteralPath $modDir -Force).FullName
+    $langNames = @(Get-SortedNames @($langs | Where-Object { $StockLangs -ccontains $_ }))
+    if ($langs.Count -gt $langNames.Count) { $langNames += "other x$($langs.Count - $langNames.Count)" }
+    $extra = New-Object "System.Collections.Generic.Dictionary[string,string]"
+    if ($ModAppData) {
         $expected = @("mod.ff", "$ModName.iwd") + $ModRuntimeFiles
-        $extra = @(Get-ChildItem -LiteralPath $modDir -Recurse -File -Force |
-            ForEach-Object { $_.FullName.Substring($base.Length + 1).Replace("\", "/").ToLowerInvariant() } |
-            Where-Object { $expected -cnotcontains $_ })
+        $modFiles = Get-WalkedFiles (Find-Entry $ModAppData @("mods", $ModName))
+        foreach ($rel in @($modFiles.Keys)) {
+            if ($expected -cnotcontains $rel.ToLowerInvariant()) { $extra[$rel] = $modFiles[$rel] }
+        }
     }
     return [ordered]@{
-        loose_game_dirs = @($loose)
-        main_iwds       = @(Get-StockNames $iwds @($iwds | Where-Object { $_ -cmatch $StockIwdPattern }))
+        # "mods" holds folders a player named; the others hold paths the game itself looks up.
+        loose_game_dirs = @($loose | ForEach-Object { Get-StrayToken $_ (Get-WalkedFiles $entries[$_].FullName) ($_ -cne "mods") })
+        main_iwds       = @($iwdNames)
         mod_extra_files = @(Get-MaskedModFiles $extra)
-        zone_langs      = @(Get-StockNames $langs @($langs | Where-Object { $StockLangs -ccontains $_ }))
+        zone_langs      = @($langNames)
     }
 }
 
@@ -279,7 +304,9 @@ function Get-FilesDigest($Files) {
 }
 
 function Get-MissingKeys($Report) {
-    return @($RequiredKeys | ForEach-Object { $_.Replace("{lang}", $Report.lang) } | Where-Object { -not $Report.files.Contains($_) })
+    # Required files that are absent or empty.
+    return @($RequiredKeys | ForEach-Object { $_.Replace("{lang}", $Report.lang) } |
+        Where-Object { -not $Report.files.Contains($_) -or $Report.files[$_].size -eq 0 })
 }
 
 function Get-OneLine([string]$Text) {
@@ -363,20 +390,32 @@ function New-EmptyReport {
 
 function Read-Paste([string]$Text) {
     # Chat lines around and between the block's lines are ignored.
-    $lines = @($Text -split '\r\n|\n|\r' | ForEach-Object { ($_ -creplace '^[\s>`]+', '').TrimEnd() })
-    if (@($lines | Where-Object { $_ -ceq $PasteBegin }).Count -gt 1) {
-        throw "more than one $PasteBegin block: save each block to its own file"
+    # Markers are counted anywhere in the text: a chat prefix on a line must not hide a second block.
+    foreach ($mark in @($PasteBegin, $PasteEnd)) {
+        if ([regex]::Matches($Text, [regex]::Escape($mark)).Count -gt 1) {
+            throw "more than one $PasteBegin or ${PasteEnd}: save each block to its own file"
+        }
     }
+    $lines = @($Text -split '\r\n|\n|\r' | ForEach-Object { ($_ -creplace '^[\s>`]+', '').TrimEnd() })
     $start = [array]::IndexOf($lines, $PasteBegin)
     $end = -1
     if ($start -ge 0) { $end = [array]::IndexOf($lines, $PasteEnd, $start) }
     if ($end -lt 0) { throw "no complete $PasteBegin .. $PasteEnd block" }
     $report = New-EmptyReport
+    $seen = New-Object "System.Collections.Generic.HashSet[string]"
     for ($i = $start + 1; $i -lt $end; $i++) {
         $kind, $rest = $lines[$i].Split([string[]]@(" "), 2, [System.StringSplitOptions]::None)
         $rest = "$rest"
+        if (@("file", "missing", "layout", "schema", "label", "platform", "lang", "digest", "check") -ccontains $kind) {
+            # "file" repeats by key, "layout" by group name; the rest stand alone.
+            $name = ""
+            if ($kind -ceq "file") { $name = @($rest.Split([string[]]@(" "), 3, [System.StringSplitOptions]::None))[-1] }
+            elseif ($kind -ceq "missing") { $name = $rest }
+            elseif ($kind -ceq "layout") { $name = $rest.Split("=")[0] }
+            if (-not $seen.Add("$kind $name")) { throw "repeated $kind line: copy the block again" }
+        }
         if ($kind -ceq "file") {
-            if ($rest -cnotmatch '^(\S+) ([0-9]+) (.+)$') { throw "bad line: '$($lines[$i])'" }
+            if ($rest -cnotmatch '^(\S+) ([0-9]+) (.+)$') { throw "bad file line: copy the block again" }
             $report.files[$Matches[3]] = [ordered]@{ sha256 = $Matches[1]; size = [int64]$Matches[2] }
         } elseif ($kind -ceq "missing") {
             $report.missing = @($report.missing) + $rest
@@ -439,17 +478,18 @@ function Compare-Reports($A, $B) {
     $missingB = @(Get-MissingKeys $B)
     $layout = @(Get-SortedNames @(@(@($A.layout.Keys) + @($B.layout.Keys)) | Select-Object -Unique |
         Where-Object { (@($A.layout[$_]) -join "|") -cne (@($B.layout[$_]) -join "|") }))
+    $strays = @($layout | Where-Object { $StrayGroups -ccontains $_ })
     $mainA = @($fa.Keys | Where-Object { $_.StartsWith("main/") }).Count
     $mainB = @($fb.Keys | Where-Object { $_.StartsWith("main/") }).Count
     return [ordered]@{
         only_a = $onlyA; only_b = $onlyB; changed = $changed; same = $shared.Count - $changed.Count
         missing_a = $missingA; missing_b = $missingB
         lang_a = $A.lang; lang_b = $B.lang; not_compared = $notCompared
-        # Advisory: these two do not decide "identical".
         layout = $layout
+        # Advisory: this one and "zone_langs" in "layout" do not decide "identical".
         main_iwds_compared = ($mainA -gt 0 -and $mainB -gt 0)
         identical = ($fa.Count -gt 0 -and $fb.Count -gt 0 -and $A.lang -ceq $B.lang -and
-            ($onlyA.Count + $onlyB.Count + $changed.Count + $missingA.Count + $missingB.Count) -eq 0)
+            ($onlyA.Count + $onlyB.Count + $changed.Count + $missingA.Count + $missingB.Count + $strays.Count) -eq 0)
     }
 }
 
@@ -492,22 +532,40 @@ function Format-Diff($A, $B, $R) {
         $lines += "MISMATCH: different language folders"
     } elseif (($R.only_a.Count + $R.only_b.Count + $R.changed.Count) -gt 0) {
         $lines += "MISMATCH: installs differ"
+    } elseif (@($R.layout | Where-Object { $StrayGroups -ccontains $_ }).Count -gt 0) {
+        $lines += "MISMATCH: stray files differ, see the LAYOUT lines"
     } else {
-        $lines += "INCOMPLETE: required files are missing, so the installs cannot be called identical"
+        $lines += "INCOMPLETE: required files are missing or empty, so the installs cannot be called identical"
     }
     return ($lines -join "`n")
+}
+
+function Stop-WithError([string]$Message) {
+    # No error message holds a path: a player may paste it.
+    [Console]::Error.WriteLine("ERROR: $Message")
+    exit 2
+}
+
+function Test-OwnError($Record) {
+    # True for this script's own throw "text". Other messages may hold a path.
+    return ($Record.CategoryInfo.Category -eq "OperationStopped" -and $Record.TargetObject -is [string])
 }
 
 # "-Diff a.txt,b.txt" arrives as one string under "powershell -File"; split it.
 if ($Diff.Count -eq 1 -and $Diff[0].Contains(",")) { $Diff = $Diff[0].Split(",") }
 if ($Diff.Count -gt 0) {
-    if ($Diff.Count -ne 2) { [Console]::Error.WriteLine("ERROR: -Diff takes exactly two report paths (a.txt,b.txt)"); exit 2 }
+    if ($Diff.Count -ne 2) { Stop-WithError "-Diff takes exactly two report paths (a.txt,b.txt)" }
     try {
         $a = Read-Report $Diff[0]
         $b = Read-Report $Diff[1]
     } catch {
-        [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
-        exit 2
+        if (Test-OwnError $_) { Stop-WithError $_.Exception.Message }
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [System.IO.IOException] -or $cause -is [System.UnauthorizedAccessException]) { Stop-WithError "cannot read a report file" }
+        Stop-WithError "not a fingerprint report"
+    }
+    if ($a.check -ceq $b.check) {
+        Stop-WithError "both files hold the same report; save the other machine's, or re-run one side with another -Label"
     }
     $r = Compare-Reports $a $b
     if ($Json) { $r | ConvertTo-Json -Depth 4 } else { Write-Output (Format-Diff $a $b $r) }
@@ -515,31 +573,36 @@ if ($Diff.Count -gt 0) {
 }
 
 if (-not $GameDir) { $GameDir = Get-DefaultGameDir }
-if (-not $GameDir -or -not (Test-Path -LiteralPath $GameDir -PathType Container)) {
-    [Console]::Error.WriteLine("ERROR: game folder not found: '$GameDir' (pass -GameDir)")
-    exit 2
-}
-try {
-    $Lang = Resolve-Lang $GameDir $Lang
-} catch {
-    [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
-    exit 2
-}
 $modRoot = ""
-if (-not $NoMod) { $modRoot = if ($AppData) { $AppData } else { Get-DefaultAppData } }
-$report = New-Report $GameDir $modRoot
+try {
+    if (-not $GameDir -or -not (Test-Path -LiteralPath $GameDir -PathType Container)) { throw "game folder not found (pass -GameDir)" }
+    $entries = Get-Entries $GameDir
+    if (-not ($entries.ContainsKey("codwaw.exe") -or $entries.ContainsKey("zone"))) {
+        throw "not a World at War folder: no CoDWaW.exe and no zone folder (pass -GameDir)"
+    }
+    $Lang = Resolve-Lang $GameDir $Lang
+    if ((Get-OneLine $Label).Contains($PasteMark)) { throw "-Label must not contain $PasteMark" }
+    if (-not $NoMod) { $modRoot = if ($AppData) { $AppData } else { Get-DefaultAppData } }
+    $report = New-Report $GameDir $modRoot
+} catch {
+    if (Test-OwnError $_) { Stop-WithError $_.Exception.Message }
+    Stop-WithError "cannot read a file or folder of the game or the mod; close the game and check the permissions"
+}
 $text = $report | ConvertTo-Json -Depth 5
 if ($Out) {
-    $outDir = Split-Path -Parent $Out
-    if ($outDir -and -not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Path $outDir | Out-Null }
-    [System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($Out), $text + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        $outDir = Split-Path -Parent $Out
+        if ($outDir -and -not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Path $outDir | Out-Null }
+        [System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($Out), $text + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    } catch { Stop-WithError "cannot write the report file" }
     [Console]::Error.WriteLine("Wrote $Out ($($report.files.Count) files, digest $($report.digest.Substring(0, 16)))")
 }
 if ($Json) {
     Write-Output $text
 }
 if ($Paste) {
-    Write-Output (Format-Paste $report)
+    # Not Write-Output: a console host may wrap or recode long lines.
+    foreach ($line in (Format-Paste $report).Split("`n")) { [Console]::Out.WriteLine($line) }
 } elseif (-not $Json -and -not $Out) {
     $name = if ($Label) { $Label } else { "unlabeled" }
     Write-Output "$ToolName ($name, $($report.platform), lang=$Lang)"
@@ -555,5 +618,5 @@ if ($Paste) {
     }
     Write-Output "  digest $($report.digest)"
 }
-if ($report.missing.Count -gt 0) { Write-Warning ("missing " + ($report.missing -join ", ")) }
+if ($report.missing.Count -gt 0) { [Console]::Error.WriteLine("WARNING: missing " + ($report.missing -join ", ")) }
 exit 0

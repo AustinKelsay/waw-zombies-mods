@@ -17,9 +17,9 @@ Hashed (SHA-256):
   mod/mod.ff, mod/waw_gauntlet.iwd   (from <appdata>/mods/waw_gauntlet/)
   main/iw_*.iwd, main/localized_*.iwd (only with --include-main-iwds; slower)
   Zones and .iwd files without a stock name are reported as other-<start of hash>.
-Listed, not hashed ("layout"): zone language folders, main/*.iwd names, loose asset folders in the
-game folder, and counts of unexpected files in the deployed mod folder. Names that are not stock
-are only counted.
+Listed ("layout"): zone language folders, main/*.iwd names, loose asset folders in the game folder,
+and unexpected files in the deployed mod folder. Names that are not stock are replaced by a count and
+a short hash of the contents (stray .iwd files, loose folders and mod files are read for this).
 
 Examples:
   python3 scripts/preflight_fingerprint.py --label host --paste
@@ -39,7 +39,7 @@ import re
 import sys
 from pathlib import Path
 
-REPORT_SCHEMA = 2
+REPORT_SCHEMA = 3
 TOOL_NAME = "waw_gauntlet-preflight-fingerprint"
 MOD_NAME = "waw_gauntlet"
 ZONE_PATTERNS = (
@@ -51,7 +51,7 @@ ZONE_PATTERNS = (
     "code_post_gfx*.ff",
 )
 MAIN_IWD_PATTERNS = ("iw_*.iwd", "localized_*.iwd")
-# Files every compatible install must have; absent ones are listed under "missing".
+# Files every compatible install must have; absent and empty ones are listed under "missing".
 REQUIRED_KEYS = (
     "game/codwaw.exe",
     "zone/{lang}/common.ff",
@@ -90,6 +90,8 @@ STOCK_ZONE_STEMS = (
 STOCK_IWD_RE = re.compile(r"(?:iw_|localized_(?:" + "|".join(STOCK_LANGS) + r")_iw)[0-9]{2}\.iwd")
 # Folders that let the game load loose files a clean install does not have.
 LOOSE_GAME_DIRS = ("animtrees", "fx", "maps", "mods", "raw", "weapons", "xanim")
+# Layout groups that must be equal for a MATCH.
+STRAY_GROUPS = ("loose_game_dirs", "main_iwds", "mod_extra_files")
 # Written next to the deployed mod by the game, or by build_mod.deploy_mod (.deploy.lock).
 MOD_RUNTIME_FILES = ("console.log", "console_mp.log", "missingasset.csv", ".deploy.lock")
 # The only folder names and extensions a stray mod file may show; the rest print as "other".
@@ -102,6 +104,7 @@ KNOWN_EXTS = (
     "txt", "vision", "wav", "zip",
 )
 DEFAULT_LANG = "english"
+PASTE_MARK = "WAW-FINGERPRINT"
 PASTE_BEGIN = "WAW-FINGERPRINT BEGIN"
 PASTE_END = "WAW-FINGERPRINT END"
 
@@ -194,39 +197,59 @@ def resolve_lang(game_dir: Path, lang: str) -> str:
     return lang
 
 
-def _stock_names(names: list[str], stock: list[str]) -> list[str]:
-    """Stock names as they are; any other name may be a player's own, so those are only counted."""
-    others = len(names) - len(stock)
-    return sorted(stock) + ([f"other x{others}"] if others else [])
+def _walk_files(folder: Path | None) -> dict[str, Path]:
+    """Every file below ``folder``, by relative path. A subfolder that cannot be read is an error."""
+    def fail(exc: OSError) -> None:
+        raise exc
+
+    found = {}
+    for parent, _, names in os.walk(folder, onerror=fail) if folder is not None else ():
+        for path in (Path(parent, name) for name in names):
+            if path.is_file():
+                found[path.relative_to(folder).as_posix()] = path
+    return found
 
 
-def _mask_mod_files(rels: list[str]) -> list[str]:
-    """``players/profiles/Someone/config.cfg`` -> ``players:cfg x1``: no name a player chose survives."""
-    counts: dict[str, int] = {}
-    for rel in rels:
-        parts = rel.split("/")
+def _stray_token(label: str, files: dict[str, Path], with_names: bool = False) -> str:
+    """``label x<count> #<start of a hash>``: two groups with different contents never look equal.
+
+    The hash is over the contents in path order; ``with_names`` adds the paths themselves. Leave it
+    off where a player may have chosen the names, so that a hash cannot confirm a guessed name."""
+    rows = [f"{rel.lower()}\0{sha256_file(path)}" for rel, path in files.items()]
+    rows.sort(key=lambda row: row.encode("utf-16-be", "surrogatepass"))  # the order of .NET's ordinal sort
+    text = "\n".join(row if with_names else row.rpartition("\0")[2] for row in rows)
+    return f"{label} x{len(rows)} #{hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:12]}"
+
+
+def _mask_mod_files(files: dict[str, Path]) -> list[str]:
+    """``players/profiles/Someone/config.cfg`` -> ``players:cfg x1 #<hash>``: no name a player chose survives."""
+    groups: dict[str, dict[str, Path]] = {}
+    for rel, path in files.items():
+        parts = rel.lower().split("/")
         top = "top" if len(parts) == 1 else parts[0] if parts[0] in KNOWN_MOD_DIRS else "other"
         ext = parts[-1].rpartition(".")[2] if "." in parts[-1] else ""
-        token = f"{top}:{ext if ext in KNOWN_EXTS else 'other'}"
-        counts[token] = counts.get(token, 0) + 1
-    return sorted(f"{token} x{n}" for token, n in counts.items())
+        groups.setdefault(f"{top}:{ext if ext in KNOWN_EXTS else 'other'}", {})[rel] = path
+    return [_stray_token(label, group) for label, group in sorted(groups.items())]
 
 
 def collect_layout(game_dir: Path, appdata: Path | None) -> dict[str, list[str]]:
-    """Install differences that no hash of an expected file would show. Holds stock names and counts only."""
+    """Install differences that no hash of an expected file would show. Holds stock names, counts and hashes only."""
     game = _entries(game_dir)
-    iwds = [name for name, path in _entries(game.get("main")).items() if name.endswith(".iwd") and path.is_file()]
+    iwds = {name: path for name, path in _entries(game.get("main")).items() if name.endswith(".iwd") and path.is_file()}
+    other_iwds = {name: path for name, path in iwds.items() if not STOCK_IWD_RE.fullmatch(name)}
     langs = _installed_langs(game_dir)
-    mod_dir = _find(appdata, "mods", MOD_NAME)
-    rels = []
-    if mod_dir is not None:
-        rels = [p.relative_to(mod_dir).as_posix().lower() for p in mod_dir.rglob("*") if p.is_file()]
+    other_langs = [name for name in langs if name not in STOCK_LANGS]
     expected = {"mod.ff", f"{MOD_NAME}.iwd", *MOD_RUNTIME_FILES}
+    mod_files = _walk_files(_find(appdata, "mods", MOD_NAME))
     return {
-        "loose_game_dirs": [name for name in LOOSE_GAME_DIRS if name in game and game[name].is_dir()],
-        "main_iwds": _stock_names(iwds, [name for name in iwds if STOCK_IWD_RE.fullmatch(name)]),
-        "mod_extra_files": _mask_mod_files([rel for rel in rels if rel not in expected]),
-        "zone_langs": _stock_names(langs, [name for name in langs if name in STOCK_LANGS]),
+        "loose_game_dirs": [
+            # "mods" holds folders a player named; the others hold paths the game itself looks up.
+            _stray_token(name, _walk_files(game[name]), with_names=name != "mods")
+            for name in LOOSE_GAME_DIRS if name in game and game[name].is_dir()
+        ],
+        "main_iwds": sorted(set(iwds) - set(other_iwds)) + ([_stray_token("other", other_iwds)] if other_iwds else []),
+        "mod_extra_files": _mask_mod_files({rel: path for rel, path in mod_files.items() if rel.lower() not in expected}),
+        "zone_langs": sorted(set(langs) - set(other_langs)) + ([f"other x{len(other_langs)}"] if other_langs else []),
     }
 
 
@@ -242,8 +265,9 @@ def _one_line(text: str) -> str:
 
 
 def missing_keys(report: dict) -> list[str]:
-    """Required files the report has no hash for."""
-    return [key for key in (k.format(lang=report["lang"]) for k in REQUIRED_KEYS) if key not in report["files"]]
+    """Required files that are absent or empty."""
+    keys = (key.format(lang=report["lang"]) for key in REQUIRED_KEYS)
+    return [key for key in keys if report["files"].get(key, {"size": 0})["size"] == 0]
 
 
 def build_report(
@@ -254,6 +278,8 @@ def build_report(
     include_main_iwds: bool = False,
 ) -> dict:
     lang = resolve_lang(game_dir, lang)
+    if PASTE_MARK in _one_line(label):
+        raise ValueError(f"--label must not contain {PASTE_MARK}")
     files = {}
     for key, path in collect_targets(game_dir, appdata, lang, include_main_iwds).items():
         sha256 = sha256_file(path)
@@ -295,14 +321,16 @@ def diff_reports(a: dict, b: dict) -> dict:
         not_compared -= len(only_a) + len(only_b)
     missing_a, missing_b = missing_keys(a), missing_keys(b)
     la, lb = a["layout"], b["layout"]
+    layout = sorted(key for key in set(la) | set(lb) if la.get(key, []) != lb.get(key, []))
+    differ = only_a or only_b or changed or missing_a or missing_b or any(key in STRAY_GROUPS for key in layout)
     return {
         "only_a": only_a, "only_b": only_b, "changed": changed, "same": same,
         "missing_a": missing_a, "missing_b": missing_b,
         "lang_a": a["lang"], "lang_b": b["lang"], "not_compared": not_compared,
-        # Advisory: these two do not decide "identical".
-        "layout": sorted(key for key in set(la) | set(lb) if la.get(key, []) != lb.get(key, [])),
+        "layout": layout,
+        # Advisory: this one and "zone_langs" in "layout" do not decide "identical".
         "main_iwds_compared": all(any(key.startswith("main/") for key in files) for files in (fa, fb)),
-        "identical": bool(fa and fb) and a["lang"] == b["lang"] and not (only_a or only_b or changed or missing_a or missing_b),
+        "identical": bool(fa and fb) and a["lang"] == b["lang"] and not differ,
     }
 
 
@@ -333,7 +361,7 @@ def verify_report(report: object) -> dict:
     if not isinstance(report, dict):
         raise ValueError("not a fingerprint report")
     if report.get("schema") != REPORT_SCHEMA:
-        raise ValueError(f"unsupported schema {report.get('schema')!r}: re-run the current script on that machine")
+        raise ValueError("unsupported schema: re-run the current script on that machine")
     files, layout = report.get("files"), report.get("layout")
     if not (
         all(isinstance(report.get(key), str) for key in ("label", "platform", "lang", "digest", "check"))
@@ -355,9 +383,10 @@ def verify_report(report: object) -> dict:
 
 def parse_paste(text: str) -> dict:
     """Read a ``--paste`` block back. Chat lines around and between its lines are ignored."""
+    # Counted anywhere in the text: a chat prefix on a line must not hide a second block.
+    if text.count(PASTE_BEGIN) > 1 or text.count(PASTE_END) > 1:
+        raise ValueError(f"more than one {PASTE_BEGIN} or {PASTE_END}: save each block to its own file")
     lines = [re.sub(r"^[\s>`]+", "", line).rstrip() for line in text.splitlines()]
-    if lines.count(PASTE_BEGIN) > 1:
-        raise ValueError(f"more than one {PASTE_BEGIN} block: save each block to its own file")
     if PASTE_BEGIN not in lines or PASTE_END not in lines[lines.index(PASTE_BEGIN):]:
         raise ValueError(f"no complete {PASTE_BEGIN} .. {PASTE_END} block")
     start = lines.index(PASTE_BEGIN)
@@ -365,12 +394,19 @@ def parse_paste(text: str) -> dict:
         "schema": "", "tool": TOOL_NAME, "label": "", "platform": "", "lang": "",
         "files": {}, "missing": [], "layout": {}, "digest": "", "check": "",
     }
+    seen = set()
     for line in lines[start + 1 : lines.index(PASTE_END, start)]:
         kind, _, rest = line.partition(" ")
+        if kind in ("file", "missing", "layout", "schema", "label", "platform", "lang", "digest", "check"):
+            # "file" repeats by key, "layout" by group name; the rest stand alone.
+            name = {"file": rest.split(" ", 2)[-1], "missing": rest, "layout": rest.partition("=")[0]}.get(kind, "")
+            if (kind, name) in seen:
+                raise ValueError(f"repeated {kind} line: copy the block again")
+            seen.add((kind, name))
         if kind == "file":
             match = re.fullmatch(r"(\S+) ([0-9]+) (.+)", rest)
             if not match:
-                raise ValueError(f"bad line: {line!r}")
+                raise ValueError("bad file line: copy the block again")
             report["files"][match[3]] = {"sha256": match[1], "size": int(match[2])}
         elif kind == "missing":
             report["missing"].append(rest)
@@ -446,8 +482,10 @@ def format_diff(a: dict, b: dict, result: dict) -> str:
         lines.append("MISMATCH: different language folders")
     elif result["only_a"] or result["only_b"] or result["changed"]:
         lines.append("MISMATCH: installs differ")
+    elif any(key in STRAY_GROUPS for key in result["layout"]):
+        lines.append("MISMATCH: stray files differ, see the LAYOUT lines")
     else:
-        lines.append("INCOMPLETE: required files are missing, so the installs cannot be called identical")
+        lines.append("INCOMPLETE: required files are missing or empty, so the installs cannot be called identical")
     return "\n".join(lines)
 
 
@@ -470,29 +508,42 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--diff", nargs=2, type=Path, metavar=("A", "B"), help="Compare two JSON reports or saved paste blocks.")
     args = parser.parse_args(argv)
 
+    # No error message holds a path: a player may paste it.
+    def fail(message: str) -> int:
+        print(f"ERROR: {message}", file=sys.stderr)
+        return 2
+
     if args.diff:
         try:
             a, b = (load_report(p) for p in args.diff)
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 2
+        except OSError:
+            return fail("cannot read a report file")
+        except (ValueError, RecursionError) as exc:
+            return fail("not a fingerprint report" if isinstance(exc, (json.JSONDecodeError, RecursionError)) else str(exc))
+        if a["check"] == b["check"]:
+            return fail("both files hold the same report; save the other machine's, or re-run one side with another --label")
         result = diff_reports(a, b)
         print(json.dumps(result, indent=2) if args.json else format_diff(a, b, result))
         return 0 if result["identical"] else 1
 
     game_dir = args.game_dir or default_game_dir()
-    if not game_dir.is_dir():
-        print(f"ERROR: game folder not found: {game_dir} (pass --game-dir)", file=sys.stderr)
-        return 2
     appdata = None if args.no_mod else (args.appdata or default_appdata())
     try:
+        if not game_dir.is_dir():
+            return fail("game folder not found (pass --game-dir)")
+        if not {"codwaw.exe", "zone"} & set(_entries(game_dir)):
+            return fail("not a World at War folder: no CoDWaW.exe and no zone folder (pass --game-dir)")
         report = build_report(game_dir, appdata, args.lang, args.label, args.include_main_iwds)
+    except OSError:
+        return fail("cannot read a file or folder of the game or the mod; close the game and check the permissions")
     except ValueError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        return fail(str(exc))
     if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        try:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        except OSError:
+            return fail("cannot write the report file")
         print(f"Wrote {args.out} ({len(report['files'])} files, digest {report['digest'][:16]})", file=sys.stderr)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))

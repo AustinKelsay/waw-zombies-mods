@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -737,9 +738,9 @@ class TestFingerprint(unittest.TestCase):
                 self.assertEqual(preflight_fingerprint.main(["--diff", str(host_json), str(client_json)]), 1)
             self.assertIn("DIFFERS   mod/mod.ff", out.getvalue())
             self.assertIn("MISMATCH", out.getvalue())
-            with redirect_stdout(StringIO()) as out:
-                self.assertEqual(preflight_fingerprint.main(["--diff", str(client_json), str(client_json)]), 1)
-            self.assertIn("INCOMPLETE", out.getvalue())
+            rc, out, _ = self._diff(Path(tmp), client, preflight_fingerprint.build_report(game, appdata, label="copy"))
+            self.assertEqual(rc, 1)
+            self.assertIn("INCOMPLETE", out)
 
     def _full_install(self, root: Path) -> tuple[Path, Path]:
         """An install with every required file."""
@@ -806,7 +807,7 @@ class TestFingerprint(unittest.TestCase):
             root = Path(tmp)
             game, appdata = self._full_install(root)
             complete = preflight_fingerprint.build_report(game, appdata, label="host")
-            rc, out, _ = self._diff(root, complete, complete)
+            rc, out, _ = self._diff(root, complete, preflight_fingerprint.build_report(game, appdata, label="client"))
             self.assertEqual(rc, 0)
             self.assertIn("MATCH: every hashed file is identical", out)
             self.assertIn("NOTE      main/*.iwd not hashed", out)
@@ -831,11 +832,96 @@ class TestFingerprint(unittest.TestCase):
             (root / "wrong").mkdir()
             empty = preflight_fingerprint.build_report(root / "wrong", None, label="host")
             self.assertEqual(empty["files"], {})
-            rc, out, _ = self._diff(root, empty, {**empty})
+            rc, out, _ = self._diff(root, empty, preflight_fingerprint.build_report(root / "wrong", None, label="client"))
             self.assertEqual(rc, 1)
             self.assertNotIn("MATCH", out)
-            self.assertIn("EMPTY     a  no files hashed", out)
-            self.assertIn("EMPTY     b  no files hashed", out)
+            self.assertIn("EMPTY     host  no files hashed", out)
+            self.assertIn("EMPTY     client  no files hashed", out)
+
+    def test_diff_refuses_the_same_report_twice(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._full_install(root)
+            report = preflight_fingerprint.build_report(game, appdata, label="host")
+            rc, out, err = self._diff(root, report, {**report, "roots": {}})
+            self.assertEqual((rc, out), (2, ""))
+            self.assertIn("same report", err)
+            self.assertIn("--label", err)
+            # A pasted copy of the same report is the same report too.
+            (root / "p.txt").write_text(preflight_fingerprint.format_paste(report))
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(preflight_fingerprint.main(["--diff", str(root / "report0.json"), str(root / "p.txt")]), 2)
+            # An edited copy is not reported as "the same", it is rejected.
+            self.assertIn("check mismatch", self._diff(root, report, {**report, "label": "client"})[2])
+
+    def test_empty_required_files_are_missing(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._full_install(root)
+            (game / "zone/english/nazi_zombie_factory_patch.ff").write_bytes(b"")
+            (appdata / "mods/waw_gauntlet/mod.ff").write_bytes(b"")
+            host, client = (preflight_fingerprint.build_report(game, appdata, label=label) for label in ("host", "client"))
+            self.assertEqual(host["missing"], ["zone/english/nazi_zombie_factory_patch.ff", "mod/mod.ff"])
+            rc, out, _ = self._diff(root, host, client)
+            self.assertEqual(rc, 1)
+            self.assertIn("MISSING   host  zone/english/nazi_zombie_factory_patch.ff", out)
+            self.assertIn("INCOMPLETE", out)
+            # An optional file may be empty.
+            (game / "zone/english/mp_x_patch.ff").write_bytes(b"")
+            self.assertEqual(len(preflight_fingerprint.build_report(game, appdata)["missing"]), 2)
+
+    def test_errors_have_no_paths_and_exit_2(self) -> None:
+        def run(*argv: str) -> str:
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                self.assertEqual(preflight_fingerprint.main(list(argv)), 2, argv)
+            self.assertEqual(out.getvalue(), "")
+            self.assertTrue(err.getvalue().startswith("ERROR: "), err.getvalue())
+            self.assertEqual(len(err.getvalue().splitlines()), 1)
+            for private in (tmp, "JohnSmith"):
+                self.assertNotIn(private, err.getvalue())
+            return err.getvalue()
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._full_install(root)
+            good = ("--game-dir", str(game), "--appdata", str(appdata), "--paste")
+            (root / "JohnSmith").mkdir()
+            run("--game-dir", str(root / "JohnSmith/nope"), "--paste")
+            self.assertIn("not a World at War folder", run("--game-dir", str(root / "JohnSmith"), "--paste"))
+            run("--diff", str(root / "JohnSmith.json"), str(root / "JohnSmith.json"))
+            run("--diff", str(root / "JohnSmith"), str(root / "JohnSmith"))
+            run(*good, "--out", str(root / "JohnSmith"))
+            run(*good, "--label", "my WAW-FINGERPRINT BEGIN")
+            deep = root / "JohnSmith/deep.json"
+            for text in ("[" * 200_000, '{"a":' * 200_000):
+                deep.write_text(text)
+                run("--diff", str(deep), str(deep))
+            real = preflight_fingerprint.sha256_file
+            for victim in ("codwaw.exe", "johnsmith.txt"):
+                (appdata / "mods/waw_gauntlet/JohnSmith.txt").write_bytes(b"x")
+
+                def locked(path: Path) -> str:
+                    if path.name.lower() == victim:
+                        raise PermissionError(13, "Permission denied", str(path))
+                    return real(path)
+
+                with patch.object(preflight_fingerprint, "sha256_file", locked):
+                    self.assertIn("cannot read", run(*good))
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, "needs POSIX permissions")
+    def test_unreadable_stray_folder_is_an_error_not_an_empty_one(self) -> None:
+        with TemporaryDirectory() as tmp:
+            game, appdata = self._full_install(Path(tmp))
+            locked = game / "raw/JohnSmith"
+            locked.mkdir(parents=True)
+            locked.chmod(0)
+            try:
+                with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                    rc = preflight_fingerprint.main(["--game-dir", str(game), "--appdata", str(appdata), "--paste"])
+            finally:
+                locked.chmod(0o700)
+            self.assertEqual((rc, out.getvalue()), (2, ""))
+            self.assertNotIn("JohnSmith", err.getvalue())
 
     def test_keys_and_lookups_ignore_letter_case(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -858,7 +944,8 @@ class TestFingerprint(unittest.TestCase):
                 self.assertEqual(client[key], host[key], key)
             (game2 / "Raw").mkdir()
             (game2 / "FX").mkdir()
-            self.assertEqual(preflight_fingerprint.build_report(game2, appdata2)["layout"]["loose_game_dirs"], ["fx", "raw"])
+            nothing = build_audit.sha256_bytes(b"")[:12]
+            self.assertEqual(preflight_fingerprint.build_report(game2, appdata2)["layout"]["loose_game_dirs"], [f"{d} x0 #{nothing}" for d in ("fx", "raw")])
             self.assertEqual(preflight_fingerprint.build_report(game2, appdata2, lang="ENGLISH")["files"], host["files"])
 
     def test_language_mismatch_is_named_and_is_not_a_missing_zone(self) -> None:
@@ -901,6 +988,23 @@ class TestFingerprint(unittest.TestCase):
                 pasted + "\n" + pasted,
                 pasted + "\nsorry, use this one\n" + pasted.replace("label host", "label client"),
             ]
+            # A chat prefix on a BEGIN or END line does not hide a second block.
+            begin, end = preflight_fingerprint.PASTE_BEGIN, preflight_fingerprint.PASTE_END
+            other = pasted.replace("label host", "label client")
+            broken += [
+                other.replace(begin, f"[12:30] Bob: {begin}") + "\n" + pasted,
+                pasted + "\n" + other.replace(begin, f"[12:30] Bob: {begin}"),
+                pasted + "\n" + other.replace(begin, f"Bob: {begin}").replace(end, f"{end} (edited)"),
+                pasted + f"\nBob: {end}",
+                pasted.replace(end, f"{end} (edited)\n{end}"),
+            ]
+            # Repeated lines are never resolved by "last one wins".
+            broken += ["\n".join(lines[:i] + [lines[i]] + lines[i:]) for i in range(len(lines))]
+            broken += [
+                pasted.replace("label host", "label client\nlabel host"),
+                pasted.replace("\nlayout zone_langs=", "\nlayout zone_langs=german\nlayout zone_langs="),
+                pasted.replace("\nfile ", "\nfile " + "0" * 64 + " 3 game/codwaw.exe\nfile ", 1),
+            ]
             bad = root / "bad.txt"
             for text in broken:
                 with self.assertRaises(ValueError, msg=text):
@@ -930,7 +1034,8 @@ class TestFingerprint(unittest.TestCase):
                 rc, out, err = self._diff(root, {**report, **edit}, report)
                 self.assertEqual((rc, out), (2, ""), edit)
                 self.assertIn("ERROR", err)
-            self.assertEqual(self._diff(root, report, report)[0], 1)  # readable, but the zone is missing
+            client = preflight_fingerprint.build_report(game, appdata, label="client")
+            self.assertEqual(self._diff(root, report, client)[0], 1)  # readable, but the zone is missing
 
     def test_layout_lists_loose_assets_and_stray_mod_files(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -949,18 +1054,80 @@ class TestFingerprint(unittest.TestCase):
             self.assertEqual(
                 client["layout"],
                 {
-                    "loose_game_dirs": ["raw"], "main_iwds": ["iw_00.iwd"],
-                    "mod_extra_files": ["waw_gauntlet:ff x1"], "zone_langs": ["english"],
+                    "loose_game_dirs": [f"raw x0 #{build_audit.sha256_bytes(b'')[:12]}"], "main_iwds": ["iw_00.iwd"],
+                    "mod_extra_files": [f"waw_gauntlet:ff x1 #{self._group(b'old')}"], "zone_langs": ["english"],
                 },
             )
             diff = preflight_fingerprint.diff_reports(host, client)
-            # Hashes match, so the installs are "identical"; layout differences are advisory lines.
-            self.assertTrue(diff["identical"])
+            self.assertFalse(diff["identical"])
             self.assertEqual(diff["layout"], ["loose_game_dirs", "main_iwds", "mod_extra_files"])
-            self.assertIn(
-                "LAYOUT    mod_extra_files  host=[none] client=[waw_gauntlet:ff x1]",
-                preflight_fingerprint.format_diff(host, client, diff),
-            )
+            out = preflight_fingerprint.format_diff(host, client, diff)
+            self.assertIn(f"LAYOUT    mod_extra_files  host=[none] client=[waw_gauntlet:ff x1 #{self._group(b'old')}]", out)
+            self.assertIn("MISMATCH: stray files differ", out)
+
+    @staticmethod
+    def _group(*contents: bytes) -> str:
+        """The short hash of a masked group: its files' hashes in path order, without their names."""
+        return build_audit.sha256_bytes("\n".join(build_audit.sha256_bytes(data) for data in contents).encode())[:12]
+
+    def test_different_strays_with_the_same_mask_are_not_a_match(self) -> None:
+        cases = (
+            # group, one side's files, the other side's files
+            ("mod_extra_files", {"app/players/JohnSmith/a.cfg": b"1"}, {"app/players/JohnSmith/a.cfg": b"2"}),
+            ("mod_extra_files", {"app/JohnSmith.txt": b"1"}, {"app/Other.txt": b"2"}),
+            ("mod_extra_files", {"app/maps/a.gsc": b"1", "app/maps/b.gsc": b"2"}, {"app/maps/a.gsc": b"2", "app/maps/b.gsc": b"1"}),
+            ("main_iwds", {"main/zz_JohnSmith.iwd": b"1"}, {"main/zz_JohnSmith.iwd": b"2"}),
+            ("main_iwds", {"main/iw_JohnSmith.iwd": b"1"}, {"main/zz_mod.iwd": b"2"}),
+            ("loose_game_dirs", {"raw/animtrees/dog.atr": b"1"}, {"raw/animtrees/dog.atr": b"2"}),
+            ("loose_game_dirs", {"raw/animtrees/dog.atr": b"1"}, {"raw/animtrees/cat.atr": b"1"}),
+            ("loose_game_dirs", {"fx/a.efx": b"1"}, {"fx/a.efx": b"1", "fx/b.efx": b""}),
+            ("loose_game_dirs", {"mods/JohnSmith/mod.ff": b"1"}, {"mods/JohnSmith/mod.ff": b"2"}),
+        )
+        for group, *sides in cases:
+            with self.subTest(group=group, sides=sides), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                reports = []
+                for label, files in zip(("host", "client", "twin"), (*sides, sides[0])):
+                    game, appdata = self._full_install(root / label)
+                    for rel, data in files.items():
+                        top, _, rest = rel.partition("/")
+                        path = appdata / "mods/waw_gauntlet" / rest if top == "app" else game / rel
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(data)
+                    reports.append(preflight_fingerprint.build_report(game, appdata, label=label))
+                host, client, twin = reports
+                rc, out, _ = self._diff(root, host, client)
+                self.assertEqual(rc, 1)
+                self.assertIn(f"LAYOUT    {group}  ", out)
+                self.assertIn("MISMATCH: stray files differ", out)
+                # The same strays on both sides are equal, and no name leaves the machine.
+                self.assertEqual(self._diff(root, host, twin)[0], 0)
+                self.assertNotIn("johnsmith", (out + preflight_fingerprint.format_paste(host)).lower())
+
+    def test_a_renamed_private_stray_does_not_change_the_report(self) -> None:
+        # Names a player chose are not part of any hash, so a hash cannot confirm a guessed name.
+        with TemporaryDirectory() as tmp:
+            reports = []
+            for name in ("JohnSmith", "Other"):
+                game, appdata = self._full_install(Path(tmp) / name)
+                for path in (
+                    appdata / f"mods/waw_gauntlet/players/{name}/c.cfg", game / f"main/{name}.iwd", game / f"mods/{name}/mod.ff",
+                ):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"x")
+                reports.append(preflight_fingerprint.build_report(game, appdata))
+            self.assertEqual(reports[0]["layout"], reports[1]["layout"])
+
+    def test_extra_language_folder_alone_stays_advisory(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, appdata = self._full_install(root)
+            host = preflight_fingerprint.build_report(game, appdata, label="host")
+            (game / "zone/german").mkdir()
+            (game / "zone/german/common.ff").write_bytes(b"de")
+            rc, out, _ = self._diff(root, host, preflight_fingerprint.build_report(game, appdata, label="client"))
+            self.assertEqual(rc, 0)
+            self.assertIn("LAYOUT    zone_langs", out)
 
     def test_deploy_leaves_no_stray_mod_file(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -984,8 +1151,12 @@ class TestFingerprint(unittest.TestCase):
                 self.assertEqual(preflight_fingerprint.main(argv), 0)
             pasted = out.getvalue()
             self.assertNotIn("johnsmith", (pasted + err.getvalue()).lower())
-            self.assertIn("layout mod_extra_files=other:ff x1|other:other x1|players:cfg x2|top:other x1|top:txt x1\n", pasted)
-            self.assertIn("layout main_iwds=iw_00.iwd|localized_english_iw00.iwd|other x1\n", pasted)
+            one, two = self._group(b""), self._group(b"", b"")
+            self.assertIn(
+                f"layout mod_extra_files=other:ff x1 #{one}|other:other x1 #{one}|players:cfg x2 #{two}|top:other x1 #{one}|top:txt x1 #{one}\n",
+                pasted,
+            )
+            self.assertIn(f"layout main_iwds=iw_00.iwd|localized_english_iw00.iwd|other x1 #{self._group(b'i1')}\n", pasted)
             self.assertIn("layout zone_langs=english|other x1\n", pasted)
             self.assertIn("label a file b\n", pasted)
             # Still hashed, under a name that identifies the content only.
@@ -993,10 +1164,9 @@ class TestFingerprint(unittest.TestCase):
                 digest = build_audit.sha256_bytes(data)
                 suffix = "ff" if prefix != "main" else "iwd"
                 self.assertIn(f"file {digest} 2 {prefix}/other-{digest[:12]}.{suffix}\n", pasted)
-            saved = root / "a.txt"
-            saved.write_text(pasted)
-            with redirect_stdout(StringIO()):
-                self.assertEqual(preflight_fingerprint.main(["--diff", str(saved), str(saved)]), 0)
+            client = preflight_fingerprint.build_report(game, appdata, label="client", include_main_iwds=True)
+            rc, out, _ = self._diff(root, preflight_fingerprint.parse_paste(pasted), client)
+            self.assertEqual(rc, 0, out)
             # A language folder that is not a stock one is never picked, and cannot be named.
             shutil.rmtree(game / "zone/english")
             self.assertEqual(preflight_fingerprint.build_report(game, appdata)["lang"], "english")
@@ -1041,6 +1211,10 @@ class TestFingerprint(unittest.TestCase):
         self.assertNotRegex(
             ps1, r"(?i)Invoke-(?:WebRequest|RestMethod|Expression|Command)|System\.Net|Net\.|BitsTransfer|Start-Process|\bcurl\b|\biwr\b"
         )
+        # A PowerShell host wraps or recodes Write-Output; a paste line must come out as it is.
+        self.assertIn("[Console]::Out.WriteLine", ps1)
+        self.assertNotIn("Write-Output (Format-Paste", ps1)
+        self.assertNotIn("Write-Warning", ps1)
         self.assertNotRegex(ps1, r"(?i)\b(?:Remove|Move|Rename|Copy|Set|Add|Clear)-(?:Item|Content|ItemProperty)\b")
 
     def test_every_hellhound_animtree_zone_is_a_required_file(self) -> None:
@@ -1127,7 +1301,20 @@ class TestFingerprintTwins(unittest.TestCase):
             patch_zone = game / "zone/english/nazi_zombie_factory_patch.ff"
             patch_zone.rename(patch_zone.with_name("r")).rename(patch_zone.with_name("Nazi_Zombie_Factory_Patch.ff"))
             shutil.rmtree(installs["empty"][0])
-            installs["empty"][0].mkdir()
+            (installs["empty"][0] / "zone").mkdir(parents=True)  # nothing to hash in it
+            game, appdata = installs["strays"] = make._full_install(root / "strays")
+            for path, data in (
+                (game / "Raw/AnimTrees/Dog.atr", b"1"), (game / "Raw/b.txt", b"2"), (game / "fx/z_a.efx", b"3"), (game / "fx/z/a.efx", b"4"),
+                (game / "mods/JohnSmith/mod.ff", b"5"), (game / "main/zz_JohnSmith.iwd", b"6"), (game / "main/ab.iwd", b"7"),
+                (appdata / "mods/waw_gauntlet/players/JohnSmith/B.cfg", b"8"), (appdata / "mods/waw_gauntlet/players/JohnSmith/a.cfg", b"9"),
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            shutil.copytree(root / "strays", root / "strays2")
+            (root / "strays2/appdata/mods/waw_gauntlet/players/JohnSmith/a.cfg").write_bytes(b"!")
+            installs["strays2"] = (root / "strays2/game", root / "strays2/appdata")
+            installs["zero"] = make._full_install(root / "zero")
+            (installs["zero"][0] / "zone/english/nazi_zombie_sumpf_patch.ff").write_bytes(b"")
 
             for name, (game, appdata) in installs.items():
                 with self.subTest(install=name):
@@ -1145,13 +1332,26 @@ class TestFingerprintTwins(unittest.TestCase):
             (root / "two.txt").write_text(text + text)
             (root / "cut.txt").write_text(text.replace(preflight_fingerprint.PASTE_END, ""))
             (root / "size.txt").write_text(re.sub(r"^(file \S+) \d+", r"\1 1", text, count=1, flags=re.MULTILINE))
-            (root / "quoted.txt").write_text("hi\n" + "".join(f"> {line}\n" for line in text.splitlines()))
+            begin = preflight_fingerprint.PASTE_BEGIN
+            (root / "prefix.txt").write_text(text + text.replace(begin, f"Bob: {begin}"))
+            (root / "twice.txt").write_text(text.replace("\ndigest ", "\nlabel full\ndigest "))
+            (root / "twokeys.txt").write_text(re.sub(r"^(file .*\n)", r"\1\1", text, count=1, flags=re.MULTILINE))
+            (root / "twolayout.txt").write_text(re.sub(r"^(layout .*\n)", r"\1\1", text, count=1, flags=re.MULTILINE))
+            (root / "deep.json").write_text('{"a":' * 100_000)
+            (root / "quoted.txt").write_text(
+                "hi\n" + "".join(f"> {line}\n" for line in (root / "full-py.txt").read_text().splitlines())
+            )
             (root / "utf16.txt").write_text(text.replace("\n", "\r\n"), encoding="utf-16")
             cases = [
                 (("full-py.txt", "full-ps.txt"), 0), (("full-ps.json", "quoted.txt"), 0), (("utf16.txt", "full-py.json"), 0),
                 (("full-py.txt", "gap-ps.txt"), 1), (("gap-py.json", "gap-ps.txt"), 1), (("full-py.txt", "german-ps.txt"), 1),
                 (("full-py.txt", "odd-ps.txt"), 1), (("empty-py.txt", "empty-ps.json"), 1), (("odd-py.txt", "odd-ps.txt"), 0),
                 (("two.txt", "full-py.txt"), 2), (("cut.txt", "full-py.txt"), 2), (("size.txt", "full-py.txt"), 2),
+                (("strays-py.txt", "strays-ps.txt"), 0), (("strays-py.txt", "strays2-ps.txt"), 1), (("full-py.txt", "strays-ps.txt"), 1),
+                (("zero-py.txt", "zero-ps.txt"), 1), (("full-py.txt", "zero-ps.txt"), 1),
+                (("prefix.txt", "full-py.txt"), 2), (("twice.txt", "full-py.txt"), 2), (("twokeys.txt", "full-py.txt"), 2),
+                (("twolayout.txt", "full-py.txt"), 2), (("deep.json", "full-py.txt"), 2),
+                (("full-ps.txt", "full-ps.json"), 2), (("full-py.txt", "full-py.txt"), 2),
                 (("bad.json", "full-py.txt"), 2), (("layout.json", "full-py.txt"), 2), (("nope.json", "full-py.txt"), 2),
             ]
             for names, rc in cases:
@@ -1162,13 +1362,36 @@ class TestFingerprintTwins(unittest.TestCase):
                     self.assertEqual((py.returncode, ps.returncode), (rc, rc), py.stderr + ps.stderr)
                     self.assertEqual(ps.stdout, py.stdout)
                     if rc == 2:
-                        self.assertTrue(ps.stderr.startswith("ERROR: ") and py.stderr.startswith("ERROR: "), ps.stderr)
+                        for err in (ps.stderr, py.stderr):
+                            self.assertTrue(err.startswith("ERROR: "), err)
+                            self.assertEqual(len(err.splitlines()), 1, err)
+                            self.assertNotIn(tmp, err)
             a, b = str(root / "full-py.txt"), str(root / "gap-ps.txt")
             py = self._run("--diff", a, b, "--json", lang="py")
             ps = self._run("-Diff", f"{a},{b}", "-Json", lang="ps")
             self.assertEqual(json.loads(ps.stdout), json.loads(py.stdout))
             bad_lang = self._run("-GameDir", str(installs["full"][0]), "-Lang", "JohnSmith", "-Paste", lang="ps")
             self.assertEqual((bad_lang.returncode, bad_lang.stdout), (2, ""))
+            # Unreadable files and wrong folders: the same one-line error from both, with no path in it.
+            game, appdata = (str(path) for path in installs["strays"])
+            wrong = root / "JohnSmith"
+            wrong.mkdir()
+            locked = Path(appdata) / "mods/waw_gauntlet/players/JohnSmith/a.cfg"
+            locked.chmod(0)
+            runs = [(str(wrong), appdata, "x"), (str(wrong / "nope"), appdata, "x"), (str(installs["full"][0]), appdata, "WAW-FINGERPRINT END")]
+            if os.name != "nt" and os.geteuid() != 0:
+                runs.append((game, appdata, "x"))
+            for g, a, label in runs:
+                with self.subTest(game=g, label=label):
+                    py = self._run("--game-dir", g, "--appdata", a, "--label", label, "--paste", lang="py")
+                    ps = self._run("-GameDir", g, "-AppData", a, "-Label", label, "-Paste", lang="ps")
+                    self.assertEqual((py.returncode, py.stdout, ps.returncode, ps.stdout), (2, "", 2, ""), py.stderr + ps.stderr)
+                    for err in (ps.stderr, py.stderr):
+                        self.assertTrue(err.startswith("ERROR: "), err)
+                        self.assertEqual(len(err.splitlines()), 1, err)
+                        self.assertNotIn(tmp, err)
+                        self.assertNotIn("JohnSmith", err)
+                    self.assertEqual(ps.stderr.replace("-GameDir", "--game-dir").replace("-Label", "--label"), py.stderr)
 
 
 if __name__ == "__main__":
