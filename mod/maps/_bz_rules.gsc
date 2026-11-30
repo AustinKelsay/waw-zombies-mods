@@ -1809,7 +1809,7 @@ bz_get_portal_max_charges( has_grenadier )
 // ---------------------------------------------------------------------------
 
 // Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
-// Weapons are stock Mystery Box / wall weapons of the Stock Map, so damage comes from the stock weapon file.
+// Weapon names come from each Stock Map's own zone inventory; damage is whatever the stock weapon file says.
 // Nacht and Verruckt ship no zombie_* variants. splash_radius is the distance players must keep from the
 // impact before an explosive weapon is fired (0 = bullets). Undefined outside tiers 0..3.
 bz_get_companion_tier( tier, map_name )
