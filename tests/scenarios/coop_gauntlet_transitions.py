@@ -69,6 +69,7 @@ def run(pair):
         boot = start_map(pair, NACHT)
         first = pair.wait_host(boot["host"], "GAUNTLET_EVENT", "STAGE_INIT", stage=1, map=NACHT, target_round=4)
         run_id = first.fields["run_id"]
+        pair.wait_host(boot["host"], "GAUNTLET_EVENT", "SESSION_MODE", coop=1, systemlink=1, map=NACHT)
         wait_stage(pair, boot, NACHT, 1, run_id, 1)
         wait_parity(pair, boot["host"])
         verify_control(pair)
@@ -81,6 +82,8 @@ def run(pair):
                                    next_map=next_map, next_stage=stage)
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION",
                            mode="coop", next_map=next_map, player_count=2)
+            pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_PATH", path="stage_clear",
+                           branch="coop_lobby", latched=1, players=2, next_map=next_map)
             start_round = int(clear.fields["completed_round"]) + 1
             status = f"NEXT STAGE: C1 S{stage}/4 - {DISPLAY[next_map]} (Starting R{start_round})"
             saved = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "POINTS_SAVED")
@@ -110,5 +113,7 @@ def run(pair):
         pair.wait_host(boot["host"], "GAUNTLET_EVENT", "RUN_SUMMARY")
         time.sleep(0.6)  # summary fade-in before sampling the two framebuffers
         pair.frames("run_summary")
+        pair.wait_host(boot["host"], "GAUNTLET_EVENT", "TRANSITION_PATH", path="team_wipe",
+                       branch="coop_lobby", latched=1, players=2, next_map=NACHT)
         pair.handoff(boot, "", "")
         pair.frames("lobby_after_wipe")
