@@ -1430,6 +1430,13 @@ bz_daredevil_movement_tick( player )
 		}
 	}
 
+	landed = undefined;
+	if ( !on_head && player.bz_daredevil_in_air && bz_daredevil_missed_landing( player, vel, z ) )
+	{
+		landed = bz_daredevil_impact( player, origin );
+		player.bz_daredevil_in_air = false;
+		player.bz_daredevil_drop_spent = false;
+	}
 	if ( !player.bz_daredevil_in_air )
 	{
 		bz_daredevil_begin_air( player, z );
@@ -1473,7 +1480,7 @@ bz_daredevil_movement_tick( player )
 	}
 
 	bz_daredevil_boost_tick( player, vel, rise );
-	return undefined;
+	return landed;
 }
 
 // True when one tick cannot explain the move since the last airborne sample: a SetOrigin (Portal
@@ -1591,6 +1598,22 @@ bz_daredevil_poll_pound_input( player )
 	player.bz_daredevil_prev_stance = stance;
 	player.bz_daredevil_prev_melee = melee;
 	return input;
+}
+
+// Landed and jumped again between two samples: a boosted flight was falling fast, and now rises
+// fast next to its take-off floor. A warp clears "boosted", so its knock-ups never count.
+bz_daredevil_missed_landing( player, vel, z )
+{
+	if ( !player.bz_daredevil_boosted || !IsDefined( player.bz_daredevil_ground_z ) )
+	{
+		return false;
+	}
+	if ( player.bz_daredevil_last_vz > -150.0 || vel[2] < 100.0 )
+	{
+		return false;
+	}
+	gap = z - player.bz_daredevil_ground_z;
+	return gap < 32.0 && gap > -32.0;
 }
 
 bz_daredevil_begin_air( player, z )

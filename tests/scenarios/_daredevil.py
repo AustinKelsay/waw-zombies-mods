@@ -9,6 +9,7 @@ from waw_harness import oracles
 
 TARGET_RISE = 156  # 4x the 39u stock jump
 APEX_TOLERANCE = 12
+APEX_SHORTFALL = 2  # 154u of 156u counts as reached, as in oracles.JUMP_APEX_SHORTFALL
 TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight
 COOLDOWN_S = 1.5  # pound cooldown is 1.2 s from impact
 POUND_DELAY_S = 0.25  # after Space: rising and over the 24u clearance
@@ -61,7 +62,7 @@ def check_jump_height(ctx, result: dict, clears_head: bool, stock_height: int) -
     """
     detail = (f"apex {result['apex']}u, target {TARGET_RISE}u, stock {stock_height}u, "
               f"findings {result['findings']}, jump {result['jump']}")
-    ctx.known_issue("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_TOLERANCE, "#121", detail)
+    ctx.known_issue("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_SHORTFALL, "#121", detail)
     ctx.known_issue("apex_clears_zombie_head", clears_head, "#121", detail)
     ctx.known_issue("jump_findings_empty", not result["findings"], "#121", detail)
     ctx.check("apex_not_above_target", result["apex"] <= TARGET_RISE + APEX_TOLERANCE, detail)
@@ -78,6 +79,12 @@ def placed_zombie(zombies, spot: tuple[int, int, int]):
     """The live zombie standing on ``spot`` (within 8u), or ``None``."""
     near = [z for z in zombies if z.health > 0 and abs(z.x - spot[0]) <= 8 and abs(z.y - spot[1]) <= 8]
     return near[0] if near else None
+
+
+def zombie_hurt(before, zombies, spot: tuple[int, int, int]) -> bool:
+    """True when the zombie placed on ``spot`` is gone or has less health than ``before``."""
+    after = placed_zombie(zombies, spot)
+    return before is not None and (after is None or after.health < before.health)
 
 
 def pound(ctx, kind: str, key: str):
@@ -112,9 +119,11 @@ def pound_each_input(ctx, stand: tuple[int, int, int], yaw: int, zombie_at: tupl
                     target = placed_zombie(ai, zombie_at)
                     ctx.check(f"pound_{kind}_{key}_zombie_placed", target is not None, str(ai))
                 event, slam, slams = pound(ctx, kind, key)
+                hurt = target is not None and zombie_hurt(target, oracles.parse_ai(ctx.probe("ai")), zombie_at)
                 tried.append({
                     "key": key, "zombie": target.__dict__ if target else None,
                     "pound": event.raw if event else None, "slam": slam.raw if slam else None, "slams": slams,
+                    "hurt": hurt,
                 })
                 stand_up(ctx)
                 if event is not None:
@@ -132,3 +141,4 @@ def pound_each_input(ctx, stand: tuple[int, int, int], yaw: int, zombie_at: tupl
                       and int(slam.fields.get("damage", "0")) > 0, slam.raw)
             if zombie_at is not None:
                 ctx.check(f"pound_{kind}_hits", int(slam.fields.get("hits", "0")) >= 1, slam.raw)
+                ctx.check(f"pound_{kind}_hurts_placed_zombie", hurt, str(tried))

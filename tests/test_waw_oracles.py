@@ -554,7 +554,12 @@ class TestDaredevilScenarios(unittest.TestCase):
         self.assertEqual(_daredevil.placed_zombie([oracles.ZombieSample(900, 0, 1, 150), good], spot), good)
         self.assertIsNone(_daredevil.placed_zombie([], spot))
         self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -110, 1, 150)], spot))
+        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(10, -125, 1, 150)], spot))
         self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -125, 1, 0)], spot))
+        self.assertFalse(_daredevil.zombie_hurt(good, [good], spot))
+        self.assertFalse(_daredevil.zombie_hurt(None, [], spot))
+        self.assertTrue(_daredevil.zombie_hurt(good, [], spot))
+        self.assertTrue(_daredevil.zombie_hurt(good, [oracles.ZombieSample(-5, -125, 1, 40)], spot))
 
     def test_shared_constants_match_the_shipped_rules(self) -> None:
         scenarios.discover()
