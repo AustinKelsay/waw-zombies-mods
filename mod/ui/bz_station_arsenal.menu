@@ -333,7 +333,7 @@
 			name			"desc_elem_acid_sprayer"
 			type			ITEM_TYPE_TEXT
 			rect			48 163 180 16
-			text			"6s acid puddles: 40% slow + 50% brittle."
+			text			"6s acid puddles: 40% slow + 25% brittle."
 			textfont		UI_FONT_NORMAL
 			textscale		0.19
 			textalign		ITEM_ALIGN_LEFT
@@ -390,7 +390,7 @@
 			name			"desc_elem_cryo_cannon"
 			type			ITEM_TYPE_TEXT
 			rect			332 163 180 16
-			text			"4s solid freeze + 2.5x shatter damage."
+			text			"5s solid freeze + 2.5x shatter damage."
 			textfont		UI_FONT_NORMAL
 			textscale		0.19
 			textalign		ITEM_ALIGN_LEFT

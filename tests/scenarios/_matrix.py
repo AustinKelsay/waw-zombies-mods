@@ -163,7 +163,7 @@ def visit_stations(ctx, plan: MapPlan) -> None:
     """Every Station of every wing opens on a real held F and closes on Escape; perks are bought by click."""
     score = int(ctx.probe("hud")["score"])
     # One purchase per wing: Tier 1 in the first, the Tier 2 upgrade from the other wing's kiosk.
-    purchases = [("btn_perk_juggernog", common.JUGGERNOG_COST), ("btn_t2_juggernog", common.PERK_T2_COST)]
+    purchases = [("btn_perk_juggernog", common.JUGGERNOG_COST), ("btn_t2_juggernog", common.JUGGERNOG_T2_COST)]
     for index, (wing, stations) in enumerate(plan.wings.items()):
         with ctx.step(f"stations_{wing}"):
             for station in stations:

@@ -816,7 +816,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick"], "BUY 4000")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "REQ TIER 1")
-        self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 8000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 10000")
         self.assertIn(
             "BZ_EVENT|STATION_OPEN|player=PlayerOne;station=perks;menu=bz_station_perks;score=50000",
             self.gsc.emitted_events,
@@ -867,13 +867,13 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.get_field("score"), 48000)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "OWNED")
-        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "UPGRADE 5000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "UPGRADE 4000")
 
-        # 2. Upgrade Stamin-Up II (5000) -> 43000 remaining
+        # 2. Upgrade Stamin-Up II (4000) -> 44000 remaining
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_t2:staminup")
         )
-        self.assertEqual(self.p1.get_field("score"), 43000)
+        self.assertEqual(self.p1.get_field("score"), 44000)
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "OWNED")
 
         # 3. Stock Juggernog picked up from stock machine unlocks Juggernog II automatically
@@ -884,22 +884,22 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_t2:juggernog")
         )
-        self.assertEqual(self.p1.get_field("score"), 38000)
+        self.assertEqual(self.p1.get_field("score"), 39000)
 
-        # 4. Buy Apex Perk Second Chance (8000 test cap) -> 30000 remaining
+        # 4. Buy Apex Perk Second Chance (10000) -> 29000 remaining
         self.assertTrue(
             self.gsc.call(
                 BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_apex:second_chance"
             )
         )
-        self.assertEqual(self.p1.get_field("score"), 30000)
+        self.assertEqual(self.p1.get_field("score"), 29000)
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "OWNED")
 
-        # 5. Buy Titan Class (5000 test cap) -> 25000 remaining
+        # 5. Buy Titan Class (7000) -> 22000 remaining
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         )
-        self.assertEqual(self.p1.get_field("score"), 25000)
+        self.assertEqual(self.p1.get_field("score"), 22000)
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: Titan")
         self.assertEqual(self.p1.client_dvars["ui_bz_class_titan"], "ACTIVE")
 
@@ -934,10 +934,10 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             purchased_log,
             [
                 ("PlayerOne", "perk", "staminup", 2000, "thompson"),
-                ("PlayerOne", "perk_t2", "staminup", 5000, "thompson"),
+                ("PlayerOne", "perk_t2", "staminup", 4000, "thompson"),
                 ("PlayerOne", "perk_t2", "juggernog", 5000, "thompson"),
-                ("PlayerOne", "apex", "second_chance", 8000, "thompson"),
-                ("PlayerOne", "class", "titan", 5000, "thompson"),
+                ("PlayerOne", "apex", "second_chance", 10000, "thompson"),
+                ("PlayerOne", "class", "titan", 7000, "thompson"),
                 ("PlayerOne", "pap", "single_pap", 5000, "thompson"),
                 ("PlayerOne", "pap", "double_pap", 5000, "thompson"),
                 ("PlayerOne", "pap", "pap_knife", 5000, "thompson"),
@@ -950,6 +950,58 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_perks;category=perk;item=staminup;status=ok;cost=2000;score=48000",
             self.gsc.emitted_events,
         )
+
+    def test_every_perk_tier_2_apex_and_class_shows_and_deducts_the_retiered_price(self) -> None:
+        """#125: label, exact debit and the one-point-short rejection for every re-tiered item."""
+        tier_2 = {
+            "juggernog": (2500, 5000), "speed_cola": (3000, 6000), "double_tap": (2000, 4000),
+            "quick_revive": (1500, 3000), "staminup": (2000, 4000), "mule_kick": (4000, 8000), "ap": (3000, 6000),
+        }
+        cases = [("bz_station_perks", f"buy_t2:{p}", f"ui_bz_t2_{p}", "UPGRADE", t2, f"buy_perk:{p}", t1)
+                 for p, (t1, t2) in tier_2.items()]
+        cases += [("bz_station_perks", f"buy_apex:{a}", f"ui_bz_apex_{a}", "BUY", 10000, None, 0)
+                  for a in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield")]
+        cases += [("bz_station_class", f"buy_class:{c}", f"ui_bz_class_{c}", "SELECT", 7000, None, 0)
+                  for c in ("medic", "titan", "daredevil", "broker")]
+        for menu, token, dvar, verb, price, prereq, prereq_price in cases:
+            with self.subTest(token=token):
+                player = FakeEntity("Buyer", ent_num=2)
+                player.give_weapon("thompson", make_current=True)
+                player.set_field("score", prereq_price + price - 1)
+                if prereq is not None:
+                    self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, prereq)
+                self.assertEqual(player.get_field("score"), price - 1)
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
+                self.assertEqual(player.get_field("score"), price - 1, "one point short must not buy")
+                self.assertEqual(player.client_dvars[dvar], f"NEED {price}")
+                player.set_field("score", price + 10)
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", player)
+                self.assertEqual(player.client_dvars[dvar], f"{verb} {price}")
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
+                self.assertEqual(player.get_field("score"), 10)
+                self.assertIn(player.client_dvars[dvar], ("OWNED", "ACTIVE"))
+
+    def test_static_menu_and_readme_text_matches_the_retiered_economy_and_balance(self) -> None:
+        ui = MOD_ROOT / "ui"
+        class_menu = (ui / "bz_station_class.menu").read_text(encoding="ascii")
+        self.assertIn('"CLASS ALTAR (7000 PTS)"', class_menu)
+        self.assertIn("Swap anytime at this Altar for 7000 pts.", class_menu)
+        self.assertIn("reserve mag every 23s", class_menu)
+        self.assertNotIn("5000", class_menu)
+        perks_menu = (ui / "bz_station_perks.menu").read_text(encoding="ascii")
+        self.assertIn("APEX PERKS (10000 PTS EACH)", perks_menu)
+        for stale in ("5000", "8000"):
+            self.assertNotIn(stale, perks_menu)
+        arsenal = (ui / "bz_station_arsenal.menu").read_text(encoding="ascii")
+        self.assertIn("6s acid puddles: 40% slow + 25% brittle.", arsenal)
+        self.assertIn("5s solid freeze + 2.5x shatter damage.", arsenal)
+        readme = (MOD_ROOT.parent / "README.md").read_text(encoding="utf-8")
+        for row in (
+            "| Class (any) | 7,000 |", "| Apex Perk (any) | 10,000 |", "| Juggernog | 2,500 | 5,000 |",
+            "| Speed Cola | 3,000 | 6,000 |", "| Double Tap | 2,000 | 4,000 |", "| Quick Revive | 1,500 | 3,000 |",
+            "| Stamin-Up | 2,000 | 4,000 |", "| Mule Kick | 4,000 | 8,000 |", "| Armor Piercing | 3,000 | 6,000 |",
+        ):
+            self.assertIn(row, readme)
 
     def test_rejected_purchases_and_disabled_gates_never_deduct_score_or_fire_hook(self) -> None:
         hook_calls: list[str] = []

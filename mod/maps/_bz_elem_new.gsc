@@ -1,7 +1,7 @@
 // Base Zombies Phase 2 New Elemental Primary Weapons (Call of Duty: WaW 1.7).
 // Implements P2-T3 (#25), part of Parent Spec #19:
 //   - Acid Sprayer (bz_acid_sprayer): ~6s glowing acid puddles with 40% slow,
-//     50% brittle debuff (1.50x all subsequent damage), and modest tick damage.
+//     25% brittle debuff (1.25x all subsequent damage), and modest tick damage.
 //   - Cryo Cannon (bz_cryo_cannon): beam/cone freeze for ~4s with icy stock FX,
 //     clean thaw restoration, and 2.50x shatter bonus on bullet/melee/explosive hits.
 //   - Zero Added FX: resolves already-loaded level._effect handles on Der Riese
@@ -1559,7 +1559,7 @@ bz_elem_new_get_titan_mult( attacker )
 }
 
 // Shared helper for scripted damage sources (Multi-Crossbow, Blade Boomerang, PaP Cluster,
-// Flamethrower DOT, War Club cleave) to compose Acid Brittle (1.5x), Cryo Shatter (2.5x),
+// Flamethrower DOT, War Club cleave) to compose Acid Brittle (1.25x), Cryo Shatter (2.5x),
 // and Titan Stationary 2.0x before guarded DoDamage() calls without double-multiplying through _bz_pap.
 bz_elem_new_apply_status_damage_mult( zombie, dmg, mod, weapon, attacker, point )
 {
@@ -1598,7 +1598,7 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 	}
 
 	// Continuous Acid Sprayer gas stream contact (MOD_BURNED from bz_acid_sprayer / _pap1 / _pap2):
-	// applies Acid slow (40%), Acid Brittle (1.50x), throttled round-scaled melt damage,
+	// applies Acid slow (40%), Acid Brittle (1.25x), throttled round-scaled melt damage,
 	// green splash FX, and coats the ground beneath the zombie with sizzling acid puddles.
 	norm_weap = bz_strip_pap_suffix( ctx.weapon );
 	norm_mod = bz_normalize_id( ctx.mod );
@@ -1637,7 +1637,7 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 		}
 	}
 
-	// Acid Brittle: ANY subsequent damage while brittle multiplies damage_mult by 1.50x.
+	// Acid Brittle: ANY subsequent damage while brittle multiplies damage_mult by 1.25x.
 	if ( bz_elem_new_is_acid_brittle_active( zombie ) )
 	{
 		ctx.damage_mult = ctx.damage_mult * bz_get_acid_brittle_mult();

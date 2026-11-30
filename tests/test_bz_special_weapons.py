@@ -687,7 +687,7 @@ class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
         gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", player, "bz_blade_boomerang")
 
         # Frozen + Acid-brittle zombie hit by Double-PaP Multi-Crossbow bolt:
-        # bolt_dmg = 1600 * 1.75 = 2800; status mult = 1.50 (Brittle) * 2.50 (Shatter) -> 10500 (NOT double-PaP'd twice!)
+        # bolt_dmg = 1600 * 1.75 = 2800; status mult = 1.25 (Brittle) * 2.50 (Shatter) -> 8750 (NOT double-PaP'd twice!)
         z_xbow = SpecialFakeEntity("ZXbowShatter", ent_num=80, is_player=False)
         z_xbow.set_field("health", 20000)
         z_xbow.set_pos(200.0, 0.0, 0.0)
@@ -700,7 +700,7 @@ class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
         bolt.set_pos(200.0, 0.0, 0.0)
         bolt.set_field("bz_detonated", False)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_detonate_crossbow_bolt", player, bolt, True, 16)
-        self.assertEqual(z_xbow.damage_events[0]["damage"], 10500)  # 2800 * 1.5 * 2.5
+        self.assertEqual(z_xbow.damage_events[0]["damage"], 8750)  # 2800 * 1.25 * 2.5
         self.assertFalse(bool(z_xbow.get_field("bz_is_frozen")))
         self.assertTrue(z_xbow.get_field("bz_in_damage_dispatch"))
         self.assertTrue(
@@ -708,7 +708,7 @@ class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
         )
 
         # Frozen + Acid-brittle zombie hit by Double-PaP Blade Boomerang:
-        # dmg = 1500 * 1.75 = 2625; status mult = 1.50 * 2.50 -> 9843
+        # dmg = 1500 * 1.75 = 2625; status mult = 1.25 * 2.50 -> 8203
         z_blade = SpecialFakeEntity("ZBladeShatter", ent_num=82, is_player=False)
         z_blade.set_field("health", 20000)
         z_blade.set_pos(400.0, 0.0, 0.0)
@@ -727,7 +727,7 @@ class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
             6,
             pierced,
         )
-        self.assertEqual(z_blade.damage_events[0]["damage"], 9843)  # int(2625 * 1.5 * 2.5)
+        self.assertEqual(z_blade.damage_events[0]["damage"], 8203)  # int(2625 * 1.25 * 2.5)
         self.assertFalse(bool(z_blade.get_field("bz_is_frozen")))
         self.assertTrue(z_blade.get_field("bz_in_damage_dispatch"))
 

@@ -151,9 +151,9 @@ class TestBzPerksRegistrationAndStockSync(unittest.TestCase):
 
         # Station UI dvars immediately unlock all 4 Tier 2 upgrades
         self.assertEqual(self.player.client_dvars["ui_bz_t2_juggernog"], "UPGRADE 5000")
-        self.assertEqual(self.player.client_dvars["ui_bz_t2_speed_cola"], "UPGRADE 5000")
-        self.assertEqual(self.player.client_dvars["ui_bz_t2_double_tap"], "UPGRADE 5000")
-        self.assertEqual(self.player.client_dvars["ui_bz_t2_quick_revive"], "UPGRADE 5000")
+        self.assertEqual(self.player.client_dvars["ui_bz_t2_speed_cola"], "UPGRADE 6000")
+        self.assertEqual(self.player.client_dvars["ui_bz_t2_double_tap"], "UPGRADE 4000")
+        self.assertEqual(self.player.client_dvars["ui_bz_t2_quick_revive"], "UPGRADE 3000")
 
         # Second sync with no new stock perks returns false (no redundant sync churn)
         self.assertFalse(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player))
@@ -200,9 +200,9 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         scale_composed = self.gsc.call(BZ_HOOKS_MOD, "bz_recompute_player_speed", self.player)
         self.assertAlmostEqual(scale_composed, 1.15 * 1.35, places=4)
 
-        # Upgrade to Stamin-Up II (5000): +25% speed, preserving Daredevil modifier
+        # Upgrade to Stamin-Up II (4000): +25% speed, preserving Daredevil modifier
         self._buy_perks_menu("buy_t2:staminup")
-        self.assertEqual(self.player.get_field("score"), 193000)
+        self.assertEqual(self.player.get_field("score"), 194000)
         self.assertAlmostEqual(float(self.player.get_field("bz_move_speed_scale")), 1.25 * 1.35, places=4)
         self.assertEqual(self.player.client_dvars["player_sprinttime"], "12")
 
@@ -233,9 +233,9 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         order = self.player.get_field("bz_primary_weapon_order")
         self.assertEqual(order.to_list(), ["colt", "thompson", "stg44"])
 
-        # Mule Kick II (5000): cap rises 3 -> 4 (4th primary weapon slot)
+        # Mule Kick II (8000): cap rises 3 -> 4 (4th primary weapon slot)
         self._buy_perks_menu("buy_t2:mule_kick")
-        self.assertEqual(self.player.get_field("score"), 191000)
+        self.assertEqual(self.player.get_field("score"), 188000)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_get_max_primary_weapons", self.player), 4)
 
         self.player.give_weapon("zombie_mg42", make_current=True, stock=500)
@@ -290,7 +290,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         )
         self.assertEqual(melee_dmg, 100)
 
-        # Stock Double Tap + Double Tap II (5000): +25% bullet damage -> 100 * 1.35 * 1.25 = 168
+        # Stock Double Tap + Double Tap II (4000): +25% bullet damage -> 100 * 1.35 * 1.25 = 168
         self.player.give_perk("specialty_rof")
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
         self._buy_perks_menu("buy_t2:double_tap")
@@ -302,7 +302,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         )
         self.assertEqual(ap1_dt2_dmg, 168)
 
-        # Upgrade AP -> AP II (5000): +60% bullet damage + 1.25x limb/armor multiplier
+        # Upgrade AP -> AP II (6000): +60% bullet damage + 1.25x limb/armor multiplier
         self._buy_perks_menu("buy_t2:ap")
         ap2_dt2_torso = self.gsc.call(
             BZ_HOOKS_MOD,
@@ -446,7 +446,7 @@ class TestBzApexPerks(unittest.TestCase):
         self.gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", self.player, "thompson_upgraded")
 
         self._buy_perks_menu("buy_apex:double_ammo")
-        self.assertEqual(self.player.get_field("score"), 292000)
+        self.assertEqual(self.player.get_field("score"), 290000)
 
         # Purchase immediately grants 2x (and 3x for Double PaP) reserve ammo
         self.assertEqual(self.player.weapon_stock["thompson"], 400)           # 200 * 2.0
@@ -798,7 +798,7 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         # Station UI refreshed to reflect lost perks
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_juggernog"], "REQ TIER 1")
-        self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 8000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 10000")
 
         # Telemetry emitted
         self.assertTrue(

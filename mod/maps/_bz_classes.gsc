@@ -1,6 +1,6 @@
 // Base Zombies Phase 1 6-Class System (Call of Duty: WaW 1.7).
 // Implements Field Medic, Titan, Sapper, Daredevil, Assassin, and Broker:
-//   - 5,000 pts at the Class Altar, 1 active at a time, swappable
+//   - 7,000 pts at the Class Altar, 1 active at a time, swappable
 //   - Permanent per match (never lost on player down or bleedout)
 //   - Clean teardown of prior Class modifiers and child threads on swap
 //   - Compact ASCII Class HUD badge on the top-right lane with zero leaks

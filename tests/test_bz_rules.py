@@ -93,21 +93,43 @@ class TestBzRulesCatalog(unittest.TestCase):
             "mule_kick": "Mule Kick II",
             "ap": "Armor Piercing II",
         }
+        # 2x the matching Standard Perk price (#125), as independent literals.
+        expected_prices = {
+            "juggernog": 5000,
+            "speed_cola": 6000,
+            "double_tap": 4000,
+            "quick_revive": 3000,
+            "staminup": 4000,
+            "mule_kick": 8000,
+            "ap": 6000,
+        }
         for perk_id, display_name in expected_names.items():
+            price = expected_prices[perk_id]
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_perk_t2", perk_id))
-            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_perk_t2_price", perk_id), 5000)
+            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_perk_t2_price", perk_id), price)
+            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_perk_t2_price", perk_id.upper()), price)
             self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_perk_t2_prereq", perk_id), perk_id)
             name = self.gsc.call(RULES_MOD, "bz_get_item_display_name", "perk_t2", perk_id)
             self.assertEqual(name, display_name)
             self.assertTrue(name.isascii())
 
             info = self.gsc.call(RULES_MOD, "bz_get_item_info", "perk_t2", perk_id)
-            self.assertEqual(info.price, 5000)
+            self.assertEqual(info.price, price)
             self.assertEqual(info.prereq, perk_id)
 
         self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_perk_t2", "bogus"))
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_perk_t2_price", "bogus"), UNDEFINED)
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_perk_t2_prereq", "bogus"), UNDEFINED)
+
+    def test_perk_tier_2_price_is_derived_from_the_standard_price_never_duplicated(self) -> None:
+        for perk_id in self.gsc.call(RULES_MOD, "bz_get_standard_perk_ids").to_list():
+            standard = self.gsc.call(RULES_MOD, "bz_get_standard_perk_price", perk_id)
+            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_perk_t2_price", perk_id), 2 * standard)
+
+        src = RULES_GSC.read_text(encoding="latin1")
+        body = re.search(r"^bz_get_perk_t2_price\(.*?^\}", src, re.M | re.S).group(0)
+        self.assertIn("bz_get_standard_perk_price( perk_id )", body)
+        self.assertIsNone(re.search(r"\d{2,}", body), "Tier 2 must not hard-code any price")
 
     def test_apex_perks_catalog_and_prices(self) -> None:
         ids = self.gsc.call(RULES_MOD, "bz_get_apex_perk_ids").to_list()
@@ -117,10 +139,10 @@ class TestBzRulesCatalog(unittest.TestCase):
         )
 
         expected = [
-            ("double_ammo", 8000, "Double Ammo"),
-            ("lightweight_heavy", 8000, "Lightweight Heavy"),
-            ("second_chance", 8000, "Second Chance"),
-            ("blast_shield", 8000, "Blast Shield"),
+            ("double_ammo", 10000, "Double Ammo"),
+            ("lightweight_heavy", 10000, "Lightweight Heavy"),
+            ("second_chance", 10000, "Second Chance"),
+            ("blast_shield", 10000, "Blast Shield"),
         ]
         for apex_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_apex_perk", apex_id))
@@ -140,12 +162,12 @@ class TestBzRulesCatalog(unittest.TestCase):
         )
 
         expected = [
-            ("medic", 5000, "Field Medic"),
-            ("titan", 5000, "Titan"),
-            ("sapper", 5000, "Sapper"),
-            ("daredevil", 5000, "Daredevil"),
-            ("assassin", 5000, "Assassin"),
-            ("broker", 5000, "Broker"),
+            ("medic", 7000, "Field Medic"),
+            ("titan", 7000, "Titan"),
+            ("sapper", 7000, "Sapper"),
+            ("daredevil", 7000, "Daredevil"),
+            ("assassin", 7000, "Assassin"),
+            ("broker", 7000, "Broker"),
         ]
         for class_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_class", class_id))
@@ -177,6 +199,50 @@ class TestBzRulesCatalog(unittest.TestCase):
         self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_pap_upgrade", "triple_pap"))
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_pap_upgrade_price", "triple_pap"), UNDEFINED)
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_item_info", "unknown_cat", "juggernog"), UNDEFINED)
+
+
+class TestBzRulesBalancePass(unittest.TestCase):
+    """Playtest 2 balance pass (#127): every tuned value as an independent literal."""
+
+    TIERS = ((False, False), (True, False), (True, True))  # base / PaP / Double PaP
+
+    def setUp(self) -> None:
+        self.gsc = GscRuntime(MOD_ROOT)
+
+    def _damage(self, func: str, zombie_health: int) -> list[int]:
+        return [self.gsc.call(RULES_MOD, func, 10, zombie_health, pap, dpap) for pap, dpap in self.TIERS]
+
+    def test_acid_sprayer_direct_damage_percentages_and_floors(self) -> None:
+        # 17.5% / 28% / 42% of 2010 HP = 351.75 / 562.8 / 844.2
+        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 2010), [351, 562, 844])
+        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 150), [98, 196, 315])
+
+    def test_acid_sprayer_tick_damage_percentages_and_floors(self) -> None:
+        # 5.6% / 9.1% / 14% of 2010 HP = 112.56 / 182.91 / 281.4
+        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 2010), [112, 182, 281])
+        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 150), [32, 60, 98])
+
+    def test_acid_brittle_and_puddle_duration(self) -> None:
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_brittle_mult"), 1.25, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_puddle_duration"), 6.0, places=6)
+
+    def test_cryo_cannon_blast_percentages_and_floors(self) -> None:
+        # 63% / 91% / 126% of 2010 HP = 1266.3 / 1829.1 / 2532.6
+        self.assertEqual(self._damage("bz_calc_cryo_blast_damage", 2010), [1266, 1829, 2532])
+        self.assertEqual(self._damage("bz_calc_cryo_blast_damage", 150), [490, 980, 1680])
+
+    def test_cryo_freeze_chain_and_shatter(self) -> None:
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_cryo_freeze_duration"), 5.0, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_cryo_shatter_mult"), 2.5, places=6)
+        chains = [self.gsc.call(RULES_MOD, "bz_get_cryo_max_chain", pap, dpap) for pap, dpap in self.TIERS]
+        self.assertEqual(chains, [9, 12, 16])
+        for (pap, dpap), max_chain in zip(self.TIERS, (9, 12, 16)):
+            cfg = self.gsc.call(RULES_MOD, "bz_get_cryo_chain_config", pap, dpap)
+            self.assertEqual(cfg.max_chain, max_chain)
+            self.assertAlmostEqual(cfg.duration, 5.0, places=6)
+
+    def test_field_medic_ammo_regen_interval(self) -> None:
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_medic_ammo_regen_interval"), 23.0, places=6)
 
 
 class TestBzRulesMath(unittest.TestCase):
@@ -619,13 +685,13 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(p.score, 25000)
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk_t2", p, "mule_kick"))
 
-        # Buy Mule Kick I (4000) then Mule Kick II (5000) -> 4 primary weapon slots
+        # Buy Mule Kick I (4000) then Mule Kick II (8000) -> 4 primary weapon slots
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "mule_kick").status, "ok")
         mk2 = self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "mule_kick")
         self.assertTrue(mk2.ok)
         self.assertEqual(mk2.status, "ok")
-        self.assertEqual(mk2.cost, 5000)
-        self.assertEqual(p.score, 16000)
+        self.assertEqual(mk2.cost, 8000)
+        self.assertEqual(p.score, 13000)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_has_perk_t2", p, "mule_kick"))
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_primary_weapons", p), 4)
 
@@ -633,34 +699,36 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "juggernog").status, "ok")
         j2 = self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "juggernog")
         self.assertTrue(j2.ok)
-        self.assertEqual(p.score, 8500)
+        self.assertEqual(j2.cost, 5000)
+        self.assertEqual(p.score, 5500)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 220)
 
         # Duplicate T2 rejected
         dup = self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "juggernog")
         self.assertEqual(dup.status, "already_owned")
-        self.assertEqual(p.score, 8500)
+        self.assertEqual(p.score, 5500)
 
         # Insufficient points on unlocked T2
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "ap").status, "ok")  # 5500 left
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "staminup").status, "ok")  # 3500 left
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "ap").status, "ok")  # 2500 left
+        p.score = 5990
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "ap")
         self.assertEqual(insuff.status, "insufficient_points")
-        self.assertEqual(p.score, 3500)
+        self.assertEqual(insuff.cost, 6000)
+        self.assertEqual(p.score, 5990)
 
         # Invalid T2 ID
         inv = self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "double_ammo")
         self.assertEqual(inv.status, "invalid_item")
 
     def test_buy_apex_perks_and_second_chance_arming(self) -> None:
-        p = _make_player(37000)
+        p = _make_player(45000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
         for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
             res = self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, apex_id)
             self.assertTrue(res.ok)
             self.assertEqual(res.status, "ok")
-            self.assertEqual(res.cost, 8000)
+            self.assertEqual(res.cost, 10000)
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_has_apex", p, apex_id))
 
         self.assertEqual(p.score, 5000)
@@ -673,26 +741,27 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, "god_mode").status, "invalid_item")
 
         # Insufficient points rejected
-        p2 = _make_player(7990)
+        p2 = _make_player(9990)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p2)
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_apex", p2, "double_ammo")
         self.assertEqual(insuff.status, "insufficient_points")
-        self.assertEqual(p2.score, 7990)
+        self.assertEqual(insuff.cost, 10000)
+        self.assertEqual(p2.score, 9990)
 
     def test_buy_and_swap_classes_updates_derived_stats(self) -> None:
-        p = _make_player(20000)
+        p = _make_player(24000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
-        self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "juggernog")      # -2500 -> 17500
-        self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "juggernog")   # -5000 -> 12500
+        self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "juggernog")      # -2500 -> 21500
+        self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "juggernog")   # -5000 -> 16500
 
-        # Buy Titan (5,000 test cap) -> 440 HP with Juggernog II
+        # Buy Titan (7,000) -> 440 HP with Juggernog II
         c1 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "titan")
         self.assertTrue(c1.ok)
         self.assertEqual(c1.status, "ok")
-        self.assertEqual(c1.cost, 5000)
+        self.assertEqual(c1.cost, 7000)
         self.assertEqual(c1.previous_class, "")
         self.assertFalse(c1.swapped)
-        self.assertEqual(p.score, 7500)
+        self.assertEqual(p.score, 9500)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "titan")
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 440)
 
@@ -700,9 +769,9 @@ class TestBzStatePurchases(unittest.TestCase):
         same = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "TITAN")
         self.assertFalse(same.ok)
         self.assertEqual(same.status, "already_owned")
-        self.assertEqual(p.score, 7500)
+        self.assertEqual(p.score, 9500)
 
-        # Swapping to Sapper (5,000 test cap) reports previous_class="titan", drops HP back to 220, raises grenades to 10
+        # Swapping to Sapper (7,000) reports previous_class="titan", drops HP back to 220, raises grenades to 10
         c2 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "sapper")
         self.assertTrue(c2.ok)
         self.assertEqual(c2.status, "ok")
@@ -713,7 +782,7 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 220)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_grenades", p), 10)
 
-        # Insufficient points to swap to Broker (need 5000, have 2500)
+        # Insufficient points to swap to Broker (need 7000, have 2500)
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "broker")
         self.assertEqual(insuff.status, "insufficient_points")
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "sapper")
@@ -907,7 +976,7 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertEqual(r0.target_grenades, 4)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_consume_sapper_grenade_refill", p), 0)
 
-        # Buy Second Chance (20k) + Sapper (10k)
+        # Buy Second Chance (10k) + Sapper (7k)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_apex", p, "second_chance").ok)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "sapper").ok)
 

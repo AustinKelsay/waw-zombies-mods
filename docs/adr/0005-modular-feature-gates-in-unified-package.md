@@ -18,7 +18,7 @@ All Base Experience Enhancements (Perks Expansion, 6-Class System, Pack-a-Punch 
 
 ## Base Zombies economy and live verification
 
-The tuned Base Zombies economy caps purchases at 5,000 points for Tier 2 Perks, Classes, Pack-a-Punch upgrades, Elemental Weapons, and Special Gear. Apex Perks use an 8,000-point cap.
+The tuned Base Zombies economy prices Pack-a-Punch upgrades, Elemental Weapons, and Special Gear at 5,000 points, Classes at 7,000, Apex Perks at 10,000, and each Perk Tier 2 at twice its Standard Perk price. Prices are tuning values owned by `mod/maps/_bz_rules.gsc`.
 
 The explicitly gated live scenarios stay in [`_bz_selftest.gsc`](../../mod/maps/_bz_selftest.gsc). The selftest module uses grouped callbacks from the modules that own the tested functions to reduce cross-file compiler references and preserve headroom under WaW 1.7's `MAX_PRECACHE_ENTRIES` limit.
 
