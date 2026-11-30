@@ -6,7 +6,7 @@
 //     SetModel() and Attach() first, then SetContents( 0 ) + NotSolid().
 //   - Follows its owner along the owner's breadcrumb trail, warping behind the owner
 //     after teleports (Der Riese teleporters, Portal Grenade) or when stranded.
-//   - Fires a map-safe stock weapon at the nearest visible zombie via 4-argument
+//   - Fires a stock weapon of the current map at the nearest visible zombie via 4-argument
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
@@ -69,7 +69,7 @@ bz_companions_get_max_rows()
 	return 3;
 }
 
-// Map-safe stock weapon tier fired through MagicBullet; undefined past the last tier.
+// The current map's stock weapon tier fired through MagicBullet; undefined past the last tier.
 bz_companions_get_tier( tier )
 {
 	return maps\_bz_rules::bz_get_companion_tier( tier, bz_get_map_name() );
@@ -109,10 +109,16 @@ bz_companions_get_strand_distance()
 	return 900;
 }
 
-// Teammate body distance kept clear of an explosive shot's path.
+// Player body distance kept clear of an explosive shot's path.
 bz_companions_get_shot_clearance()
 {
 	return 48;
+}
+
+// How far an explosive shot is followed past its target to find the wall it would reach.
+bz_companions_get_shot_trace_range()
+{
+	return 8192;
 }
 
 bz_companions_get_move_speed()
@@ -518,8 +524,9 @@ bz_companions_try_upgrade( player, row )
 		return bz_companions_make_result( "insufficient_points", next.price, score, "Need " + next.price + " pts for " + next.label );
 	}
 
-	bz_companions_set_tier( comp, comp.bz_tier + 1 );
+	// Pay and raise the tier together, and swap the hand model last: a rejected Attach ends this thread.
 	player.score = score - next.price;
+	bz_companions_set_tier( comp, comp.bz_tier + 1 );
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
@@ -530,11 +537,12 @@ bz_companions_try_upgrade( player, row )
 	bz_log_emit( "COMPANION_UPGRADE", bz_log_join( fields ) );
 
 	bz_companions_sync_status_all();
+	bz_companions_swap_weapon_model( comp );
 	return bz_companions_make_result( "ok", next.price, player.score, comp.bz_display_name + " upgraded to " + next.label + " (-" + next.price + " pts)" );
 }
 
-// Gives the Companion a tier's weapon and swaps the world model in its right hand. The tier lives
-// on the Companion entity, so it lasts for rounds and the owner's downs until the Companion is released.
+// Gives the Companion a tier's weapon. The tier lives on the Companion entity, so it lasts for rounds
+// and the owner's downs until the Companion is released.
 bz_companions_set_tier( comp, tier )
 {
 	spec = bz_companions_get_tier( tier );
@@ -543,13 +551,18 @@ bz_companions_set_tier( comp, tier )
 	comp.bz_weapon = spec.weapon;
 	comp.bz_fire_interval_ms = spec.fire_interval_ms;
 	comp.bz_splash_radius = spec.splash_radius;
+}
 
+// Puts the current tier's world model in the Companion's right hand.
+bz_companions_swap_weapon_model( comp )
+{
 	if ( IsDefined( comp.bz_weapon_model ) )
 	{
-		comp Detach( comp.bz_weapon_model, "tag_weapon_right" );
+		old_model = comp.bz_weapon_model;
 		comp.bz_weapon_model = undefined;
+		comp Detach( old_model, "tag_weapon_right" );
 	}
-	weapon_model = GetWeaponModel( spec.weapon );
+	weapon_model = GetWeaponModel( comp.bz_weapon );
 	if ( IsDefined( weapon_model ) && weapon_model != "" )
 	{
 		comp Attach( weapon_model, "tag_weapon_right" );
@@ -686,6 +699,7 @@ bz_companions_spawn( owner )
 	}
 	// Last attachment: the SMG tier's world model in the right hand, then contents are cleared.
 	bz_companions_set_tier( comp, 0 );
+	bz_companions_swap_weapon_model( comp );
 
 	level.bz_companion_seq++;
 	comp.bz_companion_id = level.bz_companion_seq;
@@ -1100,7 +1114,8 @@ bz_companions_get_muzzle( comp )
 
 bz_companions_get_aim_point( target )
 {
-	if ( bz_is_dog_entity( target ) )
+	// Hellhounds and crawlers (legs gibbed off) are low: a chest-height shot passes over them.
+	if ( bz_is_dog_entity( target ) || ( IsDefined( target.has_legs ) && !target.has_legs ) )
 	{
 		return target.origin + ( 0, 0, 20 );
 	}
@@ -1196,8 +1211,61 @@ bz_companions_find_target( comp )
 	return best;
 }
 
-// True when an explosive shot would land near any living player, or pass through a teammate on the
-// way (the engine lets a shot pass its own attacker, so the owner only counts at the impact).
+// Where a shot fired from muzzle through aim would meet the world if nothing living stopped it.
+bz_companions_get_shot_stop( comp, muzzle, aim )
+{
+	scale = bz_companions_get_shot_trace_range() / Distance( muzzle, aim );
+	far = muzzle + ( ( aim - muzzle ) * scale );
+	trace = BulletTrace( muzzle, far, false, comp );
+	if ( IsDefined( trace ) && IsDefined( trace["position"] ) )
+	{
+		return trace["position"];
+	}
+	return far;
+}
+
+// Shortest distance from a standing player's body (a 72u upright line) to the segment from -> to.
+bz_companions_body_distance( player, from, to )
+{
+	seg = to - from;
+	len_sq = ( seg[0] * seg[0] ) + ( seg[1] * seg[1] ) + ( seg[2] * seg[2] );
+	body = player.origin + ( 0, 0, 36 );
+	dist = 0;
+	// Nearest point on the segment, then on the body, alternately; three passes settle it.
+	for ( pass = 0; pass < 3; pass++ )
+	{
+		near = from;
+		if ( len_sq > 0 )
+		{
+			rel = body - from;
+			along = ( ( rel[0] * seg[0] ) + ( rel[1] * seg[1] ) + ( rel[2] * seg[2] ) ) / len_sq;
+			if ( along > 1 )
+			{
+				along = 1;
+			}
+			if ( along > 0 )
+			{
+				near = from + ( seg * along );
+			}
+		}
+		height = near[2] - player.origin[2];
+		if ( height < 0 )
+		{
+			height = 0;
+		}
+		else if ( height > 72 )
+		{
+			height = 72;
+		}
+		body = player.origin + ( 0, 0, height );
+		dist = Distance( body, near );
+	}
+	return dist;
+}
+
+// True when an explosive shot could hurt a living player: one stands in the line of flight, or within
+// the splash radius of anywhere the shot can end, from the target to the wall behind it (it may miss,
+// or the target may die first). The owner counts like any other player.
 bz_companions_blast_reaches_player( comp, muzzle, aim )
 {
 	players = GetPlayers();
@@ -1205,8 +1273,7 @@ bz_companions_blast_reaches_player( comp, muzzle, aim )
 	{
 		return false;
 	}
-	seg = aim - muzzle;
-	seg_len_sq = ( seg[0] * seg[0] ) + ( seg[1] * seg[1] ) + ( seg[2] * seg[2] );
+	stop = bz_companions_get_shot_stop( comp, muzzle, aim );
 	for ( i = 0; i < players.size; i++ )
 	{
 		p = players[i];
@@ -1214,18 +1281,11 @@ bz_companions_blast_reaches_player( comp, muzzle, aim )
 		{
 			continue;
 		}
-		body = p.origin + ( 0, 0, 40 );
-		if ( Distance( body, aim ) < comp.bz_splash_radius )
+		if ( bz_companions_body_distance( p, muzzle, aim ) < bz_companions_get_shot_clearance() )
 		{
 			return true;
 		}
-		if ( p == comp.bz_owner || seg_len_sq <= 0 )
-		{
-			continue;
-		}
-		rel = body - muzzle;
-		along = ( ( rel[0] * seg[0] ) + ( rel[1] * seg[1] ) + ( rel[2] * seg[2] ) ) / seg_len_sq;
-		if ( along > 0 && along < 1 && Distance( body, muzzle + ( seg * along ) ) < bz_companions_get_shot_clearance() )
+		if ( bz_companions_body_distance( p, aim, stop ) < comp.bz_splash_radius )
 		{
 			return true;
 		}
@@ -1252,7 +1312,7 @@ bz_companions_tick_combat( comp, now_ms )
 	interval = comp.bz_fire_interval_ms;
 	if ( comp.bz_splash_radius > 0 && bz_companions_blast_reaches_player( comp, muzzle, aim ) )
 	{
-		// Never blast a human: fall back to the previous (bullet) tier for this shot.
+		// A player could be caught in it: fall back to the previous (bullet) tier for this shot.
 		fallback = bz_companions_get_tier( comp.bz_tier - 1 );
 		weapon = fallback.weapon;
 		interval = fallback.fire_interval_ms;
@@ -1921,6 +1981,16 @@ bz_companions_destroy_hud( player )
 	hud Destroy();
 }
 
+// Squad HUD elements still tracked; the list only exists once an owner got one.
+bz_companions_count_huds()
+{
+	if ( !IsDefined( level.bz_companion_hud_elems ) )
+	{
+		return 0;
+	}
+	return level.bz_companion_hud_elems.size;
+}
+
 // Live owners first, then any tracked element whose owner already left.
 bz_companions_destroy_all_huds()
 {
@@ -2280,7 +2350,7 @@ bz_companions_run_selftest()
 
 	// 6. Cleanup: releasing the owner leaves zero Companion entities.
 	removed = bz_companions_release_owner( p, "selftest" );
-	cleanup_ok = removed == 3 && bz_companions_count_active() == 0 && !IsDefined( comp ) && !IsDefined( p.bz_companion_hud ) && level.bz_companion_hud_elems.size == 0;
+	cleanup_ok = removed == 3 && bz_companions_count_active() == 0 && !IsDefined( comp ) && !IsDefined( p.bz_companion_hud ) && bz_companions_count_huds() == 0;
 	bz_companions_selftest_check( st, cleanup_ok, "release_cleanup" );
 
 	p DisableInvulnerability();

@@ -88,6 +88,62 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
                 _, errors = vb3.analyze_bz_p3_log(broken)
                 self.assertTrue(any(needle in e for e in errors), errors)
 
+    def _errors_after(self, old: str, new: str) -> list[str]:
+        self.assertEqual(VALID_P3_FACTORY_LOG.count(old), 1, old)
+        return vb3.analyze_bz_p3_log(VALID_P3_FACTORY_LOG.replace(old, new))[1]
+
+    def test_each_hire_purchase_field_is_required_on_its_own(self) -> None:
+        line = "menu=bz_station_arsenal;category=companion;item=hire;status=ok;cost=2000"
+        for old, new in (
+            ("bz_station_arsenal", "bz_station_perks"),
+            ("category=companion", "category=weapon"),
+            ("item=hire", "item=upgrade_2"),
+            ("status=ok", "status=insufficient_points"),
+            ("cost=2000", "cost=1999"),
+            ("cost=2000", "cost=20000"),
+            (";cost=2000", ""),
+        ):
+            with self.subTest(new=new or "no cost"):
+                errors = self._errors_after(line, line.replace(old, new))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("2000-point Companion hire", errors[0])
+
+    def test_each_upgrade_purchase_field_is_required_on_its_own(self) -> None:
+        line = "menu=bz_station_arsenal;category=companion;item=upgrade_1;status=ok;cost=3000"
+        for old, new in (
+            ("bz_station_arsenal", "bz_station_perks"),
+            ("category=companion", "category=weapon"),
+            ("item=upgrade_1", "item=upgrade_2"),
+            ("status=ok", "status=insufficient_points"),
+            ("cost=3000", "cost=2999"),
+            ("cost=3000", "cost=0"),
+            (";cost=3000", ""),
+        ):
+            with self.subTest(new=new or "no cost"):
+                errors = self._errors_after(line, line.replace(old, new))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("3000-point upgrade_1", errors[0])
+
+    def test_each_upgrade_event_field_is_required_on_its_own(self) -> None:
+        line = "tier=RIFLE;weapon=zombie_m1garand;cost=3000"
+        for old, new in (
+            ("tier=RIFLE", "tier=LMG"),
+            ("weapon=zombie_m1garand", "weapon=zombie_thompson"),
+            ("weapon=zombie_m1garand", "weapon=m1garand"),
+            ("cost=3000", "cost=0"),
+        ):
+            with self.subTest(new=new):
+                errors = self._errors_after(line, line.replace(old, new))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("COMPANION_UPGRADE", errors[0])
+
+    def test_selftest_pass_must_name_the_upgraded_weapon(self) -> None:
+        for new in (";upgrade=zombie_thompson", ";upgrade=m1garand", ""):
+            with self.subTest(new=new):
+                errors = self._errors_after(";upgrade=zombie_m1garand", new)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("BZ_P3_SELFTEST_PASS upgrade=", errors[0])
+
     def test_rejects_stale_selftest(self) -> None:
         log = VALID_P3_FACTORY_LOG.replace("checks=17;", "checks=16;")
         _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")

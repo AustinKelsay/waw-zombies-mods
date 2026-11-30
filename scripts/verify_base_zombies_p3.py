@@ -111,6 +111,7 @@ def analyze_bz_p3_log(
         e.event_type == "STATION_PURCHASE"
         and e.fields.get("menu") == "bz_station_arsenal"
         and e.fields.get("category") == "companion"
+        and e.fields.get("item") == "hire"
         and e.fields.get("status") == "ok"
         and e.fields.get("cost") == "2000"
         for e in events
@@ -128,6 +129,14 @@ def analyze_bz_p3_log(
     ):
         errors.append("Missing successful 3000-point upgrade_1 (Rifle tier) from the Arsenal & Squad Station")
     rifle = EXPECTED_RIFLE_WEAPON.get(map_name, "")
+    if not any(
+        e.event_type == "COMPANION_UPGRADE"
+        and e.fields.get("tier") == "RIFLE"
+        and e.fields.get("weapon") == rifle
+        and e.fields.get("cost") == "3000"
+        for e in events
+    ):
+        errors.append(f"No COMPANION_UPGRADE to tier=RIFLE weapon={rifle!r} cost=3000")
     if not any(e.event_type == "COMPANION_FIRE" and e.fields.get("weapon") == rifle for e in events):
         errors.append(f"No COMPANION_FIRE with the upgraded weapon {rifle!r}")
 
