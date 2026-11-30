@@ -445,6 +445,30 @@ class TestAddressSpace(unittest.TestCase):
         self.assertIn("exited with code 5", res.errors[0])
         self.assertTrue(any("found 0" in e for e in res.errors))
 
+    def test_cycle1_fails_below_the_memory_floor_and_passes_at_it(self) -> None:
+        import verify_cycle1
+
+        for block, low in ((63, True), (64, False), (120, False), (None, False)):
+            with self.subTest(block=block):
+                run = session.EngineRun(log_text="", completed=True, timed_out=False, fatal=False, exited=False,
+                                        attempts=1, stall_retries=0, duration_s=80.0, min_free_block_mb=block)
+                with patch.object(verify_cycle1.harness, "run_engine", return_value=run), \
+                        patch.object(verify_cycle1.harness, "save_log", return_value=None), \
+                        patch.object(verify_cycle1, "analyze_cycle1_log", return_value=([], [])):
+                    res = verify_cycle1.run_cycle1_verification(
+                        display_num=1, xdg_config_home="/c", proton=Path("/p"), steam_root=Path("/s"),
+                        steam_game=Path("/g"), playtest_prefix=Path("/x"), timeout_s=1.0, target_round=1,
+                        banner_delay=1.0)
+                self.assertEqual(res.passed, not low)
+                self.assertEqual(any("memory regression" in e for e in res.errors), low)
+                self.assertEqual(res.min_free_block_mb, block)
+
+    def test_largest_free_block_is_the_largest_gap_not_the_total(self) -> None:
+        maps = "00010000-10000000 r-xp 0 0 0\n20000000-30000000 r-xp 0 0 0\n30000000-f0000000 r-xp 0 0 0\n"
+        total, largest = session.parse_free_address_space(maps)
+        self.assertEqual(largest, 0x10000000)
+        self.assertEqual(total, 0x20000000)
+
 
 class TestEvidence(unittest.TestCase):
     def test_bundle_layout_report_and_contact_sheet(self) -> None:
