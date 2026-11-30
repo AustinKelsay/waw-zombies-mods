@@ -4,7 +4,7 @@
 //     and PaP War Club frontal AOE knockback smash with BulletTrace wall safety.
 //   - Multi-Crossbow (bz_multi_crossbow): 3-bolt sticky explosive spread.
 //   - Blade Boomerang (bz_blade_boomerang): spinning stock blade primary slot.
-//   - Portal Grenade: Coop-safe tactical chord (USE+MELEE) squad warp.
+//   - Portal Grenade: Coop-safe ActionSlot 2 weapon (ADR-0006) squad warp.
 //   - Top-right ASCII HUD badge on lane y = bz_get_hud_lane_y(68) with zero leaks.
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -174,17 +174,11 @@ bz_special_resolve_stock_fx( kind )
 {
 	if ( kind == "war_club" )
 	{
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["rise_burst"] ) )
+		// Small debris chips every stock map already loads. Never the zombie-riser or ceiling dirt
+		// bursts: they fill the screen right after a smash (#122).
+		if ( IsDefined( level._effect ) && IsDefined( level._effect["wood_chunk_destory"] ) )
 		{
-			return level._effect["rise_burst"];
-		}
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["large_ceiling_dust"] ) )
-		{
-			return level._effect["large_ceiling_dust"];
-		}
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["rise_billow"] ) )
-		{
-			return level._effect["rise_billow"];
+			return level._effect["wood_chunk_destory"];
 		}
 		return undefined;
 	}
@@ -523,7 +517,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	stagger_sec = 1.4;
 	min_dot = 0.25;
 	cleave_dmg = Int( smash_damage * 0.75 );
-	eq_scale = 0.20;
+	eq_scale = 0.14;
 	eq_dur = 0.20;
 	eq_rad = 112;
 	if ( has_pap_wc )
@@ -653,7 +647,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 	attacker.bz_war_club_cleaving = false;
 
-	bz_special_play_stock_fx( "war_club", smash_pos );
+	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 
@@ -685,6 +679,11 @@ bz_special_restore_war_club_viewmodel( prev_weap )
 	{
 		wait( 0.05 );
 	}
+	if ( !IsDefined( self ) )
+	{
+		return;
+	}
+	self ShowViewModel();
 	wait( 0.30 );
 	if ( !IsDefined( self ) )
 	{
@@ -738,6 +737,8 @@ bz_special_trigger_war_club_swing( player )
 		}
 		player SetWeaponAmmoClip( "bz_war_club", 1 );
 		player SetWeaponAmmoStock( "bz_war_club", 0 );
+		// Hide the previous weapon's drop animation: the next thing on screen is the club's swing (#122).
+		player HideViewModel();
 		player SwitchToWeapon( "bz_war_club" );
 		player thread bz_special_restore_war_club_viewmodel( prev_weap );
 	}
@@ -1799,7 +1800,7 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 }
 
 // ---------------------------------------------------------------------------
-// 4. Portal Grenade (Coop-Safe Tactical Chord USE+MELEE, Squad Spawn Warp)
+// 4. Portal Grenade (Coop-Safe ActionSlot 2 Weapon, Squad Spawn Warp)
 // ---------------------------------------------------------------------------
 
 bz_special_resolve_portal_fx_name()
@@ -3057,6 +3058,11 @@ bz_special_on_end_game()
 			{
 				player AllowMelee( true );
 				player.bz_war_club_melee_suppressed = false;
+			}
+			if ( IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging )
+			{
+				player ShowViewModel();
+				player.bz_war_club_swinging = false;
 			}
 			player.bz_special_watchers_started = undefined;
 			player.bz_special_max_ammo_watch_started = undefined;

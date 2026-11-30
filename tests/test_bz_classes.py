@@ -539,7 +539,7 @@ class TestBrokerClass(unittest.TestCase):
 
 
 class TestDaredevilClass(unittest.TestCase):
-    """Slice 4: Daredevil (per-player 3x jump, Flopper slam, fall/slam immunity, 2.5s Sprint Burst, no DR shield)
+    """Slice 4: Daredevil (per-player 4x jump, Flopper slam, fall/slam immunity, 2.5s Sprint Burst, no DR shield)
     plus the merged ADR-0008 kit (5x headshot, safe SetContents(0)/restore Ghost Slip-Through with normal melee damage)."""
 
     def setUp(self) -> None:
@@ -590,8 +590,8 @@ class TestDaredevilClass(unittest.TestCase):
         boosted_vx, boosted_vy, boosted_vz = self.p1.velocity_calls[0]
         self.assertAlmostEqual(boosted_vx, 120.0)
         self.assertAlmostEqual(boosted_vy, 0.0)
-        # sqrt(3) * 250 = 433.0 for 3x jump height
-        self.assertAlmostEqual(boosted_vz, 433.0, delta=2.0)
+        # sqrt(2 * 800 * 156) = 499.6 for 4x jump height (#121)
+        self.assertAlmostEqual(boosted_vz, 499.6, delta=2.0)
 
         # Co-op teammate jumping is completely unaffected
         self.p2.on_ground = False
@@ -610,6 +610,11 @@ class TestDaredevilClass(unittest.TestCase):
         z_far.set_field("health", 2000)
         self.gsc.zombies.extend([z_near, z_far])
 
+        # Falling: 184u to 64u in a single 0.05 s tick would be a warp, not a fall.
+        self.p1.set_origin(0, 0, 100)
+        self.p1.set_velocity(120, 0, -400)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
+
         # Land at Z=64 -> triggers height-scaled slam (round 3, h=120 -> dmg=1080, radius=208)
         self.p1.on_ground = True
         self.p1.set_origin(0, 0, 64)
@@ -620,7 +625,7 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertEqual(z_near.damage_taken[0][0], 1080)
         self.assertEqual(len(z_far.damage_taken), 0)
         self.assertIn(
-            "BZ_EVENT|DAREDEVIL_SLAM|player=PlayerOne;height=120;damage=1080;radius=208;hits=1",
+            "BZ_EVENT|DAREDEVIL_SLAM|player=PlayerOne;height=120;damage=1080;radius=208;hits=1;trigger=drop",
             self.gsc.emitted_events,
         )
 
@@ -688,13 +693,13 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertFalse(self.p1.get_field("bz_daredevil_burst_active"))
         self.assertAlmostEqual(self.p1.get_field("bz_move_speed_scale"), 1.25)
 
-        # 6. Flat-ground 3x jump (launch Z=64 -> peak Z=181 -> land Z=64; net_drop=0, fall_height=117 < 145)
+        # 6. Flat-ground 4x jump (launch Z=64 -> peak Z=220 -> land Z=64; net_drop=0, fall_height=156 < 184)
         #    must NOT spam Flopper Slam on every normal jump!
         self.p1.on_ground = False
         self.p1.set_origin(0, 0, 64)
         self.p1.set_velocity(0, 0, 250)
         self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-        self.p1.set_origin(0, 0, 181)
+        self.p1.set_origin(0, 0, 220)
         self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
         self.p1.on_ground = True
         self.p1.set_origin(0, 0, 64)

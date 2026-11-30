@@ -192,6 +192,31 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
         self.assertEqual(player.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
         self.assert_restored_counts(runtime, 2, 1)
 
+    def test_restored_portal_grenade_is_held_before_the_first_round(self) -> None:
+        """The spawn sync runs before ownership is restored, so the Prep Phase must not lack the grenade."""
+        for elements in ("1", "0"):
+            with self.subTest(elements=elements):
+                dvars = _make_enhanced_dvars()
+                source = self.make_stage(dvars, NACHT)
+                owner = self.add_player(source)
+                owner.set_field("bz_owns_portal_grenade", True)
+                source.call(GAUNTLET_MODE_MOD, "snapshot_all_players_points", NACHT)
+
+                if elements == "0":
+                    dvars.set("gauntlet_enabled", "0")
+                    dvars.set("bz_elements_enabled", "0")
+                destination = self.make_stage(dvars, VERRUCKT)
+                returning = self.add_player(destination)
+                returning.give_weapon("zombie_colt", make_current=True)
+                destination.call(BRIDGE_MOD, "restore_player_bz_state", returning, VERRUCKT)
+
+                if elements == "0":
+                    self.assertNotIn("bz_portal_grenade", returning.weapons)
+                    continue
+                max_charges = destination.call(r"maps\_bz_rules", "bz_get_portal_max_charges")
+                self.assertIn("bz_portal_grenade", returning.weapons)
+                self.assertEqual(returning.weapon_clips["bz_portal_grenade"], max_charges)
+
     def test_restore_honors_feature_and_player_gates(self) -> None:
         for gate, player_state, expected in (
             ("bz_elements_enabled", "playing", set()),

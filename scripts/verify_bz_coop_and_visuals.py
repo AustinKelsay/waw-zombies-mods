@@ -773,6 +773,8 @@ def main(argv: list[str] | None = None) -> int:
             dvars.append((key, str(int(key == test_dvar))))
         if mode == "visual-tour":
             dvars.append(("bz_test_visual_inspect", str(int(args.inspect_extra))))
+            # The mod re-applies bz_fov after spawn; match the tour's own 75 pin so it stays in charge.
+            dvars.append(("bz_fov", "75"))
         if gauntlet:
             dvars.extend([
                 ("gauntlet_active", "0"),

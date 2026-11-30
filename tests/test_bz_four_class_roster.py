@@ -194,7 +194,7 @@ class TestMergedDaredevil(unittest.TestCase):
         self.p1.on_ground = False
         self.p1.set_velocity(120, 0, 250)
         self.gsc.call(CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-        self.assertAlmostEqual(self.p1.velocity_calls[0][2], 433.0, delta=2.0)
+        self.assertAlmostEqual(self.p1.velocity_calls[0][2], 499.6, delta=2.0)
 
     def test_movement_tick_and_ghost_tick_do_not_disturb_each_other(self) -> None:
         self._buy("daredevil")
@@ -358,7 +358,7 @@ class TestRetirementIsComplete(unittest.TestCase):
         for prefix in ("btn", "desc", "stat"):
             self.assertEqual(re.findall(rf'"{prefix}_class_(\w+)"', menu)[:4], ROSTER)
         desc = re.search(r'"desc_class_daredevil".*?text\s+"([^"]+)"', menu, re.S).group(1)
-        for part in ("3x", "slam", "fall", "Sprint Burst", "5x headshot", "Slip-Through"):
+        for part in ("4x jump", "slam", "Fall", "Sprint Burst", "5x headshot", "Slip-Through"):
             self.assertIn(part, desc)
 
     def test_hud_text_and_icon_exist_only_for_the_roster(self) -> None:

@@ -158,6 +158,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('setdvar gauntlet_next_map ""', "Solo next map handoff reset"),
             ('setdvar gauntlet_next_display ""', "Solo next display handoff reset"),
             ('setdvar gauntlet_lobby_status ""', "Solo lobby status reset"),
+            ('setdvar gauntlet_world_state ""', "Map World State ledger reset"),
             ("map nazi_zombie_prototype", "Solo launch Nacht der Untoten"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode disable macro"),
             ("set gauntlet_enabled 0", "Classic Mode explicit disable"),
@@ -168,6 +169,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ("Zombie Gauntlet", "Co-op selector Zombie Gauntlet label"),
             ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "Co-op fresh Run map-lock macro"),
             ("set ui_mapname nazi_zombie_prototype", "Co-op Nacht der Untoten lock"),
+            ("GAUNTLET_COOP_QUEUED_START_ACTION", "Co-op queued Stage launch macro"),
             ("GAUNTLET_COOP_LOBBY_STATUS_PANEL", "Co-op lobby status panel macro"),
             ("gauntlet_lobby_status", "Co-op queued next-Stage status dvar binding"),
             ("dvarInt( gauntlet_pending_transition ) == 1", "Co-op queued Stage visibility condition"),
@@ -326,7 +328,9 @@ def patch_xboxlive_lobby_menu(source: str) -> str:
         tail = match.group("tail")
         replacement = (
             f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", SETUP_ACTION_STARTMATCH,{rest}'
-            f'when( IS_PARTY_HOST && ( dvarInt( gauntlet_enabled ) == 0 || dvarInt( gauntlet_pending_transition ) == 1 ) ),{tail}{newline}'
+            f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 0 ),{tail}{newline}'
+            f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH,{rest}'
+            f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 ),{tail}{newline}'
             f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH,{rest}'
             f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 ),{tail}'
         )
@@ -378,7 +382,9 @@ def patch_systemlink_lobby_menu(source: str) -> str:
         tail = match.group("tail")
         replacement = (
             f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", SETUP_ACTION_STARTMATCH, '
-            f'when( dvarbool( systemlinkpartyandhost ) && ( dvarInt( gauntlet_enabled ) == 0 || dvarInt( gauntlet_pending_transition ) == 1 ) ) ){tail}{newline}'
+            f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 0 ) ){tail}{newline}'
+            f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH, '
+            f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 ) ){tail}{newline}'
             f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH, '
             f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 ) ){tail}'
         )
