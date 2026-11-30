@@ -494,6 +494,16 @@ class TestCompanionTiersScenario(unittest.TestCase):
         self.assertEqual(loss(), 0)
         self.assertTrue(64 + 46 < tiers.TARGET_DISTANCE < 128)  # Companion out of swing reach, player in the splash
 
+    def test_the_rank_check_uses_the_shipped_fire_intervals(self) -> None:
+        scenarios.discover()
+        import _companion_tiers as tiers
+        from tests.test_bz_companions import _setup
+
+        _, gsc, _ = _setup()
+        for short, intervals in tiers.INTERVALS_MS.items():
+            specs = [gsc.call("maps\\_bz_rules", "bz_get_companion_tier", t, f"nazi_zombie_{short}") for t in range(3)]
+            self.assertEqual(tuple(s.get_field("fire_interval_ms") for s in specs), intervals, short)
+
 
 class TestDaredevilScenarios(unittest.TestCase):
     def height_run(self, *, strict: bool, **jump) -> list[str]:
