@@ -847,11 +847,13 @@ bz_perks_lucky_tier( player )
 
 bz_perks_on_powerup_drop_plan( plan )
 {
-	// Stock resets the count each round and after dog rounds.
-	if ( !IsDefined( level.bz_lucky_bonus_drops ) || level.powerup_drop_count == 0 )
+	// Stock resets the count each round and after dog rounds. A drop still waiting for its spawn
+	// slot can land after that, so a count that went down is a new round even if it is not 0.
+	if ( !IsDefined( level.bz_lucky_bonus_drops ) || level.powerup_drop_count == 0 || level.powerup_drop_count < level.bz_lucky_last_count )
 	{
 		level.bz_lucky_bonus_drops = 0;
 	}
+	level.bz_lucky_last_count = level.powerup_drop_count;
 	// Bonus drops never use up the stock drops other players can still earn this round.
 	plan.cap = plan.base_cap + level.bz_lucky_bonus_drops;
 
@@ -869,7 +871,7 @@ bz_perks_on_powerup_drop_plan( plan )
 	}
 	stock_drops = plan.rand_drop <= 2 || level.zombie_vars["zombie_drop_item"];
 	has_bonus = IsDefined( killer.bz_lucky_bonus ) && killer.bz_lucky_bonus > 0;
-	if ( stock_drops || !has_bonus || level.powerup_drop_count >= lucky_cap )
+	if ( stock_drops || !has_bonus || level.powerup_drop_count >= lucky_cap || level.bz_lucky_bonus_drops >= tier )
 	{
 		return;
 	}
