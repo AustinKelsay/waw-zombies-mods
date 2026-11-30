@@ -972,7 +972,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
         _dvars, gsc, player = _setup_elem_stock_env(map_name="nazi_zombie_factory")
         gsc.sim_time_ms = 5000
 
-        # 1. Acid brittle (1.5x) amplifies Flamethrower burn DOT tick without overwriting Acid slow (0.60)
+        # 1. Acid brittle (1.25x) amplifies Flamethrower burn DOT tick without overwriting Acid slow (0.60)
         z_acid = ElemStockFakeEntity("ZAcidBurn", ent_num=60, is_player=False)
         z_acid.set_field("health", 2000)
         z_acid.set_field("origin", GscArray([250, 0, 0]))
@@ -982,7 +982,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
 
         ok = gsc.call(BZ_ELEM_STOCK_MOD, "bz_flame_apply_dot_tick", z_acid, player, 200, False, False, 1)
         self.assertTrue(ok)
-        self.assertEqual(z_acid.damage_events[0]["damage"], 300)  # 200 * 1.50 Acid Brittle
+        self.assertEqual(z_acid.damage_events[0]["damage"], 250)  # 200 * 1.25 Acid Brittle
         self.assertAlmostEqual(float(z_acid.get_field("moveplaybackrate")), 0.60, places=6)
 
         # 2. Cryo freeze (0.01 + ignoreall=true) is NEVER overwritten by Flamethrower burn (0.80)

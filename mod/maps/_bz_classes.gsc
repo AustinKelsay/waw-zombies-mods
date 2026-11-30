@@ -1,6 +1,6 @@
 // Base Zombies Phase 1 6-Class System (Call of Duty: WaW 1.7).
 // Implements Field Medic, Titan, Sapper, Daredevil, Assassin, and Broker:
-//   - 5,000 pts at the Class Altar, 1 active at a time, swappable
+//   - 7,000 pts at the Class Altar, 1 active at a time, swappable
 //   - Permanent per match (never lost on player down or bleedout)
 //   - Clean teardown of prior Class modifiers and child threads on swap
 //   - Compact ASCII Class HUD badge on the top-right lane with zero leaks
@@ -216,11 +216,11 @@ bz_classes_apply_status_mult( zombie, dmg )
 	now = GetTime();
 	if ( IsDefined( zombie.bz_acid_brittle_until ) && now < Int( zombie.bz_acid_brittle_until ) )
 	{
-		mult = mult * 1.5;
+		mult = mult * maps\_bz_rules::bz_get_acid_brittle_mult();
 	}
 	if ( IsDefined( zombie.bz_is_frozen ) && zombie.bz_is_frozen )
 	{
-		mult = mult * 2.5;
+		mult = mult * maps\_bz_rules::bz_get_cryo_shatter_mult();
 	}
 	return Int( out * mult );
 }
@@ -653,7 +653,7 @@ bz_sapper_apply_pending_round_refill( player )
 		bz_sapper_set_grenades( player, refill_count );
 
 		fields = [];
-		fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 		fields[1] = bz_log_kv( "count", refill_count );
 		fields[2] = bz_log_kv( "round", r );
 		bz_log_emit( "SAPPER_GRENADE_REFILL", bz_log_join( fields ) );
@@ -761,7 +761,7 @@ bz_classes_on_round_start( round_num )
 				bz_sapper_set_grenades( p, refill_count );
 
 				fields = [];
-				fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( p ) );
+				fields[0] = bz_log_kv( "player", bz_get_player_label( p ) );
 				fields[1] = bz_log_kv( "count", refill_count );
 				fields[2] = bz_log_kv( "round", r );
 				bz_log_emit( "SAPPER_GRENADE_REFILL", bz_log_join( fields ) );
@@ -845,7 +845,7 @@ bz_classes_on_item_purchased( ctx )
 	bz_class_ensure_player_fields( player );
 
 	new_class = bz_normalize_id( ctx.item_id );
-	if ( !maps\_bz_rules::bz_is_valid_class( new_class ) )
+	if ( !bz_is_valid_class( new_class ) )
 	{
 		return;
 	}
@@ -870,7 +870,7 @@ bz_classes_on_item_purchased( ctx )
 
 	swapped = ( previous_class != "" );
 	fields = [];
-	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 	fields[1] = bz_log_kv( "class", new_class );
 	fields[2] = bz_log_kv( "previous", previous_class );
 	fields[3] = bz_log_kv( "swapped", maps\_bz_hooks::bz_bool_int( swapped ) );
@@ -942,7 +942,7 @@ bz_class_apply( player, class_id, skip_nade_refill )
 
 	bz_class_ensure_player_fields( player );
 	id = bz_normalize_id( class_id );
-	if ( !maps\_bz_rules::bz_is_valid_class( id ) )
+	if ( !bz_is_valid_class( id ) )
 	{
 		return false;
 	}
@@ -1312,7 +1312,7 @@ bz_medic_ammo_regen_tick( medic )
 	if ( summary.self_added > 0 || summary.allies_helped > 0 )
 	{
 		fields = [];
-		fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( medic ) );
+		fields[0] = bz_log_kv( "player", bz_get_player_label( medic ) );
 		fields[1] = bz_log_kv( "added", summary.self_added );
 		fields[2] = bz_log_kv( "allies", summary.allies_helped );
 		bz_log_emit( "MEDIC_AMMO_REGEN", bz_log_join( fields ) );
@@ -2025,7 +2025,7 @@ bz_sapper_on_wall_buy( player, wall_id, origin )
 	}
 
 	fields = [];
-	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 	fields[1] = bz_log_kv( "wall", wid );
 	fields[2] = bz_log_kv( "type", trap_type );
 	fields[3] = bz_log_kv( "x", Int( spawn_pos[0] ) );
@@ -2406,7 +2406,7 @@ bz_daredevil_execute_slam( player, fall_height, origin )
 	bz_daredevil_start_burst( player );
 
 	fields = [];
-	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( player ) );
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
 	fields[1] = bz_log_kv( "height", Int( fall_height ) );
 	fields[2] = bz_log_kv( "damage", slam_dmg );
 	fields[3] = bz_log_kv( "radius", slam_radius );
@@ -2799,6 +2799,16 @@ bz_log_join( fields )
 bz_log_kv( key, value )
 {
 	return maps\_bz_log::kv( key, value );
+}
+
+bz_get_player_label( player )
+{
+	return maps\_bz_hooks::bz_get_player_label( player );
+}
+
+bz_is_valid_class( class_id )
+{
+	return maps\_bz_rules::bz_is_valid_class( class_id );
 }
 
 bz_normalize_id( raw_id )

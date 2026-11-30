@@ -158,7 +158,7 @@ def analyze_bz_p2_log(
             ("box_weapons", "4"),
             ("primaries", "4"),
             ("titan_tesla_hp", "440"),
-            ("acid_brittle_dmg", "150"),
+            ("acid_brittle_dmg", "125"),
             ("cryo_shatter_dmg", "250"),
             ("xbow_bolts", "3"),
             ("portal_warped", "1"),

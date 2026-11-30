@@ -113,11 +113,11 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         # No HUD created before player owns a Class
         self.assertEqual(self.gsc.hud_elems, [])
 
-        # Buy Titan (5,000 pts test cap) via Class Altar menu response
+        # Buy Titan (7,000 pts) via Class Altar menu response
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         )
-        self.assertEqual(self.p1.get_field("score"), 95000)
+        self.assertEqual(self.p1.get_field("score"), 93000)
         self.assertEqual(self.p1.get_field("maxhealth"), 200)
         self.assertAlmostEqual(self.p1.get_field("bz_aggro_weight"), 2.0)
 
@@ -144,7 +144,7 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:sapper")
         )
-        self.assertEqual(self.p1.get_field("score"), 90000)
+        self.assertEqual(self.p1.get_field("score"), 86000)
         self.assertEqual(self.p1.get_field("maxhealth"), 100)
         self.assertAlmostEqual(self.p1.get_field("bz_aggro_weight"), 1.0)
         self.assertEqual(self.p1.ammo_clip["stielhandgranate"], 10)
@@ -707,6 +707,16 @@ class TestDaredevilAndAssassinClasses(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
+    def test_class_blast_damage_uses_the_tuned_brittle_and_shatter_multipliers(self) -> None:
+        self.dvars.set("bz_elements_enabled", "1")
+        self.gsc.sim_time_ms = 5000
+        zombie = ClassFakeEntity("ZStatus", ent_num=40, is_player=False)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 1000)
+        zombie.set_field("bz_acid_brittle_until", 9000)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 1250)
+        zombie.set_field("bz_is_frozen", True)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 3125)
+
     def test_daredevil_per_player_jump_height_flopper_slam_sprint_burst_and_no_dr_shield(self) -> None:
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_round_start", 3)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
@@ -1029,7 +1039,7 @@ class TestDaredevilAndAssassinClasses(unittest.TestCase):
         self.assertEqual(dog_spawning.damage_taken, [])
 
     def test_p2o_t7_medic_stowed_spill_and_titan_stationary_phase2_scripted_damage(self) -> None:
-        # 1. Field Medic spills 15s ammo regen into stowed primary when held weapon is full (or Boomerang)
+        # 1. Field Medic spills 23s ammo regen into stowed primary when held weapon is full (or Boomerang)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:medic")
         self.p1.give_weapon("thompson", make_current=True)
         self.p1.give_weapon("stg44")

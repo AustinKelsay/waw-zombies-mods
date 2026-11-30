@@ -98,7 +98,7 @@
     "bz_test_visual_pose"
   ],
   "check_labels": [
-    "acid_puddle_slow_brittle_150",
+    "acid_puddle_slow_brittle_125",
     "actor_damage_hooked",
     "arsenal_acid_ammo_refill",
     "arsenal_all_4_bz_primaries",

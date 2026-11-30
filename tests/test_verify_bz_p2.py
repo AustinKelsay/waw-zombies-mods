@@ -34,7 +34,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|SPECIAL_PORTAL_TELEPORT|owner=Player0;target=Player0;x=-50;y=0;z=64
       dvar set bz_event BZ_EVENT|SPECIAL_PORTAL_REFILL|player=Player0;reason=max_ammo;charges=2
       dvar set bz_event BZ_EVENT|STATION_PURCHASE|player=Player0;menu=bz_station_arsenal;category=element_ammo;item=acid_sprayer;status=ok;cost=2500;score=300000
-      dvar set bz_event BZ_EVENT|BZ_P2_SELFTEST_PASS|map=nazi_zombie_factory;checks=20;box_weapons=4;primaries=4;titan_tesla_hp=440;acid_brittle_dmg=150;cryo_shatter_dmg=250;xbow_bolts=3;portal_warped=1;cleanup=1
+      dvar set bz_event BZ_EVENT|BZ_P2_SELFTEST_PASS|map=nazi_zombie_factory;checks=20;box_weapons=4;primaries=4;titan_tesla_hp=440;acid_brittle_dmg=125;cryo_shatter_dmg=250;xbow_bolts=3;portal_warped=1;cleanup=1
 """
 
 VALID_P2_RUN_B_CLASSIC_LOG = """

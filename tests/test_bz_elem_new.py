@@ -272,7 +272,7 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
 
 
 class TestAcidSprayerWeapon(unittest.TestCase):
-    """Seam 2: Acid Sprayer floor-snapped puddle, 40% slow, 50% brittle, tick damage, PaP & cap."""
+    """Seam 2: Acid Sprayer floor-snapped puddle, 40% slow, 25% brittle, tick damage, PaP & cap."""
 
     def test_acid_sprayer_spawns_floor_snapped_puddle_applies_slow_brittle_tick_and_telemetry(
         self,
@@ -312,8 +312,8 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertAlmostEqual(float(p_org[2]), 12.0)
         self.assertEqual(float(puddle.get_field("duration")), 6.0)
         self.assertEqual(int(puddle.get_field("radius")), 128)
-        self.assertEqual(int(puddle.get_field("direct_damage")), 140)
-        self.assertEqual(int(puddle.get_field("tick_damage")), 45)
+        self.assertEqual(int(puddle.get_field("direct_damage")), 98)
+        self.assertEqual(int(puddle.get_field("tick_damage")), 32)
         self.assertTrue(puddle.get_field("active"))
         self.assertTrue(any(alias == "smoke_hiss" for alias, _pos in gsc.played_sounds_at_pos))
 
@@ -324,13 +324,13 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         tracked = gsc.level.get_field("bz_elem_new_entities")
         self.assertGreaterEqual(tracked.size, 2)  # script_origin anchor + fx_ent
 
-        # 2. In-radius zombie got 40% slow (0.60), brittle timestamp, and 140 direct acid splash attributed to player
+        # 2. In-radius zombie got 40% slow (0.60), brittle timestamp, and 98 direct acid splash attributed to player
         self.assertAlmostEqual(float(z_in.get_field("bz_base_moveplaybackrate")), 1.0)
         self.assertAlmostEqual(float(z_in.get_field("moveplaybackrate")), 0.60)
         self.assertGreater(int(z_in.get_field("bz_acid_slow_until")), 5000)
         self.assertGreater(int(z_in.get_field("bz_acid_brittle_until")), 5000)
         self.assertEqual(len(z_in.damage_events), 1)
-        self.assertEqual(z_in.damage_events[0]["damage"], 140)
+        self.assertEqual(z_in.damage_events[0]["damage"], 98)
         self.assertIs(z_in.damage_events[0]["attacker"], player)
 
         # Same-frame tick right after direct splash suppresses DoDamage and MUST NOT emit ELEM_ACID_TICK (A8/F17)
@@ -339,11 +339,11 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertEqual(len(z_in.damage_events), 1)
         self.assertFalse(any("ELEM_ACID_TICK" in ev for ev in gsc.emitted_events[before_ticks:]))
 
-        # Next puddle tick (250ms later) deals 45 melt tick damage, refreshes slow/brittle, and emits 1 throttled ELEM_ACID_TICK
+        # Next puddle tick (250ms later) deals 32 melt tick damage, refreshes slow/brittle, and emits 1 throttled ELEM_ACID_TICK
         gsc.sim_time_ms = 5250
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_tick_acid_puddle", puddle)
         self.assertEqual(len(z_in.damage_events), 2)
-        self.assertEqual(z_in.damage_events[1]["damage"], 45)
+        self.assertEqual(z_in.damage_events[1]["damage"], 32)
         tick_events_1 = [ev for ev in gsc.emitted_events[before_ticks:] if "ELEM_ACID_TICK" in ev]
         self.assertEqual(len(tick_events_1), 1)
         self.assertIn("hits=1", tick_events_1[0])
@@ -358,7 +358,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertAlmostEqual(float(z_out.get_field("moveplaybackrate")), 1.0)
         self.assertEqual(z_out.damage_events, [])
 
-        # 3. 50% brittle multiplies ANY subsequent damage in actor_damage by 1.50x
+        # 3. 25% brittle multiplies ANY subsequent damage in actor_damage by 1.25x
         bullet_dmg = gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",
@@ -404,8 +404,8 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(bullet_dmg, 150)  # 100 * 1.50
-        self.assertEqual(melee_dmg, 225)   # 150 * 1.50
+        self.assertEqual(bullet_dmg, 125)  # 100 * 1.25
+        self.assertEqual(melee_dmg, 187)   # int(150 * 1.25)
         self.assertEqual(out_dmg, 100)
 
         # 4. Structured ASCII telemetry emitted
@@ -415,7 +415,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertIn("hits=1", acid_events[0])
         self.assertTrue(all(32 <= ord(ch) <= 126 for ch in acid_events[0]))
 
-        # 5. Expiry of slow & brittle restores moveplaybackrate cleanly and removes 1.50x bonus
+        # 5. Expiry of slow & brittle restores moveplaybackrate cleanly and removes 1.25x bonus
         gsc.sim_time_ms = int(z_in.get_field("bz_acid_brittle_until")) + 500
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_recompute_zombie_move_rate", z_in)
         self.assertAlmostEqual(float(z_in.get_field("moveplaybackrate")), 1.0)
@@ -454,19 +454,19 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(z_ring.damage_events, [])
 
-        # Single PaP (scripted Tier 1 PaP) expands radius to 168 and scales tick damage to 85 (Round 5 zhp=550)
+        # Single PaP (scripted Tier 1 PaP) expands radius to 168 and scales tick damage to 60 (Round 5 zhp=550)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_acid_sprayer")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 1)
-        self.assertEqual(z_ring.damage_events[0]["damage"], 85)
+        self.assertEqual(z_ring.damage_events[0]["damage"], 60)
         self.assertAlmostEqual(float(z_ring.get_field("moveplaybackrate")), 0.60)
 
-        # Double PaP keeps 168 radius and scales tick damage to 140, setting bz_in_damage_dispatch
+        # Double PaP keeps 168 radius and scales tick damage to 98, setting bz_in_damage_dispatch
         # so global actor_damage / _bz_pap NEVER double-multiplies acid puddle ticks!
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "bz_acid_sprayer")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 2)
-        self.assertEqual(z_ring.damage_events[1]["damage"], 140)
+        self.assertEqual(z_ring.damage_events[1]["damage"], 98)
         self.assertTrue(z_ring.get_field("bz_in_damage_dispatch"))
 
         # Even if MOD_UNKNOWN reached _bz_pap directly while holding Double-PaP bz_acid_sprayer,
@@ -490,7 +490,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         )
         self.assertEqual(unk_dmg, 75)
 
-        # Shared helper bz_elem_new_apply_status_damage_mult composes Acid Brittle (1.5x) + Cryo Shatter (2.5x)
+        # Shared helper bz_elem_new_apply_status_damage_mult composes Acid Brittle (1.25x) + Cryo Shatter (2.5x)
         # for scripted MOD_GRENADE_SPLASH (PaP Cluster) and MOD_EXPLOSIVE (Multi-Crossbow)!
         z_combo = ElemNewFakeEntity("ZCombo", ent_num=22, is_player=False, origin=(200.0, 0.0, 0.0))
         z_combo.set_field("health", 5000)
@@ -506,10 +506,10 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             "MOD_EXPLOSIVE",
             "bz_multi_crossbow",
         )
-        self.assertEqual(scaled, 3750)  # 1000 * 1.50 * 2.50
+        self.assertEqual(scaled, 3125)  # 1000 * 1.25 * 2.50
         self.assertFalse(bool(z_combo.get_field("bz_is_frozen")))
 
-        # PaP Cluster Grenade blast triggers Cryo Shatter (2.5x) + Acid Brittle (1.5x) cleanly!
+        # PaP Cluster Grenade blast triggers Cryo Shatter (2.5x) + Acid Brittle (1.25x) cleanly!
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_cluster_upgrade", player)
         z_cluster = ElemNewFakeEntity("ZCluster", ent_num=23, is_player=False, origin=(200.0, 0.0, 0.0))
         z_cluster.set_field("health", 10000)
@@ -527,7 +527,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             0,
             True,
         )
-        self.assertEqual(z_cluster.damage_events[0]["damage"], 3750)  # 1000 * 1.50 * 2.50
+        self.assertEqual(z_cluster.damage_events[0]["damage"], 3125)  # 1000 * 1.25 * 2.50
         self.assertFalse(bool(z_cluster.get_field("bz_is_frozen")))
         self.assertTrue(z_cluster.get_field("bz_in_damage_dispatch"))
 
@@ -576,9 +576,9 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
 
         # Even though the floor puddle snapped to z=0 (200u below z_balcony), direct splash hit z_balcony
-        # for 25% of 2000 = 500 damage, 40% slow (0.60x), and 1.50x brittle!
+        # for 17.5% of 2000 = 350 damage, 40% slow (0.60x), and 1.25x brittle!
         self.assertEqual(len(z_balcony.damage_events), 1)
-        self.assertEqual(z_balcony.damage_events[0]["damage"], 500)
+        self.assertEqual(z_balcony.damage_events[0]["damage"], 350)
         self.assertAlmostEqual(float(z_balcony.get_field("moveplaybackrate")), 0.60)
         self.assertGreater(int(z_balcony.get_field("bz_acid_brittle_until")), 5000)
 
@@ -643,7 +643,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
 
 
 class TestCryoCannonWeapon(unittest.TestCase):
-    """Seam 3: Cryo Cannon beam/cone freeze, 4.0s thaw, 2.50x shatter & PaP cone scaling."""
+    """Seam 3: Cryo Cannon beam/cone freeze, 5.0s thaw, 2.50x shatter & PaP cone scaling."""
 
     def test_cryo_cannon_freezes_cone_and_beam_zombies_and_restores_on_thaw(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
@@ -662,10 +662,10 @@ class TestCryoCannonWeapon(unittest.TestCase):
 
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
 
-        # Cone & beam zombies frozen for 4.0s (2000 + 4000 = 6000)
+        # Cone & beam zombies frozen for 5.0s (2000 + 5000 = 7000)
         for z in (z_cone, z_beam):
             self.assertTrue(z.get_field("bz_is_frozen"))
-            self.assertEqual(int(z.get_field("bz_cryo_frozen_until")), 6000)
+            self.assertEqual(int(z.get_field("bz_cryo_frozen_until")), 7000)
             self.assertAlmostEqual(float(z.get_field("bz_base_moveplaybackrate")), 1.0)
             self.assertAlmostEqual(float(z.get_field("moveplaybackrate")), 0.01)
 
@@ -687,8 +687,8 @@ class TestCryoCannonWeapon(unittest.TestCase):
         self.assertIn("frozen=2", cryo_events[0])
         self.assertTrue(all(32 <= ord(ch) <= 126 for ch in cryo_events[0]))
 
-        # Thaw after 4.0s restores moveplaybackrate cleanly to 1.0
-        gsc.sim_time_ms = 6000
+        # Thaw after 5.0s restores moveplaybackrate cleanly to 1.0
+        gsc.sim_time_ms = 7000
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_thaw_zombie", z_cone)
         self.assertFalse(bool(z_cone.get_field("bz_is_frozen")))
         self.assertAlmostEqual(float(z_cone.get_field("moveplaybackrate")), 1.0)
@@ -841,7 +841,7 @@ class TestCryoCannonWeapon(unittest.TestCase):
 
         # Zombie at 135 units from impact -> outside base 110, inside PaP 150
         z_outer = ElemNewFakeEntity("ZOuter", ent_num=30, is_player=False, origin=(300.0, 135.0, 0.0))
-        z_outer.set_field("health", 800)
+        z_outer.set_field("health", 1200)
         gsc.ai_enemies.append(z_outer)
 
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
@@ -852,7 +852,7 @@ class TestCryoCannonWeapon(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
         self.assertTrue(z_outer.get_field("bz_is_frozen"))
         self.assertAlmostEqual(float(z_outer.get_field("moveplaybackrate")), 0.01)
-        self.assertEqual(z_outer.damage_events[0]["damage"], 700)
+        self.assertEqual(z_outer.damage_events[0]["damage"], 980)
 
     def test_cryo_cannon_deals_real_blast_damage_and_follow_up_shot_shatters_with_ice_splash(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
@@ -864,31 +864,31 @@ class TestCryoCannonWeapon(unittest.TestCase):
         # Target inside cone, plus adjacent zombie outside chain range? No, test shatter splash separately:
         # Place z_main in cone and z_splash 70u away AFTER shot 1 so shot 1 freezes z_main and shot 2 shatters + splashes!
         z_main = ElemNewFakeEntity("ZMain", ent_num=31, is_player=False, origin=(340.0, 0.0, 0.0))
-        z_main.set_field("health", 4000)
+        z_main.set_field("health", 6000)
         z_splash = ElemNewFakeEntity("ZSplash", ent_num=32, is_player=False, origin=(410.0, 0.0, 0.0))
         z_splash.set_field("health", 4000)
         gsc.ai_enemies.append(z_main)
 
-        # Shot 1: deals 45% of 2000 = 900 real Cryo Blast damage and freezes z_main (tag FX + glass audio)
+        # Shot 1: deals 63% of 2000 = 1260 real Cryo Blast damage and freezes z_main (tag FX + glass audio)
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
         self.assertEqual(len(z_main.damage_events), 1)
-        self.assertEqual(z_main.damage_events[0]["damage"], 900)
+        self.assertEqual(z_main.damage_events[0]["damage"], 1260)
         self.assertTrue(z_main.get_field("bz_is_frozen"))
         self.assertTrue(any(tag == "J_SpineUpper" for _fx, ent, tag in gsc.played_fx_on_tag if ent is z_main))
         self.assertTrue(any(alias == "bullet_small_glass" for alias, _pos in gsc.played_sounds_at_pos))
         self.assertFalse(bool(z_splash.get_field("bz_is_frozen")))
 
         # Shot 2 (next frame / 500ms later): z_splash walks within 70u right before shatter ->
-        # shot 2 shatters already-frozen z_main for 2.5x (2250 dmg), plays impact_hard_glass,
-        # splashes adjacent z_splash (65% of 900 = 585 dmg + freeze), AND chains frost bolt across!
+        # shot 2 shatters already-frozen z_main for 2.5x (3150 dmg), plays impact_hard_glass,
+        # splashes adjacent z_splash (65% of 1260 = 819 dmg + freeze), AND chains frost bolt across!
         gsc.ai_enemies.append(z_splash)
         gsc.sim_time_ms = 5500
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
         self.assertEqual(len(z_main.damage_events), 2)
-        self.assertEqual(z_main.damage_events[1]["damage"], 2250)
+        self.assertEqual(z_main.damage_events[1]["damage"], 3150)
         self.assertFalse(bool(z_main.get_field("bz_is_frozen")))
         self.assertGreaterEqual(len(z_splash.damage_events), 1)
-        self.assertEqual(z_splash.damage_events[0]["damage"], 585)
+        self.assertEqual(z_splash.damage_events[0]["damage"], 819)
         self.assertTrue(z_splash.get_field("bz_is_frozen"))
         self.assertTrue(any(alias == "impact_hard_glass" for alias, _pos in gsc.played_sounds_at_pos))
 
@@ -898,9 +898,9 @@ class TestCryoCannonWeapon(unittest.TestCase):
         gsc.level.set_field("zombie_health", 1500)
         gsc.sim_time_ms = 4000
 
-        # Line of 16 zombies spaced 120u apart starting at x=200 (seed hit directly by trace)
+        # Line of 18 zombies spaced 120u apart starting at x=200 (seed hit directly by trace)
         line_zombies: list[ElemNewFakeEntity] = []
-        for idx in range(16):
+        for idx in range(18):
             z = ElemNewFakeEntity(f"ZChain{idx}", ent_num=70 + idx, is_player=False, origin=(200.0 + idx * 120.0, 0.0, 0.0))
             z.set_field("health", 5000)
             z.set_field("moveplaybackrate", 1.0)
@@ -912,37 +912,37 @@ class TestCryoCannonWeapon(unittest.TestCase):
             "entity": line_zombies[0],
         }
 
-        # 1. Base Cryo Cannon chains to 7 zombies (freezing all 7, leaving #7..#15 untouched)
+        # 1. Base Cryo Cannon chains to 9 zombies (freezing all 9, leaving #9..#17 untouched)
         chained_base = int(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_cryo_cannon", player, "bz_cryo_cannon"))
-        self.assertEqual(chained_base, 7)
-        for idx in range(7):
+        self.assertEqual(chained_base, 9)
+        for idx in range(9):
             self.assertTrue(line_zombies[idx].get_field("bz_is_frozen"), f"Base hop {idx} should be frozen")
             self.assertAlmostEqual(float(line_zombies[idx].get_field("moveplaybackrate")), 0.01)
-        for idx in range(7, 16):
-            self.assertFalse(bool(line_zombies[idx].get_field("bz_is_frozen")), f"Zombie {idx} beyond base cap 7")
+        for idx in range(9, 18):
+            self.assertFalse(bool(line_zombies[idx].get_field("bz_is_frozen")), f"Zombie {idx} beyond base cap 9")
 
-        # 2. Tier 1 PaP Cryo Cannon chains up to 10 zombies (thaw first to test clean freeze count)
+        # 2. Tier 1 PaP Cryo Cannon chains up to 12 zombies (thaw first to test clean freeze count)
         for z in line_zombies:
             gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_thaw_zombie", z)
-        gsc.sim_time_ms = 9000
+        gsc.sim_time_ms = 10000
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_cryo_cannon")
         chained_pap = int(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_cryo_cannon", player, "bz_cryo_cannon"))
-        self.assertEqual(chained_pap, 10)
-        self.assertTrue(line_zombies[9].get_field("bz_is_frozen"))
-        self.assertFalse(bool(line_zombies[10].get_field("bz_is_frozen")))
+        self.assertEqual(chained_pap, 12)
+        self.assertTrue(line_zombies[11].get_field("bz_is_frozen"))
+        self.assertFalse(bool(line_zombies[12].get_field("bz_is_frozen")))
 
-        # 3. Double PaP Cryo Cannon chains up to 14 zombies
+        # 3. Double PaP Cryo Cannon chains up to 16 zombies
         for z in line_zombies:
             gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_thaw_zombie", z)
-        gsc.sim_time_ms = 14000
+        gsc.sim_time_ms = 16000
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "bz_cryo_cannon")
         chained_dpap = int(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_cryo_cannon", player, "bz_cryo_cannon"))
-        self.assertEqual(chained_dpap, 14)
-        self.assertTrue(line_zombies[13].get_field("bz_is_frozen"))
-        self.assertFalse(bool(line_zombies[14].get_field("bz_is_frozen")))
+        self.assertEqual(chained_dpap, 16)
+        self.assertTrue(line_zombies[15].get_field("bz_is_frozen"))
+        self.assertFalse(bool(line_zombies[16].get_field("bz_is_frozen")))
         cryo_events = [e for e in gsc.emitted_events if e.startswith("BZ_EVENT|ELEM_CRYO_FREEZE|")]
-        self.assertIn("chains=14", cryo_events[-1])
-        self.assertIn("max_chain=14", cryo_events[-1])
+        self.assertIn("chains=16", cryo_events[-1])
+        self.assertIn("max_chain=16", cryo_events[-1])
 
 
 class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
@@ -969,14 +969,14 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         self.assertAlmostEqual(float(z_a.get_field("bz_base_moveplaybackrate")), 1.0)
         self.assertAlmostEqual(float(z_a.get_field("moveplaybackrate")), 0.01)
 
-        # Refresh acid puddle at t=4500 so acid slow outlives cryo freeze (cryo ends at 5000)
+        # Refresh acid puddle at t=4500 so acid slow outlives cryo freeze (cryo ends at 6000)
         puddles = gsc.level.get_field("bz_acid_puddles")
         gsc.sim_time_ms = 4500
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_tick_acid_puddle", puddles[0])
         self.assertAlmostEqual(float(z_a.get_field("moveplaybackrate")), 0.01)
 
-        # At t=5000 cryo thaws while acid slow is active (until 6500) -> MUST restore 0.60, not 1.0!
-        gsc.sim_time_ms = 5000
+        # At t=6000 cryo thaws while acid slow is active (until 6500) -> MUST restore 0.60, not 1.0!
+        gsc.sim_time_ms = 6000
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_thaw_zombie", z_a)
         self.assertFalse(bool(z_a.get_field("bz_is_frozen")))
         self.assertAlmostEqual(float(z_a.get_field("moveplaybackrate")), 0.60)
@@ -1002,13 +1002,13 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         self.assertAlmostEqual(float(z_b.get_field("bz_base_moveplaybackrate")), 1.25)
         self.assertAlmostEqual(float(z_b.get_field("moveplaybackrate")), 0.01)
 
-        # Acid expires at t=12000 while Cryo still active (until 14000) -> stays 0.01
+        # Acid expires at t=12000 while Cryo still active (until 15000) -> stays 0.01
         gsc.sim_time_ms = 12000
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_recompute_zombie_move_rate", z_b)
         self.assertAlmostEqual(float(z_b.get_field("moveplaybackrate")), 0.01)
 
-        # Cryo thaws at t=14000 -> cleanly restores custom base 1.25!
-        gsc.sim_time_ms = 14000
+        # Cryo thaws at t=15000 -> cleanly restores custom base 1.25!
+        gsc.sim_time_ms = 15000
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_thaw_zombie", z_b)
         self.assertAlmostEqual(float(z_b.get_field("moveplaybackrate")), 1.25)
 
@@ -1044,7 +1044,7 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         player.set_field("bz_titan_is_stationary", True)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "stg44_upgraded")
 
-        # Register a zombie and apply BOTH Acid Brittle (1.50x) and Cryo Freeze (2.50x shatter)
+        # Register a zombie and apply BOTH Acid Brittle (1.25x) and Cryo Freeze (2.50x shatter)
         z = ElemNewFakeEntity("ZBoss", ent_num=50, is_player=False, origin=(200.0, 0.0, 0.0))
         z.set_field("health", 10000)
         gsc.ai_enemies.append(z)
@@ -1052,8 +1052,8 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
 
-        # Full stack: 100 * 1.60 (AP II) * 1.25 (DT II) * 2.0 (Titan) * 1.75 (Double PaP) * 1.50 (Brittle) * 2.50 (Shatter)
-        # = 100 * 2.0 * 2.0 * 1.75 * 1.50 * 2.50 = 2625
+        # Full stack: 100 * 1.60 (AP II) * 1.25 (DT II) * 2.0 (Titan) * 1.75 (Double PaP) * 1.25 (Brittle) * 2.50 (Shatter)
+        # = 100 * 2.0 * 2.0 * 1.75 * 1.25 * 2.50 = 2187.5 -> 2187
         composed_dmg = gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",
@@ -1069,9 +1069,9 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(composed_dmg, 2625)
+        self.assertEqual(composed_dmg, 2187)
 
-        # Assassin 5.0x headshot + Acid Brittle 1.50x (after shatter cleared freeze) = 100 * 1.6 * 1.25 * 5.0 * 1.75 * 1.50 = 2625
+        # Assassin 5.0x headshot + Acid Brittle 1.25x (after shatter cleared freeze) = 100 * 1.6 * 1.25 * 5.0 * 1.75 * 1.25 = 2187.5 -> 2187
         gsc.call(BZ_STATE_MOD, "bz_try_buy_class", player, "assassin")
         assassin_brittle_dmg = gsc.call(
             BZ_HOOKS_MOD,
@@ -1088,7 +1088,7 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
             "head",
             0,
         )
-        self.assertEqual(assassin_brittle_dmg, 2625)
+        self.assertEqual(assassin_brittle_dmg, 2187)
 
     def test_end_game_deletes_all_tracked_puddle_and_fx_entities_with_zero_leaks(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")

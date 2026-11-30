@@ -81,7 +81,7 @@ def run(ctx) -> None:
         event = common.click_item(ctx, "perks", "btn_t2_juggernog", "juggernog")
         common.close_station(ctx)
         ctx.require("t2_category", event.fields.get("category") == "perk_t2", event.raw)
-        score = common.expect_purchase(ctx, event, status="ok", cost=common.PERK_T2_COST, score_before=score)
+        score = common.expect_purchase(ctx, event, status="ok", cost=common.JUGGERNOG_T2_COST, score_before=score)
 
     with ctx.step("assert_t2_perk_and_icon"):
         perks = ctx.probe("perks")
@@ -100,7 +100,7 @@ def run(ctx) -> None:
         ctx.require("t2_icon_pixels_drawn", t2.drawn, f"slot 0 vs empty-HUD control: {t2.as_dict()}")
         ctx.capture("lane_after_t2", region=lane)
         ctx.capture("after_t2_full_frame")
-        ctx.require("final_score", ctx.probe("hud").get("score") == str(FUNDS - common.JUGGERNOG_COST - common.PERK_T2_COST), "")
+        ctx.require("final_score", ctx.probe("hud").get("score") == str(FUNDS - common.JUGGERNOG_COST - common.JUGGERNOG_T2_COST), "")
 
 
 def oracles_problems(icons):

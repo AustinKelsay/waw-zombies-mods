@@ -990,13 +990,13 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_special_gear_price", "chainsaw"), UNDEFINED)
 
     def test_phase2_status_effect_and_combat_math_helpers(self) -> None:
-        # Acid Sprayer: 6s puddle, 40% slow (0.60 move scale), +50% brittle (1.50x incoming damage)
+        # Acid Sprayer: 6s puddle, 40% slow (0.60 move scale), +25% brittle (1.25x incoming damage)
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_puddle_duration"), 6.0, places=6)
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_slow_scale"), 0.60, places=6)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_brittle_mult"), 1.50, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_brittle_mult"), 1.25, places=6)
 
-        # Cryo Cannon: 4s freeze + 2.50x shatter damage multiplier
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_cryo_freeze_duration"), 4.0, places=6)
+        # Cryo Cannon: 5s freeze + 2.50x shatter damage multiplier
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_cryo_freeze_duration"), 5.0, places=6)
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_cryo_shatter_mult"), 2.50, places=6)
 
         # Wunderwaffe DG-2 chain stun duration

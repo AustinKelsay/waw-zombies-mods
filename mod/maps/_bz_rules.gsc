@@ -3,9 +3,9 @@
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
 //   - 7 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap)
-//   - 7 Perk Tier 2 upgrades (5,000 pts each, requires matching Standard Perk)
-//   - 4 Apex Perks (8,000 pts each under the current cap)
-//   - 6 Classes (5,000 pts each under the current cap, permanent until swapped, never lost on down)
+//   - 7 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
+//   - 4 Apex Perks (10,000 pts each)
+//   - 6 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap, pap_knife, pap_bowie, pap_cluster)
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon;
@@ -204,7 +204,7 @@ bz_get_perk_t2_price( perk_id )
 		return undefined;
 	}
 
-	return 5000;
+	return 2 * bz_get_standard_perk_price( perk_id );
 }
 
 bz_get_perk_t2_prereq( perk_id )
@@ -224,8 +224,7 @@ bz_get_apex_perk_price( apex_id )
 		return undefined;
 	}
 
-	// Apex Perks use the tuned 8,000-point cap.
-	return 8000;
+	return 10000;
 }
 
 bz_get_class_price( class_id )
@@ -235,8 +234,7 @@ bz_get_class_price( class_id )
 		return undefined;
 	}
 
-	// Classes use the tuned 5,000-point cap.
-	return 5000;
+	return 7000;
 }
 
 bz_get_pap_upgrade_price( upgrade_id )
@@ -890,7 +888,7 @@ bz_get_titan_stationary_threshold()
 
 bz_get_medic_ammo_regen_interval()
 {
-	return 15.0;
+	return 23.0;
 }
 
 bz_get_sapper_wall_trap_cooldown()
@@ -1370,12 +1368,12 @@ bz_get_acid_slow_scale()
 
 bz_get_acid_brittle_mult()
 {
-	return 1.50;
+	return 1.25;
 }
 
 bz_get_cryo_freeze_duration()
 {
-	return 4.0;
+	return 5.0;
 }
 
 bz_get_cryo_shatter_mult()
@@ -1387,13 +1385,13 @@ bz_get_cryo_max_chain( is_pap, is_dpap )
 {
 	if ( bz_is_true( is_dpap ) )
 	{
-		return 14;
+		return 16;
 	}
 	if ( bz_is_true( is_pap ) )
 	{
-		return 10;
+		return 12;
 	}
-	return 7;
+	return 9;
 }
 
 bz_get_cryo_chain_radius_start( is_pap, is_dpap )
@@ -1441,17 +1439,17 @@ bz_get_cryo_chain_config( is_pap, is_dpap )
 bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.25;
-	floor_dmg = 140;
+	pct = 0.175;
+	floor_dmg = 98;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.60;
-		floor_dmg = 450;
+		pct = 0.42;
+		floor_dmg = 315;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.40;
-		floor_dmg = 280;
+		pct = 0.28;
+		floor_dmg = 196;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1465,17 +1463,17 @@ bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 bz_calc_acid_tick_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.08;
-	floor_dmg = 45;
+	pct = 0.056;
+	floor_dmg = 32;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.20;
-		floor_dmg = 140;
+		pct = 0.14;
+		floor_dmg = 98;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.13;
-		floor_dmg = 85;
+		pct = 0.091;
+		floor_dmg = 60;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1489,17 +1487,17 @@ bz_calc_acid_tick_damage( round_num, zombie_health, is_pap, is_dpap )
 bz_calc_cryo_blast_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.45;
-	floor_dmg = 350;
+	pct = 0.63;
+	floor_dmg = 490;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.90;
-		floor_dmg = 1200;
+		pct = 1.26;
+		floor_dmg = 1680;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.65;
-		floor_dmg = 700;
+		pct = 0.91;
+		floor_dmg = 980;
 	}
 
 	dmg = Int( zhp * pct );

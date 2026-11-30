@@ -592,7 +592,7 @@ bz_run_p2_selftest()
 			orig_z_ang = live_z.angles;
 		}
 
-		// 4. Acid Sprayer: puddle spawns, 40% slow (0.60x) + 50% brittle (1.50x) on live zombie
+		// 4. Acid Sprayer: puddle spawns, 40% slow (0.60x) + 25% brittle (1.25x) on live zombie
 		base_rate = bz_save_zombie_base_move_rate( live_z );
 		puddle = bz_elem_new_fire_acid_sprayer( p, "bz_acid_sprayer" );
 		acid_puddle_ok = IsDefined( puddle ) && IsDefined( puddle.anchor ) && IsDefined( puddle.fx_ent );
@@ -607,7 +607,7 @@ bz_run_p2_selftest()
 		acid_brittle_ok = bz_elem_new_is_acid_brittle_active( live_z );
 		acid_brittle_dmg = bz_actor_damage_dispatch( live_z, p, p, 100, 0, "MOD_RIFLE_BULLET", "zombie_colt", live_z.origin, ( 0, 0, 0 ), "torso_upper", 0 );
 		acid_isolated = !IsDefined( live_z.bz_flame_dot_active ) || !live_z.bz_flame_dot_active;
-		bz_selftest_check( st, acid_puddle_ok && acid_slow_ok && acid_brittle_ok && acid_brittle_dmg == 150 && acid_isolated, "acid_puddle_slow_brittle_150" );
+		bz_selftest_check( st, acid_puddle_ok && acid_slow_ok && acid_brittle_ok && acid_brittle_dmg == 125 && acid_isolated, "acid_puddle_slow_brittle_125" );
 
 		// Clean acid puddle & debuff before Cryo Cannon test
 		if ( IsDefined( puddle ) )
@@ -710,7 +710,7 @@ bz_run_p2_selftest()
 	}
 	else
 	{
-		bz_selftest_check( st, false, "acid_puddle_slow_brittle_150" );
+		bz_selftest_check( st, false, "acid_puddle_slow_brittle_125" );
 		bz_selftest_check( st, false, "cryo_freeze_shatter_250" );
 		bz_selftest_check( st, false, "flamethrower_melt_and_dot" );
 		bz_selftest_check( st, false, "pap_war_club_aoe_smash" );

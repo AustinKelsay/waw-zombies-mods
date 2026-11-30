@@ -96,6 +96,27 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 - `mod/maps/_gauntlet_bootstrap.gsc`: Unified mode gate (`gauntlet_enabled`, defaulting to `0`) and pre/post `_zombiemode::main` hook seam.
 - **Stock-safe 4-map hooking**: Each of the four stock Nazi Zombies maps ships its own era-specific `maps/_zombiemode.gsc` (Nacht der Untoten lacks perks/dogs/DLC3 scripts; Verrückt lacks DLC2/DLC3 scripts; Shi No Numa and Der Riese have distinct weapon/blocker scripts and local `waw_solo_fov()` patches). At build time, `scripts/build_mod.py` extracts each map's installed stock entry script (`maps/nazi_zombie_<map>.gsc`) from its `.ff` fastfile and injects minimal pre/post hooks around `maps\_zombiemode::main(...)`, leaving each map's stock/patched `_zombiemode.gsc` 100% intact in Classic Mode.
 
+## Enhanced Mode economy
+
+Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from there; the Class and Apex menu headers are static text, so update both when retuning.
+
+| Item | Price |
+|---|---|
+| Class (any) | 7,000 |
+| Apex Perk (any) | 10,000 |
+| Perk Tier 2 | 2x that perk's Standard price |
+| Pack-a-Punch upgrades, Elemental Weapons, Special Gear (each) | 5,000 |
+
+| Perk | Standard | Tier 2 |
+|---|---|---|
+| Juggernog | 2,500 | 5,000 |
+| Speed Cola | 3,000 | 6,000 |
+| Double Tap | 2,000 | 4,000 |
+| Quick Revive | 1,500 | 3,000 |
+| Stamin-Up | 2,000 | 4,000 |
+| Mule Kick | 4,000 | 8,000 |
+| Armor Piercing | 3,000 | 6,000 |
+
 ## Authoring Tools Helper
 
 Run Treyarch Mod Tools directly via `scripts/open_tool.sh`:
