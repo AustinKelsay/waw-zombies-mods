@@ -9,7 +9,7 @@ from waw_harness import oracles
 
 TARGET_RISE = 156  # 4x the 39u stock jump
 APEX_TOLERANCE = 12
-APEX_SHORTFALL = 2  # 154u of 156u counts as reached, as in oracles.JUMP_APEX_SHORTFALL
+APEX_SHORTFALL = 4  # oracles.JUMP_APEX_SHORTFALL plus 2u: the trace samples just beside the script's apex
 TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight
 COOLDOWN_S = 1.5  # pound cooldown is 1.2 s from impact
 POUND_DELAY_S = 0.25  # after Space: rising and over the 24u clearance
