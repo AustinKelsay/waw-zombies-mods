@@ -431,6 +431,20 @@ class TestScenarioRegistryTh4(unittest.TestCase):
                 self.assertIn(issue, loaded.spec.known_issues, f"{loaded.spec.id} uses undeclared {issue}")
 
 
+class TestCompanionTiersScenario(unittest.TestCase):
+    def test_damage_is_read_from_the_arranged_zombie_only(self) -> None:
+        scenarios.discover()
+        import _companion_tiers as tiers
+
+        def loss(*healths: int) -> int:
+            return tiers.lost_health([oracles.ZombieSample(0, 0, 0, h) for h in healths])
+
+        self.assertEqual(loss(tiers.ZOMBIE_HEALTH, 150), 0)  # a fresh spawn is not damage
+        self.assertEqual(loss(tiers.ZOMBIE_HEALTH - 1140, 150, tiers.ZOMBIE_HEALTH), 1140)
+        self.assertEqual(loss(), 0)
+        self.assertTrue(64 + 46 < tiers.TARGET_DISTANCE < 128)  # Companion out of swing reach, player in the splash
+
+
 class TestBridgeTraceValidation(unittest.TestCase):
     def test_trace_commands(self) -> None:
         self.assertEqual(bridge.validate_command("trace  weapon 40"), "trace weapon 40")

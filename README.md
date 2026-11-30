@@ -114,7 +114,7 @@ Companions (off by default until #117) cost 2,000 to hire with an SMG. Each weap
 | SMG | with hire | Thompson | Thompson |
 | Rifle | 3,000 | M1 Garand | M1 Garand |
 | LMG | 5,000 | MG42 | MG42 |
-| Wonder | 10,000 | Ray Gun | Ray Gun |
+| Wonder | 10,000 | Ray Gun in hand, fires the MG42 plus impact damage | Ray Gun in hand, fires the MG42 plus impact damage |
 
 | Perk | Standard | Tier 2 |
 |---|---|---|

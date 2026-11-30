@@ -18,8 +18,10 @@ DVARS = common.ENHANCED_DVARS[:-1] + (("bz_companions_enabled", "1"),)
 FUNDS = 50000
 ZOMBIE_HEALTH = 5000000
 PLAYER_HEALTH = 100000
-# Inside the Wonder impact's 128u splash of the target, out of a frozen zombie's reach.
-TARGET_DISTANCE = 100
+# A zombie that spawned after ``zombie_health`` has stock health: it says nothing about damage dealt.
+HEALTH_FLOOR = 4000000
+# Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
+TARGET_DISTANCE = 115
 FIRE_WINDOW_S = 8.0
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
@@ -67,11 +69,16 @@ def _hit(ctx, cursor: int, src: str, held: str, weapon: str) -> None:
     ctx.require(f"{src}_damage", int(event.fields.get("dmg", "0")) > 0, event.raw)
 
 
+def lost_health(zombies) -> int:
+    """Health the worst-hit arranged zombie lost; 0 when none is listed."""
+    return max((ZOMBIE_HEALTH - z.health for z in zombies if z.health > HEALTH_FLOOR), default=0)
+
+
 def measure(ctx) -> int:
-    """Health the worst-hit listed zombie lost over one window of fire."""
+    """``lost_health`` over one window of fire."""
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
     time.sleep(FIRE_WINDOW_S)
-    return ZOMBIE_HEALTH - min(z.health for z in oracles.parse_ai(ctx.probe("ai")))
+    return lost_health(oracles.parse_ai(ctx.probe("ai")))
 
 
 def run(ctx, short: str) -> None:
