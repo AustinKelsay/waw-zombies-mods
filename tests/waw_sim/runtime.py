@@ -753,6 +753,14 @@ class GscRuntime:
                     (_waw_to_str(args[0]) if args else "", _waw_to_str(args[1]) if len(args) > 1 else "")
                 )
             return UNDEFINED
+        if method == "detach":
+            if isinstance(receiver, FakeEntity):
+                part = (_waw_to_str(args[0]) if args else "", _waw_to_str(args[1]) if len(args) > 1 else "")
+                attached = receiver.__dict__.setdefault("attachments", [])
+                if part not in attached:
+                    raise GscRuntimeError(f"line {line}: Detach of model {part} that is not attached")
+                attached.remove(part)
+            return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED
         if method in ("setanim", "setanimknob", "setanimknobrestart"):

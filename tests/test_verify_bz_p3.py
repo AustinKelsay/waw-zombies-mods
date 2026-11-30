@@ -15,18 +15,20 @@ import verify_base_zombies_p3 as vb3  # noqa: E402
 
 VALID_P3_FACTORY_LOG = """
 Loading fastfile 'mod'
-      dvar set bz_event BZ_EVENT|COMPANION_INIT|map=nazi_zombie_factory;cap=4;price=2000;weapon=kar98k
+      dvar set bz_event BZ_EVENT|COMPANION_INIT|map=nazi_zombie_factory;cap=4;price=2000;weapon=zombie_thompson
       dvar set bz_event BZ_EVENT|BZ_INIT|map=nazi_zombie_factory;perks=1;classes=1;pap=1;elements=1;companions=1
       dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0
-      dvar set bz_event BZ_EVENT|COMPANION_SPAWN|player=WaveTest;id=1;character=Nikolai;model=char_rus_guard_chernova_zomb;attach=0;squad=2;weapon=kar98k
+      dvar set bz_event BZ_EVENT|COMPANION_SPAWN|player=WaveTest;id=1;character=Nikolai;model=char_rus_guard_chernova_zomb;attach=0;squad=2;weapon=zombie_thompson
       dvar set bz_event BZ_EVENT|STATION_PURCHASE|player=WaveTest;menu=bz_station_arsenal;category=companion;item=hire;status=ok;cost=2000;score=48000
+      dvar set bz_event BZ_EVENT|COMPANION_UPGRADE|player=WaveTest;id=1;tier=RIFLE;weapon=zombie_m1garand;cost=3000
+      dvar set bz_event BZ_EVENT|STATION_PURCHASE|player=WaveTest;menu=bz_station_arsenal;category=companion;item=upgrade_1;status=ok;cost=3000;score=47000
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=idle;anim=pb_stand_alert
       dvar set bz_event BZ_EVENT|COMPANION_WARP|id=1;reason=teleport;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=run;anim=pb_combatrun_forward_loop_rifles
       dvar set bz_event BZ_EVENT|COMPANION_ANIM|id=1;state=fire;anim=pb_stand_ads+pt_stand_shoot_ads
-      dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=kar98k;dist=410
+      dvar set bz_event BZ_EVENT|COMPANION_FIRE|id=1;owner=WaveTest;weapon=zombie_m1garand;dist=410
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
-      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=11;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1
+      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=15;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1;staged=0;upgrade=zombie_m1garand
 """
 
 
@@ -41,6 +43,10 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
         _, errors = vb3.analyze_bz_p3_log(proto, map_name="nazi_zombie_prototype")
         self.assertTrue(any("char_usa_marine_player_body2_1" in e for e in errors))
         fixed = proto.replace("char_rus_guard_chernova_zomb", "char_usa_marine_player_body2_1")
+        # Nacht ships no zombie_* weapon variants, so the Der Riese Rifle is wrong there.
+        _, errors = vb3.analyze_bz_p3_log(fixed, map_name="nazi_zombie_prototype")
+        self.assertTrue(any("m1garand" in e for e in errors), errors)
+        fixed = fixed.replace("zombie_m1garand", "m1garand")
         self.assertEqual(vb3.analyze_bz_p3_log(fixed, map_name="nazi_zombie_prototype")[1], [])
 
     def test_rejects_closed_gate_missing_fire_or_zero_points(self) -> None:
@@ -54,10 +60,23 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
                 _, errors = vb3.analyze_bz_p3_log(broken)
                 self.assertTrue(any(needle in e for e in errors), errors)
 
-    def test_rejects_stale_nine_check_selftest(self) -> None:
-        log = VALID_P3_FACTORY_LOG.replace("checks=11;", "checks=10;")
+    def test_rejects_unbought_upgrade_or_upgraded_weapon_that_never_fired(self) -> None:
+        for broken, needle in (
+            (VALID_P3_FACTORY_LOG.replace("item=upgrade_1;status=ok", "item=upgrade_1;status=no_companion"), "upgrade_1"),
+            (VALID_P3_FACTORY_LOG.replace("COMPANION_UPGRADE", "COMPANION_OTHER"), "COMPANION_UPGRADE"),
+            (
+                VALID_P3_FACTORY_LOG.replace("owner=WaveTest;weapon=zombie_m1garand", "owner=WaveTest;weapon=zombie_thompson"),
+                "COMPANION_FIRE",
+            ),
+        ):
+            with self.subTest(needle=needle):
+                _, errors = vb3.analyze_bz_p3_log(broken)
+                self.assertTrue(any(needle in e for e in errors), errors)
+
+    def test_rejects_stale_selftest(self) -> None:
+        log = VALID_P3_FACTORY_LOG.replace("checks=15;", "checks=14;")
         _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")
-        self.assertTrue(any("checks='10'" in e for e in errors), errors)
+        self.assertTrue(any("checks='14'" in e for e in errors), errors)
 
     def test_requires_idle_run_fire_animation_and_rejects_xanim_errors(self) -> None:
         no_fire = VALID_P3_FACTORY_LOG.replace("state=fire;anim=pb_stand_ads+pt_stand_shoot_ads", "state=aim;anim=pb_stand_ads")
@@ -76,7 +95,7 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
 
     def test_rejects_selftest_fail_fatal_errors_and_missing_pass(self) -> None:
         failed = VALID_P3_FACTORY_LOG.replace(
-            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=11;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1",
+            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=15;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1;staged=0;upgrade=zombie_m1garand",
             "BZ_P3_SELFTEST_FAIL|map=nazi_zombie_factory;passed=7;failed=1;reasons=teleport_catch_up",
         )
         _, errors = vb3.analyze_bz_p3_log(failed)

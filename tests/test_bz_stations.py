@@ -1100,6 +1100,9 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_gear:equip_bowie",
         "buy_gear:portal_grenade",
         "buy_companion:hire",
+        "buy_companion:upgrade_1",
+        "buy_companion:upgrade_2",
+        "buy_companion:upgrade_3",
         "close",
     },
     "bz_station_pap": {
@@ -1189,6 +1192,9 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 if tok == "close" or tok in seen:
                     continue
                 seen.add(tok)
+                if tok in ("buy_companion:upgrade_2", "buy_companion:upgrade_3"):
+                    # Upgrade rows 2 and 3 act on the second and third hired Companion.
+                    gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu_name, "buy_companion:hire")
                 prev_len = len(gsc.emitted_events)
                 handled = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu_name, tok)
                 self.assertTrue(handled, f"Menu token {menu_name}/{tok} was not handled")

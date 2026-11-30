@@ -1804,6 +1804,68 @@ bz_get_portal_max_charges( has_grenadier )
 	return 2;
 }
 
+// ---------------------------------------------------------------------------
+// Companion Weapon Tiers (SMG -> Rifle -> LMG -> Wonder)
+// ---------------------------------------------------------------------------
+
+// Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
+// Weapons are stock Mystery Box / wall weapons of the Stock Map, so damage comes from the stock weapon file.
+// Nacht and Verruckt ship no zombie_* variants. splash_radius is the distance players must keep from the
+// impact before an explosive weapon is fired (0 = bullets). Undefined outside tiers 0..3.
+bz_get_companion_tier( tier, map_name )
+{
+	spec = SpawnStruct();
+	spec.splash_radius = 0;
+	has_zombie_variants = map_name == "nazi_zombie_sumpf" || map_name == "nazi_zombie_factory";
+
+	if ( tier == 0 )
+	{
+		spec.label = "SMG";
+		spec.price = 0;
+		spec.weapon = "thompson";
+		spec.fire_interval_ms = 500;
+		if ( has_zombie_variants )
+		{
+			spec.weapon = "zombie_thompson";
+		}
+		return spec;
+	}
+	if ( tier == 1 )
+	{
+		spec.label = "RIFLE";
+		spec.price = 3000;
+		spec.weapon = "m1garand";
+		spec.fire_interval_ms = 600;
+		if ( has_zombie_variants )
+		{
+			spec.weapon = "zombie_m1garand";
+		}
+		return spec;
+	}
+	if ( tier == 2 )
+	{
+		spec.label = "LMG";
+		spec.price = 5000;
+		spec.weapon = "mg42_bipod";
+		spec.fire_interval_ms = 300;
+		if ( has_zombie_variants )
+		{
+			spec.weapon = "zombie_mg42";
+		}
+		return spec;
+	}
+	if ( tier == 3 )
+	{
+		spec.label = "WONDER";
+		spec.price = 10000;
+		spec.weapon = "ray_gun";
+		spec.fire_interval_ms = 1000;
+		spec.splash_radius = 192;
+		return spec;
+	}
+	return undefined;
+}
+
 // Grouped local function pointers used by _bz_stations.gsc to stay within WaW 1.7 precache budgets.
 bz_rules_get_stations_api()
 {

@@ -2443,9 +2443,9 @@ bz_stations_on_menu_response( player, menu, response )
 	else if ( category == "companion" )
 	{
 		// Companions module installs this pointer at registration (zero cross-file refs).
-		if ( IsDefined( level.bz_companions_try_hire_fn ) )
+		if ( IsDefined( level.bz_companions_try_buy_fn ) )
 		{
-			res = [[ level.bz_companions_try_hire_fn ]]( player, item_id );
+			res = [[ level.bz_companions_try_buy_fn ]]( player, item_id );
 		}
 		else
 		{
