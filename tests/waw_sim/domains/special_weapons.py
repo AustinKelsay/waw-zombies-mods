@@ -149,6 +149,10 @@ def _functions(runtime, name_lower: str, args: list[Any], line: int) -> tuple[bo
         if float(end[2]) < float(start[2]) - 50.0 and abs(float(end[0]) - float(start[0])) < 1.0 and abs(float(end[1]) - float(start[1])) < 1.0:
             trace.set_item("fraction", 0.25)
             trace.set_item("position", GscArray([float(start[0]), float(start[1]), 0.0]))
+        elif getattr(runtime, "trace_passed_fn", None) is not None and not runtime.trace_passed_fn(start, end):
+            # What fails BulletTracePassed() is a wall to this trace too, unless a test says otherwise.
+            trace.set_item("fraction", 0.5)
+            trace.set_item("position", GscArray([(float(start[k]) + float(end[k])) / 2 for k in range(3)]))
         else:
             trace.set_item("fraction", 1.0)
             trace.set_item("position", GscArray([float(end[0]), float(end[1]), float(end[2])]))
