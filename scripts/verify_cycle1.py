@@ -53,6 +53,10 @@ def expected_cycle1_sequence(stage_span: int = 1) -> tuple[tuple[int, int, str, 
 EXPECTED_CYCLE1_SEQUENCE: tuple[tuple[int, int, str, int, int], ...] = expected_cycle1_sequence(1)
 
 
+# A healthy run bottoms out near 120 MB; the #147 crash happens around 1-3 MB.
+MIN_FREE_BLOCK_MB = 64
+
+
 @dataclass(frozen=True)
 class GauntletEvent:
     event_type: str
@@ -370,6 +374,11 @@ def run_cycle1_verification(
     exit_error = harness.describe_engine_exit(run)
     if exit_error:
         errors.insert(0, exit_error)
+    elif run.min_free_block_mb is not None and run.min_free_block_mb < MIN_FREE_BLOCK_MB:
+        errors.append(
+            f"Largest free 32-bit address space block fell to {run.min_free_block_mb} MB "
+            f"(floor {MIN_FREE_BLOCK_MB} MB, about 120 MB on a healthy run): a memory regression is heading for #147."
+        )
 
     return Cycle1VerifyResult(
         passed=len(errors) == 0,
