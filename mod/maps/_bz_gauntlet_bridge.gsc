@@ -57,6 +57,10 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "ap";
 	}
+	if ( id == "lucky" )
+	{
+		return "lk";
+	}
 	return "";
 }
 
@@ -90,6 +94,10 @@ bz_gauntlet_code_to_perk( code )
 	if ( c == "ap" )
 	{
 		return "ap";
+	}
+	if ( c == "lk" )
+	{
+		return "lucky";
 	}
 	return "";
 }

@@ -528,6 +528,10 @@ bz_init()
 	bz_install_actor_damage_hooks();
 	bz_register_box_weapons();
 
+	// Patched stock powerup_drop() calls these pointers; Classic Mode never sets them.
+	level.bz_powerup_drop_plan_fn = ::bz_powerup_drop_plan;
+	level.bz_powerup_dropped_fn = ::bz_powerup_dropped;
+
 	fields = [];
 	fields[0] = bz_log_kv( "map", bz_get_map_name() );
 	fields[1] = bz_log_kv( "perks", bz_bool_int( bz_perks_enabled() ) );
@@ -1649,6 +1653,49 @@ bz_points_modify( player, amount, source )
 		final_amount = 0;
 	}
 	return final_amount;
+}
+
+// One plan per stock powerup_drop() call. Stock decides a drop like this (all four Stock Maps):
+//   1. rand_drop = RandomInt( 100 ).
+//   2. No drop once level.powerup_drop_count reaches zombie_powerup_drop_max_per_round (4). The count
+//      resets each round and at the end of a dog round.
+//   3. rand_drop 0-2 drops (3%). Anything else drops only when zombie_drop_item is set, which
+//      watch_for_drop() does when the team's score_total passes a threshold that grows by
+//      zombie_powerup_drop_increment (2000, then x1.14 each time).
+//   4. The spot must touch a playable_area. A drop raises the count and clears zombie_drop_item.
+// Modules may lower rand_drop to force a drop or raise the cap for this one kill.
+bz_powerup_drop_plan( rand_drop, killer )
+{
+	plan = SpawnStruct();
+	plan.killer = killer;
+	plan.rand_drop = rand_drop;
+	plan.base_cap = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	plan.cap = plan.base_cap;
+	plan.is_bonus = false;
+	bz_dispatch_powerup_plan( "powerup_drop_plan", plan );
+	return plan;
+}
+
+bz_powerup_dropped( plan )
+{
+	bz_dispatch_powerup_plan( "powerup_dropped", plan );
+}
+
+bz_dispatch_powerup_plan( hook_name, plan )
+{
+	entries = get_hook_entries( hook_name );
+	if ( !IsDefined( entries ) )
+	{
+		return;
+	}
+	for ( i = 0; i < entries.size; i++ )
+	{
+		entry = entries[i];
+		if ( bz_is_gate_open( entry.gate ) )
+		{
+			[[ entry.fn ]]( plan );
+		}
+	}
 }
 
 bz_box_cost_modify( player, base_cost )

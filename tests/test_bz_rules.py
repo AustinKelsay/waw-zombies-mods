@@ -37,6 +37,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "staminup",
                 "mule_kick",
                 "ap",
+                "lucky",
             ],
         )
 
@@ -48,6 +49,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             ("staminup", 2000, "Stamin-Up"),
             ("mule_kick", 4000, "Mule Kick"),
             ("ap", 3000, "Armor Piercing"),
+            ("lucky", 2500, "Lucky"),
         ]
         for perk_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_standard_perk", perk_id))
@@ -81,6 +83,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "staminup",
                 "mule_kick",
                 "ap",
+                "lucky",
             ],
         )
 
@@ -92,6 +95,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "staminup": "Stamin-Up II",
             "mule_kick": "Mule Kick II",
             "ap": "Armor Piercing II",
+            "lucky": "Lucky II",
         }
         # 2x the matching Standard Perk price (#125), as independent literals.
         expected_prices = {
@@ -102,6 +106,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "staminup": 4000,
             "mule_kick": 8000,
             "ap": 6000,
+            "lucky": 5000,
         }
         for perk_id, display_name in expected_names.items():
             price = expected_prices[perk_id]
@@ -862,8 +867,8 @@ class TestBzStateLifecycle(unittest.TestCase):
         p = _make_player(250000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
-        # Equip full endgame build: all 7 perks, all 7 T2, all 4 Apex, Titan class, Double PaP x2, PaP Knife/Bowie/Cluster
-        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap"):
+        # Equip full endgame build: all 8 perks, all 8 T2, all 4 Apex, Titan class, Double PaP x2, PaP Knife/Bowie/Cluster
+        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, perk_id).ok)
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, perk_id).ok)
         for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):
@@ -891,12 +896,12 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertEqual(summary.prev_max_weapons, 4)
         self.assertEqual(summary.new_max_weapons, 2)
         self.assertEqual(summary.excess_weapon_slots, 2)
-        self.assertEqual(summary.cleared_perks.size, 7)
-        self.assertEqual(summary.cleared_perks_t2.size, 7)
+        self.assertEqual(summary.cleared_perks.size, 8)
+        self.assertEqual(summary.cleared_perks_t2.size, 8)
         self.assertEqual(summary.cleared_apex.size, 4)
 
         # All Standard Perks, Perk Tier 2, Apex Perks, and Second Chance cleared
-        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap"):
+        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", p, perk_id))
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk_t2", p, perk_id))
         for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield"):

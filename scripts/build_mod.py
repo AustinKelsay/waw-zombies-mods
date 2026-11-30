@@ -1745,6 +1745,79 @@ def inject_zombiemode_powerups_hooks(
     return text.encode("latin1")
 
 
+POWERUP_DROP_DEF_RE = re.compile(r"^powerup_drop\s*\(\s*drop_point\s*\)\s*\{", re.MULTILINE)
+POWERUP_ROLL_RE = re.compile(r"^(?P<indent>[ \t]*)rand_drop\s*=\s*randomint\(\s*100\s*\);", re.MULTILINE | re.IGNORECASE)
+POWERUP_CAP_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if\s*\(\s*(?P<cond>level\.powerup_drop_count\s*(?:==|>=)\s*"
+    r"level\.zombie_vars\[\"zombie_powerup_drop_max_per_round\"\])\s*\)",
+    re.MULTILINE,
+)
+POWERUP_COUNT_RE = re.compile(r"^(?P<indent>[ \t]*)level\.powerup_drop_count\+\+;", re.MULTILINE)
+SPAWNER_DROP_RE = re.compile(r"(?P<call>maps\\_zombiemode_powerups(?:_bz_\w+)?::powerup_drop\(\s*origin)\s*\)\s*;")
+
+
+def inject_powerup_drop_hooks(script_bytes: bytes, map_name: str) -> bytes:
+    """Let Base Zombies plan each stock powerup_drop(): per-killer cap and bonus drops (Lucky, #132).
+
+    Classic Mode never sets the level function pointers, so it evaluates stock's own roll and cap
+    condition. Enhanced Mode must use >=: three maps test the cap with ==, which a raised cap skips past.
+    """
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    definition = POWERUP_DROP_DEF_RE.search(text)
+    close_idx = _find_matching_close_brace(text, definition.end() - 1) if definition else -1
+    if definition is None or close_idx == -1:
+        raise ValueError(f"Could not locate powerup_drop( drop_point ) in {map_name} _zombiemode_powerups.gsc")
+    body = text[definition.start() : close_idx]
+
+    def _after_roll(match: re.Match[str]) -> str:
+        indent = match.group("indent")
+        return newline.join(
+            (
+                match.group(0),
+                f"{indent}bz_plan = undefined;",
+                f"{indent}if ( IsDefined( level.bz_powerup_drop_plan_fn ) )",
+                f"{indent}{{",
+                f"{indent}\tbz_plan = [[ level.bz_powerup_drop_plan_fn ]]( rand_drop, bz_killer );",
+                f"{indent}\trand_drop = bz_plan.rand_drop;",
+                f"{indent}}}",
+            )
+        )
+
+    def _cap(match: re.Match[str]) -> str:
+        return (
+            f"{match.group('indent')}if( ( !IsDefined( bz_plan ) && {match.group('cond')} ) || "
+            f"( IsDefined( bz_plan ) && level.powerup_drop_count >= bz_plan.cap ) )"
+        )
+
+    def _after_count(match: re.Match[str]) -> str:
+        indent = match.group("indent")
+        return (
+            f"{match.group(0)}{newline}{indent}if ( IsDefined( bz_plan ) ) "
+            f"{{ [[ level.bz_powerup_dropped_fn ]]( bz_plan ); }}"
+        )
+
+    for label, pattern, repl in (
+        ("signature", re.compile(r"\(\s*drop_point\s*\)"), "(drop_point, bz_killer)"),
+        ("roll", POWERUP_ROLL_RE, _after_roll),
+        ("round cap", POWERUP_CAP_RE, _cap),
+        ("drop count", POWERUP_COUNT_RE, _after_count),
+    ):
+        hits = len(pattern.findall(body))
+        if hits != 1:
+            raise ValueError(f"Expected exactly 1 powerup_drop() {label} in {map_name}, found {hits}")
+        body = pattern.sub(repl, body)
+    return (text[: definition.start()] + body + text[close_idx:]).encode("latin1")
+
+
+def inject_spawner_drop_killer(text: str, map_name: str) -> str:
+    """Pass zombie_death_points()'s player to powerup_drop() so drops know whose kill it was (#132)."""
+    text, hits = SPAWNER_DROP_RE.subn(r"\g<call>, player );", text)
+    if hits != 1:
+        raise ValueError(f"Expected exactly 1 powerup_drop( origin ) in {map_name} _zombiemode_spawner.gsc, found {hits}")
+    return text
+
+
 def inject_zombiemode_score_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_score.gsc with guarded bz_points_modify on all point awards."""
     text = script_bytes.decode("latin1")
@@ -2089,7 +2162,7 @@ def inject_zombiemode_tesla_hooks(source_text: str | bytes) -> str | bytes:
         (
             rf"\g<indent>if ( IsDefined( level.bz_powerup_drop_fn ) ){newline}"
             rf"\g<indent>{{{newline}"
-            rf"\g<indent>\tlevel thread [[ level.bz_powerup_drop_fn ]]( \g<args> );{newline}"
+            rf"\g<indent>\tlevel thread [[ level.bz_powerup_drop_fn ]]( \g<args>, player );{newline}"
             rf"\g<indent>}}"
         ),
         text,
@@ -3782,6 +3855,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_powerups_module=powerups_mod,
                 rewire_spawner_module=spawner_mod,
             )
+            spawner_text = inject_spawner_drop_killer(spawner_text, map_name)
             # Prevent stock orange flame ignition when sprayed by bz_acid_sprayer (or _pap1/_pap2) (ADR-0004/ADR-0007).
             spawner_text = re.sub(
                 r"(zombie_flame_damage\s*\(\s*mod\s*,\s*player\s*\)\s*\{)",
@@ -3801,6 +3875,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_dogs_module=dogs_mod,
                 rewire_powerups_module=powerups_mod,
             )
+            powerups_patched = inject_powerup_drop_hooks(powerups_patched, map_name)
             if spawner_mod is not None:
                 powerups_patched = _rewire_stock_module_refs(
                     powerups_patched.decode("latin1"),
