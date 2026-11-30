@@ -114,7 +114,7 @@ Companions (off by default until #117) cost 2,000 to hire with an SMG. Each weap
 | SMG | with hire | Thompson | Thompson |
 | Rifle | 3,000 | M1 Garand | M1 Garand |
 | LMG | 5,000 | MG42 | MG42 |
-| Wonder | 10,000 | Ray Gun | Ray Gun |
+| Wonder | 10,000 | Ray Gun in hand, fires the MG42 plus impact damage | Ray Gun in hand, fires the MG42 plus impact damage |
 
 Zombies go for a Companion in sight within 512u when it is nearer than every player; a Titan counts at half distance, so it still draws zombies first but does not shield a Companion they stand next to. A zombie that gets no closer for 1s (a Companion on a balcony) returns to the players and ignores Companions for 4s, then 8s, then 16s until it reaches one. Hellhounds bite a Companion they pass. A Companion has 400 health and loses 45 per hit from a zombie or Hellhound within 64u. Hits land on a 0.25s tick: the first after 0.5s in reach, then every 1.25s per attacker, and at most one per 0.5s on the same Companion, so a lone zombie downs it in about 10.5s and a mob in about 4.5s. At zero it is down for the round and returns at the next round start with its weapon tier and full health. When a player joins a full squad, the newest Companion leaves without a refund. A joining player holds a squad slot from the moment they connect, so a hire that would not fit is refused, not charged.
 
