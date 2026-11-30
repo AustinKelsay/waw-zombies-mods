@@ -369,6 +369,52 @@ class TestJumpHeight(MovementBase):
                 self.assertLessEqual(self.fly(on_tick=knock), TARGET_4X + 0.5)
                 self.assertEqual([len(self.p1.velocity_calls)], calls)
 
+    def test_a_jump_at_touchdown_is_a_new_jump_even_when_the_landing_was_never_sampled(self) -> None:
+        for cap in (float("inf"), ENGINE_UP_CAP):
+            for since in (0.01, 0.03, 0.05):
+                with self.subTest(cap=cap, since=since):
+                    self.setUp()
+                    self.up_cap = cap
+                    self.take_off()
+                    for _ in range(60):
+                        self.tick()
+                        self.physics()
+                        if self.p1.on_ground:
+                            break
+                    self.assertTrue(self.p1.on_ground)
+                    self.p1.on_ground = False  # jumped again before the next 0.05 s sample
+                    self.vz = 250.0
+                    self.physics(since)
+                    first = len(self.p1.velocity_calls)
+                    self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+                    self.assertGreater(len(self.p1.velocity_calls), first)
+                    self.assertEqual(len(self.events("DAREDEVIL_JUMP")), 2)
+                    self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+    def test_a_knock_up_is_not_a_missed_landing(self) -> None:
+        """Too high over the take-off floor, too slow a fall, too weak, or after a warp: no new boost."""
+        for z, falling, knock, warp in ((40.0, -450.0, 250.0, False), (10.0, -100.0, 250.0, False),
+                                        (10.0, -450.0, 95.0, False), (10.0, -450.0, 250.0, True)):
+            with self.subTest(z=z, falling=falling, knock=knock, warp=warp):
+                self.setUp()
+                self.take_off()
+                for _ in range(40):
+                    self.tick()
+                    if self.vz < 0:
+                        break
+                    self.physics()
+                if warp:
+                    self.x += 2000
+                    self.tick()
+                self.p1.set_field("bz_daredevil_last_origin", GscArray([self.x, 0.0, FLOOR + z + 10]))
+                self.p1.set_field("bz_daredevil_last_vz", falling)
+                calls = len(self.p1.velocity_calls)
+                self.z, self.vz = FLOOR + z, knock
+                self.p1.set_field("bz_daredevil_peak_z", FLOOR + 156)
+                self.tick()
+                self.assertEqual(len(self.p1.velocity_calls), calls)
+                self.assertEqual(len(self.events("DAREDEVIL_JUMP")), 0)
+
     def test_warp_ends_the_corrections_under_the_cap(self) -> None:
         self.up_cap = ENGINE_UP_CAP
         self.take_off()
