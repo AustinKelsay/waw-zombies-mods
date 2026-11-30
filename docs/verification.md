@@ -125,6 +125,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | Scenario | Covers | What it proves |
 | --- | --- | --- |
 | `perk_station_first_buy` | `#129` | Fresh spawn: refused buy at 500 pts, then Juggernog T1 and T2 by real click (`STATION_PURCHASE ... source=ui`, exact debit, `HasPerk`, `probe hud` slot/shader) and the slot-0 pixels against an empty-HUD control. |
+| `perk_icons_tier1_row` | `#129` | Verruckt: the four Tier 1 stock perks bought by real click draw the stock icons in slots 0-3 with no duplicate, and the pixels change slot by slot. |
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `war_club_swing` | `#122` | Arsenal buy, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
