@@ -75,5 +75,5 @@ A Companion at zero health, or one whose owner bled out. It is hidden, does not 
 _Avoid_: Dead Companion, Companion death
 
 **Squad Cap Reconciliation**:
-Releasing the newest Companions, whoever owns them, when a joining player would push the squad past four members. The released Companion and its tiers are not refunded.
+Releasing the newest Companions, whoever owns them, when a joining player would push the squad past four members. A joining player counts from the moment they connect. The released Companion and its tiers are not refunded.
 _Avoid_: Kick, Despawn

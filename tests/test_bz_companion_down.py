@@ -16,8 +16,10 @@ from tests.gsc_runtime import UNDEFINED, GscArray
 from tests.test_bz_companion_tiers import _squad_huds, _upgrade
 from tests.test_bz_companions import (
     BZ_COMPANIONS_MOD,
+    MOD_ROOT,
     _companions,
     _hire,
+    _purchase_status,
     _script_models,
     _setup,
     _zombie,
@@ -102,6 +104,10 @@ def _ids(gsc) -> list[int]:
     return [c.get_field("bz_companion_id") for c in _companions(gsc)]
 
 
+def _loop_starts(gsc) -> int:
+    return len([t for t in gsc.thread_intents if "bz_companions_threat_loop" in t[1]])
+
+
 def _events(gsc, kind: str) -> list[str]:
     return [e for e in gsc.emitted_events if f"|{kind}|" in e]
 
@@ -166,18 +172,31 @@ class TestZombieTargeting(unittest.TestCase):
                 self.assertEqual(_goals(z), [])
                 self.assertEqual(comp.get_field("bz_health"), MAX_HEALTH)
 
-    def test_titan_taunt_outranks_a_companion_and_ends_a_running_lure(self) -> None:
+    def test_titan_taunt_outranks_a_companion_by_weighted_distance_and_ends_a_running_lure(self) -> None:
         gsc, (titan,), (comp,) = _squad()
         titan.set_field("bz_aggro_weight", 2.0)
         z = _hunter(gsc, 300.0)
+        titan.set_pos(300.0, 620.0, 0.0)  # counts as 310u, further than the Companion at 300u
+        z.set_field("bz_aggro_biased_by", titan)
         _threat(gsc, 5000)
         self.assertEqual(len(_goals(z)), 1)
-        z.set_field("bz_aggro_biased_by", titan)
+        titan.set_pos(300.0, 580.0, 0.0)  # counts as 290u
         _threat(gsc, 5250)
         self.assertEqual(len(_goals(z)), 1)
         self.assertIs(z.get_field("bz_companion_target"), UNDEFINED)
         self.assertEqual(z.get_field("zombie_path_timer"), 5250)
         self.assertIs(z.get_field("bz_aggro_biased_by"), titan)  # Titan's own state is never touched
+
+    def test_a_solo_titans_companion_can_be_hurt_by_a_zombie_on_top_of_it(self) -> None:
+        gsc, (titan,), (comp,) = _squad()
+        titan.set_field("bz_aggro_weight", 2.0)
+        titan.set_pos(200.0, 0.0, 0.0)
+        z = _hunter(gsc, 20.0)
+        # The Titan's 0.5s loop re-biases every zombie within 512u for as long as it is a Titan.
+        z.set_field("bz_aggro_biased_by", titan)
+        for now in range(5000, 35001, 250):
+            _threat(gsc, now)
+        self.assertTrue(comp.get_field("bz_down"))
 
     def test_stale_titan_bias_does_not_shield_the_companion(self) -> None:
         for field, value in (("bz_aggro_weight", 1.0), ("revivetrigger", "t")):
@@ -201,20 +220,60 @@ class TestZombieTargeting(unittest.TestCase):
     def test_lease_always_hands_back_to_stock_so_no_zombie_sticks(self) -> None:
         gsc, _, (comp,) = _squad()
         z = _hunter(gsc, 300.0)
-        now = 5000
-        while now < 8000:
+        for now in (5000, 5250, 5500, 5750):
             _threat(gsc, now)
             self.assertEqual(z.get_field("zombie_path_timer"), now + 750)
-            now += 250
-        # Three seconds without getting closer: give up on it and let find_flesh() re-pick.
-        _threat(gsc, 8000)
-        self.assertEqual(z.get_field("zombie_path_timer"), 8000)
+        # One second without getting closer (a Companion on a balcony): find_flesh() re-picks.
+        _threat(gsc, 6000)
+        self.assertEqual(z.get_field("zombie_path_timer"), 6000)
         self.assertIs(z.get_field("bz_companion_target"), UNDEFINED)
-        goals = len(_goals(z))
-        _threat(gsc, 11750)
-        self.assertEqual(len(_goals(z)), goals)
-        _threat(gsc, 12000)
-        self.assertEqual(len(_goals(z)), goals + 1)
+
+    def _lured_ms(self, gsc, z, start: int, end: int) -> list[int]:
+        out = []
+        for now in range(start, end, 250):
+            before = len(_goals(z))
+            _threat(gsc, now)
+            if len(_goals(z)) > before:
+                out.append(now)
+        return out
+
+    def test_an_unreachable_companion_is_retried_after_4_then_8_then_16_seconds(self) -> None:
+        gsc, _, _ = _squad()
+        z = _hunter(gsc, 300.0)
+        lured = self._lured_ms(gsc, z, 5000, 75000)
+        starts = [t for i, t in enumerate(lured) if i == 0 or t - lured[i - 1] > 250]
+        # Each try lasts 1s, then rests 4s, 8s, 16s and 16s from there on.
+        self.assertEqual(starts, [5000, 10000, 19000, 36000, 53000, 70000])
+
+    def test_reaching_the_companion_resets_the_back_off(self) -> None:
+        gsc, _, _ = _squad()
+        z = _hunter(gsc, 300.0)
+        self._lured_ms(gsc, z, 5000, 19000)  # two failed tries, the next rest is 16s
+        z.set_pos(60.0, 0.0, 0.0)
+        self._lured_ms(gsc, z, 19000, 19500)
+        z.set_pos(300.0, 0.0, 0.0)
+        z.set_field("bz_companion_lure_ms", UNDEFINED)
+        lured = self._lured_ms(gsc, z, 19500, 26000)
+        self.assertEqual(lured, [19500, 19750, 20000, 20250, 24500, 24750, 25000, 25250])
+
+    def test_a_slow_walker_that_keeps_closing_in_is_not_given_up_on(self) -> None:
+        gsc, _, (comp,) = _squad()
+        z = _hunter(gsc, 400.0)
+        x = 400.0
+        for now in range(5000, 7751, 250):
+            z.set_pos(x, 0.0, 0.0)
+            _threat(gsc, now)
+            self.assertIs(z.get_field("bz_companion_target"), comp, now)
+            x -= 6.0  # 24u per second
+
+    def test_flipping_between_two_unreachable_companions_still_gives_up(self) -> None:
+        gsc, _, comps = _squad(companions=2)
+        z = _hunter(gsc, 300.0)
+        for i, now in enumerate((5000, 5250, 5500, 5750, 6000)):
+            for j, comp in enumerate(comps):
+                comp.set_pos(0.0 if i % 2 == j else -20.0, 0.0, 0.0)
+            _threat(gsc, now)
+        self.assertEqual(z.get_field("zombie_path_timer"), 6000)
 
     def test_a_progressing_zombie_gets_a_brief_stock_pass_then_returns(self) -> None:
         gsc, _, (comp,) = _squad()
@@ -260,8 +319,82 @@ class TestZombieTargeting(unittest.TestCase):
 
     def test_threat_thread_starts_once_per_squad(self) -> None:
         gsc, _, _ = _squad(companions=3)
-        loops = [t for t in gsc.thread_intents if "bz_companions_threat_loop" in t[1]]
-        self.assertEqual(len(loops), 1)
+        self.assertEqual(_loop_starts(gsc), 1)
+
+
+class _Ended(Exception):
+    """A thread ended by endon()."""
+
+
+class TestThreatLoop(unittest.TestCase):
+    """Steps the real bz_companions_threat_loop() body, one wait() at a time."""
+
+    def _drive(self, gsc, on_wait) -> list[int]:
+        """Runs the loop until it returns or an endon() event fires; returns the GetTime() of each wait."""
+        ends, fired, waits = [], [], []
+
+        def driver(receiver, name, args):
+            if name == "endon":
+                ends.append((receiver, args[0]))
+                return
+            self.assertEqual((name, args), ("wait", [0.25]))
+            waits.append(gsc.sim_time_ms)
+            self.assertLess(len(waits), 50, "the loop never stops")
+            gsc.sim_time_ms += 250
+            on_wait(len(waits), fired)
+            if any(e in ends for e in fired):
+                raise _Ended()
+
+        gsc.async_driver = driver
+        try:
+            gsc.call_on(gsc.level, BZ_COMPANIONS_MOD, "bz_companions_threat_loop")
+        except _Ended:
+            pass
+        finally:
+            gsc.async_driver = None
+        return waits
+
+    def test_loop_ticks_while_hired_exits_when_all_leave_and_starts_again_on_rehire(self) -> None:
+        gsc, (player,), (comp,) = _squad()
+        self.assertEqual(_loop_starts(gsc), 1)
+        z = _hunter(gsc, 300.0)
+
+        def release_on_third(n, fired):
+            if n == 3:
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+
+        self.assertEqual(len(self._drive(gsc, release_on_third)), 3)
+        self.assertEqual(len(_goals(z)), 3)
+        _hire(gsc, player)
+        self.assertEqual(_loop_starts(gsc), 2)
+        # The second loop is live too, and a squad that already has one never starts another.
+        _companions(gsc)[0].set_pos(0.0, 0.0, 0.0)
+        _hire(gsc, player)
+        self.assertEqual(_loop_starts(gsc), 2)
+        self.assertEqual(len(self._drive(gsc, release_on_third)), 3)
+
+    def test_end_game_stops_the_loop_with_companions_still_listed(self) -> None:
+        gsc, _, _ = _squad()
+
+        def end_game_on_second(n, fired):
+            if n == 2:
+                fired.append((gsc.level, "end_game"))
+
+        self.assertEqual(len(self._drive(gsc, end_game_on_second)), 2)
+        self.assertEqual(len(_companions(gsc)), 1)
+
+    def test_rehire_within_a_tick_of_release_keeps_the_one_loop(self) -> None:
+        gsc, (player,), _ = _squad()
+
+        def swap_on_first(n, fired):
+            if n == 1:
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+                _hire(gsc, player)
+            elif n == 3:
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+
+        self.assertEqual(len(self._drive(gsc, swap_on_first)), 3)
+        self.assertEqual(_loop_starts(gsc), 1)
 
 
 class TestCompanionDamage(unittest.TestCase):
@@ -292,6 +425,29 @@ class TestCompanionDamage(unittest.TestCase):
             _threat(gsc, now)
         # One hit per 300ms: at 5500 and 6000 (5750 is inside the window).
         self.assertEqual(comp.get_field("bz_health"), MAX_HEALTH - 2 * SWING_DAMAGE)
+
+    def test_documented_effective_cadences(self) -> None:
+        """README and the PR quote these: timers land on the 0.25s tick (1.2s -> 1.25s, 300ms -> 0.5s)."""
+        for zombies, down_after in ((1, 10500), (8, 4500)):
+            with self.subTest(zombies=zombies):
+                gsc, _, (comp,) = _squad()
+                for i in range(zombies):
+                    _hunter(gsc, 30.0, float(i), name=f"Z{i}")
+                now = 5000
+                while not comp.get_field("bz_down") and now < 60000:
+                    _threat(gsc, now)
+                    now += 250
+                self.assertEqual(now - 250 - 5000, down_after)
+
+    def test_reach_is_64u_between_origins_height_included(self) -> None:
+        for pos, hurt in (((64.0, 0.0, 0.0), True), ((65.0, 0.0, 0.0), False), ((0.0, 50.0, 50.0), False)):
+            with self.subTest(pos=pos):
+                gsc, _, (comp,) = _squad()
+                z = _hunter(gsc, 40.0)
+                z.set_pos(*pos)
+                _threat(gsc, 5000)
+                _threat(gsc, 5500)
+                self.assertEqual(comp.get_field("bz_health") < MAX_HEALTH, hurt)
 
     def test_hellhounds_bite_in_reach_but_are_never_steered(self) -> None:
         gsc, (player,), (comp,) = _squad()
@@ -352,8 +508,16 @@ class TestCompanionDamage(unittest.TestCase):
         self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: SMG to RIFLE (3000)")
 
 
+def _starts(z) -> int:
+    return z.__dict__.get("method_log", []).count("animscripted")
+
+
+def _stops(z) -> int:
+    return z.__dict__.get("method_log", []).count("stopanimscripted")
+
+
 class TestScriptedSwingAnim(unittest.TestCase):
-    def _swing(self, *, legs=True, anims=True, player_near=False):
+    def _arm(self, *, legs=True, anims=True, player_near=False):
         gsc, (player,), (comp,) = _squad()
         if anims:
             table = GscArray()
@@ -363,12 +527,122 @@ class TestScriptedSwingAnim(unittest.TestCase):
         z.set_field("has_legs", legs)
         if player_near:
             player.set_pos(120.0, 0.0, 0.0)
+        return gsc, player, comp, z
+
+    def _swing(self, **kw):
+        gsc, _, _, z = self._arm(**kw)
         for now in (5000, 5250, 5500):
             _threat(gsc, now)
-        return z.__dict__.get("method_log", []).count("animscripted")
+        return _starts(z)
 
     def test_standing_zombie_plays_the_maps_own_melee_anim(self) -> None:
         self.assertEqual(self._swing(), 1)
+
+    def test_one_start_per_swing_never_again_when_the_hit_lands(self) -> None:
+        gsc, _, comp, z = self._arm()
+        starts, hits = [], []
+        for now in range(5000, 8001, 250):
+            before, health = _starts(z), comp.get_field("bz_health")
+            _threat(gsc, now)
+            if _starts(z) > before:
+                starts.append(now)
+            if comp.get_field("bz_health") < health:
+                hits.append(now)
+        self.assertEqual(hits, [5500, 6750, 8000])
+        self.assertEqual(starts, [5250, 6250, 7500])
+        self.assertTrue(all(b - a >= 1000 for a, b in zip(starts, starts[1:])))
+
+    def test_anim_is_stopped_on_every_hand_back(self) -> None:
+        for how in ("down", "release", "end_game", "out_of_reach", "player_nearer", "lure_end"):
+            with self.subTest(how=how):
+                gsc, player, comp, z = self._arm()
+                _threat(gsc, 5000)
+                _threat(gsc, 5250)
+                self.assertEqual((_starts(z), _stops(z)), (1, 0))
+                gsc.sim_time_ms = 5300
+                if how == "down":
+                    _down(gsc, comp)
+                elif how == "release":
+                    gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+                elif how == "end_game":
+                    gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+                elif how == "out_of_reach":
+                    z.set_pos(90.0, 0.0, 0.0)
+                    _threat(gsc, 5500)
+                elif how == "player_nearer":
+                    player.set_pos(50.0, 0.0, 0.0)
+                    _threat(gsc, 5500)
+                else:
+                    z.set_field("bz_companion_lure_ms", 2250)
+                    _threat(gsc, 5300)
+                self.assertEqual((_starts(z), _stops(z)), (1, 1))
+                if how != "out_of_reach":  # still lured, only the swing ended
+                    self.assertIs(z.get_field("bz_companion_target"), UNDEFINED)
+
+    def test_no_anim_covers_the_stock_pass_at_the_end_of_a_lure(self) -> None:
+        gsc, _, comp, z = self._arm()
+        for now in range(5000, 6001, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 1)
+        z.set_field("bz_companion_lure_ms", 3250)  # the lure ends on the tick the next swing winds up
+        _threat(gsc, 6250)
+        _threat(gsc, 6500)
+        self.assertEqual(_starts(z), 1)
+        _threat(gsc, 6750)
+        self.assertEqual(comp.get_field("bz_health"), MAX_HEALTH - 2 * SWING_DAMAGE)  # the hit still lands
+
+    def test_a_removed_target_stops_the_anim_on_maps_without_the_path_timer(self) -> None:
+        gsc, player, _, z = self._arm()
+        z.set_field("zombie_path_timer", UNDEFINED)
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+        self.assertEqual((_starts(z), _stops(z)), (1, 1))
+        self.assertIs(z.get_field("bz_companion_swing_ms"), UNDEFINED)
+
+    def test_nothing_is_stopped_that_this_script_did_not_start(self) -> None:
+        gsc, player, _, z = self._arm(anims=False)
+        _threat(gsc, 5000)
+        _threat(gsc, 5500)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+        self.assertEqual(_stops(z), 0)
+
+    def test_an_anim_that_has_long_ended_is_not_stopped(self) -> None:
+        gsc, player, _, z = self._arm()
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        gsc.sim_time_ms = 7300
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
+        self.assertEqual(_stops(z), 0)
+
+    def test_a_zombie_shot_to_one_health_mid_swing_is_released_so_it_can_die(self) -> None:
+        # The engine holds health at 1 during AnimScripted (stock zombie_rise_death does the same).
+        gsc, _, _, z = self._arm()
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        z.set_field("health", 1)
+        _threat(gsc, 5500)
+        self.assertEqual((_starts(z), _stops(z)), (1, 1))
+
+    def test_no_anim_for_a_zombie_stationary_mid_traverse(self) -> None:
+        # Hanging in a window or on a ledge: not moving, but no floor under its feet.
+        gsc, _, comp, z = self._arm()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0, "position": end}
+        for now in range(5000, 6501, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 0)
+        self.assertLess(comp.get_field("bz_health"), MAX_HEALTH)
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.5, "position": GscArray([start[0], start[1], z.get_pos()[2] - 30.0])}
+        for now in range(6750, 8001, 250):
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 0)
+
+    def test_no_anim_for_a_zombie_creeping_through_a_traverse(self) -> None:
+        gsc, _, _, z = self._arm()
+        for i, now in enumerate(range(5000, 6501, 250)):
+            z.set_pos(40.0 - 10.0 * (i % 2), 0.0, 0.0)
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 0)
 
     def test_no_anim_for_crawlers_unknown_tables_or_next_to_a_player(self) -> None:
         self.assertEqual(self._swing(legs=False), 0)
@@ -584,6 +858,75 @@ class TestSquadCapReconciliation(unittest.TestCase):
         _join(gsc, "Player2", 1, listed=False)
         self.assertEqual(_ids(gsc), [1, 2])
 
+    def _join_unlisted(self, companions: int, name: str = "Joiner"):
+        _, gsc, (p1,) = _setup()
+        for _ in range(companions):
+            _hire(gsc, p1)
+        return gsc, p1, _join(gsc, name, 1, listed=False)
+
+    def test_hire_is_refused_not_charged_while_a_joiner_is_not_listed_yet(self) -> None:
+        gsc, p1, guest = self._join_unlisted(2)
+        score = p1.get_field("score")
+        events = _hire(gsc, p1)
+        self.assertEqual(_purchase_status(events), "squad_full")
+        self.assertEqual(p1.get_field("score"), score)
+        self.assertEqual(_ids(gsc), [1, 2])
+        self.assertIn("Squad 4/4", p1.client_dvars["ui_bz_companion_status"])
+        # Listed now: counted once, nobody released.
+        gsc.players.append(guest)
+        _threat(gsc)
+        _round_start(gsc)
+        self.assertEqual(_ids(gsc), [1, 2])
+        self.assertIn("Squad 4/4", p1.client_dvars["ui_bz_companion_status"])
+
+    def test_threat_tick_and_round_start_count_an_unlisted_joiner(self) -> None:
+        for trigger in ("round", "tick"):
+            with self.subTest(trigger=trigger):
+                gsc, p1, guest = self._join_unlisted(2)
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_spawn", p1)  # past the cap, behind the purchase check
+                if trigger == "round":
+                    _round_start(gsc)
+                else:
+                    _threat(gsc)
+                self.assertEqual(_ids(gsc), [1, 2])
+
+    def test_two_unlisted_joiners_both_count(self) -> None:
+        gsc, p1, _ = self._join_unlisted(1)
+        _join(gsc, "Joiner2", 2, listed=False)
+        self.assertEqual(_purchase_status(_hire(gsc, p1)), "squad_full")
+
+    def test_a_joiner_who_drops_before_being_listed_frees_the_slot(self) -> None:
+        gsc, p1, guest = self._join_unlisted(2)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", guest)
+        self.assertIn("Squad 3/4", p1.client_dvars["ui_bz_companion_status"])
+        self.assertEqual(_purchase_status(_hire(gsc, p1)), "ok")
+
+    def test_a_joiner_listed_and_then_gone_frees_the_slot(self) -> None:
+        gsc, p1, guest = self._join_unlisted(2)
+        gsc.players.append(guest)
+        _threat(gsc)
+        gsc.players.remove(guest)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", guest)
+        self.assertEqual(_purchase_status(_hire(gsc, p1)), "ok")
+
+    def test_reconcile_outside_a_join_updates_the_hud_and_menu_rows(self) -> None:
+        # A join syncs every client anyway; round start and the threat tick rely on reconcile itself.
+        for trigger in ("round", "tick"):
+            with self.subTest(trigger=trigger):
+                _, gsc, (p1,) = _setup()
+                for _ in range(3):
+                    _hire(gsc, p1)
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: SMG SMG SMG"])
+                gsc.players.append(SpecialFakeEntity("Late", ent_num=1, is_player=True))
+                if trigger == "round":
+                    _round_start(gsc)
+                else:
+                    _threat(gsc)
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: SMG SMG"])
+                self.assertEqual(p1.client_dvars["ui_bz_companion_up3"], "No Companion")
+                status = p1.client_dvars["ui_bz_companion_status"]
+                self.assertIn("Squad 4/4 - Your Companions: 2 - Squad full", status)
+
     def test_losing_owner_is_told_and_gets_hud_and_menu_updates(self) -> None:
         _, gsc, (p1,) = _setup()
         for _ in range(3):
@@ -625,6 +968,70 @@ class TestSquadCapReconciliation(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", guest)
         _hire(gsc, p1)
         self.assertEqual(_ids(gsc), [1, 2, 4])
+
+
+class TestLiveSelftestDown(unittest.TestCase):
+    """The forced-down step of the live self-test, with the real game still running around it."""
+
+    def _run(self, gsc, player, comp, on_wait) -> bool:
+        waits = []
+
+        def driver(receiver, name, args):
+            self.assertEqual(name, "wait")
+            waits.append(args[0])
+            for _ in range(int(args[0] / 0.25)):
+                gsc.sim_time_ms += 250
+                _threat(gsc)
+            on_wait(len(waits))
+
+        gsc.async_driver = driver
+        try:
+            return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_selftest_force_down", player, comp)
+        finally:
+            gsc.async_driver = None
+
+    def _rifles(self):
+        gsc, (player,), comps = _squad(companions=3)
+        for row in (1, 2, 3):
+            _upgrade(gsc, player, row)
+        return gsc, player, comps
+
+    def test_quiet_round_passes_first_time(self) -> None:
+        gsc, player, comps = self._rifles()
+        self.assertTrue(self._run(gsc, player, comps[0], lambda n: None))
+        self.assertEqual(len(_events(gsc, "COMPANION_DOWN")), 1)
+
+    def test_natural_round_start_inside_the_wait_is_retried(self) -> None:
+        gsc, player, comps = self._rifles()
+        self.assertTrue(self._run(gsc, player, comps[0], lambda n: _round_start(gsc) if n == 1 else None))
+        self.assertTrue(comps[0].get_field("bz_down"))
+        downs = _events(gsc, "COMPANION_DOWN")
+        self.assertEqual(len(downs), 2)
+        self.assertTrue(all("reason=selftest" in e for e in downs))
+
+    def test_a_companion_that_never_stays_down_still_fails(self) -> None:
+        gsc, player, comps = self._rifles()
+        self.assertFalse(self._run(gsc, player, comps[0], lambda n: _round_start(gsc)))
+
+    def test_health_is_pinned_again_after_a_round_start_healed_the_squad(self) -> None:
+        gsc, player, comps = self._rifles()
+        _round_start(gsc)  # 400 health: live zombies could down the others during the check
+        comps[1].set_field("bz_health", 10)
+        _hunter(gsc, 2030.0)  # already swinging at the second Companion
+        _threat(gsc, 5000)
+        self.assertTrue(self._run(gsc, player, comps[0], lambda n: None))
+        self.assertFalse(comps[1].get_field("bz_down"))
+
+    def test_companions_the_fight_already_downed_are_brought_back_first(self) -> None:
+        gsc, player, comps = self._rifles()
+        _down(gsc, comps[0])
+        _down(gsc, comps[2])
+        self.assertTrue(self._run(gsc, player, comps[0], lambda n: None))
+        self.assertIn("reason=selftest", _events(gsc, "COMPANION_DOWN")[-1])
+
+    def test_the_selftest_uses_it(self) -> None:
+        source = (MOD_ROOT / "maps" / "_bz_companions.gsc").read_text(encoding="latin1")
+        self.assertIn("down_ok = bz_companions_selftest_force_down( p, comp );", source)
 
 
 class TestOffByDefault(unittest.TestCase):

@@ -769,7 +769,7 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("goal_positions", []).append(tuple(float(args[0][i]) for i in range(3)))
             return UNDEFINED
-        if method == "animscripted":
+        if method in ("animscripted", "stopanimscripted"):
             return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED
