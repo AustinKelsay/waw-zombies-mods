@@ -164,6 +164,12 @@ class TestZombieTargeting(unittest.TestCase):
                 gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0 and float(start[2]) == 60.0
                 _threat(gsc, 5000)
                 self.assertEqual(len(_goals(z)), goals)
+        gsc, (player,), (comp,) = _squad()
+        _hound(gsc, 40.0, player)  # a hound bites what it passes, but not through the 60u line
+        gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0
+        for now in (5000, 5500, 6700):
+            _threat(gsc, now)
+        self.assertEqual(comp.get_field("bz_health"), MAX_HEALTH)
 
     def test_stock_controlled_zombies_are_left_alone(self) -> None:
         for field, value in (
@@ -761,6 +767,18 @@ class TestScriptedSwingAnim(unittest.TestCase):
         for now in range(6750, 8001, 250):
             _threat(gsc, now)
         self.assertEqual(_starts(z), 0)
+
+    def test_a_power_up_under_a_standing_zombie_does_not_look_like_a_ledge(self) -> None:
+        gsc, _, _, _ = self._arm()
+
+        def nuke(start, end):  # hit 41u up from above it; the floor from below it
+            high = float(start[2]) > 41.0
+            return {"fraction": 0.5, "position": GscArray([start[0], start[1], 41.0 if high else 0.0])}
+
+        gsc.bullet_trace_fn = nuke
+        for now in range(5000, 6501, 250):
+            _threat(gsc, now)
+        self.assertGreater(_starts(gsc.ai_enemies[0]), 0)
 
     def test_no_anim_for_a_zombie_creeping_through_a_traverse(self) -> None:
         gsc, _, _, z = self._arm()
