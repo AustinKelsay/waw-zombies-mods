@@ -103,6 +103,34 @@ class TestPerkHudLayoutContract(unittest.TestCase):
         self.assertIs(self.icon(self.player, JUGGERNOG), UNDEFINED)
         self.assertEqual(self.runtime.hud_elems, [])
 
+    def test_issue_129_station_refuses_perks_while_a_stock_bottle_is_in_hand(self) -> None:
+        # Stock has charged but not set the perk or drawn its icon: a Station buy here used to
+        # charge twice and leave an orphan icon.
+        for bottle in ("jugg", "sleight", "doubletap", "revive"):
+            for token in ("buy_perk:juggernog", "buy_perk:staminup", "buy_t2:juggernog"):
+                with self.subTest(bottle=bottle, token=token):
+                    player = self.make_player()
+                    if token.startswith("buy_t2"):
+                        self.buy(player, "buy_perk:juggernog")
+                    before = player.get_field("score")
+                    icons = list(self.runtime.live_hud_elems)
+                    player.give_weapon(f"zombie_perk_bottle_{bottle}")
+                    self.buy(player, token)
+                    self.assertEqual(player.get_field("score"), before)
+                    self.assertEqual(self.runtime.live_hud_elems, icons)
+                    self.assertEqual(player.has_perk("specialty_longersprint"), False)
+                    player.weapons.discard(f"zombie_perk_bottle_{bottle}")
+                    self.buy(player, token)
+                    self.assertLess(player.get_field("score"), before)
+
+    def test_issue_129_owned_icon_flag_is_cleared_on_down_before_a_stock_rebuy(self) -> None:
+        self.buy(self.player, "buy_perk:juggernog")
+        self.down_and_revive(self.player)
+        self.player.give_perk(JUGGERNOG)
+        self.runtime.call(PERKS, "bz_perks_sync_stock_perks", self.player)
+        self.assertIs(self.icon(self.player, JUGGERNOG), UNDEFINED)
+        self.assertEqual(self.runtime.live_hud_elems, [])
+
     def test_standard_tiers_rebuy_and_stock_carryover_share_stock_layout(self) -> None:
         self.buy(self.player, "buy_perk:staminup")
         first = self.assert_icon(self.player, STAMINUP, "bz_icon_perk_staminup", 0)
