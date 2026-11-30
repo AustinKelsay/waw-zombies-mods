@@ -2024,15 +2024,42 @@ bz_companions_is_grounded( z )
 	return dz < 8 && dz > -8;
 }
 
+// One of the map's stock melee anims, or undefined. Der Riese keys level._zombie_melee by animname
+// (level._zombie_melee["zombie"][0..n]); Nacht and Verruckt list it flat (level._zombie_melee[0..n]).
+bz_companions_get_swing_anim( z )
+{
+	anims = level._zombie_melee;
+	if ( !IsDefined( anims ) )
+	{
+		return undefined;
+	}
+	if ( IsDefined( z.animname ) && IsDefined( anims[z.animname] ) && IsDefined( anims[z.animname][0] ) )
+	{
+		anims = anims[z.animname];
+	}
+	if ( !IsDefined( anims[0] ) )
+	{
+		return undefined;
+	}
+	pick = anims[RandomInt( anims.size )];
+	if ( !IsDefined( pick ) )
+	{
+		// A gap in the list.
+		pick = anims[0];
+	}
+	return pick;
+}
+
 // Cosmetic stock melee anim, only for a legged zombie standing in place (never mid-traverse) with no
-// player in reach of its real attack. Maps without the stock table just skip it.
+// player in reach of its real attack. Maps without a usable stock anim just skip it.
 bz_companions_play_swing( z, comp, now_ms )
 {
-	if ( bz_is_dog_entity( z ) || !IsDefined( z.has_legs ) || !z.has_legs || !IsDefined( z.animname ) )
+	if ( bz_is_dog_entity( z ) || !IsDefined( z.has_legs ) || !z.has_legs )
 	{
 		return;
 	}
-	if ( !IsDefined( level._zombie_melee ) || !IsDefined( level._zombie_melee[z.animname] ) || level._zombie_melee[z.animname].size == 0 )
+	swing = bz_companions_get_swing_anim( z );
+	if ( !IsDefined( swing ) )
 	{
 		return;
 	}
@@ -2053,10 +2080,9 @@ bz_companions_play_swing( z, comp, now_ms )
 		}
 	}
 	to_comp = VectorToAngles( comp.origin - z.origin );
-	anims = level._zombie_melee[z.animname];
 	z.bz_companion_swing_played = true;
 	z.bz_companion_anim_ms = now_ms;
-	z AnimScripted( "bz_companion_swing", z.origin, ( 0, to_comp[1], 0 ), anims[RandomInt( anims.size )] );
+	z AnimScripted( "bz_companion_swing", z.origin, ( 0, to_comp[1], 0 ), swing );
 }
 
 // ---------------------------------------------------------------------------

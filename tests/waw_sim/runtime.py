@@ -457,8 +457,8 @@ class GscRuntime:
             return True, UNDEFINED
         if name_lower == "randomint":
             upper = _waw_int(args[0]) if args else 0
-            if upper <= 1:
-                return True, 0
+            if upper <= 0:
+                raise GscRuntimeError(f"line {line}: RandomInt( {upper} ) needs a positive range")
             return True, self._rng.randrange(0, upper)
         if name_lower == "randomintrange":
             lo = _waw_int(args[0]) if len(args) >= 1 else 0
@@ -784,7 +784,11 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("goal_positions", []).append(tuple(float(args[0][i]) for i in range(3)))
             return UNDEFINED
-        if method in ("animscripted", "stopanimscripted"):
+        if method == "animscripted":
+            if len(args) < 4 or args[3] is UNDEFINED:
+                raise GscRuntimeError(f"line {line}: AnimScripted with an undefined anim")
+            return UNDEFINED
+        if method == "stopanimscripted":
             return UNDEFINED
         if method in ("enableinvulnerability", "disableinvulnerability", "useanimtree", "clearanim"):
             return UNDEFINED

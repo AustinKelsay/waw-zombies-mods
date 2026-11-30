@@ -565,6 +565,68 @@ class TestScriptedSwingAnim(unittest.TestCase):
             player.set_pos(120.0, 0.0, 0.0)
         return gsc, player, comp, z
 
+    def _played(self, melee) -> list:
+        """Anims a standing zombie is given when level._zombie_melee is this table."""
+        gsc, _, _, z = self._arm(anims=False)
+        gsc.level.set_field("_zombie_melee", melee)
+        played = []
+        real = gsc._exec_method
+
+        def spy(receiver, method, args, line):
+            if method == "animscripted":
+                played.append(args[3])
+            return real(receiver, method, args, line)
+
+        gsc._exec_method = spy
+        for now in range(5000, 12001, 250):
+            _threat(gsc, now)
+        return played
+
+    def test_flat_stock_table_plays_its_own_anims(self) -> None:
+        # Nacht and Verruckt: level._zombie_melee[0..n], not keyed by animname.
+        played = self._played(GscArray(["flat_0", "flat_1"]))
+        self.assertGreater(len(played), 1)
+        self.assertLessEqual(set(played), {"flat_0", "flat_1"})
+
+    def test_keyed_table_wins_over_flat_entries(self) -> None:
+        table = GscArray(["flat_0"])
+        table.set_item("zombie", GscArray(["keyed"]))
+        self.assertEqual(set(self._played(table)), {"keyed"})
+
+    def test_empty_keyed_table_uses_the_flat_one(self) -> None:
+        table = GscArray(["flat_0"])
+        table.set_item("zombie", GscArray())
+        self.assertEqual(set(self._played(table)), {"flat_0"})
+
+    def test_gap_in_the_table_never_plays_undefined(self) -> None:
+        table = GscArray(["flat_0"])
+        table.set_item("other", GscArray(["x"]))
+        table.set_item(7, "late")
+        self.assertEqual(set(self._played(table)), {"flat_0"})
+
+    def test_tables_without_a_usable_anim_play_nothing(self) -> None:
+        other = GscArray()
+        other.set_item("other", GscArray(["x"]))
+        sparse = GscArray()
+        sparse.set_item("zombie", GscArray())
+        for table in (GscArray(), other, sparse):
+            self.assertEqual(self._played(table), [])
+
+    def test_every_anim_in_the_list_is_used_and_gaps_never_skip_a_swing(self) -> None:
+        gappy = GscArray(["a", "b"])
+        gappy.set_item("other", GscArray(["x"]))
+        gsc, _, _, z = self._arm(anims=False)
+        gsc.level.set_field("_zombie_melee", gappy)
+        picks = [gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_swing_anim", z) for _ in range(60)]
+        self.assertEqual(set(picks), {"a", "b"})
+
+    def test_crawlers_never_play_a_flat_table(self) -> None:
+        gsc, _, _, z = self._arm(anims=False, legs=False)
+        gsc.level.set_field("_zombie_melee", GscArray(["flat_0"]))
+        for now in (5000, 5250, 5500):
+            _threat(gsc, now)
+        self.assertEqual(_starts(z), 0)
+
     def _swing(self, **kw):
         gsc, _, _, z = self._arm(**kw)
         for now in (5000, 5250, 5500):
