@@ -35,6 +35,7 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2/4 - Verruckt (Starting R2)",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=1;map=nazi_zombie_prototype;completed_round=1;next_cycle=1;next_stage=2;next_map=nazi_zombie_asylum",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=coop;next_map=nazi_zombie_asylum;next_cycle=1;next_stage=2;player_count=1",
+            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=1;systemlink=0;onlinegame=0;players=1;next_map=nazi_zombie_asylum",
             "----- Server Shutdown -----",
             "Loading fastfile 'ui'",
             "      dvar set cl_ingame 0",
@@ -92,6 +93,30 @@ class TestCoopLogAnalyzers(unittest.TestCase):
         )
         _, errors = verify_coop.analyze_coop_stage_clear_log(leaked_changelevel)
         self.assertTrue(any("ChangeLevel" in err for err in errors))
+
+    def test_coop_transition_requires_the_logged_lobby_branch(self) -> None:
+        log = self._build_valid_coop_transition_log()
+        path = next(line for line in log.splitlines() if "|TRANSITION_PATH|" in line)
+        for mutated in (
+            log.replace(path + "\n", ""),
+            log.replace("branch=coop_lobby", "branch=solo_changelevel"),
+            log.replace("latched=1", "latched=0"),
+        ):
+            _, errors = verify_coop.analyze_coop_stage_clear_log(mutated)
+            self.assertTrue(any("TRANSITION_PATH" in err for err in errors), errors)
+
+    def test_level_exit_evidence_must_follow_the_transition(self) -> None:
+        # The boot-time UI load is in every log, so it proves nothing about exitLevel() (#130).
+        log = self._build_valid_coop_transition_log()
+        for line in ("----- Server Shutdown -----", "Loading fastfile 'ui'", "      dvar set cl_ingame 0"):
+            self.assertIn(line, log)
+            log = log.replace(line + "\n", "")
+        log = "Loading fastfile 'ui'\n      dvar set cl_ingame 0\n" + log
+        _, errors = verify_coop.analyze_coop_stage_clear_log(log)
+        self.assertTrue(any("exitLevel(false)" in err for err in errors), errors)
+        # Real rig logs stop 2.5s after the handoff, at this line.
+        _, errors = verify_coop.analyze_coop_stage_clear_log(log + "----- Server Shutdown -----\n")
+        self.assertEqual(errors, [])
 
     def test_coop_transition_requires_lobby_handoff_dvars(self) -> None:
         missing_status = self._build_valid_coop_transition_log().replace(

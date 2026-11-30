@@ -53,6 +53,14 @@
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0";
 
+// Co-op queued Stage launch: re-asserts the queued map from gauntlet_next_map in the host's UI,
+// beside GSC SetUINextLevel(), so Start Match never falls back to a previous map (#130).
+#define GAUNTLET_COOP_QUEUED_START_ACTION \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory";
+
 // Co-op Host Setup 3-Mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet).
 // Each mode updates mode gates then clears all 20 persisted Run dvars via setdvar.
 #define GAUNTLET_COOP_MODE_ACTION \
