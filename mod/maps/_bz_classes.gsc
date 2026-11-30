@@ -1629,9 +1629,10 @@ bz_daredevil_set_vz( player, vel, vz )
 
 // Per-player jump boost through SetVelocity only: no global jump dvar is ever written, so Co-op
 // teammates keep stock physics. The launch speed comes from the height still missing, so a late
-// tick does not shorten the jump. If the engine drops or overwrites the boost while the player is
-// still rising, it is re-applied (at most 5 times, never below the take-off floor), aiming at the
-// same apex. A ceiling hit (no upward speed left) is never fought.
+// tick does not shorten the jump. The engine cuts upward speed to about 300 u/s on the next move
+// (measured), so one write gains only about 56u: while the player still rises, the boost is
+// re-applied whenever it is over 20 u/s short of the same apex. At most 12 times, never below the
+// take-off floor, and never once the climb has ended (apex or ceiling).
 bz_daredevil_boost_tick( player, vel, rise )
 {
 	if ( player.bz_daredevil_boost_spent )
@@ -1667,7 +1668,12 @@ bz_daredevil_boost_tick( player, vel, rise )
 	{
 		player.bz_daredevil_boost_vz1 = vz;
 	}
-	if ( rise > -16.0 && vz > 40.0 && want - vz > 60.0 && player.bz_daredevil_fixes < 5 )
+	if ( vz <= 0.0 )
+	{
+		player.bz_daredevil_boost_spent = true;
+		return;
+	}
+	if ( rise > -16.0 && vz > 40.0 && want - vz > 20.0 && player.bz_daredevil_fixes < 12 )
 	{
 		player.bz_daredevil_fixes = player.bz_daredevil_fixes + 1;
 		bz_daredevil_set_vz( player, vel, want );

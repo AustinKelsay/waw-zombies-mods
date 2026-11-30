@@ -1371,7 +1371,8 @@ bz_calc_daredevil_launch_vz( rise, gravity )
 	return vz;
 }
 
-// Fresh mid-air press: "melee", "crouch", "prone", or "". Undefined history never counts as a press.
+// Fresh mid-air press: "melee", "crouch", or "". Undefined history never counts as a press. Prone is
+// no input: the engine holds it back until landing, so GetStance() never shows it in the air.
 bz_calc_daredevil_pound_input( prev_stance, stance, prev_melee, melee )
 {
 	if ( IsDefined( prev_melee ) && !prev_melee && bz_is_true( melee ) )
@@ -1381,10 +1382,6 @@ bz_calc_daredevil_pound_input( prev_stance, stance, prev_melee, melee )
 	if ( !IsDefined( prev_stance ) || !IsDefined( stance ) )
 	{
 		return "";
-	}
-	if ( stance == "prone" && prev_stance != "prone" )
-	{
-		return "prone";
 	}
 	if ( stance == "crouch" && prev_stance == "stand" )
 	{

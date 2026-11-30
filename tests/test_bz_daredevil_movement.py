@@ -1,13 +1,16 @@
 """Daredevil ground pound and 4x jump contracts (#120, #121).
 
 Runs the real GSC movement tick against a small 0.05 s jump integrator (stock gravity 800, stock
-250 u/s launch). The integrator is a worked-example model, not the engine: live height is only
-proven by ``tests/scenarios/daredevil_jump_slam.py``.
+250 u/s launch). ``self.up_cap`` adds the upward speed cap measured on the rig (2026-11-30): the next
+move cuts an upward speed to about 300 u/s; downward speed is not cut. The integrator is a
+worked-example model, not the engine: live height is only proven by
+``tests/scenarios/daredevil_jump_slam.py``.
 """
 
 from __future__ import annotations
 
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +19,11 @@ from tests.gsc_runtime import FakeDvarStore, GscArray, GscRuntime, UNDEFINED
 from tests.waw_sim.domains.classes import BzClassesRuntime, ClassFakeEntity
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from waw_harness import oracles  # noqa: E402
+
 MOD_ROOT = REPO_ROOT / "mod"
 CLASSES_MOD = "maps\\_bz_classes"
 HOOKS_MOD = "maps\\_bz_hooks"
@@ -25,6 +33,8 @@ FLOOR = 64.0
 GRAVITY = 800.0
 TARGET_4X = 156  # 4 x the 39u stock jump
 TICK_MS = 50
+ENGINE_UP_CAP = 300.0  # measured: 300^2 / (2 * 800) = 56u per capped write
+MAX_FIXES = 12
 BURST_FX = "stock_fx:betty_explode"
 WAVE_FX = "stock_fx:powerup_grabbed_wave"
 
@@ -103,13 +113,13 @@ class TestMovementRules(unittest.TestCase):
         edge = lambda *a: self.rule("bz_calc_daredevil_pound_input", *a)  # noqa: E731
         # (previous stance, stance, melee held before, melee held now)
         self.assertEqual(edge("stand", "crouch", False, False), "crouch")
-        self.assertEqual(edge("stand", "prone", False, False), "prone")
-        self.assertEqual(edge("crouch", "prone", False, False), "prone")
         self.assertEqual(edge("stand", "stand", False, True), "melee")
         self.assertEqual(edge("stand", "crouch", False, True), "melee")
         for quiet in (
             ("stand", "stand", False, False), ("stand", "stand", True, True), ("stand", "stand", True, False),
             ("crouch", "crouch", False, False), ("prone", "crouch", False, False), ("crouch", "stand", False, False),
+            # Prone is no input: the engine holds it back until landing, so a mid-air press is never seen.
+            ("stand", "prone", False, False), ("crouch", "prone", False, False),
             (UNDEFINED, "crouch", UNDEFINED, False), (UNDEFINED, "crouch", UNDEFINED, True),
         ):
             self.assertEqual(edge(*quiet), "", quiet)
@@ -142,6 +152,7 @@ class MovementBase(unittest.TestCase):
         self.x = 0.0
         self.z = FLOOR
         self.floor = FLOOR
+        self.up_cap = float("inf")
         self.trace: list[float] = []
 
     def buy(self, class_id: str) -> None:
@@ -160,6 +171,7 @@ class MovementBase(unittest.TestCase):
     def physics(self, seconds: float = 0.05) -> None:
         if self.p1.on_ground:
             return
+        self.vz = min(self.vz, self.up_cap)
         self.z += self.vz * seconds - 0.5 * GRAVITY * seconds * seconds
         self.vz -= GRAVITY * seconds
         if self.z <= self.floor and self.vz <= 0:
@@ -232,17 +244,17 @@ class TestJumpHeight(MovementBase):
         self.take_off()
         self.assertGreaterEqual(self.fly(on_tick=revert), 130)
 
-    def test_corrections_stop_at_five_however_often_the_engine_eats_them(self) -> None:
+    def test_corrections_stop_at_twelve_however_often_the_engine_eats_them(self) -> None:
         def starve(i: int) -> None:
-            if 1 <= i <= 12:  # after the boost, while still rising
+            if 1 <= i <= 30:  # after the boost, while still rising
                 self.vz = 60.0
 
         self.take_off()
+        self.up_cap = 120.0  # each write gains so little that every correction is used up
         apex = self.fly(on_tick=starve)
-        self.assertEqual(int(self.events("DAREDEVIL_JUMP")[0]["fixes"]), 5)
-        self.assertEqual(len(self.p1.velocity_calls), 6)  # 1 boost + 5 corrections
-        self.assertGreater(apex, 100)
-        self.assertLessEqual(apex, TARGET_4X + 4)
+        self.assertEqual(int(self.events("DAREDEVIL_JUMP")[0]["fixes"]), MAX_FIXES)
+        self.assertEqual(len(self.p1.velocity_calls), 1 + MAX_FIXES)  # 1 boost + 12 corrections
+        self.assertLess(apex, TARGET_4X)
 
     def test_correction_is_refused_clearly_below_the_take_off_floor(self) -> None:
         def dip(i: int) -> None:
@@ -253,6 +265,121 @@ class TestJumpHeight(MovementBase):
         self.take_off()
         self.fly(on_tick=dip)
         self.assertEqual(len(self.p1.velocity_calls), 1)
+
+    def test_apex_is_reached_under_the_engine_upward_speed_cap(self) -> None:
+        for phase in (0.001, 0.01, 0.025, 0.04, 0.05):
+            for late in (0, 1, 2, 3, 4):
+                with self.subTest(phase=phase, late=late):
+                    self.setUp()
+                    self.up_cap = ENGINE_UP_CAP
+                    self.take_off(phase)
+                    for _ in range(late):
+                        self.physics()
+                    apex = self.fly()
+                    self.assertGreaterEqual(apex, 154)
+                    self.assertLessEqual(apex, TARGET_4X + 0.5)
+                    jump = self.events("DAREDEVIL_JUMP")[0]
+                    fixes = int(jump["fixes"])
+                    self.assertTrue(1 <= fixes < MAX_FIXES, fixes)  # the bound is never what ends the climb
+                    self.assertEqual(len(self.p1.velocity_calls), 1 + fixes)
+                    self.assertTrue(all(v[2] > 40 for v in self.p1.velocity_calls))
+                    self.assertGreaterEqual(int(jump["apex"]), 154)
+                    found = oracles.diagnose_jump(jump, int(apex))
+                    if late != 2:  # two ticks late is either side of the late_application line
+                        self.assertEqual(found, ["late_application"] if late > 2 else [])
+                    self.assertLessEqual(set(found), {"late_application"})
+                    self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
+
+    def test_cap_model_matches_the_measured_single_write(self) -> None:
+        """One capped write lifts the player 56u, as measured; without corrections 4x is out of reach."""
+        self.take_off(0.001)
+        self.z, self.vz, self.up_cap = FLOOR, 487.0, ENGINE_UP_CAP
+        apex = 0.0
+        while self.vz > 0:
+            self.physics(0.01)
+            apex = max(apex, self.z - FLOOR)
+        self.assertAlmostEqual(apex, 56, delta=1)
+        self.z, self.vz = FLOOR + 500, -700.0  # a dive is not capped
+        self.physics(0.01)
+        self.assertAlmostEqual(self.vz, -708.0)
+
+    def test_apex_survives_jitter_and_bunched_moves_under_the_cap(self) -> None:
+        """Server ticks of uneven length, as seen on the rig, and a late client's bunched moves."""
+        for steps in ((0.03, 0.07), (0.07, 0.03), (0.05, 0.05, 0.1), (0.02, 0.05, 0.08)):
+            with self.subTest(steps=steps):
+                self.setUp()
+                self.up_cap = ENGINE_UP_CAP
+                self.take_off(0.025)
+                apex = 0.0
+                for i in range(60):
+                    landed = self.p1.on_ground
+                    self.tick()
+                    if landed:
+                        break
+                    self.physics(steps[i % len(steps)])
+                    apex = max(apex, self.z - FLOOR)
+                self.assertTrue(self.p1.on_ground)
+                self.assertGreaterEqual(apex, 153)
+                self.assertLessEqual(apex, TARGET_4X + 0.5)
+                self.assertLessEqual(int(self.events("DAREDEVIL_JUMP")[0]["fixes"]), MAX_FIXES)
+
+    def test_a_shortfall_of_up_to_20_ups_is_left_alone(self) -> None:
+        for short, calls in ((19.0, 1), (22.0, 2)):
+            with self.subTest(short=short):
+                self.setUp()
+                self.take_off()
+                self.tick()
+                self.physics()
+                self.vz -= short  # a clean flight reads exactly the wanted speed
+                self.tick()
+                self.assertEqual(len(self.p1.velocity_calls), calls)
+
+    def test_a_climb_that_has_all_but_ended_is_not_restarted(self) -> None:
+        for vz, calls in ((40.0, 1), (45.0, 2)):
+            with self.subTest(vz=vz):
+                self.setUp()
+                self.take_off()
+                self.tick()
+                self.physics()
+                self.vz = vz
+                self.tick()
+                self.assertEqual(len(self.p1.velocity_calls), calls)
+
+    def test_clean_flight_needs_no_correction(self) -> None:
+        for phase in (0.001, 0.01, 0.025, 0.04, 0.05):
+            self.setUp()
+            self.take_off(phase)
+            self.fly()
+            self.assertEqual(len(self.p1.velocity_calls), 1, phase)
+
+    def test_no_correction_after_the_apex(self) -> None:
+        """Thrown up again on the way down (explosion): the jump is over, capped flight or not."""
+        for cap in (float("inf"), ENGINE_UP_CAP):
+            with self.subTest(cap=cap):
+                self.setUp()
+                self.up_cap = cap
+                calls = []
+
+                def knock(i: int) -> None:
+                    if self.vz < -300 and not calls:
+                        calls.append(len(self.p1.velocity_calls))
+                        self.vz = 150.0
+
+                self.take_off()
+                self.assertLessEqual(self.fly(on_tick=knock), TARGET_4X + 0.5)
+                self.assertEqual([len(self.p1.velocity_calls)], calls)
+
+    def test_warp_ends_the_corrections_under_the_cap(self) -> None:
+        self.up_cap = ENGINE_UP_CAP
+        self.take_off()
+        for i in range(3):
+            self.tick()
+            self.physics()
+        self.x += 2000
+        calls = len(self.p1.velocity_calls)
+        self.assertGreater(calls, 1)
+        self.fly()
+        self.assertEqual(len(self.p1.velocity_calls), calls)
 
     def test_boost_window_is_six_airborne_ticks(self) -> None:
         """Knocked upward later in a fall (explosion, jump pad) is not a jump."""
@@ -374,7 +501,7 @@ class TestGroundPound(MovementBase):
         return apex
 
     def test_each_input_dives_and_slams_once(self) -> None:
-        for kind in ("crouch", "prone", "melee"):
+        for kind in ("crouch", "melee"):
             with self.subTest(kind=kind):
                 self.setUp()
                 self.pound(kind)
@@ -386,6 +513,12 @@ class TestGroundPound(MovementBase):
                 self.assertEqual(self.gsc.played_fx[0][0], BURST_FX)
                 self.assertIn("couch_slam", self.gsc.played_sounds_at_pos)
                 self.assertEqual(len(self.gsc.earthquakes), 1)
+
+    def test_prone_is_not_a_pound_input(self) -> None:
+        """WaW holds a mid-air prone back until landing (measured), so it is not offered at all."""
+        self.pound("prone")
+        self.assertEqual(self.events("DAREDEVIL_POUND"), [])
+        self.assertEqual(self.events("DAREDEVIL_SLAM"), [])
 
     def test_dive_lands_much_sooner_than_a_plain_fall(self) -> None:
         self.take_off()
@@ -404,7 +537,7 @@ class TestGroundPound(MovementBase):
         self.assertLessEqual(self.zombie.damage_taken[0][0], 960)
 
     def test_held_inputs_from_the_ground_do_not_pound(self) -> None:
-        for kind in ("crouch", "prone", "melee"):
+        for kind in ("crouch", "melee"):
             with self.subTest(kind=kind):
                 self.setUp()
                 self.press(kind)
@@ -415,7 +548,7 @@ class TestGroundPound(MovementBase):
 
     def test_grounded_presses_and_standing_up_midair_do_nothing(self) -> None:
         self.tick()
-        for kind in ("crouch", "prone", "melee"):
+        for kind in ("crouch", "melee"):
             self.press(kind)
             self.tick()
             self.release()
@@ -1114,10 +1247,11 @@ class TestPlayerFacingText(unittest.TestCase):
     def test_class_card_names_the_jump_and_every_pound_input(self) -> None:
         menu = (MOD_ROOT / "ui" / "bz_station_class.menu").read_text(encoding="ascii")
         desc = re.search(r'"desc_class_daredevil".*?text\s+"([^"]+)"', menu, re.S).group(1)
-        for part in ("4x jump", "ground pound", "crouch", "prone", "melee", "ledge", "Sprint Burst",
+        for part in ("4x jump", "ground pound", "crouch or melee", "ledge", "Sprint Burst",
                      "5x headshot", "Slip-Through"):
             self.assertIn(part, desc)
         self.assertNotIn("3x", desc)
+        self.assertNotIn("prone", desc)
         # The old 173-character text filled its 254x100 box; stay close to that.
         self.assertLessEqual(len(desc), 200)
 

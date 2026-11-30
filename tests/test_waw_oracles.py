@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import tempfile
 import unittest
@@ -131,7 +132,7 @@ class TestTraceOracles(unittest.TestCase):
         cases = {
             "late_application": dict(ok, air_tick="4", rise0="30"),
             "setvelocity_lost_at_once": dict(ok, vz1="200"),
-            "boost_lost_later": dict(ok, fixes="3"),
+            "boost_lost_later": dict(ok, boost="290", vz1="250", fixes="3"),
             "gravity_not_800": dict(ok, gravity="600"),
             "apex_below_target": dict(ok, apex="66"),
         }
@@ -142,6 +143,30 @@ class TestTraceOracles(unittest.TestCase):
         # Low with a clean boost: the engine ended the climb (ceiling, clip), not the script.
         self.assertIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66"), trace_apex=66))
         self.assertNotIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66", fixes="5"), trace_apex=66))
+
+    def test_jump_diagnosis_allows_the_engine_upward_speed_cap(self) -> None:
+        """Measured: an upward 487 reads at most 290 a tick later, so corrections are the normal way up."""
+        capped = {"apex": "154", "target": "156", "rise0": "6", "vz0": "230", "boost": "487", "vz1": "290", "fixes": "8",
+                  "air_tick": "1", "gravity": "800"}
+        for vz1 in ("290", "260", "240"):
+            for fixes in ("1", "8", "12"):
+                for apex in (154, 156):
+                    fields = dict(capped, vz1=vz1, fixes=fixes, apex=str(apex))
+                    self.assertEqual(oracles.diagnose_jump(fields, trace_apex=apex), [], fields)
+        # The 5-correction build: 126-153u is still a failure, and so is one unit under the bar.
+        for apex in (126, 138, 144, 153):
+            found = oracles.diagnose_jump(dict(capped, apex=str(apex)), trace_apex=apex)
+            self.assertEqual(found, ["boost_lost_later", "apex_below_target"], apex)
+        self.assertIn("corrections_exhausted",
+                      oracles.diagnose_jump(dict(capped, apex="130", fixes="12"), trace_apex=130))
+        # Below what the cap explains, the boost really was lost.
+        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="210"), trace_apex=154), ["setvelocity_lost_at_once"])
+        # The trace must agree: a script that only says 154 is not proof.
+        self.assertIn("trace_disagrees_with_script", oracles.diagnose_jump(capped, trace_apex=130))
+
+    def test_jump_fix_bound_matches_the_shipped_script(self) -> None:
+        source = (REPO_ROOT / "mod/maps/_bz_classes.gsc").read_text(encoding="ascii")
+        self.assertIn(f"player.bz_daredevil_fixes < {oracles.JUMP_MAX_FIXES} ", source)
 
 
 # --------------------------------------------------------------------------------------
@@ -502,8 +527,34 @@ class TestDaredevilScenarios(unittest.TestCase):
         self.assertEqual(reg["daredevil_jump_slam"].spec.known_issues, ("#121",))
         import _daredevil
 
-        self.assertEqual(set(_daredevil.POUND_KEYS), {"crouch", "prone", "melee"})
+        self.assertEqual(set(_daredevil.POUND_KEYS), {"crouch", "melee"})
         self.assertEqual(_daredevil.TARGET_RISE, 156)
+
+    def test_pound_zombie_is_out_of_the_knife_but_inside_the_smallest_slam(self) -> None:
+        """At 64u the real knife killed the 150 HP zombie before the slam (``pound_melee_hits=0``)."""
+        scenarios.discover()
+        import _daredevil
+        import daredevil_jump_slam as scenario
+        from tests.gsc_runtime import GscRuntime
+
+        gsc = GscRuntime(REPO_ROOT / "mod")
+        radius = gsc.call("maps\\_bz_rules", "bz_calc_flopper_slam_radius", 100.0)
+        dist = math.dist(scenario.STAND, scenario.POUND_ZOMBIE_AT)
+        self.assertGreater(dist, _daredevil.KNIFE_REACH)
+        self.assertLess(dist, radius - 40)
+        source = (REPO_ROOT / "tests/scenarios/daredevil_jump_slam.py").read_text(encoding="utf-8")
+        self.assertIn("pound_each_input(ctx, STAND, FACE_YAW, POUND_ZOMBIE_AT)", source)
+
+    def test_pound_hits_needs_a_live_zombie_in_place_before_the_press(self) -> None:
+        scenarios.discover()
+        import _daredevil
+
+        spot = (-5, -125, 1)
+        good = oracles.ZombieSample(-5, -125, 1, 150)
+        self.assertEqual(_daredevil.placed_zombie([oracles.ZombieSample(900, 0, 1, 150), good], spot), good)
+        self.assertIsNone(_daredevil.placed_zombie([], spot))
+        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -110, 1, 150)], spot))
+        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -125, 1, 0)], spot))
 
     def test_shared_constants_match_the_shipped_rules(self) -> None:
         scenarios.discover()
