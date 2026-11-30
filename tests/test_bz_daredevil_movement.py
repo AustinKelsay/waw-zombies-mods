@@ -938,6 +938,69 @@ class TestZombieHeadsAndStalls(MovementBase):
                 self.step_off()
                 self.assertEqual(self.triggers(), ["drop"])
 
+    def lip(self, sx: int, sy: int):
+        """World floor that starts 10u from the player's centre on the (sx, sy) side only."""
+        def trace(start, end):
+            hit = (sx * start[0] >= 10 if sx else True) and (sy * start[1] >= 10 if sy else True)
+            return {"fraction": 0.4 if hit else 1.0, "position": end}
+        return trace
+
+    def test_jump_from_a_floor_edge_with_a_zombie_below_is_still_boosted(self) -> None:
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            with self.subTest(side=(sx, sy)):
+                self.setUp()
+                self.zombie.set_field("origin", GscArray([0, 0, FLOOR - 40]))
+                self.tick()
+                self.gsc.bullet_trace_fn = self.lip(sx, sy)
+                self.tick()
+                self.p1.on_ground = False
+                self.vz = 250.0
+                self.physics(0.025)
+                self.floor = FLOOR
+                self.assertAlmostEqual(self.fly(), 156, delta=3)
+
+    def test_floor_edge_out_of_the_hull_does_not_hide_a_head(self) -> None:
+        # Floor 20u away from the centre: the player stands on the zombie only.
+        self.gsc.bullet_trace_fn = lambda start, end: {
+            "fraction": 0.4 if start[0] >= 20 else 1.0, "position": end}
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), [])
+
+    def test_teammate_head_is_not_a_floor(self) -> None:
+        mate = ClassFakeEntity("PlayerTwo", ent_num=1, origin=(0, 0, FLOOR))
+        self.gsc.players.append(mate)
+        self.zombie.set_field("origin", GscArray([900, 0, FLOOR]))
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), [])
+
+    def test_teammate_beside_the_player_is_not_underfoot(self) -> None:
+        mate = ClassFakeEntity("PlayerTwo", ent_num=1, origin=(60, 0, FLOOR))
+        self.gsc.players.append(mate)
+        self.zombie.set_field("origin", GscArray([900, 0, FLOOR]))
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), ["drop"])
+
+    def test_off_centre_head_is_still_underfoot(self) -> None:
+        self.zombie.set_field("origin", GscArray([30, 25, FLOOR]))
+        self.take_off()
+        for _ in range(16):
+            self.tick()
+            self.physics()
+        self.rest(self.HEAD)
+        self.step_off()
+        self.assertEqual(self.triggers(), [])
+
     def test_dead_zombie_is_not_underfoot(self) -> None:
         self.zombie.set_field("health", 0)
         self.rest(self.HEAD)

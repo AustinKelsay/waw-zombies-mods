@@ -471,6 +471,10 @@ class TestDaredevilScenarios(unittest.TestCase):
             _daredevil.check_jump_height(ctx, result, clears, 38)
             return list(bundle.errors)
 
+    def test_scenario_runs_the_shared_jump_height_check(self) -> None:
+        source = (REPO_ROOT / "tests/scenarios/daredevil_jump_slam.py").read_text(encoding="utf-8")
+        self.assertIn("\n        daredevil.check_jump_height(ctx, ", source)
+
     def test_strict_121_run_fails_on_low_apex_head_and_every_finding(self) -> None:
         self.assertEqual(self.height_run(strict=True), [])
         for label, jump in {
