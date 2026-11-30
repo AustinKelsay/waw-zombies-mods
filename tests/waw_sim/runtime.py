@@ -287,6 +287,9 @@ class GscRuntime:
             end = args[1] if len(args) > 1 else GscArray([0.0, 0.0, 0.0])
             fn = getattr(self, "trace_passed_fn", None)
             return True, bool(fn(start, end)) if fn is not None else True
+        if name_lower == "sighttracepassed":
+            fn = getattr(self, "sight_passed_fn", None)
+            return True, bool(fn(args[0], args[1])) if fn is not None else True
         if name_lower == "getweaponmodel":
             return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
         if name_lower == "magicbullet":
