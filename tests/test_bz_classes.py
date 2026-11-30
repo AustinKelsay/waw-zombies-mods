@@ -894,7 +894,7 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertEqual(dog_spawning.damage_taken, [])
 
     def test_p2o_t7_medic_stowed_spill_and_titan_stationary_phase2_scripted_damage(self) -> None:
-        # 1. Field Medic spills 15s ammo regen into stowed primary when held weapon is full (or Boomerang)
+        # 1. Field Medic spills 23s ammo regen into stowed primary when held weapon is full (or Boomerang)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:medic")
         self.p1.give_weapon("thompson", make_current=True)
         self.p1.give_weapon("stg44")
