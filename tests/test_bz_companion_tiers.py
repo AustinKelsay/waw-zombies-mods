@@ -33,6 +33,7 @@ from tests.test_bz_companions import (
     _zombie,
 )
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD
+from tests.test_bz_special_weapons import SpecialFakeEntity
 from tests.waw_sim.runtime import is_projectile_weapon
 
 BZ_RULES_MOD = "maps\\_bz_rules"
@@ -295,69 +296,60 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self.assertEqual(bullet[0]["weapon"], FIRED_WEAPONS["nazi_zombie_factory"][tier])
                 self.assertEqual(comp.get_field("bz_bullet_hits"), 2)
 
-    def test_a_power_up_on_the_chest_point_does_not_hide_a_standing_zombie(self) -> None:
-        # Live on Nacht: a Nuke lying where the zombie stood blocked every trace to its chest (44u up).
-        gsc, _, comp = self._armed(3)
-        self._bullets_hit(gsc, 130)
-        z = _zombie("Z", 600.0, 0.0, health=100000)
-        gsc.ai_enemies.append(z)
-        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
-        self._fire(gsc, comp, 1000, 1100)
-        self.assertTrue(getattr(gsc, "magic_bullets", []))
-        # The shot stays at the chest: live, a bullet passes the Nuke, and one at 60u flies over the zombie.
-        self.assertTrue(all(float(b["end"][2]) == 44.0 for b in gsc.magic_bullets))
-        self.assertIn("impact", [h["src"] for h in self._events(gsc, "COMPANION_HIT")])
+    def _blocked_passed_check(self, gsc, blockers) -> None:
+        """BulletTracePassed() says no; BulletTrace() then stops at each blocker in turn, then gets through."""
+        gsc.trace_passed_fn = lambda start, end: False
+        queue = list(blockers)
 
-    def test_wonder_does_not_hurt_a_zombie_through_cover_it_only_sees_over(self) -> None:
-        # Bullets stop in the cover, so nothing may come from the scripted impact either.
-        gsc, _, comp = self._armed(3)
-        z = _zombie("Z", 600.0, 0.0, health=100000)
-        gsc.ai_enemies.append(z)
-        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
-        self._fire(gsc, comp, *range(1000, 12000, 100))
-        self.assertTrue(gsc.magic_bullets)
-        self.assertEqual(z.get_field("health"), 100000)
+        def trace(start, end):
+            if not queue:
+                return {"fraction": 1.0, "position": end}
+            return {"fraction": 0.5, "position": start, "entity": queue.pop(0)}
 
-    def test_the_over_cover_rule_ends_with_the_target_it_was_made_for(self) -> None:
-        gsc, _, comp = self._armed(3)
-        z = _zombie("Z", 600.0, 0.0, health=100000)
-        gsc.ai_enemies.append(z)
-        gsc.trace_passed_fn = lambda start, end: float(end[2]) != 44.0
-        self._fire(gsc, comp, 1000, 2000)
-        gsc.trace_passed_fn = lambda start, end: True
-        self._fire(gsc, comp, 3000, 3100)
-        self.assertEqual(z.get_field("health"), 100000 - 1000)  # the impact lands though no bullet hurt it
+        gsc.bullet_trace_fn = trace
 
-    def test_a_chest_clear_zombie_beats_a_nearer_one_seen_only_over_cover(self) -> None:
+    def _corpse(self) -> SpecialFakeEntity:
+        corpse = _zombie("Corpse", 500.0, 0.0, health=0)
+        corpse.set_field("classname", "actor_zombie")
+        return corpse
+
+    def test_power_ups_and_corpses_do_not_hide_a_zombie_behind_them(self) -> None:
+        # Live: a Nuke at the target's chest makes BulletTracePassed() fail though BulletTrace() reaches it, and
+        # a killed zombie stops the trace for about 1.5 s. Bullets pass both.
+        power_up = SpecialFakeEntity(name="power_up", ent_num=900, is_player=False)
+        power_up.set_field("powerup_name", "nuke")
+        for blockers in ((), (power_up,), (self._corpse(),), (self._corpse(), power_up)):
+            with self.subTest(blockers=len(blockers)):
+                gsc, _, comp = self._armed(0)
+                gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
+                self._blocked_passed_check(gsc, blockers)
+                self.assertEqual(len(self._fire(gsc, comp, 1000)), 1)
+
+    def test_walls_and_living_things_still_hide_a_zombie(self) -> None:
+        alive = _zombie("Alive", 500.0, 0.0, health=100)
+        alive.set_field("classname", "actor_zombie")
+        kiosk = SpecialFakeEntity(name="kiosk", ent_num=901, is_player=False)
+        for blocker in (UNDEFINED, alive, kiosk):
+            with self.subTest(blocker=str(blocker)):
+                gsc, _, comp = self._armed(0)
+                gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
+                gsc.trace_passed_fn = lambda start, end: False
+                gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.5, "position": start, "entity": blocker}
+                self.assertEqual(self._fire(gsc, comp, 1000), [])
+
+    def test_a_long_row_of_corpses_ends_the_search(self) -> None:
         gsc, _, comp = self._armed(0)
-        gsc.ai_enemies.extend([_zombie("Near", 300.0, 0.0), _zombie("Far", 600.0, 0.0)])
-        gsc.trace_passed_fn = lambda start, end: float(end[0]) != 300.0 or float(end[2]) != 44.0
-        self._fire(gsc, comp, 1000)
-        self.assertEqual([round(float(b["end"][0])) for b in gsc.magic_bullets], [600])
-
-    def test_splash_starts_at_the_chest_and_also_tries_higher(self) -> None:
-        gsc, _, comp = self._armed(3)
-        self._bullets_hit(gsc, 130)
-        near = _zombie("Near", 600.0, 100.0, health=100000)
-        gsc.ai_enemies.extend([_zombie("Z", 600.0, 0.0, health=100000), near])
-        traces = []
-
-        def passed(start, end):
-            traces.append((float(start[2]), [float(end[i]) for i in range(3)]))
-            return float(end[2]) != 44.0
-
-        gsc.trace_passed_fn = passed
-        self._fire(gsc, comp, 1000, 1100)
-        self.assertEqual(near.get_field("health"), 100000 - 500)
-        self.assertIn((44.0, [600.0, 100.0, 60.0]), traces)
-
-    def test_a_low_target_gets_no_higher_second_try(self) -> None:
-        gsc, _, comp = self._armed(0)
-        z = _zombie("Z", 600.0, 0.0, health=100000)
-        z.set_field("has_legs", False)
-        gsc.ai_enemies.append(z)
-        gsc.trace_passed_fn = lambda start, end: float(end[2]) == 60.0
+        gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
+        self._blocked_passed_check(gsc, [self._corpse() for _ in range(9)])
         self.assertEqual(self._fire(gsc, comp, 1000), [])
+
+    def test_splash_reaches_a_zombie_past_a_corpse(self) -> None:
+        near = _zombie("Near", 600.0, 100.0, health=100000)
+        gsc, _, comp = self._wonder(_zombie("Z", 600.0, 0.0, health=100000), near)
+        self._fire(gsc, comp, 1000)
+        self._blocked_passed_check(gsc, [self._corpse()])
+        self._fire(gsc, comp, 1100)
+        self.assertEqual(self._damage(near), [500])
 
     def test_hit_that_kills_reports_the_health_it_took(self) -> None:
         gsc, _, comp = self._armed(0)
