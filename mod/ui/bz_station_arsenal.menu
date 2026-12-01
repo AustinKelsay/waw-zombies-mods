@@ -301,7 +301,7 @@
 			decoration
 		}
 
-		// Acid Sprayer (5000 - test cap)
+		// Acid Sprayer (5000)
 		itemDef
 		{
 			name			"btn_elem_acid_sprayer"
@@ -358,7 +358,7 @@
 			decoration
 		}
 
-		// Cryo Cannon (5000 - test cap)
+		// Cryo Cannon (5000)
 		itemDef
 		{
 			name			"btn_elem_cryo_cannon"
@@ -415,7 +415,7 @@
 			decoration
 		}
 
-		// Multi-Crossbow (5000 - test cap)
+		// Multi-Crossbow (5000)
 		itemDef
 		{
 			name			"btn_elem_multi_crossbow"
@@ -472,7 +472,7 @@
 			decoration
 		}
 
-		// Blade Boomerang (5000 - test cap)
+		// Blade Boomerang (5000)
 		itemDef
 		{
 			name			"btn_elem_blade_boomerang"
@@ -717,7 +717,7 @@
 			decoration
 		}
 
-		// Portal Grenade (5000 - test cap)
+		// Portal Grenade (5000)
 		itemDef
 		{
 			name			"btn_gear_portal_grenade"

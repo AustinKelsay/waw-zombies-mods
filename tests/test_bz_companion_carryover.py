@@ -77,6 +77,10 @@ def _run_redeploys(gsc: Runtime) -> int:
     return len(todo)
 
 
+def _threads(gsc: Runtime) -> list[tuple]:
+    return [(who, name, tuple(args)) for who, name, args in gsc.thread_intents]
+
+
 def _restore(gsc: Runtime, player, map_name: str) -> int:
     gsc.call(BRIDGE_MOD, "restore_player_bz_state", player, map_name)
     return _run_redeploys(gsc)
@@ -313,7 +317,9 @@ class TestCapAndBadRecords(unittest.TestCase):
                 (event,) = _carryovers(gsc)
                 self.assertEqual(event["dropped"], str(3 - kept))
                 self.assertEqual(event["restored"], ",".join(("WONDER", "LMG", "SMG")[:kept]) or "none")
-                self.assertTrue(any(who is owner and f"{3 - kept} Companion(s) left behind" in text for who, text in gsc.player_prints))
+                notice = {1: "1 Companion was left behind", 2: "2 Companions were left behind", 3: "3 Companions were left behind"}
+                # Later, when the owner can see it: the Stage is still starting.
+                self.assertIn((owner, r"maps\_bz_hooks::bz_tell_after_spawn_in", (notice[3 - kept],)), _threads(gsc))
                 # Dropped for good: the next save stores what is there.
                 _save(gsc, FACTORY)
                 self.assertEqual(dvars.get(LEDGER), "g_1=" + ",".join(("3:1", "2:2", "1:3")[:kept]) if kept else "")

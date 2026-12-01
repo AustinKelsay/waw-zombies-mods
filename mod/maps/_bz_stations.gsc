@@ -2132,13 +2132,43 @@ bz_stations_format_feedback( category, item_id, res )
 	}
 	if ( res.status == "missing_prereq" )
 	{
-		return "Missing prerequisite for " + disp;
+		return bz_stations_prereq_feedback( category, item_id, disp );
 	}
 	if ( res.status == "unavailable" && ( category == "perk" || category == "perk_t2" ) )
 	{
 		return "Finish your perk drink first";
 	}
 	return "Invalid item: " + item_id;
+}
+
+bz_stations_prereq_feedback( category, item_id, disp )
+{
+	id = bz_normalize_id( item_id );
+	if ( category == "perk_t2" )
+	{
+		base = bz_get_item_display_name( "perk", id );
+		if ( IsDefined( base ) )
+		{
+			return "Buy " + base + " first";
+		}
+	}
+	if ( id == "single_pap" )
+	{
+		return "Hold a gun to Pack-a-Punch it";
+	}
+	if ( id == "double_pap" )
+	{
+		return "Hold a Pack-a-Punched gun for " + disp;
+	}
+	if ( id == "pap_bowie" )
+	{
+		return "Buy the Bowie Knife first";
+	}
+	if ( id == "pap_war_club" )
+	{
+		return "Buy the War Club first";
+	}
+	return "Missing prerequisite for " + disp;
 }
 
 bz_stations_emit_purchase_event( player, menu, category, item_id, status, cost, score, source )

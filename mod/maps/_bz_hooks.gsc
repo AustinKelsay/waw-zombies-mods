@@ -2407,3 +2407,12 @@ bz_hooks_get_selftest_api()
 	api.bz_save_zombie_base_move_rate = ::bz_save_zombie_base_move_rate;
 	return api;
 }
+
+// Run as a thread on the player. Text printed while a Stage starts is gone before the player can see the screen.
+bz_tell_after_spawn_in( text )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	wait( 4 );
+	self IPrintLn( text );
+}

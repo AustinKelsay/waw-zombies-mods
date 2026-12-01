@@ -1113,6 +1113,22 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
 }
 
 
+class TestBzStationPrerequisiteFeedback(unittest.TestCase):
+    def test_every_prerequisite_is_named(self) -> None:
+        gsc = BzGscRuntime(MOD_ROOT, FakeDvarStore())
+        for category, item, expected in (
+            ("perk_t2", "juggernog", "Buy Juggernog first"),
+            ("perk_t2", "mule_kick", "Buy Mule Kick first"),
+            ("pap", "single_pap", "Hold a gun to Pack-a-Punch it"),
+            ("pap", "double_pap", "Hold a Pack-a-Punched gun for Double Pack-a-Punch"),
+            ("pap", "pap_bowie", "Buy the Bowie Knife first"),
+            ("special_gear", "pap_war_club", "Buy the War Club first"),
+        ):
+            with self.subTest(item=item):
+                res = gsc.call(BZ_STATIONS_MOD, "bz_make_purchase_result", "missing_prereq", item, 5000, 50000)
+                self.assertEqual(gsc.call(BZ_STATIONS_MOD, "bz_stations_format_feedback", category, item, res), expected)
+
+
 class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
     """Slice 3: .menu structural/ASCII/token validation, manifest registration, and WaW 1.7 GSC compliance."""
 
