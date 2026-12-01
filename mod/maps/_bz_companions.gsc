@@ -498,7 +498,7 @@ bz_companions_dismiss_at( idx )
 	comp = level.bz_companions[idx];
 	if ( IsDefined( comp.bz_owner ) )
 	{
-		comp.bz_owner IPrintLn( comp.bz_display_name + " left the squad: a player joined" );
+		comp.bz_owner IPrintLn( comp.bz_display_name + " left the squad: no slot for the newest hire" );
 	}
 	bz_companions_remove_at( idx, "squad_cap" );
 }
@@ -908,7 +908,7 @@ bz_companions_get_saved_seq()
 }
 
 // Redeploys the Companions a previous Stage saved, free, at full health and with their tiers. The squad cap
-// still holds: when players joined in between, the newest hires leave without a refund, whoever owns them.
+// still holds: when the squad has grown in between, the newest hires leave without a refund, whoever owns them.
 // Run in a thread of its own: a rejected Attach ends it.
 bz_companions_restore( owner, raw )
 {
@@ -936,6 +936,8 @@ bz_companions_restore( owner, raw )
 				continue;
 			}
 			bz_companions_dismiss_at( newest );
+			// Before the spawn: a rejected model would end this thread with the other owner's HUD stale.
+			bz_companions_sync_status_all();
 		}
 		// Players alone can fill the squad.
 		if ( bz_companions_get_open_slots() <= 0 )
