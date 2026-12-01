@@ -1,5 +1,7 @@
 """Nightly: carried Molotovs and Cluster Grenades are held with their counts on Nacht and go off."""
 
+import time
+
 import _equipment as equipment
 from _equipment import CLUSTER, MOLOTOV, OWNER
 
@@ -14,6 +16,10 @@ def run(ctx) -> None:
         equipment.arrive(ctx, "mo:3", "cl:3")
         held = equipment.clips(ctx)
         ctx.require("counts", (held.get(MOLOTOV), held.get(CLUSTER)) == (3, 3), str(held))
+        # A Molotov burns the zombie to death, and stock has no drop counter before the first round (no
+        # zombies exist in Prep in play). Rolling a drop far away sets the counter.
+        ctx.send("roll_drops 1 4000 4000 1")
+        time.sleep(1.5)
     with ctx.step("throw_molotov"):
         equipment.throw(ctx, "prototype", MOLOTOV, hurts=True)
     with ctx.step("throw_cluster"):
