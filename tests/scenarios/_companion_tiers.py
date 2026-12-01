@@ -27,19 +27,19 @@ FIRE_WINDOWS = 3
 # About 8 LMG shots fit a window: fewer than this means the 1.5x check has no real LMG to beat.
 MIN_LMG_SHOTS = 4
 PLACE_TRIES = 5
-# bz_get_companion_tier fire intervals for SMG, RIFLE and LMG: shots are too few per window to rank tiers by.
-OLD_INTERVALS_MS = (500, 300, 300)
-NEW_INTERVALS_MS = (500, 400, 300)
+# bz_get_companion_tier fire intervals for RIFLE, SMG and LMG: shots are too few per window to rank tiers by.
+OLD_INTERVALS_MS = (400, 400, 300)
+NEW_INTERVALS_MS = (600, 400, 300)
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
-    ("SMG", 2000, "thompson", "thompson"),
-    ("RIFLE", 3000, "m1garand", "m1garand"),
+    ("RIFLE", 5000, "m1garand", "m1garand"),
+    ("SMG", 3000, "thompson", "thompson"),
     ("LMG", 5000, "mg42_bipod", "mg42_bipod"),
     ("WONDER", 10000, "ray_gun", "mg42_bipod"),
 )
 NEW_TIERS = (
-    ("SMG", 2000, "zombie_thompson", "zombie_thompson"),
-    ("RIFLE", 3000, "zombie_m1garand", "zombie_m1garand"),
+    ("RIFLE", 5000, "zombie_m1garand", "zombie_m1garand"),
+    ("SMG", 3000, "zombie_thompson", "zombie_thompson"),
     ("LMG", 5000, "zombie_mg42", "zombie_mg42"),
     ("WONDER", 10000, "ray_gun", "zombie_mg42"),
 )
@@ -51,7 +51,7 @@ def scenario(short: str) -> Scenario:
     plan = _matrix.PLANS[short]
     return Scenario(
         id=f"companion_tiers_{short}",
-        title=f"Companion SMG, Rifle, LMG and Wonder tiers hurt zombies on {plan.map_name}",
+        title=f"Companion Rifle, SMG, LMG and Wonder tiers hurt zombies on {plan.map_name}",
         map_name=plan.map_name,
         tiers=("nightly",),
         dvars=common.ENHANCED_DVARS,
@@ -151,6 +151,6 @@ def run(ctx, short: str) -> None:
         common.record(ctx, "dealt_by_tier", dealt)
         rates = [dmg * 1000 // ms for dmg, ms in zip(bullet, INTERVALS_MS[short])]
         common.record(ctx, "bullet_rates", rates)
-        ctx.require("smg_rifle_lmg_rank", rates[0] < rates[1] < rates[2], str(rates))
+        ctx.require("rifle_smg_lmg_rank", rates[0] < rates[1] < rates[2], str(rates))
         ctx.require("lmg_had_a_target", dealt["LMG"] >= MIN_LMG_SHOTS * bullet[2], str(dealt))
         ctx.require("wonder_beats_lmg", dealt["WONDER"] > 1.5 * dealt["LMG"], str(dealt))

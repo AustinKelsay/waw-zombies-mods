@@ -82,11 +82,12 @@ def gauntlet_dvars(short: str) -> tuple[tuple[str, str], ...]:
 
 
 def mode_dvars(mode: str, short: str) -> tuple[tuple[str, str], ...]:
-    """Classic and Gauntlet boot with the Companions gate an Enhanced session left on (#117)."""
+    """Classic boots with the Companions gate an Enhanced session left on; the Gauntlet with it closed, and opens it (#117)."""
     if mode == "enhanced":
         return common.ENHANCED_DVARS
-    base = gauntlet_dvars(short) if mode == "gauntlet" else common.CLASSIC_DVARS
-    return base + (("bz_companions_enabled", "1"),)
+    if mode == "gauntlet":
+        return gauntlet_dvars(short) + (("bz_companions_enabled", "0"),)
+    return common.CLASSIC_DVARS + (("bz_companions_enabled", "1"),)
 
 
 def scenario(mode: str, short: str) -> Scenario:
@@ -260,7 +261,7 @@ def run_gauntlet(ctx, plan: MapPlan) -> None:
         want = str(CYCLE_ORDER.index(plan.map_name.removeprefix("nazi_zombie_")) + 1)
         ctx.require("stage_number", (stage.fields.get("cycle"), stage.fields.get("stage")) == ("1", want), stage.raw)
         require_parity(ctx)
-        require_companions_gate(ctx, plan, "0")
+        require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=FUNDS)
         require_station_spawns(ctx, plan)
         stock_world(ctx, plan)

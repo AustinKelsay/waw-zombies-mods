@@ -44,15 +44,16 @@ Assassin merged into Daredevil and Sapper is retired. A carried-over Assassin lo
   - Refills half of that capacity at each round start.
   - Doubles grenade damage and blast radius. Cluster Grenades get the same; your own blast against you does not grow.
 
-## Companions (Enhanced Mode only)
+## Companions (Enhanced Mode and Zombie Gauntlet)
 
-Hire Companions at the Arsenal & Squad Station for 2,000 each; players and Companions together never exceed four. They are off in Classic Mode and Zombie Gauntlet.
+Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
 
-- **Weapons:** each Companion starts with an SMG. Buy Rifle (3,000), LMG (5,000) and Wonder (10,000) in order, per Companion. Wonder holds a Ray Gun but fires the MG42 plus impact damage.
+- **Weapons:** each Companion starts with a Rifle. Buy SMG (3,000), LMG (5,000) and Wonder (10,000) in order, per Companion (23,000 in all). Each tier out-damages the one before it on every map. Wonder holds a Ray Gun but fires the MG42 plus impact damage.
 - **Points:** their kills pay their owner.
 - **Aggro and downs:** a zombie goes for a Companion in sight within 512 units when it is nearer than every player (a Titan counts at half distance). Hellhounds only bite a Companion they pass. A Companion has 400 health and loses 45 per hit. At zero, or when its owner bleeds out, it is down for the round and returns at the next round start, beside its owner, with its tier and full health. Standing Companions heal fully at each round start.
 - **Line of fire:** they shoot past dropped powerups and fresh bodies, not through walls or boarded windows.
 - **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
+- **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the newest hires stay behind, whoever owns them; that also applies when a player drops and rejoins, or spawns late, with older Companions. A Team Wipe or a new Run clears them.
 
 ## Weapon balance
 
@@ -74,7 +75,7 @@ Hire Companions at the Arsenal & Squad Station for 2,000 each; players and Compa
 Treat these as the things most worth trying, and report what you see:
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
-- Companions with a guest: the guest's hire, squad line and tier menus, and a join while the squad is full.
+- Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven).
 - The `bz_fov` override, and that it stays after a revive (the default 90 is proven).
 - Daredevil 5x headshots from real gunfire.

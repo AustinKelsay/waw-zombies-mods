@@ -1,10 +1,10 @@
-"""Offline menu and Feature Gate contract for P3C-T5 (#117): Companions ship in Enhanced Mode.
+"""Offline menu and Feature Gate contract for P3C-T5 (#117): Companions ship in Enhanced Mode and Zombie Gauntlet.
 
 Runs the real menu actions (macro expansion, setdvar, exec, execOnDvar*) of the tracked mod menus and
 the build-patched stock menus against one dvar store, the way one player's session does, then asks the
 real `_bz_hooks.gsc` gate whether a Companion can be hired:
-  - Solo Enhanced entries and the Co-op GAME MODE selector turn Companions on.
-  - Classic Mode and Zombie Gauntlet keep them off, whatever an earlier session left behind.
+  - Solo Enhanced and Gauntlet entries and the Co-op GAME MODE selector turn Companions on.
+  - Classic Mode keeps them off, whatever an earlier session left behind.
   - The host's gate decides for every player; a guest's own dvars never do.
   - The release and test profiles ship the same gates.
 """
@@ -34,7 +34,7 @@ CLASSIC, ENHANCED, GAUNTLET = 0, 1, 2
 MODE_GATES = {
     CLASSIC: dict.fromkeys(GATES, "0") | {"gauntlet_enabled": "0"},
     ENHANCED: dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "0"},
-    GAUNTLET: dict.fromkeys(GATES, "1") | {"bz_companions_enabled": "0", "gauntlet_enabled": "1"},
+    GAUNTLET: dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "1"},
 }
 # What an earlier session can leave behind: nothing, a full mode, or an older build's Enhanced Mode.
 LEAKS = {
@@ -43,6 +43,7 @@ LEAKS = {
     "after Enhanced": MODE_GATES[ENHANCED],
     "after Gauntlet": MODE_GATES[GAUNTLET],
     "after pre-#117 Enhanced": MODE_GATES[ENHANCED] | {"bz_companions_enabled": "0"},
+    "after a Gauntlet without Companions": MODE_GATES[GAUNTLET] | {"bz_companions_enabled": "0"},
     "companions left on alone": {"bz_companions_enabled": "1"},
 }
 
@@ -192,7 +193,7 @@ class TestSoloEntries(MenuSession):
                 self.assert_mode(menus, ENHANCED)
                 self.assertEqual(menus.maps, [map_name])
 
-    def test_every_gauntlet_button_turns_companions_off(self) -> None:
+    def test_every_gauntlet_button_turns_companions_on(self) -> None:
         for menu, (leak, dvars) in product(("main.menu", "levels.menu"), LEAKS.items()):
             with self.subTest(menu=menu, leak=leak):
                 menus = self.session(**dvars)
@@ -236,17 +237,17 @@ class TestCoopSelector(MenuSession):
                     self.assertEqual(menus.accept_coop_setup(), self.ACCEPT[mode])
                     self.assert_mode(menus, mode)
 
-    def test_queued_stage_accept_is_closed_by_the_runtime(self) -> None:
-        menus = self.session(**(MODE_GATES[GAUNTLET] | {"gauntlet_pending_transition": "1", "bz_companions_enabled": "1"}))
+    def test_queued_stage_accept_is_opened_by_the_runtime(self) -> None:
+        menus = self.session(**(MODE_GATES[GAUNTLET] | {"gauntlet_pending_transition": "1", "bz_companions_enabled": "0"}))
         menus.open_coop_setup()
         self.assertEqual(menus.accept_coop_setup(), "accept_gauntlet_queued")
         gsc = boot(menus.dvars)
-        self.assertEqual(menus.dvars.get("bz_companions_enabled"), "0")
-        self.assertEqual(_purchase_status(_hire(gsc, gsc.players[0])), "gate_disabled")
+        self.assertEqual(menus.dvars.get("bz_companions_enabled"), "1")
+        self.assertEqual(_purchase_status(_hire(gsc, gsc.players[0])), "ok")
 
 
 class TestNoActionForgetsTheGate(MenuSession):
-    def test_every_gate_string_sets_all_six_gates_and_companions_only_in_enhanced(self) -> None:
+    def test_every_gate_string_sets_all_six_gates_alike(self) -> None:
         strings = []
         for name in ("bz_menus.inc", "gauntlet_menus.inc", "pc_gamesetup_coop.menu", "main.menu"):
             strings += re.findall(r'"([^"\n]*set bz_enabled [^"\n]*)"', (self.stage / "ui" / name).read_text(encoding="latin1"))
@@ -256,8 +257,7 @@ class TestNoActionForgetsTheGate(MenuSession):
             with self.subTest(text=text):
                 values = dict(re.findall(r"set (\w+) (\w+)", text))
                 self.assertEqual({g for g in GATES if g in values}, set(GATES))
-                enhanced = values["bz_enabled"] == "1" and values.get("gauntlet_enabled") == "0"
-                self.assertEqual(values["bz_companions_enabled"], "1" if enhanced else "0")
+                self.assertEqual(len({values[g] for g in GATES}), 1, values)
                 self.assertLess(len(text), 700)  # WaW menu exec tokens stop at 1024 bytes
 
 
@@ -270,7 +270,7 @@ class TestSessionsReachTheRuntimeGate(MenuSession):
         status = _purchase_status(_hire(gsc, player))
         hired = status == "ok"
         self.assertEqual(len(_script_models(gsc)), int(hired))
-        self.assertEqual(player.get_field("score"), 48000 if hired else 50000)
+        self.assertEqual(player.get_field("score"), 45000 if hired else 50000)
         self.assertEqual(any("COMPANION_" in ev for ev in gsc.emitted_events), hired)
         return status
 
@@ -282,16 +282,19 @@ class TestSessionsReachTheRuntimeGate(MenuSession):
             menus.run("LOCAL_ZOMBIE_RESET")
             self.assertEqual(self.hire_status(menus), "")
             menus.button("main.menu", "ZOMBIE GAUNTLET")
-            self.assertEqual(self.hire_status(menus, map_name="nazi_zombie_prototype"), "gate_disabled")
+            self.assertEqual(self.hire_status(menus, map_name="nazi_zombie_prototype"), "ok")
             menus.button("main.menu", "ENHANCED MODE")
             self.assertEqual(self.hire_status(menus), "ok")
             menus.button("main.menu", "ZOMBIE GAUNTLET")
+            menus.run("LOCAL_ZOMBIE_RESET")  # straight from the Gauntlet to Classic
+            self.assertEqual(self.hire_status(menus), "")
 
-    def test_enhanced_hires_on_all_four_maps(self) -> None:
-        for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
-            with self.subTest(map=map_name):
+    def test_enhanced_and_gauntlet_hire_on_all_four_maps(self) -> None:
+        maps = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory")
+        for mode, map_name in product((ENHANCED, GAUNTLET), maps):
+            with self.subTest(mode=mode, map=map_name):
                 menus = self.session()
-                menus.select_mode(ENHANCED)
+                menus.select_mode(mode)
                 menus.accept_coop_setup()
                 self.assertEqual(self.hire_status(menus, map_name=map_name), "ok")
 
@@ -301,29 +304,29 @@ class TestSessionsReachTheRuntimeGate(MenuSession):
                 menus = self.session(**dvars)
                 self.assertEqual(self.hire_status(menus), "")
 
-    def test_gauntlet_resets_a_leaked_gate_on_every_map_load(self) -> None:
+    def test_gauntlet_opens_a_closed_gate_on_every_map_load(self) -> None:
         menus = self.session(gauntlet_enabled="1")
         for _ in range(2):
-            menus.dvars.set("bz_companions_enabled", "1")
-            self.assertEqual(self.hire_status(menus), "gate_disabled")
-            self.assertEqual(menus.dvars.get("bz_companions_enabled"), "0")
+            menus.dvars.set("bz_companions_enabled", "0")
+            self.assertEqual(self.hire_status(menus), "ok")
+            self.assertEqual(menus.dvars.get("bz_companions_enabled"), "1")
 
-
-    def test_the_companion_module_refuses_by_itself_outside_enhanced(self) -> None:
+    def test_the_companion_module_refuses_by_itself_in_classic(self) -> None:
         """The Station gate is in front of it today; a later caller must not get past the module's own."""
-        for mode in (CLASSIC, GAUNTLET):
-            for item in ("hire", "upgrade_1"):
-                with self.subTest(mode=mode, item=item):
-                    menus = self.session()
-                    menus.select_mode(ENHANCED)
-                    menus.accept_coop_setup()
-                    gsc = boot(menus.dvars)
-                    menus.select_mode(mode)
-                    menus.dvars.set("bz_companions_enabled", "1")  # leaked
-                    player = gsc.players[0]
-                    result = gsc.call(r"maps\_bz_companions", "bz_companions_try_buy", player, item)
-                    self.assertEqual(result.get_field("status"), "unavailable")
-                    self.assertEqual(_script_models(gsc), [])
+        for item in ("hire", "upgrade_1"):
+            with self.subTest(item=item):
+                menus = self.session()
+                menus.select_mode(ENHANCED)
+                menus.accept_coop_setup()
+                gsc = boot(menus.dvars)
+                menus.select_mode(CLASSIC)
+                menus.dvars.set("bz_companions_enabled", "1")  # leaked
+                player = gsc.players[0]
+                result = gsc.call(r"maps\_bz_companions", "bz_companions_try_buy", player, item)
+                self.assertEqual(result.get_field("status"), "unavailable")
+                # Nor does a leftover Gauntlet ledger deploy anyone.
+                gsc.call(r"maps\_bz_companions", "bz_companions_restore", player, "0,3")
+                self.assertEqual(_script_models(gsc), [])
 
 
 class TestHostDecidesForEveryPlayer(MenuSession):
@@ -340,7 +343,7 @@ class TestHostDecidesForEveryPlayer(MenuSession):
         for stale in ("0", "1"):
             with self.subTest(stale=stale):
                 self.assertEqual(self.guest_view(ENHANCED, stale), ("ok", "1"))
-                self.assertEqual(self.guest_view(GAUNTLET, stale), ("gate_disabled", "0"))
+                self.assertEqual(self.guest_view(GAUNTLET, stale), ("ok", "1"))
                 # Classic runs no Base Zombies code, so no Station can show the stale panel.
                 self.assertEqual(self.guest_view(CLASSIC, stale), ("", stale))
 
@@ -351,7 +354,7 @@ class TestHostDecidesForEveryPlayer(MenuSession):
 
 
 class TestLiveScenariosMatchTheMenus(unittest.TestCase):
-    """The rig must boot the gates players get, and prove that leaked ones stay closed."""
+    """The rig must boot the gates players get, Classic Mode with a leaked one, the Gauntlet with a closed one."""
 
     def test_scenario_modes(self) -> None:
         from waw_harness import scenarios
@@ -365,8 +368,9 @@ class TestLiveScenariosMatchTheMenus(unittest.TestCase):
             with self.subTest(map=short):
                 boot_dvars = {mode: dict(registry[f"matrix_{mode}_{short}"].spec.dvars) for mode in ("classic", "enhanced", "gauntlet")}
                 self.assertEqual(boot_dvars["enhanced"], MODE_GATES[ENHANCED])
-                for mode in ("classic", "gauntlet"):  # what an Enhanced session left behind
-                    self.assertEqual(boot_dvars[mode]["bz_companions_enabled"], "1")
+                # Classic boots what an Enhanced session left behind; the Gauntlet opens the gate by itself.
+                self.assertEqual(boot_dvars["classic"]["bz_companions_enabled"], "1")
+                self.assertEqual(boot_dvars["gauntlet"]["bz_companions_enabled"], "0")
                 self.assertEqual((boot_dvars["classic"]["bz_enabled"], boot_dvars["gauntlet"]["gauntlet_enabled"]), ("0", "1"))
                 for name in (f"companion_visuals_{short}", f"companion_tiers_{short}"):
                     self.assertEqual(dict(registry[name].spec.dvars), MODE_GATES[ENHANCED])
@@ -385,7 +389,7 @@ class TestProfilesShipTheSameGates(unittest.TestCase):
                     self.assertEqual((release / rel).read_bytes(), (test / rel).read_bytes())
             for stage in (release, test):
                 with self.subTest(stage=stage.name):
-                    for mode, expected in ((CLASSIC, False), (ENHANCED, True), (GAUNTLET, False)):
+                    for mode, expected in ((CLASSIC, False), (ENHANCED, True), (GAUNTLET, True)):
                         dvars = FakeDvarStore()
                         for name, value in MODE_GATES[mode].items():
                             dvars.set(name, value)

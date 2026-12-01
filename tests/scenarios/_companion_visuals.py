@@ -15,7 +15,7 @@ import _visuals
 from waw_harness.scenarios import Scenario, ScenarioFailure, wait_rendered
 
 FUNDS = 50000
-HIRE_PRICE = 2000
+HIRE_PRICE = 5000
 SQUAD = 3  # solo: squad cap 4 minus the player
 ULTIMIS = ("char_rus_guard_chernova_zomb", "char_jap_impinf_officer_body_zomb", "char_ger_ansel_body_zomb")
 MARINES = ("char_usa_marine_player_body2_1", "char_usa_marine_player_body1_1", "char_usa_marine_player_body2_1")

@@ -2,7 +2,7 @@
 
 Executes the real `mod/maps/_bz_companions.gsc`, `_bz_rules.gsc` and Arsenal & Squad Station
 dispatch through the shared runtime:
-  1. Tier prices and order (SMG -> Rifle -> LMG -> Wonder), refusals, max tier.
+  1. Tier prices and order (Rifle -> SMG -> LMG -> Wonder), refusals, max tier.
   2. Per-map stock weapons, each listed in the committed stock zone inventory (names only: nothing
      here proves the weapon loads, has a world model or fires in the engine).
   3. Firing a bullet-class weapon at each tier's fire rate (the simulator refuses projectile-class
@@ -15,6 +15,7 @@ dispatch through the shared runtime:
 
 from __future__ import annotations
 
+from itertools import product
 import json
 import re
 import unittest
@@ -40,12 +41,12 @@ BZ_RULES_MOD = "maps\\_bz_rules"
 ARSENAL_MENU = MOD_ROOT / "ui" / "bz_station_arsenal.menu"
 STOCK_ASSETS = REPO_ROOT / "tests" / "fixtures" / "stock_map_assets.json"
 
-# Worked examples: SMG is the hired tier; each later entry is one purchase.
+# Worked examples: the Rifle is the hired tier; each later entry is one purchase.
 TIER_WEAPONS = {
-    "nazi_zombie_prototype": ("thompson", "m1garand", "mg42_bipod", "ray_gun"),
-    "nazi_zombie_asylum": ("thompson", "m1garand", "mg42_bipod", "ray_gun"),
-    "nazi_zombie_sumpf": ("zombie_thompson", "zombie_m1garand", "zombie_mg42", "ray_gun"),
-    "nazi_zombie_factory": ("zombie_thompson", "zombie_m1garand", "zombie_mg42", "ray_gun"),
+    "nazi_zombie_prototype": ("m1garand", "thompson", "mg42_bipod", "ray_gun"),
+    "nazi_zombie_asylum": ("m1garand", "thompson", "mg42_bipod", "ray_gun"),
+    "nazi_zombie_sumpf": ("zombie_m1garand", "zombie_thompson", "zombie_mg42", "ray_gun"),
+    "nazi_zombie_factory": ("zombie_m1garand", "zombie_thompson", "zombie_mg42", "ray_gun"),
 }
 # Weapon each tier passes to MagicBullet(), which launches bullet-class weapons only: the Wonder tier
 # holds the Ray Gun and fires the map's LMG.
@@ -74,12 +75,14 @@ class TestCompanionTierRules(unittest.TestCase):
     def test_tier_prices_labels_and_order(self) -> None:
         _, gsc, _ = _setup()
         tiers = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, "nazi_zombie_factory") for t in range(4)]
-        self.assertEqual([t.get_field("label") for t in tiers], ["SMG", "RIFLE", "LMG", "WONDER"])
+        self.assertEqual([t.get_field("label") for t in tiers], ["RIFLE", "SMG", "LMG", "WONDER"])
         self.assertEqual([t.get_field("price") for t in tiers], [0, 3000, 5000, 10000])
-        self.assertEqual([t.get_field("fire_interval_ms") for t in tiers], [500, 400, 300, 1000])
-        # Damage per shot measured live: every paid upgrade must out-damage the tier below it.
-        for map_name in TIER_WEAPONS:
-            shot = (120, 131 if map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory") else 85, 130, 130 + 1000)
+        self.assertEqual([t.get_field("fire_interval_ms") for t in tiers], [600, 400, 300, 1000])
+        # Damage per shot measured live, close and at the 1100u engage range (the stock SMG is past its
+        # 800u full-damage range there): every paid upgrade must out-damage the tier below it.
+        for map_name, far in product(TIER_WEAPONS, (False, True)):
+            variants = map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory")
+            shot = (131 if variants else 85, 108 if far else 120, 128 if far else 130, 128 + 1000)
             specs = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, map_name) for t in range(4)]
             # The Companion loop ticks every 100 ms and cannot keep a finer interval.
             self.assertTrue(all(spec.get_field("fire_interval_ms") % 100 == 0 for spec in specs), map_name)
@@ -134,8 +137,8 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
                 _hire(gsc, player)
                 (comp,) = _companions(gsc)
                 self.assertEqual(comp.get_field("bz_weapon"), weapons[0])
-                self.assertEqual(player.get_field("score"), 48000)
-                for tier, score in ((1, 45000), (2, 40000), (3, 30000)):
+                self.assertEqual(player.get_field("score"), 45000)
+                for tier, score in ((1, 42000), (2, 37000), (3, 27000)):
                     comp.contents, comp.not_solid = 1, False
                     self.assertEqual(_upgrade(gsc, player), "ok")
                     self.assertEqual(player.get_field("score"), score)
@@ -147,7 +150,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
                     self.assertEqual((comp.contents, comp.not_solid), (0, True))
                     self.assertGreater(comp.method_log[::-1].index("attach"), comp.method_log[::-1].index("setcontents"))
                 self.assertEqual(_upgrade(gsc, player), "max_tier")
-                self.assertEqual(player.get_field("score"), 30000)
+                self.assertEqual(player.get_field("score"), 27000)  # 23000 for a maxed Companion
                 self.assertEqual(comp.get_field("bz_tier"), 3)
                 self.assertIn("max tier", _feedback(gsc, player))
 
@@ -156,9 +159,9 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
         _hire(gsc, player)
         events = _buy(gsc, player, "upgrade_1")
         (ev,) = [e for e in events if e.startswith("BZ_EVENT|COMPANION_UPGRADE|")]
-        for part in ("id=1", "tier=RIFLE", "weapon=zombie_m1garand", "cost=3000"):
+        for part in ("id=1", "tier=SMG", "weapon=zombie_thompson", "cost=3000"):
             self.assertIn(part, ev)
-        self.assertEqual(_feedback(gsc, player), "Nikolai upgraded to RIFLE (-3000 pts)")
+        self.assertEqual(_feedback(gsc, player), "Nikolai upgraded to SMG (-3000 pts)")
 
     def test_insufficient_points_refused_one_point_short_of_each_price(self) -> None:
         _, gsc, (player,) = _setup()
@@ -182,7 +185,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
             with self.subTest(item=item):
                 self.assertEqual(_purchase_status(_buy(gsc, player, item)), "invalid_item")
         self.assertEqual(comp.get_field("bz_tier"), 0)
-        self.assertEqual(player.get_field("score"), 48000)
+        self.assertEqual(player.get_field("score"), 45000)
 
     def test_upgrades_are_per_companion(self) -> None:
         _, gsc, (player,) = _setup()
@@ -196,7 +199,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
         self.assertEqual(_upgrade(gsc, player, 2), "no_companion")
-        self.assertEqual(player.get_field("score"), 48000)
+        self.assertEqual(player.get_field("score"), 45000)
         self.assertIn("No Companion", _feedback(gsc, player))
 
     def test_players_only_upgrade_their_own_companions(self) -> None:
@@ -206,7 +209,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
         _hire(gsc, p2)
         self.assertEqual(_upgrade(gsc, p2), "ok")
         self.assertEqual([c.get_field("bz_tier") for c in _companions(gsc)], [0, 1])
-        self.assertEqual(p1.get_field("score"), 48000)
+        self.assertEqual(p1.get_field("score"), 45000)
 
     def test_closed_gate_refuses_upgrades(self) -> None:
         _, gsc, (player,) = _setup(companions_enabled="0")
@@ -250,8 +253,8 @@ class TestCompanionTierCombat(unittest.TestCase):
 
     def test_every_tier_fires_a_bullet_weapon_at_its_own_rate_on_every_map(self) -> None:
         for map_name, weapons in FIRED_WEAPONS.items():
-            rifle = 400 if weapons[1] == "zombie_m1garand" else 300
-            for tier, interval in enumerate((500, rifle, 300, 1000)):
+            rifle = 600 if weapons[0] == "zombie_m1garand" else 400
+            for tier, interval in enumerate((rifle, 400, 300, 1000)):
                 with self.subTest(map=map_name, tier=tier):
                     gsc, (player,), comp = self._armed(tier, map_name)
                     gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0, health=100000))
@@ -269,8 +272,8 @@ class TestCompanionTierCombat(unittest.TestCase):
             # Two shots per tier, one line per tier: WONDER calls the LMG's weapon but is still logged.
             self._fire(gsc, comp, 10000 * (tier + 1), 10000 * (tier + 1) + 1000)
         fires = self._events(gsc, "COMPANION_FIRE")
-        self.assertEqual([f["weapon"] for f in fires], ["zombie_thompson", "zombie_m1garand", "zombie_mg42", "zombie_mg42"])
-        self.assertEqual([f["held"] for f in fires], ["zombie_thompson", "zombie_m1garand", "zombie_mg42", "ray_gun"])
+        self.assertEqual([f["weapon"] for f in fires], ["zombie_m1garand", "zombie_thompson", "zombie_mg42", "zombie_mg42"])
+        self.assertEqual([f["held"] for f in fires], ["zombie_m1garand", "zombie_thompson", "zombie_mg42", "ray_gun"])
 
     def test_refused_weapon_call_logs_no_fire_and_counts_no_shot(self) -> None:
         # What the old Wonder tier did: the engine refuses a projectile-class weapon.
@@ -484,24 +487,24 @@ class TestCompanionTierCombat(unittest.TestCase):
     def test_shots_that_hurt_nothing_are_reported_not_claimed(self) -> None:
         gsc, _, comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        self._fire(gsc, comp, *range(1000, 1000 + 500 * 9, 500))
+        self._fire(gsc, comp, *range(1000, 1000 + 600 * 9, 600))
         self.assertEqual(self._events(gsc, "COMPANION_NO_HIT"), [])
-        self._fire(gsc, comp, *range(10000, 10000 + 500 * 21, 500))
+        self._fire(gsc, comp, *range(10000, 10000 + 600 * 21, 600))
         self.assertEqual(self._events(gsc, "COMPANION_HIT"), [])
         self.assertEqual(comp.get_field("bz_bullet_hits"), 0)
         # 30 misses in a row: one line for the whole streak.
-        self.assertEqual([(m["weapon"], m["held"], m["shots"]) for m in self._events(gsc, "COMPANION_NO_HIT")], [("zombie_thompson", "zombie_thompson", "10")])
+        self.assertEqual([(m["weapon"], m["held"], m["shots"]) for m in self._events(gsc, "COMPANION_NO_HIT")], [("zombie_m1garand", "zombie_m1garand", "10")])
         # A hit ends the streak; the next ten misses are a new one.
         self._bullets_hit(gsc, 1)
         self._fire(gsc, comp, 30000)
         gsc.magic_bullet_fn = None
-        self._fire(gsc, comp, *range(40000, 40000 + 500 * 10, 500))
+        self._fire(gsc, comp, *range(40000, 40000 + 600 * 10, 600))
         self.assertEqual(len(self._events(gsc, "COMPANION_NO_HIT")), 2)
 
     def test_each_tier_starts_its_own_miss_streak(self) -> None:
         gsc, (player,), comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        self._fire(gsc, comp, *range(1000, 1000 + 500 * 9, 500))
+        self._fire(gsc, comp, *range(1000, 1000 + 600 * 9, 600))
         _upgrade(gsc, player)
         self._fire(gsc, comp, *range(10000, 10000 + 600 * 9, 600))
         self.assertEqual(self._events(gsc, "COMPANION_NO_HIT"), [])
@@ -589,7 +592,7 @@ class TestCompanionTierCombat(unittest.TestCase):
             self._fire(gsc, comp, 10000 * (tier + 1), 10000 * (tier + 1) + 100)
         self.assertEqual(
             [(h["held"], h["src"]) for h in self._events(gsc, "COMPANION_HIT")],
-            [("zombie_thompson", "bullet"), ("zombie_m1garand", "bullet"), ("zombie_mg42", "bullet"), ("ray_gun", "bullet"), ("ray_gun", "impact")],
+            [("zombie_m1garand", "bullet"), ("zombie_thompson", "bullet"), ("zombie_mg42", "bullet"), ("ray_gun", "bullet"), ("ray_gun", "impact")],
         )
 
     def test_impact_kills_are_counted_with_the_health_they_took(self) -> None:
@@ -760,17 +763,17 @@ class TestCompanionUpgradeRejectedModel(unittest.TestCase):
         with self.assertRaisesRegex(GscRuntimeError, "Attach rejected"):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_try_upgrade", player, 1)
         # Paid, armed and shown: only the hand model is missing.
-        self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (45000, 1))
-        self.assertEqual(comp.get_field("bz_weapon"), "zombie_m1garand")
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: RIFLE"])
-        self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: RIFLE to LMG (5000)")
+        self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (42000, 1))
+        self.assertEqual(comp.get_field("bz_weapon"), "zombie_thompson")
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: SMG"])
+        self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: SMG to LMG (5000)")
         self.assertTrue(any("|COMPANION_UPGRADE|" in e for e in gsc.emitted_events[before:]))
         self.assertEqual(comp.attachments, [])
 
         # The next upgrade has no model to detach and still works.
         gsc._exec_method = real
         self.assertEqual(_upgrade(gsc, player), "ok")
-        self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (40000, 2))
+        self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (37000, 2))
         self.assertEqual(comp.attachments, [("weapon_zombie_mg42", "tag_weapon_right")])
 
 
@@ -788,8 +791,8 @@ class TestCompanionTierPersistence(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", player)
         comps = _companions(gsc)
         self.assertEqual([c.get_field("bz_tier") for c in comps], [3, 1, 0])
-        self.assertEqual([c.get_field("bz_weapon") for c in comps], ["ray_gun", "zombie_m1garand", "zombie_thompson"])
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER RIFLE SMG"])
+        self.assertEqual([c.get_field("bz_weapon") for c in comps], ["ray_gun", "zombie_thompson", "zombie_m1garand"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER SMG RIFLE"])
 
     def test_released_companions_take_their_tier_with_them(self) -> None:
         _, gsc, (player,) = _setup()
@@ -798,7 +801,7 @@ class TestCompanionTierPersistence(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         _hire(gsc, player)
         (comp,) = _companions(gsc)
-        self.assertEqual((comp.get_field("bz_tier"), comp.get_field("bz_weapon")), (0, "zombie_thompson"))
+        self.assertEqual((comp.get_field("bz_tier"), comp.get_field("bz_weapon")), (0, "zombie_m1garand"))
 
 
 class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
@@ -806,10 +809,10 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         _, gsc, (player,) = _setup()
         rows = lambda: [player.client_dvars.get(f"ui_bz_companion_up{i}") for i in (1, 2, 3)]  # noqa: E731
         _hire(gsc, player)
-        self.assertEqual(rows(), ["Nikolai: SMG to RIFLE (3000)", "No Companion", "No Companion"])
+        self.assertEqual(rows(), ["Nikolai: RIFLE to SMG (3000)", "No Companion", "No Companion"])
         _hire(gsc, player)
         _upgrade(gsc, player, 1)
-        self.assertEqual(rows(), ["Nikolai: RIFLE to LMG (5000)", "Takeo: SMG to RIFLE (3000)", "No Companion"])
+        self.assertEqual(rows(), ["Nikolai: SMG to LMG (5000)", "Takeo: RIFLE to SMG (3000)", "No Companion"])
         _upgrade(gsc, player, 1)
         _upgrade(gsc, player, 1)
         self.assertEqual(rows()[0], "Nikolai: WONDER (MAX)")
@@ -833,6 +836,17 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
             for item in button + label:
                 self.assertIn('when( dvarInt( "ui_bz_companions_enabled" ) == 1 )', item)
             self.assertIn("decoration", label[0])
+
+    def test_hire_button_shows_the_price_the_script_charges(self) -> None:
+        _, gsc, (player,) = _setup()
+        price = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_hire_price")
+        self.assertEqual(price, 5000)
+        self.assertIn('text\t\t\t"Hire Companion (5000)"', ARSENAL_MENU.read_text(encoding="ascii"))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sync_status_all")
+        self.assertIn("Hire for 5000 pts", player.client_dvars["ui_bz_companion_status"])
+        player.set_field("score", 4999)
+        _hire(gsc, player)
+        self.assertEqual((_feedback(gsc, player), player.get_field("score")), ("Need 5000 pts for Companion", 4999))
 
     def test_companion_panel_items_fit_the_panel_without_overlap(self) -> None:
         text = ARSENAL_MENU.read_text(encoding="ascii")
@@ -874,12 +888,12 @@ class TestSquadHud(unittest.TestCase):
         _hire(gsc, p1)
         (hud,) = _squad_huds(gsc)
         self.assertIs(hud.owner, p1)
-        self.assertEqual(hud.current_text, "SQUAD 1: SMG")
+        self.assertEqual(hud.current_text, "SQUAD 1: RIFLE")
         self.assertEqual((hud.get_field("x"), hud.get_field("y")), (-12, 100))
         self.assertTrue(hud.get_field("hidewheninmenu"))
         _hire(gsc, p1)
         _upgrade(gsc, p1, 2)
-        self.assertEqual(hud.current_text, "SQUAD 2: SMG RIFLE")
+        self.assertEqual(hud.current_text, "SQUAD 2: RIFLE SMG")
         # A non-owner pays no HUD element; the owner pays exactly one for the whole squad.
         self.assertEqual(len(gsc.live_hud_elems) - before, 1)
         self.assertTrue(all(t.isascii() for t in hud.set_text_calls))
@@ -940,14 +954,11 @@ class TestSquadHud(unittest.TestCase):
         self.assertIn("Squad 2/4", p2.client_dvars["ui_bz_companion_status"])
 
     def test_line_sits_18_lower_under_the_gauntlet_badge(self) -> None:
-        # The gate keeps Companions out of Gauntlet today; the lane still follows the shared HUD rule.
-        dvars, gsc, (player,) = _setup()
-        _hire(gsc, player)
-        self.assertEqual(_squad_huds(gsc)[0].get_field("y"), 100)
-        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_destroy_hud", player)
-        dvars.set("gauntlet_enabled", "1")
-        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_update_hud", player)
-        self.assertEqual(_squad_huds(gsc)[0].get_field("y"), 118)
+        for gauntlet, y in (("0", 100), ("1", 118)):
+            with self.subTest(gauntlet=gauntlet):
+                _, gsc, (player,) = _setup(gauntlet_enabled=gauntlet)
+                _hire(gsc, player)
+                self.assertEqual(_squad_huds(gsc)[0].get_field("y"), y)
 
     def test_tracked_hud_count_is_zero_before_any_hud_existed(self) -> None:
         _, gsc, (player,) = _setup()

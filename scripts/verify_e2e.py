@@ -294,7 +294,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         category="engine",
         args=("scripts/verify_base_zombies_p3.py", "--skip-build"),
         script_relpath="scripts/verify_base_zombies_p3.py",
-        description="API selftest (GSC calls, no player input or menus): Squad Companions on Der Riese and Nacht (Arsenal hire, Rifle tier upgrade bought and fired, squad HUD, per-map stock model, squad cap, teleport catch-up, owner-credited MagicBullet points, forced down and round-start respawn, cleanup) and Classic Mode isolation.",
+        description="API selftest (GSC calls, no player input or menus): Squad Companions on Der Riese and Nacht (Arsenal hire, SMG tier upgrade bought and fired, squad HUD, per-map stock model, squad cap, teleport catch-up, owner-credited MagicBullet points, forced down and round-start respawn, cleanup) and Classic Mode isolation.",
     ),
     StageSpec(
         stage_id="bz-coop",

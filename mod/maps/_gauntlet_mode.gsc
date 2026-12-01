@@ -602,6 +602,17 @@ register_player_tracking( player )
 	player thread watch_player_disconnect();
 }
 
+// The player's Companions as the bridge's ledger stores them, through the pointer the Companions module
+// installs (zero cross-file refs).
+get_companions_record( player )
+{
+	if ( !IsDefined( level.bz_companions_encode_fn ) )
+	{
+		return "";
+	}
+	return [[ level.bz_companions_encode_fn ]]( player );
+}
+
 monitor_player_score_cache( cache )
 {
 	self endon( "disconnect" );
@@ -633,6 +644,7 @@ monitor_player_score_cache( cache )
 				{
 					cache.bz_weapons = maps\_bz_gauntlet_bridge::encode_weapons_record( self );
 				}
+				cache.bz_companions = get_companions_record( self );
 				cache.bz_sampled = true;
 			}
 		}
@@ -667,6 +679,7 @@ watch_player_disconnect()
 	cache.bz_perm = "";
 	cache.bz_perks = "";
 	cache.bz_weapons = "";
+	cache.bz_companions = "";
 	cache.bz_sampled = false;
 	if ( maps\_bz_hooks::bz_enabled() && IsDefined( self.gauntlet_bz_restored ) && self.gauntlet_bz_restored )
 	{
@@ -676,6 +689,7 @@ watch_player_disconnect()
 		{
 			cache.bz_weapons = maps\_bz_gauntlet_bridge::encode_weapons_record( self );
 		}
+		cache.bz_companions = get_companions_record( self );
 		cache.bz_sampled = true;
 	}
 
@@ -707,7 +721,7 @@ watch_player_disconnect()
 		}
 		if ( maps\_bz_hooks::bz_enabled() && IsDefined( cache.bz_sampled ) && cache.bz_sampled )
 		{
-			maps\_bz_gauntlet_bridge::record_player_bz_state( cache.guid, cache.name, cache.bz_perm, cache.bz_perks, cache.bz_weapons );
+			maps\_bz_gauntlet_bridge::record_player_bz_state( cache.guid, cache.name, cache.bz_perm, cache.bz_perks, cache.bz_weapons, cache.bz_companions );
 		}
 
 		fields = [];

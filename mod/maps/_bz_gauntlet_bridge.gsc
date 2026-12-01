@@ -11,6 +11,8 @@
 //                         cleared on death/spectator just like _gauntlet_perks):
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
 //   - gauntlet_bz_weapons : Alive-only Elemental Weapons and their PaP tiers.
+//   - gauntlet_bz_companions : Squad Companions (weapon tiers and hire order), kept through the
+//                         owner's downs and bleed-outs.
 //
 // The ledgers are cleared on Run Reset, Team Wipe, and Lobby Disband.
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon).
@@ -20,6 +22,7 @@ clear_bz_gauntlet_dvars()
 	SetDvar( "gauntlet_bz_perm", "" );
 	SetDvar( "gauntlet_bz_perks", "" );
 	SetDvar( "gauntlet_bz_weapons", "" );
+	SetDvar( "gauntlet_bz_companions", "" );
 }
 
 // ---------------------------------------------------------------------------
@@ -588,6 +591,17 @@ parse_weapons_record( raw )
 	return records;
 }
 
+// Squad Companions as <tier>:<hire id> ("0:1,3:4"). The Companions module installs the pointer at
+// registration (zero cross-file refs); a bled-out owner keeps the squad, so this is not alive-only.
+encode_companions_record( player )
+{
+	if ( !IsDefined( level.bz_companions_encode_fn ) )
+	{
+		return "";
+	}
+	return [[ level.bz_companions_encode_fn ]]( player );
+}
+
 // ---------------------------------------------------------------------------
 // Host Dvar Ledger Helpers (Keyed by maps\_gauntlet_state::make_player_key)
 // ---------------------------------------------------------------------------
@@ -700,7 +714,7 @@ get_player_ledger_identity( player )
 	return identity;
 }
 
-record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str )
+record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str, companions_str )
 {
 	key = maps\_gauntlet_state::make_player_key( player_guid, player_name );
 	if ( key == "" )
@@ -711,6 +725,7 @@ record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_s
 	upsert_dvar_entry( "gauntlet_bz_perm", key, perm_str );
 	upsert_dvar_entry( "gauntlet_bz_perks", key, perks_str );
 	upsert_dvar_entry( "gauntlet_bz_weapons", key, weapons_str );
+	upsert_dvar_entry( "gauntlet_bz_companions", key, companions_str );
 	return true;
 }
 
@@ -745,6 +760,7 @@ snapshot_player_bz_state( player, current_map )
 		{
 			weapons_str = get_dvar_entry( "gauntlet_bz_weapons", player_key );
 		}
+		companions_str = get_dvar_entry( "gauntlet_bz_companions", player_key );
 	}
 	else
 	{
@@ -754,8 +770,9 @@ snapshot_player_bz_state( player, current_map )
 		{
 			weapons_str = encode_weapons_record( player );
 		}
+		companions_str = encode_companions_record( player );
 	}
-	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str );
+	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str, companions_str );
 
 	map_label = "";
 	if ( IsDefined( current_map ) )
@@ -772,6 +789,11 @@ snapshot_player_bz_state( player, current_map )
 	if ( perks_str != "" )
 	{
 		perks_log = perks_str;
+	}
+	companions_log = "none";
+	if ( companions_str != "" )
+	{
+		companions_log = companions_str;
 	}
 	weapons_log = "none";
 	saved_weapons = 0;
@@ -795,9 +817,10 @@ snapshot_player_bz_state( player, current_map )
 	fields[1] = bz_log_kv( "map", map_label );
 	fields[2] = bz_log_kv( "perm", perm_log );
 	fields[3] = bz_log_kv( "perks", perks_log );
-	fields[4] = bz_log_kv( "weapons", weapons_log );
-	fields[5] = bz_log_kv( "bz_weapons", saved_weapons );
-	fields[6] = bz_log_kv( "bz_dpap", saved_dpap );
+	fields[4] = bz_log_kv( "companions", companions_log );
+	fields[5] = bz_log_kv( "weapons", weapons_log );
+	fields[6] = bz_log_kv( "bz_weapons", saved_weapons );
+	fields[7] = bz_log_kv( "bz_dpap", saved_dpap );
 	bz_log_emit( "GAUNTLET_BZ_SAVED", bz_log_join( fields ) );
 	return true;
 }
@@ -1161,6 +1184,14 @@ restore_player_bz_state( player, current_map )
 	fields[11] = bz_log_kv( "bz_weapons", applied_loadout.weapons );
 	fields[12] = bz_log_kv( "bz_dpap", applied_loadout.dpap );
 	bz_log_emit( "GAUNTLET_BZ_RESTORED", bz_log_join( fields ) );
+
+	// Last, and in a thread of its own: a Companion model the engine rejects must not end this one,
+	// which runs inside round_start().
+	companions_raw = get_dvar_entry( "gauntlet_bz_companions", player_key );
+	if ( companions_raw != "" && IsDefined( level.bz_companions_restore_fn ) )
+	{
+		level thread [[ level.bz_companions_restore_fn ]]( player, companions_raw );
+	}
 	return true;
 }
 
