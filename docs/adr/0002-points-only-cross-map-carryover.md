@@ -1,5 +1,5 @@
 ---
-status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002
+status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003
 ---
 
 # Points-only cross-map carryover with Points Floor and Prep Phase
@@ -20,4 +20,4 @@ Between Stages, Zombie Gauntlet resets weapons, perks, and map doors to each sto
 
 ## Classic and Enhanced Zombie Gauntlet
 
-Classic Zombie Gauntlet carries points and active stock perks across Stages as described in [ADR-0004](0004-perk-carryover-across-stages.md). Enhanced Zombie Gauntlet (`gauntlet_enabled=1` and `bz_enabled=1`) also carries Base Zombies progression through [the persistence bridge](../../mod/maps/_bz_gauntlet_bridge.gsc). The bridge stores permanent-per-Run gear in `gauntlet_bz_perm`, alive-only Base Zombies perks in `gauntlet_bz_perks`, and alive-only Elemental Weapons and their Pack-a-Punch tiers in `gauntlet_bz_weapons`. Squad Companions (weapon tier and hire order per owner, not alive-only) are in `gauntlet_bz_companions`.
+Classic Zombie Gauntlet carries points and active stock perks across Stages as described in [ADR-0004](0004-perk-carryover-across-stages.md). Enhanced Zombie Gauntlet (`gauntlet_enabled=1` and `bz_enabled=1`) also carries Base Zombies progression through [the persistence bridge](../../mod/maps/_bz_gauntlet_bridge.gsc). The bridge stores permanent-per-Run gear in `gauntlet_bz_perm`, alive-only Base Zombies perks in `gauntlet_bz_perks`, and alive-only primaries (stock guns and Elemental Weapons) and their Pack-a-Punch tiers in `gauntlet_bz_weapons` ([Gauntlet ADR-0003](../contexts/zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md)). Squad Companions (weapon tier and hire order per owner, not alive-only) are in `gauntlet_bz_companions`.

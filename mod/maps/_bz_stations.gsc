@@ -1352,7 +1352,7 @@ bz_stations_get_weapon_display_name( weapon_name )
 	else if ( base == "ppsh" ) { label = "PPSh-41"; }
 	else if ( base == "shotgun" ) { label = "M1897 Trench Gun"; }
 	else if ( base == "doublebarrel" ) { label = "Double-Barreled Shotgun"; }
-	else if ( base == "doublebarrel_sawed_grip" ) { label = "Sawed-Off Shotgun"; }
+	else if ( base == "doublebarrel_sawed_grip" || base == "doublebarrel_sawed" ) { label = "Sawed-Off Shotgun"; }
 	else if ( base == "gewehr43" ) { label = "Gewehr 43"; }
 	else if ( base == "m1carbine" ) { label = "M1A1 Carbine"; }
 	else if ( base == "m1garand" ) { label = "M1 Garand"; }
@@ -1363,7 +1363,8 @@ bz_stations_get_weapon_display_name( weapon_name )
 	else if ( base == "sw_357" ) { label = ".357 Magnum"; }
 	else if ( base == "walther" ) { label = "Walther P38"; }
 	else if ( base == "type100_smg" ) { label = "Type 100"; }
-	else if ( base == "type99_lmg" ) { label = "Type 99"; }
+	else if ( base == "type99_lmg" || base == "type99_rifle" ) { label = "Type 99"; }
+	else if ( base == "type99_rifle_scoped_zombie" ) { label = "Scoped Type 99"; }
 	else if ( base == "arisaka" ) { label = "Arisaka"; }
 	else if ( base == "ray_gun" ) { label = "Ray Gun"; }
 	else if ( base == "tesla_gun" ) { label = "Wunderwaffe DG-2"; }

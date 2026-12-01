@@ -1,0 +1,25 @@
+---
+status: accepted
+---
+
+# Weapons carry over by gun family
+
+_Amends system-wide [ADR-0002](../../../../adr/0002-points-only-cross-map-carryover.md) and [ADR-0004](../../../../adr/0004-perk-carryover-across-stages.md). Both say stock weapons and their Pack-a-Punch reset on every Stage._
+
+In the operator's playtest of 2026-11-30 the missing guns were the main complaint. Elemental Weapons, perks, Class and Companions already carried over, so a fresh pistol on every Stage read as a bug.
+
+Every living player keeps their primaries and Pack-a-Punch tiers across a Stage Transition, with a full reserve. The rule is alive-only, like perks: a bled-out or spectating player starts with the pistol. A plain starting pistol is not recorded, a Pack-a-Punched one is.
+
+## Considered Options
+
+- **Link every map's weapons into the Mod Package**: the reason ADR-0002 and ADR-0004 refused. It risks the 400-FX ceiling and the weapon limit.
+- **Translate each gun to the arriving map's own copy (chosen)**: the Stock Maps hold nearly the same guns under different names (`thompson`, `zombie_thompson`). Nothing is added to any map.
+- **Park a gun the map does not have**: the player would lose the slot, or overflow it when the gun returns.
+
+## Consequences
+
+- `gauntlet_bz_weapons` stores `<family>:<PaP tier>` per gun (`th:1,tg:0`). The family table in [`_bz_gauntlet_bridge.gsc`](../../../../../mod/maps/_bz_gauntlet_bridge.gsc) lists each family's weapon names. Only a gun in `level.zombie_weapons`, which the map precached itself, is ever given.
+- **Stand-in**: a family the map does not have is played with its first free stand-in, and the player is told. The Wunderwaffe is a Ray Gun on Nacht and Verruckt; the PPSh is a Thompson on Nacht. The ledger keeps the real family, so the gun returns on the next map that has it, with any Pack-a-Punch bought on the stand-in. Trading the stand-in away gives up the gun.
+- Pack-a-Punch is the native `*_upgraded` gun on Der Riese and scripted elsewhere, as the Pack-a-Punch Station does it.
+- The slot cap (Mule Kick) holds on arrival.
+- Bouncing Betties, Monkey Bombs and Molotovs still reset.

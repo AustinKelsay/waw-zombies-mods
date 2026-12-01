@@ -1,5 +1,5 @@
 ---
-status: amended by ADR-0006, Zombie Gauntlet ADR-0002
+status: amended by ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003
 ---
 
 # Carry over active perks across Stages alongside points

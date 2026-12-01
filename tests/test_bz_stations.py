@@ -1298,6 +1298,10 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             "zombie_thompson_upgraded": "Thompson (PaP)",
             "ray_gun_upgraded": "Ray Gun (PaP)",
             "tesla_gun": "Wunderwaffe DG-2",
+            "zombie_type99_rifle": "Type 99",
+            "type99_rifle_scoped_zombie": "Scoped Type 99",
+            "zombie_doublebarrel_sawed": "Sawed-Off Shotgun",
+            "doublebarrel_sawed_grip": "Sawed-Off Shotgun",
         }
         for raw_w, display_w in expected_names.items():
             self.assertEqual(gsc.call(BZ_STATIONS_MOD, "bz_stations_get_weapon_display_name", raw_w), display_w)
