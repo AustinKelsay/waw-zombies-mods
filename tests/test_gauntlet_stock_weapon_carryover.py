@@ -230,6 +230,11 @@ class TestStockWeaponCarryover(unittest.TestCase):
                          [(player, ["Wunderwaffe DG-2 is not on this map: Ray Gun until it is"])])
         self.assertFalse(any("until it is" in text for _who, text in runtime.player_prints))
 
+    def test_a_carried_gun_is_drawn_again_after_the_stock_spawn(self) -> None:
+        _dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun"])
+        draws = [(who, args[1]) for who, name, args in runtime.thread_intents if "bz_draw_after_spawn_in" in name]
+        self.assertEqual(draws, [(player, "ray_gun")])
+
     def test_stock_and_elemental_guns_travel_together_under_the_slot_cap(self) -> None:
         for perks, expected in (
             ("", {"zombie_thompson", "bz_acid_sprayer_pap2"}),

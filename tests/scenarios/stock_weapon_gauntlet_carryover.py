@@ -6,8 +6,6 @@ arrive as each map's own weapon: stand-ins on Nacht and Verruckt, the native *_u
 Riese.
 """
 
-import time
-
 import _common as common
 import _matrix
 import _world_state as ws
@@ -69,8 +67,6 @@ def require_arrival(ctx, short: str, stage) -> None:
     ctx.require(f"{short}_pistol_gone", not any(p in names for p in PISTOLS), str(names))
     ctx.require(f"{short}_carried_gun_in_hand", current in guns, current)
     ctx.capture(f"{short}_arrived")
-    time.sleep(3.5)
-    ctx.capture(f"{short}_notices")  # the stand-in notice, 4 s into the Stage
     errors = ctx.tail.fatal_errors(stage.offset)
     ctx.require(f"{short}_no_script_errors", not errors, "; ".join(errors[:3]))
 

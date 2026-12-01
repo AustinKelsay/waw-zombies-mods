@@ -1241,6 +1241,7 @@ restore_weapons_record( player, raw )
 		{
 			player SwitchToWeapon( order[0] );
 		}
+		player thread maps\_bz_hooks::bz_draw_after_spawn_in( carried, order[0] );
 	}
 
 	bz_pap_update_hud( player );

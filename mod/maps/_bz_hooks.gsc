@@ -2413,6 +2413,26 @@ bz_tell_after_spawn_in( text )
 {
 	self endon( "disconnect" );
 	level endon( "end_game" );
-	wait( 4 );
+	wait( 8 );
 	self IPrintLn( text );
+}
+
+// Run as a thread on the player. The stock spawn draws the issued pistol after the restore when the player
+// keeps it, so the carried gun is asked for again while the Stage fades in.
+bz_draw_after_spawn_in( carried, weapon )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	for ( i = 0; i < 6; i++ )
+	{
+		wait( 0.5 );
+		if ( !IsAlive( self ) || IsDefined( self.revivetrigger ) || !self HasWeapon( weapon ) )
+		{
+			return;
+		}
+		if ( !IsDefined( carried[self GetCurrentWeapon()] ) )
+		{
+			self SwitchToWeapon( weapon );
+		}
+	}
 }
