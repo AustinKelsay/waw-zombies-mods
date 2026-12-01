@@ -8,11 +8,8 @@ Act 2 (flat jump): stand 64u from a frozen zombie and press the real jump key (S
 clearance (apex feet height above the zombie's head), not ADR-0008 horizontal contact
 slip-through. The trace must hold the whole flight, the apex must reach the 4x target (156u),
 and the ``DAREDEVIL_JUMP`` event must leave ``oracles.diagnose_jump`` nothing to report (apex 154u
-or more; corrections are normal, the engine cuts upward speed to about 300 u/s). Those three
-checks are ``known_issue`` #121: a plain run records them red and still PASSES, so it proves nothing
-about jump height. The live run that closes #121 MUST be
-``run_scenarios.py --scenario daredevil_jump_slam --strict-known-issue 121``, which fails on a low
-apex, an uncleared head, or any finding. A flat jump must not slam or pound (always hard).
+or more; corrections are normal, the engine cuts upward speed to about 300 u/s). Any of the three
+fails the run. A flat jump must not slam or pound.
 Act 3 (elevated drop): from 200u above the floor beside the zombie (an arranged ledge),
 landing must slam with ``trigger=drop``: hits >= 1 and the zombie damaged, while zombies
 beyond the slam radius keep their health.
@@ -36,7 +33,6 @@ SCENARIO = Scenario(
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
-    known_issues=("#121",),
     timeout_s=360.0,
 )
 
@@ -94,7 +90,7 @@ def run(ctx) -> None:
                                           "target": daredevil.TARGET_RISE})
         ctx.require("jump_boosted_above_stock", jump["apex"] >= stock_height + 16,
                     f"daredevil={jump['apex']}u stock={stock_height}u")
-        # #121: the old 3x boost measured 58-74u against 117u on paper. Soft until the strict live run.
+        # #121: the old 3x boost measured 58-74u against 117u on paper.
         daredevil.check_jump_height(ctx, jump, clearance["clears_head"], stock_height)
 
     with ctx.step("act_elevated_drop"):

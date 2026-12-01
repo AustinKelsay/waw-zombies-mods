@@ -563,7 +563,7 @@ class TestCompanionVisualsScenario(unittest.TestCase):
 
 
 class TestDaredevilScenarios(unittest.TestCase):
-    def height_run(self, *, strict: bool, **jump) -> list[str]:
+    def height_run(self, **jump) -> list[str]:
         scenarios.discover()  # puts tests/scenarios on the path
         import _daredevil
 
@@ -572,8 +572,7 @@ class TestDaredevilScenarios(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             spec = scenarios.discover()["daredevil_jump_slam"].spec
             bundle = evidence.EvidenceBundle("x", Path(tmp))
-            ctx = scenarios.ScenarioContext(spec, None, None, None, None, bundle, Path(tmp) / "r.json",
-                                            strict_known_issues=frozenset({"#121"} if strict else ()))
+            ctx = scenarios.ScenarioContext(spec, None, None, None, None, bundle, Path(tmp) / "r.json")
             _daredevil.check_jump_height(ctx, result, clears, 38)
             return list(bundle.errors)
 
@@ -581,8 +580,8 @@ class TestDaredevilScenarios(unittest.TestCase):
         source = (REPO_ROOT / "tests/scenarios/daredevil_jump_slam.py").read_text(encoding="utf-8")
         self.assertIn("\n        daredevil.check_jump_height(ctx, ", source)
 
-    def test_strict_121_run_fails_on_low_apex_head_and_every_finding(self) -> None:
-        self.assertEqual(self.height_run(strict=True), [])
+    def test_plain_run_fails_on_low_apex_head_and_every_finding(self) -> None:
+        self.assertEqual(self.height_run(), [])
         for label, jump in {
             "apex_reaches_target": {"apex": 140},
             "apex_clears_zombie_head": {"clears": False},
@@ -590,22 +589,15 @@ class TestDaredevilScenarios(unittest.TestCase):
             "apex_not_above_target": {"apex": 170},
         }.items():
             with self.subTest(label):
-                errors = self.height_run(strict=True, **dict(jump))
+                errors = self.height_run(**dict(jump))
                 self.assertEqual([e.split(" ")[0].rstrip(":") for e in errors], [label])
-        # Only the strict run proves the height; overshoot is always hard.
-        self.assertEqual(self.height_run(strict=False, apex=66, clears=False, findings=["late_application"]), [])
-        self.assertEqual(len(self.height_run(strict=False, apex=170)), 1)
-
-    def test_live_height_proof_is_documented_as_strict(self) -> None:
-        command = "--scenario daredevil_jump_slam --strict-known-issue 121"
-        for path in ("docs/verification.md", "tests/scenarios/daredevil_jump_slam.py"):
-            self.assertIn(command, (REPO_ROOT / path).read_text(encoding="utf-8"), path)
+        self.assertEqual(len(self.height_run(apex=66, clears=False, findings=["late_application"])), 3)
 
     def test_pound_scenarios_cover_der_riese_and_nacht(self) -> None:
         reg = scenarios.discover()
         nacht = reg["daredevil_pound_prototype"].spec
         self.assertEqual((nacht.map_name, nacht.tiers, nacht.launch_cmd), ("nazi_zombie_prototype", ("nightly",), "+map"))
-        self.assertEqual(reg["daredevil_jump_slam"].spec.known_issues, ("#121",))
+        self.assertEqual(reg["daredevil_jump_slam"].spec.known_issues, ())
         import _daredevil
 
         self.assertEqual(set(_daredevil.POUND_KEYS), {"crouch", "melee"})
