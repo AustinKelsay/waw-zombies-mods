@@ -43,7 +43,7 @@ The minimum points balance guaranteed to each player at the start of a Stage, sc
 _Avoid_: Stipend, Starting cash, Bonus points
 
 **Stage Clear**:
-The moment the final enemy of a Stage's Target Round is eliminated, locking in player points and active perks and initiating a Stage Transition.
+The moment the final enemy of a Stage's Target Round is eliminated, locking in player points, active perks and held guns and initiating a Stage Transition.
 _Avoid_: Map win, Level clear, Round cap hit
 
 **Stage Transition**:
@@ -53,6 +53,14 @@ _Avoid_: Map swap, Level change, Map switch
 **Map World State**:
 The doors and debris a squad has opened on one Stock Map, plus whether its power is on. It is remembered for the rest of the Run and restored when a later Cycle revisits that map (Gauntlet ADR-0002).
 _Avoid_: Map save, Door memory, Level state
+
+**Weapon Carryover**:
+A living player's guns and their Pack-a-Punch arriving on the next Stage as that Stock Map's own copies (Gauntlet ADR-0003).
+_Avoid_: Loadout save, Inventory transfer
+
+**Stand-in**:
+The gun a player holds in place of a carried gun the current Stock Map does not have. The carried gun returns on the next map that has it.
+_Avoid_: Replacement, Substitute, Fallback gun
 
 **Run Summary**:
 The end-of-Run overlay displayed on team wipe reporting the final Cycle, Stage and map reached, final round, and total rounds cleared across the Run.

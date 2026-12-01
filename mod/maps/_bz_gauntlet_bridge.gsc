@@ -10,7 +10,8 @@
 //   - gauntlet_bz_perks : Alive-only perks (carried across Stage clears when alive;
 //                         cleared on death/spectator just like _gauntlet_perks):
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
-//   - gauntlet_bz_weapons : Alive-only Elemental Weapons and their PaP tiers.
+//   - gauntlet_bz_weapons : Alive-only primaries (stock guns and Elemental Weapons) and their PaP
+//                         tiers. Stock guns are stored by family, not by weapon name.
 //   - gauntlet_bz_companions : Squad Companions (weapon tiers and hire order), kept through the
 //                         owner's downs and bleed-outs.
 //
@@ -198,6 +199,222 @@ bz_gauntlet_code_to_weapon( code )
 		return "bz_blade_boomerang";
 	}
 	return "";
+}
+
+// ---------------------------------------------------------------------------
+// Stock Gun Families
+//
+// The Stock Maps name one gun differently (thompson on Nacht, zombie_thompson on Shi No Numa) and no
+// map may load another map's copy, so the ledger stores a family code. Each row is
+// "<code>|<weapon names>|<stand-in codes>". A family the map does not have (the Wunderwaffe on Nacht)
+// is played with its first free stand-in, and the ledger keeps the real family, so the gun itself
+// returns on the next map that has it.
+// ---------------------------------------------------------------------------
+
+bz_gauntlet_stock_family_rows()
+{
+	rows = [];
+	rows[rows.size] = "pc|zombie_colt";
+	rows[rows.size] = "sw|sw_357,zombie_sw_357";
+	rows[rows.size] = "k9|kar98k,zombie_kar98k|t9,sp,mc,mg,gw";
+	rows[rows.size] = "sp|springfield|k9,t9,mc,mg,gw";
+	rows[rows.size] = "t9|zombie_type99_rifle|k9,sp,mc,mg,gw";
+	rows[rows.size] = "ks|kar98k_scoped_zombie|k9,t9,sp,mc,mg,gw";
+	rows[rows.size] = "mc|m1carbine,zombie_m1carbine";
+	rows[rows.size] = "mg|m1garand,zombie_m1garand";
+	rows[rows.size] = "gl|m1garand_gl,m1garand_gl_zombie";
+	rows[rows.size] = "gw|gewehr43,zombie_gewehr43";
+	rows[rows.size] = "st|stg44,zombie_stg44";
+	rows[rows.size] = "th|thompson,zombie_thompson";
+	rows[rows.size] = "mp|mp40,zombie_mp40";
+	rows[rows.size] = "t1|zombie_type100_smg|mp,th,st,gw";
+	rows[rows.size] = "pp|ppsh,zombie_ppsh|th,mp,st,gw";
+	rows[rows.size] = "pt|ptrs41_zombie";
+	rows[rows.size] = "fl|m2_flamethrower_zombie";
+	rows[rows.size] = "db|doublebarrel,zombie_doublebarrel";
+	rows[rows.size] = "ds|doublebarrel_sawed_grip,zombie_doublebarrel_sawed|db,sh,br,th";
+	rows[rows.size] = "sh|shotgun,zombie_shotgun";
+	rows[rows.size] = "fg|fg42_bipod,zombie_fg42";
+	rows[rows.size] = "m4|mg42_bipod,zombie_mg42";
+	rows[rows.size] = "3c|30cal_bipod,zombie_30cal";
+	rows[rows.size] = "br|bar,zombie_bar";
+	rows[rows.size] = "bb|bar_bipod|br,fg,3c,m4";
+	rows[rows.size] = "pz|panzerschrek,panzerschrek_zombie";
+	rows[rows.size] = "rg|ray_gun";
+	rows[rows.size] = "tg|tesla_gun|rg,pz,m4,3c";
+	return rows;
+}
+
+bz_gauntlet_ensure_stock_families()
+{
+	if ( IsDefined( level.gauntlet_stock_codes ) )
+	{
+		return;
+	}
+
+	codes = [];
+	names = [];
+	stand_ins = [];
+	rows = bz_gauntlet_stock_family_rows();
+	for ( i = 0; i < rows.size; i++ )
+	{
+		parts = StrTok( rows[i], "|" );
+		code = parts[0];
+		names[code] = StrTok( parts[1], "," );
+		for ( j = 0; j < names[code].size; j++ )
+		{
+			codes[names[code][j]] = code;
+		}
+		stand_ins[code] = [];
+		if ( parts.size > 2 )
+		{
+			stand_ins[code] = StrTok( parts[2], "," );
+		}
+	}
+	level.gauntlet_stock_names = names;
+	level.gauntlet_stock_stand_ins = stand_ins;
+	level.gauntlet_stock_codes = codes;
+}
+
+bz_gauntlet_strip_upgraded( weapon )
+{
+	norm = bz_normalize_id( weapon );
+	if ( norm.size > 9 && GetSubStr( norm, norm.size - 9, norm.size ) == "_upgraded" )
+	{
+		return GetSubStr( norm, 0, norm.size - 9 );
+	}
+	return norm;
+}
+
+// The family of a held stock gun. A stand-in answers with the family it stands in for.
+bz_gauntlet_stock_weapon_to_code( player, weapon )
+{
+	bz_gauntlet_ensure_stock_families();
+	base = bz_gauntlet_strip_upgraded( weapon );
+	if ( IsDefined( player.gauntlet_stand_ins ) && IsDefined( player.gauntlet_stand_ins[base] ) )
+	{
+		return player.gauntlet_stand_ins[base];
+	}
+	if ( IsDefined( level.gauntlet_stock_codes[base] ) )
+	{
+		return level.gauntlet_stock_codes[base];
+	}
+	return "";
+}
+
+// A traded stand-in is forgotten, so buying that gun later records the gun itself.
+bz_gauntlet_prune_stand_ins( player, primaries )
+{
+	if ( !IsDefined( player.gauntlet_stand_ins ) )
+	{
+		return;
+	}
+	kept = [];
+	for ( i = 0; i < primaries.size; i++ )
+	{
+		base = bz_gauntlet_strip_upgraded( primaries[i] );
+		if ( IsDefined( player.gauntlet_stand_ins[base] ) )
+		{
+			kept[base] = player.gauntlet_stand_ins[base];
+		}
+	}
+	player.gauntlet_stand_ins = kept;
+}
+
+// The engine lists primaries by weapon index. Mule Kick strips the last one acquired, so that order
+// has to travel.
+bz_gauntlet_in_acquisition_order( player, primaries )
+{
+	if ( !IsDefined( player.bz_primary_weapon_order ) )
+	{
+		return primaries;
+	}
+	ordered = [];
+	for ( i = 0; i < player.bz_primary_weapon_order.size; i++ )
+	{
+		if ( bz_gauntlet_array_contains( primaries, player.bz_primary_weapon_order[i] ) )
+		{
+			ordered[ordered.size] = player.bz_primary_weapon_order[i];
+		}
+	}
+	for ( i = 0; i < primaries.size; i++ )
+	{
+		if ( !bz_gauntlet_array_contains( ordered, primaries[i] ) )
+		{
+			ordered[ordered.size] = primaries[i];
+		}
+	}
+	return ordered;
+}
+
+// This map's own weapon for a family, or "" when the map has none or another carried gun claimed it.
+// level.zombie_weapons holds only guns the map precached, so giving one is always safe.
+bz_gauntlet_find_stock_weapon( code, claimed )
+{
+	if ( !IsDefined( level.gauntlet_stock_names[code] ) )
+	{
+		return "";
+	}
+	names = level.gauntlet_stock_names[code];
+	for ( i = 0; i < names.size; i++ )
+	{
+		if ( IsDefined( claimed[names[i]] ) )
+		{
+			continue;
+		}
+		if ( names[i] == "zombie_colt" || ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[names[i]] ) ) )
+		{
+			return names[i];
+		}
+	}
+	return "";
+}
+
+// Fills base_weapon (and stand_in_for) on every record. Exact guns first, so a stand-in never takes
+// the gun another record really is.
+bz_gauntlet_resolve_weapon_records( records )
+{
+	bz_gauntlet_ensure_stock_families();
+	elements_on = bz_elements_enabled();
+	claimed = [];
+	for ( i = 0; i < records.size; i++ )
+	{
+		rec = records[i];
+		rec.base_weapon = "";
+		rec.stand_in_for = "";
+		rec.is_stock = ( rec.weapon_name == "" );
+		if ( rec.is_stock )
+		{
+			rec.base_weapon = bz_gauntlet_find_stock_weapon( rec.code, claimed );
+		}
+		else if ( elements_on )
+		{
+			rec.base_weapon = rec.weapon_name;
+		}
+		if ( rec.base_weapon != "" )
+		{
+			claimed[rec.base_weapon] = true;
+		}
+	}
+
+	for ( i = 0; i < records.size; i++ )
+	{
+		rec = records[i];
+		if ( rec.base_weapon != "" || !rec.is_stock )
+		{
+			continue;
+		}
+		options = level.gauntlet_stock_stand_ins[rec.code];
+		for ( j = 0; j < options.size && rec.base_weapon == ""; j++ )
+		{
+			rec.base_weapon = bz_gauntlet_find_stock_weapon( options[j], claimed );
+		}
+		if ( rec.base_weapon != "" )
+		{
+			rec.stand_in_for = rec.code;
+			claimed[rec.base_weapon] = true;
+		}
+	}
 }
 
 bz_gauntlet_join_csv( items )
@@ -506,7 +723,8 @@ parse_perks_record( raw )
 	return rec;
 }
 
-// Encodes owned Elemental Weapon primaries as comma-separated "<code>:<tier>" pairs.
+// Encodes held primaries as comma-separated "<code>:<tier>" pairs. The plain starting pistol is left
+// out (every Stage issues one); a Pack-a-Punched pistol is carried.
 encode_weapons_record( player )
 {
 	if ( !bz_gauntlet_player_is_alive_non_spectator( player ) )
@@ -527,11 +745,25 @@ encode_weapons_record( player )
 		return "";
 	}
 
+	if ( !is_downed )
+	{
+		bz_gauntlet_prune_stand_ins( player, primaries );
+	}
+	primaries = bz_gauntlet_in_acquisition_order( player, primaries );
+	elements_on = bz_elements_enabled();
 	tokens = [];
 	for ( i = 0; i < primaries.size; i++ )
 	{
 		weapon = primaries[i];
 		code = bz_gauntlet_weapon_to_code( weapon );
+		if ( code != "" && !elements_on )
+		{
+			continue;
+		}
+		if ( code == "" )
+		{
+			code = bz_gauntlet_stock_weapon_to_code( player, weapon );
+		}
 		if ( code == "" )
 		{
 			continue;
@@ -546,6 +778,10 @@ encode_weapons_record( player )
 			maps\_bz_stations::bz_stations_is_weapon_pap( player, weapon ) ) )
 		{
 			tier = 1;
+		}
+		if ( code == "pc" && tier < 1 )
+		{
+			continue;
 		}
 		tokens[tokens.size] = code + ":" + tier;
 	}
@@ -565,6 +801,7 @@ parse_weapons_record( raw )
 		return records;
 	}
 
+	bz_gauntlet_ensure_stock_families();
 	seen = [];
 	tokens = StrTok( raw, "," );
 	for ( i = 0; i < tokens.size; i++ )
@@ -575,15 +812,22 @@ parse_weapons_record( raw )
 		{
 			continue;
 		}
-		weapon = bz_gauntlet_code_to_weapon( pair[0] );
+		code = pair[0];
+		weapon = bz_gauntlet_code_to_weapon( code );
 		tier = pair[1];
-		if ( weapon == "" || IsDefined( seen[weapon] ) || ( tier != "0" && tier != "1" && tier != "2" ) )
+		if ( weapon == "" && !IsDefined( level.gauntlet_stock_names[code] ) )
+		{
+			continue;
+		}
+		if ( IsDefined( seen[code] ) || ( tier != "0" && tier != "1" && tier != "2" ) )
 		{
 			continue;
 		}
 
-		seen[weapon] = true;
+		seen[code] = true;
 		rec = SpawnStruct();
+		rec.code = code;
+		// "" for a stock gun: which weapon that is depends on the map it is restored on.
 		rec.weapon_name = weapon;
 		rec.pap_tier = Int( tier );
 		records[records.size] = rec;
@@ -755,21 +999,13 @@ snapshot_player_bz_state( player, current_map )
 			perm_str = get_dvar_entry( "gauntlet_bz_perm", player_key );
 		}
 		perks_str = get_dvar_entry( "gauntlet_bz_perks", player_key );
-		weapons_str = "";
-		if ( bz_elements_enabled() )
-		{
-			weapons_str = get_dvar_entry( "gauntlet_bz_weapons", player_key );
-		}
+		weapons_str = get_dvar_entry( "gauntlet_bz_weapons", player_key );
 		companions_str = get_dvar_entry( "gauntlet_bz_companions", player_key );
 	}
 	else
 	{
 		perks_str = encode_perks_record( player );
-		weapons_str = "";
-		if ( bz_elements_enabled() )
-		{
-			weapons_str = encode_weapons_record( player );
-		}
+		weapons_str = encode_weapons_record( player );
 		companions_str = encode_companions_record( player );
 	}
 	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str, companions_str );
@@ -839,9 +1075,9 @@ save_all_players_bz_state( current_map )
 	}
 }
 
-// Preserve Elemental Weapons already held. Prefer replacing the spawn pistol
-// when a carried primary needs a slot.
-bz_gauntlet_make_primary_room( player, max_primaries )
+// Preserve Elemental Weapons already held and every weapon in `carried`. Prefer replacing the spawn
+// pistol when a carried primary needs a slot.
+bz_gauntlet_make_primary_room( player, max_primaries, carried )
 {
 	primaries = player GetWeaponsListPrimaries();
 	if ( !IsDefined( primaries ) || primaries.size < max_primaries )
@@ -857,6 +1093,10 @@ bz_gauntlet_make_primary_room( player, max_primaries )
 	for ( i = 0; i < primaries.size; i++ )
 	{
 		weapon = primaries[i];
+		if ( IsDefined( carried[weapon] ) )
+		{
+			continue;
+		}
 		if ( weapon == "colt" || weapon == "zombie_colt" )
 		{
 			replace = weapon;
@@ -881,7 +1121,7 @@ restore_weapons_record( player, raw )
 	applied = SpawnStruct();
 	applied.weapons = 0;
 	applied.dpap = 0;
-	if ( !bz_elements_enabled() || !bz_gauntlet_player_is_alive_non_spectator( player ) )
+	if ( !bz_gauntlet_player_is_alive_non_spectator( player ) )
 	{
 		return applied;
 	}
@@ -891,6 +1131,7 @@ restore_weapons_record( player, raw )
 	{
 		return applied;
 	}
+	bz_gauntlet_resolve_weapon_records( records );
 
 	max_primaries = maps\_bz_hooks::bz_get_max_primary_weapons( player );
 	pap_enabled = bz_pap_enabled();
@@ -899,14 +1140,31 @@ restore_weapons_record( player, raw )
 		maps\_bz_pap::bz_pap_ensure_player_tables( player );
 	}
 
+	player.gauntlet_stand_ins = [];
+	carried = [];
+	order = [];
 	for ( i = 0; i < records.size; i++ )
 	{
 		rec = records[i];
-		base_weapon = rec.weapon_name;
+		base_weapon = rec.base_weapon;
+		if ( base_weapon == "" )
+		{
+			continue;
+		}
+
 		weapon = base_weapon;
 		if ( pap_enabled && rec.pap_tier >= 1 )
 		{
-			variant = maps\_bz_rules::bz_get_custom_pap_variant( base_weapon, rec.pap_tier );
+			variant = "";
+			if ( !rec.is_stock )
+			{
+				variant = maps\_bz_rules::bz_get_custom_pap_variant( base_weapon, rec.pap_tier );
+			}
+			else if ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[base_weapon + "_upgraded"] ) )
+			{
+				// Only Der Riese has these; elsewhere a Pack-a-Punched stock gun is scripted.
+				variant = base_weapon + "_upgraded";
+			}
 			if ( variant != "" )
 			{
 				weapon = variant;
@@ -920,7 +1178,7 @@ restore_weapons_record( player, raw )
 		}
 		if ( !player HasWeapon( weapon ) )
 		{
-			if ( !bz_gauntlet_make_primary_room( player, max_primaries ) )
+			if ( !bz_gauntlet_make_primary_room( player, max_primaries, carried ) )
 			{
 				continue;
 			}
@@ -935,16 +1193,22 @@ restore_weapons_record( player, raw )
 				continue;
 			}
 			player GiveMaxAmmo( weapon );
-			if ( ( player GetCurrentWeapon() ) == "none" )
-			{
-				player SwitchToWeapon( weapon );
-			}
+		}
+
+		carried[weapon] = true;
+		order[order.size] = weapon;
+		if ( rec.stand_in_for != "" )
+		{
+			player.gauntlet_stand_ins[base_weapon] = rec.stand_in_for;
+			bz_gauntlet_tell_stand_in( player, rec, base_weapon );
 		}
 
 		applied.weapons++;
 		if ( pap_enabled )
 		{
-			if ( rec.pap_tier >= 1 )
+			// A native *_upgraded gun is its own Pack-a-Punch state; the others are flagged.
+			is_native = rec.is_stock && weapon != base_weapon;
+			if ( rec.pap_tier >= 1 && !is_native )
 			{
 				player.bz_single_pap_weapons[base_weapon] = true;
 				player.bz_pap_weapons[base_weapon] = true;
@@ -953,19 +1217,42 @@ restore_weapons_record( player, raw )
 			}
 			if ( rec.pap_tier >= 2 )
 			{
-				maps\_bz_state::bz_state_mark_weapon_double_pap( player, base_weapon );
+				double_pap_weapon = base_weapon;
+				if ( is_native )
+				{
+					double_pap_weapon = weapon;
+				}
+				maps\_bz_state::bz_state_mark_weapon_double_pap( player, double_pap_weapon );
 			}
 			if ( bz_is_weapon_double_pap( player, weapon ) )
 			{
 				applied.dpap++;
 			}
 		}
-		// Normalize Elemental weapon reserve to exact 1x/1.5x/2x/3x (GiveMaxAmmo fills to 3x maxAmmo).
+		// Normalize the reserve to exact 1x/1.5x/2x/3x (GiveMaxAmmo fills to 3x maxAmmo).
 		maps\_bz_pap::bz_pap_apply_reserve_ammo( player, weapon );
+	}
+
+	if ( order.size > 0 )
+	{
+		player.bz_primary_weapon_order = order;
+		// Start the Stage with a carried gun in hand, not the pistol every Stage issues.
+		if ( !IsDefined( carried[player GetCurrentWeapon()] ) )
+		{
+			player SwitchToWeapon( order[0] );
+		}
 	}
 
 	bz_pap_update_hud( player );
 	return applied;
+}
+
+bz_gauntlet_tell_stand_in( player, rec, stand_in )
+{
+	names = level.gauntlet_stock_names[rec.stand_in_for];
+	missing_label = maps\_bz_stations::bz_stations_get_weapon_display_name( names[0] );
+	stand_in_label = maps\_bz_stations::bz_stations_get_weapon_display_name( stand_in );
+	player IPrintLn( missing_label + " is not on this map: " + stand_in_label + " until it is" );
 }
 
 restore_player_bz_state( player, current_map )
@@ -1160,13 +1447,10 @@ restore_player_bz_state( player, current_map )
 		applied_melee = "knife";
 	}
 	applied_weapons_log = "none";
-	if ( bz_elements_enabled() )
+	applied_weapons_str = encode_weapons_record( player );
+	if ( applied_weapons_str != "" )
 	{
-		applied_weapons_str = encode_weapons_record( player );
-		if ( applied_weapons_str != "" )
-		{
-			applied_weapons_log = applied_weapons_str;
-		}
+		applied_weapons_log = applied_weapons_str;
 	}
 
 	fields = [];
