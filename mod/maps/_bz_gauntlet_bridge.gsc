@@ -12,6 +12,8 @@
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
 //   - gauntlet_bz_weapons : Alive-only primaries (stock guns and Elemental Weapons) and their PaP
 //                         tiers. Stock guns are stored by family, not by weapon name.
+//   - gauntlet_bz_gear  : Alive-only equipment and grenades (Bouncing Betties, Monkey Bombs, Molotovs,
+//                         frags, Cluster Grenades) and how many of each.
 //   - gauntlet_bz_companions : Squad Companions (weapon tiers and hire order), kept through the
 //                         owner's downs and bleed-outs.
 //
@@ -23,6 +25,7 @@ clear_bz_gauntlet_dvars()
 	SetDvar( "gauntlet_bz_perm", "" );
 	SetDvar( "gauntlet_bz_perks", "" );
 	SetDvar( "gauntlet_bz_weapons", "" );
+	SetDvar( "gauntlet_bz_gear", "" );
 	SetDvar( "gauntlet_bz_companions", "" );
 }
 
@@ -732,9 +735,7 @@ encode_weapons_record( player )
 		return "";
 	}
 
-	is_downed = IsDefined( player.revivetrigger ) ||
-		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
-		( IsDefined( player.in_last_stand ) && player.in_last_stand );
+	is_downed = bz_gauntlet_player_is_downed( player );
 	primaries = player GetWeaponsListPrimaries();
 	if ( is_downed && IsDefined( player.weaponInventory ) && player.weaponInventory.size > 0 )
 	{
@@ -833,6 +834,304 @@ parse_weapons_record( raw )
 		records[records.size] = rec;
 	}
 	return records;
+}
+
+// ---------------------------------------------------------------------------
+// Equipment and Grenades
+//
+// "<code>:<count>" per item (all of them are clip-only weapons). Bouncing Betties and Monkey Bombs need the arriving map's own scripts,
+// which the build installs as level function pointers on the maps that have them. Elsewhere the item is
+// parked: kept in the ledger untouched, and handed back on the next map that has it.
+// ---------------------------------------------------------------------------
+
+bz_gauntlet_gear_to_code( weapon )
+{
+	norm = bz_normalize_id( weapon );
+	if ( norm == "stielhandgranate" )
+	{
+		return "fr";
+	}
+	if ( norm == "bz_pap_cluster_grenade" )
+	{
+		return "cl";
+	}
+	if ( norm == "molotov" )
+	{
+		return "mo";
+	}
+	if ( norm == "zombie_cymbal_monkey" )
+	{
+		return "mk";
+	}
+	if ( norm == "mine_bouncing_betty" )
+	{
+		return "bt";
+	}
+	return "";
+}
+
+bz_gauntlet_code_to_gear( code )
+{
+	if ( code == "fr" )
+	{
+		return "stielhandgranate";
+	}
+	if ( code == "cl" )
+	{
+		return "bz_pap_cluster_grenade";
+	}
+	if ( code == "mo" )
+	{
+		return "molotov";
+	}
+	if ( code == "mk" )
+	{
+		return "zombie_cymbal_monkey";
+	}
+	if ( code == "bt" )
+	{
+		return "mine_bouncing_betty";
+	}
+	return "";
+}
+
+// GiveWeapon() and HasWeapon() throw for a weapon the map never precached, so this is checked first.
+bz_gauntlet_gear_on_this_map( code )
+{
+	if ( code == "cl" )
+	{
+		return true; // precached by the mod on every map
+	}
+	if ( code == "bt" && !IsDefined( level.gauntlet_betty_setup_fn ) )
+	{
+		return false;
+	}
+	if ( code == "mk" && !IsDefined( level.gauntlet_give_monkeys_fn ) )
+	{
+		return false;
+	}
+	return IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[bz_gauntlet_code_to_gear( code )] );
+}
+
+// By code: the engine lists the frag as "Stielhandgranate" and GSC compares strings by case.
+bz_gauntlet_holds_gear( player, code )
+{
+	weapons = player GetWeaponsList();
+	for ( i = 0; i < weapons.size; i++ )
+	{
+		if ( bz_gauntlet_gear_to_code( weapons[i] ) == code )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bz_gauntlet_player_is_downed( player )
+{
+	return IsDefined( player.revivetrigger ) ||
+		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand );
+}
+
+encode_gear_record( player )
+{
+	if ( !bz_gauntlet_player_is_alive_non_spectator( player ) )
+	{
+		return "";
+	}
+
+	// Last stand takes every weapon away and keeps the counts in weaponAmmo.
+	stored = bz_gauntlet_player_is_downed( player ) && IsDefined( player.weaponInventory ) &&
+		player.weaponInventory.size > 0 && IsDefined( player.weaponAmmo );
+	weapons = player GetWeaponsList();
+	if ( stored )
+	{
+		weapons = player.weaponInventory;
+	}
+
+	seen = [];
+	tokens = [];
+	for ( i = 0; i < weapons.size; i++ )
+	{
+		weapon = weapons[i];
+		code = bz_gauntlet_gear_to_code( weapon );
+		if ( code == "" || IsDefined( seen[code] ) )
+		{
+			continue;
+		}
+		clip = 0;
+		if ( !stored )
+		{
+			clip = player GetWeaponAmmoClip( weapon );
+		}
+		else if ( IsDefined( player.weaponAmmo[weapon] ) )
+		{
+			clip = player.weaponAmmo[weapon]["clip"];
+		}
+		seen[code] = true;
+		tokens[tokens.size] = code + ":" + clip;
+	}
+
+	// Used up but owned: stock hands out more each round.
+	if ( IsDefined( player.has_betties ) && !IsDefined( seen["bt"] ) )
+	{
+		seen["bt"] = true;
+		tokens[tokens.size] = "bt:0";
+	}
+
+	if ( IsDefined( player.gauntlet_parked_gear ) )
+	{
+		keys = GetArrayKeys( player.gauntlet_parked_gear );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			code = keys[i];
+			// Molotovs and Monkey Bombs share a slot: picking one up trades the other away, as on Der Riese.
+			if ( IsDefined( seen[code] ) || ( code == "mk" && IsDefined( seen["mo"] ) ) )
+			{
+				continue;
+			}
+			tokens[tokens.size] = player.gauntlet_parked_gear[code];
+		}
+	}
+
+	if ( tokens.size == 0 )
+	{
+		return "";
+	}
+	return bz_gauntlet_join_csv( tokens );
+}
+
+parse_gear_record( raw )
+{
+	records = [];
+	if ( !IsDefined( raw ) || raw == "" )
+	{
+		return records;
+	}
+
+	seen = [];
+	tokens = StrTok( raw, "," );
+	for ( i = 0; i < tokens.size; i++ )
+	{
+		parts = StrTok( tokens[i], ":" );
+		if ( parts.size != 2 || bz_gauntlet_code_to_gear( parts[0] ) == "" || IsDefined( seen[parts[0]] ) )
+		{
+			continue;
+		}
+		rec = SpawnStruct();
+		rec.code = parts[0];
+		rec.clip = Int( parts[1] );
+		// Rejects anything that is not exactly "<code>:<count>".
+		if ( rec.clip < 0 || tokens[i] != rec.code + ":" + rec.clip )
+		{
+			continue;
+		}
+		seen[rec.code] = true;
+		rec.weapon = bz_gauntlet_code_to_gear( rec.code );
+		records[records.size] = rec;
+	}
+	return records;
+}
+
+restore_gear_record( player, raw )
+{
+	if ( !bz_gauntlet_player_is_alive_non_spectator( player ) )
+	{
+		return;
+	}
+
+	records = parse_gear_record( raw );
+	player.gauntlet_parked_gear = [];
+	player.gauntlet_parked_time = GetTime();
+	carries_frags = false;
+	for ( i = 0; i < records.size; i++ )
+	{
+		if ( records[i].code == "fr" )
+		{
+			carries_frags = true;
+		}
+	}
+
+	for ( i = 0; i < records.size; i++ )
+	{
+		rec = records[i];
+		if ( !bz_gauntlet_gear_on_this_map( rec.code ) )
+		{
+			player.gauntlet_parked_gear[rec.code] = rec.code + ":" + rec.clip;
+			bz_gauntlet_tell_parked( player, rec.code );
+			continue;
+		}
+		bz_gauntlet_give_gear( player, rec, carries_frags );
+	}
+
+	if ( maps\_bz_pap::bz_grenadier_has( player ) )
+	{
+		// Grenadier fills a grenade type it has just been given to its doubled cap.
+		maps\_bz_pap::bz_grenadier_tick( player, "carryover" );
+	}
+}
+
+bz_gauntlet_give_gear( player, rec, carries_frags )
+{
+	if ( rec.code == "cl" )
+	{
+		if ( !bz_pap_enabled() || !IsDefined( player.bz_pap_cluster ) || !player.bz_pap_cluster )
+		{
+			return;
+		}
+		if ( !carries_frags && bz_gauntlet_holds_gear( player, "fr" ) )
+		{
+			// The upgrade swaps the issued frags out; stock hands new ones out next round.
+			player TakeWeapon( "stielhandgranate" );
+			maps\_bz_pap::bz_grenadier_forget_pool( player, "frag" );
+		}
+	}
+
+	if ( rec.code == "bt" )
+	{
+		if ( !IsDefined( player.has_betties ) )
+		{
+			player.has_betties = 1;
+			player thread [[ level.gauntlet_betty_setup_fn ]]();
+			trigs = GetEntArray( "betty_purchase", "targetname" );
+			for ( i = 0; i < trigs.size; i++ )
+			{
+				trigs[i] SetInvisibleToPlayer( player );
+			}
+		}
+	}
+	else if ( !bz_gauntlet_holds_gear( player, rec.code ) )
+	{
+		if ( rec.code == "mk" )
+		{
+			player [[ level.gauntlet_give_monkeys_fn ]]();
+		}
+		else
+		{
+			player GiveWeapon( rec.weapon );
+		}
+	}
+
+	if ( rec.code != "bt" && maps\_bz_pap::bz_grenadier_has( player ) )
+	{
+		return; // Grenadier owns the counts
+	}
+	player SetWeaponAmmoClip( rec.weapon, rec.clip );
+}
+
+bz_gauntlet_tell_parked( player, code )
+{
+	label = "Monkey Bombs";
+	if ( code == "bt" )
+	{
+		label = "Bouncing Betties";
+	}
+	else if ( code != "mk" )
+	{
+		return;
+	}
+	player thread maps\_bz_hooks::bz_tell_after_spawn_in( label + " are not on this map: yours are kept for the next one that has them" );
 }
 
 // Squad Companions as <tier>:<hire id> ("0:1,3:4"). The Companions module installs the pointer at
@@ -958,7 +1257,7 @@ get_player_ledger_identity( player )
 	return identity;
 }
 
-record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str, companions_str )
+record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str, companions_str, gear_str )
 {
 	key = maps\_gauntlet_state::make_player_key( player_guid, player_name );
 	if ( key == "" )
@@ -970,6 +1269,7 @@ record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_s
 	upsert_dvar_entry( "gauntlet_bz_perks", key, perks_str );
 	upsert_dvar_entry( "gauntlet_bz_weapons", key, weapons_str );
 	upsert_dvar_entry( "gauntlet_bz_companions", key, companions_str );
+	upsert_dvar_entry( "gauntlet_bz_gear", key, gear_str );
 	return true;
 }
 
@@ -1001,14 +1301,16 @@ snapshot_player_bz_state( player, current_map )
 		perks_str = get_dvar_entry( "gauntlet_bz_perks", player_key );
 		weapons_str = get_dvar_entry( "gauntlet_bz_weapons", player_key );
 		companions_str = get_dvar_entry( "gauntlet_bz_companions", player_key );
+		gear_str = get_dvar_entry( "gauntlet_bz_gear", player_key );
 	}
 	else
 	{
 		perks_str = encode_perks_record( player );
 		weapons_str = encode_weapons_record( player );
 		companions_str = encode_companions_record( player );
+		gear_str = encode_gear_record( player );
 	}
-	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str, companions_str );
+	record_player_bz_state( identity.guid, identity.name, perm_str, perks_str, weapons_str, companions_str, gear_str );
 
 	map_label = "";
 	if ( IsDefined( current_map ) )
@@ -1030,6 +1332,11 @@ snapshot_player_bz_state( player, current_map )
 	if ( companions_str != "" )
 	{
 		companions_log = companions_str;
+	}
+	gear_log = "none";
+	if ( gear_str != "" )
+	{
+		gear_log = gear_str;
 	}
 	weapons_log = "none";
 	saved_weapons = 0;
@@ -1054,9 +1361,10 @@ snapshot_player_bz_state( player, current_map )
 	fields[2] = bz_log_kv( "perm", perm_log );
 	fields[3] = bz_log_kv( "perks", perks_log );
 	fields[4] = bz_log_kv( "companions", companions_log );
-	fields[5] = bz_log_kv( "weapons", weapons_log );
-	fields[6] = bz_log_kv( "bz_weapons", saved_weapons );
-	fields[7] = bz_log_kv( "bz_dpap", saved_dpap );
+	fields[5] = bz_log_kv( "gear", gear_log );
+	fields[6] = bz_log_kv( "weapons", weapons_log );
+	fields[7] = bz_log_kv( "bz_weapons", saved_weapons );
+	fields[8] = bz_log_kv( "bz_dpap", saved_dpap );
 	bz_log_emit( "GAUNTLET_BZ_SAVED", bz_log_join( fields ) );
 	return true;
 }
@@ -1277,6 +1585,7 @@ restore_player_bz_state( player, current_map )
 	perm_raw = get_dvar_entry( "gauntlet_bz_perm", player_key );
 	perks_raw = get_dvar_entry( "gauntlet_bz_perks", player_key );
 	weapons_raw = get_dvar_entry( "gauntlet_bz_weapons", player_key );
+	gear_raw = get_dvar_entry( "gauntlet_bz_gear", player_key );
 
 	perm = parse_perm_record( perm_raw );
 	perks = parse_perks_record( perks_raw );
@@ -1409,6 +1718,7 @@ restore_player_bz_state( player, current_map )
 
 	// 3. Restore primaries after Mule Kick sets the slot cap and Double Ammo is active.
 	applied_loadout = restore_weapons_record( player, weapons_raw );
+	restore_gear_record( player, gear_raw );
 
 	// The spawn sync ran before ownership was restored. Without this the Portal Grenade is
 	// missing until the next round start, so not held in the Prep Phase.
@@ -1465,9 +1775,16 @@ restore_player_bz_state( player, current_map )
 	fields[7] = bz_log_kv( "war_club", maps\_bz_hooks::bz_bool_int( applied_wc ) );
 	fields[8] = bz_log_kv( "pap_war_club", maps\_bz_hooks::bz_bool_int( applied_pwc ) );
 	fields[9] = bz_log_kv( "melee_slot", applied_melee );
-	fields[10] = bz_log_kv( "weapons", applied_weapons_log );
-	fields[11] = bz_log_kv( "bz_weapons", applied_loadout.weapons );
-	fields[12] = bz_log_kv( "bz_dpap", applied_loadout.dpap );
+	applied_gear_log = "none";
+	applied_gear_str = encode_gear_record( player );
+	if ( applied_gear_str != "" )
+	{
+		applied_gear_log = applied_gear_str;
+	}
+	fields[10] = bz_log_kv( "gear", applied_gear_log );
+	fields[11] = bz_log_kv( "weapons", applied_weapons_log );
+	fields[12] = bz_log_kv( "bz_weapons", applied_loadout.weapons );
+	fields[13] = bz_log_kv( "bz_dpap", applied_loadout.dpap );
 	bz_log_emit( "GAUNTLET_BZ_RESTORED", bz_log_join( fields ) );
 
 	// Last, and in a thread of its own: a Companion model the engine rejects must not end this one,

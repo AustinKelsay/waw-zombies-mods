@@ -305,6 +305,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         dvars.set("gauntlet_bz_perm", "g_1=titan|pk|knife")
         dvars.set("gauntlet_bz_perks", "g_1=jg,su|jg|bs")
         dvars.set("gauntlet_bz_weapons", "g_1=ac:2,cr:0")
+        dvars.set("gauntlet_bz_gear", "g_1=bt:2")
         dvars.set("gauntlet_bz_companions", "g_1=0,3")
 
         gsc = GauntletBzRuntime(MOD_ROOT, dvars)
@@ -330,6 +331,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertEqual(dvars.get("gauntlet_bz_perm"), "")
         self.assertEqual(dvars.get("gauntlet_bz_perks"), "")
         self.assertEqual(dvars.get("gauntlet_bz_weapons"), "")
+        self.assertEqual(dvars.get("gauntlet_bz_gear"), "")
         self.assertEqual(dvars.get("gauntlet_bz_companions"), "")
 
     def test_gauntlet_enabled_automatically_couples_enhanced_mode_gates(self) -> None:
@@ -409,6 +411,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_bz_perm",
             "gauntlet_bz_perks",
             "gauntlet_bz_weapons",
+            "gauntlet_bz_gear",
             "gauntlet_bz_companions",
             "gauntlet_next_map",
             "gauntlet_next_display",

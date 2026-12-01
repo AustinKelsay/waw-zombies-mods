@@ -1016,6 +1016,18 @@ def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, 
             path.write_bytes(rewired.encode("latin1"))
 
 
+GAUNTLET_GEAR_HOOKS = {
+    "nazi_zombie_asylum": ("level.gauntlet_betty_setup_fn = ::bouncing_betty_setup;",),
+    "nazi_zombie_sumpf": (
+        "level.gauntlet_betty_setup_fn = maps\\nazi_zombie_sumpf_bouncing_betties::bouncing_betty_setup;",
+    ),
+    "nazi_zombie_factory": (
+        "level.gauntlet_betty_setup_fn = maps\\_zombiemode_betty::bouncing_betty_setup;",
+        "level.gauntlet_give_monkeys_fn = maps\\_zombiemode_cymbal_monkey::player_give_cymbal_monkey;",
+    ),
+}
+
+
 def inject_map_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -1056,6 +1068,11 @@ def inject_map_hooks(
             f"{indent}level.bz_powerup_drop_fn = maps\\{rewire_powerups_module}::powerup_drop;{newline}"
             f"{indent}if ( maps\\_bz_hooks::bz_enabled() ) {{ level.bz_powerups_hooked = true; }}{newline}"
         )
+    # Gauntlet equipment carryover: the only maps with these items, and each map's own stock script for them.
+    gear_hook = "".join(
+        f"{indent}if ( maps\\_bz_hooks::bz_enabled() ) {{ {assignment} }}{newline}"
+        for assignment in GAUNTLET_GEAR_HOOKS.get(map_name, ())
+    )
     p2_powerup_hook = ""
     if map_name == "nazi_zombie_factory" and rewire_powerups_module:
         p2_powerup_hook = (
@@ -1068,6 +1085,7 @@ def inject_map_hooks(
         f"{coop_dog_hook}"
         f"{powerups_flag_hook}"
         f"{p2_powerup_hook}"
+        f"{gear_hook}"
         f"{rewired_line}{newline}"
         f"{indent}{POST_HOOK_CALL}{newline}"
         f"{indent}{BZ_POST_HOOK_CALL}{line_ending}"

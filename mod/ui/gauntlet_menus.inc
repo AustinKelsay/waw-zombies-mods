@@ -28,6 +28,7 @@
 	setdvar gauntlet_bz_perm ""; \
 	setdvar gauntlet_bz_perks ""; \
 	setdvar gauntlet_bz_weapons ""; \
+	setdvar gauntlet_bz_gear ""; \
 	setdvar gauntlet_bz_companions ""; \
 	setdvar gauntlet_next_map ""; \
 	setdvar gauntlet_next_display ""; \
