@@ -216,6 +216,18 @@ class TestStockWeaponCarryover(unittest.TestCase):
         player.give_weapon("ray_gun", make_current=True)
         self.assertCountEqual(runtime.call(BRIDGE_MOD, "encode_weapons_record", player).split(","), ["mp:0", "rg:0"])
 
+    def test_a_stand_in_inside_the_pap_machine_is_not_forgotten(self) -> None:
+        _dvars, runtime, player = self.carry(SHI_NO, DER_RIESE, ["zombie_doublebarrel_sawed", "zombie_mp40"])
+        self.assertIn("ds:0", runtime.call(BRIDGE_MOD, "encode_weapons_record", player).split(","))
+        machine = GscStruct()
+        machine.set_field("current_weapon", "zombie_doublebarrel")
+        runtime.world_entities[("targetname", "zombie_vending_upgrade")] = [machine]
+        player.weapons.discard("zombie_doublebarrel")
+        runtime.call(BRIDGE_MOD, "encode_weapons_record", player)  # the disconnect watcher samples twice a second
+        machine.set_field("current_weapon", "")
+        player.give_weapon("zombie_doublebarrel_upgraded", make_current=True)
+        self.assertIn("ds:1", runtime.call(BRIDGE_MOD, "encode_weapons_record", player).split(","))
+
     def test_pap_on_a_stand_in_survives_to_the_real_gun(self) -> None:
         dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun"])
         runtime.call(r"maps\_bz_pap", "bz_pap_apply_single_pap", player, "ray_gun")

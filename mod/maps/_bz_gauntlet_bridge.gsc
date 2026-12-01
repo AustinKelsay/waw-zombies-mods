@@ -305,6 +305,20 @@ bz_gauntlet_stock_weapon_to_code( player, weapon )
 	return "";
 }
 
+// Der Riese's Pack-a-Punch machine takes the gun away while it works.
+bz_gauntlet_is_in_pap_machine( weapon )
+{
+	machines = GetEntArray( "zombie_vending_upgrade", "targetname" );
+	for ( i = 0; i < machines.size; i++ )
+	{
+		if ( IsDefined( machines[i].current_weapon ) && bz_normalize_id( machines[i].current_weapon ) == weapon )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // A traded stand-in is forgotten, so buying that gun later records the gun itself.
 bz_gauntlet_prune_stand_ins( player, primaries )
 {
@@ -313,6 +327,14 @@ bz_gauntlet_prune_stand_ins( player, primaries )
 		return;
 	}
 	kept = [];
+	carried = GetArrayKeys( player.gauntlet_stand_ins );
+	for ( i = 0; i < carried.size; i++ )
+	{
+		if ( bz_gauntlet_is_in_pap_machine( carried[i] ) )
+		{
+			kept[carried[i]] = player.gauntlet_stand_ins[carried[i]];
+		}
+	}
 	for ( i = 0; i < primaries.size; i++ )
 	{
 		base = bz_gauntlet_strip_upgraded( primaries[i] );
