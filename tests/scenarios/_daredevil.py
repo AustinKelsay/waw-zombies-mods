@@ -54,7 +54,7 @@ def check_flat_jump(ctx, result: dict) -> None:
 
 
 def check_jump_height(ctx, result: dict, clears_head: bool, stock_height: int) -> None:
-    """The #121 height proof. Expected red by default: only ``--strict-known-issue 121`` fails on it.
+    """The #121 height proof.
 
     ``jump_findings_empty`` is the part that says *why* the height is right: a late boost, an apex
     under 154u, or a trace that disagrees with the script is not a pass. Corrections are: the engine
@@ -62,9 +62,9 @@ def check_jump_height(ctx, result: dict, clears_head: bool, stock_height: int) -
     """
     detail = (f"apex {result['apex']}u, target {TARGET_RISE}u, stock {stock_height}u, "
               f"findings {result['findings']}, jump {result['jump']}")
-    ctx.known_issue("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_SHORTFALL, "#121", detail)
-    ctx.known_issue("apex_clears_zombie_head", clears_head, "#121", detail)
-    ctx.known_issue("jump_findings_empty", not result["findings"], "#121", detail)
+    ctx.check("apex_reaches_target", result["apex"] >= TARGET_RISE - APEX_SHORTFALL, detail)
+    ctx.check("apex_clears_zombie_head", clears_head, detail)
+    ctx.check("jump_findings_empty", not result["findings"], detail)
     ctx.check("apex_not_above_target", result["apex"] <= TARGET_RISE + APEX_TOLERANCE, detail)
 
 
