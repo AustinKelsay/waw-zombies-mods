@@ -2418,11 +2418,13 @@ bz_tell_after_spawn_in( text )
 }
 
 // Run as a thread on the player. The stock spawn draws the issued pistol after the restore when the player
-// keeps it, so the carried gun is asked for again while the Stage fades in.
+// keeps it, so the carried gun is asked for again while the Stage fades in. Only the pistol is put away, and
+// only until it is: a gun picked up or Pack-a-Punched in the meantime stays in hand.
 bz_draw_after_spawn_in( carried, weapon )
 {
 	self endon( "disconnect" );
 	level endon( "end_game" );
+	asked = false;
 	for ( i = 0; i < 6; i++ )
 	{
 		wait( 0.5 );
@@ -2430,9 +2432,15 @@ bz_draw_after_spawn_in( carried, weapon )
 		{
 			return;
 		}
-		if ( !IsDefined( carried[self GetCurrentWeapon()] ) )
+		current = self GetCurrentWeapon();
+		if ( ( current == "zombie_colt" || current == "colt" ) && !IsDefined( carried[current] ) )
 		{
+			asked = true;
 			self SwitchToWeapon( weapon );
+		}
+		else if ( asked && current != "none" )
+		{
+			return;
 		}
 	}
 }

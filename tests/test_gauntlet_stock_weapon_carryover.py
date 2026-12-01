@@ -235,6 +235,23 @@ class TestStockWeaponCarryover(unittest.TestCase):
         draws = [(who, args[1]) for who, name, args in runtime.thread_intents if "bz_draw_after_spawn_in" in name]
         self.assertEqual(draws, [(player, "ray_gun")])
 
+    def test_only_the_issued_pistol_is_put_away_after_the_stock_spawn(self) -> None:
+        for in_hand, expected in (
+            ("zombie_colt", "ray_gun"),
+            ("thompson", "thompson"),  # bought while the Stage fades in
+            ("zombie_colt_upgraded", "zombie_colt_upgraded"),
+            ("ray_gun", "ray_gun"),
+        ):
+            with self.subTest(in_hand=in_hand):
+                _dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun"])
+                (args,) = [a for _who, name, a in runtime.thread_intents if "bz_draw_after_spawn_in" in name]
+                player.give_weapon(in_hand, make_current=True)
+                runtime.load_source_module(
+                    "maps/test_draw", "run( p, carried, weapon ) { p maps\\_bz_hooks::bz_draw_after_spawn_in( carried, weapon ); }"
+                )
+                runtime.call("maps/test_draw", "run", player, *args)
+                self.assertEqual(player.current_weapon, expected)
+
     def test_stock_and_elemental_guns_travel_together_under_the_slot_cap(self) -> None:
         for perks, expected in (
             ("", {"zombie_thompson", "bz_acid_sprayer_pap2"}),
