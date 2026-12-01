@@ -1241,6 +1241,7 @@ restore_weapons_record( player, raw )
 		{
 			player SwitchToWeapon( order[0] );
 		}
+		player thread maps\_bz_hooks::bz_draw_after_spawn_in( carried, order[0] );
 	}
 
 	bz_pap_update_hud( player );
@@ -1252,7 +1253,7 @@ bz_gauntlet_tell_stand_in( player, rec, stand_in )
 	names = level.gauntlet_stock_names[rec.stand_in_for];
 	missing_label = maps\_bz_stations::bz_stations_get_weapon_display_name( names[0] );
 	stand_in_label = maps\_bz_stations::bz_stations_get_weapon_display_name( stand_in );
-	player IPrintLn( missing_label + " is not on this map: " + stand_in_label + " until it is" );
+	player thread maps\_bz_hooks::bz_tell_after_spawn_in( missing_label + " is not on this map: " + stand_in_label + " until it is" );
 }
 
 restore_player_bz_state( player, current_map )

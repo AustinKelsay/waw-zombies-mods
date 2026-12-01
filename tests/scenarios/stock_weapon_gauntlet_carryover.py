@@ -1,8 +1,9 @@
 """Stock guns and their Pack-a-Punch cross three real Gauntlet Stage Transitions. RUN ON THE RIG.
 
-Shi No Numa -> Nacht -> Der Riese -> Verruckt, one round per Stage. The Wunderwaffe, a Garand with launcher (an
-alt-mode weapon) and a PPSh with a real Station Pack-a-Punch, held with Mule Kick, must arrive as each map's own weapon: stand-ins on Nacht and Verruckt, the native
-*_upgraded guns on Der Riese.
+Shi No Numa -> Nacht -> Der Riese -> Verruckt, one round per Stage. The Wunderwaffe, a Garand with
+launcher (an alt-mode weapon) and a PPSh with a real Station Pack-a-Punch, held with Mule Kick, must
+arrive as each map's own weapon: stand-ins on Nacht and Verruckt, the native *_upgraded guns on Der
+Riese.
 """
 
 import _common as common

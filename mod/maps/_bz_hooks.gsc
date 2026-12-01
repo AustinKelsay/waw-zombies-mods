@@ -2407,3 +2407,40 @@ bz_hooks_get_selftest_api()
 	api.bz_save_zombie_base_move_rate = ::bz_save_zombie_base_move_rate;
 	return api;
 }
+
+// Run as a thread on the player. Text printed while a Stage starts is gone before the player can see the screen.
+bz_tell_after_spawn_in( text )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	wait( 8 );
+	self IPrintLn( text );
+}
+
+// Run as a thread on the player. The stock spawn draws the issued pistol after the restore when the player
+// keeps it, so the carried gun is asked for again while the Stage fades in. Only the pistol is put away, and
+// only until it is: a gun picked up or Pack-a-Punched in the meantime stays in hand.
+bz_draw_after_spawn_in( carried, weapon )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	asked = false;
+	for ( i = 0; i < 6; i++ )
+	{
+		wait( 0.5 );
+		if ( !IsAlive( self ) || IsDefined( self.revivetrigger ) || !self HasWeapon( weapon ) )
+		{
+			return;
+		}
+		current = self GetCurrentWeapon();
+		if ( ( current == "zombie_colt" || current == "colt" ) && !IsDefined( carried[current] ) )
+		{
+			asked = true;
+			self SwitchToWeapon( weapon );
+		}
+		else if ( asked && current != "none" )
+		{
+			return;
+		}
+	}
+}

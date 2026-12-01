@@ -958,9 +958,13 @@ bz_companions_restore( owner, raw )
 		restored = restored + comp.bz_tier_label;
 	}
 	bz_companions_sync_status_all();
-	if ( dropped > 0 )
+	if ( dropped == 1 )
 	{
-		owner IPrintLn( dropped + " Companion(s) left behind" );
+		owner thread maps\_bz_hooks::bz_tell_after_spawn_in( "1 Companion was left behind" );
+	}
+	else if ( dropped > 1 )
+	{
+		owner thread maps\_bz_hooks::bz_tell_after_spawn_in( dropped + " Companions were left behind" );
 	}
 	if ( restored == "" )
 	{
