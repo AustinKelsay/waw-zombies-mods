@@ -104,7 +104,7 @@ class TestBridge(unittest.TestCase):
             bridge.format_next_cfg("teleport -245 -140 1 180", 7, "r1n7"),
             'set bzt_cmd "teleport -245 -140 1 180"\nset bzt_seq 7\nset bzt_nonce "r1n7"\n',
         )
-        self.assertEqual(bridge.binds_cfg_text(), 'bind F11 "exec bzt_next.cfg"\n')
+        self.assertEqual(bridge.binds_cfg_text(), 'bind F11 "exec bzt_next.cfg"\nbind F3 "+smoke"\n')
         for bad in ('points 5; quit', 'say "hi"', "rcon x", "probe everything", "x" * 300):
             with self.subTest(bad=bad), self.assertRaises(bridge.BridgeError):
                 bridge.validate_command(bad)
@@ -148,7 +148,7 @@ class TestBridge(unittest.TestCase):
 
             b = bridge.Bridge(appdata, tail, press, run_tag="rT", ack_timeout_s=0.2, clock=lambda: now[0], sleep=sleep)
             bridge.install_binds(appdata)
-            self.assertEqual((appdata / "main" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\n')
+            self.assertEqual((appdata / "main" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\nbind F3 "+smoke"\n')
             first = b.send("ping")
             self.assertEqual((first.seq, first.nonce, first.presses), (1, "rTn1", 2))  # swallowed press retried
             reply = b.send("probe hud")
@@ -247,7 +247,7 @@ class TestBuildSideFiles(unittest.TestCase):
             root = Path(tmp)
             written = build_mod.write_test_side_files(REPO_ROOT / "mod", root / "test", build_mod.owned_mod_relpaths("test"))
             self.assertEqual(sorted(p.name for p in written), ["bzt_binds.cfg", "menu_rects.json"])
-            self.assertEqual((root / "test" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\n')
+            self.assertEqual((root / "test" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\nbind F3 "+smoke"\n')
             release = root / "release"
             (release / build_mod.MOD_NAME).mkdir(parents=True)
             (release / build_mod.MOD_NAME / "mod.ff").write_bytes(b"x")

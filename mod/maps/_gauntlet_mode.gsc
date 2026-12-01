@@ -641,6 +641,7 @@ monitor_player_score_cache( cache )
 				cache.bz_perks = maps\_bz_gauntlet_bridge::encode_perks_record( self );
 				cache.bz_weapons = maps\_bz_gauntlet_bridge::encode_weapons_record( self );
 				cache.bz_companions = get_companions_record( self );
+				cache.bz_gear = maps\_bz_gauntlet_bridge::encode_gear_record( self );
 				cache.bz_sampled = true;
 			}
 		}
@@ -676,6 +677,7 @@ watch_player_disconnect()
 	cache.bz_perks = "";
 	cache.bz_weapons = "";
 	cache.bz_companions = "";
+	cache.bz_gear = "";
 	cache.bz_sampled = false;
 	if ( maps\_bz_hooks::bz_enabled() && IsDefined( self.gauntlet_bz_restored ) && self.gauntlet_bz_restored )
 	{
@@ -683,6 +685,7 @@ watch_player_disconnect()
 		cache.bz_perks = maps\_bz_gauntlet_bridge::encode_perks_record( self );
 		cache.bz_weapons = maps\_bz_gauntlet_bridge::encode_weapons_record( self );
 		cache.bz_companions = get_companions_record( self );
+		cache.bz_gear = maps\_bz_gauntlet_bridge::encode_gear_record( self );
 		cache.bz_sampled = true;
 	}
 
@@ -714,7 +717,7 @@ watch_player_disconnect()
 		}
 		if ( maps\_bz_hooks::bz_enabled() && IsDefined( cache.bz_sampled ) && cache.bz_sampled )
 		{
-			maps\_bz_gauntlet_bridge::record_player_bz_state( cache.guid, cache.name, cache.bz_perm, cache.bz_perks, cache.bz_weapons, cache.bz_companions );
+			maps\_bz_gauntlet_bridge::record_player_bz_state( cache.guid, cache.name, cache.bz_perm, cache.bz_perks, cache.bz_weapons, cache.bz_companions, cache.bz_gear );
 		}
 
 		fields = [];

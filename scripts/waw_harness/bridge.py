@@ -35,6 +35,7 @@ from typing import Callable
 from waw_harness.logtail import LogEvent, LogTail
 
 BRIDGE_KEY = "F11"
+TACTICAL_KEY = "F3"  # the rig profile has no +smoke key (Monkey Bombs, Molotovs)
 BINDS_CFG_NAME = "bzt_binds.cfg"
 NEXT_CFG_NAME = "bzt_next.cfg"
 # Dvars the agent reads; pre-registered on the launch line so their changes are logged.
@@ -62,7 +63,7 @@ class BridgeError(RuntimeError):
 
 
 def binds_cfg_text(key: str = BRIDGE_KEY) -> str:
-    return f'bind {key} "exec {NEXT_CFG_NAME}"\n'
+    return f'bind {key} "exec {NEXT_CFG_NAME}"\nbind {TACTICAL_KEY} "+smoke"\n'
 
 
 def launch_args() -> tuple[str, ...]:

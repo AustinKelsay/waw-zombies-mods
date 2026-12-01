@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tests import test_gauntlet_stock_weapon_carryover as stock
 from tests.gsc_runtime import GscArray, GscStruct, UNDEFINED
+from tests.test_bz_pap import PapGscRuntime
 from tests.test_gauntlet_bz_integration import BRIDGE_MOD, BZ_HOOKS_MOD, MOD_ROOT, _make_enhanced_dvars
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -81,7 +82,7 @@ class TestEquipmentCarryover(unittest.TestCase):
             player.weapon_clips = {**player.__dict__.get("weapon_clips", {}), weapon: clip}
         player.set_field("has_betties", 1)
         source.call(BRIDGE_MOD, "save_all_players_bz_state", stock.DER_RIESE)
-        self.assertEqual(set(dvars.get(LEDGER).split("=")[1].split(",")), {"fr:3", "mk:1", "bt:2"})
+        self.assertEqual(set(dvars.get(LEDGER).partition("=")[2].split(",")), {"fr:3", "mk:1", "bt:2"})
         _runtime, arrived = self.arrive(dvars, stock.DER_RIESE)
         self.assertEqual({w: arrived.weapon_clips[w] for w in ("stielhandgranate", MONKEY, BETTY)},
                          {"stielhandgranate": 3, MONKEY: 1, BETTY: 2})
@@ -129,6 +130,21 @@ class TestEquipmentCarryover(unittest.TestCase):
         record = self.record(runtime, player)
         self.assertFalse(any(token.startswith("mk") for token in record), record)
         self.assertTrue(any(token.startswith("mo") for token in record), record)
+
+    def test_a_player_who_leaves_mid_stage_keeps_the_record(self) -> None:
+        class DisconnectRuntime(PapGscRuntime):
+            def _exec_method(self, receiver, method, args, line):
+                if method == "waittill" and args == ["disconnect"]:
+                    self._current_self = UNDEFINED
+                    return UNDEFINED
+                return super()._exec_method(receiver, method, args, line)
+
+        dvars, runtime, player = self.seeded("mk:2,bt:1", stock.NACHT)
+        leaver = DisconnectRuntime(MOD_ROOT, dvars)
+        leaver.level.set_field("script", stock.NACHT)
+        leaver.players.append(player)
+        leaver.call_on(player, r"maps\_gauntlet_mode", "watch_player_disconnect")
+        self.assertLessEqual({"mk:2", "bt:1"}, set(dvars.get(LEDGER).partition("=")[2].split(",")))
 
     def test_used_up_betties_stay_owned(self) -> None:
         runtime = self.make_stage(_make_enhanced_dvars(), stock.SHI_NO)
