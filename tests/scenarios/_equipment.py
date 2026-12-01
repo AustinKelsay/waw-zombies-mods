@@ -108,10 +108,12 @@ def arrive(ctx, *expected: str) -> None:
 
 
 def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
-    """One real throw at the feet; a frozen tough zombie spawned beside it must lose health."""
+    """One real throw at the feet; the frozen tough zombie beside it must lose health."""
     x, y, z = THROW_SPOT[short]
     ctx.send("freeze_ai 1")
     ctx.send(f"teleport {x} {y} {z} 90 70")
+    ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
+    ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
     before = clips(ctx).get(weapon, 0)
     cursor = ctx.tail.cursor()
     ctx.refocus()
@@ -121,9 +123,6 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         time.sleep(0.3)
         after = clips(ctx).get(weapon, 0)
     ctx.require(f"{weapon}_thrown", after == before - 1, f"{before} -> {after}")
-    # On Nacht a spawned zombie is gone about 4 s later, so it arrives after the throw.
-    ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
-    ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
     hurt: list = []
     for i in range(14):
         time.sleep(1.0)
