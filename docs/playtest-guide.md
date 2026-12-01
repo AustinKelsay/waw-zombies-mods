@@ -7,6 +7,17 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 - Every co-op player needs identical mod files. Check yours against the build's `SHA256SUMS.txt`, then restart the game fully before joining.
 - Enhanced Mode and Zombie Gauntlet set everyone to 90 FOV, as in the last playtest. The host can change it with `set bz_fov <65-120>` in the console before starting the map; any other value falls back to 90, and a later change shows at each player's next spawn or revive. Classic Mode keeps the stock FOV.
 
+## What to try
+
+1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
+2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
+3. Carry frags, Bouncing Betties and Monkey Bombs. Check the counts after each Stage Transition, and use them.
+4. Hire Companions and buy them weapon tiers. They follow you with the same gear.
+5. Judge the difficulty around round 13, and again around round 22. The long automated run could not (see [Known issues](#known-issues)).
+6. With a second player: go down, get revived, bleed out, drop and rejoin, with guns and equipment held.
+
+If you lose something, note the map, the round, and what you were holding.
+
 ## New prices
 
 | Item | Now | Before |
@@ -55,6 +66,17 @@ Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Compa
 - **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
 - **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the newest hires stay behind, whoever owns them; that also applies when a player drops and rejoins, or spawns late, with older Companions. A Team Wipe or a new Run clears them.
 
+## Weapon Carryover (Zombie Gauntlet)
+
+Your guns, their Pack-a-Punch, equipment and grenades come with you at every Stage Transition. Before this batch your stock guns and equipment did not. Classic Mode and Enhanced Mode are unchanged, and a Team Wipe or a new Run clears it.
+
+- **Guns:** each one becomes the new Stock Map's own copy, with a full reserve and its Pack-a-Punch or Double Pack-a-Punch. Mule Kick's third gun and the order you got your guns in travel too. A plain starting pistol is not carried; a Pack-a-Punched one is.
+- **Stand-in:** if the map does not have your gun, you hold a similar one and a message says so. A Wunderwaffe becomes a Ray Gun on Nacht and Verrückt; a PPSh becomes a Thompson on Nacht. The real gun returns on the next map that has it, with any Pack-a-Punch you bought on the Stand-in. Trading the Stand-in away gives up the gun.
+- **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
+- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them, and a message says so. Picking up Molotovs trades parked Monkey Bombs away.
+- **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.
+- **Pack-a-Punch machine:** take your gun out of Der Riese's machine before the Stage clears. A gun still inside is lost.
+
 ## Weapon balance
 
 | Weapon | Now | Before |
@@ -68,15 +90,22 @@ Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Compa
 ## Zombie Gauntlet
 
 - **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Cycle revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
+- **Points Floor:** you start each Stage with at least 500 points x its first round (round 7: 3,500; round 13: 6,500; round 22: 11,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
+
+## Known issues
+
+- **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).
+- **Difficulty is unmeasured:** the longest automated Run could not die, fought weak zombies, and started with 60,000 points. It cleared six Stages to round 31, kept its guns and Companions at every Stage Transition, and showed no script errors.
 
 ## Not verified live yet
 
 Treat these as the things most worth trying, and report what you see:
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
+- Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
-- Grenadier with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven).
+- Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.
 - The `bz_fov` override, and that it stays after a revive (the default 90 is proven).
 - Daredevil 5x headshots from real gunfire.
 - A Daredevil jump while climbing a ledge, or through a ladder.
