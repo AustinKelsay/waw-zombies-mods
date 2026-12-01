@@ -54,11 +54,11 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
 )
 
 # Rifle tier (#115) the self-test buys at the Arsenal and must then see fired, per Stock Map.
-EXPECTED_RIFLE_WEAPON: dict[str, str] = {
-    "nazi_zombie_factory": "zombie_m1garand",
-    "nazi_zombie_sumpf": "zombie_m1garand",
-    "nazi_zombie_prototype": "m1garand",
-    "nazi_zombie_asylum": "m1garand",
+EXPECTED_SMG_WEAPON: dict[str, str] = {
+    "nazi_zombie_factory": "zombie_thompson",
+    "nazi_zombie_sumpf": "zombie_thompson",
+    "nazi_zombie_prototype": "thompson",
+    "nazi_zombie_asylum": "thompson",
 }
 
 # Stock soldier xanims the Companion animtree packages into mod.ff (#114).
@@ -114,10 +114,10 @@ def analyze_bz_p3_log(
         and e.fields.get("category") == "companion"
         and e.fields.get("item") == "hire"
         and e.fields.get("status") == "ok"
-        and e.fields.get("cost") == "2000"
+        and e.fields.get("cost") == "5000"
         for e in events
     ):
-        errors.append("Missing successful 2000-point Companion hire from the Arsenal & Squad Station")
+        errors.append("Missing successful 5000-point Companion hire from the Arsenal & Squad Station")
 
     if not any(
         e.event_type == "STATION_PURCHASE"
@@ -129,32 +129,32 @@ def analyze_bz_p3_log(
         for e in events
     ):
         errors.append("Missing successful 3000-point upgrade_1 (Rifle tier) from the Arsenal & Squad Station")
-    rifle = EXPECTED_RIFLE_WEAPON.get(map_name, "")
+    smg = EXPECTED_SMG_WEAPON.get(map_name, "")
     if not any(
         e.event_type == "COMPANION_UPGRADE"
-        and e.fields.get("tier") == "RIFLE"
-        and e.fields.get("weapon") == rifle
+        and e.fields.get("tier") == "SMG"
+        and e.fields.get("weapon") == smg
         and e.fields.get("cost") == "3000"
         for e in events
     ):
-        errors.append(f"No COMPANION_UPGRADE to tier=RIFLE weapon={rifle!r} cost=3000")
-    if not any(e.event_type == "COMPANION_FIRE" and e.fields.get("weapon") == rifle for e in events):
-        errors.append(f"No COMPANION_FIRE with the upgraded weapon {rifle!r}")
+        errors.append(f"No COMPANION_UPGRADE to tier=SMG weapon={smg!r} cost=3000")
+    if not any(e.event_type == "COMPANION_FIRE" and e.fields.get("weapon") == smg for e in events):
+        errors.append(f"No COMPANION_FIRE with the upgraded weapon {smg!r}")
     # Firing only says the call was made; a hit says a zombie lost health to it.
     if not any(
         e.event_type == "COMPANION_HIT"
         and e.fields.get("src") == "bullet"
-        and e.fields.get("held") == rifle
+        and e.fields.get("held") == smg
         and e.fields.get("dmg", "").isdigit()
         and int(e.fields["dmg"]) > 0
         for e in events
     ):
-        errors.append(f"No COMPANION_HIT bullet damage with the upgraded weapon {rifle!r}")
+        errors.append(f"No COMPANION_HIT bullet damage with the upgraded weapon {smg!r}")
 
     if not any(e.event_type == "COMPANION_DOWN" and e.fields.get("reason") == "selftest" for e in events):
         errors.append("No forced down (COMPANION_DOWN reason=selftest)")
-    if not any(e.event_type == "COMPANION_RESPAWN" and e.fields.get("weapon") == rifle for e in events):
-        errors.append(f"No COMPANION_RESPAWN with the purchased weapon {rifle!r}")
+    if not any(e.event_type == "COMPANION_RESPAWN" and e.fields.get("weapon") == smg for e in events):
+        errors.append(f"No COMPANION_RESPAWN with the purchased weapon {smg!r}")
 
     expected_model = EXPECTED_FIRST_COMPANION_MODEL.get(map_name, "")
     spawns = [e for e in events if e.event_type == "COMPANION_SPAWN"]
@@ -169,7 +169,7 @@ def analyze_bz_p3_log(
         errors.append("Missing BZ_EVENT|BZ_P3_SELFTEST_PASS|... telemetry")
     else:
         pev = pass_events[-1]
-        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1"), ("upgrade", rifle), ("down", "1"), ("respawn", "1")):
+        for key, exp in (("map", map_name), ("model", expected_model), ("cap", "3"), ("cleanup", "1"), ("upgrade", smg), ("down", "1"), ("respawn", "1")):
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")

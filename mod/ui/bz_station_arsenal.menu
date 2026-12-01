@@ -5,7 +5,7 @@
 // Phase 2: Elemental & Special Primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow,
 //          Blade Boomerang) plus Special Gear / Melee Slot (War Club, PaP War Club,
 //          Equip Bowie Knife swap, Portal Grenade).
-// Phase 3: Squad Companions hire panel and per-Companion weapon upgrade rows (host gate mirrored per client as ui_bz_companions_enabled).
+// Phase 3: Squad Companions hire panel (Enhanced Mode and Zombie Gauntlet) and per-Companion weapon upgrade rows (host gate mirrored per client as ui_bz_companions_enabled).
 // Strictly ASCII-only strings and balanced braces.
 
 {
@@ -827,7 +827,7 @@
 			border			1
 			bordersize		1
 			bordercolor		1.0 0.69 0.13 0.70
-			text			"Hire Companion"
+			text			"Hire Companion (5000)"
 			textfont		UI_FONT_NORMAL
 			textscale		0.20
 			textstyle		ITEM_TEXTSTYLE_SHADOWED

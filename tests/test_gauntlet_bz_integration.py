@@ -305,6 +305,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         dvars.set("gauntlet_bz_perm", "g_1=titan|pk|knife")
         dvars.set("gauntlet_bz_perks", "g_1=jg,su|jg|bs")
         dvars.set("gauntlet_bz_weapons", "g_1=ac:2,cr:0")
+        dvars.set("gauntlet_bz_companions", "g_1=0,3")
 
         gsc = GauntletBzRuntime(MOD_ROOT, dvars)
         gsc.level.set_field("script", "nazi_zombie_prototype")
@@ -329,6 +330,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertEqual(dvars.get("gauntlet_bz_perm"), "")
         self.assertEqual(dvars.get("gauntlet_bz_perks"), "")
         self.assertEqual(dvars.get("gauntlet_bz_weapons"), "")
+        self.assertEqual(dvars.get("gauntlet_bz_companions"), "")
 
     def test_gauntlet_enabled_automatically_couples_enhanced_mode_gates(self) -> None:
         # ADR-0006: launching with gauntlet_enabled=1 alone (bz_* unset or 0) forces Enhanced Mode on.
@@ -339,8 +341,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         dvars.set("bz_classes_enabled", "0")
         dvars.set("bz_pap_enabled", "0")
         dvars.set("bz_elements_enabled", "0")
-        # Even if bz_companions_enabled was previously set to 1, Gauntlet forces it to 0
-        dvars.set("bz_companions_enabled", "1")
+        dvars.set("bz_companions_enabled", "0")
         gsc = GauntletBzRuntime(MOD_ROOT, dvars)
         # Pure gate predicates evaluate open immediately when gauntlet_enabled=1
         self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_enabled"))
@@ -348,7 +349,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_classes_enabled"))
         self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_pap_enabled"))
         self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_elements_enabled"))
-        self.assertFalse(gsc.call(BZ_HOOKS_MOD, "bz_companions_enabled"))
+        self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_companions_enabled"))
         # ensure_bz_dvars() (called on stage/map boot) persists the coupled dvars
         gsc.call(BZ_HOOKS_MOD, "ensure_bz_dvars")
         self.assertEqual(dvars.get("bz_enabled"), "1")
@@ -356,8 +357,8 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertEqual(dvars.get("bz_classes_enabled"), "1")
         self.assertEqual(dvars.get("bz_pap_enabled"), "1")
         self.assertEqual(dvars.get("bz_elements_enabled"), "1")
-        self.assertEqual(dvars.get("bz_companions_enabled"), "0")
-        self.assertFalse(gsc.call(BZ_HOOKS_MOD, "bz_companions_enabled"))
+        self.assertEqual(dvars.get("bz_companions_enabled"), "1")
+        self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_companions_enabled"))
 
         # Classic Mode (gauntlet_enabled=0, bz_enabled=0) stays strictly disabled.
         classic_dvars = FakeDvarStore()
@@ -367,6 +368,8 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertFalse(classic_gsc.call(BZ_HOOKS_MOD, "bz_enabled"))
         self.assertEqual(classic_dvars.get("bz_enabled"), "0")
         self.assertEqual(classic_dvars.get("bz_perks_enabled"), "0")
+        self.assertEqual(classic_dvars.get("bz_companions_enabled"), "0")
+        self.assertFalse(classic_gsc.call(BZ_HOOKS_MOD, "bz_companions_enabled"))
 
     def test_solo_and_coop_three_mode_gauntlet_menu_contracts(self) -> None:
         ui_dir = MOD_ROOT / "ui"
@@ -406,6 +409,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_bz_perm",
             "gauntlet_bz_perks",
             "gauntlet_bz_weapons",
+            "gauntlet_bz_companions",
             "gauntlet_next_map",
             "gauntlet_next_display",
             "gauntlet_disconnected_players",
@@ -457,7 +461,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
                 "set bz_classes_enabled 1",
                 "set bz_pap_enabled 1",
                 "set bz_elements_enabled 1",
-                "set bz_companions_enabled 0",
+                "set bz_companions_enabled 1",
             ):
                 self.assertIn(token, m.group(0))
 

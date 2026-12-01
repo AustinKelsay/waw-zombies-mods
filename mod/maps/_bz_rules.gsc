@@ -1939,7 +1939,7 @@ bz_get_portal_max_charges( has_grenadier )
 }
 
 // ---------------------------------------------------------------------------
-// Companion Weapon Tiers (SMG -> Rifle -> LMG -> Wonder)
+// Companion Weapon Tiers (Rifle -> SMG -> LMG -> Wonder)
 // ---------------------------------------------------------------------------
 
 // Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
@@ -1958,29 +1958,30 @@ bz_get_companion_tier( tier, map_name )
 
 	if ( tier == 0 )
 	{
-		spec.label = "SMG";
+		spec.label = "RIFLE";
 		spec.price = 0;
-		spec.weapon = "thompson";
-		spec.fire_interval_ms = 500;
+		spec.weapon = "m1garand";
+		// The stock rifle does 85 a shot and the zombie variant 131, so the interval follows the weapon:
+		// about 215 damage a second on every map, below the SMG (120 every 400ms: 300).
+		spec.fire_interval_ms = 400;
 		if ( has_zombie_variants )
 		{
-			spec.weapon = "zombie_thompson";
+			spec.weapon = "zombie_m1garand";
+			spec.fire_interval_ms = 600;
 		}
 		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
 	if ( tier == 1 )
 	{
-		spec.label = "RIFLE";
+		spec.label = "SMG";
 		spec.price = 3000;
-		spec.weapon = "m1garand";
-		// The stock rifle does 85 a shot and the zombie variant 131 (the SMG: 120 every 500ms), so
-		// the interval follows the weapon to keep this tier between the SMG and the LMG on every map.
-		spec.fire_interval_ms = 300;
+		spec.weapon = "thompson";
+		// Still above the Rifle at 1100u, where the stock SMG is down to 108 a shot, and below the LMG (433).
+		spec.fire_interval_ms = 400;
 		if ( has_zombie_variants )
 		{
-			spec.weapon = "zombie_m1garand";
-			spec.fire_interval_ms = 400;
+			spec.weapon = "zombie_thompson";
 		}
 		spec.fire_weapon = spec.weapon;
 		return spec;

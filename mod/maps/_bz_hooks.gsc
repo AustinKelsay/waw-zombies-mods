@@ -89,9 +89,9 @@ ensure_gauntlet_enhancements_coupled()
 	{
 		SetDvar( "bz_elements_enabled", "1" );
 	}
-	if ( GetDvarInt( "bz_companions_enabled" ) != 0 || GetDvar( "bz_companions_enabled" ) == "" )
+	if ( GetDvarInt( "bz_companions_enabled" ) != 1 )
 	{
-		SetDvar( "bz_companions_enabled", "0" );
+		SetDvar( "bz_companions_enabled", "1" );
 	}
 	return true;
 }
@@ -194,7 +194,7 @@ bz_companions_enabled()
 {
 	if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
 	{
-		return false;
+		return true;
 	}
 	if ( !bz_enabled() )
 	{

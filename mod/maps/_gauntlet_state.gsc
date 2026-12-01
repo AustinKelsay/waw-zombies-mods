@@ -415,6 +415,7 @@ clear_run_state()
 	SetDvar( "gauntlet_bz_perm", "" );
 	SetDvar( "gauntlet_bz_perks", "" );
 	SetDvar( "gauntlet_bz_weapons", "" );
+	SetDvar( "gauntlet_bz_companions", "" );
 	SetDvar( "gauntlet_world_state", "" );
 }
 

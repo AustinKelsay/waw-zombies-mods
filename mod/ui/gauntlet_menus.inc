@@ -28,6 +28,7 @@
 	setdvar gauntlet_bz_perm ""; \
 	setdvar gauntlet_bz_perks ""; \
 	setdvar gauntlet_bz_weapons ""; \
+	setdvar gauntlet_bz_companions ""; \
 	setdvar gauntlet_next_map ""; \
 	setdvar gauntlet_next_display ""; \
 	setdvar gauntlet_disconnected_players ""; \
@@ -41,9 +42,9 @@
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0; map nazi_zombie_prototype";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
 
-// Classic Mode guard: disables Zombie Gauntlet and Enhanced Mode, clearing all 21 Run dvars.
+// Classic Mode guard: disables Zombie Gauntlet and Enhanced Mode, clearing all 22 Run dvars.
 #define GAUNTLET_CLASSIC_MODE_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set waw_game_mode 0; set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
@@ -52,7 +53,7 @@
 // Enhanced Mode whenever Gauntlet is launched with no pending Stage Transition.
 #define GAUNTLET_COOP_FRESH_LOCK_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0";
+	exec "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
 // Co-op queued Stage launch: re-asserts the queued map from gauntlet_next_map in the host's UI,
 // beside GSC SetUINextLevel(), so Start Match never falls back to a previous map (#130).
@@ -67,7 +68,7 @@
 #define GAUNTLET_COOP_MODE_ACTION \
 	execOnDvarIntValue waw_game_mode 0 "set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0"; \
 	execOnDvarIntValue waw_game_mode 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
-	execOnDvarIntValue waw_game_mode 2 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 0"; \
+	execOnDvarIntValue waw_game_mode 2 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC
 
 // Co-op Host Setup 3-Mode selector (0 = Classic Mode, 1 = Enhanced Mode, 2 = Zombie Gauntlet).

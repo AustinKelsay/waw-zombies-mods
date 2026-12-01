@@ -2,7 +2,7 @@
 
 Executes the real WaW 1.7 `mod/maps/_bz_companions.gsc` (plus the Base Zombies hooks
 and Arsenal & Squad Station menu dispatch) through the shared BzGscRuntime harness:
-  1. Feature Gate isolation (Classic Mode, Zombie Gauntlet, bz_companions_enabled=0).
+  1. Feature Gate isolation (Classic Mode, bz_companions_enabled=0); open in Zombie Gauntlet.
   2. Hiring through the Arsenal menu response: points charged, non-solid per-map
      stock character model, SetModel/Attach before SetContents(0) + NotSolid().
   3. Squad cap: active players + active Companions <= 4.
@@ -15,6 +15,7 @@ and Arsenal & Squad Station menu dispatch) through the shared BzGscRuntime harne
 from __future__ import annotations
 
 from pathlib import Path
+from itertools import product
 import unittest
 
 from tests.gsc_runtime import UNDEFINED, FakeDvarStore, GscArray
@@ -27,12 +28,12 @@ BZ_COMPANIONS_MOD = "maps\\_bz_companions"
 BZ_COMPANIONS_PATH = MOD_ROOT / "maps" / "_bz_companions.gsc"
 ARSENAL = "bz_station_arsenal"
 HIRE = "buy_companion:hire"
-# World model of the SMG every hired Companion starts with (#115).
-SMG_MODEL = {
-    "nazi_zombie_factory": "weapon_zombie_thompson",
-    "nazi_zombie_sumpf": "weapon_zombie_thompson",
-    "nazi_zombie_prototype": "weapon_thompson",
-    "nazi_zombie_asylum": "weapon_thompson",
+# World model of the Rifle every hired Companion starts with (#115).
+RIFLE_MODEL = {
+    "nazi_zombie_factory": "weapon_zombie_m1garand",
+    "nazi_zombie_sumpf": "weapon_zombie_m1garand",
+    "nazi_zombie_prototype": "weapon_m1garand",
+    "nazi_zombie_asylum": "weapon_m1garand",
 }
 
 
@@ -109,7 +110,6 @@ class TestCompanionGateAndHiring(unittest.TestCase):
         cases = (
             {"bz_enabled": "0", "companions_enabled": "1", "gauntlet_enabled": "0"},  # Classic Mode
             {"bz_enabled": "1", "companions_enabled": "0", "gauntlet_enabled": "0"},  # gate off
-            {"bz_enabled": "1", "companions_enabled": "1", "gauntlet_enabled": "1"},  # Zombie Gauntlet
         )
         for case in cases:
             with self.subTest(**case):
@@ -120,6 +120,15 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertFalse(any("COMPANION_" in ev for ev in gsc.emitted_events))
                 if case["bz_enabled"] == "1":
                     self.assertEqual(_purchase_status(events), "gate_disabled")
+
+    def test_gauntlet_opens_the_gate_whatever_the_dvars_say(self) -> None:
+        for bz, companions in product(("0", "1"), repeat=2):
+            with self.subTest(bz_enabled=bz, companions_enabled=companions):
+                dvars, gsc, (player,) = _setup(bz_enabled=bz, companions_enabled=companions, gauntlet_enabled="1")
+                self.assertEqual(_purchase_status(_hire(gsc, player)), "ok")
+                self.assertEqual(player.get_field("score"), 45000)
+                self.assertEqual(player.client_dvars.get("ui_bz_companions_enabled"), "1")
+                self.assertEqual(dvars.get("bz_companions_enabled"), "1")
 
     def test_station_ui_mirrors_host_gate_per_client_for_coop_guests(self) -> None:
         for enabled, expected in (("1", "1"), ("0", "0")):
@@ -133,7 +142,7 @@ class TestCompanionGateAndHiring(unittest.TestCase):
         events = _hire(gsc, player)
 
         self.assertEqual(_purchase_status(events), "ok")
-        self.assertEqual(player.get_field("score"), 48000)
+        self.assertEqual(player.get_field("score"), 45000)
         (comp,) = _companions(gsc)
         self.assertEqual(_script_models(gsc), [comp])
         # Solo player is character 0, so the first Companion is the next Ultimis hero.
@@ -186,9 +195,9 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertEqual(len(comps), 3)
                 for comp, (body, parts) in zip(comps, models):
                     self.assertEqual(comp.get_field("model"), body)
-                    # Character parts, then the hired SMG's world model in the right hand (#114, #115).
+                    # Character parts, then the hired Rifle's world model in the right hand (#114, #115).
                     attachments = comp.__dict__.get("attachments", [])
-                    self.assertEqual([a[0] for a in attachments], parts + [SMG_MODEL[map_name]])
+                    self.assertEqual([a[0] for a in attachments], parts + [RIFLE_MODEL[map_name]])
                     self.assertEqual(attachments[-1][1], "tag_weapon_right")
                     if parts:
                         last_attach = max(i for i, m in enumerate(comp.method_log) if m == "attach")
@@ -275,7 +284,7 @@ class TestCompanionSquadCap(unittest.TestCase):
         statuses = [_purchase_status(_hire(gsc, player)) for _ in range(4)]
         self.assertEqual(statuses, ["ok", "ok", "ok", "squad_full"])
         self.assertEqual(len(_companions(gsc)), 3)
-        self.assertEqual(player.get_field("score"), 50000 - 3 * 2000)
+        self.assertEqual(player.get_field("score"), 50000 - 3 * 5000)
         self.assertIn("Squad full", player.client_dvars["ui_bz_companion_status"])
 
     def test_cap_counts_every_human_player(self) -> None:
@@ -454,7 +463,7 @@ class TestCompanionCombat(unittest.TestCase):
         target = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
         self.assertIs(target, near)
         (shot,) = gsc.magic_bullets
-        self.assertEqual(shot["weapon"], "zombie_thompson")
+        self.assertEqual(shot["weapon"], "zombie_m1garand")
         self.assertIs(shot["owner"], player)
         self.assertEqual([round(float(shot["end"][i])) for i in range(3)], [0, 300, 44])
         self.assertTrue(any("COMPANION_FIRE" in ev for ev in gsc.emitted_events))
@@ -481,9 +490,9 @@ class TestCompanionCombat(unittest.TestCase):
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
         gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
-        for now in (1000, 1100, 1499, 1500, 2000):
+        for now in (1000, 1100, 1599, 1600, 2200):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
-        self.assertEqual(len(gsc.magic_bullets), 3)  # hired SMG fires every 500ms: 1000, 1500, 2000
+        self.assertEqual(len(gsc.magic_bullets), 3)  # hired Rifle fires every 600ms: 1000, 1600, 2200
 
     def test_ignores_dead_out_of_range_and_hidden_zombies(self) -> None:
         _, gsc, (player,) = _setup()

@@ -568,10 +568,10 @@ class TestCompanionDamage(unittest.TestCase):
         gsc, (player,), comps = _squad(companions=3)
         _upgrade(gsc, player, 2)
         _down(gsc, comps[0])
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: DOWN RIFLE SMG"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: DOWN SMG RIFLE"])
         _hire(gsc, player)
         self.assertEqual(len(_companions(gsc)), 3)  # still 4/4
-        self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: SMG to RIFLE (3000)")
+        self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: RIFLE to SMG (3000)")
 
 
 def _starts(z) -> int:
@@ -879,7 +879,7 @@ class TestRoundStartRespawn(unittest.TestCase):
         cx, cy, _ = comp.get_pos()
         gsc.ai_enemies.append(_zombie("Z", cx + 200.0, cy))
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, gsc.sim_time_ms + 2000)
-        self.assertEqual([b["weapon"] for b in gsc.magic_bullets], ["zombie_m1garand"])
+        self.assertEqual([b["weapon"] for b in gsc.magic_bullets], ["zombie_thompson"])
 
     def test_stays_down_for_the_rest_of_the_round(self) -> None:
         gsc, _, (comp,) = _squad()
@@ -895,7 +895,7 @@ class TestRoundStartRespawn(unittest.TestCase):
         self.assertEqual(_upgrade(gsc, player), "ok")
         self.assertTrue(comp.hidden)
         _round_start(gsc)
-        self.assertEqual(comp.get_field("bz_weapon"), "zombie_m1garand")
+        self.assertEqual(comp.get_field("bz_weapon"), "zombie_thompson")
 
     def test_standing_companions_heal_at_round_start(self) -> None:
         gsc, _, (comp,) = _squad()
@@ -960,7 +960,7 @@ class TestOwnerDownAndLeaving(unittest.TestCase):
         self.assertTrue(comp.hidden)
         _round_start(gsc)
         self.assertFalse(comp.hidden)
-        self.assertEqual(comp.get_field("bz_weapon"), "zombie_m1garand")
+        self.assertEqual(comp.get_field("bz_weapon"), "zombie_thompson")
 
     def test_round_start_waits_for_an_owner_who_is_still_out(self) -> None:
         gsc, (owner, _), (comp,) = _squad(player_count=2)
@@ -1056,7 +1056,7 @@ class TestSquadCapReconciliation(unittest.TestCase):
         for trigger in ("round", "tick"):
             with self.subTest(trigger=trigger):
                 gsc, p1, guest = self._join_unlisted(2)
-                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_spawn", p1)  # past the cap, behind the purchase check
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_spawn", p1, 0)  # past the cap, behind the purchase check
                 if trigger == "round":
                     _round_start(gsc)
                 else:
@@ -1096,13 +1096,13 @@ class TestSquadCapReconciliation(unittest.TestCase):
                 _, gsc, (p1,) = _setup()
                 for _ in range(3):
                     _hire(gsc, p1)
-                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: SMG SMG SMG"])
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: RIFLE RIFLE RIFLE"])
                 gsc.players.append(SpecialFakeEntity("Late", ent_num=1, is_player=True))
                 if trigger == "round":
                     _round_start(gsc)
                 else:
                     _threat(gsc)
-                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: SMG SMG"])
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE"])
                 self.assertEqual(p1.client_dvars["ui_bz_companion_up3"], "No Companion")
                 status = p1.client_dvars["ui_bz_companion_status"]
                 self.assertIn("Squad 4/4 - Your Companions: 2 - Squad full", status)
@@ -1112,7 +1112,7 @@ class TestSquadCapReconciliation(unittest.TestCase):
         for _ in range(3):
             _hire(gsc, p1)
         _join(gsc, "Player2", 1)
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: SMG SMG"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE"])
         self.assertEqual(p1.client_dvars["ui_bz_companion_up3"], "No Companion")
         self.assertIn("Squad 4/4", p1.client_dvars["ui_bz_companion_status"])
         self.assertTrue(any(who is p1 and "Richtofen left the squad" in text for who, text in gsc.player_prints))
@@ -1170,19 +1170,19 @@ class TestLiveSelftestDown(unittest.TestCase):
         finally:
             gsc.async_driver = None
 
-    def _rifles(self):
+    def _smgs(self):
         gsc, (player,), comps = _squad(companions=3)
         for row in (1, 2, 3):
             _upgrade(gsc, player, row)
         return gsc, player, comps
 
     def test_quiet_round_passes_first_time(self) -> None:
-        gsc, player, comps = self._rifles()
+        gsc, player, comps = self._smgs()
         self.assertTrue(self._run(gsc, player, comps[0], lambda n: None))
         self.assertEqual(len(_events(gsc, "COMPANION_DOWN")), 1)
 
     def test_natural_round_start_inside_the_wait_is_retried(self) -> None:
-        gsc, player, comps = self._rifles()
+        gsc, player, comps = self._smgs()
         self.assertTrue(self._run(gsc, player, comps[0], lambda n: _round_start(gsc) if n == 1 else None))
         self.assertTrue(comps[0].get_field("bz_down"))
         downs = _events(gsc, "COMPANION_DOWN")
@@ -1190,11 +1190,11 @@ class TestLiveSelftestDown(unittest.TestCase):
         self.assertTrue(all("reason=selftest" in e for e in downs))
 
     def test_a_companion_that_never_stays_down_still_fails(self) -> None:
-        gsc, player, comps = self._rifles()
+        gsc, player, comps = self._smgs()
         self.assertFalse(self._run(gsc, player, comps[0], lambda n: _round_start(gsc)))
 
     def test_health_is_pinned_again_after_a_round_start_healed_the_squad(self) -> None:
-        gsc, player, comps = self._rifles()
+        gsc, player, comps = self._smgs()
         _round_start(gsc)  # 400 health: live zombies could down the others during the check
         comps[1].set_field("bz_health", 10)
         _hunter(gsc, 2030.0)  # already swinging at the second Companion
@@ -1203,7 +1203,7 @@ class TestLiveSelftestDown(unittest.TestCase):
         self.assertFalse(comps[1].get_field("bz_down"))
 
     def test_companions_the_fight_already_downed_are_brought_back_first(self) -> None:
-        gsc, player, comps = self._rifles()
+        gsc, player, comps = self._smgs()
         _down(gsc, comps[0])
         _down(gsc, comps[2])
         self.assertTrue(self._run(gsc, player, comps[0], lambda n: None))
@@ -1216,7 +1216,7 @@ class TestLiveSelftestDown(unittest.TestCase):
 
 class TestOffByDefault(unittest.TestCase):
     def test_closed_gate_adds_no_threat_thread_or_hook_effect(self) -> None:
-        for case in ({"bz_enabled": "0"}, {"companions_enabled": "0"}, {"gauntlet_enabled": "1"}):
+        for case in ({"bz_enabled": "0"}, {"companions_enabled": "0"}):
             with self.subTest(**case):
                 _, gsc, (player,) = _setup(**case)
                 _hire(gsc, player)

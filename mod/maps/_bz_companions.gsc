@@ -1,5 +1,5 @@
 // Base Zombies Phase 3 Scripted Squad Companions (Call of Duty: WaW 1.7).
-// Implements Base Zombies ADR-0002 under Feature Gate "companions" (Enhanced Mode only):
+// Implements Base Zombies ADR-0002 under Feature Gate "companions" (Enhanced Mode and Zombie Gauntlet):
 //   - Hire a Companion at the Arsenal & Squad Station (buy_companion:hire).
 //   - Non-solid script_model built from per-map precached stock character models
 //     (Ultimis Heroes on Der Riese / Shi No Numa, US Marine player bodies on Nacht / Verrueckt):
@@ -14,13 +14,15 @@
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
 //     idle when stationary, run while following, ADS pose plus torso shot when shooting.
-//   - Weapon tiers SMG -> Rifle -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
+//   - Weapon tiers Rifle -> SMG -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
 //     kept on the Companion for the match, priced and resolved per Stock Map in _bz_rules.
 //   - Squad HUD (#115): one ASCII client element per owner, tracked for zero leaks.
 //   - Damage, down and respawn (#116): zombies target a Companion through a short goal lease, swing at it
 //     when in reach, and at zero health it hides until the next round start.
 //   - Cap reconciliation (#116): newest Companions leave first when a human joins.
-//   - On in Enhanced Mode from the menus (#117); off in Classic Mode and Zombie Gauntlet.
+//   - On in Enhanced Mode from the menus (#117) and in Zombie Gauntlet; off in Classic Mode.
+//   - Zombie Gauntlet: an owner's Companions and tiers carry over to the next Stage through
+//     _bz_gauntlet_bridge, which reaches this module by level function pointers.
 //   - Deferred: the ADR-0007 bz_companion_rig attachment (reason recorded in ADR-0007).
 //
 // Strictly WaW 1.7 GSC compliant:
@@ -45,6 +47,9 @@ bz_companions_register()
 
 	// Stations dispatch buy_companion:* through this pointer (no cross-file reference).
 	level.bz_companions_try_buy_fn = ::bz_companions_try_buy;
+	// The Gauntlet carryover (_bz_gauntlet_bridge, _gauntlet_mode) saves and restores through these.
+	level.bz_companions_encode_fn = ::bz_companions_encode;
+	level.bz_companions_restore_fn = ::bz_companions_restore;
 
 	bz_register_hook( "init", ::bz_companions_on_init, "companions" );
 	bz_register_hook( "player_connect", ::bz_companions_on_player_connect, "companions" );
@@ -58,7 +63,7 @@ bz_companions_register()
 
 bz_companions_get_hire_price()
 {
-	return 2000;
+	return 5000;
 }
 
 bz_companions_get_squad_cap()
@@ -556,7 +561,7 @@ bz_companions_try_hire( player, item_id )
 		return bz_companions_make_result( "insufficient_points", price, score, "Need " + price + " pts for Companion" );
 	}
 
-	comp = bz_companions_spawn( player );
+	comp = bz_companions_spawn( player, 0 );
 	if ( !IsDefined( comp ) )
 	{
 		return bz_companions_make_result( "unavailable", price, score, "Companion could not deploy." );
@@ -735,7 +740,8 @@ bz_companions_get_character( map_name, char_index )
 // Spawn / Release
 // ---------------------------------------------------------------------------
 
-bz_companions_spawn( owner )
+// Deploys one Companion with the given weapon tier beside its owner.
+bz_companions_spawn( owner, tier )
 {
 	bz_companions_ensure_level_tables();
 	map_name = bz_get_map_name();
@@ -772,8 +778,8 @@ bz_companions_spawn( owner )
 			comp Attach( ch.attach[i] );
 		}
 	}
-	// Last attachment: the SMG tier's world model in the right hand, then contents are cleared.
-	bz_companions_set_tier( comp, 0 );
+	// Last attachment: the tier's world model in the right hand, then contents are cleared.
+	bz_companions_set_tier( comp, tier );
 	bz_companions_swap_weapon_model( comp );
 
 	level.bz_companion_seq++;
@@ -812,6 +818,85 @@ bz_companions_spawn( owner )
 		level thread bz_companions_threat_loop();
 	}
 	return comp;
+}
+
+// ---------------------------------------------------------------------------
+// Zombie Gauntlet Carryover
+// ---------------------------------------------------------------------------
+
+// The owner's Companions as weapon tiers in hire order ("0,3"), downed ones included; "" without any.
+bz_companions_encode( owner )
+{
+	out = "";
+	for ( row = 1; row <= bz_companions_get_max_rows(); row++ )
+	{
+		comp = bz_companions_get_owned( owner, row );
+		if ( !IsDefined( comp ) )
+		{
+			break;
+		}
+		if ( out != "" )
+		{
+			out = out + ",";
+		}
+		out = out + comp.bz_tier;
+	}
+	return out;
+}
+
+// Redeploys the Companions a previous Stage saved, free, at full health and with their tiers. The squad cap
+// still holds: what no longer fits (players joined in between) is dropped without a refund, newest first.
+// Run in a thread of its own: a rejected Attach ends it.
+bz_companions_restore( owner, raw )
+{
+	if ( !IsDefined( owner ) || !IsDefined( raw ) || raw == "" || !bz_companions_enabled() )
+	{
+		return;
+	}
+	restored = "";
+	dropped = 0;
+	toks = StrTok( raw, "," );
+	for ( i = 0; i < toks.size; i++ )
+	{
+		tier = Int( toks[i] );
+		if ( toks[i] != "" + tier || tier < 0 || !IsDefined( bz_companions_get_tier( tier ) ) )
+		{
+			continue;
+		}
+		if ( bz_companions_get_open_slots() <= 0 )
+		{
+			dropped++;
+			continue;
+		}
+		comp = bz_companions_spawn( owner, tier );
+		if ( !IsDefined( comp ) )
+		{
+			dropped++;
+			continue;
+		}
+		if ( restored != "" )
+		{
+			restored = restored + ",";
+		}
+		restored = restored + comp.bz_tier_label;
+	}
+	bz_companions_sync_status_all();
+	if ( dropped > 0 )
+	{
+		owner IPrintLn( "Squad full: " + dropped + " Companion(s) left behind" );
+	}
+	if ( restored == "" )
+	{
+		restored = "none";
+	}
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( owner ) );
+	fields[1] = bz_log_kv( "map", bz_get_map_name() );
+	fields[2] = bz_log_kv( "saved", raw );
+	fields[3] = bz_log_kv( "restored", restored );
+	fields[4] = bz_log_kv( "dropped", dropped );
+	bz_log_emit( "COMPANION_CARRYOVER", bz_log_join( fields ) );
 }
 
 bz_companions_remove_at( idx, reason )
@@ -2223,7 +2308,7 @@ bz_companions_set_client_dvar( player, key, val )
 // Squad HUD (one ASCII client element per owner)
 // ---------------------------------------------------------------------------
 
-// "SQUAD 2: SMG LMG" in hire order (DOWN for one waiting for the next round), or "" without Companions.
+// "SQUAD 2: RIFLE LMG" in hire order (DOWN for one waiting for the next round), or "" without Companions.
 bz_companions_get_hud_text( player )
 {
 	count = bz_companions_count_for_owner( player );
@@ -2433,7 +2518,7 @@ bz_companions_selftest_force_down( p, comp )
 				chasing++;
 			}
 		}
-		return comp.bz_health == 0 && comp.bz_shots == shots_at_down && chasing == 0 && p.bz_companion_hud_text == "SQUAD 3: DOWN RIFLE RIFLE";
+		return comp.bz_health == 0 && comp.bz_shots == shots_at_down && chasing == 0 && p.bz_companion_hud_text == "SQUAD 3: DOWN SMG SMG";
 	}
 	return false;
 }
@@ -2502,16 +2587,16 @@ bz_companions_run_selftest()
 	bz_companions_selftest_check( st, shoot_through_ok, "shoot_through_non_solid" );
 
 	// 2b. Weapon tiers (#115): the Arsenal charges for one tier, swaps the weapon and updates the squad HUD.
-	rifle = bz_companions_get_tier( 1 );
-	p.score = rifle.price - 1;
+	smg = bz_companions_get_tier( 1 );
+	p.score = smg.price - 1;
 	poor_up = bz_companions_try_buy( p, "upgrade_1" );
 	upgrade_refused = poor_up.status == "insufficient_points" && IsDefined( comp ) && comp.bz_tier == 0;
 	bz_companions_selftest_check( st, upgrade_refused, "upgrade_insufficient_refused" );
 	p.score = 50000;
 	bz_stations_on_menu_response( p, "bz_station_arsenal", "buy_companion:upgrade_1" );
-	upgrade_ok = IsDefined( comp ) && comp.bz_tier == 1 && comp.bz_weapon == rifle.weapon && Int( p.score ) == 50000 - rifle.price;
+	upgrade_ok = IsDefined( comp ) && comp.bz_tier == 1 && comp.bz_weapon == smg.weapon && Int( p.score ) == 50000 - smg.price;
 	bz_companions_selftest_check( st, upgrade_ok, "upgrade_via_arsenal_charges_points" );
-	hud_ok = IsDefined( p.bz_companion_hud ) && p.bz_companion_hud_text == "SQUAD 1: RIFLE";
+	hud_ok = IsDefined( p.bz_companion_hud ) && p.bz_companion_hud_text == "SQUAD 1: SMG";
 	bz_companions_selftest_check( st, hud_ok, "squad_hud_count_and_tier" );
 
 	// 3. Squad cap: solo fields exactly 3 Companions; the 4th hire is refused.
@@ -2520,7 +2605,7 @@ bz_companions_run_selftest()
 	r4 = bz_companions_try_hire( p, "hire" );
 	cap_ok = r2.ok && r3.ok && r4.status == "squad_full" && bz_companions_count_active() == 3;
 	bz_companions_selftest_check( st, cap_ok, "squad_cap_players_plus_companions_4" );
-	// Arm the whole squad with the Rifle tier so whichever Companion engages proves the upgrade fires.
+	// Arm the whole squad with the SMG tier so whichever Companion engages proves the upgrade fires.
 	bz_companions_try_buy( p, "upgrade_2" );
 	bz_companions_try_buy( p, "upgrade_3" );
 	bz_companions_selftest_pin_health();
@@ -2638,7 +2723,7 @@ bz_companions_run_selftest()
 	for ( ci = 0; ci < level.bz_companions.size; ci++ )
 	{
 		c = level.bz_companions[ci];
-		if ( IsDefined( c.bz_fired_weapons ) && IsDefined( c.bz_fired_weapons[rifle.weapon] ) )
+		if ( IsDefined( c.bz_fired_weapons ) && IsDefined( c.bz_fired_weapons[smg.weapon] ) )
 		{
 			upgraded_fired = true;
 		}
@@ -2688,7 +2773,7 @@ bz_companions_run_selftest()
 		// 5e. Round-start respawn: beside the owner, same tier and weapon, full health.
 		bz_companions_on_round_start( level.round_number );
 		wait( 0.3 );
-		respawn_ok = !comp.bz_down && comp.bz_tier == 1 && comp.bz_weapon == rifle.weapon && Distance( comp.origin, p.origin ) < 200 && p.bz_companion_hud_text == "SQUAD 3: RIFLE RIFLE RIFLE";
+		respawn_ok = !comp.bz_down && comp.bz_tier == 1 && comp.bz_weapon == smg.weapon && Distance( comp.origin, p.origin ) < 200 && p.bz_companion_hud_text == "SQUAD 3: SMG SMG SMG";
 	}
 	else
 	{
@@ -2719,7 +2804,7 @@ bz_companions_run_selftest()
 		fields[5] = bz_log_kv( "points", points_gained );
 		fields[6] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
 		fields[7] = bz_log_kv( "staged", bz_bool_int( staged ) );
-		fields[8] = bz_log_kv( "upgrade", rifle.weapon );
+		fields[8] = bz_log_kv( "upgrade", smg.weapon );
 		fields[9] = bz_log_kv( "down", bz_bool_int( down_ok ) );
 		fields[10] = bz_log_kv( "respawn", bz_bool_int( respawn_ok ) );
 		bz_log_emit( "BZ_P3_SELFTEST_PASS", bz_log_join( fields ) );

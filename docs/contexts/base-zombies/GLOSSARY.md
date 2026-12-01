@@ -63,11 +63,11 @@ The single active close-quarters melee loadout carried by a player (Combat Knife
 _Avoid_: Knife perk, Secondary melee, Melee weapon slot
 
 **Companion**:
-A hireable AI squad ally, available in Enhanced Mode only (never in Classic Mode or Zombie Gauntlet), that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
+A hireable AI squad ally, available in Enhanced Mode and Zombie Gauntlet (never in Classic Mode), that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
 _Avoid_: Bot, Mercenary, Turret
 
 **Companion Weapon Tier**:
-One step of a Companion's weapon progression (SMG, Rifle, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
+One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
 _Avoid_: Companion level, Loadout, Companion gun
 
 **Companion Down**:
@@ -77,3 +77,7 @@ _Avoid_: Dead Companion, Companion death
 **Squad Cap Reconciliation**:
 Releasing the newest Companions, whoever owns them, when a joining player would push the squad past four members. A joining player counts from the moment they connect. The released Companion and its tiers are not refunded.
 _Avoid_: Kick, Despawn
+
+**Companion Carryover**:
+Redeploying each owner's Companions, with their Companion Weapon Tiers and full health, on the next Stage of a Zombie Gauntlet Run. Cleared by a Team Wipe or Run Reset; never applies in Enhanced Mode. Companions that no longer fit the squad cap are left behind without a refund.
+_Avoid_: Companion save, Squad transfer
