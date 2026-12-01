@@ -128,9 +128,13 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         time.sleep(1.0)
         if i in (0, 2, 5):
             ctx.capture(f"{weapon}_{i}s")
-        hurt = [s for s in oracles.parse_ai(ctx.probe("ai")) if 0 < s.health < ZOMBIE_HEALTH]
+        zombies = oracles.parse_ai(ctx.probe("ai"))
+        hurt = [s for s in zombies if 0 < s.health < ZOMBIE_HEALTH]
         if hurt:
             break
+        if not zombies:  # on Nacht a spawned test zombie dies by itself within about 4 s
+            ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
+            ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
     common.record(ctx, f"{weapon}_hurt", [s.__dict__ for s in hurt])
     if hurts:
         ctx.require(f"{weapon}_hurt_the_zombie", bool(hurt), str(ctx.probe("ai")))

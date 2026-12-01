@@ -13,8 +13,8 @@ def run(ctx) -> None:
         equipment.arrive(ctx, "mo:3")
         held = equipment.clips(ctx)
         ctx.require("count", held.get(MOLOTOV) == 3, str(held))
-        # On Nacht a spawned test zombie dies by itself within about 4 s, and stock has no drop counter
-        # before the first round (no zombies exist in Prep in play). Rolling a drop far away sets it.
+        # A test zombie hurt by the player dies here, and stock has no drop counter before the first
+        # round (no zombies exist in Prep in play). Rolling a drop far away sets it.
         ctx.send("roll_drops 1 4000 4000 1")
         time.sleep(1.5)
     with ctx.step("throw"):
