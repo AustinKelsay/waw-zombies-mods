@@ -55,12 +55,16 @@ The doors and debris a squad has opened on one Stock Map, plus whether its power
 _Avoid_: Map save, Door memory, Level state
 
 **Weapon Carryover**:
-A living player's guns and their Pack-a-Punch arriving on the next Stage as that Stock Map's own copies (Gauntlet ADR-0003).
+A living player's guns, their Pack-a-Punch, equipment and grenades arriving on the next Stage as that Stock Map's own copies (Gauntlet ADR-0003).
 _Avoid_: Loadout save, Inventory transfer
 
 **Stand-in**:
 The gun a player holds in place of a carried gun the current Stock Map does not have. The carried gun returns on the next map that has it.
 _Avoid_: Replacement, Substitute, Fallback gun
+
+**Parked Equipment**:
+Carried Bouncing Betties or Monkey Bombs on a Stock Map that does not have them. They are kept, unusable, until the next map that has them.
+_Avoid_: Stored, Banked, Stashed
 
 **Run Summary**:
 The end-of-Run overlay displayed on team wipe reporting the final Cycle, Stage and map reached, final round, and total rounds cleared across the Run.

@@ -22,4 +22,5 @@ Every living player keeps their primaries and Pack-a-Punch tiers across a Stage 
 - **Stand-in**: a family the map does not have is played with its first free stand-in, and the player is told. The Wunderwaffe is a Ray Gun on Nacht and Verruckt; the PPSh is a Thompson on Nacht. The ledger keeps the real family, so the gun returns on the next map that has it, with any Pack-a-Punch bought on the stand-in. Trading the stand-in away gives up the gun.
 - Pack-a-Punch is the native `*_upgraded` gun on Der Riese and scripted elsewhere, as the Pack-a-Punch Station does it.
 - The slot cap (Mule Kick) holds on arrival.
-- Bouncing Betties, Monkey Bombs and Molotovs still reset.
+- **Equipment and grenades** carry the same way, alive-only, in `gauntlet_bz_gear` as `<item>:<count>` (`fr:3,bt:2`): frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs, with the counts held. Grenadier still fills its own pools on arrival.
+- **Parked equipment**: Nacht has no Betties and only Der Riese has Monkey Bombs. Where a map lacks one, the ledger keeps it and the player is told; it comes back on the next map that has it. A bleed-out loses it, and picking up Molotovs trades parked Monkey Bombs away, as on Der Riese. Giving one runs the map's own stock script, through a function pointer the build installs (`GAUNTLET_GEAR_HOOKS`).

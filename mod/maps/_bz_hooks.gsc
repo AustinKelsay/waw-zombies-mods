@@ -972,6 +972,12 @@ bz_on_player_spawned( player )
 	bz_recompute_player_max_health( player );
 	player thread bz_apply_player_fov();
 
+	// A bled-out player loses parked Gauntlet equipment too. A restore in this same frame has just parked it.
+	if ( IsDefined( player.gauntlet_parked_time ) && player.gauntlet_parked_time != GetTime() )
+	{
+		player.gauntlet_parked_gear = undefined;
+	}
+
 	if ( IsDefined( player.gauntlet_bz_restore_pending ) && player.gauntlet_bz_restore_pending && IsDefined( player.bz_deferred_restore_fn ) )
 	{
 		[[ player.bz_deferred_restore_fn ]]( player, player.bz_deferred_restore_map );
