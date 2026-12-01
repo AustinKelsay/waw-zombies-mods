@@ -1056,7 +1056,7 @@ class TestSquadCapReconciliation(unittest.TestCase):
         for trigger in ("round", "tick"):
             with self.subTest(trigger=trigger):
                 gsc, p1, guest = self._join_unlisted(2)
-                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_spawn", p1, 0)  # past the cap, behind the purchase check
+                gsc.call(BZ_COMPANIONS_MOD, "bz_companions_spawn", p1, 0, 3)  # past the cap, behind the purchase check
                 if trigger == "round":
                     _round_start(gsc)
                 else:

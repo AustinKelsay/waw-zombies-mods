@@ -391,7 +391,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         for forbidden in ("GAUNTLET_ENHANCED_SOLO_START_ACTION", "ENHANCED GAUNTLET", "Classic Gauntlet"):
             self.assertNotIn(forbidden, gauntlet_inc)
 
-        # 3. Every Run reset / launch macro clears all 21 persisted Run dvars and keeps every
+        # 3. Every Run reset / launch macro clears all 22 persisted Run dvars and keeps every
         #    quoted exec token safely below WaW 1.7's 1024-byte MAX_TOKEN_CHARS limit.
         all_persisted_run_dvars = (
             "gauntlet_active",

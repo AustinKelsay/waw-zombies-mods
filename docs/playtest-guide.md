@@ -53,7 +53,7 @@ Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Compa
 - **Aggro and downs:** a zombie goes for a Companion in sight within 512 units when it is nearer than every player (a Titan counts at half distance). Hellhounds only bite a Companion they pass. A Companion has 400 health and loses 45 per hit. At zero, or when its owner bleeds out, it is down for the round and returns at the next round start, beside its owner, with its tier and full health. Standing Companions heal fully at each round start.
 - **Line of fire:** they shoot past dropped powerups and fresh bodies, not through walls or boarded windows.
 - **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
-- **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the extra ones stay behind. A Team Wipe or a new Run clears them.
+- **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the newest hires stay behind, whoever owns them; that also applies when a player drops and rejoins with older Companions. A Team Wipe or a new Run clears them.
 
 ## Weapon balance
 

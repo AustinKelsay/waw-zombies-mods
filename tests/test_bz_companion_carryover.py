@@ -22,17 +22,20 @@ from tests.test_gauntlet_bz_integration import BRIDGE_MOD, GAUNTLET_MODE_MOD, GA
 
 LEDGER = "gauntlet_bz_companions"
 NACHT, VERRUCKT, SUMPF, FACTORY = MAPS = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory")
-LABELS = ("RIFLE", "SMG", "LMG", "WONDER")
 
 
 class Runtime(SpecialWeaponsGscRuntime):
-    """Adds the engine calls the Gauntlet ledger needs; `waittill("disconnect")` returns at once."""
+    """Adds the engine calls the Gauntlet ledger needs; `waittill("disconnect")` runs ``on_wait`` and returns."""
+
+    on_wait = None
 
     def _exec_method(self, receiver, method, args, line):
         name = method.lower()
         if name == "getguid":
             return receiver.get_field("guid") or ""
         if name == "waittill" and args == ["disconnect"]:
+            if self.on_wait:
+                self.on_wait()
             self._current_self = UNDEFINED
             return UNDEFINED
         return super()._exec_method(receiver, method, args, line)
@@ -109,7 +112,7 @@ class TestRoundTrip(unittest.TestCase):
                     for comp in _companions(gsc):
                         comp.set_field("bz_health", 40)
                     _save(gsc, source_map)
-                    self.assertEqual(dvars.get(LEDGER), "g_7=3,0,1")
+                    self.assertEqual(dvars.get(LEDGER), "g_7=3:1,0:2,1:3")
 
                     gsc = _stage(dvars, dest_map)
                     player = _player(gsc, "7", x=900.0)
@@ -128,14 +131,14 @@ class TestRoundTrip(unittest.TestCase):
                     self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER RIFLE SMG"])
                     self.assertIn("Squad 4/4", player.client_dvars["ui_bz_companion_status"])
                     self.assertEqual(player.get_field("score"), 1234)  # nobody is hired twice
-                    self.assertEqual(_carryovers(gsc), [{"player": "P7", "map": dest_map, "saved": "3,0,1", "restored": "WONDER,RIFLE,SMG", "dropped": "0"}])
+                    self.assertEqual(_carryovers(gsc), [{"player": "P7", "map": dest_map, "saved": "3:1,0:2,1:3", "restored": "WONDER,RIFLE,SMG", "dropped": "0"}])
                     # And the next Stage Clear saves the same squad again.
                     _save(gsc, dest_map)
-                    self.assertEqual(dvars.get(LEDGER), "g_7=3,0,1")
+                    self.assertEqual(dvars.get(LEDGER), "g_7=3:1,0:2,1:3")
 
     def test_restored_companions_follow_fight_and_upgrade(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=1")
+        dvars.set(LEDGER, "g_7=1:1")
         gsc = _stage(dvars, FACTORY)
         player = _player(gsc, "7")
         _restore(gsc, player, FACTORY)
@@ -160,7 +163,7 @@ class TestRoundTrip(unittest.TestCase):
         _hire(gsc, p2)
         _upgrade(gsc, p2)
         _save(gsc, NACHT)
-        self.assertEqual(dvars.get(LEDGER), "g_1=0;g_2=1")
+        self.assertEqual(dvars.get(LEDGER), "g_1=0:1;g_2=1:2")
         gsc = _stage(dvars, SUMPF)
         p2, p1 = _player(gsc, "2"), _player(gsc, "1", x=500.0)  # the new lobby's order differs
         for p in (p2, p1):
@@ -170,7 +173,7 @@ class TestRoundTrip(unittest.TestCase):
 
     def test_redeploys_once_per_stage(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=0")
+        dvars.set(LEDGER, "g_7=0:1")
         gsc = _stage(dvars, VERRUCKT)
         player = _player(gsc, "7")
         self.assertEqual([_restore(gsc, player, VERRUCKT) for _ in range(3)], [1, 0, 0])
@@ -178,7 +181,7 @@ class TestRoundTrip(unittest.TestCase):
 
     def test_no_companions_leaves_no_entry_and_no_event(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=2,2")
+        dvars.set(LEDGER, "g_7=2:1,2:2")
         gsc = _stage(dvars, NACHT)
         player = _player(gsc, "7")
         player.set_field("gauntlet_bz_restored", True)  # this Stage's squad is gone
@@ -192,8 +195,8 @@ class TestRoundTrip(unittest.TestCase):
         dvars = _dvars()
         gsc = _stage(dvars, NACHT)
         for i in range(4):
-            gsc.call(BRIDGE_MOD, "record_player_bz_state", f"7656119826385510{i}", f"P{i}", "", "", "", "3,3,3")
-        self.assertLess(len(dvars.get(LEDGER)), 200)
+            gsc.call(BRIDGE_MOD, "record_player_bz_state", f"7656119826385510{i}", f"P{i}", "", "", "", "3:101,3:102,3:103")
+        self.assertLess(len(dvars.get(LEDGER)), 250)
 
 
 class TestOwnersAndDowns(unittest.TestCase):
@@ -220,34 +223,63 @@ class TestOwnersAndDowns(unittest.TestCase):
         player.set_field("sessionstate", "spectator")
         dvars.set("gauntlet_bz_perks", "g_7=su|-|-")
         _save(gsc, NACHT)
-        self.assertEqual(dvars.get(LEDGER), "g_7=0")
+        self.assertEqual(dvars.get(LEDGER), "g_7=0:1")
         self.assertEqual(dvars.get("gauntlet_bz_perks"), "")
 
     def test_spectating_owner_waits_for_spawn_and_a_checkpoint_keeps_the_entry(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=2,0")
+        dvars.set(LEDGER, "g_7=2:1,0:2")
         gsc = _stage(dvars, SUMPF)
         player = _player(gsc, "7")
         player.set_field("sessionstate", "spectator")
         self.assertEqual(_restore(gsc, player, SUMPF), 0)
         self.assertEqual(_script_models(gsc), [])
         gsc.call(GAUNTLET_MODE_MOD, "checkpoint_all_players_points")
-        self.assertEqual(dvars.get(LEDGER), "g_7=2,0")
+        self.assertEqual(dvars.get(LEDGER), "g_7=2:1,0:2")
         player.set_field("sessionstate", "playing")
         self.assertEqual(_restore(gsc, player, SUMPF), 1)
         self.assertEqual(_tiers(gsc, player), [2, 0])
 
     def test_disconnect_before_restore_keeps_the_entry_and_after_it_checkpoints(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=2,0")
+        dvars.set(LEDGER, "g_7=2:1,0:2")
         gsc = _stage(dvars, SUMPF)
         player = _player(gsc, "7")
         gsc.call_on(player, GAUNTLET_MODE_MOD, "watch_player_disconnect")
-        self.assertEqual(dvars.get(LEDGER), "g_7=2,0")
+        self.assertEqual(dvars.get(LEDGER), "g_7=2:1,0:2")
         _restore(gsc, player, SUMPF)
         _upgrade(gsc, player, 2)
         gsc.call_on(player, GAUNTLET_MODE_MOD, "watch_player_disconnect")
-        self.assertEqual(dvars.get(LEDGER), "g_7=2,1")
+        self.assertEqual(dvars.get(LEDGER), "g_7=2:1,1:2")
+
+    def test_disconnect_checkpoints_what_the_monitor_saw_after_the_restore(self) -> None:
+        """Production order: the watcher starts before the restore, so only the 0.5 s monitor sees the squad."""
+        dvars = _dvars()
+        dvars.set(LEDGER, "g_7=2:1")
+        gsc = _stage(dvars, SUMPF)
+        player = _player(gsc, "7")
+
+        class StopLoop(Exception):
+            pass
+
+        def play_then_drop():
+            (_, _, (cache,)), = [t for t in gsc.thread_intents if "monitor_player_score_cache" in t[1]]
+            _restore(gsc, player, SUMPF)
+            _hire(gsc, player)
+
+            def stop(receiver, name, args):
+                if name == "wait":
+                    raise StopLoop
+
+            gsc.async_driver = stop
+            with self.assertRaises(StopLoop):
+                gsc.call_on(player, GAUNTLET_MODE_MOD, "monitor_player_score_cache", cache)
+            gsc.async_driver = None
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_on_owner_disconnect", player)  # squad already released
+
+        gsc.on_wait = play_then_drop
+        gsc.call_on(player, GAUNTLET_MODE_MOD, "watch_player_disconnect")
+        self.assertEqual(dvars.get(LEDGER), "g_7=2:1,0:2")
 
     def test_rejoining_owner_gets_the_squad_back_in_the_same_stage(self) -> None:
         dvars = _dvars()
@@ -271,7 +303,7 @@ class TestCapAndBadRecords(unittest.TestCase):
         for others, kept in ((1, 2), (2, 1), (3, 0)):
             with self.subTest(other_players=others):
                 dvars = _dvars()
-                dvars.set(LEDGER, "g_1=3,2,1")
+                dvars.set(LEDGER, "g_1=3:1,2:2,1:3")
                 gsc = _stage(dvars, FACTORY)
                 owner = _player(gsc, "1")
                 for i in range(others):
@@ -284,21 +316,71 @@ class TestCapAndBadRecords(unittest.TestCase):
                 self.assertTrue(any(who is owner and f"{3 - kept} Companion(s) left behind" in text for who, text in gsc.player_prints))
                 # Dropped for good: the next save stores what is there.
                 _save(gsc, FACTORY)
-                self.assertEqual(dvars.get(LEDGER), "g_1=" + ",".join("321"[:kept]) if kept else "")
+                self.assertEqual(dvars.get(LEDGER), "g_1=" + ",".join(("3:1", "2:2", "1:3")[:kept]) if kept else "")
 
     def test_a_joiner_after_the_restore_dismisses_the_newest(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_1=3,2,1")
+        dvars.set(LEDGER, "g_1=3:1,2:2,1:3")
         gsc = _stage(dvars, FACTORY)
         owner = _player(gsc, "1")
         _restore(gsc, owner, FACTORY)
         _player(gsc, "2", listed=False)
         self.assertEqual(_tiers(gsc, owner), [3, 2])
 
+    def test_newest_hire_leaves_first_whoever_owns_it_and_whoever_spawns_first(self) -> None:
+        """P2 hired a Wonder before P1 hired a Rifle: the Rifle is the newest in every order of events."""
+        for order in ((0, 1), (1, 0)):
+            for join in ("lobby", "after"):
+                with self.subTest(spawn_order=order, third_player=join):
+                    dvars = _dvars()
+                    dvars.set(LEDGER, "g_1=0:2;g_2=3:1")
+                    gsc = _stage(dvars, FACTORY)
+                    owners = [_player(gsc, "1"), _player(gsc, "2", x=500.0)]
+                    if join == "lobby":
+                        _player(gsc, "3", x=900.0)
+                    for i in order:
+                        _restore(gsc, owners[i], FACTORY)
+                    if join == "after":
+                        _player(gsc, "3", x=900.0)
+                    self.assertEqual((_tiers(gsc, owners[0]), _tiers(gsc, owners[1])), ([], [3]))
+
+    def test_hires_on_the_new_stage_are_newer_than_every_carried_companion(self) -> None:
+        dvars = _dvars()
+        dvars.set(LEDGER, "g_2=3:7;g_1=0:4")
+        gsc = _stage(dvars, FACTORY)
+        p1, p2 = _player(gsc, "1"), _player(gsc, "2", x=500.0)
+        _restore(gsc, p1, FACTORY)
+        _hire(gsc, p1)  # takes the slot of P2's Companion before P2 spawned
+        self.assertEqual([c.get_field("bz_companion_id") for c in _companions(gsc)], [4, 8])
+        _restore(gsc, p2, FACTORY)
+        self.assertEqual((_tiers(gsc, p1), _tiers(gsc, p2)), ([0], [3]))
+        self.assertTrue(any(who is p1 and "left the squad" in text for who, text in gsc.player_prints))
+
+    def test_rejoining_owner_displaces_hires_made_while_away(self) -> None:
+        dvars = _dvars()
+        dvars.set(LEDGER, "g_2=3:1")
+        gsc = _stage(dvars, SUMPF)
+        p1 = _player(gsc, "1")
+        for _ in range(3):
+            _hire(gsc, p1)
+        p2 = _player(gsc, "2", x=500.0)
+        _restore(gsc, p2, SUMPF)
+        self.assertEqual((_tiers(gsc, p1), _tiers(gsc, p2)), ([0], [3]))
+
+    def test_enhanced_mode_numbers_hires_from_one_whatever_the_ledger_says(self) -> None:
+        dvars = FakeDvarStore()
+        for gate in ("bz_enabled", "bz_companions_enabled"):
+            dvars.set(gate, "1")
+        dvars.set(LEDGER, "g_2=3:7")
+        gsc = _stage(dvars, NACHT)
+        _hire(gsc, _player(gsc, "1"))
+        self.assertEqual([c.get_field("bz_companion_id") for c in _companions(gsc)], [1])
+
     def test_malformed_tokens_are_skipped(self) -> None:
         for raw, tiers in (
-            ("4", []), ("-1", []), ("x", []), ("01", []), ("1.5", []), (",,", []), ("wonder", []),
-            ("9,1,zz,2", [1, 2]), ("3,3,3,3,3,3", [3, 3, 3]),
+            ("4:1", []), ("-1:1", []), ("x:1", []), ("01:1", []), ("1.5:1", []), (",,", []), ("wonder", []), ("1", []),
+            ("1:", []), ("1:0", []), ("1:-2", []), ("1:x", []), ("1::2", []), ("1:2:3", []), (":1", []),
+            ("9:1,1:2,zz,2:3", [1, 2]), ("3:1,3:2,3:3,3:4,3:5", [3, 3, 3]),
         ):
             with self.subTest(raw=raw):
                 dvars = _dvars()
@@ -309,7 +391,7 @@ class TestCapAndBadRecords(unittest.TestCase):
 
     def test_rejected_model_ends_only_its_own_thread(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=0")
+        dvars.set(LEDGER, "g_7=0:1")
         gsc = _stage(dvars, FACTORY)
         player = _player(gsc, "7")
         real = gsc._exec_method
@@ -338,7 +420,7 @@ class TestLedgerIsCleared(unittest.TestCase):
         ):
             with self.subTest(fn=fn):
                 dvars = _dvars()
-                dvars.set(LEDGER, "g_7=3")
+                dvars.set(LEDGER, "g_7=3:1")
                 gsc = _stage(dvars, NACHT)
                 gsc.call(mod, fn, *args)
                 self.assertEqual(dvars.get(LEDGER), "")
@@ -347,7 +429,7 @@ class TestLedgerIsCleared(unittest.TestCase):
 
     def test_end_game_removes_every_companion_and_hud_in_the_gauntlet(self) -> None:
         dvars = _dvars()
-        dvars.set(LEDGER, "g_7=3,0")
+        dvars.set(LEDGER, "g_7=3:1,0:2")
         gsc = _stage(dvars, NACHT)
         _restore(gsc, _player(gsc, "7"), NACHT)
         gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")

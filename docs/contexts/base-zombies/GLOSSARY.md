@@ -79,5 +79,5 @@ Releasing the newest Companions, whoever owns them, when a joining player would 
 _Avoid_: Kick, Despawn
 
 **Companion Carryover**:
-Redeploying each owner's Companions, with their Companion Weapon Tiers and full health, on the next Stage of a Zombie Gauntlet Run. Cleared by a Team Wipe or Run Reset; never applies in Enhanced Mode. Companions that no longer fit the squad cap are left behind without a refund.
+Redeploying each owner's Companions, with their Companion Weapon Tiers and full health, on the next Stage of a Zombie Gauntlet Run, or in the same Stage when their owner drops and rejoins. Cleared by a Team Wipe or Run Reset; never applies in Enhanced Mode. When the squad no longer fits, the newest hires are left behind without a refund.
 _Avoid_: Companion save, Squad transfer

@@ -11,7 +11,7 @@
 //                         cleared on death/spectator just like _gauntlet_perks):
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
 //   - gauntlet_bz_weapons : Alive-only Elemental Weapons and their PaP tiers.
-//   - gauntlet_bz_companions : Squad Companions (weapon tiers in hire order), kept through the
+//   - gauntlet_bz_companions : Squad Companions (weapon tiers and hire order), kept through the
 //                         owner's downs and bleed-outs.
 //
 // The ledgers are cleared on Run Reset, Team Wipe, and Lobby Disband.
@@ -591,7 +591,7 @@ parse_weapons_record( raw )
 	return records;
 }
 
-// Squad Companions as weapon tiers in hire order ("0,3"). The Companions module installs the pointer at
+// Squad Companions as <tier>:<hire id> ("0:1,3:4"). The Companions module installs the pointer at
 // registration (zero cross-file refs); a bled-out owner keeps the squad, so this is not alive-only.
 encode_companions_record( player )
 {

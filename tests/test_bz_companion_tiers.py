@@ -954,14 +954,11 @@ class TestSquadHud(unittest.TestCase):
         self.assertIn("Squad 2/4", p2.client_dvars["ui_bz_companion_status"])
 
     def test_line_sits_18_lower_under_the_gauntlet_badge(self) -> None:
-        # The gate keeps Companions out of Gauntlet today; the lane still follows the shared HUD rule.
-        dvars, gsc, (player,) = _setup()
-        _hire(gsc, player)
-        self.assertEqual(_squad_huds(gsc)[0].get_field("y"), 100)
-        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_destroy_hud", player)
-        dvars.set("gauntlet_enabled", "1")
-        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_update_hud", player)
-        self.assertEqual(_squad_huds(gsc)[0].get_field("y"), 118)
+        for gauntlet, y in (("0", 100), ("1", 118)):
+            with self.subTest(gauntlet=gauntlet):
+                _, gsc, (player,) = _setup(gauntlet_enabled=gauntlet)
+                _hire(gsc, player)
+                self.assertEqual(_squad_huds(gsc)[0].get_field("y"), y)
 
     def test_tracked_hud_count_is_zero_before_any_hud_existed(self) -> None:
         _, gsc, (player,) = _setup()

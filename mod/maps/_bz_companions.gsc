@@ -255,7 +255,7 @@ bz_companions_ensure_level_tables()
 	}
 	if ( !IsDefined( level.bz_companion_seq ) )
 	{
-		level.bz_companion_seq = 0;
+		level.bz_companion_seq = bz_companions_get_saved_seq();
 	}
 	if ( !IsDefined( level.bz_companion_joiners ) )
 	{
@@ -467,21 +467,7 @@ bz_companions_reconcile_cap()
 	released = 0;
 	while ( bz_companions_count_active() > 0 && bz_companions_count_squad() > bz_companions_get_squad_cap() )
 	{
-		newest = -1;
-		for ( i = 0; i < level.bz_companions.size; i++ )
-		{
-			comp = level.bz_companions[i];
-			if ( IsDefined( comp ) && ( newest < 0 || comp.bz_companion_id > level.bz_companions[newest].bz_companion_id ) )
-			{
-				newest = i;
-			}
-		}
-		comp = level.bz_companions[newest];
-		if ( IsDefined( comp.bz_owner ) )
-		{
-			comp.bz_owner IPrintLn( comp.bz_display_name + " left the squad: a player joined" );
-		}
-		bz_companions_remove_at( newest, "squad_cap" );
+		bz_companions_dismiss_at( bz_companions_get_newest() );
 		released++;
 	}
 	if ( released > 0 )
@@ -489,6 +475,32 @@ bz_companions_reconcile_cap()
 		bz_companions_sync_status_all();
 	}
 	return released;
+}
+
+// Index of the latest hire, whoever owns it; -1 without Companions.
+bz_companions_get_newest()
+{
+	newest = -1;
+	for ( i = 0; i < level.bz_companions.size; i++ )
+	{
+		comp = level.bz_companions[i];
+		if ( IsDefined( comp ) && ( newest < 0 || comp.bz_companion_id > level.bz_companions[newest].bz_companion_id ) )
+		{
+			newest = i;
+		}
+	}
+	return newest;
+}
+
+// Squad cap release of one Companion, telling its owner.
+bz_companions_dismiss_at( idx )
+{
+	comp = level.bz_companions[idx];
+	if ( IsDefined( comp.bz_owner ) )
+	{
+		comp.bz_owner IPrintLn( comp.bz_display_name + " left the squad: a player joined" );
+	}
+	bz_companions_remove_at( idx, "squad_cap" );
 }
 
 bz_companions_is_listed_player( player )
@@ -561,7 +573,7 @@ bz_companions_try_hire( player, item_id )
 		return bz_companions_make_result( "insufficient_points", price, score, "Need " + price + " pts for Companion" );
 	}
 
-	comp = bz_companions_spawn( player, 0 );
+	comp = bz_companions_spawn( player, 0, level.bz_companion_seq + 1 );
 	if ( !IsDefined( comp ) )
 	{
 		return bz_companions_make_result( "unavailable", price, score, "Companion could not deploy." );
@@ -740,8 +752,8 @@ bz_companions_get_character( map_name, char_index )
 // Spawn / Release
 // ---------------------------------------------------------------------------
 
-// Deploys one Companion with the given weapon tier beside its owner.
-bz_companions_spawn( owner, tier )
+// Deploys one Companion beside its owner. id is its place in the hire order.
+bz_companions_spawn( owner, tier, id )
 {
 	bz_companions_ensure_level_tables();
 	map_name = bz_get_map_name();
@@ -782,8 +794,11 @@ bz_companions_spawn( owner, tier )
 	bz_companions_set_tier( comp, tier );
 	bz_companions_swap_weapon_model( comp );
 
-	level.bz_companion_seq++;
-	comp.bz_companion_id = level.bz_companion_seq;
+	if ( id > level.bz_companion_seq )
+	{
+		level.bz_companion_seq = id;
+	}
+	comp.bz_companion_id = id;
 	comp.bz_owner = owner;
 	comp.bz_slot = slot;
 	comp.bz_display_name = ch.display_name;
@@ -824,7 +839,8 @@ bz_companions_spawn( owner, tier )
 // Zombie Gauntlet Carryover
 // ---------------------------------------------------------------------------
 
-// The owner's Companions as weapon tiers in hire order ("0,3"), downed ones included; "" without any.
+// The owner's Companions as <tier>:<id> in hire order ("0:1,3:4"), downed ones included; "" without any.
+// The id orders hires across all owners, so the newest one still leaves first on the next Stage.
 bz_companions_encode( owner )
 {
 	out = "";
@@ -839,13 +855,60 @@ bz_companions_encode( owner )
 		{
 			out = out + ",";
 		}
-		out = out + comp.bz_tier;
+		out = out + comp.bz_tier + ":" + comp.bz_companion_id;
 	}
 	return out;
 }
 
+// One saved Companion (tier, id), or undefined for anything bz_companions_encode() cannot have written.
+bz_companions_parse_saved( token )
+{
+	pair = StrTok( token, ":" );
+	if ( pair.size != 2 )
+	{
+		return undefined;
+	}
+	rec = SpawnStruct();
+	rec.tier = Int( pair[0] );
+	rec.id = Int( pair[1] );
+	if ( token != rec.tier + ":" + rec.id || rec.id < 1 || !IsDefined( bz_companions_get_tier( rec.tier ) ) )
+	{
+		return undefined;
+	}
+	return rec;
+}
+
+// Highest id any player's carried Companion holds: hires on this Stage number on from there.
+bz_companions_get_saved_seq()
+{
+	seq = 0;
+	if ( GetDvarInt( "gauntlet_enabled" ) != 1 )
+	{
+		return seq;
+	}
+	entries = StrTok( GetDvar( "gauntlet_bz_companions" ), ";" );
+	for ( i = 0; i < entries.size; i++ )
+	{
+		pair = StrTok( entries[i], "=" );
+		if ( pair.size != 2 )
+		{
+			continue;
+		}
+		toks = StrTok( pair[1], "," );
+		for ( j = 0; j < toks.size; j++ )
+		{
+			rec = bz_companions_parse_saved( toks[j] );
+			if ( IsDefined( rec ) && rec.id > seq )
+			{
+				seq = rec.id;
+			}
+		}
+	}
+	return seq;
+}
+
 // Redeploys the Companions a previous Stage saved, free, at full health and with their tiers. The squad cap
-// still holds: what no longer fits (players joined in between) is dropped without a refund, newest first.
+// still holds: when players joined in between, the newest hires leave without a refund, whoever owns them.
 // Run in a thread of its own: a rejected Attach ends it.
 bz_companions_restore( owner, raw )
 {
@@ -853,22 +916,34 @@ bz_companions_restore( owner, raw )
 	{
 		return;
 	}
+	bz_companions_ensure_level_tables();
 	restored = "";
 	dropped = 0;
 	toks = StrTok( raw, "," );
 	for ( i = 0; i < toks.size; i++ )
 	{
-		tier = Int( toks[i] );
-		if ( toks[i] != "" + tier || tier < 0 || !IsDefined( bz_companions_get_tier( tier ) ) )
+		rec = bz_companions_parse_saved( toks[i] );
+		if ( !IsDefined( rec ) )
 		{
 			continue;
 		}
 		if ( bz_companions_get_open_slots() <= 0 )
 		{
+			newest = bz_companions_get_newest();
+			if ( newest < 0 || level.bz_companions[newest].bz_companion_id < rec.id )
+			{
+				dropped++;
+				continue;
+			}
+			bz_companions_dismiss_at( newest );
+		}
+		// Players alone can fill the squad.
+		if ( bz_companions_get_open_slots() <= 0 )
+		{
 			dropped++;
 			continue;
 		}
-		comp = bz_companions_spawn( owner, tier );
+		comp = bz_companions_spawn( owner, rec.tier, rec.id );
 		if ( !IsDefined( comp ) )
 		{
 			dropped++;
@@ -883,7 +958,7 @@ bz_companions_restore( owner, raw )
 	bz_companions_sync_status_all();
 	if ( dropped > 0 )
 	{
-		owner IPrintLn( "Squad full: " + dropped + " Companion(s) left behind" );
+		owner IPrintLn( dropped + " Companion(s) left behind" );
 	}
 	if ( restored == "" )
 	{

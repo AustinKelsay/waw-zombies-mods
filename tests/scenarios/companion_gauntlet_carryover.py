@@ -14,7 +14,7 @@ import _world_state as ws
 from waw_harness.scenarios import Scenario
 
 PREP_S = 75
-SAVED = "3,0,1"
+SAVED = "3:1,0:2,1:3"  # <tier>:<hire id>
 RESTORED = ("WONDER", "RIFLE", "SMG")
 UPGRADES = (("upgrade_1", 3000), ("upgrade_1", 5000), ("upgrade_1", 10000), ("upgrade_3", 3000))
 NEAR = 250
