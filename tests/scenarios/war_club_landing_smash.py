@@ -27,6 +27,7 @@ SCENARIO = Scenario(
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
+    fresh_boot=True,  # no class or purchases from earlier scenarios on the same boot (a Daredevil pound slam hit the spared zombie)
     timeout_s=420.0,
 )
 
