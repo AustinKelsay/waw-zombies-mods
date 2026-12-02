@@ -156,6 +156,24 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
             self.run_thread(CLASSES, "bz_assassin_backstab_resolve", p)
         self.assertEqual([e["attacker"].name for e in zombie.damage_events], [p1.name, p2.name])
 
+    def test_a_teammates_melee_on_the_same_zombie_does_not_erase_my_forward_hit(self) -> None:
+        p = self.player
+        teammate = SpecialFakeEntity("teammate", ent_num=1, is_player=True)
+        teammate.set_pos(-100, 0, 0)
+        self.gsc.players.append(teammate)
+        zombie = self.zombie("shared", -40, 1000, 10)
+        self.assertEqual(self.gsc.call_on(p, CLASSES, "bz_assassin_backstab_begin", p), 1)
+        p.set_angles(0, 180, 0)
+        for attacker, hit_ms in ((p, 10100), (teammate, 10200)):
+            self.gsc.sim_time_ms = hit_ms
+            zombie.set_field("health", int(zombie.get_field("health")) - 150)  # native melee damage
+            zombie.set_field("damagetaken", 150)
+            self.gsc.call_on(zombie, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "torso_upper", zombie.get_field("origin"), attacker)
+        p.set_angles(0, 0, 0)
+        self.gsc.sim_time_ms = 10250
+        self.run_thread(CLASSES, "bz_assassin_backstab_resolve", p)
+        self.assertEqual(zombie.get_field("health"), 700)
+
     def test_a_backstab_on_a_frozen_zombie_shatters_it_once(self) -> None:
         p = self.player
         z = self.zombie("rear", -60, 2000, 10)

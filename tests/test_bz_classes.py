@@ -282,6 +282,14 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.gsc._exec_method = exec_method
         self.p1.set_field("health", 1)
         self.p1.set_field("maxhealth", 100)
+        set_field = self.p1.set_field
+
+        def waw_set_field(name, value):
+            set_field(name, value)
+            if name.lower() == "health":
+                set_field("maxhealth", 100)  # WaW 1.7: every script health write drops maxhealth too
+
+        self.p1.set_field = waw_set_field
         self.gsc.call_on(self.p1, "maps/_laststand", "revive_success", self.p2)
         self.assertEqual(order, ["hook", "reviveplayer"])
         self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))

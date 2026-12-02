@@ -1964,6 +1964,7 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     # 2. Post-revive hook in revive_success( reviver ). Stock notifies player_revived BEFORE reviveplayer(),
     #    and reviveplayer() (like any health write) drops player.maxhealth, so the composed max health
     #    (Titan 2x, Juggernog) is put back here, after it, and the revived player starts at full health.
+    #    The health write below drops maxhealth again, so maxhealth is written last.
     succ_match = LASTSTAND_REVIVE_SUCCESS_RE.search(text)
     if succ_match is None:
         raise ValueError("Could not locate self reviveplayer(); in _laststand.gsc")
@@ -1974,8 +1975,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{succ_orig}{newline}"
         f"{succ_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
         f"{succ_indent}{{{newline}"
-        f"{succ_indent}\tmaps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
-        f"{succ_indent}\tself.health = self.maxhealth;{newline}"
+        f"{succ_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{succ_indent}\tself.health = bz_max_hp;{newline}"
+        f"{succ_indent}\tself.maxhealth = bz_max_hp;{newline}"
         f"{succ_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );{newline}"
         f"{succ_indent}}}{succ_ending}"
     )
@@ -1990,8 +1992,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{all_indent}if ( maps\\_bz_hooks::bz_enabled() && GetPlayers().size == 1 && maps\\_bz_perks::bz_perks_try_consume_solo_revive( self ) ){newline}"
         f"{all_indent}{{{newline}"
         f"{all_indent}\tself reviveplayer();{newline}"
-        f"{all_indent}\tmaps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
-        f"{all_indent}\tself.health = self.maxhealth;{newline}"
+        f"{all_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{all_indent}\tself.health = bz_max_hp;{newline}"
+        f"{all_indent}\tself.maxhealth = bz_max_hp;{newline}"
         f"{all_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( self, self );{newline}"
         f"{all_indent}\treturn;{newline}"
         f"{all_indent}}}{newline}"

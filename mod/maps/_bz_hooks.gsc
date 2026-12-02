@@ -1586,16 +1586,24 @@ bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
 
 // Which zombies a player's own swing struck: the forward melee hit and the War Club smash stamp the
 // zombie, so the Assassin Backstab skips exactly those and nobody else's damage cancels it.
+// One stamp per player, so a teammate's hit on the same zombie does not erase this player's stamp.
 bz_mark_swing_hit( zombie, attacker )
 {
-	zombie.bz_swing_hit_by = attacker;
-	zombie.bz_swing_hit_ms = GetTime();
+	if ( !IsDefined( zombie.bz_swing_hit_ms ) )
+	{
+		zombie.bz_swing_hit_ms = [];
+	}
+	zombie.bz_swing_hit_ms[ attacker GetEntityNumber() ] = GetTime();
 }
 
 bz_was_hit_by_swing( zombie, attacker, since_ms )
 {
-	return IsDefined( zombie.bz_swing_hit_by ) && zombie.bz_swing_hit_by == attacker &&
-		IsDefined( zombie.bz_swing_hit_ms ) && zombie.bz_swing_hit_ms >= since_ms;
+	if ( !IsDefined( zombie.bz_swing_hit_ms ) )
+	{
+		return false;
+	}
+	hit_ms = zombie.bz_swing_hit_ms[ attacker GetEntityNumber() ];
+	return IsDefined( hit_ms ) && hit_ms >= since_ms;
 }
 
 bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime )
