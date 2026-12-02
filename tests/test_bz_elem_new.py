@@ -1071,9 +1071,9 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         )
         self.assertEqual(composed_dmg, 2187)
 
-        # Daredevil 5.0x headshot + Acid Brittle 1.25x (after shatter cleared freeze) = 100 * 1.6 * 1.25 * 5.0 * 1.75 * 1.25 = 2187.5 -> 2187
-        gsc.call(BZ_STATE_MOD, "bz_try_buy_class", player, "daredevil")
-        daredevil_brittle_dmg = gsc.call(
+        # Assassin 5.0x headshot + Acid Brittle 1.25x (after shatter cleared freeze) = 100 * 1.6 * 1.25 * 5.0 * 1.75 * 1.25 = 2187.5 -> 2187
+        gsc.call(BZ_STATE_MOD, "bz_try_buy_class", player, "assassin")
+        assassin_brittle_dmg = gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",
             z,
@@ -1088,7 +1088,7 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
             "head",
             0,
         )
-        self.assertEqual(daredevil_brittle_dmg, 2187)
+        self.assertEqual(assassin_brittle_dmg, 2187)
 
     def test_end_game_deletes_all_tracked_puddle_and_fx_entities_with_zero_leaks(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")

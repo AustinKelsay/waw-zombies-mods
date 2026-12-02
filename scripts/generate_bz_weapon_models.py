@@ -200,15 +200,16 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Wave 4 (NSV-W4, Sheet 11 — 21 linked 2D HUD icon materials, 0 FX)
+    # Wave 4 (NSV-W4, Sheet 11 — 23 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
-    "bz_icon_class_daredevil",
+    "bz_icon_class_assassin",
     "bz_icon_class_broker",
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
     "bz_icon_perk_armorpiercing",
     "bz_icon_perk_lucky",
+    "bz_icon_perk_lightweight",
     "bz_icon_perk_jugg_t2",
     "bz_icon_perk_speed_t2",
     "bz_icon_perk_dtap_t2",
@@ -216,6 +217,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_staminup_t2",
     "bz_icon_perk_mulekick_t2",
     "bz_icon_perk_armorpiercing_t2",
+    "bz_icon_perk_lightweight_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -234,12 +236,13 @@ EFFECT_MATERIALS: tuple[str, ...] = (
 HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_class_medic",
     "bz_icon_class_titan",
-    "bz_icon_class_daredevil",
+    "bz_icon_class_assassin",
     "bz_icon_class_broker",
     "bz_icon_perk_staminup",
     "bz_icon_perk_mulekick",
     "bz_icon_perk_armorpiercing",
     "bz_icon_perk_lucky",
+    "bz_icon_perk_lightweight",
     "bz_icon_perk_jugg_t2",
     "bz_icon_perk_speed_t2",
     "bz_icon_perk_dtap_t2",
@@ -247,6 +250,7 @@ HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_staminup_t2",
     "bz_icon_perk_mulekick_t2",
     "bz_icon_perk_armorpiercing_t2",
+    "bz_icon_perk_lightweight_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -2220,12 +2224,13 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
-    MaterialSpec("bz_icon_class_daredevil", "2d", "<none>", "hud_class_daredevil", (42, 48, 54), (255, 204, 56), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_class_assassin", "2d", "<none>", "hud_class_assassin", (42, 48, 54), (232, 30, 80), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_broker", "2d", "<none>", "hud_class_broker", (42, 48, 54), (222, 182, 74), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_staminup", "2d", "<none>", "hud_perk_staminup", (54, 44, 24), (255, 192, 52), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_mulekick", "2d", "<none>", "hud_perk_mulekick", (28, 56, 36), (92, 224, 118), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_armorpiercing", "2d", "<none>", "hud_perk_armorpiercing", (28, 44, 62), (76, 198, 255), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lucky", "2d", "<none>", "hud_perk_lucky", (24, 52, 44), (122, 226, 84), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_perk_lightweight", "2d", "<none>", "hud_perk_lightweight", (24, 56, 60), (150, 240, 230), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_jugg_t2", "2d", "<none>", "hud_t2_jugg", (128, 28, 36), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_speed_t2", "2d", "<none>", "hud_t2_speed", (28, 108, 54), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_dtap_t2", "2d", "<none>", "hud_t2_dtap", (152, 86, 20), (255, 220, 130), blend_func="Blend", fogable=False),
@@ -2233,6 +2238,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_perk_staminup_t2", "2d", "<none>", "hud_t2_staminup", (142, 96, 22), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_mulekick_t2", "2d", "<none>", "hud_t2_mulekick", (34, 114, 56), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_armorpiercing_t2", "2d", "<none>", "hud_t2_armorpiercing", (34, 84, 136), (255, 220, 130), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_perk_lightweight_t2", "2d", "<none>", "hud_t2_lightweight", (34, 104, 112), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_dblammo", "2d", "<none>", "hud_apex_dblammo", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_lightheavy", "2d", "<none>", "hud_apex_lightheavy", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_secondchance", "2d", "<none>", "hud_apex_secondchance", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
@@ -2277,8 +2283,8 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 glyph = (ax < 0.16 and -0.48 < ny < 0.36) or (ax < 0.44 and -0.22 < ny < 0.10)
             elif style == "hud_class_titan":
                 glyph = (ax < 0.46 and abs(ny - (-0.18 + ax * 0.55)) < 0.11) or (ax < 0.40 and abs(ny - (0.14 + ax * 0.55)) < 0.10)
-            elif style == "hud_class_daredevil":
-                glyph = (abs(nx + ny * 0.38) < 0.13 and -0.50 < ny < 0.05) or (abs(nx - 0.14 + ny * 0.38) < 0.13 and -0.10 < ny < 0.48)
+            elif style == "hud_class_assassin":
+                glyph = (ax < 0.09 and -0.52 < ny < 0.48) or (ax < 0.36 and abs(ny - 0.10) < 0.07) or (abs(math.hypot(nx, ny + 0.10) - 0.34) < 0.06)
             elif style == "hud_class_broker":
                 glyph = (ax < 0.42 and abs(ny + 0.28) < 0.08) or (ax < 0.34 and abs(ny + 0.02) < 0.08) or (ax < 0.44 and abs(ny - 0.24) < 0.08)
             if glyph:
@@ -2328,6 +2334,12 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 # Four-leaf clover: four round leaves and a short stem
                 leaf = math.hypot(abs(sx) - 0.21, abs(sy + 0.08) - 0.21)
                 sym = leaf < 0.20 or (abs(sx - 0.06) < 0.07 and 0.02 < sy < 0.56)
+            elif "lightweight" in style:
+                # Feather: a slanted quill with two barb strokes
+                quill = abs(sy + sx * 0.9) < 0.07 and abs(sx) < 0.46
+                barb_a = abs(sy + sx * 0.9 - 0.30) < 0.05 and -0.10 < sx < 0.32
+                barb_b = abs(sy + sx * 0.9 + 0.30) < 0.05 and -0.32 < sx < 0.10
+                sym = quill or barb_a or barb_b
             elif "jugg" in style:
                 sym = (abs(sx) < 0.15 and -0.44 < sy < 0.40) or (abs(sx) < 0.42 and -0.15 < sy < 0.15)
             elif "speed" in style:

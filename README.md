@@ -2,7 +2,7 @@
 
 Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
-- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Daredevil, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal, Squad Companions) on any individual Stock Map.
+- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Assassin, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal, Squad Companions) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)). Doors, debris, and power stay as the squad left them when a later Cycle revisits a map ([Gauntlet ADR-0002](docs/contexts/zombie-gauntlet/docs/adr/0002-map-world-state-carryover-on-cycle-revisits.md)). Guns, their Pack-a-Punch, equipment and grenades carry over to the next Stage ([Gauntlet ADR-0003](docs/contexts/zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md)), and so do hired Companions with their weapon tiers.
 
 Players: see the [playtest guide](docs/playtest-guide.md) for Classes, perks, weapon balance, and what is not verified live yet.
@@ -135,13 +135,15 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 | Mule Kick | 4,000 | 8,000 |
 | Armor Piercing | 3,000 | 6,000 |
 | Lucky | 2,500 | 5,000 |
+| Lightweight | 2,500 | 5,000 |
 
 ## Enhanced Mode gameplay
 
 Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
 
-- **Classes:** Field Medic, Titan, Daredevil, Broker. Assassin merged into Daredevil and Sapper is retired ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md)).
-- **Daredevil:** tuned for a 4x jump. Press crouch or melee in mid-air to ground pound; prone does nothing.
+- **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
+- **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
+- **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.
 - **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
 - **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.

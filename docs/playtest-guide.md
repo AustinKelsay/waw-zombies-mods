@@ -34,19 +34,23 @@ Four Classes. Each costs 7,000 points, swapping costs 7,000 again, and a down ne
 |---|---|
 | Field Medic | Instant revives with Quick Revive (half the revive time without). Every 23 s adds one reserve magazine (was 15 s) and gives nearby allies a smaller ammo trickle. |
 | Titan | 2x max health (440 with Juggernog II), 2x weapon damage while standing still, and draws zombies within 512 units first. |
-| Daredevil | High jump, ground pound, 2.5 s speed burst after a slam, 5x headshot damage, you walk through zombies that touch you, and no damage from falls or its own slams. |
+| Assassin | 5x headshot damage, you walk through zombies that touch you, and Backstab (below). No high jump, ground pound, slam or speed burst: the jump is now the Lightweight II perk. |
 | Broker | 2x points, 1.5x points for nearby allies, and half-price Mystery Box spins (475). |
 
-Assassin merged into Daredevil and Sapper is retired. A carried-over Assassin loads as Daredevil; a carried-over Sapper loads as no Class, with no refund.
+Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (or old Assassin) loads as Assassin; a carried-over Sapper loads as no Class, with no refund.
 
-### Daredevil movement
+### Assassin Backstab
 
-- **Jump:** aims for 4x the stock jump height.
-- **Ground pound:** press **crouch or melee in mid-air**. Prone does nothing. You need 24 units of height; a press below that waits for it. Once the dive starts it slams when it lands, unless a teleport cancels it. Cooldown after impact: 1.2 s.
-- **Drop slam:** dropping at least 64 units off a ledge also slams, with no input. A jump on flat ground does not.
+- Press **melee** with the knife, Bowie or War Club: zombies behind you are hit too, with no need to turn.
+- Reach: 64 units behind you (knife and Bowie), 80 (War Club), in a 120 degree cone straight back, and within 48 units up or down.
+- Damage is exactly what the forward swing deals (PaP Knife, PaP Bowie and War Club included). A zombie your forward swing already hit is not hit again.
+- The rear hit lands about a quarter second after the press; there is a 0.5 s gap between backstabs (0.75 s with the War Club).
+- Falls and drops hurt you again unless you own Lightweight.
 
 ## New perks
 
+- **Lightweight** (Standard Perk, 2,500): a longer sprint (6 s, against 4 s stock; Stamin-Up still wins when you own both) and no fall damage. It gives no extra sprint speed.
+- **Lightweight II** (5,000): adds the 4x jump (the old Daredevil jump, no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
 - **Lucky** (Standard Perk, 2,500): each powerup dropped by your kills has a 25% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad.
 - **Lucky II** (5,000): 50% chance, at most two bonus drops per round.
 - **Grenadier** (Apex Perk, 10,000):
@@ -107,7 +111,8 @@ Treat these as the things most worth trying, and report what you see:
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.
 - The `bz_fov` override, and that it stays after a revive (the default 90 is proven).
-- Daredevil 5x headshots from real gunfire.
-- A Daredevil jump while climbing a ledge, or through a ladder.
-- A second Daredevil jump pressed exactly as you land: it can, rarely, be a normal-height jump.
+- Assassin 5x headshots from real gunfire.
+- Backstab with the Bowie and the War Club (the knife is the one proven by a real melee press), and a backstab in co-op.
+- A Lightweight II jump while climbing a ledge, or through a ladder.
+- A second Lightweight II jump pressed exactly as you land: it can, rarely, be a normal-height jump.
 - The full four Portal Grenade charges with Grenadier (the weapon shows at most two).

@@ -2,7 +2,7 @@
 //
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
-//   - 8 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky)
+//   - 9 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky, lightweight)
 //   - 8 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
 //   - 4 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
@@ -61,6 +61,7 @@ bz_get_standard_perk_ids()
 	ids[5] = "mule_kick";
 	ids[6] = "ap";
 	ids[7] = "lucky";
+	ids[8] = "lightweight";
 	return ids;
 }
 
@@ -85,7 +86,7 @@ bz_get_class_ids()
 	ids = [];
 	ids[0] = "medic";
 	ids[1] = "titan";
-	ids[2] = "daredevil";
+	ids[2] = "assassin";
 	ids[3] = "broker";
 	return ids;
 }
@@ -143,14 +144,14 @@ bz_is_valid_class( class_id )
 	return bz_array_contains_id( bz_get_class_ids(), class_id );
 }
 
-// Carried-over Class IDs from older builds (ADR-0008): Assassin merged into Daredevil;
+// Carried-over Class IDs from older builds (ADR-0008, ADR-0009): Daredevil was renamed Assassin;
 // any other retired or unknown Class loads as no Class.
 bz_migrate_class_id( class_id )
 {
 	id = bz_normalize_id( class_id );
-	if ( id == "assassin" )
+	if ( id == "daredevil" )
 	{
-		return "daredevil";
+		return "assassin";
 	}
 	if ( !bz_is_valid_class( id ) )
 	{
@@ -211,6 +212,10 @@ bz_get_standard_perk_price( perk_id )
 		return 3000;
 	}
 	if ( id == "lucky" )
+	{
+		return 2500;
+	}
+	if ( id == "lightweight" )
 	{
 		return 2500;
 	}
@@ -676,6 +681,10 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Lucky";
 		}
+		if ( id == "lightweight" )
+		{
+			return "Lightweight";
+		}
 		return undefined;
 	}
 
@@ -724,9 +733,9 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Titan";
 		}
-		if ( id == "daredevil" )
+		if ( id == "assassin" )
 		{
-			return "Daredevil";
+			return "Assassin";
 		}
 		if ( id == "broker" )
 		{
@@ -877,8 +886,8 @@ bz_get_item_info( category, item_id )
 // Pure Gameplay Constants
 // ---------------------------------------------------------------------------
 
-// Daredevil jump height as a multiple of the stock jump. THE tuning knob (#121): 5x is 5.0 here.
-bz_get_daredevil_jump_mult()
+// Lightweight II jump height as a multiple of the stock jump. THE tuning knob (#121): 5x is 5.0 here.
+bz_get_lightweight_jump_mult()
 {
 	return 4.0;
 }
@@ -889,52 +898,75 @@ bz_get_stock_jump_rise()
 	return 39.0;
 }
 
-bz_get_daredevil_jump_rise()
+bz_get_lightweight_jump_rise()
 {
-	return bz_get_stock_jump_rise() * bz_get_daredevil_jump_mult();
+	return bz_get_stock_jump_rise() * bz_get_lightweight_jump_mult();
 }
 
 // Hard ceiling on the launch speed (4x needs 500 u/s, 5x needs 559 u/s).
-bz_get_daredevil_launch_vz_cap()
+bz_get_lightweight_launch_vz_cap()
 {
 	return 650.0;
 }
 
-// How far a drop must beat a flat boosted jump before it slams without any input.
-bz_get_daredevil_flat_jump_margin()
+// Sprint time in seconds while Lightweight is owned (stock 4, Stamin-Up 8, Stamin-Up II 12).
+bz_get_lightweight_sprint_time()
 {
-	return 28.0;
+	return 6;
 }
 
-bz_get_daredevil_pound_min_height()
+// Backstab (ADR-0009): an Assassin melee swing also hits zombies right behind the player.
+// Rear cone: a zombie is "behind" when the angle between its direction and the player's facing is
+// at least 180 minus half this many degrees (120 = within 60 degrees of straight back).
+bz_get_backstab_cone_degrees()
 {
-	return 100.0;
+	return 120;
 }
 
-// Height from the take-off floor before a pound fires, so curbs and stairs never slam.
-bz_get_daredevil_pound_clearance()
+// Horizontal reach in units from the player's origin: the knife reach the live scenarios measure
+// (64u), and the 80u the War Club swing uses for its own direct hit.
+bz_get_backstab_reach( melee_kind )
 {
-	return 24.0;
+	if ( bz_normalize_id( melee_kind ) == "war_club" )
+	{
+		return 80.0;
+	}
+	return 64.0;
 }
 
-bz_get_daredevil_pound_dive_speed()
+// Highest vertical gap between the player and a zombie that still counts as in reach.
+bz_get_backstab_height_reach()
 {
-	return 700.0;
+	return 48.0;
 }
 
-bz_get_daredevil_pound_cooldown_ms()
+// The stock hit the forward swing starts from: the 150 knife hit, or the Bowie's 1000 (hooks set
+// perk_altMeleeDamage to 1000). The War Club swing computes its own damage from the 150 base.
+bz_get_backstab_base_damage( melee_kind )
 {
-	return 1200;
+	if ( bz_normalize_id( melee_kind ) == "bowie" )
+	{
+		return 1000;
+	}
+	return 150;
 }
 
-bz_get_daredevil_burst_duration()
+// Gap before the next swing can backstab: a knife swing takes about half a second, the War Club
+// swing is rate-limited to 750 ms by its own code. A held or mashed melee key cannot beat the swing.
+bz_get_backstab_cooldown_ms( melee_kind )
 {
-	return 2.5;
+	if ( bz_normalize_id( melee_kind ) == "war_club" )
+	{
+		return 750;
+	}
+	return 500;
 }
 
-bz_get_daredevil_burst_mult()
+// Pre-swing delay before the rear check, so a forward hit that the same swing lands is on the
+// zombie's health first and is never struck twice.
+bz_get_backstab_delay_ms()
 {
-	return 1.35;
+	return 250;
 }
 
 bz_get_staminup_t2_ads_strafe_mult()
@@ -960,11 +992,6 @@ bz_get_titan_stationary_threshold()
 bz_get_medic_ammo_regen_interval()
 {
 	return 23.0;
-}
-
-bz_get_flopper_min_height()
-{
-	return 64;
 }
 
 // ---------------------------------------------------------------------------
@@ -1014,7 +1041,7 @@ bz_calc_max_health( has_jugg, has_jugg_t2, class_id )
 	return base_hp;
 }
 
-bz_calc_move_speed_scale( has_staminup, has_staminup_t2, has_lightweight_heavy, weapon_move_scale, daredevil_burst_active )
+bz_calc_move_speed_scale( has_staminup, has_staminup_t2, has_lightweight_heavy, weapon_move_scale )
 {
 	scale = 1.0;
 
@@ -1041,11 +1068,6 @@ bz_calc_move_speed_scale( has_staminup, has_staminup_t2, has_lightweight_heavy, 
 			}
 			scale = scale * ( 1.0 / wms );
 		}
-	}
-
-	if ( bz_is_true( daredevil_burst_active ) )
-	{
-		scale = scale * bz_get_daredevil_burst_mult();
 	}
 
 	return scale;
@@ -1083,7 +1105,7 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 		mult = mult * 2.0;
 	}
 
-	if ( norm_class == "daredevil" && bz_is_true( is_headshot ) )
+	if ( norm_class == "assassin" && bz_is_true( is_headshot ) )
 	{
 		mult = mult * 5.0;
 	}
@@ -1348,8 +1370,8 @@ bz_calc_sqrt( value )
 	return root;
 }
 
-// Upward speed that still reaches the Daredevil apex from "rise" units above the take-off floor.
-bz_calc_daredevil_launch_vz( rise, gravity )
+// Upward speed that still reaches the Lightweight II apex from "rise" units above the take-off floor.
+bz_calc_lightweight_launch_vz( rise, gravity )
 {
 	r = 0.0;
 	if ( IsDefined( rise ) && rise > 0 )
@@ -1362,8 +1384,8 @@ bz_calc_daredevil_launch_vz( rise, gravity )
 		g = gravity;
 	}
 
-	vz = bz_calc_sqrt( 2.0 * g * ( bz_get_daredevil_jump_rise() - r ) );
-	cap = bz_get_daredevil_launch_vz_cap();
+	vz = bz_calc_sqrt( 2.0 * g * ( bz_get_lightweight_jump_rise() - r ) );
+	cap = bz_get_lightweight_launch_vz_cap();
 	if ( vz > cap )
 	{
 		return cap;
@@ -1371,89 +1393,56 @@ bz_calc_daredevil_launch_vz( rise, gravity )
 	return vz;
 }
 
-// Fresh mid-air press: "melee", "crouch", or "". Undefined history never counts as a press. Prone is
-// no input: the engine holds it back until landing, so GetStance() never shows it in the air.
-bz_calc_daredevil_pound_input( prev_stance, stance, prev_melee, melee )
+// Damage a backstab deals to one zombie: exactly what the forward swing of the same melee deals
+// (knife: base, PaP Knife 3x; Bowie: base, PaP Bowie 3x or a kill on a regular zombie; War Club:
+// its own table). base_dmg is the stock hit (150 knife, 1000 Bowie).
+bz_calc_backstab_damage( melee_kind, base_dmg, zombie_health, has_pap_knife, has_pap_bowie, has_pap_war_club, is_regular_zombie )
 {
-	if ( IsDefined( prev_melee ) && !prev_melee && bz_is_true( melee ) )
+	kind = bz_normalize_id( melee_kind );
+	if ( kind == "war_club" )
 	{
-		return "melee";
+		return bz_calc_war_club_damage( base_dmg, zombie_health, has_pap_war_club );
 	}
-	if ( !IsDefined( prev_stance ) || !IsDefined( stance ) )
-	{
-		return "";
-	}
-	if ( stance == "crouch" && prev_stance == "stand" )
-	{
-		return "crouch";
-	}
-	return "";
+	return bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, kind == "bowie", is_regular_zombie );
 }
 
-// Height to score a Daredevil landing with; 0 means no slam. A pound always slams. Without input
-// the landing must be a real ledge drop, or beat a flat boosted jump at any jump multiplier.
-bz_calc_daredevil_slam_height( fall_height, net_drop, pounded )
+// True when the zombie is inside the rear cone and the reach. Distances are horizontal, from the
+// player's origin; fwd_x/fwd_y is the player's facing, dx/dy/dz the offset to the zombie.
+bz_calc_backstab_in_range( melee_kind, fwd_x, fwd_y, dx, dy, dz )
 {
-	if ( bz_is_true( pounded ) )
+	hdist = bz_calc_sqrt( ( dx * dx ) + ( dy * dy ) );
+	if ( hdist < 1.0 || hdist > bz_get_backstab_reach( melee_kind ) )
 	{
-		min_pound = bz_get_daredevil_pound_min_height();
-		if ( fall_height < min_pound )
-		{
-			return min_pound;
-		}
-		return fall_height;
+		return false;
 	}
-
-	min_h = bz_get_flopper_min_height();
-	if ( fall_height < min_h )
+	if ( dz > bz_get_backstab_height_reach() || dz < 0.0 - bz_get_backstab_height_reach() )
 	{
-		return 0;
+		return false;
 	}
-	if ( net_drop >= min_h || fall_height >= bz_get_daredevil_jump_rise() + bz_get_daredevil_flat_jump_margin() )
+	fl = bz_calc_sqrt( ( fwd_x * fwd_x ) + ( fwd_y * fwd_y ) );
+	if ( fl < 0.001 )
 	{
-		return fall_height;
+		return false;
 	}
-	return 0;
+	dot = ( ( ( dx / hdist ) * ( fwd_x / fl ) ) + ( ( dy / hdist ) * ( fwd_y / fl ) ) );
+	half = bz_get_backstab_cone_degrees() * 0.5;
+	// The angle to the facing is at least 180 - half, so its cosine is at most 0 - cos( half ).
+	return dot <= 0.0 - bz_calc_cos_degrees( half );
 }
 
-bz_calc_flopper_slam_damage( fall_height, round_num )
+// cos() of 0..90 degrees by Taylor series: pure math, so the offline runtime runs it unchanged.
+bz_calc_cos_degrees( degrees )
 {
-	if ( !IsDefined( fall_height ) || fall_height < bz_get_flopper_min_height() )
+	r = degrees * 0.017453292519943295;
+	r2 = r * r;
+	out = 1.0;
+	term = 1.0;
+	for ( i = 1; i < 10; i++ )
 	{
-		return 0;
+		term = 0.0 - ( term * r2 ) / ( ( 2.0 * i - 1.0 ) * ( 2.0 * i ) );
+		out = out + term;
 	}
-
-	r = 1;
-	if ( IsDefined( round_num ) && Int( round_num ) > 1 )
-	{
-		r = Int( round_num );
-	}
-
-	height_mult = fall_height / 100.0;
-	if ( height_mult > 3.0 )
-	{
-		height_mult = 3.0;
-	}
-
-	base_dmg = 600 + ( ( r - 1 ) * 150 );
-	return Int( base_dmg * height_mult );
-}
-
-bz_calc_flopper_slam_radius( fall_height )
-{
-	min_h = bz_get_flopper_min_height();
-	if ( !IsDefined( fall_height ) || fall_height < min_h )
-	{
-		return 0;
-	}
-
-	h = fall_height;
-	if ( h > 300 )
-	{
-		h = 300;
-	}
-
-	return 180 + Int( ( h - min_h ) * 0.5 );
+	return out;
 }
 
 bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap )
@@ -1536,21 +1525,20 @@ bz_is_self_damage_immune( has_blast_shield, class_id, damage_type )
 	dtype = bz_normalize_id( damage_type );
 	if ( bz_is_true( has_blast_shield ) )
 	{
-		if ( dtype == "explosive" || dtype == "splash" || dtype == "fire" || dtype == "fall" || dtype == "slam" )
+		if ( dtype == "explosive" || dtype == "splash" || dtype == "fire" || dtype == "fall" )
 		{
 			return true;
 		}
 	}
 
-	if ( bz_normalize_id( class_id ) == "daredevil" )
-	{
-		if ( dtype == "fall" || dtype == "slam" )
-		{
-			return true;
-		}
-	}
-
+	// class_id is kept for the callers: no Class grants self-damage immunity (ADR-0009).
 	return false;
+}
+
+// Lightweight (Tier I and II): no fall damage.
+bz_is_fall_damage_immune( has_lightweight )
+{
+	return bz_is_true( has_lightweight );
 }
 
 // ---------------------------------------------------------------------------

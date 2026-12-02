@@ -12,7 +12,7 @@ so each oracle runs offline in milliseconds (``tests/test_waw_oracles.py``):
   ``trace weapon`` timeline (#122).
 - ``jump_clearance``: apex height from ``trace origin`` above a zombie's head (#120/#121).
 - ``jump_trace_complete`` / ``diagnose_jump``: was the whole flight sampled, and which #121
-  hypothesis the ``DAREDEVIL_JUMP`` telemetry of that jump supports.
+  hypothesis the ``LIGHTWEIGHT_JUMP`` telemetry of that jump supports.
 - ``parse_icon_list`` / ``parse_door_list`` / ``parse_ai``: probe field parsers.
 - ``hellhound_gait_check``: a moving Hellhound's limbs must change pose relative to its torso;
   a bind-pose dog sliding or growing on screen fails (#123, TH-T6).
@@ -288,7 +288,7 @@ JUMP_APEX_SHORTFALL = 2  # 154u of 156u counts as reached (measured 154-155u)
 
 
 def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list[str]:
-    """#121 findings for one ``DAREDEVIL_JUMP`` event (empty: boost, apex, and trace all agree).
+    """#121 findings for one ``LIGHTWEIGHT_JUMP`` event (empty: boost, apex, and trace all agree).
 
     ``vz1`` is the speed the script read one 0.05 s tick after its ``SetVelocity``: a boost reads
     ``min(boost, engine cap) - gravity * 0.05``. Corrections of a capped boost are expected, and are

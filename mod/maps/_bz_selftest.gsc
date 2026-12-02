@@ -103,7 +103,7 @@ bz_run_p1_selftest()
 
 	map_name = bz_get_map_name();
 
-	// Stations, perks, Tier 2, Apex, Medic, Daredevil and the down-reset boundary are covered by
+	// Stations, perks, Tier 2, Apex, Medic, Assassin and the down-reset boundary are covered by
 	// the offline contracts (tests/test_bz_*.py) and the real-input scenarios (tests/scenarios/).
 	expected_stations = 4;
 	if ( map_name == "nazi_zombie_factory" )
@@ -130,12 +130,12 @@ bz_run_p1_selftest()
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_apex:blast_shield" );
 
-	// 2. Engine-facing Class behavior (Titan, Daredevil, Broker)
+	// 2. Engine-facing Class behavior (Titan, Assassin, Broker)
 	bz_on_menu_response( p, "bz_station_class", "buy_class:titan" );
 	titan_hp = Int( p.maxhealth );
 	bz_selftest_check( st, bz_get_class_safe( p ) == "titan" && titan_hp == 440, "class_titan_440hp" );
 
-	bz_on_menu_response( p, "bz_station_class", "buy_class:daredevil" );
+	bz_on_menu_response( p, "bz_station_class", "buy_class:assassin" );
 	hs_dmg = bz_actor_damage_dispatch( undefined, p, p, 100, 0, "MOD_HEAD_SHOT", p GetCurrentWeapon(), p.origin, ( 0, 0, 0 ), "head", 0 );
 
 	// Wait briefly for a real live Der Riese zombie to verify SetContents(0) + restore
@@ -167,12 +167,12 @@ bz_run_p1_selftest()
 	live_actor_dmg_ok = false;
 	if ( IsDefined( ghost_z ) )
 	{
-		bz_daredevil_acquire_ghost_on_zombie( p, ghost_z );
-		was_ghosted = IsDefined( p.bz_daredevil_ghosting ) && p.bz_daredevil_ghosting &&
+		bz_assassin_acquire_ghost_on_zombie( p, ghost_z );
+		was_ghosted = IsDefined( p.bz_assassin_ghosting ) && p.bz_assassin_ghosting &&
 			IsDefined( p.bz_orig_player_contents ) &&
 			!IsDefined( ghost_z.bz_orig_contents );
-		bz_daredevil_restore_contents( p );
-		was_restored = ( !IsDefined( p.bz_daredevil_ghosting ) || !p.bz_daredevil_ghosting ) &&
+		bz_assassin_restore_contents( p );
+		was_restored = ( !IsDefined( p.bz_assassin_ghosting ) || !p.bz_assassin_ghosting ) &&
 			!IsDefined( p.bz_orig_player_contents );
 		ghost_ok = was_ghosted && was_restored;
 
@@ -183,7 +183,7 @@ bz_run_p1_selftest()
 		wait( 0.1 );
 		live_actor_dmg_ok = IsDefined( ghost_z ) && IsAlive( ghost_z ) && Int( ghost_z.health ) < 5000 && Int( ghost_z.health ) > 0;
 	}
-	bz_selftest_check( st, bz_get_class_safe( p ) == "daredevil" && hs_dmg >= 500 && Int( p.maxhealth ) == 220 && ghost_ok, "class_daredevil_ghost" );
+	bz_selftest_check( st, bz_get_class_safe( p ) == "assassin" && hs_dmg >= 500 && Int( p.maxhealth ) == 220 && ghost_ok, "class_assassin_ghost" );
 	bz_selftest_check( st, live_actor_dmg_ok, "live_actor_damage_extra" );
 
 	bz_on_menu_response( p, "bz_station_class", "buy_class:broker" );
@@ -343,7 +343,7 @@ bz_run_p1_selftest()
 		fields[4] = bz_log_kv( "broker_pts", broker_pts );
 		fields[5] = bz_log_kv( "broker_box", broker_box );
 		fields[6] = bz_log_kv( "dpap_weapon", cur_w );
-		fields[7] = bz_log_kv( "daredevil_ghost", bz_bool_int( ghost_ok ) );
+		fields[7] = bz_log_kv( "assassin_ghost", bz_bool_int( ghost_ok ) );
 		bz_log_emit( "BZ_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else
@@ -2222,16 +2222,16 @@ bz_selftest_get_classes_api()
 	return level.bz_selftest_classes_api;
 }
 
-bz_daredevil_acquire_ghost_on_zombie( player, zombie )
+bz_assassin_acquire_ghost_on_zombie( player, zombie )
 {
 	api = bz_selftest_get_classes_api();
-	[[ api.bz_daredevil_acquire_ghost_on_zombie ]]( player, zombie );
+	[[ api.bz_assassin_acquire_ghost_on_zombie ]]( player, zombie );
 }
 
-bz_daredevil_restore_contents( player )
+bz_assassin_restore_contents( player )
 {
 	api = bz_selftest_get_classes_api();
-	[[ api.bz_daredevil_restore_contents ]]( player );
+	[[ api.bz_assassin_restore_contents ]]( player );
 }
 
 bz_selftest_get_stations_api()

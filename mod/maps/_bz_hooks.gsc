@@ -333,8 +333,8 @@ bz_ensure_default_modules_registered()
 	level.bz_default_modules_registered = true;
 
 	maps\_bz_stations::bz_stations_register();
-	// Register classes BEFORE perks so unconditional class damage immunities (e.g. Daredevil
-	// fall immunity) cancel damage before consumable lethal-hit perk saves (Second Chance / QR II).
+	// Register classes BEFORE perks so Class hooks run before consumable lethal-hit perk
+	// saves (Second Chance / QR II).
 	maps\_bz_classes::bz_classes_register();
 	maps\_bz_perks::bz_perks_register();
 	maps\_bz_pap::bz_pap_register();
@@ -1287,7 +1287,7 @@ bz_normalize_all_player_stocks()
 }
 
 // ---------------------------------------------------------------------------
-// Chainable Player Damage Override Seam (Second Chance, Blast Shield, Daredevil)
+// Chainable Player Damage Override Seam (Second Chance, Blast Shield, Lightweight)
 // ---------------------------------------------------------------------------
 
 bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, modelIndex, psOffsetTime )
@@ -1312,7 +1312,7 @@ bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeat
 	}
 
 	// Run Base Zombies damage interception hooks (invulnerability, Blast Shield,
-	// Daredevil fall/slam immunity, Second Chance) BEFORE forwarding to stock
+	// Lightweight fall immunity, Second Chance) BEFORE forwarding to stock
 	// player_damage_override (prev_cb). In WaW 1.7, stock player_damage_override
 	// immediately applies finishPlayerDamageWrapper / PlayerLastStand / end_game
 	// on lethal hits, so cancelled damage must short-circuit before prev_cb runs.
@@ -1372,7 +1372,7 @@ bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeat
 }
 
 // ---------------------------------------------------------------------------
-// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Daredevil, Double PaP, Melee)
+// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Assassin, Double PaP, Melee)
 // ---------------------------------------------------------------------------
 
 bz_install_actor_damage_hooks()

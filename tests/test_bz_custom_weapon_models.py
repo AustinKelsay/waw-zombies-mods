@@ -662,9 +662,9 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertIn(f"\\gunModel\\{vm_name}", text)
                 self.assertIn(f"\\worldModel\\{bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS[weap_name]}", text)
 
-    def test_northstar_wave4_21_hud_icon_materials_gdt_and_mod_csv(self) -> None:
-        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 21 linked 64x64 2D HUD icons, valid GDT, 0 violet on PaP II."""
-        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 21)
+    def test_northstar_wave4_23_hud_icon_materials_gdt_and_mod_csv(self) -> None:
+        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 23 linked 64x64 2D HUD icons, valid GDT, 0 violet on PaP II."""
+        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 23)
         for mat in bz_models.HUD_ICON_MATERIALS:
             self.assertIn(mat, bz_models.ALL_CUSTOM_MATERIALS)
 
@@ -690,7 +690,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertIn('"depthWrite" "Off"', gdt_text)
             self.assertIn('"nopicmipColor" "1"', gdt_text)
 
-            # Verify mod.csv links all 21 2D HUD materials
+            # Verify mod.csv links all 23 2D HUD materials
             csv = build_mod.generate_staged_mod_csv(
                 "rawfile,maps/_bz_hooks.gsc\n",
                 [],

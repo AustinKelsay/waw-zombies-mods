@@ -38,6 +38,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "mule_kick",
                 "ap",
                 "lucky",
+                "lightweight",
             ],
         )
 
@@ -50,6 +51,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             ("mule_kick", 4000, "Mule Kick"),
             ("ap", 3000, "Armor Piercing"),
             ("lucky", 2500, "Lucky"),
+            ("lightweight", 2500, "Lightweight"),
         ]
         for perk_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_standard_perk", perk_id))
@@ -84,6 +86,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "mule_kick",
                 "ap",
                 "lucky",
+                "lightweight",
             ],
         )
 
@@ -96,6 +99,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "mule_kick": "Mule Kick II",
             "ap": "Armor Piercing II",
             "lucky": "Lucky II",
+            "lightweight": "Lightweight II",
         }
         # 2x the matching Standard Perk price (#125), as independent literals.
         expected_prices = {
@@ -107,6 +111,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "mule_kick": 8000,
             "ap": 6000,
             "lucky": 5000,
+            "lightweight": 5000,
         }
         for perk_id, display_name in expected_names.items():
             price = expected_prices[perk_id]
@@ -161,13 +166,13 @@ class TestBzRulesCatalog(unittest.TestCase):
         ids = self.gsc.call(RULES_MOD, "bz_get_class_ids").to_list()
         self.assertEqual(
             ids,
-            ["medic", "titan", "daredevil", "broker"],
+            ["medic", "titan", "assassin", "broker"],
         )
 
         expected = [
             ("medic", 7000, "Field Medic"),
             ("titan", 7000, "Titan"),
-            ("daredevil", 7000, "Daredevil"),
+            ("assassin", 7000, "Assassin"),
             ("broker", 7000, "Broker"),
         ]
         for class_id, price, display_name in expected:
@@ -264,7 +269,7 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, False, ""), 160)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, ""), 220)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "medic"), 220)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "daredevil"), 220)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", True, True, "assassin"), 220)
 
         # Titan 2x health stacking (200 / 320 / 440)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", False, False, "titan"), 200)
@@ -276,63 +281,56 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", False, True, ""), 100)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_max_health", False, True, "titan"), 200)
 
-    def test_move_speed_scale_staminup_lightweight_heavy_and_daredevil_burst(self) -> None:
+    def test_move_speed_scale_staminup_and_lightweight_heavy(self) -> None:
         # Baseline pistol/SMG (1.0)
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, False, 1.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, False, 1.0),
             1.0,
             places=6,
         )
         # Stamin-Up I (+15%) and Stamin-Up II (+25%, replaces +15%)
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, False, False, 1.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, False, False, 1.0),
             1.15,
             places=6,
         )
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, True, False, 1.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, True, False, 1.0),
             1.25,
             places=6,
         )
         # Stamin-Up II without Stamin-Up I falls back to 1.0
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, True, False, 1.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, True, False, 1.0),
             1.0,
             places=6,
         )
         # Lightweight Heavy cancels 0.80 LMG speed penalty (1.0 / 0.80 = 1.25 -> effective 0.80 * 1.25 = 1.0)
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 0.8, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 0.8),
             1.25,
             places=6,
         )
         # Lightweight Heavy does not over-buff an already-fast 1.0 weapon
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 1.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 1.0),
             1.0,
             places=6,
         )
-        # Daredevil 2.5s Sprint Burst (+35%)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_daredevil_burst_duration"), 2.5, places=6)
+        # Full multiplicative composition: Stamin-Up II (1.25) * LMG compensation (1.25) = 1.5625
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, False, 1.0, True),
-            1.35,
-            places=6,
-        )
-        # Full multiplicative composition: Stamin-Up II (1.25) * LMG compensation (1.25) * Burst (1.35) = 2.109375
-        self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, True, True, 0.8, True),
-            2.109375,
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", True, True, True, 0.8),
+            1.5625,
             places=6,
         )
         # Defensive clamping when weapon_move_scale is undefined or non-positive
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 0.0, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, 0.0),
             1.0,
             places=6,
         )
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, UNDEFINED, False),
+            self.gsc.call(RULES_MOD, "bz_calc_move_speed_scale", False, False, True, UNDEFINED),
             1.0,
             places=6,
         )
@@ -376,14 +374,14 @@ class TestBzRulesMath(unittest.TestCase):
             1.0,
             places=6,
         )
-        # Daredevil headshot 5x (only on headshot)
+        # Assassin headshot 5x (only on headshot)
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "daredevil", False, True),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "assassin", False, True),
             5.0,
             places=6,
         )
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "daredevil", False, False),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "assassin", False, False),
             1.0,
             places=6,
         )
@@ -399,9 +397,9 @@ class TestBzRulesMath(unittest.TestCase):
             7.0,
             places=6,
         )
-        # Full Daredevil headshot stack = 3.5 * 5.0 = 17.5
+        # Full Assassin headshot stack = 3.5 * 5.0 = 17.5
         self.assertAlmostEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "daredevil", False, True),
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "assassin", False, True),
             17.5,
             places=6,
         )
@@ -489,9 +487,9 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "broker"), 475)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 10, "broker"), 5)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, ""), 950)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "daredevil"), 950)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "assassin"), 950)
 
-    def test_max_grenades_cluster_grenade_flopper_slam_and_reserve_ammo(self) -> None:
+    def test_max_grenades_cluster_grenade_and_reserve_ammo(self) -> None:
         # Max grenades
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_max_grenades"), 4)
 
@@ -515,21 +513,6 @@ class TestBzRulesMath(unittest.TestCase):
         c30_auto = self.gsc.call(RULES_MOD, "bz_calc_cluster_grenade_damage", 30, UNDEFINED)
         self.assertEqual(c30_auto.primary_damage, 8750)
         self.assertEqual(c30_auto.mini_damage, 4550)
-
-        # PhD Flopper height-scaled slam damage
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 40, 1), 0)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 63, 10), 0)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 100, 1), 600)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 120, 1), 720)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 100, 10), 1950)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 200, 10), 3900)
-        # Height scaling caps at 3.0x (300 units)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 300, 10), 5850)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 500, 10), 5850)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_damage", 100, 20), 3450)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_radius", 50), 0)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_radius", 164), 230)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_flopper_slam_radius", 400), 298)
 
         # Reserve ammo multiplier (Double Ammo 2.0x + Double PaP 1.5x -> 3.0x)
         self.assertAlmostEqual(
@@ -578,14 +561,18 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_extra_solo_revives", True, False), 1)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_extra_solo_revives", False, False), 0)
 
-        # Self-damage immunity (Blast Shield = all 4; Daredevil = fall & slam only)
+        # Self-damage immunity: Blast Shield = fall, fire, explosive and splash; no Class grants any (ADR-0009)
         for dmg_type in ("explosive", "splash", "fire", "fall"):
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", True, "", dmg_type))
             self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, "", dmg_type))
-        self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, "daredevil", "fall"))
-        self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, "daredevil", "slam"))
-        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, "daredevil", "fire"))
-        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, "daredevil", "explosive"))
+        for class_id in ("medic", "titan", "assassin", "broker", "daredevil"):
+            for dmg_type in ("fall", "slam", "fire", "explosive"):
+                self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", False, class_id, dmg_type))
+        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_self_damage_immune", True, "", "slam"))
+        # Lightweight (either tier) is the only fall-damage immunity outside Blast Shield.
+        self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_fall_damage_immune", True))
+        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_fall_damage_immune", False))
+        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_fall_damage_immune", UNDEFINED))
 
 
 def _make_player(score: int | None = 500) -> GscStruct:
@@ -766,21 +753,21 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(same.status, "already_owned")
         self.assertEqual(p.score, 9500)
 
-        # Swapping to Daredevil (7,000) reports previous_class="titan" and drops HP back to 220; grenade cap stays 4
-        c2 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "daredevil")
+        # Swapping to Assassin (7,000) reports previous_class="titan" and drops HP back to 220; grenade cap stays 4
+        c2 = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "assassin")
         self.assertTrue(c2.ok)
         self.assertEqual(c2.status, "ok")
         self.assertEqual(c2.previous_class, "titan")
         self.assertTrue(c2.swapped)
         self.assertEqual(p.score, 2500)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "daredevil")
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "assassin")
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 220)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_grenades", p), 4)
 
         # Insufficient points to swap to Broker (need 7000, have 2500)
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_class", p, "broker")
         self.assertEqual(insuff.status, "insufficient_points")
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "daredevil")
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_class", p), "assassin")
         self.assertEqual(p.score, 2500)
 
         # Invalid class rejected

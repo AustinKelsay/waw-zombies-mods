@@ -114,7 +114,7 @@ class TestTraceOracles(unittest.TestCase):
         self.assertEqual(oracles.parse_runs("-"), [])
 
     def test_jump_clearance_is_vertical_only(self) -> None:
-        # 3x Daredevil jump (~117u) from the zombie's floor clears a 72u head by 45u.
+        # 3x jump (~117u) from the zombie's floor clears a 72u head by 45u.
         c = oracles.jump_clearance({"z0": "1", "zmax": "118", "air_ticks": "14"}, zombie_z=1)
         self.assertEqual((c["jump_height"], c["head_z"], c["apex_above_head"], c["clears_head"]), (117, 73, 45, True))
         stock = oracles.jump_clearance({"z0": "1", "zmax": "40"}, zombie_z=1)
@@ -166,8 +166,8 @@ class TestTraceOracles(unittest.TestCase):
         self.assertIn("trace_disagrees_with_script", oracles.diagnose_jump(capped, trace_apex=130))
 
     def test_jump_fix_bound_matches_the_shipped_script(self) -> None:
-        source = (REPO_ROOT / "mod/maps/_bz_classes.gsc").read_text(encoding="ascii")
-        self.assertIn(f"player.bz_daredevil_fixes < {oracles.JUMP_MAX_FIXES} ", source)
+        source = (REPO_ROOT / "mod/maps/_bz_perks.gsc").read_text(encoding="ascii")
+        self.assertIn(f"player.bz_lw_fixes < {oracles.JUMP_MAX_FIXES} ", source)
 
 
 # --------------------------------------------------------------------------------------
@@ -448,7 +448,7 @@ class TestKnownIssueChecks(unittest.TestCase):
 class TestScenarioRegistryTh4(unittest.TestCase):
     PLAYTHROUGHS = (
         "perk_station_first_buy", "classic_mode_isolation", "solo_down_controls",
-        "war_club_swing", "daredevil_jump_slam", "world_state_door_power",
+        "war_club_swing", "lightweight_jump_height", "world_state_door_power",
     )
 
     def test_playthrough_scenarios_are_pr_tier_and_use_map_not_devmap(self) -> None:
@@ -562,23 +562,23 @@ class TestCompanionVisualsScenario(unittest.TestCase):
         self.assertEqual(scenarios.discover()["companion_visuals_sumpf"].spec.render_timeout_s, 0.0)
 
 
-class TestDaredevilScenarios(unittest.TestCase):
+class TestLightweightScenarios(unittest.TestCase):
     def height_run(self, **jump) -> list[str]:
         scenarios.discover()  # puts tests/scenarios on the path
-        import _daredevil
+        import _lightweight
 
         clears = jump.pop("clears", True)
         result = dict({"apex": 155, "findings": [], "jump": {"apex": "155"}}, **jump)
         with tempfile.TemporaryDirectory() as tmp:
-            spec = scenarios.discover()["daredevil_jump_slam"].spec
+            spec = scenarios.discover()["lightweight_jump_height"].spec
             bundle = evidence.EvidenceBundle("x", Path(tmp))
             ctx = scenarios.ScenarioContext(spec, None, None, None, None, bundle, Path(tmp) / "r.json")
-            _daredevil.check_jump_height(ctx, result, clears, 38)
+            _lightweight.check_jump_height(ctx, result, clears, 38)
             return list(bundle.errors)
 
     def test_scenario_runs_the_shared_jump_height_check(self) -> None:
-        source = (REPO_ROOT / "tests/scenarios/daredevil_jump_slam.py").read_text(encoding="utf-8")
-        self.assertIn("\n        daredevil.check_jump_height(ctx, ", source)
+        source = (REPO_ROOT / "tests/scenarios/lightweight_jump_height.py").read_text(encoding="utf-8")
+        self.assertIn("\n        lightweight.check_jump_height(ctx, ", source)
 
     def test_plain_run_fails_on_low_apex_head_and_every_finding(self) -> None:
         self.assertEqual(self.height_run(), [])
@@ -593,57 +593,41 @@ class TestDaredevilScenarios(unittest.TestCase):
                 self.assertEqual([e.split(" ")[0].rstrip(":") for e in errors], [label])
         self.assertEqual(len(self.height_run(apex=66, clears=False, findings=["late_application"])), 3)
 
-    def test_pound_scenarios_cover_der_riese_and_nacht(self) -> None:
+    def test_the_retired_daredevil_scenarios_are_gone_and_the_new_ones_are_registered(self) -> None:
         reg = scenarios.discover()
-        nacht = reg["daredevil_pound_prototype"].spec
-        self.assertEqual((nacht.map_name, nacht.tiers, nacht.launch_cmd), ("nazi_zombie_prototype", ("nightly",), "+map"))
-        self.assertEqual(reg["daredevil_jump_slam"].spec.known_issues, ())
-        import _daredevil
-
-        self.assertEqual(set(_daredevil.POUND_KEYS), {"crouch", "melee"})
-        self.assertEqual(_daredevil.TARGET_RISE, 156)
-
-    def test_pound_zombie_is_out_of_the_knife_but_inside_the_smallest_slam(self) -> None:
-        """At 64u the real knife killed the 150 HP zombie before the slam (``pound_melee_hits=0``)."""
-        scenarios.discover()
-        import _daredevil
-        import daredevil_jump_slam as scenario
-        from tests.gsc_runtime import GscRuntime
-
-        gsc = GscRuntime(REPO_ROOT / "mod")
-        radius = gsc.call("maps\\_bz_rules", "bz_calc_flopper_slam_radius", 100.0)
-        dist = math.dist(scenario.STAND, scenario.POUND_ZOMBIE_AT)
-        self.assertGreater(dist, _daredevil.KNIFE_REACH)
-        self.assertLess(dist, radius - 40)
-        source = (REPO_ROOT / "tests/scenarios/daredevil_jump_slam.py").read_text(encoding="utf-8")
-        self.assertIn("pound_each_input(ctx, STAND, FACE_YAW, POUND_ZOMBIE_AT)", source)
-
-    def test_pound_hits_needs_a_live_zombie_in_place_before_the_press(self) -> None:
-        scenarios.discover()
-        import _daredevil
-
-        spot = (-5, -125, 1)
-        good = oracles.ZombieSample(-5, -125, 1, 150)
-        self.assertEqual(_daredevil.placed_zombie([oracles.ZombieSample(900, 0, 1, 150), good], spot), good)
-        self.assertIsNone(_daredevil.placed_zombie([], spot))
-        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -110, 1, 150)], spot))
-        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(10, -125, 1, 150)], spot))
-        self.assertIsNone(_daredevil.placed_zombie([oracles.ZombieSample(-5, -125, 1, 0)], spot))
-        self.assertFalse(_daredevil.zombie_hurt(good, [good], spot))
-        self.assertFalse(_daredevil.zombie_hurt(None, [], spot))
-        self.assertTrue(_daredevil.zombie_hurt(good, [], spot))
-        self.assertFalse(_daredevil.zombie_hurt(good, [oracles.ZombieSample(-5, -60, 1, 150)], spot))  # only moved
-        self.assertTrue(_daredevil.zombie_hurt(good, [oracles.ZombieSample(-5, -125, 1, 40)], spot))
+        for gone in ("daredevil_jump_slam", "daredevil_pound_prototype"):
+            self.assertNotIn(gone, reg)
+        for sid in ("lightweight_station_buy", "lightweight_fall_sprint", "lightweight_jump_height",
+                    "assassin_backstab", "assassin_class_altar", "assassin_legacy_daredevil_save"):
+            with self.subTest(sid):
+                self.assertIn(sid, reg)
+                self.assertEqual(reg[sid].spec.launch_cmd, "+map")
+                self.assertEqual(reg[sid].spec.known_issues, ())
 
     def test_shared_constants_match_the_shipped_rules(self) -> None:
         scenarios.discover()
-        import _daredevil
+        import _lightweight
         from tests.gsc_runtime import GscRuntime
 
         gsc = GscRuntime(Path(__file__).resolve().parent.parent / "mod")
         rules = "maps\\_bz_rules"
-        self.assertEqual(gsc.call(rules, "bz_get_daredevil_jump_rise"), _daredevil.TARGET_RISE)
-        self.assertGreater(_daredevil.COOLDOWN_S * 1000, gsc.call(rules, "bz_get_daredevil_pound_cooldown_ms"))
+        self.assertEqual(gsc.call(rules, "bz_get_lightweight_jump_rise"), _lightweight.TARGET_RISE)
+        self.assertEqual(gsc.call(rules, "bz_get_lightweight_sprint_time"), 6)
+        self.assertGreater(_lightweight.SPRINT_SLICES_MIN, _lightweight.SPRINT_SLICES_CONTROL_MAX)
+
+    def test_sprint_slices_count_only_sprint_speed_slices(self) -> None:
+        """The rig profile of one held sprint: stock 10 slices, Lightweight 14, walking never counts."""
+        scenarios.discover()
+        import _lightweight
+
+        stock = "218,246,222,258,264,253,238,252" + "," + "301,264,24,171,192,172,192,152"
+        light = "219,266,218,260,241,264,249,247" + "," + "280,286,31,281,230,216,282,206"
+        self.assertEqual(_lightweight.sprint_slices(stock), 10)
+        self.assertEqual(_lightweight.sprint_slices(light), 14)
+        self.assertEqual(_lightweight.sprint_slices("-,,190,x"), 0)
+        self.assertLessEqual(_lightweight.sprint_slices(stock), _lightweight.SPRINT_SLICES_CONTROL_MAX)
+        self.assertGreaterEqual(_lightweight.sprint_slices(light), _lightweight.SPRINT_SLICES_MIN)
+        self.assertGreaterEqual(_lightweight.sprint_slices(light) - _lightweight.sprint_slices(stock), _lightweight.SPRINT_SLICES_GAIN)
 
 
 class TestBridgeTraceValidation(unittest.TestCase):

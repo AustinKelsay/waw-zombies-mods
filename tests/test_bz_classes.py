@@ -1,5 +1,5 @@
 """Offline TDD contract suite for P1-T5 (#16): four-Class roster
-(Field Medic, Titan, Daredevil, Broker).
+(Field Medic, Titan, Assassin, Broker).
 
 Executes real WaW 1.7 `.gsc` scripts (`mod/maps/_bz_classes.gsc` composed with
 `_bz_hooks.gsc`, `_bz_rules.gsc`, `_bz_state.gsc`, `_bz_stations.gsc`, `_bz_log.gsc`)
@@ -32,7 +32,7 @@ BZ_RULES_MOD = "maps\\_bz_rules"
 BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_CLASSES_PATH = MOD_ROOT / "maps" / "_bz_classes.gsc"
 
-ALL_CLASS_IDS = ("medic", "titan", "daredevil", "broker")
+ALL_CLASS_IDS = ("medic", "titan", "assassin", "broker")
 
 
 class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
@@ -80,7 +80,7 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.assertEqual(self.gsc.call(BZ_STATE_MOD, "bz_state_get_class", self.p1), "")
         self.assertEqual(self.p1.get_field("maxhealth"), 100)
 
-    def test_register_is_idempotent_and_wires_all_ten_hooks_under_classes_gate(self) -> None:
+    def test_register_is_idempotent_and_wires_all_class_hooks_under_classes_gate(self) -> None:
         self.gsc.call(BZ_CLASSES_MOD, "bz_classes_register")
         self.gsc.call(BZ_CLASSES_MOD, "bz_classes_register")  # second call must be a noop
 
@@ -91,7 +91,6 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
             "player_downed",
             "end_game",
             "item_purchased",
-            "player_damage",
             "actor_damage",
             "points_modify",
             "box_cost_modify",
@@ -139,31 +138,22 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
             self.gsc.emitted_events,
         )
 
-        # Swap Titan -> Daredevil: tears down Titan 2x HP & aggro, reuses same icon elem
+        # Swap Titan -> Assassin: tears down Titan 2x HP & aggro, reuses same icon elem
         self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
         )
         self.assertEqual(self.p1.get_field("score"), 86000)
         self.assertEqual(self.p1.get_field("maxhealth"), 100)
         self.assertAlmostEqual(self.p1.get_field("bz_aggro_weight"), 1.0)
         self.assertEqual(len(self.gsc.hud_elems), 1, "Class icon HUD elem must be reused on swap, not leaked")
-        self.assertEqual(icon.shader, "bz_icon_class_daredevil")
+        self.assertEqual(icon.shader, "bz_icon_class_assassin")
 
-        # Sprint Burst shows on the consolidated STATUS lane (y=50) and clears again
-        self.p1.set_field("bz_daredevil_burst_active", True)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_class_update_hud", self.p1)
-        hud = self.p1.get_field("bz_perks_hud")
-        self.assertEqual(hud.get_field("y"), 50)
-        self.assertEqual(hud.text, "STATUS: BURST")
-        self.p1.set_field("bz_daredevil_burst_active", False)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_class_update_hud", self.p1)
-        self.assertEqual(hud.get_field("alpha"), 0)
         self.assertIn(
-            "BZ_EVENT|CLASS_EQUIPPED|player=PlayerOne;class=daredevil;previous=titan;swapped=1",
+            "BZ_EVENT|CLASS_EQUIPPED|player=PlayerOne;class=assassin;previous=titan;swapped=1",
             self.gsc.emitted_events,
         )
 
-        # Swap Daredevil -> Field Medic: updates Class Shield icon to bz_icon_class_medic
+        # Swap Assassin -> Field Medic: updates Class Shield icon to bz_icon_class_medic
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:medic")
         )
@@ -238,7 +228,6 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
             "bz_classes_on_player_downed",
             "bz_classes_on_end_game",
             "bz_classes_on_item_purchased",
-            "bz_classes_on_player_damage",
             "bz_classes_on_actor_damage",
             "bz_classes_on_points_modify",
             "bz_classes_on_box_cost_modify",
@@ -252,11 +241,8 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
             "bz_medic_ammo_regen_tick",
             "bz_titan_update_stationary_state",
             "bz_titan_apply_aggro_bias",
-            "bz_daredevil_movement_tick",
-            "bz_daredevil_execute_slam",
-            "bz_daredevil_end_burst",
-            "bz_daredevil_ghost_tick",
-            "bz_daredevil_restore_contents",
+            "bz_assassin_ghost_tick",
+            "bz_assassin_restore_contents",
             "bz_broker_is_near_ally",
         )
         for fn_name in sync_funcs:
@@ -538,9 +524,9 @@ class TestBrokerClass(unittest.TestCase):
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_box_cost_modify", self.p1, 950), 950)
 
 
-class TestDaredevilClass(unittest.TestCase):
-    """Slice 4: Daredevil (per-player 4x jump, Flopper slam, fall/slam immunity, 2.5s Sprint Burst, no DR shield)
-    plus the merged ADR-0008 kit (5x headshot, safe SetContents(0)/restore Ghost Slip-Through with normal melee damage)."""
+class TestAssassinClass(unittest.TestCase):
+    """Assassin (ADR-0009): 5x headshot and safe SetContents(0)/restore Ghost Slip-Through with normal melee damage.
+    No jump, slam, burst or fall immunity (the jump is the Lightweight II perk)."""
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
@@ -572,143 +558,8 @@ class TestDaredevilClass(unittest.TestCase):
         zombie.set_field("bz_is_frozen", True)
         self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 3125)
 
-    def test_daredevil_per_player_jump_height_flopper_slam_sprint_burst_and_no_dr_shield(self) -> None:
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_round_start", 3)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
-        # Layer Stamin-Up II to verify Sprint Burst composes cleanly without stomping
-        self.gsc.call(BZ_HOOKS_MOD, "bz_set_speed_modifier", self.p1, "staminup", 1.25)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_recompute_player_speed", self.p1)
-
-        # 1. Takeoff from an elevated ledge (Z=130) applies upward SetVelocity boost ONLY to Daredevil (never global jump_height dvar!)
-        self.p1.on_ground = False
-        self.p1.set_velocity(120, 0, 250)
-        self.p1.set_origin(0, 0, 130)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-
-        self.assertEqual(self.dvars.get("jump_height"), "", "Must NEVER mutate global jump_height dvar")
-        self.assertEqual(len(self.p1.velocity_calls), 1)
-        boosted_vx, boosted_vy, boosted_vz = self.p1.velocity_calls[0]
-        self.assertAlmostEqual(boosted_vx, 120.0)
-        self.assertAlmostEqual(boosted_vy, 0.0)
-        # sqrt(2 * 800 * 156) = 499.6 for 4x jump height (#121)
-        self.assertAlmostEqual(boosted_vz, 499.6, delta=2.0)
-
-        # Co-op teammate jumping is completely unaffected
-        self.p2.on_ground = False
-        self.p2.set_velocity(100, 0, 250)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p2)
-        self.assertEqual(self.p2.velocity_calls, [])
-
-        # 2. Climb to peak Z=184 (net_drop = 130 - 64 = 66 >= 64, fall_height = 184 - 64 = 120) and land near zombies
-        self.p1.set_origin(0, 0, 184)
-        self.p1.set_velocity(120, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-
-        z_near = ClassFakeEntity("ZNear", ent_num=40, is_player=False, origin=(150, 0, 64))
-        z_near.set_field("health", 2000)
-        z_far = ClassFakeEntity("ZFar", ent_num=41, is_player=False, origin=(260, 0, 64))
-        z_far.set_field("health", 2000)
-        self.gsc.zombies.extend([z_near, z_far])
-
-        # Falling: 184u to 64u in a single 0.05 s tick would be a warp, not a fall.
-        self.p1.set_origin(0, 0, 100)
-        self.p1.set_velocity(120, 0, -400)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-
-        # Land at Z=64 -> triggers height-scaled slam (round 3, h=120 -> dmg=1080, radius=208)
-        self.p1.on_ground = True
-        self.p1.set_origin(0, 0, 64)
-        self.p1.set_velocity(120, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-
-        self.assertEqual(len(z_near.damage_taken), 1)
-        self.assertEqual(z_near.damage_taken[0][0], 1080)
-        self.assertEqual(len(z_far.damage_taken), 0)
-        self.assertIn(
-            "BZ_EVENT|DAREDEVIL_SLAM|player=PlayerOne;height=120;damage=1080;radius=208;hits=1;trigger=drop",
-            self.gsc.emitted_events,
-        )
-
-        # 3. Sprint Burst activated on landing: 1.25 (Stamin-Up II) * 1.35 = 1.6875
-        self.assertTrue(self.p1.get_field("bz_daredevil_burst_active"))
-        self.assertAlmostEqual(self.p1.get_field("bz_move_speed_scale"), 1.6875)
-
-        # 4. Damage immunity: fall & own slam = 0; zombie melee = full 50 (NO extra DR shield!)
-        dmg_fall = self.gsc.call_on(
-            self.p1,
-            BZ_HOOKS_MOD,
-            "bz_player_damage_override",
-            self.p1,
-            self.p1,
-            80,
-            0,
-            "MOD_FALLING",
-            "none",
-            UNDEFINED,
-            UNDEFINED,
-            "none",
-            0,
-            0,
-        )
-        self.assertEqual(dmg_fall, 0)
-
-        dmg_slam = self.gsc.call_on(
-            self.p1,
-            BZ_HOOKS_MOD,
-            "bz_player_damage_override",
-            self.p1,
-            self.p1,
-            120,
-            0,
-            "MOD_EXPLOSIVE",
-            "bz_daredevil_slam",
-            UNDEFINED,
-            UNDEFINED,
-            "none",
-            0,
-            0,
-        )
-        self.assertEqual(dmg_slam, 0)
-
-        dmg_melee_during_burst = self.gsc.call_on(
-            self.p1,
-            BZ_HOOKS_MOD,
-            "bz_player_damage_override",
-            z_near,
-            z_near,
-            50,
-            0,
-            "MOD_MELEE",
-            "none",
-            UNDEFINED,
-            UNDEFINED,
-            "none",
-            0,
-            0,
-        )
-        self.assertEqual(dmg_melee_during_burst, 50, "Daredevil must have NO extra damage-reduction shield")
-
-        # 5. Ending Sprint Burst restores Stamin-Up II (1.25), never stomping to 1.0
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_end_burst", self.p1)
-        self.assertFalse(self.p1.get_field("bz_daredevil_burst_active"))
-        self.assertAlmostEqual(self.p1.get_field("bz_move_speed_scale"), 1.25)
-
-        # 6. Flat-ground 4x jump (launch Z=64 -> peak Z=220 -> land Z=64; net_drop=0, fall_height=156 < 184)
-        #    must NOT spam Flopper Slam on every normal jump!
-        self.p1.on_ground = False
-        self.p1.set_origin(0, 0, 64)
-        self.p1.set_velocity(0, 0, 250)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-        self.p1.set_origin(0, 0, 220)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-        self.p1.on_ground = True
-        self.p1.set_origin(0, 0, 64)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_movement_tick", self.p1)
-        self.assertFalse(self.p1.get_field("bz_daredevil_burst_active"))
-        self.assertEqual(len(z_near.damage_taken), 1)
-
-    def test_daredevil_5x_headshot_and_safe_ghost_slip_through_contents_restore(self) -> None:
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
+    def test_assassin_5x_headshot_and_safe_ghost_slip_through_contents_restore(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
 
         z_close = ClassFakeEntity("ZClose", ent_num=50, is_player=False, origin=(36, 0, 64))
         z_close.set_field("health", 1000)
@@ -734,7 +585,7 @@ class TestDaredevilClass(unittest.TestCase):
                 loc,
                 0,
             )
-            self.assertEqual(dmg, 500, f"Daredevil should deal 5x on {loc}")
+            self.assertEqual(dmg, 500, f"Assassin should deal 5x on {loc}")
 
         dmg_body = self.gsc.call(
             BZ_HOOKS_MOD,
@@ -757,14 +608,14 @@ class TestDaredevilClass(unittest.TestCase):
         orig_p1_contents = self.p1.contents
         orig_p2_contents = self.p2.contents
         self.p1.set_velocity(0, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1)
         self.assertEqual(z_close.contents, orig_contents)
         self.assertEqual(self.p1.contents, orig_p1_contents)
 
-        # 3. Moving near zombie applies player-side SetContents(0) on Daredevil ONLY:
+        # 3. Moving near zombie applies player-side SetContents(0) on Assassin ONLY:
         #    zombies NEVER lose contents (so bullets ALWAYS hit zombies in Solo & Co-op!)
         self.p1.set_velocity(200, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1)
         self.assertEqual(self.p1.contents, 0)
         self.assertEqual(z_close.contents, orig_contents)
         self.assertEqual(z_far.contents, orig_contents)
@@ -790,17 +641,17 @@ class TestDaredevilClass(unittest.TestCase):
 
         # 5. Stopping restores player original contents cleanly (and never touched zombie contents)
         self.p1.set_velocity(0, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1)
         self.assertEqual(self.p1.contents, orig_p1_contents)
         self.assertEqual(z_close.contents, orig_contents)
 
-        # 6. Co-op isolation: two moving Daredevils slip independently without ever making zombies bulletproof
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:daredevil")
+        # 6. Co-op isolation: two moving Assassins slip independently without ever making zombies bulletproof
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:assassin")
         self.p2.set_origin(50, 0, 64)
         self.p1.set_velocity(200, 0, 0)
         self.p2.set_velocity(-200, 0, 0)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1)
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p2)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p2)
         self.assertEqual(self.p1.contents, 0)
         self.assertEqual(self.p2.contents, 0)
         self.assertEqual(z_close.contents, orig_contents)
@@ -811,13 +662,13 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertEqual(self.p2.contents, 0)
         self.assertEqual(z_close.contents, orig_contents)
 
-        # p2 swaps off Daredevil -> p2 restores contents cleanly!
+        # p2 swaps off Assassin -> p2 restores contents cleanly!
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:broker")
         self.assertEqual(self.p2.contents, orig_p2_contents)
         self.assertEqual(z_close.contents, orig_contents)
 
-    def test_daredevil_contact_radius_speed_gate_release_and_hellhound_protection(self) -> None:
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
+    def test_assassin_contact_radius_speed_gate_release_and_hellhound_protection(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
         self.p1.set_origin(0, 0, 64)
         orig_p1_contents = self.p1.contents
 
@@ -840,20 +691,20 @@ class TestDaredevilClass(unittest.TestCase):
 
         # 1. Slow ADS strafe (35 u/s < 40 u/s) must NOT trigger ghosting even at contact range
         self.p1.set_velocity(35, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 0)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(self.p1.contents, orig_p1_contents)
         self.assertEqual(z_contact.contents, orig_contents)
         self.assertEqual(dog_contact.contents, orig_contents)
 
         # 1b. Moving AWAY from zombie at >= 40 u/s must NOT acquire ghosting
         self.p1.set_velocity(-120, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 0)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(self.p1.contents, orig_p1_contents)
 
         # 2. Moving TOWARD zombie (>= 40 u/s): tracks ONLY zombie <= 42u, sets player-side slip contents,
         #    while keeping ALL zombies & Hellhound 100% bullet-hittable!
         self.p1.set_velocity(120, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 1)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 1)
         self.assertEqual(self.p1.contents, 0)
         self.assertEqual(z_contact.contents, orig_contents)
         self.assertEqual(z_mid_48.contents, orig_contents)
@@ -862,26 +713,26 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertEqual(dog_contact.contents, orig_contents)
 
         # Direct acquire call on a Hellhound is also rejected
-        self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_acquire_ghost_on_zombie", self.p1, dog_contact)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_acquire_ghost_on_zombie", self.p1, dog_contact)
         self.assertEqual(dog_contact.contents, orig_contents)
 
         # 2b. Reversing direction at 40u (still inside 42u contact radius, outside 16u overlap) restores immediately!
         self.p1.set_velocity(-200, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 0)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(self.p1.contents, orig_p1_contents)
 
         # Re-acquire moving forward, then back out past 42u -> restores immediately!
         self.p1.set_velocity(200, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 1)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 1)
         self.assertEqual(self.p1.contents, 0)
 
         # 3. Immediate release outside 42u contact radius
         self.p1.set_origin(-10, 0, 64)
         self.p1.set_velocity(-200, 0, 0)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_ghost_tick", self.p1), 0)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(self.p1.contents, orig_p1_contents)
 
-        # 4. Spawning Hellhounds are skipped by Titan aggro & Daredevil slam
+        # 4. Spawning Hellhounds are skipped by Titan aggro
         dog_spawning = ClassFakeEntity("DogSpawning", ent_num=65, is_player=False, origin=(60, 0, 64))
         dog_spawning.set_field("species", "dog")
         dog_spawning.set_field("ignoreall", True)
@@ -893,9 +744,8 @@ class TestDaredevilClass(unittest.TestCase):
         self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_apply_aggro_bias", self.p1), 0)
         self.assertIs(dog_spawning.get_field("favoriteenemy"), UNDEFINED)
 
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:daredevil")
-        slam_res = self.gsc.call(BZ_CLASSES_MOD, "bz_daredevil_execute_slam", self.p1, 120, GscArray([0, 0, 64]))
-        self.assertEqual(slam_res.get_field("hits"), 0)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(dog_spawning.damage_taken, [])
 
     def test_p2o_t7_medic_stowed_spill_and_titan_stationary_phase2_scripted_damage(self) -> None:

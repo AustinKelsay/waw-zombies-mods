@@ -143,10 +143,11 @@ class TestLuckyCatalog(unittest.TestCase):
     def setUp(self) -> None:
         self.rt = GscRuntime(MOD_ROOT)
 
-    def test_lucky_is_the_eighth_standard_perk_at_2500_and_lucky_two_at_5000(self) -> None:
+    def test_lucky_is_the_eighth_of_nine_standard_perks_at_2500_and_lucky_two_at_5000(self) -> None:
         ids = self.rt.call(RULES, "bz_get_standard_perk_ids").to_list()
-        self.assertEqual(len(ids), 8)
+        self.assertEqual(len(ids), 9)
         self.assertEqual(ids[7], "lucky")
+        self.assertEqual(ids[8], "lightweight")
         self.assertEqual(self.rt.call(RULES, "bz_get_standard_perk_price", "lucky"), 2500)
         self.assertEqual(self.rt.call(RULES, "bz_get_perk_t2_price", "LUCKY"), 5000)
         self.assertEqual(self.rt.call(RULES, "bz_get_item_display_name", "perk", "lucky"), "Lucky")
@@ -424,7 +425,7 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
         footer_y = rects["bz_perks_footer_bg"][1]
         for tier in ("perk", "t2"):
             rows = sorted(r for n, r in rects.items() if n.startswith(f"btn_{tier}_"))
-            self.assertEqual(len(rows), 8)
+            self.assertEqual(len(rows), 9)
             for above, below in zip(rows, rows[1:]):
                 self.assertLessEqual(above[1] + above[3], below[1])
             self.assertLessEqual(rows[-1][1] + rows[-1][3], footer_y)

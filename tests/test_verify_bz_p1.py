@@ -25,7 +25,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|STATION_SPAWN|map=nazi_zombie_factory;station=arsenal;menu=bz_station_arsenal;x=180;y=120;z=0;paired_native=0
       dvar set bz_event BZ_EVENT|PAP_DOUBLE_UPGRADE|player=Host;map=nazi_zombie_factory;weapon=zombie_colt_upgraded;dmg_mult=1.75;ammo_mult=3;stock=240;console=native
       dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0
-      dvar set bz_event BZ_EVENT|BZ_SELFTEST_PASS|map=nazi_zombie_factory;checks=23;stations=3;titan_hp=440;broker_pts=200;broker_box=475;dpap_weapon=zombie_colt_upgraded;daredevil_ghost=1
+      dvar set bz_event BZ_EVENT|BZ_SELFTEST_PASS|map=nazi_zombie_factory;checks=23;stations=3;titan_hp=440;broker_pts=200;broker_box=475;dpap_weapon=zombie_colt_upgraded;assassin_ghost=1
 """
 
 VALID_RUN_B_CLASSIC_LOG = """
