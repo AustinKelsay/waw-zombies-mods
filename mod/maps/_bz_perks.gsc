@@ -732,11 +732,9 @@ bz_perks_on_player_damage( player, ctx )
 	{
 		ctx.cancelled = true;
 
-		max_hp = 100;
-		if ( IsDefined( player.maxhealth ) && Int( player.maxhealth ) > 0 )
-		{
-			max_hp = Int( player.maxhealth );
-		}
+		// A script health write drops maxhealth to the written value, so read the composed max
+		// (Titan 2x, Juggernog) instead of trusting whatever maxhealth holds right now.
+		max_hp = bz_recompute_player_max_health( player );
 		player.maxhealth = max_hp;
 		player.health = max_hp;
 		player.maxhealth = max_hp;
