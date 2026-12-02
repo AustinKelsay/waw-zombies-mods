@@ -1961,7 +1961,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     )
     text = text[: rev_match.start()] + rev_hook + text[rev_match.end() :]
 
-    # 2. Post-revive invulnerability hook in revive_success( reviver )
+    # 2. Post-revive hook in revive_success( reviver ). Stock notifies player_revived BEFORE reviveplayer(),
+    #    and reviveplayer() (like any health write) drops player.maxhealth, so the composed max health
+    #    (Titan 2x, Juggernog) is put back here, after it, and the revived player starts at full health.
     succ_match = LASTSTAND_REVIVE_SUCCESS_RE.search(text)
     if succ_match is None:
         raise ValueError("Could not locate self reviveplayer(); in _laststand.gsc")
@@ -1972,6 +1974,8 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{succ_orig}{newline}"
         f"{succ_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
         f"{succ_indent}{{{newline}"
+        f"{succ_indent}\tmaps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{succ_indent}\tself.health = self.maxhealth;{newline}"
         f"{succ_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );{newline}"
         f"{succ_indent}}}{succ_ending}"
     )

@@ -237,6 +237,55 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_jugg_heal_clamp", self.p1)
         self.assertEqual(self.p1.get_field("maxhealth"), 200)
 
+    def test_titan_keeps_2x_max_health_through_a_co_op_revive(self) -> None:
+        """Stock revive_success() notifies player_revived BEFORE reviveplayer(), which drops maxhealth to 100."""
+        from scripts import build_mod
+        from tests.gsc_runtime import _waw_to_str
+        from tests.test_bz_hooks_and_build import BzGscParser
+
+        self._enable_classes()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
+        self.assertEqual(self.p1.get_field("maxhealth"), 200)
+
+        stock = (
+            "revive_success( reviver )\n{\n\tself notify( \"player_revived\", reviver );\n"
+            "\tself reviveplayer();\n\tself laststand_giveback_player_weapons();\n}\n"
+            "laststand_giveback_player_weapons() { return; }\n"
+        )
+        patched = build_mod.inject_laststand_hooks(
+            ("revive_trigger_think()\n{\n\twhile ( 1 )\n\t{\n\t\tself.revivetrigger setHintString( \"\" );\n\t}\n}\n"
+             "revive_do_revive( playerBeingRevived, reviverGun )\n{\n\treviveTime = 3;\n\trevived = false;\n"
+             "\tif ( !revived )\n\t{\n\t\tplayerBeingRevived stoprevive( self );\n\t}\n\treturn revived;\n}\n"
+             "PlayerLastStand()\n{\n\tif ( player_all_players_in_laststand() )\n\t{\n\t}\n}\n"
+             + stock).encode("latin1")
+        ).decode("latin1")
+        self.gsc._modules["maps/_laststand"] = BzGscParser(
+            tokenize(patched, filename="maps/_laststand"), filename="maps/_laststand"
+        ).parse_module()
+
+        order: list[str] = []
+        engine = self.gsc._exec_method
+
+        def exec_method(receiver, method, args, line):
+            if method == "notify" and args and _waw_to_str(args[0]) == "player_revived":
+                # The player_revived watcher thread runs the hook before reviveplayer().
+                order.append("hook")
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", receiver, args[1])
+                return UNDEFINED
+            if method == "reviveplayer":
+                order.append("reviveplayer")
+                receiver.set_field("health", 100)
+                receiver.set_field("maxhealth", 100)  # WaW 1.7: a health write drops maxhealth
+                return UNDEFINED
+            return engine(receiver, method, args, line)
+
+        self.gsc._exec_method = exec_method
+        self.p1.set_field("health", 1)
+        self.p1.set_field("maxhealth", 100)
+        self.gsc.call_on(self.p1, "maps/_laststand", "revive_success", self.p2)
+        self.assertEqual(order, ["hook", "reviveplayer"])
+        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
+
     def test_stock_jugg_heal_clamp_is_a_noop_in_classic_mode(self) -> None:
         self.dvars.set("bz_enabled", "0")
         self.p1.set_field("health", 160)
