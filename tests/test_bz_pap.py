@@ -678,7 +678,7 @@ class TestBzPapClusterGrenade(unittest.TestCase):
 
         # A Class never changes blast radius or grenade capacity (ADR-0008); Blast Shield = 0 self-damage
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "buy_class:daredevil")
+            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "buy_class:assassin")
         )
         self.assertTrue(
             gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_apex:blast_shield")
@@ -1291,10 +1291,9 @@ class TestBzNativePapConsoleIntegration(unittest.TestCase):
             gsc.call("maps/_bz_special_weapons.gsc", "bz_special_get_owned_boomerang_weapon", player),
             "",
         )
-        player.set_field("bz_class", "daredevil")
-        player.set_field("bz_daredevil_burst_active", True)
+        player.set_field("bz_class", "assassin")
         tokens = gsc.call("maps/_bz_perks.gsc", "bz_perks_collect_hud_tokens", player)
-        self.assertEqual([str(tokens[i]) for i in range(tokens.size)], ["BURST"])
+        self.assertEqual([str(tokens[i]) for i in range(tokens.size)], [])
 
 
 if __name__ == "__main__":

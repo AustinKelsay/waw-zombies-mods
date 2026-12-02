@@ -1,6 +1,6 @@
 // Base Zombies Perks Expansion Runtime (Call of Duty: WaW 1.7).
 // Implements P1-T4 (#15), part of Parent Spec #11:
-//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lucky
+//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lucky, Lightweight
 //   - All 7 Perk Tier 2 upgrades (5k each, lost on down): Juggernog II, Speed Cola II,
 //     Double Tap II, Quick Revive II, Stamin-Up II, Mule Kick II (4th slot), AP II
 //   - All 5 Apex Perks (10k each, lost on down): Double Ammo, Lightweight Heavy,
@@ -258,6 +258,7 @@ bz_perks_on_player_connect( player )
 		player thread bz_perks_watch_disconnect();
 		player thread bz_perks_watch_max_ammo();
 		player thread bz_perks_watch_revived();
+		player thread bz_lightweight_movement_loop();
 	}
 }
 
@@ -327,6 +328,11 @@ bz_perks_sync_solo_dvars_for_player( player )
 		}
 		player.bz_applied_solo_dvars = true;
 	}
+	else if ( bz_state_has_perk( player, "lightweight" ) )
+	{
+		player SetClientDvar( "player_sprintTime", "" + maps\_bz_rules::bz_get_lightweight_sprint_time() );
+		player.bz_applied_solo_dvars = true;
+	}
 	if ( bz_state_has_perk_t2( player, "speed_cola" ) )
 	{
 		player.bz_reload_mult = 0.35;
@@ -377,6 +383,11 @@ bz_perks_on_player_disconnect( player )
 				survivor SetClientDvar( "player_sprintTime", "8" );
 				survivor SetClientDvar( "player_sprintSpeedScale", "1.65" );
 			}
+			survivor.bz_applied_solo_dvars = true;
+		}
+		else if ( bz_state_has_perk( survivor, "lightweight" ) )
+		{
+			survivor SetClientDvar( "player_sprintTime", "" + maps\_bz_rules::bz_get_lightweight_sprint_time() );
 			survivor.bz_applied_solo_dvars = true;
 		}
 		if ( bz_state_has_perk_t2( survivor, "speed_cola" ) )
@@ -516,6 +527,7 @@ bz_perks_on_player_downed( player )
 	}
 	player.bz_invuln_until = 0;
 	player.bz_lucky_bonus = 0;
+	bz_lightweight_reset_air_state( player );
 
 	bz_perks_update_revive_state( player );
 	bz_recompute_player_speed( player );
@@ -692,18 +704,19 @@ bz_perks_on_player_damage( player, ctx )
 		}
 	}
 
-	// 3. Second Chance lethal hit interception (1x per round)
-	// Skip hits that stock player_damage_override ignores (repeat ignoreAttacker) or
-	// Daredevil's unconditional fall immunity even if perks were registered before classes.
+	// 3. Lightweight (Tier I and II): no fall damage, so a fall never burns Second Chance either.
 	norm_mod = bz_normalize_id( ctx.mod );
-	if ( IsDefined( player.ignoreAttacker ) && IsDefined( ctx.attacker ) && player.ignoreAttacker == ctx.attacker )
+	if ( norm_mod == "mod_falling" &&
+		maps\_bz_rules::bz_is_fall_damage_immune( bz_state_has_perk( player, "lightweight" ) ) )
 	{
+		ctx.damage = 0;
+		ctx.cancelled = true;
 		return;
 	}
-	if ( norm_mod == "mod_falling" &&
-		GetDvarInt( "bz_classes_enabled" ) == 1 &&
-		IsDefined( player.bz_class ) &&
-		bz_normalize_id( player.bz_class ) == "daredevil" )
+
+	// 4. Second Chance lethal hit interception (1x per round)
+	// Skip hits that stock player_damage_override ignores (repeat ignoreAttacker).
+	if ( IsDefined( player.ignoreAttacker ) && IsDefined( ctx.attacker ) && player.ignoreAttacker == ctx.attacker )
 	{
 		return;
 	}
@@ -1075,6 +1088,16 @@ bz_perks_apply_standard_perk( player, perk_id )
 	{
 		player.bz_ap_active = true;
 	}
+	else if ( id == "lightweight" )
+	{
+		// Longer sprint through the same engine perk Stamin-Up sets; no sprint speed or move speed bonus.
+		player SetPerk( "specialty_longersprint" );
+		if ( bz_perks_is_solo() && !bz_state_has_perk( player, "staminup" ) )
+		{
+			player SetClientDvar( "player_sprintTime", "" + maps\_bz_rules::bz_get_lightweight_sprint_time() );
+			player.bz_applied_solo_dvars = true;
+		}
+	}
 
 	bz_perks_update_hud( player );
 
@@ -1171,6 +1194,7 @@ bz_perks_apply_perk_t2( player, perk_id )
 		player.bz_ap_active = true;
 		player.bz_ap_t2_active = true;
 	}
+	// Lightweight II adds the jump: bz_lightweight_movement_loop reads the Tier II flag every tick.
 
 	bz_perks_update_hud( player );
 
@@ -1915,6 +1939,7 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_perk_mulekick" );
 	PrecacheShader( "bz_icon_perk_armorpiercing" );
 	PrecacheShader( "bz_icon_perk_lucky" );
+	PrecacheShader( "bz_icon_perk_lightweight" );
 	PrecacheShader( "bz_icon_perk_jugg_t2" );
 	PrecacheShader( "bz_icon_perk_speed_t2" );
 	PrecacheShader( "bz_icon_perk_dtap_t2" );
@@ -1922,6 +1947,7 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_perk_staminup_t2" );
 	PrecacheShader( "bz_icon_perk_mulekick_t2" );
 	PrecacheShader( "bz_icon_perk_armorpiercing_t2" );
+	PrecacheShader( "bz_icon_perk_lightweight_t2" );
 	PrecacheShader( "bz_icon_apex_dblammo" );
 	PrecacheShader( "bz_icon_apex_lightheavy" );
 	PrecacheShader( "bz_icon_apex_secondchance" );
@@ -1983,6 +2009,11 @@ bz_perks_get_icon_shader( perk_id, is_t2 )
 	{
 		// One material for both tiers (asset budget).
 		return "bz_icon_perk_lucky";
+	}
+	if ( perk_id == "lightweight" )
+	{
+		if ( is_t2 ) { return "bz_icon_perk_lightweight_t2"; }
+		return "bz_icon_perk_lightweight";
 	}
 	return "";
 }
@@ -2159,6 +2190,7 @@ bz_perks_sync_perk_icons( player )
 	new_ids[1] = "mule_kick";
 	new_ids[2] = "ap";
 	new_ids[3] = "lucky";
+	new_ids[4] = "lightweight";
 	for ( i = 0; i < new_ids.size; i++ )
 	{
 		pid = new_ids[i];
@@ -2205,17 +2237,13 @@ bz_perks_collect_hud_tokens( player )
 	}
 
 	// Consolidated live dynamic gameplay readouts ONLY (static perk/class badges moved to 2D icons):
-	// 1-3. Live Class combat readouts (2X DMG, BURST)
+	// 1-3. Live Class combat readouts (2X DMG)
 	if ( GetDvarInt( "bz_classes_enabled" ) == 1 )
 	{
 		active_class = maps\_bz_state::bz_state_get_class( player );
 		if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
 		{
 			tokens[tokens.size] = "2X DMG";
-		}
-		else if ( active_class == "daredevil" && IsDefined( player.bz_daredevil_burst_active ) && player.bz_daredevil_burst_active )
-		{
-			tokens[tokens.size] = "BURST";
 		}
 	}
 
@@ -2548,6 +2576,341 @@ bz_perks_watch_revived()
 		{
 			bz_perks_apply_revive_completed( reviver, self );
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Lightweight: Tier I longer sprint + no fall damage, Tier II adds the 4x jump (ADR-0009)
+// ---------------------------------------------------------------------------
+
+// Every way out of the air (landing, down, perk loss, respawn) goes through here.
+bz_lightweight_reset_air_state( player )
+{
+	player.bz_lw_in_air = false;
+	player.bz_lw_boosted = false;
+	player.bz_lw_ground_z = undefined;
+}
+
+bz_lightweight_has_jump( player )
+{
+	if ( !bz_perks_enabled() || !IsDefined( player ) )
+	{
+		return false;
+	}
+	return bz_state_has_perk( player, "lightweight" ) && bz_state_has_perk_t2( player, "lightweight" );
+}
+
+bz_lightweight_movement_tick( player )
+{
+	if ( !IsDefined( player ) )
+	{
+		return;
+	}
+
+	if ( !bz_lightweight_has_jump( player ) || !IsAlive( player ) || bz_perks_player_is_downed( player ) )
+	{
+		if ( IsDefined( player.bz_lw_in_air ) && player.bz_lw_in_air )
+		{
+			bz_lightweight_reset_air_state( player );
+		}
+		return;
+	}
+
+	if ( !IsDefined( player.bz_lw_in_air ) )
+	{
+		bz_lightweight_reset_air_state( player );
+	}
+
+	vel = player GetVelocity();
+	if ( !IsDefined( vel ) )
+	{
+		vel = ( 0, 0, 0 );
+	}
+	origin = player.origin;
+	if ( !IsDefined( origin ) )
+	{
+		origin = ( 0, 0, 0 );
+	}
+	z = origin[2];
+
+	if ( player.bz_lw_in_air && bz_lightweight_warped( player, origin, vel ) )
+	{
+		bz_lightweight_on_warp( player, z );
+	}
+
+	on_head = false;
+	if ( player IsOnGround() )
+	{
+		on_head = bz_lightweight_on_head( player, origin );
+		if ( !on_head )
+		{
+			if ( player.bz_lw_in_air )
+			{
+				bz_lightweight_impact( player );
+				player.bz_lw_in_air = false;
+			}
+			player.bz_lw_ground_z = z;
+			return;
+		}
+	}
+
+	if ( !player.bz_lw_in_air )
+	{
+		bz_lightweight_begin_air( player, z );
+	}
+	player.bz_lw_last_origin = origin;
+	player.bz_lw_last_vz = vel[2];
+	player.bz_lw_air_ticks = player.bz_lw_air_ticks + 1;
+	if ( z > player.bz_lw_peak_z )
+	{
+		player.bz_lw_peak_z = z;
+	}
+
+	if ( on_head )
+	{
+		// A head stops the fall but is not a floor: the take-off floor is kept.
+		bz_lightweight_impact( player );
+		return;
+	}
+
+	rise = z - player.bz_lw_launch_z;
+	bz_lightweight_boost_tick( player, vel, rise );
+}
+
+// True when one tick cannot explain the move since the last airborne sample: a SetOrigin (Portal
+// Grenade, teleporter). A remote client's moves may arrive bunched, so up to 0.15 s of flight in
+// the direction of travel is allowed on top of the slack.
+bz_lightweight_warped( player, origin, vel )
+{
+	last = player.bz_lw_last_origin;
+	lo = 0.0;
+	hi = 0.0;
+	if ( player.bz_lw_last_vz < lo )
+	{
+		lo = player.bz_lw_last_vz;
+	}
+	if ( vel[2] < lo )
+	{
+		lo = vel[2];
+	}
+	if ( player.bz_lw_last_vz > hi )
+	{
+		hi = player.bz_lw_last_vz;
+	}
+	if ( vel[2] > hi )
+	{
+		hi = vel[2];
+	}
+	dz = origin[2] - last[2];
+	if ( dz < ( lo * 0.15 ) - 40.0 || dz > ( hi * 0.15 ) + 40.0 )
+	{
+		return true;
+	}
+	return Distance( ( origin[0], origin[1], 0 ), ( last[0], last[1], 0 ) ) > 128.0;
+}
+
+// The take-off floor means nothing any more: measure from here, and until a floor is touched
+// do not boost the jump.
+bz_lightweight_on_warp( player, z )
+{
+	player.bz_lw_launch_z = z;
+	player.bz_lw_peak_z = z;
+	player.bz_lw_boosted = false;
+	player.bz_lw_boost_spent = true;
+}
+
+// Standing on a live zombie, dog or teammate with no world floor underfoot.
+bz_lightweight_on_head( player, origin )
+{
+	found = false;
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	if ( !IsDefined( zombies ) )
+	{
+		zombies = [];
+	}
+	for ( i = 0; i < zombies.size; i++ )
+	{
+		if ( bz_lightweight_is_underfoot( origin, zombies[i] ) )
+		{
+			found = true;
+			break;
+		}
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size && !found; i++ )
+	{
+		if ( IsDefined( players[i] ) && players[i] != player && bz_lightweight_is_underfoot( origin, players[i] ) )
+		{
+			found = true;
+		}
+	}
+	if ( !found )
+	{
+		return false;
+	}
+	// The hull (15u half-width) stays grounded with its centre past an edge, so any corner
+	// with world floor under it makes this a floor. Characters are not traced.
+	if ( bz_lightweight_floor_below( player, origin, 0, 0 ) )
+	{
+		return false;
+	}
+	if ( bz_lightweight_floor_below( player, origin, 14, 14 ) || bz_lightweight_floor_below( player, origin, 14, -14 ) )
+	{
+		return false;
+	}
+	return !bz_lightweight_floor_below( player, origin, -14, 14 ) && !bz_lightweight_floor_below( player, origin, -14, -14 );
+}
+
+bz_lightweight_is_underfoot( origin, ent )
+{
+	if ( !IsDefined( ent ) || !IsAlive( ent ) || !IsDefined( ent.origin ) )
+	{
+		return false;
+	}
+	above = origin[2] - ent.origin[2];
+	if ( above < 16.0 || above > 96.0 )
+	{
+		return false;
+	}
+	// 15u half-width boxes touch at up to 42u corner to corner.
+	return Distance( ( origin[0], origin[1], 0 ), ( ent.origin[0], ent.origin[1], 0 ) ) <= 48.0;
+}
+
+bz_lightweight_floor_below( player, origin, dx, dy )
+{
+	x = origin[0] + dx;
+	y = origin[1] + dy;
+	tr = BulletTrace( ( x, y, origin[2] + 8 ), ( x, y, origin[2] - 16 ), false, player );
+	return IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] < 1.0;
+}
+
+bz_lightweight_begin_air( player, z )
+{
+	player.bz_lw_in_air = true;
+	player.bz_lw_boosted = false;
+	player.bz_lw_boost_spent = false;
+	player.bz_lw_air_ticks = 0;
+	player.bz_lw_fixes = 0;
+	player.bz_lw_boost_vz1 = undefined;
+	player.bz_lw_launch_z = z;
+	// Take-off is the last floor stood on: the first airborne sample can be a tick (or more) late.
+	// A bigger gap than one tick of movement is a teleport, not a take-off.
+	if ( IsDefined( player.bz_lw_ground_z ) )
+	{
+		gap = z - player.bz_lw_ground_z;
+		if ( gap < 64.0 && gap > -64.0 )
+		{
+			player.bz_lw_launch_z = player.bz_lw_ground_z;
+		}
+	}
+	player.bz_lw_peak_z = player.bz_lw_launch_z;
+	if ( z > player.bz_lw_peak_z )
+	{
+		player.bz_lw_peak_z = z;
+	}
+}
+
+bz_lightweight_set_vz( player, vel, vz )
+{
+	player.bz_lw_last_vz = vz;
+	player SetVelocity( ( vel[0], vel[1], vz ) );
+}
+
+// Per-player jump boost through SetVelocity only: no global jump dvar is ever written, so Co-op
+// teammates keep stock physics. The launch speed comes from the height still missing, so a late
+// tick does not shorten the jump. The engine cuts upward speed to about 300 u/s on the next move
+// (measured), so one write gains only about 56u: while the player still rises, the boost is
+// re-applied whenever it is over 20 u/s short of the same apex. At most 12 times, never below the
+// take-off floor, and never once the climb has ended (apex or ceiling).
+bz_lightweight_boost_tick( player, vel, rise )
+{
+	if ( player.bz_lw_boost_spent )
+	{
+		return;
+	}
+	vz = vel[2];
+	gravity = GetDvarInt( "g_gravity" );
+	if ( gravity <= 0 )
+	{
+		gravity = 800;
+	}
+	want = maps\_bz_rules::bz_calc_lightweight_launch_vz( rise, gravity );
+
+	if ( !player.bz_lw_boosted )
+	{
+		// A jump, not a bump or a ledge walk-off: at least half a stock jump of height and speed.
+		energy = rise + ( ( vz * vz ) / ( 2.0 * gravity ) );
+		if ( player.bz_lw_air_ticks > 6 || vz <= 40.0 || energy < 20.0 || want <= vz )
+		{
+			return;
+		}
+		player.bz_lw_boosted = true;
+		player.bz_lw_boost_rise0 = rise;
+		player.bz_lw_boost_vz0 = vz;
+		player.bz_lw_boost_vz = want;
+		player.bz_lw_boost_tick_num = player.bz_lw_air_ticks;
+		bz_lightweight_set_vz( player, vel, want );
+		return;
+	}
+
+	if ( !IsDefined( player.bz_lw_boost_vz1 ) )
+	{
+		player.bz_lw_boost_vz1 = vz;
+	}
+	if ( vz <= 0.0 )
+	{
+		player.bz_lw_boost_spent = true;
+		return;
+	}
+	if ( rise > -16.0 && vz > 40.0 && want - vz > 20.0 && player.bz_lw_fixes < 12 )
+	{
+		player.bz_lw_fixes = player.bz_lw_fixes + 1;
+		bz_lightweight_set_vz( player, vel, want );
+	}
+}
+
+// Ends the jump on a floor or a head. Only a floor ends the airtime (the caller clears in_air).
+bz_lightweight_impact( player )
+{
+	if ( player.bz_lw_boosted )
+	{
+		bz_lightweight_emit_jump( player );
+	}
+	player.bz_lw_boosted = false;
+	player.bz_lw_boost_spent = true;
+}
+
+// One line per boosted jump: live evidence for the #121 height measurement.
+bz_lightweight_emit_jump( player )
+{
+	vz1 = 0;
+	if ( IsDefined( player.bz_lw_boost_vz1 ) )
+	{
+		vz1 = player.bz_lw_boost_vz1;
+	}
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "apex", Int( player.bz_lw_peak_z - player.bz_lw_launch_z ) );
+	fields[2] = bz_log_kv( "target", Int( maps\_bz_rules::bz_get_lightweight_jump_rise() ) );
+	fields[3] = bz_log_kv( "rise0", Int( player.bz_lw_boost_rise0 ) );
+	fields[4] = bz_log_kv( "vz0", Int( player.bz_lw_boost_vz0 ) );
+	fields[5] = bz_log_kv( "boost", Int( player.bz_lw_boost_vz ) );
+	fields[6] = bz_log_kv( "vz1", Int( vz1 ) );
+	fields[7] = bz_log_kv( "fixes", player.bz_lw_fixes );
+	fields[8] = bz_log_kv( "air_tick", player.bz_lw_boost_tick_num );
+	fields[9] = bz_log_kv( "gravity", GetDvarInt( "g_gravity" ) );
+	bz_log_emit( "LIGHTWEIGHT_JUMP", bz_log_join( fields ) );
+}
+
+bz_lightweight_movement_loop()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.05 );
+		bz_lightweight_movement_tick( self );
 	}
 }
 

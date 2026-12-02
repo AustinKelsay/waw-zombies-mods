@@ -16,7 +16,7 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z, freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_zombie_at x y z [new], freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -364,7 +364,12 @@ bzt_agent_spawn_zombie_at( toks )
 		return bzt_agent_result( false, "usage_spawn_zombie_at_x_y_z", "" );
 	}
 	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
-	z = bzt_agent_first_live_zombie();
+	// A fifth word "new" always spawns one more zombie instead of moving the first live one.
+	z = undefined;
+	if ( toks.size < 5 || toks[4] != "new" )
+	{
+		z = bzt_agent_first_live_zombie();
+	}
 	src = "existing";
 	if ( !IsDefined( z ) && IsDefined( level.enemy_spawns ) && level.enemy_spawns.size > 0 )
 	{
@@ -1068,12 +1073,49 @@ bzt_agent_trace_origin( p, seq, ticks )
 	air_first = -1;
 	air_last = -1;
 	xy = "-";
+	fast = 0;
+	prev = undefined;
+	prof = "";
+	acc = 0.0;
+	cnt = 0;
 	t0 = GetTime();
 	for ( i = 0; i < ticks; i++ )
 	{
 		if ( !IsDefined( p ) )
 		{
 			break;
+		}
+		// Sprint ticks: flat speed over 240 u/s (walk 190, sprint 285). A teleport tick (over 800 u/s) is not one.
+		flat = ( p.origin[0], p.origin[1], 0 );
+		if ( IsDefined( prev ) )
+		{
+			step = Distance( prev, flat );
+			if ( step >= 12.0 && step < 40.0 )
+			{
+				fast++;
+			}
+			if ( step < 40.0 )
+			{
+				acc = acc + step;
+				cnt++;
+			}
+		}
+		prev = flat;
+		// Speed profile: mean flat speed (u/s) of each 10-tick slice, teleport ticks left out.
+		if ( ( i % 10 ) == 9 )
+		{
+			slice = 0;
+			if ( cnt > 0 )
+			{
+				slice = Int( ( acc / cnt ) * 20.0 );
+			}
+			if ( prof != "" )
+			{
+				prof = prof + ",";
+			}
+			prof = prof + slice;
+			acc = 0.0;
+			cnt = 0;
 		}
 		z = Int( p.origin[2] );
 		if ( i == 0 )
@@ -1106,7 +1148,7 @@ bzt_agent_trace_origin( p, seq, ticks )
 	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=origin;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
 		";z0=" + z0 + ";zmax=" + zmax + ";zmax_tick=" + zmax_tick + ";zmin=" + zmin + ";apex_xy=" + xy +
-		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last );
+		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last + ";fast_ticks=" + fast + ";speed_prof=" + prof );
 }
 
 bzt_agent_probe_player( p )

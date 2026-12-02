@@ -222,10 +222,10 @@
 			decoration
 		}
 
-		// Row 2 Left: Daredevil
+		// Row 2 Left: Assassin
 		itemDef
 		{
-			name			"btn_class_daredevil"
+			name			"btn_class_assassin"
 			type			ITEM_TYPE_BUTTON
 			rect			38 252 274 140
 			style			WINDOW_STYLE_FILLED
@@ -233,7 +233,7 @@
 			border			1
 			bordersize		1
 			bordercolor		1.0 0.42 0.62 0.50
-			text			"DAREDEVIL"
+			text			"ASSASSIN"
 			textfont		UI_FONT_NORMAL
 			textscale		0.30
 			textstyle		ITEM_TEXTSTYLE_SHADOWED
@@ -246,15 +246,15 @@
 			action
 			{
 				play "mouse_click";
-				scriptMenuResponse "buy_class:daredevil";
+				scriptMenuResponse "buy_class:assassin";
 			}
 		}
 		itemDef
 		{
-			name			"desc_class_daredevil"
+			name			"desc_class_assassin"
 			type			ITEM_TYPE_TEXT
 			rect			48 282 254 100
-			text			"4x jump. Press crouch or melee in mid-air to ground pound, or drop off a ledge to slam. Fall immunity, 2.5s Sprint Burst, 5x headshot damage, and Ghost Slip-Through past zombies."
+			text			"5x headshot damage, Ghost Slip-Through past zombies, and Backstab: your melee swing also hits zombies right behind you."
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
 			textalign		ITEM_ALIGN_TOP_LEFT
@@ -265,10 +265,10 @@
 		}
 		itemDef
 		{
-			name			"stat_class_daredevil"
+			name			"stat_class_assassin"
 			type			ITEM_TYPE_TEXT
 			rect			160 257 142 18
-			exp				text( dvarString( "ui_bz_class_daredevil" ) );
+			exp				text( dvarString( "ui_bz_class_assassin" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.24
 			textstyle		ITEM_TEXTSTYLE_SHADOWED

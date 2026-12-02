@@ -94,7 +94,7 @@
 		}
 
 		// ================================================================
-		// COLUMN 1: STANDARD PERKS (ALL 8 AVAILABLE ON EVERY MAP)
+		// COLUMN 1: STANDARD PERKS (ALL 9 AVAILABLE ON EVERY MAP)
 		// ================================================================
 		itemDef
 		{
@@ -117,7 +117,7 @@
 		{
 			name			"btn_perk_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			26 94 184 34
+			rect			26 94 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -143,7 +143,7 @@
 		{
 			name			"stat_perk_juggernog"
 			type			ITEM_TYPE_TEXT
-			rect			32 111 172 16
+			rect			32 108 172 16
 			exp				text( dvarString( "ui_bz_perk_juggernog" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -160,7 +160,7 @@
 		{
 			name			"btn_perk_speed_cola"
 			type			ITEM_TYPE_BUTTON
-			rect			26 133 184 34
+			rect			26 128 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -186,7 +186,7 @@
 		{
 			name			"stat_perk_speed_cola"
 			type			ITEM_TYPE_TEXT
-			rect			32 150 172 16
+			rect			32 142 172 16
 			exp				text( dvarString( "ui_bz_perk_speed_cola" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -203,7 +203,7 @@
 		{
 			name			"btn_perk_double_tap"
 			type			ITEM_TYPE_BUTTON
-			rect			26 172 184 34
+			rect			26 162 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -229,7 +229,7 @@
 		{
 			name			"stat_perk_double_tap"
 			type			ITEM_TYPE_TEXT
-			rect			32 189 172 16
+			rect			32 176 172 16
 			exp				text( dvarString( "ui_bz_perk_double_tap" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -246,7 +246,7 @@
 		{
 			name			"btn_perk_quick_revive"
 			type			ITEM_TYPE_BUTTON
-			rect			26 211 184 34
+			rect			26 196 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -272,7 +272,7 @@
 		{
 			name			"stat_perk_quick_revive"
 			type			ITEM_TYPE_TEXT
-			rect			32 228 172 16
+			rect			32 210 172 16
 			exp				text( dvarString( "ui_bz_perk_quick_revive" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -289,7 +289,7 @@
 		{
 			name			"btn_perk_staminup"
 			type			ITEM_TYPE_BUTTON
-			rect			26 250 184 34
+			rect			26 230 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -315,7 +315,7 @@
 		{
 			name			"stat_perk_staminup"
 			type			ITEM_TYPE_TEXT
-			rect			32 267 172 16
+			rect			32 244 172 16
 			exp				text( dvarString( "ui_bz_perk_staminup" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -332,7 +332,7 @@
 		{
 			name			"btn_perk_mule_kick"
 			type			ITEM_TYPE_BUTTON
-			rect			26 289 184 34
+			rect			26 264 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -358,7 +358,7 @@
 		{
 			name			"stat_perk_mule_kick"
 			type			ITEM_TYPE_TEXT
-			rect			32 306 172 16
+			rect			32 278 172 16
 			exp				text( dvarString( "ui_bz_perk_mule_kick" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -375,7 +375,7 @@
 		{
 			name			"btn_perk_ap"
 			type			ITEM_TYPE_BUTTON
-			rect			26 328 184 34
+			rect			26 298 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -401,7 +401,7 @@
 		{
 			name			"stat_perk_ap"
 			type			ITEM_TYPE_TEXT
-			rect			32 345 172 16
+			rect			32 312 172 16
 			exp				text( dvarString( "ui_bz_perk_ap" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -418,7 +418,7 @@
 		{
 			name			"btn_perk_lucky"
 			type			ITEM_TYPE_BUTTON
-			rect			26 367 184 34
+			rect			26 332 184 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -444,8 +444,51 @@
 		{
 			name			"stat_perk_lucky"
 			type			ITEM_TYPE_TEXT
-			rect			32 384 172 16
+			rect			32 346 172 16
 			exp				text( dvarString( "ui_bz_perk_lucky" ) );
+			textfont		UI_FONT_NORMAL
+			textscale		0.21
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_RIGHT
+			textaligny		12
+			forecolor		0.95 0.85 0.40 1
+			visible			1
+			decoration
+		}
+
+		// Lightweight (2500)
+		itemDef
+		{
+			name			"btn_perk_lightweight"
+			type			ITEM_TYPE_BUTTON
+			rect			26 366 184 30
+			style			WINDOW_STYLE_FILLED
+			backcolor		0.10 0.15 0.22 0.92
+			border			1
+			bordersize		1
+			bordercolor		0.45 0.88 1.0 0.35
+			text			"Lightweight"
+			textfont		UI_FONT_NORMAL
+			textscale		0.23
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_LEFT
+			textalignx		6
+			textaligny		15
+			forecolor		1 1 1 1
+			visible			1
+			mouseEnter		{ play "mouse_over"; }
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:lightweight";
+			}
+		}
+		itemDef
+		{
+			name			"stat_perk_lightweight"
+			type			ITEM_TYPE_TEXT
+			rect			32 380 172 16
+			exp				text( dvarString( "ui_bz_perk_lightweight" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
 			textstyle		ITEM_TEXTSTYLE_SHADOWED
@@ -480,7 +523,7 @@
 		{
 			name			"btn_t2_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			222 94 196 34
+			rect			222 94 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -506,7 +549,7 @@
 		{
 			name			"stat_t2_juggernog"
 			type			ITEM_TYPE_TEXT
-			rect			228 111 184 16
+			rect			228 108 184 16
 			exp				text( dvarString( "ui_bz_t2_juggernog" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -523,7 +566,7 @@
 		{
 			name			"btn_t2_speed_cola"
 			type			ITEM_TYPE_BUTTON
-			rect			222 133 196 34
+			rect			222 128 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -549,7 +592,7 @@
 		{
 			name			"stat_t2_speed_cola"
 			type			ITEM_TYPE_TEXT
-			rect			228 150 184 16
+			rect			228 142 184 16
 			exp				text( dvarString( "ui_bz_t2_speed_cola" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -566,7 +609,7 @@
 		{
 			name			"btn_t2_double_tap"
 			type			ITEM_TYPE_BUTTON
-			rect			222 172 196 34
+			rect			222 162 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -592,7 +635,7 @@
 		{
 			name			"stat_t2_double_tap"
 			type			ITEM_TYPE_TEXT
-			rect			228 189 184 16
+			rect			228 176 184 16
 			exp				text( dvarString( "ui_bz_t2_double_tap" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -609,7 +652,7 @@
 		{
 			name			"btn_t2_quick_revive"
 			type			ITEM_TYPE_BUTTON
-			rect			222 211 196 34
+			rect			222 196 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -635,7 +678,7 @@
 		{
 			name			"stat_t2_quick_revive"
 			type			ITEM_TYPE_TEXT
-			rect			228 228 184 16
+			rect			228 210 184 16
 			exp				text( dvarString( "ui_bz_t2_quick_revive" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -652,7 +695,7 @@
 		{
 			name			"btn_t2_staminup"
 			type			ITEM_TYPE_BUTTON
-			rect			222 250 196 34
+			rect			222 230 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -678,7 +721,7 @@
 		{
 			name			"stat_t2_staminup"
 			type			ITEM_TYPE_TEXT
-			rect			228 267 184 16
+			rect			228 244 184 16
 			exp				text( dvarString( "ui_bz_t2_staminup" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -695,7 +738,7 @@
 		{
 			name			"btn_t2_mule_kick"
 			type			ITEM_TYPE_BUTTON
-			rect			222 289 196 34
+			rect			222 264 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -721,7 +764,7 @@
 		{
 			name			"stat_t2_mule_kick"
 			type			ITEM_TYPE_TEXT
-			rect			228 306 184 16
+			rect			228 278 184 16
 			exp				text( dvarString( "ui_bz_t2_mule_kick" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -738,7 +781,7 @@
 		{
 			name			"btn_t2_ap"
 			type			ITEM_TYPE_BUTTON
-			rect			222 328 196 34
+			rect			222 298 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -764,7 +807,7 @@
 		{
 			name			"stat_t2_ap"
 			type			ITEM_TYPE_TEXT
-			rect			228 345 184 16
+			rect			228 312 184 16
 			exp				text( dvarString( "ui_bz_t2_ap" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
@@ -781,7 +824,7 @@
 		{
 			name			"btn_t2_lucky"
 			type			ITEM_TYPE_BUTTON
-			rect			222 367 196 34
+			rect			222 332 196 30
 			style			WINDOW_STYLE_FILLED
 			backcolor		0.10 0.15 0.22 0.92
 			border			1
@@ -807,8 +850,51 @@
 		{
 			name			"stat_t2_lucky"
 			type			ITEM_TYPE_TEXT
-			rect			228 384 184 16
+			rect			228 346 184 16
 			exp				text( dvarString( "ui_bz_t2_lucky" ) );
+			textfont		UI_FONT_NORMAL
+			textscale		0.21
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_RIGHT
+			textaligny		12
+			forecolor		0.95 0.85 0.40 1
+			visible			1
+			decoration
+		}
+
+		// Lightweight II
+		itemDef
+		{
+			name			"btn_t2_lightweight"
+			type			ITEM_TYPE_BUTTON
+			rect			222 366 196 30
+			style			WINDOW_STYLE_FILLED
+			backcolor		0.10 0.15 0.22 0.92
+			border			1
+			bordersize		1
+			bordercolor		0.45 0.88 1.0 0.35
+			text			"Lightweight II (4x Jump)"
+			textfont		UI_FONT_NORMAL
+			textscale		0.23
+			textstyle		ITEM_TEXTSTYLE_SHADOWED
+			textalign		ITEM_ALIGN_LEFT
+			textalignx		6
+			textaligny		15
+			forecolor		1 1 1 1
+			visible			1
+			mouseEnter		{ play "mouse_over"; }
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_t2:lightweight";
+			}
+		}
+		itemDef
+		{
+			name			"stat_t2_lightweight"
+			type			ITEM_TYPE_TEXT
+			rect			228 380 184 16
+			exp				text( dvarString( "ui_bz_t2_lightweight" ) );
 			textfont		UI_FONT_NORMAL
 			textscale		0.21
 			textstyle		ITEM_TEXTSTYLE_SHADOWED

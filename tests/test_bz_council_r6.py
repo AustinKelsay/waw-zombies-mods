@@ -144,12 +144,12 @@ class TestCouncilPass2Fixes(unittest.TestCase):
             src.index("apply_connected_players_starting_points("),
         )
 
-    def test_a3_s4_f3_daredevil_fall_and_stock_nonlethal_hits_do_not_spend_second_chance(self) -> None:
+    def test_a3_s4_f3_lightweight_fall_and_stock_nonlethal_hits_do_not_spend_second_chance(self) -> None:
         rt = GauntletBzRuntime(MOD_ROOT, _make_enhanced_dvars())
         rt.level.set_field("script", "nazi_zombie_factory")
         rt.call(BZ_HOOKS_MOD, "bz_init")
-        p = _make_player(rt, "7", "Daredevil")
-        rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_class", "buy_class:daredevil")
+        p = _make_player(rt, "7", "Lightweight")
+        rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_perks", "buy_perk:lightweight")
         rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_perks", "buy_apex:second_chance")
         p.set_field("health", 10)
         pos = GscArray([0, 0, 0])
@@ -449,7 +449,7 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         rt.call(BZ_HOOKS_MOD, "bz_init")
         p = _make_player(rt, "7", "DisabledClass")
         p.set_field("score", 50000)
-        rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_class", "buy_class:daredevil")
+        rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_class", "buy_class:assassin")
         rt.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_perks", "buy_apex:second_chance")
         # Now disable classes gate (0 or non-1 value like 2) -> Second Chance MUST save lethal fall!
         dvars.set("bz_classes_enabled", "2")
