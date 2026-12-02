@@ -18,7 +18,7 @@ TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight
 SPRINT_SLICE_SPEED = 215
 SPRINT_SLICES_CONTROL_MAX = 10
 SPRINT_SLICES_MIN = 11
-SPRINT_SLICES_GAIN = 3
+SPRINT_SLICES_GAIN = 2
 FALL_HEIGHT = 220  # over the stock 128u damage-free height, under the ~300u lethal height
 FALL_SETTLE_S = 2.5
 

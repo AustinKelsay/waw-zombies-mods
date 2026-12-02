@@ -29,7 +29,7 @@ The engine gives no melee direction or swing event. The Assassin loop watches `M
 
 ## Lightweight numbers
 
-Sprint time is 6 s with Lightweight (stock 4, Stamin-Up 8, Stamin-Up II 12; the larger one wins). It sets the same engine perk as Stamin-Up (`specialty_longersprint`) and, when playing solo, `player_sprintTime`. It gives no sprint speed or move speed bonus. The Tier II jump is `bz_get_lightweight_jump_mult` (4.0, so 156u over the 39u stock jump).
+Sprint time is 6 s with Lightweight in solo only (stock 4, Stamin-Up 8, Stamin-Up II 12; the larger one wins). It sets the same engine perk as Stamin-Up (`specialty_longersprint`) in every mode, and in solo also `player_sprintTime` (6). `player_sprintTime` is a server-wide dvar, so Co-op never writes it (ADR-0005): there Lightweight gives only the stock longer-sprint perk, whose length is the engine's and is not measured. The engine perk does not multiply the dvar: solo runs on the rig measured 12-14 half-second sprint slices with Lightweight against 7-10 stock, which is 6 s plus the key-down lead-in. It gives no sprint speed or move speed bonus. The Tier II jump is `bz_get_lightweight_jump_mult` (4.0, so 156u over the 39u stock jump).
 
 ## Considered Options
 

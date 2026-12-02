@@ -328,11 +328,6 @@ bz_perks_sync_solo_dvars_for_player( player )
 		}
 		player.bz_applied_solo_dvars = true;
 	}
-	else if ( bz_state_has_perk( player, "lightweight" ) )
-	{
-		player SetClientDvar( "player_sprintTime", "" + maps\_bz_rules::bz_get_lightweight_sprint_time() );
-		player.bz_applied_solo_dvars = true;
-	}
 	if ( bz_state_has_perk_t2( player, "speed_cola" ) )
 	{
 		player.bz_reload_mult = 0.35;
