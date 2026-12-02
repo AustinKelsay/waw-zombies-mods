@@ -631,6 +631,13 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             self.assertEqual(xbow["fireSound"], "gr_kar98_bolt_front_plr")
             self.assertEqual(xbow["fireSoundPlayer"], "gr_kar98_bolt_front_plr")
 
+            # The PaP and Double PaP blades inherit the whoosh overrides, so no tier plays a pistol sound.
+            pap_blades = {name: ov for name, _tpl, ov in self.bm.BZ_PAP_VARIANT_WEAPON_SPECS if "blade_boomerang" in name}
+            self.assertEqual(sorted(pap_blades), ["bz_blade_boomerang_pap1", "bz_blade_boomerang_pap2"])
+            for pap_name, pap_overrides in pap_blades.items():
+                for sound_key in ("fireSound", "fireSoundPlayer", "lastShotSound", "lastShotSoundPlayer"):
+                    self.assertEqual(pap_overrides[sound_key], "attack_whoosh", f"{pap_name} {sound_key}")
+
             blade = staged_pairs["bz_blade_boomerang"]
             self.assertEqual(blade["weaponClass"], "rifle")
             self.assertEqual(blade["shotCount"], "1")
@@ -639,8 +646,16 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             self.assertEqual(blade["reloadEmptyTime"], "0.25")
             self.assertEqual(blade["aimDownSight"], "0")
             self.assertEqual(blade["adsFire"], "0")
-            self.assertEqual(blade["fireSound"], "foley_throw")
-            self.assertEqual(blade["fireSoundPlayer"], "foley_throw")
+            for sound_key in ("fireSound", "fireSoundPlayer", "lastShotSound", "lastShotSoundPlayer"):
+                self.assertEqual(blade[sound_key], "attack_whoosh", sound_key)
+            for sound_key in (
+                "emptyFireSound", "emptyFireSoundPlayer", "reloadSound", "reloadSoundPlayer",
+                "reloadEmptySound", "reloadEmptySoundPlayer",
+            ):
+                self.assertEqual(blade[sound_key], "", sound_key)
+            for sound_key, sound_value in blade.items():
+                if sound_key.lower().endswith("sound") or sound_key.lower().endswith("soundplayer"):
+                    self.assertNotIn("colt", sound_value.lower(), sound_key)
             self.assertEqual(blade["idleAnim"], "viewmodel_ray_gun_idle")
             self.assertEqual(blade["emptyIdleAnim"], "viewmodel_ray_gun_drop")
             self.assertEqual(blade["fireAnim"], "viewmodel_germangrenade_throw")

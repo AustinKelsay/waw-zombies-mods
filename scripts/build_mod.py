@@ -449,8 +449,18 @@ BZ_ELEMENT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...]
             "adsFireAnim": "",
             "adsLastShotAnim": "",
             "adsRechamberAnim": "",
-            "fireSound": "foley_throw",
-            "fireSoundPlayer": "foley_throw",
+            # clipSize 1 makes every throw the "last shot", so the zombie_colt lastShot alias would
+            # play the pistol crack; the reload and dry-fire aliases are pistol mag/click sounds too.
+            "fireSound": "attack_whoosh",
+            "fireSoundPlayer": "attack_whoosh",
+            "lastShotSound": "attack_whoosh",
+            "lastShotSoundPlayer": "attack_whoosh",
+            "emptyFireSound": "",
+            "emptyFireSoundPlayer": "",
+            "reloadSound": "",
+            "reloadSoundPlayer": "",
+            "reloadEmptySound": "",
+            "reloadEmptySoundPlayer": "",
         },
     ),
 )

@@ -210,7 +210,25 @@ bz_special_resolve_stock_fx( kind )
 		return bz_elem_new_get_cached_fx( "env/electrical/fx_elec_short_oneshot" );
 	}
 
-	if ( kind == "boomerang" || kind == "boomerang_hit" )
+	// Blade Boomerang hit: blood only. The Raygun impact and the powerup grab that backed the old
+	// chain are green, and a thrown blade must never flash green. The blade has no flight trail FX
+	// for the same reason (its spin and the whoosh carry the throw).
+	if ( kind == "boomerang" )
+	{
+		blood_fx = bz_elem_new_get_cached_fx( "misc/fx_zombie_bloodsplat" );
+		if ( IsDefined( blood_fx ) )
+		{
+			return blood_fx;
+		}
+		if ( IsDefined( level._effect ) && IsDefined( level._effect["flesh_hit"] ) )
+		{
+			return level._effect["flesh_hit"];
+		}
+		return undefined;
+	}
+
+	// Multi-Crossbow bolt impact keeps the stock chain it always had.
+	if ( kind == "boomerang_hit" )
 	{
 		blood_fx = bz_elem_new_get_cached_fx( "misc/fx_zombie_bloodsplat" );
 		if ( IsDefined( blood_fx ) )
@@ -230,19 +248,6 @@ bz_special_resolve_stock_fx( kind )
 			return level._effect["powerup_grabbed"];
 		}
 		return bz_elem_new_get_cached_fx( "misc/fx_exp_raygun_impact" );
-	}
-
-	if ( kind == "boomerang_trail" )
-	{
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["wire_sparks_oneshot"] ) )
-		{
-			return level._effect["wire_sparks_oneshot"];
-		}
-		if ( IsDefined( level._effect ) && IsDefined( level._effect["powerup_grabbed"] ) )
-		{
-			return level._effect["powerup_grabbed"];
-		}
-		return undefined;
 	}
 
 	if ( kind == "portal" )
@@ -1659,10 +1664,6 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 		{
 			PlaySoundAtPosition( "attack_whoosh", pos );
 		}
-		if ( !is_short_throw && s == 5 )
-		{
-			bz_special_play_stock_fx( "boomerang_trail", pos );
-		}
 		outbound_hits = outbound_hits + bz_special_boomerang_pierce_at( player, pos, dmg, max_pierce, undefined, blade );
 		prev_pos = pos;
 		wait( step_dt );
@@ -1738,10 +1739,6 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 		if ( s == 3 || s == 7 )
 		{
 			PlaySoundAtPosition( "attack_whoosh", pos );
-		}
-		if ( !is_short_throw && s == 6 )
-		{
-			bz_special_play_stock_fx( "boomerang_trail", pos );
 		}
 		return_hits = return_hits + bz_special_boomerang_pierce_at( player, pos, dmg, max_pierce, undefined, blade );
 		prev_pos = pos;
