@@ -1149,7 +1149,7 @@ bz_pap_apply_radial_blast( player, center, radius, damage, self_cap_damage, self
 		}
 	}
 
-	// Self-damage check: Blast Shield / Daredevil immunity respected; non-immune self-damage is capped.
+	// Self-damage check: Blast Shield immunity respected; non-immune self-damage is capped.
 	if ( !self_immune && IsDefined( player ) && IsAlive( player ) && IsDefined( player.origin ) && self_cap_damage > 0 )
 	{
 		pdist = Distance( player.origin, center );

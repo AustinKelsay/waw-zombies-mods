@@ -333,8 +333,8 @@ bz_ensure_default_modules_registered()
 	level.bz_default_modules_registered = true;
 
 	maps\_bz_stations::bz_stations_register();
-	// Register classes BEFORE perks so unconditional class damage immunities (e.g. Daredevil
-	// fall immunity) cancel damage before consumable lethal-hit perk saves (Second Chance / QR II).
+	// Register classes BEFORE perks so Class hooks run before consumable lethal-hit perk
+	// saves (Second Chance / QR II).
 	maps\_bz_classes::bz_classes_register();
 	maps\_bz_perks::bz_perks_register();
 	maps\_bz_pap::bz_pap_register();
@@ -1287,7 +1287,7 @@ bz_normalize_all_player_stocks()
 }
 
 // ---------------------------------------------------------------------------
-// Chainable Player Damage Override Seam (Second Chance, Blast Shield, Daredevil)
+// Chainable Player Damage Override Seam (Second Chance, Blast Shield, Lightweight)
 // ---------------------------------------------------------------------------
 
 bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, modelIndex, psOffsetTime )
@@ -1312,7 +1312,7 @@ bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeat
 	}
 
 	// Run Base Zombies damage interception hooks (invulnerability, Blast Shield,
-	// Daredevil fall/slam immunity, Second Chance) BEFORE forwarding to stock
+	// Lightweight fall immunity, Second Chance) BEFORE forwarding to stock
 	// player_damage_override (prev_cb). In WaW 1.7, stock player_damage_override
 	// immediately applies finishPlayerDamageWrapper / PlayerLastStand / end_game
 	// on lethal hits, so cancelled damage must short-circuit before prev_cb runs.
@@ -1372,7 +1372,7 @@ bz_player_damage_override( eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeat
 }
 
 // ---------------------------------------------------------------------------
-// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Daredevil, Double PaP, Melee)
+// Zombie Actor Damage Dispatch Seam (AP, DT II, Titan, Assassin, Double PaP, Melee)
 // ---------------------------------------------------------------------------
 
 bz_install_actor_damage_hooks()
@@ -1492,6 +1492,11 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	}
 	self.bz_stock_dealt = stock_dealt;
 
+	if ( IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" )
+	{
+		bz_mark_swing_hit( self, player );
+	}
+
 	is_alive_target = IsAlive( self );
 	is_war_club_melee = IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" &&
 		bz_elements_enabled() &&
@@ -1556,22 +1561,68 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	extra = Int( final_dmg ) - Int( base_dmg );
 	if ( extra > 0 && IsDefined( self ) && IsAlive( self ) )
 	{
-		self.bz_in_damage_dispatch = true;
-		self.bz_in_damage_dispatch_fallback = false;
-		self.bz_damage_dispatch_time = GetTime();
-		self DoDamage( extra, origin, player );
-
-		// If a lethal follow-up (e.g. PaP Bowie instant_kill) was scaled down or zeroed
-		// by a held weapon's locNone multiplier (such as Flamethrower/Wunderwaffe),
-		// finish with WaW's stock riflebullet lethal bypass.
-		if ( pre_dispatch_hp > 0 && extra >= pre_dispatch_hp && IsDefined( self ) && IsAlive( self ) )
-		{
-			self.bz_in_damage_dispatch = true;
-			self.bz_in_damage_dispatch_fallback = true;
-			self.bz_damage_dispatch_time = GetTime();
-			self DoDamage( Int( self.health ) + 1000, origin, player, undefined, "riflebullet" );
-		}
+		// An Assassin's forward melee bonus re-deals like the Backstab, so both directions match (ADR-0009).
+		assassin_melee = bz_classes_enabled() && IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" && bz_get_class_safe( player ) == "assassin";
+		bz_scripted_melee_damage( self, player, extra, origin, pre_dispatch_hp, assassin_melee );
 	}
+}
+
+// Scripted damage after a hit (the forward hit's bonus, an Assassin Backstab): one guarded DoDamage, then
+// WaW's stock riflebullet bypass when a held weapon's locNone multiplier (Flamethrower, Wunderwaffe)
+// scaled the blow down: a lethal blow still kills. With redeal_zeroed (the Backstab, an Assassin's forward
+// melee bonus) a blow that dealt nothing is dealt again in full, as bz_companions_impact_damage does; the
+// forward bonus otherwise keeps the lethal bypass only (it runs for every means of death, the
+// Flamethrower's own burn bonus included).
+// hp_before is the zombie's health before the hit.
+bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before, redeal_zeroed )
+{
+	zombie.bz_in_damage_dispatch = true;
+	zombie.bz_in_damage_dispatch_fallback = false;
+	zombie.bz_damage_dispatch_time = GetTime();
+	zombie DoDamage( dmg, origin, attacker );
+
+	if ( hp_before <= 0 || !IsDefined( zombie ) || !IsAlive( zombie ) )
+	{
+		return;
+	}
+	fallback_dmg = 0;
+	if ( dmg >= hp_before )
+	{
+		fallback_dmg = Int( zombie.health ) + 1000;
+	}
+	else if ( redeal_zeroed && Int( zombie.health ) >= hp_before )
+	{
+		fallback_dmg = dmg;
+	}
+	if ( fallback_dmg > 0 )
+	{
+		zombie.bz_in_damage_dispatch = true;
+		zombie.bz_in_damage_dispatch_fallback = true;
+		zombie.bz_damage_dispatch_time = GetTime();
+		zombie DoDamage( fallback_dmg, origin, attacker, undefined, "riflebullet" );
+	}
+}
+
+// Which zombies a player's own swing struck: the forward melee hit and the War Club smash stamp the
+// zombie, so the Assassin Backstab skips exactly those and nobody else's damage cancels it.
+// One stamp per player, so a teammate's hit on the same zombie does not erase this player's stamp.
+bz_mark_swing_hit( zombie, attacker )
+{
+	if ( !IsDefined( zombie.bz_swing_hit_ms ) )
+	{
+		zombie.bz_swing_hit_ms = [];
+	}
+	zombie.bz_swing_hit_ms[ attacker GetEntityNumber() ] = GetTime();
+}
+
+bz_was_hit_by_swing( zombie, attacker, since_ms )
+{
+	if ( !IsDefined( zombie.bz_swing_hit_ms ) )
+	{
+		return false;
+	}
+	hit_ms = zombie.bz_swing_hit_ms[ attacker GetEntityNumber() ];
+	return IsDefined( hit_ms ) && hit_ms >= since_ms;
 }
 
 bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime )
@@ -2069,7 +2120,8 @@ bz_clear_max_health_mult( player, mod_key )
 	player.bz_hp_mult_mods[key] = undefined;
 }
 
-bz_recompute_player_max_health( player )
+// The composed max health (Juggernog, Titan, hooks) with no write to the player.
+bz_compute_player_max_health( player )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
@@ -2129,6 +2181,17 @@ bz_recompute_player_max_health( player )
 	{
 		max_hp = 100;
 	}
+	return max_hp;
+}
+
+bz_recompute_player_max_health( player )
+{
+	if ( !bz_enabled() || !IsDefined( player ) )
+	{
+		return 100;
+	}
+
+	max_hp = bz_compute_player_max_health( player );
 
 	old_max = 100;
 	if ( IsDefined( player.maxhealth ) && Int( player.maxhealth ) > 0 )
@@ -2151,6 +2214,28 @@ bz_recompute_player_max_health( player )
 		player.maxhealth = max_hp;
 	}
 	return max_hp;
+}
+
+// Stock Verruckt and Shi No Numa run check_for_jugg_perk(): every 0.5 s a Juggernog owner gains health
+// and is clamped to a hard 160. A health write also drops player.maxhealth to the written value, so the
+// stock loop wiped Titan 2x and Juggernog II (440 became 160 half a second after every Stage start).
+// build_mod.py puts this call in place of that clamp: the stock heal stays, but tops out at the
+// composed max and puts the composed max back.
+bz_jugg_heal_clamp( player )
+{
+	if ( !IsDefined( player ) || !bz_enabled() )
+	{
+		return;
+	}
+
+	max_hp = bz_compute_player_max_health( player );
+	hp = Int( player.health );
+	if ( hp > max_hp )
+	{
+		hp = max_hp;
+	}
+	player.health = hp;
+	player.maxhealth = max_hp;
 }
 
 // ---------------------------------------------------------------------------

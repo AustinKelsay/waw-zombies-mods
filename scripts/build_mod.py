@@ -125,6 +125,14 @@ JUGG_HEALTH_BLOCK_RE = re.compile(
     r'(?:\r?\n[ \t]*(?P=ent)\.health[ \t]*=[^\n;]*;[ \t]*\r?)?',
     re.MULTILINE,
 )
+JUGG_HEAL_CLAMP_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if[ \t]*\([ \t]*(?P<ent>players\[[ \t]*i[ \t]*\])\.health[ \t]*>[ \t]*160[ \t]*\)[ \t]*\r?\n"
+    r"[ \t]*\{[ \t]*\r?\n"
+    r"[ \t\r\n]*(?P=ent)\.health[ \t]*=[ \t]*160;[ \t]*\r?\n"
+    r"[ \t\r\n]*\}",
+    re.MULTILINE,
+)
+JUGG_HEAL_LOOP_DEF_RE = re.compile(r"^check_for_jugg_perk\([ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
 WEAPONS_FALLBACK_STRIP_RE = re.compile(
     r"if\([ \t]*IsDefined\([ \t]*primaryWeapons[ \t]*\)[ \t]*&&[ \t]*!isDefined\([ \t]*current_weapon[ \t]*\)[ \t]*\)",
     re.IGNORECASE,
@@ -449,8 +457,18 @@ BZ_ELEMENT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...]
             "adsFireAnim": "",
             "adsLastShotAnim": "",
             "adsRechamberAnim": "",
-            "fireSound": "foley_throw",
-            "fireSoundPlayer": "foley_throw",
+            # clipSize 1 makes every throw the "last shot", so the zombie_colt lastShot alias would
+            # play the pistol crack; the reload and dry-fire aliases are pistol mag/click sounds too.
+            "fireSound": "attack_whoosh",
+            "fireSoundPlayer": "attack_whoosh",
+            "lastShotSound": "attack_whoosh",
+            "lastShotSoundPlayer": "attack_whoosh",
+            "emptyFireSound": "",
+            "emptyFireSoundPlayer": "",
+            "reloadSound": "",
+            "reloadSoundPlayer": "",
+            "reloadEmptySound": "",
+            "reloadEmptySoundPlayer": "",
         },
     ),
 )
@@ -1216,6 +1234,8 @@ def inject_zombiemode_hooks(
     )
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
+    text = _patch_stock_jugg_heal_clamp(text, map_name)
+
     text = _rewire_stock_module_refs(
         text,
         rewire_weapons_module=rewire_weapons_module,
@@ -1225,6 +1245,41 @@ def inject_zombiemode_hooks(
         rewire_spawner_module=rewire_spawner_module,
     )
     return text.encode("latin1")
+
+
+def _patch_stock_jugg_heal_clamp(text: str, map_name: str) -> str:
+    """Keep Base Zombies max health through stock Verruckt / Shi No Numa check_for_jugg_perk().
+
+    That stock loop heals every Juggernog owner and clamps `players[i].health` to a hard 160. Under
+    Base Zombies the clamp (and the health write itself) wiped Titan 2x and Juggernog II, so the clamp
+    branches to `bz_jugg_heal_clamp()` when Base Zombies is on and the stock clamp stays as the else
+    branch (Classic Mode runs the exact stock text). Maps without the loop are returned untouched.
+    """
+    if JUGG_HEAL_LOOP_DEF_RE.search(text) is None:
+        return text
+    newline = "\r\n" if "\r\n" in text else "\n"
+    count = 0
+
+    def _branch(match: re.Match[str]) -> str:
+        nonlocal count
+        count += 1
+        indent = match.group("indent")
+        ent = match.group("ent")
+        return (
+            f"{indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
+            f"{indent}{{{newline}"
+            f"{indent}\tmaps\\_bz_hooks::bz_jugg_heal_clamp( {ent} );{newline}"
+            f"{indent}}}{newline}"
+            f"{indent}else{newline}"
+            f"{match.group(0)}"
+        )
+
+    text = JUGG_HEAL_CLAMP_RE.sub(_branch, text)
+    if count != 1:
+        raise ValueError(
+            f"Expected exactly 1 hard 160 health clamp in check_for_jugg_perk() for {map_name}, found {count}"
+        )
+    return text
 
 
 def _infer_player_entity_before(text: str, pos: int) -> str:
@@ -1906,7 +1961,10 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     )
     text = text[: rev_match.start()] + rev_hook + text[rev_match.end() :]
 
-    # 2. Post-revive invulnerability hook in revive_success( reviver )
+    # 2. Post-revive hook in revive_success( reviver ). Stock notifies player_revived BEFORE reviveplayer(),
+    #    and reviveplayer() (like any health write) drops player.maxhealth, so the composed max health
+    #    (Titan 2x, Juggernog) is put back here, after it, and the revived player starts at full health.
+    #    The health write below drops maxhealth again, so maxhealth is written last.
     succ_match = LASTSTAND_REVIVE_SUCCESS_RE.search(text)
     if succ_match is None:
         raise ValueError("Could not locate self reviveplayer(); in _laststand.gsc")
@@ -1917,6 +1975,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{succ_orig}{newline}"
         f"{succ_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
         f"{succ_indent}{{{newline}"
+        f"{succ_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{succ_indent}\tself.health = bz_max_hp;{newline}"
+        f"{succ_indent}\tself.maxhealth = bz_max_hp;{newline}"
         f"{succ_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );{newline}"
         f"{succ_indent}}}{succ_ending}"
     )
@@ -1931,8 +1992,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{all_indent}if ( maps\\_bz_hooks::bz_enabled() && GetPlayers().size == 1 && maps\\_bz_perks::bz_perks_try_consume_solo_revive( self ) ){newline}"
         f"{all_indent}{{{newline}"
         f"{all_indent}\tself reviveplayer();{newline}"
-        f"{all_indent}\tmaps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
-        f"{all_indent}\tself.health = self.maxhealth;{newline}"
+        f"{all_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{all_indent}\tself.health = bz_max_hp;{newline}"
+        f"{all_indent}\tself.maxhealth = bz_max_hp;{newline}"
         f"{all_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( self, self );{newline}"
         f"{all_indent}\treturn;{newline}"
         f"{all_indent}}}{newline}"

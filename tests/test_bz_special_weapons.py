@@ -630,6 +630,120 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertTrue(p1.has_perk("specialty_altmelee"))
 
 
+    # ---- Landing smash: a swing as the player lands a jump is a full 360 hit at 1.25x radius ----
+
+    def _landing_zombies(self, gsc, spots):
+        gsc.level.set_field("zombie_health", 2500)
+        zombies = {}
+        for i, (name, (x, y)) in enumerate(spots.items()):
+            z = SpecialFakeEntity(name, ent_num=40 + i, is_player=False)
+            z.set_pos(x, y, 0)
+            z.set_field("health", 100000)
+            gsc.ai_enemies.append(z)
+            zombies[name] = z
+        return zombies
+
+    def _jump_and_land(self, gsc, p1, air_ms=500):
+        track = lambda: gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p1)
+        p1.on_ground = False
+        track()
+        gsc.sim_time_ms += air_ms
+        p1.on_ground = True
+        track()
+
+    def test_landing_swing_is_360_at_wider_radius_for_both_clubs(self) -> None:
+        spots = {"behind_in": (-135, 0), "behind_out": (-150, 0), "side_in": (0, 138), "side_out": (0, 150)}
+        pap_spots = {"behind_in": (-205, 0), "behind_out": (-220, 0), "side_in": (0, 208), "side_out": (0, 225)}
+        for pap, layout, radius in ((False, spots, 140), (True, pap_spots, 210)):
+            with self.subTest(pap=pap):
+                _, gsc, p1 = _setup_special_env()
+                self._equip_war_club(gsc, p1, pap=pap)
+                zs = self._landing_zombies(gsc, layout)
+                gsc.sim_time_ms = 9000
+                self._jump_and_land(gsc, p1)
+                gsc.sim_time_ms += 100
+                res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+                self.assertEqual(res.get_field("radius"), radius)
+                self.assertTrue(res.get_field("landing"))
+                hit = {n: len(z.damage_events) for n, z in zs.items()}
+                self.assertEqual(hit, {"behind_in": 1, "behind_out": 0, "side_in": 1, "side_out": 0})
+                # Damage is the normal smash's, not boosted.
+                self.assertEqual(len(gsc.played_fx), 1)
+
+    def test_grounded_swing_stays_frontal_and_standing_still_never_triggers_landing(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1, pap=True)
+        zs = self._landing_zombies(gsc, {"behind": (-135, 0), "front": (140, 0)})
+        gsc.sim_time_ms = 9000
+        for _ in range(10):
+            gsc.sim_time_ms += 50
+            gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p1)
+        res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertFalse(res.get_field("landing"))
+        self.assertEqual(res.get_field("radius"), 168)
+        self.assertEqual(len(zs["behind"].damage_events), 0)
+        self.assertEqual(len(zs["front"].damage_events), 1)
+
+    def test_landing_swing_window_and_hop_filter(self) -> None:
+        for air_ms, wait_ms, expect_landing in (
+            (500, 240, True),   # inside the window
+            (500, 400, False),  # window over
+            (60, 50, False),    # ground flicker, not a jump
+        ):
+            with self.subTest(air_ms=air_ms, wait_ms=wait_ms):
+                _, gsc, p1 = _setup_special_env()
+                self._equip_war_club(gsc, p1)
+                gsc.sim_time_ms = 9000
+                self._jump_and_land(gsc, p1, air_ms=air_ms)
+                gsc.sim_time_ms += wait_ms
+                res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+                self.assertEqual(bool(res.get_field("landing")), expect_landing)
+
+    def test_one_landing_gives_one_landing_swing(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        gsc.sim_time_ms = 9000
+        self._jump_and_land(gsc, p1)
+        first = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        gsc.sim_time_ms += 800  # past the swing gate, still the same landing window? no: window is 250
+        second = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertTrue(first.get_field("landing"))
+        self.assertFalse(second.get_field("landing"))
+
+    def test_air_swing_defers_to_touchdown_and_keeps_one_viewmodel_swap(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        zs = self._landing_zombies(gsc, {"behind": (-135, 0)})
+        gsc.sim_time_ms = 9000
+        p1.on_ground = False
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p1)
+        gsc.sim_time_ms += 300
+        res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        self.assertIs(res, UNDEFINED)
+        self.assertTrue(p1.get_field("bz_war_club_landing_pending"))
+        self.assertEqual(p1.current_weapon, "bz_war_club")
+        self.assertEqual(len(zs["behind"].damage_events), 0)
+        # Touchdown: the deferred swing is the 360 hit.
+        p1.on_ground = True
+        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve")
+        self.assertFalse(p1.get_field("bz_war_club_landing_pending"))
+        self.assertEqual(len(zs["behind"].damage_events), 1)
+
+    def test_air_swing_that_never_lands_falls_back_to_frontal_hit(self) -> None:
+        _, gsc, p1 = _setup_special_env()
+        self._equip_war_club(gsc, p1)
+        zs = self._landing_zombies(gsc, {"behind": (-100, 0), "front": (60, 0)})
+        gsc.sim_time_ms = 9000
+        p1.on_ground = False
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p1)
+        gsc.sim_time_ms += 300
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
+        gsc.sim_time_ms += 500  # past the air wait
+        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve")
+        self.assertEqual(len(zs["behind"].damage_events), 0)
+        self.assertEqual(len(zs["front"].damage_events), 1)
+
+
 class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
     """Seam 2: Multi-Crossbow 3-bolt sticky explosive spread, Double PaP, Blast Shield & cleanup."""
 
@@ -1607,16 +1721,33 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         xbow_fx_dr = gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "crossbow")
         self.assertEqual(xbow_fx_dr, "stock_fx:betty_explode")
 
-        # Without cached bloodsplat: Boomerang falls back to wire_sparks_oneshot -> powerup_grabbed (never wire_spark)
+        # Without cached bloodsplat the Boomerang hit uses stock flesh_hit, else nothing. It never falls
+        # back to wire sparks, the powerup grab or the Raygun impact: those are green (playtest bug).
         gsc_dr.level.set_field("bz_elem_new_fx", GscArray())
+        effects_dr = gsc_dr.level.get_field("_effect")
+        self.assertIsNot(effects_dr.get_item("wire_sparks_oneshot"), UNDEFINED)
+        self.assertIsNot(effects_dr.get_item("powerup_grabbed"), UNDEFINED)
+        self.assertEqual(gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"), UNDEFINED)
+        effects_dr.set_item("flesh_hit", "stock_fx:flesh_hit")
         self.assertEqual(
             gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"),
+            "stock_fx:flesh_hit",
+        )
+        # The thrown blade has no trail effect at all.
+        self.assertEqual(gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_trail"), UNDEFINED)
+        # The Multi-Crossbow bolt impact keeps the chain it always had.
+        self.assertEqual(
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
+            "stock_fx:flesh_hit",
+        )
+        effects_dr.set_item("flesh_hit", UNDEFINED)
+        self.assertEqual(
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
             "stock_fx:wire_sparks_oneshot",
         )
-        effects_dr = gsc_dr.level.get_field("_effect")
         effects_dr.set_item("wire_sparks_oneshot", UNDEFINED)
         self.assertEqual(
-            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"),
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
             "stock_fx:powerup_grabbed",
         )
 
@@ -1746,11 +1877,11 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(player.weapon_clips["bz_blade_boomerang"], 1)
         self.assertIn((player, "knife_pull_plr"), gsc.played_local_sounds)
 
-        # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and light 2-puff trail (O18/F19/F20)
+        # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and no trail effect (O18/F19/F20)
         self.assertEqual(len(blade.move_calls), 22)
         self.assertEqual(len(blade.rotate_roll_calls), 22)
         self.assertTrue(all(deg == 135.0 and dt == 0.05 for deg, dt in blade.rotate_roll_calls))
-        self.assertEqual(len(gsc.played_fx), 2)
+        self.assertEqual(len(gsc.played_fx), 0)  # no zombie in reach: the blade flies without any effect
 
         # True oval arc: outbound bows left (+Y when aiming +X), return sweeps around & homes to moved player (30, 120)
         outbound_ys = [pos[1] for pos, _dt in blade.move_calls[:11]]

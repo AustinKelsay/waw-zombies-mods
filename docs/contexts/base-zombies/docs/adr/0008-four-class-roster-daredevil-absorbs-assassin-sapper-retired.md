@@ -1,7 +1,8 @@
 ---
-status: accepted
+status: accepted, Daredevil parts superseded by ADR-0009
 ---
 
+> **Superseded in part by [ADR-0009](0009-assassin-class-and-lightweight-perk.md):** the Class is renamed Assassin and loses the jump, pound, slam and burst (the jump moves to the Lightweight perk), and gains Backstab. The four-Class roster, the Sapper retirement and the 7,000-point price below still hold.
 # Four-Class roster: Daredevil absorbs Assassin, Sapper retired
 
 After the 2026-11-28 co-op playtest, the Class roster shrinks from six to four: **Field Medic, Titan, Daredevil, Broker**.

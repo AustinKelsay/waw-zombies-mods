@@ -21,7 +21,7 @@ _Avoid_: Vendor, Menu shop, Console command
 ### Perks & Classes
 
 **Standard Perk**:
-A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, and Lucky).
+A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, Lucky, and Lightweight).
 _Avoid_: Normal perk, Basic perk
 
 **Perk Tier 2**:
@@ -33,12 +33,24 @@ A high-cost (10,000-point) late-game perk granting a powerful passive or surviva
 _Avoid_: Expensive perk, Mega perk, Ultra perk
 
 **Class**:
-A 7,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Daredevil, or Broker. Assassin was merged into Daredevil and Sapper was retired (ADR-0008).
+A 7,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Assassin, or Broker. Sapper was retired (ADR-0008); Daredevil was renamed Assassin and lost its jump kit (ADR-0009).
 _Avoid_: Class perk, Role, Loadout
 
 **Lucky**:
 A Standard Perk that raises the powerup drop rate from zombies its owner kills, by 25% at Tier 1 and 50% at Perk Tier 2.
 _Avoid_: Luck perk, Drop perk
+
+**Lightweight**:
+A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 adds a 4x jump (the jump the Daredevil Class used to have).
+_Avoid_: Jump perk, Feather perk
+
+**Assassin**:
+The Class with 5x headshot damage, Ghost Slip-Through past zombies, and Backstab.
+_Avoid_: Daredevil (the old name; a carried-over `daredevil` loads as Assassin)
+
+**Backstab**:
+The Assassin passive: a melee swing (knife, Bowie, War Club) also hits zombies right behind the player, for the same damage as the forward swing, and never a zombie the forward swing already hit.
+_Avoid_: Rear attack, Back hit
 
 **Grenadier**:
 An Apex Perk that doubles grenade and special-grenade capacity, refills 50% of that capacity at each round start, and doubles grenade damage and blast radius.

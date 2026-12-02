@@ -68,6 +68,10 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "lk";
 	}
+	if ( id == "lightweight" )
+	{
+		return "lw";
+	}
 	return "";
 }
 
@@ -105,6 +109,10 @@ bz_gauntlet_code_to_perk( code )
 	if ( c == "lk" )
 	{
 		return "lucky";
+	}
+	if ( c == "lw" )
+	{
+		return "lightweight";
 	}
 	return "";
 }
