@@ -1492,6 +1492,11 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	}
 	self.bz_stock_dealt = stock_dealt;
 
+	if ( IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" )
+	{
+		bz_mark_swing_hit( self, player );
+	}
+
 	is_alive_target = IsAlive( self );
 	is_war_club_melee = IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" &&
 		bz_elements_enabled() &&
@@ -1556,22 +1561,41 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	extra = Int( final_dmg ) - Int( base_dmg );
 	if ( extra > 0 && IsDefined( self ) && IsAlive( self ) )
 	{
-		self.bz_in_damage_dispatch = true;
-		self.bz_in_damage_dispatch_fallback = false;
-		self.bz_damage_dispatch_time = GetTime();
-		self DoDamage( extra, origin, player );
-
-		// If a lethal follow-up (e.g. PaP Bowie instant_kill) was scaled down or zeroed
-		// by a held weapon's locNone multiplier (such as Flamethrower/Wunderwaffe),
-		// finish with WaW's stock riflebullet lethal bypass.
-		if ( pre_dispatch_hp > 0 && extra >= pre_dispatch_hp && IsDefined( self ) && IsAlive( self ) )
-		{
-			self.bz_in_damage_dispatch = true;
-			self.bz_in_damage_dispatch_fallback = true;
-			self.bz_damage_dispatch_time = GetTime();
-			self DoDamage( Int( self.health ) + 1000, origin, player, undefined, "riflebullet" );
-		}
+		bz_scripted_melee_damage( self, player, extra, origin, pre_dispatch_hp );
 	}
+}
+
+// Scripted melee damage (the forward hit's bonus, an Assassin Backstab): one guarded DoDamage, then
+// WaW's stock riflebullet lethal bypass when a held weapon's locNone multiplier (Flamethrower,
+// Wunderwaffe) scaled a lethal blow down or to zero. hp_before is the zombie's health before the hit.
+bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
+{
+	zombie.bz_in_damage_dispatch = true;
+	zombie.bz_in_damage_dispatch_fallback = false;
+	zombie.bz_damage_dispatch_time = GetTime();
+	zombie DoDamage( dmg, origin, attacker );
+
+	if ( hp_before > 0 && dmg >= hp_before && IsDefined( zombie ) && IsAlive( zombie ) )
+	{
+		zombie.bz_in_damage_dispatch = true;
+		zombie.bz_in_damage_dispatch_fallback = true;
+		zombie.bz_damage_dispatch_time = GetTime();
+		zombie DoDamage( Int( zombie.health ) + 1000, origin, attacker, undefined, "riflebullet" );
+	}
+}
+
+// Which zombies a player's own swing struck: the forward melee hit and the War Club smash stamp the
+// zombie, so the Assassin Backstab skips exactly those and nobody else's damage cancels it.
+bz_mark_swing_hit( zombie, attacker )
+{
+	zombie.bz_swing_hit_by = attacker;
+	zombie.bz_swing_hit_ms = GetTime();
+}
+
+bz_was_hit_by_swing( zombie, attacker, since_ms )
+{
+	return IsDefined( zombie.bz_swing_hit_by ) && zombie.bz_swing_hit_by == attacker &&
+		IsDefined( zombie.bz_swing_hit_ms ) && zombie.bz_swing_hit_ms >= since_ms;
 }
 
 bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime )

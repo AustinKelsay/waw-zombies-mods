@@ -588,16 +588,6 @@ class TestAssassinClass(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
-    def test_class_blast_damage_uses_the_tuned_brittle_and_shatter_multipliers(self) -> None:
-        self.dvars.set("bz_elements_enabled", "1")
-        self.gsc.sim_time_ms = 5000
-        zombie = ClassFakeEntity("ZStatus", ent_num=40, is_player=False)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 1000)
-        zombie.set_field("bz_acid_brittle_until", 9000)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 1250)
-        zombie.set_field("bz_is_frozen", True)
-        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_classes_apply_status_mult", zombie, 1000), 3125)
-
     def test_assassin_5x_headshot_and_safe_ghost_slip_through_contents_restore(self) -> None:
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
 

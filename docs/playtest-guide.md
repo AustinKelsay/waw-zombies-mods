@@ -44,7 +44,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 - Press **melee** with the knife, Bowie or War Club: zombies behind you are hit too, with no need to turn.
 - Reach: 64 units behind you (knife and Bowie), 80 (War Club), in a 120 degree cone straight back, and within 48 units up or down.
 - Damage is exactly what the forward swing deals (PaP Knife, PaP Bowie and War Club included). A zombie your forward swing already hit is not hit again.
-- The rear hit lands about a quarter second after the press; there is a 0.5 s gap between backstabs (0.75 s with the War Club).
+- The rear hit lands about a quarter second after the press; there is a 0.5 s gap between knife and Bowie backstabs (the War Club's own 0.75 s swing limit covers it, and its backstab lands with the smash).
 - Falls and drops hurt you again unless you own Lightweight.
 
 ## New perks

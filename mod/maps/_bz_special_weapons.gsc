@@ -618,6 +618,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 				}
 			}
 
+			maps\_bz_hooks::bz_mark_swing_hit( z, attacker );
 			if ( !is_stock_primary )
 			{
 				base_hit_dmg = cleave_dmg;
@@ -748,7 +749,12 @@ bz_special_war_club_swing_smash( player, full_circle )
 			player.origin[2] + 36.0
 		);
 	}
-	return bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
+	swing_ms = GetTime();
+	res = bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
+	// An Assassin's Backstab belongs to this same swing: the zombies the smash struck are skipped, the
+	// rest right behind the player take the smash's direct-hit damage.
+	maps\_bz_classes::bz_assassin_backstab_club( player, swing_ms, target_dmg );
+	return res;
 }
 
 // Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed
@@ -780,7 +786,9 @@ bz_special_war_club_landing_resolve()
 	}
 	if ( full_circle )
 	{
+		// This touchdown is spent: the held-melee tracker must not turn it into a second landing.
 		self.bz_landed_ms = -1;
+		self.bz_air_start_ms = -1;
 	}
 	bz_special_war_club_swing_smash( self, full_circle );
 }
@@ -2845,6 +2853,7 @@ bz_special_watch_war_club_melee()
 			bz_special_trigger_war_club_swing( self );
 			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
 			{
+				bz_special_track_player_air( self );
 				wait( 0.05 );
 			}
 		}

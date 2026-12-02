@@ -951,14 +951,10 @@ bz_get_backstab_base_damage( melee_kind )
 	return 150;
 }
 
-// Gap before the next swing can backstab: a knife swing takes about half a second, the War Club
-// swing is rate-limited to 750 ms by its own code. A held or mashed melee key cannot beat the swing.
+// Gap before the next knife or Bowie swing can backstab: a swing takes about half a second, so a held
+// or mashed melee key cannot beat it. The War Club swing is rate-limited to 750 ms by its own code.
 bz_get_backstab_cooldown_ms( melee_kind )
 {
-	if ( bz_normalize_id( melee_kind ) == "war_club" )
-	{
-		return 750;
-	}
 	return 500;
 }
 
@@ -1393,17 +1389,12 @@ bz_calc_lightweight_launch_vz( rise, gravity )
 	return vz;
 }
 
-// Damage a backstab deals to one zombie: exactly what the forward swing of the same melee deals
-// (knife: base, PaP Knife 3x; Bowie: base, PaP Bowie 3x or a kill on a regular zombie; War Club:
-// its own table). base_dmg is the stock hit (150 knife, 1000 Bowie).
-bz_calc_backstab_damage( melee_kind, base_dmg, zombie_health, has_pap_knife, has_pap_bowie, has_pap_war_club, is_regular_zombie )
+// Damage a knife or Bowie backstab deals to one zombie: exactly what the forward swing of the same melee
+// deals (knife: base, PaP Knife 3x; Bowie: base, PaP Bowie 3x or a kill on a regular zombie). base_dmg is
+// the stock hit (150 knife, 1000 Bowie). The War Club backstab deals the smash's own direct-hit damage.
+bz_calc_backstab_damage( melee_kind, base_dmg, zombie_health, has_pap_knife, has_pap_bowie, is_regular_zombie )
 {
-	kind = bz_normalize_id( melee_kind );
-	if ( kind == "war_club" )
-	{
-		return bz_calc_war_club_damage( base_dmg, zombie_health, has_pap_war_club );
-	}
-	return bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, kind == "bowie", is_regular_zombie );
+	return bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, bz_normalize_id( melee_kind ) == "bowie", is_regular_zombie );
 }
 
 // True when the zombie is inside the rear cone and the reach. Distances are horizontal, from the

@@ -137,30 +137,6 @@ bz_classes_pre_init()
 	PrecacheShader( "bz_icon_class_broker" );
 }
 
-bz_classes_apply_status_mult( zombie, dmg )
-{
-	if ( !IsDefined( dmg ) || Int( dmg ) <= 0 )
-	{
-		return 0;
-	}
-	out = Int( dmg );
-	if ( !IsDefined( zombie ) || GetDvarInt( "bz_elements_enabled" ) != 1 )
-	{
-		return out;
-	}
-	mult = 1.0;
-	now = GetTime();
-	if ( IsDefined( zombie.bz_acid_brittle_until ) && now < Int( zombie.bz_acid_brittle_until ) )
-	{
-		mult = mult * maps\_bz_rules::bz_get_acid_brittle_mult();
-	}
-	if ( IsDefined( zombie.bz_is_frozen ) && zombie.bz_is_frozen )
-	{
-		mult = mult * maps\_bz_rules::bz_get_cryo_shatter_mult();
-	}
-	return Int( out * mult );
-}
-
 bz_class_format_hud_text( class_id )
 {
 	id = bz_normalize_id( class_id );
@@ -1275,7 +1251,9 @@ bz_assassin_backstab_loop()
 	}
 }
 
-// A fresh melee press: remember who stands behind now, then resolve after the swing's forward hit.
+// A fresh knife or Bowie press: remember who stands behind now and the press time, then resolve after
+// the swing's forward hit. A War Club swing never comes through here: the club's own swing resolves its
+// Backstab (bz_assassin_backstab_club), after its smash, so the two can never hit one zombie twice.
 bz_assassin_backstab_begin( player )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_class_player_is_downed( player ) )
@@ -1288,6 +1266,10 @@ bz_assassin_backstab_begin( player )
 	}
 
 	kind = bz_assassin_melee_kind( player );
+	if ( kind == "war_club" )
+	{
+		return undefined;
+	}
 	now = GetTime();
 	if ( ( now - player.bz_assassin_last_backstab_ms ) < maps\_bz_rules::bz_get_backstab_cooldown_ms( kind ) )
 	{
@@ -1297,7 +1279,6 @@ bz_assassin_backstab_begin( player )
 
 	fwd = AnglesToForward( player GetPlayerAngles() );
 	victims = [];
-	hp = [];
 	zombies = bz_class_get_zombies_safe();
 	for ( i = 0; i < zombies.size; i++ )
 	{
@@ -1305,14 +1286,13 @@ bz_assassin_backstab_begin( player )
 		if ( bz_assassin_backstab_in_range( player, z, kind, fwd ) )
 		{
 			victims[victims.size] = z;
-			hp[hp.size] = Int( z.health );
 		}
 	}
 	if ( victims.size == 0 )
 	{
 		return undefined;
 	}
-	player thread bz_assassin_backstab_resolve( kind, fwd, victims, hp );
+	player thread bz_assassin_backstab_resolve( kind, fwd, victims, now );
 	return victims.size;
 }
 
@@ -1326,9 +1306,10 @@ bz_assassin_backstab_in_range( player, z, kind, fwd )
 		z.origin[0] - player.origin[0], z.origin[1] - player.origin[1], z.origin[2] - player.origin[2] );
 }
 
-// After the forward hit has landed: a zombie that already lost health (the forward hit or anything
-// else) is skipped, so one swing never strikes it twice. The rest take the forward swing's damage.
-bz_assassin_backstab_resolve( kind, fwd, victims, hp )
+// After the forward hit has landed: a zombie this player's own swing already struck is skipped, so one
+// swing never strikes it twice. Anyone else's damage (a teammate's bullet) does not cancel the Backstab.
+// The rest take the forward swing's damage, through the scripted melee path the forward hit's bonus uses.
+bz_assassin_backstab_resolve( kind, fwd, victims, press_ms )
 {
 	self endon( "disconnect" );
 	self endon( "bz_class_changed" );
@@ -1342,15 +1323,19 @@ bz_assassin_backstab_resolve( kind, fwd, victims, hp )
 
 	has_pap_knife = maps\_bz_state::bz_state_has_pap_upgrade( self, "pap_knife", "" );
 	has_pap_bowie = maps\_bz_state::bz_state_has_pap_upgrade( self, "pap_bowie", "" );
-	has_pap_wc = maps\_bz_state::bz_state_has_pap_war_club( self );
 	base = maps\_bz_rules::bz_get_backstab_base_damage( kind );
+	weapon = "knife";
+	if ( kind == "bowie" )
+	{
+		weapon = "bowie_knife";
+	}
 
 	hits = 0;
 	total = 0;
 	for ( i = 0; i < victims.size; i++ )
 	{
 		z = victims[i];
-		if ( !IsDefined( z ) || !IsAlive( z ) || Int( z.health ) < hp[i] )
+		if ( !IsDefined( z ) || !IsAlive( z ) || maps\_bz_hooks::bz_was_hit_by_swing( z, self, press_ms ) )
 		{
 			continue;
 		}
@@ -1358,30 +1343,80 @@ bz_assassin_backstab_resolve( kind, fwd, victims, hp )
 		{
 			continue;
 		}
-		dmg = maps\_bz_rules::bz_calc_backstab_damage( kind, base, Int( z.health ), has_pap_knife, has_pap_bowie, has_pap_wc, maps\_bz_pap::bz_pap_is_regular_zombie( z ) );
-		dmg = bz_classes_apply_status_mult( z, dmg );
-		if ( dmg <= 0 )
+		dmg = maps\_bz_rules::bz_calc_backstab_damage( kind, base, Int( z.health ), has_pap_knife, has_pap_bowie, maps\_bz_pap::bz_pap_is_regular_zombie( z ) );
+		dealt = bz_assassin_backstab_strike( self, z, dmg, weapon );
+		if ( dealt > 0 )
+		{
+			hits = hits + 1;
+			total = total + dealt;
+		}
+	}
+	bz_assassin_backstab_log( self, kind, hits, total );
+}
+
+// War Club swing: called by the swing itself right after its smash (immediate, or deferred to touchdown),
+// so the Backstab shares the smash's victims. swing_ms is when the smash began and direct_dmg the smash's
+// own direct-hit damage; a zombie the smash struck is skipped, any other zombie in the rear takes direct_dmg.
+bz_assassin_backstab_club( player, swing_ms, direct_dmg )
+{
+	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_class_player_is_downed( player ) )
+	{
+		return;
+	}
+	if ( bz_state_get_class( player ) != "assassin" )
+	{
+		return;
+	}
+
+	fwd = AnglesToForward( player GetPlayerAngles() );
+	hits = 0;
+	total = 0;
+	zombies = bz_class_get_zombies_safe();
+	for ( i = 0; i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !bz_assassin_backstab_in_range( player, z, "war_club", fwd ) || maps\_bz_hooks::bz_was_hit_by_swing( z, player, swing_ms ) )
 		{
 			continue;
 		}
-		pos = ( z.origin[0], z.origin[1], z.origin[2] + 36 );
-		PlaySoundAtPosition( "melee_knife_hit_body", pos );
-		z.bz_in_damage_dispatch = true;
-		z.bz_damage_dispatch_time = GetTime();
-		z DoDamage( dmg, pos, self );
-		hits = hits + 1;
-		total = total + dmg;
+		dealt = bz_assassin_backstab_strike( player, z, direct_dmg, "war_club" );
+		if ( dealt > 0 )
+		{
+			hits = hits + 1;
+			total = total + dealt;
+		}
 	}
+	bz_assassin_backstab_log( player, "war_club", hits, total );
+}
 
-	if ( hits > 0 )
+// One Backstab hit. The status multipliers (Acid Brittle, Cryo Shatter, which thaws the zombie) are the
+// scripted melee helper's, the same ones the War Club smash applies; the damage goes out through the
+// forward hit's scripted melee path, lethal fallback included. Returns the damage dealt (0 for none).
+bz_assassin_backstab_strike( player, z, dmg, weapon )
+{
+	pos = ( z.origin[0], z.origin[1], z.origin[2] + 36 );
+	dmg = maps\_bz_elem_new::bz_elem_new_apply_status_damage_mult( z, dmg, "MOD_MELEE", weapon, player, pos );
+	if ( dmg <= 0 )
 	{
-		fields = [];
-		fields[0] = bz_log_kv( "player", bz_get_player_label( self ) );
-		fields[1] = bz_log_kv( "melee", kind );
-		fields[2] = bz_log_kv( "hits", hits );
-		fields[3] = bz_log_kv( "damage", total );
-		bz_log_emit( "ASSASSIN_BACKSTAB", bz_log_join( fields ) );
+		return 0;
 	}
+	PlaySoundAtPosition( "melee_knife_hit_body", pos );
+	maps\_bz_hooks::bz_scripted_melee_damage( z, player, dmg, pos, Int( z.health ) );
+	return dmg;
+}
+
+bz_assassin_backstab_log( player, kind, hits, total )
+{
+	if ( hits <= 0 )
+	{
+		return;
+	}
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "melee", kind );
+	fields[2] = bz_log_kv( "hits", hits );
+	fields[3] = bz_log_kv( "damage", total );
+	bz_log_emit( "ASSASSIN_BACKSTAB", bz_log_join( fields ) );
 }
 
 // ---------------------------------------------------------------------------

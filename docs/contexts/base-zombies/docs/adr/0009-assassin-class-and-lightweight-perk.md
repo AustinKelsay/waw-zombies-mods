@@ -8,7 +8,7 @@ After the next co-op playtest, the owner reshaped the Class that ADR-0008 built.
 
 - **Daredevil is renamed Assassin.** The Class id is `assassin`, its Altar button is `btn_class_assassin`, and its HUD shield is `bz_icon_class_assassin` (the old Assassin shield glyph and crimson).
 - **Assassin keeps three things:** 5x headshot and critical damage, slip-through of contact zombies (Ghost Slip-Through), and a new **Backstab**.
-- **Backstab.** When an Assassin melees (knife, Bowie or War Club), every zombie right behind the player is also hit, so something at your back can be knifed without turning. The damage is exactly what the forward swing of the same melee deals (PaP Knife, PaP Bowie and War Club tables included). A zombie the forward swing already hurt is skipped, so a swing never strikes it twice.
+- **Backstab.** When an Assassin melees (knife, Bowie or War Club), every zombie right behind the player is also hit, so something at your back can be knifed without turning. The damage is exactly what the forward swing of the same melee deals (PaP Knife, PaP Bowie and War Club tables included). A zombie the player's own forward swing already hurt (knife, Bowie, or the War Club smash, a landing smash included) is skipped, so a swing never strikes it twice; other players' damage does not cancel it. The War Club resolves its Backstab from the swing itself, right after its smash (immediately, or at touchdown for an air swing), and a rear zombie takes the smash's direct-hit damage. Knife and Bowie backstabs go through the scripted melee path, so Cryo Shatter thaws the zombie once and a held weapon that zeroes scripted damage still gets the kill.
 - **Removed from the Class:** the 4x jump, the mid-air ground pound, the drop slam, the slam burst and speed burst, and the immunity to fall and slam damage. No Class grants self-damage immunity now.
 - **New Standard Perk Lightweight (2,500; Tier II 5,000 by the usual 2x rule).** Tier I: longer sprint and no fall damage. Tier II adds the 4x jump, with the launch logic and tuning the Daredevil jump had. It is lost on down and carried through the Gauntlet like every other Standard Perk (Gauntlet code `lw`).
 
@@ -21,8 +21,8 @@ All are tunable getters in `_bz_rules.gsc`:
 | `bz_get_backstab_cone_degrees` | 120 (a zombie within 60 degrees of straight back) |
 | `bz_get_backstab_reach` | 64u knife and Bowie (the measured knife reach), 80u War Club (its own direct-hit reach), horizontal from the player's origin |
 | `bz_get_backstab_height_reach` | 48u up or down |
-| `bz_get_backstab_cooldown_ms` | 500 knife and Bowie, 750 War Club (its own swing limit) |
-| `bz_get_backstab_delay_ms` | 250: the rear check runs after the forward hit has landed |
+| `bz_get_backstab_cooldown_ms` | 500 knife and Bowie (the War Club swing has its own 750 ms limit) |
+| `bz_get_backstab_delay_ms` | 250 knife and Bowie: the rear check runs after the forward hit has landed (the War Club needs no delay) |
 | `bz_get_backstab_base_damage` | 150 knife, 1000 Bowie |
 
 The engine gives no melee direction or swing event. The Assassin loop watches `MeleeButtonPressed()` (the same signal the War Club swing uses), so a backstab fires on a fresh melee press, and the cooldown keeps a held or mashed key from beating the real swing time.

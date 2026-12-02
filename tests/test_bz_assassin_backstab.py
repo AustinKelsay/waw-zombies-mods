@@ -77,22 +77,16 @@ class TestBackstabRules(unittest.TestCase):
             "pap_knife": ("knife", 150, 1000, True, False, False, True),
             "bowie": ("bowie", 1000, 1000, False, False, False, True),
             "pap_bowie": ("bowie", 1000, 1000, False, True, False, True),
-            "war_club": ("war_club", 150, 1000, False, False, False, True),
-            "pap_war_club": ("war_club", 150, 1000, False, False, True, True),
         }
-        for label, (kind, base, hp, pk, pb, pwc, regular) in calls.items():
+        for label, (kind, base, hp, pk, pb, _unused, regular) in calls.items():
             with self.subTest(label):
-                backstab = self.gsc.call(RULES, "bz_calc_backstab_damage", kind, base, hp, pk, pb, pwc, regular)
-                if kind == "war_club":
-                    forward = self.gsc.call(RULES, "bz_calc_war_club_damage", base, hp, pwc)
-                else:
-                    forward = self.gsc.call(RULES, "bz_calc_melee_damage", base, hp, pk, pb, kind == "bowie", regular)
+                backstab = self.gsc.call(RULES, "bz_calc_backstab_damage", kind, base, hp, pk, pb, regular)
+                forward = self.gsc.call(RULES, "bz_calc_melee_damage", base, hp, pk, pb, kind == "bowie", regular)
                 self.assertEqual(backstab, forward)
                 self.assertGreater(backstab, 0)
 
     def test_swing_cooldowns_block_a_held_key(self) -> None:
         self.assertEqual(self.gsc.call(RULES, "bz_get_backstab_cooldown_ms", "knife"), 500)
-        self.assertEqual(self.gsc.call(RULES, "bz_get_backstab_cooldown_ms", "war_club"), 750)
 
 
 class TestBackstabSwing(unittest.TestCase):
@@ -124,16 +118,17 @@ class TestBackstabSwing(unittest.TestCase):
     def run_swing(self, forward_hits=()):
         """Press, let the forward hit land on ``forward_hits``, then resolve what the press saw."""
         fwd = GscArray([1.0, 0.0, 0.0])
-        victims, hp = [], []
+        press_ms = self.gsc.sim_time_ms
+        victims = []
         for name in ("behind", "ahead", "side", "far"):
             z = self.zombies[name]
             if self.gsc.call(CLASSES, "bz_assassin_backstab_in_range", self.p1, z, "knife", fwd):
                 victims.append(z)
-                hp.append(int(z.get_field("health")))
         for name in forward_hits:
             z = self.zombies[name]
             z.set_field("health", int(z.get_field("health")) - 150)
-        self.gsc.call_on(self.p1, CLASSES, "bz_assassin_backstab_resolve", "knife", fwd, GscArray(victims), GscArray(hp))
+            self.gsc.call(HOOKS, "bz_mark_swing_hit", z, self.p1)
+        self.gsc.call_on(self.p1, CLASSES, "bz_assassin_backstab_resolve", "knife", fwd, GscArray(victims), press_ms)
 
     def test_only_the_zombie_in_the_rear_cone_is_a_victim(self) -> None:
         fwd = GscArray([1.0, 0.0, 0.0])
@@ -162,7 +157,7 @@ class TestBackstabSwing(unittest.TestCase):
         fwd = GscArray([1.0, 0.0, 0.0])
         z = self.zombies["behind"]
         z.set_origin(-150, 0, 64)
-        self.gsc.call_on(self.p1, CLASSES, "bz_assassin_backstab_resolve", "knife", fwd, GscArray([z]), GscArray([1000]))
+        self.gsc.call_on(self.p1, CLASSES, "bz_assassin_backstab_resolve", "knife", fwd, GscArray([z]), 0)
         self.assertEqual(z.damage_taken, [])
 
     def test_a_dead_zombie_and_a_spawning_hellhound_are_skipped(self) -> None:
