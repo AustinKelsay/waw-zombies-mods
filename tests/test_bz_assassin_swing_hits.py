@@ -275,7 +275,7 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.assertEqual(1000 - front.get_field("health"), 150)
 
     def test_the_flamethrowers_own_burn_bonus_is_not_re_dealt_while_held(self) -> None:
-        """Only the Backstab re-deals a zeroed blow; the forward bonus keeps main's lethal-only bypass."""
+        """Only melee (the Backstab, an Assassin's forward melee bonus) re-deals a zeroed blow; the Flamethrower's own burn bonus keeps main's lethal-only bypass."""
         p = self.player
         p.give_weapon("m2_flamethrower_zombie", make_current=True)
         self.gsc.level.set_field("round_number", 20)
