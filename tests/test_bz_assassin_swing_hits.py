@@ -210,6 +210,26 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.assertEqual((forward.get_field("health"), rear.get_field("health")), (0, 0))
 
 
+    def test_a_nonlethal_knife_backstab_lands_while_holding_a_weapon_that_zeroes_scripted_damage(self) -> None:
+        p = self.player
+        p.give_weapon("m2_flamethrower_zombie", make_current=True)
+        front = self.zombie("front", 55, 1000, 10)
+        rear = self.zombie("rear", -55, 1000, 11)
+
+        def damage(runtime, receiver, method, args, line):
+            if method == "dodamage" and args[2] is p and len(args) == 3:
+                return True, None  # the held Flamethrower's locNone multiplier: no damage
+            return False, None
+
+        self.gsc.registries = (BuiltinRegistry(methods=damage), *self.gsc.registries)
+        self.assertEqual(self.gsc.call_on(p, CLASSES, "bz_assassin_backstab_begin", p), 1)
+        front.set_field("health", 850)  # the stock knife hit
+        front.set_field("damagetaken", 150)
+        self.gsc.call_on(front, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "torso_upper", front.get_field("origin"), p)
+        self.gsc.sim_time_ms += 250
+        self.run_thread(CLASSES, "bz_assassin_backstab_resolve", p)
+        self.assertEqual((front.get_field("health"), rear.get_field("health")), (850, 850))
+
 class TestHeldMeleeLanding(SwingHitCase):
     def test_holding_melee_through_touchdown_gives_one_landing_swing(self) -> None:
         p = self.player

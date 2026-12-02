@@ -88,18 +88,18 @@ def place_target(ctx, tier: str) -> None:
     damage against a round-1 zombie), so the next tier's target was whichever zombie the game had spawned
     since: moved once, with no check that it stood on the spot. The Double Pack-a-Punch throw once flew
     past with 0 hits. Now every attempt gives all zombies the big health (the target survives its throw),
-    moves one onto the spot, re-pins the AI (``freeze_ai 1`` pins a new zombie where it now stands) and
+    moves one onto the spot (then sets the health, so a freshly spawned one gets it too), re-pins the AI (``freeze_ai 1`` pins a new zombie where it now stands) and
     reads the spot back with ``probe ai``; the throw only starts once a zombie is seen on it.
     """
     seen = []
     for attempt in range(1, PLACE_ATTEMPTS + 1):
-        ctx.send(f"zombie_health {TARGET_HEALTH}")
         ctx.send("spawn_zombie_at {} {} {}".format(*ZOMBIE_AT))
+        ctx.send(f"zombie_health {TARGET_HEALTH}")  # after the move: an empty lane spawns a fresh zombie
         ctx.send("freeze_ai 1")
         time.sleep(1.0)
         seen = oracles.parse_ai(ctx.probe("ai"))
         placed = [z for z in seen if abs(z.x - ZOMBIE_AT[0]) <= PLACE_TOLERANCE and abs(z.y - ZOMBIE_AT[1]) <= PLACE_TOLERANCE]
-        if placed and placed[0].health > 0:
+        if placed and placed[0].health >= TARGET_HEALTH:
             common.record(ctx, f"{tier}_target", {"attempt": attempt, "zombie": placed[0].__dict__})
             return
     ctx.require(f"{tier}_target_placed", False, str([z.__dict__ for z in seen]))

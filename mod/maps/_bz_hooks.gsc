@@ -1566,8 +1566,9 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 }
 
 // Scripted melee damage (the forward hit's bonus, an Assassin Backstab): one guarded DoDamage, then
-// WaW's stock riflebullet lethal bypass when a held weapon's locNone multiplier (Flamethrower,
-// Wunderwaffe) scaled a lethal blow down or to zero. hp_before is the zombie's health before the hit.
+// WaW's stock riflebullet bypass when a held weapon's locNone multiplier (Flamethrower, Wunderwaffe)
+// scaled the blow down: a lethal blow still kills, and a blow that dealt nothing is dealt again in full
+// (as bz_companions_impact_damage does). hp_before is the zombie's health before the hit.
 bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
 {
 	zombie.bz_in_damage_dispatch = true;
@@ -1575,12 +1576,25 @@ bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
 	zombie.bz_damage_dispatch_time = GetTime();
 	zombie DoDamage( dmg, origin, attacker );
 
-	if ( hp_before > 0 && dmg >= hp_before && IsDefined( zombie ) && IsAlive( zombie ) )
+	if ( hp_before <= 0 || !IsDefined( zombie ) || !IsAlive( zombie ) )
+	{
+		return;
+	}
+	fallback_dmg = 0;
+	if ( dmg >= hp_before )
+	{
+		fallback_dmg = Int( zombie.health ) + 1000;
+	}
+	else if ( Int( zombie.health ) >= hp_before )
+	{
+		fallback_dmg = dmg;
+	}
+	if ( fallback_dmg > 0 )
 	{
 		zombie.bz_in_damage_dispatch = true;
 		zombie.bz_in_damage_dispatch_fallback = true;
 		zombie.bz_damage_dispatch_time = GetTime();
-		zombie DoDamage( Int( zombie.health ) + 1000, origin, attacker, undefined, "riflebullet" );
+		zombie DoDamage( fallback_dmg, origin, attacker, undefined, "riflebullet" );
 	}
 }
 
