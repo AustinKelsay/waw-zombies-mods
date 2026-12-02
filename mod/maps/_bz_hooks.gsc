@@ -1427,7 +1427,8 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 		// The riflebullet fallback's echo arrives in the frame it was dealt; a later rifle bullet is a real
 		// hit even if the flag is still set (#187).
 		is_fallback_echo = IsDefined( self.bz_in_damage_dispatch_fallback ) && self.bz_in_damage_dispatch_fallback && norm_re_mod == "mod_rifle_bullet" &&
-			IsDefined( self.bz_damage_dispatch_time ) && GetTime() == self.bz_damage_dispatch_time;
+			IsDefined( self.bz_damage_dispatch_time ) && GetTime() == self.bz_damage_dispatch_time &&
+			IsDefined( player ) && IsDefined( self.bz_damage_dispatch_attacker ) && player == self.bz_damage_dispatch_attacker;
 		is_scripted_mod = ( norm_re_mod == "" || norm_re_mod == "mod_unknown" || is_fallback_echo );
 		self.bz_in_damage_dispatch = false;
 		self.bz_in_damage_dispatch_fallback = false;
@@ -1602,6 +1603,7 @@ bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before, redeal_zeroe
 		zombie.bz_in_damage_dispatch = true;
 		zombie.bz_in_damage_dispatch_fallback = true;
 		zombie.bz_damage_dispatch_time = GetTime();
+		zombie.bz_damage_dispatch_attacker = attacker;
 		zombie DoDamage( fallback_dmg, origin, attacker, undefined, "riflebullet" );
 	}
 }

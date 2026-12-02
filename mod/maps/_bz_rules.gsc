@@ -1866,24 +1866,28 @@ bz_get_war_club_landing_air_wait_ms()
 	return 2000;
 }
 
-// "landed": swing within the window after a real landing. "airborne": swing pressed after leaving the
-// ground long enough to be a real jump or drop. "none": the normal frontal swing.
+// "landed": swing within the window after a real landing. "airborne": swing pressed off the ground; it
+// waits for touchdown, where bz_calc_war_club_touchdown_is_landing decides (so a press early in a jump
+// still smashes, #184). "none": the normal frontal swing.
 // air_ms is the time off the ground so far (0 on the ground); since_land_ms is -1 with no recent landing.
 bz_calc_war_club_landing_mode( on_ground, air_ms, since_land_ms )
 {
 	if ( !bz_is_true( on_ground ) )
 	{
-		if ( IsDefined( air_ms ) && Int( air_ms ) >= bz_get_war_club_landing_min_air_ms() )
-		{
-			return "airborne";
-		}
-		return "none";
+		return "airborne";
 	}
 	if ( IsDefined( since_land_ms ) && Int( since_land_ms ) >= 0 && Int( since_land_ms ) <= bz_get_war_club_landing_window_ms() )
 	{
 		return "landed";
 	}
 	return "none";
+}
+
+// At touchdown: a real jump or drop (off the ground at least the minimum air time) is a landing smash;
+// a stair or slope flicker is the normal frontal swing.
+bz_calc_war_club_touchdown_is_landing( air_ms )
+{
+	return IsDefined( air_ms ) && Int( air_ms ) >= bz_get_war_club_landing_min_air_ms();
 }
 
 bz_get_crossbow_bolt_count()

@@ -99,7 +99,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 
 ## Known issues
 
-- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, PaP 210) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 0.4 s for touchdown.
+- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, PaP 210) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
 - **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).
 - **Difficulty is unmeasured:** the longest automated Run could not die, fought weak zombies, and started with 60,000 points. It cleared six Stages to round 31, kept its guns and Companions at every Stage Transition, and showed no script errors.
 

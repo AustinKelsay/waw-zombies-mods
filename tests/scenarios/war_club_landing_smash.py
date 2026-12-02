@@ -48,8 +48,10 @@ def spot(side: str, distance: int) -> tuple[int, int, int]:
 def swing_once(ctx, name: str, target, *, jump: bool):
     """Place the zombie, make one real swing and return (smash event, hit, zombies after)."""
     common.stand_at(ctx, STAND, FACE_YAW)
-    ctx.send(f"zombie_health {FULL_HEALTH}")
+    # Place first: with no live zombie left (a cull), spawn_zombie_at makes a new one, which the health
+    # reset must then cover.
     ctx.send("spawn_zombie_at {} {} {}".format(*target))
+    ctx.send(f"zombie_health {FULL_HEALTH}")
     zombies = oracles.parse_ai(ctx.probe("ai"))
     placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
     ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
@@ -62,12 +64,14 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     ctx.input.press("v", 0.1)
     smash = ctx.wait_event("BZ_EVENT", "SPECIAL_WAR_CLUB_SMASH", since=cursor, timeout_s=4.0)
     time.sleep(0.4)
-    # The smash's own count is the main oracle: the game can cull a pinned, unpathable zombie between the
-    # smash and the probe (#186). Knockback moves a hit zombie (at most ~120u), so the health check looks
-    # near the player; other zombies the game spawns are far away and not part of the trial.
+    # A hit needs both the smash's own count and lost health. The game can cull a pinned, unpathable
+    # zombie between the smash and the probe (#186); then the count alone decides. Knockback moves a hit
+    # zombie (at most ~120u), so the health check looks near the player; other zombies the game spawns
+    # are far away and not part of the trial.
     after = oracles.parse_ai(ctx.probe("ai"))
     near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
-    hit = int(smash.fields.get("cleave_hits", "0")) >= 1 or any(z.health < FULL_HEALTH for z in near)
+    counted = int(smash.fields.get("cleave_hits", "0")) >= 1
+    hit = counted and (not near or any(z.health < FULL_HEALTH for z in near))
     return smash, hit, after
 
 

@@ -1593,6 +1593,7 @@ bz_companions_impact_damage( zombie, damage, point, owner )
 		zombie.bz_in_damage_dispatch = true;
 		zombie.bz_in_damage_dispatch_fallback = true;
 		zombie.bz_damage_dispatch_time = GetTime();
+		zombie.bz_damage_dispatch_attacker = owner;
 		zombie DoDamage( damage, point, owner, undefined, "riflebullet" );
 		after = bz_companions_get_health( zombie );
 	}
