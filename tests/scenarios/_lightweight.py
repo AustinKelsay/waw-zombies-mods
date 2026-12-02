@@ -14,10 +14,10 @@ TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight
 # The origin trace's ``speed_prof`` is the mean flat speed of each 10-tick (0.5 s) slice. Measured on the rig
 # (2026-12-02): walking 170-195 u/s, sprinting about 250-265 u/s (a slice that holds a teleport ramp reads
 # 215-250). A slice at or above SPRINT_SLICE_SPEED counts as sprinting. Stock: 10 slices (the 4 s of sprint
-# plus the key-down lead-in); Lightweight: 14.
+# plus the key-down lead-in); Lightweight: 12-14. Runs measured: stock 10, 7 and 10; Lightweight 14, 12 and 14.
 SPRINT_SLICE_SPEED = 215
-SPRINT_SLICES_CONTROL_MAX = 11
-SPRINT_SLICES_MIN = 13
+SPRINT_SLICES_CONTROL_MAX = 10
+SPRINT_SLICES_MIN = 11
 SPRINT_SLICES_GAIN = 3
 FALL_HEIGHT = 220  # over the stock 128u damage-free height, under the ~300u lethal height
 FALL_SETTLE_S = 2.5
