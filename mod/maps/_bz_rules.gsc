@@ -1850,6 +1850,55 @@ bz_get_war_club_aoe_radius( is_pap_war_club )
 	return 112;
 }
 
+// Landing smash: a War Club swing as the player lands a jump hits all around at a wider radius.
+bz_get_war_club_landing_radius_scale()
+{
+	return 1.25;
+}
+
+bz_get_war_club_landing_radius( is_pap_war_club )
+{
+	return Int( bz_get_war_club_aoe_radius( is_pap_war_club ) * bz_get_war_club_landing_radius_scale() );
+}
+
+// A swing pressed this long after touchdown (ms) still counts as the landing swing.
+bz_get_war_club_landing_window_ms()
+{
+	return 250;
+}
+
+// Time off the ground (ms) before a touchdown counts as a landing. Filters stair and slope flicker.
+bz_get_war_club_landing_min_air_ms()
+{
+	return 100;
+}
+
+// A swing pressed in the air waits this long (ms) for touchdown before falling back to the frontal hit.
+bz_get_war_club_landing_air_wait_ms()
+{
+	return 400;
+}
+
+// "landed": swing within the window after a real landing. "airborne": swing pressed after leaving the
+// ground long enough to be a real jump or drop. "none": the normal frontal swing.
+// air_ms is the time off the ground so far (0 on the ground); since_land_ms is -1 with no recent landing.
+bz_calc_war_club_landing_mode( on_ground, air_ms, since_land_ms )
+{
+	if ( !bz_is_true( on_ground ) )
+	{
+		if ( IsDefined( air_ms ) && Int( air_ms ) >= bz_get_war_club_landing_min_air_ms() )
+		{
+			return "airborne";
+		}
+		return "none";
+	}
+	if ( IsDefined( since_land_ms ) && Int( since_land_ms ) >= 0 && Int( since_land_ms ) <= bz_get_war_club_landing_window_ms() )
+	{
+		return "landed";
+	}
+	return "none";
+}
+
 bz_get_crossbow_bolt_count()
 {
 	return 3;

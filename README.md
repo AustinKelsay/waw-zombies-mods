@@ -112,6 +112,8 @@ Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from ther
 | War Club, PaP War Club, Portal Grenade (each) | 5,000 |
 | Bowie Knife (Arsenal) | 3,000 |
 
+**War Club landing smash.** Swing the War Club or PaP War Club as you land a jump, or press it in the air and let it land, and the swing hits all the way around you (not just in front) at 1.25x the normal radius: 140 units for the War Club, 210 for the PaP War Club. Damage and knockback are the same as a normal swing. A swing pressed up to 250 ms after touching down counts. Standing on flat ground never triggers it, and a swing in the air that does not land within 0.4 s is a normal frontal swing.
+
 Companions (Enhanced Mode and Zombie Gauntlet; off in Classic Mode) cost 5,000 to hire with a Rifle, 23,000 in all for a maxed one. Each weapon tier is bought per Companion, in order, and lasts while that Companion is in the squad:
 
 | Companion weapon tier | Price | Nacht, Verrückt | Shi No Numa, Der Riese |
