@@ -18,6 +18,7 @@ import time
 
 import _common as common
 import _matrix
+from waw_harness import oracles
 from waw_harness.capture import Image, read_png
 from waw_harness.scenarios import Scenario
 
@@ -38,6 +39,9 @@ PLAN = _matrix.NACHT.wings["spawn"]
 STAND = (-140, 330, 1)
 FACE_YAW = 270  # -y: 520u of open lane, a full-range throw (probed on the rig)
 ZOMBIE_AT = (-140, 215, 1)  # 115u ahead, inside the throw
+TARGET_HEALTH = 100000  # survives every throw, so the next tier never finds the lane empty
+PLACE_TOLERANCE = 8  # units from ZOMBIE_AT
+PLACE_ATTEMPTS = 3
 CLIP_FPS = 30
 CLIP_SECONDS = 3.0
 CLIP_WIDTH = 640
@@ -77,13 +81,36 @@ def start_clip(ctx, label: str) -> subprocess.Popen:
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
 
 
+def place_target(ctx, tier: str) -> None:
+    """A live, pinned, full-health zombie standing on ZOMBIE_AT, checked before the throw.
+
+    ``spawn_zombie_at`` moves the first live zombie, and the earlier tiers' throws killed theirs (800 and 1200
+    damage against a round-1 zombie), so the next tier's target was whichever zombie the game had spawned
+    since: moved once, with no check that it stood on the spot. The Double Pack-a-Punch throw once flew
+    past with 0 hits. Now every attempt gives all zombies the big health (the target survives its throw),
+    moves one onto the spot, re-pins the AI (``freeze_ai 1`` pins a new zombie where it now stands) and
+    reads the spot back with ``probe ai``; the throw only starts once a zombie is seen on it.
+    """
+    seen = []
+    for attempt in range(1, PLACE_ATTEMPTS + 1):
+        ctx.send(f"zombie_health {TARGET_HEALTH}")
+        ctx.send("spawn_zombie_at {} {} {}".format(*ZOMBIE_AT))
+        ctx.send("freeze_ai 1")
+        time.sleep(1.0)
+        seen = oracles.parse_ai(ctx.probe("ai"))
+        placed = [z for z in seen if abs(z.x - ZOMBIE_AT[0]) <= PLACE_TOLERANCE and abs(z.y - ZOMBIE_AT[1]) <= PLACE_TOLERANCE]
+        if placed and placed[0].health > 0:
+            common.record(ctx, f"{tier}_target", {"attempt": attempt, "zombie": placed[0].__dict__})
+            return
+    ctx.require(f"{tier}_target_placed", False, str([z.__dict__ for z in seen]))
+
+
 def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | None) -> None:
     """One real throw at a fresh frozen zombie: events, hit, and no green frame in the recorded clip."""
     ox, oy, width, height = ctx.client_region()
     with ctx.step(f"arrange_{tier}"):
-        ctx.send("spawn_zombie_at {} {} {}".format(*ZOMBIE_AT))
         common.stand_at(ctx, STAND, FACE_YAW)
-        time.sleep(1.5)
+        place_target(ctx, tier)
         weapons = ctx.probe("weapons")
         ctx.require(f"{tier}_in_hand", weapons.get("current") == weapon, str(weapons))
         common.settle(ctx)
