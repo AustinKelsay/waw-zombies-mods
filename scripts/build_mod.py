@@ -125,6 +125,14 @@ JUGG_HEALTH_BLOCK_RE = re.compile(
     r'(?:\r?\n[ \t]*(?P=ent)\.health[ \t]*=[^\n;]*;[ \t]*\r?)?',
     re.MULTILINE,
 )
+JUGG_HEAL_CLAMP_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if[ \t]*\([ \t]*(?P<ent>players\[[ \t]*i[ \t]*\])\.health[ \t]*>[ \t]*160[ \t]*\)[ \t]*\r?\n"
+    r"[ \t]*\{[ \t]*\r?\n"
+    r"[ \t\r\n]*(?P=ent)\.health[ \t]*=[ \t]*160;[ \t]*\r?\n"
+    r"[ \t\r\n]*\}",
+    re.MULTILINE,
+)
+JUGG_HEAL_LOOP_DEF_RE = re.compile(r"^check_for_jugg_perk\([ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
 WEAPONS_FALLBACK_STRIP_RE = re.compile(
     r"if\([ \t]*IsDefined\([ \t]*primaryWeapons[ \t]*\)[ \t]*&&[ \t]*!isDefined\([ \t]*current_weapon[ \t]*\)[ \t]*\)",
     re.IGNORECASE,
@@ -1216,6 +1224,8 @@ def inject_zombiemode_hooks(
     )
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
+    text = _patch_stock_jugg_heal_clamp(text, map_name)
+
     text = _rewire_stock_module_refs(
         text,
         rewire_weapons_module=rewire_weapons_module,
@@ -1225,6 +1235,41 @@ def inject_zombiemode_hooks(
         rewire_spawner_module=rewire_spawner_module,
     )
     return text.encode("latin1")
+
+
+def _patch_stock_jugg_heal_clamp(text: str, map_name: str) -> str:
+    """Keep Base Zombies max health through stock Verruckt / Shi No Numa check_for_jugg_perk().
+
+    That stock loop heals every Juggernog owner and clamps `players[i].health` to a hard 160. Under
+    Base Zombies the clamp (and the health write itself) wiped Titan 2x and Juggernog II, so the clamp
+    branches to `bz_jugg_heal_clamp()` when Base Zombies is on and the stock clamp stays as the else
+    branch (Classic Mode runs the exact stock text). Maps without the loop are returned untouched.
+    """
+    if JUGG_HEAL_LOOP_DEF_RE.search(text) is None:
+        return text
+    newline = "\r\n" if "\r\n" in text else "\n"
+    count = 0
+
+    def _branch(match: re.Match[str]) -> str:
+        nonlocal count
+        count += 1
+        indent = match.group("indent")
+        ent = match.group("ent")
+        return (
+            f"{indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
+            f"{indent}{{{newline}"
+            f"{indent}\tmaps\\_bz_hooks::bz_jugg_heal_clamp( {ent} );{newline}"
+            f"{indent}}}{newline}"
+            f"{indent}else{newline}"
+            f"{match.group(0)}"
+        )
+
+    text = JUGG_HEAL_CLAMP_RE.sub(_branch, text)
+    if count != 1:
+        raise ValueError(
+            f"Expected exactly 1 hard 160 health clamp in check_for_jugg_perk() for {map_name}, found {count}"
+        )
+    return text
 
 
 def _infer_player_entity_before(text: str, pos: int) -> str:

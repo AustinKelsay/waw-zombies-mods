@@ -2069,7 +2069,8 @@ bz_clear_max_health_mult( player, mod_key )
 	player.bz_hp_mult_mods[key] = undefined;
 }
 
-bz_recompute_player_max_health( player )
+// The composed max health (Juggernog, Titan, hooks) with no write to the player.
+bz_compute_player_max_health( player )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
@@ -2129,6 +2130,17 @@ bz_recompute_player_max_health( player )
 	{
 		max_hp = 100;
 	}
+	return max_hp;
+}
+
+bz_recompute_player_max_health( player )
+{
+	if ( !bz_enabled() || !IsDefined( player ) )
+	{
+		return 100;
+	}
+
+	max_hp = bz_compute_player_max_health( player );
 
 	old_max = 100;
 	if ( IsDefined( player.maxhealth ) && Int( player.maxhealth ) > 0 )
@@ -2151,6 +2163,28 @@ bz_recompute_player_max_health( player )
 		player.maxhealth = max_hp;
 	}
 	return max_hp;
+}
+
+// Stock Verruckt and Shi No Numa run check_for_jugg_perk(): every 0.5 s a Juggernog owner gains health
+// and is clamped to a hard 160. A health write also drops player.maxhealth to the written value, so the
+// stock loop wiped Titan 2x and Juggernog II (440 became 160 half a second after every Stage start).
+// build_mod.py puts this call in place of that clamp: the stock heal stays, but tops out at the
+// composed max and puts the composed max back.
+bz_jugg_heal_clamp( player )
+{
+	if ( !IsDefined( player ) || !bz_enabled() )
+	{
+		return;
+	}
+
+	max_hp = bz_compute_player_max_health( player );
+	hp = Int( player.health );
+	if ( hp > max_hp )
+	{
+		hp = max_hp;
+	}
+	player.health = hp;
+	player.maxhealth = max_hp;
 }
 
 // ---------------------------------------------------------------------------
