@@ -1607,16 +1607,33 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         xbow_fx_dr = gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "crossbow")
         self.assertEqual(xbow_fx_dr, "stock_fx:betty_explode")
 
-        # Without cached bloodsplat: Boomerang falls back to wire_sparks_oneshot -> powerup_grabbed (never wire_spark)
+        # Without cached bloodsplat the Boomerang hit uses stock flesh_hit, else nothing. It never falls
+        # back to wire sparks, the powerup grab or the Raygun impact: those are green (playtest bug).
         gsc_dr.level.set_field("bz_elem_new_fx", GscArray())
+        effects_dr = gsc_dr.level.get_field("_effect")
+        self.assertIsNot(effects_dr.get_item("wire_sparks_oneshot"), UNDEFINED)
+        self.assertIsNot(effects_dr.get_item("powerup_grabbed"), UNDEFINED)
+        self.assertEqual(gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"), UNDEFINED)
+        effects_dr.set_item("flesh_hit", "stock_fx:flesh_hit")
         self.assertEqual(
             gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"),
+            "stock_fx:flesh_hit",
+        )
+        # The thrown blade has no trail effect at all.
+        self.assertEqual(gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_trail"), UNDEFINED)
+        # The Multi-Crossbow bolt impact keeps the chain it always had.
+        self.assertEqual(
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
+            "stock_fx:flesh_hit",
+        )
+        effects_dr.set_item("flesh_hit", UNDEFINED)
+        self.assertEqual(
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
             "stock_fx:wire_sparks_oneshot",
         )
-        effects_dr = gsc_dr.level.get_field("_effect")
         effects_dr.set_item("wire_sparks_oneshot", UNDEFINED)
         self.assertEqual(
-            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang"),
+            gsc_dr.call(BZ_SPECIAL_MOD, "bz_special_resolve_stock_fx", "boomerang_hit"),
             "stock_fx:powerup_grabbed",
         )
 
@@ -1746,11 +1763,11 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(player.weapon_clips["bz_blade_boomerang"], 1)
         self.assertIn((player, "knife_pull_plr"), gsc.played_local_sounds)
 
-        # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and light 2-puff trail (O18/F19/F20)
+        # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and no trail effect (O18/F19/F20)
         self.assertEqual(len(blade.move_calls), 22)
         self.assertEqual(len(blade.rotate_roll_calls), 22)
         self.assertTrue(all(deg == 135.0 and dt == 0.05 for deg, dt in blade.rotate_roll_calls))
-        self.assertEqual(len(gsc.played_fx), 2)
+        self.assertEqual(len(gsc.played_fx), 0)  # no zombie in reach: the blade flies without any effect
 
         # True oval arc: outbound bows left (+Y when aiming +X), return sweeps around & homes to moved player (30, 120)
         outbound_ys = [pos[1] for pos, _dt in blade.move_calls[:11]]
