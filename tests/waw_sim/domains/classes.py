@@ -91,6 +91,9 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
             return True, receiver.stance
         if method == "meleebuttonpressed":
             return True, receiver.melee_pressed
+        if method == "ismeleeing":
+            meleeing = getattr(receiver, "meleeing", None)
+            return True, receiver.melee_pressed if meleeing is None else meleeing
         if method == "getweaponammostock":
             w = _waw_to_str(args[0]).lower() if args else ""
             return True, receiver.ammo_stock.get(w, 0)

@@ -622,7 +622,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 			if ( !is_stock_primary )
 			{
 				base_hit_dmg = cleave_dmg;
-				if ( is_direct_primary )
+				if ( is_direct_primary || maps\_bz_classes::bz_assassin_club_rear_gets_direct_hit( attacker, z, fwd ) )
 				{
 					base_hit_dmg = smash_damage;
 				}
@@ -758,7 +758,8 @@ bz_special_war_club_swing_smash( player, full_circle )
 }
 
 // Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed
-// within bz_get_war_club_landing_air_wait_ms, the swing resolves as the normal frontal hit instead.
+// within bz_get_war_club_landing_air_wait_ms (2 s: any jump lands first), the swing resolves as the normal
+// frontal hit instead.
 bz_special_war_club_landing_resolve()
 {
 	self endon( "disconnect" );

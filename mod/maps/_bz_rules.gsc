@@ -965,6 +965,13 @@ bz_get_backstab_delay_ms()
 	return 250;
 }
 
+// A knife or Bowie press only starts a Backstab once the game is really swinging (IsMeleeing) within this
+// many ms of the press; a press the game ignores (mid-reload, weapon switch) starts none (#183).
+bz_get_backstab_swing_wait_ms()
+{
+	return 200;
+}
+
 bz_get_staminup_t2_ads_strafe_mult()
 {
 	return 1.25;
@@ -1853,9 +1860,10 @@ bz_get_war_club_landing_min_air_ms()
 }
 
 // A swing pressed in the air waits this long (ms) for touchdown before falling back to the frontal hit.
+// Long enough for any jump (the 4x Lightweight jump included), so only a long fall gets the frontal hit (#184).
 bz_get_war_club_landing_air_wait_ms()
 {
-	return 400;
+	return 2000;
 }
 
 // "landed": swing within the window after a real landing. "airborne": swing pressed after leaving the

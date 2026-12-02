@@ -1235,6 +1235,7 @@ bz_assassin_backstab_loop()
 	level endon( "end_game" );
 
 	was_down = false;
+	press_ms = -1;
 	for ( ;; )
 	{
 		wait( 0.05 );
@@ -1245,16 +1246,29 @@ bz_assassin_backstab_loop()
 		pressed = self MeleeButtonPressed();
 		if ( pressed && !was_down )
 		{
-			bz_assassin_backstab_begin( self );
+			press_ms = GetTime();
 		}
 		was_down = pressed;
+		// Only a press the game turns into a real swing starts a Backstab (#183).
+		if ( press_ms >= 0 )
+		{
+			if ( self IsMeleeing() )
+			{
+				bz_assassin_backstab_begin( self, press_ms );
+				press_ms = -1;
+			}
+			else if ( ( GetTime() - press_ms ) >= maps\_bz_rules::bz_get_backstab_swing_wait_ms() )
+			{
+				press_ms = -1;
+			}
+		}
 	}
 }
 
-// A fresh knife or Bowie press: remember who stands behind now and the press time, then resolve after
-// the swing's forward hit. A War Club swing never comes through here: the club's own swing resolves its
+// A fresh knife or Bowie swing: remember who stands behind now and the press time, then resolve after
+// the swing's forward hit. press_ms is when the button went down (defaults to now). A War Club swing never comes through here: the club's own swing resolves its
 // Backstab (bz_assassin_backstab_club), after its smash, so the two can never hit one zombie twice.
-bz_assassin_backstab_begin( player )
+bz_assassin_backstab_begin( player, press_ms )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_class_player_is_downed( player ) )
 	{
@@ -1271,6 +1285,10 @@ bz_assassin_backstab_begin( player )
 		return undefined;
 	}
 	now = GetTime();
+	if ( IsDefined( press_ms ) && press_ms >= 0 && press_ms <= now )
+	{
+		now = press_ms;
+	}
 	if ( ( now - player.bz_assassin_last_backstab_ms ) < maps\_bz_rules::bz_get_backstab_cooldown_ms( kind ) )
 	{
 		return undefined;
@@ -1294,6 +1312,17 @@ bz_assassin_backstab_begin( player )
 	}
 	player thread bz_assassin_backstab_resolve( kind, fwd, victims, now );
 	return victims.size;
+}
+
+// War Club smash (#185): an Assassin's smash gives a zombie in the Backstab zone behind the full
+// direct-hit damage, near or far, so it matches the Backstab instead of the smaller cleave hit.
+bz_assassin_club_rear_gets_direct_hit( player, z, fwd )
+{
+	if ( !bz_classes_enabled() || !IsDefined( player ) || bz_state_get_class( player ) != "assassin" )
+	{
+		return false;
+	}
+	return bz_assassin_backstab_in_range( player, z, "war_club", fwd );
 }
 
 bz_assassin_backstab_in_range( player, z, kind, fwd )

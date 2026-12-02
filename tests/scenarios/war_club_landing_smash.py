@@ -45,29 +45,42 @@ def spot(side: str, distance: int) -> tuple[int, int, int]:
     return x + dx * distance, y + dy * distance, z
 
 
+def swing_once(ctx, name: str, target, *, jump: bool):
+    """Place the zombie, make one real swing and return (smash event, hit, zombies after)."""
+    common.stand_at(ctx, STAND, FACE_YAW)
+    ctx.send(f"zombie_health {FULL_HEALTH}")
+    ctx.send("spawn_zombie_at {} {} {}".format(*target))
+    zombies = oracles.parse_ai(ctx.probe("ai"))
+    placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
+    ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
+    common.settle(ctx)
+    cursor = ctx.tail.cursor()
+    ctx.refocus()
+    if jump:
+        ctx.input.press("space", 0.1)
+        time.sleep(JUMP_TO_SWING_S)
+    ctx.input.press("v", 0.1)
+    smash = ctx.wait_event("BZ_EVENT", "SPECIAL_WAR_CLUB_SMASH", since=cursor, timeout_s=4.0)
+    time.sleep(0.4)
+    # The smash's own count is the main oracle: the game can cull a pinned, unpathable zombie between the
+    # smash and the probe (#186). Knockback moves a hit zombie (at most ~120u), so the health check looks
+    # near the player; other zombies the game spawns are far away and not part of the trial.
+    after = oracles.parse_ai(ctx.probe("ai"))
+    near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
+    hit = int(smash.fields.get("cleave_hits", "0")) >= 1 or any(z.health < FULL_HEALTH for z in near)
+    return smash, hit, after
+
+
 def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: bool, radius: int, landing: bool) -> None:
     with ctx.step(name):
         target = spot(side, distance)
-        common.stand_at(ctx, STAND, FACE_YAW)
-        ctx.send(f"zombie_health {FULL_HEALTH}")
-        ctx.send("spawn_zombie_at {} {} {}".format(*target))
-        zombies = oracles.parse_ai(ctx.probe("ai"))
-        placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
-        ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
-        common.settle(ctx)
-        cursor = ctx.tail.cursor()
-        ctx.refocus()
-        if jump:
-            ctx.input.press("space", 0.1)
-            time.sleep(JUMP_TO_SWING_S)
-        ctx.input.press("v", 0.1)
-        smash = ctx.wait_event("BZ_EVENT", "SPECIAL_WAR_CLUB_SMASH", since=cursor, timeout_s=4.0)
-        time.sleep(0.4)
-        # Knockback moves a hit zombie (at most ~120u), so look near the player for one below full
-        # health; other zombies the game spawns are far away and not part of the trial.
-        after = oracles.parse_ai(ctx.probe("ai"))
-        near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
-        hit = any(z.health < FULL_HEALTH for z in near)
+        smash, hit, after = swing_once(ctx, name, target, jump=jump)
+        if jump and smash.fields.get("landing") != "1":
+            # The Space press reached the game late, so the swing came before take-off (#186). That is
+            # input timing, not the smash: record it and jump again once.
+            common.record(ctx, f"{name}_retry", {"smash": smash.fields, "target": target})
+            time.sleep(SWING_GAP_S)
+            smash, hit, after = swing_once(ctx, name, target, jump=jump)
         common.record(ctx, name, {"smash": smash.fields, "target": target, "hit": hit, "after": [z.__dict__ for z in after]})
         ctx.require(f"{name}_landing_flag", smash.fields.get("landing") == ("1" if landing else "0"), smash.raw)
         ctx.require(f"{name}_radius", smash.fields.get("radius") == str(radius), smash.raw)
