@@ -1562,7 +1562,7 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	if ( extra > 0 && IsDefined( self ) && IsAlive( self ) )
 	{
 		// An Assassin's forward melee bonus re-deals like the Backstab, so both directions match (ADR-0009).
-		assassin_melee = IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" && bz_get_class_safe( player ) == "assassin";
+		assassin_melee = bz_classes_enabled() && IsDefined( mod ) && tolower( "" + mod ) == "mod_melee" && bz_get_class_safe( player ) == "assassin";
 		bz_scripted_melee_damage( self, player, extra, origin, pre_dispatch_hp, assassin_melee );
 	}
 }
