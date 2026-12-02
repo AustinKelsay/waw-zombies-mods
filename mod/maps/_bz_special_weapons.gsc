@@ -483,14 +483,20 @@ bz_special_push_zombie_safely( zombie, attacker_org, fallback_fwd, push_dist )
 	return true;
 }
 
-bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, smash_damage )
+bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, smash_damage, full_circle )
 {
 	if ( !bz_elements_enabled() || !IsDefined( attacker ) || !IsDefined( attacker.origin ) )
 	{
 		return undefined;
 	}
 
+	// A landing swing is a full 360 degree hit with a wider radius; every other swing is the frontal cone.
+	landing = maps\_bz_rules::bz_is_true( full_circle );
 	radius = maps\_bz_rules::bz_get_war_club_aoe_radius( has_pap_wc );
+	if ( landing )
+	{
+		radius = maps\_bz_rules::bz_get_war_club_landing_radius( has_pap_wc );
+	}
 	p_org = attacker.origin;
 	smash_pos = hit_origin;
 	if ( !IsDefined( smash_pos ) )
@@ -568,7 +574,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 			{
 				cdot = ( ( ( cand.origin[0] - p_org[0] ) / chdist ) * fx ) + ( ( ( cand.origin[1] - p_org[1] ) / chdist ) * fy );
 			}
-			if ( cdot >= 0.45 )
+			if ( cdot >= 0.45 || landing )
 			{
 				best_pdist = cdist;
 				direct_primary = cand;
@@ -594,7 +600,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 			is_stock_primary = ( IsDefined( primary_zombie ) && z == primary_zombie );
 			is_direct_primary = ( IsDefined( direct_primary ) && z == direct_primary );
-			if ( !is_stock_primary && !is_direct_primary && dist > 48.0 )
+			if ( !landing && !is_stock_primary && !is_direct_primary && dist > 48.0 )
 			{
 				hdist = Distance( ( p_org[0], p_org[1], 0 ), ( z.origin[0], z.origin[1], 0 ) );
 				if ( hdist > 1.0 )
@@ -658,6 +664,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	fields[3] = bz_log_kv( "radius", radius );
 	fields[4] = bz_log_kv( "cleave_hits", cleave_hits );
 	fields[5] = bz_log_kv( "knockbacks", knockbacks );
+	fields[6] = bz_log_kv( "landing", maps\_bz_hooks::bz_bool_int( landing ) );
 	bz_log_emit( "SPECIAL_WAR_CLUB_SMASH", bz_log_join( fields ) );
 
 	res = SpawnStruct();
@@ -666,7 +673,111 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	res.radius = radius;
 	res.cleave_hits = cleave_hits;
 	res.knockbacks = knockbacks;
+	res.landing = landing;
 	return res;
+}
+
+// Records when the player leaves and regains the ground. Only a landing after a real jump or drop
+// (airborne at least bz_get_war_club_landing_min_air_ms) counts; stair and slope ground flicker does not.
+// Generic: does not depend on any class or perk.
+bz_special_track_player_air( player )
+{
+	if ( !IsDefined( player ) )
+	{
+		return;
+	}
+	now = GetTime();
+	if ( player IsOnGround() )
+	{
+		if ( IsDefined( player.bz_air_start_ms ) && Int( player.bz_air_start_ms ) >= 0 )
+		{
+			air_ms = now - Int( player.bz_air_start_ms );
+			if ( air_ms >= maps\_bz_rules::bz_get_war_club_landing_min_air_ms() )
+			{
+				player.bz_landed_ms = now;
+			}
+		}
+		player.bz_air_start_ms = -1;
+	}
+	else if ( !IsDefined( player.bz_air_start_ms ) || Int( player.bz_air_start_ms ) < 0 )
+	{
+		player.bz_air_start_ms = now;
+	}
+}
+
+bz_special_war_club_landing_mode( player )
+{
+	now = GetTime();
+	on_ground = player IsOnGround();
+	air_ms = 0;
+	if ( !on_ground && IsDefined( player.bz_air_start_ms ) && Int( player.bz_air_start_ms ) >= 0 )
+	{
+		air_ms = now - Int( player.bz_air_start_ms );
+	}
+	since_land_ms = -1;
+	if ( IsDefined( player.bz_landed_ms ) && Int( player.bz_landed_ms ) >= 0 )
+	{
+		since_land_ms = now - Int( player.bz_landed_ms );
+	}
+	return maps\_bz_rules::bz_calc_war_club_landing_mode( on_ground, air_ms, since_land_ms );
+}
+
+// One smash from a swing press (or its deferred landing): damage and knockback are the same either way.
+bz_special_war_club_swing_smash( player, full_circle )
+{
+	has_pap_wc = maps\_bz_state::bz_state_has_pap_war_club( player );
+	zhp = 150;
+	if ( IsDefined( level.zombie_health ) && Int( level.zombie_health ) > 0 )
+	{
+		zhp = Int( level.zombie_health );
+	}
+	target_dmg = maps\_bz_rules::bz_calc_war_club_damage( 150, zhp, has_pap_wc );
+	smash_pos = ( player.origin[0], player.origin[1], player.origin[2] + 36.0 );
+	if ( !maps\_bz_rules::bz_is_true( full_circle ) )
+	{
+		angles = player GetPlayerAngles();
+		fwd = AnglesToForward( angles );
+		smash_pos = (
+			player.origin[0] + ( fwd[0] * 56.0 ),
+			player.origin[1] + ( fwd[1] * 56.0 ),
+			player.origin[2] + 36.0
+		);
+	}
+	return bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
+}
+
+// Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed
+// within bz_get_war_club_landing_air_wait_ms, the swing resolves as the normal frontal hit instead.
+bz_special_war_club_landing_resolve()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	full_circle = false;
+	max_ticks = Int( maps\_bz_rules::bz_get_war_club_landing_air_wait_ms() / 50 );
+	for ( tick = 0; tick <= max_ticks; tick++ )
+	{
+		if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )
+		{
+			break;
+		}
+		if ( self IsOnGround() )
+		{
+			full_circle = true;
+			break;
+		}
+		wait( 0.05 );
+	}
+	self.bz_war_club_landing_pending = false;
+	if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )
+	{
+		return;
+	}
+	if ( full_circle )
+	{
+		self.bz_landed_ms = -1;
+	}
+	bz_special_war_club_swing_smash( self, full_circle );
 }
 
 bz_special_restore_war_club_viewmodel( prev_weap )
@@ -725,6 +836,7 @@ bz_special_trigger_war_club_swing( player )
 		return undefined;
 	}
 	player.bz_war_club_last_swing_ms = now;
+	landing_mode = bz_special_war_club_landing_mode( player );
 
 	// Briefly swap in the custom 3D War Club viewmodel for the melee swing without consuming primary slots.
 	if ( !IsDefined( player.bz_war_club_swinging ) || !player.bz_war_club_swinging )
@@ -749,21 +861,19 @@ bz_special_trigger_war_club_swing( player )
 		return undefined;
 	}
 
-	has_pap_wc = maps\_bz_state::bz_state_has_pap_war_club( player );
-	zhp = 150;
-	if ( IsDefined( level.zombie_health ) && Int( level.zombie_health ) > 0 )
+	// A swing as the player lands a jump is a full 360 degree hit. Pressed in the air, it resolves on touchdown.
+	if ( landing_mode == "airborne" )
 	{
-		zhp = Int( level.zombie_health );
+		player.bz_war_club_landing_pending = true;
+		player thread bz_special_war_club_landing_resolve();
+		return undefined;
 	}
-	target_dmg = maps\_bz_rules::bz_calc_war_club_damage( 150, zhp, has_pap_wc );
-	angles = player GetPlayerAngles();
-	fwd = AnglesToForward( angles );
-	smash_pos = (
-		player.origin[0] + ( fwd[0] * 56.0 ),
-		player.origin[1] + ( fwd[1] * 56.0 ),
-		player.origin[2] + 36.0
-	);
-	return bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg );
+	full_circle = ( landing_mode == "landed" );
+	if ( full_circle )
+	{
+		player.bz_landed_ms = -1;
+	}
+	return bz_special_war_club_swing_smash( player, full_circle );
 }
 
 // ---------------------------------------------------------------------------
@@ -2726,6 +2836,7 @@ bz_special_watch_war_club_melee()
 	for ( ;; )
 	{
 		bz_special_sync_war_club_melee_lock( self );
+		bz_special_track_player_air( self );
 		if ( bz_elements_enabled() &&
 			IsDefined( self ) &&
 			IsAlive( self ) &&
@@ -3033,9 +3144,13 @@ bz_special_on_actor_damage( zombie, ctx )
 		hit_origin = zombie.origin;
 	}
 	now_wc = GetTime();
+	if ( IsDefined( attacker.bz_war_club_landing_pending ) && attacker.bz_war_club_landing_pending )
+	{
+		return;
+	}
 	if ( !IsDefined( attacker.bz_war_club_last_smash_ms ) || ( now_wc - Int( attacker.bz_war_club_last_smash_ms ) ) >= 250 )
 	{
-		bz_special_war_club_smash( attacker, zombie, hit_origin, has_pap_wc, target_dmg );
+		bz_special_war_club_smash( attacker, zombie, hit_origin, has_pap_wc, target_dmg, false );
 	}
 }
 

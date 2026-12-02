@@ -1,0 +1,99 @@
+"""War Club landing smash: a swing as the player lands a jump is a full 360 hit at 1.25x radius.
+
+The test agent moves one live zombie per ``spawn_zombie_at``, so each probe point is one trial:
+park the zombie at an offset from the player, give every zombie 100000 health so none dies, make
+one real swing, then read ``SPECIAL_WAR_CLUB_SMASH`` and the zombie's health.
+
+Arrange: invulnerable host, AI pinned, 20000 points, War Club bought at the Arsenal with a real click.
+Grounded control (real melee press): the zombie in front is hit, the one 60u directly behind is not,
+and the smash logs ``landing=0`` at the normal 112u radius.
+Landing (real Space, then a real melee press while still in the air; the swing resolves on
+touchdown): ``landing=1`` at 140u, and zombies 130u behind and beside are hit while those at 165u
+are not.
+PaP War Club (bought by real click): the same at 210u, with zombies 200u away hit and 230u away not.
+Stock jump only: no class or perk is involved.
+"""
+
+import time
+
+import _common as common
+from waw_harness import oracles
+from waw_harness.scenarios import Scenario
+
+SCENARIO = Scenario(
+    id="war_club_landing_smash",
+    title="War Club: landing swing is a 360 degree hit at 1.25x radius; grounded swing stays frontal",
+    map_name="nazi_zombie_factory",
+    tiers=("pr", "nightly"),
+    dvars=common.ENHANCED_DVARS,
+    launch_cmd="+map",
+    timeout_s=420.0,
+)
+
+FUNDS = 20000
+STAND = (-40, -200, 1)
+FACE_YAW = 90  # +y is "front"; the player's right is +x
+FULL_HEALTH = 100000
+JUMP_TO_SWING_S = 0.35  # swing pressed in the air; the stock jump lands about 0.55 s after take-off
+SWING_GAP_S = 1.3  # past the 750 ms swing gate and the club's restore
+
+
+def spot(side: str, distance: int) -> tuple[int, int, int]:
+    x, y, z = STAND
+    dx, dy = {"front": (0, 1), "behind": (0, -1), "right": (1, 0)}[side]
+    return x + dx * distance, y + dy * distance, z
+
+
+def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: bool, radius: int, landing: bool) -> None:
+    with ctx.step(name):
+        target = spot(side, distance)
+        common.stand_at(ctx, STAND, FACE_YAW)
+        ctx.send(f"zombie_health {FULL_HEALTH}")
+        ctx.send("spawn_zombie_at {} {} {}".format(*target))
+        zombies = oracles.parse_ai(ctx.probe("ai"))
+        placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
+        ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
+        common.settle(ctx)
+        cursor = ctx.tail.cursor()
+        ctx.refocus()
+        if jump:
+            ctx.input.press("space", 0.1)
+            time.sleep(JUMP_TO_SWING_S)
+        ctx.input.press("v", 0.1)
+        smash = ctx.wait_event("BZ_EVENT", "SPECIAL_WAR_CLUB_SMASH", since=cursor, timeout_s=4.0)
+        time.sleep(0.4)
+        # Knockback moves a hit zombie (at most ~120u), so look near the player for one below full
+        # health; other zombies the game spawns are far away and not part of the trial.
+        after = oracles.parse_ai(ctx.probe("ai"))
+        near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
+        hit = any(z.health < FULL_HEALTH for z in near)
+        common.record(ctx, name, {"smash": smash.fields, "target": target, "hit": hit, "after": [z.__dict__ for z in after]})
+        ctx.require(f"{name}_landing_flag", smash.fields.get("landing") == ("1" if landing else "0"), smash.raw)
+        ctx.require(f"{name}_radius", smash.fields.get("radius") == str(radius), smash.raw)
+        ctx.require(f"{name}_{'hit' if expect_hit else 'spared'}", hit == expect_hit, f"hit={hit} after={after} {smash.raw}")
+        time.sleep(SWING_GAP_S)
+
+
+def run(ctx) -> None:
+    with ctx.step("arrange"):
+        common.arrange_solo(ctx, points=FUNDS)
+    with ctx.step("act_buy_war_club"):
+        common.buy_from_station(ctx, "arsenal", "btn_gear_war_club", "war_club", cost=common.WAR_CLUB_COST, score_before=FUNDS)
+
+    # Normal grounded swing: frontal only, normal radius.
+    trial(ctx, "plain_grounded_front", "front", 50, jump=False, expect_hit=True, radius=112, landing=False)
+    trial(ctx, "plain_grounded_behind", "behind", 60, jump=False, expect_hit=False, radius=112, landing=False)
+    # Landing swing: 360 degrees out to 140u.
+    trial(ctx, "plain_landing_behind_130", "behind", 130, jump=True, expect_hit=True, radius=140, landing=True)
+    trial(ctx, "plain_landing_right_130", "right", 130, jump=True, expect_hit=True, radius=140, landing=True)
+    trial(ctx, "plain_landing_behind_165", "behind", 165, jump=True, expect_hit=False, radius=140, landing=True)
+    trial(ctx, "plain_landing_right_165", "right", 165, jump=True, expect_hit=False, radius=140, landing=True)
+
+    with ctx.step("act_buy_pap_war_club"):
+        common.buy_from_station(ctx, "arsenal", "btn_gear_pap_war_club", "pap_war_club",
+                                cost=common.WAR_CLUB_COST, score_before=FUNDS - common.WAR_CLUB_COST)
+    time.sleep(SWING_GAP_S)
+    trial(ctx, "pap_grounded_behind", "behind", 60, jump=False, expect_hit=False, radius=168, landing=False)
+    trial(ctx, "pap_landing_behind_200", "behind", 200, jump=True, expect_hit=True, radius=210, landing=True)
+    trial(ctx, "pap_landing_right_200", "right", 200, jump=True, expect_hit=True, radius=210, landing=True)
+    trial(ctx, "pap_landing_behind_230", "behind", 230, jump=True, expect_hit=False, radius=210, landing=True)
