@@ -1561,15 +1561,17 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	extra = Int( final_dmg ) - Int( base_dmg );
 	if ( extra > 0 && IsDefined( self ) && IsAlive( self ) )
 	{
-		bz_scripted_melee_damage( self, player, extra, origin, pre_dispatch_hp );
+		bz_scripted_melee_damage( self, player, extra, origin, pre_dispatch_hp, false );
 	}
 }
 
-// Scripted melee damage (the forward hit's bonus, an Assassin Backstab): one guarded DoDamage, then
+// Scripted damage after a hit (the forward hit's bonus, an Assassin Backstab): one guarded DoDamage, then
 // WaW's stock riflebullet bypass when a held weapon's locNone multiplier (Flamethrower, Wunderwaffe)
-// scaled the blow down: a lethal blow still kills, and a blow that dealt nothing is dealt again in full
-// (as bz_companions_impact_damage does). hp_before is the zombie's health before the hit.
-bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
+// scaled the blow down: a lethal blow still kills. With redeal_zeroed (the Backstab) a blow that dealt
+// nothing is dealt again in full, as bz_companions_impact_damage does; the forward bonus runs for every
+// means of death (the Flamethrower's own burn bonus included), so it keeps the lethal bypass only.
+// hp_before is the zombie's health before the hit.
+bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before, redeal_zeroed )
 {
 	zombie.bz_in_damage_dispatch = true;
 	zombie.bz_in_damage_dispatch_fallback = false;
@@ -1585,7 +1587,7 @@ bz_scripted_melee_damage( zombie, attacker, dmg, origin, hp_before )
 	{
 		fallback_dmg = Int( zombie.health ) + 1000;
 	}
-	else if ( Int( zombie.health ) >= hp_before )
+	else if ( redeal_zeroed && Int( zombie.health ) >= hp_before )
 	{
 		fallback_dmg = dmg;
 	}

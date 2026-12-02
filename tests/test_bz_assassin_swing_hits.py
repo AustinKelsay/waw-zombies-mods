@@ -230,6 +230,29 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.run_thread(CLASSES, "bz_assassin_backstab_resolve", p)
         self.assertEqual((front.get_field("health"), rear.get_field("health")), (850, 850))
 
+    def test_the_flamethrowers_own_burn_bonus_is_not_re_dealt_while_held(self) -> None:
+        """Only the Backstab re-deals a zeroed blow; the forward bonus keeps main's lethal-only bypass."""
+        p = self.player
+        p.give_weapon("m2_flamethrower_zombie", make_current=True)
+        self.gsc.level.set_field("round_number", 20)
+        z = self.zombie("burning", 48, 4970, 10)  # 5000 less the stock burn tick
+        z.set_field("maxhealth", 5000)
+        z.set_field("damagetaken", 30)
+        z.set_field("damageweapon", "m2_flamethrower_zombie")
+        riflebullet = []
+
+        def damage(runtime, receiver, method, args, line):
+            if method == "dodamage" and receiver is z:
+                if len(args) >= 5:
+                    riflebullet.append(int(args[0]))
+                elif args[2] is p:
+                    return True, None  # the held Flamethrower's locNone multiplier: no damage
+            return False, None
+
+        self.gsc.registries = (BuiltinRegistry(methods=damage), *self.gsc.registries)
+        self.gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_BURNED", "torso_upper", z.get_field("origin"), p)
+        self.assertEqual((z.get_field("health"), riflebullet), (4970, []))
+
 class TestHeldMeleeLanding(SwingHitCase):
     def test_holding_melee_through_touchdown_gives_one_landing_swing(self) -> None:
         p = self.player

@@ -1401,7 +1401,7 @@ bz_assassin_backstab_strike( player, z, dmg, weapon )
 		return 0;
 	}
 	PlaySoundAtPosition( "melee_knife_hit_body", pos );
-	maps\_bz_hooks::bz_scripted_melee_damage( z, player, dmg, pos, Int( z.health ) );
+	maps\_bz_hooks::bz_scripted_melee_damage( z, player, dmg, pos, Int( z.health ), true );
 	return dmg;
 }
 
