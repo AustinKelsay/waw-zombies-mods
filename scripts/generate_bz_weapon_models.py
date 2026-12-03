@@ -1108,6 +1108,49 @@ def _add_crossbow_strap(
     mesh.add_quad(material, *reversed(rings[-1]))
 
 
+def _add_crossbow_bolt(
+    mesh: MeshBuilder,
+    origin: Vec3,
+    sides: int,
+    bone_idx: int = 0,
+) -> None:
+    """Use the same bolt profile in the rail, cassette and rigid projectile."""
+    metal = "mtl_bz_xbow_metal"
+    glow = "mtl_bz_xbow_glow"
+    sections = (
+        (-5.60, 0.17, glow), (-5.12, 0.22, glow), (-4.93, 0.12, metal),
+        (+2.10, 0.12, glow), (+2.19, 0.35, glow), (+3.24, 0.35, glow),
+        (+3.34, 0.26, metal), (+3.55, 0.23, metal), (+3.60, 0.34, metal),
+        (+4.12, 0.19, metal), (+4.17, 0.28, metal), (+4.68, 0.15, metal),
+        (+4.73, 0.23, metal), (+5.60, 0.00, metal),
+    )
+    radial = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
+    rings = [
+        [mesh.add_vert(v_add(origin, (x, y * r, z * r)), bone_idx) for y, z in radial]
+        for x, r, _ in sections
+    ]
+    for i, (a, b) in enumerate(zip(rings, rings[1:])):
+        x0, _, finish = sections[i]
+        x1, r1, _ = sections[i + 1]
+        for j in range(sides):
+            k = (j + 1) % sides
+            u0, u1 = j / sides, (j + 1) / sides
+            v0, v1 = (x0 + 5.6) / 11.2, (x1 + 5.6) / 11.2
+            mesh.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
+            if r1:
+                mesh.add_tri(finish, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
+    for i in range(1, sides - 1):
+        mesh.add_tri(glow, rings[0][0], rings[0][i + 1], rings[0][i])
+    for fdeg in (0.0, 120.0, 240.0):
+        angle = math.radians(fdeg)
+        y, z = math.cos(angle), math.sin(angle)
+        vane = [
+            v_add(origin, (x, y * r, z * r))
+            for x, r in ((-5.08, 0.10), (-2.78, 0.10), (-3.31, 0.30), (-4.93, 0.43))
+        ]
+        mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
+
+
 def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     bones = world_weapon_bones((26.67, -0.12, 2.76)) if is_world else BONES_FG42_SCOPED
     m = MeshBuilder(name, bones, model_type="animated")
@@ -1118,7 +1161,6 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     wood = "mtl_bz_xbow_wood"    # Oiled straight-grain dark walnut (#583520)
     metal = "mtl_bz_xbow_metal"  # Stamped blued steel (#2a2e33)
     brass = "mtl_bz_xbow_brass"  # Weathered brass clamps/turrets only (<=10%)
-    glow = "mtl_bz_xbow_glow"    # Opaque unlit sodium-amber (#ffb020) bolt collar & witness nock
     s_cyl = 6 if is_world else 10
 
     # Continuous walnut butt, raised comb and curved wrist. The grip falls in
@@ -1178,52 +1220,17 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_beveled_box(metal, (7.66, -2.18, 1.90), (4.6, 0.36, 0.58), bevel=0.06, bone_idx=b_bolt)
     m.add_tapered_prism(brass, (7.66, -2.35, 1.90), (7.66, -3.15, 1.90), 0.24, 0.28, sides=6, bone_idx=b_bolt)
 
-    # Centerline flight rail (1 active chambered bolt, matching 11.4u projectile profile) + distinct LEFT-SIDE removable 3-bolt cassette (j_clip!)
-    # Flight rail active bolt (x=10.2..21.8 -> ~11.6u matching bz_crossbow_bolt!)
-    s_bolt = 4 if is_world else 6
-    m.add_tapered_prism(metal, (10.5, 0.0, 2.66), (18.4, 0.0, 2.66), 0.16, 0.16, sides=s_bolt, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (18.1, 0.0, 2.66), (18.7, 0.0, 2.66), 0.24, 0.26, sides=s_bolt, bone_idx=b_gun)
-    m.add_tapered_prism(glow, (18.65, 0.0, 2.66), (19.55, 0.0, 2.66), 0.28, 0.28, sides=s_bolt, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (19.50, 0.0, 2.66), (21.8, 0.0, 2.66), 0.40, 0.04, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
-    m.add_tapered_prism(glow, (10.15, 0.0, 2.66), (10.65, 0.0, 2.66), 0.22, 0.18, sides=s_bolt, bone_idx=b_gun)
-    for fdeg in (0.0, 120.0, 240.0):
-        rad = math.radians(fdeg)
-        cy, cz_v = math.cos(rad), math.sin(rad)
-        m.add_quad(
-            metal,
-            (10.6, cy * 0.14, 2.66 + cz_v * 0.14),
-            (12.2, cy * 0.14, 2.66 + cz_v * 0.14),
-            (11.5, cy * 0.48, 2.66 + cz_v * 0.48),
-            (10.5, cy * 0.44, 2.66 + cz_v * 0.44),
-            bone_idx=b_gun,
-            double_sided=True,
-        )
-
-    # Left-side open removable 3-bolt magazine cassette (skinned to j_clip! Offset left at y=+1.65..+3.15!)
-    # Uses matching ~11.2u projectile profile (shaft + brass collar + #ffb020 charge + broadhead + 3 radial vanes + nock in VM & WM! S9)
-    m.add_beveled_box(metal, (11.8, +2.35, 2.38), (5.2, 1.55, 0.30), bevel=0.06, bone_idx=b_clip)
-    m.add_beveled_box(metal, (11.8, +3.12, 2.86), (5.4, 0.26, 1.05), bevel=0.06, bone_idx=b_clip)
-    m.add_box(brass, (11.8, +2.35, 3.05), (0.90, 1.60, 0.16), bone_idx=b_clip)
-    for cz in (2.68, 3.08, 3.44):
-        by = 2.42
-        m.add_tapered_prism(metal, (8.6, by, cz), (16.1, by, cz), 0.14, 0.14, sides=s_bolt, bone_idx=b_clip)
-        m.add_tapered_prism(brass, (15.7, by, cz), (16.3, by, cz), 0.20, 0.22, sides=s_bolt, bone_idx=b_clip)
-        m.add_tapered_prism(glow, (16.25, by, cz), (17.15, by, cz), 0.24, 0.24, sides=s_bolt, bone_idx=b_clip)
-        m.add_tapered_prism(metal, (17.10, by, cz), (19.3, by, cz), 0.34, 0.04, sides=4, bone_idx=b_clip, angle_offset_deg=45.0)
-        m.add_tapered_prism(glow, (8.10, by, cz), (8.65, by, cz), 0.20, 0.16, sides=s_bolt, bone_idx=b_clip)
-        # 3 matching radial stamped steel fletching vanes (0/120/240 deg) matching bz_crossbow_bolt in both VM & WM (S9!)
-        for fdeg in (0.0, 120.0, 240.0):
-            rad = math.radians(fdeg)
-            cy, cz_v = math.cos(rad), math.sin(rad)
-            m.add_quad(
-                metal,
-                (8.6, by + cy * 0.12, cz + cz_v * 0.12),
-                (10.1, by + cy * 0.12, cz + cz_v * 0.12),
-                (9.4, by + cy * 0.42, cz + cz_v * 0.42),
-                (8.5, by + cy * 0.38, cz + cz_v * 0.38),
-                bone_idx=b_clip,
-                double_sided=True,
-            )
+    # The left-facing cassette window exposes both ends of all three bolts.
+    # Its narrow frame and ammunition ride on j_clip with the donor reload.
+    bolt_sides = 4 if is_world else 6
+    _add_crossbow_bolt(m, (15.8, 0.0, 2.68), bolt_sides, b_gun)
+    m.add_box(metal, (6.30, 1.72, 1.39), (11.9, 0.22, 2.52), bone_idx=b_clip)
+    for z in (0.15, 2.63):
+        m.add_box(metal, (6.30, 2.25, z), (11.9, 1.22, 0.20), bone_idx=b_clip)
+    for x in (0.45, 12.15):
+        m.add_box(metal, (x, 2.28, 1.39), (0.24, 1.22, 2.34), bone_idx=b_clip)
+    for z in (0.57, 1.39, 2.21):
+        _add_crossbow_bolt(m, (6.30, 2.39, z), bolt_sides, b_clip)
 
     # Three continuous leaf springs, staggered in length beneath the front riser.
     m.add_beveled_box(metal, (20.8, 0.0, 2.08), (3.1, 5.8, 1.88), bevel=0.22, bone_idx=b_gun)
@@ -1289,30 +1296,9 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
 
 
 def build_crossbow_bolt() -> MeshBuilder:
-    """Authentic ~11u 1945 explosive bolt (dark barbed steel head, #ffb020 collar & witness nock, <=400 verts)."""
+    """Build the opaque amber 11.2u projectile shown in the cassette."""
     m = MeshBuilder("bz_crossbow_bolt", BONES_RIGID, model_type="rigid")
-    metal = "mtl_bz_xbow_metal"
-    brass = "mtl_bz_xbow_brass"
-    glow = "mtl_bz_xbow_glow"
-
-    # Total length ~11.2u (-5.6..+5.6) per NORTHSTAR_SPEC.md §3.3
-    m.add_tapered_prism(metal, (-5.1, 0.0, 0.0), (2.4, 0.0, 0.0), 0.22, 0.22, sides=8, bone_idx=0)
-    # Brass collar + opaque unlit sodium-amber (#ffb020) explosive charge collar
-    m.add_tapered_prism(brass, (1.8, 0.0, 0.0), (2.5, 0.0, 0.0), 0.34, 0.38, sides=8, bone_idx=0)
-    m.add_tapered_prism(glow, (2.45, 0.0, 0.0), (3.35, 0.0, 0.0), 0.42, 0.42, sides=8, bone_idx=0)
-    # Dark stepped barbed forged-steel broadhead (zero glowing tip!)
-    m.add_tapered_prism(metal, (3.3, 0.0, 0.0), (5.6, 0.0, 0.0), 0.62, 0.05, sides=4, bone_idx=0, angle_offset_deg=45.0)
-    # 3 dark stamped steel fletching vanes
-    for fdeg in (0.0, 120.0, 240.0):
-        rad = math.radians(fdeg)
-        cy, cz = math.cos(rad), math.sin(rad)
-        p0 = (-4.9, cy * 0.20, cz * 0.20)
-        p1 = (-2.1, cy * 0.20, cz * 0.20)
-        p2 = (-3.4, cy * 1.15, cz * 1.15)
-        p3 = (-5.2, cy * 1.05, cz * 1.05)
-        m.add_quad(metal, p0, p1, p2, p3, bone_idx=0, double_sided=True)
-    # Opaque unlit sodium-amber (#ffb020) tail witness nock
-    m.add_tapered_prism(glow, (-5.6, 0.0, 0.0), (-4.9, 0.0, 0.0), 0.34, 0.26, sides=8, bone_idx=0)
+    _add_crossbow_bolt(m, (0.0, 0.0, 0.0), sides=8)
     return m
 
 
