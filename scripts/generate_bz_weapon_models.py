@@ -1031,19 +1031,36 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     # Animated cryo-vent bolt shroud (skinned to j_bolt)
     m.add_tapered_prism(dark, (15.8, 1.79, 1.55), (19.4, 1.79, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
 
-    # Heavy 1945 barrel + 5 stepped circular dark-steel radiator cooling fins (matching Sheet 03!)
-    m.add_tapered_prism(dark, (21.0, 0.0, 1.80), (35.8, 0.0, 2.04), 1.30, 1.18, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    fin_xs = (23.0, 25.8, 28.6, 31.4) if is_world else (22.6, 24.5, 26.4, 28.3, 30.2, 32.1, 34.0)
-    for fi, fx in enumerate(fin_xs):
-        r_fin = 2.30 - fi * (0.30 / len(fin_xs))
-        fz = 1.84 + (fx - 21.0) * 0.016
-        m.add_tapered_prism(dark, (fx - 0.42, 0.0, fz), (fx + 0.42, 0.0, fz), r_fin, r_fin, sides=s_cyl, bone_idx=b_gun)
-    # Compact flared Dewar frost-ring bell (OD <= 4.6u -> r <= 2.28u, cleanly beneath Z=5.10 ADS sightline, dark interior!)
-    m.add_tapered_prism(dark, (34.4, 0.0, 2.04), (36.4, 0.0, 2.08), 1.26, 1.80, sides=s_cyl, bone_idx=b_gun, cap_end=False)
-    m.add_tapered_prism(hull, (36.2, 0.0, 2.08), (40.3, 0.0, 2.16), 1.80, 2.26, sides=s_cyl, bone_idx=b_gun, cap_start=False)
-    # Rolled steel muzzle rim + recessed dark interior collar (NO blinding solid cyan plug!)
-    m.add_tapered_prism(dark, (40.0, 0.0, 2.15), (40.7, 0.0, 2.16), 2.28, 2.12, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(dark, (38.8, 0.0, 2.14), (40.72, 0.0, 2.16), 1.48, 1.56, sides=s_cyl, bone_idx=b_gun, cap_start=False)
+    # Heavy barrel with five broad, stepped steel radiator fins in both models.
+    s_barrel = 8 if is_world else 12
+    barrel_z = 2.16
+    m.add_tapered_prism(dark, (21.0, 0.0, barrel_z), (35.10, 0.0, barrel_z), 1.63, 1.51, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(hull, (22.0, 0.0, barrel_z), (23.05, 0.0, barrel_z), 1.99, 1.86, sides=s_barrel, bone_idx=b_gun)
+    for i in range(5):
+        x = 24.0 + i * 2.31
+        radius = 2.34 - i * 0.045
+        m.add_tapered_prism(dark, (x - 0.43, 0.0, barrel_z), (x + 0.43, 0.0, barrel_z), radius, radius - 0.09, sides=s_barrel, bone_idx=b_gun)
+
+    # Flared Dewar bell with an open rolled lip and recessed steel throat.
+    lip_x = 40.76
+    m.add_tapered_prism(dark, (34.10, 0.0, barrel_z), (36.05, 0.0, barrel_z), 1.54, 1.62, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (36.05, 0.0, barrel_z), (38.63, 0.0, barrel_z), 1.62, 2.14, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (38.63, 0.0, barrel_z), (lip_x, 0.0, barrel_z), 2.14, 2.25, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    _add_gyro_ring(m, hull, (lip_x, 0.0, barrel_z), 2.25, 0.14, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), segs=s_barrel, bone_idx=b_gun)
+    throat_x = 36.65
+    throat_r = 1.34
+    m.add_tapered_prism(dark, (36.42, 0.0, barrel_z), (throat_x, 0.0, barrel_z), throat_r, throat_r, sides=s_barrel, bone_idx=b_gun, cap_start=False)
+    for i in range(s_barrel):
+        a0 = math.tau * i / s_barrel
+        a1 = math.tau * ((i + 1) % s_barrel) / s_barrel
+        m.add_quad(
+            dark,
+            (throat_x, throat_r * math.cos(a0), barrel_z + throat_r * math.sin(a0)),
+            (lip_x, 2.12 * math.cos(a0), barrel_z + 2.12 * math.sin(a0)),
+            (lip_x, 2.12 * math.cos(a1), barrel_z + 2.12 * math.sin(a1)),
+            (throat_x, throat_r * math.cos(a1), barrel_z + throat_r * math.sin(a1)),
+            bone_idx=b_gun,
+        )
 
     # Open circular forged iron ring sight at (3.8, 0.0, 5.10) — keeps center ADS aiming point 100% clear!
     ring_c = (3.8, 0.0, 5.10)
