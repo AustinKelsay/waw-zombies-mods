@@ -210,8 +210,9 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Sheet 13 — War Club PaP coil
+    # Sheet 13 — War Club PaP coil and trim atlas
     "mtl_bz_club_glow_pap",
+    "mtl_bz_club_pap_trim",
     # Sheet 10 Phase 3 — Companion field-relay pack
     "mtl_bz_companion_steel",
     "mtl_bz_companion_iff",
@@ -1712,6 +1713,33 @@ def build_portal_orb_air() -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
+def _remap_faces_to_atlas(m: MeshBuilder, first: int, last: int, mat_name: str, u0: float, u1: float) -> None:
+    """Move faces[first:last] onto one material and squeeze their U into [u0, u1] (one atlas region)."""
+    mat_idx = m.mat(mat_name)
+    span = u1 - u0
+
+    def squeeze(uv: tuple[float, float]) -> tuple[float, float]:
+        return (u0 + clamp01(uv[0]) * span, uv[1])
+
+    for i in range(first, last):
+        f = m.faces[i]
+        m.faces[i] = FaceDef(mat_idx=mat_idx, v0=f.v0, v1=f.v1, v2=f.v2, n0=f.n0, n1=f.n1, n2=f.n2,
+                             uv0=squeeze(f.uv0), uv1=squeeze(f.uv1), uv2=squeeze(f.uv2))
+
+
+def _drop_unused_materials(m: MeshBuilder) -> None:
+    """Rebuild the material list from the faces that still use each slot."""
+    used = sorted({f.mat_idx for f in m.faces})
+    remap = {old: new for new, old in enumerate(used)}
+    m.materials = [m.materials[i] for i in used]
+    m._mat_map = {name: i for i, name in enumerate(m.materials)}
+    m.faces = [
+        FaceDef(mat_idx=remap[f.mat_idx], v0=f.v0, v1=f.v1, v2=f.v2, n0=f.n0, n1=f.n1, n2=f.n2,
+                uv0=f.uv0, uv1=f.uv1, uv2=f.uv2)
+        for f in m.faces
+    ]
+
+
 WAR_CLUB_PAP_MATERIALS: dict[str, str] = {
     "mtl_bz_club_iron": "mtl_bz_pap1_steel",
     "mtl_bz_club_glow": "mtl_bz_club_glow_pap",
@@ -1773,9 +1801,13 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     m.add_tapered_prism(iron, pt(-0.37), pt(-0.32), 0.86 * s, 0.66 * s, sides=10, bone_idx=b_gun)
 
     # 2. Stitched leather grip with two binding rings, inside a flat forged D-guard bow.
+    grip_first = len(m.faces)
     m.add_tapered_prism(leather, pt(-0.32), pt(0.20), 0.58 * s, 0.62 * s, sides=10, bone_idx=b_gun)
     for t_ring in (-0.20, 0.06):
         m.add_tapered_prism(leather, pt(t_ring), pt(t_ring + 0.025), 0.66 * s, 0.66 * s, sides=10, bone_idx=b_gun)
+    if pap:
+        # Sheet 13: oxblood grip from the left half of the trim atlas (keeps the club at 4 material slots).
+        _remap_faces_to_atlas(m, grip_first, len(m.faces), "mtl_bz_club_pap_trim", 0.02, 0.48)
     m.add_tapered_prism(iron, pt(0.18), pt(0.26), 0.86 * s, 0.80 * s, sides=8, bone_idx=b_gun)
     dguard_pts = [
         v_add(pt(-0.36), v_scale(bow_dir, 0.62 * s)),
@@ -1789,6 +1821,11 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
 
     # 3. Straight charred ash shaft into an iron neck ferrule.
     m.add_tapered_prism(wood, pt(0.25), pt(0.62), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
+    if pap:
+        # Sheet 13: one brass band ring on the shaft just below the head (right half of the trim atlas).
+        ring_first = len(m.faces)
+        m.add_tapered_prism(wood, pt(0.53), pt(0.575), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
+        _remap_faces_to_atlas(m, ring_first, len(m.faces), "mtl_bz_club_pap_trim", 0.52, 0.98)
     m.add_tapered_prism(iron, pt(0.60), pt(0.66), 0.98 * s, 1.10 * s, sides=8, bone_idx=b_gun, angle_offset_deg=22.5)
 
     # 4. Flared octagonal head: lower flare, eight wall panels, four of them framed coil windows.
@@ -1841,6 +1878,8 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         sp0 = v_add(c_collar, v_scale(out, (apothem - 0.05) * s))
         sp1 = v_add(c_collar, v_scale(out, (apothem + 0.62) * s))
         m.add_tapered_prism(iron, sp0, sp1, 0.56 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
+    if pap:
+        _drop_unused_materials(m)  # the grip's leather and the ring's wood slots were fully remapped
     return m
 
 
@@ -2429,6 +2468,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
     MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "solenoid_coil", (255, 48, 8), (255, 150, 70)),
+    # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
+    MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
     MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "amber_glow", (255, 176, 32), (255, 218, 114)),
@@ -3048,6 +3089,33 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.84 + 0.24 * na
                     h = 0.56 + pebble * 0.45 + n_fine * 0.05
                     spec_mult = 0.86
+            elif style == "club_pap_grip_atlas":
+                # Sheet 13 PaP War Club trim atlas (one material slot): oxblood stitched leather grip for
+                # u < 0.5 and the brushed brass shaft ring for u >= 0.5. Faces map into one half each.
+                if u < 0.5:
+                    br, bg, bb = 98, 30, 26
+                    ar, ag, ab = 48, 12, 10
+                    lu = u * 2.0
+                    diag = (lu * 5.0 + v * 5.0) % 1.0
+                    pebble = (nb - 0.5) * 0.32 + (nc - 0.5) * 0.18
+                    if diag < 0.065:
+                        mix, shade, h, spec_mult = 0.88, 0.55, 0.16, 0.35
+                    elif (0.09 < diag < 0.14) and (((lu * 26.0 - v * 26.0) % 1.0) < 0.42):
+                        mix, shade, h, spec_mult = 0.10, 1.18, 0.78, 0.75
+                    else:
+                        mix = clamp01(0.26 + pebble + (na - 0.5) * 0.25)
+                        shade = 0.86 + 0.24 * na
+                        h = 0.56 + pebble * 0.45 + n_fine * 0.05
+                        spec_mult = 0.86
+                else:
+                    br, bg, bb = 172, 136, 66
+                    ar, ag, ab = 108, 82, 36
+                    streak = fbm_b[y * size + ((x // 8) % size)]
+                    patina = clamp01((0.48 - na) * 1.9)
+                    mix = clamp01(0.12 + (streak - 0.5) * 0.34 + patina * 0.30)
+                    shade = 0.86 + 0.24 * streak - patina * 0.16
+                    h = 0.50 + (streak - 0.5) * 0.16 + n_fine * 0.04
+                    spec_mult = 2.2 - patina * 0.6
             elif style == "corroded_metal":
                 # Hammered blackened WWII trench-mace iron w/ organic peen dimples & burnished high ridges
                 dimple = fbm_a[((y * 2) % size) * size + ((x * 2) % size)]

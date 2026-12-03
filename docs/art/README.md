@@ -8,7 +8,7 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
-> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and the HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)) plus Lucky II, so `24` HUD icons. The art-gap pass also ships the Sheet 10 `bz_companion_rig` and the War Club Pack-a-Punch pair (`viewmodel_bz_war_club_pap`, `world_bz_war_club_pap`).
+> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and the HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)) plus Lucky II, so `24` HUD icons. The art-gap pass also ships the Sheet 10 `bz_companion_rig` and the War Club Pack-a-Punch pair (`viewmodel_bz_war_club_pap`, `world_bz_war_club_pap`). Its oxblood grip and brass shaft ring share one atlas material, `mtl_bz_club_pap_trim` (leather on the left half of U, brass on the right), so the club stays within the 4-slot cap.
 
 ## Core Visual Pillar & Governing Rules
 

@@ -171,6 +171,21 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             finally:
                 build_mod.DIST_DIR = orig_dist
 
+    def test_pap_war_club_keeps_four_slots_with_the_sheet_13_trim_atlas(self) -> None:
+        """Sheet 13: oxblood grip + brass shaft ring share one atlas material, so the PaP club stays at 4 slots."""
+        for is_world in (False, True):
+            name = "world_bz_war_club_pap" if is_world else "viewmodel_bz_war_club_pap"
+            mesh = bz_models.build_war_club_held(name, is_world=is_world, pap=True)
+            self.assertEqual(
+                sorted(mesh.materials),
+                ["mtl_bz_club_glow_pap", "mtl_bz_club_pap_trim", "mtl_bz_club_wood", "mtl_bz_pap1_steel"],
+            )
+            trim = mesh.materials.index("mtl_bz_club_pap_trim")
+            us = [uv[0] for f in mesh.faces if f.mat_idx == trim for uv in (f.uv0, f.uv1, f.uv2)]
+            self.assertTrue(any(u < 0.5 for u in us) and any(u > 0.5 for u in us), "grip and ring use both halves")
+            self.assertTrue(all(0.0 <= u <= 1.0 for u in us))
+            self.assertEqual({f.mat_idx for f in mesh.faces}, set(range(len(mesh.materials))), "no unused slots")
+
     def test_all_exported_faces_have_consistent_clockwise_waw_winding_and_planar_caps(self) -> None:
         # 1. Every shipped mesh must have 100% consistent exported CW winding vs declared normals (O1)
         tri_re = re.compile(
