@@ -1122,14 +1122,15 @@ def _add_crossbow_strap(
     path: Sequence[Vec3],
     width_axis: Vec3,
     width: float,
-    thickness: float,
+    thickness: float | Sequence[float],
 ) -> None:
     """Sweep a solid rectangular strip around a crossbow fitting."""
     half_width = v_scale(width_axis, width * 0.5)
+    depths = [thickness] * len(path) if isinstance(thickness, (int, float)) else thickness
     rings = []
-    for i, point in enumerate(path):
+    for i, (point, depth) in enumerate(zip(path, depths)):
         tangent = v_sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)])
-        half_depth = v_scale(v_norm(v_cross(width_axis, tangent)), thickness * 0.5)
+        half_depth = v_scale(v_norm(v_cross(width_axis, tangent)), depth * 0.5)
         rings.append([
             v_sub(v_sub(point, half_width), half_depth),
             v_sub(v_add(point, half_width), half_depth),
@@ -1154,15 +1155,18 @@ def _add_crossbow_bolt(
     metal = "mtl_bz_xbow_metal"
     glow = "mtl_bz_xbow_glow"
     sections = (
-        (-5.60, 0.17, glow), (-5.12, 0.22, glow), (-4.93, 0.12, metal),
-        (+2.10, 0.12, glow), (+2.19, 0.35, glow), (+3.24, 0.35, glow),
-        (+3.34, 0.26, metal), (+3.55, 0.23, metal), (+3.60, 0.34, metal),
-        (+4.12, 0.19, metal), (+4.17, 0.28, metal), (+4.68, 0.15, metal),
-        (+4.73, 0.23, metal), (+5.60, 0.00, metal),
+        (-5.08, 0.105, metal), (+2.10, 0.12, glow), (+2.19, 0.35, glow),
+        (+3.24, 0.35, glow), (+3.34, 0.26, metal),
     )
-    # The world variant keeps the charge diameter and two barbs with fewer rings.
+    # The world bolt keeps two barbs without the intermediate turned shoulders.
     if sides == 4:
-        sections = tuple(section for i, section in enumerate(sections) if i not in (1, 6, 9, 10))
+        sections += ((+4.08, 0.15, metal), (+4.16, 0.26, metal), (+5.60, 0.00, metal))
+    else:
+        sections += (
+            (+3.55, 0.23, metal), (+3.60, 0.34, metal), (+4.12, 0.19, metal),
+            (+4.17, 0.28, metal), (+4.68, 0.15, metal), (+4.73, 0.23, metal),
+            (+5.60, 0.00, metal),
+        )
     radial = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
     rings = [
         [mesh.add_vert(v_add(origin, (x, y * r, z * r)), bone_idx) for y, z in radial]
@@ -1174,20 +1178,38 @@ def _add_crossbow_bolt(
         for j in range(sides):
             k = (j + 1) % sides
             u0, u1 = 0.72 * j / sides, 0.72 * (j + 1) / sides
-            v0, v1 = (x0 + 5.6) / 11.2, (x1 + 5.6) / 11.2
+            uv_length = 1.0 if finish == glow else 0.71
+            v0, v1 = (x0 + 5.6) / 11.2 * uv_length, (x1 + 5.6) / 11.2 * uv_length
             mesh.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
             if r1:
                 mesh.add_tri(finish, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
-    for i in range(1, sides - 1):
-        mesh.add_tri(glow, rings[0][0], rings[0][i + 1], rings[0][i])
+    # Two rounded-in-profile amber tines leave an open string notch.
+    nock = (
+        (-5.00, -0.15), (-5.00, +0.15), (-5.60, +0.19), (-5.60, +0.08),
+        (-5.36, +0.065), (-5.36, -0.065), (-5.60, -0.08), (-5.60, -0.19),
+    )
+    bottom, top = [
+        [v_add(origin, (x, y, z)) for x, y in nock] for z in (-0.108, +0.108)
+    ]
+    for i in range(len(nock)):
+        j = (i + 1) % len(nock)
+        mesh.add_quad(glow, bottom[i], bottom[j], top[j], top[i], bone_idx=bone_idx)
+    for region in ((0, 1, 4, 5), (1, 2, 3, 4), (0, 5, 6, 7)):
+        mesh.add_quad(glow, *(top[i] for i in region), bone_idx=bone_idx)
+        mesh.add_quad(glow, *(bottom[i] for i in reversed(region)), bone_idx=bone_idx)
     for fdeg in (0.0, 120.0, 240.0):
         angle = math.radians(fdeg)
         y, z = math.cos(angle), math.sin(angle)
         vane = [
             v_add(origin, (x, y * r, z * r))
-            for x, r in ((-5.08, 0.10), (-2.78, 0.10), (-3.31, 0.30), (-4.93, 0.43))
+            for x, r in ((-5.00, 0.10), (-2.54, 0.10), (-3.03, 0.28), (-4.89, 0.47))
         ]
-        mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
+        if sides == 4:
+            a, b, c = [mesh.add_vert(vane[i], bone_idx) for i in (0, 1, 3)]
+            mesh.add_tri(metal, a, b, c)
+            mesh.add_tri(metal, a, c, b)
+        else:
+            mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
 
 
 def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
@@ -1205,59 +1227,89 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     # Continuous walnut butt, raised comb and curved wrist. The grip falls in
     # the donor hand envelope, while the butt widens into a thin steel plate.
     stock_sections = (
-        (-9.70, 0.65, -3.24, 0.93),
-        (-9.57, 0.77, -3.39, 1.05),
-        (-9.43, 0.77, -3.36, 1.07),
-        (-7.35, 0.82, -2.88, 1.20),
-        (-5.35, 0.77, -2.44, 1.23),
-        (-4.60, 0.68, -2.30, 1.16),
-        (-3.60, 0.61, -2.30, 0.73),
-        (-2.65, 0.57, -2.46, 0.54),
-        (-1.70, 0.59, -2.68, 0.71),
-        (-0.84, 0.67, -2.40, 1.14),
+        (-10.17, 0.64, -3.86, 1.18),
+        (-10.02, 0.77, -4.02, 1.35),
+        (-9.84, 0.80, -3.98, 1.35),
+        (-8.07, 0.83, -3.45, 1.35),
+        (-5.83, 0.79, -2.77, 1.40),
+        (-4.78, 0.76, -2.47, 1.36),
+        (-4.29, 0.70, -2.38, 1.21),
+        (-3.58, 0.60, -2.45, 0.80),
+        (-2.66, 0.53, -2.63, 0.56),
+        (-1.69, 0.58, -2.78, 0.80),
+        (-0.84, 0.67, -2.40, 1.19),
         (+0.12, 0.77, -1.38, 1.62),
         (+1.80, 0.93, +0.12, 2.03),
     )
     if is_world:
-        stock_sections = stock_sections[:3] + stock_sections[4:8] + stock_sections[9:]
-    stock_rings = []
-    for x, half_width, heel, comb in stock_sections:
-        stock_rings.append([
-            (x, half_width * y, heel + (comb - heel) * z)
-            for y, z in (
-                (-0.64, 0.0), (+0.64, 0.0), (+1.0, 0.13), (+1.0, 0.85),
-                (+0.62, 1.0), (-0.62, 1.0), (-1.0, 0.85), (-1.0, 0.13),
-            )
+        stock_sections = stock_sections[:3] + stock_sections[4:6] + stock_sections[7:10] + stock_sections[11:]
+    section_profile = (
+        (-0.56, 0.0), (+0.56, 0.0), (+1.0, 0.16), (+1.0, 0.83),
+        (+0.52, 1.0), (-0.52, 1.0), (-1.0, 0.83), (-1.0, 0.16),
+    )
+    stock_rings = [
+        [(x, half_width * y, heel + (comb - heel) * z) for y, z in section_profile]
+        for x, half_width, heel, comb in stock_sections
+    ]
+    stock_indices = [[m.add_vert(point) for point in ring] for ring in stock_rings]
+    normals = []
+    for i, ring in enumerate(stock_rings):
+        prev = stock_rings[max(i - 1, 0)]
+        next_ring = stock_rings[min(i + 1, len(stock_rings) - 1)]
+        normals.append([
+            v_cross(v_sub(ring[(j + 1) % 8], ring[j - 1]), v_sub(next_ring[j], prev[j]))
+            for j in range(8)
         ])
-    for i, (a, b) in enumerate(zip(stock_rings, stock_rings[1:])):
+    for i, (a, b) in enumerate(zip(stock_indices, stock_indices[1:])):
         finish = metal if i < 2 else wood
-        v0, v1 = (a[0][0] + 9.7) * 0.065, (b[0][0] + 9.7) * 0.065
+        v0, v1 = ((stock_sections[i + end][0] + 10.17) * 0.065 for end in (0, 1))
+        na, nb = normals[i:i + 2]
         for j in range(8):
             k = (j + 1) % 8
             u0, u1 = j / 8, (j + 1) / 8
-            m.add_quad_uv(finish, a[j], a[k], b[k], b[j], (u0, v0), (u1, v0), (u1, v1), (u0, v1))
-    for ring, finish, step in ((stock_rings[0], metal, -1), (stock_rings[-1], wood, 1)):
-        indices = [m.add_vert(point) for point in ring[::step]]
-        for i in range(1, len(indices) - 1):
-            m.add_tri(finish, indices[0], indices[i], indices[i + 1])
+            m.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), na[j], na[k], nb[k])
+            m.add_tri(finish, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1), na[j], nb[k], nb[j])
+    butt_rim = stock_rings[0][::-1]
+    butt_indices = stock_indices[0][::-1]
+    butt_uv = [(0.14 + 0.103 * y / 0.64, 0.879 + 0.10 * (z + 3.86) / 5.04) for _, y, z in butt_rim]
+    for i in range(1, len(butt_rim) - 1):
+        m.add_tri(metal, butt_indices[0], butt_indices[i], butt_indices[i + 1],
+                  butt_uv[0], butt_uv[i], butt_uv[i + 1])
+        m.add_tri(wood, stock_indices[-1][0], stock_indices[-1][i], stock_indices[-1][i + 1])
 
     m.add_tapered_prism(wood, (1.5, 0.0, 1.14), (17.2, 0.0, 1.32), 1.26, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.82, scale_z=0.84)
-    # Fixed lever loop and trigger. Both ends of the loop seat in the wrist/receiver.
+    # Fixed lever loop, swept below the wrist so the trigger opening
+    # remains legible from both rear views.
     _add_crossbow_strap(m, metal, (
-        (2.70, 0.0, 0.87), (2.92, 0.0, -0.52), (2.48, 0.0, -1.06),
-        (1.58, 0.0, -1.28), (0.82, 0.0, -1.76), (-0.15, 0.0, -2.76),
-        (-0.79, 0.0, -3.16), (-1.16, 0.0, -3.02), (-1.60, 0.0, -2.33),
-    ), (0.0, 1.0, 0.0), 0.37, 0.19)
-    m.add_box(metal, (1.54, 0.0, -0.10), (0.22, 0.14, 1.05), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
+        (2.75, 0.0, 0.86), (3.06, 0.0, -0.38), (2.83, 0.0, -1.11),
+        (2.00, 0.0, -1.53), (1.34, 0.0, -2.04), (0.41, 0.0, -3.16),
+        (-0.36, 0.0, -3.50), (-1.0, 0.0, -3.23), (-1.71, 0.0, -2.40),
+    ), (0.0, 1.0, 0.0), 0.40, 0.19)
+    m.add_box(metal, (1.54, 0.0, -0.16), (0.23, 0.16, 1.14), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
 
     # Shallow stamped receiver with a raised side seam and an open
     # three-channel flight rail. The narrow ribs leave the loaded bolt visible.
+    receiver = len(m.faces)
     m.add_beveled_box(metal, (3.91, 0.0, 1.76), (8.65, 3.18, 0.91), bevel=0.13, bone_idx=b_gun)
-    m.add_box(metal, (14.72, 0.0, 1.86), (15.44, 2.86, 0.68), bone_idx=b_gun)
+
+    def receiver_uv(index: int) -> tuple[float, float]:
+        x, y, z = m.verts[index][0]
+        along = (x + 0.415) / 8.65
+        return (0.028 + 0.72 * (along if y > 0.0 else 1.0 - along), 0.754 + 0.122 * (z - 1.435) / 0.65)
+
+    for i in range(receiver, len(m.faces)):
+        face = m.faces[i]
+        if abs(face.n0[1]) > 0.99:
+            m.faces[i] = replace(face, uv0=receiver_uv(face.v0), uv1=receiver_uv(face.v1),
+                                 uv2=receiver_uv(face.v2))
+
+    m.add_box(metal, (14.72, 0.0, 1.86), (15.44, 2.86, 0.68), bone_idx=b_gun, uv_scale=0.054)
     for y in (-1.40, -0.49, +0.49, +1.40):
-        m.add_box(metal, (14.72, y, 2.39), (15.42, 0.19, 0.43), bone_idx=b_gun)
-    for side in (-1.0, 1.0):
-        m.add_box(metal, (3.91, side * 1.57, 2.14), (8.45, 0.18, 0.22), bone_idx=b_gun)
+        m.add_box(metal, (14.72, y, 2.39), (15.42, 0.19, 0.43), bone_idx=b_gun, uv_scale=0.044)
+    if not is_world:
+        # The world receiver carries the seam in its stamped atlas.
+        for side in (-1.0, 1.0):
+            m.add_box(metal, (3.91, side * 1.57, 2.14), (8.45, 0.18, 0.22), bone_idx=b_gun)
 
     # A fixed right-hand channel surrounds the donor's moving steel sled.
     for z in (1.59, 2.21):
@@ -1273,21 +1325,21 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     back, rim, opening = (
         [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
         for x0, x1, y, z0, z1 in (
-            (0.34, 12.26, 1.58, 0.0, 2.74),
-            (0.34, 12.26, 2.87, 0.0, 2.74),
-            (0.55, 12.05, 2.87, 0.21, 2.53),
+            (0.39, 12.12, 1.49, -0.07, 2.75),
+            (0.39, 12.12, 2.88, -0.07, 2.75),
+            (0.59, 11.93, 2.88, 0.11, 2.57),
         )
     )
-    inside = [(x, 1.72, z) for x, _, z in opening]
+    inside = [(x, 1.56, z) for x, _, z in opening]
     for i in range(4):
         j = (i + 1) % 4
-        m.add_quad(metal, back[i], back[j], rim[j], rim[i], bone_idx=b_clip)
-        m.add_quad(metal, rim[i], rim[j], opening[j], opening[i], bone_idx=b_clip)
-        m.add_quad(metal, opening[i], opening[j], inside[j], inside[i], bone_idx=b_clip)
-    m.add_quad(metal, *inside, bone_idx=b_clip)
-    m.add_quad(metal, *reversed(back), bone_idx=b_clip)
-    for z in (0.57, 1.39, 2.21):
-        _add_crossbow_bolt(m, (6.30, 2.39, z), bolt_sides, b_clip)
+        m.add_quad(metal, back[i], back[j], rim[j], rim[i], bone_idx=b_clip, uv_scale=0.054)
+        m.add_quad(metal, rim[i], rim[j], opening[j], opening[i], bone_idx=b_clip, uv_scale=0.054)
+        m.add_quad(metal, opening[i], opening[j], inside[j], inside[i], bone_idx=b_clip, uv_scale=0.054)
+    m.add_quad(metal, *inside, bone_idx=b_clip, uv_scale=0.058)
+    m.add_quad(metal, *reversed(back), bone_idx=b_clip, uv_scale=0.054)
+    for z in (0.46, 1.34, 2.22):
+        _add_crossbow_bolt(m, (6.26, 2.54, z), bolt_sides, b_clip)
 
     # Three continuous leaf springs, staggered in length beneath the front riser.
     m.add_box(metal, (21.1, 0.0, 1.78), (2.6, 5.5, 1.58), bone_idx=b_gun)
@@ -1295,16 +1347,28 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         def flank(points: Sequence[Vec3]) -> list[Vec3]:
             return [(x, y * side, z) for x, y, z in points]
 
-        stack = (
-            ((20.7, 2.45, 2.56), (20.6, 5.00, 2.47), (19.8, 8.05, 2.29),
-             (18.25, 10.65, 2.02), (16.54, 12.46, 1.74)),
-            ((20.7, 2.45, 2.24), (20.6, 5.00, 2.15), (19.8, 8.05, 1.97), (18.65, 10.0, 1.77)),
-            ((20.7, 2.45, 1.92), (20.6, 5.00, 1.83), (19.8, 8.05, 1.65)),
+        # Roll the end of the long leaf back into an open eye. Shorter
+        # leaves follow the same camber and end under the clamp saddles.
+        hook = (
+            (16.01, 12.58, 1.80), (15.62, 12.61, 1.78), (15.34, 12.39, 1.77),
+            (15.34, 12.09, 1.79), (15.56, 11.91, 1.82), (15.82, 11.93, 1.84),
         )
-        if is_world:
-            stack = (stack[0], stack[1][::2] + stack[1][-1:], stack[2][::2])
-        for spring in stack:
-            _add_crossbow_strap(m, metal, flank(spring), (0.0, 0.0, 1.0), 0.28, 1.0)
+        for leaf, (span, samples) in enumerate(((1.0, 5), (0.76, 3), (0.58, 2))):
+            if not is_world:
+                samples += 1
+            path = []
+            for i in range(samples):
+                t = span * i / (samples - 1)
+                path.append((20.88 - 4.47 * t ** 2.25, 2.45 + 9.85 * t,
+                             2.44 - 0.60 * t ** 1.4 - leaf * 0.31))
+            # The last leaf rolls into the hook as one piece.
+            if leaf == 0:
+                depths = [0.95 - 0.57 * (i / (samples - 1)) ** 3 for i in range(samples)]
+                path.extend(hook)
+                depths.extend([0.30] * len(hook))
+            else:
+                depths = [0.95] * samples
+            _add_crossbow_strap(m, metal, flank(path), (0.0, 0.0, 1.0), 0.28, depths)
 
         # Dark steel U-bolts encircle the spring stack. The exposed legs
         # terminate at the bottom leaf, with small nuts on the viewmodel.
@@ -1322,14 +1386,22 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
                     m.add_tapered_prism(metal, (cx + dx, side * cy, bottom - 0.06),
                                         (cx + dx, side * cy, bottom + 0.09), 0.18, 0.18, sides=6)
 
-        # Small forged open hooks capture the string at the recurved tips.
-        hook = flank((
-            (16.62, 12.30, 1.76), (16.18, 12.79, 1.72),
-            (15.78, 12.83, 1.72), (15.62, 12.47, 1.74), (15.95, 12.20, 1.76),
-        ))
-        _add_crossbow_strap(m, metal, hook, (0.0, 0.0, 1.0), 0.24, 0.27)
-        m.add_tapered_prism(metal, hook[-1], (10.2, 0.0, 2.66), 0.075, 0.075, sides=4,
+        # The taut string seats inside each eye, where the serving
+        # thickens around the attachment and at the loaded bolt's nock.
+        eye = flank((hook[-1],))[0]
+        nock = (10.30, 0.0, 2.67)
+        serving = v_add(eye, v_scale(v_sub(nock, eye), 0.075))
+        center_wrap = v_add(nock, v_scale(v_sub(eye, nock), 0.050))
+        string_start = len(m.faces)
+        m.add_tapered_prism(metal, eye, nock, 0.095, 0.095, sides=4,
                             cap_start=False, cap_end=False)
+        for start, end in ((eye, serving), (center_wrap, nock)):
+            m.add_tapered_prism(metal, start, end, 0.127, 0.127, sides=3,
+                                cap_start=False, cap_end=False)
+        for i in range(string_start, len(m.faces)):
+            face = m.faces[i]
+            uv0, uv1, uv2 = [(0.46 + 0.27 * u, 0.892 + 0.08 * v) for u, v in (face.uv0, face.uv1, face.uv2)]
+            m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
 
     # Flat-tread open stirrup, canted down below the reticle.
     _add_crossbow_strap(m, metal, (
@@ -1344,29 +1416,32 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     for x in (0.70, 5.25):
         m.add_box(metal, (x, scope_y, 2.45), (0.51, 0.83, 0.53), bone_idx=b_gun)
     scope_sections = (
-        (-1.24, 0.36), (-1.56, 0.46), (-1.48, 0.54), (-0.36, 0.52),
-        (+0.66, 0.26), (+5.08, 0.26), (+6.20, 0.50),
-        (+7.85, 0.54), (+7.94, 0.46), (+7.60, 0.37),
+        (-1.62, 0.40), (-1.99, 0.41), (-1.99, 0.54), (-1.17, 0.54),
+        (+0.48, 0.27), (+4.96, 0.27), (+6.29, 0.49),
+        (+7.98, 0.54), (+7.98, 0.41), (+7.63, 0.39),
     )
+    radial = [(math.cos(math.tau * j / scope_sides), math.sin(math.tau * j / scope_sides))
+              for j in range(scope_sides)]
     scope_rings = [
-        [m.add_vert((x, scope_y + r * 1.34 * math.cos(math.tau * j / scope_sides),
-                     scope_z + r * math.sin(math.tau * j / scope_sides)))
-         for j in range(scope_sides)]
+        [m.add_vert((x, scope_y + r * 1.47 * y, scope_z + r * z)) for y, z in radial]
         for x, r in scope_sections
     ]
-    # The lower right of the metal atlas is reserved for the blackened optic.
+    barrel_normals = [(0.0, y / 1.47, z) for y, z in radial]
     for i, (a, b) in enumerate(zip(scope_rings, scope_rings[1:])):
-        v0 = 0.87 + i / 90
-        v1 = 0.87 + (i + 1) / 90
+        v0, v1 = (0.855 + (i + end) * 0.004 for end in (0, 1))
         for j in range(scope_sides):
             k = (j + 1) % scope_sides
-            u0 = 0.81 + 0.16 * j / scope_sides
-            u1 = 0.81 + 0.16 * (j + 1) / scope_sides
-            m.add_tri(metal, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
-            m.add_tri(metal, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
-    for lens in (scope_rings[0][::-1], scope_rings[-1]):
+            u0, u1 = (0.80 + 0.18 * (j + end) / scope_sides for end in (0, 1))
+            # Turned lips keep a hard face normal. The barrel uses continuous radial normals.
+            n0, n1 = (None, None) if i in (0, 1, 7, 8) else (barrel_normals[j], barrel_normals[k])
+            m.add_tri(metal, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), n0, n1, n1)
+            m.add_tri(metal, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1), n0, n1, n0)
+    # Recessed opaque glass with an offset highlight baked into the steel atlas.
+    lens_uv = [(0.891 + 0.083 * y, 0.947 + 0.037 * z) for y, z in radial]
+    for ring, step in ((scope_rings[0], -1), (scope_rings[-1], 1)):
         for j in range(1, scope_sides - 1):
-            m.add_tri(metal, lens[0], lens[j], lens[j + 1], (0.82, 0.88), (0.83, 0.89), (0.84, 0.88))
+            a, b = j * step, (j + 1) * step
+            m.add_tri(metal, ring[0], ring[a], ring[b], lens_uv[0], lens_uv[a], lens_uv[b])
 
     m.add_box(metal, (3.06, scope_y, 3.00), (0.81, 0.77, 0.48), bone_idx=b_gun)
     m.add_tapered_prism(brass, (3.06, scope_y, 3.20), (3.06, scope_y, 3.55),
@@ -2798,10 +2873,10 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_parkerized", (46, 51, 56), (106, 112, 116), (48, 52, 58), 176),
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
-    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
-    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
+    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_oiled_walnut", (111, 72, 46), (49, 27, 17), (25, 20, 16), 93),
+    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_workshop_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
-    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_amber_collar", (255, 176, 32), (179, 80, 12)),
+    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_sodium_amber", (255, 176, 32), (190, 103, 15)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
     MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "boomerang_brushed_steel", (175, 179, 181), (218, 220, 221), (60, 62, 64), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
@@ -3432,17 +3507,68 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.88 + 0.22 * na - grime * 0.16 + edge_wear * 0.14
                 h = 0.52 - grime * 0.08 - chip * 0.18 + n_fine * 0.04
                 spec_mult = 0.82 - grime * 0.20 + (chip + edge_wear) * 0.34
-            elif style == "xbow_blued_steel":
+            elif style == "xbow_workshop_steel":
                 brush = fbm_b[(y // 4) * size + x]
                 scratch = clamp01((brush - 0.66) * 3.6) * clamp01((nb - 0.39) * 1.8)
-                if u >= 0.79 and v >= 0.85:
-                    shade = 0.36 + 0.13 * na
-                    spec_mult = 0.28 + 0.14 * nb
-                else:
-                    mix = clamp01(0.12 + 0.38 * scratch + (nc - 0.5) * 0.24)
-                    shade = 0.84 + 0.25 * na
-                    spec_mult = 0.68 + 0.22 * scratch
                 h = 0.51 + (brush - 0.5) * 0.16 + n_fine * 0.035
+                br, bg, bb = spec.base_rgb
+                ar, ag, ab = spec.accent_rgb
+                if u >= 0.79 and v >= 0.906:
+                    dx, dz = (u - 0.891) / 0.083, (v - 0.947) / 0.037
+                    radius = math.hypot(dx, dz)
+                    core = clamp01(1.0 - radius)
+                    flare = clamp01(1.0 - math.hypot((dx + 0.22) * 1.28, (dz - 0.41) * 3.30))
+                    br, bg, bb = 13, 25, 28
+                    ar, ag, ab = 141, 170, 153
+                    mix = clamp01(0.22 * core + 0.77 * flare)
+                    shade = 0.48 + 0.58 * core + 0.55 * flare
+                    h = 0.50 + 0.04 * core
+                    spec_mult = 0.65
+                elif u >= 0.79 and v >= 0.85:
+                    lip = max(clamp01(1.0 - abs(v - edge) / 0.0035) for edge in (0.862, 0.867, 0.885))
+                    knurl = (math.sin(u * math.tau * 145.0) * 0.5 + 0.5) * lip
+                    mix = 0.18 * lip + 0.22 * knurl
+                    shade = 0.54 + 0.16 * na + 0.63 * lip
+                    spec_mult = 0.34 + 0.33 * lip
+                elif u < 0.78 and 0.744 <= v <= 0.88:
+                    # Stamped receiver web, including its raised rails and the shop proof.
+                    along, rise = (u - 0.028) / 0.72, (v - 0.754) / 0.122
+                    rib = clamp01(1.0 - min(abs(rise - 0.12), abs(rise - 0.87)) / 0.075)
+                    proof = _sample_935_stencil_alpha((along - 0.54) / 0.22, rise, inv_size)
+                    chip = clamp01((nc - 0.51) * 4.2)
+                    mix = clamp01(rib * (0.38 + 0.52 * chip) + 0.56 * proof + 0.13 * scratch)
+                    shade = 0.77 + 0.27 * na + rib * 0.18
+                    h += 0.15 * rib - 0.18 * proof
+                    spec_mult = 0.53 + 0.31 * rib
+                elif u < 0.28 and v > 0.88:
+                    # Blued buttplate with parallel checkering and two flush screw heads.
+                    across, rise = (u - 0.14) / 0.103, (v - 0.879) / 0.10
+                    dy = (rise - (0.81 if rise > 0.5 else 0.19)) * 2.6
+                    screw_radius = math.hypot(across * 0.72, dy)
+                    slot = abs(across - 0.65 * dy) < 0.06
+                    if screw_radius < 0.19:
+                        mix = 0.08 if slot else 0.79
+                        shade = 0.75 + 0.23 * na
+                        h = 0.38 if slot else 0.61
+                    else:
+                        tread = clamp01(1.0 - abs(math.remainder(rise * 23.0, 1.0)) * 5.0)
+                        edge = clamp01((abs(across) - 0.47) * 2.2)
+                        mix = 0.15 + 0.22 * tread + 0.32 * edge * scratch
+                        shade = 0.71 + 0.21 * na
+                        h += 0.08 * tread
+                    spec_mult = 0.55 + mix * 0.30
+                elif 0.44 < u < 0.75 and v > 0.88:
+                    # Neutral waxed string and fine diagonal serving.
+                    br, bg, bb = 92, 86, 74
+                    ar, ag, ab = 151, 145, 129
+                    twist = math.sin(math.tau * (v * 197.0 - u * 16.0))
+                    mix = 0.30 + 0.24 * twist
+                    shade = 0.91 + 0.13 * na
+                    spec_mult = 0.26
+                else:
+                    mix = clamp01(0.14 + 0.42 * scratch + (nc - 0.5) * 0.25)
+                    shade = 0.76 + 0.33 * na
+                    spec_mult = 0.64 + 0.24 * scratch
             elif style == "panel_metal":
                 # Weathered cast-iron / Panzergrau armor plate w/ baked edge wear, recessed perimeter seam & rivets (F13/O11)
                 streak = fbm_b[((y // 4) % size) * size + x]
@@ -3576,14 +3702,20 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.91 + fiber * 0.19 - pore * 0.18
                 h = 0.53 + (fiber - 0.5) * 0.24 - pore * 0.14 + n_fine * 0.022
                 spec_mult = 0.97 - char * 0.36 - pore * 0.20
-            elif style == "xbow_walnut":
-                warp = int((na - 0.5) * size * 0.05)
-                fiber = fbm_b[(y // 9) * size + ((2 * x + warp) % size)]
-                pores = fbm_c[(y // 5) * size + ((4 * x + warp) % size)]
-                mix = clamp01(0.17 + fiber * 0.42 + pores * 0.27)
-                shade = 0.88 + 0.23 * (1.0 - fiber)
-                h = 0.51 + (pores - 0.5) * 0.15 + n_fine * 0.028
-                spec_mult = 0.80 + 0.23 * (1.0 - pores)
+            elif style == "xbow_oiled_walnut":
+                # Broad, slightly wavy heartwood stripes with narrow, open pores
+                # following the long grain along V. The top of the comb is polished.
+                wander = math.sin(v * math.tau) * 0.024 + (na - 0.5) * 0.066
+                column = int((u + wander) * size) % size
+                stripe = fbm_b[(y // 10) * size + (column * 3) % size]
+                fine_grain = fbm_c[(y // 7) * size + (column * 6) % size]
+                pore = clamp01((0.52 - fine_grain) * 4.8)
+                figuring = 0.5 + 0.5 * math.sin((u + wander) * math.tau * 9.0)
+                polish = clamp01(1.0 - abs(u - 0.565) * 7.0) * clamp01((stripe - 0.36) * 3.0)
+                mix = clamp01(0.12 + 0.45 * stripe + 0.11 * figuring + 0.23 * pore - 0.16 * polish)
+                shade = 0.83 + 0.22 * (1.0 - stripe) - 0.12 * pore + 0.085 * polish
+                h = 0.54 + (figuring - 0.5) * 0.08 - pore * 0.18 + n_fine * 0.027
+                spec_mult = 0.78 + 0.21 * polish - 0.23 * pore
             elif style == "wood_grain":
                 # Smooth oiled WWII walnut aligned LENGTHWISE along V (tapered prism axial coordinate! A10)
                 wy = (y // 7) % size
@@ -3883,10 +4015,12 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     ar, ag, ab = 28, 30, 34
                     mix = clamp01(0.30 + (na - 0.5) * 0.4)
                     shade = 1.0
-            elif style == "xbow_amber_collar":
-                # Warm sodium amber with shallow, opaque wear along the sleeve.
-                mix = clamp01(0.09 + (na - 0.35) * 0.23 + n_fine * 0.035)
-                shade = 0.84 + 0.13 * nb
+            elif style == "xbow_sodium_amber":
+                # Worn sodium-amber enamel, with contact shading at each end of the charge.
+                collar_edge = clamp01((abs(v - 0.739) - 0.036) * 75.0)
+                abrasion = clamp01((nc - 0.52) * 4.0) * (0.35 + 0.65 * nb)
+                mix = clamp01(0.14 + 0.21 * collar_edge + 0.18 * abrasion)
+                shade = 0.77 + 0.13 * na - 0.12 * collar_edge
             elif style == "cryo_frost_slit":
                 # Blue core with an opaque painted frost meniscus at the foot of the window.
                 edge = clamp01(min(u, 1.0 - u) * 6.0)
@@ -4189,23 +4323,34 @@ def _clone_mesh_for_pap_tier(
             for y in (-0.28, 0.28):
                 m.add_quad(accent, (4.40, y - 0.09, 3.22), (5.78, y - 0.09, 3.22), (5.78, y + 0.09, 3.22), (4.40, y + 0.09, 3.22))
     elif weapon_key == "xbow":
-        if pap_tier == 1:
-            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
-        else:
-            # Keep repeating crystalline relief on the silver collar and
-            # proof bars. The body samples the dark field between facets.
+        if pap_tier == 2:
+            # Leave the gunmetal in the dark field. The stamped receiver web
+            # and waxed string sample the shared atlas's brighter cut steel.
             steel = m.materials.index("mtl_bz_pap2_steel")
 
             def obsidian_uv(uv: tuple[float, float]) -> tuple[float, float]:
                 return (0.019 + 0.020 * clamp01(uv[0]), 0.019 + 0.020 * clamp01(uv[1]))
 
             for i, face in enumerate(m.faces):
-                if face.mat_idx == steel:
-                    m.faces[i] = replace(face, uv0=obsidian_uv(face.uv0),
-                                         uv1=obsidian_uv(face.uv1), uv2=obsidian_uv(face.uv2))
-            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28), uv_scale=0.18)
+                if face.mat_idx != steel:
+                    continue
+                uvs = (face.uv0, face.uv1, face.uv2)
+                if all(0.028 <= u <= 0.750 and 0.753 <= v <= 0.877 for u, v in uvs):
+                    uvs = tuple((u, 0.024 + (v - 0.754) * 2.1) for u, v in uvs)
+                elif all(0.459 <= u <= 0.732 and v >= 0.891 for u, v in uvs):
+                    uvs = tuple((0.0833, 0.045 + (v - 0.89) * 0.84) for _, v in uvs)
+                else:
+                    uvs = tuple(obsidian_uv(uv) for uv in uvs)
+                m.faces[i] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2])
+            # The rear end cap carries the two proof bars at either side of the wrist.
             for y in (-0.34, +0.34):
-                m.add_box(accent, (-0.427, y, 1.81), (0.046, 0.16, 0.55), uv_scale=0.25)
+                m.add_quad_uv(accent, (-0.418, y + 0.102, 1.52), (-0.418, y - 0.102, 1.52),
+                              (-0.418, y - 0.102, 2.04), (-0.418, y + 0.102, 2.04),
+                              (0.02, 0.02), (0.22, 0.02), (0.22, 0.17), (0.02, 0.17))
+        # The dorsal collar caps the raised flight rails on both tiers.
+        m.add_quad_uv(accent, (8.10, -1.495, 2.608), (9.27, -1.495, 2.608),
+                      (9.27, 1.495, 2.608), (8.10, 1.495, 2.608),
+                      (0.02, 0.02), (0.26, 0.02), (0.26, 0.68), (0.02, 0.68))
     elif weapon_key == "blade" and pap_tier == 2:
         # Tier 1 gets the brass hub bezel through mat_remap. Tier 2 adds the
         # proof stamp to the boss on each face where it cannot cross the inlay.
