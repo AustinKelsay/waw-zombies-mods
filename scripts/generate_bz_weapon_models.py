@@ -1080,6 +1080,34 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
+def _add_crossbow_strap(
+    mesh: MeshBuilder,
+    material: str,
+    path: Sequence[Vec3],
+    width_axis: Vec3,
+    width: float,
+    thickness: float,
+) -> None:
+    """Sweep a solid rectangular strip around a crossbow fitting."""
+    half_width = v_scale(width_axis, width * 0.5)
+    rings = []
+    for i, point in enumerate(path):
+        tangent = v_sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)])
+        half_depth = v_scale(v_norm(v_cross(width_axis, tangent)), thickness * 0.5)
+        rings.append([
+            v_sub(v_sub(point, half_width), half_depth),
+            v_sub(v_add(point, half_width), half_depth),
+            v_add(v_add(point, half_width), half_depth),
+            v_add(v_sub(point, half_width), half_depth),
+        ])
+    mesh.add_quad(material, *rings[0])
+    for a, b in zip(rings, rings[1:]):
+        for i in range(4):
+            j = (i + 1) % 4
+            mesh.add_quad(material, a[i], b[i], b[j], a[j])
+    mesh.add_quad(material, *reversed(rings[-1]))
+
+
 def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     bones = world_weapon_bones((26.67, -0.12, 2.76)) if is_world else BONES_FG42_SCOPED
     m = MeshBuilder(name, bones, model_type="animated")
@@ -1093,19 +1121,51 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     glow = "mtl_bz_xbow_glow"    # Opaque unlit sodium-amber (#ffb020) bolt collar & witness nock
     s_cyl = 6 if is_world else 10
 
-    # Contoured straight-grain oiled dark walnut rifle stock (steel buttpad, raised comb, slim grip wrist, forend)
-    m.add_tapered_prism(metal, (-8.0, 0.0, -0.75), (-7.2, 0.0, -0.58), 1.12, 1.08, sides=s_cyl, bone_idx=b_gun, scale_y=0.66, scale_z=1.95)
-    m.add_tapered_prism(wood, (-7.3, 0.0, -0.58), (-1.4, 0.0, 0.80), 1.08, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.70, scale_z=1.90)
-    m.add_tapered_prism(wood, (-1.6, 0.0, 0.92), (1.8, 0.0, 1.16), 0.96, 1.28, sides=s_cyl, bone_idx=b_gun, scale_y=0.78, scale_z=0.92)
+    # Continuous walnut butt, raised comb and curved wrist. The grip falls in
+    # the donor hand envelope, while the butt widens into a thin steel plate.
+    stock_sections = (
+        (-9.70, 0.65, -3.24, 0.93),
+        (-9.57, 0.77, -3.39, 1.05),
+        (-9.43, 0.77, -3.36, 1.07),
+        (-7.35, 0.82, -2.88, 1.20),
+        (-5.35, 0.77, -2.44, 1.23),
+        (-4.60, 0.68, -2.30, 1.16),
+        (-3.60, 0.61, -2.30, 0.73),
+        (-2.65, 0.57, -2.46, 0.54),
+        (-1.70, 0.59, -2.68, 0.71),
+        (-0.84, 0.67, -2.40, 1.14),
+        (+0.12, 0.77, -1.38, 1.62),
+        (+1.80, 0.93, +0.12, 2.03),
+    )
+    stock_rings = []
+    for x, half_width, heel, comb in stock_sections:
+        stock_rings.append([
+            (x, half_width * y, heel + (comb - heel) * z)
+            for y, z in (
+                (-0.64, 0.0), (+0.64, 0.0), (+1.0, 0.13), (+1.0, 0.85),
+                (+0.62, 1.0), (-0.62, 1.0), (-1.0, 0.85), (-1.0, 0.13),
+            )
+        ])
+    for i, (a, b) in enumerate(zip(stock_rings, stock_rings[1:])):
+        finish = metal if i < 2 else wood
+        for j in range(8):
+            k = (j + 1) % 8
+            u0, u1 = (a[0][0] + 9.7) * 0.085, (b[0][0] + 9.7) * 0.085
+            v0, v1 = j / 8, (j + 1) / 8
+            m.add_quad_uv(finish, a[j], a[k], b[k], b[j], (u0, v0), (u0, v1), (u1, v1), (u1, v0))
+    for ring, finish, step in ((stock_rings[0], metal, -1), (stock_rings[-1], wood, 1)):
+        indices = [m.add_vert(point) for point in ring[::step]]
+        for i in range(1, len(indices) - 1):
+            m.add_tri(finish, indices[0], indices[i], indices[i + 1])
+
     m.add_tapered_prism(wood, (1.5, 0.0, 1.14), (17.2, 0.0, 1.32), 1.26, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.82, scale_z=0.84)
-    # Pistol-grip wrist + decorative steel trigger guard loop
-    m.add_tapered_prism(wood, (-1.2, 0.0, -2.65), (-0.1, 0.0, 0.55), 0.64, 0.80, sides=s_cyl, bone_idx=b_gun)
-    m.add_box(metal, (1.1, 0.0, -1.05), (2.7, 0.24, 0.22), bone_idx=b_gun)
-    m.add_box(metal, (2.3, 0.0, -0.45), (0.24, 0.24, 1.20), bone_idx=b_gun)
-    m.add_box(metal, (0.65, 0.0, -0.62), (0.22, 0.14, 0.72), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
-    lever = [(3.4, 0.0, 0.55), (3.6, 0.0, -1.35), (1.6, 0.0, -2.45), (-0.4, 0.0, -2.10)]
-    for i in range(len(lever) - 1):
-        m.add_tapered_prism(metal, lever[i], lever[i + 1], 0.17, 0.17, sides=6, bone_idx=b_gun)
+    # Fixed lever loop and trigger. Both ends of the loop seat in the wrist/receiver.
+    _add_crossbow_strap(m, metal, (
+        (2.70, 0.0, 0.87), (2.92, 0.0, -0.52), (2.48, 0.0, -1.06),
+        (1.58, 0.0, -1.28), (0.82, 0.0, -1.76), (-0.15, 0.0, -2.76),
+        (-0.79, 0.0, -3.16), (-1.16, 0.0, -3.02), (-1.60, 0.0, -2.33),
+    ), (0.0, 1.0, 0.0), 0.37, 0.19)
+    m.add_box(metal, (1.54, 0.0, -0.10), (0.22, 0.14, 1.05), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
 
     # Chamfered stamped blued-steel receiver & tri-channel bolt flight rail
     m.add_beveled_box(metal, (4.2, 0.0, 1.98), (6.4, 2.8, 1.12), bevel=0.22, bone_idx=b_gun)
