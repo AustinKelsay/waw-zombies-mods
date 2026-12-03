@@ -1457,8 +1457,27 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
                         1.42, 1.42, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
     m.add_tapered_prism(metal, (-0.98, receiver_y, receiver_z), (-0.48, receiver_y, receiver_z),
                         1.42, 1.07, sides=s_cyl, bone_idx=b_gun, cap_start=False)
-    # Sheet 02 pistol grip, raked back under the receiver, with a trigger guard loop
-    m.add_beveled_box(metal, (-3.5, -1.85, -2.85), (1.55, 1.05, 3.9), bevel=0.32, bone_idx=b_gun, rot_xyz=(0.0, 24.0, 18.0))
+    # Raked Bakelite grip, centered on the donor hand position.
+    grip_heel = (-4.35, -2.11, -4.85)
+    grip_crown = (-2.65, -1.59, -0.85)
+    grip_axis = v_sub(grip_crown, grip_heel)
+    grip_length = math.sqrt(v_dot(grip_axis, grip_axis))
+    heel_plate = v_sub(grip_heel, v_scale(grip_axis, 0.045))
+    m.add_tapered_prism(metal, heel_plate, grip_heel, 0.95, 1.00, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=22.5, scale_y=0.63, scale_z=0.94, cap_end=False)
+    grip_start = len(m.faces)
+    m.add_tapered_prism(enamel, grip_heel, grip_crown, 1.00, 0.85, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=22.5, scale_y=0.63, scale_z=0.94, cap_start=False, cap_end=False)
+
+    def grip_uv(uv: tuple[float, float]) -> tuple[float, float]:
+        # Bakelite occupies the tile to the left of the dial on the tank atlas.
+        return 0.04 + 0.23 * uv[0], 0.78 + 0.18 * (1.0 - uv[1] / (grip_length * 0.08))
+
+    for i in range(grip_start, len(m.faces)):
+        face = m.faces[i]
+        m.faces[i] = replace(face, uv0=grip_uv(face.uv0), uv1=grip_uv(face.uv1), uv2=grip_uv(face.uv2))
+
+    # The bent steel trigger guard leaves an open loop ahead of the grip.
     guard = [(-2.35, -1.30, -1.15), (-1.30, -1.05, -2.15), (-0.55, -0.80, -1.35), (-0.65, -0.70, -0.55)]
     for i in range(len(guard) - 1):
         m.add_tapered_prism(metal, guard[i], guard[i + 1], 0.13, 0.13, sides=6, bone_idx=b_gun)
@@ -3012,7 +3031,16 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 h = 0.48 + wash * 0.16 + (na - 0.5) * 0.10 + n_fine * 0.04
                 spec_mult = (0.50 if wash > 0.45 else 1.04) + scratch * 0.22
             elif style == "acid_tank_enamel":
-                if v >= 0.74:
+                if v >= 0.74 and u < 0.31:
+                    # Dark mottled Bakelite, polished along the length by wear.
+                    br, bg, bb = (45, 33, 24)
+                    ar, ag, ab = (81, 63, 45)
+                    grain = fbm_b[((y // 4) % size) * size + x]
+                    mix = clamp01(0.16 + (grain - 0.5) * 0.46)
+                    shade = 0.88 + 0.23 * na
+                    h = 0.51 + (grain - 0.5) * 0.10
+                    spec_mult = 0.53
+                elif v >= 0.74:
                     # Ivory pressure dial, with radial witness marks and a fixed needle.
                     br, bg, bb = (195, 185, 147)
                     ar, ag, ab = (42, 38, 30)
