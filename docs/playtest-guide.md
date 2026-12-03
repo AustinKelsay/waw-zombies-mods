@@ -59,6 +59,12 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
   - Refills half of that capacity at each round start.
   - Doubles grenade damage and blast radius. Cluster Grenades get the same; your own blast against you does not grow.
 
+## Slide (Enhanced Mode and Zombie Gauntlet)
+
+- Sprint, then press crouch (C) while still holding forward: you slide about 5 metres, fast at first and slowing into an ordinary crouch. Every player and Class has it; no purchase.
+- Crouching from a walk or a standstill, or in the air, is an ordinary crouch. A wall or a kiosk stops the slide; stand up to sprint again.
+- Off with `set bz_slide_enabled 0`. Classic Mode never slides.
+
 ## Companions (Enhanced Mode and Zombie Gauntlet)
 
 Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
@@ -117,3 +123,4 @@ Treat these as the things most worth trying, and report what you see:
 - A Lightweight II jump while climbing a ledge, or through a ladder.
 - A second Lightweight II jump pressed exactly as you land: it can, rarely, be a normal-height jump.
 - The full four Portal Grenade charges with Grenadier (the weapon shows at most two).
+- The Slide on a joining client, and how it feels with ping (solo is proven), on stairs and slopes, and with Stamin-Up.

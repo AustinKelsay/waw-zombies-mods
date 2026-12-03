@@ -148,6 +148,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.
 - **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
+- **Slide:** crouch while sprinting on the ground to slide about 5 metres, fast at first and slowing to a crouch. Every player and Class gets it. `set bz_slide_enabled 0` turns it off.
 - **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.
 
 ## Authoring Tools Helper

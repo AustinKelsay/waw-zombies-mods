@@ -903,6 +903,91 @@ bz_get_lightweight_jump_rise()
 	return bz_get_stock_jump_rise() * bz_get_lightweight_jump_mult();
 }
 
+// ---------------------------------------------------------------------------
+// Sprint-to-crouch Slide (#169): every player in Enhanced Mode and Zombie Gauntlet
+// ---------------------------------------------------------------------------
+
+// Flat speed (u/s, at move-speed scale 1.0) that counts as a sprint on the tick before the crouch.
+// Measured on the rig (2026-12-02): walking 170-195 u/s, sprinting about 250-265 u/s.
+bz_get_slide_sprint_speed()
+{
+	return 210.0;
+}
+
+// How long one slide lasts before ordinary crouch movement takes over.
+bz_get_slide_duration_ms()
+{
+	return 900;
+}
+
+// Crouched move-speed multiplier at the start of the slide. Measured on the rig (2026-12-03): a stock
+// crouch out of a sprint moves at about 95-105 u/s and a sprint at about 285 u/s, so 3.0x starts the
+// slide at about sprint speed.
+bz_get_slide_start_mult()
+{
+	return 3.0;
+}
+
+// One velocity write on the first slide tick keeps the sprint's direction and speed (x this).
+bz_get_slide_kick_mult()
+{
+	return 1.1;
+}
+
+// Below this flat speed (after the grace window) the slide has hit something and ends.
+bz_get_slide_min_speed()
+{
+	return 60.0;
+}
+
+bz_get_slide_grace_ms()
+{
+	return 200;
+}
+
+// A new slide can start this long after the previous one ended.
+bz_get_slide_cooldown_ms()
+{
+	return 400;
+}
+
+// Hard ceiling on the move-speed scale while sliding (the composed scale times the slide multiplier).
+bz_get_slide_scale_cap()
+{
+	return 3.6;
+}
+
+// Slide multiplier "elapsed_ms" into a slide: linear from the start multiplier down to 1.0.
+bz_calc_slide_mult( elapsed_ms )
+{
+	start = bz_get_slide_start_mult();
+	duration = bz_get_slide_duration_ms();
+	if ( !IsDefined( elapsed_ms ) || elapsed_ms <= 0 )
+	{
+		return start;
+	}
+	if ( elapsed_ms >= duration )
+	{
+		return 1.0;
+	}
+	return start - ( start - 1.0 ) * ( elapsed_ms / duration );
+}
+
+// True when "hspeed" is a sprint for a player whose composed move-speed scale is "base_scale".
+bz_slide_is_sprint_speed( hspeed, base_scale )
+{
+	if ( !IsDefined( hspeed ) )
+	{
+		return false;
+	}
+	scale = 1.0;
+	if ( IsDefined( base_scale ) && base_scale > 1.0 )
+	{
+		scale = base_scale;
+	}
+	return hspeed >= bz_get_slide_sprint_speed() * scale;
+}
+
 // Hard ceiling on the launch speed (4x needs 500 u/s, 5x needs 559 u/s).
 bz_get_lightweight_launch_vz_cap()
 {
