@@ -1124,6 +1124,9 @@ def _add_crossbow_bolt(
         (+4.12, 0.19, metal), (+4.17, 0.28, metal), (+4.68, 0.15, metal),
         (+4.73, 0.23, metal), (+5.60, 0.00, metal),
     )
+    # The world variant keeps the charge diameter and two barbs with fewer rings.
+    if sides == 4:
+        sections = tuple(section for i, section in enumerate(sections) if i not in (1, 6, 9, 10))
     radial = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
     rings = [
         [mesh.add_vert(v_add(origin, (x, y * r, z * r)), bone_idx) for y, z in radial]
@@ -1179,6 +1182,8 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         (+0.12, 0.77, -1.38, 1.62),
         (+1.80, 0.93, +0.12, 2.03),
     )
+    if is_world:
+        stock_sections = stock_sections[:3] + stock_sections[4:8] + stock_sections[9:]
     stock_rings = []
     for x, half_width, heel, comb in stock_sections:
         stock_rings.append([
@@ -1209,31 +1214,47 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     ), (0.0, 1.0, 0.0), 0.37, 0.19)
     m.add_box(metal, (1.54, 0.0, -0.10), (0.22, 0.14, 1.05), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
 
-    # Chamfered stamped blued-steel receiver & tri-channel bolt flight rail
-    m.add_beveled_box(metal, (4.2, 0.0, 1.98), (6.4, 2.8, 1.12), bevel=0.22, bone_idx=b_gun)
-    m.add_beveled_box(metal, (14.0, 0.0, 2.02), (15.8, 4.4, 0.86), bevel=0.18, bone_idx=b_gun)
-    if not is_world:
-        for ry in (-2.00, -0.66, +0.66, +2.00):
-            m.add_box(metal, (13.8, ry, 2.50), (15.6, 0.18, 0.24), bone_idx=b_gun)
+    # Shallow stamped receiver with a raised side seam and an open
+    # three-channel flight rail. The narrow ribs leave the loaded bolt visible.
+    m.add_beveled_box(metal, (3.91, 0.0, 1.76), (8.65, 3.18, 0.91), bevel=0.13, bone_idx=b_gun)
+    m.add_box(metal, (14.72, 0.0, 1.86), (15.44, 2.86, 0.68), bone_idx=b_gun)
+    for y in (-1.40, -0.49, +0.49, +1.40):
+        m.add_box(metal, (14.72, y, 2.39), (15.42, 0.19, 0.43), bone_idx=b_gun)
+    for side in (-1.0, 1.0):
+        m.add_box(metal, (3.91, side * 1.57, 2.14), (8.45, 0.18, 0.22), bone_idx=b_gun)
 
-    # Right-side steel cocking sled & knurled charging knob (skinned to j_bolt!)
-    m.add_beveled_box(metal, (7.66, -2.18, 1.90), (4.6, 0.36, 0.58), bevel=0.06, bone_idx=b_bolt)
-    m.add_tapered_prism(brass, (7.66, -2.35, 1.90), (7.66, -3.15, 1.90), 0.24, 0.28, sides=6, bone_idx=b_bolt)
+    # A fixed right-hand channel surrounds the donor's moving steel sled.
+    for z in (1.59, 2.21):
+        m.add_box(metal, (7.66, -1.79, z), (4.9, 0.56, 0.13), bone_idx=b_gun)
+    m.add_box(metal, (7.66, -1.91, 1.90), (3.9, 0.40, 0.38), bone_idx=b_bolt)
+    m.add_tapered_prism(metal, (7.66, -2.03, 1.90), (7.66, -2.84, 1.90),
+                        0.22, 0.26, sides=4 if is_world else 8, bone_idx=b_bolt, cap_start=False)
 
     # The left-facing cassette window exposes both ends of all three bolts.
     # Its narrow frame and ammunition ride on j_clip with the donor reload.
     bolt_sides = 4 if is_world else 6
     _add_crossbow_bolt(m, (15.8, 0.0, 2.68), bolt_sides, b_gun)
-    m.add_box(metal, (6.30, 1.72, 1.39), (11.9, 0.22, 2.52), bone_idx=b_clip)
-    for z in (0.15, 2.63):
-        m.add_box(metal, (6.30, 2.25, z), (11.9, 1.22, 0.20), bone_idx=b_clip)
-    for x in (0.45, 12.15):
-        m.add_box(metal, (x, 2.28, 1.39), (0.24, 1.22, 2.34), bone_idx=b_clip)
+    back, rim, opening = (
+        [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
+        for x0, x1, y, z0, z1 in (
+            (0.34, 12.26, 1.58, 0.0, 2.74),
+            (0.34, 12.26, 2.87, 0.0, 2.74),
+            (0.55, 12.05, 2.87, 0.21, 2.53),
+        )
+    )
+    inside = [(x, 1.72, z) for x, _, z in opening]
+    for i in range(4):
+        j = (i + 1) % 4
+        m.add_quad(metal, back[i], back[j], rim[j], rim[i], bone_idx=b_clip)
+        m.add_quad(metal, rim[i], rim[j], opening[j], opening[i], bone_idx=b_clip)
+        m.add_quad(metal, opening[i], opening[j], inside[j], inside[i], bone_idx=b_clip)
+    m.add_quad(metal, *inside, bone_idx=b_clip)
+    m.add_quad(metal, *reversed(back), bone_idx=b_clip)
     for z in (0.57, 1.39, 2.21):
         _add_crossbow_bolt(m, (6.30, 2.39, z), bolt_sides, b_clip)
 
     # Three continuous leaf springs, staggered in length beneath the front riser.
-    m.add_beveled_box(metal, (20.8, 0.0, 2.08), (3.1, 5.8, 1.88), bevel=0.22, bone_idx=b_gun)
+    m.add_box(metal, (21.1, 0.0, 1.78), (2.6, 5.5, 1.58), bone_idx=b_gun)
     for side in (-1.0, +1.0):
         def flank(points: Sequence[Vec3]) -> list[Vec3]:
             return [(x, y * side, z) for x, y, z in points]
@@ -1244,17 +1265,22 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
             ((20.7, 2.45, 2.24), (20.6, 5.00, 2.15), (19.8, 8.05, 1.97), (18.65, 10.0, 1.77)),
             ((20.7, 2.45, 1.92), (20.6, 5.00, 1.83), (19.8, 8.05, 1.65)),
         )
+        if is_world:
+            stack = (stack[0], stack[1][::2] + stack[1][-1:], stack[2][::2])
         for spring in stack:
             _add_crossbow_strap(m, metal, flank(spring), (0.0, 0.0, 1.0), 0.28, 1.0)
 
         # Dark steel U-bolts encircle the spring stack. The exposed legs
         # terminate at the bottom leaf, with small nuts on the viewmodel.
         for cx, cy, cz, bottom in ((20.55, 5.25, 2.67, 1.63), (19.55, 8.42, 2.48, 1.65)):
-            _add_crossbow_strap(m, metal, flank((
+            clamp_path = (
                 (cx + 0.61, cy, bottom), (cx + 0.61, cy, cz - 0.16),
                 (cx + 0.40, cy, cz), (cx - 0.40, cy, cz),
                 (cx - 0.61, cy, cz - 0.16), (cx - 0.61, cy, bottom),
-            )), (0.0, 1.0, 0.0), 0.20, 0.18)
+            )
+            if is_world:
+                clamp_path = clamp_path[:1] + clamp_path[2:4] + clamp_path[-1:]
+            _add_crossbow_strap(m, metal, flank(clamp_path), (0.0, 1.0, 0.0), 0.20, 0.18)
             if not is_world:
                 for dx in (-0.61, +0.61):
                     m.add_tapered_prism(metal, (cx + dx, side * cy, bottom - 0.06),
@@ -1269,23 +1295,18 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tapered_prism(metal, hook[-1], (10.2, 0.0, 2.66), 0.075, 0.075, sides=4,
                             cap_start=False, cap_end=False)
 
-    # Open forged steel foot-stirrup loop (canted cleanly downward below reticle!)
-    stirrup = [
-        (22.0, -2.3, 1.55),
-        (25.4, -2.0, 0.82),
-        (26.5, 0.0, 0.58),
-        (25.4, +2.0, 0.82),
-        (22.0, +2.3, 1.55),
-    ]
-    for i in range(len(stirrup) - 1):
-        m.add_tapered_prism(metal, stirrup[i], stirrup[i + 1], 0.21, 0.21, sides=6, bone_idx=b_gun)
+    # Flat-tread open stirrup, canted down below the reticle.
+    _add_crossbow_strap(m, metal, (
+        (21.95, -2.22, 1.48), (24.92, -2.14, 0.80), (26.39, -1.50, 0.55),
+        (26.39, +1.50, 0.55), (24.92, +2.14, 0.80), (21.95, +2.22, 1.48),
+    ), (0.0, 0.0, 1.0), 0.32, 0.34)
 
     # ZFG42 with recessed opaque lens seats, a narrow center tube, and
     # broad ocular/objective bells. Flatten its section to preserve ADS.
     scope_y, scope_z = -0.18, 3.01
-    scope_sides = 8 if is_world else 10
+    scope_sides = 6 if is_world else 10
     for x in (0.70, 5.25):
-        m.add_box(metal, (x, scope_y, 2.63), (0.65, 0.98, 0.44), bone_idx=b_gun)
+        m.add_box(metal, (x, scope_y, 2.45), (0.51, 0.83, 0.53), bone_idx=b_gun)
     scope_sections = (
         (-1.24, 0.36), (-1.56, 0.46), (-1.48, 0.54), (-0.36, 0.52),
         (+0.66, 0.26), (+5.08, 0.26), (+6.20, 0.50),
@@ -1313,9 +1334,9 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
 
     m.add_box(metal, (3.06, scope_y, 3.00), (0.81, 0.77, 0.48), bone_idx=b_gun)
     m.add_tapered_prism(brass, (3.06, scope_y, 3.20), (3.06, scope_y, 3.55),
-                        0.24, 0.23, sides=scope_sides, bone_idx=b_gun)
+                        0.24, 0.23, sides=5 if is_world else 8, bone_idx=b_gun, cap_start=False)
     m.add_tapered_prism(brass, (3.06, 0.20, 3.02), (3.06, 0.60, 3.02),
-                        0.22, 0.21, sides=scope_sides, bone_idx=b_gun)
+                        0.22, 0.21, sides=5 if is_world else 8, bone_idx=b_gun, cap_start=False)
 
     return m
 
