@@ -2523,7 +2523,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_portal_core", "model unlit", "glass", "portal_glow", (142, 34, 218), (224, 152, 255)),
     MaterialSpec("mtl_bz_portal_trim", "model phong", "metal", "brushed_metal", (162, 128, 62), (108, 82, 36), (60, 48, 24), 195),
     # War Club (charred ash #563824, forged blackened iron #2a2e33, deep forge red-orange #ff4a12 solenoid coils)
-    MaterialSpec("mtl_bz_club_wood", "model phong", "wood", "wood_grain", (92, 60, 38), (48, 28, 15), (20, 16, 12), 76),
+    MaterialSpec("mtl_bz_club_wood", "model phong", "wood", "war_club_charred_ash", (87, 65, 47), (31, 25, 21), (17, 15, 13), 67),
     MaterialSpec("mtl_bz_club_iron", "model phong", "metal", "war_club_hammered_iron", (47, 51, 56), (117, 120, 122), (54, 56, 58), 158),
     MaterialSpec("mtl_bz_club_glow", "model unlit", "glass", "war_club_winding", (255, 74, 18), (255, 126, 50)),
     # In-World Station Kiosks (lifted value Panzergrau + Olivgruen + forged iron + SDF stamped "935" so silhouettes read in Verruckt!)
@@ -3147,6 +3147,18 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.84 + 0.26 * streak - patina * 0.18
                 h = 0.50 + (fine_line - 0.5) * 0.22 + (streak - 0.5) * 0.14 + n_fine * 0.04
                 spec_mult = 1.08 - patina * 0.32
+            elif style == "war_club_charred_ash":
+                # Long, irregular ash fibers run with the shaft, with soot in the open grain.
+                warp = int((na - 0.5) * size * 0.11)
+                grain_x = (x * 5 + warp) % size
+                fiber = fbm_b[(y // 5) * size + grain_x]
+                fine = fbm_c[(y // 7) * size + ((grain_x * 3) % size)]
+                char = clamp01((0.59 - fiber) * 3.2 + (0.51 - nc) * 0.72)
+                pore = clamp01((0.46 - fine) * 4.4)
+                mix = clamp01(0.12 + 0.55 * char + 0.22 * pore)
+                shade = 0.91 + fiber * 0.19 - pore * 0.18
+                h = 0.53 + (fiber - 0.5) * 0.24 - pore * 0.14 + n_fine * 0.022
+                spec_mult = 0.97 - char * 0.36 - pore * 0.20
             elif style == "wood_grain":
                 # Smooth oiled WWII walnut aligned LENGTHWISE along V (tapered prism axial coordinate! A10)
                 wy = (y // 7) % size
