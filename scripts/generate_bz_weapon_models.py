@@ -1774,9 +1774,14 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         a = math.radians(deg)
         return v_add(v_scale(side_u, math.cos(a)), v_scale(side_v, math.sin(a)))
 
-    def ring_pt(t: float, r: float, k: float) -> Vec3:
-        # Octagon vertex k (faces sit between vertices k and k+1, so face k points at 45k + 22.5 deg).
-        return v_add(pt(t), v_scale(radial(45.0 * k), r * s))
+    # Clock the octagon so two alternating windows face a rear three-quarter view.
+    head_roll = -19.0
+
+    def ring_pt(t: float, r: float, k: int) -> Vec3:
+        return v_add(pt(t), v_scale(radial(head_roll + 45.0 * k), r * s))
+
+    def head_face_out(k: int) -> Vec3:
+        return radial(head_roll + 45.0 * k + 22.5)
 
     def quad_out(mat: str, a: Vec3, b: Vec3, c: Vec3, d: Vec3, outward: Vec3) -> None:
         n = v_cross(v_sub(b, a), v_sub(c, a))
@@ -1820,25 +1825,26 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
                             angle_offset_deg=45.0, scale_y=1.6, scale_z=0.7)
 
     # 3. Straight charred ash shaft into an iron neck ferrule.
-    m.add_tapered_prism(wood, pt(0.25), pt(0.62), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(wood, pt(0.25), pt(0.59), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
     if pap:
         # Sheet 13: one brass band ring on the shaft just below the head (right half of the trim atlas).
         ring_first = len(m.faces)
-        m.add_tapered_prism(wood, pt(0.53), pt(0.575), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
+        m.add_tapered_prism(wood, pt(0.50), pt(0.545), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
         _remap_faces_to_atlas(m, ring_first, len(m.faces), "mtl_bz_club_pap_trim", 0.52, 0.98)
-    m.add_tapered_prism(iron, pt(0.60), pt(0.66), 0.98 * s, 1.10 * s, sides=8, bone_idx=b_gun, angle_offset_deg=22.5)
+    m.add_tapered_prism(iron, pt(0.57), pt(0.61), 0.96 * s, 1.10 * s, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=head_roll, cap_end=False)
 
     # 4. Flared octagonal head: lower flare, eight wall panels, four of them framed coil windows.
-    t_flare0, t_wall0, t_wall1 = 0.66, 0.71, 0.99
-    r_flare0, r_wall0, r_wall1 = 1.10, 2.18, 2.42
+    t_flare0, t_wall0, t_wall1 = 0.61, 0.70, 0.99
+    r_flare0, r_wall0, r_wall1 = 1.10, 2.18, 2.54
     for k in range(8):
-        out = radial(45.0 * k + 22.5)
+        out = head_face_out(k)
         quad_out(iron, ring_pt(t_flare0, r_flare0, k), ring_pt(t_flare0, r_flare0, k + 1),
                  ring_pt(t_wall0, r_wall0, k + 1), ring_pt(t_wall0, r_wall0, k), out)
 
-    win_x0, win_x1, win_y0, win_y1, win_depth = 0.15, 0.85, 0.12, 0.88, 0.42
+    win_x0, win_x1, win_y0, win_y1, win_depth = 0.13, 0.87, 0.13, 0.86, 0.34
     for k in range(8):
-        out = radial(45.0 * k + 22.5)
+        out = head_face_out(k)
         a, b = ring_pt(t_wall0, r_wall0, k), ring_pt(t_wall0, r_wall0, k + 1)
         d, c = ring_pt(t_wall1, r_wall1, k), ring_pt(t_wall1, r_wall1, k + 1)
 
@@ -1860,21 +1866,28 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
             centre = v_scale(v_add(inner[0], inner[2]), 0.5)
             quad_out(iron, inner[i], inner[j], sunk[j], sunk[i], v_sub(centre, mid))
     # Wound solenoid coil seen through the windows, with dark end plates.
-    coil_r = (r_wall0 * math.cos(math.radians(22.5)) - win_depth - 0.06)
-    coil_t0 = t_wall0 + (t_wall1 - t_wall0) * (win_y0 - 0.02)
-    coil_t1 = t_wall0 + (t_wall1 - t_wall0) * (win_y1 + 0.02)
-    m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r * s, coil_r * s, sides=12, bone_idx=b_gun, uv_u_repeat=1.0)
+    coil_y0, coil_y1 = win_y0 - 0.02, win_y1 + 0.02
+    wall_len = t_wall1 - t_wall0
+    coil_t0, coil_t1 = t_wall0 + wall_len * coil_y0, t_wall0 + wall_len * coil_y1
+    apothem_factor = math.cos(math.radians(22.5))
+    coil_r0 = (r_wall0 + (r_wall1 - r_wall0) * coil_y0) * apothem_factor - win_depth
+    coil_r1 = (r_wall0 + (r_wall1 - r_wall0) * coil_y1) * apothem_factor - win_depth
+    m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r0 * s, coil_r1 * s, sides=12, bone_idx=b_gun)
 
     # 5. Bolted upper collar (8 pyramidal lugs, one per face) and a crown with one stout crown lug.
     t_c0, t_c1 = 0.99, 1.06
-    m.add_tapered_prism(iron, pt(t_c0), pt(t_c1), 2.56 * s, 2.56 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
-    m.add_tapered_prism(iron, pt(t_c1), pt(1.12), 2.46 * s, 1.30 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
-    m.add_tapered_prism(iron, pt(1.12), pt(1.15), 1.30 * s, 0.90 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
+    collar_r = 2.69
+    m.add_tapered_prism(iron, pt(t_c0), pt(t_c1), collar_r * s, collar_r * s, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=head_roll)
+    m.add_tapered_prism(iron, pt(t_c1), pt(1.12), 2.57 * s, 1.40 * s, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=head_roll)
+    m.add_tapered_prism(iron, pt(1.12), pt(1.15), 1.40 * s, 0.90 * s, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=head_roll, cap_start=False)
     m.add_tapered_prism(iron, pt(1.14), pt(1.21), 0.70 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
     c_collar = pt((t_c0 + t_c1) * 0.5)
-    apothem = 2.56 * math.cos(math.radians(22.5))
+    apothem = collar_r * apothem_factor
     for k in range(8):
-        out = radial(45.0 * k + 22.5)
+        out = head_face_out(k)
         sp0 = v_add(c_collar, v_scale(out, (apothem - 0.05) * s))
         sp1 = v_add(c_collar, v_scale(out, (apothem + 0.62) * s))
         m.add_tapered_prism(iron, sp0, sp1, 0.56 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
