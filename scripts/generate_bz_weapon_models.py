@@ -1074,36 +1074,47 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     # Animated cryo-vent bolt shroud (skinned to j_bolt)
     m.add_tapered_prism(dark, (15.8, 1.79, 1.55), (19.4, 1.79, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
 
-    # Heavy barrel with five broad, stepped steel radiator fins in both models.
+    # Five stepped fins carry almost to the bell, with a deep valley between each.
     s_barrel = 8 if is_world else 12
     barrel_z = 2.16
-    m.add_tapered_prism(dark, (21.0, 0.0, barrel_z), (35.10, 0.0, barrel_z), 1.63, 1.51, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(hull, (22.0, 0.0, barrel_z), (23.05, 0.0, barrel_z), 1.99, 1.86, sides=s_barrel, bone_idx=b_gun)
+    m.add_tapered_prism(dark, (21.0, 0.0, barrel_z), (35.62, 0.0, barrel_z), 1.50, 1.30, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(hull, (21.62, 0.0, barrel_z), (22.48, 0.0, barrel_z), 1.96, 1.79, sides=s_barrel, bone_idx=b_gun)
     for i in range(5):
-        x = 24.0 + i * 2.31
-        radius = 2.34 - i * 0.045
-        m.add_tapered_prism(dark, (x - 0.43, 0.0, barrel_z), (x + 0.43, 0.0, barrel_z), radius, radius - 0.09, sides=s_barrel, bone_idx=b_gun)
+        x = 22.91 + i * 2.69
+        radius = 2.39 - i * 0.032
+        m.add_tapered_prism(dark, (x - 0.48, 0.0, barrel_z), (x + 0.48, 0.0, barrel_z), radius, radius - 0.12, sides=s_barrel, bone_idx=b_gun)
 
-    # Flared Dewar bell with an open rolled lip and recessed steel throat.
-    lip_x = 40.76
-    m.add_tapered_prism(dark, (34.10, 0.0, barrel_z), (36.05, 0.0, barrel_z), 1.54, 1.62, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(dark, (36.05, 0.0, barrel_z), (38.63, 0.0, barrel_z), 1.62, 2.14, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(dark, (38.63, 0.0, barrel_z), (lip_x, 0.0, barrel_z), 2.14, 2.25, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
-    _add_gyro_ring(m, hull, (lip_x, 0.0, barrel_z), 2.25, 0.14, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), segs=s_barrel, bone_idx=b_gun)
-    throat_x = 36.65
-    throat_r = 1.34
-    m.add_tapered_prism(dark, (36.42, 0.0, barrel_z), (throat_x, 0.0, barrel_z), throat_r, throat_r, sides=s_barrel, bone_idx=b_gun, cap_start=False)
-    for i in range(s_barrel):
-        a0 = math.tau * i / s_barrel
-        a1 = math.tau * ((i + 1) % s_barrel) / s_barrel
-        m.add_quad(
-            dark,
-            (throat_x, throat_r * math.cos(a0), barrel_z + throat_r * math.sin(a0)),
-            (lip_x, 2.12 * math.cos(a0), barrel_z + 2.12 * math.sin(a0)),
-            (lip_x, 2.12 * math.cos(a1), barrel_z + 2.12 * math.sin(a1)),
-            (throat_x, throat_r * math.cos(a1), barrel_z + throat_r * math.sin(a1)),
-            bone_idx=b_gun,
-        )
+    # One continuous bell profile from the narrow neck around the lip into the throat.
+    bell_profile = (
+        (34.42, 1.30), (35.61, 1.46), (37.90, 2.25), (40.40, 2.35),
+        (40.67, 2.39), (40.89, 2.26), (40.78, 2.04), (36.92, 1.24),
+    )
+    bell_rings = []
+    for i, (x, radius) in enumerate(bell_profile):
+        x0, r0 = bell_profile[max(0, i - 1)]
+        x1, r1 = bell_profile[min(i + 1, len(bell_profile) - 1)]
+        ring = []
+        for side in range(s_barrel):
+            angle = math.tau * side / s_barrel
+            y, z = math.cos(angle), math.sin(angle)
+            vert = m.add_vert((x, radius * y, barrel_z + radius * z), b_gun)
+            normal = v_norm((r0 - r1, (x1 - x0) * y, (x1 - x0) * z))
+            ring.append((vert, normal))
+        bell_rings.append(ring)
+    for i, (back, front) in enumerate(zip(bell_rings, bell_rings[1:])):
+        material = hull if 4 <= i <= 5 else dark
+        v0, v1 = i / len(bell_profile), (i + 1) / len(bell_profile)
+        for side in range(s_barrel):
+            next_side = (side + 1) % s_barrel
+            a, na = back[side]
+            b, nb = back[next_side]
+            c, nc = front[next_side]
+            d, nd = front[side]
+            u0, u1 = side / s_barrel, (side + 1) / s_barrel
+            m.add_tri(material, a, b, c, (u0, v0), (u1, v0), (u1, v1), na, nb, nc)
+            m.add_tri(material, a, c, d, (u0, v0), (u1, v1), (u0, v1), na, nc, nd)
+    throat_x, throat_r = bell_profile[-1]
+    m.add_tapered_prism(dark, (throat_x - 0.23, 0.0, barrel_z), (throat_x, 0.0, barrel_z), throat_r, throat_r, sides=s_barrel, bone_idx=b_gun, cap_start=False)
 
     # Forged annular sight, centered at (3.8, 0, 5.10) with an open 1.82u aperture.
     m.add_beveled_box(dark, (3.8, 0.0, 3.61), (0.44, 0.72, 1.11), bevel=0.08, bone_idx=b_gun)
