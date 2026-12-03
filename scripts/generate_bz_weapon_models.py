@@ -1546,100 +1546,197 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     brass = "mtl_bz_xbow_brass"    # Weathered brass rear-dome dial bezel & valve trim (<=10%, 4-slot cap)
     s_cyl = 8 if is_world else 12
 
-    # Axis-aligned rear wand manifold cap at x=-5.60 -> exact 23.31u length to tag_flash x=17.71 (O24/A8/S8!)
-    m.add_tapered_prism(metal, (-5.60, -0.88, -1.05), (-4.60, -0.88, -1.05), 1.04, 1.04, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (-4.70, -0.88, -1.05), (-0.80, -0.10, -0.26), 1.00, 1.18, sides=s_cyl, bone_idx=b_gun)
-    # Sheet 02 pistol grip, raked back under the receiver, with a trigger guard loop
-    m.add_beveled_box(metal, (-3.5, -1.85, -2.85), (1.55, 1.05, 3.9), bevel=0.32, bone_idx=b_gun, rot_xyz=(0.0, 24.0, 18.0))
+    # Plain rear cap, cylindrical manifold and turned shoulder into the wand.
+    # The cap at -5.60 and tag_flash at 17.71 preserve the 23.31u length.
+    receiver_y, receiver_z = -0.38, -0.29
+    m.add_tapered_prism(metal, (-5.60, receiver_y, receiver_z), (-5.37, receiver_y, receiver_z),
+                        1.24, 1.42, sides=s_cyl, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(metal, (-5.37, receiver_y, receiver_z), (-0.98, receiver_y, receiver_z),
+                        1.42, 1.42, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(metal, (-0.98, receiver_y, receiver_z), (-0.48, receiver_y, receiver_z),
+                        1.42, 1.07, sides=s_cyl, bone_idx=b_gun, cap_start=False)
+    # Raked Bakelite grip, centered on the donor hand position.
+    grip_heel = (-4.35, -2.11, -4.85)
+    grip_crown = (-2.65, -1.59, -0.85)
+    grip_axis = v_sub(grip_crown, grip_heel)
+    grip_length = math.sqrt(v_dot(grip_axis, grip_axis))
+    heel_plate = v_sub(grip_heel, v_scale(grip_axis, 0.045))
+    m.add_tapered_prism(metal, heel_plate, grip_heel, 0.95, 1.00, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=22.5, scale_y=0.63, scale_z=0.94, cap_end=False)
+    grip_start = len(m.faces)
+    m.add_tapered_prism(enamel, grip_heel, grip_crown, 1.00, 0.85, sides=8, bone_idx=b_gun,
+                        angle_offset_deg=22.5, scale_y=0.63, scale_z=0.94, cap_start=False, cap_end=False)
+
+    def grip_uv(uv: tuple[float, float]) -> tuple[float, float]:
+        # Bakelite occupies the tile to the left of the dial on the tank atlas.
+        return 0.04 + 0.23 * uv[0], 0.78 + 0.18 * (1.0 - uv[1] / (grip_length * 0.08))
+
+    for i in range(grip_start, len(m.faces)):
+        face = m.faces[i]
+        m.faces[i] = replace(face, uv0=grip_uv(face.uv0), uv1=grip_uv(face.uv1), uv2=grip_uv(face.uv2))
+
+    # The bent steel trigger guard leaves an open loop ahead of the grip.
     guard = [(-2.35, -1.30, -1.15), (-1.30, -1.05, -2.15), (-0.55, -0.80, -1.35), (-0.65, -0.70, -0.55)]
     for i in range(len(guard) - 1):
         m.add_tapered_prism(metal, guard[i], guard[i + 1], 0.13, 0.13, sides=6, bone_idx=b_gun)
     m.add_tapered_prism(metal, (-2.8, -1.50, -1.75), (-0.4, -0.35, -0.45), 0.44, 0.52, sides=6, bone_idx=b_gun)
 
-    # Clean Panzergrau Flammenwerfer-41 main wand tube + ribbed cooling rings terminating on tag_flash (17.71, 0, -0.29)!
-    m.add_tapered_prism(metal, (-1.0, 0.0, -0.22), (15.0, 0.0, -0.29), 1.14, 0.76, sides=s_cyl, bone_idx=b_gun)
-    # 7 machined barrel cooling/heat-shield ribs (signature Flammenwerfer-41 silhouette from Sheet 02!)
-    rib_xs = (6.4, 8.2, 10.0, 11.8) if is_world else (5.8, 7.0, 8.2, 9.4, 10.6, 11.8, 13.0)
-    for rx in rib_xs:
-        rz = -0.22 + (rx + 1.0) / 16.0 * (-0.07)
-        m.add_tapered_prism(metal, (rx - 0.18, 0.0, rz), (rx + 0.18, 0.0, rz), 1.16, 1.16, sides=s_cyl, bone_idx=b_gun)
-    # Forward left-hand grip sleeve + heavy riveted mounting brackets into low outboard reagent tank
-    m.add_tapered_prism(metal, (4.4, 0.0, -0.92), (10.4, 0.0, -0.88), 0.82, 0.78, sides=8, bone_idx=b_gun)
-    for bx in (1.7, 10.9):
-        m.add_beveled_box(metal, (bx, 1.35, -0.46), (0.98, 1.85, 0.52), bevel=0.10, bone_idx=b_gun)
+    # A thick breech tube gives way to the compact ribbed sleeve and the slim extension.
+    m.add_tapered_prism(metal, (-0.92, 0.0, -0.29), (5.05, 0.0, -0.29),
+                        1.08, 1.08, sides=s_cyl, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (4.95, 0.0, -0.29), (15.0, 0.0, -0.29),
+                        0.64, 0.61, sides=s_cyl, bone_idx=b_gun)
+    rib_count = 8 if is_world else 12
+    rib_pitch = 4.50 / rib_count
+    for i in range(rib_count):
+        x0 = 5.05 + i * rib_pitch
+        crest = x0 + rib_pitch * 0.42
+        x1 = x0 + rib_pitch
+        m.add_tapered_prism(metal, (x0, 0.0, -0.29), (crest, 0.0, -0.29), 0.88, 1.07,
+                            sides=s_cyl, bone_idx=b_gun, cap_start=i == 0, cap_end=False)
+        m.add_tapered_prism(metal, (crest, 0.0, -0.29), (x1, 0.0, -0.29), 1.07, 0.88,
+                            sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=i == rib_count - 1)
+    # The rail joins the two tank strap hangers to the underside of the wand.
+    m.add_beveled_box(metal, (5.95, 1.32, 0.30), (5.65, 1.63, 0.46), bevel=0.08, bone_idx=b_gun)
 
     # Dominant Mass 1 (Sheet 02): a squat domed Olivgruen reagent tank hung low and outboard-left under the wand,
     # top Z <= 2.0 so the wand and bell stay clear in 1P. Domed ends, gauge dial on the rear dome facing the player.
-    tank_y, tank_z, tank_r = 2.40, -1.75, 1.95
+    tank_y, tank_z, tank_r = 2.45, -2.00, 2.20
     tank_x0, tank_x1 = 2.6, 9.4
+    sleeve_start = len(m.faces)
     m.add_tapered_prism(enamel, (tank_x0, tank_y, tank_z), (tank_x1, tank_y, tank_z), tank_r, tank_r, sides=s_cyl,
-                        bone_idx=b_gun, cap_start=False, cap_end=False)
+                        bone_idx=b_gun, cap_start=False, cap_end=False, angle_offset_deg=-180.0)
+    axial_span = (tank_x1 - tank_x0) * 0.08
+
+    def sleeve_uv(uv: tuple[float, float]) -> tuple[float, float]:
+        # Texture U reads muzzle-to-rear on +Y. Within the sleeve's 72% of V,
+        # the top is one quarter of a turn from the seam and +Y is halfway down.
+        return 1.0 - uv[1] / axial_span, 0.72 * (1.0 - uv[0])
+
+    for i in range(sleeve_start, len(m.faces)):
+        face = m.faces[i]
+        m.faces[i] = replace(face, uv0=sleeve_uv(face.uv0), uv1=sleeve_uv(face.uv1), uv2=sleeve_uv(face.uv2))
     dome_steps = 3
+    dome_depth = 1.25
     for end_x, sign in ((tank_x0, -1.0), (tank_x1, 1.0)):
+        def dome_normal(vertex: int) -> Vec3:
+            x, y, z = m.verts[vertex][0]
+            return v_norm(((x - end_x) / dome_depth**2, (y - tank_y) / tank_r**2, (z - tank_z) / tank_r**2))
+
         prev_x, prev_r = end_x, tank_r
         for i in range(1, dome_steps + 1):
             ang = math.radians(90.0 * i / dome_steps)
-            nx = end_x + sign * 1.05 * math.sin(ang)
+            nx = end_x + sign * dome_depth * math.sin(ang)
             nr = max(tank_r * math.cos(ang), 0.35)
             last = i == dome_steps
             p0, p1 = ((prev_x, tank_y, tank_z), (nx, tank_y, tank_z)) if sign > 0 else ((nx, tank_y, tank_z), (prev_x, tank_y, tank_z))
             r0, r1 = (prev_r, nr) if sign > 0 else (nr, prev_r)
-            m.add_tapered_prism(metal, p0, p1, r0, r1, sides=s_cyl, bone_idx=b_gun,
+            dome_start = len(m.faces)
+            m.add_tapered_prism(enamel, p0, p1, r0, r1, sides=s_cyl, bone_idx=b_gun,
                                 cap_start=last and sign < 0, cap_end=last and sign > 0)
+            for face_index in range(dome_start, len(m.faces)):
+                face = m.faces[face_index]
+                # Use only unmarked enamel on the shells. Smooth the sloped
+                # surfaces with the ellipsoid normal and leave the end cap flat.
+                uvs = tuple((u, 0.05 + v * 0.18) for u, v in (face.uv0, face.uv1, face.uv2))
+                normals = (face.n0, face.n1, face.n2)
+                if face_index < dome_start + s_cyl * 2:
+                    normals = tuple(dome_normal(vertex) for vertex in (face.v0, face.v1, face.v2))
+                m.faces[face_index] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2],
+                                              n0=normals[0], n1=normals[1], n2=normals[2])
             prev_x, prev_r = nx, nr
     # Brass-bezel pressure dial on the rear dome, facing the player (-X).
     s_dial = 8 if is_world else 12
-    dial_x = tank_x0 - 1.05
-    m.add_tapered_prism(brass, (dial_x - 0.30, tank_y, tank_z + 0.15), (dial_x + 0.10, tank_y, tank_z + 0.15), 0.78, 0.84,
-                        sides=s_dial, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (dial_x - 0.36, tank_y, tank_z + 0.15), (dial_x - 0.28, tank_y, tank_z + 0.15), 0.62, 0.62,
-                        sides=s_dial, bone_idx=b_gun, cap_end=False)
-    if not is_world:
-        m.add_box(brass, (dial_x - 0.40, tank_y + 0.08, tank_z + 0.30), (0.06, 0.09, 0.46), bone_idx=b_gun, rot_xyz=(-30.0, 0.0, 0.0))
-        m.add_tapered_prism(brass, (dial_x - 0.44, tank_y, tank_z + 0.15), (dial_x - 0.36, tank_y, tank_z + 0.15), 0.14, 0.14,
-                            sides=8, bone_idx=b_gun)
-    # Front dome valve + armored feed tube up into the nozzle manifold.
-    m.add_tapered_prism(brass, (tank_x1 + 1.0, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z), 0.40, 0.40, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (14.6, 0.52, -0.29), 0.30, 0.26, sides=8, bone_idx=b_gun)
+    dial_x = tank_x0 - dome_depth
+    dial_z = tank_z + 0.15
+    m.add_tapered_prism(brass, (dial_x - 0.41, tank_y, dial_z), (dial_x + 0.10, tank_y, dial_z), 0.82, 0.88,
+                        sides=s_dial, bone_idx=b_gun, cap_start=False)
+    def dial_uv(y: float, z: float) -> tuple[float, float]:
+        return 0.50 - (y - tank_y) * 0.099 / 0.67, 0.86 - (z - dial_z) * 0.099 / 0.67
+
+    # A thin annulus turns into the opening. The face is recessed behind it.
+    dial_face_x = dial_x - 0.34
+    dial_center = m.add_vert((dial_face_x, tank_y, dial_z), b_gun)
+    dial_rim = []
+    bezel_rim = []
+    for i in range(s_dial):
+        angle = math.tau * i / s_dial
+        cy, sz = math.cos(angle), math.sin(angle)
+        y, z = tank_y + cy * 0.67, dial_z + sz * 0.67
+        dial_rim.append((m.add_vert((dial_face_x, y, z), b_gun), dial_uv(y, z)))
+        bezel_rim.append(m.add_vert((dial_x - 0.41, tank_y + cy * 0.82, dial_z + sz * 0.82), b_gun))
+    for i, (vertex, uv) in enumerate(dial_rim):
+        j = (i + 1) % s_dial
+        nxt, next_uv = dial_rim[j]
+        m.add_tri(enamel, dial_center, nxt, vertex, (0.50, 0.86), next_uv, uv)
+        m.add_tri(brass, bezel_rim[i], vertex, nxt)
+        m.add_tri(brass, bezel_rim[i], nxt, bezel_rim[j])
+    # Front dome valve and short feed return into the wand.
+    m.add_tapered_prism(brass, (tank_x1 + dome_depth - 0.05, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z),
+                        0.40, 0.40, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (11.55, 0.25, -0.54),
+                        0.25, 0.22, sides=8, bone_idx=b_gun)
     # Two riveted straps around the tank and the hangers up to the wand.
     for ring_x in (tank_x0 + 0.9, tank_x1 - 0.9):
         m.add_tapered_prism(metal, (ring_x - 0.24, tank_y, tank_z), (ring_x + 0.24, tank_y, tank_z), tank_r + 0.07, tank_r + 0.07,
                             sides=s_cyl, bone_idx=b_gun)
-        m.add_beveled_box(metal, (ring_x, 1.10, -0.55), (0.48, 1.70, 0.46), bevel=0.08, bone_idx=b_gun, rot_xyz=(40.0, 0.0, 0.0))
-    # Vertical lime sight window wrapped around the inboard-upper face of the tank (toward the 1P camera).
-    win_x0, win_x1 = 5.55, 6.45
-    arc0, arc1, arc_steps = 95.0, 175.0, 6
-    for frame_r, mat, half in ((tank_r + 0.03, metal, 0.62), (tank_r + 0.06, glow, 0.30)):
-        for i in range(arc_steps):
-            a0 = math.radians(arc0 + (arc1 - arc0) * i / arc_steps)
-            a1 = math.radians(arc0 + (arc1 - arc0) * (i + 1) / arc_steps)
-            # angle 90 = +Z (top), 180 = -Y (inboard, toward the wand and the camera)
-            def ring(a: float, r: float = frame_r) -> tuple[float, float]:
-                return tank_y + math.cos(a) * r, tank_z + math.sin(a) * r
-            y0, z0 = ring(a0)
-            y1, z1 = ring(a1)
-            xc = (win_x0 + win_x1) * 0.5
-            m.add_quad(mat, (xc - half, y0, z0), (xc - half, y1, z1), (xc + half, y1, z1), (xc + half, y0, z0),
-                       bone_idx=b_gun, uv_scale=0.2, double_sided=False)
+        m.add_beveled_box(metal, (ring_x, 2.24, 0.27), (0.48, 0.72, 0.32), bevel=0.06, bone_idx=b_gun)
+    # The sight window runs up the visible flank and curls over the crown.
+    # Short tapered end segments leave a steel bezel around the opaque lime strip.
+    window_x = 7.20
+    width_profile = (0.34, 0.88, 1.0, 1.0, 1.0, 0.88, 0.34)
+    span_steps = len(width_profile) - 1
+    for mat, radius, half_width, start, stop in (
+        (metal, tank_r + 0.045, 0.36, -29.0, 113.0),
+        (glow, tank_r + 0.073, 0.19, -23.0, 106.0),
+    ):
+        edges = []
+        for i, scale in enumerate(width_profile):
+            angle = math.radians(start + (stop - start) * i / span_steps)
+            y = tank_y + math.cos(angle) * radius
+            z = tank_z + math.sin(angle) * radius
+            edges.append(((window_x - half_width * scale, y, z), (window_x + half_width * scale, y, z)))
+        for i in range(span_steps):
+            lo0, hi0 = edges[i]
+            lo1, hi1 = edges[i + 1]
+            v0, v1 = 1.0 - i / span_steps, 1.0 - (i + 1) / span_steps
+            m.add_quad_uv(mat, lo0, lo1, hi1, hi0, (0.0, v0), (0.0, v1), (1.0, v1), (1.0, v0), bone_idx=b_gun)
 
-    # Dominant Mass 2: Bold HOLLOW open-bore rolled cast-iron flared diffuser bell anchored on tag_flash (17.71, 0, -0.29), OD 2.72u (O24/S8!)
-    m.add_tapered_prism(brass, (14.1, 0.0, -0.29), (14.95, 0.0, -0.29), 0.92, 0.98, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (14.90, 0.0, -0.29), (16.30, 0.0, -0.29), 0.84, 1.08, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(metal, (16.25, 0.0, -0.29), (17.60, 0.0, -0.29), 1.08, 1.24, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    # Hollow rolled steel outer lip ring centered on tag_flash (x=17.57 + 0.14 = 17.71u, r=1.22, tube_r=0.14 -> OD = 2.72u!)
-    _add_gyro_ring(
-        m,
-        metal,
-        (17.57, 0.0, -0.29),
-        1.22,
-        0.14,
-        (0.0, 1.0, 0.0),
-        (0.0, 0.0, 1.0),
-        segs=s_cyl,
-        bone_idx=b_gun,
+    # A single cast-iron profile runs from the root, over the 2.72u rolled
+    # mouth at tag_flash, and into the recessed bore.
+    bell_profile = (
+        (14.85, 0.604), (15.30, 0.66), (16.28, 0.90), (17.40, 1.24),
+        (17.57, 1.36), (17.71, 1.33), (17.71, 1.19), (17.54, 1.15),
+        (16.34, 0.78), (15.35, 0.49),
     )
-    # Inner recessed dark baffle throat behind the open lip (gives genuine hollow depth, NOT a solid flat plug!)
-    m.add_tapered_prism(metal, (14.95, 0.0, -0.29), (15.45, 0.0, -0.29), 0.68, 0.68, sides=s_cyl, bone_idx=b_gun)
+    bell_rings = []
+    for i, (x, r) in enumerate(bell_profile):
+        prev_x, prev_r = bell_profile[max(0, i - 1)]
+        next_x, next_r = bell_profile[min(i + 1, len(bell_profile) - 1)]
+        dx, dr = next_x - prev_x, next_r - prev_r
+        ring = []
+        for side in range(s_cyl):
+            angle = math.tau * side / s_cyl
+            cy, sz = math.cos(angle), math.sin(angle)
+            vertex = m.add_vert((x, r * cy, -0.29 + r * sz), b_gun)
+            ring.append((vertex, v_norm((-dr, dx * cy, dx * sz))))
+        bell_rings.append(ring)
+    for i, (ring, next_ring) in enumerate(zip(bell_rings, bell_rings[1:])):
+        # Sample the unmarked interior of the steel texture.
+        v0, v1 = (0.22 + 0.055 * j for j in (i, i + 1))
+        for side in range(s_cyl):
+            j = (side + 1) % s_cyl
+            u0, u1 = (0.12 + 0.76 * s / s_cyl for s in (side, side + 1))
+            a, na = ring[side]
+            b, nb = ring[j]
+            c, nc = next_ring[j]
+            d, nd = next_ring[side]
+            m.add_tri(metal, a, b, c, (u0, v0), (u1, v0), (u1, v1), na, nb, nc)
+            m.add_tri(metal, a, c, d, (u0, v0), (u1, v1), (u0, v1), na, nc, nd)
+    bore_center = m.add_vert((bell_profile[-1][0], 0.0, -0.29), b_gun)
+    for side, (vertex, _) in enumerate(bell_rings[-1]):
+        nxt, _ = bell_rings[-1][(side + 1) % s_cyl]
+        m.add_tri(metal, bore_center, vertex, nxt)
 
     return m
 
@@ -2608,7 +2705,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (238, 68, 102)),
     # Acid Sprayer (Flammenwerfer-41: Panzergrau steel #363c42, Olivgruen tank w/ Gruenkreuz + "AETZEND", bright lime #68f030)
     MaterialSpec("mtl_bz_acid_metal", "model phong", "metal", "panel_metal", (64, 70, 78), (98, 106, 116), (46, 50, 54), 155),
-    MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_enamel", (86, 102, 70), (192, 198, 184), (38, 42, 34), 135),
+    MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_tank_enamel", (66, 75, 58), (177, 179, 151), (38, 42, 34), 135),
     MaterialSpec("mtl_bz_acid_glow", "model unlit", "glass", "acid_glow", (104, 240, 48), (192, 255, 132)),
     # Acid Sprayer Gas Stream (2D FLAMETABLEFILE effect materials, 0 added FX slots — ADR-0004)
     MaterialSpec("mtl_bz_acid_stream", "effect", "<none>", "acid_stream", (32, 235, 58), (190, 255, 120), blend_func="Add", z_feather=False, fogable=False),
@@ -3004,11 +3101,14 @@ def _sample_935_stencil_alpha(u: float, v: float, pixel_step: float) -> float:
 
 
 def _sdf_stencil_letter(ch: str, lx: float, ly: float) -> float:
-    """Vector SDF stroke glyph for 'A','E','T','Z','N','D' (AETZEND tank stencil)."""
+    """Vector SDF stroke glyph for the acid tank stencil."""
     w = 0.11
     segs: tuple[tuple[float, float, float, float], ...]
-    if ch == "A":
-        segs = ((0.14, 0.92, 0.50, 0.08), (0.86, 0.92, 0.50, 0.08), (0.28, 0.62, 0.72, 0.62))
+    if ch == "Ä":
+        legs = ((0.14, 0.92, 0.50, 0.32), (0.86, 0.92, 0.50, 0.32), (0.28, 0.69, 0.72, 0.69))
+        letter = min(_sd_seg(lx, ly, a, b, c, d) for a, b, c, d in legs) - w
+        dots = min(math.hypot(lx - x, ly - 0.08) for x in (0.29, 0.71)) - 0.09
+        return min(letter, dots)
     elif ch == "E":
         segs = ((0.18, 0.10, 0.18, 0.90), (0.26, 0.10, 0.84, 0.10), (0.26, 0.50, 0.72, 0.50), (0.26, 0.90, 0.84, 0.90))
     elif ch == "T":
@@ -3029,21 +3129,21 @@ def _sdf_stencil_letter(ch: str, lx: float, ly: float) -> float:
 
 
 def _sample_aetzend_alpha(u: float, v: float, pixel_step: float) -> float:
-    """Return smooth anti-aliased axial stencil coverage for 'AETZEND' along V inside strap-free top tank bay (A8/S8/G9!)."""
-    # Tank cylinder maps U around circumference (u=0.00 outboard +Y, u=0.25 top +Z) and V along tank length (0..0.88).
-    # Orient 'AETZEND' cleanly along the strap-free central top-outboard bay (v=0.30..0.72, u=0.09..0.26) facing the 1P eye!
-    if not (0.30 <= v <= 0.72 and 0.09 <= u <= 0.26):
+    """Sample the upright ÄTZEND stencil in the strap-free outboard bay."""
+    u0, u1 = 0.47, 0.77
+    v0, v1 = 0.516, 0.553
+    if not (u0 <= u < u1 and v0 <= v <= v1):
         return 0.0
-    word = "AETZEND"
-    slot = (0.72 - 0.30) / len(word)
-    rel = (v - 0.30) / slot
+    word = "ÄTZEND"
+    slot = (u1 - u0) / len(word)
+    rel = (u - u0) / slot
     idx = int(rel)
     if idx < 0 or idx >= len(word):
         return 0.0
     lx = (rel - idx) / 0.84
     if lx < -0.05 or lx > 1.05:
         return 0.0
-    ly = (0.26 - u) / (0.26 - 0.09)
+    ly = (v - v0) / (v1 - v0)
     d = _sdf_stencil_letter(word[idx], lx, ly)
     return clamp01(0.5 - d / max(pixel_step * 8.0, 0.022))
 
@@ -3106,35 +3206,51 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.90 + 0.20 * nc
                 h = 0.48 + wash * 0.16 + (na - 0.5) * 0.10 + n_fine * 0.04
                 spec_mult = (0.50 if wash > 0.45 else 1.04) + scratch * 0.22
-            elif style == "acid_enamel":
-                # Olivgruen chemical reagent tank w/ world-aspect-corrected circular Gruenkreuz + strap-free axial SDF "AETZEND" (A8/S8/G9!)
-                grime = clamp01((0.46 - na) * 2.2)
-                streak = fbm_c[((y // 3) % size) * size + x]
-                # Tank circumference = 2*pi*1.28 = 8.04u per U, length = 12.5u per V -> scale (du*8.04, dv*12.5) for true circular emblem!
-                # Primary Gruenkreuz in foreground top-outboard bay (u=0.19, v=0.20 -> x=3.3u, clear of x=1.65 strap!) + secondary outer flank (0.90, 0.48)
-                in_cross = False
-                cross_ring = False
-                for cu, cv in ((0.19, 0.20), (0.90, 0.48)):
-                    du_w = abs(u - cu) * 8.04
-                    dv_w = abs(v - cv) * 12.50
-                    if (du_w < 0.13 and dv_w < 0.46) or (dv_w < 0.13 and du_w < 0.46):
-                        in_cross = True
-                    if abs(math.hypot(du_w, dv_w) - 0.56) < 0.09:
-                        cross_ring = True
-                # Axial SDF "AETZEND" lettering running along strap-free central top bay (v=0.30..0.72, u=0.09..0.26)
-                txt_a = _sample_aetzend_alpha(u, v, inv_size)
-                mark_a = max(txt_a, 1.0 if (in_cross or cross_ring) else 0.0)
-                chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
-                if mark_a > 0.05:
-                    mix = mark_a * 0.96 * chip_f
-                    shade = 1.04 + 0.06 * nb
-                    h = 0.64
-                    spec_mult = 0.70
+            elif style == "acid_tank_enamel":
+                if v >= 0.74 and u < 0.31:
+                    # Dark mottled Bakelite, polished along the length by wear.
+                    br, bg, bb = (45, 33, 24)
+                    ar, ag, ab = (81, 63, 45)
+                    grain = fbm_b[((y // 4) % size) * size + x]
+                    mix = clamp01(0.16 + (grain - 0.5) * 0.46)
+                    shade = 0.88 + 0.23 * na
+                    h = 0.51 + (grain - 0.5) * 0.10
+                    spec_mult = 0.53
+                elif v >= 0.74:
+                    # Ivory pressure dial, with radial witness marks and a fixed needle.
+                    br, bg, bb = (195, 185, 147)
+                    ar, ag, ab = (42, 38, 30)
+                    dx, dy = (u - 0.50) / 0.099, (v - 0.86) / 0.099
+                    r = math.hypot(dx, dy)
+                    angle = math.atan2(dx, -dy)
+                    tick = abs(angle) <= math.radians(140.0) and abs(math.remainder(angle, math.radians(20.0))) < 0.027
+                    needle = _sd_seg(dx, dy, -0.13, 0.19, 0.43, -0.63)
+                    if r < 0.10 or needle < 0.037 or (tick and 0.69 < r < 0.88):
+                        mix = 0.96
+                    shade = 0.77 + 0.17 * na + 0.08 * (1.0 - clamp01(r))
+                    spec_mult = 0.55
                 else:
-                    mix = clamp01(0.06 + (streak - 0.5) * 0.14)
-                    shade = 0.86 + 0.24 * na - grime * 0.16
-                    h = 0.52 - grime * 0.08 + n_fine * 0.04
-                    spec_mult = 0.84 - grime * 0.20
+                    br, bg, bb = spec.base_rgb
+                    grime = clamp01((0.46 - na) * 2.2)
+                    streak = fbm_c[((y // 3) % size) * size + x]
+                    sleeve_v = v / 0.72
+                    # U spans the 6.8u sleeve, V spans its 13.82u circumference.
+                    du_w = abs(u - 0.61) * 6.8
+                    dv_w = abs(sleeve_v - 0.464) * 13.82
+                    in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
+                    mark_a = 1.0 if in_cross else _sample_aetzend_alpha(u, sleeve_v, inv_size)
+                    chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
+                    ar, ag, ab = (100, 133, 84) if in_cross else spec.accent_rgb
+                    if mark_a > 0.05:
+                        mix = mark_a * 0.96 * chip_f
+                        shade = 1.04 + 0.06 * nb
+                        h = 0.64
+                        spec_mult = 0.70
+                    else:
+                        mix = clamp01(0.06 + (streak - 0.5) * 0.14)
+                        shade = 0.86 + 0.24 * na - grime * 0.16
+                        h = 0.52 - grime * 0.08 + n_fine * 0.04
+                        spec_mult = 0.84 - grime * 0.20
             elif style == "olivgruen_enamel":
                 # Authentic weathered 1945 Wehrmacht Olivgruen enamel w/ chipped steel edge highlights & oil patina
                 grime = clamp01((0.46 - na) * 2.0)
@@ -3802,11 +3918,12 @@ def _clone_mesh_for_pap_tier(
     glow = f"mtl_bz_{weapon_key}_glow_pap{pap_tier}"
     if weapon_key == "acid":
         if pap_tier == 1:
-            m.add_tapered_prism(accent, (1.6, 0.0, -0.26), (2.2, 0.0, -0.26), 1.24, 1.24, sides=6, bone_idx=0)
+            m.add_tapered_prism(accent, (1.6, 0.0, -0.29), (2.2, 0.0, -0.29), 1.16, 1.16,
+                                sides=8 if is_world else 12, bone_idx=0)
         else:
-            m.add_box(accent, (2.4, -0.28, 0.96), (1.4, 0.16, 0.16), bone_idx=0)
-            m.add_box(accent, (2.4, +0.28, 0.96), (1.4, 0.16, 0.16), bone_idx=0)
-            m.add_box(glow, (2.4, 0.0, 0.94), (1.0, 0.24, 0.10), bone_idx=0)
+            m.add_box(accent, (2.4, -0.28, 0.78), (1.4, 0.16, 0.16), bone_idx=0)
+            m.add_box(accent, (2.4, +0.28, 0.78), (1.4, 0.16, 0.16), bone_idx=0)
+            m.add_box(glow, (2.4, 0.0, 0.79), (1.0, 0.24, 0.10), bone_idx=0)
     elif weapon_key == "cryo":
         if pap_tier == 1:
             m.add_box(accent, (4.8, 0.0, 3.06), (1.2, 2.05, 0.22), bone_idx=0)
