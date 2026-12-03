@@ -4023,15 +4023,6 @@ def _clone_mesh_for_pap_tier(
             m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28), uv_scale=0.18)
             for y in (-0.34, +0.34):
                 m.add_box(accent, (-0.427, y, 1.81), (0.046, 0.16, 0.55), uv_scale=0.25)
-    elif weapon_key == "blade":
-        s = 2.45 if is_world else 1.0
-        if pap_tier == 1:
-            m.add_tapered_prism(accent, (0.0, 0.0, 0.30 * s), (0.0, 0.0, 0.72 * s), 0.44 * s, 0.44 * s, sides=6, bone_idx=0)
-        else:
-            m.add_box(accent, (0.15 * s, -0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
-            m.add_box(accent, (0.15 * s, +0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
-            m.add_box(accent, (3.2, -0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
-            m.add_box(accent, (3.2, +0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
     elif weapon_key == "blade" and pap_tier == 2:
         # Tier 1 gets the brass hub bezel through mat_remap. Tier 2 adds the
         # proof stamp to the boss on each face where it cannot cross the inlay.
