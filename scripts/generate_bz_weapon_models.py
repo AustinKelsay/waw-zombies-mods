@@ -1814,15 +1814,31 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         # Sheet 13: oxblood grip from the left half of the trim atlas (keeps the club at 4 material slots).
         _remap_faces_to_atlas(m, grip_first, len(m.faces), "mtl_bz_club_pap_trim", 0.02, 0.48)
     m.add_tapered_prism(iron, pt(0.18), pt(0.26), 0.86 * s, 0.80 * s, sides=8, bone_idx=b_gun)
-    dguard_pts = [
-        v_add(pt(-0.36), v_scale(bow_dir, 0.62 * s)),
-        v_add(pt(-0.31), v_scale(bow_dir, 2.45 * s)),
-        v_add(pt(0.15), v_scale(bow_dir, 2.45 * s)),
-        v_add(pt(0.22), v_scale(bow_dir, 0.70 * s)),
+    guard_path = [
+        (-0.36, 0.62), (-0.36, 1.75), (-0.345, 2.24), (-0.31, 2.48),
+        (0.15, 2.48), (0.194, 2.24), (0.22, 1.75), (0.22, 0.65),
     ]
-    for i in range(len(dguard_pts) - 1):
-        m.add_tapered_prism(iron, dguard_pts[i], dguard_pts[i + 1], 0.20 * s, 0.20 * s, sides=4, bone_idx=b_gun,
-                            angle_offset_deg=45.0, scale_y=1.6, scale_z=0.7)
+    guard_centres = [v_add(pt(t), v_scale(bow_dir, offset * s)) for t, offset in guard_path]
+    guard_normal = v_norm(v_cross(axis, bow_dir))
+    guard_sections = []
+    for i, centre in enumerate(guard_centres):
+        before = guard_centres[max(i - 1, 0)]
+        after = guard_centres[min(i + 1, len(guard_centres) - 1)]
+        tangent = v_norm(v_sub(after, before))
+        thickness = v_scale(v_cross(guard_normal, tangent), 0.11 * s)
+        width = v_scale(guard_normal, 0.32 * s)
+        guard_sections.append([
+            v_add(v_add(centre, v_scale(thickness, thin)), v_scale(width, wide))
+            for thin, wide in ((1, 1), (1, -1), (-1, -1), (-1, 1))
+        ])
+    for i, (a, b) in enumerate(zip(guard_sections, guard_sections[1:])):
+        centre = lerp(guard_centres[i], guard_centres[i + 1], 0.5)
+        for k in range(4):
+            j = (k + 1) % 4
+            edge = lerp(lerp(a[k], a[j], 0.5), lerp(b[k], b[j], 0.5), 0.5)
+            quad_out(iron, a[k], a[j], b[j], b[k], v_sub(edge, centre))
+    quad_out(iron, *guard_sections[0], v_sub(guard_centres[0], guard_centres[1]))
+    quad_out(iron, *guard_sections[-1], v_sub(guard_centres[-1], guard_centres[-2]))
 
     # 3. Straight charred ash shaft into an iron neck ferrule.
     m.add_tapered_prism(wood, pt(0.25), pt(0.59), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
