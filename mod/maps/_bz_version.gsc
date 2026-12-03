@@ -1,7 +1,7 @@
 // The build stamps the commit in the staged copy of this module.
 bz_get_build_version()
 {
-	return "0.9.3";
+	return "0.9.4";
 }
 
 bz_get_build_commit()

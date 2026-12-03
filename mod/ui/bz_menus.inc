@@ -77,7 +77,7 @@
 		name			bz_lobby_build_text \
 		type			ITEM_TYPE_TEXT \
 		rect			(px + 8) (py + ph + 34) (pw - 16) 14 halign valign \
-		text			"BUILD: 0.9.3-dev" \
+		text			"BUILD: 0.9.4-dev" \
 		textfont		UI_FONT_NORMAL \
 		textscale		0.22 \
 		textstyle		ITEM_TEXTSTYLE_SHADOWED \
