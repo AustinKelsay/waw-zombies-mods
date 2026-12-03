@@ -27,7 +27,8 @@
 // show_model name x y z yaw [pitch roll] (a mod bz_ model already precached by the map, as a plain
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
-// they turn again the next time they move or shoot).
+// they turn again the next time they move or shoot),
+// stage_companion slot x y z (holds one hired Companion in place and idle for a capture or collision lane).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -250,6 +251,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "face_companions" )
 	{
 		return bzt_agent_face_companions( toks );
+	}
+	if ( verb == "stage_companion" )
+	{
+		return bzt_agent_stage_companion( toks );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
@@ -567,6 +572,27 @@ bzt_agent_face_companions( toks )
 		}
 	}
 	return bzt_agent_result( true, "", "yaw=" + yaw + ";companions=" + count );
+}
+
+bzt_agent_stage_companion( toks )
+{
+	if ( toks.size != 5 )
+	{
+		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z", "" );
+	}
+	slot = Int( toks[1] );
+	if ( !IsDefined( level.bz_companions ) || slot < 0 || slot >= level.bz_companions.size )
+	{
+		return bzt_agent_result( false, "no_companion", "" );
+	}
+	comp = level.bz_companions[slot];
+	if ( !IsDefined( comp ) || comp.bz_down )
+	{
+		return bzt_agent_result( false, "no_standing_companion", "" );
+	}
+	comp.bzt_staged = true;
+	comp.origin = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
+	return bzt_agent_result( true, "", "id=" + comp.bz_companion_id + ";origin=" + bzt_agent_vec( comp.origin ) );
 }
 
 bzt_agent_freeze_ai( toks )

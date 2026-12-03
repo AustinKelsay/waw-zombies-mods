@@ -98,6 +98,11 @@ bz_test_coop_selftest()
 	return GetDvarInt( "bz_test_coop_selftest" ) == 1;
 }
 
+bz_test_companion_staged( comp )
+{
+	return IsDefined( comp.bzt_staged ) && comp.bzt_staged;
+}
+
 // Starts whichever live self-tests are switched on (bz_init() calls this last),
 // plus the harness Arrange/Probe agent when bzt_agent=1 (TH-T3, #140).
 bz_test_start_selftests()

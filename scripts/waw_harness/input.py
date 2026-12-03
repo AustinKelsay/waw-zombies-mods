@@ -169,6 +169,28 @@ class XInput:
             self._xdotool("mousemove", str(int(x)), str(int(y)))
         self._record("move", f"{int(x)},{int(y)}")
 
+    @contextmanager
+    def hold_button(self, button: int) -> Iterator[None]:
+        """Hold a real mouse button without moving the pointer."""
+        if self.backend == "xlib":
+            from Xlib import X
+            from Xlib.ext import xtest
+
+            def send(down: bool) -> None:
+                xtest.fake_input(self._conn, X.ButtonPress if down else X.ButtonRelease, button)
+                self._conn.sync()
+        else:
+            def send(down: bool) -> None:
+                self._xdotool("mousedown" if down else "mouseup", str(button))
+
+        send(True)
+        self._record("button_down", str(button))
+        try:
+            yield
+        finally:
+            send(False)
+            self._record("button_up", str(button))
+
     def click(self, x: int, y: int, button: int = 1, settle_s: float = 0.12) -> None:
         # Approach from a few pixels away first: right after a menu opens, WaW (via Wine's
         # mouse-look pointer warp) can drop the first motion event, and the press then lands on
@@ -178,14 +200,8 @@ class XInput:
         self.move(x, y)
         time.sleep(settle_s)
         if self.backend == "xlib":
-            from Xlib import X
-            from Xlib.ext import xtest
-
-            xtest.fake_input(self._conn, X.ButtonPress, button)
-            self._conn.sync()
-            time.sleep(0.05)
-            xtest.fake_input(self._conn, X.ButtonRelease, button)
-            self._conn.sync()
+            with self.hold_button(button):
+                time.sleep(0.05)
         else:
             self._xdotool("click", str(button))
         self._record("click", f"{int(x)},{int(y)} button={button}")

@@ -1877,6 +1877,11 @@ bz_companions_think_step( comp, dt )
 		}
 		return "down";
 	}
+	if ( maps\_bz_test_seam::bz_test_companion_staged( comp ) )
+	{
+		bz_companions_tick_anim( comp, "hold", GetTime() );
+		return "hold";
+	}
 	// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
 	bz_companions_sample_owner( owner );
 	if ( comp.bz_down && !bz_companions_try_respawn( comp ) )

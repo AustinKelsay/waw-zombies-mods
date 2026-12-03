@@ -93,6 +93,11 @@ bz_test_coop_selftest()
 	return false;
 }
 
+bz_test_companion_staged( comp )
+{
+	return false;
+}
+
 bz_test_start_selftests()
 {
 }
