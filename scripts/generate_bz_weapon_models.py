@@ -2498,7 +2498,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "amber_glow", (255, 176, 32), (255, 218, 114)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
-    MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "brushed_metal", (104, 112, 120), (62, 68, 76), (58, 62, 66), 210),
+    MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "boomerang_brushed_steel", (175, 179, 181), (218, 220, 221), (60, 62, 64), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
     MaterialSpec("mtl_bz_blade_brass", "model phong", "metal", "brushed_metal", (158, 126, 62), (108, 80, 34), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (238, 68, 102)),
@@ -3130,6 +3130,16 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.84 + 0.24 * na
                     h = 0.50 + (na - 0.5) * 0.18 + n_fine * 0.04
                     spec_mult = 0.92
+            elif style == "boomerang_brushed_steel":
+                # The blade UVs put the grinding marks along the span.
+                grain = fbm_b[(y // 7) * size + x]
+                hairline = _hash2(x, y // max(1, size // 12)) - 0.5
+                wear = clamp01((0.13 - min(u, 1.0 - u)) * 8.0)
+                oxide = clamp01((0.48 - nc) * 2.8)
+                mix = clamp01(0.13 + wear * 0.48 + (grain - 0.5) * 0.32)
+                shade = 0.91 + grain * 0.12 + hairline * 0.09 - oxide * 0.17
+                h = 0.50 + (grain - 0.5) * 0.12 + hairline * 0.045 + n_fine * 0.015
+                spec_mult = 0.96 + wear * 0.14 - oxide * 0.25
             elif style == "brushed_metal":
                 # Anisotropic fine brushed gunmetal / WWII propeller steel / weathered brass
                 bx = (x // 8) % size
