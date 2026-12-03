@@ -1893,7 +1893,7 @@ COMPANION_RIG_SPINE_FWD: Vec3 = (0.3747, 0.7850, 0.4934)
 COMPANION_RIG_SPINE_LEFT: Vec3 = (-0.2335, -0.4351, 0.8696)
 COMPANION_RIG_SPINE_UP: Vec3 = (0.8973, -0.4410, 0.0203)
 # Pack centre relative to j_spine4 in body axes: behind the shoulder blades, a little below the bone.
-COMPANION_RIG_OFFSET: Vec3 = (-8.0, 0.0, -3.0)
+COMPANION_RIG_OFFSET: Vec3 = (-8.6, 0.0, -1.6)  # raised and pushed back to clear Nikolai's stock satchel
 
 
 def _body_to_spine(p: Vec3) -> Vec3:
@@ -2472,7 +2472,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
-    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "amber_glow", (255, 176, 32), (255, 218, 114)),
+    # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
+    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "amber_glow", (255, 150, 14), (255, 182, 44), fogable=False),
     # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
@@ -3462,6 +3463,9 @@ def build_gdt_text(
             '\t\t"tileColor" "tile both*"',
             '\t\t"usage" "<not in editor>"',
         ]
+        if not spec.fogable:
+            # material.gdf "noFog": always drawn as if there were no fog (the companion IFF markings).
+            lines.append('\t\t"noFog" "1"')
         if "normalMap" in paths:
             lines.extend(
                 [

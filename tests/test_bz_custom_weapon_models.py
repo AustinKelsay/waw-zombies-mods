@@ -115,6 +115,10 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertIn(f'"{mtl}" ( "material.gdf" )', gdt1)
             for xm in bz_models.ALL_CUSTOM_XMODELS:
                 self.assertIn(f'"{xm}" ( "xmodel.gdf" )', gdt1)
+            # Only the companion IFF markings ignore fog (they must read at ~500u in Verrueckt's courtyard).
+            self.assertEqual(gdt1.count('"noFog" "1"'), 1)
+            iff = gdt1.index('"mtl_bz_companion_iff" ( "material.gdf" )')
+            self.assertIn('"noFog" "1"', gdt1[iff : gdt1.index("\n\t}", iff)])
 
             tgas = sorted((r1 / "texture_assets" / bz_models.ASSET_SUBDIR).glob("*.tga"))
             self.assertGreaterEqual(len(tgas), len(bz_models.ALL_CUSTOM_MATERIALS))
