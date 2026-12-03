@@ -1932,13 +1932,14 @@ def build_companion_rig() -> MeshBuilder:
     plate_first = len(m.faces)
     m.add_box(amber, (rear - 0.12, 0.0, 0.8), (0.24, 8.6, 10.2), bone_idx=0)
     plate_last = len(m.faces)
-    for cz in (2.4, -0.9):
+    for cz in (2.7, -1.2):
         for side in (-1.0, 1.0):
             # Each chevron arm runs from the centre line down and out at ~35 deg.
             p0 = (rear - 0.32, 0.0, cz + 0.9)
             p1 = (rear - 0.32, side * 3.0, cz - 1.2)
-            m.add_tapered_prism(amber, p0, p1, 0.72, 0.72, sides=4, bone_idx=0, angle_offset_deg=45.0,
-                                scale_y=1.0, scale_z=0.5)
+            # Bold strokes (~1.6u) so each chevron still covers several pixels at 500u (companion_pack_gates).
+            m.add_tapered_prism(amber, p0, p1, 0.95, 0.95, sides=4, bone_idx=0, angle_offset_deg=45.0,
+                                scale_y=1.0, scale_z=0.85)
     # Side flanks (+/-Y): one vertical amber bar each, between two steel vent ribs.
     for side in (-1.0, 1.0):
         y = side * 6.05
