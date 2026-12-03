@@ -2139,12 +2139,28 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     quad_out(iron, *guard_sections[-1], v_sub(guard_centres[-1], guard_centres[-2]))
 
     # 3. Straight charred ash shaft into an iron neck ferrule.
-    m.add_tapered_prism(wood, pt(0.25), pt(0.59), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
-    if pap:
-        # Sheet 13: one brass band ring on the shaft just below the head (right half of the trim atlas).
-        ring_first = len(m.faces)
-        m.add_tapered_prism(wood, pt(0.50), pt(0.545), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
-        _remap_faces_to_atlas(m, ring_first, len(m.faces), trim, 0.52, 0.98)
+    # Both models share a continuous taper. The band below the ferrule samples
+    # brass on the PaP copy and the same continuous wood grain on the base copy.
+    shaft_sections = (0.25, 0.516, 0.567, 0.59)
+    shaft_start, shaft_end = shaft_sections[0], shaft_sections[-1]
+    shaft_length = math.dist(pt(shaft_start), pt(shaft_end))
+    shaft_v_per_t = shaft_length * 0.08 / (shaft_end - shaft_start)
+    shaft_sides = 8
+    for t0, t1 in zip(shaft_sections, shaft_sections[1:]):
+        brass_band = pap and t0 == shaft_sections[1]
+        r0, r1 = (s * (0.62 + 0.12 * (t - shaft_start) / (shaft_end - shaft_start)) for t in (t0, t1))
+        first = len(m.faces)
+        span = 0.92 if brass_band else shaft_v_per_t * (t1 - t0)
+        m.add_tapered_prism(wood, pt(t0), pt(t1), r0, r1, sides=shaft_sides, bone_idx=b_gun,
+                            cap_start=t0 == shaft_start, cap_end=t1 == shaft_end, uv_v_repeat=span)
+        last_side = first + 2 * shaft_sides
+        v_offset = 0.04 if brass_band else shaft_v_per_t * (t0 - shaft_start)
+        for i in range(first, last_side):
+            f = m.faces[i]
+            uv0, uv1, uv2 = ((u, v + v_offset) for u, v in (f.uv0, f.uv1, f.uv2))
+            m.faces[i] = replace(f, uv0=uv0, uv1=uv1, uv2=uv2)
+        if brass_band:
+            _remap_faces_to_atlas(m, first, last_side, trim, 0.52, 0.98)
     m.add_tapered_prism(iron, pt(0.57), pt(0.61), 0.96 * s, 1.10 * s, sides=8, bone_idx=b_gun,
                         angle_offset_deg=head_roll, cap_end=False)
 
@@ -3624,10 +3640,16 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     ar, ag, ab = 108, 82, 36
                     streak = fbm_b[y * size + ((x // 8) % size)]
                     patina = clamp01((0.48 - na) * 1.9)
-                    mix = clamp01(0.12 + (streak - 0.5) * 0.34 + patina * 0.30)
-                    shade = 0.86 + 0.24 * streak - patina * 0.16
-                    h = 0.50 + (streak - 0.5) * 0.16 + n_fine * 0.04
-                    spec_mult = 2.2 - patina * 0.6
+                    edge = min(v, 1.0 - v)
+                    groove = clamp01((0.037 - abs(edge - 0.20)) / 0.018)
+                    cell = ((u - 0.52) / 0.46 * 24.0) % 1.0
+                    chevron = 0.34 + 0.53 * abs(cell - 0.5)
+                    stamp = clamp01((0.036 - abs(v - chevron)) / 0.018)
+                    recess = max(groove, stamp * 0.68)
+                    mix = clamp01(0.12 + (streak - 0.5) * 0.34 + patina * 0.30 + recess * 0.58)
+                    shade = 0.90 + 0.21 * streak - patina * 0.19 - recess * 0.23
+                    h = 0.53 + (streak - 0.5) * 0.12 + n_fine * 0.03 - recess * 0.25
+                    spec_mult = 1.72 - patina * 0.51 - recess * 0.72
             elif style == "war_club_hammered_iron":
                 peen_row = ((y * 7) % size) * size
                 peen_x = (x * 7) % size
