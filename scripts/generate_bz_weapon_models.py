@@ -2104,7 +2104,8 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
 
     # 2. Stitched leather grip with two binding rings, inside a flat forged D-guard bow.
     grip_first = len(m.faces)
-    m.add_tapered_prism(leather, pt(-0.32), pt(0.20), 0.58 * s, 0.62 * s, sides=10, bone_idx=b_gun)
+    m.add_tapered_prism(leather, pt(-0.32), pt(0.20), 0.58 * s, 0.62 * s, sides=10,
+                        bone_idx=b_gun, uv_v_repeat=1.0 if pap else None)
     for t_ring in (-0.20, 0.06):
         m.add_tapered_prism(leather, pt(t_ring), pt(t_ring + 0.025), 0.66 * s, 0.66 * s, sides=10, bone_idx=b_gun)
     if pap:
@@ -2841,7 +2842,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "war_club_winding", (255, 48, 8), (255, 96, 28)),
     MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_blued_steel", (45, 55, 72), (154, 119, 64), (53, 58, 65), 175),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
-    MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
+    MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_stitched_trim", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
     # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
@@ -3600,24 +3601,24 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.84 + 0.24 * na
                     h = 0.56 + pebble * 0.45 + n_fine * 0.05
                     spec_mult = 0.86
-            elif style == "club_pap_grip_atlas":
+            elif style == "club_pap_stitched_trim":
                 # Sheet 13 PaP War Club trim atlas (one material slot): oxblood stitched leather grip for
                 # u < 0.5 and the brushed brass shaft ring for u >= 0.5. Faces map into one half each.
                 if u < 0.5:
-                    br, bg, bb = 98, 30, 26
-                    ar, ag, ab = 48, 12, 10
-                    lu = u * 2.0
-                    diag = (lu * 5.0 + v * 5.0) % 1.0
-                    pebble = (nb - 0.5) * 0.32 + (nc - 0.5) * 0.18
-                    if diag < 0.065:
-                        mix, shade, h, spec_mult = 0.88, 0.55, 0.16, 0.35
-                    elif (0.09 < diag < 0.14) and (((lu * 26.0 - v * 26.0) % 1.0) < 0.42):
-                        mix, shade, h, spec_mult = 0.10, 1.18, 0.78, 0.75
-                    else:
-                        mix = clamp01(0.26 + pebble + (na - 0.5) * 0.25)
-                        shade = 0.86 + 0.24 * na
-                        h = 0.56 + pebble * 0.45 + n_fine * 0.05
-                        spec_mult = 0.86
+                    br, bg, bb = 86, 35, 31
+                    ar, ag, ab = 135, 85, 64
+                    lu = (u - 0.02) / 0.46
+                    wrap = (lu + 4.0 * v) % 1.0
+                    seam = clamp01((0.046 - min(wrap, 1.0 - wrap)) / 0.025)
+                    thread_phase = (lu * 31.0 - (wrap - 0.13) * 3.0) % 1.0
+                    stitch = clamp01((0.055 - abs(wrap - 0.13)) / 0.024)
+                    stitch *= clamp01((0.36 - abs(thread_phase - 0.5)) / 0.12)
+                    pebble = fbm_c[((y * 11) % size) * size + (x * 11) % size]
+                    wear = clamp01((nb - 0.47) * 1.4)
+                    mix = clamp01(0.30 * wear + 0.66 * stitch)
+                    shade = 0.84 + 0.34 * na + (pebble - 0.5) * 0.32 - 0.62 * seam
+                    h = 0.53 + (pebble - 0.5) * 0.25 - 0.26 * seam + 0.19 * stitch
+                    spec_mult = 0.65 + 0.50 * wear - 0.32 * seam
                 else:
                     br, bg, bb = 172, 136, 66
                     ar, ag, ab = 108, 82, 36
