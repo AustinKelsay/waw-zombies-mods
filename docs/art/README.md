@@ -8,7 +8,7 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
-> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and `23` HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
+> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and the HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)) plus Lucky II, so `24` HUD icons. The art-gap pass also ships the Sheet 10 `bz_companion_rig` and the War Club Pack-a-Punch pair (`viewmodel_bz_war_club_pap`, `world_bz_war_club_pap`). Its oxblood grip and brass shaft ring share one atlas material, `mtl_bz_club_pap_trim` (leather on the left half of U, brass on the right), so the club stays within the 4-slot cap.
 
 ## Core Visual Pillar & Governing Rules
 
@@ -36,10 +36,20 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 | **09** | [Arsenal Upgrades & Sapper Traps](sheets/09_arsenal_upgrades_and_traps_northstar.png) | `bz_pap_cluster_grenade` (`3` XMODELs), `bz_pap_knife` & `bz_pap_bowie` (`4` XMODELs), `bz_sapper_trap_{fire,betty}` (`2` XMODELs) = `9` XMODELs / `+3` weapons | [Expansion §2.1–2.3](NORTHSTAR_EXPANSION_SPEC.md) |
 | **10** | [Custom PaP Finishes & Phase 3 Companion](sheets/10_pap_tiers_and_companion_northstar.png) | `4` eligible primaries × `2` tiers = `+8` weapons / `+16` XMODELs (+`1` optional `bz_war_club_pap`) + `bz_companion_rig` (`1` Phase 3 XMODEL) | [Expansion §2.4–2.5](NORTHSTAR_EXPANSION_SPEC.md) |
 | **11** | [1945 HUD Icons & Emblems](sheets/11_hud_icons_and_badges_northstar.png) | `21` linked `mod.ff` 2D materials (`64×64` DXT5 `.iwi` in `.iwd`): `6` Class Shields + `3` Std Perks + `7` Baked Tier-2 + `4` Circular Apex + `1` PaP `II` Diamond | [Expansion §2.6](NORTHSTAR_EXPANSION_SPEC.md) |
-| **12** | [Playtest 2 Perks & Class Update](sheets/12_playtest2_perks_and_class_northstar.png) | Concept for icons that shipped without one: `bz_icon_perk_lucky`, `bz_icon_perk_lightweight`, `bz_icon_perk_lightweight_t2`, `bz_icon_apex_grenadier`, the reworked crimson `bz_icon_class_assassin` (ADR-0009), plus a Lucky II proposal (no in-game icon yet) | ADR-0009 |
+| **12** | [Playtest 2 Perks & Class Update](sheets/12_playtest2_perks_and_class_northstar.png) | Concept for icons that shipped without one: `bz_icon_perk_lucky`, `bz_icon_perk_lightweight`, `bz_icon_perk_lightweight_t2`, `bz_icon_apex_grenadier`, the reworked crimson `bz_icon_class_assassin` (ADR-0009), and Lucky II (`bz_icon_perk_lucky_t2`) | ADR-0009 |
 | **13** | [War Club Pack-a-Punch](sheets/13_war_club_pap_northstar.png) | `viewmodel_bz_war_club_pap`, `world_bz_war_club_pap` (`bz_war_club_pap`): same mesh as the War Club with a PaP finish (blued steel, brass etch, oxblood grip, `#ff3008` coil). Fills the `+1` optional slot named on Sheet 10 | [Expansion §2.4](NORTHSTAR_EXPANSION_SPEC.md) |
 
 ---
+
+## Previewing Generated Models
+
+`scripts/generate_bz_weapon_models.py` builds every custom XMODEL in code. To see a model without launching the game, render it with headless Blender:
+
+```sh
+python3 scripts/preview_bz_models.py --out /tmp/previews --views left_three_quarter,side world_bz_war_club bz_companion_rig
+```
+
+The previews show shape and proportion only, with flat material colours and studio lights, not WaW textures or lighting. For an in-game check, the test agent's `show_model` command places any mod model in the map, and `face_companions` turns idle Companions so a capture can see the pack on their backs.
 
 ## Visual Reference Gallery
 

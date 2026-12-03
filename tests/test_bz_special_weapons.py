@@ -361,15 +361,17 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         p1.current_weapon = "thompson"
         swing_res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         self.assertIsNot(swing_res, UNDEFINED)
-        self.assertEqual(p1.current_weapon, "bz_war_club")
-        self.assertIn("bz_war_club", p1.weapons)
+        # p1 owns the War Club upgrade, so the swing shows the Pack-a-Punched copy (Sheet 13).
+        self.assertEqual(p1.current_weapon, "bz_war_club_pap")
+        self.assertIn("bz_war_club_pap", p1.weapons)
+        self.assertNotIn("bz_war_club", p1.weapons)
         self.assertEqual(len(z_primary.damage_events), 1)
         self.assertEqual(z_primary.damage_events[0]["damage"], 2500)  # 100% direct_primary PaP War Club smash_damage
         self.assertEqual(len(z_cone.damage_events), 1)
         self.assertEqual(z_cone.damage_events[0]["damage"], int(2500 * 0.85))  # 85% PaP cleave damage
-        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson", "bz_war_club_pap")
         self.assertEqual(p1.current_weapon, "thompson")
-        self.assertNotIn("bz_war_club", p1.weapons)
+        self.assertNotIn("bz_war_club_pap", p1.weapons)
 
         # Free swap back to Bowie restores specialty_altmelee AND re-enables stock AllowMelee(true); War Club hook stops firing for p1
         self.assertTrue(

@@ -23,7 +23,12 @@
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
-// zombie_health n (#115: health and maxhealth of every live zombie).
+// zombie_health n (#115: health and maxhealth of every live zombie),
+// show_model name x y z yaw [pitch roll] (a mod bz_ model already precached by the map, as a plain
+// script_model for art captures; show_model clear removes every one),
+// face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
+// they turn again the next time they move or shoot),
+// stage_companion slot x y z (holds one hired Companion in place and idle for a capture or collision lane).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -238,6 +243,18 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "zombie_health" )
 	{
 		return bzt_agent_zombie_health( toks );
+	}
+	if ( verb == "show_model" )
+	{
+		return bzt_agent_show_model( toks );
+	}
+	if ( verb == "face_companions" )
+	{
+		return bzt_agent_face_companions( toks );
+	}
+	if ( verb == "stage_companion" )
+	{
+		return bzt_agent_stage_companion( toks );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
@@ -489,6 +506,93 @@ bzt_agent_glide_dog_model( toks )
 	m MoveTo( ( Int( toks[5] ), Int( toks[6] ), Int( toks[7] ) ), ms * 0.001 );
 	level.bzt_dog_model = m;
 	return bzt_agent_result( true, "", "model=" + dog.model + ";ms=" + ms );
+}
+
+// Places one already-precached mod model in the world for an art capture (world models, the companion pack).
+bzt_agent_show_model( toks )
+{
+	if ( !IsDefined( level.bzt_shown_models ) )
+	{
+		level.bzt_shown_models = [];
+	}
+	if ( toks.size == 2 && toks[1] == "clear" )
+	{
+		removed = level.bzt_shown_models.size;
+		for ( i = 0; i < level.bzt_shown_models.size; i++ )
+		{
+			if ( IsDefined( level.bzt_shown_models[i] ) )
+			{
+				level.bzt_shown_models[i] Delete();
+			}
+		}
+		level.bzt_shown_models = [];
+		return bzt_agent_result( true, "", "removed=" + removed );
+	}
+	if ( toks.size < 6 )
+	{
+		return bzt_agent_result( false, "usage_show_model_name_x_y_z_yaw", "" );
+	}
+	name = ToLower( toks[1] );
+	if ( GetSubStr( name, 0, 3 ) != "bz_" && GetSubStr( name, 0, 9 ) != "world_bz_" )
+	{
+		return bzt_agent_result( false, "model_not_mod", "model=" + name );
+	}
+	pitch = 0;
+	roll = 0;
+	if ( toks.size >= 8 )
+	{
+		pitch = Int( toks[6] );
+		roll = Int( toks[7] );
+	}
+	m = Spawn( "script_model", ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) ) );
+	m.angles = ( pitch, Int( toks[5] ), roll );
+	m SetModel( name );
+	level.bzt_shown_models[level.bzt_shown_models.size] = m;
+	return bzt_agent_result( true, "", "model=" + name + ";count=" + level.bzt_shown_models.size );
+}
+
+bzt_agent_face_companions( toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_face_companions_yaw", "" );
+	}
+	yaw = Int( toks[1] );
+	count = 0;
+	if ( IsDefined( level.bz_companions ) )
+	{
+		for ( i = 0; i < level.bz_companions.size; i++ )
+		{
+			c = level.bz_companions[i];
+			if ( IsDefined( c ) )
+			{
+				c.angles = ( 0, yaw, 0 );
+				count++;
+			}
+		}
+	}
+	return bzt_agent_result( true, "", "yaw=" + yaw + ";companions=" + count );
+}
+
+bzt_agent_stage_companion( toks )
+{
+	if ( toks.size != 5 )
+	{
+		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z", "" );
+	}
+	slot = Int( toks[1] );
+	if ( !IsDefined( level.bz_companions ) || slot < 0 || slot >= level.bz_companions.size )
+	{
+		return bzt_agent_result( false, "no_companion", "" );
+	}
+	comp = level.bz_companions[slot];
+	if ( !IsDefined( comp ) || comp.bz_down )
+	{
+		return bzt_agent_result( false, "no_standing_companion", "" );
+	}
+	comp.bzt_staged = true;
+	comp.origin = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
+	return bzt_agent_result( true, "", "id=" + comp.bz_companion_id + ";origin=" + bzt_agent_vec( comp.origin ) );
 }
 
 bzt_agent_freeze_ai( toks )

@@ -353,10 +353,11 @@ class TestRetirementIsComplete(unittest.TestCase):
             self.assertEqual(gsc.call(CLASSES_MOD, "bz_class_format_hud_text", retired), "")
 
     def test_custom_asset_counts_drop_by_the_retired_assets(self) -> None:
-        """Before (six Classes): 44 xmodels, 76 materials, 21 HUD icons. Lucky (#132) and Grenadier (#133) add one icon material each, Lightweight (ADR-0009) two."""
-        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 42)
-        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 74)
-        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 23)
+        """Before (six Classes): 44 xmodels, 76 materials, 21 HUD icons. Lucky (#132) and Grenadier (#133) add one icon material each, Lightweight (ADR-0009) two, Lucky II one.
+        The art-gap pass adds the War Club PaP pair and the companion pack (+3 xmodels) with their 4 materials."""
+        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 45)
+        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 79)
+        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 24)
         self.assertEqual([m.name for m in bz_models.build_all_meshes()].count("bz_sapper_trap_fire"), 0)
         self.assertEqual({s.name for s in bz_models.MATERIAL_SPECS}, set(bz_models.ALL_CUSTOM_MATERIALS))
         names = (*bz_models.ALL_CUSTOM_XMODELS, *bz_models.ALL_CUSTOM_MATERIALS)

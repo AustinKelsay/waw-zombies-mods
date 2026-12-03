@@ -73,6 +73,7 @@ CUSTOM_PROJECTILE_XMODELS: tuple[str, ...] = (
 CUSTOM_SPECIAL_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_portal_grenade": "viewmodel_bz_portal_grenade",
     "bz_war_club": "viewmodel_bz_war_club",
+    "bz_war_club_pap": "viewmodel_bz_war_club_pap",
     "bz_pap_knife": "viewmodel_bz_pap_knife",
     "bz_pap_bowie": "viewmodel_bz_pap_bowie",
 }
@@ -80,6 +81,7 @@ CUSTOM_SPECIAL_WEAPON_VIEWMODELS: dict[str, str] = {
 CUSTOM_SPECIAL_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_portal_grenade": "world_bz_portal_grenade",
     "bz_war_club": "world_bz_war_club",
+    "bz_war_club_pap": "world_bz_war_club_pap",
     "bz_pap_knife": "world_bz_pap_knife",
     "bz_pap_bowie": "world_bz_pap_bowie",
 }
@@ -91,6 +93,9 @@ CUSTOM_OFFHAND_WEAPON_VIEWMODELS: dict[str, str] = {
 CUSTOM_OFFHAND_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_pap_cluster_grenade": "world_bz_pap_cluster",
 }
+
+# Sheet 10 Phase 3 companion pack, attached to each Companion's j_spine4.
+COMPANION_RIG_XMODEL = "bz_companion_rig"
 
 CUSTOM_STATION_XMODELS: tuple[str, ...] = (
     "bz_station_perks_kiosk",
@@ -144,6 +149,11 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "world_bz_blade_boomerang_pap1",
     "viewmodel_bz_blade_boomerang_pap2",
     "world_bz_blade_boomerang_pap2",
+    # Sheet 13 — War Club Pack-a-Punch finish (+2 XMODELs, +1 weapon, 0 FX)
+    "viewmodel_bz_war_club_pap",
+    "world_bz_war_club_pap",
+    # Sheet 10 Phase 3 — Companion field-relay pack (+1 XMODEL, 0 FX)
+    "bz_companion_rig",
 )
 
 ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
@@ -200,7 +210,13 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Wave 4 (NSV-W4, Sheet 11 — 23 linked 2D HUD icon materials, 0 FX)
+    # Sheet 13 — War Club PaP coil and trim atlas
+    "mtl_bz_club_glow_pap",
+    "mtl_bz_club_pap_trim",
+    # Sheet 10 Phase 3 — Companion field-relay pack
+    "mtl_bz_companion_steel",
+    "mtl_bz_companion_iff",
+    # Wave 4 (NSV-W4, Sheets 11-12 — 24 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
     "bz_icon_class_assassin",
@@ -218,6 +234,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_mulekick_t2",
     "bz_icon_perk_armorpiercing_t2",
     "bz_icon_perk_lightweight_t2",
+    "bz_icon_perk_lucky_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -251,6 +268,7 @@ HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_mulekick_t2",
     "bz_icon_perk_armorpiercing_t2",
     "bz_icon_perk_lightweight_t2",
+    "bz_icon_perk_lucky_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -976,7 +994,9 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     # Main 1945 stamped-steel boxy receiver (heavily chamfered Wintertarnung upper shroud + beveled armor cheeks, Z <= 3.25)
     # Sheet 03: clean chipped Wintertarnung steel top with longitudinal stamping ribs (NO glowing cyan dorsal laser strip!)
     m.add_beveled_box(hull, (12.8, 0.0, 1.56), (18.6, 2.82, 2.86), bevel=0.46, bone_idx=b_gun)
-    m.add_beveled_box(dark, (12.6, 0.0, -0.04), (18.0, 2.10, 1.04), bevel=0.24, bone_idx=b_gun)
+    m.add_beveled_box(dark, (12.4, 0.0, -0.70), (17.6, 2.50, 2.50), bevel=0.30, bone_idx=b_gun)
+    # Stamped lower condenser sump under the flasks (Sheet 03's deep receiver)
+    m.add_beveled_box(hull, (8.6, 0.0, -1.55), (7.2, 2.30, 1.10), bevel=0.22, bone_idx=b_gun)
     # Raised dorsal sight-rail ribs (clean dark steel, Z <= 3.18 -> 100% clear of ADS sightline!)
     for ry in (-0.82, +0.82):
         m.add_beveled_box(dark, (13.2, ry, 3.06), (16.4, 0.26, 0.22), bevel=0.05, bone_idx=b_gun)
@@ -995,18 +1015,19 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     bulb_xs = (7.89, 9.64, 11.39)
     for b_idx, bx in zip(b_bulbs, bulb_xs):
         # Armored steel flask body + bottom/top brass valve collars + recessed narrow vertical cyan sight-slit!
-        m.add_tapered_prism(dark, (bx, 2.78, 0.26), (bx, 2.78, 0.64), 0.72, 0.72, sides=s_flask, bone_idx=b_idx)
-        m.add_tapered_prism(dark, (bx, 2.78, 0.62), (bx, 2.78, 2.74), 0.62, 0.62, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False)
+        m.add_tapered_prism(dark, (bx, 2.78, 0.02), (bx, 2.78, 0.50), 0.84, 0.84, sides=s_flask, bone_idx=b_idx)
+        m.add_tapered_prism(dark, (bx, 2.78, 0.48), (bx, 2.78, 2.74), 0.78, 0.78, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False)
         # Narrow recessed cyan slit framed by dark steel side cage ribs (angled toward 1P eye!)
-        m.add_box(glow, (bx, 3.34, 1.68), (0.24, 0.12, 1.68), bone_idx=b_idx)
+        m.add_box(glow, (bx, 3.50, 1.58), (0.26, 0.12, 1.9), bone_idx=b_idx)
         if not is_world:
-            m.add_box(dark, (bx - 0.19, 3.36, 1.68), (0.10, 0.14, 1.82), bone_idx=b_idx)
-            m.add_box(dark, (bx + 0.19, 3.36, 1.68), (0.10, 0.14, 1.82), bone_idx=b_idx)
-            m.add_tapered_prism(hull, (bx, 2.78, 1.62), (bx, 2.78, 1.76), 0.68, 0.68, sides=s_flask, bone_idx=b_idx)
+            m.add_box(dark, (bx - 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
+            m.add_box(dark, (bx + 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
         # Stepped steel shoulder + prominent knurled top brass valve cap
-        m.add_tapered_prism(dark, (bx, 2.78, 2.70), (bx, 2.78, 3.10), 0.70, 0.48, sides=s_flask, bone_idx=b_idx)
+        m.add_tapered_prism(dark, (bx, 2.78, 2.70), (bx, 2.78, 3.10), 0.80, 0.50, sides=s_flask, bone_idx=b_idx)
         m.add_tapered_prism(brass, (bx, 2.78, 3.08), (bx, 2.78, 3.40), 0.42, 0.40, sides=s_flask, bone_idx=b_idx)
     m.add_tapered_prism(dark, (6.7, 2.26, 0.42), (12.6, 2.26, 0.42), 0.44, 0.44, sides=s_flask, bone_idx=b_gun)
+    m.add_beveled_box(hull, (9.64, 2.86, 0.80), (6.0, 1.95, 0.45), bevel=0.12, bone_idx=b_gun)
+    m.add_beveled_box(hull, (9.64, 2.86, 2.25), (6.0, 1.95, 0.40), bevel=0.10, bone_idx=b_gun)
     m.add_tapered_prism(hull, (6.8, 2.26, 2.94), (12.5, 2.26, 2.94), 0.36, 0.36, sides=s_flask, bone_idx=b_gun)
 
     # Bold right-flank dark-steel condenser housing + narrow cold indicator slit (x=10..21, y=-2.8, ~11u x 3.2u)
@@ -1020,10 +1041,12 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_tapered_prism(dark, (15.8, 1.22, 1.55), (19.4, 1.22, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
 
     # Heavy 1945 barrel + 5 stepped circular dark-steel radiator cooling fins (matching Sheet 03!)
-    m.add_tapered_prism(dark, (22.0, 0.0, 1.82), (35.8, 0.0, 2.04), 1.06, 0.94, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    for fi, fx in enumerate((23.2, 25.5, 27.8, 30.1, 32.4)):
-        r_fin = 2.04 - fi * 0.08
-        m.add_tapered_prism(dark, (fx - 0.38, 0.0, 1.88 + fi * 0.02), (fx + 0.38, 0.0, 1.90 + fi * 0.02), r_fin, r_fin, sides=s_cyl, bone_idx=b_gun)
+    m.add_tapered_prism(dark, (21.0, 0.0, 1.80), (35.8, 0.0, 2.04), 1.30, 1.18, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    fin_xs = (23.0, 25.8, 28.6, 31.4) if is_world else (22.6, 24.5, 26.4, 28.3, 30.2, 32.1, 34.0)
+    for fi, fx in enumerate(fin_xs):
+        r_fin = 2.30 - fi * (0.30 / len(fin_xs))
+        fz = 1.84 + (fx - 21.0) * 0.016
+        m.add_tapered_prism(dark, (fx - 0.42, 0.0, fz), (fx + 0.42, 0.0, fz), r_fin, r_fin, sides=s_cyl, bone_idx=b_gun)
     # Compact flared Dewar frost-ring bell (OD <= 4.6u -> r <= 2.28u, cleanly beneath Z=5.10 ADS sightline, dark interior!)
     m.add_tapered_prism(dark, (34.4, 0.0, 2.04), (36.4, 0.0, 2.08), 1.26, 1.80, sides=s_cyl, bone_idx=b_gun, cap_end=False)
     m.add_tapered_prism(hull, (36.2, 0.0, 2.08), (40.3, 0.0, 2.16), 1.80, 2.26, sides=s_cyl, bone_idx=b_gun, cap_start=False)
@@ -1071,8 +1094,8 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     s_cyl = 6 if is_world else 10
 
     # Contoured straight-grain oiled dark walnut rifle stock (steel buttpad, raised comb, slim grip wrist, forend)
-    m.add_tapered_prism(metal, (-8.0, 0.0, -0.35), (-7.2, 0.0, -0.18), 1.12, 1.08, sides=s_cyl, bone_idx=b_gun, scale_y=0.64, scale_z=1.32)
-    m.add_tapered_prism(wood, (-7.3, 0.0, -0.18), (-1.4, 0.0, 0.92), 1.08, 1.18, sides=s_cyl, bone_idx=b_gun, scale_y=0.68, scale_z=1.24)
+    m.add_tapered_prism(metal, (-8.0, 0.0, -0.75), (-7.2, 0.0, -0.58), 1.12, 1.08, sides=s_cyl, bone_idx=b_gun, scale_y=0.66, scale_z=1.95)
+    m.add_tapered_prism(wood, (-7.3, 0.0, -0.58), (-1.4, 0.0, 0.80), 1.08, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.70, scale_z=1.90)
     m.add_tapered_prism(wood, (-1.6, 0.0, 0.92), (1.8, 0.0, 1.16), 0.96, 1.28, sides=s_cyl, bone_idx=b_gun, scale_y=0.78, scale_z=0.92)
     m.add_tapered_prism(wood, (1.5, 0.0, 1.14), (17.2, 0.0, 1.32), 1.26, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.82, scale_z=0.84)
     # Pistol-grip wrist + decorative steel trigger guard loop
@@ -1080,6 +1103,9 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_box(metal, (1.1, 0.0, -1.05), (2.7, 0.24, 0.22), bone_idx=b_gun)
     m.add_box(metal, (2.3, 0.0, -0.45), (0.24, 0.24, 1.20), bone_idx=b_gun)
     m.add_box(metal, (0.65, 0.0, -0.62), (0.22, 0.14, 0.72), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
+    lever = [(3.4, 0.0, 0.55), (3.6, 0.0, -1.35), (1.6, 0.0, -2.45), (-0.4, 0.0, -2.10)]
+    for i in range(len(lever) - 1):
+        m.add_tapered_prism(metal, lever[i], lever[i + 1], 0.17, 0.17, sides=6, bone_idx=b_gun)
 
     # Chamfered stamped blued-steel receiver & tri-channel bolt flight rail
     m.add_beveled_box(metal, (4.2, 0.0, 1.98), (6.4, 2.8, 1.12), bevel=0.22, bone_idx=b_gun)
@@ -1146,9 +1172,9 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
 
     # 3 visibly stepped laminated truck leaf-spring steel prods (+/- 11.8u wide, ZERO pulley cams!)
     leaf_spans = (
-        ((1.00, 0.00, 0.36), (0.68, +0.44, 0.28))
+        ((1.00, 0.00, 0.50), (0.68, +0.62, 0.40))
         if is_world
-        else ((1.00, 0.00, 0.36), (0.68, +0.44, 0.28), (0.44, -0.44, 0.24))
+        else ((1.00, 0.00, 0.50), (0.68, +0.62, 0.40), (0.44, -0.62, 0.34))
     )
     for side in (-1.0, +1.0):
         base_pts = [
@@ -1230,6 +1256,14 @@ def build_crossbow_bolt() -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
+def _paddle_blade_width(u: float, root: float, peak: float) -> float:
+    """Sheet 05 paddle blade: narrow root, widest around 70% out, rounded tip."""
+    w = root + (peak - root) * math.sin(min(u / 0.72, 1.0) * math.pi * 0.5)
+    if u > 0.80:
+        w *= math.sqrt(max(1.0 - ((u - 0.80) / 0.20) ** 2, 0.12))
+    return w
+
+
 def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder:
     """WWII propeller tri-blade boomerang (<=4.5u 1P / 8.62u WM) w/ leather stirrup grip, lightening holes & 1 wrapped ID blade."""
     bones = world_weapon_bones((4.5, 0.0, 2.05)) if is_world else BONES_COLT45
@@ -1301,12 +1335,12 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
             local = v_add(v_scale(u_axis, math.cos(ang) * r), v_scale(v_axis, math.sin(ang) * r))
             pts.append(v_add(hub, local))
             # Authentic taut WWII aircraft propeller airfoil taper
-            ws.append((0.66 + 0.30 * math.sin(u * math.pi) - 0.28 * u) * scale)
+            ws.append(_paddle_blade_width(u, 0.62, 1.30) * scale)
             ts.append((0.18 * (1.0 - 0.54 * u)) * scale)
         m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=hub_axis, bone_idx=b_gun, glow_outer=False)
 
         # 3 dark recessed lightening-hole bosses along each blade on BOTH 1P VM and 3P WM (A11/S10/G7!)
-        hole_indices = ((2, 0.14), (3, 0.12), (4, 0.095)) if is_world else ((3, 0.14), (4, 0.12), (5, 0.095))
+        hole_indices = ((2, 0.22), (3, 0.20), (4, 0.17)) if is_world else ((3, 0.22), (4, 0.20), (5, 0.17))
         for hole_idx, hole_r in hole_indices:
             hp = pts[hole_idx]
             m.add_tapered_prism(
@@ -1365,13 +1399,13 @@ def build_blade_boomerang_air() -> MeshBuilder:
         for k in range(5):
             u = k / 4.0
             pts.append(blade_pt(u))
-            ws.append(1.92 + 0.66 * math.sin(u * math.pi) - 0.72 * u)
+            ws.append(_paddle_blade_width(u, 1.80, 3.40))
             ts.append(0.52 * (1.0 - 0.54 * u))
         m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=(1.0, 0.0, 0.0), bone_idx=0, glow_outer=False)
 
         # 3 crisp circular (6-sided) dark recessed lightening holes per blade at r=5.12, 6.60, 7.98 —
         # 100% clear of Arm-0 root wrap (r<=3.91) and outer crimson tip pellet (r=9.37), staying <=500 tris (A11/S10/S15!).
-        for hole_u, hole_r in ((0.42, 0.40), (0.59, 0.34), (0.75, 0.28)):
+        for hole_u, hole_r in ((0.42, 0.62), (0.59, 0.56), (0.75, 0.48)):
             hp = blade_pt(hole_u)
             for face_x in (-0.28, +0.28):
                 nx = 1.0 if face_x > 0 else -1.0
@@ -1417,7 +1451,11 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     # Axis-aligned rear wand manifold cap at x=-5.60 -> exact 23.31u length to tag_flash x=17.71 (O24/A8/S8!)
     m.add_tapered_prism(metal, (-5.60, -0.88, -1.05), (-4.60, -0.88, -1.05), 1.04, 1.04, sides=s_cyl, bone_idx=b_gun)
     m.add_tapered_prism(metal, (-4.70, -0.88, -1.05), (-0.80, -0.10, -0.26), 1.00, 1.18, sides=s_cyl, bone_idx=b_gun)
-    m.add_beveled_box(metal, (-3.4, -1.85, -2.65), (1.65, 1.10, 3.3), bevel=0.20, bone_idx=b_gun, rot_xyz=(0.0, 24.0, 18.0))
+    # Sheet 02 pistol grip, raked back under the receiver, with a trigger guard loop
+    m.add_beveled_box(metal, (-3.5, -1.85, -2.85), (1.55, 1.05, 3.9), bevel=0.32, bone_idx=b_gun, rot_xyz=(0.0, 24.0, 18.0))
+    guard = [(-2.35, -1.30, -1.15), (-1.30, -1.05, -2.15), (-0.55, -0.80, -1.35), (-0.65, -0.70, -0.55)]
+    for i in range(len(guard) - 1):
+        m.add_tapered_prism(metal, guard[i], guard[i + 1], 0.13, 0.13, sides=6, bone_idx=b_gun)
     m.add_tapered_prism(metal, (-2.8, -1.50, -1.75), (-0.4, -0.35, -0.45), 0.44, 0.52, sides=6, bone_idx=b_gun)
 
     # Clean Panzergrau Flammenwerfer-41 main wand tube + ribbed cooling rings terminating on tag_flash (17.71, 0, -0.29)!
@@ -1432,29 +1470,59 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     for bx in (1.7, 10.9):
         m.add_beveled_box(metal, (bx, 1.35, -0.46), (0.98, 1.85, 0.52), bevel=0.10, bone_idx=b_gun)
 
-    # Dominant Mass 1: Low squat armored Olivgruen outboard-left reagent tank (y=+2.45, z=-0.62, top Z=+0.56 <= 2.0)
-    # Positioned LOW and outboard per §3.1 so the upper wand tube & flared 2.72u bell project cleanly into 1P view (O14/A8/S8!)
-    m.add_tapered_prism(enamel, (0.8, 2.45, -0.62), (11.8, 2.45, -0.62), 1.18, 1.18, sides=s_cyl, bone_idx=b_gun)
-    # Domed brushed-steel front & rear tank end-caps + prominent 12-sided brass-bezel analog pressure dial facing player (-X)!
+    # Dominant Mass 1 (Sheet 02): a squat domed Olivgruen reagent tank hung low and outboard-left under the wand,
+    # top Z <= 2.0 so the wand and bell stay clear in 1P. Domed ends, gauge dial on the rear dome facing the player.
+    tank_y, tank_z, tank_r = 2.40, -1.75, 1.95
+    tank_x0, tank_x1 = 2.6, 9.4
+    m.add_tapered_prism(enamel, (tank_x0, tank_y, tank_z), (tank_x1, tank_y, tank_z), tank_r, tank_r, sides=s_cyl,
+                        bone_idx=b_gun, cap_start=False, cap_end=False)
+    dome_steps = 3
+    for end_x, sign in ((tank_x0, -1.0), (tank_x1, 1.0)):
+        prev_x, prev_r = end_x, tank_r
+        for i in range(1, dome_steps + 1):
+            ang = math.radians(90.0 * i / dome_steps)
+            nx = end_x + sign * 1.05 * math.sin(ang)
+            nr = max(tank_r * math.cos(ang), 0.35)
+            last = i == dome_steps
+            p0, p1 = ((prev_x, tank_y, tank_z), (nx, tank_y, tank_z)) if sign > 0 else ((nx, tank_y, tank_z), (prev_x, tank_y, tank_z))
+            r0, r1 = (prev_r, nr) if sign > 0 else (nr, prev_r)
+            m.add_tapered_prism(metal, p0, p1, r0, r1, sides=s_cyl, bone_idx=b_gun,
+                                cap_start=last and sign < 0, cap_end=last and sign > 0)
+            prev_x, prev_r = nx, nr
+    # Brass-bezel pressure dial on the rear dome, facing the player (-X).
     s_dial = 8 if is_world else 12
-    m.add_tapered_prism(metal, (-0.32, 2.45, -0.62), (0.85, 2.45, -0.62), 0.78, 1.18, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (-0.84, 2.45, -0.62), (-0.24, 2.45, -0.62), 0.68, 0.74, sides=s_dial, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (-0.90, 2.45, -0.62), (-0.80, 2.45, -0.62), 0.50, 0.50, sides=s_dial, bone_idx=b_gun, cap_end=False)
+    dial_x = tank_x0 - 1.05
+    m.add_tapered_prism(brass, (dial_x - 0.30, tank_y, tank_z + 0.15), (dial_x + 0.10, tank_y, tank_z + 0.15), 0.78, 0.84,
+                        sides=s_dial, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (dial_x - 0.36, tank_y, tank_z + 0.15), (dial_x - 0.28, tank_y, tank_z + 0.15), 0.62, 0.62,
+                        sides=s_dial, bone_idx=b_gun, cap_end=False)
     if not is_world:
-        # Crisp 3D mechanical gauge needle & center hub inside brass bezel
-        m.add_box(brass, (-0.94, 2.53, -0.52), (0.06, 0.09, 0.40), bone_idx=b_gun, rot_xyz=(-30.0, 0.0, 0.0))
-        m.add_tapered_prism(brass, (-0.98, 2.45, -0.62), (-0.88, 2.45, -0.62), 0.14, 0.14, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (11.75, 2.45, -0.62), (12.85, 2.45, -0.62), 1.18, 0.56, sides=s_cyl, bone_idx=b_gun)
-    # Two riveted steel mounting straps set cleanly at tank ends (x=1.65 & x=10.95) so central stencil bay is 100% unobstructed (A8/G9!)
-    for ring_x in (1.65, 10.95):
-        m.add_tapered_prism(metal, (ring_x - 0.26, 2.45, -0.62), (ring_x + 0.26, 2.45, -0.62), 1.25, 1.25, sides=s_cyl, bone_idx=b_gun)
-        m.add_box(brass, (ring_x, 2.45, +0.62), (0.38, 0.42, 0.12), bone_idx=b_gun)
-    # Single recessed narrow lime-green sight slit angled inboard (+38 deg -> faces 1P camera cleanly, top Z <= 0.72!)
-    m.add_beveled_box(metal, (6.3, 1.88, +0.34), (6.0, 0.70, 0.16), bevel=0.04, bone_idx=b_gun, rot_xyz=(38.0, 0.0, 0.0))
-    m.add_box(glow, (6.3, 1.74, +0.44), (5.5, 0.30, 0.12), bone_idx=b_gun, rot_xyz=(38.0, 0.0, 0.0))
-    # Armored chemical feed tube from tank front dome into nozzle manifold
-    m.add_tapered_prism(brass, (12.7, 2.45, -0.62), (13.3, 2.45, -0.62), 0.36, 0.36, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (13.0, 2.45, -0.62), (14.6, 0.52, -0.29), 0.30, 0.26, sides=8, bone_idx=b_gun)
+        m.add_box(brass, (dial_x - 0.40, tank_y + 0.08, tank_z + 0.30), (0.06, 0.09, 0.46), bone_idx=b_gun, rot_xyz=(-30.0, 0.0, 0.0))
+        m.add_tapered_prism(brass, (dial_x - 0.44, tank_y, tank_z + 0.15), (dial_x - 0.36, tank_y, tank_z + 0.15), 0.14, 0.14,
+                            sides=8, bone_idx=b_gun)
+    # Front dome valve + armored feed tube up into the nozzle manifold.
+    m.add_tapered_prism(brass, (tank_x1 + 1.0, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z), 0.40, 0.40, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (14.6, 0.52, -0.29), 0.30, 0.26, sides=8, bone_idx=b_gun)
+    # Two riveted straps around the tank and the hangers up to the wand.
+    for ring_x in (tank_x0 + 0.9, tank_x1 - 0.9):
+        m.add_tapered_prism(metal, (ring_x - 0.24, tank_y, tank_z), (ring_x + 0.24, tank_y, tank_z), tank_r + 0.07, tank_r + 0.07,
+                            sides=s_cyl, bone_idx=b_gun)
+        m.add_beveled_box(metal, (ring_x, 1.10, -0.55), (0.48, 1.70, 0.46), bevel=0.08, bone_idx=b_gun, rot_xyz=(40.0, 0.0, 0.0))
+    # Vertical lime sight window wrapped around the inboard-upper face of the tank (toward the 1P camera).
+    win_x0, win_x1 = 5.55, 6.45
+    arc0, arc1, arc_steps = 95.0, 175.0, 6
+    for frame_r, mat, half in ((tank_r + 0.03, metal, 0.62), (tank_r + 0.06, glow, 0.30)):
+        for i in range(arc_steps):
+            a0 = math.radians(arc0 + (arc1 - arc0) * i / arc_steps)
+            a1 = math.radians(arc0 + (arc1 - arc0) * (i + 1) / arc_steps)
+            # angle 90 = +Z (top), 180 = -Y (inboard, toward the wand and the camera)
+            def ring(a: float, r: float = frame_r) -> tuple[float, float]:
+                return tank_y + math.cos(a) * r, tank_z + math.sin(a) * r
+            y0, z0 = ring(a0)
+            y1, z1 = ring(a1)
+            xc = (win_x0 + win_x1) * 0.5
+            m.add_quad(mat, (xc - half, y0, z0), (xc - half, y1, z1), (xc + half, y1, z1), (xc + half, y0, z0),
+                       bone_idx=b_gun, uv_scale=0.2, double_sided=False)
 
     # Dominant Mass 2: Bold HOLLOW open-bore rolled cast-iron flared diffuser bell anchored on tag_flash (17.71, 0, -0.29), OD 2.72u (O24/S8!)
     m.add_tapered_prism(brass, (14.1, 0.0, -0.29), (14.95, 0.0, -0.29), 0.92, 0.98, sides=s_cyl, bone_idx=b_gun)
@@ -1645,72 +1713,260 @@ def build_portal_orb_air() -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
-def build_war_club_held(name: str, is_world: bool) -> MeshBuilder:
-    """Flared octagonal cast-iron War Club w/ bold D-guard knuckle bow, domed pommel & oversized 8+1 lug solenoid head."""
+def _remap_faces_to_atlas(m: MeshBuilder, first: int, last: int, mat_name: str, u0: float, u1: float) -> None:
+    """Move faces[first:last] onto one material and squeeze their U into [u0, u1] (one atlas region)."""
+    mat_idx = m.mat(mat_name)
+    span = u1 - u0
+
+    def squeeze(uv: tuple[float, float]) -> tuple[float, float]:
+        return (u0 + clamp01(uv[0]) * span, uv[1])
+
+    for i in range(first, last):
+        f = m.faces[i]
+        m.faces[i] = FaceDef(mat_idx=mat_idx, v0=f.v0, v1=f.v1, v2=f.v2, n0=f.n0, n1=f.n1, n2=f.n2,
+                             uv0=squeeze(f.uv0), uv1=squeeze(f.uv1), uv2=squeeze(f.uv2))
+
+
+def _drop_unused_materials(m: MeshBuilder) -> None:
+    """Rebuild the material list from the faces that still use each slot."""
+    used = sorted({f.mat_idx for f in m.faces})
+    remap = {old: new for new, old in enumerate(used)}
+    m.materials = [m.materials[i] for i in used]
+    m._mat_map = {name: i for i, name in enumerate(m.materials)}
+    m.faces = [
+        FaceDef(mat_idx=remap[f.mat_idx], v0=f.v0, v1=f.v1, v2=f.v2, n0=f.n0, n1=f.n1, n2=f.n2,
+                uv0=f.uv0, uv1=f.uv1, uv2=f.uv2)
+        for f in m.faces
+    ]
+
+
+WAR_CLUB_PAP_MATERIALS: dict[str, str] = {
+    "mtl_bz_club_iron": "mtl_bz_pap1_steel",
+    "mtl_bz_club_glow": "mtl_bz_club_glow_pap",
+}
+
+
+def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBuilder:
+    """Sheet 07 War Club: flared octagonal iron head with 4 framed solenoid windows, 8-lug collar + crown lug,
+    charred ash shaft, stitched leather grip inside a WWI D-guard, domed pommel. ``pap`` swaps in the
+    Sheet 13 finish (blued etched steel, #ff3008 coil) on the same mesh."""
     bones = world_weapon_bones((12.0, 0.0, 2.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
     b_gun = 0
     s = 1.85 if is_world else 1.0
 
+    remap = WAR_CLUB_PAP_MATERIALS if pap else {}
     wood = "mtl_bz_club_wood"
-    iron = "mtl_bz_club_iron"
-    glow = "mtl_bz_club_glow"  # Deep forge red-orange (#ff4a12) wound copper solenoid coils
+    iron = remap.get("mtl_bz_club_iron", "mtl_bz_club_iron")
+    glow = remap.get("mtl_bz_club_glow", "mtl_bz_club_glow")
     leather = "mtl_bz_blade_leather"
 
+    # The grip axis is fixed by the colt45 melee hand animations: only the head and guard change shape.
     def pt(t: float) -> Vec3:
         return ((-1.2 + t * 11.4) * s, 0.0, (-2.4 + t * 10.6) * s)
 
     axis = v_norm(v_sub(pt(1.0), pt(0.0)))
     side_u = (0.0, 1.0, 0.0)
     side_v = v_norm(v_cross(axis, side_u))
-    # Forward-left vector wrapping directly around the player's melee grip hand so fist sits INSIDE D-guard bow (G8!)
     bow_dir = v_norm(v_add(v_scale(side_v, -0.28), v_scale(side_u, +0.96)))
 
-    # 1. Compact domed iron pommel + stepped ferrule below gripping fist (ZERO butt spike! G8!)
-    m.add_tapered_prism(iron, pt(-0.44), pt(-0.36), 0.36 * s, 0.78 * s, sides=10, bone_idx=b_gun)
-    m.add_tapered_prism(iron, pt(-0.36), pt(-0.29), 0.78 * s, 0.62 * s, sides=10, bone_idx=b_gun)
+    def radial(deg: float) -> Vec3:
+        a = math.radians(deg)
+        return v_add(v_scale(side_u, math.cos(a)), v_scale(side_v, math.sin(a)))
 
-    # 2. Stitched leather grip + bold forged blackened-steel WWI trench-knife D-guard knuckle bow fully enclosing the player's fist (G8!)
-    m.add_tapered_prism(leather, pt(-0.30), pt(0.20), 0.56 * s, 0.60 * s, sides=10, bone_idx=b_gun)
-    m.add_tapered_prism(iron, pt(0.18), pt(0.25), 0.84 * s, 0.80 * s, sides=8, bone_idx=b_gun)
+    def ring_pt(t: float, r: float, k: float) -> Vec3:
+        # Octagon vertex k (faces sit between vertices k and k+1, so face k points at 45k + 22.5 deg).
+        return v_add(pt(t), v_scale(radial(45.0 * k), r * s))
+
+    def quad_out(mat: str, a: Vec3, b: Vec3, c: Vec3, d: Vec3, outward: Vec3) -> None:
+        n = v_cross(v_sub(b, a), v_sub(c, a))
+        if v_dot(n, outward) < 0.0:
+            a, b, c, d = a, d, c, b
+        m.add_quad(mat, a, b, c, d, bone_idx=b_gun, uv_scale=0.18)
+
+    def lerp(a: Vec3, b: Vec3, f: float) -> Vec3:
+        return v_add(a, v_scale(v_sub(b, a), f))
+
+    # 1. Domed iron pommel + stepped ferrule below the fist (no butt spike).
+    dome_c, dome_r = -0.385, 0.88  # dome centre (t) and radius (u)
+    dome_len = dome_r / 15.57  # 15.57u of axis per unit of t
+    prev_t, prev_r = dome_c - dome_len * 0.99, dome_r * 0.14
+    for i in range(1, 5):
+        ang = math.radians(90.0 - 90.0 * i / 4)
+        t_i, r_i = dome_c - dome_len * math.sin(ang), dome_r * math.cos(ang)
+        m.add_tapered_prism(iron, pt(prev_t), pt(t_i), prev_r * s, r_i * s, sides=10, bone_idx=b_gun,
+                            cap_start=(i == 1), cap_end=False)
+        prev_t, prev_r = t_i, r_i
+    m.add_tapered_prism(iron, pt(dome_c), pt(-0.37), 0.88 * s, 0.86 * s, sides=10, bone_idx=b_gun, cap_start=False)
+    m.add_tapered_prism(iron, pt(-0.37), pt(-0.32), 0.86 * s, 0.66 * s, sides=10, bone_idx=b_gun)
+
+    # 2. Stitched leather grip with two binding rings, inside a flat forged D-guard bow.
+    grip_first = len(m.faces)
+    m.add_tapered_prism(leather, pt(-0.32), pt(0.20), 0.58 * s, 0.62 * s, sides=10, bone_idx=b_gun)
+    for t_ring in (-0.20, 0.06):
+        m.add_tapered_prism(leather, pt(t_ring), pt(t_ring + 0.025), 0.66 * s, 0.66 * s, sides=10, bone_idx=b_gun)
+    if pap:
+        # Sheet 13: oxblood grip from the left half of the trim atlas (keeps the club at 4 material slots).
+        _remap_faces_to_atlas(m, grip_first, len(m.faces), "mtl_bz_club_pap_trim", 0.02, 0.48)
+    m.add_tapered_prism(iron, pt(0.18), pt(0.26), 0.86 * s, 0.80 * s, sides=8, bone_idx=b_gun)
     dguard_pts = [
-        v_add(pt(-0.36), v_scale(bow_dir, 0.58 * s)),
-        v_add(pt(-0.28), v_scale(bow_dir, 2.30 * s)),
-        v_add(pt(-0.08), v_scale(bow_dir, 2.56 * s)),
-        v_add(pt(0.12), v_scale(bow_dir, 2.26 * s)),
-        v_add(pt(0.21), v_scale(bow_dir, 0.68 * s)),
+        v_add(pt(-0.36), v_scale(bow_dir, 0.62 * s)),
+        v_add(pt(-0.31), v_scale(bow_dir, 2.45 * s)),
+        v_add(pt(0.15), v_scale(bow_dir, 2.45 * s)),
+        v_add(pt(0.22), v_scale(bow_dir, 0.70 * s)),
     ]
     for i in range(len(dguard_pts) - 1):
-        m.add_tapered_prism(iron, dguard_pts[i], dguard_pts[i + 1], 0.22 * s, 0.22 * s, sides=6, bone_idx=b_gun)
-    # 3 forged trench-knuckle studs on outer bow
-    for idx_stud in (1, 2, 3):
-        sp0 = dguard_pts[idx_stud]
-        sp1 = v_add(sp0, v_scale(bow_dir, 0.42 * s))
-        m.add_tapered_prism(iron, sp0, sp1, 0.16 * s, 0.05 * s, sides=4, bone_idx=b_gun)
+        m.add_tapered_prism(iron, dguard_pts[i], dguard_pts[i + 1], 0.20 * s, 0.20 * s, sides=4, bone_idx=b_gun,
+                            angle_offset_deg=45.0, scale_y=1.6, scale_z=0.7)
 
-    # 3. Straight charred ash shaft flaring into heavy 1.3x oversized octagonal (sides=8) cast-iron striking head!
-    m.add_tapered_prism(wood, pt(0.24), pt(0.64), 0.64 * s, 0.98 * s, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(iron, pt(0.62), pt(0.71), 1.18 * s, 1.58 * s, sides=8, bone_idx=b_gun)
-    # Recessed inner copper kinetic solenoid coil cylinder + 4 slender forged-iron cage ribs opening 4 bold vertical coil windows!
-    m.add_tapered_prism(glow, pt(0.70), pt(0.93), 1.34 * s, 1.54 * s, sides=12, bone_idx=b_gun)
-    for k in range(4):
-        ang = math.radians(k * 90.0 + 45.0)
-        rad_dir = v_add(v_scale(side_u, math.cos(ang)), v_scale(side_v, math.sin(ang)))
-        r_p0 = v_add(pt(0.69), v_scale(rad_dir, 1.46 * s))
-        r_p1 = v_add(pt(0.94), v_scale(rad_dir, 1.66 * s))
-        m.add_tapered_prism(iron, r_p0, r_p1, 0.34 * s, 0.38 * s, sides=4, bone_idx=b_gun)
+    # 3. Straight charred ash shaft into an iron neck ferrule.
+    m.add_tapered_prism(wood, pt(0.25), pt(0.62), 0.62 * s, 0.74 * s, sides=8, bone_idx=b_gun)
+    if pap:
+        # Sheet 13: one brass band ring on the shaft just below the head (right half of the trim atlas).
+        ring_first = len(m.faces)
+        m.add_tapered_prism(wood, pt(0.53), pt(0.575), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
+        _remap_faces_to_atlas(m, ring_first, len(m.faces), "mtl_bz_club_pap_trim", 0.52, 0.98)
+    m.add_tapered_prism(iron, pt(0.60), pt(0.66), 0.98 * s, 1.10 * s, sides=8, bone_idx=b_gun, angle_offset_deg=22.5)
 
-    # 4. Heavy bolted upper cast-iron collar studded with 8 bold pyramidal iron lugs (1 per octagon face!) + 1 crown lug
-    m.add_tapered_prism(iron, pt(0.92), pt(1.04), 1.76 * s, 1.82 * s, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(iron, pt(1.03), pt(1.13), 1.74 * s, 0.96 * s, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(iron, pt(1.12), pt(1.26), 0.64 * s, 0.14 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
-    c_collar = pt(0.98)
+    # 4. Flared octagonal head: lower flare, eight wall panels, four of them framed coil windows.
+    t_flare0, t_wall0, t_wall1 = 0.66, 0.71, 0.99
+    r_flare0, r_wall0, r_wall1 = 1.10, 2.18, 2.42
     for k in range(8):
-        ang = math.radians(k * 45.0)
-        rad_dir = v_add(v_scale(side_u, math.cos(ang)), v_scale(side_v, math.sin(ang)))
-        sp0 = v_add(c_collar, v_scale(rad_dir, 1.66 * s))
-        sp1 = v_add(c_collar, v_scale(rad_dir, 2.58 * s))
-        m.add_tapered_prism(iron, sp0, sp1, 0.42 * s, 0.09 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
+        out = radial(45.0 * k + 22.5)
+        quad_out(iron, ring_pt(t_flare0, r_flare0, k), ring_pt(t_flare0, r_flare0, k + 1),
+                 ring_pt(t_wall0, r_wall0, k + 1), ring_pt(t_wall0, r_wall0, k), out)
+
+    win_x0, win_x1, win_y0, win_y1, win_depth = 0.15, 0.85, 0.12, 0.88, 0.42
+    for k in range(8):
+        out = radial(45.0 * k + 22.5)
+        a, b = ring_pt(t_wall0, r_wall0, k), ring_pt(t_wall0, r_wall0, k + 1)
+        d, c = ring_pt(t_wall1, r_wall1, k), ring_pt(t_wall1, r_wall1, k + 1)
+
+        def face(x: float, y: float) -> Vec3:
+            return lerp(lerp(a, b, x), lerp(d, c, x), y)
+
+        if k % 2 == 1:
+            quad_out(iron, a, b, c, d, out)
+            continue
+        # Window frame: four bands around the opening, then an inward lip down to the coil.
+        for (x0, x1, y0, y1) in ((0.0, 1.0, 0.0, win_y0), (0.0, 1.0, win_y1, 1.0),
+                                 (0.0, win_x0, win_y0, win_y1), (win_x1, 1.0, win_y0, win_y1)):
+            quad_out(iron, face(x0, y0), face(x1, y0), face(x1, y1), face(x0, y1), out)
+        inner = [face(win_x0, win_y0), face(win_x1, win_y0), face(win_x1, win_y1), face(win_x0, win_y1)]
+        sunk = [v_sub(p, v_scale(out, win_depth * s)) for p in inner]
+        for i in range(4):
+            j = (i + 1) % 4
+            mid = v_scale(v_add(inner[i], inner[j]), 0.5)
+            centre = v_scale(v_add(inner[0], inner[2]), 0.5)
+            quad_out(iron, inner[i], inner[j], sunk[j], sunk[i], v_sub(centre, mid))
+    # Wound solenoid coil seen through the windows, with dark end plates.
+    coil_r = (r_wall0 * math.cos(math.radians(22.5)) - win_depth - 0.06)
+    coil_t0 = t_wall0 + (t_wall1 - t_wall0) * (win_y0 - 0.02)
+    coil_t1 = t_wall0 + (t_wall1 - t_wall0) * (win_y1 + 0.02)
+    m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r * s, coil_r * s, sides=12, bone_idx=b_gun, uv_u_repeat=1.0)
+
+    # 5. Bolted upper collar (8 pyramidal lugs, one per face) and a crown with one stout crown lug.
+    t_c0, t_c1 = 0.99, 1.06
+    m.add_tapered_prism(iron, pt(t_c0), pt(t_c1), 2.56 * s, 2.56 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
+    m.add_tapered_prism(iron, pt(t_c1), pt(1.12), 2.46 * s, 1.30 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
+    m.add_tapered_prism(iron, pt(1.12), pt(1.15), 1.30 * s, 0.90 * s, sides=8, bone_idx=b_gun, angle_offset_deg=0.0)
+    m.add_tapered_prism(iron, pt(1.14), pt(1.21), 0.70 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
+    c_collar = pt((t_c0 + t_c1) * 0.5)
+    apothem = 2.56 * math.cos(math.radians(22.5))
+    for k in range(8):
+        out = radial(45.0 * k + 22.5)
+        sp0 = v_add(c_collar, v_scale(out, (apothem - 0.05) * s))
+        sp1 = v_add(c_collar, v_scale(out, (apothem + 0.62) * s))
+        m.add_tapered_prism(iron, sp0, sp1, 0.56 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
+    if pap:
+        _drop_unused_materials(m)  # the grip's leather and the ring's wood slots were fully remapped
+    return m
+
+
+# ---------------------------------------------------------------------------
+# 6b. COMPANION FIELD-RELAY PACK (Sheet 10 — rigid j_spine4 attachment, Workshop Amber #ffb020 IFF)
+# ---------------------------------------------------------------------------
+
+# Companion body axes in j_spine4's local frame, averaged from in-game GetTagAngles traces of the
+# Ultimis and Marine bodies (the two differ by ~25 deg, so each is ~9-14 deg off this compromise).
+COMPANION_RIG_SPINE_FWD: Vec3 = (0.3747, 0.7850, 0.4934)
+COMPANION_RIG_SPINE_LEFT: Vec3 = (-0.2335, -0.4351, 0.8696)
+COMPANION_RIG_SPINE_UP: Vec3 = (0.8973, -0.4410, 0.0203)
+# Pack centre relative to j_spine4 in body axes: behind the shoulder blades, a little below the bone.
+COMPANION_RIG_OFFSET: Vec3 = (-8.6, 0.0, -1.6)  # raised and pushed back to clear Nikolai's stock satchel
+
+
+def _body_to_spine(p: Vec3) -> Vec3:
+    """Map a body-frame point (+X facing, +Y left, +Z up; origin at the pack centre) into j_spine4 space."""
+    x, y, z = v_add(p, COMPANION_RIG_OFFSET)
+    return v_add(
+        v_add(v_scale(COMPANION_RIG_SPINE_FWD, x), v_scale(COMPANION_RIG_SPINE_LEFT, y)),
+        v_scale(COMPANION_RIG_SPINE_UP, z),
+    )
+
+
+def build_companion_rig() -> MeshBuilder:
+    """Sheet 10 field-relay pack: 12u W x 6u D x 14u H steel body, flush spine plate, rear twin amber chevrons,
+    amber side bars, a 360 deg amber collar around a ~10u whip antenna, and a battery drum underneath."""
+    m = MeshBuilder("bz_companion_rig", BONES_RIGID, model_type="rigid")
+    steel = "mtl_bz_companion_steel"
+    amber = "mtl_bz_companion_iff"
+
+    # Main body, slightly chamfered, and the flush spine plate against the back.
+    m.add_beveled_box(steel, (0.0, 0.0, 0.6), (6.0, 12.0, 12.8), bevel=0.55, bone_idx=0)
+    m.add_box(steel, (3.25, 0.0, 0.6), (0.5, 10.4, 11.6), bone_idx=0)
+    # Lid: a stepped cap with the 360 deg amber collar ring and the whip antenna on top.
+    m.add_beveled_box(steel, (0.0, 0.0, 7.35), (5.2, 10.6, 0.7), bevel=0.25, bone_idx=0)
+    m.add_tapered_prism(amber, (0.0, 0.0, 7.6), (0.0, 0.0, 8.5), 1.35, 1.35, sides=12, bone_idx=0)
+    m.add_tapered_prism(steel, (0.0, 0.0, 8.5), (0.0, 0.0, 9.1), 0.9, 0.55, sides=10, bone_idx=0)
+    m.add_tapered_prism(steel, (0.0, 0.0, 9.1), (0.0, 0.0, 18.6), 0.16, 0.09, sides=6, bone_idx=0)
+    m.add_tapered_prism(steel, (0.0, 0.0, 18.5), (0.0, 0.0, 19.0), 0.26, 0.12, sides=6, bone_idx=0)
+    # Battery drum across the bottom, with end caps.
+    m.add_tapered_prism(steel, (-0.4, -5.6, -6.6), (-0.4, 5.6, -6.6), 1.55, 1.55, sides=12, bone_idx=0)
+    for y in (-6.1, 5.6):
+        m.add_tapered_prism(steel, (-0.4, y, -6.6), (-0.4, y + 0.5, -6.6), 1.75, 1.75, sides=12, bone_idx=0)
+
+    # Rear face (-X): a near-black noFog backing plate (dark half of the IFF atlas) with two stacked amber
+    # chevrons (< 20% of the rear face), so the chevrons keep their contrast in fog (companion_pack_gates).
+    rear = -3.0
+    plate_first = len(m.faces)
+    m.add_box(amber, (rear - 0.12, 0.0, 0.8), (0.24, 8.6, 10.2), bone_idx=0)
+    plate_last = len(m.faces)
+    for cz in (2.7, -1.2):
+        for side in (-1.0, 1.0):
+            # Each chevron arm runs from the centre line down and out at ~35 deg.
+            p0 = (rear - 0.32, 0.0, cz + 0.9)
+            p1 = (rear - 0.32, side * 3.0, cz - 1.2)
+            # Bold strokes (~1.6u) so each chevron still covers several pixels at 500u (companion_pack_gates).
+            m.add_tapered_prism(amber, p0, p1, 0.95, 0.95, sides=4, bone_idx=0, angle_offset_deg=45.0,
+                                scale_y=1.0, scale_z=0.85)
+    # Side flanks (+/-Y): one vertical amber bar each, between two steel vent ribs.
+    for side in (-1.0, 1.0):
+        y = side * 6.05
+        m.add_box(amber, (-0.3, y, 1.2), (1.1, 0.22, 7.6), bone_idx=0)
+        for dx in (-1.6, 1.0):
+            m.add_box(steel, (dx, y, 1.2), (0.5, 0.3, 8.6), bone_idx=0)
+
+    # Amber parts sample the bright half of the IFF atlas, the backing plate the dark half.
+    amber_idx = m.materials.index(amber)
+    for i, f in enumerate(m.faces):
+        if f.mat_idx == amber_idx and not (plate_first <= i < plate_last):
+            _remap_faces_to_atlas(m, i, i + 1, amber, 0.10, 0.40)
+    _remap_faces_to_atlas(m, plate_first, plate_last, amber, 0.60, 0.90)
+
+    # Re-express the body-frame mesh in j_spine4 space (positions and normals).
+    m.verts = [(_body_to_spine(p), bone) for p, bone in m.verts]
+    m._vert_map = {}
+    origin = _body_to_spine((0.0, 0.0, 0.0))
+
+    def rot(n: Vec3) -> Vec3:
+        return v_sub(_body_to_spine(n), origin)
+
+    m.faces = [
+        FaceDef(mat_idx=f.mat_idx, v0=f.v0, v1=f.v1, v2=f.v2, n0=rot(f.n0), n1=rot(f.n1), n2=rot(f.n2),
+                uv0=f.uv0, uv1=f.uv1, uv2=f.uv2)
+        for f in m.faces
+    ]
     return m
 
 
@@ -2221,6 +2477,14 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_xbow_glow_pap2", "model unlit", "glass", "amber_glow", (255, 220, 130), (255, 246, 206)),
     MaterialSpec("mtl_bz_blade_glow_pap1", "model unlit", "glass", "crimson_glow", (242, 66, 112), (255, 164, 190)),
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
+    # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
+    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "solenoid_coil", (255, 48, 8), (255, 150, 70)),
+    # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
+    MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
+    # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
+    MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
+    # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
+    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "iff_atlas", (255, 176, 32), (255, 192, 64), fogable=False),
     # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
@@ -2239,6 +2503,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_perk_mulekick_t2", "2d", "<none>", "hud_t2_mulekick", (34, 114, 56), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_armorpiercing_t2", "2d", "<none>", "hud_t2_armorpiercing", (34, 84, 136), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lightweight_t2", "2d", "<none>", "hud_t2_lightweight", (34, 104, 112), (255, 220, 130), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_perk_lucky_t2", "2d", "<none>", "hud_t2_lucky", (22, 70, 72), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_dblammo", "2d", "<none>", "hud_apex_dblammo", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_lightheavy", "2d", "<none>", "hud_apex_lightheavy", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_secondchance", "2d", "<none>", "hud_apex_secondchance", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
@@ -2836,6 +3101,33 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.84 + 0.24 * na
                     h = 0.56 + pebble * 0.45 + n_fine * 0.05
                     spec_mult = 0.86
+            elif style == "club_pap_grip_atlas":
+                # Sheet 13 PaP War Club trim atlas (one material slot): oxblood stitched leather grip for
+                # u < 0.5 and the brushed brass shaft ring for u >= 0.5. Faces map into one half each.
+                if u < 0.5:
+                    br, bg, bb = 98, 30, 26
+                    ar, ag, ab = 48, 12, 10
+                    lu = u * 2.0
+                    diag = (lu * 5.0 + v * 5.0) % 1.0
+                    pebble = (nb - 0.5) * 0.32 + (nc - 0.5) * 0.18
+                    if diag < 0.065:
+                        mix, shade, h, spec_mult = 0.88, 0.55, 0.16, 0.35
+                    elif (0.09 < diag < 0.14) and (((lu * 26.0 - v * 26.0) % 1.0) < 0.42):
+                        mix, shade, h, spec_mult = 0.10, 1.18, 0.78, 0.75
+                    else:
+                        mix = clamp01(0.26 + pebble + (na - 0.5) * 0.25)
+                        shade = 0.86 + 0.24 * na
+                        h = 0.56 + pebble * 0.45 + n_fine * 0.05
+                        spec_mult = 0.86
+                else:
+                    br, bg, bb = 172, 136, 66
+                    ar, ag, ab = 108, 82, 36
+                    streak = fbm_b[y * size + ((x // 8) % size)]
+                    patina = clamp01((0.48 - na) * 1.9)
+                    mix = clamp01(0.12 + (streak - 0.5) * 0.34 + patina * 0.30)
+                    shade = 0.86 + 0.24 * streak - patina * 0.16
+                    h = 0.50 + (streak - 0.5) * 0.16 + n_fine * 0.04
+                    spec_mult = 2.2 - patina * 0.6
             elif style == "corroded_metal":
                 # Hammered blackened WWII trench-mace iron w/ organic peen dimples & burnished high ridges
                 dimple = fbm_a[((y * 2) % size) * size + ((x * 2) % size)]
@@ -3001,6 +3293,19 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 facet = 0.22 + 0.26 * nc
                 mix = clamp01(crack * 0.92 + facet * 0.22)
                 shade = 0.32 + 0.68 * crack + 0.14 * nc
+            elif style == "iff_atlas":
+                # Companion IFF atlas (one unlit, noFog slot): flat bright amber for u < 0.5, near-black backing
+                # for u >= 0.5. The dark plate behind the chevrons keeps luminance contrast in any map's fog/grade.
+                if u < 0.5:
+                    br, bg, bb = spec.base_rgb
+                    ar, ag, ab = spec.accent_rgb
+                    mix = clamp01(0.20 + (na - 0.5) * 0.20)
+                    shade = 1.0
+                else:
+                    br, bg, bb = 16, 17, 20
+                    ar, ag, ab = 28, 30, 34
+                    mix = clamp01(0.30 + (na - 0.5) * 0.4)
+                    shade = 1.0
             elif style in ("cryo_glow", "acid_glow", "amber_glow", "crimson_glow"):
                 # Recessed armored sight-slit / glowing core w/ dark edge vignette (bloom-safe crimson cap <= 0.78! F12)
                 du = abs(u - 0.5) * 2.0
@@ -3182,6 +3487,9 @@ def build_gdt_text(
             '\t\t"tileColor" "tile both*"',
             '\t\t"usage" "<not in editor>"',
         ]
+        if not spec.fogable:
+            # material.gdf "noFog": always drawn as if there were no fog (the companion IFF markings).
+            lines.append('\t\t"noFog" "1"')
         if "normalMap" in paths:
             lines.extend(
                 [
@@ -3409,6 +3717,11 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_pap_bowie("world_bz_pap_bowie", is_world=True),
         # Wave 3 (NSV-W3, Sheet 10 — 16 XMODELs)
         *pap_variants,
+        # Sheet 13 (2 XMODELs)
+        build_war_club_held("viewmodel_bz_war_club_pap", is_world=False, pap=True),
+        build_war_club_held("world_bz_war_club_pap", is_world=True, pap=True),
+        # Sheet 10 Phase 3 (1 XMODEL)
+        build_companion_rig(),
     ]
 
 

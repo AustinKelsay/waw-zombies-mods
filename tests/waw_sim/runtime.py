@@ -909,7 +909,7 @@ class GscRuntime:
             return False
         if method == "getweaponslistprimaries":
             if isinstance(receiver, FakeEntity):
-                item_only = {"bz_portal_grenade", "bz_war_club", "mine_bouncing_betty", "zombie_bowie_flourish"}
+                item_only = {"bz_portal_grenade", "bz_war_club", "bz_war_club_pap", "mine_bouncing_betty", "zombie_bowie_flourish"}
                 primaries = receiver.__dict__.get("primary_weapons")
                 if isinstance(primaries, (list, tuple, set)):
                     return GscArray([w for w in primaries if str(w).lower() not in item_only])

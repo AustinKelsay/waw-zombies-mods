@@ -875,6 +875,7 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
                 "bz_blade_boomerang",
                 "bz_portal_grenade",
                 "bz_war_club",
+                "bz_war_club_pap",
             ],
         )
 

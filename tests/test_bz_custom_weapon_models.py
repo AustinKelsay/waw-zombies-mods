@@ -115,6 +115,10 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertIn(f'"{mtl}" ( "material.gdf" )', gdt1)
             for xm in bz_models.ALL_CUSTOM_XMODELS:
                 self.assertIn(f'"{xm}" ( "xmodel.gdf" )', gdt1)
+            # Only the companion IFF markings ignore fog (they must read at ~500u in Verrueckt's courtyard).
+            self.assertEqual(gdt1.count('"noFog" "1"'), 1)
+            iff = gdt1.index('"mtl_bz_companion_iff" ( "material.gdf" )')
+            self.assertIn('"noFog" "1"', gdt1[iff : gdt1.index("\n\t}", iff)])
 
             tgas = sorted((r1 / "texture_assets" / bz_models.ASSET_SUBDIR).glob("*.tga"))
             self.assertGreaterEqual(len(tgas), len(bz_models.ALL_CUSTOM_MATERIALS))
@@ -170,6 +174,21 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertNotIn("images/stock_ignore.iwi", names)
             finally:
                 build_mod.DIST_DIR = orig_dist
+
+    def test_pap_war_club_keeps_four_slots_with_the_sheet_13_trim_atlas(self) -> None:
+        """Sheet 13: oxblood grip + brass shaft ring share one atlas material, so the PaP club stays at 4 slots."""
+        for is_world in (False, True):
+            name = "world_bz_war_club_pap" if is_world else "viewmodel_bz_war_club_pap"
+            mesh = bz_models.build_war_club_held(name, is_world=is_world, pap=True)
+            self.assertEqual(
+                sorted(mesh.materials),
+                ["mtl_bz_club_glow_pap", "mtl_bz_club_pap_trim", "mtl_bz_club_wood", "mtl_bz_pap1_steel"],
+            )
+            trim = mesh.materials.index("mtl_bz_club_pap_trim")
+            us = [uv[0] for f in mesh.faces if f.mat_idx == trim for uv in (f.uv0, f.uv1, f.uv2)]
+            self.assertTrue(any(u < 0.5 for u in us) and any(u > 0.5 for u in us), "grip and ring use both halves")
+            self.assertTrue(all(0.0 <= u <= 1.0 for u in us))
+            self.assertEqual({f.mat_idx for f in mesh.faces}, set(range(len(mesh.materials))), "no unused slots")
 
     def test_all_exported_faces_have_consistent_clockwise_waw_winding_and_planar_caps(self) -> None:
         # 1. Every shipped mesh must have 100% consistent exported CW winding vs declared normals (O1)
@@ -663,8 +682,8 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertIn(f"\\worldModel\\{bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS[weap_name]}", text)
 
     def test_northstar_wave4_23_hud_icon_materials_gdt_and_mod_csv(self) -> None:
-        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 23 linked 64x64 2D HUD icons, valid GDT, 0 violet on PaP II."""
-        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 23)
+        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 24 linked 64x64 2D HUD icons, valid GDT, 0 violet on PaP II."""
+        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 24)
         for mat in bz_models.HUD_ICON_MATERIALS:
             self.assertIn(mat, bz_models.ALL_CUSTOM_MATERIALS)
 
@@ -690,7 +709,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertIn('"depthWrite" "Off"', gdt_text)
             self.assertIn('"nopicmipColor" "1"', gdt_text)
 
-            # Verify mod.csv links all 23 2D HUD materials
+            # Verify mod.csv links all 24 2D HUD materials
             csv = build_mod.generate_staged_mod_csv(
                 "rawfile,maps/_bz_hooks.gsc\n",
                 [],

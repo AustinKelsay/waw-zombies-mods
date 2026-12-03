@@ -407,7 +407,7 @@ bz_get_element_weapon_cost( item_id )
 bz_is_infinite_single_item_weapon( weapon_name )
 {
 	weap = bz_strip_pap_suffix( weapon_name );
-	return weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" || weap == "bz_war_club" || weap == "bz_pap_knife" || weap == "bz_pap_bowie";
+	return weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" || weap == "bz_war_club" || weap == "bz_war_club_pap" || weap == "bz_pap_knife" || weap == "bz_pap_bowie";
 }
 
 bz_get_element_ammo_cost( item_id )

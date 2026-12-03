@@ -402,15 +402,18 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
         self.assertEqual((icon.x, icon.y), (0, -70))
         self.buy("buy_t2:lucky")
         self.assertIs(owner.get_field("perk_hud")["bz_perk_lucky"], icon)
+        self.assertEqual(icon.shader_history[-1], ("bz_icon_perk_lucky_t2", 24, 24))
         self.rt.call(HOOKS, "bz_on_player_downed", owner)
         self.assertIs(owner.get_field("perk_hud")["bz_perk_lucky"], UNDEFINED)
         self.assertEqual(icon.destroy_count, 1)
 
-    def test_one_new_linked_icon_material_is_generated_and_precached(self) -> None:
-        lucky = [m for m in bz_models.ALL_CUSTOM_MATERIALS if "lucky" in m]
-        self.assertEqual(lucky, ["bz_icon_perk_lucky"])
-        self.assertIn("bz_icon_perk_lucky", bz_models.HUD_ICON_MATERIALS)
-        self.assertIn('PrecacheShader( "bz_icon_perk_lucky" );', (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text())
+    def test_both_tier_icon_materials_are_generated_and_precached(self) -> None:
+        lucky = sorted(m for m in bz_models.ALL_CUSTOM_MATERIALS if "lucky" in m)
+        self.assertEqual(lucky, ["bz_icon_perk_lucky", "bz_icon_perk_lucky_t2"])
+        perks_gsc = (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text()
+        for name in lucky:
+            self.assertIn(name, bz_models.HUD_ICON_MATERIALS)
+            self.assertIn(f'PrecacheShader( "{name}" );', perks_gsc)
 
     def test_perk_station_sells_both_tiers_inside_the_panel(self) -> None:
         menu = MENU.read_text(encoding="ascii")
