@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -3702,10 +3702,22 @@ def _clone_mesh_for_pap_tier(
             m.add_box(accent, (5.2, +0.34, 3.10), (1.35, 0.16, 0.16), bone_idx=0)
     elif weapon_key == "xbow":
         if pap_tier == 1:
-            m.add_box(accent, (3.2, 0.0, 2.48), (1.15, 2.10, 0.18), bone_idx=0)
+            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
         else:
-            m.add_box(accent, (3.2, -0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
-            m.add_box(accent, (3.2, +0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
+            # Keep repeating crystalline relief on the silver collar and
+            # proof bars. The body samples the dark field between facets.
+            steel = m.materials.index("mtl_bz_pap2_steel")
+
+            def obsidian_uv(uv: tuple[float, float]) -> tuple[float, float]:
+                return (0.019 + 0.020 * clamp01(uv[0]), 0.019 + 0.020 * clamp01(uv[1]))
+
+            for i, face in enumerate(m.faces):
+                if face.mat_idx == steel:
+                    m.faces[i] = replace(face, uv0=obsidian_uv(face.uv0),
+                                         uv1=obsidian_uv(face.uv1), uv2=obsidian_uv(face.uv2))
+            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28), uv_scale=0.18)
+            for y in (-0.34, +0.34):
+                m.add_box(accent, (-0.427, y, 1.81), (0.046, 0.16, 0.55), uv_scale=0.25)
     elif weapon_key == "blade":
         s = 2.45 if is_world else 1.0
         if pap_tier == 1:
