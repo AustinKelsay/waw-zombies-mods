@@ -1272,13 +1272,14 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tri(wood, stock_indices[-1][0], stock_indices[-1][i], stock_indices[-1][i + 1])
 
     m.add_tapered_prism(wood, (1.5, 0.0, 1.14), (17.2, 0.0, 1.32), 1.26, 1.02, sides=s_cyl, bone_idx=b_gun, scale_y=0.82, scale_z=0.84)
-    # Fixed lever loop and trigger. Both ends of the loop seat in the wrist/receiver.
+    # Fixed lever loop, swept below the wrist so the trigger opening
+    # remains legible from both rear views.
     _add_crossbow_strap(m, metal, (
-        (2.70, 0.0, 0.87), (2.92, 0.0, -0.52), (2.48, 0.0, -1.06),
-        (1.58, 0.0, -1.28), (0.82, 0.0, -1.76), (-0.15, 0.0, -2.76),
-        (-0.79, 0.0, -3.16), (-1.16, 0.0, -3.02), (-1.60, 0.0, -2.33),
-    ), (0.0, 1.0, 0.0), 0.37, 0.19)
-    m.add_box(metal, (1.54, 0.0, -0.10), (0.22, 0.14, 1.05), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
+        (2.75, 0.0, 0.86), (3.06, 0.0, -0.38), (2.83, 0.0, -1.11),
+        (2.00, 0.0, -1.53), (1.34, 0.0, -2.04), (0.41, 0.0, -3.16),
+        (-0.36, 0.0, -3.50), (-1.0, 0.0, -3.23), (-1.71, 0.0, -2.40),
+    ), (0.0, 1.0, 0.0), 0.40, 0.19)
+    m.add_box(metal, (1.54, 0.0, -0.16), (0.23, 0.16, 1.14), bone_idx=b_gun, rot_xyz=(0.0, -18.0, 0.0))
 
     # Shallow stamped receiver with a raised side seam and an open
     # three-channel flight rail. The narrow ribs leave the loaded bolt visible.
@@ -2848,7 +2849,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_parkerized", (46, 51, 56), (106, 112, 116), (48, 52, 58), 176),
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
-    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
+    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_oiled_walnut", (111, 72, 46), (49, 27, 17), (25, 20, 16), 93),
     MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_workshop_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_sodium_amber", (255, 176, 32), (190, 103, 15)),
@@ -3676,14 +3677,20 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.91 + fiber * 0.19 - pore * 0.18
                 h = 0.53 + (fiber - 0.5) * 0.24 - pore * 0.14 + n_fine * 0.022
                 spec_mult = 0.97 - char * 0.36 - pore * 0.20
-            elif style == "xbow_walnut":
-                warp = int((na - 0.5) * size * 0.05)
-                fiber = fbm_b[(y // 9) * size + ((2 * x + warp) % size)]
-                pores = fbm_c[(y // 5) * size + ((4 * x + warp) % size)]
-                mix = clamp01(0.17 + fiber * 0.42 + pores * 0.27)
-                shade = 0.88 + 0.23 * (1.0 - fiber)
-                h = 0.51 + (pores - 0.5) * 0.15 + n_fine * 0.028
-                spec_mult = 0.80 + 0.23 * (1.0 - pores)
+            elif style == "xbow_oiled_walnut":
+                # Broad, slightly wavy heartwood stripes with narrow, open pores
+                # following the long grain along V. The top of the comb is polished.
+                wander = math.sin(v * math.tau) * 0.024 + (na - 0.5) * 0.066
+                column = int((u + wander) * size) % size
+                stripe = fbm_b[(y // 10) * size + (column * 3) % size]
+                fine_grain = fbm_c[(y // 7) * size + (column * 6) % size]
+                pore = clamp01((0.52 - fine_grain) * 4.8)
+                figuring = 0.5 + 0.5 * math.sin((u + wander) * math.tau * 9.0)
+                polish = clamp01(1.0 - abs(u - 0.565) * 7.0) * clamp01((stripe - 0.36) * 3.0)
+                mix = clamp01(0.12 + 0.45 * stripe + 0.11 * figuring + 0.23 * pore - 0.16 * polish)
+                shade = 0.83 + 0.22 * (1.0 - stripe) - 0.12 * pore + 0.085 * polish
+                h = 0.54 + (figuring - 0.5) * 0.08 - pore * 0.18 + n_fine * 0.027
+                spec_mult = 0.78 + 0.21 * polish - 0.23 * pore
             elif style == "wood_grain":
                 # Smooth oiled WWII walnut aligned LENGTHWISE along V (tapered prism axial coordinate! A10)
                 wy = (y // 7) % size
