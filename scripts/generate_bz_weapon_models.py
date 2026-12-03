@@ -1225,37 +1225,42 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
                 double_sided=True,
             )
 
-    # Heavy riveted forward steel riser + 2 bolted brass U-bolt clamps
+    # Three continuous leaf springs, staggered in length beneath the front riser.
     m.add_beveled_box(metal, (20.8, 0.0, 2.08), (3.1, 5.8, 1.88), bevel=0.22, bone_idx=b_gun)
     for side in (-1.0, +1.0):
-        m.add_beveled_box(brass, (20.8, side * 2.95, 2.08), (1.26, 0.82, 1.96), bevel=0.10, bone_idx=b_gun)
+        def flank(points: Sequence[Vec3]) -> list[Vec3]:
+            return [(x, y * side, z) for x, y, z in points]
 
-    # 3 visibly stepped laminated truck leaf-spring steel prods (+/- 11.8u wide, ZERO pulley cams!)
-    leaf_spans = (
-        ((1.00, 0.00, 0.50), (0.68, +0.62, 0.40))
-        if is_world
-        else ((1.00, 0.00, 0.50), (0.68, +0.62, 0.40), (0.44, -0.62, 0.34))
-    )
-    for side in (-1.0, +1.0):
-        base_pts = [
-            (20.6, side * 2.5, 2.15),
-            (20.0, side * 5.8, 2.05),
-            (18.0, side * 9.0, 1.92),
-            (14.8, side * 11.8, 1.76),
-        ]
-        for span_frac, dz, thick in leaf_spans:
-            segs = 3 if span_frac >= 0.99 else (2 if span_frac >= 0.65 else 1)
-            for i in range(segs):
-                p0 = (base_pts[i][0], base_pts[i][1], base_pts[i][2] + dz)
-                p1 = (base_pts[i + 1][0], base_pts[i + 1][1], base_pts[i + 1][2] + dz)
-                m.add_tapered_prism(metal, p0, p1, thick, thick * 0.82, sides=4, bone_idx=b_gun, scale_y=0.55, scale_z=1.40)
-        # Dual weathered brass leaf-spring binding bands
-        m.add_beveled_box(brass, (19.6, side * 6.0, 2.05), (0.74, 0.64, 1.44), bevel=0.08, bone_idx=b_gun)
-        m.add_beveled_box(brass, (18.2, side * 8.8, 1.92), (0.58, 0.52, 1.06), bevel=0.06, bone_idx=b_gun)
-        tip = base_pts[-1]
-        hook_end = (tip[0] - 0.68, tip[1] + side * 0.28, tip[2])
-        m.add_tapered_prism(metal, tip, hook_end, 0.24, 0.16, sides=6, bone_idx=b_gun)
-        m.add_tapered_prism(metal, hook_end, (10.2, 0.0, 2.66), 0.075, 0.075, sides=4, bone_idx=b_gun, cap_start=False, cap_end=False)
+        stack = (
+            ((20.7, 2.45, 2.56), (20.6, 5.00, 2.47), (19.8, 8.05, 2.29),
+             (18.25, 10.65, 2.02), (16.54, 12.46, 1.74)),
+            ((20.7, 2.45, 2.24), (20.6, 5.00, 2.15), (19.8, 8.05, 1.97), (18.65, 10.0, 1.77)),
+            ((20.7, 2.45, 1.92), (20.6, 5.00, 1.83), (19.8, 8.05, 1.65)),
+        )
+        for spring in stack:
+            _add_crossbow_strap(m, metal, flank(spring), (0.0, 0.0, 1.0), 0.28, 1.0)
+
+        # Dark steel U-bolts encircle the spring stack. The exposed legs
+        # terminate at the bottom leaf, with small nuts on the viewmodel.
+        for cx, cy, cz, bottom in ((20.55, 5.25, 2.67, 1.63), (19.55, 8.42, 2.48, 1.65)):
+            _add_crossbow_strap(m, metal, flank((
+                (cx + 0.61, cy, bottom), (cx + 0.61, cy, cz - 0.16),
+                (cx + 0.40, cy, cz), (cx - 0.40, cy, cz),
+                (cx - 0.61, cy, cz - 0.16), (cx - 0.61, cy, bottom),
+            )), (0.0, 1.0, 0.0), 0.20, 0.18)
+            if not is_world:
+                for dx in (-0.61, +0.61):
+                    m.add_tapered_prism(metal, (cx + dx, side * cy, bottom - 0.06),
+                                        (cx + dx, side * cy, bottom + 0.09), 0.18, 0.18, sides=6)
+
+        # Small forged open hooks capture the string at the recurved tips.
+        hook = flank((
+            (16.62, 12.30, 1.76), (16.18, 12.79, 1.72),
+            (15.78, 12.83, 1.72), (15.62, 12.47, 1.74), (15.95, 12.20, 1.76),
+        ))
+        _add_crossbow_strap(m, metal, hook, (0.0, 0.0, 1.0), 0.24, 0.27)
+        m.add_tapered_prism(metal, hook[-1], (10.2, 0.0, 2.66), 0.075, 0.075, sides=4,
+                            cap_start=False, cap_end=False)
 
     # Open forged steel foot-stirrup loop (canted cleanly downward below reticle!)
     stirrup = [
