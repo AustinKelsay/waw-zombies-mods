@@ -1479,13 +1479,12 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
                             sides=s_cyl, bone_idx=b_gun, cap_start=i == 0, cap_end=False)
         m.add_tapered_prism(metal, (crest, 0.0, -0.29), (x1, 0.0, -0.29), 1.07, 0.88,
                             sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=i == rib_count - 1)
-    # Riveted mounting brackets into the low outboard reagent tank.
-    for bx in (1.7, 10.9):
-        m.add_beveled_box(metal, (bx, 1.35, -0.46), (0.98, 1.85, 0.52), bevel=0.10, bone_idx=b_gun)
+    # The rail joins the two tank strap hangers to the underside of the wand.
+    m.add_beveled_box(metal, (5.95, 1.32, 0.30), (5.65, 1.63, 0.46), bevel=0.08, bone_idx=b_gun)
 
     # Dominant Mass 1 (Sheet 02): a squat domed Olivgruen reagent tank hung low and outboard-left under the wand,
     # top Z <= 2.0 so the wand and bell stay clear in 1P. Domed ends, gauge dial on the rear dome facing the player.
-    tank_y, tank_z, tank_r = 2.40, -1.75, 1.95
+    tank_y, tank_z, tank_r = 2.45, -2.00, 2.20
     tank_x0, tank_x1 = 2.6, 9.4
     sleeve_start = len(m.faces)
     m.add_tapered_prism(enamel, (tank_x0, tank_y, tank_z), (tank_x1, tank_y, tank_z), tank_r, tank_r, sides=s_cyl,
@@ -1501,21 +1500,37 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
         face = m.faces[i]
         m.faces[i] = replace(face, uv0=sleeve_uv(face.uv0), uv1=sleeve_uv(face.uv1), uv2=sleeve_uv(face.uv2))
     dome_steps = 3
+    dome_depth = 1.25
     for end_x, sign in ((tank_x0, -1.0), (tank_x1, 1.0)):
+        def dome_normal(vertex: int) -> Vec3:
+            x, y, z = m.verts[vertex][0]
+            return v_norm(((x - end_x) / dome_depth**2, (y - tank_y) / tank_r**2, (z - tank_z) / tank_r**2))
+
         prev_x, prev_r = end_x, tank_r
         for i in range(1, dome_steps + 1):
             ang = math.radians(90.0 * i / dome_steps)
-            nx = end_x + sign * 1.05 * math.sin(ang)
+            nx = end_x + sign * dome_depth * math.sin(ang)
             nr = max(tank_r * math.cos(ang), 0.35)
             last = i == dome_steps
             p0, p1 = ((prev_x, tank_y, tank_z), (nx, tank_y, tank_z)) if sign > 0 else ((nx, tank_y, tank_z), (prev_x, tank_y, tank_z))
             r0, r1 = (prev_r, nr) if sign > 0 else (nr, prev_r)
-            m.add_tapered_prism(metal, p0, p1, r0, r1, sides=s_cyl, bone_idx=b_gun,
+            dome_start = len(m.faces)
+            m.add_tapered_prism(enamel, p0, p1, r0, r1, sides=s_cyl, bone_idx=b_gun,
                                 cap_start=last and sign < 0, cap_end=last and sign > 0)
+            for face_index in range(dome_start, len(m.faces)):
+                face = m.faces[face_index]
+                # Use only unmarked enamel on the shells. Smooth the sloped
+                # surfaces with the ellipsoid normal and leave the end cap flat.
+                uvs = tuple((u, 0.05 + v * 0.18) for u, v in (face.uv0, face.uv1, face.uv2))
+                normals = (face.n0, face.n1, face.n2)
+                if face_index < dome_start + s_cyl * 2:
+                    normals = tuple(dome_normal(vertex) for vertex in (face.v0, face.v1, face.v2))
+                m.faces[face_index] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2],
+                                              n0=normals[0], n1=normals[1], n2=normals[2])
             prev_x, prev_r = nx, nr
     # Brass-bezel pressure dial on the rear dome, facing the player (-X).
     s_dial = 8 if is_world else 12
-    dial_x = tank_x0 - 1.05
+    dial_x = tank_x0 - dome_depth
     m.add_tapered_prism(brass, (dial_x - 0.30, tank_y, tank_z + 0.15), (dial_x + 0.10, tank_y, tank_z + 0.15), 0.78, 0.84,
                         sides=s_dial, bone_idx=b_gun)
     m.add_tapered_prism(metal, (dial_x - 0.36, tank_y, tank_z + 0.15), (dial_x - 0.28, tank_y, tank_z + 0.15), 0.62, 0.62,
@@ -1525,13 +1540,14 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tapered_prism(brass, (dial_x - 0.44, tank_y, tank_z + 0.15), (dial_x - 0.36, tank_y, tank_z + 0.15), 0.14, 0.14,
                             sides=8, bone_idx=b_gun)
     # Front dome valve + armored feed tube up into the nozzle manifold.
-    m.add_tapered_prism(brass, (tank_x1 + 1.0, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z), 0.40, 0.40, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(brass, (tank_x1 + dome_depth - 0.05, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z),
+                        0.40, 0.40, sides=8, bone_idx=b_gun)
     m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (14.6, 0.52, -0.29), 0.30, 0.26, sides=8, bone_idx=b_gun)
     # Two riveted straps around the tank and the hangers up to the wand.
     for ring_x in (tank_x0 + 0.9, tank_x1 - 0.9):
         m.add_tapered_prism(metal, (ring_x - 0.24, tank_y, tank_z), (ring_x + 0.24, tank_y, tank_z), tank_r + 0.07, tank_r + 0.07,
                             sides=s_cyl, bone_idx=b_gun)
-        m.add_beveled_box(metal, (ring_x, 1.10, -0.55), (0.48, 1.70, 0.46), bevel=0.08, bone_idx=b_gun, rot_xyz=(40.0, 0.0, 0.0))
+        m.add_beveled_box(metal, (ring_x, 2.24, 0.27), (0.48, 0.72, 0.32), bevel=0.06, bone_idx=b_gun)
     # The sight window runs up the visible flank and curls over the crown.
     # Short tapered end segments leave a steel bezel around the opaque lime strip.
     window_x = 7.20
@@ -2965,9 +2981,9 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
             elif style == "acid_tank_enamel":
                 grime = clamp01((0.46 - na) * 2.2)
                 streak = fbm_c[((y // 3) % size) * size + x]
-                # U spans the 6.8u sleeve, V spans its 12.25u circumference.
+                # U spans the 6.8u sleeve, V spans its 13.82u circumference.
                 du_w = abs(u - 0.61) * 6.8
-                dv_w = abs(v - 0.464) * 12.25
+                dv_w = abs(v - 0.464) * 13.82
                 in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
                 txt_a = _sample_aetzend_alpha(u, v, inv_size)
                 mark_a = 1.0 if in_cross else txt_a
