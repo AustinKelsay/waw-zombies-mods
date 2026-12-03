@@ -1154,15 +1154,18 @@ def _add_crossbow_bolt(
     metal = "mtl_bz_xbow_metal"
     glow = "mtl_bz_xbow_glow"
     sections = (
-        (-5.60, 0.17, glow), (-5.12, 0.22, glow), (-4.93, 0.12, metal),
-        (+2.10, 0.12, glow), (+2.19, 0.35, glow), (+3.24, 0.35, glow),
-        (+3.34, 0.26, metal), (+3.55, 0.23, metal), (+3.60, 0.34, metal),
-        (+4.12, 0.19, metal), (+4.17, 0.28, metal), (+4.68, 0.15, metal),
-        (+4.73, 0.23, metal), (+5.60, 0.00, metal),
+        (-5.08, 0.105, metal), (+2.10, 0.12, glow), (+2.19, 0.35, glow),
+        (+3.24, 0.35, glow), (+3.34, 0.26, metal),
     )
-    # The world variant keeps the charge diameter and two barbs with fewer rings.
+    # The world bolt keeps two barbs without the intermediate turned shoulders.
     if sides == 4:
-        sections = tuple(section for i, section in enumerate(sections) if i not in (1, 6, 9, 10))
+        sections += ((+4.08, 0.15, metal), (+4.16, 0.26, metal), (+5.60, 0.00, metal))
+    else:
+        sections += (
+            (+3.55, 0.23, metal), (+3.60, 0.34, metal), (+4.12, 0.19, metal),
+            (+4.17, 0.28, metal), (+4.68, 0.15, metal), (+4.73, 0.23, metal),
+            (+5.60, 0.00, metal),
+        )
     radial = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides)) for i in range(sides)]
     rings = [
         [mesh.add_vert(v_add(origin, (x, y * r, z * r)), bone_idx) for y, z in radial]
@@ -1178,14 +1181,26 @@ def _add_crossbow_bolt(
             mesh.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
             if r1:
                 mesh.add_tri(finish, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
-    for i in range(1, sides - 1):
-        mesh.add_tri(glow, rings[0][0], rings[0][i + 1], rings[0][i])
+    # Two rounded-in-profile amber tines leave an open string notch.
+    nock = (
+        (-5.00, -0.15), (-5.00, +0.15), (-5.60, +0.19), (-5.60, +0.08),
+        (-5.36, +0.065), (-5.36, -0.065), (-5.60, -0.08), (-5.60, -0.19),
+    )
+    bottom, top = [
+        [v_add(origin, (x, y, z)) for x, y in nock] for z in (-0.108, +0.108)
+    ]
+    for i in range(len(nock)):
+        j = (i + 1) % len(nock)
+        mesh.add_quad(glow, bottom[i], bottom[j], top[j], top[i], bone_idx=bone_idx)
+    for region in ((0, 1, 4, 5), (1, 2, 3, 4), (0, 5, 6, 7)):
+        mesh.add_quad(glow, *(top[i] for i in region), bone_idx=bone_idx)
+        mesh.add_quad(glow, *(bottom[i] for i in reversed(region)), bone_idx=bone_idx)
     for fdeg in (0.0, 120.0, 240.0):
         angle = math.radians(fdeg)
         y, z = math.cos(angle), math.sin(angle)
         vane = [
             v_add(origin, (x, y * r, z * r))
-            for x, r in ((-5.08, 0.10), (-2.78, 0.10), (-3.31, 0.30), (-4.93, 0.43))
+            for x, r in ((-5.00, 0.10), (-2.54, 0.10), (-3.03, 0.28), (-4.89, 0.47))
         ]
         mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
 
@@ -1284,12 +1299,12 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     back, rim, opening = (
         [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
         for x0, x1, y, z0, z1 in (
-            (0.34, 12.26, 1.58, 0.0, 2.74),
-            (0.34, 12.26, 2.87, 0.0, 2.74),
-            (0.55, 12.05, 2.87, 0.21, 2.53),
+            (0.39, 12.12, 1.49, -0.07, 2.75),
+            (0.39, 12.12, 2.88, -0.07, 2.75),
+            (0.59, 11.93, 2.88, 0.11, 2.57),
         )
     )
-    inside = [(x, 1.72, z) for x, _, z in opening]
+    inside = [(x, 1.56, z) for x, _, z in opening]
     for i in range(4):
         j = (i + 1) % 4
         m.add_quad(metal, back[i], back[j], rim[j], rim[i], bone_idx=b_clip)
@@ -1297,8 +1312,8 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_quad(metal, opening[i], opening[j], inside[j], inside[i], bone_idx=b_clip)
     m.add_quad(metal, *inside, bone_idx=b_clip)
     m.add_quad(metal, *reversed(back), bone_idx=b_clip)
-    for z in (0.57, 1.39, 2.21):
-        _add_crossbow_bolt(m, (6.30, 2.39, z), bolt_sides, b_clip)
+    for z in (0.46, 1.34, 2.22):
+        _add_crossbow_bolt(m, (6.26, 2.54, z), bolt_sides, b_clip)
 
     # Three continuous leaf springs, staggered in length beneath the front riser.
     m.add_box(metal, (21.1, 0.0, 1.78), (2.6, 5.5, 1.58), bone_idx=b_gun)
@@ -2810,7 +2825,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
     MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
-    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_amber_collar", (255, 176, 32), (179, 80, 12)),
+    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_sodium_amber", (255, 176, 32), (190, 103, 15)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
     MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "boomerang_brushed_steel", (175, 179, 181), (218, 220, 221), (60, 62, 64), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
@@ -3852,10 +3867,12 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     ar, ag, ab = 28, 30, 34
                     mix = clamp01(0.30 + (na - 0.5) * 0.4)
                     shade = 1.0
-            elif style == "xbow_amber_collar":
-                # Warm sodium amber with shallow, opaque wear along the sleeve.
-                mix = clamp01(0.09 + (na - 0.35) * 0.23 + n_fine * 0.035)
-                shade = 0.84 + 0.13 * nb
+            elif style == "xbow_sodium_amber":
+                # Worn sodium-amber enamel, with contact shading at each end of the charge.
+                collar_edge = clamp01((abs(v - 0.739) - 0.036) * 75.0)
+                abrasion = clamp01((nc - 0.52) * 4.0) * (0.35 + 0.65 * nb)
+                mix = clamp01(0.14 + 0.21 * collar_edge + 0.18 * abrasion)
+                shade = 0.77 + 0.13 * na - 0.12 * collar_edge
             elif style == "cryo_frost_slit":
                 # Blue core with an opaque painted frost meniscus at the foot of the window.
                 edge = clamp01(min(u, 1.0 - u) * 6.0)
