@@ -1375,7 +1375,10 @@ def _add_boomerang_stirrup(m: MeshBuilder, hub: Vec3, hub_axis: Vec3, scale: flo
         (-0.61, -0.95, 0.12), (-0.70, -0.38, 0.12), (-0.57, 0.38, 0.12),
         (-0.28, 0.85, 0.12),
     )
-    points = [v_scale(v_add(v_scale(lateral, x), (0.0, 0.0, z)), scale) for x, z, _ in profile]
+    points = [
+        v_scale(v_add(v_scale(lateral, x + 0.70 * clamp01((1.0 - z) / 0.70)), (0.0, 0.0, z)), scale)
+        for x, z, _ in profile
+    ]
     mount_side = v_norm(v_cross(hub_axis, (0.0, 0.0, 1.0)))
     mount = v_add(hub, v_scale(v_add(v_scale(mount_side, 0.62), v_scale(hub_axis, -0.18)), scale))
     m.add_tapered_prism(steel, points[0], mount, 0.20 * scale, 0.24 * scale, sides=8)
@@ -1456,7 +1459,8 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
     u_axis = v_norm(v_sub(radial_hint, v_scale(hub_axis, v_dot(radial_hint, hub_axis))))
     v_axis = v_norm(v_cross(hub_axis, u_axis))
     for arm in range(3):
-        angle = math.radians(arm * 120.0 + 24.0)
+        # Clock the wrapped blade above the grip and leave the stirrup opening clear.
+        angle = math.radians(arm * 120.0 - 10.0)
         radial = v_add(v_scale(u_axis, math.cos(angle)), v_scale(v_axis, math.sin(angle)))
         _add_boomerang_airfoil(m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale, wrapped=(arm == 0))
         _add_boomerang_blade_inserts(
@@ -1473,7 +1477,7 @@ def build_blade_boomerang_air() -> MeshBuilder:
     _add_boomerang_hub(m, hub, axis, scale=2.40, sides=8)
     scale = 10.15 / 3.52
     for arm in range(3):
-        angle = math.radians(arm * 120.0 + 127.0)
+        angle = math.radians(arm * 120.0 + 133.0)
         radial = (0.0, math.cos(angle), math.sin(angle))
         _add_boomerang_airfoil(m, hub, axis, radial, scale, 1.48, 10.15, wrapped=(arm == 0))
         _add_boomerang_blade_inserts(m, hub, axis, radial, scale, 1.48, 10.15, hole_depth=0.28, hole_sides=6)
