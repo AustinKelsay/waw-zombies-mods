@@ -182,7 +182,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             mesh = bz_models.build_war_club_held(name, is_world=is_world, pap=True)
             self.assertEqual(
                 sorted(mesh.materials),
-                ["mtl_bz_club_glow_pap", "mtl_bz_club_pap_trim", "mtl_bz_club_wood", "mtl_bz_pap1_steel"],
+                ["mtl_bz_club_glow_pap", "mtl_bz_club_pap_steel", "mtl_bz_club_pap_trim", "mtl_bz_club_wood"],
             )
             trim = mesh.materials.index("mtl_bz_club_pap_trim")
             us = [uv[0] for f in mesh.faces if f.mat_idx == trim for uv in (f.uv0, f.uv1, f.uv2)]

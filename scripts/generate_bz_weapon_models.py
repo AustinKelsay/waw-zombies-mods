@@ -210,8 +210,9 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_xbow_glow_pap2",
     "mtl_bz_blade_glow_pap1",
     "mtl_bz_blade_glow_pap2",
-    # Sheet 13 — War Club PaP coil and trim atlas
+    # Sheet 13 — War Club PaP coil, steel and trim atlas
     "mtl_bz_club_glow_pap",
+    "mtl_bz_club_pap_steel",
     "mtl_bz_club_pap_trim",
     # Sheet 10 Phase 3 — Companion field-relay pack
     "mtl_bz_companion_steel",
@@ -2022,7 +2023,7 @@ def _drop_unused_materials(m: MeshBuilder) -> None:
 
 
 WAR_CLUB_PAP_MATERIALS: dict[str, str] = {
-    "mtl_bz_club_iron": "mtl_bz_pap1_steel",
+    "mtl_bz_club_iron": "mtl_bz_club_pap_steel",
     "mtl_bz_club_glow": "mtl_bz_club_glow_pap",
 }
 
@@ -2065,9 +2066,23 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     def head_face_out(k: int) -> Vec3:
         return radial(head_roll + 45.0 * k + 22.5)
 
-    def quad_out(mat: str, a: Vec3, b: Vec3, c: Vec3, d: Vec3, outward: Vec3) -> None:
+    etched_faces: set[int] = set()
+
+    def quad_out(mat: str, a: Vec3, b: Vec3, c: Vec3, d: Vec3, outward: Vec3,
+                 etch_v: tuple[float, float] | None = None) -> None:
         n = v_cross(v_sub(b, a), v_sub(c, a))
-        if v_dot(n, outward) < 0.0:
+        flip = v_dot(n, outward) < 0.0
+        if etch_v is not None:
+            v0, v1 = etch_v
+            corners = ((a, (0.02, v0)), (b, (0.98, v0)), (c, (0.98, v1)), (d, (0.02, v1)))
+            if flip:
+                corners = (corners[0], corners[3], corners[2], corners[1])
+            points, uvs = zip(*corners)
+            first = len(m.faces)
+            m.add_quad_uv(mat, *points, *uvs, bone_idx=b_gun)
+            etched_faces.update(range(first, len(m.faces)))
+            return
+        if flip:
             a, b, c, d = a, d, c, b
         m.add_quad(mat, a, b, c, d, bone_idx=b_gun, uv_scale=0.18)
 
@@ -2137,8 +2152,10 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     r_flare0, r_wall0, r_wall1 = 1.10, 2.18, 2.54
     for k in range(8):
         out = head_face_out(k)
+        # Continue the wall's etched lines over the matching shoulder facet.
+        etch_v = (0.97, 0.84) if pap and k % 2 == 1 else None
         quad_out(iron, ring_pt(t_flare0, r_flare0, k), ring_pt(t_flare0, r_flare0, k + 1),
-                 ring_pt(t_wall0, r_wall0, k + 1), ring_pt(t_wall0, r_wall0, k), out)
+                 ring_pt(t_wall0, r_wall0, k + 1), ring_pt(t_wall0, r_wall0, k), out, etch_v)
 
     win_x0, win_x1, win_y0, win_y1, win_depth = 0.13, 0.87, 0.13, 0.86, 0.34
     for k in range(8):
@@ -2150,22 +2167,7 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
             return lerp(lerp(a, b, x), lerp(d, c, x), y)
 
         if k % 2 == 1:
-            quad_out(iron, a, b, c, d, out)
-            if pap:
-                # Sheet 13 traces the edges of the solid panels in brass.
-                border = (
-                    (0.19, 0.095), (0.81, 0.095), (0.91, 0.28), (0.91, 0.74),
-                    (0.80, 0.90), (0.20, 0.90), (0.09, 0.74), (0.09, 0.28),
-                )
-                offset = v_scale(out, 0.008 * s)
-                centre = face(0.5, 0.5)
-                outer = [v_add(face(u, v), offset) for u, v in border]
-                inner = [v_add(lerp(face(u, v), centre, 0.085), offset) for u, v in border]
-                inlay_first = len(m.faces)
-                for i in range(len(border)):
-                    j = (i + 1) % len(border)
-                    quad_out(trim, outer[i], outer[j], inner[j], inner[i], out)
-                _remap_faces_to_atlas(m, inlay_first, len(m.faces), trim, 0.56, 0.94)
+            quad_out(iron, a, b, c, d, out, (0.84, 0.54) if pap else None)
             continue
         # Window frame: four bands around the opening, then an inward lip down to the coil.
         for (x0, x1, y0, y1) in ((0.0, 1.0, 0.0, win_y0), (0.0, 1.0, win_y1, 1.0),
@@ -2229,14 +2231,13 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         tip = v_add(collar_centre, v_scale(out, (apothem + 0.54) * s))
         add_lug(base, tip, v_cross(axis, out), 0.47, 0.39)
     if pap:
-        # Use the open area between the shared steel texture's etched diagonals.
-        # The club's brass comes from the trim atlas, while the shared steel still lights as metal.
+        # Only the solid head facets sample the etched half of the steel texture.
         def plain_steel_uv(uv: tuple[float, float]) -> tuple[float, float]:
-            return (0.082 + 0.086 * clamp01(uv[0]), 0.038 + 0.028 * clamp01(uv[1]))
+            return (0.02 + 0.96 * clamp01(uv[0]), 0.02 + 0.44 * clamp01(uv[1]))
 
         iron_idx = m.mat(iron)
         for i, f in enumerate(m.faces):
-            if f.mat_idx == iron_idx:
+            if f.mat_idx == iron_idx and i not in etched_faces:
                 m.faces[i] = replace(f, uv0=plain_steel_uv(f.uv0), uv1=plain_steel_uv(f.uv1), uv2=plain_steel_uv(f.uv2))
         _drop_unused_materials(m)  # the grip's leather and the ring's wood slots were fully remapped
     return m
@@ -2838,6 +2839,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
     MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "war_club_winding", (255, 48, 8), (255, 96, 28)),
+    MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_blued_steel", (45, 55, 72), (154, 119, 64), (53, 58, 65), 175),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
@@ -3648,6 +3650,23 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.78 + 0.34 * dimple - soot * 0.26
                 h = 0.48 + (dimple - 0.5) * 0.42 - soot * 0.12 + n_fine * 0.05
                 spec_mult = 0.90 + ridge * 0.36 - soot * 0.32
+            elif style == "club_pap_blued_steel":
+                # Patchy cold blueing and small pits show through the head's finish.
+                peen = fbm_b[((y * 7) % size) * size + (x * 7) % size]
+                pit = clamp01((0.47 - peen) * 4.5)
+                oxide = clamp01((0.51 - nc) * 2.4)
+                shade = 1.12 - 0.29 * pit - 0.26 * oxide + (na - 0.5) * 0.42
+                h = 0.56 - pit * 0.26 + n_fine * 0.03
+                spec_mult = 0.94 - oxide * 0.27 - pit * 0.21
+                if 0.57 < v < 0.945:
+                    # Two fine parallel tracks per edge bend inwards over the shoulder.
+                    edge = min(u, 1.0 - u)
+                    track = 0.105 + 1.26 * max(0.0, v - 0.825)
+                    d = min(abs(edge - track), abs(edge - track - 0.034))
+                    etch = clamp01((0.010 - d) / 0.006)
+                    mix = etch * (0.73 + 0.19 * nb)
+                    h -= 0.14 * etch
+                    spec_mult += 0.23 * etch
             elif style == "pap1_etched":
                 # Stage 1 PaP: darkened blued steel (#252a32) w/ restrained geometric oxidized brass filigree (<=15%)
                 gx = (x * 4) % size
