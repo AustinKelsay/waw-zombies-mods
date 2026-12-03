@@ -1203,7 +1203,12 @@ def _add_crossbow_bolt(
             v_add(origin, (x, y * r, z * r))
             for x, r in ((-5.00, 0.10), (-2.54, 0.10), (-3.03, 0.28), (-4.89, 0.47))
         ]
-        mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
+        if sides == 4:
+            a, b, c = [mesh.add_vert(vane[i], bone_idx) for i in (0, 1, 3)]
+            mesh.add_tri(metal, a, b, c)
+            mesh.add_tri(metal, a, c, b)
+        else:
+            mesh.add_quad(metal, *vane, bone_idx=bone_idx, double_sided=True)
 
 
 def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
@@ -1300,8 +1305,10 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_box(metal, (14.72, 0.0, 1.86), (15.44, 2.86, 0.68), bone_idx=b_gun, uv_scale=0.054)
     for y in (-1.40, -0.49, +0.49, +1.40):
         m.add_box(metal, (14.72, y, 2.39), (15.42, 0.19, 0.43), bone_idx=b_gun, uv_scale=0.044)
-    for side in (-1.0, 1.0):
-        m.add_box(metal, (3.91, side * 1.57, 2.14), (8.45, 0.18, 0.22), bone_idx=b_gun)
+    if not is_world:
+        # The world receiver carries the seam in its stamped atlas.
+        for side in (-1.0, 1.0):
+            m.add_box(metal, (3.91, side * 1.57, 2.14), (8.45, 0.18, 0.22), bone_idx=b_gun)
 
     # A fixed right-hand channel surrounds the donor's moving steel sled.
     for z in (1.59, 2.21):
@@ -1431,10 +1438,9 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     # Recessed opaque glass with an offset highlight baked into the steel atlas.
     lens_uv = [(0.891 + 0.083 * y, 0.947 + 0.037 * z) for y, z in radial]
     for ring, step in ((scope_rings[0], -1), (scope_rings[-1], 1)):
-        center = m.add_vert((m.verts[ring[0]][0][0], scope_y, scope_z))
-        for j in range(scope_sides):
-            k = (j + step) % scope_sides
-            m.add_tri(metal, center, ring[j], ring[k], (0.891, 0.947), lens_uv[j], lens_uv[k])
+        for j in range(1, scope_sides - 1):
+            a, b = j * step, (j + 1) * step
+            m.add_tri(metal, ring[0], ring[a], ring[b], lens_uv[0], lens_uv[a], lens_uv[b])
 
     m.add_box(metal, (3.06, scope_y, 3.00), (0.81, 0.77, 0.48), bone_idx=b_gun)
     m.add_tapered_prism(brass, (3.06, scope_y, 3.20), (3.06, scope_y, 3.55),
@@ -4259,23 +4265,34 @@ def _clone_mesh_for_pap_tier(
             for y in (-0.28, 0.28):
                 m.add_quad(accent, (4.40, y - 0.09, 3.22), (5.78, y - 0.09, 3.22), (5.78, y + 0.09, 3.22), (4.40, y + 0.09, 3.22))
     elif weapon_key == "xbow":
-        if pap_tier == 1:
-            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
-        else:
-            # Keep repeating crystalline relief on the silver collar and
-            # proof bars. The body samples the dark field between facets.
+        if pap_tier == 2:
+            # Leave the gunmetal in the dark field. The stamped receiver web
+            # and waxed string sample the shared atlas's brighter cut steel.
             steel = m.materials.index("mtl_bz_pap2_steel")
 
             def obsidian_uv(uv: tuple[float, float]) -> tuple[float, float]:
                 return (0.019 + 0.020 * clamp01(uv[0]), 0.019 + 0.020 * clamp01(uv[1]))
 
             for i, face in enumerate(m.faces):
-                if face.mat_idx == steel:
-                    m.faces[i] = replace(face, uv0=obsidian_uv(face.uv0),
-                                         uv1=obsidian_uv(face.uv1), uv2=obsidian_uv(face.uv2))
-            m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28), uv_scale=0.18)
+                if face.mat_idx != steel:
+                    continue
+                uvs = (face.uv0, face.uv1, face.uv2)
+                if all(0.028 <= u <= 0.750 and 0.753 <= v <= 0.877 for u, v in uvs):
+                    uvs = tuple((u, 0.024 + (v - 0.754) * 2.1) for u, v in uvs)
+                elif all(0.459 <= u <= 0.732 and v >= 0.891 for u, v in uvs):
+                    uvs = tuple((0.0833, 0.045 + (v - 0.89) * 0.84) for _, v in uvs)
+                else:
+                    uvs = tuple(obsidian_uv(uv) for uv in uvs)
+                m.faces[i] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2])
+            # The rear end cap carries the two proof bars at either side of the wrist.
             for y in (-0.34, +0.34):
-                m.add_box(accent, (-0.427, y, 1.81), (0.046, 0.16, 0.55), uv_scale=0.25)
+                m.add_quad_uv(accent, (-0.418, y + 0.102, 1.52), (-0.418, y - 0.102, 1.52),
+                              (-0.418, y - 0.102, 2.04), (-0.418, y + 0.102, 2.04),
+                              (0.02, 0.02), (0.22, 0.02), (0.22, 0.17), (0.02, 0.17))
+        # The dorsal collar caps the raised flight rails on both tiers.
+        m.add_quad_uv(accent, (8.10, -1.495, 2.608), (9.27, -1.495, 2.608),
+                      (9.27, 1.495, 2.608), (8.10, 1.495, 2.608),
+                      (0.02, 0.02), (0.26, 0.02), (0.26, 0.68), (0.02, 0.68))
     elif weapon_key == "blade" and pap_tier == 2:
         # Tier 1 gets the brass hub bezel through mat_remap. Tier 2 adds the
         # proof stamp to the boss on each face where it cannot cross the inlay.
