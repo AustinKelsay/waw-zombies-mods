@@ -1892,23 +1892,46 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r0 * s, coil_r1 * s, sides=12,
                         bone_idx=b_gun, uv_v_repeat=1.0)
 
-    # 5. Bolted upper collar (8 pyramidal lugs, one per face) and a crown with one stout crown lug.
-    t_c0, t_c1 = 0.99, 1.06
-    collar_r = 2.69
-    m.add_tapered_prism(iron, pt(t_c0), pt(t_c1), collar_r * s, collar_r * s, sides=8, bone_idx=b_gun,
-                        angle_offset_deg=head_roll)
-    m.add_tapered_prism(iron, pt(t_c1), pt(1.12), 2.57 * s, 1.40 * s, sides=8, bone_idx=b_gun,
-                        angle_offset_deg=head_roll)
-    m.add_tapered_prism(iron, pt(1.12), pt(1.15), 1.40 * s, 0.90 * s, sides=8, bone_idx=b_gun,
-                        angle_offset_deg=head_roll, cap_start=False)
-    m.add_tapered_prism(iron, pt(1.14), pt(1.21), 0.70 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
-    c_collar = pt((t_c0 + t_c1) * 0.5)
+    # 5. A beveled collar and an octagonal crown with flat cast faces.
+    t_c0, t_c1, collar_r = 1.002, 1.064, 2.76
+    crown_t, crown_r = 1.15, 1.52
+    cap_profile = [
+        (t_wall1, r_wall1), (t_c0, collar_r), (t_c1, collar_r),
+        (1.078, 2.54), (1.095, 2.51), (crown_t, crown_r),
+    ]
+    for (t0, r0), (t1, r1) in zip(cap_profile, cap_profile[1:]):
+        for k in range(8):
+            quad_out(iron, ring_pt(t0, r0, k), ring_pt(t0, r0, k + 1),
+                     ring_pt(t1, r1, k + 1), ring_pt(t1, r1, k), head_face_out(k))
+    crown_centre = m.add_vert(pt(crown_t), b_gun)
+    for k in range(8):
+        a = m.add_vert(ring_pt(crown_t, crown_r, k), b_gun)
+        b = m.add_vert(ring_pt(crown_t, crown_r, k + 1), b_gun)
+        m.add_tri(iron, crown_centre, a, b)
+
+    def add_lug(base: Vec3, tip: Vec3, across: Vec3, half_width: float, half_height: float) -> None:
+        forward = v_norm(v_sub(tip, base))
+        tall = v_cross(forward, across)
+        corners = [
+            v_add(v_scale(across, w * half_width * s), v_scale(tall, h * half_height * s))
+            for w, h in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
+        roots = [v_add(base, corner) for corner in corners]
+        tips = [v_add(tip, v_scale(corner, 0.18)) for corner in corners]
+        for k in range(4):
+            j = (k + 1) % 4
+            quad_out(iron, roots[k], roots[j], tips[j], tips[k], v_add(corners[k], corners[j]))
+        quad_out(iron, *tips, forward)
+
+    # Eight collar lugs and one shorter, broad lug on the top of the crown.
+    add_lug(pt(crown_t - 0.006), pt(1.208), radial(head_roll), 0.54, 0.54)
+    collar_centre = pt((t_c0 + t_c1) * 0.5)
     apothem = collar_r * apothem_factor
     for k in range(8):
         out = head_face_out(k)
-        sp0 = v_add(c_collar, v_scale(out, (apothem - 0.05) * s))
-        sp1 = v_add(c_collar, v_scale(out, (apothem + 0.62) * s))
-        m.add_tapered_prism(iron, sp0, sp1, 0.56 * s, 0.10 * s, sides=4, bone_idx=b_gun, angle_offset_deg=45.0)
+        base = v_add(collar_centre, v_scale(out, (apothem - 0.04) * s))
+        tip = v_add(collar_centre, v_scale(out, (apothem + 0.54) * s))
+        add_lug(base, tip, v_cross(axis, out), 0.47, 0.39)
     if pap:
         _drop_unused_materials(m)  # the grip's leather and the ring's wood slots were fully remapped
     return m
