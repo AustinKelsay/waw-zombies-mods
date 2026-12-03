@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -1750,7 +1750,7 @@ WAR_CLUB_PAP_MATERIALS: dict[str, str] = {
 def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBuilder:
     """Sheet 07 War Club: flared octagonal iron head with 4 framed solenoid windows, 8-lug collar + crown lug,
     charred ash shaft, stitched leather grip inside a WWI D-guard, domed pommel. ``pap`` swaps in the
-    Sheet 13 finish (blued etched steel, #ff3008 coil) on the same mesh."""
+    Sheet 13 finish (blued steel, brass inlay, #ff3008 coil) on the same club."""
     bones = world_weapon_bones((12.0, 0.0, 2.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
     b_gun = 0
@@ -1761,6 +1761,7 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     iron = remap.get("mtl_bz_club_iron", "mtl_bz_club_iron")
     glow = remap.get("mtl_bz_club_glow", "mtl_bz_club_glow")
     leather = "mtl_bz_blade_leather"
+    trim = "mtl_bz_club_pap_trim"
 
     # The grip axis is fixed by the colt45 melee hand animations: only the head and guard change shape.
     def pt(t: float) -> Vec3:
@@ -1813,7 +1814,7 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         m.add_tapered_prism(leather, pt(t_ring), pt(t_ring + 0.025), 0.66 * s, 0.66 * s, sides=10, bone_idx=b_gun)
     if pap:
         # Sheet 13: oxblood grip from the left half of the trim atlas (keeps the club at 4 material slots).
-        _remap_faces_to_atlas(m, grip_first, len(m.faces), "mtl_bz_club_pap_trim", 0.02, 0.48)
+        _remap_faces_to_atlas(m, grip_first, len(m.faces), trim, 0.02, 0.48)
     m.add_tapered_prism(iron, pt(0.18), pt(0.26), 0.86 * s, 0.80 * s, sides=8, bone_idx=b_gun)
     guard_path = [
         (-0.36, 0.62), (-0.36, 1.75), (-0.345, 2.24), (-0.31, 2.48),
@@ -1847,7 +1848,7 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         # Sheet 13: one brass band ring on the shaft just below the head (right half of the trim atlas).
         ring_first = len(m.faces)
         m.add_tapered_prism(wood, pt(0.50), pt(0.545), 0.82 * s, 0.82 * s, sides=10, bone_idx=b_gun)
-        _remap_faces_to_atlas(m, ring_first, len(m.faces), "mtl_bz_club_pap_trim", 0.52, 0.98)
+        _remap_faces_to_atlas(m, ring_first, len(m.faces), trim, 0.52, 0.98)
     m.add_tapered_prism(iron, pt(0.57), pt(0.61), 0.96 * s, 1.10 * s, sides=8, bone_idx=b_gun,
                         angle_offset_deg=head_roll, cap_end=False)
 
@@ -1870,6 +1871,21 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
 
         if k % 2 == 1:
             quad_out(iron, a, b, c, d, out)
+            if pap:
+                # Sheet 13 traces the edges of the solid panels in brass.
+                border = (
+                    (0.19, 0.095), (0.81, 0.095), (0.91, 0.28), (0.91, 0.74),
+                    (0.80, 0.90), (0.20, 0.90), (0.09, 0.74), (0.09, 0.28),
+                )
+                offset = v_scale(out, 0.008 * s)
+                centre = face(0.5, 0.5)
+                outer = [v_add(face(u, v), offset) for u, v in border]
+                inner = [v_add(lerp(face(u, v), centre, 0.085), offset) for u, v in border]
+                inlay_first = len(m.faces)
+                for i in range(len(border)):
+                    j = (i + 1) % len(border)
+                    quad_out(trim, outer[i], outer[j], inner[j], inner[i], out)
+                _remap_faces_to_atlas(m, inlay_first, len(m.faces), trim, 0.56, 0.94)
             continue
         # Window frame: four bands around the opening, then an inward lip down to the coil.
         for (x0, x1, y0, y1) in ((0.0, 1.0, 0.0, win_y0), (0.0, 1.0, win_y1, 1.0),
@@ -1933,6 +1949,15 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
         tip = v_add(collar_centre, v_scale(out, (apothem + 0.54) * s))
         add_lug(base, tip, v_cross(axis, out), 0.47, 0.39)
     if pap:
+        # Use the open area between the shared steel texture's etched diagonals.
+        # The club's brass comes from the trim atlas, while the shared steel still lights as metal.
+        def plain_steel_uv(uv: tuple[float, float]) -> tuple[float, float]:
+            return (0.082 + 0.086 * clamp01(uv[0]), 0.038 + 0.028 * clamp01(uv[1]))
+
+        iron_idx = m.mat(iron)
+        for i, f in enumerate(m.faces):
+            if f.mat_idx == iron_idx:
+                m.faces[i] = replace(f, uv0=plain_steel_uv(f.uv0), uv1=plain_steel_uv(f.uv1), uv2=plain_steel_uv(f.uv2))
         _drop_unused_materials(m)  # the grip's leather and the ring's wood slots were fully remapped
     return m
 
