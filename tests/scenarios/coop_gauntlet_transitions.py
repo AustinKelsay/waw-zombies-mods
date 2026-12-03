@@ -64,7 +64,8 @@ def run(pair):
         ("gauntlet_test_prep_duration", "16"),
     )
 
-    with pair.match((*common, ("gauntlet_test_autoclear", "1"))):
+    # This scenario proves the lobby hand-back, now opt-in (#130).
+    with pair.match((*common, ("gauntlet_test_autoclear", "1"), ("gauntlet_coop_transition", "lobby"))):
         pair.setup_lobby("gauntlet", NACHT)
         boot = start_map(pair, NACHT)
         first = pair.wait_host(boot["host"], "GAUNTLET_EVENT", "STAGE_INIT", stage=1, map=NACHT, target_round=4)

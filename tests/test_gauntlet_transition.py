@@ -1,4 +1,4 @@
-"""#130: co-op Stage Transitions always take the lobby path, and the log proves which path ran.
+"""#130: co-op Stage Transitions change the map in place by default (lobby on request), and the log proves which path ran.
 
 Runs the real _gauntlet_transition / _gauntlet_mode / _gauntlet_wipe scripts offline.
 Nothing here proves what the engine does after exitLevel(); that needs a second licensed peer.
@@ -72,15 +72,30 @@ class TestCoopLatch(unittest.TestCase):
                 gsc.call(TRANSITION, "latch_session_mode")
                 gsc.dvars.set(dvar, "0")
                 gsc.transition_to()
-                self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
+                self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
                 self.assertEqual(
                     gsc.events("TRANSITION_PATH"),
-                    ["GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=0;"
+                    ["GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_changelevel;latched=1;live=0;"
                      "systemlink=0;onlinegame=0;players=0;next_map=nazi_zombie_sumpf"],
                 )
 
-    def test_stable_coop_transition_queues_the_map_in_stock_order_and_never_changes_level(self) -> None:
+    def test_a_coop_stage_clear_changes_the_map_in_place_by_default(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
+        gsc.call(TRANSITION, "latch_session_mode")
+        gsc.transition_to("nazi_zombie_factory")
+        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_factory")])
+        self.assertIn("branch=coop_changelevel;latched=1;live=1;systemlink=1", gsc.events("TRANSITION_PATH")[0])
+        self.assertIn("mode=coop", gsc.events("STAGE_TRANSITION")[0])
+
+    def test_an_unknown_method_value_still_changes_the_map_in_place(self) -> None:
+        gsc = TransitionRuntime(systemlink="1")
+        gsc.dvars.set("gauntlet_coop_transition", "bogus")
+        gsc.transition_to()
+        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
+
+    def test_the_lobby_method_queues_the_map_in_stock_order_and_never_changes_level(self) -> None:
+        gsc = TransitionRuntime(systemlink="1")
+        gsc.dvars.set("gauntlet_coop_transition", "LOBBY")
         gsc.call(TRANSITION, "latch_session_mode")
         gsc.transition_to("nazi_zombie_factory")
         self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_factory"))
@@ -90,8 +105,8 @@ class TestCoopLatch(unittest.TestCase):
     def test_coop_session_without_a_latch_still_uses_the_live_decision(self) -> None:
         gsc = TransitionRuntime(onlinegame="1")
         gsc.transition_to()
-        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
-        self.assertIn("latched=0;live=1", gsc.events("TRANSITION_PATH")[0])
+        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
+        self.assertIn("branch=coop_changelevel;latched=0;live=1", gsc.events("TRANSITION_PATH")[0])
 
     def test_solo_stage_still_changes_level_directly(self) -> None:
         gsc = TransitionRuntime()

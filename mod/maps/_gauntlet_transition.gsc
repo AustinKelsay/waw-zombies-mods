@@ -82,6 +82,28 @@ sync_client_handoff( next_map, next_display, status )
 	}
 }
 
+// How a co-op Stage Clear reaches the next Stage (#130). "map" (default): the host changes the map in
+// place, so every connected player follows the server to the next map, including a friend who joined
+// with /connect over the internet. "lobby": the stock co-op hand-back to the System Link lobby with the
+// next map queued, which drops a /connect player to the main menu. The host can switch it from the
+// console: set gauntlet_coop_transition lobby
+get_coop_transition_method()
+{
+	method = ToLower( GetDvar( "gauntlet_coop_transition" ) );
+	if ( method == "lobby" )
+	{
+		return "lobby";
+	}
+	return "map";
+}
+
+// Co-op Stage Clear with the "map" method: the server loads next_map with every connected player.
+change_map_in_place( path, next_map )
+{
+	log_path( path, "coop_changelevel", next_map );
+	ChangeLevel( next_map, false );
+}
+
 // Returns the party to the Co-op lobby with next_map queued. Never calls ChangeLevel() (ADR-0001)
 // and never SetDvar( "ui_mapname" ) (WaW 1.7 forbids it from GSC).
 exit_to_lobby( path, next_map )
