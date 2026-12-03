@@ -19,7 +19,7 @@ PREP_S = 10
 ORDER = ("prototype", "asylum", "sumpf", "factory")
 
 SCENARIO = Scenario(
-    id="coop_stage_transition_in_place",
+    id="gauntlet_coop_stage_in_place",
     title="Co-op Stage Clear changes the map in place and the next Stage starts (#130)",
     map_name="nazi_zombie_prototype",
     tiers=("pr", "nightly"),

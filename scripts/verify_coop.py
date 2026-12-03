@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("gauntlet_test_stage_span", "1"),
                 ("gauntlet_test_force_coop", "1"),
                 # The lobby hand-back is now opt-in (#130); the in-place default is the
-                # coop_stage_transition_in_place live scenario.
+                # gauntlet_coop_stage_in_place live scenario.
                 ("gauntlet_coop_transition", "lobby"),
                 ("gauntlet_test_target_round", "1"),
                 ("gauntlet_test_banner_delay", str(args.banner_delay)),
