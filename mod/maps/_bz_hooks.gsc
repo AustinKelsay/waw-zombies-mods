@@ -633,6 +633,7 @@ bz_on_player_connect( player )
 	player thread bz_watch_player_downed();
 	player thread bz_watch_player_revived();
 	player thread bz_watch_player_menu_response();
+	player thread bz_slide_loop();
 	if ( bz_elements_enabled() )
 	{
 		player thread bz_watch_player_weapon_fired();
@@ -2077,7 +2078,19 @@ bz_recompute_player_speed( player )
 	}
 
 	player.bz_move_speed_scale = final_scale;
-	player SetMoveSpeedScale( final_scale );
+	applied = final_scale;
+	if ( IsDefined( player.bz_slide_mult ) && player.bz_slide_mult > 1.0 )
+	{
+		// A slide (#169) rides on top of the composed scale and its own ceiling, never into
+		// bz_move_speed_scale, so the sprint test keeps reading the player's ordinary speed.
+		applied = final_scale * player.bz_slide_mult;
+		cap = maps\_bz_rules::bz_get_slide_scale_cap();
+		if ( applied > cap )
+		{
+			applied = cap;
+		}
+	}
+	player SetMoveSpeedScale( applied );
 	return final_scale;
 }
 
@@ -2539,4 +2552,224 @@ bz_draw_after_spawn_in( carried, weapon )
 			return;
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Sprint-to-crouch Slide (#169)
+//
+// Every player in Enhanced Mode and Zombie Gauntlet: crouching from a grounded sprint starts one
+// slide. The engine keeps doing the moving (and so the collision): the first slide tick writes the
+// sprint's velocity back once, then a crouched move-speed multiplier decays to 1.0 over the slide.
+// Off in Classic Mode (bz_enabled 0) and when bz_slide_enabled is "0".
+// ---------------------------------------------------------------------------
+
+bz_slide_enabled()
+{
+	if ( !bz_enabled() )
+	{
+		return false;
+	}
+	return GetDvar( "bz_slide_enabled" ) != "0";
+}
+
+bz_slide_player_is_downed( player )
+{
+	if ( IsDefined( player.revivetrigger ) )
+	{
+		return true;
+	}
+	if ( IsDefined( player.is_in_laststand ) && player.is_in_laststand )
+	{
+		return true;
+	}
+	if ( IsDefined( player.bz_is_downed ) && player.bz_is_downed )
+	{
+		return true;
+	}
+	return false;
+}
+
+bz_slide_reset_fields( player )
+{
+	player.bz_slide_active = false;
+	player.bz_slide_mult = undefined;
+	player.bz_slide_prev_stance = "stand";
+	player.bz_slide_prev_hspeed = 0.0;
+	player.bz_slide_prev_vx = 0.0;
+	player.bz_slide_prev_vy = 0.0;
+	if ( !IsDefined( player.bz_slide_ready_ms ) )
+	{
+		player.bz_slide_ready_ms = 0;
+	}
+	if ( !IsDefined( player.bz_slide_count ) )
+	{
+		player.bz_slide_count = 0;
+	}
+}
+
+bz_slide_loop()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.05 );
+		bz_slide_tick( self );
+	}
+}
+
+// One 0.05 s step of the slide for "player". Returns "start", "slide", an end reason, or undefined.
+bz_slide_tick( player )
+{
+	if ( !IsDefined( player ) )
+	{
+		return undefined;
+	}
+	if ( !IsDefined( player.bz_slide_active ) )
+	{
+		bz_slide_reset_fields( player );
+	}
+
+	if ( !bz_slide_enabled() || !IsAlive( player ) || bz_slide_player_is_downed( player ) )
+	{
+		reason = undefined;
+		if ( player.bz_slide_active )
+		{
+			reason = "downed";
+			if ( !bz_slide_enabled() )
+			{
+				reason = "gate";
+			}
+			bz_slide_end( player, reason );
+		}
+		player.bz_slide_prev_stance = "none";
+		player.bz_slide_prev_hspeed = 0.0;
+		return reason;
+	}
+
+	stance = player GetStance();
+	on_ground = player IsOnGround();
+	vel = player GetVelocity();
+	vx = 0.0;
+	vy = 0.0;
+	vz = 0.0;
+	if ( IsDefined( vel ) )
+	{
+		vx = vel[0];
+		vy = vel[1];
+		vz = vel[2];
+	}
+	hspeed = maps\_bz_rules::bz_calc_sqrt( vx * vx + vy * vy );
+	now = GetTime();
+	result = undefined;
+
+	if ( player.bz_slide_active )
+	{
+		elapsed = now - player.bz_slide_start_ms;
+		reason = undefined;
+		if ( !on_ground )
+		{
+			reason = "airborne";
+		}
+		else if ( stance != "crouch" )
+		{
+			reason = "stance";
+		}
+		else if ( elapsed >= maps\_bz_rules::bz_get_slide_duration_ms() )
+		{
+			reason = "done";
+		}
+		else if ( elapsed >= maps\_bz_rules::bz_get_slide_grace_ms() && hspeed < maps\_bz_rules::bz_get_slide_min_speed() )
+		{
+			reason = "blocked";
+		}
+
+		if ( IsDefined( reason ) )
+		{
+			bz_slide_end( player, reason );
+			result = reason;
+		}
+		else
+		{
+			player.bz_slide_mult = maps\_bz_rules::bz_calc_slide_mult( elapsed );
+			bz_recompute_player_speed( player );
+			result = "slide";
+		}
+	}
+	else if ( on_ground && stance == "crouch" && player.bz_slide_prev_stance == "stand" && now >= player.bz_slide_ready_ms )
+	{
+		base_scale = 1.0;
+		if ( IsDefined( player.bz_move_speed_scale ) )
+		{
+			base_scale = player.bz_move_speed_scale;
+		}
+		if ( maps\_bz_rules::bz_slide_is_sprint_speed( player.bz_slide_prev_hspeed, base_scale ) )
+		{
+			bz_slide_start( player, vz, now );
+			result = "start";
+		}
+	}
+
+	player.bz_slide_prev_stance = stance;
+	player.bz_slide_prev_hspeed = hspeed;
+	player.bz_slide_prev_vx = vx;
+	player.bz_slide_prev_vy = vy;
+	return result;
+}
+
+bz_slide_start( player, vz, now )
+{
+	sprint_speed = player.bz_slide_prev_hspeed;
+	player.bz_slide_active = true;
+	player.bz_slide_start_ms = now;
+	player.bz_slide_start_origin = player.origin;
+	player.bz_slide_count = player.bz_slide_count + 1;
+	player.bz_slide_mult = maps\_bz_rules::bz_calc_slide_mult( 0 );
+
+	// Keep the sprint's direction and speed through the crouch (the engine has already started
+	// slowing the player to crouch speed by the time this tick sees the stance).
+	if ( sprint_speed > 0 )
+	{
+		k = maps\_bz_rules::bz_get_slide_kick_mult();
+		player SetVelocity( ( player.bz_slide_prev_vx * k, player.bz_slide_prev_vy * k, vz ) );
+	}
+	bz_recompute_player_speed( player );
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "speed", Int( sprint_speed ) );
+	fields[2] = bz_log_kv( "mult", player.bz_slide_mult );
+	fields[3] = bz_log_kv( "count", player.bz_slide_count );
+	fields[4] = bz_log_kv( "map", bz_get_map_name() );
+	bz_log_emit( "SLIDE_START", bz_log_join( fields ) );
+}
+
+bz_slide_end( player, reason )
+{
+	elapsed = 0;
+	if ( IsDefined( player.bz_slide_start_ms ) )
+	{
+		elapsed = GetTime() - player.bz_slide_start_ms;
+	}
+	dist = 0;
+	if ( IsDefined( player.bz_slide_start_origin ) && IsDefined( player.origin ) )
+	{
+		dx = player.origin[0] - player.bz_slide_start_origin[0];
+		dy = player.origin[1] - player.bz_slide_start_origin[1];
+		dist = Int( maps\_bz_rules::bz_calc_sqrt( dx * dx + dy * dy ) );
+	}
+
+	player.bz_slide_active = false;
+	player.bz_slide_mult = undefined;
+	player.bz_slide_ready_ms = GetTime() + maps\_bz_rules::bz_get_slide_cooldown_ms();
+	bz_recompute_player_speed( player );
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "reason", reason );
+	fields[2] = bz_log_kv( "ms", elapsed );
+	fields[3] = bz_log_kv( "dist", dist );
+	fields[4] = bz_log_kv( "map", bz_get_map_name() );
+	bz_log_emit( "SLIDE_END", bz_log_join( fields ) );
 }

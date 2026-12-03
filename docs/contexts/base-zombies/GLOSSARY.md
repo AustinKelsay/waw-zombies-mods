@@ -44,6 +44,10 @@ _Avoid_: Luck perk, Drop perk
 A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 adds a 4x jump (the jump the Daredevil Class used to have).
 _Avoid_: Jump perk, Feather perk
 
+**Slide**:
+A Base Zombies Enhancement for every player in Enhanced Mode and Zombie Gauntlet: crouching during a grounded sprint carries the sprint's speed into a short crouched slide that slows to an ordinary crouch. The `bz_slide_enabled 0` Feature Gate turns it off.
+_Avoid_: Dive, Dolphin dive, Knee slide
+
 **Assassin**:
 The Class with 5x headshot damage, Ghost Slip-Through past zombies, and Backstab.
 _Avoid_: Daredevil (the old name; a carried-over `daredevil` loads as Assassin)
