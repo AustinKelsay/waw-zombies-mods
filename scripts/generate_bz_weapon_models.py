@@ -1385,29 +1385,33 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     for x in (0.70, 5.25):
         m.add_box(metal, (x, scope_y, 2.45), (0.51, 0.83, 0.53), bone_idx=b_gun)
     scope_sections = (
-        (-1.24, 0.36), (-1.56, 0.46), (-1.48, 0.54), (-0.36, 0.52),
-        (+0.66, 0.26), (+5.08, 0.26), (+6.20, 0.50),
-        (+7.85, 0.54), (+7.94, 0.46), (+7.60, 0.37),
+        (-1.62, 0.40), (-1.99, 0.41), (-1.99, 0.54), (-1.17, 0.54),
+        (+0.48, 0.27), (+4.96, 0.27), (+6.29, 0.49),
+        (+7.98, 0.54), (+7.98, 0.41), (+7.63, 0.39),
     )
+    radial = [(math.cos(math.tau * j / scope_sides), math.sin(math.tau * j / scope_sides))
+              for j in range(scope_sides)]
     scope_rings = [
-        [m.add_vert((x, scope_y + r * 1.34 * math.cos(math.tau * j / scope_sides),
-                     scope_z + r * math.sin(math.tau * j / scope_sides)))
-         for j in range(scope_sides)]
+        [m.add_vert((x, scope_y + r * 1.47 * y, scope_z + r * z)) for y, z in radial]
         for x, r in scope_sections
     ]
-    # The lower right of the metal atlas is reserved for the blackened optic.
+    barrel_normals = [(0.0, y / 1.47, z) for y, z in radial]
     for i, (a, b) in enumerate(zip(scope_rings, scope_rings[1:])):
-        v0 = 0.87 + i / 90
-        v1 = 0.87 + (i + 1) / 90
+        v0, v1 = (0.855 + (i + end) * 0.004 for end in (0, 1))
         for j in range(scope_sides):
             k = (j + 1) % scope_sides
-            u0 = 0.81 + 0.16 * j / scope_sides
-            u1 = 0.81 + 0.16 * (j + 1) / scope_sides
-            m.add_tri(metal, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
-            m.add_tri(metal, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
-    for lens in (scope_rings[0][::-1], scope_rings[-1]):
-        for j in range(1, scope_sides - 1):
-            m.add_tri(metal, lens[0], lens[j], lens[j + 1], (0.82, 0.88), (0.83, 0.89), (0.84, 0.88))
+            u0, u1 = (0.80 + 0.18 * (j + end) / scope_sides for end in (0, 1))
+            # Turned lips keep a hard face normal. The barrel uses continuous radial normals.
+            n0, n1 = (None, None) if i in (0, 1, 7, 8) else (barrel_normals[j], barrel_normals[k])
+            m.add_tri(metal, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), n0, n1, n1)
+            m.add_tri(metal, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1), n0, n1, n0)
+    # Recessed opaque glass with an offset highlight baked into the steel atlas.
+    lens_uv = [(0.891 + 0.083 * y, 0.947 + 0.037 * z) for y, z in radial]
+    for ring, step in ((scope_rings[0], -1), (scope_rings[-1], 1)):
+        center = m.add_vert((m.verts[ring[0]][0][0], scope_y, scope_z))
+        for j in range(scope_sides):
+            k = (j + step) % scope_sides
+            m.add_tri(metal, center, ring[j], ring[k], (0.891, 0.947), lens_uv[j], lens_uv[k])
 
     m.add_box(metal, (3.06, scope_y, 3.00), (0.81, 0.77, 0.48), bone_idx=b_gun)
     m.add_tapered_prism(brass, (3.06, scope_y, 3.20), (3.06, scope_y, 3.55),
@@ -2823,7 +2827,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
-    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
+    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_workshop_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_sodium_amber", (255, 176, 32), (190, 103, 15)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
@@ -3455,12 +3459,27 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.88 + 0.22 * na - grime * 0.16 + edge_wear * 0.14
                 h = 0.52 - grime * 0.08 - chip * 0.18 + n_fine * 0.04
                 spec_mult = 0.82 - grime * 0.20 + (chip + edge_wear) * 0.34
-            elif style == "xbow_blued_steel":
+            elif style == "xbow_workshop_steel":
                 brush = fbm_b[(y // 4) * size + x]
                 scratch = clamp01((brush - 0.66) * 3.6) * clamp01((nb - 0.39) * 1.8)
-                if u >= 0.79 and v >= 0.85:
-                    shade = 0.36 + 0.13 * na
-                    spec_mult = 0.28 + 0.14 * nb
+                br, bg, bb = spec.base_rgb
+                ar, ag, ab = spec.accent_rgb
+                if u >= 0.79 and v >= 0.906:
+                    dx, dz = (u - 0.891) / 0.083, (v - 0.947) / 0.037
+                    radius = math.hypot(dx, dz)
+                    core = clamp01(1.0 - radius)
+                    flare = clamp01(1.0 - math.hypot((dx + 0.22) * 1.28, (dz - 0.41) * 3.30))
+                    br, bg, bb = 13, 25, 28
+                    ar, ag, ab = 141, 170, 153
+                    mix = clamp01(0.22 * core + 0.77 * flare)
+                    shade = 0.48 + 0.58 * core + 0.55 * flare
+                    spec_mult = 0.65
+                elif u >= 0.79 and v >= 0.85:
+                    lip = max(clamp01(1.0 - abs(v - edge) / 0.0035) for edge in (0.862, 0.867, 0.885))
+                    knurl = (math.sin(u * math.tau * 145.0) * 0.5 + 0.5) * lip
+                    mix = 0.18 * lip + 0.22 * knurl
+                    shade = 0.54 + 0.16 * na + 0.63 * lip
+                    spec_mult = 0.34 + 0.33 * lip
                 else:
                     mix = clamp01(0.12 + 0.38 * scratch + (nc - 0.5) * 0.24)
                     shade = 0.84 + 0.25 * na
