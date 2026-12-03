@@ -1532,21 +1532,26 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tapered_prism(metal, (ring_x - 0.24, tank_y, tank_z), (ring_x + 0.24, tank_y, tank_z), tank_r + 0.07, tank_r + 0.07,
                             sides=s_cyl, bone_idx=b_gun)
         m.add_beveled_box(metal, (ring_x, 1.10, -0.55), (0.48, 1.70, 0.46), bevel=0.08, bone_idx=b_gun, rot_xyz=(40.0, 0.0, 0.0))
-    # Vertical lime sight window wrapped around the inboard-upper face of the tank (toward the 1P camera).
-    win_x0, win_x1 = 5.55, 6.45
-    arc0, arc1, arc_steps = 95.0, 175.0, 6
-    for frame_r, mat, half in ((tank_r + 0.03, metal, 0.62), (tank_r + 0.06, glow, 0.30)):
-        for i in range(arc_steps):
-            a0 = math.radians(arc0 + (arc1 - arc0) * i / arc_steps)
-            a1 = math.radians(arc0 + (arc1 - arc0) * (i + 1) / arc_steps)
-            # angle 90 = +Z (top), 180 = -Y (inboard, toward the wand and the camera)
-            def ring(a: float, r: float = frame_r) -> tuple[float, float]:
-                return tank_y + math.cos(a) * r, tank_z + math.sin(a) * r
-            y0, z0 = ring(a0)
-            y1, z1 = ring(a1)
-            xc = (win_x0 + win_x1) * 0.5
-            m.add_quad(mat, (xc - half, y0, z0), (xc - half, y1, z1), (xc + half, y1, z1), (xc + half, y0, z0),
-                       bone_idx=b_gun, uv_scale=0.2, double_sided=False)
+    # The sight window runs up the visible flank and curls over the crown.
+    # Short tapered end segments leave a steel bezel around the opaque lime strip.
+    window_x = 7.20
+    width_profile = (0.34, 0.88, 1.0, 1.0, 1.0, 0.88, 0.34)
+    span_steps = len(width_profile) - 1
+    for mat, radius, half_width, start, stop in (
+        (metal, tank_r + 0.045, 0.36, -29.0, 113.0),
+        (glow, tank_r + 0.073, 0.19, -23.0, 106.0),
+    ):
+        edges = []
+        for i, scale in enumerate(width_profile):
+            angle = math.radians(start + (stop - start) * i / span_steps)
+            y = tank_y + math.cos(angle) * radius
+            z = tank_z + math.sin(angle) * radius
+            edges.append(((window_x - half_width * scale, y, z), (window_x + half_width * scale, y, z)))
+        for i in range(span_steps):
+            lo0, hi0 = edges[i]
+            lo1, hi1 = edges[i + 1]
+            v0, v1 = 1.0 - i / span_steps, 1.0 - (i + 1) / span_steps
+            m.add_quad_uv(mat, lo0, lo1, hi1, hi0, (0.0, v0), (0.0, v1), (1.0, v1), (1.0, v0), bone_idx=b_gun)
 
     # Dominant Mass 2: Bold HOLLOW open-bore rolled cast-iron flared diffuser bell anchored on tag_flash (17.71, 0, -0.29), OD 2.72u (O24/S8!)
     m.add_tapered_prism(brass, (14.1, 0.0, -0.29), (14.95, 0.0, -0.29), 0.92, 0.98, sides=s_cyl, bone_idx=b_gun)
