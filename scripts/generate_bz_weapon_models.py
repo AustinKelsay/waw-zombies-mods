@@ -1926,9 +1926,12 @@ def build_companion_rig() -> MeshBuilder:
     for y in (-6.1, 5.6):
         m.add_tapered_prism(steel, (-0.4, y, -6.6), (-0.4, y + 0.5, -6.6), 1.75, 1.75, sides=12, bone_idx=0)
 
-    # Rear face (-X): recessed panel with two stacked amber chevrons (< 20% of the rear face).
+    # Rear face (-X): a near-black noFog backing plate (dark half of the IFF atlas) with two stacked amber
+    # chevrons (< 20% of the rear face), so the chevrons keep their contrast in fog (companion_pack_gates).
     rear = -3.0
-    m.add_box(steel, (rear - 0.12, 0.0, 0.8), (0.24, 8.6, 10.2), bone_idx=0)
+    plate_first = len(m.faces)
+    m.add_box(amber, (rear - 0.12, 0.0, 0.8), (0.24, 8.6, 10.2), bone_idx=0)
+    plate_last = len(m.faces)
     for cz in (2.4, -0.9):
         for side in (-1.0, 1.0):
             # Each chevron arm runs from the centre line down and out at ~35 deg.
@@ -1942,6 +1945,13 @@ def build_companion_rig() -> MeshBuilder:
         m.add_box(amber, (-0.3, y, 1.2), (1.1, 0.22, 7.6), bone_idx=0)
         for dx in (-1.6, 1.0):
             m.add_box(steel, (dx, y, 1.2), (0.5, 0.3, 8.6), bone_idx=0)
+
+    # Amber parts sample the bright half of the IFF atlas, the backing plate the dark half.
+    amber_idx = m.materials.index(amber)
+    for i, f in enumerate(m.faces):
+        if f.mat_idx == amber_idx and not (plate_first <= i < plate_last):
+            _remap_faces_to_atlas(m, i, i + 1, amber, 0.10, 0.40)
+    _remap_faces_to_atlas(m, plate_first, plate_last, amber, 0.60, 0.90)
 
     # Re-express the body-frame mesh in j_spine4 space (positions and normals).
     m.verts = [(_body_to_spine(p), bone) for p, bone in m.verts]
@@ -2473,7 +2483,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
     # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
-    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "amber_glow", (255, 150, 14), (255, 182, 44), fogable=False),
+    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "iff_atlas", (255, 164, 18), (255, 190, 56), fogable=False),
     # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
@@ -3282,6 +3292,19 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 facet = 0.22 + 0.26 * nc
                 mix = clamp01(crack * 0.92 + facet * 0.22)
                 shade = 0.32 + 0.68 * crack + 0.14 * nc
+            elif style == "iff_atlas":
+                # Companion IFF atlas (one unlit, noFog slot): flat bright amber for u < 0.5, near-black backing
+                # for u >= 0.5. The dark plate behind the chevrons keeps luminance contrast in any map's fog/grade.
+                if u < 0.5:
+                    br, bg, bb = spec.base_rgb
+                    ar, ag, ab = spec.accent_rgb
+                    mix = clamp01(0.20 + (na - 0.5) * 0.20)
+                    shade = 1.0
+                else:
+                    br, bg, bb = 16, 17, 20
+                    ar, ag, ab = 28, 30, 34
+                    mix = clamp01(0.30 + (na - 0.5) * 0.4)
+                    shade = 1.0
             elif style in ("cryo_glow", "acid_glow", "amber_glow", "crimson_glow"):
                 # Recessed armored sight-slit / glowing core w/ dark edge vignette (bloom-safe crimson cap <= 0.78! F12)
                 du = abs(u - 0.5) * 2.0
