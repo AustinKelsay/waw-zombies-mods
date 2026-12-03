@@ -1492,9 +1492,9 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     axial_span = (tank_x1 - tank_x0) * 0.08
 
     def sleeve_uv(uv: tuple[float, float]) -> tuple[float, float]:
-        # Texture U reads muzzle-to-rear on +Y. V runs down the flank from the
-        # upper inboard seam through the top (0.25) and the outboard face (0.5).
-        return 1.0 - uv[1] / axial_span, 1.0 - uv[0]
+        # Texture U reads muzzle-to-rear on +Y. Within the sleeve's 72% of V,
+        # the top is one quarter of a turn from the seam and +Y is halfway down.
+        return 1.0 - uv[1] / axial_span, 0.72 * (1.0 - uv[0])
 
     for i in range(sleeve_start, len(m.faces)):
         face = m.faces[i]
@@ -1531,14 +1531,29 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     # Brass-bezel pressure dial on the rear dome, facing the player (-X).
     s_dial = 8 if is_world else 12
     dial_x = tank_x0 - dome_depth
-    m.add_tapered_prism(brass, (dial_x - 0.30, tank_y, tank_z + 0.15), (dial_x + 0.10, tank_y, tank_z + 0.15), 0.78, 0.84,
-                        sides=s_dial, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (dial_x - 0.36, tank_y, tank_z + 0.15), (dial_x - 0.28, tank_y, tank_z + 0.15), 0.62, 0.62,
-                        sides=s_dial, bone_idx=b_gun, cap_end=False)
-    if not is_world:
-        m.add_box(brass, (dial_x - 0.40, tank_y + 0.08, tank_z + 0.30), (0.06, 0.09, 0.46), bone_idx=b_gun, rot_xyz=(-30.0, 0.0, 0.0))
-        m.add_tapered_prism(brass, (dial_x - 0.44, tank_y, tank_z + 0.15), (dial_x - 0.36, tank_y, tank_z + 0.15), 0.14, 0.14,
-                            sides=8, bone_idx=b_gun)
+    dial_z = tank_z + 0.15
+    m.add_tapered_prism(brass, (dial_x - 0.41, tank_y, dial_z), (dial_x + 0.10, tank_y, dial_z), 0.82, 0.88,
+                        sides=s_dial, bone_idx=b_gun, cap_start=False)
+    def dial_uv(y: float, z: float) -> tuple[float, float]:
+        return 0.50 - (y - tank_y) * 0.099 / 0.67, 0.86 - (z - dial_z) * 0.099 / 0.67
+
+    # A thin annulus turns into the opening. The face is recessed behind it.
+    dial_face_x = dial_x - 0.34
+    dial_center = m.add_vert((dial_face_x, tank_y, dial_z), b_gun)
+    dial_rim = []
+    bezel_rim = []
+    for i in range(s_dial):
+        angle = math.tau * i / s_dial
+        cy, sz = math.cos(angle), math.sin(angle)
+        y, z = tank_y + cy * 0.67, dial_z + sz * 0.67
+        dial_rim.append((m.add_vert((dial_face_x, y, z), b_gun), dial_uv(y, z)))
+        bezel_rim.append(m.add_vert((dial_x - 0.41, tank_y + cy * 0.82, dial_z + sz * 0.82), b_gun))
+    for i, (vertex, uv) in enumerate(dial_rim):
+        j = (i + 1) % s_dial
+        nxt, next_uv = dial_rim[j]
+        m.add_tri(enamel, dial_center, nxt, vertex, (0.50, 0.86), next_uv, uv)
+        m.add_tri(brass, bezel_rim[i], vertex, nxt)
+        m.add_tri(brass, bezel_rim[i], nxt, bezel_rim[j])
     # Front dome valve + armored feed tube up into the nozzle manifold.
     m.add_tapered_prism(brass, (tank_x1 + dome_depth - 0.05, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z),
                         0.40, 0.40, sides=8, bone_idx=b_gun)
@@ -2979,26 +2994,41 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 h = 0.48 + wash * 0.16 + (na - 0.5) * 0.10 + n_fine * 0.04
                 spec_mult = (0.50 if wash > 0.45 else 1.04) + scratch * 0.22
             elif style == "acid_tank_enamel":
-                grime = clamp01((0.46 - na) * 2.2)
-                streak = fbm_c[((y // 3) % size) * size + x]
-                # U spans the 6.8u sleeve, V spans its 13.82u circumference.
-                du_w = abs(u - 0.61) * 6.8
-                dv_w = abs(v - 0.464) * 13.82
-                in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
-                txt_a = _sample_aetzend_alpha(u, v, inv_size)
-                mark_a = 1.0 if in_cross else txt_a
-                chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
-                ar, ag, ab = (100, 133, 84) if in_cross else spec.accent_rgb
-                if mark_a > 0.05:
-                    mix = mark_a * 0.96 * chip_f
-                    shade = 1.04 + 0.06 * nb
-                    h = 0.64
-                    spec_mult = 0.70
+                if v >= 0.74:
+                    # Ivory pressure dial, with radial witness marks and a fixed needle.
+                    br, bg, bb = (195, 185, 147)
+                    ar, ag, ab = (42, 38, 30)
+                    dx, dy = (u - 0.50) / 0.099, (v - 0.86) / 0.099
+                    r = math.hypot(dx, dy)
+                    angle = math.atan2(dx, -dy)
+                    tick = abs(angle) <= math.radians(140.0) and abs(math.remainder(angle, math.radians(20.0))) < 0.027
+                    needle = _sd_seg(dx, dy, -0.13, 0.19, 0.43, -0.63)
+                    if r < 0.10 or needle < 0.037 or (tick and 0.69 < r < 0.88):
+                        mix = 0.96
+                    shade = 0.77 + 0.17 * na + 0.08 * (1.0 - clamp01(r))
+                    spec_mult = 0.55
                 else:
-                    mix = clamp01(0.06 + (streak - 0.5) * 0.14)
-                    shade = 0.86 + 0.24 * na - grime * 0.16
-                    h = 0.52 - grime * 0.08 + n_fine * 0.04
-                    spec_mult = 0.84 - grime * 0.20
+                    br, bg, bb = spec.base_rgb
+                    grime = clamp01((0.46 - na) * 2.2)
+                    streak = fbm_c[((y // 3) % size) * size + x]
+                    sleeve_v = v / 0.72
+                    # U spans the 6.8u sleeve, V spans its 13.82u circumference.
+                    du_w = abs(u - 0.61) * 6.8
+                    dv_w = abs(sleeve_v - 0.464) * 13.82
+                    in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
+                    mark_a = 1.0 if in_cross else _sample_aetzend_alpha(u, sleeve_v, inv_size)
+                    chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
+                    ar, ag, ab = (100, 133, 84) if in_cross else spec.accent_rgb
+                    if mark_a > 0.05:
+                        mix = mark_a * 0.96 * chip_f
+                        shade = 1.04 + 0.06 * nb
+                        h = 0.64
+                        spec_mult = 0.70
+                    else:
+                        mix = clamp01(0.06 + (streak - 0.5) * 0.14)
+                        shade = 0.86 + 0.24 * na - grime * 0.16
+                        h = 0.52 - grime * 0.08 + n_fine * 0.04
+                        spec_mult = 0.84 - grime * 0.20
             elif style == "olivgruen_enamel":
                 # Authentic weathered 1945 Wehrmacht Olivgruen enamel w/ chipped steel edge highlights & oil patina
                 grime = clamp01((0.46 - na) * 2.0)
