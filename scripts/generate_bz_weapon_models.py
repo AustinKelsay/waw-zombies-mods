@@ -671,6 +671,7 @@ class MeshBuilder:
         scale_y: float = 1.0,
         scale_z: float = 1.0,
         uv_u_repeat: float = 1.0,
+        uv_v_repeat: float | None = None,
     ) -> None:
         """Cylinder / cone / hexagonal or octagonal tube between any two 3D points."""
         axis = v_sub(p_end, p_start)
@@ -695,7 +696,7 @@ class MeshBuilder:
             ring1_pts.append(v_add(p_end, v_scale(radial, r_end)))
             ring_cap_uvs.append((0.5 + 0.45 * ca, 0.5 + 0.45 * sa))
 
-        v_repeat = max(length * 0.08, 0.12)
+        v_repeat = max(length * 0.08, 0.12) if uv_v_repeat is None else uv_v_repeat
         for s in range(sides):
             sn = (s + 1) % sides
             i0 = self.add_vert(ring0_pts[s], bone_idx)
@@ -1888,7 +1889,8 @@ def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBui
     apothem_factor = math.cos(math.radians(22.5))
     coil_r0 = (r_wall0 + (r_wall1 - r_wall0) * coil_y0) * apothem_factor - win_depth
     coil_r1 = (r_wall0 + (r_wall1 - r_wall0) * coil_y1) * apothem_factor - win_depth
-    m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r0 * s, coil_r1 * s, sides=12, bone_idx=b_gun)
+    m.add_tapered_prism(glow, pt(coil_t0), pt(coil_t1), coil_r0 * s, coil_r1 * s, sides=12,
+                        bone_idx=b_gun, uv_v_repeat=1.0)
 
     # 5. Bolted upper collar (8 pyramidal lugs, one per face) and a crown with one stout crown lug.
     t_c0, t_c1 = 0.99, 1.06
@@ -2475,7 +2477,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # War Club (charred ash #563824, forged blackened iron #2a2e33, deep forge red-orange #ff4a12 solenoid coils)
     MaterialSpec("mtl_bz_club_wood", "model phong", "wood", "wood_grain", (92, 60, 38), (48, 28, 15), (20, 16, 12), 76),
     MaterialSpec("mtl_bz_club_iron", "model phong", "metal", "corroded_metal", (54, 60, 66), (92, 98, 108), (52, 56, 62), 175),
-    MaterialSpec("mtl_bz_club_glow", "model unlit", "glass", "solenoid_coil", (255, 74, 18), (255, 168, 72)),
+    MaterialSpec("mtl_bz_club_glow", "model unlit", "glass", "war_club_winding", (255, 74, 18), (255, 126, 50)),
     # In-World Station Kiosks (lifted value Panzergrau + Olivgruen + forged iron + SDF stamped "935" so silhouettes read in Verruckt!)
     MaterialSpec("mtl_bz_kiosk_frame", "model phong", "metal", "panel_metal", (96, 104, 112), (138, 148, 158), (54, 58, 64), 175),
     MaterialSpec("mtl_bz_kiosk_enamel", "model phong", "metal", "olivgruen_enamel", (94, 108, 80), (130, 144, 110), (42, 46, 38), 145),
@@ -2507,7 +2509,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow_pap1", "model unlit", "glass", "crimson_glow", (242, 66, 112), (255, 164, 190)),
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
-    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "solenoid_coil", (255, 48, 8), (255, 150, 70)),
+    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "war_club_winding", (255, 48, 8), (255, 96, 28)),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_grip_atlas", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
@@ -3302,6 +3304,14 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 intensity = (core_v * core_v) * core_u
                 mix = clamp01(intensity * (0.45 + 0.45 * arc))
                 shade = 0.12 + 0.84 * intensity
+            elif style == "war_club_winding":
+                # One UV wrap around the core advances the helix by one turn.
+                turn = (v * 18.0 - u) % 1.0
+                wire = math.sin(math.pi * turn)
+                gleam = clamp01(1.0 - abs(turn - 0.37) * 5.5)
+                mix = gleam * 0.40
+                shade = (0.11 + 0.53 * wire ** 0.85 + 0.08 * gleam) * (0.91 + 0.15 * nb)
+                h = 0.24 + 0.54 * wire
             elif style == "solenoid_coil":
                 # Wound copper kinetic solenoid wire coils glowing deep forge red-orange between dark wire wraps!
                 wrap = math.sin(v * math.tau * 18.0) * 0.5 + 0.5
