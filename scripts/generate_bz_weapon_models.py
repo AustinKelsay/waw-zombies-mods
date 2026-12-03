@@ -1256,6 +1256,10 @@ def build_crossbow_bolt() -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
+_BOOMERANG_HELD_HUB = (0.35, 0.0, 2.05)
+_BOOMERANG_HELD_AXIS = v_norm((-0.72, 0.42, 0.55))
+
+
 def _paddle_blade_width(u: float, root: float, peak: float) -> float:
     """Narrow shank, broad paddle and an elliptical tip closing at the span limit."""
     flare = min(u / 0.68, 1.0)
@@ -1308,6 +1312,7 @@ def _add_boomerang_airfoil(
             v0, v1 = 0.0, 0.78
         elif wrapped and j == 2:
             material = "mtl_bz_blade_brass"
+            v0, v1 = 0.66, 0.91
         for i, (across_a, across_b, face) in enumerate(((0.0, 0.38, 1), (0.38, 1.0, 1), (1.0, 0.38, -1), (0.38, 0.0, -1))):
             k = (i + 1) % 4
             da, db = (across_a - 0.38) * 0.56, (across_b - 0.38) * 0.56
@@ -1400,52 +1405,50 @@ def _add_boomerang_stirrup(m: MeshBuilder, hub: Vec3, hub_axis: Vec3, scale: flo
             m.add_tri(material, ring[j], next_ring[k], next_ring[j], uv0, uv2, uv3)
 
 
+def _add_boomerang_hub(m: MeshBuilder, hub: Vec3, axis: Vec3, scale: float, sides: int) -> None:
+    """Turn a single closed profile with bevels around both crimson inlays."""
+    steel, brass, glow = "mtl_bz_blade_steel", "mtl_bz_blade_brass", "mtl_bz_blade_glow"
+    profile = ((-0.35, 0.38), (-0.29, 0.43), (-0.29, 0.56), (-0.20, 0.82),
+               (0.20, 0.82), (0.29, 0.56), (0.29, 0.43), (0.35, 0.38))
+    materials = (steel, glow, brass, brass, brass, glow, steel)
+    across = v_norm(v_cross(axis, (0.0, 0.0, 1.0)))
+    up = v_cross(axis, across)
+    spokes = [v_add(v_scale(across, math.cos(i * math.tau / sides)), v_scale(up, math.sin(i * math.tau / sides)))
+              for i in range(sides)]
+    rings = [
+        [m.add_vert(v_add(hub, v_scale(v_add(v_scale(axis, z), v_scale(spoke, radius)), scale))) for spoke in spokes]
+        for z, radius in profile
+    ]
+    for j, material in enumerate(materials):
+        a, b = rings[j], rings[j + 1]
+        z0, r0 = profile[j]
+        z1, r1 = profile[j + 1]
+        normals = [v_add(v_scale(spoke, z1 - z0), v_scale(axis, r0 - r1)) for spoke in spokes]
+        v0, v1 = (0.02, 0.04) if material == steel else (0.14, 0.43)
+        for i in range(sides):
+            k = (i + 1) % sides
+            u0, u1 = i / sides, (i + 1) / sides
+            m.add_tri(material, a[i], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), normals[i], normals[k], normals[k])
+            m.add_tri(material, a[i], b[k], b[i], (u0, v0), (u1, v1), (u0, v1), normals[i], normals[k], normals[i])
+
+    cap_uvs = [(0.5 + 0.45 * math.cos(i * math.tau / sides), 0.035 + 0.023 * math.sin(i * math.tau / sides))
+               for i in range(sides)]
+    for ring, sign in ((rings[0], -1), (rings[-1], 1)):
+        normal = v_scale(axis, sign)
+        for i in range(1, sides - 1):
+            j, k = (i, i + 1) if sign == 1 else (i + 1, i)
+            m.add_tri(steel, ring[0], ring[j], ring[k], cap_uvs[0], cap_uvs[j], cap_uvs[k], normal, normal, normal)
+
+
 def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder:
     """WWII propeller tri-blade boomerang (<=4.5u 1P / 8.62u WM) w/ leather stirrup grip, lightening holes & 1 wrapped ID blade."""
     bones = world_weapon_bones((4.5, 0.0, 2.05)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
-    b_gun = 0
-
-    steel = "mtl_bz_blade_steel"
-    brass = "mtl_bz_blade_brass"
-    glow = "mtl_bz_blade_glow"  # Industrial crimson (#e81e50) narrow hub ring + 3 tiny tip tracer pellets!
-
     scale = 2.45 if is_world else 1.0
-    hub: Vec3 = (0.35 * scale, 0.0, 2.05 * scale)
-    s_hub = 10 if is_world else 14
-
-    hub_axis = v_norm((-0.72, 0.42, 0.55))
+    hub = v_scale(_BOOMERANG_HELD_HUB, scale)
+    hub_axis = _BOOMERANG_HELD_AXIS
     _add_boomerang_stirrup(m, hub, hub_axis, scale)
-
-    # Machined stepped bronze/steel propeller gyro-hub + unbroken 360-deg crimson ring + bolted steel center boss!
-    m.add_tapered_prism(
-        brass,
-        v_sub(hub, v_scale(hub_axis, 0.24 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.24 * scale)),
-        0.84 * scale,
-        0.84 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
-    m.add_tapered_prism(
-        glow,
-        v_sub(hub, v_scale(hub_axis, 0.28 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.28 * scale)),
-        0.58 * scale,
-        0.58 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
-    # Bolted steel center hub cap inside the crimson ring (creates crisp continuous crimson annulus!)
-    m.add_tapered_prism(
-        steel,
-        v_sub(hub, v_scale(hub_axis, 0.33 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.33 * scale)),
-        0.40 * scale,
-        0.38 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
+    _add_boomerang_hub(m, hub, hub_axis, scale, sides=12 if is_world else 16)
 
     # 3 taut airfoil-tapered brushed-steel WWII propeller blades + 3 recessed lightening holes + tiny crimson tip pellet
     # Arm 0 carries the EXACT ONE asymmetric leather-wrapped + brass ID spine band!
@@ -1465,17 +1468,9 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
 def build_blade_boomerang_air() -> MeshBuilder:
     """Airborne YZ-plane WWII propeller tri-blade (10.15u radius, <=750 verts, matching Arm 0 ID wrap & lightening holes)."""
     m = MeshBuilder("bz_boomerang_blade_air", BONES_RIGID, model_type="rigid")
-    steel = "mtl_bz_blade_steel"
-    brass = "mtl_bz_blade_brass"
-    glow = "mtl_bz_blade_glow"
-
-    # Spin axis along +X for wobble-free RotateRoll (stepped bronze hub + continuous crimson ring + steel center boss)
-    m.add_tapered_prism(brass, (-0.58, 0.0, 0.0), (+0.58, 0.0, 0.0), 1.98, 1.98, sides=8, bone_idx=0)
-    m.add_tapered_prism(glow, (-0.65, 0.0, 0.0), (+0.65, 0.0, 0.0), 1.38, 1.38, sides=8, bone_idx=0)
-    m.add_tapered_prism(steel, (-0.72, 0.0, 0.0), (+0.72, 0.0, 0.0), 0.94, 0.94, sides=8, bone_idx=0)
-
     hub = (0.0, 0.0, 0.0)
-    axis = (1.0, 0.0, 0.0)
+    axis = (1.0, 0.0, 0.0)  # RotateRoll spins the airfoil in its YZ plane.
+    _add_boomerang_hub(m, hub, axis, scale=2.40, sides=8)
     scale = 10.15 / 3.52
     for arm in range(3):
         angle = math.radians(arm * 120.0 + 127.0)
@@ -2481,8 +2476,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
     MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "boomerang_brushed_steel", (175, 179, 181), (218, 220, 221), (60, 62, 64), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
-    MaterialSpec("mtl_bz_blade_brass", "model phong", "metal", "brushed_metal", (158, 126, 62), (108, 80, 34), (60, 48, 24), 195),
-    MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (238, 68, 102)),
+    MaterialSpec("mtl_bz_blade_brass", "model phong", "metal", "boomerang_bronze", (108, 81, 55), (177, 142, 83), (60, 48, 24), 195),
+    MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "boomerang_crimson", (232, 30, 80), (150, 10, 39)),
     # Acid Sprayer (Flammenwerfer-41: Panzergrau steel #363c42, Olivgruen tank w/ Gruenkreuz + "AETZEND", bright lime #68f030)
     MaterialSpec("mtl_bz_acid_metal", "model phong", "metal", "panel_metal", (64, 70, 78), (98, 106, 116), (46, 50, 54), 155),
     MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_enamel", (86, 102, 70), (192, 198, 184), (38, 42, 34), 135),
@@ -3119,8 +3114,21 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 oxide = clamp01((0.48 - nc) * 2.8)
                 mix = clamp01(0.13 + wear * 0.48 + (grain - 0.5) * 0.32)
                 shade = 0.91 + grain * 0.12 + hairline * 0.09 - oxide * 0.17
+                shade *= 0.56 + 0.44 * clamp01((v - 0.06) / 0.07)
                 h = 0.50 + (grain - 0.5) * 0.12 + hairline * 0.045 + n_fine * 0.015
                 spec_mult = 0.96 + wear * 0.14 - oxide * 0.25
+            elif style == "boomerang_bronze":
+                # Dark, turned bronze below the seam, with a brighter ID band above it.
+                turning = math.sin(v * math.tau * 43.0) * 0.5 + 0.5
+                patina = clamp01((0.56 - nb) * 2.5)
+                band = clamp01((v - 0.53) / 0.10)
+                mix = clamp01(0.35 * turning + 0.82 * band - patina * 0.22)
+                shade = 0.86 + turning * 0.12 - patina * 0.20 + band * 0.13
+                h = 0.50 + (turning - 0.5) * 0.06 + (nb - 0.5) * 0.12
+                spec_mult = 0.96 - patina * 0.28
+            elif style == "boomerang_crimson":
+                mix = 0.20 + na * 0.18
+                shade = 0.80 + nb * 0.09
             elif style == "brushed_metal":
                 # Anisotropic fine brushed gunmetal / WWII propeller steel / weathered brass
                 bx = (x // 8) % size
@@ -3649,13 +3657,22 @@ def _clone_mesh_for_pap_tier(
         else:
             m.add_box(accent, (3.2, -0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
             m.add_box(accent, (3.2, +0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
-    elif weapon_key == "blade":
-        s = 2.45 if is_world else 1.0
-        if pap_tier == 1:
-            m.add_tapered_prism(accent, (0.0, 0.0, 0.30 * s), (0.0, 0.0, 0.72 * s), 0.44 * s, 0.44 * s, sides=6, bone_idx=0)
-        else:
-            m.add_box(accent, (0.15 * s, -0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
-            m.add_box(accent, (0.15 * s, +0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
+    elif weapon_key == "blade" and pap_tier == 2:
+        # Tier 1 gets the brass hub bezel through mat_remap. Tier 2 adds the
+        # proof stamp to the boss on each face where it cannot cross the inlay.
+        scale = 2.45 if is_world else 1.0
+        hub = v_scale(_BOOMERANG_HELD_HUB, scale)
+        axis = _BOOMERANG_HELD_AXIS
+        across = v_norm(v_cross((0.0, 0.0, 1.0), axis))
+        up = v_cross(axis, across)
+        for face in (-1, 1):
+            cap = v_add(hub, v_scale(axis, face * 0.352 * scale))
+            for x in (-0.075, 0.075):
+                corners = [
+                    v_add(cap, v_scale(v_add(v_scale(across, face * (x + dx)), v_scale(up, dz)), scale))
+                    for dx, dz in ((-0.023, -0.17), (0.023, -0.17), (0.023, 0.17), (-0.023, 0.17))
+                ]
+                m.add_quad_uv(accent, *corners)
     return m
 
 
