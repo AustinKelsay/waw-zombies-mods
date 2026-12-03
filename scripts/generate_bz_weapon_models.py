@@ -1007,10 +1007,11 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_beveled_box(dark, (12.55, 0.0, 3.16), (16.26, 1.94, 0.08), bevel=0.02, bone_idx=b_gun)
 
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
-    m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.08, bone_idx=b_switch)
+    m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.0 if is_world else 0.08, bone_idx=b_switch)
 
-    # The cages and windows ride the individual reload bones. The saddle stays behind them.
-    m.add_box(dark, (9.64, 2.03, 1.60), (5.32, 0.55, 2.10), bone_idx=b_gun)
+    # The cage collars ride the individual reload bones. Two saddle rails sit inboard.
+    for saddle_z in (0.45, 3.24):
+        m.add_box(dark, (9.64, 2.10, saddle_z), (5.44, 0.52, 0.30), bone_idx=b_gun)
     s_flask = 6 if is_world else 8
     flask_y = 2.95
     jacket_r = 0.77
@@ -1021,8 +1022,8 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     facet_half = jacket_r * math.sin(math.pi / s_flask)
     for b_idx, bx in zip(b_bulbs, (7.89, 9.64, 11.39)):
         m.add_tapered_prism(dark, (bx, flask_y, 0.02), (bx, flask_y, 0.38), 0.60, 0.80, sides=s_flask, bone_idx=b_idx, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(dark, (bx, flask_y, 0.38), (bx, flask_y, jacket_lo), 0.80, jacket_r, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(dark, (bx, flask_y, jacket_hi), (bx, flask_y, 3.43), jacket_r, 0.80, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(hull, (bx, flask_y, 0.38), (bx, flask_y, jacket_lo), 0.80, jacket_r, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(hull, (bx, flask_y, jacket_hi), (bx, flask_y, 3.43), jacket_r, 0.80, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
         m.add_tapered_prism(dark, (bx, flask_y, 3.43), (bx, flask_y, 3.84), 0.80, 0.39, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
         m.add_tapered_prism(brass, (bx, flask_y, 3.80), (bx, flask_y, 4.12), 0.43, 0.41, sides=s_flask, bone_idx=b_idx, cap_start=False, angle_offset_deg=facet_start)
 
