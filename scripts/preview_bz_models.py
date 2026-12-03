@@ -6,7 +6,8 @@ Builds each named mesh with ``generate_bz_weapon_models``, writes it as an OBJ w
     python3 scripts/preview_bz_models.py --out /tmp/previews viewmodel_bz_war_club world_bz_war_club
     python3 scripts/preview_bz_models.py --out /tmp/previews --views side,three_quarter --size 900 bz_companion_rig
 
-The pictures are for shape and proportion only: textures, WaW lighting and the view-model FOV are not modelled.
+Materials use the generated colour maps (``--flat`` for plain colours). WaW lighting, fog and the
+view-model FOV are not modelled.
 """
 
 from __future__ import annotations
@@ -53,8 +54,15 @@ for o in objs:
         bsdf.inputs["Base Color"].default_value = (*rgb, 1)
         bsdf.inputs["Roughness"].default_value = info.get("rough", 0.5)
         bsdf.inputs["Metallic"].default_value = info.get("metal", 0.0)
+        tex = None
+        if info.get("tex"):
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image = bpy.data.images.load(info["tex"])
+            nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         if info["glow"]:
             bsdf.inputs["Emission Color"].default_value = (*rgb, 1)
+            if tex is not None:
+                nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = 2.5
 mn = Vector((1e9, 1e9, 1e9)); mx = Vector((-1e9, -1e9, -1e9))
 for o in objs:
@@ -106,7 +114,7 @@ def _material_info(name: str) -> dict:
     }
 
 
-def write_obj(mesh: bz_models.MeshBuilder, obj_path: Path) -> dict:
+def write_obj(mesh: bz_models.MeshBuilder, obj_path: Path, tex_dir: Path | None = None) -> dict:
     lines = [f"mtllib {obj_path.stem}.mtl"]
     for (x, y, z), _bone in mesh.verts:
         lines.append(f"v {x:.5f} {y:.5f} {z:.5f}")
@@ -119,21 +127,45 @@ def write_obj(mesh: bz_models.MeshBuilder, obj_path: Path) -> dict:
         for f in faces:
             for n in (f.n0, f.n1, f.n2):
                 lines.append(f"vn {n[0]:.5f} {n[1]:.5f} {n[2]:.5f}")
-            lines.append(
-                f"f {f.v0 + 1}//{n_index + 1} {f.v1 + 1}//{n_index + 2} {f.v2 + 1}//{n_index + 3}"
-            )
+            for uv in (f.uv0, f.uv1, f.uv2):
+                lines.append(f"vt {uv[0]:.5f} {1.0 - uv[1]:.5f}")
+            i = n_index + 1
+            lines.append(f"f {f.v0 + 1}/{i}/{i} {f.v1 + 1}/{i + 1}/{i + 1} {f.v2 + 1}/{i + 2}/{i + 2}")
             n_index += 3
     obj_path.write_text("\n".join(lines) + "\n", encoding="ascii")
     mtl = [f"newmtl {m}\nKd 0.5 0.5 0.5\n" for m in mesh.materials]
     obj_path.with_suffix(".mtl").write_text("\n".join(mtl), encoding="ascii")
-    return {m: _material_info(m) for m in mesh.materials}
+    infos = {m: _material_info(m) for m in mesh.materials}
+    if tex_dir is not None:
+        for name, info in infos.items():
+            tex = _color_map(name, tex_dir)
+            if tex is not None:
+                info["tex"] = str(tex)
+    return infos
+
+
+_TEX_CACHE: dict[str, Path] = {}
+
+
+def _color_map(name: str, tex_dir: Path, size: int = 256) -> Path | None:
+    """Generate (once per run) the material's real colour map so previews show the shipped textures."""
+    if name in _TEX_CACHE:
+        return _TEX_CACHE[name]
+    spec = next((s for s in bz_models.MATERIAL_SPECS if s.name == name), None)
+    if spec is None or spec.material_type not in ("model phong", "model unlit"):
+        return None
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    paths = bz_models.generate_material_textures(spec, tex_dir, size=size)
+    color = tex_dir / Path(paths["colorMap"].replace("\\\\", "/").replace("\\", "/")).name
+    _TEX_CACHE[name] = color
+    return color
 
 
 def mesh_by_name() -> dict[str, bz_models.MeshBuilder]:
     return {m.name: m for m in bz_models.build_all_meshes()}
 
 
-def render(names: list[str], out_dir: Path, views: list[str], size: int, blender: str) -> list[Path]:
+def render(names: list[str], out_dir: Path, views: list[str], size: int, blender: str, flat: bool = False) -> list[Path]:
     meshes = mesh_by_name()
     missing = [n for n in names if n not in meshes]
     if missing:
@@ -145,7 +177,7 @@ def render(names: list[str], out_dir: Path, views: list[str], size: int, blender
         script.write_text(BLENDER_SCRIPT, encoding="utf-8")
         for name in names:
             obj = Path(tmp) / f"{name}.obj"
-            mats = write_obj(meshes[name], obj)
+            mats = write_obj(meshes[name], obj, None if flat else Path(tmp) / "tex")
             args = {"obj": str(obj), "mats": mats, "views": views, "size": size, "out_prefix": str(out_dir / name)}
             subprocess.run(
                 [blender, "-b", "--factory-startup", "-P", str(script), "--", json.dumps(args)],
@@ -164,12 +196,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--views", default="side,three_quarter,top", help=f"comma list of {', '.join(VIEWS)}")
     parser.add_argument("--size", type=int, default=700)
     parser.add_argument("--blender", default=shutil.which("blender") or "blender")
+    parser.add_argument("--flat", action="store_true", help="flat material colours instead of the generated textures")
     args = parser.parse_args(argv)
     views = [v.strip() for v in args.views.split(",") if v.strip()]
     bad = [v for v in views if v not in VIEWS]
     if bad:
         raise SystemExit(f"unknown view(s): {', '.join(bad)}")
-    for path in render(args.models, args.out, views, args.size, args.blender):
+    for path in render(args.models, args.out, views, args.size, args.blender, flat=args.flat):
         print(path)
     return 0
 
