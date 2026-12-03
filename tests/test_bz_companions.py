@@ -176,14 +176,14 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 ("char_ger_ansel_body_zomb", ["char_ger_ansel_head_zomb", "char_ger_waffen_officercap1_zomb"]),
             ],
             "nazi_zombie_prototype": [
-                ("char_usa_marine_player_body2_1", ["char_usa_marine_head2_2", "char_usa_raider_helm2", "char_usa_raider_gear3"]),
-                ("char_usa_marine_player_body1_1", ["char_usa_marine_head3_3", "char_usa_raider_helm2", "char_usa_raider_gear2"]),
-                ("char_usa_marine_player_body2_1", ["char_usa_marine_head4_4", "char_usa_raider_helm1", "char_usa_raider_gear3"]),
+                ("char_usa_marine_player_body2_1", ["char_usa_marine_head2_2", "char_usa_raider_helm2"]),
+                ("char_usa_marine_player_body1_1", ["char_usa_marine_head3_3", "char_usa_raider_helm2"]),
+                ("char_usa_marine_player_body2_1", ["char_usa_marine_head4_4", "char_usa_raider_helm1"]),
             ],
             "nazi_zombie_asylum": [
-                ("char_usa_marine_player_body2_1", ["char_usa_marine_head2_2", "char_usa_raider_helm2", "char_usa_raider_gear3"]),
-                ("char_usa_marine_player_body1_1", ["char_usa_marine_head3_3", "char_usa_raider_helm2", "char_usa_raider_gear2"]),
-                ("char_usa_marine_player_body2_1", ["char_usa_marine_head4_4", "char_usa_raider_helm1", "char_usa_raider_gear3"]),
+                ("char_usa_marine_player_body2_1", ["char_usa_marine_head2_2", "char_usa_raider_helm2"]),
+                ("char_usa_marine_player_body1_1", ["char_usa_marine_head3_3", "char_usa_raider_helm2"]),
+                ("char_usa_marine_player_body2_1", ["char_usa_marine_head4_4", "char_usa_raider_helm1"]),
             ],
         }
         for map_name, models in expected.items():
@@ -195,9 +195,11 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                 self.assertEqual(len(comps), 3)
                 for comp, (body, parts) in zip(comps, models):
                     self.assertEqual(comp.get_field("model"), body)
-                    # Character parts, then the hired Rifle's world model in the right hand (#114, #115).
+                    # Character parts, the Sheet 10 pack on the upper spine, then the hired Rifle's world model
+                    # in the right hand (#114, #115). Marines leave their webbing gear off for the pack.
                     attachments = comp.__dict__.get("attachments", [])
-                    self.assertEqual([a[0] for a in attachments], parts + [RIFLE_MODEL[map_name]])
+                    self.assertEqual([a[0] for a in attachments], parts + ["bz_companion_rig", RIFLE_MODEL[map_name]])
+                    self.assertEqual(attachments[-2][1], "j_spine4")
                     self.assertEqual(attachments[-1][1], "tag_weapon_right")
                     if parts:
                         last_attach = max(i for i, m in enumerate(comp.method_log) if m == "attach")
@@ -535,7 +537,9 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         code = "\n".join(line.split("//", 1)[0] for line in raw.decode("ascii").splitlines())
         self.assertNotIn("foreach", code)
         self.assertNotIn("LoadFX", code)
-        self.assertNotIn("PrecacheModel", code)
+        # The only model the module precaches is its own pack; the bodies are the maps' stock characters.
+        self.assertEqual(code.count("PrecacheModel"), 1)
+        self.assertIn("PrecacheModel( bz_companions_rig_model() );", code)
 
     def test_animtree_and_xanims_are_packaged_in_mod_ff(self) -> None:
         import re

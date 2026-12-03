@@ -768,13 +768,13 @@ class TestCompanionUpgradeRejectedModel(unittest.TestCase):
         self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: SMG"])
         self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: SMG to LMG (5000)")
         self.assertTrue(any("|COMPANION_UPGRADE|" in e for e in gsc.emitted_events[before:]))
-        self.assertEqual(comp.attachments, [])
+        self.assertEqual(comp.attachments, [("bz_companion_rig", "j_spine4")])
 
         # The next upgrade has no model to detach and still works.
         gsc._exec_method = real
         self.assertEqual(_upgrade(gsc, player), "ok")
         self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (37000, 2))
-        self.assertEqual(comp.attachments, [("weapon_zombie_mg42", "tag_weapon_right")])
+        self.assertEqual(comp.attachments, [("bz_companion_rig", "j_spine4"), ("weapon_zombie_mg42", "tag_weapon_right")])
 
 
 class TestCompanionTierPersistence(unittest.TestCase):

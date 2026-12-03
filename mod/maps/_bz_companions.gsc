@@ -23,7 +23,7 @@
 //   - On in Enhanced Mode from the menus (#117) and in Zombie Gauntlet; off in Classic Mode.
 //   - Zombie Gauntlet: an owner's Companions and tiers carry over to the next Stage through
 //     _bz_gauntlet_bridge, which reaches this module by level function pointers.
-//   - Deferred: the ADR-0007 bz_companion_rig attachment (reason recorded in ADR-0007).
+//   - Each Companion wears the ADR-0007 bz_companion_rig pack on j_spine4 (Marine raider gear is left off for it).
 //
 // Strictly WaW 1.7 GSC compliant:
 //   - Indexed for-loops only (zero foreach).
@@ -51,6 +51,7 @@ bz_companions_register()
 	level.bz_companions_encode_fn = ::bz_companions_encode;
 	level.bz_companions_restore_fn = ::bz_companions_restore;
 
+	bz_register_hook( "pre_init", ::bz_companions_on_pre_init, "companions" );
 	bz_register_hook( "init", ::bz_companions_on_init, "companions" );
 	bz_register_hook( "player_connect", ::bz_companions_on_player_connect, "companions" );
 	bz_register_hook( "round_start", ::bz_companions_on_round_start, "companions" );
@@ -261,6 +262,17 @@ bz_companions_ensure_level_tables()
 	{
 		level.bz_companion_joiners = [];
 	}
+}
+
+bz_companions_on_pre_init()
+{
+	PrecacheModel( bz_companions_rig_model() );
+}
+
+// The Sheet 10 field-relay pack every Companion wears on j_spine4 (ADR-0007).
+bz_companions_rig_model()
+{
+	return "bz_companion_rig";
 }
 
 bz_companions_on_init()
@@ -667,7 +679,7 @@ bz_companions_swap_weapon_model( comp )
 }
 
 // ---------------------------------------------------------------------------
-// Per-Map Stock Character Models (0 custom models)
+// Per-Map Stock Character Models (plus the custom bz_companion_rig pack)
 // ---------------------------------------------------------------------------
 
 bz_companions_uses_ultimis( map_name )
@@ -721,28 +733,24 @@ bz_companions_get_character( map_name, char_index )
 		ch.body = "char_usa_marine_player_body1_1";
 		ch.attach[0] = "char_usa_marine_head1_1";
 		ch.attach[1] = "char_usa_raider_helm1";
-		ch.attach[2] = "char_usa_raider_gear2";
 	}
 	else if ( idx == 1 )
 	{
 		ch.body = "char_usa_marine_player_body2_1";
 		ch.attach[0] = "char_usa_marine_head2_2";
 		ch.attach[1] = "char_usa_raider_helm2";
-		ch.attach[2] = "char_usa_raider_gear3";
 	}
 	else if ( idx == 2 )
 	{
 		ch.body = "char_usa_marine_player_body1_1";
 		ch.attach[0] = "char_usa_marine_head3_3";
 		ch.attach[1] = "char_usa_raider_helm2";
-		ch.attach[2] = "char_usa_raider_gear2";
 	}
 	else
 	{
 		ch.body = "char_usa_marine_player_body2_1";
 		ch.attach[0] = "char_usa_marine_head4_4";
 		ch.attach[1] = "char_usa_raider_helm1";
-		ch.attach[2] = "char_usa_raider_gear3";
 	}
 	ch.display_name = "Marine " + ( idx + 1 );
 	return ch;
@@ -790,6 +798,9 @@ bz_companions_spawn( owner, tier, id )
 			comp Attach( ch.attach[i] );
 		}
 	}
+	// The field-relay pack sits where the Marine webbing pack would (that gear is left off), before the hand
+	// weapon, which clears contents last.
+	comp Attach( bz_companions_rig_model(), "j_spine4" );
 	// Last attachment: the tier's world model in the right hand, then contents are cleared.
 	bz_companions_set_tier( comp, tier );
 	bz_companions_swap_weapon_model( comp );

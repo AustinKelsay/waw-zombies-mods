@@ -1934,6 +1934,7 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_perk_mulekick" );
 	PrecacheShader( "bz_icon_perk_armorpiercing" );
 	PrecacheShader( "bz_icon_perk_lucky" );
+	PrecacheShader( "bz_icon_perk_lucky_t2" );
 	PrecacheShader( "bz_icon_perk_lightweight" );
 	PrecacheShader( "bz_icon_perk_jugg_t2" );
 	PrecacheShader( "bz_icon_perk_speed_t2" );
@@ -2002,7 +2003,7 @@ bz_perks_get_icon_shader( perk_id, is_t2 )
 	}
 	if ( perk_id == "lucky" )
 	{
-		// One material for both tiers (asset budget).
+		if ( is_t2 ) { return "bz_icon_perk_lucky_t2"; }
 		return "bz_icon_perk_lucky";
 	}
 	if ( perk_id == "lightweight" )

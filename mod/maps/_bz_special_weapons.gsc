@@ -808,13 +808,32 @@ bz_special_war_club_landing_resolve()
 	bz_special_war_club_swing_smash( self, full_circle );
 }
 
-bz_special_restore_war_club_viewmodel( prev_weap )
+// The War Club weapon a swing shows: the Pack-a-Punched copy (Sheet 13) once the player owns that upgrade.
+bz_special_war_club_weapon( player )
+{
+	if ( maps\_bz_state::bz_state_has_pap_war_club( player ) )
+	{
+		return "bz_war_club_pap";
+	}
+	return "bz_war_club";
+}
+
+bz_special_is_war_club_weapon( weap )
+{
+	return IsDefined( weap ) && ( weap == "bz_war_club" || weap == "bz_war_club_pap" );
+}
+
+bz_special_restore_war_club_viewmodel( prev_weap, club )
 {
 	self endon( "disconnect" );
 	level endon( "end_game" );
 
+	if ( !IsDefined( club ) )
+	{
+		club = bz_special_war_club_weapon( self );
+	}
 	// Wait for the temporary War Club viewmodel raise to complete before holding the swing and restoring prev_weap (A12/S12).
-	for ( raise_t = 0; raise_t < 16 && IsDefined( self ) && self HasWeapon( "bz_war_club" ) && ( self GetCurrentWeapon() ) != "bz_war_club"; raise_t++ )
+	for ( raise_t = 0; raise_t < 16 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; raise_t++ )
 	{
 		wait( 0.05 );
 	}
@@ -828,21 +847,21 @@ bz_special_restore_war_club_viewmodel( prev_weap )
 	{
 		return;
 	}
-	if ( self HasWeapon( "bz_war_club" ) )
+	if ( self HasWeapon( club ) )
 	{
 		cur = self GetCurrentWeapon();
-		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && prev_weap != "bz_war_club" && prev_weap != "bz_portal_grenade" && prev_weap != "bz_pap_knife" && prev_weap != "bz_pap_bowie" && self HasWeapon( prev_weap ) )
+		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && !bz_special_is_war_club_weapon( prev_weap ) && prev_weap != "bz_portal_grenade" && prev_weap != "bz_pap_knife" && prev_weap != "bz_pap_bowie" && self HasWeapon( prev_weap ) )
 		{
-			if ( !IsDefined( cur ) || cur == "bz_war_club" )
+			if ( !IsDefined( cur ) || cur == club )
 			{
 				self SwitchToWeapon( prev_weap );
 			}
 		}
-		else if ( !IsDefined( cur ) || cur == "bz_war_club" )
+		else if ( !IsDefined( cur ) || cur == club )
 		{
 			bz_special_switch_back_to_primary( self );
 		}
-		self TakeWeapon( "bz_war_club" );
+		self TakeWeapon( club );
 	}
 	self.bz_war_club_swinging = false;
 }
@@ -876,16 +895,17 @@ bz_special_trigger_war_club_swing( player )
 	{
 		prev_weap = player GetCurrentWeapon();
 		player.bz_war_club_swinging = true;
-		if ( !player HasWeapon( "bz_war_club" ) )
+		club = bz_special_war_club_weapon( player );
+		if ( !player HasWeapon( club ) )
 		{
-			player GiveWeapon( "bz_war_club" );
+			player GiveWeapon( club );
 		}
-		player SetWeaponAmmoClip( "bz_war_club", 1 );
-		player SetWeaponAmmoStock( "bz_war_club", 0 );
+		player SetWeaponAmmoClip( club, 1 );
+		player SetWeaponAmmoStock( club, 0 );
 		// Hide the previous weapon's drop animation: the next thing on screen is the club's swing (#122).
 		player HideViewModel();
-		player SwitchToWeapon( "bz_war_club" );
-		player thread bz_special_restore_war_club_viewmodel( prev_weap );
+		player SwitchToWeapon( club );
+		player thread bz_special_restore_war_club_viewmodel( prev_weap, club );
 	}
 
 	// Execute crowd knockback smash even on air swings (deduplicated against bz_special_on_actor_damage).
@@ -2202,7 +2222,7 @@ bz_special_switch_back_to_primary( player )
 	for ( i = 0; i < primaries.size; i++ )
 	{
 		w = primaries[i];
-		if ( IsDefined( w ) && w != "" && w != "none" && w != "bz_portal_grenade" && w != "bz_war_club" && w != "bz_pap_knife" && w != "bz_pap_bowie" && player HasWeapon( w ) )
+		if ( IsDefined( w ) && w != "" && w != "none" && w != "bz_portal_grenade" && !bz_special_is_war_club_weapon( w ) && w != "bz_pap_knife" && w != "bz_pap_bowie" && player HasWeapon( w ) )
 		{
 			player SwitchToWeapon( w );
 			return;
@@ -2913,6 +2933,7 @@ bz_special_on_pre_init()
 	}
 	PrecacheItem( "bz_portal_grenade" );
 	PrecacheItem( "bz_war_club" );
+	PrecacheItem( "bz_war_club_pap" );
 	PrecacheModel( "bz_crossbow_bolt" );
 	PrecacheModel( bz_special_get_boomerang_model() );
 	PrecacheModel( "bz_portal_orb_air" );
@@ -3087,7 +3108,7 @@ bz_special_on_weapon_fired( player, weapon_name )
 		bz_special_switch_back_to_primary( player );
 		return;
 	}
-	if ( weap == "bz_war_club" )
+	if ( bz_special_is_war_club_weapon( weap ) )
 	{
 		bz_special_switch_back_to_primary( player );
 		return;

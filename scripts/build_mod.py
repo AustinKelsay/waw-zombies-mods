@@ -719,6 +719,26 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
     ),
 )
 
+# Sheet 13: the Pack-a-Punched War Club swings this copy of bz_war_club, which differs only in its models.
+BZ_SPECIAL_ITEM_WEAPON_SPECS = BZ_SPECIAL_ITEM_WEAPON_SPECS + tuple(
+    (
+        "bz_war_club_pap",
+        templates,
+        {
+            **overrides,
+            "displayName": "War Club (PaP)",
+            "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_war_club_pap"],
+            "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_war_club_pap"],
+            "knifeModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_war_club_pap"],
+            "worldKnifeModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_war_club_pap"],
+            "ammoName": "bz_war_club_pap",
+            "clipName": "bz_war_club_pap",
+        },
+    )
+    for name, templates, overrides in BZ_SPECIAL_ITEM_WEAPON_SPECS
+    if name == "bz_war_club"
+)
+
 # Offhand Arsenal upgrade weapons (zero added FX — ADR-0007 / NSV-W2).
 BZ_OFFHAND_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...] = (
     (

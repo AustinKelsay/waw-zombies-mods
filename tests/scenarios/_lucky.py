@@ -6,6 +6,7 @@ LUCKY_COST = 2500
 LUCKY_T2_COST = 5000
 FUNDS = 20000
 ICON = ("bz_perk_lucky", "bz_icon_perk_lucky")
+ICON_T2 = ("bz_perk_lucky", "bz_icon_perk_lucky_t2")  # Tier II swaps the shader in place (Sheet 12)
 
 
 def buy_tier_1(ctx, spots=None) -> int:
@@ -26,7 +27,8 @@ def buy_tier_2(ctx, score: int, spots=None) -> int:
 
 def require_icon(ctx, label: str) -> None:
     icons = common.icons(ctx)
-    ctx.require(f"{label}_icon", [(i.key, i.shader, i.x, i.y) for i in icons] == [(*ICON, 0, -70)], str(icons))
+    expected = ICON_T2 if label == "t2" else ICON
+    ctx.require(f"{label}_icon", [(i.key, i.shader, i.x, i.y) for i in icons] == [(*expected, 0, -70)], str(icons))
 
 
 def station_run(ctx, plan) -> None:

@@ -8,7 +8,7 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
-> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and `23` HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
+> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and the HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)) plus Lucky II, so `24` HUD icons. The art-gap pass also ships the Sheet 10 `bz_companion_rig` and the War Club Pack-a-Punch pair (`viewmodel_bz_war_club_pap`, `world_bz_war_club_pap`).
 
 ## Core Visual Pillar & Governing Rules
 
@@ -38,6 +38,16 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 | **11** | [1945 HUD Icons & Emblems](sheets/11_hud_icons_and_badges_northstar.png) | `21` linked `mod.ff` 2D materials (`64×64` DXT5 `.iwi` in `.iwd`): `6` Class Shields + `3` Std Perks + `7` Baked Tier-2 + `4` Circular Apex + `1` PaP `II` Diamond | [Expansion §2.6](NORTHSTAR_EXPANSION_SPEC.md) |
 
 ---
+
+## Previewing Generated Models
+
+`scripts/generate_bz_weapon_models.py` builds every custom XMODEL in code. To see a model without launching the game, render it with headless Blender:
+
+```sh
+python3 scripts/preview_bz_models.py --out /tmp/previews --views left_three_quarter,side world_bz_war_club bz_companion_rig
+```
+
+The previews show shape and proportion only, with flat material colours and studio lights, not WaW textures or lighting. For an in-game check, the test agent's `show_model` command places any mod model in the map, and `face_companions` turns idle Companions so a capture can see the pack on their backs.
 
 ## Visual Reference Gallery
 

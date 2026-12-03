@@ -236,6 +236,37 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(3, "h3", "zombie_health 0")
         self.assertIn(";ok=0;err=health_below_1", self._event())
 
+    def test_show_model_places_only_mod_models_and_clears_them(self) -> None:
+        self._start()
+        self._send(1, "m1", bridge.validate_command("show_model world_bz_war_club_pap 10 20 1 90"))
+        self.assertIn(";ok=1;model=world_bz_war_club_pap;count=1", self._event())
+        self._send(2, "m2", "show_model bz_companion_rig 0 0 40 180 0 90")
+        self.assertIn(";count=2", self._event())
+        self.assertIn(("setmodel", ("bz_companion_rig",)), self.calls)
+        angles = self.rt.level.get_field("bzt_shown_models")[1].get_field("angles")
+        self.assertEqual([angles[0], angles[1], angles[2]], [0, 180, 90])
+        self._send(3, "m3", "show_model char_usa_marine_player_body1_1 0 0 0 0")
+        self.assertIn(";ok=0;err=model_not_mod", self._event())
+        self._send(4, "m4", "show_model world_bz_war_club 0 0")
+        self.assertIn(";ok=0;err=usage_show_model_name_x_y_z_yaw", self._event())
+        self._send(5, "m5", "show_model clear")
+        self.assertIn(";ok=1;removed=2", self._event())
+        self.assertEqual(self.rt.level.get_field("bzt_shown_models").size, 0)
+
+    def test_face_companions_turns_every_companion(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray
+
+        self._start()
+        comps = [FakeEntity(f"C{i}") for i in range(2)]
+        for c in comps:
+            c.set_field("angles", GscArray([0, 0, 0]))
+        self.rt.level.set_field("bz_companions", GscArray(comps))
+        self._send(1, "f1", bridge.validate_command("face_companions 270"))
+        self.assertIn(";ok=1;yaw=270;companions=2", self._event())
+        self.assertEqual([c.get_field("angles")[1] for c in comps], [270, 270])
+        self._send(2, "f2", "face_companions")
+        self.assertIn(";ok=0;err=usage_face_companions_yaw", self._event())
+
     def test_companion_probe_and_spine_trace_are_read_only(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
 

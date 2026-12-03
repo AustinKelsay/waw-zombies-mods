@@ -98,7 +98,7 @@ bz_pap_ensure_player_tables( player )
 bz_pap_get_weapon_safe( player, weapon_name )
 {
 	norm = bz_normalize_id( weapon_name );
-	if ( norm == "bz_portal_grenade" || norm == "bz_war_club" || norm == "bz_pap_knife" || norm == "bz_pap_bowie" )
+	if ( norm == "bz_portal_grenade" || norm == "bz_war_club" || norm == "bz_war_club_pap" || norm == "bz_pap_knife" || norm == "bz_pap_bowie" )
 	{
 		return "";
 	}
@@ -109,7 +109,7 @@ bz_pap_get_weapon_safe( player, weapon_name )
 	if ( IsDefined( player ) )
 	{
 		cur = bz_normalize_id( player GetCurrentWeapon() );
-		if ( cur != "" && cur != "none" && cur != "bz_portal_grenade" && cur != "bz_war_club" && cur != "bz_pap_knife" && cur != "bz_pap_bowie" )
+		if ( cur != "" && cur != "none" && cur != "bz_portal_grenade" && cur != "bz_war_club" && cur != "bz_war_club_pap" && cur != "bz_pap_knife" && cur != "bz_pap_bowie" )
 		{
 			return cur;
 		}
@@ -2274,7 +2274,7 @@ bz_pap_restore_melee_viewmodel( swap_weap, prev_weap )
 	if ( self HasWeapon( swap_weap ) )
 	{
 		cur = self GetCurrentWeapon();
-		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && prev_weap != swap_weap && prev_weap != "bz_war_club" && prev_weap != "bz_portal_grenade" && self HasWeapon( prev_weap ) )
+		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && prev_weap != swap_weap && prev_weap != "bz_war_club" && prev_weap != "bz_war_club_pap" && prev_weap != "bz_portal_grenade" && self HasWeapon( prev_weap ) )
 		{
 			if ( !IsDefined( cur ) || cur == swap_weap )
 			{
