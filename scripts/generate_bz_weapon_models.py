@@ -972,24 +972,32 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     brass = "mtl_bz_xbow_brass"  # Restrained weathered brass dial bezel/valve collars (<=10%, 4-slot cap)
     s_cyl = 6 if is_world else 8
 
-    # Solid bridged 1945 skeletal rear stock & angled pistol grip (slim for Tesla reload clearance)
-    m.add_beveled_box(dark, (-7.4, 0.0, -0.35), (1.1, 1.48, 3.6), bevel=0.22, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (-6.9, 0.0, 0.95), (-1.4, 0.0, 1.20), 0.56, 0.66, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False, scale_y=0.82)
-    m.add_tapered_prism(dark, (-6.8, 0.0, -1.65), (-1.0, 0.0, -0.25), 0.36, 0.42, sides=6, bone_idx=b_gun)
-    m.add_beveled_box(dark, (0.55, 0.0, 0.45), (3.8, 2.10, 2.60), bevel=0.34, bone_idx=b_gun)
-    # Contoured Bakelite/dark-steel pistol grip + trigger guard
-    m.add_beveled_box(dark, (-0.55, 0.0, -2.55), (1.72, 1.18, 3.3), bevel=0.20, bone_idx=b_gun, rot_xyz=(0.0, 15.0, 0.0))
-    m.add_box(dark, (1.15, 0.0, -3.95), (3.1, 0.64, 0.34), bone_idx=b_gun)
-    m.add_box(dark, (2.55, 0.0, -2.45), (0.48, 0.68, 2.9), bone_idx=b_gun)
+    # Folding stock with a rounded hinge, open diagonal brace and widened heel plate.
+    m.add_beveled_box(hull, (-8.38, 0.0, -1.36), (1.12, 1.95, 4.85), bevel=0.30, bone_idx=b_gun, rot_xyz=(0.0, -5.0, 0.0))
+    m.add_tapered_prism(dark, (-8.17, 0.0, 0.52), (1.98, 0.0, 0.71), 0.74, 0.91, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(hull, (-8.20, 0.0, -3.18), (-0.12, 0.0, 0.42), 0.29, 0.33, sides=4, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (1.01, 0.0, 0.70), (2.47, 0.0, 0.70), 1.10, 1.16, sides=s_cyl, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(brass, (1.28, 0.0, 0.70), (1.62, 0.0, 0.70), 1.16, 1.16, sides=s_cyl, bone_idx=b_gun, cap_start=False)
 
-    # Centerline rear-face mechanical brass pressure dial at tag_fx_1 (2.05, 0.0, 2.74) directly beneath iron ring sight!
-    # Smooth 12-sided lit brass bezel + high-contrast steel dial face + 3D brass indicator needle (ZERO glowing cyan bulb!)
+    # Raked pistol grip and bridged trigger guard under the rear of the shell.
+    m.add_beveled_box(dark, (-0.53, 0.0, -3.34), (1.86, 1.37, 5.04), bevel=0.31, bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
+    m.add_box(dark, (1.26, 0.0, -3.75), (2.70, 0.63, 0.37), bone_idx=b_gun)
+    m.add_box(dark, (2.88, 0.0, -3.03), (0.42, 0.63, 1.84), bone_idx=b_gun, rot_xyz=(0.0, 21.0, 0.0))
+
+    # Brass pressure bezel with an opaque face and markings below the sight.
+    dial_z = 2.74
+    dial_x = 1.52
     s_dial = 8 if is_world else 12
-    m.add_tapered_prism(brass, (1.62, 0.0, 2.76), (2.28, 0.0, 2.76), 0.72, 0.66, sides=s_dial, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (1.54, 0.0, 2.76), (1.66, 0.0, 2.76), 0.54, 0.54, sides=s_dial, bone_idx=b_gun, cap_end=False)
-    if not is_world:
-        m.add_box(dark, (1.51, 0.07, 2.84), (0.06, 0.09, 0.42), bone_idx=b_gun, rot_xyz=(34.0, 0.0, 0.0))
-        m.add_tapered_prism(brass, (1.48, 0.0, 2.76), (1.58, 0.0, 2.76), 0.11, 0.11, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(brass, (dial_x, 0.0, dial_z), (2.42, 0.0, dial_z), 0.87, 0.80, sides=s_dial, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(hull, (dial_x - 0.035, 0.0, dial_z), (dial_x, 0.0, dial_z), 0.67, 0.67, sides=s_dial, bone_idx=b_gun, cap_end=False)
+    m.add_quad(dark, (1.47, -0.05, dial_z - 0.08), (1.47, -0.14, dial_z + 0.05), (1.47, 0.26, dial_z + 0.44), (1.47, 0.04, dial_z + 0.02), bone_idx=b_gun)
+    for i in range(5):
+        angle = math.radians(18.0 + 36.0 * i)
+        y, z = math.cos(angle), math.sin(angle)
+        tick_outer = (1.47, 0.56 * y - 0.035 * z, dial_z + 0.56 * z + 0.035 * y)
+        tick_inner = (1.47, 0.56 * y + 0.035 * z, dial_z + 0.56 * z - 0.035 * y)
+        tick_tip = (1.47, 0.44 * y, dial_z + 0.44 * z)
+        m.add_tri(dark, m.add_vert(tick_outer, b_gun), m.add_vert(tick_inner, b_gun), m.add_vert(tick_tip, b_gun))
 
     # Deep stamped shell with a dark side relief and a shallow dorsal channel.
     m.add_beveled_box(hull, (12.17, 0.0, 0.48), (20.10, 3.72, 5.38), bevel=0.55, bone_idx=b_gun)
@@ -1079,23 +1087,23 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
             bone_idx=b_gun,
         )
 
-    # Open circular forged iron ring sight at (3.8, 0.0, 5.10) — keeps center ADS aiming point 100% clear!
-    ring_c = (3.8, 0.0, 5.10)
-    ring_segs = 8 if is_world else 12
-    ring_r = 0.86
-    m.add_box(dark, (3.8, -0.66, 3.88), (0.42, 0.20, 1.18), bone_idx=b_gun)
-    m.add_box(dark, (3.8, +0.66, 3.88), (0.42, 0.20, 1.18), bone_idx=b_gun)
-    m.add_beveled_box(hull, (3.8, 0.0, 3.38), (0.84, 1.66, 0.28), bevel=0.08, bone_idx=b_gun)
-    for s in range(ring_segs):
-        a0 = math.radians(360.0 * s / ring_segs)
-        a1 = math.radians(360.0 * (s + 1) / ring_segs)
-        p0 = (ring_c[0], ring_c[1] + math.cos(a0) * ring_r, ring_c[2] + math.sin(a0) * ring_r)
-        p1 = (ring_c[0], ring_c[1] + math.cos(a1) * ring_r, ring_c[2] + math.sin(a1) * ring_r)
-        m.add_tapered_prism(dark, p0, p1, 0.095, 0.095, sides=5, bone_idx=b_gun, cap_start=False, cap_end=False)
-    if not is_world:
-        # Subtle machined steel outer alignment posts (no oversized neon cyan bars!)
-        m.add_box(dark, (3.8, -0.68, 5.10), (0.14, 0.26, 0.07), bone_idx=b_gun)
-        m.add_box(dark, (3.8, +0.68, 5.10), (0.14, 0.26, 0.07), bone_idx=b_gun)
+    # Forged annular sight, centered at (3.8, 0, 5.10) with an open 1.82u aperture.
+    m.add_beveled_box(dark, (3.8, 0.0, 3.61), (0.44, 0.72, 1.11), bevel=0.08, bone_idx=b_gun)
+    sight_sides = 10 if is_world else 16
+    sight_profile = ((3.64, 0.91), (3.64, 1.13), (3.96, 1.13), (3.96, 0.91))
+    for i in range(sight_sides):
+        a0 = math.tau * i / sight_sides
+        a1 = math.tau * ((i + 1) % sight_sides) / sight_sides
+        for j, (x0, r0) in enumerate(sight_profile):
+            x1, r1 = sight_profile[(j + 1) % len(sight_profile)]
+            m.add_quad(
+                dark,
+                (x0, r0 * math.cos(a0), 5.10 + r0 * math.sin(a0)),
+                (x0, r0 * math.cos(a1), 5.10 + r0 * math.sin(a1)),
+                (x1, r1 * math.cos(a1), 5.10 + r1 * math.sin(a1)),
+                (x1, r1 * math.cos(a0), 5.10 + r1 * math.sin(a0)),
+                bone_idx=b_gun,
+            )
 
     return m
 
