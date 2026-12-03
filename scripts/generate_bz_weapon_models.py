@@ -1205,37 +1205,48 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     # Continuous walnut butt, raised comb and curved wrist. The grip falls in
     # the donor hand envelope, while the butt widens into a thin steel plate.
     stock_sections = (
-        (-9.70, 0.65, -3.24, 0.93),
-        (-9.57, 0.77, -3.39, 1.05),
-        (-9.43, 0.77, -3.36, 1.07),
-        (-7.35, 0.82, -2.88, 1.20),
-        (-5.35, 0.77, -2.44, 1.23),
-        (-4.60, 0.68, -2.30, 1.16),
-        (-3.60, 0.61, -2.30, 0.73),
-        (-2.65, 0.57, -2.46, 0.54),
-        (-1.70, 0.59, -2.68, 0.71),
-        (-0.84, 0.67, -2.40, 1.14),
+        (-10.17, 0.64, -3.86, 1.18),
+        (-10.02, 0.77, -4.02, 1.35),
+        (-9.84, 0.80, -3.98, 1.35),
+        (-8.07, 0.83, -3.45, 1.35),
+        (-5.83, 0.79, -2.77, 1.40),
+        (-4.78, 0.76, -2.47, 1.36),
+        (-4.29, 0.70, -2.38, 1.21),
+        (-3.58, 0.60, -2.45, 0.80),
+        (-2.66, 0.53, -2.63, 0.56),
+        (-1.69, 0.58, -2.78, 0.80),
+        (-0.84, 0.67, -2.40, 1.19),
         (+0.12, 0.77, -1.38, 1.62),
         (+1.80, 0.93, +0.12, 2.03),
     )
     if is_world:
-        stock_sections = stock_sections[:3] + stock_sections[4:8] + stock_sections[9:]
-    stock_rings = []
-    for x, half_width, heel, comb in stock_sections:
-        stock_rings.append([
-            (x, half_width * y, heel + (comb - heel) * z)
-            for y, z in (
-                (-0.64, 0.0), (+0.64, 0.0), (+1.0, 0.13), (+1.0, 0.85),
-                (+0.62, 1.0), (-0.62, 1.0), (-1.0, 0.85), (-1.0, 0.13),
-            )
+        stock_sections = stock_sections[:3] + stock_sections[4:6] + stock_sections[7:10] + stock_sections[11:]
+    section_profile = (
+        (-0.56, 0.0), (+0.56, 0.0), (+1.0, 0.16), (+1.0, 0.83),
+        (+0.52, 1.0), (-0.52, 1.0), (-1.0, 0.83), (-1.0, 0.16),
+    )
+    stock_rings = [
+        [(x, half_width * y, heel + (comb - heel) * z) for y, z in section_profile]
+        for x, half_width, heel, comb in stock_sections
+    ]
+    stock_indices = [[m.add_vert(point) for point in ring] for ring in stock_rings]
+    normals = []
+    for i, ring in enumerate(stock_rings):
+        prev = stock_rings[max(i - 1, 0)]
+        next_ring = stock_rings[min(i + 1, len(stock_rings) - 1)]
+        normals.append([
+            v_cross(v_sub(ring[(j + 1) % 8], ring[j - 1]), v_sub(next_ring[j], prev[j]))
+            for j in range(8)
         ])
-    for i, (a, b) in enumerate(zip(stock_rings, stock_rings[1:])):
+    for i, (a, b) in enumerate(zip(stock_indices, stock_indices[1:])):
         finish = metal if i < 2 else wood
-        v0, v1 = (a[0][0] + 9.7) * 0.065, (b[0][0] + 9.7) * 0.065
+        v0, v1 = ((stock_sections[i + end][0] + 10.17) * 0.065 for end in (0, 1))
+        na, nb = normals[i:i + 2]
         for j in range(8):
             k = (j + 1) % 8
             u0, u1 = j / 8, (j + 1) / 8
-            m.add_quad_uv(finish, a[j], a[k], b[k], b[j], (u0, v0), (u1, v0), (u1, v1), (u0, v1))
+            m.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), na[j], na[k], nb[k])
+            m.add_tri(finish, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1), na[j], nb[k], nb[j])
     for ring, finish, step in ((stock_rings[0], metal, -1), (stock_rings[-1], wood, 1)):
         indices = [m.add_vert(point) for point in ring[::step]]
         for i in range(1, len(indices) - 1):
