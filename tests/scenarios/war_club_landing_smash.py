@@ -14,6 +14,7 @@ PaP War Club (bought by real click): the same at 210u, with zombies 200u away hi
 Stock jump only: no class or perk is involved.
 """
 
+import math
 import time
 
 import _common as common
@@ -36,6 +37,7 @@ STAND = (-40, -200, 1)
 FACE_YAW = 90  # +y is "front"; the player's right is +x
 FULL_HEALTH = 100000
 JUMP_TO_SWING_S = 0.35  # swing pressed in the air; the stock jump lands about 0.55 s after take-off
+TARGET_DRIFT = 160  # knockback moves a hit zombie at most ~120u
 SWING_GAP_S = 1.3  # past the 750 ms swing gate and the club's restore
 
 
@@ -66,10 +68,9 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     time.sleep(0.4)
     # A hit needs both the smash's own count and lost health. The game can cull a pinned, unpathable
     # zombie between the smash and the probe (#186); then the count alone decides. Knockback moves a hit
-    # zombie (at most ~120u), so the health check looks near the player; other zombies the game spawns
-    # are far away and not part of the trial.
+    # zombie at most ~120u, so the health check only looks at zombies within TARGET_DRIFT of the spot.
     after = oracles.parse_ai(ctx.probe("ai"))
-    near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
+    near = [z for z in after if math.hypot(z.x - target[0], z.y - target[1]) <= TARGET_DRIFT]
     counted = int(smash.fields.get("cleave_hits", "0")) >= 1
     lost = any(z.health < FULL_HEALTH for z in near)
     # hit: counted, and the target lost health unless the game removed it. spared: neither.
