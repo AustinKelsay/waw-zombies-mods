@@ -1163,7 +1163,7 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
 
     wood = "mtl_bz_xbow_wood"    # Oiled straight-grain dark walnut (#583520)
     metal = "mtl_bz_xbow_metal"  # Stamped blued steel (#2a2e33)
-    brass = "mtl_bz_xbow_brass"  # Weathered brass clamps/turrets only (<=10%)
+    brass = "mtl_bz_xbow_brass"  # Weathered brass scope turrets only
     s_cyl = 6 if is_world else 10
 
     # Continuous walnut butt, raised comb and curved wrist. The grip falls in
@@ -1195,11 +1195,11 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         ])
     for i, (a, b) in enumerate(zip(stock_rings, stock_rings[1:])):
         finish = metal if i < 2 else wood
+        v0, v1 = (a[0][0] + 9.7) * 0.065, (b[0][0] + 9.7) * 0.065
         for j in range(8):
             k = (j + 1) % 8
-            u0, u1 = (a[0][0] + 9.7) * 0.085, (b[0][0] + 9.7) * 0.085
-            v0, v1 = j / 8, (j + 1) / 8
-            m.add_quad_uv(finish, a[j], a[k], b[k], b[j], (u0, v0), (u0, v1), (u1, v1), (u1, v0))
+            u0, u1 = j / 8, (j + 1) / 8
+            m.add_quad_uv(finish, a[j], a[k], b[k], b[j], (u0, v0), (u1, v0), (u1, v1), (u0, v1))
     for ring, finish, step in ((stock_rings[0], metal, -1), (stock_rings[-1], wood, 1)):
         indices = [m.add_vert(point) for point in ring[::step]]
         for i in range(1, len(indices) - 1):
@@ -2518,10 +2518,10 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "brushed_metal", (46, 52, 58), (78, 86, 94), (48, 52, 58), 185),
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_glow", (16, 165, 246), (178, 246, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
-    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "wood_grain", (96, 58, 34), (56, 30, 15), (22, 16, 12), 82),
+    MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
     MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
-    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "amber_glow", (255, 176, 32), (255, 218, 114)),
+    MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_amber_collar", (255, 176, 32), (179, 80, 12)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
     MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "brushed_metal", (104, 112, 120), (62, 68, 76), (58, 62, 66), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
@@ -3176,6 +3176,14 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.84 + 0.26 * streak - patina * 0.18
                 h = 0.50 + (fine_line - 0.5) * 0.22 + (streak - 0.5) * 0.14 + n_fine * 0.04
                 spec_mult = 1.08 - patina * 0.32
+            elif style == "xbow_walnut":
+                warp = int((na - 0.5) * size * 0.05)
+                fiber = fbm_b[(y // 9) * size + ((2 * x + warp) % size)]
+                pores = fbm_c[(y // 5) * size + ((4 * x + warp) % size)]
+                mix = clamp01(0.17 + fiber * 0.42 + pores * 0.27)
+                shade = 0.88 + 0.23 * (1.0 - fiber)
+                h = 0.51 + (pores - 0.5) * 0.15 + n_fine * 0.028
+                spec_mult = 0.80 + 0.23 * (1.0 - pores)
             elif style == "wood_grain":
                 # Smooth oiled WWII walnut aligned LENGTHWISE along V (tapered prism axial coordinate! A10)
                 wy = (y // 7) % size
@@ -3414,6 +3422,10 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     ar, ag, ab = 28, 30, 34
                     mix = clamp01(0.30 + (na - 0.5) * 0.4)
                     shade = 1.0
+            elif style == "xbow_amber_collar":
+                # Warm sodium amber with shallow, opaque wear along the sleeve.
+                mix = clamp01(0.09 + (na - 0.35) * 0.23 + n_fine * 0.035)
+                shade = 0.84 + 0.13 * nb
             elif style in ("cryo_glow", "acid_glow", "amber_glow", "crimson_glow"):
                 # Recessed armored sight-slit / glowing core w/ dark edge vignette (bloom-safe crimson cap <= 0.78! F12)
                 du = abs(u - 0.5) * 2.0
