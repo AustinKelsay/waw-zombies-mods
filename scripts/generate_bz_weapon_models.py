@@ -1448,9 +1448,15 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     brass = "mtl_bz_xbow_brass"    # Weathered brass rear-dome dial bezel & valve trim (<=10%, 4-slot cap)
     s_cyl = 8 if is_world else 12
 
-    # Axis-aligned rear wand manifold cap at x=-5.60 -> exact 23.31u length to tag_flash x=17.71 (O24/A8/S8!)
-    m.add_tapered_prism(metal, (-5.60, -0.88, -1.05), (-4.60, -0.88, -1.05), 1.04, 1.04, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (-4.70, -0.88, -1.05), (-0.80, -0.10, -0.26), 1.00, 1.18, sides=s_cyl, bone_idx=b_gun)
+    # Plain rear cap, cylindrical manifold and turned shoulder into the wand.
+    # The cap at -5.60 and tag_flash at 17.71 preserve the 23.31u length.
+    receiver_y, receiver_z = -0.38, -0.29
+    m.add_tapered_prism(metal, (-5.60, receiver_y, receiver_z), (-5.37, receiver_y, receiver_z),
+                        1.24, 1.42, sides=s_cyl, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(metal, (-5.37, receiver_y, receiver_z), (-0.98, receiver_y, receiver_z),
+                        1.42, 1.42, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(metal, (-0.98, receiver_y, receiver_z), (-0.48, receiver_y, receiver_z),
+                        1.42, 1.07, sides=s_cyl, bone_idx=b_gun, cap_start=False)
     # Sheet 02 pistol grip, raked back under the receiver, with a trigger guard loop
     m.add_beveled_box(metal, (-3.5, -1.85, -2.85), (1.55, 1.05, 3.9), bevel=0.32, bone_idx=b_gun, rot_xyz=(0.0, 24.0, 18.0))
     guard = [(-2.35, -1.30, -1.15), (-1.30, -1.05, -2.15), (-0.55, -0.80, -1.35), (-0.65, -0.70, -0.55)]
@@ -1458,15 +1464,22 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tapered_prism(metal, guard[i], guard[i + 1], 0.13, 0.13, sides=6, bone_idx=b_gun)
     m.add_tapered_prism(metal, (-2.8, -1.50, -1.75), (-0.4, -0.35, -0.45), 0.44, 0.52, sides=6, bone_idx=b_gun)
 
-    # Clean Panzergrau Flammenwerfer-41 main wand tube + ribbed cooling rings terminating on tag_flash (17.71, 0, -0.29)!
-    m.add_tapered_prism(metal, (-1.0, 0.0, -0.22), (15.0, 0.0, -0.29), 1.14, 0.76, sides=s_cyl, bone_idx=b_gun)
-    # 7 machined barrel cooling/heat-shield ribs (signature Flammenwerfer-41 silhouette from Sheet 02!)
-    rib_xs = (6.4, 8.2, 10.0, 11.8) if is_world else (5.8, 7.0, 8.2, 9.4, 10.6, 11.8, 13.0)
-    for rx in rib_xs:
-        rz = -0.22 + (rx + 1.0) / 16.0 * (-0.07)
-        m.add_tapered_prism(metal, (rx - 0.18, 0.0, rz), (rx + 0.18, 0.0, rz), 1.16, 1.16, sides=s_cyl, bone_idx=b_gun)
-    # Forward left-hand grip sleeve + heavy riveted mounting brackets into low outboard reagent tank
-    m.add_tapered_prism(metal, (4.4, 0.0, -0.92), (10.4, 0.0, -0.88), 0.82, 0.78, sides=8, bone_idx=b_gun)
+    # A thick breech tube gives way to the compact ribbed sleeve and the slim extension.
+    m.add_tapered_prism(metal, (-0.92, 0.0, -0.29), (5.05, 0.0, -0.29),
+                        1.08, 1.08, sides=s_cyl, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (4.95, 0.0, -0.29), (15.0, 0.0, -0.29),
+                        0.64, 0.61, sides=s_cyl, bone_idx=b_gun)
+    rib_count = 8 if is_world else 12
+    rib_pitch = 4.50 / rib_count
+    for i in range(rib_count):
+        x0 = 5.05 + i * rib_pitch
+        crest = x0 + rib_pitch * 0.42
+        x1 = x0 + rib_pitch
+        m.add_tapered_prism(metal, (x0, 0.0, -0.29), (crest, 0.0, -0.29), 0.88, 1.07,
+                            sides=s_cyl, bone_idx=b_gun, cap_start=i == 0, cap_end=False)
+        m.add_tapered_prism(metal, (crest, 0.0, -0.29), (x1, 0.0, -0.29), 1.07, 0.88,
+                            sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=i == rib_count - 1)
+    # Riveted mounting brackets into the low outboard reagent tank.
     for bx in (1.7, 10.9):
         m.add_beveled_box(metal, (bx, 1.35, -0.46), (0.98, 1.85, 0.52), bevel=0.10, bone_idx=b_gun)
 
@@ -3575,11 +3588,12 @@ def _clone_mesh_for_pap_tier(
     glow = f"mtl_bz_{weapon_key}_glow_pap{pap_tier}"
     if weapon_key == "acid":
         if pap_tier == 1:
-            m.add_tapered_prism(accent, (1.6, 0.0, -0.26), (2.2, 0.0, -0.26), 1.24, 1.24, sides=6, bone_idx=0)
+            m.add_tapered_prism(accent, (1.6, 0.0, -0.29), (2.2, 0.0, -0.29), 1.16, 1.16,
+                                sides=8 if is_world else 12, bone_idx=0)
         else:
-            m.add_box(accent, (2.4, -0.28, 0.96), (1.4, 0.16, 0.16), bone_idx=0)
-            m.add_box(accent, (2.4, +0.28, 0.96), (1.4, 0.16, 0.16), bone_idx=0)
-            m.add_box(glow, (2.4, 0.0, 0.94), (1.0, 0.24, 0.10), bone_idx=0)
+            m.add_box(accent, (2.4, -0.28, 0.78), (1.4, 0.16, 0.16), bone_idx=0)
+            m.add_box(accent, (2.4, +0.28, 0.78), (1.4, 0.16, 0.16), bone_idx=0)
+            m.add_box(glow, (2.4, 0.0, 0.79), (1.0, 0.24, 0.10), bone_idx=0)
     elif weapon_key == "cryo":
         if pap_tier == 1:
             m.add_box(accent, (4.8, 0.0, 3.06), (1.2, 2.05, 0.22), bone_idx=0)
