@@ -1121,14 +1121,15 @@ def _add_crossbow_strap(
     path: Sequence[Vec3],
     width_axis: Vec3,
     width: float,
-    thickness: float,
+    thickness: float | Sequence[float],
 ) -> None:
     """Sweep a solid rectangular strip around a crossbow fitting."""
     half_width = v_scale(width_axis, width * 0.5)
+    depths = [thickness] * len(path) if isinstance(thickness, (int, float)) else thickness
     rings = []
-    for i, point in enumerate(path):
+    for i, (point, depth) in enumerate(zip(path, depths)):
         tangent = v_sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)])
-        half_depth = v_scale(v_norm(v_cross(width_axis, tangent)), thickness * 0.5)
+        half_depth = v_scale(v_norm(v_cross(width_axis, tangent)), depth * 0.5)
         rings.append([
             v_sub(v_sub(point, half_width), half_depth),
             v_sub(v_add(point, half_width), half_depth),
@@ -1294,16 +1295,28 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
         def flank(points: Sequence[Vec3]) -> list[Vec3]:
             return [(x, y * side, z) for x, y, z in points]
 
-        stack = (
-            ((20.7, 2.45, 2.56), (20.6, 5.00, 2.47), (19.8, 8.05, 2.29),
-             (18.25, 10.65, 2.02), (16.54, 12.46, 1.74)),
-            ((20.7, 2.45, 2.24), (20.6, 5.00, 2.15), (19.8, 8.05, 1.97), (18.65, 10.0, 1.77)),
-            ((20.7, 2.45, 1.92), (20.6, 5.00, 1.83), (19.8, 8.05, 1.65)),
+        # Roll the end of the long leaf back into an open eye. Shorter
+        # leaves follow the same camber and end under the clamp saddles.
+        hook = (
+            (16.01, 12.58, 1.80), (15.62, 12.61, 1.78), (15.34, 12.39, 1.77),
+            (15.34, 12.09, 1.79), (15.56, 11.91, 1.82), (15.82, 11.93, 1.84),
         )
-        if is_world:
-            stack = (stack[0], stack[1][::2] + stack[1][-1:], stack[2][::2])
-        for spring in stack:
-            _add_crossbow_strap(m, metal, flank(spring), (0.0, 0.0, 1.0), 0.28, 1.0)
+        for leaf, (span, samples) in enumerate(((1.0, 5), (0.76, 3), (0.58, 2))):
+            if not is_world:
+                samples += 1
+            path = []
+            for i in range(samples):
+                t = span * i / (samples - 1)
+                path.append((20.88 - 4.47 * t ** 2.25, 2.45 + 9.85 * t,
+                             2.44 - 0.60 * t ** 1.4 - leaf * 0.31))
+            # The last leaf rolls into the hook as one piece.
+            if leaf == 0:
+                depths = [0.95 - 0.57 * (i / (samples - 1)) ** 3 for i in range(samples)]
+                path.extend(hook)
+                depths.extend([0.30] * len(hook))
+            else:
+                depths = [0.95] * samples
+            _add_crossbow_strap(m, metal, flank(path), (0.0, 0.0, 1.0), 0.28, depths)
 
         # Dark steel U-bolts encircle the spring stack. The exposed legs
         # terminate at the bottom leaf, with small nuts on the viewmodel.
@@ -1321,14 +1334,17 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
                     m.add_tapered_prism(metal, (cx + dx, side * cy, bottom - 0.06),
                                         (cx + dx, side * cy, bottom + 0.09), 0.18, 0.18, sides=6)
 
-        # Small forged open hooks capture the string at the recurved tips.
-        hook = flank((
-            (16.62, 12.30, 1.76), (16.18, 12.79, 1.72),
-            (15.78, 12.83, 1.72), (15.62, 12.47, 1.74), (15.95, 12.20, 1.76),
-        ))
-        _add_crossbow_strap(m, metal, hook, (0.0, 0.0, 1.0), 0.24, 0.27)
-        m.add_tapered_prism(metal, hook[-1], (10.2, 0.0, 2.66), 0.075, 0.075, sides=4,
+        # The taut string seats inside each eye, where the serving
+        # thickens around the attachment and at the loaded bolt's nock.
+        eye = flank((hook[-1],))[0]
+        nock = (10.30, 0.0, 2.67)
+        serving = v_add(eye, v_scale(v_sub(nock, eye), 0.075))
+        center_wrap = v_add(nock, v_scale(v_sub(eye, nock), 0.050))
+        m.add_tapered_prism(metal, eye, nock, 0.095, 0.095, sides=4,
                             cap_start=False, cap_end=False)
+        for start, end in ((eye, serving), (center_wrap, nock)):
+            m.add_tapered_prism(metal, start, end, 0.127, 0.127, sides=3,
+                                cap_start=False, cap_end=False)
 
     # Flat-tread open stirrup, canted down below the reticle.
     _add_crossbow_strap(m, metal, (
