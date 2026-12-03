@@ -1265,11 +1265,13 @@ def _paddle_blade_width(u: float, root: float, peak: float) -> float:
 
 def _add_boomerang_airfoil(
     m: MeshBuilder, hub: Vec3, axis: Vec3, radial: Vec3, scale: float, root_radius: float, tip_radius: float,
+    wrapped: bool,
 ) -> None:
     """Build both faces of a twisted paddle with a continuous spanwise grain."""
     steel = "mtl_bz_blade_steel"
     side = v_cross(axis, radial)
-    stations = (0.0, 0.18, 0.38, 0.57, 0.74, 0.85, 0.92, 0.97, 1.0)
+    shank = (0.0, 0.10, 0.21, 0.26) if wrapped else (0.0, 0.18)
+    stations = (*shank, 0.38, 0.57, 0.74, 0.85, 0.92, 0.97, 1.0)
     rings = []
     for u in stations:
         radius = root_radius + u * (tip_radius - root_radius)
@@ -1281,6 +1283,9 @@ def _add_boomerang_airfoil(
         normal = v_cross(along, chord)
         width = _paddle_blade_width(u, 0.40, 1.15) * scale
         camber = width * (0.10 - 0.045 * u)
+        if wrapped and 0.10 <= u <= 0.26:
+            width += 0.11 * scale
+            camber += 0.055 * scale
         offsets = ((-0.50, 0.0), (-0.12, camber), (0.50, 0.0), (-0.12, -camber))
         ring = [
             m.add_vert(v_add(center, v_add(v_scale(chord, span * width), v_scale(normal, height))))
@@ -1292,16 +1297,23 @@ def _add_boomerang_airfoil(
     for j, (lower, upper) in enumerate(zip(rings, rings[1:])):
         a, na, ca = lower
         b, nb, cb = upper
+        material = steel
+        v0, v1 = stations[j], stations[j + 1]
+        if wrapped and j == 1:
+            material = "mtl_bz_blade_leather"
+            v0, v1 = 0.0, 0.78
+        elif wrapped and j == 2:
+            material = "mtl_bz_blade_brass"
         for i, (across_a, across_b, face) in enumerate(((0.0, 0.38, 1), (0.38, 1.0, 1), (1.0, 0.38, -1), (0.38, 0.0, -1))):
             k = (i + 1) % 4
             da, db = (across_a - 0.38) * 0.56, (across_b - 0.38) * 0.56
             n0, n1 = (v_add(v_scale(na, face), v_scale(ca, d)) for d in (da, db))
             n2, n3 = (v_add(v_scale(nb, face), v_scale(cb, d)) for d in (da, db))
-            uv0, uv1 = (across_a, stations[j]), (across_b, stations[j])
-            uv2, uv3 = (across_a, stations[j + 1]), (across_b, stations[j + 1])
+            uv0, uv1 = (across_a, v0), (across_b, v0)
+            uv2, uv3 = (across_a, v1), (across_b, v1)
             if b[i] != b[k]:
-                m.add_tri(steel, a[i], b[i], b[k], uv0, uv2, uv3, n0, n2, n3)
-            m.add_tri(steel, a[i], b[k], a[k], uv0, uv3, uv1, n0, n3, n1)
+                m.add_tri(material, a[i], b[i], b[k], uv0, uv2, uv3, n0, n2, n3)
+            m.add_tri(material, a[i], b[k], a[k], uv0, uv3, uv1, n0, n3, n1)
     root = rings[0][0]
     m.add_tri(steel, root[0], root[1], root[2])
     m.add_tri(steel, root[0], root[2], root[3])
@@ -1410,7 +1422,7 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
         base_deg = arm * 120.0 + 24.0
         base = math.radians(base_deg)
         radial = v_add(v_scale(u_axis, math.cos(base)), v_scale(v_axis, math.sin(base)))
-        _add_boomerang_airfoil(m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale)
+        _add_boomerang_airfoil(m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale, wrapped=(arm == 0))
         pts: list[Vec3] = []
         for k in range(blade_steps):
             u = k / (blade_steps - 1)
@@ -1444,11 +1456,6 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
             sides=6,
             bone_idx=b_gun,
         )
-        # Bold asymmetric leather-wrapped + brass ID band on Arm 0 ONLY!
-        if arm == 0:
-            m.add_tapered_prism(leather, pts[1], pts[3], 0.44 * scale, 0.40 * scale, sides=8, bone_idx=b_gun)
-            m.add_tapered_prism(brass, pts[3], pts[4], 0.36 * scale, 0.32 * scale, sides=8, bone_idx=b_gun)
-
     return m
 
 
@@ -1473,7 +1480,9 @@ def build_blade_boomerang_air() -> MeshBuilder:
             rad_val = math.radians(base_deg + u_val * 8.0)
             return (0.0, math.cos(rad_val) * r_val, math.sin(rad_val) * r_val)
 
-        _add_boomerang_airfoil(m, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), v_norm(blade_pt(0.0)), 10.15 / 3.52, 1.48, 10.15)
+        _add_boomerang_airfoil(
+            m, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), v_norm(blade_pt(0.0)), 10.15 / 3.52, 1.48, 10.15, wrapped=(arm == 0),
+        )
 
         # 3 crisp circular (6-sided) dark recessed lightening holes per blade at r=5.12, 6.60, 7.98 —
         # 100% clear of Arm-0 root wrap (r<=3.91) and outer crimson tip pellet (r=9.37), staying <=500 tris (A11/S10/S15!).
@@ -1496,11 +1505,6 @@ def build_blade_boomerang_air() -> MeshBuilder:
         # Single crisp crimson tip tracer pellet cleanly outboard of the 3rd lightening hole (r=9.37)
         tp = blade_pt(0.91)
         m.add_tapered_prism(glow, (-0.30, tp[1], tp[2]), (+0.30, tp[1], tp[2]), 0.28, 0.28, sides=5, bone_idx=0)
-        # Matching bold Arm-0 asymmetric leather-wrapped + brass ID band confined cleanly to inner root (r=2.00..3.91)
-        if arm == 0:
-            m.add_tapered_prism(leather, blade_pt(0.06), blade_pt(0.20), 0.92, 0.86, sides=6, bone_idx=0)
-            m.add_tapered_prism(brass, blade_pt(0.20), blade_pt(0.28), 0.84, 0.78, sides=6, bone_idx=0)
-
     return m
 
 
