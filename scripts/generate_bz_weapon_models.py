@@ -1134,7 +1134,7 @@ def _add_crossbow_bolt(
         x1, r1, _ = sections[i + 1]
         for j in range(sides):
             k = (j + 1) % sides
-            u0, u1 = j / sides, (j + 1) / sides
+            u0, u1 = 0.72 * j / sides, 0.72 * (j + 1) / sides
             v0, v1 = (x0 + 5.6) / 11.2, (x1 + 5.6) / 11.2
             mesh.add_tri(finish, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
             if r1:
@@ -1280,17 +1280,42 @@ def build_multi_crossbow(name: str, is_world: bool = False) -> MeshBuilder:
     for i in range(len(stirrup) - 1):
         m.add_tapered_prism(metal, stirrup[i], stirrup[i + 1], 0.21, 0.21, sides=6, bone_idx=b_gun)
 
-    # Bold matte-black 1945 ZFG42 optic scope w/ tapered objective/ocular bells & brass turrets (Z <= 3.55 -> 0 ADS occlusion!)
-    m.add_beveled_box(metal, (0.9, -0.18, 2.70), (0.76, 0.84, 0.56), bevel=0.06, bone_idx=b_gun)
-    m.add_beveled_box(metal, (5.2, -0.18, 2.70), (0.76, 0.84, 0.56), bevel=0.06, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (-1.4, -0.18, 3.04), (0.3, -0.18, 3.04), 0.52, 0.40, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (0.2, -0.18, 3.04), (6.2, -0.18, 3.04), 0.40, 0.40, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (6.1, -0.18, 3.04), (8.6, -0.18, 3.04), 0.40, 0.56, sides=s_cyl, bone_idx=b_gun)
-    if not is_world:
-        m.add_tapered_prism(brass, (3.1, +0.26, 3.04), (3.1, +0.68, 3.04), 0.19, 0.19, sides=6, bone_idx=b_gun)
-        m.add_tapered_prism(brass, (3.1, -0.58, 3.04), (3.1, -0.98, 3.04), 0.19, 0.19, sides=6, bone_idx=b_gun)
-        # Matte-black forged steel ocular ring (brass stays strictly on compact turrets only! F25)
-        m.add_tapered_prism(metal, (-1.46, -0.18, 3.04), (-1.22, -0.18, 3.04), 0.54, 0.52, sides=s_cyl, bone_idx=b_gun)
+    # ZFG42 with recessed opaque lens seats, a narrow center tube, and
+    # broad ocular/objective bells. Flatten its section to preserve ADS.
+    scope_y, scope_z = -0.18, 3.01
+    scope_sides = 8 if is_world else 10
+    for x in (0.70, 5.25):
+        m.add_box(metal, (x, scope_y, 2.63), (0.65, 0.98, 0.44), bone_idx=b_gun)
+    scope_sections = (
+        (-1.24, 0.36), (-1.56, 0.46), (-1.48, 0.54), (-0.36, 0.52),
+        (+0.66, 0.26), (+5.08, 0.26), (+6.20, 0.50),
+        (+7.85, 0.54), (+7.94, 0.46), (+7.60, 0.37),
+    )
+    scope_rings = [
+        [m.add_vert((x, scope_y + r * 1.34 * math.cos(math.tau * j / scope_sides),
+                     scope_z + r * math.sin(math.tau * j / scope_sides)))
+         for j in range(scope_sides)]
+        for x, r in scope_sections
+    ]
+    # The lower right of the metal atlas is reserved for the blackened optic.
+    for i, (a, b) in enumerate(zip(scope_rings, scope_rings[1:])):
+        v0 = 0.87 + i / 90
+        v1 = 0.87 + (i + 1) / 90
+        for j in range(scope_sides):
+            k = (j + 1) % scope_sides
+            u0 = 0.81 + 0.16 * j / scope_sides
+            u1 = 0.81 + 0.16 * (j + 1) / scope_sides
+            m.add_tri(metal, a[j], a[k], b[k], (u0, v0), (u1, v0), (u1, v1))
+            m.add_tri(metal, a[j], b[k], b[j], (u0, v0), (u1, v1), (u0, v1))
+    for lens in (scope_rings[0][::-1], scope_rings[-1]):
+        for j in range(1, scope_sides - 1):
+            m.add_tri(metal, lens[0], lens[j], lens[j + 1], (0.82, 0.88), (0.83, 0.89), (0.84, 0.88))
+
+    m.add_box(metal, (3.06, scope_y, 3.00), (0.81, 0.77, 0.48), bone_idx=b_gun)
+    m.add_tapered_prism(brass, (3.06, scope_y, 3.20), (3.06, scope_y, 3.55),
+                        0.24, 0.23, sides=scope_sides, bone_idx=b_gun)
+    m.add_tapered_prism(brass, (3.06, 0.20, 3.02), (3.06, 0.60, 3.02),
+                        0.22, 0.21, sides=scope_sides, bone_idx=b_gun)
 
     return m
 
@@ -2473,7 +2498,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_glow", (16, 165, 246), (178, 246, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "wood_grain", (96, 58, 34), (56, 30, 15), (22, 16, 12), 82),
-    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "panel_metal", (46, 52, 58), (78, 86, 94), (46, 50, 54), 165),
+    MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "amber_glow", (255, 176, 32), (255, 218, 114)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
@@ -3021,6 +3046,17 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.88 + 0.22 * na - grime * 0.16 + edge_wear * 0.14
                 h = 0.52 - grime * 0.08 - chip * 0.18 + n_fine * 0.04
                 spec_mult = 0.82 - grime * 0.20 + (chip + edge_wear) * 0.34
+            elif style == "xbow_blued_steel":
+                brush = fbm_b[(y // 4) * size + x]
+                scratch = clamp01((brush - 0.66) * 3.6) * clamp01((nb - 0.39) * 1.8)
+                if u >= 0.79 and v >= 0.85:
+                    shade = 0.36 + 0.13 * na
+                    spec_mult = 0.28 + 0.14 * nb
+                else:
+                    mix = clamp01(0.12 + 0.38 * scratch + (nc - 0.5) * 0.24)
+                    shade = 0.84 + 0.25 * na
+                    spec_mult = 0.68 + 0.22 * scratch
+                h = 0.51 + (brush - 0.5) * 0.16 + n_fine * 0.035
             elif style == "panel_metal":
                 # Weathered cast-iron / Panzergrau armor plate w/ baked edge wear, recessed perimeter seam & rivets (F13/O11)
                 streak = fbm_b[((y // 4) % size) * size + x]
