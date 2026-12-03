@@ -9,7 +9,8 @@ It proves the host side: the co-op branch picks the in-place map change, the nex
 starts, and the host's points come with it. Whether a remote client follows needs a second player.
 
 Assert (hard): ``TRANSITION_PATH`` logs ``branch=coop_changelevel``; Verruckt's ``STAGE_INIT`` is Cycle 1
-Stage 2; the carried points are exact; no script errors.
+Stage 2; the host's ``POINTS_APPLIED`` on Verruckt equals its ``POINTS_SAVED`` at the Stage Clear (kills
+during autoclear add points, so the seeded amount is not exact); no script errors.
 """
 
 import _world_state as ws
@@ -47,15 +48,20 @@ def run(ctx) -> None:
 
     with ctx.step("stage_clear_changes_map_in_place"):
         path = ctx.wait_event("GAUNTLET_EVENT", "TRANSITION_PATH", since=stage.offset, timeout_s=PREP_S + 240.0)
+        saved = ctx.tail.events_since(stage.offset, "GAUNTLET_EVENT", "POINTS_SAVED")
+        ctx.require("points_saved", bool(saved), path.raw)
         ctx.require("coop_changelevel_branch", path.fields.get("branch") == "coop_changelevel", path.raw)
         ctx.require("next_map_asylum", path.fields.get("next_map") == "nazi_zombie_asylum", path.raw)
 
     with ctx.step("verruckt_stage_starts"):
         nxt = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=path.offset, timeout_s=120.0, map="nazi_zombie_asylum")
         ctx.require("cycle_1_stage_2", nxt.fields.get("cycle") == "1" and nxt.fields.get("stage") == "2", nxt.raw)
+        applied = ctx.wait_event("GAUNTLET_EVENT", "POINTS_APPLIED", since=path.offset, timeout_s=60.0,
+                                 player=saved[-1].fields.get("player"))
+        ctx.require("points_carried", applied.fields.get("points") == saved[-1].fields.get("points"),
+                    f"saved={saved[-1].raw} applied={applied.raw}")
+        ctx.require("points_above_seed", int(applied.fields.get("points", "0")) >= ws.FUNDS, applied.raw)
         ws.ready(ctx)
-        carried = ws.score(ctx)
-        ctx.require("points_carried", carried == ws.FUNDS, f"score={carried}")
         errors = ctx.tail.fatal_errors(stage.offset)
         ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))
         ctx.capture("verruckt_arrival")
