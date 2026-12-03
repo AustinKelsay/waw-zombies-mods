@@ -973,63 +973,80 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     brass = "mtl_bz_xbow_brass"  # Restrained weathered brass dial bezel/valve collars (<=10%, 4-slot cap)
     s_cyl = 6 if is_world else 8
 
-    # Solid bridged 1945 skeletal rear stock & angled pistol grip (slim for Tesla reload clearance)
-    m.add_beveled_box(dark, (-7.4, 0.0, -0.35), (1.1, 1.48, 3.6), bevel=0.22, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (-6.9, 0.0, 0.95), (-1.4, 0.0, 1.20), 0.56, 0.66, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False, scale_y=0.82)
-    m.add_tapered_prism(dark, (-6.8, 0.0, -1.65), (-1.0, 0.0, -0.25), 0.36, 0.42, sides=6, bone_idx=b_gun)
-    m.add_beveled_box(hull, (0.8, 0.0, 1.35), (5.2, 2.24, 2.20), bevel=0.32, bone_idx=b_gun)
-    # Contoured Bakelite/dark-steel pistol grip + trigger guard
-    m.add_beveled_box(dark, (-0.55, 0.0, -2.55), (1.72, 1.18, 3.3), bevel=0.20, bone_idx=b_gun, rot_xyz=(0.0, 15.0, 0.0))
-    m.add_box(dark, (1.15, 0.0, -3.95), (3.1, 0.64, 0.34), bone_idx=b_gun)
-    m.add_box(dark, (2.55, 0.0, -2.45), (0.48, 0.68, 2.9), bone_idx=b_gun)
+    # Folding stock with a rounded hinge, open diagonal brace and widened heel plate.
+    m.add_beveled_box(hull, (-8.38, 0.0, -1.36), (1.12, 1.95, 4.85), bevel=0.30, bone_idx=b_gun, rot_xyz=(0.0, -5.0, 0.0))
+    m.add_tapered_prism(dark, (-8.17, 0.0, 0.52), (1.98, 0.0, 0.71), 0.74, 0.91, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(hull, (-8.20, 0.0, -3.18), (-0.12, 0.0, 0.42), 0.29, 0.33, sides=4, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (1.01, 0.0, 0.70), (2.47, 0.0, 0.70), 1.10, 1.16, sides=s_cyl, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(brass, (1.28, 0.0, 0.70), (1.62, 0.0, 0.70), 1.16, 1.16, sides=s_cyl, bone_idx=b_gun, cap_start=False)
 
-    # Centerline rear-face mechanical brass pressure dial at tag_fx_1 (2.05, 0.0, 2.74) directly beneath iron ring sight!
-    # Smooth 12-sided lit brass bezel + high-contrast steel dial face + 3D brass indicator needle (ZERO glowing cyan bulb!)
+    # Raked pistol grip and bridged trigger guard under the rear of the shell.
+    m.add_beveled_box(dark, (-0.53, 0.0, -3.34), (1.86, 1.37, 5.04), bevel=0.31, bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
+    m.add_box(dark, (1.26, 0.0, -3.75), (2.70, 0.63, 0.37), bone_idx=b_gun)
+    m.add_box(dark, (2.88, 0.0, -3.03), (0.42, 0.63, 1.84), bone_idx=b_gun, rot_xyz=(0.0, 21.0, 0.0))
+
+    # Brass pressure bezel with an opaque face and markings below the sight.
+    dial_z = 2.74
+    dial_x = 1.52
     s_dial = 8 if is_world else 12
-    m.add_tapered_prism(brass, (1.62, 0.0, 2.76), (2.28, 0.0, 2.76), 0.72, 0.66, sides=s_dial, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (1.54, 0.0, 2.76), (1.66, 0.0, 2.76), 0.54, 0.54, sides=s_dial, bone_idx=b_gun, cap_end=False)
-    if not is_world:
-        m.add_box(dark, (1.51, 0.07, 2.84), (0.06, 0.09, 0.42), bone_idx=b_gun, rot_xyz=(34.0, 0.0, 0.0))
-        m.add_tapered_prism(brass, (1.48, 0.0, 2.76), (1.58, 0.0, 2.76), 0.11, 0.11, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(brass, (dial_x, 0.0, dial_z), (2.42, 0.0, dial_z), 0.87, 0.80, sides=s_dial, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(hull, (dial_x - 0.035, 0.0, dial_z), (dial_x, 0.0, dial_z), 0.67, 0.67, sides=s_dial, bone_idx=b_gun, cap_end=False)
+    m.add_quad(dark, (1.47, -0.05, dial_z - 0.08), (1.47, -0.14, dial_z + 0.05), (1.47, 0.26, dial_z + 0.44), (1.47, 0.04, dial_z + 0.02), bone_idx=b_gun)
+    for i in range(5):
+        angle = math.radians(18.0 + 36.0 * i)
+        y, z = math.cos(angle), math.sin(angle)
+        tick_outer = (1.47, 0.56 * y - 0.035 * z, dial_z + 0.56 * z + 0.035 * y)
+        tick_inner = (1.47, 0.56 * y + 0.035 * z, dial_z + 0.56 * z - 0.035 * y)
+        tick_tip = (1.47, 0.44 * y, dial_z + 0.44 * z)
+        m.add_tri(dark, m.add_vert(tick_outer, b_gun), m.add_vert(tick_inner, b_gun), m.add_vert(tick_tip, b_gun))
 
-    # Main 1945 stamped-steel boxy receiver (heavily chamfered Wintertarnung upper shroud + beveled armor cheeks, Z <= 3.25)
-    # Sheet 03: clean chipped Wintertarnung steel top with longitudinal stamping ribs (NO glowing cyan dorsal laser strip!)
-    m.add_beveled_box(hull, (12.8, 0.0, 1.56), (18.6, 2.82, 2.86), bevel=0.46, bone_idx=b_gun)
-    m.add_beveled_box(dark, (12.4, 0.0, -0.70), (17.6, 2.50, 2.50), bevel=0.30, bone_idx=b_gun)
-    # Stamped lower condenser sump under the flasks (Sheet 03's deep receiver)
-    m.add_beveled_box(hull, (8.6, 0.0, -1.55), (7.2, 2.30, 1.10), bevel=0.22, bone_idx=b_gun)
-    # Raised dorsal sight-rail ribs (clean dark steel, Z <= 3.18 -> 100% clear of ADS sightline!)
-    for ry in (-0.82, +0.82):
-        m.add_beveled_box(dark, (13.2, ry, 3.06), (16.4, 0.26, 0.22), bevel=0.05, bone_idx=b_gun)
-    for rx in (7.4, 13.4, 19.4):
-        m.add_beveled_box(brass, (rx, 0.0, 3.08), (0.58, 1.98, 0.20), bevel=0.05, bone_idx=b_gun)
-    # Recessed Wintertarnung side-panel armor cheek plates on left & right receiver flanks
-    if not is_world:
-        m.add_beveled_box(hull, (12.6, +1.46, 1.65), (15.2, 0.22, 1.24), bevel=0.08, bone_idx=b_gun)
-        m.add_beveled_box(hull, (12.6, -1.46, 1.65), (15.2, 0.22, 1.24), bevel=0.08, bone_idx=b_gun)
+    # Deep stamped shell with a dark side relief and a shallow dorsal channel.
+    m.add_beveled_box(hull, (12.17, 0.0, 0.48), (20.10, 3.72, 5.38), bevel=0.55, bone_idx=b_gun)
+    for side in (-1, 1):
+        m.add_beveled_box(dark, (12.0, side * 1.84, 0.33), (17.48, 0.22, 3.46), bevel=0.06, bone_idx=b_gun)
+        m.add_beveled_box(hull, (12.6, side * 1.17, 3.19), (16.60, 0.36, 0.28), bevel=0.07, bone_idx=b_gun)
+    m.add_beveled_box(dark, (12.55, 0.0, 3.16), (16.26, 1.94, 0.08), bevel=0.02, bone_idx=b_gun)
 
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
-    m.add_beveled_box(brass, (6.24, 1.54, 1.52), (1.12, 0.30, 0.62), bevel=0.06, bone_idx=b_switch)
+    m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.0 if is_world else 0.08, bone_idx=b_switch)
 
-    # 3 steel-caged upright Dewar flasks on left flank (j_bulb_1/2/3, raised slightly into 1P hero silhouette!)
-    s_flask = 5 if is_world else 8
-    bulb_xs = (7.89, 9.64, 11.39)
-    for b_idx, bx in zip(b_bulbs, bulb_xs):
-        # Armored steel flask body + bottom/top brass valve collars + recessed narrow vertical cyan sight-slit!
-        m.add_tapered_prism(dark, (bx, 2.78, 0.02), (bx, 2.78, 0.50), 0.84, 0.84, sides=s_flask, bone_idx=b_idx)
-        m.add_tapered_prism(dark, (bx, 2.78, 0.48), (bx, 2.78, 2.74), 0.78, 0.78, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False)
-        # Narrow recessed cyan slit framed by dark steel side cage ribs (angled toward 1P eye!)
-        m.add_box(glow, (bx, 3.50, 1.58), (0.26, 0.12, 1.9), bone_idx=b_idx)
-        if not is_world:
-            m.add_box(dark, (bx - 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
-            m.add_box(dark, (bx + 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
-        # Stepped steel shoulder + prominent knurled top brass valve cap
-        m.add_tapered_prism(dark, (bx, 2.78, 2.70), (bx, 2.78, 3.10), 0.80, 0.50, sides=s_flask, bone_idx=b_idx)
-        m.add_tapered_prism(brass, (bx, 2.78, 3.08), (bx, 2.78, 3.40), 0.42, 0.40, sides=s_flask, bone_idx=b_idx)
-    m.add_tapered_prism(dark, (6.7, 2.26, 0.42), (12.6, 2.26, 0.42), 0.44, 0.44, sides=s_flask, bone_idx=b_gun)
-    m.add_beveled_box(hull, (9.64, 2.86, 0.80), (6.0, 1.95, 0.45), bevel=0.12, bone_idx=b_gun)
-    m.add_beveled_box(hull, (9.64, 2.86, 2.25), (6.0, 1.95, 0.40), bevel=0.10, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (6.8, 2.26, 2.94), (12.5, 2.26, 2.94), 0.36, 0.36, sides=s_flask, bone_idx=b_gun)
+    # The cage collars ride the individual reload bones. Two saddle rails sit inboard.
+    for saddle_z in (0.45, 3.24):
+        m.add_box(dark, (9.64, 2.10, saddle_z), (5.44, 0.52, 0.30), bone_idx=b_gun)
+    s_flask = 6 if is_world else 8
+    flask_y = 2.95
+    jacket_r = 0.77
+    jacket_lo, jacket_hi = 0.55, 3.18
+    window_turn = 24.0
+    facet_start = 90.0 + window_turn - 180.0 / s_flask
+    facet_depth = jacket_r * math.cos(math.pi / s_flask)
+    facet_half = jacket_r * math.sin(math.pi / s_flask)
+    for b_idx, bx in zip(b_bulbs, (7.89, 9.64, 11.39)):
+        m.add_tapered_prism(dark, (bx, flask_y, 0.02), (bx, flask_y, 0.38), 0.60, 0.80, sides=s_flask, bone_idx=b_idx, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(hull, (bx, flask_y, 0.38), (bx, flask_y, jacket_lo), 0.80, jacket_r, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(hull, (bx, flask_y, jacket_hi), (bx, flask_y, 3.43), jacket_r, 0.80, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(dark, (bx, flask_y, 3.43), (bx, flask_y, 3.84), 0.80, 0.39, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(brass, (bx, flask_y, 3.80), (bx, flask_y, 4.12), 0.43, 0.41, sides=s_flask, bone_idx=b_idx, cap_start=False, angle_offset_deg=facet_start)
+
+        for i in range(1, s_flask):
+            a0 = math.radians(facet_start + 360.0 * i / s_flask)
+            a1 = math.radians(facet_start + 360.0 * (i + 1) / s_flask)
+            x0, y0 = bx + jacket_r * math.cos(a0), flask_y + jacket_r * math.sin(a0)
+            x1, y1 = bx + jacket_r * math.cos(a1), flask_y + jacket_r * math.sin(a1)
+            m.add_quad(dark, (x0, y0, jacket_lo), (x1, y1, jacket_lo), (x1, y1, jacket_hi), (x0, y0, jacket_hi), bone_idx=b_idx)
+
+        # Inset the opaque cyan face into the rearward-facing jacket facet.
+        window_rings = []
+        for half, depth, lo, hi in ((facet_half, facet_depth, jacket_lo, jacket_hi), (0.14, facet_depth - 0.075, 0.71, 3.00)):
+            window_rings.append([
+                v_add((bx, flask_y, 0.0), rot_z((u, depth, z), window_turn))
+                for u, z in ((half, lo), (-half, lo), (-half, hi), (half, hi))
+            ])
+        rim, window = window_rings
+        for i in range(4):
+            j = (i + 1) % 4
+            m.add_quad(dark, rim[i], rim[j], window[j], window[i], bone_idx=b_idx)
+        m.add_quad_uv(glow, *window, bone_idx=b_idx)
 
     # Bold right-flank dark-steel condenser housing + narrow cold indicator slit (x=10..21, y=-2.8, ~11u x 3.2u)
     m.add_tapered_prism(dark, (10.0, -2.75, 1.25), (21.0, -2.75, 1.25), 1.44, 1.40, sides=s_cyl, bone_idx=b_gun)
@@ -1039,39 +1056,56 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_tapered_prism(brass, (20.8, -2.75, 1.25), (23.2, -1.25, 1.72), 0.38, 0.32, sides=s_flask, bone_idx=b_gun, cap_start=False, cap_end=False)
 
     # Animated cryo-vent bolt shroud (skinned to j_bolt)
-    m.add_tapered_prism(dark, (15.8, 1.22, 1.55), (19.4, 1.22, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
+    m.add_tapered_prism(dark, (15.8, 1.79, 1.55), (19.4, 1.79, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
 
-    # Heavy 1945 barrel + 5 stepped circular dark-steel radiator cooling fins (matching Sheet 03!)
-    m.add_tapered_prism(dark, (21.0, 0.0, 1.80), (35.8, 0.0, 2.04), 1.30, 1.18, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    fin_xs = (23.0, 25.8, 28.6, 31.4) if is_world else (22.6, 24.5, 26.4, 28.3, 30.2, 32.1, 34.0)
-    for fi, fx in enumerate(fin_xs):
-        r_fin = 2.30 - fi * (0.30 / len(fin_xs))
-        fz = 1.84 + (fx - 21.0) * 0.016
-        m.add_tapered_prism(dark, (fx - 0.42, 0.0, fz), (fx + 0.42, 0.0, fz), r_fin, r_fin, sides=s_cyl, bone_idx=b_gun)
-    # Compact flared Dewar frost-ring bell (OD <= 4.6u -> r <= 2.28u, cleanly beneath Z=5.10 ADS sightline, dark interior!)
-    m.add_tapered_prism(dark, (34.4, 0.0, 2.04), (36.4, 0.0, 2.08), 1.26, 1.80, sides=s_cyl, bone_idx=b_gun, cap_end=False)
-    m.add_tapered_prism(hull, (36.2, 0.0, 2.08), (40.3, 0.0, 2.16), 1.80, 2.26, sides=s_cyl, bone_idx=b_gun, cap_start=False)
-    # Rolled steel muzzle rim + recessed dark interior collar (NO blinding solid cyan plug!)
-    m.add_tapered_prism(dark, (40.0, 0.0, 2.15), (40.7, 0.0, 2.16), 2.28, 2.12, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(dark, (38.8, 0.0, 2.14), (40.72, 0.0, 2.16), 1.48, 1.56, sides=s_cyl, bone_idx=b_gun, cap_start=False)
+    # Heavy barrel with five broad, stepped steel radiator fins in both models.
+    s_barrel = 8 if is_world else 12
+    barrel_z = 2.16
+    m.add_tapered_prism(dark, (21.0, 0.0, barrel_z), (35.10, 0.0, barrel_z), 1.63, 1.51, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(hull, (22.0, 0.0, barrel_z), (23.05, 0.0, barrel_z), 1.99, 1.86, sides=s_barrel, bone_idx=b_gun)
+    for i in range(5):
+        x = 24.0 + i * 2.31
+        radius = 2.34 - i * 0.045
+        m.add_tapered_prism(dark, (x - 0.43, 0.0, barrel_z), (x + 0.43, 0.0, barrel_z), radius, radius - 0.09, sides=s_barrel, bone_idx=b_gun)
 
-    # Open circular forged iron ring sight at (3.8, 0.0, 5.10) — keeps center ADS aiming point 100% clear!
-    ring_c = (3.8, 0.0, 5.10)
-    ring_segs = 8 if is_world else 12
-    ring_r = 0.86
-    m.add_box(dark, (3.8, -0.66, 3.88), (0.42, 0.20, 1.18), bone_idx=b_gun)
-    m.add_box(dark, (3.8, +0.66, 3.88), (0.42, 0.20, 1.18), bone_idx=b_gun)
-    m.add_beveled_box(hull, (3.8, 0.0, 3.38), (0.84, 1.66, 0.28), bevel=0.08, bone_idx=b_gun)
-    for s in range(ring_segs):
-        a0 = math.radians(360.0 * s / ring_segs)
-        a1 = math.radians(360.0 * (s + 1) / ring_segs)
-        p0 = (ring_c[0], ring_c[1] + math.cos(a0) * ring_r, ring_c[2] + math.sin(a0) * ring_r)
-        p1 = (ring_c[0], ring_c[1] + math.cos(a1) * ring_r, ring_c[2] + math.sin(a1) * ring_r)
-        m.add_tapered_prism(dark, p0, p1, 0.095, 0.095, sides=5, bone_idx=b_gun, cap_start=False, cap_end=False)
-    if not is_world:
-        # Subtle machined steel outer alignment posts (no oversized neon cyan bars!)
-        m.add_box(dark, (3.8, -0.68, 5.10), (0.14, 0.26, 0.07), bone_idx=b_gun)
-        m.add_box(dark, (3.8, +0.68, 5.10), (0.14, 0.26, 0.07), bone_idx=b_gun)
+    # Flared Dewar bell with an open rolled lip and recessed steel throat.
+    lip_x = 40.76
+    m.add_tapered_prism(dark, (34.10, 0.0, barrel_z), (36.05, 0.0, barrel_z), 1.54, 1.62, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (36.05, 0.0, barrel_z), (38.63, 0.0, barrel_z), 1.62, 2.14, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (38.63, 0.0, barrel_z), (lip_x, 0.0, barrel_z), 2.14, 2.25, sides=s_barrel, bone_idx=b_gun, cap_start=False, cap_end=False)
+    _add_gyro_ring(m, hull, (lip_x, 0.0, barrel_z), 2.25, 0.14, (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), segs=s_barrel, bone_idx=b_gun)
+    throat_x = 36.65
+    throat_r = 1.34
+    m.add_tapered_prism(dark, (36.42, 0.0, barrel_z), (throat_x, 0.0, barrel_z), throat_r, throat_r, sides=s_barrel, bone_idx=b_gun, cap_start=False)
+    for i in range(s_barrel):
+        a0 = math.tau * i / s_barrel
+        a1 = math.tau * ((i + 1) % s_barrel) / s_barrel
+        m.add_quad(
+            dark,
+            (throat_x, throat_r * math.cos(a0), barrel_z + throat_r * math.sin(a0)),
+            (lip_x, 2.12 * math.cos(a0), barrel_z + 2.12 * math.sin(a0)),
+            (lip_x, 2.12 * math.cos(a1), barrel_z + 2.12 * math.sin(a1)),
+            (throat_x, throat_r * math.cos(a1), barrel_z + throat_r * math.sin(a1)),
+            bone_idx=b_gun,
+        )
+
+    # Forged annular sight, centered at (3.8, 0, 5.10) with an open 1.82u aperture.
+    m.add_beveled_box(dark, (3.8, 0.0, 3.61), (0.44, 0.72, 1.11), bevel=0.08, bone_idx=b_gun)
+    sight_sides = 10 if is_world else 16
+    sight_profile = ((3.64, 0.91), (3.64, 1.13), (3.96, 1.13), (3.96, 0.91))
+    for i in range(sight_sides):
+        a0 = math.tau * i / sight_sides
+        a1 = math.tau * ((i + 1) % sight_sides) / sight_sides
+        for j, (x0, r0) in enumerate(sight_profile):
+            x1, r1 = sight_profile[(j + 1) % len(sight_profile)]
+            m.add_quad(
+                dark,
+                (x0, r0 * math.cos(a0), 5.10 + r0 * math.sin(a0)),
+                (x0, r0 * math.cos(a1), 5.10 + r0 * math.sin(a1)),
+                (x1, r1 * math.cos(a1), 5.10 + r1 * math.sin(a1)),
+                (x1, r1 * math.cos(a0), 5.10 + r1 * math.sin(a0)),
+                bone_idx=b_gun,
+            )
 
     return m
 
@@ -2742,9 +2776,9 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # 1945 Group 935 Field-Retrofitted Dieselpunk Palette (ADR-0007 / NORTHSTAR_SPEC.md v2.1)
     # Calibrated WaW specular levels (<=72 metals, 16-24 wood/leather) so Der Riese's cool sky never tints brass olive.
     # Cryo Cannon ("Kaeltewaffe": chipped Wintertarnung <=185 over Panzergrau steel + glacial cyan #10a5f6)
-    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "wintertarnung", (62, 68, 76), (174, 180, 184), (50, 54, 58), 160),
-    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "brushed_metal", (46, 52, 58), (78, 86, 94), (48, 52, 58), 185),
-    MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_glow", (16, 165, 246), (178, 246, 255)),
+    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "cryo_wintertarnung", (54, 60, 66), (158, 164, 168), (50, 54, 58), 150),
+    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_parkerized", (46, 51, 56), (106, 112, 116), (48, 52, 58), 176),
+    MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
     MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "xbow_blued_steel", (42, 46, 51), (90, 99, 107), (40, 46, 52), 145),
@@ -3303,6 +3337,71 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                         shade = 0.86 + 0.24 * na - grime * 0.16
                         h = 0.52 - grime * 0.08 + n_fine * 0.04
                         spec_mult = 0.84 - grime * 0.20
+            elif style == "cryo_wintertarnung":
+                # Long chalk brush marks break into smaller chips over the dark steel.
+                brush = fbm_b[((y * 3) % size) * size + (x // 2)]
+                wash_field = 0.36 * na + 0.46 * brush + 0.18 * nc
+                chip = clamp01((nc - 0.60) * 7.0) * clamp01((nb - 0.43) * 5.0)
+                chalk = clamp01((wash_field - 0.49) * 15.0) * (1.0 - 0.85 * chip)
+                abrasion = clamp01((nb - 0.66) * 5.0) * clamp01(1.0 - abs(brush - 0.53) * 28.0)
+                mix = clamp01(chalk * 0.90 + abrasion * 0.23)
+                shade = 0.93 + 0.13 * nc
+                h = 0.47 + chalk * 0.12 - abrasion * 0.035 + n_fine * 0.045
+                spec_mult = (1.0 - 0.40 * chalk) + abrasion * 0.22
+            elif style == "cryo_parkerized":
+                # Fine parallel abrasion and oil mottling on the dark working parts.
+                grain = fbm_b[((y * 5) % size) * size + (x // 3)]
+                scuff = clamp01((nc - 0.53) * 3.3) * clamp01(1.0 - abs(grain - 0.56) * 12.0)
+                mix = clamp01(0.12 + (na - 0.50) * 0.21 + 0.65 * scuff)
+                shade = 0.86 + 0.22 * nb
+                h = 0.52 - 0.045 * scuff + 0.07 * (grain - 0.50) + n_fine * 0.035
+                spec_mult = 0.87 + 0.34 * scuff
+            elif style == "acid_enamel":
+                # Olivgruen chemical reagent tank w/ world-aspect-corrected circular Gruenkreuz + strap-free axial SDF "AETZEND" (A8/S8/G9!)
+                grime = clamp01((0.46 - na) * 2.2)
+                streak = fbm_c[((y // 3) % size) * size + x]
+                # Tank circumference = 2*pi*1.28 = 8.04u per U, length = 12.5u per V -> scale (du*8.04, dv*12.5) for true circular emblem!
+                # Primary Gruenkreuz in foreground top-outboard bay (u=0.19, v=0.20 -> x=3.3u, clear of x=1.65 strap!) + secondary outer flank (0.90, 0.48)
+                in_cross = False
+                cross_ring = False
+                for cu, cv in ((0.19, 0.20), (0.90, 0.48)):
+                    du_w = abs(u - cu) * 8.04
+                    dv_w = abs(v - cv) * 12.50
+                    if (du_w < 0.13 and dv_w < 0.46) or (dv_w < 0.13 and du_w < 0.46):
+                        in_cross = True
+                    if abs(math.hypot(du_w, dv_w) - 0.56) < 0.09:
+                        cross_ring = True
+                # Axial SDF "AETZEND" lettering running along strap-free central top bay (v=0.30..0.72, u=0.09..0.26)
+                txt_a = _sample_aetzend_alpha(u, v, inv_size)
+                mark_a = max(txt_a, 1.0 if (in_cross or cross_ring) else 0.0)
+                chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
+                if mark_a > 0.05:
+                    mix = mark_a * 0.96 * chip_f
+                    shade = 1.04 + 0.06 * nb
+                    h = 0.64
+                    spec_mult = 0.70
+                else:
+                    br, bg, bb = spec.base_rgb
+                    grime = clamp01((0.46 - na) * 2.2)
+                    streak = fbm_c[((y // 3) % size) * size + x]
+                    sleeve_v = v / 0.72
+                    # U spans the 6.8u sleeve, V spans its 13.82u circumference.
+                    du_w = abs(u - 0.61) * 6.8
+                    dv_w = abs(sleeve_v - 0.464) * 13.82
+                    in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
+                    mark_a = 1.0 if in_cross else _sample_aetzend_alpha(u, sleeve_v, inv_size)
+                    chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
+                    ar, ag, ab = (100, 133, 84) if in_cross else spec.accent_rgb
+                    if mark_a > 0.05:
+                        mix = mark_a * 0.96 * chip_f
+                        shade = 1.04 + 0.06 * nb
+                        h = 0.64
+                        spec_mult = 0.70
+                    else:
+                        mix = clamp01(0.06 + (streak - 0.5) * 0.14)
+                        shade = 0.86 + 0.24 * na - grime * 0.16
+                        h = 0.52 - grime * 0.08 + n_fine * 0.04
+                        spec_mult = 0.84 - grime * 0.20
             elif style == "olivgruen_enamel":
                 # Authentic weathered 1945 Wehrmacht Olivgruen enamel w/ chipped steel edge highlights & oil patina
                 grime = clamp01((0.46 - na) * 2.0)
@@ -3730,6 +3829,12 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 # Warm sodium amber with shallow, opaque wear along the sleeve.
                 mix = clamp01(0.09 + (na - 0.35) * 0.23 + n_fine * 0.035)
                 shade = 0.84 + 0.13 * nb
+            elif style == "cryo_frost_slit":
+                # Blue core with an opaque painted frost meniscus at the foot of the window.
+                edge = clamp01(min(u, 1.0 - u) * 6.0)
+                frost = clamp01((v - 0.78 + (na - 0.5) * 0.22) * 5.0)
+                mix = 0.06 + 0.32 * frost + 0.12 * nb
+                shade = (0.52 + 0.41 * edge) * (0.90 + 0.10 * nc)
             elif style in ("cryo_glow", "acid_glow", "amber_glow", "crimson_glow"):
                 # Recessed armored sight-slit / glowing core w/ dark edge vignette (bloom-safe crimson cap <= 0.78! F12)
                 du = abs(u - 0.5) * 2.0
@@ -4000,11 +4105,31 @@ def _clone_mesh_for_pap_tier(
             m.add_box(accent, (2.4, +0.28, 0.78), (1.4, 0.16, 0.16), bone_idx=0)
             m.add_box(glow, (2.4, 0.0, 0.79), (1.0, 0.24, 0.10), bone_idx=0)
     elif weapon_key == "cryo":
+        # Sample unetched steel from the corner of one motif cell on the main mesh.
+        # Use the full cell only for the small proof marks on the receiver panels.
+        etched_steel = mat_remap["mtl_bz_cryo_dark"]
+        cell = 1.0 / (4 if pap_tier == 1 else 6)
+        for i, face in enumerate(m.faces):
+            if m.materials[face.mat_idx] != etched_steel:
+                continue
+            uv0, uv1, uv2 = (
+                (cell * (0.045 + 0.08 * u), cell * (0.055 + 0.08 * v))
+                for u, v in (face.uv0, face.uv1, face.uv2)
+            )
+            m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
+        for y in (-1.96, 1.96):
+            x0, x1 = (4.00, 5.54) if y < 0.0 else (5.54, 4.00)
+            m.add_quad_uv(
+                etched_steel, (x0, y, -0.48), (x1, y, -0.48), (x1, y, 1.07), (x0, y, 1.07),
+                (0.0, cell), (cell, cell), (cell, 0.0), (0.0, 0.0),
+            )
+
+        # Flush dorsal band in Tier 1 and twin proof marks in Tier 2.
         if pap_tier == 1:
-            m.add_box(accent, (4.8, 0.0, 3.06), (1.2, 2.05, 0.22), bone_idx=0)
+            m.add_quad(accent, (4.18, -0.97, 3.22), (5.40, -0.97, 3.22), (5.40, 0.97, 3.22), (4.18, 0.97, 3.22))
         else:
-            m.add_box(accent, (5.2, -0.34, 3.10), (1.35, 0.16, 0.16), bone_idx=0)
-            m.add_box(accent, (5.2, +0.34, 3.10), (1.35, 0.16, 0.16), bone_idx=0)
+            for y in (-0.28, 0.28):
+                m.add_quad(accent, (4.40, y - 0.09, 3.22), (5.78, y - 0.09, 3.22), (5.78, y + 0.09, 3.22), (4.40, y + 0.09, 3.22))
     elif weapon_key == "xbow":
         if pap_tier == 1:
             m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
