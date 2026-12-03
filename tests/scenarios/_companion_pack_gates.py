@@ -246,8 +246,10 @@ def shoot_through(ctx, short):
         common.record(ctx, "shot", {"control": control, "through": through, "companion": actor, "target": target,
                                    "yaw": shot_yaw, "pitch": pitch})
         box = alignment["bbox"]
-        # The steel plate extends past the markings. At 72u, 8 px cover about 1u of that border.
-        ctx.require("aim_crosses_rear_pack", box is not None and box[0] - 8 <= x <= box[2] + 8
+        # The 12u plate extends 3u beyond each edge of the 6u chevrons.
+        # The rear face is about 61u from the camera in this setup.
+        plate_border_px = round(3 * focal / 61)
+        ctx.require("aim_crosses_rear_pack", box is not None and box[0] - plate_border_px <= x <= box[2] + plate_border_px
                     and box[1] + 5 <= y <= box[3] + 8,
                     f"crosshair {(x, y)}, amber bounds {box}")
         for label, shot in (("control", control), ("through", through)):
