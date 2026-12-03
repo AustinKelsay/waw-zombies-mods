@@ -1554,10 +1554,11 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tri(enamel, dial_center, nxt, vertex, (0.50, 0.86), next_uv, uv)
         m.add_tri(brass, bezel_rim[i], vertex, nxt)
         m.add_tri(brass, bezel_rim[i], nxt, bezel_rim[j])
-    # Front dome valve + armored feed tube up into the nozzle manifold.
+    # Front dome valve and short feed return into the wand.
     m.add_tapered_prism(brass, (tank_x1 + dome_depth - 0.05, tank_y, tank_z), (tank_x1 + 1.5, tank_y, tank_z),
                         0.40, 0.40, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (14.6, 0.52, -0.29), 0.30, 0.26, sides=8, bone_idx=b_gun)
+    m.add_tapered_prism(metal, (tank_x1 + 1.4, tank_y, tank_z), (11.55, 0.25, -0.54),
+                        0.25, 0.22, sides=8, bone_idx=b_gun)
     # Two riveted straps around the tank and the hangers up to the wand.
     for ring_x in (tank_x0 + 0.9, tank_x1 - 0.9):
         m.add_tapered_prism(metal, (ring_x - 0.24, tank_y, tank_z), (ring_x + 0.24, tank_y, tank_z), tank_r + 0.07, tank_r + 0.07,
@@ -1584,24 +1585,41 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
             v0, v1 = 1.0 - i / span_steps, 1.0 - (i + 1) / span_steps
             m.add_quad_uv(mat, lo0, lo1, hi1, hi0, (0.0, v0), (0.0, v1), (1.0, v1), (1.0, v0), bone_idx=b_gun)
 
-    # Dominant Mass 2: Bold HOLLOW open-bore rolled cast-iron flared diffuser bell anchored on tag_flash (17.71, 0, -0.29), OD 2.72u (O24/S8!)
-    m.add_tapered_prism(brass, (14.1, 0.0, -0.29), (14.95, 0.0, -0.29), 0.92, 0.98, sides=s_cyl, bone_idx=b_gun)
-    m.add_tapered_prism(metal, (14.90, 0.0, -0.29), (16.30, 0.0, -0.29), 0.84, 1.08, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(metal, (16.25, 0.0, -0.29), (17.60, 0.0, -0.29), 1.08, 1.24, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    # Hollow rolled steel outer lip ring centered on tag_flash (x=17.57 + 0.14 = 17.71u, r=1.22, tube_r=0.14 -> OD = 2.72u!)
-    _add_gyro_ring(
-        m,
-        metal,
-        (17.57, 0.0, -0.29),
-        1.22,
-        0.14,
-        (0.0, 1.0, 0.0),
-        (0.0, 0.0, 1.0),
-        segs=s_cyl,
-        bone_idx=b_gun,
+    # A single cast-iron profile runs from the root, over the 2.72u rolled
+    # mouth at tag_flash, and into the recessed bore.
+    bell_profile = (
+        (14.85, 0.604), (15.30, 0.66), (16.28, 0.90), (17.40, 1.24),
+        (17.57, 1.36), (17.71, 1.33), (17.71, 1.19), (17.54, 1.15),
+        (16.34, 0.78), (15.35, 0.49),
     )
-    # Inner recessed dark baffle throat behind the open lip (gives genuine hollow depth, NOT a solid flat plug!)
-    m.add_tapered_prism(metal, (14.95, 0.0, -0.29), (15.45, 0.0, -0.29), 0.68, 0.68, sides=s_cyl, bone_idx=b_gun)
+    bell_rings = []
+    for i, (x, r) in enumerate(bell_profile):
+        prev_x, prev_r = bell_profile[max(0, i - 1)]
+        next_x, next_r = bell_profile[min(i + 1, len(bell_profile) - 1)]
+        dx, dr = next_x - prev_x, next_r - prev_r
+        ring = []
+        for side in range(s_cyl):
+            angle = math.tau * side / s_cyl
+            cy, sz = math.cos(angle), math.sin(angle)
+            vertex = m.add_vert((x, r * cy, -0.29 + r * sz), b_gun)
+            ring.append((vertex, v_norm((-dr, dx * cy, dx * sz))))
+        bell_rings.append(ring)
+    for i, (ring, next_ring) in enumerate(zip(bell_rings, bell_rings[1:])):
+        # Sample the unmarked interior of the steel texture.
+        v0, v1 = (0.22 + 0.055 * j for j in (i, i + 1))
+        for side in range(s_cyl):
+            j = (side + 1) % s_cyl
+            u0, u1 = (0.12 + 0.76 * s / s_cyl for s in (side, side + 1))
+            a, na = ring[side]
+            b, nb = ring[j]
+            c, nc = next_ring[j]
+            d, nd = next_ring[side]
+            m.add_tri(metal, a, b, c, (u0, v0), (u1, v0), (u1, v1), na, nb, nc)
+            m.add_tri(metal, a, c, d, (u0, v0), (u1, v1), (u0, v1), na, nc, nd)
+    bore_center = m.add_vert((bell_profile[-1][0], 0.0, -0.29), b_gun)
+    for side, (vertex, _) in enumerate(bell_rings[-1]):
+        nxt, _ = bell_rings[-1][(side + 1) % s_cyl]
+        m.add_tri(metal, bore_center, vertex, nxt)
 
     return m
 
