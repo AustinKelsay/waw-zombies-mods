@@ -976,7 +976,7 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_beveled_box(dark, (-7.4, 0.0, -0.35), (1.1, 1.48, 3.6), bevel=0.22, bone_idx=b_gun)
     m.add_tapered_prism(hull, (-6.9, 0.0, 0.95), (-1.4, 0.0, 1.20), 0.56, 0.66, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False, scale_y=0.82)
     m.add_tapered_prism(dark, (-6.8, 0.0, -1.65), (-1.0, 0.0, -0.25), 0.36, 0.42, sides=6, bone_idx=b_gun)
-    m.add_beveled_box(hull, (0.8, 0.0, 1.35), (5.2, 2.24, 2.20), bevel=0.32, bone_idx=b_gun)
+    m.add_beveled_box(dark, (0.55, 0.0, 0.45), (3.8, 2.10, 2.60), bevel=0.34, bone_idx=b_gun)
     # Contoured Bakelite/dark-steel pistol grip + trigger guard
     m.add_beveled_box(dark, (-0.55, 0.0, -2.55), (1.72, 1.18, 3.3), bevel=0.20, bone_idx=b_gun, rot_xyz=(0.0, 15.0, 0.0))
     m.add_box(dark, (1.15, 0.0, -3.95), (3.1, 0.64, 0.34), bone_idx=b_gun)
@@ -991,24 +991,15 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_box(dark, (1.51, 0.07, 2.84), (0.06, 0.09, 0.42), bone_idx=b_gun, rot_xyz=(34.0, 0.0, 0.0))
         m.add_tapered_prism(brass, (1.48, 0.0, 2.76), (1.58, 0.0, 2.76), 0.11, 0.11, sides=8, bone_idx=b_gun)
 
-    # Main 1945 stamped-steel boxy receiver (heavily chamfered Wintertarnung upper shroud + beveled armor cheeks, Z <= 3.25)
-    # Sheet 03: clean chipped Wintertarnung steel top with longitudinal stamping ribs (NO glowing cyan dorsal laser strip!)
-    m.add_beveled_box(hull, (12.8, 0.0, 1.56), (18.6, 2.82, 2.86), bevel=0.46, bone_idx=b_gun)
-    m.add_beveled_box(dark, (12.4, 0.0, -0.70), (17.6, 2.50, 2.50), bevel=0.30, bone_idx=b_gun)
-    # Stamped lower condenser sump under the flasks (Sheet 03's deep receiver)
-    m.add_beveled_box(hull, (8.6, 0.0, -1.55), (7.2, 2.30, 1.10), bevel=0.22, bone_idx=b_gun)
-    # Raised dorsal sight-rail ribs (clean dark steel, Z <= 3.18 -> 100% clear of ADS sightline!)
-    for ry in (-0.82, +0.82):
-        m.add_beveled_box(dark, (13.2, ry, 3.06), (16.4, 0.26, 0.22), bevel=0.05, bone_idx=b_gun)
-    for rx in (7.4, 13.4, 19.4):
-        m.add_beveled_box(brass, (rx, 0.0, 3.08), (0.58, 1.98, 0.20), bevel=0.05, bone_idx=b_gun)
-    # Recessed Wintertarnung side-panel armor cheek plates on left & right receiver flanks
-    if not is_world:
-        m.add_beveled_box(hull, (12.6, +1.46, 1.65), (15.2, 0.22, 1.24), bevel=0.08, bone_idx=b_gun)
-        m.add_beveled_box(hull, (12.6, -1.46, 1.65), (15.2, 0.22, 1.24), bevel=0.08, bone_idx=b_gun)
+    # Deep stamped shell with a dark side relief and a shallow dorsal channel.
+    m.add_beveled_box(hull, (12.17, 0.0, 0.48), (20.10, 3.72, 5.38), bevel=0.55, bone_idx=b_gun)
+    for side in (-1, 1):
+        m.add_beveled_box(dark, (12.0, side * 1.84, 0.33), (17.48, 0.22, 3.46), bevel=0.06, bone_idx=b_gun)
+        m.add_beveled_box(hull, (12.6, side * 1.17, 3.19), (16.60, 0.36, 0.28), bevel=0.07, bone_idx=b_gun)
+    m.add_beveled_box(dark, (12.55, 0.0, 3.16), (16.26, 1.94, 0.08), bevel=0.02, bone_idx=b_gun)
 
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
-    m.add_beveled_box(brass, (6.24, 1.54, 1.52), (1.12, 0.30, 0.62), bevel=0.06, bone_idx=b_switch)
+    m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.08, bone_idx=b_switch)
 
     # 3 steel-caged upright Dewar flasks on left flank (j_bulb_1/2/3, raised slightly into 1P hero silhouette!)
     s_flask = 5 if is_world else 8
@@ -1038,7 +1029,7 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_tapered_prism(brass, (20.8, -2.75, 1.25), (23.2, -1.25, 1.72), 0.38, 0.32, sides=s_flask, bone_idx=b_gun, cap_start=False, cap_end=False)
 
     # Animated cryo-vent bolt shroud (skinned to j_bolt)
-    m.add_tapered_prism(dark, (15.8, 1.22, 1.55), (19.4, 1.22, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
+    m.add_tapered_prism(dark, (15.8, 1.79, 1.55), (19.4, 1.79, 1.55), 0.50, 0.42, sides=s_flask, bone_idx=b_bolt)
 
     # Heavy 1945 barrel + 5 stepped circular dark-steel radiator cooling fins (matching Sheet 03!)
     m.add_tapered_prism(dark, (21.0, 0.0, 1.80), (35.8, 0.0, 2.04), 1.30, 1.18, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
@@ -3576,10 +3567,10 @@ def _clone_mesh_for_pap_tier(
             m.add_box(glow, (2.4, 0.0, 0.94), (1.0, 0.24, 0.10), bone_idx=0)
     elif weapon_key == "cryo":
         if pap_tier == 1:
-            m.add_box(accent, (4.8, 0.0, 3.06), (1.2, 2.05, 0.22), bone_idx=0)
+            m.add_box(accent, (4.8, 0.0, 3.20), (1.2, 2.05, 0.24), bone_idx=0)
         else:
-            m.add_box(accent, (5.2, -0.34, 3.10), (1.35, 0.16, 0.16), bone_idx=0)
-            m.add_box(accent, (5.2, +0.34, 3.10), (1.35, 0.16, 0.16), bone_idx=0)
+            m.add_box(accent, (5.2, -0.34, 3.25), (1.35, 0.16, 0.16), bone_idx=0)
+            m.add_box(accent, (5.2, +0.34, 3.25), (1.35, 0.16, 0.16), bone_idx=0)
     elif weapon_key == "xbow":
         if pap_tier == 1:
             m.add_box(accent, (3.2, 0.0, 2.48), (1.15, 2.10, 0.18), bone_idx=0)
