@@ -965,6 +965,13 @@ bz_get_backstab_delay_ms()
 	return 250;
 }
 
+// A knife or Bowie press only starts a Backstab once the game is really swinging (IsMeleeing) within this
+// many ms of the press; a press the game ignores (mid-reload, weapon switch) starts none (#183).
+bz_get_backstab_swing_wait_ms()
+{
+	return 200;
+}
+
 bz_get_staminup_t2_ads_strafe_mult()
 {
 	return 1.25;
@@ -1853,29 +1860,34 @@ bz_get_war_club_landing_min_air_ms()
 }
 
 // A swing pressed in the air waits this long (ms) for touchdown before falling back to the frontal hit.
+// Long enough for any jump (the 4x Lightweight jump included), so only a long fall gets the frontal hit (#184).
 bz_get_war_club_landing_air_wait_ms()
 {
-	return 400;
+	return 2000;
 }
 
-// "landed": swing within the window after a real landing. "airborne": swing pressed after leaving the
-// ground long enough to be a real jump or drop. "none": the normal frontal swing.
+// "landed": swing within the window after a real landing. "airborne": swing pressed off the ground; it
+// waits for touchdown, where bz_calc_war_club_touchdown_is_landing decides (so a press early in a jump
+// still smashes, #184). "none": the normal frontal swing.
 // air_ms is the time off the ground so far (0 on the ground); since_land_ms is -1 with no recent landing.
 bz_calc_war_club_landing_mode( on_ground, air_ms, since_land_ms )
 {
 	if ( !bz_is_true( on_ground ) )
 	{
-		if ( IsDefined( air_ms ) && Int( air_ms ) >= bz_get_war_club_landing_min_air_ms() )
-		{
-			return "airborne";
-		}
-		return "none";
+		return "airborne";
 	}
 	if ( IsDefined( since_land_ms ) && Int( since_land_ms ) >= 0 && Int( since_land_ms ) <= bz_get_war_club_landing_window_ms() )
 	{
 		return "landed";
 	}
 	return "none";
+}
+
+// At touchdown: a real jump or drop (off the ground at least the minimum air time) is a landing smash;
+// a stair or slope flicker is the normal frontal swing.
+bz_calc_war_club_touchdown_is_landing( air_ms )
+{
+	return IsDefined( air_ms ) && Int( air_ms ) >= bz_get_war_club_landing_min_air_ms();
 }
 
 bz_get_crossbow_bolt_count()

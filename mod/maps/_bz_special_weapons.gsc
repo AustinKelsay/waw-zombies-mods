@@ -622,14 +622,23 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 			if ( !is_stock_primary )
 			{
 				base_hit_dmg = cleave_dmg;
-				if ( is_direct_primary )
+				rear_direct = maps\_bz_classes::bz_assassin_club_rear_gets_direct_hit( attacker, z, fwd );
+				if ( is_direct_primary || rear_direct )
 				{
 					base_hit_dmg = smash_damage;
 				}
 				final_cleave_dmg = maps\_bz_elem_new::bz_elem_new_apply_status_damage_mult( z, base_hit_dmg, "MOD_MELEE", "war_club", attacker, smash_pos );
-				z.bz_in_damage_dispatch = true;
-				z.bz_damage_dispatch_time = now;
-				z DoDamage( final_cleave_dmg, smash_pos, attacker );
+				if ( rear_direct )
+				{
+					// The Backstab's own damage path: a held weapon that zeroes scripted damage still lands it (#185).
+					maps\_bz_hooks::bz_scripted_melee_damage( z, attacker, final_cleave_dmg, smash_pos, Int( z.health ), true );
+				}
+				else
+				{
+					z.bz_in_damage_dispatch = true;
+					z.bz_damage_dispatch_time = now;
+					z DoDamage( final_cleave_dmg, smash_pos, attacker );
+				}
 				cleave_hits++;
 			}
 
@@ -758,13 +767,19 @@ bz_special_war_club_swing_smash( player, full_circle )
 }
 
 // Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed
-// within bz_get_war_club_landing_air_wait_ms, the swing resolves as the normal frontal hit instead.
+// within bz_get_war_club_landing_air_wait_ms (2 s: any jump lands first), the swing resolves as the normal
+// frontal hit instead.
 bz_special_war_club_landing_resolve()
 {
 	self endon( "disconnect" );
 	level endon( "end_game" );
 
 	full_circle = false;
+	air_start = GetTime();
+	if ( IsDefined( self.bz_air_start_ms ) && Int( self.bz_air_start_ms ) >= 0 && Int( self.bz_air_start_ms ) < air_start )
+	{
+		air_start = Int( self.bz_air_start_ms );
+	}
 	max_ticks = Int( maps\_bz_rules::bz_get_war_club_landing_air_wait_ms() / 50 );
 	for ( tick = 0; tick <= max_ticks; tick++ )
 	{
@@ -774,7 +789,7 @@ bz_special_war_club_landing_resolve()
 		}
 		if ( self IsOnGround() )
 		{
-			full_circle = true;
+			full_circle = maps\_bz_rules::bz_calc_war_club_touchdown_is_landing( GetTime() - air_start );
 			break;
 		}
 		wait( 0.05 );
@@ -843,6 +858,11 @@ bz_special_trigger_war_club_swing( player )
 		return undefined;
 	}
 
+	// One air swing at a time: a press while one waits for touchdown is part of that swing (#184).
+	if ( IsDefined( player.bz_war_club_landing_pending ) && player.bz_war_club_landing_pending )
+	{
+		return undefined;
+	}
 	now = GetTime();
 	if ( IsDefined( player.bz_war_club_last_swing_ms ) && ( now - Int( player.bz_war_club_last_swing_ms ) ) < 750 )
 	{

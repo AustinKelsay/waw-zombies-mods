@@ -297,6 +297,231 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_BURNED", "torso_upper", z.get_field("origin"), p)
         self.assertEqual((z.get_field("health"), riflebullet), (4970, []))
 
+class TestV092FollowUps(SwingHitCase):
+    """#183 to #187: a press with no swing, the landing air wait, the 40u rear zombie, the fallback flag."""
+
+    def drive_backstab_loop(self, meleeing_from_ms) -> None:
+        p = self.player
+
+        def melee(runtime, receiver, method, args, line):
+            now = self.gsc.sim_time_ms
+            if method == "meleebuttonpressed":
+                return True, 10050 <= now < 10400
+            if method == "ismeleeing":
+                return True, meleeing_from_ms is not None and now >= meleeing_from_ms
+            return False, None
+
+        self.gsc.registries = (BuiltinRegistry(methods=melee), *self.gsc.registries)
+
+        def drive(receiver, name, args):
+            if name != "wait":
+                return
+            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+            if self.gsc.sim_time_ms >= 10600:
+                raise StopWatcher
+
+        self.gsc.async_driver = drive
+        with self.assertRaises(StopWatcher):
+            self.gsc.call_on(p, CLASSES, "bz_assassin_backstab_loop")
+
+    def test_a_melee_press_the_game_never_swings_starts_no_backstab(self) -> None:
+        self.buy(self.player, "bz_station_class", "buy_class:assassin")
+        self.zombie("rear", -60, 1000, 10)
+        self.drive_backstab_loop(None)
+        self.assertFalse(self.queued("bz_assassin_backstab_resolve"))
+
+    def test_a_press_that_becomes_a_swing_backstabs_from_the_press_time(self) -> None:
+        self.buy(self.player, "bz_station_class", "buy_class:assassin")
+        self.zombie("rear", -60, 1000, 10)
+        self.drive_backstab_loop(10150)
+        self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
+        self.assertEqual(self.player.get_field("bz_assassin_last_backstab_ms"), 10050)
+
+    def jump_swing_landing(self, touchdown_after_ms: int) -> str:
+        p = self.player
+        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        p.on_ground = False
+        p.set_pos(0, 0, 32)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
+        self.gsc.sim_time_ms = 10150
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        land_ms = 10150 + touchdown_after_ms
+
+        def drive(receiver, name, args):
+            if name != "wait":
+                return
+            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+            if self.gsc.sim_time_ms >= land_ms:
+                p.on_ground = True
+                p.set_pos(0, 0, 0)
+
+        self.gsc.async_driver = drive
+        self.run_thread(BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve", p)
+        return self.smashes()[-1].split("landing=")[1][:1]
+
+    def test_a_swing_pressed_early_in_a_long_jump_still_smashes_on_landing(self) -> None:
+        self.assertEqual(self.jump_swing_landing(1100), "1")
+
+    def test_a_fall_longer_than_the_air_wait_falls_back_to_the_frontal_hit(self) -> None:
+        self.assertEqual(self.jump_swing_landing(2600), "0")
+
+    def test_an_assassins_club_hits_a_rear_zombie_at_40u_as_hard_as_one_at_60u(self) -> None:
+        self.buy(self.player, "bz_station_class", "buy_class:assassin")
+        self.buy(self.player, "bz_station_arsenal", "buy_gear:war_club")
+        self.gsc.level.set_field("zombie_health", 2500)
+        near = self.zombie("near", -40, 9000, 10)
+        far = SpecialFakeEntity("far", ent_num=11, is_player=False)
+        far.set_pos(-50, 35, 0)
+        far.set_field("health", 9000)
+        self.gsc.ai_enemies.append(far)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.player)
+        self.assertEqual(len(near.damage_events), 1)
+        self.assertEqual(len(far.damage_events), 1)
+        self.assertEqual(near.damage_events[0]["damage"], far.damage_events[0]["damage"])
+
+    def test_without_the_assassin_class_a_rear_zombie_at_40u_keeps_the_cleave_hit(self) -> None:
+        self.buy(self.player, "bz_station_arsenal", "buy_gear:war_club")
+        self.gsc.level.set_field("zombie_health", 2500)
+        front = self.zombie("front", 60, 9000, 10)
+        near = self.zombie("near", -40, 9000, 11)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.player)
+        self.assertLess(near.damage_events[0]["damage"], front.damage_events[0]["damage"])
+
+    def test_a_real_rifle_bullet_a_frame_after_a_fallback_is_not_swallowed_as_its_echo(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_class", "buy_class:assassin")
+        results = {}
+        for label, age_ms in (("echo", 0), ("later", 50)):
+            z = self.zombie(label, 300, 1000, 20 + age_ms)
+            z.set_field("bz_in_damage_dispatch", True)
+            z.set_field("bz_in_damage_dispatch_fallback", True)
+            z.set_field("bz_damage_dispatch_time", self.gsc.sim_time_ms - age_ms)
+            z.set_field("bz_damage_dispatch_attacker", p)
+            z.set_field("health", 900)
+            z.set_field("damagetaken", 100)
+            self.gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_RIFLE_BULLET", "head", z.get_field("origin"), p)
+            results[label] = len(z.damage_events)
+            self.assertFalse(z.get_field("bz_in_damage_dispatch_fallback"))
+        self.assertEqual(results["echo"], 0)
+        self.assertGreater(results["later"], 0)
+
+
+class TestV092CouncilRound1(SwingHitCase):
+    """Council round 1 on #188: early air press, one Backstab per swing, zeroed rear hit, one air swing, teammate echo."""
+
+    def land_at(self, land_ms: int) -> None:
+        p = self.player
+
+        def drive(receiver, name, args):
+            if name != "wait":
+                return
+            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+            if self.gsc.sim_time_ms >= land_ms:
+                p.on_ground = True
+                p.set_pos(0, 0, 0)
+
+        self.gsc.async_driver = drive
+        self.run_thread(BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve", p)
+
+    def test_a_press_50_ms_into_a_jump_waits_and_smashes_on_landing(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        p.on_ground = False
+        p.set_pos(0, 0, 32)
+        self.gsc.sim_time_ms = 10100
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
+        self.gsc.sim_time_ms = 10150
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        self.assertEqual(self.smashes(), [])
+        self.land_at(10600)
+        self.assertEqual([e.split("landing=")[1][:1] for e in self.smashes()], ["1"])
+
+    def test_a_ground_flicker_shorter_than_the_minimum_air_is_a_frontal_swing(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        p.on_ground = False
+        self.gsc.sim_time_ms = 10100
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
+        self.gsc.sim_time_ms = 10120
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        self.land_at(10150)
+        self.assertEqual([e.split("landing=")[1][:1] for e in self.smashes()], ["0"])
+
+    def test_a_second_air_press_joins_the_waiting_swing(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        z = self.zombie("rear", -55, 9000, 10)
+        p.on_ground = False
+        p.set_pos(0, 0, 32)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
+        self.gsc.sim_time_ms = 10150
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        self.gsc.sim_time_ms = 10950
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        self.assertEqual(sum(1 for _, n, _ in self.gsc.thread_intents if n == "bz_special_war_club_landing_resolve"), 1)
+        self.land_at(11200)
+        self.assertEqual(len(self.smashes()), 1)
+        self.assertEqual(len(z.damage_events), 1)
+
+    def test_one_long_swing_with_two_presses_backstabs_once(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_class", "buy_class:assassin")
+        self.zombie("rear", -60, 1000, 10)
+
+        def melee(runtime, receiver, method, args, line):
+            now = self.gsc.sim_time_ms
+            if method == "meleebuttonpressed":
+                return True, 10050 <= now < 10150 or 10600 <= now < 10700
+            if method == "ismeleeing":
+                return True, 10100 <= now < 11000
+            return False, None
+
+        self.gsc.registries = (BuiltinRegistry(methods=melee), *self.gsc.registries)
+
+        def drive(receiver, name, args):
+            if name != "wait":
+                return
+            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+            if self.gsc.sim_time_ms >= 11100:
+                raise StopWatcher
+
+        self.gsc.async_driver = drive
+        with self.assertRaises(StopWatcher):
+            self.gsc.call_on(p, CLASSES, "bz_assassin_backstab_loop")
+        self.assertEqual(sum(1 for _, n, _ in self.gsc.thread_intents if n == "bz_assassin_backstab_resolve"), 1)
+
+    def test_a_near_rear_zombie_takes_the_smash_while_a_held_weapon_zeroes_scripted_damage(self) -> None:
+        p = self.player
+        self.buy(p, "bz_station_class", "buy_class:assassin")
+        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.gsc.level.set_field("zombie_health", 2500)
+        near = self.zombie("near", -40, 9000, 10)
+
+        def damage(runtime, receiver, method, args, line):
+            if method == "dodamage" and len(args) < 5 and len(args) >= 3 and args[2] is p:
+                return True, None  # the held Flamethrower's locNone multiplier: no damage
+            return False, None
+
+        self.gsc.registries = (BuiltinRegistry(methods=damage), *self.gsc.registries)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p)
+        self.assertLess(near.get_field("health"), 9000)
+
+    def test_a_teammates_rifle_hit_in_the_fallback_frame_is_not_its_echo(self) -> None:
+        p = self.player
+        mate = SpecialFakeEntity("mate", ent_num=1, is_player=True)
+        self.gsc.players.append(mate)
+        self.buy(p, "bz_station_class", "buy_class:assassin")
+        z = self.zombie("z", 300, 1000, 20)
+        z.set_field("bz_in_damage_dispatch", True)
+        z.set_field("bz_in_damage_dispatch_fallback", True)
+        z.set_field("bz_damage_dispatch_time", self.gsc.sim_time_ms)
+        z.set_field("bz_damage_dispatch_attacker", mate)  # the fallback was the teammate's
+        z.set_field("health", 900)
+        z.set_field("damagetaken", 100)
+        self.gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_RIFLE_BULLET", "head", z.get_field("origin"), p)
+        self.assertGreater(len(z.damage_events), 0)
+
+
 class TestHeldMeleeLanding(SwingHitCase):
     def test_holding_melee_through_touchdown_gives_one_landing_swing(self) -> None:
         p = self.player

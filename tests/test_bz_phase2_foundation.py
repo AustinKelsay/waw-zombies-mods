@@ -1041,19 +1041,21 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 4000, True), 4000)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_aoe_radius", False), 112)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_aoe_radius", True), 168)
-        # Landing smash: 1.25x radius, 250 ms window, 100 ms min air, 400 ms air wait
+        # Landing smash: 1.25x radius, 250 ms window, 100 ms min air, 2 s air wait
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_radius", False), 140)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_radius", True), 210)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_window_ms"), 250)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_min_air_ms"), 100)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_air_wait_ms"), 400)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_landing_air_wait_ms"), 2000)
         mode = lambda *a: self.gsc.call(RULES_MOD, "bz_calc_war_club_landing_mode", *a)
         self.assertEqual(mode(True, 0, 100), "landed")
         self.assertEqual(mode(True, 0, 250), "landed")
         self.assertEqual(mode(True, 0, 251), "none")
         self.assertEqual(mode(True, 0, -1), "none")  # standing still: never
-        self.assertEqual(mode(False, 99, -1), "none")
-        self.assertEqual(mode(False, 100, -1), "airborne")
+        self.assertEqual(mode(False, 50, -1), "airborne")  # any air press waits for touchdown (#184)
+        touchdown = lambda ms: self.gsc.call(RULES_MOD, "bz_calc_war_club_touchdown_is_landing", ms)
+        self.assertFalse(touchdown(99))  # stair or slope flicker
+        self.assertTrue(touchdown(100))
 
         # Multi-Crossbow: 3-bolt spread, round-scaled sticky explosive damage, +75% Double PaP
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_crossbow_bolt_count"), 3)
