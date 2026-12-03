@@ -1021,10 +1021,21 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
             (x, -half_width, high_z - chamfer), (x, -half_width, low_z + chamfer),
         ))
     receiver_materials = (dark, hull, dark, hull, hull, hull, dark, hull)
-    for rear, front in zip(receiver_rings, receiver_rings[1:]):
+    stamped_faces = set()
+    for section, (rear, front) in enumerate(zip(receiver_rings, receiver_rings[1:])):
         for i, material in enumerate(receiver_materials):
             j = (i + 1) % len(rear)
-            m.add_quad(material, rear[i], rear[j], front[j], front[i], bone_idx=b_gun)
+            u0, u1 = rear[0][0] * 0.12, front[0][0] * 0.12
+            v0, v1 = i / len(rear), (i + 1) / len(rear)
+            if section == 1 and i in (2, 6):
+                # Fit one stamped plate to each cheek of the rear casting.
+                u0, u1 = 0.02, 0.98
+                v0, v1 = (0.95, 0.62) if i == 2 else (0.62, 0.95)
+                stamped_faces.update((len(m.faces), len(m.faces) + 1))
+            m.add_quad_uv(
+                material, rear[i], rear[j], front[j], front[i],
+                (u0, v0), (u0, v1), (u1, v1), (u1, v0), bone_idx=b_gun,
+            )
     rear_cap = tuple(reversed(receiver_rings[0]))
     front_cap = receiver_rings[-1]
     for cap in (rear_cap, front_cap):
@@ -1159,6 +1170,13 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
                 (x1, r1 * math.cos(a0), 5.10 + r1 * math.sin(a0)),
                 bone_idx=b_gun,
             )
+
+    # Reserve the upper band of the steel atlas for the receiver's stamped side plates.
+    steel_idx = m.materials.index(dark)
+    for i, face in enumerate(m.faces):
+        if face.mat_idx == steel_idx and i not in stamped_faces:
+            uv0, uv1, uv2 = ((u, 0.04 + 0.48 * v) for u, v in (face.uv0, face.uv1, face.uv2))
+            m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
 
     return m
 
@@ -2829,8 +2847,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # 1945 Group 935 Field-Retrofitted Dieselpunk Palette (ADR-0007 / NORTHSTAR_SPEC.md v2.1)
     # Calibrated WaW specular levels (<=72 metals, 16-24 wood/leather) so Der Riese's cool sky never tints brass olive.
     # Cryo Cannon ("Kaeltewaffe": chipped Wintertarnung <=185 over Panzergrau steel + glacial cyan #10a5f6)
-    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "cryo_wintertarnung", (54, 60, 66), (158, 164, 168), (50, 54, 58), 150),
-    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_parkerized", (46, 51, 56), (106, 112, 116), (48, 52, 58), 176),
+    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "cryo_brushed_whitewash", (54, 60, 66), (153, 159, 164), (50, 54, 58), 150),
+    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_stamped_steel", (50, 55, 60), (118, 124, 129), (48, 52, 58), 176),
     MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "xbow_walnut", (111, 72, 47), (56, 34, 24), (25, 20, 16), 93),
@@ -3390,25 +3408,35 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                         shade = 0.86 + 0.24 * na - grime * 0.16
                         h = 0.52 - grime * 0.08 + n_fine * 0.04
                         spec_mult = 0.84 - grime * 0.20
-            elif style == "cryo_wintertarnung":
-                # Long chalk brush marks break into smaller chips over the dark steel.
-                brush = fbm_b[((y * 3) % size) * size + (x // 2)]
-                wash_field = 0.36 * na + 0.46 * brush + 0.18 * nc
-                chip = clamp01((nc - 0.60) * 7.0) * clamp01((nb - 0.43) * 5.0)
-                chalk = clamp01((wash_field - 0.49) * 15.0) * (1.0 - 0.85 * chip)
-                abrasion = clamp01((nb - 0.66) * 5.0) * clamp01(1.0 - abs(brush - 0.53) * 28.0)
-                mix = clamp01(chalk * 0.90 + abrasion * 0.23)
-                shade = 0.93 + 0.13 * nc
-                h = 0.47 + chalk * 0.12 - abrasion * 0.035 + n_fine * 0.045
-                spec_mult = (1.0 - 0.40 * chalk) + abrasion * 0.22
-            elif style == "cryo_parkerized":
-                # Fine parallel abrasion and oil mottling on the dark working parts.
-                grain = fbm_b[((y * 5) % size) * size + (x // 3)]
-                scuff = clamp01((nc - 0.53) * 3.3) * clamp01(1.0 - abs(grain - 0.56) * 12.0)
-                mix = clamp01(0.12 + (na - 0.50) * 0.21 + 0.65 * scuff)
-                shade = 0.86 + 0.22 * nb
-                h = 0.52 - 0.045 * scuff + 0.07 * (grain - 0.50) + n_fine * 0.035
-                spec_mult = 0.87 + 0.34 * scuff
+            elif style == "cryo_brushed_whitewash":
+                # Layer thin brush streaks over broad worn patches of whitewash.
+                brush = fbm_b[((y * 6) % size) * size + x // 2]
+                wash_field = 0.50 * na + 0.32 * brush + 0.18 * nc
+                chip = clamp01((nc - 0.62) * 8.0) * clamp01((nb - 0.47) * 6.0)
+                chalk = clamp01((wash_field - 0.515) * 22.0) * (1.0 - 0.78 * chip)
+                abrasion = clamp01((nb - 0.60) * 5.0) * clamp01(1.0 - abs(brush - 0.53) * 28.0)
+                mix = clamp01(0.05 + chalk * 0.88 + abrasion * 0.19)
+                shade = 0.94 + 0.13 * nc
+                h = 0.48 + chalk * 0.08 - abrasion * 0.035 + n_fine * 0.045
+                spec_mult = 1.0 - 0.45 * chalk + abrasion * 0.22
+            elif style == "cryo_stamped_steel":
+                grain = fbm_b[((y * 9) % size) * size + x // 2]
+                scuff = clamp01((nc - 0.48) * 4.0) * clamp01(1.0 - abs(grain - 0.58) * 19.0)
+                mix = clamp01(0.11 + (na - 0.5) * 0.17 + scuff * 0.73)
+                shade = 0.87 + 0.21 * nb
+                h = 0.51 + 0.07 * (grain - 0.5) - 0.045 * scuff + n_fine * 0.035
+                spec_mult = 0.84 + 0.36 * scuff
+                if v > 0.59:
+                    # A recessed rectangular pressing, with paint rubbed off its rim and rivet heads.
+                    px, py = abs(u - 0.50), abs((v - 0.62) / 0.33 - 0.50)
+                    edge = max(px - 0.34, py - 0.31, (px + py - 0.61) * 0.71)
+                    lip = clamp01(1.0 - abs(edge) * 48.0)
+                    recess = clamp01(-edge * 34.0)
+                    rivet = clamp01(1.0 - math.hypot(px - 0.405, py - 0.38) * 33.0)
+                    mix = clamp01(mix + lip * (0.34 + 0.24 * nc) + 0.70 * rivet)
+                    shade *= 1.0 - 0.15 * recess
+                    h += 0.09 * lip - 0.12 * recess + 0.12 * rivet
+                    spec_mult += 0.24 * lip + 0.35 * rivet
             elif style == "acid_enamel":
                 # Olivgruen chemical reagent tank w/ world-aspect-corrected circular Gruenkreuz + strap-free axial SDF "AETZEND" (A8/S8/G9!)
                 grime = clamp01((0.46 - na) * 2.2)
