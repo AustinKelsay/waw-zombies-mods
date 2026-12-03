@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -3633,11 +3633,31 @@ def _clone_mesh_for_pap_tier(
             m.add_box(accent, (2.4, +0.28, 0.96), (1.4, 0.16, 0.16), bone_idx=0)
             m.add_box(glow, (2.4, 0.0, 0.94), (1.0, 0.24, 0.10), bone_idx=0)
     elif weapon_key == "cryo":
+        # Sample unetched steel from the corner of one motif cell on the main mesh.
+        # Use the full cell only for the small proof marks on the receiver panels.
+        etched_steel = mat_remap["mtl_bz_cryo_dark"]
+        cell = 1.0 / (4 if pap_tier == 1 else 6)
+        for i, face in enumerate(m.faces):
+            if m.materials[face.mat_idx] != etched_steel:
+                continue
+            uv0, uv1, uv2 = (
+                (cell * (0.045 + 0.08 * u), cell * (0.055 + 0.08 * v))
+                for u, v in (face.uv0, face.uv1, face.uv2)
+            )
+            m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
+        for y in (-1.96, 1.96):
+            x0, x1 = (4.00, 5.54) if y < 0.0 else (5.54, 4.00)
+            m.add_quad_uv(
+                etched_steel, (x0, y, -0.48), (x1, y, -0.48), (x1, y, 1.07), (x0, y, 1.07),
+                (0.0, cell), (cell, cell), (cell, 0.0), (0.0, 0.0),
+            )
+
+        # Flush dorsal band in Tier 1 and twin proof marks in Tier 2.
         if pap_tier == 1:
-            m.add_box(accent, (4.8, 0.0, 3.20), (1.2, 2.05, 0.24), bone_idx=0)
+            m.add_quad(accent, (4.18, -0.97, 3.22), (5.40, -0.97, 3.22), (5.40, 0.97, 3.22), (4.18, 0.97, 3.22))
         else:
-            m.add_box(accent, (5.2, -0.34, 3.25), (1.35, 0.16, 0.16), bone_idx=0)
-            m.add_box(accent, (5.2, +0.34, 3.25), (1.35, 0.16, 0.16), bone_idx=0)
+            for y in (-0.28, 0.28):
+                m.add_quad(accent, (4.40, y - 0.09, 3.22), (5.78, y - 0.09, 3.22), (5.78, y + 0.09, 3.22), (4.40, y + 0.09, 3.22))
     elif weapon_key == "xbow":
         if pap_tier == 1:
             m.add_box(accent, (3.2, 0.0, 2.48), (1.15, 2.10, 0.18), bone_idx=0)
