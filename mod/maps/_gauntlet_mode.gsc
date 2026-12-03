@@ -1382,9 +1382,8 @@ execute_stage_transition( next_state, next_info )
 	}
 }
 
-// Co-op lobby-assisted Stage Transition (ADR-0001).
-// Never calls ChangeLevel() in Co-op: pre-selects the next stock map in the UI
-// and returns the entire connected party together to the Co-op lobby.
+// Co-op Stage Transition (#130): by default the host changes the map in place and every connected
+// player follows; set gauntlet_coop_transition lobby for the lobby-assisted hand-back (ADR-0001).
 execute_coop_stage_transition( next_state, next_info )
 {
 	players = GetPlayers();
@@ -1398,10 +1397,17 @@ execute_coop_stage_transition( next_state, next_info )
 	trans_fields[4] = maps\_gauntlet_log::kv( "player_count", player_count );
 	maps\_gauntlet_log::emit( "STAGE_TRANSITION", maps\_gauntlet_log::join_fields( trans_fields ) );
 
-	// Pre-select the next stock map for the Co-op lobby via native SetUINextLevel()
-	// (WaW 1.7 forbids GSC SetDvar("ui_mapname", ...) as an internal UI dvar; Ticket #8
-	// lobby menus also read gauntlet_next_map / gauntlet_lobby_status directly).
-	maps\_gauntlet_transition::exit_to_lobby( "stage_clear", next_info.map_name );
+	// Default: change the map in place so every connected player follows (#130). The "lobby" method
+	// pre-selects the next stock map for the Co-op lobby via native SetUINextLevel() instead
+	// (WaW 1.7 forbids GSC SetDvar("ui_mapname", ...) as an internal UI dvar).
+	if ( maps\_gauntlet_transition::get_coop_transition_method() == "lobby" )
+	{
+		maps\_gauntlet_transition::exit_to_lobby( "stage_clear", next_info.map_name );
+	}
+	else
+	{
+		maps\_gauntlet_transition::change_map_in_place( "stage_clear", next_info.map_name );
+	}
 }
 
 // Seam called inside end_game() immediately after level.intermission = true when

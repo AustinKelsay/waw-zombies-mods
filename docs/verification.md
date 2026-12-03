@@ -487,6 +487,7 @@ release builds; the client lines are `dvar set` changes pushed with `SetClientDv
 | Line in the host log | Meaning |
 | --- | --- |
 | `SESSION_MODE\|coop=1;systemlink=1;...` at Stage start | The Stage latched co-op. `coop=0` with `players=2` means the match was not started from a System Link / Online lobby, so stock `coopGame()` is false and there is no party to return to. |
+| `TRANSITION_PATH\|...;branch=coop_changelevel;...` | The default co-op Stage Clear: the host changed the map in place (`ChangeLevel`), so connected players should follow (#130). `set gauntlet_coop_transition lobby` on the host switches back to the lobby hand-back below. |
 | `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=1` | The lobby handoff ran (`SetUINextLevel` + `exitLevel(false)`). A main menu after this line is an engine / party problem, not a wrong script branch. |
 | `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=0` | Hypothesis A happened: `systemlink` / `onlinegame` changed mid-Stage, and the latch overrode it. |
 | `TRANSITION_PATH\|...;branch=solo_changelevel` | The session was solo at Stage start and at the transition. |
