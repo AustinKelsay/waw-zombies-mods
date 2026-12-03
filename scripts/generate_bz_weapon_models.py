@@ -1001,25 +1001,42 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
     m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.08, bone_idx=b_switch)
 
-    # 3 steel-caged upright Dewar flasks on left flank (j_bulb_1/2/3, raised slightly into 1P hero silhouette!)
-    s_flask = 5 if is_world else 8
-    bulb_xs = (7.89, 9.64, 11.39)
-    for b_idx, bx in zip(b_bulbs, bulb_xs):
-        # Armored steel flask body + bottom/top brass valve collars + recessed narrow vertical cyan sight-slit!
-        m.add_tapered_prism(dark, (bx, 2.78, 0.02), (bx, 2.78, 0.50), 0.84, 0.84, sides=s_flask, bone_idx=b_idx)
-        m.add_tapered_prism(dark, (bx, 2.78, 0.48), (bx, 2.78, 2.74), 0.78, 0.78, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False)
-        # Narrow recessed cyan slit framed by dark steel side cage ribs (angled toward 1P eye!)
-        m.add_box(glow, (bx, 3.50, 1.58), (0.26, 0.12, 1.9), bone_idx=b_idx)
-        if not is_world:
-            m.add_box(dark, (bx - 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
-            m.add_box(dark, (bx + 0.21, 3.52, 1.58), (0.10, 0.14, 2.1), bone_idx=b_idx)
-        # Stepped steel shoulder + prominent knurled top brass valve cap
-        m.add_tapered_prism(dark, (bx, 2.78, 2.70), (bx, 2.78, 3.10), 0.80, 0.50, sides=s_flask, bone_idx=b_idx)
-        m.add_tapered_prism(brass, (bx, 2.78, 3.08), (bx, 2.78, 3.40), 0.42, 0.40, sides=s_flask, bone_idx=b_idx)
-    m.add_tapered_prism(dark, (6.7, 2.26, 0.42), (12.6, 2.26, 0.42), 0.44, 0.44, sides=s_flask, bone_idx=b_gun)
-    m.add_beveled_box(hull, (9.64, 2.86, 0.80), (6.0, 1.95, 0.45), bevel=0.12, bone_idx=b_gun)
-    m.add_beveled_box(hull, (9.64, 2.86, 2.25), (6.0, 1.95, 0.40), bevel=0.10, bone_idx=b_gun)
-    m.add_tapered_prism(hull, (6.8, 2.26, 2.94), (12.5, 2.26, 2.94), 0.36, 0.36, sides=s_flask, bone_idx=b_gun)
+    # The cages and windows ride the individual reload bones. The saddle stays behind them.
+    m.add_box(dark, (9.64, 2.03, 1.60), (5.32, 0.55, 2.10), bone_idx=b_gun)
+    s_flask = 6 if is_world else 8
+    flask_y = 2.95
+    jacket_r = 0.77
+    jacket_lo, jacket_hi = 0.55, 3.18
+    window_turn = 24.0
+    facet_start = 90.0 + window_turn - 180.0 / s_flask
+    facet_depth = jacket_r * math.cos(math.pi / s_flask)
+    facet_half = jacket_r * math.sin(math.pi / s_flask)
+    for b_idx, bx in zip(b_bulbs, (7.89, 9.64, 11.39)):
+        m.add_tapered_prism(dark, (bx, flask_y, 0.02), (bx, flask_y, 0.38), 0.60, 0.80, sides=s_flask, bone_idx=b_idx, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(dark, (bx, flask_y, 0.38), (bx, flask_y, jacket_lo), 0.80, jacket_r, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(dark, (bx, flask_y, jacket_hi), (bx, flask_y, 3.43), jacket_r, 0.80, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(dark, (bx, flask_y, 3.43), (bx, flask_y, 3.84), 0.80, 0.39, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
+        m.add_tapered_prism(brass, (bx, flask_y, 3.80), (bx, flask_y, 4.12), 0.43, 0.41, sides=s_flask, bone_idx=b_idx, cap_start=False, angle_offset_deg=facet_start)
+
+        for i in range(1, s_flask):
+            a0 = math.radians(facet_start + 360.0 * i / s_flask)
+            a1 = math.radians(facet_start + 360.0 * (i + 1) / s_flask)
+            x0, y0 = bx + jacket_r * math.cos(a0), flask_y + jacket_r * math.sin(a0)
+            x1, y1 = bx + jacket_r * math.cos(a1), flask_y + jacket_r * math.sin(a1)
+            m.add_quad(dark, (x0, y0, jacket_lo), (x1, y1, jacket_lo), (x1, y1, jacket_hi), (x0, y0, jacket_hi), bone_idx=b_idx)
+
+        # Inset the opaque cyan face into the rearward-facing jacket facet.
+        window_rings = []
+        for half, depth, lo, hi in ((facet_half, facet_depth, jacket_lo, jacket_hi), (0.14, facet_depth - 0.075, 0.71, 3.00)):
+            window_rings.append([
+                v_add((bx, flask_y, 0.0), rot_z((u, depth, z), window_turn))
+                for u, z in ((half, lo), (-half, lo), (-half, hi), (half, hi))
+            ])
+        rim, window = window_rings
+        for i in range(4):
+            j = (i + 1) % 4
+            m.add_quad(dark, rim[i], rim[j], window[j], window[i], bone_idx=b_idx)
+        m.add_quad_uv(glow, *window, bone_idx=b_idx)
 
     # Bold right-flank dark-steel condenser housing + narrow cold indicator slit (x=10..21, y=-2.8, ~11u x 3.2u)
     m.add_tapered_prism(dark, (10.0, -2.75, 1.25), (21.0, -2.75, 1.25), 1.44, 1.40, sides=s_cyl, bone_idx=b_gun)
