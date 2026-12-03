@@ -37,6 +37,7 @@ STAND = (-40, -200, 1)
 FACE_YAW = 90  # +y is "front"; the player's right is +x
 FULL_HEALTH = 100000
 JUMP_TO_SWING_S = 0.35  # swing pressed in the air; the stock jump lands about 0.55 s after take-off
+SWING_MAX_DAMAGE = 10000  # far above any single War Club hit
 TARGET_DRIFT = 160  # knockback moves a hit zombie at most ~120u
 SWING_GAP_S = 1.3  # past the 750 ms swing gate and the club's restore
 
@@ -72,9 +73,13 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     after = oracles.parse_ai(ctx.probe("ai"))
     near = [z for z in after if math.hypot(z.x - target[0], z.y - target[1]) <= TARGET_DRIFT]
     counted = int(smash.fields.get("cleave_hits", "0")) >= 1
-    lost = any(z.health < FULL_HEALTH for z in near)
-    # hit: counted, and the target lost health unless the game removed it. spared: neither.
-    hit = counted and (not near or lost)
+    # Only a zombie that started this trial at FULL_HEALTH can be the target: one swing takes at most a
+    # few thousand, while a zombie the game spawns later has stock health.
+    lost = any(FULL_HEALTH - SWING_MAX_DAMAGE <= z.health < FULL_HEALTH for z in near)
+    # A pinned target the smash missed stays on its spot (the placement tolerance); a hit one is knocked away.
+    untouched = any(z.health == FULL_HEALTH and abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8 for z in near)
+    # hit: counted, and the target is not left untouched on its spot. spared: no count and no lost health.
+    hit = counted and (lost or not untouched)
     touched = counted or lost
     return smash, hit, touched, after
 
