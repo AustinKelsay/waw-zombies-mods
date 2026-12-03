@@ -2855,7 +2855,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow_pap1", "model unlit", "glass", "crimson_glow", (242, 66, 112), (255, 164, 190)),
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
-    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "war_club_winding", (255, 48, 8), (255, 96, 28)),
+    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "club_pap_hot_winding", (255, 48, 8), (255, 70, 22)),
     MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_blued_steel", (45, 55, 72), (154, 119, 64), (53, 58, 65), 175),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_stitched_trim", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
@@ -3826,6 +3826,18 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 intensity = (core_v * core_v) * core_u
                 mix = clamp01(intensity * (0.45 + 0.45 * arc))
                 shade = 0.12 + 0.84 * intensity
+            elif style == "club_pap_hot_winding":
+                turn = (v * 18.0 - u) % 1.0
+                wire = math.sin(math.pi * turn)
+                gleam = clamp01(1.0 - abs(turn - 0.40) * 5.5)
+                # The windings run hot between two dark terminal bands.
+                end = min(v, 1.0 - v)
+                heat = clamp01((end - 0.048) / 0.048)
+                br, bg, bb = (cold + (hot - cold) * heat for cold, hot in zip((38, 29, 27), spec.base_rgb))
+                mix = 0.26 * gleam * heat
+                shade = 0.11 + heat * (0.71 * wire ** 1.2 + 0.12 * gleam) * (0.94 + 0.10 * nb)
+                shade += (1.0 - heat) * (0.54 + 0.20 * nb)
+                h = 0.27 + 0.55 * wire * heat
             elif style == "war_club_winding":
                 # One UV wrap around the core advances the helix by one turn.
                 turn = (v * 18.0 - u) % 1.0
