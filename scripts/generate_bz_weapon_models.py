@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -1474,8 +1474,19 @@ def build_acid_sprayer(name: str, is_world: bool = False) -> MeshBuilder:
     # top Z <= 2.0 so the wand and bell stay clear in 1P. Domed ends, gauge dial on the rear dome facing the player.
     tank_y, tank_z, tank_r = 2.40, -1.75, 1.95
     tank_x0, tank_x1 = 2.6, 9.4
+    sleeve_start = len(m.faces)
     m.add_tapered_prism(enamel, (tank_x0, tank_y, tank_z), (tank_x1, tank_y, tank_z), tank_r, tank_r, sides=s_cyl,
-                        bone_idx=b_gun, cap_start=False, cap_end=False)
+                        bone_idx=b_gun, cap_start=False, cap_end=False, angle_offset_deg=-180.0)
+    axial_span = (tank_x1 - tank_x0) * 0.08
+
+    def sleeve_uv(uv: tuple[float, float]) -> tuple[float, float]:
+        # Texture U reads muzzle-to-rear on +Y. V runs down the flank from the
+        # upper inboard seam through the top (0.25) and the outboard face (0.5).
+        return 1.0 - uv[1] / axial_span, 1.0 - uv[0]
+
+    for i in range(sleeve_start, len(m.faces)):
+        face = m.faces[i]
+        m.faces[i] = replace(face, uv0=sleeve_uv(face.uv0), uv1=sleeve_uv(face.uv1), uv2=sleeve_uv(face.uv2))
     dome_steps = 3
     for end_x, sign in ((tank_x0, -1.0), (tank_x1, 1.0)):
         prev_x, prev_r = end_x, tank_r
@@ -2432,7 +2443,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (238, 68, 102)),
     # Acid Sprayer (Flammenwerfer-41: Panzergrau steel #363c42, Olivgruen tank w/ Gruenkreuz + "AETZEND", bright lime #68f030)
     MaterialSpec("mtl_bz_acid_metal", "model phong", "metal", "panel_metal", (64, 70, 78), (98, 106, 116), (46, 50, 54), 155),
-    MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_enamel", (86, 102, 70), (192, 198, 184), (38, 42, 34), 135),
+    MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_tank_enamel", (66, 75, 58), (177, 179, 151), (38, 42, 34), 135),
     MaterialSpec("mtl_bz_acid_glow", "model unlit", "glass", "acid_glow", (104, 240, 48), (192, 255, 132)),
     # Acid Sprayer Gas Stream (2D FLAMETABLEFILE effect materials, 0 added FX slots — ADR-0004)
     MaterialSpec("mtl_bz_acid_stream", "effect", "<none>", "acid_stream", (32, 235, 58), (190, 255, 120), blend_func="Add", z_feather=False, fogable=False),
@@ -2828,11 +2839,14 @@ def _sample_935_stencil_alpha(u: float, v: float, pixel_step: float) -> float:
 
 
 def _sdf_stencil_letter(ch: str, lx: float, ly: float) -> float:
-    """Vector SDF stroke glyph for 'A','E','T','Z','N','D' (AETZEND tank stencil)."""
+    """Vector SDF stroke glyph for the acid tank stencil."""
     w = 0.11
     segs: tuple[tuple[float, float, float, float], ...]
-    if ch == "A":
-        segs = ((0.14, 0.92, 0.50, 0.08), (0.86, 0.92, 0.50, 0.08), (0.28, 0.62, 0.72, 0.62))
+    if ch == "Ä":
+        legs = ((0.14, 0.92, 0.50, 0.32), (0.86, 0.92, 0.50, 0.32), (0.28, 0.69, 0.72, 0.69))
+        letter = min(_sd_seg(lx, ly, a, b, c, d) for a, b, c, d in legs) - w
+        dots = min(math.hypot(lx - x, ly - 0.08) for x in (0.29, 0.71)) - 0.09
+        return min(letter, dots)
     elif ch == "E":
         segs = ((0.18, 0.10, 0.18, 0.90), (0.26, 0.10, 0.84, 0.10), (0.26, 0.50, 0.72, 0.50), (0.26, 0.90, 0.84, 0.90))
     elif ch == "T":
@@ -2853,21 +2867,21 @@ def _sdf_stencil_letter(ch: str, lx: float, ly: float) -> float:
 
 
 def _sample_aetzend_alpha(u: float, v: float, pixel_step: float) -> float:
-    """Return smooth anti-aliased axial stencil coverage for 'AETZEND' along V inside strap-free top tank bay (A8/S8/G9!)."""
-    # Tank cylinder maps U around circumference (u=0.00 outboard +Y, u=0.25 top +Z) and V along tank length (0..0.88).
-    # Orient 'AETZEND' cleanly along the strap-free central top-outboard bay (v=0.30..0.72, u=0.09..0.26) facing the 1P eye!
-    if not (0.30 <= v <= 0.72 and 0.09 <= u <= 0.26):
+    """Sample the upright ÄTZEND stencil in the strap-free outboard bay."""
+    u0, u1 = 0.47, 0.77
+    v0, v1 = 0.516, 0.553
+    if not (u0 <= u < u1 and v0 <= v <= v1):
         return 0.0
-    word = "AETZEND"
-    slot = (0.72 - 0.30) / len(word)
-    rel = (v - 0.30) / slot
+    word = "ÄTZEND"
+    slot = (u1 - u0) / len(word)
+    rel = (u - u0) / slot
     idx = int(rel)
     if idx < 0 or idx >= len(word):
         return 0.0
     lx = (rel - idx) / 0.84
     if lx < -0.05 or lx > 1.05:
         return 0.0
-    ly = (0.26 - u) / (0.26 - 0.09)
+    ly = (v - v0) / (v1 - v0)
     d = _sdf_stencil_letter(word[idx], lx, ly)
     return clamp01(0.5 - d / max(pixel_step * 8.0, 0.022))
 
@@ -2930,25 +2944,17 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.90 + 0.20 * nc
                 h = 0.48 + wash * 0.16 + (na - 0.5) * 0.10 + n_fine * 0.04
                 spec_mult = (0.50 if wash > 0.45 else 1.04) + scratch * 0.22
-            elif style == "acid_enamel":
-                # Olivgruen chemical reagent tank w/ world-aspect-corrected circular Gruenkreuz + strap-free axial SDF "AETZEND" (A8/S8/G9!)
+            elif style == "acid_tank_enamel":
                 grime = clamp01((0.46 - na) * 2.2)
                 streak = fbm_c[((y // 3) % size) * size + x]
-                # Tank circumference = 2*pi*1.28 = 8.04u per U, length = 12.5u per V -> scale (du*8.04, dv*12.5) for true circular emblem!
-                # Primary Gruenkreuz in foreground top-outboard bay (u=0.19, v=0.20 -> x=3.3u, clear of x=1.65 strap!) + secondary outer flank (0.90, 0.48)
-                in_cross = False
-                cross_ring = False
-                for cu, cv in ((0.19, 0.20), (0.90, 0.48)):
-                    du_w = abs(u - cu) * 8.04
-                    dv_w = abs(v - cv) * 12.50
-                    if (du_w < 0.13 and dv_w < 0.46) or (dv_w < 0.13 and du_w < 0.46):
-                        in_cross = True
-                    if abs(math.hypot(du_w, dv_w) - 0.56) < 0.09:
-                        cross_ring = True
-                # Axial SDF "AETZEND" lettering running along strap-free central top bay (v=0.30..0.72, u=0.09..0.26)
+                # U spans the 6.8u sleeve, V spans its 12.25u circumference.
+                du_w = abs(u - 0.61) * 6.8
+                dv_w = abs(v - 0.464) * 12.25
+                in_cross = (du_w < 0.12 and dv_w < 0.36) or (dv_w < 0.12 and du_w < 0.36)
                 txt_a = _sample_aetzend_alpha(u, v, inv_size)
-                mark_a = max(txt_a, 1.0 if (in_cross or cross_ring) else 0.0)
+                mark_a = 1.0 if in_cross else txt_a
                 chip_f = clamp01(0.86 + (na - 0.35) * 0.40)
+                ar, ag, ab = (100, 133, 84) if in_cross else spec.accent_rgb
                 if mark_a > 0.05:
                     mix = mark_a * 0.96 * chip_f
                     shade = 1.04 + 0.06 * nb
