@@ -1251,9 +1251,7 @@ bz_assassin_backstab_loop()
 		}
 		was_down = pressed;
 		// Only a press the game turns into a real swing starts a Backstab, one per swing (#183).
-		// The PaP Knife and PaP Bowie swing swaps in its own viewmodel on the press; count that as a swing
-		// too, so a swap that hides IsMeleeing never costs those players their Backstab.
-		meleeing = self IsMeleeing() || ( IsDefined( self.bz_pap_melee_swinging ) && self.bz_pap_melee_swinging );
+		meleeing = self IsMeleeing();
 		if ( !meleeing )
 		{
 			swing_used = false;

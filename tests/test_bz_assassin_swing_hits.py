@@ -463,33 +463,6 @@ class TestV092CouncilRound1(SwingHitCase):
         self.assertEqual(len(self.smashes()), 1)
         self.assertEqual(len(z.damage_events), 1)
 
-    def test_a_pap_knife_swing_counts_as_a_swing(self) -> None:
-        p = self.player
-        self.buy(p, "bz_station_class", "buy_class:assassin")
-        self.zombie("rear", -60, 1000, 10)
-        p.set_field("bz_pap_melee_swinging", True)
-
-        def melee(runtime, receiver, method, args, line):
-            if method == "meleebuttonpressed":
-                return True, 10050 <= self.gsc.sim_time_ms < 10150
-            if method == "ismeleeing":
-                return True, False
-            return False, None
-
-        self.gsc.registries = (BuiltinRegistry(methods=melee), *self.gsc.registries)
-
-        def drive(receiver, name, args):
-            if name != "wait":
-                return
-            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
-            if self.gsc.sim_time_ms >= 10400:
-                raise StopWatcher
-
-        self.gsc.async_driver = drive
-        with self.assertRaises(StopWatcher):
-            self.gsc.call_on(p, CLASSES, "bz_assassin_backstab_loop")
-        self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
-
     def test_one_long_swing_with_two_presses_backstabs_once(self) -> None:
         p = self.player
         self.buy(p, "bz_station_class", "buy_class:assassin")

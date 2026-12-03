@@ -71,24 +71,28 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     after = oracles.parse_ai(ctx.probe("ai"))
     near = [z for z in after if abs(z.x - STAND[0]) <= 400 and abs(z.y - STAND[1]) <= 400]
     counted = int(smash.fields.get("cleave_hits", "0")) >= 1
-    hit = counted and (not near or any(z.health < FULL_HEALTH for z in near))
-    return smash, hit, after
+    lost = any(z.health < FULL_HEALTH for z in near)
+    # hit: counted, and the target lost health unless the game removed it. spared: neither.
+    hit = counted and (not near or lost)
+    touched = counted or lost
+    return smash, hit, touched, after
 
 
 def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: bool, radius: int, landing: bool) -> None:
     with ctx.step(name):
         target = spot(side, distance)
-        smash, hit, after = swing_once(ctx, name, target, jump=jump)
+        smash, hit, touched, after = swing_once(ctx, name, target, jump=jump)
         if jump and smash.fields.get("landing") != "1":
             # The Space press reached the game late, so the swing came before take-off (#186). That is
             # input timing, not the smash: record it and jump again once.
             common.record(ctx, f"{name}_retry", {"smash": smash.fields, "target": target})
             time.sleep(SWING_GAP_S)
-            smash, hit, after = swing_once(ctx, name, target, jump=jump)
-        common.record(ctx, name, {"smash": smash.fields, "target": target, "hit": hit, "after": [z.__dict__ for z in after]})
+            smash, hit, touched, after = swing_once(ctx, name, target, jump=jump)
+        common.record(ctx, name, {"smash": smash.fields, "target": target, "hit": hit, "touched": touched, "after": [z.__dict__ for z in after]})
         ctx.require(f"{name}_landing_flag", smash.fields.get("landing") == ("1" if landing else "0"), smash.raw)
         ctx.require(f"{name}_radius", smash.fields.get("radius") == str(radius), smash.raw)
-        ctx.require(f"{name}_{'hit' if expect_hit else 'spared'}", hit == expect_hit, f"hit={hit} after={after} {smash.raw}")
+        ok = hit if expect_hit else not touched
+        ctx.require(f"{name}_{'hit' if expect_hit else 'spared'}", ok, f"hit={hit} touched={touched} after={after} {smash.raw}")
         time.sleep(SWING_GAP_S)
 
 
