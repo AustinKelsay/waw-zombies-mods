@@ -98,8 +98,9 @@ def measure_iff(frame, control, x, y, radius):
             pix = frame.pixel(px, py)
             r, g, _ = pix[:3]
             # Nacht's red and green channels can both clip. Local chroma separates the
-            # emissive strokes from Verrückt's broadly yellow lighting and cloth.
-            if not (min(r, g) >= 110 and -12 <= r - g <= 70 and yellow_chroma(pix) >= 29):
+            # emissive strokes from Verrückt's broadly yellow lighting and cloth. The noFog IFF
+            # renders at its true #ffb020 (r - g = 79), so the window reaches into amber.
+            if not (min(r, g) >= 110 and -12 <= r - g <= 110 and yellow_chroma(pix) >= 29):
                 continue
             if sum(abs(a - b) for a, b in zip(pix[:3], control.pixel(px, py)[:3])) < 45:
                 continue
