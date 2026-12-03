@@ -1307,6 +1307,50 @@ def _add_boomerang_airfoil(
     m.add_tri(steel, root[0], root[2], root[3])
 
 
+def _add_boomerang_stirrup(m: MeshBuilder, hub: Vec3, hub_axis: Vec3, scale: float) -> None:
+    """A closed steel stirrup with a leather palm rail and a rear hub mount."""
+    steel = "mtl_bz_blade_steel"
+    leather = "mtl_bz_blade_leather"
+    lateral: Vec3 = (0.94, 0.34, 0.0)
+    plane_normal = v_cross(lateral, (0.0, 0.0, 1.0))
+    # Each row gives lateral offset, height and strap half-width. The broad
+    # straight rail follows the donor's grip, with the bowed return alongside it.
+    profile = (
+        (0.03, 1.00, 0.14), (0.34, 0.79, 0.14), (0.42, 0.42, 0.22),
+        (0.38, -0.91, 0.22), (0.19, -1.22, 0.14), (-0.30, -1.22, 0.12),
+        (-0.61, -0.95, 0.12), (-0.70, -0.38, 0.12), (-0.57, 0.38, 0.12),
+        (-0.28, 0.85, 0.12),
+    )
+    points = [v_scale(v_add(v_scale(lateral, x), (0.0, 0.0, z)), scale) for x, z, _ in profile]
+    mount_side = v_norm(v_cross(hub_axis, (0.0, 0.0, 1.0)))
+    mount = v_add(hub, v_scale(v_add(v_scale(mount_side, 0.62), v_scale(hub_axis, -0.18)), scale))
+    m.add_tapered_prism(steel, points[0], mount, 0.20 * scale, 0.24 * scale, sides=8)
+
+    sides = 8
+    rings = []
+    for i, point in enumerate(points):
+        tangent = v_norm(v_sub(points[(i + 1) % len(points)], points[i - 1]))
+        across = v_cross(plane_normal, tangent)
+        half_width = profile[i][2] * scale
+        half_depth = (0.16 if i in (2, 3) else 0.10) * scale
+        ring = []
+        for j in range(sides):
+            angle = (j + 0.5) * math.tau / sides
+            offset = v_add(v_scale(across, math.cos(angle) * half_width), v_scale(plane_normal, math.sin(angle) * half_depth))
+            ring.append(m.add_vert(v_add(point, offset)))
+        rings.append(ring)
+
+    for i, ring in enumerate(rings):
+        next_ring = rings[(i + 1) % len(rings)]
+        material = leather if 1 <= i <= 3 else steel
+        for j in range(sides):
+            k = (j + 1) % sides
+            uv0, uv1 = (j / sides, i / len(rings)), ((j + 1) / sides, i / len(rings))
+            uv2, uv3 = ((j + 1) / sides, (i + 1) / len(rings)), (j / sides, (i + 1) / len(rings))
+            m.add_tri(material, ring[j], ring[k], next_ring[k], uv0, uv1, uv2)
+            m.add_tri(material, ring[j], next_ring[k], next_ring[j], uv0, uv2, uv3)
+
+
 def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder:
     """WWII propeller tri-blade boomerang (<=4.5u 1P / 8.62u WM) w/ leather stirrup grip, lightening holes & 1 wrapped ID blade."""
     bones = world_weapon_bones((4.5, 0.0, 2.05)) if is_world else BONES_COLT45
@@ -1323,13 +1367,8 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
     s_hub = 10 if is_world else 14
     blade_steps = 6 if is_world else 8
 
-    # Compact stitched-leather stirrup throwing grip seated in palm + rear-offset collar meeting BACK of hub!
-    # Terminating collar behind the hub keeps the front crimson annulus 100% continuous & unbroken (A11/S10/F12)!
     hub_axis = v_norm((-0.72, 0.42, 0.55))
-    hub_rear = v_sub(hub, v_scale(hub_axis, 0.24 * scale))
-    m.add_tapered_prism(leather, (0.0, 0.0, -2.35), (0.0, 0.0, 0.82), 0.35, 0.34, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (0.0, 0.0, -2.68), (0.0, 0.0, -2.30), 0.44, 0.37, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (0.0, 0.0, 0.78), hub_rear, 0.36, 0.44 * scale, sides=8, bone_idx=b_gun)
+    _add_boomerang_stirrup(m, hub, hub_axis, scale)
 
     # Machined stepped bronze/steel propeller gyro-hub + unbroken 360-deg crimson ring + bolted steel center boss!
     m.add_tapered_prism(
