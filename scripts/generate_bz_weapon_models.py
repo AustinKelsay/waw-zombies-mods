@@ -2856,7 +2856,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
     MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "club_pap_hot_winding", (255, 48, 8), (255, 70, 22)),
-    MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_blued_steel", (45, 55, 72), (154, 119, 64), (53, 58, 65), 175),
+    MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_satin_steel", (42, 49, 60), (167, 126, 66), (50, 54, 61), 175),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_stitched_trim", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
@@ -3673,21 +3673,25 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.78 + 0.34 * dimple - soot * 0.26
                 h = 0.48 + (dimple - 0.5) * 0.42 - soot * 0.12 + n_fine * 0.05
                 spec_mult = 0.90 + ridge * 0.36 - soot * 0.32
-            elif style == "club_pap_blued_steel":
-                # Patchy cold blueing and small pits show through the head's finish.
-                peen = fbm_b[((y * 7) % size) * size + (x * 7) % size]
-                pit = clamp01((0.47 - peen) * 4.5)
+            elif style == "club_pap_satin_steel":
+                # Compensate for the tall panel UVs so the pits stay round on the face.
+                peen_y = (y * (29 if v >= 0.5 else 11)) % size
+                peen_x = (x * 6) % size
+                peen = fbm_b[peen_y * size + peen_x]
+                lip = fbm_b[peen_y * size + (peen_x + size // 22) % size]
+                pit = clamp01((0.45 - peen) * 4.6)
+                burnish = clamp01((lip - peen) * 3.4) * pit
                 oxide = clamp01((0.51 - nc) * 2.4)
-                shade = 1.12 - 0.29 * pit - 0.26 * oxide + (na - 0.5) * 0.42
-                h = 0.56 - pit * 0.26 + n_fine * 0.03
-                spec_mult = 0.94 - oxide * 0.27 - pit * 0.21
+                shade = 0.98 - 0.25 * pit - 0.14 * oxide + 0.33 * burnish + (na - 0.5) * 0.19
+                h = 0.56 - 0.23 * pit + 0.10 * burnish + n_fine * 0.026
+                spec_mult = 0.92 - 0.23 * oxide - 0.20 * pit + 0.05 * burnish
                 if 0.57 < v < 0.945:
                     # Two fine parallel tracks per edge bend inwards over the shoulder.
                     edge = min(u, 1.0 - u)
                     track = 0.105 + 1.26 * max(0.0, v - 0.825)
                     d = min(abs(edge - track), abs(edge - track - 0.034))
                     etch = clamp01((0.010 - d) / 0.006)
-                    mix = etch * (0.73 + 0.19 * nb)
+                    mix = etch * (0.83 + 0.14 * nb)
                     h -= 0.14 * etch
                     spec_mult += 0.23 * etch
             elif style == "pap1_etched":
