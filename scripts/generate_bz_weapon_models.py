@@ -1001,14 +1001,40 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
         tick_tip = (1.47, 0.44 * y, dial_z + 0.44 * z)
         m.add_tri(dark, m.add_vert(tick_outer, b_gun), m.add_vert(tick_inner, b_gun), m.add_vert(tick_tip, b_gun))
 
-    # A deep shell under the flasks and a broad rear casting around the stock socket.
-    m.add_beveled_box(hull, (12.17, 0.0, 0.13), (20.10, 3.72, 6.08), bevel=0.60, bone_idx=b_gun)
-    m.add_beveled_box(dark, (3.76, 0.0, 0.20), (3.50, 4.72, 6.16), bevel=0.38, bone_idx=b_gun)
+    # A deep rear casting sweeps up from the flasks into the radiator mount.
+    receiver_sections = (
+        (2.05, 2.04, -2.40, 3.23),
+        (2.43, 2.36, -2.86, 3.30),
+        (6.90, 1.86, -2.75, 3.30),
+        (13.12, 1.86, -2.48, 3.30),
+        (19.68, 1.65, -0.24, 3.16),
+        (22.20, 1.53, 0.63, 3.26),
+    )
+    receiver_rings = []
+    chamfer = 0.40
+    for x, half_width, low_z, high_z in receiver_sections:
+        inset = half_width - chamfer
+        receiver_rings.append((
+            (x, -inset, low_z), (x, inset, low_z),
+            (x, half_width, low_z + chamfer), (x, half_width, high_z - chamfer),
+            (x, inset, high_z), (x, -inset, high_z),
+            (x, -half_width, high_z - chamfer), (x, -half_width, low_z + chamfer),
+        ))
+    receiver_materials = (dark, hull, dark, hull, hull, hull, dark, hull)
+    for rear, front in zip(receiver_rings, receiver_rings[1:]):
+        for i, material in enumerate(receiver_materials):
+            j = (i + 1) % len(rear)
+            m.add_quad(material, rear[i], rear[j], front[j], front[i], bone_idx=b_gun)
+    rear_cap = tuple(reversed(receiver_rings[0]))
+    front_cap = receiver_rings[-1]
+    for cap in (rear_cap, front_cap):
+        for i in range(1, len(cap) - 1):
+            m.add_tri(dark, *(m.add_vert(point, b_gun) for point in (cap[0], cap[i], cap[i + 1])))
+
+    # Shallow reinforced edges around the dorsal channel, below the sight aperture.
     for side in (-1, 1):
-        m.add_beveled_box(dark, (13.44, side * 1.84, 0.10), (16.18, 0.22, 4.40), bevel=0.05, bone_idx=b_gun)
-        m.add_beveled_box(hull, (3.74, side * 2.35, 0.18), (2.62, 0.19, 4.46), bevel=0.04, bone_idx=b_gun)
-        m.add_beveled_box(hull, (12.6, side * 1.17, 3.19), (16.60, 0.36, 0.28), bevel=0.07, bone_idx=b_gun)
-    m.add_beveled_box(dark, (12.55, 0.0, 3.16), (16.26, 1.94, 0.08), bevel=0.02, bone_idx=b_gun)
+        m.add_box(hull, (8.10, side * 1.07, 3.31), (10.80, 0.24, 0.08), bone_idx=b_gun)
+    m.add_box(dark, (8.10, 0.0, 3.30), (10.42, 1.89, 0.04), bone_idx=b_gun)
 
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
     m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.0 if is_world else 0.08, bone_idx=b_switch)
@@ -4144,19 +4170,22 @@ def _clone_mesh_for_pap_tier(
                 for u, v in (face.uv0, face.uv1, face.uv2)
             )
             m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
-        for y in (-2.45, 2.45):
-            x0, x1 = (3.04, 4.58) if y < 0.0 else (4.58, 3.04)
+        rear_mark = (3.00, 2.304)
+        front_mark = (4.52, 2.134)
+        for side in (-1, 1):
+            (x0, y0), (x1, y1) = (rear_mark, front_mark) if side < 0 else (front_mark, rear_mark)
             m.add_quad_uv(
-                etched_steel, (x0, y, -0.48), (x1, y, -0.48), (x1, y, 1.07), (x0, y, 1.07),
+                etched_steel, (x0, side * y0, -0.48), (x1, side * y1, -0.48),
+                (x1, side * y1, 1.07), (x0, side * y0, 1.07),
                 (0.0, cell), (cell, cell), (cell, 0.0), (0.0, 0.0),
             )
 
         # Flush dorsal band in Tier 1 and twin proof marks in Tier 2.
         if pap_tier == 1:
-            m.add_quad(accent, (4.18, -0.97, 3.30), (5.40, -0.97, 3.30), (5.40, 0.97, 3.30), (4.18, 0.97, 3.30))
+            m.add_quad(accent, (4.18, -0.94, 3.33), (5.40, -0.94, 3.33), (5.40, 0.94, 3.33), (4.18, 0.94, 3.33))
         else:
             for y in (-0.28, 0.28):
-                m.add_quad(accent, (4.40, y - 0.09, 3.30), (5.78, y - 0.09, 3.30), (5.78, y + 0.09, 3.30), (4.40, y + 0.09, 3.30))
+                m.add_quad(accent, (4.40, y - 0.09, 3.33), (5.78, y - 0.09, 3.33), (5.78, y + 0.09, 3.33), (4.40, y + 0.09, 3.33))
     elif weapon_key == "xbow":
         if pap_tier == 1:
             m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
