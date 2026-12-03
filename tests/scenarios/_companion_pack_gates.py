@@ -65,8 +65,16 @@ def stage(ctx, slot, pos):
 
 def camera_at(ctx, stand, yaw, pitch):
     ctx.send("teleport {} {} {} {} {}".format(*stand, yaw, pitch))
-    time.sleep(0.65)
-    return oracles.parse_vec(ctx.probe("players")["origin"])
+    # The capture lane starts above terrain. At low frame rates the player can
+    # still be falling when the first probe returns.
+    previous = None
+    for _ in range(8):
+        time.sleep(0.3)
+        origin = oracles.parse_vec(ctx.probe("players")["origin"])
+        if origin == previous:
+            return origin
+        previous = origin
+    ctx.fail(f"Player origin kept moving after teleport to {stand}, last at {previous}")
 
 
 def rgb_luminance(pixel):
@@ -125,7 +133,7 @@ def capture_fog(ctx, short):
             positions.append(camera_at(ctx, (x, y, z + 22), yaw, 0))
         for distance in DISTANCES:
             # Look around the near fence and brush at Shi No Numa's far mark.
-            heading = 104 if short == "sumpf" and distance == 750 else yaw
+            heading = 114 if short == "sumpf" and distance == 750 else yaw
             stand = offset(target, heading, -distance)
             height = stand[2] + 110 if short == "factory" and distance == 750 else stand[2] + 20
             camera = camera_at(ctx, (*stand[:2], height), heading, 0)
