@@ -1013,23 +1013,36 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     # Hinged steel switch latch on left upper flank (skinned to j_switch)
     m.add_beveled_box(dark, (6.24, 1.97, 1.52), (1.08, 0.34, 0.86), bevel=0.0 if is_world else 0.08, bone_idx=b_switch)
 
-    # The cage collars ride the individual reload bones. Two saddle rails sit inboard.
-    for saddle_z in (0.45, 3.24):
-        m.add_box(dark, (9.64, 2.10, saddle_z), (5.44, 0.52, 0.30), bone_idx=b_gun)
+    # An inboard saddle and two end cheeks frame the independently moving flasks.
+    for saddle_z in (0.52, 3.56):
+        m.add_box(dark, (9.64, 2.05, saddle_z), (6.28, 0.44, 0.34), bone_idx=b_gun)
+    for end_x in (6.66, 12.62):
+        m.add_beveled_box(dark, (end_x, 2.63, 2.03), (0.55, 1.84, 3.38), bevel=0.12, bone_idx=b_gun)
+    m.add_tapered_prism(brass, (12.56, 2.76, 0.66), (14.87, 1.88, 0.66), 0.25, 0.24, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
     s_flask = 6 if is_world else 8
     flask_y = 2.95
-    jacket_r = 0.77
-    jacket_lo, jacket_hi = 0.55, 3.18
-    window_turn = 24.0
+    jacket_r = 0.80
+    jacket_lo, jacket_hi = 0.58, 3.61
+    window_turn = 27.0
     facet_start = 90.0 + window_turn - 180.0 / s_flask
     facet_depth = jacket_r * math.cos(math.pi / s_flask)
     facet_half = jacket_r * math.sin(math.pi / s_flask)
+    # The shoulders and rolled cage bands stay with each Dewar during reload.
+    flask_profile = (
+        (dark, 0.02, 0.39, 0.60, 0.72),
+        (hull, 0.39, jacket_lo, 0.72, jacket_r),
+        (hull, jacket_hi, 3.79, jacket_r, 0.79),
+        (dark, 3.79, 4.11, 0.79, 0.72),
+        (dark, 4.11, 4.40, 0.72, 0.43),
+        (hull, 4.40, 4.74, 0.43, 0.46),
+    )
     for b_idx, bx in zip(b_bulbs, (7.89, 9.64, 11.39)):
-        m.add_tapered_prism(dark, (bx, flask_y, 0.02), (bx, flask_y, 0.38), 0.60, 0.80, sides=s_flask, bone_idx=b_idx, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(hull, (bx, flask_y, 0.38), (bx, flask_y, jacket_lo), 0.80, jacket_r, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(hull, (bx, flask_y, jacket_hi), (bx, flask_y, 3.43), jacket_r, 0.80, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(dark, (bx, flask_y, 3.43), (bx, flask_y, 3.84), 0.80, 0.39, sides=s_flask, bone_idx=b_idx, cap_start=False, cap_end=False, angle_offset_deg=facet_start)
-        m.add_tapered_prism(brass, (bx, flask_y, 3.80), (bx, flask_y, 4.12), 0.43, 0.41, sides=s_flask, bone_idx=b_idx, cap_start=False, angle_offset_deg=facet_start)
+        for section, (material, lo, hi, r_lo, r_hi) in enumerate(flask_profile):
+            m.add_tapered_prism(
+                material, (bx, flask_y, lo), (bx, flask_y, hi), r_lo, r_hi,
+                sides=s_flask, bone_idx=b_idx, cap_start=section == 0,
+                cap_end=section == len(flask_profile) - 1, angle_offset_deg=facet_start,
+            )
 
         for i in range(1, s_flask):
             a0 = math.radians(facet_start + 360.0 * i / s_flask)
@@ -1040,7 +1053,7 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
 
         # Inset the opaque cyan face into the rearward-facing jacket facet.
         window_rings = []
-        for half, depth, lo, hi in ((facet_half, facet_depth, jacket_lo, jacket_hi), (0.14, facet_depth - 0.075, 0.71, 3.00)):
+        for half, depth, lo, hi in ((facet_half, facet_depth, jacket_lo, jacket_hi), (0.18, facet_depth - 0.062, 0.76, 3.39)):
             window_rings.append([
                 v_add((bx, flask_y, 0.0), rot_z((u, depth, z), window_turn))
                 for u, z in ((half, lo), (-half, lo), (-half, hi), (half, hi))
