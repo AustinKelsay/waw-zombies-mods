@@ -980,11 +980,36 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_tapered_prism(dark, (0.91, 0.0, 0.62), (2.52, 0.0, 0.62), 1.23, 1.31, sides=s_cyl, bone_idx=b_gun, cap_end=False)
     m.add_tapered_prism(brass, (1.22, 0.0, 0.62), (1.59, 0.0, 0.62), 1.30, 1.30, sides=s_cyl, bone_idx=b_gun, cap_start=False)
 
-    # Integral grip tang and a stubby, bridged trigger guard under the casting.
-    m.add_beveled_box(dark, (1.43, 0.0, -1.52), (4.68, 2.48, 1.70), bevel=0.29, bone_idx=b_gun)
-    m.add_beveled_box(dark, (-0.05, 0.0, -3.48), (2.33, 1.83, 4.95), bevel=0.43, bone_idx=b_gun, rot_xyz=(0.0, 11.0, 0.0))
-    m.add_beveled_box(dark, (1.64, 0.0, -4.06), (2.84, 0.83, 0.44), bevel=0.09, bone_idx=b_gun)
-    m.add_box(dark, (3.04, 0.0, -3.44), (0.48, 0.83, 1.34), bone_idx=b_gun, rot_xyz=(0.0, 20.0, 0.0))
+    # A swept palm swell joins the sloping grip tang below the stock socket.
+    m.add_beveled_box(dark, (1.46, 0.0, -1.32), (3.82, 2.08, 1.24), bevel=0.29, bone_idx=b_gun, rot_xyz=(0.0, -9.0, 0.0))
+    grip_sections = (
+        (-0.49, -5.94, 0.91, 0.65, 0.24),
+        (-0.52, -5.66, 1.17, 0.91, 0.27),
+        (-0.05, -3.67, 1.02, 0.86, 0.23),
+        (0.62, -1.45, 0.92, 0.78, 0.19),
+    )
+    grip_rings = []
+    for x, z, half_length, half_width, chamfer in grip_sections:
+        rear, front = x - half_length, x + half_length
+        inset = half_width - chamfer
+        grip_rings.append((
+            (rear, -inset, z), (rear + chamfer, -half_width, z),
+            (front - chamfer, -half_width, z), (front, -inset, z),
+            (front, inset, z), (front - chamfer, half_width, z),
+            (rear + chamfer, half_width, z), (rear, inset, z),
+        ))
+    for lower, upper in zip(grip_rings, grip_rings[1:]):
+        for i in range(len(lower)):
+            j = (i + 1) % len(lower)
+            m.add_quad(dark, lower[i], lower[j], upper[j], upper[i], bone_idx=b_gun)
+    for cap in (tuple(reversed(grip_rings[0])), grip_rings[-1]):
+        for i in range(1, len(cap) - 1):
+            m.add_tri(dark, *(m.add_vert(point, b_gun) for point in (cap[0], cap[i], cap[i + 1])))
+
+    # A visible trigger sits within the open, bridged guard.
+    m.add_beveled_box(dark, (1.75, 0.0, -4.11), (2.83, 0.82, 0.39), bevel=0.09, bone_idx=b_gun)
+    m.add_box(dark, (3.13, 0.0, -3.43), (0.41, 0.82, 1.50), bone_idx=b_gun, rot_xyz=(0.0, 18.0, 0.0))
+    m.add_box(dark, (2.00, 0.0, -2.90), (0.19, 0.29, 1.13), bone_idx=b_gun, rot_xyz=(0.0, 19.0, 0.0))
 
     # Brass pressure bezel with an opaque face and markings below the sight.
     dial_z = 2.74
@@ -1151,7 +1176,15 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
             m.add_tri(material, a, b, c, (u0, v0), (u1, v0), (u1, v1), na, nb, nc)
             m.add_tri(material, a, c, d, (u0, v0), (u1, v1), (u0, v1), na, nc, nd)
     throat_x, throat_r = bell_profile[-1]
-    m.add_tapered_prism(dark, (throat_x - 0.23, 0.0, barrel_z), (throat_x, 0.0, barrel_z), throat_r, throat_r, sides=s_barrel, bone_idx=b_gun, cap_start=False)
+    throat_center = m.add_vert((throat_x, 0.0, barrel_z), b_gun)
+    throat_verts = [index for index, _ in bell_rings[-1]]
+    throat_uvs = []
+    for index in throat_verts:
+        _, y, z = m.verts[index][0]
+        throat_uvs.append((0.5 + 0.45 * y / throat_r, 0.5 + 0.45 * (z - barrel_z) / throat_r))
+    for i, a in enumerate(throat_verts):
+        j = (i + 1) % len(throat_verts)
+        m.add_tri(dark, throat_center, a, throat_verts[j], (0.5, 0.5), throat_uvs[i], throat_uvs[j])
 
     # Forged annular sight, centered at (3.8, 0, 5.10) with an open 1.82u aperture.
     m.add_beveled_box(dark, (3.8, 0.0, 3.61), (0.44, 0.72, 1.11), bevel=0.08, bone_idx=b_gun)
