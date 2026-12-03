@@ -1257,11 +1257,54 @@ def build_crossbow_bolt() -> MeshBuilder:
 
 
 def _paddle_blade_width(u: float, root: float, peak: float) -> float:
-    """Sheet 05 paddle blade: narrow root, widest around 70% out, rounded tip."""
-    w = root + (peak - root) * math.sin(min(u / 0.72, 1.0) * math.pi * 0.5)
-    if u > 0.80:
-        w *= math.sqrt(max(1.0 - ((u - 0.80) / 0.20) ** 2, 0.12))
-    return w
+    """Narrow shank, broad paddle and an elliptical tip closing at the span limit."""
+    flare = min(u / 0.68, 1.0)
+    round_tip = max(0.0, (u - 0.74) / 0.26)
+    return (root + (peak - root) * flare**2 * (3.0 - 2.0 * flare)) * math.sqrt(max(0.0, 1.0 - round_tip**2))
+
+
+def _add_boomerang_airfoil(
+    m: MeshBuilder, hub: Vec3, axis: Vec3, radial: Vec3, scale: float, root_radius: float, tip_radius: float,
+) -> None:
+    """Build both faces of a twisted paddle with a continuous spanwise grain."""
+    steel = "mtl_bz_blade_steel"
+    side = v_cross(axis, radial)
+    stations = (0.0, 0.18, 0.38, 0.57, 0.74, 0.85, 0.92, 0.97, 1.0)
+    rings = []
+    for u in stations:
+        radius = root_radius + u * (tip_radius - root_radius)
+        sweep = math.radians(8.0 * u)
+        along = v_add(v_scale(radial, math.cos(sweep)), v_scale(side, math.sin(sweep)))
+        center = v_add(hub, v_scale(along, radius))
+        pitch = math.radians(7.0 - 11.0 * u)
+        chord = v_add(v_scale(v_cross(axis, along), math.cos(pitch)), v_scale(axis, math.sin(pitch)))
+        normal = v_cross(along, chord)
+        width = _paddle_blade_width(u, 0.40, 1.15) * scale
+        camber = width * (0.10 - 0.045 * u)
+        offsets = ((-0.50, 0.0), (-0.12, camber), (0.50, 0.0), (-0.12, -camber))
+        ring = [
+            m.add_vert(v_add(center, v_add(v_scale(chord, span * width), v_scale(normal, height))))
+            for span, height in offsets
+        ]
+        rings.append((ring, normal, chord))
+
+    # Split shading across the edge, but interpolate it along each airfoil face.
+    for j, (lower, upper) in enumerate(zip(rings, rings[1:])):
+        a, na, ca = lower
+        b, nb, cb = upper
+        for i, (across_a, across_b, face) in enumerate(((0.0, 0.38, 1), (0.38, 1.0, 1), (1.0, 0.38, -1), (0.38, 0.0, -1))):
+            k = (i + 1) % 4
+            da, db = (across_a - 0.38) * 0.56, (across_b - 0.38) * 0.56
+            n0, n1 = (v_add(v_scale(na, face), v_scale(ca, d)) for d in (da, db))
+            n2, n3 = (v_add(v_scale(nb, face), v_scale(cb, d)) for d in (da, db))
+            uv0, uv1 = (across_a, stations[j]), (across_b, stations[j])
+            uv2, uv3 = (across_a, stations[j + 1]), (across_b, stations[j + 1])
+            if b[i] != b[k]:
+                m.add_tri(steel, a[i], b[i], b[k], uv0, uv2, uv3, n0, n2, n3)
+            m.add_tri(steel, a[i], b[k], a[k], uv0, uv3, uv1, n0, n3, n1)
+    root = rings[0][0]
+    m.add_tri(steel, root[0], root[1], root[2])
+    m.add_tri(steel, root[0], root[2], root[3])
 
 
 def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder:
@@ -1320,24 +1363,22 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
 
     # 3 taut airfoil-tapered brushed-steel WWII propeller blades + 3 recessed lightening holes + tiny crimson tip pellet
     # Arm 0 carries the EXACT ONE asymmetric leather-wrapped + brass ID spine band!
-    u_axis = v_norm((0.62, 0.52, 0.58))
+    radial_hint = (0.62, 0.52, 0.58)
+    u_axis = v_norm(v_sub(radial_hint, v_scale(hub_axis, v_dot(radial_hint, hub_axis))))
     v_axis = v_norm(v_cross(hub_axis, u_axis))
     hole_sides = 5 if is_world else 6
     for arm in range(3):
         base_deg = arm * 120.0 + 24.0
+        base = math.radians(base_deg)
+        radial = v_add(v_scale(u_axis, math.cos(base)), v_scale(v_axis, math.sin(base)))
+        _add_boomerang_airfoil(m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale)
         pts: list[Vec3] = []
-        ws: list[float] = []
-        ts: list[float] = []
         for k in range(blade_steps):
             u = k / (blade_steps - 1)
-            r = (0.62 + u * 2.84) * scale
-            ang = math.radians(base_deg + u * 16.0)
+            r = (0.62 + u * 2.90) * scale
+            ang = math.radians(base_deg + u * 8.0)
             local = v_add(v_scale(u_axis, math.cos(ang) * r), v_scale(v_axis, math.sin(ang) * r))
             pts.append(v_add(hub, local))
-            # Authentic taut WWII aircraft propeller airfoil taper
-            ws.append(_paddle_blade_width(u, 0.62, 1.30) * scale)
-            ts.append((0.18 * (1.0 - 0.54 * u)) * scale)
-        m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=hub_axis, bone_idx=b_gun, glow_outer=False)
 
         # 3 dark recessed lightening-hole bosses along each blade on BOTH 1P VM and 3P WM (A11/S10/G7!)
         hole_indices = ((2, 0.22), (3, 0.20), (4, 0.17)) if is_world else ((3, 0.22), (4, 0.20), (5, 0.17))
@@ -1386,22 +1427,14 @@ def build_blade_boomerang_air() -> MeshBuilder:
     m.add_tapered_prism(steel, (-0.72, 0.0, 0.0), (+0.72, 0.0, 0.0), 0.94, 0.94, sides=8, bone_idx=0)
 
     for arm in range(3):
-        base_deg = arm * 120.0 + 24.0
+        base_deg = arm * 120.0 + 127.0
 
         def blade_pt(u_val: float) -> Vec3:
             r_val = 1.48 + u_val * 8.67
-            rad_val = math.radians(base_deg + u_val * 16.0)
+            rad_val = math.radians(base_deg + u_val * 8.0)
             return (0.0, math.cos(rad_val) * r_val, math.sin(rad_val) * r_val)
 
-        pts: list[Vec3] = []
-        ws: list[float] = []
-        ts: list[float] = []
-        for k in range(5):
-            u = k / 4.0
-            pts.append(blade_pt(u))
-            ws.append(_paddle_blade_width(u, 1.80, 3.40))
-            ts.append(0.52 * (1.0 - 0.54 * u))
-        m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=(1.0, 0.0, 0.0), bone_idx=0, glow_outer=False)
+        _add_boomerang_airfoil(m, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), v_norm(blade_pt(0.0)), 10.15 / 3.52, 1.48, 10.15)
 
         # 3 crisp circular (6-sided) dark recessed lightening holes per blade at r=5.12, 6.60, 7.98 —
         # 100% clear of Arm-0 root wrap (r<=3.91) and outer crimson tip pellet (r=9.37), staying <=500 tris (A11/S10/S15!).
