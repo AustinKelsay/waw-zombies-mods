@@ -81,11 +81,11 @@ def _squad(ctx) -> list[Companion]:
     return squad
 
 
-def wait_for_picture(ctx) -> None:
+def wait_for_picture(ctx, timeout_s: float = PICTURE_WAIT_S) -> None:
     """Shi No Numa stays black on the rig for 8 s to over 5 min after spawn, in Classic Mode too, with the game
     running underneath. Past the wait, record it and go on: only the frames are lost, the checks need no picture."""
     try:
-        lit = wait_rendered(ctx.display, ctx.window, ctx.evidence.ensure() / ".render_probe.png", PICTURE_WAIT_S, MIN_VARIANCE)
+        lit = wait_rendered(ctx.display, ctx.window, ctx.evidence.ensure() / ".render_probe.png", timeout_s, MIN_VARIANCE)
         common.record(ctx, "render_variance", round(lit, 1))
     except ScenarioFailure as exc:
         common.record(ctx, "frames_skipped", str(exc))

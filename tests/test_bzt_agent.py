@@ -253,6 +253,28 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(";ok=1;removed=2", self._event())
         self.assertEqual(self.rt.level.get_field("bzt_shown_models").size, 0)
 
+    def test_stage_companion_repositions_only_selected_hire(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray
+
+        self._start()
+        first, second = FakeEntity("C1"), FakeEntity("C2")
+        for index, comp in enumerate((first, second), 1):
+            comp.set_field("origin", GscArray([1, 2, 3]))
+            comp.set_field("bz_down", False)
+            comp.set_field("bz_companion_id", index)
+            comp.set_field("bz_health", 400)
+        self.rt.level.set_field("bz_companions", GscArray([first, second]))
+        self._send(1, "s1", bridge.validate_command("stage_companion 1 -10 20 1"))
+        self.assertIn(";ok=1;id=2;origin=-10,20,1", self._event())
+        self.assertTrue(second.get_field("bzt_staged"))
+        self.assertEqual(second.get_field("bz_health"), 400)
+        self.assertEqual([first.get_field("origin")[i] for i in range(3)], [1, 2, 3])
+        self._send(2, "s2", "stage_companion 2 1 2 3")
+        self.assertIn(";ok=0;err=no_companion", self._event())
+        second.set_field("bz_down", True)
+        self._send(3, "s3", "stage_companion 1 1 2 3")
+        self.assertIn(";ok=0;err=no_standing_companion", self._event())
+
     def test_face_companions_turns_every_companion(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
 
