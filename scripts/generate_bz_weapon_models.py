@@ -2499,7 +2499,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_portal_trim", "model phong", "metal", "brushed_metal", (162, 128, 62), (108, 82, 36), (60, 48, 24), 195),
     # War Club (charred ash #563824, forged blackened iron #2a2e33, deep forge red-orange #ff4a12 solenoid coils)
     MaterialSpec("mtl_bz_club_wood", "model phong", "wood", "wood_grain", (92, 60, 38), (48, 28, 15), (20, 16, 12), 76),
-    MaterialSpec("mtl_bz_club_iron", "model phong", "metal", "corroded_metal", (54, 60, 66), (92, 98, 108), (52, 56, 62), 175),
+    MaterialSpec("mtl_bz_club_iron", "model phong", "metal", "war_club_hammered_iron", (47, 51, 56), (117, 120, 122), (54, 56, 58), 158),
     MaterialSpec("mtl_bz_club_glow", "model unlit", "glass", "war_club_winding", (255, 74, 18), (255, 126, 50)),
     # In-World Station Kiosks (lifted value Panzergrau + Olivgruen + forged iron + SDF stamped "935" so silhouettes read in Verruckt!)
     MaterialSpec("mtl_bz_kiosk_frame", "model phong", "metal", "panel_metal", (96, 104, 112), (138, 148, 158), (54, 58, 64), 175),
@@ -3182,6 +3182,20 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.86 + 0.24 * streak - patina * 0.16
                     h = 0.50 + (streak - 0.5) * 0.16 + n_fine * 0.04
                     spec_mult = 2.2 - patina * 0.6
+            elif style == "war_club_hammered_iron":
+                peen_row = ((y * 7) % size) * size
+                peen_x = (x * 7) % size
+                peen = fbm_a[peen_row + peen_x]
+                peen_lip = fbm_a[peen_row + ((peen_x + size // 35) % size)]
+                pit = clamp01((0.54 - peen) * 3.4)
+                lip = clamp01((peen_lip - peen) * 4.5) * (0.46 + 0.54 * pit)
+                soot = clamp01((0.49 - nc) * 1.8)
+                edge = min(u, 1.0 - u)
+                worn_edge = clamp01(1.0 - edge * 40.0) * clamp01((nb - 0.28) * 2.9)
+                mix = clamp01(0.10 + lip * 0.48 + worn_edge * 0.50)
+                shade = 0.98 - 0.26 * pit - 0.22 * soot + (nb - 0.5) * 0.19
+                h = 0.58 - pit * 0.25 + lip * 0.18 + n_fine * 0.023
+                spec_mult = 0.91 + lip * 0.30 + worn_edge * 0.35 - pit * 0.24
             elif style == "corroded_metal":
                 # Hammered blackened WWII trench-mace iron w/ organic peen dimples & burnished high ridges
                 dimple = fbm_a[((y * 2) % size) * size + ((x * 2) % size)]
