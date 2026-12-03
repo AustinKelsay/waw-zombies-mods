@@ -1354,179 +1354,231 @@ def build_crossbow_bolt() -> MeshBuilder:
 # ---------------------------------------------------------------------------
 
 
+_BOOMERANG_HELD_HUB = (0.35, 0.0, 2.05)
+_BOOMERANG_HELD_AXIS = v_norm((-0.72, 0.42, 0.55))
+
+
 def _paddle_blade_width(u: float, root: float, peak: float) -> float:
-    """Sheet 05 paddle blade: narrow root, widest around 70% out, rounded tip."""
-    w = root + (peak - root) * math.sin(min(u / 0.72, 1.0) * math.pi * 0.5)
-    if u > 0.80:
-        w *= math.sqrt(max(1.0 - ((u - 0.80) / 0.20) ** 2, 0.12))
-    return w
+    """Narrow shank, broad paddle and an elliptical tip closing at the span limit."""
+    flare = min(u / 0.68, 1.0)
+    round_tip = max(0.0, (u - 0.74) / 0.26)
+    return (root + (peak - root) * flare**2 * (3.0 - 2.0 * flare)) * math.sqrt(max(0.0, 1.0 - round_tip**2))
+
+
+def _boomerang_blade_direction(radial: Vec3, side: Vec3, u: float) -> Vec3:
+    sweep = math.radians(8.0 * u)
+    return v_add(v_scale(radial, math.cos(sweep)), v_scale(side, math.sin(sweep)))
+
+
+def _add_boomerang_airfoil(
+    m: MeshBuilder, hub: Vec3, axis: Vec3, radial: Vec3, scale: float, root_radius: float, tip_radius: float,
+    wrapped: bool,
+) -> None:
+    """Build both faces of a twisted paddle with a continuous spanwise grain."""
+    steel = "mtl_bz_blade_steel"
+    side = v_cross(axis, radial)
+    shank = (0.0, 0.10, 0.21, 0.26) if wrapped else (0.0, 0.18)
+    stations = (*shank, 0.38, 0.57, 0.74, 0.85, 0.92, 0.97, 1.0)
+    rings = []
+    for u in stations:
+        radius = root_radius + u * (tip_radius - root_radius)
+        along = _boomerang_blade_direction(radial, side, u)
+        center = v_add(hub, v_scale(along, radius))
+        pitch = math.radians(7.0 - 11.0 * u)
+        chord = v_add(v_scale(v_cross(axis, along), math.cos(pitch)), v_scale(axis, math.sin(pitch)))
+        normal = v_cross(along, chord)
+        width = _paddle_blade_width(u, 0.40, 1.15) * scale
+        camber = width * (0.10 - 0.045 * u)
+        if wrapped and 0.10 <= u <= 0.26:
+            width += 0.11 * scale
+            camber += 0.055 * scale
+        offsets = ((-0.50, 0.0), (-0.12, camber), (0.50, 0.0), (-0.12, -camber))
+        ring = [
+            m.add_vert(v_add(center, v_add(v_scale(chord, span * width), v_scale(normal, height))))
+            for span, height in offsets
+        ]
+        rings.append((ring, normal, chord))
+
+    # Split shading across the edge, but interpolate it along each airfoil face.
+    for j, (lower, upper) in enumerate(zip(rings, rings[1:])):
+        a, na, ca = lower
+        b, nb, cb = upper
+        material = steel
+        v0, v1 = stations[j], stations[j + 1]
+        if wrapped and j == 1:
+            material = "mtl_bz_blade_leather"
+            v0, v1 = 0.0, 0.78
+        elif wrapped and j == 2:
+            material = "mtl_bz_blade_brass"
+            v0, v1 = 0.66, 0.91
+        for i, (across_a, across_b, face) in enumerate(((0.0, 0.38, 1), (0.38, 1.0, 1), (1.0, 0.38, -1), (0.38, 0.0, -1))):
+            k = (i + 1) % 4
+            da, db = (across_a - 0.38) * 0.56, (across_b - 0.38) * 0.56
+            n0, n1 = (v_add(v_scale(na, face), v_scale(ca, d)) for d in (da, db))
+            n2, n3 = (v_add(v_scale(nb, face), v_scale(cb, d)) for d in (da, db))
+            uv0, uv1 = (across_a, v0), (across_b, v0)
+            uv2, uv3 = (across_a, v1), (across_b, v1)
+            if b[i] != b[k]:
+                m.add_tri(material, a[i], b[i], b[k], uv0, uv2, uv3, n0, n2, n3)
+            m.add_tri(material, a[i], b[k], a[k], uv0, uv3, uv1, n0, n3, n1)
+    root = rings[0][0]
+    m.add_tri(steel, root[0], root[1], root[2])
+    m.add_tri(steel, root[0], root[2], root[3])
+
+
+def _add_boomerang_blade_inserts(
+    m: MeshBuilder, hub: Vec3, axis: Vec3, radial: Vec3, scale: float, root_radius: float, tip_radius: float,
+    hole_depth: float, hole_sides: int,
+) -> None:
+    side = v_cross(axis, radial)
+
+    def blade_point(u: float) -> Vec3:
+        along = _boomerang_blade_direction(radial, side, u)
+        return v_add(hub, v_scale(along, root_radius + u * (tip_radius - root_radius)))
+
+    # Blind lightening marks on both faces. Sample the dark seam in the shared
+    # leather map to shade the hole interiors without adding a material slot.
+    for u, radius in ((0.42, 0.21), (0.59, 0.19), (0.75, 0.16)):
+        center = blade_point(u)
+        for face in (-1, 1):
+            normal = v_scale(axis, face)
+            floor = v_add(center, v_scale(normal, hole_depth))
+            ids = []
+            uvs = []
+            for i in range(hole_sides):
+                angle = face * math.tau * i / hole_sides
+                ca, sa = math.cos(angle), math.sin(angle)
+                delta = v_add(v_scale(radial, ca), v_scale(side, sa))
+                ids.append(m.add_vert(v_add(floor, v_scale(delta, radius * scale))))
+                uvs.append((0.103 + 0.0015 * ca, 0.103 + 0.0015 * sa))
+            for i in range(1, hole_sides - 1):
+                m.add_tri("mtl_bz_blade_leather", ids[0], ids[i], ids[i + 1], uvs[0], uvs[i], uvs[i + 1], normal, normal, normal)
+
+    tip = blade_point(0.92)
+    offset = v_scale(axis, 0.11 * scale)
+    m.add_tapered_prism("mtl_bz_blade_glow", v_sub(tip, offset), v_add(tip, offset), 0.105 * scale, 0.105 * scale, sides=8)
+
+
+def _add_boomerang_stirrup(m: MeshBuilder, hub: Vec3, hub_axis: Vec3, scale: float) -> None:
+    """A closed steel stirrup with a leather palm rail and a rear hub mount."""
+    steel = "mtl_bz_blade_steel"
+    leather = "mtl_bz_blade_leather"
+    lateral: Vec3 = (0.94, 0.34, 0.0)
+    plane_normal = v_cross(lateral, (0.0, 0.0, 1.0))
+    # Each row gives lateral offset, height and strap half-width. The broad
+    # straight rail follows the donor's grip, with the bowed return alongside it.
+    profile = (
+        (0.03, 1.00, 0.14), (0.34, 0.79, 0.14), (0.42, 0.42, 0.22),
+        (0.38, -0.91, 0.22), (0.19, -1.22, 0.14), (-0.30, -1.22, 0.12),
+        (-0.61, -0.95, 0.12), (-0.70, -0.38, 0.12), (-0.57, 0.38, 0.12),
+        (-0.28, 0.85, 0.12),
+    )
+    points = [
+        v_scale(v_add(v_scale(lateral, x + 0.70 * clamp01((1.0 - z) / 0.70)), (0.0, 0.0, z)), scale)
+        for x, z, _ in profile
+    ]
+    mount_side = v_norm(v_cross(hub_axis, (0.0, 0.0, 1.0)))
+    mount = v_add(hub, v_scale(v_add(v_scale(mount_side, 0.62), v_scale(hub_axis, -0.18)), scale))
+    m.add_tapered_prism(steel, points[0], mount, 0.20 * scale, 0.24 * scale, sides=8)
+
+    sides = 8
+    rings = []
+    for i, point in enumerate(points):
+        tangent = v_norm(v_sub(points[(i + 1) % len(points)], points[i - 1]))
+        across = v_cross(plane_normal, tangent)
+        half_width = profile[i][2] * scale
+        half_depth = (0.16 if i in (2, 3) else 0.10) * scale
+        ring = []
+        for j in range(sides):
+            angle = (j + 0.5) * math.tau / sides
+            offset = v_add(v_scale(across, math.cos(angle) * half_width), v_scale(plane_normal, math.sin(angle) * half_depth))
+            ring.append(m.add_vert(v_add(point, offset)))
+        rings.append(ring)
+
+    for i, ring in enumerate(rings):
+        next_ring = rings[(i + 1) % len(rings)]
+        material = leather if 1 <= i <= 3 else steel
+        for j in range(sides):
+            k = (j + 1) % sides
+            uv0, uv1 = (j / sides, i / len(rings)), ((j + 1) / sides, i / len(rings))
+            uv2, uv3 = ((j + 1) / sides, (i + 1) / len(rings)), (j / sides, (i + 1) / len(rings))
+            m.add_tri(material, ring[j], ring[k], next_ring[k], uv0, uv1, uv2)
+            m.add_tri(material, ring[j], next_ring[k], next_ring[j], uv0, uv2, uv3)
+
+
+def _add_boomerang_hub(m: MeshBuilder, hub: Vec3, axis: Vec3, scale: float, sides: int) -> None:
+    """Turn a single closed profile with bevels around both crimson inlays."""
+    steel, brass, glow = "mtl_bz_blade_steel", "mtl_bz_blade_brass", "mtl_bz_blade_glow"
+    profile = ((-0.35, 0.38), (-0.29, 0.43), (-0.29, 0.56), (-0.20, 0.82),
+               (0.20, 0.82), (0.29, 0.56), (0.29, 0.43), (0.35, 0.38))
+    materials = (steel, glow, brass, brass, brass, glow, steel)
+    across = v_norm(v_cross(axis, (0.0, 0.0, 1.0)))
+    up = v_cross(axis, across)
+    spokes = [v_add(v_scale(across, math.cos(i * math.tau / sides)), v_scale(up, math.sin(i * math.tau / sides)))
+              for i in range(sides)]
+    rings = [
+        [m.add_vert(v_add(hub, v_scale(v_add(v_scale(axis, z), v_scale(spoke, radius)), scale))) for spoke in spokes]
+        for z, radius in profile
+    ]
+    for j, material in enumerate(materials):
+        a, b = rings[j], rings[j + 1]
+        z0, r0 = profile[j]
+        z1, r1 = profile[j + 1]
+        normals = [v_add(v_scale(spoke, z1 - z0), v_scale(axis, r0 - r1)) for spoke in spokes]
+        v0, v1 = (0.02, 0.04) if material == steel else (0.14, 0.43)
+        for i in range(sides):
+            k = (i + 1) % sides
+            u0, u1 = i / sides, (i + 1) / sides
+            m.add_tri(material, a[i], a[k], b[k], (u0, v0), (u1, v0), (u1, v1), normals[i], normals[k], normals[k])
+            m.add_tri(material, a[i], b[k], b[i], (u0, v0), (u1, v1), (u0, v1), normals[i], normals[k], normals[i])
+
+    cap_uvs = [(0.5 + 0.45 * math.cos(i * math.tau / sides), 0.035 + 0.023 * math.sin(i * math.tau / sides))
+               for i in range(sides)]
+    for ring, sign in ((rings[0], -1), (rings[-1], 1)):
+        normal = v_scale(axis, sign)
+        for i in range(1, sides - 1):
+            j, k = (i, i + 1) if sign == 1 else (i + 1, i)
+            m.add_tri(steel, ring[0], ring[j], ring[k], cap_uvs[0], cap_uvs[j], cap_uvs[k], normal, normal, normal)
 
 
 def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder:
     """WWII propeller tri-blade boomerang (<=4.5u 1P / 8.62u WM) w/ leather stirrup grip, lightening holes & 1 wrapped ID blade."""
     bones = world_weapon_bones((4.5, 0.0, 2.05)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
-    b_gun = 0
-
-    steel = "mtl_bz_blade_steel"
-    leather = "mtl_bz_blade_leather"
-    brass = "mtl_bz_blade_brass"
-    glow = "mtl_bz_blade_glow"  # Industrial crimson (#e81e50) narrow hub ring + 3 tiny tip tracer pellets!
-
     scale = 2.45 if is_world else 1.0
-    hub: Vec3 = (0.35 * scale, 0.0, 2.05 * scale)
-    s_hub = 10 if is_world else 14
-    blade_steps = 6 if is_world else 8
-
-    # Compact stitched-leather stirrup throwing grip seated in palm + rear-offset collar meeting BACK of hub!
-    # Terminating collar behind the hub keeps the front crimson annulus 100% continuous & unbroken (A11/S10/F12)!
-    hub_axis = v_norm((-0.72, 0.42, 0.55))
-    hub_rear = v_sub(hub, v_scale(hub_axis, 0.24 * scale))
-    m.add_tapered_prism(leather, (0.0, 0.0, -2.35), (0.0, 0.0, 0.82), 0.35, 0.34, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (0.0, 0.0, -2.68), (0.0, 0.0, -2.30), 0.44, 0.37, sides=8, bone_idx=b_gun)
-    m.add_tapered_prism(brass, (0.0, 0.0, 0.78), hub_rear, 0.36, 0.44 * scale, sides=8, bone_idx=b_gun)
-
-    # Machined stepped bronze/steel propeller gyro-hub + unbroken 360-deg crimson ring + bolted steel center boss!
-    m.add_tapered_prism(
-        brass,
-        v_sub(hub, v_scale(hub_axis, 0.24 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.24 * scale)),
-        0.84 * scale,
-        0.84 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
-    m.add_tapered_prism(
-        glow,
-        v_sub(hub, v_scale(hub_axis, 0.28 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.28 * scale)),
-        0.58 * scale,
-        0.58 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
-    # Bolted steel center hub cap inside the crimson ring (creates crisp continuous crimson annulus!)
-    m.add_tapered_prism(
-        steel,
-        v_sub(hub, v_scale(hub_axis, 0.33 * scale)),
-        v_add(hub, v_scale(hub_axis, 0.33 * scale)),
-        0.40 * scale,
-        0.38 * scale,
-        sides=s_hub,
-        bone_idx=b_gun,
-    )
+    hub = v_scale(_BOOMERANG_HELD_HUB, scale)
+    hub_axis = _BOOMERANG_HELD_AXIS
+    _add_boomerang_stirrup(m, hub, hub_axis, scale)
+    _add_boomerang_hub(m, hub, hub_axis, scale, sides=12 if is_world else 16)
 
     # 3 taut airfoil-tapered brushed-steel WWII propeller blades + 3 recessed lightening holes + tiny crimson tip pellet
     # Arm 0 carries the EXACT ONE asymmetric leather-wrapped + brass ID spine band!
-    u_axis = v_norm((0.62, 0.52, 0.58))
+    radial_hint = (0.62, 0.52, 0.58)
+    u_axis = v_norm(v_sub(radial_hint, v_scale(hub_axis, v_dot(radial_hint, hub_axis))))
     v_axis = v_norm(v_cross(hub_axis, u_axis))
-    hole_sides = 5 if is_world else 6
     for arm in range(3):
-        base_deg = arm * 120.0 + 24.0
-        pts: list[Vec3] = []
-        ws: list[float] = []
-        ts: list[float] = []
-        for k in range(blade_steps):
-            u = k / (blade_steps - 1)
-            r = (0.62 + u * 2.84) * scale
-            ang = math.radians(base_deg + u * 16.0)
-            local = v_add(v_scale(u_axis, math.cos(ang) * r), v_scale(v_axis, math.sin(ang) * r))
-            pts.append(v_add(hub, local))
-            # Authentic taut WWII aircraft propeller airfoil taper
-            ws.append(_paddle_blade_width(u, 0.62, 1.30) * scale)
-            ts.append((0.18 * (1.0 - 0.54 * u)) * scale)
-        m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=hub_axis, bone_idx=b_gun, glow_outer=False)
-
-        # 3 dark recessed lightening-hole bosses along each blade on BOTH 1P VM and 3P WM (A11/S10/G7!)
-        hole_indices = ((2, 0.22), (3, 0.20), (4, 0.17)) if is_world else ((3, 0.22), (4, 0.20), (5, 0.17))
-        for hole_idx, hole_r in hole_indices:
-            hp = pts[hole_idx]
-            m.add_tapered_prism(
-                leather,
-                v_sub(hp, v_scale(hub_axis, 0.11 * scale)),
-                v_add(hp, v_scale(hub_axis, 0.11 * scale)),
-                hole_r * scale,
-                hole_r * scale,
-                sides=hole_sides,
-                bone_idx=b_gun,
-            )
-
-        # Single tiny crisp round crimson (#e81e50) tracer pellet recessed near each blade tip
-        tip_pt = pts[-2]
-        m.add_tapered_prism(
-            glow,
-            v_sub(tip_pt, v_scale(hub_axis, 0.09 * scale)),
-            v_add(tip_pt, v_scale(hub_axis, 0.09 * scale)),
-            0.095 * scale,
-            0.095 * scale,
-            sides=6,
-            bone_idx=b_gun,
+        # Clock the wrapped blade above the grip and leave the stirrup opening clear.
+        angle = math.radians(arm * 120.0 - 10.0)
+        radial = v_add(v_scale(u_axis, math.cos(angle)), v_scale(v_axis, math.sin(angle)))
+        _add_boomerang_airfoil(m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale, wrapped=(arm == 0))
+        _add_boomerang_blade_inserts(
+            m, hub, hub_axis, radial, scale, 0.62 * scale, 3.52 * scale, hole_depth=0.10 * scale, hole_sides=8,
         )
-        # Bold asymmetric leather-wrapped + brass ID band on Arm 0 ONLY!
-        if arm == 0:
-            m.add_tapered_prism(leather, pts[1], pts[3], 0.44 * scale, 0.40 * scale, sides=8, bone_idx=b_gun)
-            m.add_tapered_prism(brass, pts[3], pts[4], 0.36 * scale, 0.32 * scale, sides=8, bone_idx=b_gun)
-
     return m
 
 
 def build_blade_boomerang_air() -> MeshBuilder:
     """Airborne YZ-plane WWII propeller tri-blade (10.15u radius, <=750 verts, matching Arm 0 ID wrap & lightening holes)."""
     m = MeshBuilder("bz_boomerang_blade_air", BONES_RIGID, model_type="rigid")
-    steel = "mtl_bz_blade_steel"
-    leather = "mtl_bz_blade_leather"
-    brass = "mtl_bz_blade_brass"
-    glow = "mtl_bz_blade_glow"
-
-    # Spin axis along +X for wobble-free RotateRoll (stepped bronze hub + continuous crimson ring + steel center boss)
-    m.add_tapered_prism(brass, (-0.58, 0.0, 0.0), (+0.58, 0.0, 0.0), 1.98, 1.98, sides=8, bone_idx=0)
-    m.add_tapered_prism(glow, (-0.65, 0.0, 0.0), (+0.65, 0.0, 0.0), 1.38, 1.38, sides=8, bone_idx=0)
-    m.add_tapered_prism(steel, (-0.72, 0.0, 0.0), (+0.72, 0.0, 0.0), 0.94, 0.94, sides=8, bone_idx=0)
-
+    hub = (0.0, 0.0, 0.0)
+    axis = (1.0, 0.0, 0.0)  # RotateRoll spins the airfoil in its YZ plane.
+    _add_boomerang_hub(m, hub, axis, scale=2.40, sides=8)
+    scale = 10.15 / 3.52
     for arm in range(3):
-        base_deg = arm * 120.0 + 24.0
-
-        def blade_pt(u_val: float) -> Vec3:
-            r_val = 1.48 + u_val * 8.67
-            rad_val = math.radians(base_deg + u_val * 16.0)
-            return (0.0, math.cos(rad_val) * r_val, math.sin(rad_val) * r_val)
-
-        pts: list[Vec3] = []
-        ws: list[float] = []
-        ts: list[float] = []
-        for k in range(5):
-            u = k / 4.0
-            pts.append(blade_pt(u))
-            ws.append(_paddle_blade_width(u, 1.80, 3.40))
-            ts.append(0.52 * (1.0 - 0.54 * u))
-        m.add_swept_blade(steel, glow, pts, ws, ts, normal_axis=(1.0, 0.0, 0.0), bone_idx=0, glow_outer=False)
-
-        # 3 crisp circular (6-sided) dark recessed lightening holes per blade at r=5.12, 6.60, 7.98 —
-        # 100% clear of Arm-0 root wrap (r<=3.91) and outer crimson tip pellet (r=9.37), staying <=500 tris (A11/S10/S15!).
-        for hole_u, hole_r in ((0.42, 0.62), (0.59, 0.56), (0.75, 0.48)):
-            hp = blade_pt(hole_u)
-            for face_x in (-0.28, +0.28):
-                nx = 1.0 if face_x > 0 else -1.0
-                ring_ids: list[int] = []
-                for s_idx in range(6):
-                    ang = math.radians(s_idx * 60.0)
-                    vp = (face_x, hp[1] + math.cos(ang) * hole_r, hp[2] + math.sin(ang) * hole_r)
-                    ring_ids.append(m.add_vert(vp, 0))
-                n_vec = (nx, 0.0, 0.0)
-                for s_idx in range(1, 5):
-                    if face_x > 0:
-                        m.add_tri(leather, ring_ids[0], ring_ids[s_idx], ring_ids[s_idx + 1], (0.5, 0.5), (0.6, 0.5), (0.5, 0.6), n_vec, n_vec, n_vec)
-                    else:
-                        m.add_tri(leather, ring_ids[0], ring_ids[s_idx + 1], ring_ids[s_idx], (0.5, 0.5), (0.5, 0.6), (0.6, 0.5), n_vec, n_vec, n_vec)
-
-        # Single crisp crimson tip tracer pellet cleanly outboard of the 3rd lightening hole (r=9.37)
-        tp = blade_pt(0.91)
-        m.add_tapered_prism(glow, (-0.30, tp[1], tp[2]), (+0.30, tp[1], tp[2]), 0.28, 0.28, sides=5, bone_idx=0)
-        # Matching bold Arm-0 asymmetric leather-wrapped + brass ID band confined cleanly to inner root (r=2.00..3.91)
-        if arm == 0:
-            m.add_tapered_prism(leather, blade_pt(0.06), blade_pt(0.20), 0.92, 0.86, sides=6, bone_idx=0)
-            m.add_tapered_prism(brass, blade_pt(0.20), blade_pt(0.28), 0.84, 0.78, sides=6, bone_idx=0)
-
+        angle = math.radians(arm * 120.0 + 133.0)
+        radial = (0.0, math.cos(angle), math.sin(angle))
+        _add_boomerang_airfoil(m, hub, axis, radial, scale, 1.48, 10.15, wrapped=(arm == 0))
+        _add_boomerang_blade_inserts(m, hub, axis, radial, scale, 1.48, 10.15, hole_depth=0.28, hole_sides=6)
     return m
 
 
@@ -2699,10 +2751,10 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_xbow_brass", "model phong", "metal", "brushed_metal", (164, 130, 64), (108, 82, 36), (60, 48, 24), 195),
     MaterialSpec("mtl_bz_xbow_glow", "model unlit", "glass", "xbow_amber_collar", (255, 176, 32), (179, 80, 12)),
     # Blade Boomerang (WWII brushed propeller steel, stitched leather #4a2e1e, weathered bronze, deep industrial crimson #c81840)
-    MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "brushed_metal", (104, 112, 120), (62, 68, 76), (58, 62, 66), 210),
+    MaterialSpec("mtl_bz_blade_steel", "model phong", "metal", "boomerang_brushed_steel", (175, 179, 181), (218, 220, 221), (60, 62, 64), 210),
     MaterialSpec("mtl_bz_blade_leather", "model phong", "cloth", "leather", (78, 48, 30), (44, 26, 14), (18, 14, 10), 65),
-    MaterialSpec("mtl_bz_blade_brass", "model phong", "metal", "brushed_metal", (158, 126, 62), (108, 80, 34), (60, 48, 24), 195),
-    MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "crimson_glow", (232, 30, 80), (238, 68, 102)),
+    MaterialSpec("mtl_bz_blade_brass", "model phong", "metal", "boomerang_bronze", (108, 81, 55), (177, 142, 83), (60, 48, 24), 195),
+    MaterialSpec("mtl_bz_blade_glow", "model unlit", "glass", "boomerang_crimson", (232, 30, 80), (150, 10, 39)),
     # Acid Sprayer (Flammenwerfer-41: Panzergrau steel #363c42, Olivgruen tank w/ Gruenkreuz + "AETZEND", bright lime #68f030)
     MaterialSpec("mtl_bz_acid_metal", "model phong", "metal", "panel_metal", (64, 70, 78), (98, 106, 116), (46, 50, 54), 155),
     MaterialSpec("mtl_bz_acid_hazard", "model phong", "metal", "acid_tank_enamel", (66, 75, 58), (177, 179, 151), (38, 42, 34), 135),
@@ -3361,6 +3413,29 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = 0.84 + 0.24 * na
                     h = 0.50 + (na - 0.5) * 0.18 + n_fine * 0.04
                     spec_mult = 0.92
+            elif style == "boomerang_brushed_steel":
+                # The blade UVs put the grinding marks along the span.
+                grain = fbm_b[(y // 7) * size + x]
+                hairline = _hash2(x, y // max(1, size // 12)) - 0.5
+                wear = clamp01((0.13 - min(u, 1.0 - u)) * 8.0)
+                oxide = clamp01((0.48 - nc) * 2.8)
+                mix = clamp01(0.13 + wear * 0.48 + (grain - 0.5) * 0.32)
+                shade = 0.91 + grain * 0.12 + hairline * 0.09 - oxide * 0.17
+                shade *= 0.56 + 0.44 * clamp01((v - 0.06) / 0.07)
+                h = 0.50 + (grain - 0.5) * 0.12 + hairline * 0.045 + n_fine * 0.015
+                spec_mult = 0.96 + wear * 0.14 - oxide * 0.25
+            elif style == "boomerang_bronze":
+                # Dark, turned bronze below the seam, with a brighter ID band above it.
+                turning = math.sin(v * math.tau * 43.0) * 0.5 + 0.5
+                patina = clamp01((0.56 - nb) * 2.5)
+                band = clamp01((v - 0.53) / 0.10)
+                mix = clamp01(0.35 * turning + 0.82 * band - patina * 0.22)
+                shade = 0.86 + turning * 0.12 - patina * 0.20 + band * 0.13
+                h = 0.50 + (turning - 0.5) * 0.06 + (nb - 0.5) * 0.12
+                spec_mult = 0.96 - patina * 0.28
+            elif style == "boomerang_crimson":
+                mix = 0.20 + na * 0.18
+                shade = 0.80 + nb * 0.09
             elif style == "brushed_metal":
                 # Anisotropic fine brushed gunmetal / WWII propeller steel / weathered brass
                 bx = (x // 8) % size
@@ -3955,6 +4030,24 @@ def _clone_mesh_for_pap_tier(
         else:
             m.add_box(accent, (0.15 * s, -0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
             m.add_box(accent, (0.15 * s, +0.18 * s, 1.35 * s), (0.14 * s, 0.08 * s, 0.56 * s), bone_idx=0)
+            m.add_box(accent, (3.2, -0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
+            m.add_box(accent, (3.2, +0.32, 2.52), (1.25, 0.14, 0.14), bone_idx=0)
+    elif weapon_key == "blade" and pap_tier == 2:
+        # Tier 1 gets the brass hub bezel through mat_remap. Tier 2 adds the
+        # proof stamp to the boss on each face where it cannot cross the inlay.
+        scale = 2.45 if is_world else 1.0
+        hub = v_scale(_BOOMERANG_HELD_HUB, scale)
+        axis = _BOOMERANG_HELD_AXIS
+        across = v_norm(v_cross((0.0, 0.0, 1.0), axis))
+        up = v_cross(axis, across)
+        for face in (-1, 1):
+            cap = v_add(hub, v_scale(axis, face * 0.352 * scale))
+            for x in (-0.075, 0.075):
+                corners = [
+                    v_add(cap, v_scale(v_add(v_scale(across, face * (x + dx)), v_scale(up, dz)), scale))
+                    for dx, dz in ((-0.023, -0.17), (0.023, -0.17), (0.023, 0.17), (-0.023, 0.17))
+                ]
+                m.add_quad_uv(accent, *corners)
     return m
 
 
