@@ -2450,9 +2450,9 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # 1945 Group 935 Field-Retrofitted Dieselpunk Palette (ADR-0007 / NORTHSTAR_SPEC.md v2.1)
     # Calibrated WaW specular levels (<=72 metals, 16-24 wood/leather) so Der Riese's cool sky never tints brass olive.
     # Cryo Cannon ("Kaeltewaffe": chipped Wintertarnung <=185 over Panzergrau steel + glacial cyan #10a5f6)
-    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "wintertarnung", (62, 68, 76), (174, 180, 184), (50, 54, 58), 160),
-    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "brushed_metal", (46, 52, 58), (78, 86, 94), (48, 52, 58), 185),
-    MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_glow", (16, 165, 246), (178, 246, 255)),
+    MaterialSpec("mtl_bz_cryo_hull", "model phong", "metal", "cryo_wintertarnung", (54, 60, 66), (158, 164, 168), (50, 54, 58), 150),
+    MaterialSpec("mtl_bz_cryo_dark", "model phong", "metal", "cryo_parkerized", (46, 51, 56), (106, 112, 116), (48, 52, 58), 176),
+    MaterialSpec("mtl_bz_cryo_glow", "model unlit", "glass", "cryo_frost_slit", (16, 165, 246), (114, 220, 255)),
     # Multi-Crossbow (oiled dark walnut #583520, stamped blued steel #2a2e33, weathered brass #9b7b3c, amber #ffb020)
     MaterialSpec("mtl_bz_xbow_wood", "model phong", "wood", "wood_grain", (96, 58, 34), (56, 30, 15), (22, 16, 12), 82),
     MaterialSpec("mtl_bz_xbow_metal", "model phong", "metal", "panel_metal", (46, 52, 58), (78, 86, 94), (46, 50, 54), 165),
@@ -2963,6 +2963,25 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.90 + 0.20 * nc
                 h = 0.48 + wash * 0.16 + (na - 0.5) * 0.10 + n_fine * 0.04
                 spec_mult = (0.50 if wash > 0.45 else 1.04) + scratch * 0.22
+            elif style == "cryo_wintertarnung":
+                # Long chalk brush marks break into smaller chips over the dark steel.
+                brush = fbm_b[((y * 3) % size) * size + (x // 2)]
+                wash_field = 0.36 * na + 0.46 * brush + 0.18 * nc
+                chip = clamp01((nc - 0.60) * 7.0) * clamp01((nb - 0.43) * 5.0)
+                chalk = clamp01((wash_field - 0.49) * 15.0) * (1.0 - 0.85 * chip)
+                abrasion = clamp01((nb - 0.66) * 5.0) * clamp01(1.0 - abs(brush - 0.53) * 28.0)
+                mix = clamp01(chalk * 0.90 + abrasion * 0.23)
+                shade = 0.93 + 0.13 * nc
+                h = 0.47 + chalk * 0.12 - abrasion * 0.035 + n_fine * 0.045
+                spec_mult = (1.0 - 0.40 * chalk) + abrasion * 0.22
+            elif style == "cryo_parkerized":
+                # Fine parallel abrasion and oil mottling on the dark working parts.
+                grain = fbm_b[((y * 5) % size) * size + (x // 3)]
+                scuff = clamp01((nc - 0.53) * 3.3) * clamp01(1.0 - abs(grain - 0.56) * 12.0)
+                mix = clamp01(0.12 + (na - 0.50) * 0.21 + 0.65 * scuff)
+                shade = 0.86 + 0.22 * nb
+                h = 0.52 - 0.045 * scuff + 0.07 * (grain - 0.50) + n_fine * 0.035
+                spec_mult = 0.87 + 0.34 * scuff
             elif style == "acid_enamel":
                 # Olivgruen chemical reagent tank w/ world-aspect-corrected circular Gruenkreuz + strap-free axial SDF "AETZEND" (A8/S8/G9!)
                 grime = clamp01((0.46 - na) * 2.2)
@@ -3339,6 +3358,12 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     ar, ag, ab = 28, 30, 34
                     mix = clamp01(0.30 + (na - 0.5) * 0.4)
                     shade = 1.0
+            elif style == "cryo_frost_slit":
+                # Blue core with an opaque painted frost meniscus at the foot of the window.
+                edge = clamp01(min(u, 1.0 - u) * 6.0)
+                frost = clamp01((v - 0.78 + (na - 0.5) * 0.22) * 5.0)
+                mix = 0.06 + 0.32 * frost + 0.12 * nb
+                shade = (0.52 + 0.41 * edge) * (0.90 + 0.10 * nc)
             elif style in ("cryo_glow", "acid_glow", "amber_glow", "crimson_glow"):
                 # Recessed armored sight-slit / glowing core w/ dark edge vignette (bloom-safe crimson cap <= 0.78! F12)
                 du = abs(u - 0.5) * 2.0
