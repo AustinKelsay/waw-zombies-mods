@@ -973,17 +973,18 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
     brass = "mtl_bz_xbow_brass"  # Restrained weathered brass dial bezel/valve collars (<=10%, 4-slot cap)
     s_cyl = 6 if is_world else 8
 
-    # Folding stock with a rounded hinge, open diagonal brace and widened heel plate.
-    m.add_beveled_box(hull, (-8.38, 0.0, -1.36), (1.12, 1.95, 4.85), bevel=0.30, bone_idx=b_gun, rot_xyz=(0.0, -5.0, 0.0))
-    m.add_tapered_prism(dark, (-8.17, 0.0, 0.52), (1.98, 0.0, 0.71), 0.74, 0.91, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(hull, (-8.20, 0.0, -3.18), (-0.12, 0.0, 0.42), 0.29, 0.33, sides=4, bone_idx=b_gun, cap_start=False, cap_end=False)
-    m.add_tapered_prism(dark, (1.01, 0.0, 0.70), (2.47, 0.0, 0.70), 1.10, 1.16, sides=s_cyl, bone_idx=b_gun, cap_end=False)
-    m.add_tapered_prism(brass, (1.28, 0.0, 0.70), (1.62, 0.0, 0.70), 1.16, 1.16, sides=s_cyl, bone_idx=b_gun, cap_start=False)
+    # Short folding stock with a thick upper tube and a vertical stamped heel.
+    m.add_beveled_box(dark, (-6.42, 0.0, -1.96), (1.20, 2.55, 6.06), bevel=0.28, bone_idx=b_gun)
+    m.add_tapered_prism(dark, (-6.35, 0.0, 0.38), (1.98, 0.0, 0.62), 0.99, 1.08, sides=s_cyl, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (-6.30, 0.0, -4.20), (-0.72, 0.0, 0.38), 0.48, 0.41, sides=4, bone_idx=b_gun, cap_start=False, cap_end=False)
+    m.add_tapered_prism(dark, (0.91, 0.0, 0.62), (2.52, 0.0, 0.62), 1.23, 1.31, sides=s_cyl, bone_idx=b_gun, cap_end=False)
+    m.add_tapered_prism(brass, (1.22, 0.0, 0.62), (1.59, 0.0, 0.62), 1.30, 1.30, sides=s_cyl, bone_idx=b_gun, cap_start=False)
 
-    # Raked pistol grip and bridged trigger guard under the rear of the shell.
-    m.add_beveled_box(dark, (-0.53, 0.0, -3.34), (1.86, 1.37, 5.04), bevel=0.31, bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
-    m.add_box(dark, (1.26, 0.0, -3.75), (2.70, 0.63, 0.37), bone_idx=b_gun)
-    m.add_box(dark, (2.88, 0.0, -3.03), (0.42, 0.63, 1.84), bone_idx=b_gun, rot_xyz=(0.0, 21.0, 0.0))
+    # Integral grip tang and a stubby, bridged trigger guard under the casting.
+    m.add_beveled_box(dark, (1.43, 0.0, -1.52), (4.68, 2.48, 1.70), bevel=0.29, bone_idx=b_gun)
+    m.add_beveled_box(dark, (-0.05, 0.0, -3.48), (2.33, 1.83, 4.95), bevel=0.43, bone_idx=b_gun, rot_xyz=(0.0, 11.0, 0.0))
+    m.add_beveled_box(dark, (1.64, 0.0, -4.06), (2.84, 0.83, 0.44), bevel=0.09, bone_idx=b_gun)
+    m.add_box(dark, (3.04, 0.0, -3.44), (0.48, 0.83, 1.34), bone_idx=b_gun, rot_xyz=(0.0, 20.0, 0.0))
 
     # Brass pressure bezel with an opaque face and markings below the sight.
     dial_z = 2.74
@@ -1000,10 +1001,12 @@ def build_cryo_cannon(name: str, is_world: bool = False) -> MeshBuilder:
         tick_tip = (1.47, 0.44 * y, dial_z + 0.44 * z)
         m.add_tri(dark, m.add_vert(tick_outer, b_gun), m.add_vert(tick_inner, b_gun), m.add_vert(tick_tip, b_gun))
 
-    # Deep stamped shell with a dark side relief and a shallow dorsal channel.
-    m.add_beveled_box(hull, (12.17, 0.0, 0.48), (20.10, 3.72, 5.38), bevel=0.55, bone_idx=b_gun)
+    # A deep shell under the flasks and a broad rear casting around the stock socket.
+    m.add_beveled_box(hull, (12.17, 0.0, 0.13), (20.10, 3.72, 6.08), bevel=0.60, bone_idx=b_gun)
+    m.add_beveled_box(dark, (3.76, 0.0, 0.20), (3.50, 4.72, 6.16), bevel=0.38, bone_idx=b_gun)
     for side in (-1, 1):
-        m.add_beveled_box(dark, (12.0, side * 1.84, 0.33), (17.48, 0.22, 3.46), bevel=0.06, bone_idx=b_gun)
+        m.add_beveled_box(dark, (13.44, side * 1.84, 0.10), (16.18, 0.22, 4.40), bevel=0.05, bone_idx=b_gun)
+        m.add_beveled_box(hull, (3.74, side * 2.35, 0.18), (2.62, 0.19, 4.46), bevel=0.04, bone_idx=b_gun)
         m.add_beveled_box(hull, (12.6, side * 1.17, 3.19), (16.60, 0.36, 0.28), bevel=0.07, bone_idx=b_gun)
     m.add_beveled_box(dark, (12.55, 0.0, 3.16), (16.26, 1.94, 0.08), bevel=0.02, bone_idx=b_gun)
 
@@ -4117,8 +4120,8 @@ def _clone_mesh_for_pap_tier(
                 for u, v in (face.uv0, face.uv1, face.uv2)
             )
             m.faces[i] = replace(face, uv0=uv0, uv1=uv1, uv2=uv2)
-        for y in (-1.96, 1.96):
-            x0, x1 = (4.00, 5.54) if y < 0.0 else (5.54, 4.00)
+        for y in (-2.45, 2.45):
+            x0, x1 = (3.04, 4.58) if y < 0.0 else (4.58, 3.04)
             m.add_quad_uv(
                 etched_steel, (x0, y, -0.48), (x1, y, -0.48), (x1, y, 1.07), (x0, y, 1.07),
                 (0.0, cell), (cell, cell), (cell, 0.0), (0.0, 0.0),
@@ -4126,10 +4129,10 @@ def _clone_mesh_for_pap_tier(
 
         # Flush dorsal band in Tier 1 and twin proof marks in Tier 2.
         if pap_tier == 1:
-            m.add_quad(accent, (4.18, -0.97, 3.22), (5.40, -0.97, 3.22), (5.40, 0.97, 3.22), (4.18, 0.97, 3.22))
+            m.add_quad(accent, (4.18, -0.97, 3.30), (5.40, -0.97, 3.30), (5.40, 0.97, 3.30), (4.18, 0.97, 3.30))
         else:
             for y in (-0.28, 0.28):
-                m.add_quad(accent, (4.40, y - 0.09, 3.22), (5.78, y - 0.09, 3.22), (5.78, y + 0.09, 3.22), (4.40, y + 0.09, 3.22))
+                m.add_quad(accent, (4.40, y - 0.09, 3.30), (5.78, y - 0.09, 3.30), (5.78, y + 0.09, 3.30), (4.40, y + 0.09, 3.30))
     elif weapon_key == "xbow":
         if pap_tier == 1:
             m.add_box(accent, (8.71, 0.0, 2.55), (0.92, 3.00, 0.28))
