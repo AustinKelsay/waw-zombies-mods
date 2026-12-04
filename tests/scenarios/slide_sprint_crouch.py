@@ -71,7 +71,7 @@ def run(ctx) -> None:
 
     with ctx.step("assert_ordinary_walk_after"):
         walk_after = slide.walk_after(ctx, "walk_after_slide")
-        # The middle slice is the steady walk (the first holds the start, the last the key release).
+        # The middle slice measures steady walking after the run-up.
         s = walk_after["slices"]
         ctx.check("walk_after_is_ordinary", len(s) >= 2 and slide.WALK_SLICE_MIN <= s[1] <= slide.WALK_SLICE_MAX,
                   f"slices {s}")

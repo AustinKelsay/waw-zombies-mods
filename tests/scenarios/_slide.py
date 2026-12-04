@@ -80,12 +80,8 @@ def walk_after(ctx, label: str) -> dict:
     time.sleep(0.5)
     trace = ctx.start_trace("origin", 30)
     ctx.refocus()
-    try:
-        ctx.input.key_down("w")
-        time.sleep(1.5)
-    finally:
-        ctx.input.key_up("w")
-    profile = ctx.wait_trace(trace)
+    with ctx.input.hold("w"):
+        profile = ctx.wait_trace(trace)
     result = {"slices": slices(profile), "trace": profile}
     common.record(ctx, label, result)
     return result
