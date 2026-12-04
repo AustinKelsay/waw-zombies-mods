@@ -101,3 +101,5 @@ Real LAN-lobby input verified the stock game type control, all three mode choice
 The private-prefix co-op verifier passed all seven cases, including queued lobby handoff and fresh-Run reset. The PR-tier `gauntlet_coop_stage_in_place` scenario passed with Verruckt loaded as Cycle 1, Stage 2 and the host's points carried over. `coop_gauntlet_transitions` was blocked because there was no second licensed LAN peer configured.
 
 The HUD verifier passed both the Gauntlet HUD lifecycle and the Classic no-HUD check on retry. The retry used the harness's dialog responder to dismiss the retail hardware-settings prompt on the verifier's private display.
+
+Native 1920×1080 captures remain unverified. Windowed WaW raised an unhandled exception during the offline-profile transition. Fullscreen reached the retail profile dialog, which the input probe did not dismiss. The follow-up was still queued behind the shared game-slot and memory limits. The score is based on native 1280×720 captures.
