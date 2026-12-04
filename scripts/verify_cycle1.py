@@ -358,6 +358,7 @@ def run_cycle1_verification(
     # --timeout is a total budget, so a stall retry keeps the first attempt's start time.
     run = harness.run_engine(
         cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        expected_dist=build_mod.DIST_DIR,
         timeout_s=timeout_s,
         done=lambda log: is_cycle1_complete(parse_gauntlet_events(log), expected_stage_span=target_round),
         settle_s=0.8, on_log=printer, on_attempt=printer.reset,

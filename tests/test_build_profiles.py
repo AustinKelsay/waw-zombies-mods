@@ -625,6 +625,77 @@ class TestProfileDistAndDeploy(unittest.TestCase):
                 holder.wait(timeout=3)
                 holder.stdout.close()
 
+    def test_verifier_deploy_requires_an_explicit_playtest_prefix(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = self._args(root, False)
+            del args.playtest_prefix
+            with self.assertRaisesRegex(ValueError, "requires the Proton playtest prefix"):
+                build_mod.verifier_build_and_deploy(args, root / "appdata")
+
+    def test_build_sequence_releases_linker_before_waiting_with_a_snapshot(self) -> None:
+        code = """
+import sys
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+import build_mod
+
+root = Path(sys.argv[2])
+sys.stdin.readline()
+args = Namespace(tools_root=root / 'tools', playtest_prefix=root / 'prefix', skip_build=False,
+                 steam_appdata=root / 'steam', deploy_steam=False, steam_root=root,
+                 dev_root=root, steam_game=root / 'game')
+dist = root / 'dist/test' / build_mod.MOD_NAME
+with (patch.object(build_mod, 'DIST_DIR', root / 'dist' / build_mod.MOD_NAME),
+      patch.object(build_mod, 'compile_custom_weapon_assets'),
+      patch.object(build_mod, 'build_profile', return_value=([], dist.parent / 'manifest.json'))):
+    if sys.argv[3] == 'verifier':
+        build_mod.verifier_build_and_deploy(args, root / 'appdata')
+    else:
+        build_mod.build_and_optionally_deploy(
+            args.tools_root, args.steam_root, args.dev_root, args.steam_game,
+            [root / 'appdata'], playtest_prefix=args.playtest_prefix)
+"""
+        for mode in ("verifier", "legacy"):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prefix, appdata, tools = root / "prefix", root / "appdata", root / "tools"
+                dist = root / "dist/test" / build_mod.MOD_NAME
+                appdata.mkdir()
+                dist.mkdir(parents=True)
+                (root / "dist" / build_mod.MOD_NAME).symlink_to(dist, target_is_directory=True)
+                names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+                for name in names:
+                    (dist / name).write_bytes(b"first build")
+                log = root / "child.log"
+                with log.open("w") as output, subprocess.Popen(
+                    [sys.executable, "-u", "-c", code, str(SCRIPTS_DIR), str(root), mode],
+                    stdout=output, stderr=subprocess.STDOUT,
+                    stdin=subprocess.PIPE, text=True,
+                ) as child:
+                    try:
+                        with build_mod.harness_lease.prefix_lease(prefix):
+                            child.stdin.write("\n")
+                            child.stdin.flush()
+                            deadline = time.monotonic() + 5
+                            while "Waiting for playtest prefix lease" not in log.read_text():
+                                self.assertIsNone(child.poll(), log.read_text())
+                                self.assertLess(time.monotonic(), deadline, log.read_text())
+                                time.sleep(0.02)
+                            with build_mod.exclusive_build(tools, label="second worktree"):
+                                for name in names:
+                                    (dist / name).write_bytes(b"second build")
+                        self.assertEqual(child.wait(timeout=5), 0, log.read_text())
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                installed = appdata / "mods" / build_mod.MOD_NAME
+                for name in names:
+                    self.assertEqual((installed / name).read_bytes(), b"first build")
+
     def test_playtest_deploy_is_reentrant_for_current_lease_holder(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

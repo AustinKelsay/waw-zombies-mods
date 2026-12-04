@@ -167,6 +167,26 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_mismatch_match_uses_the_separate_guest_command(self):
+        from unittest.mock import Mock, patch
+
+        from waw_harness import coop
+
+        host = Mock()
+        normal_guest = coop.RemotePeerSession("peer", "adapter --prefix matching")
+        pair = coop.CoopSession(host, normal_guest, {
+            "ssh_host": "peer", "mismatch_command": "adapter --prefix mismatched",
+            "host_port": 28960, "guest_port": 28961,
+        }, {})
+        with (patch.object(coop.RemotePeerSession, "open", autospec=True) as open_guest,
+              patch.object(pair, "frames"), patch.object(pair, "_save")):
+            with pair.match((), variant="mismatched"):
+                mismatch = pair.endpoints["guest"]
+                self.assertEqual(mismatch.command, "adapter --prefix mismatched")
+                open_guest.assert_called_once_with(mismatch, (("net_port", "28961"),))
+                host.open.assert_called_once_with((("net_port", "28960"),))
+        self.assertIs(pair.endpoints["guest"], normal_guest)
+
     def test_no_config_blocks_every_nightly_scenario_without_opening_the_host(self):
         import json
         from tempfile import TemporaryDirectory

@@ -250,6 +250,7 @@ def run_bz_scenario(
     )
     run = harness.run_engine(
         cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        expected_dist=build_mod.DIST_DIR,
         timeout_s=timeout_s, done=stop_predicate, settle_s=settle_s,
         on_log=(lambda text, _elapsed: observe_log(text)) if observe_log is not None else None,
         max_attempts=2, poll_s=0.05 if observe_log is not None else 0.4,
