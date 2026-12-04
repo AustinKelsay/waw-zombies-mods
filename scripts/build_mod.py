@@ -2448,7 +2448,7 @@ def stamp_bz_station_menu_build_parity(menu_text: str, build_id: str) -> str:
     # Align build parity footer directly beneath each station menu's panel border
     footer_rect = "28 456 584 14"
     if '"bz_station_pap"' in menu_text:
-        footer_rect = "86 404 468 14"
+        footer_rect = "76 413 488 14"
     elif '"bz_station_class"' in menu_text:
         footer_rect = "38 452 564 14"
     elif '"bz_station_arsenal"' in menu_text:

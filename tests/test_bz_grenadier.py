@@ -779,20 +779,27 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
         self.assertLessEqual(rows[-1][1] + rows[-1][3], rects["bz_perks_footer_bg"][1])
         effects = [
             tuple(map(int, match))
-            for match in re.findall(r'BZ_ST_WRAPPED_EFFECT\((\d+) (\d+) (\d+) (\d+),', menu)
+            for match in re.findall(r'BZ_ST_EFFECT\((\d+) (\d+) (\d+) (\d+), "[^"]*", (\d+)\)', menu)
         ]
-        self.assertEqual(len(effects), len(rows))
-        for (x, y, w, h), (ex, ey, ew, eh) in zip(rows, effects):
-            self.assertTrue(x <= ex and ex + ew <= x + w)
-            self.assertTrue(y <= ey and ey + eh <= y + h)
         for name, (x, y, w, h) in rects.items():
-            if name.startswith("btn_apex_"):
-                perk = name.removeprefix("btn_apex_")
-                dvar = f"ui_bz_apex_{perk}"
-                self.assertRegex(
-                    menu,
-                    rf'PERK_STATES\("stat_apex_{perk}", {x} {y} {w} {h}, \d+, "{dvar}", "{dvar}_state"\)',
-                )
+            if not name.startswith("btn_apex_"):
+                continue
+            perk = name.removeprefix("btn_apex_")
+            dvar = f"ui_bz_apex_{perk}"
+            status = re.search(
+                rf'PERK_STATES\("stat_apex_{perk}", {x} {y} {w} {h}, (\d+), "{dvar}", "{dvar}_state"\)',
+                menu,
+            )
+            self.assertIsNotNone(status)
+            status_baseline = int(status.group(1))
+            row_effects = [(ex, ew, eh, baseline) for ex, ey, ew, eh, baseline in effects if ey == y and ex >= x]
+            self.assertIn(len(row_effects), (1, 2))
+            for ex, ew, eh, baseline in row_effects:
+                self.assertLessEqual(ex + ew, x + w)
+                self.assertLessEqual(eh, h)
+                self.assertLessEqual(baseline + 12, status_baseline)
+            if len(row_effects) == 2:
+                self.assertGreaterEqual(row_effects[1][-1] - row_effects[0][-1], 12)
 
     def test_grenadier_round_trips_and_reapplies_on_the_next_stage(self) -> None:
         self.boot()

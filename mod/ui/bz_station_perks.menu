@@ -327,7 +327,7 @@
 
 		PERK_STATES("stat_apex_double_ammo", 438 91 172 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
 		BZ_ST_ICON(444 94 20 20, "bz_icon_apex_dblammo")
-		BZ_ST_WRAPPED_EFFECT(445 113 158 27, "Doubles reserve ammo", 10)
+		BZ_ST_EFFECT(445 91 158 61, "Doubles reserve ammo", 33)
 		itemDef
 		{
 			name			"btn_apex_double_ammo"
@@ -343,7 +343,7 @@
 
 		PERK_STATES("stat_apex_lightweight_heavy", 438 156 172 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
 		BZ_ST_ICON(444 159 20 20, "bz_icon_apex_lightheavy")
-		BZ_ST_WRAPPED_EFFECT(445 178 158 27, "No heavy weapon slowdown", 10)
+		BZ_ST_EFFECT(445 156 158 61, "Move freely with heavy guns", 33)
 		itemDef
 		{
 			name			"btn_apex_lightweight_heavy"
@@ -359,7 +359,8 @@
 
 		PERK_STATES("stat_apex_second_chance", 438 221 172 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
 		BZ_ST_ICON(444 224 20 20, "bz_icon_apex_secondchance")
-		BZ_ST_WRAPPED_EFFECT(445 243 158 27, "Survive a lethal hit and stun foes once per round", 10)
+		BZ_ST_EFFECT(445 221 158 61, "Survive a lethal hit, stun foes", 33)
+		BZ_ST_EFFECT(445 221 158 61, "Once per round", 45)
 		itemDef
 		{
 			name			"btn_apex_second_chance"
@@ -375,7 +376,8 @@
 
 		PERK_STATES("stat_apex_blast_shield", 438 286 172 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
 		BZ_ST_ICON(444 289 20 20, "bz_icon_apex_blastshield")
-		BZ_ST_WRAPPED_EFFECT(445 308 158 27, "No self-blast, fire or fall damage", 10)
+		BZ_ST_EFFECT(445 286 158 61, "Immune to fire, falls and", 33)
+		BZ_ST_EFFECT(445 286 158 61, "your own blasts", 45)
 		itemDef
 		{
 			name			"btn_apex_blast_shield"
@@ -391,7 +393,8 @@
 
 		PERK_STATES("stat_apex_grenadier", 438 351 172 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
 		BZ_ST_ICON(444 354 20 20, "bz_icon_apex_grenadier")
-		BZ_ST_WRAPPED_EFFECT(445 373 158 27, "2x grenade count, damage and radius", 10)
+		BZ_ST_EFFECT(445 351 158 61, "2x grenade count, damage", 33)
+		BZ_ST_EFFECT(445 351 158 61, "and blast radius", 45)
 		itemDef
 		{
 			name			"btn_apex_grenadier"

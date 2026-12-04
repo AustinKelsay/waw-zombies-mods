@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture WaW menu references at 1280x720 in one isolated game session."""
+"""Capture WaW menu references at 720p or 1080p in one isolated game session."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ class StationFrame:
     station: str
     points: int
     text: tuple[tuple[str, str], ...]
+    preset: str = ""
 
 
 STATION_FRAMES = (
@@ -48,9 +49,25 @@ STATION_FRAMES = (
         ("companion_up1", ": RIFLE to "), ("companion_up2", ": LMG to "),
         ("gear_war_club", "EQUIP FREE"), ("portal", "READY (2)"),
     )),
-    StationFrame("pap_plain_gun", "pap", 40000, (("pap_single_pap", "UPGRADE 5000"), ("pap_double_pap", "REQ PAP"))),
-    StationFrame("pap_tier1_gun", "pap", 40000, (("pap_single_pap", "UPGRADED"), ("pap_double_pap", "UPGRADE 5000"))),
-    StationFrame("pap_double", "pap", 40000, (("pap_single_pap", "UPGRADED"), ("pap_double_pap", "MAXED (II)"))),
+    StationFrame("pap_plain_gun", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "UNUPGRADED"),
+        ("pap_single_pap", "UPGRADE 5000"), ("pap_double_pap", "PACK-A-PUNCH FIRST"),
+    )),
+    StationFrame("pap_tier1_gun", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "PACK-A-PUNCH I"),
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "UPGRADE 5000"),
+    )),
+    StationFrame("pap_double", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "PACK-A-PUNCH II"),
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "MAXED (II)"),
+    )),
+    StationFrame("pap_short", "pap", 4999, (
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "NEED 5000"),
+    ), preset="pap_tier1_gun"),
+    StationFrame("pap_no_primary", "pap", 40000, (
+        ("pap_weapon", "NONE"), ("pap_tier", "NO PRIMARY"), ("pap_single_pap", "HOLD A PRIMARY"),
+        ("pap_double_pap", "HOLD A PRIMARY"),
+    )),
 )
 
 
@@ -134,8 +151,10 @@ class MenuCapture:
     def find_window(self) -> None:
         self.window = self.wait(lambda _: self.input.find_game_window(), "game window")
         self.input.focus(self.window)
-        if self.window.client_size != (1280, 720):
-            raise RuntimeError(f"Expected 1280x720, got {self.window.client_size}")
+        width, height = self.window.client_size
+        actual_size = f"{width}x{height}"
+        if actual_size != self.engine.r_mode:
+            raise RuntimeError(f"Expected {self.engine.r_mode}, got {actual_size}")
 
     def press(self, key: str) -> None:
         self.input.press(key)
@@ -194,7 +213,7 @@ class MenuCapture:
         for spec in STATION_FRAMES:
             send_checked(transport, f"points {spec.points}")
             cursor = self.tail.cursor()
-            reply = send_checked(transport, f"menu_lab {spec.name}")
+            reply = send_checked(transport, f"menu_lab {spec.preset or spec.name}")
             menu = f"bz_station_{spec.station}"
             self.wait(lambda tail: tail.first_since(cursor, "BZ_EVENT", "STATION_OPEN", menu=menu, score=str(spec.points)),
                       f"{spec.name} to open")
@@ -381,6 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--map", type=map_arg, default="factory")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--resolution", choices=("1280x720", "1920x1080"), default=session.DEFAULT_R_MODE)
     parser.add_argument("--playtest-prefix", type=Path, help="Private reflink copy. Defaults to a temporary copy.")
     parser.add_argument("--skip-build", action="store_true", help="Reuse the current worktree's test build.")
     parser.add_argument("--stock", action="store_true", help="Capture the original game using an empty fs_game.")
@@ -397,7 +417,9 @@ def main(argv: list[str] | None = None) -> int:
             if not args.stock:
                 manifest = build_mod.profile_dist_dir(build_mod.PROFILE_TEST).parent / "manifest.json"
                 build_id = json.loads(manifest.read_text(encoding="utf-8"))["build_id"]
-            with session.EngineSession(role="menu capture", prefix=prefix) as engine:
+            geometry = session.WINDOWED_GEOMETRY if args.resolution == "1280x720" else "2000x1200x24"
+            with session.EngineSession(role="menu capture", prefix=prefix, geometry=geometry,
+                                       r_mode=args.resolution) as engine:
                 out.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix=".capture-", dir=out) as pending:
                     directory = Path(pending)

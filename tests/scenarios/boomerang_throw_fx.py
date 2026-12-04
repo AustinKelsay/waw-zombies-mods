@@ -172,9 +172,7 @@ def run(ctx) -> None:
 
     with ctx.step("act_double_pack_a_punch"):
         pack_a_punch(ctx, "btn_pap_double", "double_pap")
-    # The throw event still reports pap=1;double_pap=0 for the _pap2 blade (damage and pierce stay at the PaP tier): a
-    # separate, older bug, so the tier flags are not asserted here.
-    throw_and_check(ctx, "double_pap", "bz_blade_boomerang_pap2", None)
+    throw_and_check(ctx, "double_pap", "bz_blade_boomerang_pap2", ("1", "1"))
 
     with ctx.step("assert_no_sound_alias_error"):
         ctx.tail.poll()

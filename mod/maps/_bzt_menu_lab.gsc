@@ -52,6 +52,11 @@ bzt_menu_lab_open( player, preset )
 			maps\_bz_companions::bz_companions_sync_status_all();
 		}
 	}
+	else if ( preset == "pap_no_primary" )
+	{
+		station = "pap";
+		player TakeAllWeapons();
+	}
 	else if ( preset == "pap_plain_gun" || preset == "pap_tier1_gun" || preset == "pap_double" )
 	{
 		station = "pap";
@@ -133,6 +138,7 @@ bzt_menu_lab_dvars( player )
 		keys[1] = "ui_bz_pap_weapon";
 		keys[2] = "ui_bz_pap_single_pap";
 		keys[3] = "ui_bz_pap_double_pap";
+		keys[4] = "ui_bz_pap_tier";
 	}
 	detail = "";
 	for ( i = 0; i < keys.size; i++ )

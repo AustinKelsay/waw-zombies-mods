@@ -840,6 +840,24 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.closed_menus, 1)
         self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "lid_open"), (self.p1, "lid_close")])
 
+    def test_pap_readout_reflects_funds_and_the_held_weapon(self) -> None:
+        def sync_and_read():
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", self.p1, "")
+            keys = ("weapon", "tier", "single_pap", "single_pap_state", "double_pap", "double_pap_state")
+            return tuple(self.p1.client_dvars[f"ui_bz_pap_{key}"] for key in keys)
+
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "NEED 5000", "2", "PACK-A-PUNCH FIRST", "0"))
+        self.p1.set_field("score", 5000)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "UPGRADE 5000", "1", "PACK-A-PUNCH FIRST", "0"))
+
+        self.p1.give_weapon("zombie_thompson_upgraded", make_current=True)
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "PACK-A-PUNCH I", "UPGRADED", "3", "NEED 5000", "2"))
+
+        self.p1.current_weapon = "none"
+        self.assertEqual(sync_and_read(), ("NONE", "NO PRIMARY", "HOLD A PRIMARY", "0", "HOLD A PRIMARY", "0"))
+
     def test_valid_purchases_deduct_score_dispatch_item_purchased_and_sync_ui(self) -> None:
         purchased_log: list[tuple[str, str, str, int, str]] = []
 
@@ -914,6 +932,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:single_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 30000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH I")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_single_pap"], "UPGRADED")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "UPGRADE 5000")
 
@@ -921,7 +940,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:double_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 25000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH II")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap_state"], "5")
 
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_knife")
@@ -1160,8 +1181,11 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             self.assertIn(f'name\t\t\t"{menu_name}"', text)
             self.assertRegex(text, r"fullscreen\s+0\b")
             self.assertIn("onEsc", text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_score" ) );', text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_feedback" ) );', text)
+            for dvar in ("ui_bz_score", "ui_bz_feedback"):
+                self.assertTrue(
+                    f'exp\t\t\t\ttext( dvarString( "{dvar}" ) );' in text or f'BZ_ST_LIVE("{dvar}")' in text,
+                    f"Missing live {dvar} binding in {menu_path.name}",
+                )
             # Every WaW 1.7 `exp text(...)` directive must be semicolon-terminated for linker_pc.exe
             for line in text.splitlines():
                 if "exp" in line and "text(" in line:
@@ -1335,7 +1359,7 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             (MOD_ROOT / "ui" / "bz_station_pap.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t86 404 468 14", pap_stamped)
+        self.assertIn("rect\t\t\t76 413 488 14", pap_stamped)
         perks_stamped = bm.stamp_bz_station_menu_build_parity(
             (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="latin1"),
             "0.9.0-test",
