@@ -110,6 +110,8 @@ def frontend_mode(mode: int, *, queued: bool = False) -> list[str]:
     }
     if mode:
         dvars.update(ui_gametype="zom", ui_netGametypeName="zom", ui_netGametype="1")
+        # The stock map preview reads the arena index independently of ui_mapname.
+        dvars["ui_currentNetMap"] = "16" if queued else "13"
         dvars["ui_mapname"] = "nazi_zombie_factory" if queued else "nazi_zombie_prototype"
     return [f'set {name} "{value}"' for name, value in dvars.items()]
 

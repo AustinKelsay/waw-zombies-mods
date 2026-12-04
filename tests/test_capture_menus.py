@@ -31,7 +31,8 @@ class TestMenuCapture(unittest.TestCase):
         self.assertIn('set gauntlet_pending_transition "1"', lab.frontend_mode(2, queued=True))
         enhanced = lab.frontend_mode(1)
         for command in ('set gauntlet_next_map ""', 'set gauntlet_lobby_status ""',
-                        'set gauntlet_pending_transition "0"', 'set waw_game_mode "1"'):
+                        'set gauntlet_pending_transition "0"', 'set waw_game_mode "1"',
+                        'set ui_currentNetMap "13"'):
             self.assertIn(command, enhanced)
 
     def test_station_sequence_checks_bridge_text_and_waits_for_real_close(self):
