@@ -21,6 +21,9 @@ PLAYER_HEALTH = 100000
 HEALTH_FLOOR = 4000000
 # Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
 TARGET_DISTANCE = 115
+# Keep Verrückt's established north-spawn firing lane after buying at the
+# Arsenal in the north corridor.
+VERRUCKT_FIRE_LANE = ((916, 416, 65), 90)
 # Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
@@ -215,10 +218,11 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
     arsenal = spots["arsenal"]
-    yaw = math.radians(arsenal.yaw)
-    x, y, z = arsenal.stand
+    stand, facing = VERRUCKT_FIRE_LANE if short == "asylum" else (arsenal.stand, arsenal.yaw)
+    yaw = math.radians(facing)
+    x, y, z = stand
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
@@ -236,6 +240,10 @@ def run(ctx, short: str) -> None:
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
+            if stand != arsenal.stand:
+                warp_cursor = ctx.tail.cursor()
+                common.stand_at(ctx, stand, facing)
+                ctx.wait_event("BZ_EVENT", "COMPANION_WARP", since=warp_cursor, reason="teleport")
             _place(ctx, target, firing_target=firing_target)
             cadence_start = ctx.tail.cursor()
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)

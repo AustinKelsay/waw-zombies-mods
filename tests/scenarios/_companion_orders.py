@@ -152,7 +152,7 @@ def _check_blocked_lane(ctx, walker):
 
 def run(ctx, short: str) -> None:
     camera, yaw, walker, crawler = LANES[short]
-    spots = next(iter(_matrix.PLANS[short].wings.values()))
+    spots = _matrix.PLANS[short].stations
 
     with ctx.step("hire_and_face_owned_companion"):
         common.arrange_solo(ctx, points=10000)

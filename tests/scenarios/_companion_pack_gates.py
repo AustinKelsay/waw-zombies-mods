@@ -306,7 +306,7 @@ def walk_through(ctx, short):
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
     with ctx.step("hire_squad"):
         _matrix.require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=visuals.FUNDS)

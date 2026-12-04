@@ -52,7 +52,7 @@ def ledger(ctx) -> str:
 
 
 def buy(ctx, item: str, price: int) -> None:
-    event = common.click_item(ctx, "arsenal", f"btn_companion_{item}", item, spots=_matrix.NACHT.wings["spawn"])
+    event = common.click_item(ctx, "arsenal", f"btn_companion_{item}", item, spots=_matrix.NACHT.stations)
     ctx.require(f"bought_{item}", (event.fields.get("status"), event.fields.get("cost")) == ("ok", str(price)), event.raw)
 
 
@@ -89,7 +89,7 @@ def run(ctx) -> None:
         ctx.send(f"points {ws.FUNDS}")
 
     with ctx.step("nacht_hire_and_upgrade"):
-        common.open_station(ctx, "arsenal", spots=_matrix.NACHT.wings["spawn"])
+        common.open_station(ctx, "arsenal", spots=_matrix.NACHT.stations)
         for _ in range(3):
             buy(ctx, "hire", visuals.HIRE_PRICE)
         for item, price in UPGRADES:

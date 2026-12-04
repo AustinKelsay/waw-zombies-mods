@@ -288,8 +288,7 @@ KIOSK_BACK_DEPTH_U = {"perks": 11, "class": 13, "arsenal": 14, "pap": 15}
 
 def expected_visual_phases(slug: str) -> tuple[str, ...]:
     if slug != "factory":
-        prefixes = ("asylum", "asylum_south") if slug == "asylum" else (slug,)
-        return tuple(f"{prefix}_{station}_prompt" for prefix in prefixes for station in STATION_IDS)
+        return tuple(f"{slug}_{station}_prompt" for station in STATION_IDS)
     return (
         "factory_perks_prompt", "factory_class_prompt", "factory_arsenal_prompt",
         *(f"{weapon}_{state}" for weapon in WEAPON_SLUGS for state in ("idle", "active", "post")),
@@ -308,8 +307,7 @@ def expected_inspect_extra_phases(slug: str) -> tuple[str, ...]:
             "portal_held",
             "portal_orb_clean",
         )
-    prefixes = ("asylum", "asylum_south") if slug == "asylum" else (slug,)
-    return tuple(f"{prefix}_{station}_oblique" for prefix in prefixes for station in STATION_IDS)
+    return tuple(f"{slug}_{station}_oblique" for station in STATION_IDS)
 
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -603,14 +601,7 @@ def analyze_visual_tour_result(
                 errors.append(
                     f"Visual tour appears frozen: duplicate {slug} station frames ({', '.join(duplicate_phases)})"
                 )
-        if slug == "asylum":
-            north = expected[:len(STATION_IDS)]
-            south = expected[len(STATION_IDS):]
-            for wing, phases in (("north", north), ("south", south)):
-                group = [content_hashes.get(phase) for phase in phases]
-                if all(group) and len(set(group)) == 1:
-                    errors.append(f"Visual tour appears frozen in the {wing} wing of Verruckt")
-        elif slug == "factory":
+        if slug == "factory":
             for weapon in WEAPON_SLUGS:
                 group = [content_hashes.get(f"{weapon}_{state}") for state in ("idle", "active", "post")]
                 if all(group) and len(set(group)) == 1:

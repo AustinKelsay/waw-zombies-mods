@@ -87,7 +87,7 @@ def run(ctx) -> None:
         ctx.send("show_model clear")
 
     plan = _matrix.PLANS["prototype"]
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
     with ctx.step("hire"):
         common.open_station(ctx, "arsenal", spots=spots)
         for _ in range(3):

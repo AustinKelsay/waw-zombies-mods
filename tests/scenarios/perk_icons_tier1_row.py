@@ -43,7 +43,7 @@ def slot_images(ctx, label: str):
 
 
 def run(ctx) -> None:
-    spots = _matrix.VERRUCKT.wings["north"]
+    spots = _matrix.VERRUCKT.stations
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         ctx.require("fresh_spawn_no_icons", ctx.probe("hud").get("icons") == "0", "icons on a fresh spawn")

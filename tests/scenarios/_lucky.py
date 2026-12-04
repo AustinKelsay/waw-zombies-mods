@@ -32,7 +32,7 @@ def require_icon(ctx, label: str) -> None:
 
 
 def station_run(ctx, plan) -> None:
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
     with ctx.step("act_buy_both_tiers"):
