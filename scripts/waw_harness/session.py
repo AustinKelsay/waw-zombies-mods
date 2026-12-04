@@ -273,6 +273,7 @@ def launch_command(
     fullscreen: bool = True,
     r_mode: str = DEFAULT_R_MODE,
     extra_args: Sequence[str] = (),
+    stock: bool = False,
 ) -> list[str]:
     """``proton waitforexitandrun CoDWaW.exe`` with the canonical base dvars, then ``dvars``."""
     cmd = [
@@ -280,7 +281,7 @@ def launch_command(
         "waitforexitandrun",
         str(Path(steam_game) / "CoDWaW.exe"),
         "+set", "fs_homepath", FS_HOMEPATH,
-        "+set", "fs_game", f"mods/{build_mod.MOD_NAME}",
+        "+set", "fs_game", "" if stock else f"mods/{build_mod.MOD_NAME}",
         "+set", "logfile", "2",
         "+set", "r_fullscreen", "1" if fullscreen else "0",
         "+set", "r_mode", r_mode,
@@ -824,17 +825,18 @@ class EngineSession:
         dvars: Sequence[tuple[str, str]] = (),
         *,
         ready: Callable[[LogTail], object],
-        expected_dist: Path,
+        expected_dist: Path | None,
         launch_cmd: str = "+devmap",
         extra_args: Sequence[str] = (),
         timeout_s: float = 120.0,
         before_launch: Callable[[], None] | None = None,
     ) -> object:
-        """Boot ``map_name`` and wait for ``ready(tail)``; retries transient startup stalls."""
+        """Boot and wait for ``ready(tail)``. Pass no expected build to launch stock WaW."""
         self.open()
         cmd = launch_command(
             proton=self.proton, steam_game=self.steam_game, map_name=map_name, dvars=dvars,
             launch_cmd=launch_cmd, fullscreen=self.fullscreen, r_mode=self.r_mode, extra_args=extra_args,
+            stock=expected_dist is None,
         )
         env = launch_env(
             steam_root=self.steam_root, prefix=self.prefix, steam_game=self.steam_game,
@@ -844,9 +846,10 @@ class EngineSession:
         self.build_redeploy = None
         for attempt in range(1, self.max_attempts + 1):
             self.stop_game()
-            repair = ensure_expected_build(expected_dist, self.appdata, self.prefix)
-            if repair is not None:
-                self.build_redeploy = repair
+            if expected_dist is not None:
+                repair = ensure_expected_build(expected_dist, self.appdata, self.prefix)
+                if repair is not None:
+                    self.build_redeploy = repair
             clear_previous_run_state(self.appdata)
             if before_launch is not None:
                 before_launch()

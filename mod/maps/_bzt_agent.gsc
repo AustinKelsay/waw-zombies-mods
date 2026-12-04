@@ -258,6 +258,19 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_stage_companion( toks );
 	}
+	if ( verb == "menu_lab" )
+	{
+		if ( toks.size != 2 )
+		{
+			return bzt_agent_result( false, "usage_menu_lab_preset", "" );
+		}
+		err = maps\_bzt_menu_lab::bzt_menu_lab_open( p, toks[1] );
+		if ( err != "" )
+		{
+			return bzt_agent_result( false, err, "preset=" + toks[1] );
+		}
+		return bzt_agent_result( true, "", maps\_bzt_menu_lab::bzt_menu_lab_dvars( p ) );
+	}
 	if ( verb == "show_tracers" )
 	{
 		p SetClientDvar( "cg_tracerchance", "1" );

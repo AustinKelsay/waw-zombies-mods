@@ -3696,6 +3696,8 @@ FRONTEND_BEACON_MENUS = {
     "xboxlive_lobby.menu": ("menu_xboxlive_lobby",),
     "pc_gamesetup_coop.menu": ("pc_gamesetup_coop",),
 }
+MENU_LAB_FRONTEND_MENUS = {"menu_systemlink_lobby", "menu_xboxlive_lobby", "pc_gamesetup_coop"}
+MENU_LAB_FRONTEND_CFG = "bzt_menu_lab.cfg"
 
 
 def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
@@ -3710,6 +3712,11 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
         name = tokens[i + 3].group().strip('"')
         if name not in names:
             continue
+        if name in MENU_LAB_FRONTEND_MENUS:
+            end = tokens[i + 3].end()
+            handler = f'\n\t\texecKey "m" {{ execOnDvarIntValue bzt_menu_lab 1 "exec {MENU_LAB_FRONTEND_CFG}"; }}\n'
+            if not source.startswith(handler, end):
+                insertions.append((end, handler))
         depth = 1
         for j in range(i + 4, len(tokens) - 1):
             word = tokens[j].group()
@@ -4723,7 +4730,9 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     if len(data) < 12 or not data.startswith(b"IWff"):
         raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
     blob = zlib.decompress(data[12:])
-    hits = {m.group(0).decode("latin1") for m in re.finditer(rb"_bz_selftest|_bzt_|\bbzt_menu\b|\bbzt_stage_init\b", blob, re.IGNORECASE)}
+    hits = {m.group(0).decode("latin1") for m in re.finditer(
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b", blob, re.IGNORECASE
+    )}
     hits |= {
         m.group(1).decode("latin1")
         for m in re.finditer(rb'"((?:gauntlet|bz)_test_[A-Za-z0-9_]*)"', blob, re.IGNORECASE)
