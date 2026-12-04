@@ -92,3 +92,17 @@ Use `scripts/capture_menus.py --map factory --station-resolution 1920x1080`
 for the Station-only Der Riese and Apex checks. The Station-only run uses
 the game's clock to wait through the map intro and keeps the client at
 the requested resolution throughout the capture.
+
+## Verification
+
+The Apex descriptions and prices fit at 720p and 1080p. The 1080p Der Riese
+fixture renders the Station popup over a black world viewport. The Nacht
+captures include the world and the physical kiosk. Both builds passed their
+asset audits, and the offline gate ran 1,397 tests with one PowerShell-dependent
+skip. The cross-file GSC reference count is 497.
+
+Twenty-three solo scenarios passed, including the Grenadier capacity retry.
+The stock-weapon and Titan carryover scenarios timed out on build parity both
+on this branch and on the starting commit `41ea9bc`. Co-op rebuy was blocked
+because the host had no configured licensed LAN peer. The local scenario
+reports are in `~/Games/waw-zombies-dev/menu-hc/pap/live/`.
