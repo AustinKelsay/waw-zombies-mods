@@ -107,12 +107,12 @@ def lost_health(zombies) -> int:
     return max((ZOMBIE_HEALTH - z.health for z in zombies if z.health > HEALTH_FLOOR), default=0)
 
 
-def _place(ctx, target, *, firing_target=False) -> None:
-    """Put a live zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
+def _place(ctx, target, *, mode="") -> None:
+    """Put a live zombie at ``target`` through the test agent."""
     for attempt in range(PLACE_TRIES):
         try:
             command = "spawn_zombie_at {} {} {}".format(*target)
-            ctx.send(command + (" firing_target" if firing_target else ""))
+            ctx.send(f"{command} {mode}" if mode else command)
             break
         except ScenarioFailure as exc:
             # A spawner can come up empty just after the last zombie died.
@@ -126,7 +126,7 @@ def measure(ctx, target) -> int:
     """The best of a few short windows of ``lost_health``: one may lose its target early."""
     best = 0
     for _ in range(FIRE_WINDOWS):
-        _place(ctx, target, firing_target=True)
+        _place(ctx, target, mode="move_walker")
         time.sleep(FIRE_WINDOW_S)
         best = max(best, lost_health(oracles.parse_ai(ctx.probe("ai"))))
     return best
@@ -165,7 +165,7 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
         if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
             break
         common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
-        _place(ctx, target, firing_target=True)
+        _place(ctx, target, mode="walker")
         # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
 
     impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
@@ -235,6 +235,9 @@ def run(ctx, short: str) -> None:
     for row, (label, price, held, fired) in enumerate(TIERS[short]):
         item = "upgrade_1" if row else "hire"
         with ctx.step(f"tier_{label.lower()}"):
+            if row:
+                # Give each tier a fresh walking actor, clear of the previous tier's hit reactions.
+                _place(ctx, spots["arsenal"].stand, mode="move_walker")
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
@@ -243,12 +246,12 @@ def run(ctx, short: str) -> None:
             ctx.wait_event("BZ_EVENT", "COMPANION_WARP", since=warp_cursor, reason="teleport")
             cadence_start = ctx.tail.cursor()
             # Keep the live target in place through the stock stuck-zombie cleanup on every map.
-            _place(ctx, target, firing_target=True)
-            fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
+            _place(ctx, target, mode="walker")
+            fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cadence_start, timeout_s=30.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
-            _hit(ctx, cursor, "bullet", held, fired)
+            _hit(ctx, cadence_start, "bullet", held, fired)
             if label == "WONDER":
-                _hit(ctx, cursor, "impact", held, fired)
+                _hit(ctx, cadence_start, "impact", held, fired)
             # Sample a continuous engagement before the damage windows reposition the target.
             measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
             ctx.send("invuln 0")
