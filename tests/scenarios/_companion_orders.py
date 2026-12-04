@@ -38,11 +38,11 @@ def scenario(short: str) -> Scenario:
 
 
 def _look_at_companion(ctx) -> None:
-    camera = oracles.parse_vec(ctx.probe("players")["origin"])
+    eye = oracles.parse_vec(ctx.probe("players")["eye"])
     (comp,) = parse_companions(ctx.probe("companions"))
-    dx, dy, dz = (b - a for a, b in zip(camera, comp.origin))
+    dx, dy, dz = (b - a for a, b in zip(eye, comp.origin))
     yaw = round(math.degrees(math.atan2(dy, dx)))
-    pitch = round(math.degrees(math.atan2(52 - 60 + dz, math.hypot(dx, dy))))
+    pitch = round(math.degrees(math.atan2(52 + dz, math.hypot(dx, dy))))
     ctx.send(f"face {yaw} {-pitch}")
 
 
@@ -51,10 +51,19 @@ def _order_events(ctx, cursor: int):
     return [e for e in ctx.tail.events_since(cursor, "BZ_EVENT") if e.event_type == "COMPANION_ORDER"]
 
 
+def _await_prompt(ctx):
+    # A face ACK can arrive before the order worker's next 50ms game tick.
+    for _ in range(12):
+        probe = ctx.probe("companions")
+        if probe.get("prompt"):
+            return probe
+        time.sleep(0.15)
+    ctx.fail(f"No order prompt while looking at Companion: {probe}")
+
+
 def _cycle(ctx, expected: str, owner: str, extra_hold_s: float = 0):
     # At low frame rates the game clock can run slower than the input driver's clock.
-    ready = ctx.probe("companions")
-    ctx.require("looking_at_companion", bool(ready.get("prompt")), str(ready))
+    _await_prompt(ctx)
     cursor = ctx.tail.cursor()
     with ctx.input.hold("f"):
         started = _game_time(ctx)
@@ -156,8 +165,7 @@ def run(ctx, short: str) -> None:
         ctx.input.press("f", duration_s=1.5)
         ctx.require("no_prompt_facing_away", not ctx.probe("companions").get("prompt"), "looking away")
         _look_at_companion(ctx)
-        time.sleep(0.15)
-        probe = ctx.probe("companions")
+        probe = _await_prompt(ctx)
         ctx.require("initial_order_and_prompt", (probe.get("order"), probe.get("prompt")) ==
                     ("fire_at_will", "Hold USE to order: SPARE CRAWLERS"), str(probe))
 
