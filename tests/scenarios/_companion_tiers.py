@@ -24,7 +24,7 @@ TARGET_DISTANCE = 115
 # Keep the live DPS fixtures on their calibrated flat lanes when the Arsenal moves.
 FIRING_LANES = {
     "prototype": ((66, 514, 1), 90),
-    "asylum": ((916, 416, 65), 90),
+    "asylum": ((1118, 329, 65), 0),  # east-to-west across the north spawn floor
     "sumpf": ((10599, 650, -527), 0),
     "factory": ((172, -155, 1), 0),
 }
