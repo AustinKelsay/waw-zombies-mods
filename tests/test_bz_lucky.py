@@ -420,10 +420,8 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
         for name, response in (("btn_perk_lucky", "buy_perk:lucky"), ("btn_t2_lucky", "buy_t2:lucky")):
             self.assertIn(f'scriptMenuResponse "{response}";', menu)
             self.assertIn(f'name			"{name}"', menu)
-        for dvar in ("ui_bz_perk_lucky", "ui_bz_t2_lucky"):
-            self.assertIn(f'dvarString( "{dvar}" )', menu)
         rects = {}
-        for m in re.finditer(r'name\s+"((?:btn|stat)_(?:perk|t2)_\w+|btn_perks_close|bz_perks_footer_bg)".*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu, re.S):
+        for m in re.finditer(r'name\s+"(btn_(?:perk|t2)_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         footer_y = rects["bz_perks_footer_bg"][1]
         for tier in ("perk", "t2"):
@@ -432,10 +430,12 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
             for above, below in zip(rows, rows[1:]):
                 self.assertLessEqual(above[1] + above[3], below[1])
             self.assertLessEqual(rows[-1][1] + rows[-1][3], footer_y)
-            for name, (x, y, w, h) in rects.items():
-                if name.startswith(f"stat_{tier}_"):
-                    bx, by, bw, bh = rects[name.replace("stat_", "btn_")]
-                    self.assertTrue(by <= y and y + h <= by + bh, name)
+            dvar = f"ui_bz_{tier}_lucky"
+            x, y, w, h = rects[f"btn_{tier}_lucky"]
+            self.assertRegex(
+                menu,
+                rf'PERK_STATES\("stat_{tier}_lucky", {x} {y} {w} {h}, \d+, "{dvar}", "{dvar}_state"\)',
+            )
 
     def test_lucky_round_trips_through_the_gauntlet_ledger(self) -> None:
         self.boot()

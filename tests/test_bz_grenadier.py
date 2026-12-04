@@ -769,19 +769,30 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
     def test_perk_station_apex_column_fits_five_rows(self) -> None:
         menu = MENU.read_text(encoding="ascii")
         self.assertIn('scriptMenuResponse "buy_apex:grenadier";', menu)
-        self.assertIn('dvarString( "ui_bz_apex_grenadier" )', menu)
         rects = {}
-        for m in re.finditer(r'name\s+"((?:btn|desc|stat)_apex_\w+|bz_perks_footer_bg)".*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu, re.S):
+        for m in re.finditer(r'name\s+"(btn_apex_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         rows = sorted((r for n, r in rects.items() if n.startswith("btn_apex_")), key=lambda r: r[1])
         self.assertEqual(len(rows), 5)
         for above, below in zip(rows, rows[1:]):
             self.assertLessEqual(above[1] + above[3], below[1])
         self.assertLessEqual(rows[-1][1] + rows[-1][3], rects["bz_perks_footer_bg"][1])
-        for name, (_x, y, _w, h) in rects.items():
-            if name.startswith(("desc_apex_", "stat_apex_")):
-                _bx, by, _bw, bh = rects["btn_" + name.split("_", 1)[1]]
-                self.assertTrue(by <= y and y + h <= by + bh, name)
+        effects = [
+            tuple(map(int, match))
+            for match in re.findall(r'BZ_ST_WRAPPED_EFFECT\((\d+) (\d+) (\d+) (\d+),', menu)
+        ]
+        self.assertEqual(len(effects), len(rows))
+        for (x, y, w, h), (ex, ey, ew, eh) in zip(rows, effects):
+            self.assertTrue(x <= ex and ex + ew <= x + w)
+            self.assertTrue(y <= ey and ey + eh <= y + h)
+        for name, (x, y, w, h) in rects.items():
+            if name.startswith("btn_apex_"):
+                perk = name.removeprefix("btn_apex_")
+                dvar = f"ui_bz_apex_{perk}"
+                self.assertRegex(
+                    menu,
+                    rf'PERK_STATES\("stat_apex_{perk}", {x} {y} {w} {h}, \d+, "{dvar}", "{dvar}_state"\)',
+                )
 
     def test_grenadier_round_trips_and_reapplies_on_the_next_stage(self) -> None:
         self.boot()

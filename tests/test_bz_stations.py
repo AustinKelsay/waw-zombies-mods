@@ -815,7 +815,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: NONE")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick"], "BUY 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick_state"], "1")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "REQ TIER 1")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "0")
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 10000")
         self.assertIn(
             "BZ_EVENT|STATION_OPEN|player=PlayerOne;station=perks;menu=bz_station_perks;score=50000",
@@ -867,7 +869,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.get_field("score"), 48000)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "OWNED")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup_state"], "3")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "UPGRADE 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "1")
 
         # 2. Upgrade Stamin-Up II (4000) -> 44000 remaining
         self.assertTrue(
@@ -990,8 +994,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertIn("reserve mag every 23s", class_menu)
         self.assertNotIn("5000", class_menu)
         perks_menu = (ui / "bz_station_perks.menu").read_text(encoding="ascii")
-        self.assertIn("APEX PERKS (10000 PTS EACH)", perks_menu)
-        for stale in ("5000", "8000"):
+        self.assertIn('"APEX PERKS"', perks_menu)
+        for stale in ("5000", "8000", "10000"):
             self.assertNotIn(stale, perks_menu)
         arsenal = (ui / "bz_station_arsenal.menu").read_text(encoding="ascii")
         self.assertIn("6s acid puddles: 40% slow + 25% brittle.", arsenal)
@@ -1018,6 +1022,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:staminup")
         self.assertEqual(self.p2.get_field("score"), 1500)
         self.assertIn("Need 2000", self.p2.client_dvars["ui_bz_feedback"])
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_staminup_state"], "2")
 
         # Missing prereq: Tier 2 without Tier 1, Double PaP without PaP, PaP Bowie without Bowie
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_t2:mule_kick")
@@ -1177,9 +1182,9 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
         self.assertIn("Phase 2", arsenal_text)
         self.assertIn("Phase 3", arsenal_text)
 
-        # Verify Mule Kick II - 4th Slot label is present in Perks menu
+        # Verify the Mule Kick II effect names the fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")
-        self.assertIn("4th Slot", perks_text)
+        self.assertIn('"stat_t2_mule_kick", "4 primary weapons"', perks_text)
 
     def test_every_menu_script_response_token_executes_cleanly_in_stations_gsc(self) -> None:
         dvars = FakeDvarStore()

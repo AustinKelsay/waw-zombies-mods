@@ -1434,33 +1434,33 @@ bz_stations_sync_player_ui( player, feedback )
 		p_cost = [[ rules.bz_get_standard_perk_price ]]( pid );
 		if ( has_t1 )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "OWNED" );
+			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "OWNED", 3 );
 		}
 		else if ( score >= p_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "BUY " + p_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "BUY " + p_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "NEED " + p_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "NEED " + p_cost, 2 );
 		}
 
 		t2_cost = [[ rules.bz_get_perk_t2_price ]]( pid );
 		if ( [[ state.bz_state_has_perk_t2 ]]( player, pid ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "OWNED" );
+			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "OWNED", 3 );
 		}
 		else if ( !has_t1 )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "REQ TIER 1" );
+			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "REQ TIER 1", 0 );
 		}
 		else if ( score >= t2_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "NEED " + t2_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "NEED " + t2_cost, 2 );
 		}
 	}
 
@@ -1472,15 +1472,15 @@ bz_stations_sync_player_ui( player, feedback )
 		a_cost = [[ rules.bz_get_apex_perk_price ]]( aid );
 		if ( bz_state_has_apex( player, aid ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "OWNED" );
+			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "OWNED", 3 );
 		}
 		else if ( score >= a_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "BUY " + a_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "BUY " + a_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "NEED " + a_cost );
+			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "NEED " + a_cost, 2 );
 		}
 	}
 
@@ -1783,6 +1783,13 @@ bz_stations_sync_player_ui( player, feedback )
 	}
 }
 
+// Match bz_station_theme.inc: locked 0, available 1, short 2, owned 3.
+bz_stations_set_perk_ui( player, dvar_name, label, state )
+{
+	bz_stations_set_client_dvar_cached( player, dvar_name, label );
+	bz_stations_set_client_dvar_cached( player, dvar_name + "_state", state );
+}
+
 // ---------------------------------------------------------------------------
 // Player Lifecycle & Station Menu Open / Server-Side Purchase Routing
 // ---------------------------------------------------------------------------
@@ -1900,7 +1907,12 @@ bz_stations_open_for_player( player, station_id, source )
 		return false;
 	}
 
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	help = "Select an item to purchase.";
+	if ( sid == "perks" )
+	{
+		help = "Buy Tier I before Tier II. Perks are lost when you go down.";
+	}
+	bz_stations_sync_player_ui( player, help );
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
