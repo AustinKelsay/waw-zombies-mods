@@ -1,0 +1,179 @@
+"""Real Use orders and staged combat on Der Riese and Nacht."""
+
+from __future__ import annotations
+
+import math
+import time
+
+import _common as common
+import _grenadier as gren
+import _matrix
+from _companion_tiers import _buy
+from _companion_visuals import parse_companions
+from waw_harness import oracles
+from waw_harness.scenarios import Scenario
+
+
+TARGET_HEALTH = 100000
+LANES = {
+    "factory": (common.FACTORY_OPEN_FLOOR, 270, (20, -85, 1), (-100, -95, 1)),
+    "prototype": ((-40, 205, 1), 270, (-40, 325, 1), (-125, 215, 1)),
+}
+# On Der Riese the first crawler can still be standing in the lane at this point.
+# Give the Companion a closer walker so the resumed shots have a confirmed hit.
+RESUME_WALKER = {"factory": (0, -190, 1), "prototype": (-40, 325, 1)}
+
+
+def scenario(short: str) -> Scenario:
+    plan = _matrix.PLANS[short]
+    return Scenario(
+        id=f"companion_orders_{short}",
+        title=f"Real Use cycles Companion squad fire orders on {plan.map_name}",
+        map_name=plan.map_name,
+        tiers=("nightly",),
+        dvars=common.ENHANCED_DVARS,
+        launch_cmd="+map",
+        fresh_boot=True,
+        timeout_s=240,
+    )
+
+
+def _look_at_companion(ctx) -> None:
+    camera = oracles.parse_vec(ctx.probe("players")["origin"])
+    (comp,) = parse_companions(ctx.probe("companions"))
+    dx, dy, dz = (b - a for a, b in zip(camera, comp.origin))
+    yaw = round(math.degrees(math.atan2(dy, dx)))
+    pitch = round(math.degrees(math.atan2(52 - 60 + dz, math.hypot(dx, dy))))
+    ctx.send(f"face {yaw} {-pitch}")
+
+
+def _order_events(ctx, cursor: int):
+    ctx.tail.poll()
+    return [e for e in ctx.tail.events_since(cursor, "BZ_EVENT") if e.event_type == "COMPANION_ORDER"]
+
+
+def _cycle(ctx, expected: str, owner: str, extra_hold_s: float = 0):
+    # At low frame rates the game clock can run slower than the input driver's clock.
+    ready = ctx.probe("companions")
+    ctx.require("looking_at_companion", bool(ready.get("prompt")), str(ready))
+    cursor = ctx.tail.cursor()
+    with ctx.input.hold("f"):
+        event = ctx.wait_event("BZ_EVENT", "COMPANION_ORDER", since=cursor, timeout_s=5,
+                               owner=owner, order=expected, source="use")
+        if extra_hold_s:
+            time.sleep(extra_hold_s)
+    time.sleep(0.15)
+    events = _order_events(ctx, cursor)
+    ctx.require("one_order_per_hold", events == [event], str([e.raw for e in events]))
+    probe = ctx.probe("companions")
+    ctx.require("owner_order", probe.get("order") == expected, str(probe))
+    return probe
+
+
+def _place(ctx, target, locomotion: str) -> int:
+    reply = ctx.send("spawn_zombie_at {} {} {} {} {}".format(*target, locomotion, TARGET_HEALTH))
+    return int(reply.ack.fields["t"])
+
+
+def _zombie(ctx, locomotion: str, target) -> int:
+    probe = ctx.probe("ai")
+    raw = probe.get(locomotion, "-")
+    ctx.require(f"{locomotion}_alive", raw != "-", str(probe))
+    pos, health, crawler = raw.split("/")
+    ctx.require(f"{locomotion}_in_lane", math.dist(oracles.parse_vec(pos), target) <= 8, raw)
+    ctx.require(f"{locomotion}_stance", crawler == str(int(locomotion == "crawler")), raw)
+    return int(health)
+
+
+def _counts(probe):
+    return int(probe["shots0"]), int(probe["hits0"])
+
+
+def _game_time(ctx):
+    return int(ctx.send("ping").ack.fields["t"])
+
+
+def run(ctx, short: str) -> None:
+    camera, yaw, walker, crawler = LANES[short]
+    spots = next(iter(_matrix.PLANS[short].wings.values()))
+
+    with ctx.step("hire_and_face_owned_companion"):
+        common.arrange_solo(ctx, points=10000)
+        _buy(ctx, "hire", 5000, spots)
+        owner = ctx.probe("players")["player"]
+        common.stand_at(ctx, camera, yaw)
+        time.sleep(0.3)
+        ctx.input.press("f", duration_s=1.5)
+        ctx.require("no_prompt_facing_away", not ctx.probe("companions").get("prompt"), "looking away")
+        _look_at_companion(ctx)
+        time.sleep(0.15)
+        probe = ctx.probe("companions")
+        ctx.require("initial_order_and_prompt", (probe.get("order"), probe.get("prompt")) ==
+                    ("fire_at_will", "Hold USE to order: SPARE CRAWLERS"), str(probe))
+
+    with ctx.step("short_press_then_hold_to_spare_crawlers"):
+        cursor = ctx.tail.cursor()
+        ctx.input.press("f", duration_s=0.2)
+        time.sleep(0.2)
+        ctx.require("short_press_does_nothing", not _order_events(ctx, cursor), "200 ms Use")
+        probe = _cycle(ctx, "spare_crawlers", owner, extra_hold_s=1.25)
+        ctx.require("spare_hud_and_prompt", (probe.get("squad"), probe.get("prompt")) ==
+                    ("SQUAD 1: RIFLE - SPARE CRAWLERS", "Hold USE to order: HOLD FIRE"), str(probe))
+        time.sleep(0.6)
+        ctx.capture("spare_crawlers_and_next_order")
+
+    with ctx.step("walker_shot_while_crawler_survives"):
+        _place(ctx, crawler, "crawler")
+        before = _counts(ctx.probe("companions"))
+        _place(ctx, walker, "walker")
+        time.sleep(1.8)
+        walker_health = _zombie(ctx, "walker", walker)
+        crawler_health = _zombie(ctx, "crawler", crawler)
+        after = _counts(ctx.probe("companions"))
+        ctx.require("walker_shot", walker_health < TARGET_HEALTH and after[1] > before[1],
+                    f"walker health={walker_health}, shots/hits={before}->{after}")
+        ctx.require("crawler_unhurt", crawler_health == TARGET_HEALTH, str(crawler_health))
+
+    with ctx.step("hold_fire_stops_shots_and_hits"):
+        hold = _cycle(ctx, "hold_fire", owner)
+        ctx.require("hold_fire_hud", hold.get("squad") == "SQUAD 1: RIFLE - HOLD FIRE", str(hold))
+        before = _counts(hold)
+        cursor = ctx.tail.cursor()
+        start = _place(ctx, walker, "walker")
+        for _ in range(18):
+            time.sleep(0.35)
+            held_ms = _game_time(ctx) - start
+            if held_ms >= 3000:
+                break
+        ctx.require("hold_fire_duration", held_ms >= 3000, f"{held_ms} game ms")
+        ctx.require("hold_fire_walker_unhurt", _zombie(ctx, "walker", walker) == TARGET_HEALTH, "walker within range")
+        after = _counts(ctx.probe("companions"))
+        ctx.require("hold_fire_no_shots_or_hits", after == before, f"shots/hits={before}->{after}")
+        events = [e.raw for e in ctx.tail.events_since(cursor, "BZ_EVENT")
+                  if e.event_type in ("COMPANION_FIRE", "COMPANION_HIT")]
+        ctx.require("hold_fire_no_combat_events", not events, str(events))
+
+    with ctx.step("fire_at_will_resumes"):
+        probe = _cycle(ctx, "fire_at_will", owner)
+        ctx.require("default_squad_hud", probe.get("squad") == "SQUAD 1: RIFLE", str(probe))
+        _place(ctx, RESUME_WALKER[short], "walker")
+        time.sleep(1.2)
+        after = _counts(ctx.probe("companions"))
+        ctx.require("fire_at_will_shots_and_hits", after[0] > before[0] and after[1] > before[1],
+                    f"shots/hits={before}->{after}")
+
+    with ctx.step("lethal_frag_resets_order"):
+        _cycle(ctx, "spare_crawlers", owner)
+        _cycle(ctx, "hold_fire", owner)
+        # A real frag goes through the stock player damage and solo down path
+        # without depending on a frozen actor's path through a window.
+        gren.wait_spawn_frags(ctx)
+        ctx.send("health 1")
+        ctx.send("invuln 0")
+        cursor = ctx.tail.cursor()
+        gren.throw_at_feet(ctx, camera, wait_blast=False)
+        reset = ctx.wait_event("BZ_EVENT", "COMPANION_ORDER", since=cursor, timeout_s=30,
+                               owner=owner, order="fire_at_will", source="safety", reason="owner_downed")
+        ctx.require("safety_reset", bool(reset), reset.raw)
+        ctx.require("stock_down_counted", ctx.tail.dvar_history("player0downs", cursor)[-1:] == ["1"],
+                    "player0downs")

@@ -17,6 +17,7 @@
 //   - Weapon tiers Rifle -> SMG -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
 //     kept on the Companion for the match, priced and resolved per Stock Map in _bz_rules.
 //   - Squad HUD (#115): one ASCII client element per owner, tracked for zero leaks.
+//   - One fire order per owner, changed by looking at their Companion and holding Use.
 //   - Damage, down and respawn (#116): zombies target a Companion through a short goal lease, swing at it
 //     when in reach, and at zero health it hides until the next round start.
 //   - Cap reconciliation (#116): newest Companions leave first when a human joins.
@@ -54,6 +55,7 @@ bz_companions_register()
 	bz_register_hook( "pre_init", ::bz_companions_on_pre_init, "companions" );
 	bz_register_hook( "init", ::bz_companions_on_init, "companions" );
 	bz_register_hook( "player_connect", ::bz_companions_on_player_connect, "companions" );
+	bz_register_hook( "player_downed", ::bz_companions_on_player_downed, "companions" );
 	bz_register_hook( "round_start", ::bz_companions_on_round_start, "companions" );
 	bz_register_hook( "end_game", ::bz_companions_on_end_game, "companions" );
 }
@@ -308,6 +310,7 @@ bz_companions_on_player_connect( player )
 	bz_companions_reconcile_cap();
 	bz_companions_sync_status_all();
 	player thread bz_companions_watch_owner_disconnect();
+	player thread bz_companions_watch_orders();
 }
 
 bz_companions_watch_owner_disconnect()
@@ -353,6 +356,16 @@ bz_companions_on_round_start( round_num )
 bz_companions_on_end_game()
 {
 	bz_companions_ensure_level_tables();
+	// Stock ends the match without player_downed when the last standing player falls.
+	players = GetPlayers();
+	for ( i = 0; IsDefined( players ) && i < players.size; i++ )
+	{
+		player = players[i];
+		if ( IsDefined( player ) && IsDefined( player.intermission ) && player.intermission )
+		{
+			bz_companions_on_player_downed( player );
+		}
+	}
 	removed = bz_companions_release_all( "end_game" );
 	level.bz_companion_threat_running = false;
 	bz_companions_destroy_all_huds();
@@ -1549,8 +1562,9 @@ bz_companions_find_target( comp )
 	best = undefined;
 	best_dist = bz_companions_get_engage_range();
 	chest = bz_companions_get_chest( comp );
+	order = bz_companions_get_order( comp.bz_owner );
 	current = comp.bz_target;
-	if ( bz_companions_target_is_eligible( current ) )
+	if ( bz_companions_target_is_eligible( current ) && bz_companions_order_allows( order, current ) )
 	{
 		d = Distance( comp.origin, current.origin );
 		if ( d <= best_dist && bz_companions_line_clear( chest, bz_companions_get_aim_point( current ), comp ) )
@@ -1563,6 +1577,10 @@ bz_companions_find_target( comp )
 	{
 		z = zombies[i];
 		if ( !bz_companions_target_is_eligible( z ) )
+		{
+			continue;
+		}
+		if ( !bz_companions_order_allows( order, z ) )
 		{
 			continue;
 		}
@@ -1681,6 +1699,7 @@ bz_companions_tick_impact( comp, now_ms )
 	}
 
 	zombies = GetAiSpeciesArray( "axis", "all" );
+	order = bz_companions_get_order( owner );
 	dealt = 0;
 	hurt = 0;
 	killed = 0;
@@ -1690,6 +1709,10 @@ bz_companions_tick_impact( comp, now_ms )
 	{
 		z = zombies[i];
 		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
+		{
+			continue;
+		}
+		if ( !bz_companions_order_allows( order, z ) )
 		{
 			continue;
 		}
@@ -1782,6 +1805,14 @@ bz_companions_advance_fire( comp, now_ms )
 // Owner firing orders can gate the step here and candidate eligibility above.
 bz_companions_tick_combat( comp, now_ms )
 {
+	if ( bz_companions_get_order( comp.bz_owner ) == "hold_fire" )
+	{
+		// Hold Fire drops the target and any pending Wonder impact, so nothing lands after the order.
+		comp.bz_target = undefined;
+		comp.bz_impact_ms = undefined;
+		comp.bz_impact_target = undefined;
+		return undefined;
+	}
 	if ( comp.bz_down || bz_companions_owner_is_out( comp.bz_owner ) || maps\_bz_test_seam::bz_test_companion_silent( comp ) )
 	{
 		comp.bz_target = undefined;
@@ -2534,6 +2565,239 @@ bz_companions_play_swing( z, comp, now_ms )
 }
 
 // ---------------------------------------------------------------------------
+// Squad Orders
+// ---------------------------------------------------------------------------
+
+bz_companions_get_order( owner )
+{
+	if ( !IsDefined( owner ) || !IsDefined( owner.bz_companion_order ) )
+	{
+		return "fire_at_will";
+	}
+	return owner.bz_companion_order;
+}
+
+bz_companions_next_order( order )
+{
+	if ( order == "fire_at_will" )
+	{
+		return "spare_crawlers";
+	}
+	if ( order == "spare_crawlers" )
+	{
+		return "hold_fire";
+	}
+	return "fire_at_will";
+}
+
+bz_companions_order_label( order )
+{
+	if ( order == "spare_crawlers" )
+	{
+		return "SPARE CRAWLERS";
+	}
+	if ( order == "hold_fire" )
+	{
+		return "HOLD FIRE";
+	}
+	return "FIRE AT WILL";
+}
+
+bz_companions_order_allows( order, zombie )
+{
+	return order != "hold_fire" && ( order != "spare_crawlers" ||
+		!IsDefined( zombie.has_legs ) || zombie.has_legs || bz_is_dog_entity( zombie ) );
+}
+
+bz_companions_set_order( owner, order, source, reason )
+{
+	if ( bz_companions_get_order( owner ) == order )
+	{
+		return;
+	}
+	owner.bz_companion_order = order;
+	owner IPrintLn( "Squad order: " + bz_companions_order_label( order ) );
+	bz_companions_update_hud( owner );
+
+	fields = [];
+	fields[0] = bz_log_kv( "owner", bz_get_player_label( owner ) );
+	fields[1] = bz_log_kv( "order", order );
+	fields[2] = bz_log_kv( "source", source );
+	if ( IsDefined( reason ) )
+	{
+		fields[3] = bz_log_kv( "reason", reason );
+	}
+	bz_log_emit( "COMPANION_ORDER", bz_log_join( fields ) );
+}
+
+bz_companions_on_player_downed( player )
+{
+	bz_companions_set_order( player, "fire_at_will", "safety", "owner_downed" );
+	bz_companions_update_order_prompt( player, undefined );
+}
+
+// Any overlap with the stock revive trigger gives Use to revive, even if the
+// owner turns their crosshair from the teammate to a Companion mid-hold.
+bz_companions_in_revive_reach( owner )
+{
+	players = GetPlayers();
+	for ( i = 0; IsDefined( players ) && i < players.size; i++ )
+	{
+		teammate = players[i];
+		if ( IsDefined( teammate ) && teammate != owner && IsDefined( teammate.revivetrigger ) && owner IsTouching( teammate.revivetrigger ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bz_companions_get_order_target( owner )
+{
+	if ( !IsDefined( level.bz_companions ) || level.bz_companions.size == 0 || bz_companions_owner_is_out( owner ) ||
+		!bz_companions_enabled() || maps\_bz_stations::bz_stations_is_player_downed( owner ) ||
+		maps\_bz_stations::bz_stations_is_match_locked() ||
+		( IsDefined( owner.intermission ) && owner.intermission ) ||
+		( IsDefined( owner.bz_station_open ) && owner.bz_station_open ) ||
+		( IsDefined( owner.bz_station_prompt_id ) && owner.bz_station_prompt_id != "" ) ||
+		bz_companions_in_revive_reach( owner ) )
+	{
+		return undefined;
+	}
+
+	eye = owner GetEye();
+	fwd = AnglesToForward( owner GetPlayerAngles() );
+	best = undefined;
+	best_dot = 0.98;
+	for ( i = 0; i < level.bz_companions.size; i++ )
+	{
+		comp = level.bz_companions[i];
+		if ( !IsDefined( comp ) || !IsDefined( comp.bz_owner ) || comp.bz_owner != owner || comp.bz_down )
+		{
+			continue;
+		}
+		chest = comp.origin + ( 0, 0, 52 );
+		dir = chest - eye;
+		dist = Distance( eye, chest );
+		if ( dist <= 0 || dist > 150 )
+		{
+			continue;
+		}
+		dot = ( fwd[0] * dir[0] + fwd[1] * dir[1] + fwd[2] * dir[2] ) / dist;
+		if ( dot >= best_dot && BulletTracePassed( eye, chest, false, owner ) )
+		{
+			best = comp;
+			best_dot = dot;
+		}
+	}
+	// Checked only once a Companion is in the cone, so the trigger scan never runs while the owner looks elsewhere.
+	if ( IsDefined( best ) && bz_companions_on_stock_use_trigger( owner ) )
+	{
+		return undefined;
+	}
+	return best;
+}
+
+// Stock use triggers (wall-buys, doors, debris, perks, the box, Pack-a-Punch, traps, teleporters) are trigger_use
+// brushes: standing in one means held Use is buying or opening something, so it never also gives an order.
+bz_companions_on_stock_use_trigger( owner )
+{
+	classes = [];
+	classes[0] = "trigger_use";
+	classes[1] = "trigger_use_touch";
+	for ( c = 0; c < classes.size; c++ )
+	{
+		triggers = GetEntArray( classes[c], "classname" );
+		for ( i = 0; IsDefined( triggers ) && i < triggers.size; i++ )
+		{
+			if ( IsDefined( triggers[i] ) && owner IsTouching( triggers[i] ) )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bz_companions_watch_orders()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	hold = SpawnStruct();
+	hold.down = true;
+	for ( ;; )
+	{
+		bz_companions_tick_order( self, hold, self UseButtonPressed(), GetTime() );
+		wait( 0.05 );
+	}
+}
+
+bz_companions_tick_order( owner, hold, use_down, now_ms )
+{
+	target = bz_companions_get_order_target( owner );
+	if ( !use_down )
+	{
+		hold.target = undefined;
+	}
+	else if ( !hold.down )
+	{
+		hold.target = target;
+		hold.started_ms = now_ms;
+	}
+	else if ( !IsDefined( target ) || !IsDefined( hold.target ) || hold.target != target )
+	{
+		hold.target = undefined;
+	}
+	else if ( now_ms - hold.started_ms >= 600 )
+	{
+		hold.target = undefined;
+		next = bz_companions_next_order( bz_companions_get_order( owner ) );
+		bz_companions_set_order( owner, next, "use" );
+	}
+	hold.down = use_down;
+	bz_companions_update_order_prompt( owner, target );
+}
+
+bz_companions_update_order_prompt( owner, target )
+{
+	hud = owner.bz_companion_prompt;
+	if ( !IsDefined( target ) )
+	{
+		if ( IsDefined( hud ) )
+		{
+			hud.alpha = 0;
+		}
+		return;
+	}
+	if ( !IsDefined( hud ) )
+	{
+		hud = NewClientHudElem( owner );
+		hud.alignX = "center";
+		hud.alignY = "bottom";
+		hud.horzAlign = "center";
+		hud.vertAlign = "bottom";
+		hud.x = 0;
+		hud.y = -132;
+		hud.fontScale = 1.45;
+		hud.color = ( 1.0, 0.78, 0.35 );
+		hud.sort = 10;
+		hud.hidewheninmenu = true;
+		hud.archived = false;
+		owner.bz_companion_prompt = hud;
+		bz_companions_track_hud( hud );
+	}
+	next = bz_companions_next_order( bz_companions_get_order( owner ) );
+	text = "Hold USE to order: " + bz_companions_order_label( next );
+	if ( !IsDefined( owner.bz_companion_prompt_text ) || owner.bz_companion_prompt_text != text )
+	{
+		hud SetText( text );
+		owner.bz_companion_prompt_text = text;
+	}
+	hud.alpha = 1;
+}
+
+// ---------------------------------------------------------------------------
 // Station UI Status
 // ---------------------------------------------------------------------------
 
@@ -2600,7 +2864,7 @@ bz_companions_set_client_dvar( player, key, val )
 }
 
 // ---------------------------------------------------------------------------
-// Squad HUD (one ASCII client element per owner)
+// Squad HUD and shared tracking for Companion HUD elements
 // ---------------------------------------------------------------------------
 
 // "SQUAD 2: RIFLE LMG" in hire order (DOWN for one waiting for the next round), or "" without Companions.
@@ -2621,6 +2885,11 @@ bz_companions_get_hud_text( player )
 			label = "DOWN";
 		}
 		text = text + " " + label;
+	}
+	order = bz_companions_get_order( player );
+	if ( order != "fire_at_will" )
+	{
+		text = text + " - " + bz_companions_order_label( order );
 	}
 	return text;
 }
@@ -2651,11 +2920,7 @@ bz_companions_update_hud( player )
 		hud.alpha = 0.92;
 		player.bz_companion_hud = hud;
 		player.bz_companion_hud_text = "";
-		if ( !IsDefined( level.bz_companion_hud_elems ) )
-		{
-			level.bz_companion_hud_elems = [];
-		}
-		level.bz_companion_hud_elems[level.bz_companion_hud_elems.size] = hud;
+		bz_companions_track_hud( hud );
 	}
 	if ( player.bz_companion_hud_text != text )
 	{
@@ -2666,13 +2931,33 @@ bz_companions_update_hud( player )
 
 bz_companions_destroy_hud( player )
 {
-	if ( !IsDefined( player ) || !IsDefined( player.bz_companion_hud ) )
+	if ( !IsDefined( player ) )
 	{
 		return;
 	}
-	hud = player.bz_companion_hud;
+	bz_companions_untrack_hud( player.bz_companion_hud );
+	bz_companions_untrack_hud( player.bz_companion_prompt );
 	player.bz_companion_hud = undefined;
 	player.bz_companion_hud_text = undefined;
+	player.bz_companion_prompt = undefined;
+	player.bz_companion_prompt_text = undefined;
+}
+
+bz_companions_track_hud( hud )
+{
+	if ( !IsDefined( level.bz_companion_hud_elems ) )
+	{
+		level.bz_companion_hud_elems = [];
+	}
+	level.bz_companion_hud_elems[level.bz_companion_hud_elems.size] = hud;
+}
+
+bz_companions_untrack_hud( hud )
+{
+	if ( !IsDefined( hud ) )
+	{
+		return;
+	}
 	kept = [];
 	for ( i = 0; IsDefined( level.bz_companion_hud_elems ) && i < level.bz_companion_hud_elems.size; i++ )
 	{
@@ -2686,7 +2971,7 @@ bz_companions_destroy_hud( player )
 	hud Destroy();
 }
 
-// Squad HUD elements still tracked; the list only exists once an owner got one.
+// Companion HUD elements still tracked; the list only exists once an owner got one.
 bz_companions_count_huds()
 {
 	if ( !IsDefined( level.bz_companion_hud_elems ) )
