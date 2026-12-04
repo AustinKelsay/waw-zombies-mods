@@ -1584,13 +1584,18 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
 
             # Verify stage_mod_files() stages patched _zombiemode_score.gsc and _laststand.gsc into mod.csv
             if (self.bm.DEFAULT_TOOLS_ROOT / "raw" / "ui" / "main.menu").is_file():
-                stage_dir = self.bm.stage_mod_files(
-                    tools_root=self.bm.DEFAULT_TOOLS_ROOT,
-                    steam_game=self.bm.DEFAULT_STEAM_GAME,
-                )
-                staged_score = (stage_dir / "maps" / "_zombiemode_score.gsc").read_text(encoding="latin1")
-                staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
-                staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
+                from waw_harness import lease as harness_lease
+
+                # stage_mod_files() wipes and refills the shared stage dir: hold the linker lease like a
+                # real build, or this test clobbers another worktree's build mid-audit.
+                with harness_lease.linker_lease(self.bm.DEFAULT_TOOLS_ROOT, label="test_bz_hooks_and_build"):
+                    stage_dir = self.bm.stage_mod_files(
+                        tools_root=self.bm.DEFAULT_TOOLS_ROOT,
+                        steam_game=self.bm.DEFAULT_STEAM_GAME,
+                    )
+                    staged_score = (stage_dir / "maps" / "_zombiemode_score.gsc").read_text(encoding="latin1")
+                    staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
+                    staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
                 self.assertIn("maps\\_bz_hooks::bz_points_modify(", staged_score)
                 self.assertIn("maps\\_bz_hooks::bz_get_revive_time(", staged_ls)
                 self.assertIn("rawfile,maps/_zombiemode_score.gsc", staged_csv)
