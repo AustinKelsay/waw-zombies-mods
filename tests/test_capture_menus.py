@@ -43,6 +43,8 @@ class TestMenuCapture(unittest.TestCase):
 
         def send(cmd):
             lab.bridge.validate_command(cmd)
+            if cmd == "ping":
+                tail.feed("BZT|ACK|ok=1;t=16000\n")
             if cmd.startswith("points "):
                 points = cmd.split()[1]
                 tail.feed("BZT|ACK|seq=1;ok=1;score=" + points + "\n")
@@ -61,7 +63,7 @@ class TestMenuCapture(unittest.TestCase):
             rig.station_frames(transport)
 
         self.assertEqual([call.args[0] for call in transport.send.call_args_list],
-                         ["invuln 1", "freeze_ai 1", "points 1100", "menu_lab perks_mixed"])
+                         ["invuln 1", "freeze_ai 1", "ping", "points 1100", "menu_lab perks_mixed"])
         rig.grab.assert_called_once_with(
             "perks_mixed", menu="bz_station_perks",
             dvars={"ui_bz_perk_speed_cola": "NEED 3000", "ui_bz_score": "POINTS: 1100"},

@@ -1379,7 +1379,7 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t28 456 584 14", perks_stamped)
+        self.assertIn("rect\t\t\t30 465 580 14", perks_stamped)
 
         # Phase 3 companions panel follows the host gate, mirrored per client (co-op guests included)
         arsenal_text = (MOD_ROOT / "ui" / "bz_station_arsenal.menu").read_text(encoding="latin1")

@@ -208,18 +208,17 @@ class MenuCapture:
                 return opened
         raise RuntimeError(f"Could not open {' or '.join(sorted(names))}")
 
-    def station_frames(self, transport: bridge.Bridge, *, wait_for_intro: bool = False) -> None:
+    def station_frames(self, transport: bridge.Bridge) -> None:
         send_checked(transport, "invuln 1")
         send_checked(transport, "freeze_ai 1")
-        # At 1080p the engine can advance much more slowly than the wall clock.
-        if wait_for_intro:
-            deadline = time.monotonic() + 120
-            while time.monotonic() < deadline:
-                if int(send_checked(transport, "ping").ack.fields["t"]) >= 11000:
-                    break
-                time.sleep(0.45)
+        # Let the stock intro captions clear even when the engine is rendering slowly.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if int(send_checked(transport, "ping").ack.fields["t"]) >= 16000:
+                break
+            time.sleep(0.45)
         else:
-            time.sleep(14)
+            raise RuntimeError("The game clock did not reach 16 seconds before the Station captures")
         for spec in STATION_FRAMES:
             send_checked(transport, f"points {spec.points}")
             cursor = self.tail.cursor()
@@ -400,8 +399,7 @@ def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock:
             if stock:
                 rig.stock_frames(map_name)
             else:
-                rig.station_frames(bridge.Bridge(engine.appdata, engine.tail, rig.press),
-                                   wait_for_intro=stations_only)
+                rig.station_frames(bridge.Bridge(engine.appdata, engine.tail, rig.press))
                 if not stations_only:
                     rig.frontend_frames()
     finally:
