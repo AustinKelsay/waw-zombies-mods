@@ -66,12 +66,10 @@ VERRUCKT_STATION_PLACEMENTS = (
     ((924, 46, 72), (0, 270, 0)),
 )
 STOCK_ENTITIES_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "stock_map_entities.json"
-# Starting-room bounding boxes (x0, x1, y0, y1, z0, z1) for filtering raw .ff entities + physical non-entity props/barricades
+# Starting-room bounds for the maps whose kiosks use the starting-room fixture.
 STARTING_ROOM_BOUNDS: dict[str, tuple[float, float, float, float, float, float]] = {
-    "nazi_zombie_factory": (-480, 360, -280, 400, -40, 140),
     "nazi_zombie_prototype": (-260, 260, 0, 620, -20, 100),
     "nazi_zombie_asylum": (780, 1260, -380, 530, 20, 160),
-    "nazi_zombie_sumpf": (9800, 10750, 200, 880, -560, -420),
 }
 PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]] = {
     "nazi_zombie_factory": (),
@@ -87,15 +85,15 @@ PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]]
     ),
     "nazi_zombie_sumpf": (),
 }
-# Committed BSP wall plane coordinates (axis 'x'|'y', plane_val, sign toward room +1|-1) per station index (O17)
-STOCK_WALL_PLANES: dict[str, tuple[tuple[str, float, int], ...]] = {
-    "nazi_zombie_factory": (("x", -306.0, +1), ("x", -306.0, +1), ("x", 236.0, -1)),
-    "nazi_zombie_prototype": (("x", -201.0, +1), ("x", -207.0, +1), ("y", 578.0, -1), ("y", 578.0, -1)),
+# BSP wall points (x, y) and inward yaw per station index (O17).
+STOCK_WALL_PLANES: dict[str, tuple[tuple[float, float, int], ...]] = {
+    "nazi_zombie_factory": ((-306, 0, 0), (350.125, 0, 0), (-1115.875, 0, 0)),
+    "nazi_zombie_prototype": ((-201, 0, 0), (-207, 0, 0), (0, 578, 270), (0, 578, 270)),
     "nazi_zombie_asylum": (
-        ("y", 479.0, -1), ("x", 1167.0, -1), ("y", 479.0, -1), ("x", 864.0, +1),
-        ("y", -279.0, +1), ("x", 864.0, +1), ("x", 1167.0, -1), ("y", 63.0, -1),
+        (0, 479, 270), (1167, 0, 180), (0, 479, 270), (864, 0, 0),
+        (0, -279, 90), (864, 0, 0), (1167, 0, 180), (0, 63, 270),
     ),
-    "nazi_zombie_sumpf": (("y", 768.0, -1), ("y", 267.0, +1), ("x", 10663.0, -1), ("y", 267.0, +1)),
+    "nazi_zombie_sumpf": ((0, 768, 270), (10662.4, 0, 180), (10740.1, 0, 0), (7919.75, -1510, 135)),
 }
 KIOSK_BACK_DEPTH = {"perks": 11.0, "class": 13.0, "arsenal": 14.0, "pap": 15.0}
 KIOSK_HALF_EXTENTS = {"perks": (11.0, 13.0), "class": (13.0, 16.0), "arsenal": (14.0, 27.0), "pap": (15.0, 20.0)}
@@ -184,17 +182,17 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             if map_name == "nazi_zombie_factory":
                 self.assertEqual(tuple(by_id["perks"].get_field("origin")[i] for i in range(3)), (-293, -140, 20))
                 self.assertEqual(tuple(by_id["perks"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
-                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (-291, -48, 20))
+                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (365, 455, 70))
                 self.assertEqual(tuple(by_id["class"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (220, -155, 20))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("angles")[i] for i in range(3)), (0, 180, 0))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (-1100, -625, 75))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
                 self.assertNotIn("pap", by_id)
             elif map_name == "nazi_zombie_sumpf":
                 # Shi No Numa level-floor solid-wall placements
                 self.assertEqual(tuple(by_id["perks"].get_field("origin")[i] for i in range(3)), (9924, 754, -520))
-                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (10240, 282, -520))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (10647, 650, -520))
-                self.assertEqual(tuple(by_id["pap"].get_field("origin")[i] for i in range(3)), (10505, 284, -520))
+                self.assertEqual(tuple(by_id["class"].get_field("origin").to_list()), (10647, 964, -521))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("origin").to_list()), (10756, 407, -653))
+                self.assertEqual(tuple(by_id["pap"].get_field("origin").to_list()), (7927, -1478, -672))
 
     def test_all_19_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
         """Fixture-backed, footprint-aware clearance & wall-flushness proof across all 4 Stock Maps (O17/O20/O21/F16/F17/G10/G15)."""
@@ -204,41 +202,51 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
             wall_planes = STOCK_WALL_PLANES[map_name]
             self.assertEqual(specs.size, len(wall_planes))
-            x0, x1, y0, y1, z0, z1 = STARTING_ROOM_BOUNDS[map_name]
-            room_ents = [
-                e for e in raw_entities[map_name]
-                if x0 <= e["origin"][0] <= x1 and y0 <= e["origin"][1] <= y1 and z0 <= e["origin"][2] <= z1
-            ]
-            self.assertGreater(len(room_ents), 0, f"No starting-room entities loaded for {map_name}")
+            entities = raw_entities[map_name]
+            if map_name in STARTING_ROOM_BOUNDS:
+                x0, x1, y0, y1, z0, z1 = STARTING_ROOM_BOUNDS[map_name]
+                entities = [
+                    e for e in entities
+                    if x0 <= e["origin"][0] <= x1 and y0 <= e["origin"][1] <= y1 and z0 <= e["origin"][2] <= z1
+                ]
+            self.assertTrue(entities, f"No stock entities loaded for {map_name}")
             for i in range(specs.size):
                 spec = specs[i]
                 sid = spec.get_field("id")
                 org = spec.get_field("origin")
                 ang = spec.get_field("angles")
-                sx, sy = float(org[0]), float(org[1])
+                sx, sy, sz = map(float, org.to_list())
                 yaw = int(round(float(ang[1]))) % 360
                 # 1. Wall flushness: kiosk back sits strictly 1.0u..3.0u in front of its committed BSP wall plane (F17)
-                axis, plane_val, sign = wall_planes[i]
-                coord = sx if axis == "x" else sy
-                back_gap = (coord - plane_val) * sign - KIOSK_BACK_DEPTH[sid]
+                px, py, inward_yaw = wall_planes[i]
+                self.assertEqual(yaw, inward_yaw, f"{map_name}/{sid} must face into the room")
+                fx = round(math.cos(math.radians(yaw)), 10)
+                fy = round(math.sin(math.radians(yaw)), 10)
+                back_gap = (sx - px) * fx + (sy - py) * fy - KIOSK_BACK_DEPTH[sid]
                 self.assertGreaterEqual(
-                    back_gap, 1.0, f"{map_name}[{i}]/{sid} clips into {axis}={plane_val} wall (gap={back_gap:.1f}u)"
+                    back_gap, 1.0, f"{map_name}[{i}]/{sid} clips into wall (gap={back_gap:.1f}u)"
                 )
                 self.assertLessEqual(
-                    back_gap, 3.0, f"{map_name}[{i}]/{sid} floats off {axis}={plane_val} wall (gap={back_gap:.1f}u)"
+                    back_gap, 3.0, f"{map_name}[{i}]/{sid} floats off wall (gap={back_gap:.1f}u)"
                 )
-                # 2. Rotated kiosk footprint AABB edge clearance against every .ff starting-room entity (incl. Quick Revive!)
+                # 2. Kiosk footprint clearance in local depth/width coordinates.
                 half_d, half_w = KIOSK_HALF_EXTENTS[sid]
-                hx, hy = (half_d, half_w) if yaw in (0, 180) else (half_w, half_d)
-                for e in room_ents:
-                    ex, ey = float(e["origin"][0]), float(e["origin"][1])
+
+                def edge_distance(x, y):
+                    dx, dy = x - sx, y - sy
+                    depth = abs(dx * fx + dy * fy)
+                    width = abs(-dx * fy + dy * fx)
+                    return math.hypot(max(0, depth - half_d), max(0, width - half_w))
+
+                for e in entities:
+                    ex, ey, ez = e["origin"]
+                    if map_name not in STARTING_ROOM_BOUNDS and not -45 <= ez - sz <= 105:
+                        continue  # an entity on another level of the hut or factory
                     tn = e["targetname"]
                     cn = e["classname"]
-                    cx = min(max(ex, sx - hx), sx + hx)
-                    cy = min(max(ey, sy - hy), sy + hy)
-                    edge_dist = math.hypot(ex - cx, ey - cy)
+                    edge_dist = edge_distance(ex, ey)
                     center_dist = math.hypot(ex - sx, ey - sy)
-                    if tn == "initial_spawn_points" or cn.startswith("info_player"):
+                    if tn == "initial_spawn_points" or cn.startswith(("info_player", "actor_")):
                         self.assertGreaterEqual(
                             center_dist, 55.0, f"{map_name}[{i}]/{sid} too close to spawn ({center_dist:.1f}u)"
                         )
@@ -255,9 +263,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                         )
                 # 3. Physical wall-face barricades / props
                 for label, px, py, min_edge in PHYSICAL_PROP_EXCLUSIONS[map_name]:
-                    cx = min(max(px, sx - hx), sx + hx)
-                    cy = min(max(py, sy - hy), sy + hy)
-                    edge_dist = math.hypot(px - cx, py - cy)
+                    edge_dist = edge_distance(px, py)
                     self.assertGreaterEqual(
                         edge_dist,
                         min_edge,

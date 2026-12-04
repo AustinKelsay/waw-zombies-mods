@@ -28,7 +28,7 @@ def spots(**stands: tuple[int, int, int, int]) -> dict[str, StationSpot]:
 @dataclass(frozen=True)
 class MapPlan:
     map_name: str
-    wings: dict[str, dict[str, StationSpot]]  # starting area -> its Stations
+    wings: dict[str, dict[str, StationSpot]]  # map area or route set -> its Stations
     door: tuple[int, int]  # a stock buyable door (trigger x, y)
     door_stand: tuple[int, int, int, int]  # x y z yaw
     door_cost: int
@@ -50,11 +50,16 @@ VERRUCKT = MapPlan(
 )
 SHI_NO_NUMA = MapPlan(
     "nazi_zombie_sumpf",
-    {"spawn": spots(perks=(9924, 706, -527, 90), **{"class": (10240, 330, -527, 270)}, arsenal=(10599, 650, -527, 0), pap=(10505, 332, -527, 270))},
+    {"main_hut_and_swamp": spots(
+        perks=(9924, 706, -527, 90),
+        **{"class": (10599, 964, -527, 0)},
+        arsenal=(10804, 407, -659, 180),
+        pap=(7893, -1444, -678, 315),
+    )},
     door=(10448, 838), door_stand=(10448, 795, -527, 90), door_cost=1000, power="-1",
 )
 DER_RIESE = MapPlan(
-    "nazi_zombie_factory", {"courtyard": dict(common.FACTORY_STATIONS)},
+    "nazi_zombie_factory", {"factory_routes": dict(common.FACTORY_STATIONS)},
     door=(359, 304), door_stand=(300, 304, 1, 0), door_cost=750, power="0",
 )
 PLANS = {"prototype": NACHT, "asylum": VERRUCKT, "sumpf": SHI_NO_NUMA, "factory": DER_RIESE}

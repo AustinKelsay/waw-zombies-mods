@@ -138,9 +138,12 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_factory" )
 	{
-		// Der Riese: 3 BSP-verified courtyard wall-hugging stations (floor z=-2, west wall x=-306, east riveted-iron wall x=+236).
-		// No duplicate 4th standalone PaP station: Double PaP & scripted bz_* Tier 1 live inside
-		// Der Riese's real native Pack-a-Punch console (vending_pack_a_punch).
+		// Der Riese: Perks stay at the courtyard west wall (x=-306, floor z=-2).
+		// Class is on the outer face of the east parapet (x=350, floor z=61), through the 750-point
+		// courtyard gate, before the trap and side door, away from the mainframe and the Carbine.
+		// Arsenal is in the Furnace-side garage's west steel bay (x=-1116, floor z=67), past
+		// two 750-point doors. It clears the trap, garage barricades, stairs and teleporter route.
+		// Double PaP and scripted bz_* Tier 1 still use the native machine (vending_pack_a_punch).
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -154,7 +157,7 @@ bz_stations_get_map_specs( map_name )
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( -291, -48, 20 ),
+			( 365, 455, 70 ),
 			( 0, 0, 0 ),
 			false,
 			false
@@ -163,8 +166,8 @@ bz_stations_get_map_specs( map_name )
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 220, -155, 20 ),
-			( 0, 180, 0 ),
+			( -1100, -625, 75 ),
+			( 0, 0, 0 ),
 			false,
 			false
 		);
@@ -298,8 +301,14 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_sumpf" )
 	{
-		// Shi No Numa: BSP-verified level-floor (z=-528) solid wall bays (NW plank y=768, south wall y=267, east plank x=10663).
-		// Clears straw mound (x=9980..10080), slatted divider, south/east barricades, Type 99 (10661,395), and stair debris (10124,373).
+		// Shi No Numa: BSP-checked wall bays on four separate parts of the map.
+		// Perks stay upstairs at the NW plank (y=768, floor z=-529), clear of the spawn points and Gewehr.
+		// Class sits along the attic's east wall (x=10662, floor z=-529), beyond the 1000-point attic door
+		// and south of the balcony opening. It clears the attic Box, the zipline, and the nearest window route.
+		// Arsenal uses the sheltered side of the Storage exit porch (x=10740, floor z=-661).
+		// It takes 1000 for the stair debris and 1000 for the outer door. The boardwalk stays clear.
+		// PaP sits against the diagonal Comm Room wall (floor z=-680), past the 1000-point stair
+		// debris, 1000-point outer door and 750-point hut door, clear of the trap, random perk and Box.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -313,8 +322,8 @@ bz_stations_get_map_specs( map_name )
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( 10240, 282, -520 ),
-			( 0, 90, 0 ),
+			( 10647, 964, -521 ),
+			( 0, 180, 0 ),
 			false,
 			false
 		);
@@ -322,8 +331,8 @@ bz_stations_get_map_specs( map_name )
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 10647, 650, -520 ),
-			( 0, 180, 0 ),
+			( 10756, 407, -653 ),
+			( 0, 0, 0 ),
 			false,
 			false
 		);
@@ -331,8 +340,8 @@ bz_stations_get_map_specs( map_name )
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( 10505, 284, -520 ),
-			( 0, 90, 0 ),
+			( 7927, -1478, -672 ),
+			( 0, 135, 0 ),
 			false,
 			false
 		);

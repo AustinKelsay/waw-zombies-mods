@@ -147,6 +147,7 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 
 Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
 
+- **Stations:** Shi No Numa and Der Riese each start with one Specialty Perk Station. The other Stations open up as you buy routes across the map. See the [Station locations and door costs](docs/playtest-guide.md#station-routes).
 - **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
 - **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.

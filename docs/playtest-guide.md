@@ -18,6 +18,24 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 
 If you lose something, note the map, the round, and what you were holding.
 
+## Station routes
+
+Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. The table lists the cost of opening each route from a fresh spawn, before any Station purchases.
+
+| Map | Station | Where to go | Door cost |
+| --- | --- | --- | ---: |
+| Shi No Numa | Specialty Perk Station | Upstairs in the starting hut, against the northwest wall | 0 |
+| Shi No Numa | Class Altar | Against the east wall past the upstairs attic door | 1,000 |
+| Shi No Numa | Arsenal & Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
+| Shi No Numa | Pack-a-Punch Station | Inside the Comm Room, against the diagonal plank wall | 2,750 (stair debris, outer door, and hut door) |
+| Der Riese | Specialty Perk Station | At the west wall of the starting courtyard | 0 |
+| Der Riese | Class Altar | Against the parapet outside the east courtyard gate | 750 |
+| Der Riese | Arsenal & Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
+
+On Der Riese, Tier 1 Pack-a-Punch and Double Pack-a-Punch are at the stock machine. Link all three teleporters to open it.
+
+Zombie Gauntlet gives each player at least 500 points per starting round in later Stages. The earliest possible Stage 2 starts at round 5, with 2,500 points per player. A solo player starting with exactly that much needs another 250 points for the full Comm Room route. A squad can split the door costs. Opened doors carry over when a later Cycle revisits the map.
+
 ## New prices
 
 | Item | Now | Before |

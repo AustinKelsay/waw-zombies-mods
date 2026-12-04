@@ -21,6 +21,11 @@ PLAYER_HEALTH = 100000
 HEALTH_FLOOR = 4000000
 # Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
 TARGET_DISTANCE = 115
+# Keep the live DPS fixtures on their calibrated flat lanes when the Arsenal moves.
+FIRING_LANES = {
+    "sumpf": ((10599, 650, -527), 0),
+    "factory": ((172, -155, 1), 0),
+}
 # Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
@@ -217,8 +222,9 @@ def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
     spots = next(iter(plan.wings.values()))
     arsenal = spots["arsenal"]
-    yaw = math.radians(arsenal.yaw)
-    x, y, z = arsenal.stand
+    stand, face = FIRING_LANES.get(short, (arsenal.stand, arsenal.yaw))
+    yaw = math.radians(face)
+    x, y, z = stand
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
@@ -228,7 +234,7 @@ def run(ctx, short: str) -> None:
 
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
-        common.stand_at(ctx, arsenal)
+        common.stand_at(ctx, stand, face)
 
     for row, (label, price, held, fired) in enumerate(TIERS[short]):
         item = "upgrade_1" if row else "hire"
@@ -236,6 +242,8 @@ def run(ctx, short: str) -> None:
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
+            if short in FIRING_LANES:
+                common.stand_at(ctx, stand, face)
             _place(ctx, target, firing_target=firing_target)
             cadence_start = ctx.tail.cursor()
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)

@@ -74,11 +74,11 @@ class StationSpot:
     yaw: int
 
 
-# Der Riese courtyard kiosks (_bz_stations.gsc factory specs), standing ~48u in front, facing them.
+# Der Riese kiosks (_bz_stations.gsc factory specs), standing 48u in front, facing them.
 FACTORY_STATIONS = {
     "perks": StationSpot("perks", "bz_station_perks", (-245, -140, 1), 180),
-    "class": StationSpot("class", "bz_station_class", (-245, -48, 1), 180),
-    "arsenal": StationSpot("arsenal", "bz_station_arsenal", (172, -155, 1), 0),
+    "class": StationSpot("class", "bz_station_class", (413, 455, 62), 180),
+    "arsenal": StationSpot("arsenal", "bz_station_arsenal", (-1052, -625, 69), 180),
 }
 # Open courtyard floor away from every kiosk trigger (64u radius) for movement checks.
 FACTORY_OPEN_FLOOR = (-40, -260, 1)

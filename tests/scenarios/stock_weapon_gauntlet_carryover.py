@@ -82,7 +82,7 @@ def run(ctx) -> None:
         common.settle(ctx, strict=False)
         ctx.send("give_weapon zombie_ppsh")
         common.settle(ctx, strict=False)
-        buy_single_pap(ctx, _matrix.SHI_NO_NUMA, "spawn")
+        buy_single_pap(ctx, _matrix.SHI_NO_NUMA, "main_hut_and_swamp")
         names, _current = held(ctx, "sumpf")
         ctx.require("sumpf_guns", "tesla_gun" in names and "zombie_ppsh" in names, str(names))
 
