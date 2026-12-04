@@ -1068,6 +1068,28 @@
         895.0,
         25.0
       ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "weapon_cabinet_use",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "kar98k_scoped_zombie",
+      "origin": [
+        584.0,
+        882.0,
+        201.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        -118.0,
+        694.0,
+        38.0
+      ]
     }
   ],
   "nazi_zombie_asylum": [
@@ -1850,6 +1872,105 @@
         -302.0,
         -225.0,
         275.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "gas_access",
+      "script_noteworthy": "south_gas_valves",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        240.0,
+        -394.0,
+        274.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "gas_access",
+      "script_noteworthy": "north_gas_valves",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        298.0,
+        470.0,
+        280.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "betty_purchase",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        -256.0,
+        535.0,
+        273.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "betty_purchase",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        563.0,
+        -595.0,
+        282.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "start_chest",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        -594.0,
+        -206.0,
+        263.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "magic_box_hallway",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        968.0,
+        827.0,
+        101.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "magic_box_bathroom",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        967.0,
+        -288.0,
+        269.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "opened_chest",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        1115.0,
+        -718.0,
+        101.0
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "treasure_chest_use",
+      "script_noteworthy": "magic_box_south",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        -201.0,
+        -454.0,
+        263.0
       ]
     }
   ],

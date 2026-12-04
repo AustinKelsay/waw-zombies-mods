@@ -53,25 +53,17 @@ EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
 EXPECTED_FACTORY_STATION_IDS = ("perks", "class", "arsenal")
 EXPECTED_STATION_IDS_BY_MAP = {
     "nazi_zombie_factory": EXPECTED_FACTORY_STATION_IDS,
-    "nazi_zombie_asylum": EXPECTED_STATION_IDS * 2,
 }
-VERRUCKT_STATION_PLACEMENTS = (
-    ((1100, 466, 72), (0, 270, 0)),
-    ((1152, 320, 72), (0, 180, 0)),
-    ((916, 464, 72), (0, 270, 0)),
-    ((880, 114, 72), (0, 0, 0)),
-    ((1142, -266, 72), (0, 90, 0)),
-    ((879, -142, 72), (0, 0, 0)),
-    ((1151, -40, 72), (0, 180, 0)),
-    ((924, 46, 72), (0, 270, 0)),
-)
 STOCK_ENTITIES_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "stock_map_entities.json"
-# Starting-room bounding boxes (x0, x1, y0, y1, z0, z1) for filtering raw .ff entities + physical non-entity props/barricades
+# Starting-room bounds for maps whose kiosks share one floor.
 STARTING_ROOM_BOUNDS: dict[str, tuple[float, float, float, float, float, float]] = {
     "nazi_zombie_factory": (-480, 360, -280, 400, -40, 140),
-    "nazi_zombie_prototype": (-260, 260, 0, 620, -20, 100),
-    "nazi_zombie_asylum": (780, 1260, -380, 530, 20, 160),
     "nazi_zombie_sumpf": (9800, 10750, 200, 880, -560, -420),
+}
+# Live floor-snap heights in registry order, including the upstairs Stations.
+STOCK_FLOORS = {
+    "nazi_zombie_prototype": (1, 145, 1, 144),
+    "nazi_zombie_asylum": (64, 64, 64, 226),
 }
 PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]] = {
     "nazi_zombie_factory": (),
@@ -90,10 +82,9 @@ PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]]
 # Committed BSP wall plane coordinates (axis 'x'|'y', plane_val, sign toward room +1|-1) per station index (O17)
 STOCK_WALL_PLANES: dict[str, tuple[tuple[str, float, int], ...]] = {
     "nazi_zombie_factory": (("x", -306.0, +1), ("x", -306.0, +1), ("x", 236.0, -1)),
-    "nazi_zombie_prototype": (("x", -201.0, +1), ("x", -207.0, +1), ("y", 578.0, -1), ("y", 578.0, -1)),
+    "nazi_zombie_prototype": (("x", -201.0, +1), ("x", 213.0, -1), ("y", 1009.0, -1), ("y", 626.0, +1)),
     "nazi_zombie_asylum": (
-        ("y", 479.0, -1), ("x", 1167.0, -1), ("y", 479.0, -1), ("x", 864.0, +1),
-        ("y", -279.0, +1), ("x", 864.0, +1), ("x", 1167.0, -1), ("y", 63.0, -1),
+        ("y", 479.0, -1), ("x", 864.0, +1), ("y", 496.0, +1), ("y", -407.0, +1),
     ),
     "nazi_zombie_sumpf": (("y", 768.0, -1), ("y", 267.0, +1), ("x", 10663.0, -1), ("y", 267.0, +1)),
 }
@@ -166,14 +157,13 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
             self.assertEqual(tuple(seen_ids), expected_ids, f"Station IDs mismatch on {map_name}")
 
-            # Keep at least 85u between same-room station anchors (and >=75u across Verruckt's solid N/S concrete divider wall).
+            # Keep the relocated 64u Use radii disjoint and preserve the other maps’ clearance checks.
             for i in range(len(origins)):
                 for j in range(i + 1, len(origins)):
                     sid_a, pos_a = origins[i]
                     sid_b, pos_b = origins[j]
                     dist = _vec_dist(pos_a, pos_b)
-                    cross_wing = map_name == "nazi_zombie_asylum" and (i < 4) != (j < 4)
-                    min_sep = 75.0 if cross_wing else 85.0
+                    min_sep = 128.0 if map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum") else 85.0
                     self.assertGreaterEqual(
                         dist,
                         min_sep,
@@ -196,7 +186,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                 self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (10647, 650, -520))
                 self.assertEqual(tuple(by_id["pap"].get_field("origin")[i] for i in range(3)), (10505, 284, -520))
 
-    def test_all_19_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
+    def test_all_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
         """Fixture-backed, footprint-aware clearance & wall-flushness proof across all 4 Stock Maps (O17/O20/O21/F16/F17/G10/G15)."""
         self.assertTrue(STOCK_ENTITIES_FIXTURE.is_file(), "Missing committed raw .ff entity fixture")
         raw_entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
@@ -204,12 +194,6 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
             wall_planes = STOCK_WALL_PLANES[map_name]
             self.assertEqual(specs.size, len(wall_planes))
-            x0, x1, y0, y1, z0, z1 = STARTING_ROOM_BOUNDS[map_name]
-            room_ents = [
-                e for e in raw_entities[map_name]
-                if x0 <= e["origin"][0] <= x1 and y0 <= e["origin"][1] <= y1 and z0 <= e["origin"][2] <= z1
-            ]
-            self.assertGreater(len(room_ents), 0, f"No starting-room entities loaded for {map_name}")
             for i in range(specs.size):
                 spec = specs[i]
                 sid = spec.get_field("id")
@@ -227,7 +211,18 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                 self.assertLessEqual(
                     back_gap, 3.0, f"{map_name}[{i}]/{sid} floats off {axis}={plane_val} wall (gap={back_gap:.1f}u)"
                 )
-                # 2. Rotated kiosk footprint AABB edge clearance against every .ff starting-room entity (incl. Quick Revive!)
+                # 2. Clear stock entities on the Station's floor. Vertically stacked
+                # rooms can legitimately share x/y without sharing any Use volume.
+                if map_name in STOCK_FLOORS:
+                    floor = STOCK_FLOORS[map_name][i]
+                    room_ents = [e for e in raw_entities[map_name] if floor - 12 <= e["origin"][2] <= floor + 94]
+                else:
+                    x0, x1, y0, y1, z0, z1 = STARTING_ROOM_BOUNDS[map_name]
+                    room_ents = [
+                        e for e in raw_entities[map_name]
+                        if x0 <= e["origin"][0] <= x1 and y0 <= e["origin"][1] <= y1 and z0 <= e["origin"][2] <= z1
+                    ]
+                self.assertTrue(room_ents, f"No same-floor stock entities loaded for {map_name}/{sid}")
                 half_d, half_w = KIOSK_HALF_EXTENTS[sid]
                 hx, hy = (half_d, half_w) if yaw in (0, 180) else (half_w, half_d)
                 for e in room_ents:
@@ -264,18 +259,20 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                         f"{map_name}[{i}]/{sid} footprint too close to {label} ({edge_dist:.1f}u < {min_edge:.1f}u)",
                     )
 
-    def test_verruckt_arsenal_trigger_clears_all_four_north_spawns(self) -> None:
-        specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", "nazi_zombie_asylum")
-        arsenal = next(spec for spec in specs.to_list() if spec.get_field("id") == "arsenal")
-        origin = arsenal.get_field("origin")
-        self.assertEqual(tuple(origin.to_list()), (916, 464, 72))
-        self.assertEqual(tuple(arsenal.get_field("angles").to_list()), (0, 270, 0))
-
-        # initial_spawn_points with script_noteworthy=north_spawn in nazi_zombie_asylum.ff.
-        north_spawns = ((1097, 302, 91), (1098, 237, 91), (1076.5, 394.5, 97), (1137.5, 121.5, 88))
-        for x, y, z in north_spawns:
-            with self.subTest(spawn=(x, y, z)):
-                self.assertGreaterEqual(math.hypot(origin[0] - x, origin[1] - y), 65.0)
+    def test_verruckt_starting_stations_clear_all_split_spawns(self) -> None:
+        map_name = "nazi_zombie_asylum"
+        specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
+        entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))[map_name]
+        spawns = [
+            e["origin"] for e in entities
+            if e["targetname"] == "initial_spawn_points"
+        ]
+        self.assertEqual(len(spawns), 8)
+        for spec in specs.to_list()[:2]:
+            origin = spec.get_field("origin")
+            for x, y, _ in spawns:
+                with self.subTest(station=spec.get_field("id"), spawn=(x, y)):
+                    self.assertGreaterEqual(math.hypot(origin[0] - x, origin[1] - y), 65.0)
 
     def test_unrecognized_map_uses_safe_spawn_offset_fallback_and_floor_snap(self) -> None:
         spawn_ent = FakeEntity("info_player_start", ent_num=50, is_player=False)
@@ -379,28 +376,20 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
             self.assertEqual(len(gsc2.spawned_entities), len(expected_ids) * 3, non_factory)
 
-    def test_verruckt_spawns_eight_stations_preserves_north_primaries_and_cleans_up(self) -> None:
+    def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
         self._enable_all_phase1()
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         primaries = self.gsc.level.get_field("bz_stations")
         instances = self.gsc.level.get_field("bz_station_list").to_list()
-        self.assertEqual(tuple(st.get_field("id") for st in instances), EXPECTED_STATION_IDS * 2)
-        for i, (station, (origin, angles)) in enumerate(zip(instances, VERRUCKT_STATION_PLACEMENTS)):
-            with self.subTest(station=i):
-                self.assertEqual(tuple(station.get_field("origin").to_list()), origin)
-                self.assertEqual(tuple(station.get_field("angles").to_list()), angles)
-                self.assertIs(primaries[station.get_field("id")], instances[i % 4])
-
-        south_origins = [station.get_field("origin") for station in instances[4:]]
-        for i, origin in enumerate(south_origins):
-            for other in south_origins[i + 1:]:
-                self.assertGreaterEqual(_vec_dist(origin, other), 128.0)
+        self.assertEqual(tuple(st.get_field("id") for st in instances), EXPECTED_STATION_IDS)
+        for station in instances:
+            self.assertIs(primaries[station.get_field("id")], station)
 
         tracked = self.gsc.level.get_field("bz_station_entities").to_list()
         expected = [st.get_field(part) for st in instances for part in ("anchor", "trigger", "model")]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 24)
+        self.assertEqual(len({id(ent) for ent in tracked}), 12)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
@@ -496,15 +485,16 @@ class TestBzStationProximityPrompt(unittest.TestCase):
 
     def test_moving_between_stations_updates_text_and_color_on_one_client_hud(self) -> None:
         cases = (
-            ((-188, 330, 24), "[PERKS] Specialty Perk Station - Press [{+activate}]", (1.0, 0.35, 0.35)),
-            ((-192, 92, 24), "[CLASS] Class Altar - Press [{+activate}]", (0.35, 0.85, 1.0)),
-            ((66, 562, 24), "[ARSENAL] Arsenal & Squad Station - Press [{+activate}]", (0.45, 1.0, 0.55)),
-            ((-144, 561, 24), "[PAP] Pack-a-Punch Station - Press [{+activate}]", (1.0, 0.85, 0.30)),
+            ("perks", "[PERKS] Specialty Perk Station - Press [{+activate}]", (1.0, 0.35, 0.35)),
+            ("class", "[CLASS] Class Altar - Press [{+activate}]", (0.35, 0.85, 1.0)),
+            ("arsenal", "[ARSENAL] Arsenal & Squad Station - Press [{+activate}]", (0.45, 1.0, 0.55)),
+            ("pap", "[PAP] Pack-a-Punch Station - Press [{+activate}]", (1.0, 0.85, 0.30)),
         )
         self.assertEqual(self.gsc.hud_elems, [])
-        for origin, label, color in cases:
+        stations = self.gsc.level.get_field("bz_stations")
+        for sid, label, color in cases:
             with self.subTest(label=label):
-                self.update_at(origin)
+                self.update_at(tuple(stations[sid].get_field("origin").to_list()))
                 hud = self.player.get_field("bz_station_prompt_hud")
                 self.assertEqual(self.gsc.hud_elems, [hud])
                 self.assertIs(hud.get_field("owner"), self.player)
@@ -529,14 +519,14 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, ""), "")
 
-        # Within 64u of PaP (-144, 561) facing West toward PaP
-        self.player.set_field("angles", GscArray([0, 180, 0]))
-        self.update_at((-90, 561, 24))
-        self.assertIn("[PAP]", hud.get_field("text"))
-        # Within 64u of Arsenal (66, 562) facing East toward Arsenal
-        self.player.set_field("angles", GscArray([0, 0, 0]))
-        self.update_at((10, 562, 24))
-        self.assertIn("[ARSENAL]", hud.get_field("text"))
+        for sid in ("pap", "arsenal"):
+            st = self.gsc.level.get_field("bz_stations")[sid]
+            x, y, z = st.get_field("origin").to_list()
+            yaw = st.get_field("angles")[1]
+            dx, dy = (round(math.cos(math.radians(yaw))), round(math.sin(math.radians(yaw))))
+            self.player.set_field("angles", GscArray([0, (yaw + 180) % 360, 0]))
+            self.update_at((x + dx * 54, y + dy * 54, z))
+            self.assertIn(f"[{sid.upper()}]", hud.get_field("text"))
 
         self.player.set_field("angles", UNDEFINED)
         self.update_at((-188, 330, 96))  # +72u vertically (inside trigger height)
@@ -549,43 +539,23 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertTrue(triggers)
         self.assertTrue(all(trig.get_field("radius") == 64 for trig in triggers))
 
-    def test_verruckt_prompts_and_use_resolve_each_wing(self) -> None:
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cleanup")
-        self.gsc.level.set_field("script", "nazi_zombie_asylum")
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_init")
-        instances = self.gsc.level.get_field("bz_station_list")
-        for i, (origin, _) in enumerate(VERRUCKT_STATION_PLACEMENTS):
-            sid = EXPECTED_STATION_IDS[i % 4]
-            with self.subTest(station=sid, origin=origin):
-                self.update_at(origin)
-                hud = self.player.get_field("bz_station_prompt_hud")
-                self.assertEqual(hud.get_field("alpha"), 1)
-                self.assertTrue(hud.get_field("text").startswith(f"[{sid.upper()}]"))
-                self.assertEqual(self.player.get_field("bz_station_prompt_id"), sid)
-                self.assertIs(
-                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), instances[i]
-                )
-                self.assertEqual(
-                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, "fallback"), sid
-                )
-
-        # Simulate overlapping instances to distinguish the south HUD preference from the nearest fallback.
-        self.update_at((1142, -266, 72))
-        instances[5].set_field("origin", GscArray([1142, -216, 72]))
-        self.player.set_field("origin", GscArray([1142, -236, 72]))
+    def test_station_use_matches_the_prompt_when_candidates_overlap(self) -> None:
+        # Arrange overlapping fixtures independent of the placement registry.
+        perks = self.gsc.level.get_field("bz_stations")["perks"]
+        altar = self.gsc.level.get_field("bz_stations")["class"]
+        perks.set_field("origin", GscArray([0, 0, 0]))
+        altar.set_field("origin", GscArray([0, 50, 0]))
+        self.update_at((0, 0, 0))
+        self.player.set_field("origin", GscArray([0, 30, 0]))
         self.assertIs(
-            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), instances[5]
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), altar
         )
         self.assertEqual(
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, "class"), "perks"
         )
 
-        # Verify solid divider wall blocks phantom prompts through Verruckt N/S divider (F23)
-        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.45, "position": GscArray([924, 73, 108])}
-        self.player.set_field("origin", GscArray([924, 92, 72]))
-        self.player.set_field("angles", GscArray([0, 270, 0]))
-        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_is_player_in_station_range", self.player, instances[7]))
-        self.gsc.bullet_trace_fn = None
+        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.45, "position": GscArray([0, 21, 40])}
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_is_player_in_station_range", self.player, perks))
 
     def test_station_selection_falls_back_to_primary_registry(self) -> None:
         perks = self.gsc.level.get_field("bz_stations")["perks"]
@@ -720,7 +690,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(player.get_field("bz_station_prompt_id"), "")
 
     def test_prompt_hides_when_dead_in_last_stand_or_in_station_menu(self) -> None:
-        origin = (-110, 561, 24)
+        origin = (-140, 330, 24)
         self.update_at(origin)
         hud = self.player.get_field("bz_station_prompt_hud")
         for field, blocked, restored in (
@@ -748,7 +718,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         third = FakeEntity("PlayerThree", ent_num=2)
         self.gsc.players.extend([second, third])
         for player in (self.player, second, third):
-            player.set_field("origin", GscArray([-110, 561, 24]))
+            player.set_field("origin", GscArray([-140, 330, 24]))
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
 

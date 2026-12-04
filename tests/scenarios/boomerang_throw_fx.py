@@ -35,7 +35,7 @@ SCENARIO = Scenario(
 
 FUNDS = 60000
 BOOMERANG_COST = 5000
-PLAN = _matrix.NACHT.wings["spawn"]
+PLAN = _matrix.NACHT.stations
 STAND = (-140, 330, 1)
 FACE_YAW = 270  # -y: 520u of open lane, a full-range throw (probed on the rig)
 ZOMBIE_AT = (-140, 215, 1)  # 115u ahead, inside the throw

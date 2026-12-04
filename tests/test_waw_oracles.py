@@ -386,9 +386,8 @@ class TestVisualScenarioGeometry(unittest.TestCase):
                 self.assertIn(dvars, spec.dvars)
         import _matrix
 
-        self.assertEqual(set(_matrix.VERRUCKT.wings), {"north", "south"})
-        self.assertEqual({s for wing in _matrix.VERRUCKT.wings.values() for s in wing}, {"perks", "class", "arsenal", "pap"})
-        self.assertNotIn("pap", _matrix.DER_RIESE.wings["courtyard"])  # native Pack-a-Punch there
+        self.assertEqual(set(_matrix.VERRUCKT.stations), {"perks", "class", "arsenal", "pap"})
+        self.assertNotIn("pap", _matrix.DER_RIESE.stations)  # native Pack-a-Punch there
         selected = {s.spec.id for s in scenarios.select(registry, [], "pr")}
         self.assertFalse({sid for sid in selected if sid.startswith("matrix_")})
 

@@ -215,7 +215,7 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
     arsenal = spots["arsenal"]
     yaw = math.radians(arsenal.yaw)
     x, y, z = arsenal.stand

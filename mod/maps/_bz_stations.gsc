@@ -173,8 +173,7 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_prototype" )
 	{
-		// Nacht der Untoten: BSP-verified flat-floor (z=1) solid wall placements (west pilaster x=-201, west bay x=-207, north wall y=578).
-		// Clears Kar98k (-206,242), HELP door (178,574), west barricade (-220,487), east sandbags, and all 4 spawns.
+		// Nacht: floor z=1, west pilaster x=-201. Clears Kar98k (-206,242), barricades and spawn points.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -184,30 +183,33 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
+		// Upstairs east bay: floor z=145, wall x=213. Between the rubble and wall, away from the sawed-off (213,463) and climb-in (191,251).
 		specs[1] = bz_make_station_spec(
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( -192, 92, 24 ),
-			( 0, 0, 0 ),
+			( 198, 348, 153 ),
+			( 0, 180, 0 ),
 			false,
 			false
 		);
+		// HELP room: floor z=1, north wall y=1009. Clear of the Thompson (943,1008), box and climb-in bays.
 		specs[2] = bz_make_station_spec(
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 66, 562, 24 ),
+			( 860, 993, 9 ),
 			( 0, 270, 0 ),
 			false,
 			false
 		);
+		// Upstairs over HELP: floor z=144, south wall y=626. Tucked into the wall bay, away from the cabinet and stairs.
 		specs[3] = bz_make_station_spec(
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( -144, 561, 24 ),
-			( 0, 270, 0 ),
+			( 478, 643, 152 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);
@@ -216,9 +218,7 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_asylum" )
 	{
-		// Verruckt North: BSP-verified solid masonry walls (floor z=64, north y=479, west x=864 south bay, east x=1167).
-		// Every kiosk is >=82u center (>=52u edge) from M1 Garand (867,296), Quick Revive (1151.5,402), north door (1009,492),
-		// electric door (1010,78), and NW barricade wall (864,417).
+		// Verruckt north spawn: floor z=64, north wall y=479. Clears Quick Revive, the north door and the spawns.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -228,45 +228,8 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
+		// South spawn: floor z=64, west wall x=864. Between the boarded bay and the Kar98k (868,-235).
 		specs[1] = bz_make_station_spec(
-			"class",
-			"Class Altar",
-			"Press &&1 to open Class Altar",
-			( 1152, 320, 72 ),
-			( 0, 180, 0 ),
-			false,
-			false
-		);
-		specs[2] = bz_make_station_spec(
-			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
-			( 916, 464, 72 ),
-			( 0, 270, 0 ),
-			false,
-			false
-		);
-		specs[3] = bz_make_station_spec(
-			"pap",
-			"Pack-a-Punch Station",
-			"Press &&1 to open Pack-a-Punch Station",
-			( 880, 114, 72 ),
-			( 0, 0, 0 ),
-			false,
-			false
-		);
-		// Verruckt South: BSP-verified solid masonry walls (floor z=64, north divider y=63, south wall y=-279, west x=864, east x=1167).
-		// Clears boarded west window (y=-80..-20), east chair (y=+40..+60), east doorway (y=-220..-120), Kar98k (868,-235), & all south spawns.
-		specs[4] = bz_make_station_spec(
-			"perks",
-			"Specialty Perk Station",
-			"Press &&1 to open Specialty Perk Station",
-			( 1142, -266, 72 ),
-			( 0, 90, 0 ),
-			false,
-			false
-		);
-		specs[5] = bz_make_station_spec(
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
@@ -275,21 +238,23 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
-		specs[6] = bz_make_station_spec(
+		// North ground-floor corridor past the 750-point door: floor z=64, south wall y=496. Clear of breach and Box.
+		specs[2] = bz_make_station_spec(
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 1151, -40, 72 ),
-			( 0, 180, 0 ),
+			( 681, 512, 72 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);
-		specs[7] = bz_make_station_spec(
+		// Power room: floor z=226, south wall y=-407. Clear of the switch, both doorways, the Box and the Trench Gun.
+		specs[3] = bz_make_station_spec(
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( 924, 46, 72 ),
-			( 0, 270, 0 ),
+			( -353, -390, 234 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);

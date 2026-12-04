@@ -18,6 +18,23 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 
 If you lose something, note the map, the round, and what you were holding.
 
+## Station locations
+
+Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door and debris costs assume a fresh map and exclude the Station purchases themselves.
+
+| Map | Station | Where to find it | Door and debris cost |
+|---|---|---|---:|
+| Nacht der Untoten | Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
+| Nacht der Untoten | Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
+| Nacht der Untoten | Arsenal & Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
+| Nacht der Untoten | Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
+| Verrückt | Specialty Perk Station | North spawn wing, near the north door | 0 from north spawn |
+| Verrückt | Class Altar | South spawn wing, on the west wall north of the Kar98k | 0 from south spawn |
+| Verrückt | Arsenal & Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
+| Verrückt | Pack-a-Punch Station | South wall inside the upstairs power room | 2,500 from south spawn or 4,250 through the north wing |
+
+From Round 5, the first possible Stage 2, the Points Floor gives each player at least 2,500 points. That covers Nacht's HELP door and spawn stairs, or the south route to Verrückt's power room. The complete north route to Verrückt's power room costs more than a solo player's Points Floor until Round 9. The power switch opens the divider between the starting wings. On later Cycles, door and debris purchases carry over when the Gauntlet returns to the map.
+
 ## New prices
 
 | Item | Now | Before |

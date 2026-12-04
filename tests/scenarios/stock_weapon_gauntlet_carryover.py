@@ -47,9 +47,9 @@ def held(ctx, label: str) -> tuple[list[str], str]:
     return probe["weapons"].split(","), probe["current"]
 
 
-def buy_single_pap(ctx, plan, wing: str) -> None:
-    common.open_station(ctx, "pap", spots=plan.wings[wing])
-    event = common.click_item(ctx, "pap", "btn_pap_single", "single_pap", spots=plan.wings[wing])
+def buy_single_pap(ctx, plan) -> None:
+    common.open_station(ctx, "pap", spots=plan.stations)
+    event = common.click_item(ctx, "pap", "btn_pap_single", "single_pap", spots=plan.stations)
     ctx.require("pap_bought", event.fields.get("status") == "ok", event.raw)
     common.close_station(ctx)
 
@@ -82,7 +82,7 @@ def run(ctx) -> None:
         common.settle(ctx, strict=False)
         ctx.send("give_weapon zombie_ppsh")
         common.settle(ctx, strict=False)
-        buy_single_pap(ctx, _matrix.SHI_NO_NUMA, "spawn")
+        buy_single_pap(ctx, _matrix.SHI_NO_NUMA)
         names, _current = held(ctx, "sumpf")
         ctx.require("sumpf_guns", "tesla_gun" in names and "zombie_ppsh" in names, str(names))
 
@@ -92,4 +92,4 @@ def run(ctx) -> None:
             require_arrival(ctx, short, stage)
             if short == "prototype":
                 # Pack-a-Punch the Ray Gun that stands in for the Wunderwaffe: the Wunderwaffe comes back upgraded.
-                buy_single_pap(ctx, _matrix.NACHT, "spawn")
+                buy_single_pap(ctx, _matrix.NACHT)

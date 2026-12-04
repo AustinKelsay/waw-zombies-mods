@@ -108,7 +108,7 @@ def look_at(ctx, label: str, targets: list[Companion]) -> None:
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
-    spots = next(iter(plan.wings.values()))
+    spots = plan.stations
 
     with ctx.step("arrange"):
         _matrix.require_parity(ctx)
