@@ -7,10 +7,10 @@
     BZ_ST_ROW_OWNED(bounds, -7, baseline, valueDvar, stateDvar)
 
 // Keep perk effect type readable at 720p.
-#define PERK_EFFECT(bounds, caption, baseline) \
+#define PERK_EFFECT(bounds, caption, baseline, scale) \
     itemDef { type ITEM_TYPE_TEXT rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
               text caption visible 1 decoration \
-              BZ_ST_TEXT(BZ_ST_BODY_FONT, 0.34, ITEM_ALIGN_LEFT, 0, baseline, BZ_ST_SECONDARY) }
+              BZ_ST_TEXT(BZ_ST_BODY_FONT, scale, ITEM_ALIGN_LEFT, 0, baseline, BZ_ST_SECONDARY) }
 
 {
 	menuDef
@@ -52,7 +52,7 @@
 
 		PERK_STATES("stat_perk_juggernog", 30 91 218 34, 15, "ui_bz_perk_juggernog", "ui_bz_perk_juggernog_state")
 		BZ_ST_ICON(36 96 24 24, "specialty_juggernaut_zombies")
-		PERK_EFFECT(66 109 172 15, "160 base health", 12)
+		PERK_EFFECT(66 109 172 15, "160 base health", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_juggernog"
@@ -68,7 +68,7 @@
 		PERK_STATES("stat_t2_juggernog", 249 91 189 34, 30, "ui_bz_t2_juggernog", "ui_bz_t2_juggernog_state")
 		BZ_ST_ROW_LOCKED(249 91 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_juggernog_state")
 		BZ_ST_ICON(255 92 17 17, "bz_icon_perk_jugg_t2")
-		PERK_EFFECT(255 91 79 34, "220 health", 30)
+		PERK_EFFECT(255 91 79 34, "220 health", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_juggernog"
@@ -84,7 +84,7 @@
 
 		PERK_STATES("stat_perk_speed_cola", 30 127 218 34, 15, "ui_bz_perk_speed_cola", "ui_bz_perk_speed_cola_state")
 		BZ_ST_ICON(36 132 24 24, "specialty_fastreload_zombies")
-		PERK_EFFECT(66 145 172 15, "Faster reloads", 12)
+		PERK_EFFECT(66 145 172 15, "Faster reloads", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_speed_cola"
@@ -100,7 +100,7 @@
 		PERK_STATES("stat_t2_speed_cola", 249 127 189 34, 30, "ui_bz_t2_speed_cola", "ui_bz_t2_speed_cola_state")
 		BZ_ST_ROW_LOCKED(249 127 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_speed_cola_state")
 		BZ_ST_ICON(255 128 17 17, "bz_icon_perk_speed_t2")
-		PERK_EFFECT(255 127 79 34, "Reload/swap", 30)
+		PERK_EFFECT(255 127 79 34, "Reload/swap", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_speed_cola"
@@ -116,7 +116,7 @@
 
 		PERK_STATES("stat_perk_double_tap", 30 163 218 34, 15, "ui_bz_perk_double_tap", "ui_bz_perk_double_tap_state")
 		BZ_ST_ICON(36 168 24 24, "specialty_doubletap_zombies")
-		PERK_EFFECT(66 177 172 15, "Faster fire rate", 12)
+		PERK_EFFECT(66 177 172 15, "Faster fire rate", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_double_tap"
@@ -132,7 +132,7 @@
 		PERK_STATES("stat_t2_double_tap", 249 163 189 34, 30, "ui_bz_t2_double_tap", "ui_bz_t2_double_tap_state")
 		BZ_ST_ROW_LOCKED(249 163 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_double_tap_state")
 		BZ_ST_ICON(255 164 17 17, "bz_icon_perk_dtap_t2")
-		PERK_EFFECT(255 163 79 34, "Bullet +25%", 30)
+		PERK_EFFECT(255 163 79 34, "Bullet +25%", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_double_tap"
@@ -148,7 +148,7 @@
 
 		PERK_STATES("stat_perk_quick_revive", 30 199 218 34, 15, "ui_bz_perk_quick_revive", "ui_bz_perk_quick_revive_state")
 		BZ_ST_ICON(36 204 24 24, "specialty_quickrevive_zombies")
-		PERK_EFFECT(66 217 172 15, "Fast revives, 1 solo save", 12)
+		PERK_EFFECT(66 217 172 15, "Fast revives, 1 solo save", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_quick_revive"
@@ -164,7 +164,7 @@
 		PERK_STATES("stat_t2_quick_revive", 249 199 189 34, 30, "ui_bz_t2_quick_revive", "ui_bz_t2_quick_revive_state")
 		BZ_ST_ROW_LOCKED(249 199 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_quick_revive_state")
 		BZ_ST_ICON(255 200 17 17, "bz_icon_perk_revive_t2")
-		PERK_EFFECT(255 199 79 34, "2s revive safe", 30)
+		PERK_EFFECT(255 199 79 34, "Safe for 2s", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_quick_revive"
@@ -180,7 +180,7 @@
 
 		PERK_STATES("stat_perk_staminup", 30 235 218 34, 15, "ui_bz_perk_staminup", "ui_bz_perk_staminup_state")
 		BZ_ST_ICON(36 240 24 24, "bz_icon_perk_staminup")
-		PERK_EFFECT(66 253 172 15, "Sprint faster and longer", 12)
+		PERK_EFFECT(66 253 172 15, "Sprint faster and longer", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_staminup"
@@ -196,7 +196,7 @@
 		PERK_STATES("stat_t2_staminup", 249 235 189 34, 30, "ui_bz_t2_staminup", "ui_bz_t2_staminup_state")
 		BZ_ST_ROW_LOCKED(249 235 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_staminup_state")
 		BZ_ST_ICON(255 236 17 17, "bz_icon_perk_staminup_t2")
-		PERK_EFFECT(255 235 79 34, "+25% speed", 30)
+		PERK_EFFECT(255 235 79 34, "+25% speed", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_staminup"
@@ -212,7 +212,7 @@
 
 		PERK_STATES("stat_perk_mule_kick", 30 271 218 34, 15, "ui_bz_perk_mule_kick", "ui_bz_perk_mule_kick_state")
 		BZ_ST_ICON(36 276 24 24, "bz_icon_perk_mulekick")
-		PERK_EFFECT(66 289 172 15, "3 primary weapon slots", 12)
+		PERK_EFFECT(66 289 172 15, "3 primary weapon slots", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_mule_kick"
@@ -228,7 +228,7 @@
 		PERK_STATES("stat_t2_mule_kick", 249 271 189 34, 30, "ui_bz_t2_mule_kick", "ui_bz_t2_mule_kick_state")
 		BZ_ST_ROW_LOCKED(249 271 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_mule_kick_state")
 		BZ_ST_ICON(255 272 17 17, "bz_icon_perk_mulekick_t2")
-		PERK_EFFECT(255 271 79 34, "4 primaries", 30)
+		PERK_EFFECT(255 271 79 34, "4 primaries", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_mule_kick"
@@ -244,7 +244,7 @@
 
 		PERK_STATES("stat_perk_ap", 30 307 218 34, 15, "ui_bz_perk_ap", "ui_bz_perk_ap_state")
 		BZ_ST_ICON(36 312 24 24, "bz_icon_perk_armorpiercing")
-		PERK_EFFECT(66 325 172 15, "+35% bullet damage", 12)
+		PERK_EFFECT(66 325 172 15, "+35% bullet damage", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_ap"
@@ -260,7 +260,7 @@
 		PERK_STATES("stat_t2_ap", 249 307 189 34, 30, "ui_bz_t2_ap", "ui_bz_t2_ap_state")
 		BZ_ST_ROW_LOCKED(249 307 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_ap_state")
 		BZ_ST_ICON(255 308 17 17, "bz_icon_perk_armorpiercing_t2")
-		PERK_EFFECT(255 307 79 34, "Bullet +60%", 30)
+		PERK_EFFECT(255 307 79 34, "Bullet +60%", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_ap"
@@ -276,7 +276,7 @@
 
 		PERK_STATES("stat_perk_lucky", 30 343 218 34, 15, "ui_bz_perk_lucky", "ui_bz_perk_lucky_state")
 		BZ_ST_ICON(36 348 24 24, "bz_icon_perk_lucky")
-		PERK_EFFECT(66 361 172 15, "25% bonus drop, 1/round", 12)
+		PERK_EFFECT(66 361 172 15, "25% bonus drop, 1/round", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_lucky"
@@ -292,7 +292,7 @@
 		PERK_STATES("stat_t2_lucky", 249 343 189 34, 30, "ui_bz_t2_lucky", "ui_bz_t2_lucky_state")
 		BZ_ST_ROW_LOCKED(249 343 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_lucky_state")
 		BZ_ST_ICON(255 344 17 17, "bz_icon_perk_lucky_t2")
-		PERK_EFFECT(255 343 79 34, "50%, 2/round", 30)
+		PERK_EFFECT(255 343 79 34, "50%, 2/rd", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lucky"
@@ -308,7 +308,7 @@
 
 		PERK_STATES("stat_perk_lightweight", 30 379 218 34, 15, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
 		BZ_ST_ICON(36 384 24 24, "bz_icon_perk_lightweight")
-		PERK_EFFECT(66 397 172 15, "No fall damage, long sprint", 12)
+		PERK_EFFECT(66 397 172 15, "No fall damage, long sprint", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_lightweight"
@@ -324,7 +324,7 @@
 		PERK_STATES("stat_t2_lightweight", 249 379 189 34, 30, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
 		BZ_ST_ROW_LOCKED(249 379 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_lightweight_state")
 		BZ_ST_ICON(255 380 17 17, "bz_icon_perk_lightweight_t2")
-		PERK_EFFECT(255 379 79 34, "4x jump", 30)
+		PERK_EFFECT(255 379 79 34, "4x jump", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lightweight"
@@ -340,7 +340,7 @@
 
 		PERK_STATES("stat_apex_double_ammo", 446 91 164 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
 		BZ_ST_ICON(452 93 18 18, "bz_icon_apex_dblammo")
-		PERK_EFFECT(455 91 146 61, "Doubles reserve ammo", 39)
+		PERK_EFFECT(455 91 146 61, "Doubles reserve ammo", 39, 0.34)
 		itemDef
 		{
 			name			"btn_apex_double_ammo"
@@ -356,7 +356,7 @@
 
 		PERK_STATES("stat_apex_lightweight_heavy", 446 156 164 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
 		BZ_ST_ICON(452 158 18 18, "bz_icon_apex_lightheavy")
-		PERK_EFFECT(455 156 146 61, "No heavy-gun slowdown", 39)
+		PERK_EFFECT(455 156 146 61, "No heavy-gun slowdown", 39, 0.34)
 		itemDef
 		{
 			name			"btn_apex_lightweight_heavy"
@@ -372,8 +372,8 @@
 
 		PERK_STATES("stat_apex_second_chance", 446 221 164 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
 		BZ_ST_ICON(452 223 18 18, "bz_icon_apex_secondchance")
-		PERK_EFFECT(455 221 146 61, "Survive a lethal hit", 31)
-		PERK_EFFECT(455 221 146 61, "Stun foes once a round", 44)
+		PERK_EFFECT(455 221 146 61, "Survive a lethal hit", 31, 0.34)
+		PERK_EFFECT(455 221 146 61, "Stun foes once a round", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_second_chance"
@@ -389,8 +389,8 @@
 
 		PERK_STATES("stat_apex_blast_shield", 446 286 164 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
 		BZ_ST_ICON(452 288 18 18, "bz_icon_apex_blastshield")
-		PERK_EFFECT(455 286 146 61, "Immune to fire, falls", 31)
-		PERK_EFFECT(455 286 146 61, "and your own blasts", 44)
+		PERK_EFFECT(455 286 146 61, "Immune to fire, falls", 31, 0.34)
+		PERK_EFFECT(455 286 146 61, "and your own blasts", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_blast_shield"
@@ -406,8 +406,8 @@
 
 		PERK_STATES("stat_apex_grenadier", 446 351 164 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
 		BZ_ST_ICON(452 353 18 18, "bz_icon_apex_grenadier")
-		PERK_EFFECT(455 351 146 61, "2x count, damage", 31)
-		PERK_EFFECT(455 351 146 61, "and blast radius", 44)
+		PERK_EFFECT(455 351 146 61, "2x count, damage", 31, 0.34)
+		PERK_EFFECT(455 351 146 61, "and blast radius", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_grenadier"

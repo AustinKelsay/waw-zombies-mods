@@ -80,8 +80,9 @@ captures at 1280×720. Categories follow the rubric order.
 | R2 iteration 02 | 9 | 9 | 6 | 9 | 7 | 40/50 | Reject the three-line Tier II layout. |
 | R2 iteration 03 | 9 | 9 | 7 | 9 | 7 | 41/50 | The Apex layout improves. Tier II still needs a revision. |
 | R2 iteration 04 | 9 | 9 | 7 | 9 | 7 | 41/50 | The larger type helps Standard. Tier II glyphs still touch. |
-| R2 iteration 05 | 9 | 9 | 9 | 9 | 8 | 44/50 | Keep the two-line Tier II layout. Refine wrapped Apex effects. |
-| R2 iteration 06 | 9 | 9 | 9 | 9 | 9 | 45/50 | Keep the Apex line spacing and shared price baseline. |
+| R2 iteration 05 | 9 | 9 | 7 | 9 | 8 | 42/50 | Keep two lines. The ready price needs a wider gap. |
+| R2 iteration 06 | 9 | 9 | 7 | 9 | 9 | 43/50 | Keep the Apex spacing. Three ready Tier II fields touch. |
+| R2 iteration 07 | 9 | 9 | 9 | 9 | 9 | 45/50 | Keep the fitted Tier II effect lane. |
 
 R2 iteration 01 moves the Standard/Tier II seam four units to the right.
 Armor Piercing retains its full name and now clears `NEED 3000` by roughly
@@ -115,7 +116,12 @@ R2 iteration 06 increases the leading between wrapped Apex effects and
 shortens the lines nearest their card edges. Second Chance, Blast Shield and
 Grenadier clear the price baseline. The mixed 720p capture shows separate
 name and effect lines on every Tier II row, with a right-aligned state or
-price beside the effect.
+price beside the effect. Buying all nine Standard perks exposes a collision
+with the longer `UPGRADE` label in Speed Cola II, Quick Revive II and Lucky II.
+
+R2 iteration 07 fits the Tier II effect type and copy to the full upgrade
+price. Every row clears the price in the all-ready 720p capture. Mixed and
+fresh retain their state cues. Standard and Apex keep the larger effect type.
 
 Round 2 captures are in `~/Games/waw-zombies-dev/menu-hc/perks-r2/`.
 Each completed iteration has a contact sheet.

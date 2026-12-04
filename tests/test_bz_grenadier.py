@@ -780,7 +780,7 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
         self.assertLessEqual(rows[-1][1] + rows[-1][3], rects["bz_perks_footer_bg"][1])
         effects = [
             tuple(map(int, match))
-            for match in re.findall(r'PERK_EFFECT\((\d+) (\d+) (\d+) (\d+), "[^"]*", (\d+)\)', menu)
+            for match in re.findall(r'PERK_EFFECT\((\d+) (\d+) (\d+) (\d+), "[^"]*", (\d+), 0\.\d+\)', menu)
         ]
         status_baselines = set()
         for name, (x, y, w, h) in rects.items():
