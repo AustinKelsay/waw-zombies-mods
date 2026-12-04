@@ -292,6 +292,9 @@ class GscRuntime:
             return True, bool(fn(args[0], args[1])) if fn is not None else True
         if name_lower == "getweaponmodel":
             return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
+        if name_lower == "bullettracer":
+            self.__dict__.setdefault("bullet_tracers", []).append(tuple(args))
+            return True, UNDEFINED
         if name_lower == "magicbullet":
             weapon = _waw_to_str(args[0]) if len(args) > 0 else ""
             if is_projectile_weapon(weapon):
@@ -769,6 +772,8 @@ class GscRuntime:
             return self.call_on(receiver, mod_path, fn_name, *args)
         if isinstance(receiver, FakeEntity):
             receiver.__dict__.setdefault("method_log", []).append(method)
+        if method == "gettagorigin":
+            return vars(receiver).get("tag_origins", {}).get(_waw_to_str(args[0]), UNDEFINED)
         if method == "attach":
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("attachments", []).append(

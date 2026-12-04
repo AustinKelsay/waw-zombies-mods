@@ -495,15 +495,15 @@ class TestCompanionTiersScenario(unittest.TestCase):
         self.assertEqual(loss(), 0)
         self.assertTrue(64 + 46 < tiers.TARGET_DISTANCE < 128)  # Companion out of swing reach, player in the splash
 
-    def test_the_rank_check_uses_the_shipped_fire_intervals(self) -> None:
+    def test_cadence_oracle_uses_complete_consecutive_cycles(self) -> None:
         scenarios.discover()
         import _companion_tiers as tiers
-        from tests.test_bz_companions import _setup
 
-        _, gsc, _ = _setup()
-        for short, intervals in tiers.INTERVALS_MS.items():
-            specs = [gsc.call("maps\\_bz_rules", "bz_get_companion_tier", t, f"nazi_zombie_{short}") for t in range(3)]
-            self.assertEqual(tuple(s.get_field("fire_interval_ms") for s in specs), intervals, short)
+        shots = [{"ms": str(ms), "burst_left": str(left), "shot": str(shot)}
+                 for ms, left, shot in ((100, 0, 19), (1500, 2, 20), (1600, 1, 21), (1700, 0, 22),
+                                        (3050, 2, 23), (3150, 1, 24), (3250, 0, 25), (4600, 2, 26))]
+        self.assertEqual(tiers.complete_cycles(shots), [(shots[1:4], shots[4]), (shots[4:7], shots[7])])
+        self.assertEqual(tiers.complete_cycles(shots[:2] + shots[3:]), [(shots[4:7], shots[7])])
 
 
 class TestCompanionVisualsScenario(unittest.TestCase):

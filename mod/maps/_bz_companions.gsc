@@ -6,7 +6,7 @@
 //     SetModel() and Attach() first, then SetContents( 0 ) + NotSolid().
 //   - Follows its owner along the owner's breadcrumb trail, warping behind the owner
 //     after teleports (Der Riese teleporters, Portal Grenade) or when stranded.
-//   - Fires a stock weapon of the current map at the nearest visible zombie via 4-argument
+//   - Fires a stock weapon of the current map at a visible zombie via 4-argument
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner. Bullet-class weapons
 //     only: the engine refuses projectile classes, so the Wonder tier holds the Ray Gun, fires the LMG's
 //     weapon and adds scripted owner-credited impact damage to zombies (players are never touched).
@@ -650,7 +650,8 @@ bz_companions_set_tier( comp, tier )
 	comp.bz_tier_label = spec.label;
 	comp.bz_weapon = spec.weapon;
 	comp.bz_fire_weapon = spec.fire_weapon;
-	comp.bz_fire_interval_ms = spec.fire_interval_ms;
+	comp.bz_fire_profile = spec;
+	bz_companions_reset_combat( comp );
 	comp.bz_impact_damage = spec.impact_damage;
 	comp.bz_splash_damage = spec.splash_damage;
 	comp.bz_splash_radius = spec.splash_radius;
@@ -813,7 +814,7 @@ bz_companions_spawn( owner, tier, id )
 	comp.bz_owner = owner;
 	comp.bz_slot = slot;
 	comp.bz_display_name = ch.display_name;
-	comp.bz_next_fire_ms = 0;
+	comp.bz_fire_phase_ms = 50 * RandomInt( 3 );
 	comp.bz_shots = 0;
 	comp.bz_bullet_hits = 0;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
@@ -823,7 +824,7 @@ bz_companions_spawn( owner, tier, id )
 	comp.bz_down = false;
 	comp.bz_respawn_due = false;
 	comp.bz_hurt_ok_ms = 0;
-	bz_companions_set_anim_state( comp, "idle", false, false );
+	bz_companions_set_anim_state( comp, "idle", false, "" );
 
 	level.bz_companions[level.bz_companions.size] = comp;
 
@@ -838,6 +839,7 @@ bz_companions_spawn( owner, tier, id )
 	bz_log_emit( "COMPANION_SPAWN", bz_log_join( fields ) );
 
 	comp thread bz_companions_think();
+	comp thread bz_companions_fire_loop();
 	if ( !IsDefined( level.bz_companion_threat_running ) || !level.bz_companion_threat_running )
 	{
 		level.bz_companion_threat_running = true;
@@ -1264,6 +1266,7 @@ bz_companions_warp( comp, reason )
 	owner = comp.bz_owner;
 	pos = bz_companions_get_warp_pos( owner, comp.bz_slot );
 	comp.origin = pos;
+	comp.bz_target = undefined;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps++;
@@ -1358,11 +1361,49 @@ bz_companions_face( comp, target_pos )
 // Combat
 // ---------------------------------------------------------------------------
 
-// Chest-height muzzle shared by the visibility trace and the shot, so the ray never starts
-// past nearby cover (the non-solid model can't block its own MagicBullet).
-bz_companions_get_muzzle( comp )
+bz_companions_get_chest( comp )
 {
 	return comp.origin + ( 0, 0, 52 );
+}
+
+// Only use a gun point that can be reached from the body without crossing cover and can
+// see the aim point. Check back toward the chest too: a trace can leave a solid it starts in.
+bz_companions_muzzle_clear( comp, chest, muzzle, aim )
+{
+	return IsDefined( muzzle ) && Distance( muzzle, chest ) < Distance( aim, chest ) &&
+		bz_companions_line_clear( chest, muzzle, comp ) && bz_companions_line_clear( muzzle, chest, comp ) &&
+		bz_companions_line_clear( muzzle, aim, comp );
+}
+
+// The weapon is attached to the right hand. Prefer its world-model muzzle tag;
+// the hand and a short extension along the aim line also work for tagless guns.
+bz_companions_get_muzzle( comp, chest, aim )
+{
+	shot = SpawnStruct();
+	shot.origin = chest;
+	shot.source = "chest";
+	if ( !IsDefined( comp.bz_weapon_model ) )
+	{
+		return shot;
+	}
+	muzzle = comp GetTagOrigin( "tag_flash" );
+	if ( bz_companions_muzzle_clear( comp, chest, muzzle, aim ) )
+	{
+		shot.origin = muzzle;
+		shot.source = "tag_flash";
+		return shot;
+	}
+	hand = comp GetTagOrigin( "tag_weapon_right" );
+	if ( IsDefined( hand ) )
+	{
+		muzzle = hand + VectorNormalize( aim - hand ) * 18;
+		if ( bz_companions_muzzle_clear( comp, chest, muzzle, aim ) )
+		{
+			shot.origin = muzzle;
+			shot.source = "tag_weapon_right";
+		}
+	}
+	return shot;
 }
 
 bz_companions_get_aim_point( target )
@@ -1480,7 +1521,7 @@ bz_companions_selftest_combat_diag( p, waited )
 			{
 				nearest = d;
 			}
-			if ( d <= bz_companions_get_engage_range() && bz_companions_line_clear( bz_companions_get_muzzle( c ), bz_companions_get_aim_point( z ), c ) )
+			if ( d <= bz_companions_get_engage_range() && bz_companions_line_clear( bz_companions_get_chest( c ), bz_companions_get_aim_point( z ), c ) )
 			{
 				clear++;
 			}
@@ -1495,30 +1536,38 @@ bz_companions_selftest_combat_diag( p, waited )
 	bz_log_emit( "COMPANION_COMBAT_DIAG", bz_log_join( fields ) );
 }
 
+// Candidate eligibility applies to both newly scanned zombies and the retained target.
+bz_companions_target_is_eligible( z )
+{
+	// Hellhounds still spawning are hidden and cannot be hurt.
+	return IsDefined( z ) && IsAlive( z ) && IsDefined( z.origin ) && !bz_is_spawning_dog( z );
+}
+
 bz_companions_find_target( comp )
 {
 	zombies = GetAiSpeciesArray( "axis", "all" );
-	if ( !IsDefined( zombies ) )
-	{
-		return undefined;
-	}
 	best = undefined;
 	best_dist = bz_companions_get_engage_range();
-	muzzle = bz_companions_get_muzzle( comp );
-	for ( i = 0; i < zombies.size; i++ )
+	chest = bz_companions_get_chest( comp );
+	current = comp.bz_target;
+	if ( bz_companions_target_is_eligible( current ) )
+	{
+		d = Distance( comp.origin, current.origin );
+		if ( d <= best_dist && bz_companions_line_clear( chest, bz_companions_get_aim_point( current ), comp ) )
+		{
+			best = current;
+			best_dist = 0.65 * d;
+		}
+	}
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
 	{
 		z = zombies[i];
-		// Hellhounds still spawning are hidden and cannot be hurt.
-		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_is_spawning_dog( z ) )
+		if ( !bz_companions_target_is_eligible( z ) )
 		{
 			continue;
 		}
 		d = Distance( comp.origin, z.origin );
-		if ( d > best_dist )
-		{
-			continue;
-		}
-		if ( !bz_companions_line_clear( muzzle, bz_companions_get_aim_point( z ), comp ) )
+		if ( d > best_dist || !bz_companions_line_clear( chest, bz_companions_get_aim_point( z ), comp ) )
 		{
 			continue;
 		}
@@ -1574,7 +1623,7 @@ bz_companions_note_bullet( comp, target, health_before )
 		comp.bz_bullet_hits++;
 		comp.bz_miss_streak = 0;
 		bz_companions_log_hit( comp, "bullet", health_before - health_after, 1, bz_bool_int( health_after <= 0 ) );
-		return;
+		return health_before - health_after;
 	}
 	comp.bz_miss_streak++;
 	if ( comp.bz_miss_streak == bz_companions_get_miss_streak() )
@@ -1586,6 +1635,7 @@ bz_companions_note_bullet( comp, target, health_before )
 		fields[3] = bz_log_kv( "shots", comp.bz_miss_streak );
 		bz_log_emit( "COMPANION_NO_HIT", bz_log_join( fields ) );
 	}
+	return 0;
 }
 
 // Scripted owner-credited damage, marked as scripted like every other Base Zombies source so the owner's
@@ -1612,10 +1662,10 @@ bz_companions_impact_damage( zombie, damage, point, owner )
 }
 
 // Resolves the Wonder shot of an earlier tick: the target, then up to six visible zombies around the
-// impact. A tick after the bullet, so the engine's hit callback for the bullet has already run.
+// impact. Wait the original 100ms so the engine has run the bullet hit callback first.
 bz_companions_tick_impact( comp, now_ms )
 {
-	if ( !IsDefined( comp.bz_impact_ms ) || now_ms <= comp.bz_impact_ms )
+	if ( !IsDefined( comp.bz_impact_ms ) || now_ms - comp.bz_impact_ms < 100 )
 	{
 		return;
 	}
@@ -1635,6 +1685,7 @@ bz_companions_tick_impact( comp, now_ms )
 	hurt = 0;
 	killed = 0;
 	splashed = 0;
+	direct_damage = 0;
 	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
 	{
 		z = zombies[i];
@@ -1657,6 +1708,10 @@ bz_companions_tick_impact( comp, now_ms )
 			damage = comp.bz_splash_damage;
 		}
 		lost = bz_companions_impact_damage( z, damage, point, owner );
+		if ( IsDefined( target ) && z == target )
+		{
+			direct_damage = lost;
+		}
 		if ( lost > 0 )
 		{
 			dealt = dealt + lost;
@@ -1671,49 +1726,142 @@ bz_companions_tick_impact( comp, now_ms )
 	{
 		bz_companions_log_hit( comp, "impact", dealt, hurt, killed );
 	}
+	if ( maps\_bz_test_seam::bz_test_companion_fire_log() )
+	{
+		bz_log_emit( "COMPANION_IMPACT", "id=" + comp.bz_companion_id + ";ms=" + ( now_ms - age ) + ";direct_dmg=" + direct_damage );
+	}
 }
 
-// One combat step at time now_ms. Returns the target fired at, or undefined.
+// An upgrade or redeploy starts with a full weapon and a fresh target reaction.
+bz_companions_reset_combat( comp )
+{
+	comp.bz_target = undefined;
+	comp.bz_scan_ms = 0;
+	comp.bz_next_fire_ms = 0;
+	comp.bz_burst_left = 0;
+	comp.bz_bursts_until_rest = RandomInt( 4 );
+	comp.bz_reload_until = 0;
+	comp.bz_impact_ms = undefined;
+	comp.bz_impact_target = undefined;
+}
+
+// Cadence rounds to the engine's 50ms server frame. Burst lengths and gap jitter are
+// sampled independently per Companion. Only time spent firing consumes the clip/burst.
+bz_companions_advance_fire( comp, now_ms )
+{
+	profile = comp.bz_fire_profile;
+	if ( comp.bz_burst_left == 0 )
+	{
+		comp.bz_burst_left = RandomIntRange( profile.burst_min, profile.burst_max + 1 );
+		comp.bz_burst_pause_ms = profile.pause_ms + ( comp.bz_burst_left - profile.burst_min ) * profile.pause_per_round_ms;
+	}
+	comp.bz_burst_left--;
+	if ( comp.bz_burst_left > 0 )
+	{
+		gap = profile.shot_ms;
+		jitter = profile.shot_jitter_ticks;
+	}
+	else
+	{
+		gap = comp.bz_burst_pause_ms;
+		jitter = profile.pause_jitter_ticks;
+		if ( profile.long_pause_ms > 0 )
+		{
+			if ( comp.bz_bursts_until_rest == 0 )
+			{
+				gap = gap + profile.long_pause_ms;
+				comp.bz_bursts_until_rest = 4;
+			}
+			comp.bz_bursts_until_rest--;
+		}
+	}
+	comp.bz_next_fire_ms = now_ms + gap + 50 * RandomIntRange( 0 - jitter, jitter + 1 );
+}
+
+// All firing runs through this synchronous step, including every round of a burst.
+// Owner firing orders can gate the step here and candidate eligibility above.
 bz_companions_tick_combat( comp, now_ms )
 {
+	if ( comp.bz_down || bz_companions_owner_is_out( comp.bz_owner ) || maps\_bz_test_seam::bz_test_companion_silent( comp ) )
+	{
+		comp.bz_target = undefined;
+		return undefined;
+	}
 	bz_companions_tick_impact( comp, now_ms );
-	if ( !IsDefined( comp.bz_owner ) || comp.bz_down || now_ms < comp.bz_next_fire_ms )
+	current = comp.bz_target;
+	due = now_ms >= comp.bz_next_fire_ms;
+	if ( !due && bz_companions_target_is_eligible( current ) )
+	{
+		return undefined;
+	}
+	if ( now_ms < comp.bz_scan_ms )
 	{
 		return undefined;
 	}
 	target = bz_companions_find_target( comp );
+	comp.bz_target = target;
 	if ( !IsDefined( target ) )
+	{
+		comp.bz_scan_ms = now_ms + 100;
+		return undefined;
+	}
+
+	centre = bz_companions_get_aim_point( target );
+	bz_companions_face( comp, centre );
+	if ( !IsDefined( current ) || target != current )
+	{
+		comp.bz_react_ms = now_ms + 50 * RandomIntRange( 2, 5 ) + comp.bz_fire_phase_ms;
+		comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
+		return undefined;
+	}
+	if ( !due || now_ms < comp.bz_react_ms )
 	{
 		return undefined;
 	}
 
-	muzzle = bz_companions_get_muzzle( comp );
-	aim = bz_companions_get_aim_point( target );
-	bz_companions_face( comp, target.origin );
-	dist = Int( Distance( comp.origin, target.origin ) );
+	chest = bz_companions_get_chest( comp );
+	aim = centre + ( 0, 0, RandomIntRange( -2, 3 ) );
+	if ( !bz_companions_line_clear( chest, aim, comp ) )
+	{
+		aim = centre;
+	}
+	muzzle = bz_companions_get_muzzle( comp, chest, aim );
 	if ( comp.bz_impact_damage > 0 )
 	{
 		comp.bz_impact_ms = now_ms;
 		comp.bz_impact_target = target;
-		comp.bz_impact_point = aim;
+		comp.bz_impact_point = centre;
 		comp.bz_impact_origin = target.origin;
 	}
 	health_before = bz_companions_get_health( target );
-	MagicBullet( comp.bz_fire_weapon, muzzle, aim, comp.bz_owner );
-	comp.bz_next_fire_ms = now_ms + comp.bz_fire_interval_ms;
+	MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
+	// The native tracer event uses both endpoints. Emit it at the start of a burst and
+	// every third round within one, from the same cover-checked position as the bullet.
+	if ( muzzle.source != "chest" && comp.bz_burst_left % 3 == 0 )
+	{
+		BulletTracer( muzzle.origin, aim, true );
+	}
+	bz_companions_advance_fire( comp, now_ms );
+	if ( comp.bz_tier == 0 && comp.bz_burst_left == 0 )
+	{
+		comp.bz_reload_until = comp.bz_next_fire_ms;
+		// The world's Garand clip alias is shipped by all four stock Zombie maps.
+		PlaySoundAtPosition( "weap_m1garand_clip", muzzle.origin );
+	}
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;
 	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
 	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
 	comp.bz_fire_restart = true;
+	damage = bz_companions_note_bullet( comp, target, health_before );
 
-	// The weapon call was made, not that it hit anything: COMPANION_HIT reports that. Keyed by the
-	// weapon in hand because the LMG and Wonder tiers call the same one.
+	// Release keeps one event per held weapon. The test profile logs each shot for timing,
+	// damage and muzzle evidence. Wonder and LMG share the same MagicBullet weapon.
 	if ( !IsDefined( comp.bz_fired_weapons ) )
 	{
 		comp.bz_fired_weapons = [];
 	}
-	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) )
+	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) || maps\_bz_test_seam::bz_test_companion_fire_log() )
 	{
 		comp.bz_fired_weapons[comp.bz_weapon] = true;
 		fields = [];
@@ -1721,11 +1869,35 @@ bz_companions_tick_combat( comp, now_ms )
 		fields[1] = bz_log_kv( "owner", bz_get_player_label( comp.bz_owner ) );
 		fields[2] = bz_log_kv( "weapon", comp.bz_fire_weapon );
 		fields[3] = bz_log_kv( "held", comp.bz_weapon );
-		fields[4] = bz_log_kv( "dist", dist );
+		fields[4] = bz_log_kv( "dist", Int( Distance( comp.origin, target.origin ) ) );
+		fields[5] = bz_log_kv( "ms", now_ms );
+		fields[6] = bz_log_kv( "shot", comp.bz_shots );
+		fields[7] = bz_log_kv( "dmg", damage );
+		fields[8] = bz_log_kv( "muzzle", muzzle.source );
+		fields[9] = bz_log_kv( "muzzle_dist", Int( Distance( chest, muzzle.origin ) ) );
+		fields[10] = bz_log_kv( "muzzle_pos", muzzle.origin );
+		fields[11] = bz_log_kv( "chest_pos", chest );
+		fields[12] = bz_log_kv( "burst_left", comp.bz_burst_left );
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
-	bz_companions_note_bullet( comp, target, health_before );
 	return target;
+}
+
+// Faster than movement/animation so a 50ms MG42 burst never has to batch bullets.
+// A down ends this worker, and the round respawn starts exactly one new worker.
+bz_companions_fire_loop()
+{
+	self endon( "death" );
+	self endon( "bz_companion_removed" );
+	self endon( "bz_companion_down" );
+	self.bz_owner endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.05 );
+		bz_companions_tick_combat( self, GetTime() );
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1748,7 +1920,7 @@ bz_companions_get_anim( state )
 	{
 		return %pb_combatrun_forward_loop_rifles;
 	}
-	if ( state == "aim" || state == "fire" )
+	if ( state == "aim" || state == "fire" || state == "reload" )
 	{
 		return %pb_stand_ads;
 	}
@@ -1762,7 +1934,7 @@ bz_companions_get_legs_name( state )
 	{
 		return "pb_combatrun_forward_loop_rifles";
 	}
-	if ( state == "aim" || state == "fire" )
+	if ( state == "aim" || state == "fire" || state == "reload" )
 	{
 		return "pb_stand_ads";
 	}
@@ -1775,18 +1947,21 @@ bz_companions_get_anim_name( state )
 	{
 		return bz_companions_get_legs_name( state ) + "+pt_stand_shoot_ads";
 	}
+	if ( state == "reload" )
+	{
+		return bz_companions_get_legs_name( state ) + "+pt_reload_stand_rifle";
+	}
 	return bz_companions_get_legs_name( state );
 }
 
 // Companion bodies are player-character models, so they take the stock player-body
 // (multiplayer.atr) split: a full-body pb_ pose on the legs branch (SetAnimKnob fades its
-// siblings, 0.2s) plus the pt_ torso shot layered per bone for 600ms after each shot (over the
-// run loop too), knob-restarted for each new shot. AI generic_human xanims bend the player skeleton, so they are not used.
-bz_companions_set_anim_state( comp, state, shot, torso_on )
+// siblings, 0.2s) plus a pt_ shot or reload layered over the legs, including the run loop.
+bz_companions_set_anim_state( comp, state, shot, torso )
 {
 	prev = comp.bz_anim_state;
-	torso_was_on = IsDefined( comp.bz_torso_on ) && comp.bz_torso_on;
-	if ( IsDefined( prev ) && prev == state && !shot && torso_on == torso_was_on )
+	prev_torso = comp.bz_torso_anim;
+	if ( IsDefined( prev ) && prev == state && !shot && torso == prev_torso )
 	{
 		return;
 	}
@@ -1794,16 +1969,23 @@ bz_companions_set_anim_state( comp, state, shot, torso_on )
 	{
 		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
 	}
-	if ( shot || ( torso_on && !torso_was_on ) )
+	if ( torso != "" && ( torso != prev_torso || shot ) )
 	{
 		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
-		comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
+		if ( torso == "reload" )
+		{
+			comp SetAnimKnobRestart( %pt_reload_stand_rifle, 1.0, 0.1, 1.75 );
+		}
+		else
+		{
+			comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
+		}
 	}
-	else if ( !torso_on && torso_was_on )
+	else if ( torso == "" && IsDefined( prev_torso ) && prev_torso != "" )
 	{
 		comp ClearAnim( %bz_companion_torso, 0.2 );
 	}
-	comp.bz_torso_on = torso_on || shot;
+	comp.bz_torso_anim = torso;
 	comp.bz_anim_state = state;
 
 	if ( !IsDefined( level.bz_companion_anim_seen ) )
@@ -1825,12 +2007,26 @@ bz_companions_set_anim_state( comp, state, shot, torso_on )
 // else an aim hold while a target was recently engaged, else idle.
 bz_companions_tick_anim( comp, follow_result, now_ms )
 {
+	torso = "";
+	reload = IsDefined( comp.bz_last_shot_ms ) && now_ms >= comp.bz_last_shot_ms + 150 && now_ms < comp.bz_reload_until;
+	if ( reload )
+	{
+		torso = "reload";
+	}
+	else if ( IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until )
+	{
+		torso = "shot";
+	}
 	state = "idle";
 	if ( follow_result == "move" )
 	{
 		state = "run";
 	}
-	else if ( IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until )
+	else if ( reload )
+	{
+		state = "reload";
+	}
+	else if ( torso == "shot" )
 	{
 		state = "fire";
 	}
@@ -1841,8 +2037,7 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	// The torso shot layers over whatever the legs play (run included), as stock players shoot on the move.
 	shot = IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
 	comp.bz_fire_restart = false;
-	torso_on = IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until;
-	bz_companions_set_anim_state( comp, state, shot, torso_on );
+	bz_companions_set_anim_state( comp, state, shot, torso );
 	return state;
 }
 
@@ -1890,7 +2085,6 @@ bz_companions_think_step( comp, dt )
 	}
 	follow_result = bz_companions_tick_follow( comp, dt );
 	now_ms = GetTime();
-	bz_companions_tick_combat( comp, now_ms );
 	bz_companions_tick_anim( comp, follow_result, now_ms );
 	return follow_result;
 }
@@ -1931,10 +2125,11 @@ bz_companions_go_down( comp, reason )
 	comp.bz_health = 0;
 	comp.bz_down = true;
 	comp.bz_respawn_due = false;
+	bz_companions_reset_combat( comp );
 	comp.bz_fire_anim_until = 0;
 	comp.bz_aim_until = 0;
 	comp.bz_fire_restart = false;
-	bz_companions_set_anim_state( comp, "idle", false, false );
+	bz_companions_set_anim_state( comp, "idle", false, "" );
 	comp Hide();
 	bz_companions_free_zombies( comp );
 
@@ -1944,6 +2139,7 @@ bz_companions_go_down( comp, reason )
 	fields[2] = bz_log_kv( "reason", reason );
 	bz_log_emit( "COMPANION_DOWN", bz_log_join( fields ) );
 	bz_companions_sync_status_all();
+	comp notify( "bz_companion_down" );
 }
 
 // Brings a due Companion back beside its owner. While the owner is out, the think step retries.
@@ -1958,7 +2154,7 @@ bz_companions_try_respawn( comp )
 	comp.bz_down = false;
 	comp.bz_health = bz_companions_get_max_health();
 	comp.bz_hurt_ok_ms = 0;
-	comp.bz_next_fire_ms = GetTime() + comp.bz_fire_interval_ms;
+	bz_companions_reset_combat( comp );
 
 	comp.origin = bz_companions_get_warp_pos( owner, comp.bz_slot );
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
@@ -1973,6 +2169,7 @@ bz_companions_try_respawn( comp )
 	fields[2] = bz_log_kv( "weapon", comp.bz_weapon );
 	fields[3] = bz_log_kv( "dist", Int( Distance( comp.origin, owner.origin ) ) );
 	bz_log_emit( "COMPANION_RESPAWN", bz_log_join( fields ) );
+	comp thread bz_companions_fire_loop();
 	bz_companions_sync_status_all();
 	return true;
 }

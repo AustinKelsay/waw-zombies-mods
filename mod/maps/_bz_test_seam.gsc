@@ -103,6 +103,16 @@ bz_test_companion_staged( comp )
 	return IsDefined( comp.bzt_staged ) && comp.bzt_staged;
 }
 
+bz_test_companion_silent( comp )
+{
+	return bz_test_companion_staged( comp ) && ( !IsDefined( comp.bzt_fire_in_place ) || !comp.bzt_fire_in_place );
+}
+
+bz_test_companion_fire_log()
+{
+	return GetDvarInt( "bz_test_companion_fire_log" ) == 1;
+}
+
 // Starts whichever live self-tests are switched on (bz_init() calls this last),
 // plus the harness Arrange/Probe agent when bzt_agent=1 (TH-T3, #140).
 bz_test_start_selftests()

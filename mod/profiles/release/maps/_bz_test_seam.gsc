@@ -98,6 +98,16 @@ bz_test_companion_staged( comp )
 	return false;
 }
 
+bz_test_companion_silent( comp )
+{
+	return false;
+}
+
+bz_test_companion_fire_log()
+{
+	return false;
+}
+
 bz_test_start_selftests()
 {
 }

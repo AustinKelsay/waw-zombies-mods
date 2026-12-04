@@ -255,6 +255,7 @@ class TestCompanionAnimation(unittest.TestCase):
         gsc, player, comp = self._comp()
         comp.set_pos(0.0, 0.0, 0.0)
         gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 700)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1000)
         self.assertEqual(self._tick(gsc, comp, "hold", 1000), "fire")
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1900)
@@ -462,39 +463,82 @@ class TestCompanionCombat(unittest.TestCase):
         near = _zombie("Near", 0.0, 300.0)
         gsc.ai_enemies.extend([far, near])
 
+        self.assertIs(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 4700), UNDEFINED)
         target = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
         self.assertIs(target, near)
         (shot,) = gsc.magic_bullets
         self.assertEqual(shot["weapon"], "zombie_m1garand")
         self.assertIs(shot["owner"], player)
-        self.assertEqual([round(float(shot["end"][i])) for i in range(3)], [0, 300, 44])
+        self.assertEqual([round(float(shot["end"][i])) for i in range(2)], [0, 300])
+        self.assertLessEqual(abs(float(shot["end"][2]) - 44), 2)
         self.assertTrue(any("COMPANION_FIRE" in ev for ev in gsc.emitted_events))
 
-    def test_visibility_trace_and_shot_share_the_aimed_muzzle_ray(self) -> None:
+    def test_muzzle_uses_barrel_then_hand_then_chest_with_cover_checks(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        chest = GscArray([0.0, 0.0, 52.0])
+        aim = GscArray([200.0, 0.0, 52.0])
+        flash = GscArray([38.0, 6.0, 52.0])
+        comp.tag_origins = {"tag_flash": flash, "tag_weapon_right": GscArray([12.0, 0.0, 52.0])}
+
+        def muzzle():
+            return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_muzzle", comp, chest, aim)
+
+        self.assertEqual(muzzle().get_field("source"), "tag_flash")
+        self.assertIs(muzzle().get_field("origin"), flash)
+        # The primary muzzle's outgoing ray is clear, but the return line enters cover.
+        gsc.trace_passed_fn = lambda start, end: start is not flash or end is not chest
+        gsc.sight_passed_fn = gsc.trace_passed_fn
+        fallback = muzzle()
+        self.assertEqual(fallback.get_field("source"), "tag_weapon_right")
+        self.assertEqual([float(fallback.get_field("origin")[i]) for i in range(3)], [30., 0., 52.])
+        # Neither point is safe once the hand's outgoing ray is also obstructed.
+        gsc.trace_passed_fn = lambda start, end: start is chest
+        gsc.sight_passed_fn = gsc.trace_passed_fn
+        self.assertEqual(muzzle().get_field("source"), "chest")
+        self.assertIs(muzzle().get_field("origin"), chest)
+
+    def test_shot_uses_the_traced_muzzle_to_aim_ray(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
-        comp.set_angles(0.0, 0.0, 0.0)  # facing +x, target is off to +y
+        comp.tag_origins = {"tag_flash": GscArray([6.0, 38.0, 51.0])}
         gsc.ai_enemies.append(_zombie("Side", 0.0, 300.0))
         traced = []
-        gsc.trace_passed_fn = lambda start, end: traced.append(tuple(round(float(start[i]), 3) for i in range(3))) or True
+        gsc.trace_passed_fn = lambda start, end: traced.append((start, end)) or True
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 4700)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
         (shot,) = gsc.magic_bullets
-        muzzle = tuple(round(float(shot["start"][i]), 3) for i in range(3))
-        self.assertIn(muzzle, traced)
-        # Chest origin, not a forward offset that could start past nearby cover.
-        self.assertEqual(muzzle, (0.0, 0.0, 52.0))
+        self.assertIn((shot["start"], shot["end"]), traced)
+        self.assertIs(shot["start"], comp.tag_origins["tag_flash"])
+        self.assertEqual(gsc.bullet_tracers, [(shot["start"], shot["end"], True)])
 
-    def test_respects_fire_interval(self) -> None:
+    def test_reacts_to_new_targets_and_retains_one_until_threat_is_much_closer(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
-        gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
-        for now in (1000, 1100, 1599, 1600, 2200):
-            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
-        self.assertEqual(len(gsc.magic_bullets), 3)  # hired Rifle fires every 600ms: 1000, 1600, 2200
+        first = _zombie("First", 300.0, 0.0)
+        gsc.ai_enemies.append(first)
+
+        def tick(now):
+            return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
+
+        self.assertIs(tick(1000), UNDEFINED)
+        self.assertIs(tick(1099), UNDEFINED)
+        self.assertIs(tick(1300), first)
+        gsc.ai_enemies.append(_zombie("Closer", 245.0, 0.0))
+        self.assertIs(tick(2000), first)
+        urgent = _zombie("Urgent", 160.0, 0.0)
+        gsc.ai_enemies.append(urgent)
+        self.assertIs(tick(2700), UNDEFINED)
+        self.assertIs(tick(2799), UNDEFINED)
+        self.assertIs(tick(3000), urgent)
+        urgent.set_field("health", 0)
+        self.assertIs(tick(3050), UNDEFINED)
+        self.assertIs(tick(3700), gsc.ai_enemies[1])
 
     def test_ignores_dead_out_of_range_and_hidden_zombies(self) -> None:
         _, gsc, (player,) = _setup()
@@ -548,7 +592,7 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
         nodes = {"bz_companion_legs", "bz_companion_torso"}
-        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads"}
+        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads", "pt_reload_stand_rifle"}
         self.assertEqual(used, nodes | xanims)
         # Player-body (pb_/pt_) xanims only: AI generic_human anims bend the player-character skeleton.
         self.assertTrue(all(name.startswith(("pb_", "pt_")) for name in xanims))

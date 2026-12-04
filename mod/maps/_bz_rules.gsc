@@ -2079,6 +2079,8 @@ bz_get_companion_tier( tier, map_name )
 	spec.impact_damage = 0;
 	spec.splash_damage = 0;
 	spec.splash_radius = 0;
+	spec.pause_per_round_ms = 0;
+	spec.long_pause_ms = 0;
 	has_zombie_variants = map_name == "nazi_zombie_sumpf" || map_name == "nazi_zombie_factory";
 
 	if ( tier == 0 )
@@ -2086,13 +2088,19 @@ bz_get_companion_tier( tier, map_name )
 		spec.label = "RIFLE";
 		spec.price = 0;
 		spec.weapon = "m1garand";
-		// The stock rifle does 85 a shot and the zombie variant 131, so the interval follows the weapon:
-		// about 215 damage a second on every map, below the SMG (120 every 400ms: 300).
-		spec.fire_interval_ms = 400;
+		// Seven follow-ups plus an empty-clip reload. Nacht/Verruckt: 85 * 8 / (7 * .3 + 1.1) = 212.5/s.
+		// Shi No Numa/Der Riese: 131 * 8 / (7 * .5 + 1.3) = 218.3/s. Both match the old fixed cadence.
+		spec.burst_min = 8;
+		spec.burst_max = 8;
+		spec.shot_ms = 300;
+		spec.shot_jitter_ticks = 2;
+		spec.pause_ms = 1100;
+		spec.pause_jitter_ticks = 2;
 		if ( has_zombie_variants )
 		{
 			spec.weapon = "zombie_m1garand";
-			spec.fire_interval_ms = 600;
+			spec.shot_ms = 500;
+			spec.pause_ms = 1300;
 		}
 		spec.fire_weapon = spec.weapon;
 		return spec;
@@ -2102,8 +2110,15 @@ bz_get_companion_tier( tier, map_name )
 		spec.label = "SMG";
 		spec.price = 3000;
 		spec.weapon = "thompson";
-		// Still above the Rifle at 1100u, where the stock SMG is down to 108 a shot, and below the LMG (433).
-		spec.fire_interval_ms = 400;
+		// Allow .3s more recovery for each round above three. At the mean burst of 4.5 rounds,
+		// 120 * 4.5 / (3.5 * .1 + 1.45) = 300/s on all maps (270/s at 1100u, 108 per shot).
+		spec.burst_min = 3;
+		spec.burst_max = 6;
+		spec.shot_ms = 100;
+		spec.shot_jitter_ticks = 0;
+		spec.pause_ms = 1000;
+		spec.pause_per_round_ms = 300;
+		spec.pause_jitter_ticks = 4;
 		if ( has_zombie_variants )
 		{
 			spec.weapon = "zombie_thompson";
@@ -2116,7 +2131,16 @@ bz_get_companion_tier( tier, map_name )
 		spec.label = "LMG";
 		spec.price = 5000;
 		spec.weapon = "mg42_bipod";
-		spec.fire_interval_ms = 300;
+		// Allow .25s more recovery per round above seven, plus a longer rest every fourth burst.
+		// 130 * 9 / (8 * .05 + 2.1 + .8 / 4) = 433.3/s on all maps (426.7/s at 1100u).
+		spec.burst_min = 7;
+		spec.burst_max = 11;
+		spec.shot_ms = 50;
+		spec.shot_jitter_ticks = 0;
+		spec.pause_ms = 1600;
+		spec.pause_per_round_ms = 250;
+		spec.pause_jitter_ticks = 4;
+		spec.long_pause_ms = 800;
 		if ( has_zombie_variants )
 		{
 			spec.weapon = "zombie_mg42";
@@ -2131,7 +2155,13 @@ bz_get_companion_tier( tier, map_name )
 		spec.weapon = "ray_gun";
 		lmg = bz_get_companion_tier( 2, map_name );
 		spec.fire_weapon = lmg.weapon;
-		spec.fire_interval_ms = 1000;
+		// One shot per second on average: (130 + 1000) / 1 = 1130/s on all maps, plus splash.
+		spec.burst_min = 1;
+		spec.burst_max = 1;
+		spec.shot_ms = 0;
+		spec.shot_jitter_ticks = 0;
+		spec.pause_ms = 1000;
+		spec.pause_jitter_ticks = 3;
 		spec.impact_damage = 1000;
 		spec.splash_damage = 500;
 		spec.splash_radius = 128;

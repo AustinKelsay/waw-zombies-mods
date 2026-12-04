@@ -16,7 +16,7 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new], freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_zombie_at x y z [new|firing_target], freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -28,7 +28,8 @@
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
 // they turn again the next time they move or shoot),
-// stage_companion slot x y z (holds one hired Companion in place and idle for a capture or collision lane).
+// stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
+// show_tracers (slows and brightens engine tracers for a firing capture).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -256,6 +257,14 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_stage_companion( toks );
 	}
+	if ( verb == "show_tracers" )
+	{
+		p SetClientDvar( "cg_tracerchance", "1" );
+		p SetClientDvar( "cg_tracerSpeed", "350" );
+		p SetClientDvar( "cg_tracerlength", "70" );
+		p SetClientDvar( "cg_tracerwidth", "2" );
+		return bzt_agent_result( true, "", "" );
+	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
 
@@ -406,6 +415,14 @@ bzt_agent_spawn_zombie_at( toks )
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
+	}
+	if ( toks.size == 5 && toks[4] == "firing_target" )
+	{
+		z.bzt_firing_target = true;
+		z.ignoreall = true;
+		z ClearEnemy();
+		z.goalradius = 32;
+		z SetGoalPos( pos );
 	}
 	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( z.origin ) );
 }
@@ -576,9 +593,9 @@ bzt_agent_face_companions( toks )
 
 bzt_agent_stage_companion( toks )
 {
-	if ( toks.size != 5 )
+	if ( toks.size != 5 && ( toks.size != 6 || toks[5] != "fire" ) )
 	{
-		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z", "" );
+		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z_optional_fire", "" );
 	}
 	slot = Int( toks[1] );
 	if ( !IsDefined( level.bz_companions ) || slot < 0 || slot >= level.bz_companions.size )
@@ -591,6 +608,7 @@ bzt_agent_stage_companion( toks )
 		return bzt_agent_result( false, "no_standing_companion", "" );
 	}
 	comp.bzt_staged = true;
+	comp.bzt_fire_in_place = toks.size == 6;
 	comp.origin = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
 	return bzt_agent_result( true, "", "id=" + comp.bz_companion_id + ";origin=" + bzt_agent_vec( comp.origin ) );
 }
@@ -655,6 +673,11 @@ bzt_agent_apply_freeze()
 			continue;
 		}
 		bzt_agent_freeze_one( z );
+		if ( IsDefined( z.bzt_firing_target ) && z.bzt_firing_target )
+		{
+			// Keep the round spawner's stuck-zombie timer from despawning the stationary target.
+			z.lastchunk_destroy_time = GetTime();
+		}
 		if ( IsDefined( z.bzt_frozen_origin ) && Distance( z.origin, z.bzt_frozen_origin ) > 4 )
 		{
 			z ForceTeleport( z.bzt_frozen_origin, z.angles );
