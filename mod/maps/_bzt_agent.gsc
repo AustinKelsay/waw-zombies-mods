@@ -16,7 +16,8 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new|walker|crawler|firing_target] [health], freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target] [health],
+// freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -405,8 +406,18 @@ bzt_agent_spawn_zombie_at( toks )
 		}
 	}
 
-	// Named targets spawn fresh and leave an identifiable actor for the probe.
+	// Named targets leave an identifiable actor for the probe and can be moved later.
 	z = undefined;
+	if ( mode == "move_walker" || mode == "move_crawler" )
+	{
+		mode = GetSubStr( mode, 5 );
+		if ( !IsDefined( level.bzt_arranged_zombies ) || !IsDefined( level.bzt_arranged_zombies[mode] ) ||
+			!IsAlive( level.bzt_arranged_zombies[mode] ) )
+		{
+			return bzt_agent_result( false, "no_arranged_zombie", "" );
+		}
+		z = level.bzt_arranged_zombies[mode];
+	}
 	if ( mode == "walker" || mode == "crawler" )
 	{
 		if ( !IsDefined( level.bzt_arranged_zombies ) )

@@ -81,6 +81,7 @@ def run(ctx) -> None:
         point = f"stage_companion 0 {x} {y} {z}"
         ctx.send(point)
         tiers._place(ctx, (x, y + 200, z), firing_target=True)
+        ctx.send("face_companions 90")
         time.sleep(0.3)
         player = ctx.probe("players")
         eye = oracles.parse_vec(player["eye"])

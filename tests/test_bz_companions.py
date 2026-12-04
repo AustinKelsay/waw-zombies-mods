@@ -676,6 +676,16 @@ class TestCompanionOrders(unittest.TestCase):
         with patch.object(self.gsc, "_exec_method", side_effect=touching):
             self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
 
+    def test_owner_downed_on_release_frame_cancels_the_pending_order(self) -> None:
+        hold = GscStruct()
+        hold.set_field("down", False)
+        self.call("tick_order", self.owner, hold, True, 0)
+        self.call("tick_order", self.owner, hold, False, 650)
+        self.owner.set_field("is_in_laststand", True)
+        self.call("on_player_downed", self.owner)
+        self.call("tick_order", self.owner, hold, False, 700)
+        self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
+
     def test_wall_buy_cancels_the_press_on_engine_use_even_outside_its_brush(self) -> None:
         wall_buy = GscStruct()
         wall_buy.set_field("targetname", "weapon_upgrade")

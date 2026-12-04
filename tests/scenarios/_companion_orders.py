@@ -19,9 +19,8 @@ LANES = {
     "factory": (common.FACTORY_OPEN_FLOOR, 270, (20, -85, 1), (-100, -95, 1)),
     "prototype": ((-40, 205, 1), 270, (-40, 325, 1), (-125, 215, 1)),
 }
-# On Der Riese the first crawler can still be standing in the lane at this point.
-# Give the Companion a closer walker so the resumed shots have a confirmed hit.
-RESUME_WALKER = {"factory": (0, -190, 1), "prototype": (-40, 325, 1)}
+# Stock spawn areas beyond the Companion's 1100u range from the order lane.
+CRAWLER_PARK = {"factory": (-165, 1079, -65), "prototype": (-1215, 966, 0)}
 
 
 def scenario(short: str) -> Scenario:
@@ -31,7 +30,7 @@ def scenario(short: str) -> Scenario:
         title=f"Real Use cycles Companion squad fire orders on {plan.map_name}",
         map_name=plan.map_name,
         tiers=("nightly",),
-        dvars=common.ENHANCED_DVARS,
+        dvars=common.ENHANCED_DVARS + (("bz_test_companion_fire_log", "1"),),
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=240,
@@ -128,7 +127,7 @@ def _check_blocked_lane(ctx, walker):
     # Der Riese keeps the raised crawler at this spot on the bullet's path.
     x, y, z = (round(a + 0.7 * (b - a)) for a, b in zip(point, walker))
     in_lane = x, y, z + 16
-    start = _place(ctx, in_lane, "crawler", health=1)
+    start = _place(ctx, in_lane, "move_crawler", health=1)
     walker_before = _zombie(ctx, "walker", walker)
     shots_before = _counts(ctx.probe("companions"))
     for _ in range(20):
@@ -192,9 +191,12 @@ def run(ctx, short: str) -> None:
     with ctx.step("hold_fire_stops_shots_and_hits"):
         hold = _cycle(ctx, "hold_fire", owner)
         ctx.require("hold_fire_hud", (hold.get("squad"), hold.get("order_hud")) == ("SQUAD 1: RIFLE", "HOLD FIRE"), str(hold))
+        # Keep the walker in the lane that already demonstrated hits. Move the
+        # saved crawler out of range so resuming fire has one known target.
+        _place(ctx, CRAWLER_PARK[short], "move_crawler", health=1)
         before = _counts(hold)
         cursor = ctx.tail.cursor()
-        start = _place(ctx, walker, "walker")
+        start = _place(ctx, walker, "move_walker")
         for _ in range(30):
             time.sleep(0.35)
             held_ms = _game_time(ctx) - start
@@ -211,7 +213,6 @@ def run(ctx, short: str) -> None:
     with ctx.step("fire_at_will_resumes"):
         probe = _cycle(ctx, "fire_at_will", owner)
         ctx.require("default_squad_hud", (probe.get("squad"), probe.get("order_hud")) == ("SQUAD 1: RIFLE", "FIRE AT WILL"), str(probe))
-        _place(ctx, RESUME_WALKER[short], "walker")
         for _ in range(12):
             time.sleep(0.25)
             after = _counts(ctx.probe("companions"))
@@ -219,6 +220,7 @@ def run(ctx, short: str) -> None:
                 break
         ctx.require("fire_at_will_shots_and_hits", after[0] > before[0] and after[1] > before[1],
                     f"shots/hits={before}->{after}")
+        ctx.require("fire_at_will_walker_hurt", _zombie(ctx, "walker", walker) < TARGET_HEALTH, str(walker))
 
     with ctx.step("lethal_frag_resets_order"):
         _cycle(ctx, "spare_crawlers", owner)

@@ -2865,7 +2865,8 @@ bz_companions_tick_order( owner, hold, use_down, now_ms )
 	// Resolve a completed hold one tick after release so stock retains the entire press.
 	if ( IsDefined( hold.released ) )
 	{
-		if ( !IsDefined( owner.bz_companion_stock_use_ms ) || owner.bz_companion_stock_use_ms < hold.started_ms )
+		if ( IsDefined( target ) && target == hold.released &&
+			( !IsDefined( owner.bz_companion_stock_use_ms ) || owner.bz_companion_stock_use_ms < hold.started_ms ) )
 		{
 			next = bz_companions_next_order( bz_companions_get_order( owner ) );
 			bz_companions_set_order( owner, next, "use" );
