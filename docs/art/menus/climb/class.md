@@ -12,6 +12,7 @@ the same Der Riese fixtures at 1280×720 and 40,000 points.
 | Iteration 01 | 9 | 9 | 8 | 8 | 9 | 43/50 |
 | Iteration 02 | 9 | 9 | 8 | 10 | 9 | 45/50 |
 | Iteration 03 | 9 | 9 | 9 | 10 | 9 | 46/50 |
+| Iteration 04 | 9 | 9 | 9 | 10 | 9 | 46/50 |
 
 ## Baseline
 
@@ -69,20 +70,33 @@ class, and the [Gauntlet bridge](../../../../mod/maps/_bz_gauntlet_bridge.gsc)
 saves and restores it in the Run's permanent ledger. Shopping still uses the
 7,000-point price documented in the [README](../../../../README.md).
 
-## Gauntlet transition fix
+## Iteration 04
 
 The first Titan scenario bought the class in Nacht and logged the class and
 both Juggernog tiers restored in Verrückt. On arrival, the engine reported
 `ran out of reliable commands` before the build-parity acknowledgement.
 Class row labels and presentation states now sync when the Altar is open.
-The active-class header still comes from the shared player UI sync.
+The active-class header still comes from the shared player UI sync. On the
+rerun, Verrückt acknowledged the build and Titan stayed at 440 health after
+the stock Juggernog loop. The console logged a reliable-acknowledgement
+warning at the transition, and the client recovered and completed the scenario.
+The recaptures hold the layout and state scores, including the focus and
+denial visuals.
+
+All three live click scenarios passed on this build
+(`titan_health_gauntlet_carryover`, `assassin_class_altar`, and
+`assassin_backstab`). The test build passed its audits, and the offline gate
+passed with 1,394 tests passing and one PowerShell-dependent test skipped.
+The GSC cross-file reference count remains 497 of 499.
 
 ## Before and after
 
 Both unedited images show Titan active at 40,000 points on Der Riese at
 1280×720. The full sets are under `~/Games/waw-zombies-dev/menu-hc/baseline/factory/`
 and `~/Games/waw-zombies-dev/menu-hc/class/iter-01/` through `iter-03/`. Iteration
-03 also includes the live focus, swap and denial captures at both resolutions.
+04 repeats the focus, swap and denial captures at both resolutions in
+`~/Games/waw-zombies-dev/menu-hc/class/iter-04/`. The 1080p Nacht captures are
+under the `gauntlet-1080p/` subdirectory.
 
 ![Before with Titan active](class-before.png)
 
