@@ -38,7 +38,9 @@ BOOMERANG_COST = 5000
 PLAN = _matrix.NACHT.wings["spawn"]
 STAND = (-140, 330, 1)
 FACE_YAW = 270  # -y: 520u of open lane, a full-range throw (probed on the rig)
-ZOMBIE_AT = (-140, 215, 1)  # 115u ahead, inside the throw
+# Keep the target on the player's side of the support column. The faster
+# Double Pack-a-Punch throw samples different points on the outbound arc.
+ZOMBIE_AT = (-140, 260, 1)
 TARGET_HEALTH = 100000  # survives every throw, so the next tier never finds the lane empty
 PLACE_TOLERANCE = 8  # units from ZOMBIE_AT
 PLACE_ATTEMPTS = 3
