@@ -6,11 +6,13 @@ import io
 import json
 import os
 import random
+import select
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +28,47 @@ SERVER_INIT = "------ Server Initialization ------\n"
 
 def _dvar(name: str, value: str) -> str:
     return f"      dvar set {name} {value}\n"
+
+
+@contextmanager
+def _child(code: str, *args):
+    env = {**os.environ, "WAW_PREFIX_LEASE_WAIT_S": "5"}
+    with subprocess.Popen(
+        [sys.executable, "-u", "-c", f"import sys; sys.path.insert(0, {str(REPO_ROOT / 'scripts')!r})\n" + code,
+         *map(str, args)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
+    ) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+
+
+def _line(child) -> str:
+    if not select.select([child.stdout], [], [], 5)[0]:
+        raise AssertionError("Timed out waiting for the lease test process")
+    return child.stdout.readline().strip()
+
+
+_HOLD_PREFIX = """
+from pathlib import Path
+from waw_harness import lease
+with lease.prefix_lease(Path(sys.argv[1]), timeout_s=5, wait_message='waiting'):
+    print('acquired')
+    sys.stdin.readline()
+"""
+
+
+def _fixture_build(prefix: Path, dist: Path) -> Path:
+    installed = session.appdata_for(prefix) / "mods" / build_mod.MOD_NAME
+    installed.mkdir(parents=True)
+    dist.mkdir(parents=True)
+    for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+        (dist / name).write_text(f"expected {name}")
+        (installed / name).write_text(f"other {name}")
+    return installed
 
 
 class TestLogTail(unittest.TestCase):
@@ -350,65 +393,124 @@ class TestLease(unittest.TestCase):
             self.assertEqual(out.strip(), "acquired")
 
 
-    def test_sessions_wait_for_a_busy_prefix_with_a_bounded_default(self) -> None:
+    def test_prefix_wait_default_and_override(self) -> None:
         self.assertEqual(lease.prefix_wait_s({}), 1800.0)
         self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "5"}), 5.0)
         self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "-1"}), 0.0)
         self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "soon"}), 1800.0)
-        source = (REPO_ROOT / "scripts" / "waw_harness" / "session.py").read_text(encoding="utf-8")
-        self.assertEqual(source.count("timeout_s=_lease.prefix_wait_s()"), 2)
 
-    def test_a_second_process_acquires_once_the_holder_releases(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_queued_waiters_precede_immediate_reacquisition(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as children:
             prefix = Path(tmp)
-            code = (
-                "import sys; sys.path.insert(0, %r)\n"
-                "from waw_harness import lease\n"
-                "from pathlib import Path\n"
-                "with lease.prefix_lease(Path(%r), timeout_s=10, wait_message='waiting'): print('acquired')\n"
-            ) % (str(REPO_ROOT / "scripts"), str(prefix))
-            proc = None
-            try:
-                with lease.prefix_lease(prefix, label="holder"):
-                    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
-                    time.sleep(0.5)
-                    self.assertIsNone(proc.poll())
-                out, _ = proc.communicate(timeout=10)
-            finally:
-                if proc is not None and proc.poll() is None:
-                    proc.kill()
-                    proc.communicate()
-            self.assertEqual(out.split(), ["waiting", "acquired"])
+            with lease.prefix_lease(prefix, label="holder"):
+                first = children.enter_context(_child(_HOLD_PREFIX, prefix))
+                self.assertEqual(_line(first), "waiting")
+                second = children.enter_context(_child(_HOLD_PREFIX, prefix))
+                self.assertEqual(_line(second), "waiting")
+            with self.assertRaises(lease.LeaseBusy), lease.prefix_lease(prefix):
+                self.fail("The previous holder jumped the queue")
+            self.assertEqual(_line(first), "acquired")
+            self.assertFalse(select.select([second.stdout], [], [], 0)[0])
+            first.communicate("\n", timeout=5)
+            self.assertEqual(second.communicate("\n", timeout=5)[0].strip(), "acquired")
+            self.assertEqual((first.returncode, second.returncode), (0, 0))
+
+    def test_killed_waiter_does_not_block_the_next_ticket(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as children:
+            prefix = Path(tmp)
+            holder = children.enter_context(_child(_HOLD_PREFIX, prefix))
+            self.assertEqual(_line(holder), "acquired")
+            dead = children.enter_context(_child(_HOLD_PREFIX, prefix))
+            self.assertEqual(_line(dead), "waiting")
+            next_waiter = children.enter_context(_child(_HOLD_PREFIX, prefix))
+            self.assertEqual(_line(next_waiter), "waiting")
+            dead.kill()
+            dead.wait(timeout=5)
+            holder.communicate("\n", timeout=5)
+            self.assertEqual(next_waiter.communicate("\n", timeout=5)[0].strip(), "acquired")
+            self.assertEqual(next_waiter.returncode, 0)
+
 
 class TestSessionHelpers(unittest.TestCase):
+    def test_legacy_solo_and_coop_boots_wait_then_repair_artifacts(self) -> None:
+        code = """
+from pathlib import Path
+from unittest.mock import Mock, patch
+from waw_harness import coop, lease, scenarios, session
+
+prefix, dist, proton = map(Path, sys.argv[1:4])
+mode = sys.argv[4]
+sys.stdin.readline()
+appdata = session.appdata_for(prefix)
+engine = session.EngineSession(prefix=prefix, proton=proton, display=Mock(
+    number=131, xdg_config_home=str(prefix / 'xdg')))
+installed = appdata / 'mods' / session.build_mod.MOD_NAME
+
+def boot(*args, **kwargs):
+    assert lease.is_held(prefix / lease.PREFIX_LEASE_NAME)
+    for artifact in dist.iterdir():
+        assert (installed / artifact.name).read_bytes() == artifact.read_bytes(), artifact.name
+    engine.tail.feed('dvar set bzt_event BZT|READY|map=nazi_zombie_factory\\n')
+    print('booted')
+    return Mock()
+
+with (patch.object(session, 'popen_game', side_effect=boot),
+      patch.object(session, 'terminate_process_group'),
+      patch.object(session, 'kill_prefix_wineserver'),
+      patch.object(session, 'largest_free_block_mb', return_value=None),
+      patch.object(session, 'require_dialog_responder', side_effect=RuntimeError),
+      patch.object(coop, 'parse_menu_beacons', return_value=[object()]),
+      patch.object(scenarios, '_attach', return_value=(Mock(), Mock(), Mock()))):
+    if mode == 'legacy':
+        result = session.run_engine([], env={}, steam_game=prefix, appdata=appdata,
+                                    proton=proton, prefix=prefix, timeout_s=1,
+                                    done=lambda _: True, expected_dist=dist)
+        assert result.completed
+    else:
+        config = scenarios.RunnerConfig(prefix, proton, prefix, prefix, dist.parent)
+        if mode == 'solo':
+            spec = scenarios.Scenario('boot', 'Boot', 'nazi_zombie_factory')
+            with engine:
+                scenarios._boot(engine, spec, config)
+        else:
+            endpoint = coop.LocalEndpoint(engine, config)
+            try:
+                endpoint.open(())
+            finally:
+                endpoint.close()
+assert not lease.is_held(prefix / lease.PREFIX_LEASE_NAME)
+"""
+        for mode in ("legacy", "solo", "coop"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prefix, dist, proton = root / "prefix", root / "dist" / build_mod.MOD_NAME, root / "proton"
+                installed = _fixture_build(prefix, dist)
+                proton.touch()
+                with _child(code, prefix, dist, proton, mode) as child:
+                    with lease.prefix_lease(prefix, label="other worktree"):
+                        child.stdin.write("\n")
+                        child.stdin.flush()
+                        self.assertIn("Waiting for playtest prefix lease", _line(child))
+                        self.assertEqual((installed / "mod.ff").read_text(), "other mod.ff")
+                    out, _ = child.communicate(timeout=5)
+                    self.assertEqual(child.returncode, 0, out)
+                    self.assertIn("booted", out)
+
     def test_scenario_start_repairs_mismatched_build_and_skips_matching_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            dist = root / "dist"
-            dist_artifacts = dist / build_mod.MOD_NAME
-            deployed = root / "appdata" / "mods" / build_mod.MOD_NAME
-            dist_artifacts.mkdir(parents=True)
-            deployed.mkdir(parents=True)
-            names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
-            for name in names:
-                (dist_artifacts / name).write_bytes(("worktree-" + name).encode())
-                (deployed / name).write_bytes(("other-build-" + name).encode())
-
-            class FakeSession:
-                appdata = root / "appdata"
-
-            config = scenarios.RunnerConfig(
-                prefix=root / "prefix", proton=Path("p"), steam_root=Path("s"), steam_game=Path("g"),
-                dist_test_dir=dist, log_root=root / "logs",
-            )
-            messages = []
-            repaired = scenarios._ensure_test_build(FakeSession(), config, messages.append)
-            self.assertIsNotNone(repaired)
-            self.assertIn("Redeployed test build", messages[0])
-            self.assertEqual([ (deployed / name).read_bytes() for name in names ],
-                             [ (dist_artifacts / name).read_bytes() for name in names ])
-            self.assertIsNone(scenarios._ensure_test_build(FakeSession(), config, messages.append))
-            self.assertEqual(len(messages), 1)
+            prefix, dist = Path(tmp) / "prefix", Path(tmp) / "dist"
+            deployed = _fixture_build(prefix, dist)
+            appdata = session.appdata_for(prefix)
+            with self.assertRaisesRegex(RuntimeError, "requires the playtest prefix lease"):
+                session.ensure_expected_build(dist, appdata, prefix)
+            with lease.prefix_lease(prefix), redirect_stdout(io.StringIO()) as messages:
+                repaired = session.ensure_expected_build(dist, appdata, prefix)
+                self.assertIsNotNone(repaired)
+                for name in repaired["artifacts"]:
+                    self.assertEqual((deployed / name).read_bytes(), (dist / name).read_bytes())
+                self.assertIsNone(session.ensure_expected_build(dist, appdata, prefix))
+            self.assertEqual(len(messages.getvalue().splitlines()), 1)
+            self.assertIn("Redeployed expected build", messages.getvalue())
 
     def test_windowed_launch_command_and_sanitized_env(self) -> None:
         cmd = session.launch_command(
@@ -616,14 +718,17 @@ class TestScenarioRegistry(unittest.TestCase):
                 self.launch_count = 0
                 self.display_name = ":150"
                 self._alive = False
+                self.build_redeploy = None
+                self.owns_prefix = False
 
             def open(self):
+                self.owns_prefix = True
                 events.append("open")
 
             def alive(self):
                 return self._alive
 
-            def launch(self, map_name, dvars, *, ready, launch_cmd, extra_args, timeout_s, before_launch):
+            def launch(self, map_name, dvars, *, ready, launch_cmd, extra_args, timeout_s, before_launch, expected_dist):
                 before_launch()
                 self.launch_count += 1
                 self._alive = True
@@ -637,6 +742,7 @@ class TestScenarioRegistry(unittest.TestCase):
                 events.append("stop")
 
             def close(self):
+                self.owns_prefix = False
                 events.append("close")
 
         class FakeInput:
@@ -684,11 +790,36 @@ class TestScenarioRegistry(unittest.TestCase):
 
 
 class TestSessionOpenFailure(unittest.TestCase):
+    def test_busy_prefix_keeps_the_holders_bridge_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefix, proton = root / "prefix", root / "proton"
+            main = session.appdata_for(prefix) / "main"
+            main.mkdir(parents=True)
+            proton.touch()
+            files = [main / name for name in (bridge.BINDS_CFG_NAME, bridge.NEXT_CFG_NAME)]
+            config = scenarios.RunnerConfig(prefix, proton, root, root, root, log_root=root / "logs")
+            selected = [scenarios.LoadedScenario(
+                scenarios.Scenario("contender", "Contender", "nazi_zombie_factory"),
+                lambda ctx: self.fail("contended session ran"), root / "contender.py",
+            )]
+            with _child(_HOLD_PREFIX, prefix) as holder:
+                self.assertEqual(_line(holder), "acquired")
+                for path in files:
+                    path.write_text(path.name)
+                with patch.dict(os.environ, {"WAW_PREFIX_LEASE_WAIT_S": "0"}), redirect_stdout(io.StringIO()):
+                    outcome, = scenarios.run_selected(selected, config, out=lambda _: None)
+                self.assertEqual(outcome.status, "FAIL")
+                self.assertIn("LeaseBusy", outcome.errors[0])
+                self.assertEqual([path.read_text() for path in files], [path.name for path in files])
+                self.assertIsNone(holder.poll())
+
     def test_a_group_that_cannot_open_fails_without_losing_the_rest(self) -> None:
         """One Xvfb failure (full /tmp quota) must not abort a whole nightly run."""
         with tempfile.TemporaryDirectory() as tmp:
             class BrokenSession:
                 appdata = Path(tmp) / "appdata"
+                owns_prefix = False
 
                 def open(self):
                     raise RuntimeError("Xvfb exited unexpectedly with code 1")

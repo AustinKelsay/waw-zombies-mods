@@ -9,7 +9,7 @@ import os
 import select
 import subprocess
 import time
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +76,7 @@ class LocalEndpoint:
             launch_cmd="", extra_args=bridge.launch_args(),
             before_launch=lambda: bridge.install_binds(
                 self.engine.appdata, self.config.dist_test_dir / bridge.BINDS_CFG_NAME),
+            expected_dist=self.config.test_artifacts,
         )
         self.input, self.window, self.bridge = scenarios._attach(self.engine, self.config)
 
@@ -104,7 +105,7 @@ class LocalEndpoint:
                 self.input = None
         finally:
             try:
-                if self.engine.launch_count:
+                if self.engine.owns_prefix:
                     bridge.remove_bridge_files(self.engine.appdata)
             finally:
                 self.engine.close()
@@ -387,10 +388,12 @@ def run_scenario(loaded, config, settings: dict | None, *, pair_factory=None):
     try:
         host, guest = (pair_factory or default_pair)()
         pair = CoopSession(host, guest, settings, bundles)
-        pair.deadline = t0 + spec.timeout_s
-        loaded.run(pair)
-        if time.monotonic() > pair.deadline:
-            raise scenarios.ScenarioFailure(f"Exceeded {spec.timeout_s}s scenario budget")
+        prefix_cm = session.playtest_lease(config.prefix, "coop") if pair_factory is None else nullcontext()
+        with prefix_cm:
+            pair.deadline = time.monotonic() + spec.timeout_s
+            loaded.run(pair)
+            if time.monotonic() > pair.deadline:
+                raise scenarios.ScenarioFailure(f"Exceeded {spec.timeout_s}s scenario budget")
     except Exception as exc:
         root.errors.append(f"{type(exc).__name__}: {exc}")
     finally:

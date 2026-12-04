@@ -321,6 +321,7 @@ def run_wipe_scenario(
     # Like verify_cycle2: each attempt gets the full timeout, duration spans all attempts.
     run = harness.run_engine(
         cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        expected_dist=build_mod.DIST_DIR,
         timeout_s=timeout_s, done=lambda log: stop_predicate(verify_cycle1.parse_gauntlet_events(log)),
         settle_s=settle_s, on_log=printer, on_attempt=printer.reset, max_attempts=1 if _retried else 2,
     )

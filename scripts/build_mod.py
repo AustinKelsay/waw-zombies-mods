@@ -4644,10 +4644,7 @@ def deploy_mod(
         sources.append((artifact_name, src))
 
     mod_dir = appdata / "mods" / MOD_NAME
-    mod_dir.mkdir(parents=True, exist_ok=True)
 
-    installed: list[Path] = []
-    replaced: list[tuple[Path, Path | None]] = []
     prefix_cm = nullcontext()
     if playtest_prefix is not None:
         prefix = Path(playtest_prefix)
@@ -4657,7 +4654,15 @@ def deploy_mod(
             timeout_s=lease_timeout_s,
             wait_message=f"Waiting for playtest prefix lease at {prefix} before deploying {MOD_NAME}...",
         )
-    with prefix_cm, _deploy_mod_lock(mod_dir):
+    with prefix_cm:
+        mod_dir.mkdir(parents=True, exist_ok=True)
+        return _deploy_artifacts(mod_dir, sources)
+
+
+def _deploy_artifacts(mod_dir: Path, sources: list[tuple[str, Path]]) -> list[Path]:
+    installed: list[Path] = []
+    replaced: list[tuple[Path, Path | None]] = []
+    with _deploy_mod_lock(mod_dir):
         with TemporaryDirectory(dir=mod_dir) as tmp:
             tmp_dir = Path(tmp)
             staged_pairs: list[tuple[Path, Path, Path | None]] = []
@@ -4848,6 +4853,14 @@ def _build_profile_locked(
     return [dist_ff, dist_iwd], manifest_path
 
 
+def _snapshot_deploy_dist(stack: ExitStack, dist_dir: Path) -> Path:
+    """Keep the artifact pair from this build while waiting outside the linker lease."""
+    snapshot = Path(stack.enter_context(TemporaryDirectory(prefix=".deploy-", dir=dist_dir.parent)))
+    for name in ("mod.ff", f"{MOD_NAME}.iwd"):
+        shutil.copyfile(dist_dir / name, snapshot / name)
+    return snapshot
+
+
 def build_and_optionally_deploy(
     tools_root: Path = DEFAULT_TOOLS_ROOT,
     steam_root: Path = DEFAULT_STEAM_ROOT,
@@ -4859,13 +4872,16 @@ def build_and_optionally_deploy(
 ) -> tuple[list[Path], list[Path]]:
     """Build one profile (default ``test``, what the live verifiers run) and deploy it to ``deploy_targets``."""
     installed: list[Path] = []
-    with exclusive_build(tools_root, label=f"build_and_optionally_deploy:{profile}"):
-        compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
-        artifacts, manifest_path = build_profile(
-            profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
-        )
+    with ExitStack() as snapshots:
+        with exclusive_build(tools_root, label=f"build_and_optionally_deploy:{profile}"):
+            compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
+            artifacts, manifest_path = build_profile(
+                profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
+            )
+            if deploy_targets:
+                dist = _snapshot_deploy_dist(snapshots, profile_dist_dir(profile))
         for target in deploy_targets or []:
-            installed.extend(deploy_mod(profile_dist_dir(profile), target, playtest_prefix=playtest_prefix))
+            installed.extend(deploy_mod(dist, target, playtest_prefix=playtest_prefix))
     return [*artifacts, manifest_path], installed
 
 
@@ -4876,6 +4892,8 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
     With ``--deploy-steam`` the Steam prefix gets the ``release`` profile, never the test one.
     ``--skip-build`` reuses dist/waw_gauntlet (test) and, for Steam, dist/release/waw_gauntlet.
     """
+    if getattr(args, "playtest_prefix", None) is None:
+        raise ValueError("verifier_build_and_deploy requires the Proton playtest prefix")
     deploy_verifier_targets = verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
     steam_targets = [t for t in deploy_verifier_targets if t is not playtest_appdata]
     if steam_targets and (playtest_appdata / "mods" / MOD_NAME).resolve() == (
@@ -4885,29 +4903,31 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
             "Playtest and Steam mod folders are the same; --deploy-steam installs the release build there, "
             "which would replace the test build this verifier needs."
         )
-    with nullcontext() if args.skip_build else exclusive_build(args.tools_root, label="verifier_build_and_deploy"):
-        if not args.skip_build:
-            print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
-            compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
-            for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
-                artifacts, manifest_path = build_profile(
-                    profile,
-                    tools_root=args.tools_root,
-                    steam_root=args.steam_root,
-                    dev_root=args.dev_root,
-                    steam_game=args.steam_game,
-                )
-                for artifact in artifacts:
-                    print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-                print(f"Wrote {manifest_path}")
-        playtest_prefix = Path(getattr(args, "playtest_prefix", playtest_appdata))
-        plan = [(DIST_DIR, playtest_appdata, playtest_prefix)] + [
-            (profile_dist_dir(PROFILE_RELEASE), t, None) for t in steam_targets
-        ]
-        for dist_dir, _, _ in plan:
-            for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
-                if not (dist_dir / artifact_name).is_file():
-                    raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
+    plan = [(DIST_DIR, playtest_appdata, Path(args.playtest_prefix))] + [
+        (profile_dist_dir(PROFILE_RELEASE), t, None) for t in steam_targets
+    ]
+    with ExitStack() as snapshots:
+        if args.skip_build:
+            for dist_dir, _, _ in plan:
+                for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
+                    if not (dist_dir / artifact_name).is_file():
+                        raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
+        else:
+            with exclusive_build(args.tools_root, label="verifier_build_and_deploy"):
+                print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
+                compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+                for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
+                    artifacts, manifest_path = build_profile(
+                        profile,
+                        tools_root=args.tools_root,
+                        steam_root=args.steam_root,
+                        dev_root=args.dev_root,
+                        steam_game=args.steam_game,
+                    )
+                    for artifact in artifacts:
+                        print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+                    print(f"Wrote {manifest_path}")
+                plan = [(_snapshot_deploy_dist(snapshots, dist), target, prefix) for dist, target, prefix in plan]
         for dist_dir, target, prefix in plan:
             for dest in deploy_mod(dist_dir, target, playtest_prefix=prefix):
                 print(f"Deployed {dest}")

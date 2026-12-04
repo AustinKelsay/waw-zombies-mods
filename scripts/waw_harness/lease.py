@@ -13,7 +13,7 @@ import fcntl
 import os
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Iterator
 
@@ -36,8 +36,73 @@ def _holder_info(path: Path) -> str:
         return "unknown holder"
 
 
-def _acquire(path: Path, label: str, timeout_s: float | None, poll_s: float, wait_message: str | None = None) -> None:
-    key = str(path.resolve())
+def _try_lock(fd: int) -> bool:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+@contextmanager
+def _queue_guard(directory: Path):
+    # Serialize ticket creation and admission using the directory's stable inode.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _tickets(directory: Path) -> list[Path]:
+    return sorted(directory.glob("*.ticket"), key=lambda p: int(p.stem))
+
+
+@contextmanager
+def _queued_lock(path: Path):
+    directory = path.with_name(path.name + ".queue")
+    directory.mkdir(exist_ok=True)
+    with _queue_guard(directory):
+        tickets = _tickets(directory)
+        number = int(tickets[-1].stem) + 1 if tickets else 0
+        ticket = directory / f"{number}.ticket"
+        ticket_fd = os.open(ticket, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+        try:
+            fcntl.flock(ticket_fd, fcntl.LOCK_EX)
+        except BaseException:
+            os.close(ticket_fd)
+            ticket.unlink(missing_ok=True)
+            raise
+
+    def try_lock(fd: int) -> bool:
+        with _queue_guard(directory):
+            for head in _tickets(directory):
+                if head == ticket:
+                    return _try_lock(fd)
+                # A crashed waiter leaves an unlocked ticket. The kernel owns liveness.
+                with head.open("rb") as earlier:
+                    if not _try_lock(earlier.fileno()):
+                        return False
+                    head.unlink()
+            raise RuntimeError(f"Lost prefix lease ticket {ticket}")
+
+    try:
+        yield try_lock
+    finally:
+        try:
+            with _queue_guard(directory):
+                ticket.unlink(missing_ok=True)
+        finally:
+            os.close(ticket_fd)
+
+
+def _acquire(
+    path: Path, label: str, timeout_s: float | None, poll_s: float, wait_message: str | None,
+    *, queued: bool,
+) -> None:
+    path = path.resolve()
+    key = str(path)
     with _HELD_LOCK:
         held = _HELD.get(key)
         if held is not None:
@@ -48,19 +113,17 @@ def _acquire(path: Path, label: str, timeout_s: float | None, poll_s: float, wai
     deadline = None if timeout_s is None else time.monotonic() + timeout_s
     waiting_reported = False
     try:
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
+        with _queued_lock(path) if queued else nullcontext(_try_lock) as try_lock:
+            while not try_lock(fd):
                 if wait_message and not waiting_reported:
                     print(wait_message, flush=True)
                     waiting_reported = True
-                if deadline is not None and time.monotonic() >= deadline:
+                remaining = poll_s if deadline is None else deadline - time.monotonic()
+                if remaining <= 0:
                     raise LeaseBusy(f"Lease {path} is held by {_holder_info(path)}") from None
-                time.sleep(poll_s)
-        os.ftruncate(fd, 0)
-        os.write(fd, f"pid={os.getpid()} label={label}\n".encode("ascii", "replace"))
+                time.sleep(min(poll_s, remaining))
+            os.ftruncate(fd, 0)
+            os.write(fd, f"pid={os.getpid()} label={label}\n".encode("ascii", "replace"))
     except BaseException:
         os.close(fd)
         raise
@@ -89,13 +152,13 @@ def _release(path: Path) -> None:
 @contextmanager
 def lease(
     path: Path, *, label: str = "", timeout_s: float | None = 0.0, poll_s: float = 0.25,
-    wait_message: str | None = None,
+    wait_message: str | None = None, queued: bool = False,
 ) -> Iterator[Path]:
     """Hold an exclusive lease on ``path`` (a lock file) for the ``with`` body.
 
     ``timeout_s=0`` fails fast with ``LeaseBusy``; ``None`` waits forever.
     """
-    _acquire(Path(path), label, timeout_s, poll_s, wait_message)
+    _acquire(Path(path), label, timeout_s, poll_s, wait_message, queued=queued)
     try:
         yield Path(path)
     finally:
@@ -111,7 +174,7 @@ def is_held(path: Path) -> bool:
 def prefix_wait_s(env: dict | None = None) -> float:
     """How long a session waits for a prefix another worktree is using (``WAW_PREFIX_LEASE_WAIT_S``, default 30 min).
 
-    Waiting is safe: the kernel drops a dead holder's ``flock``, so a busy lease always has a live owner.
+    The kernel drops a dead holder's lease and a dead waiter's ticket lock.
     """
     raw = (os.environ if env is None else env).get("WAW_PREFIX_LEASE_WAIT_S", "")
     try:
@@ -125,7 +188,8 @@ def prefix_lease(
     wait_message: str | None = None,
 ):
     """Lease on one Proton prefix (``STEAM_COMPAT_DATA_PATH``)."""
-    return lease(Path(prefix) / PREFIX_LEASE_NAME, label=label, timeout_s=timeout_s, wait_message=wait_message)
+    return lease(Path(prefix) / PREFIX_LEASE_NAME, label=label, timeout_s=timeout_s,
+                 wait_message=wait_message, queued=True)
 
 
 def linker_lease(tools_root: Path, *, label: str = "build", timeout_s: float | None = None):

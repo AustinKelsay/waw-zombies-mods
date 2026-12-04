@@ -375,27 +375,11 @@ class RunnerConfig:
     render_min_variance: float = 20.0
     strict_known_issues: frozenset = frozenset()
 
+    @property
+    def test_artifacts(self) -> Path:
+        import build_mod
 
-def _ensure_test_build(session, config: RunnerConfig, out=print) -> dict | None:
-    """Verify the leased prefix has this worktree's test artifacts, repairing drift in place."""
-    import build_mod
-
-    names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
-    dist = Path(config.dist_test_dir) / build_mod.MOD_NAME
-    missing = [str(dist / name) for name in names if not (dist / name).is_file()]
-    if missing:
-        raise FileNotFoundError("Scenario test build is missing required artifacts: " + ", ".join(missing))
-    deployed = Path(session.appdata) / "mods" / build_mod.MOD_NAME
-    old_parts = [build_mod.sha256_file(deployed / name) if (deployed / name).is_file() else "missing" for name in names]
-    new_parts = [build_mod.sha256_file(dist / name) for name in names]
-    old_fp = ":".join(old_parts)
-    new_fp = ":".join(new_parts)
-    if old_fp == new_fp:
-        return None
-    build_mod.deploy_mod(dist, session.appdata, playtest_prefix=config.prefix)
-    event = {"old_sha256": old_fp, "new_sha256": new_fp, "artifacts": list(names)}
-    out(f"Redeployed test build: playtest held another worktree's build ({old_fp[:16]} -> {new_fp[:16]})")
-    return event
+        return self.dist_test_dir / build_mod.MOD_NAME
 
 
 def strict_known_issues_from(values=(), env: dict | None = None) -> frozenset:
@@ -453,6 +437,7 @@ def _boot(session, spec: Scenario, config: RunnerConfig):
         extra_args=bridge_mod.launch_args(),
         timeout_s=spec.boot_timeout_s,
         before_launch=install,
+        expected_dist=config.test_artifacts,
     )
 
 
@@ -510,11 +495,9 @@ def run_selected(
     for group in group_by_boot([loaded for loaded in selected if not loaded.spec.requires_peer]):
         session = make_session()
         attached = None
-        build_redeploy = None
         try:
             try:
                 session.open()
-                build_redeploy = _ensure_test_build(session, config, out)
             except Exception as exc:  # noqa: BLE001 - no display or prefix: this group fails, the rest still runs
                 outcomes.extend(_infrastructure_failure(loaded, config, exc, out) for loaded in group)
                 continue
@@ -526,8 +509,6 @@ def run_selected(
                     "dvars": [list(d) for d in spec.dvars], "source": str(loaded.path.relative_to(REPO_ROOT))
                     if loaded.path.is_relative_to(REPO_ROOT) else str(loaded.path),
                 }
-                if build_redeploy is not None:
-                    bundle.meta["test_build_redeploy"] = build_redeploy
                 out(f"--> Scenario {spec.id} on {spec.map_name}")
                 t0 = time.monotonic()
                 start_cursor = 0
@@ -568,6 +549,8 @@ def run_selected(
                 except Exception as exc:  # noqa: BLE001 - record and reboot
                     bundle.errors.append(f"{type(exc).__name__}: {exc}")
                     bundle.meta["traceback"] = traceback.format_exc()
+                if session.build_redeploy is not None:
+                    bundle.meta["test_build_redeploy"] = session.build_redeploy
                 passed = bundle.passed
                 session.tail.poll()
                 bundle.finalize(log_text=session.tail.slice(start_cursor), dvars=session.tail.dvar_snapshot())
@@ -588,7 +571,8 @@ def run_selected(
                     attached[0].close()
             finally:
                 try:
-                    bridge_mod.remove_bridge_files(session.appdata)
+                    if session.owns_prefix:
+                        bridge_mod.remove_bridge_files(session.appdata)
                 finally:
                     session.close()
     from waw_harness import coop
