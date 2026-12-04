@@ -238,7 +238,8 @@ def run(ctx, short: str) -> None:
         with ctx.step(f"tier_{label.lower()}"):
             if row:
                 # Give each tier a fresh walking actor, clear of the previous tier's hit reactions.
-                _place(ctx, spots["arsenal"].stand, mode="move_walker")
+                # The Class Altar is behind stock blockers from each firing lane.
+                _place(ctx, spots["class"].stand, mode="move_walker")
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
