@@ -48,8 +48,10 @@ BULLET_DAMAGE = {
     "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
 }
 MIN_CYCLES = (3, 6, 6, 8)
-CADENCE_TIMEOUT_S = 45
-CADENCE_IDLE_S = 9
+# The headless server clock can run at a fraction of wall time under load.
+# Cadence and DPS checks still use server timestamps.
+CADENCE_TIMEOUT_S = 120
+CADENCE_IDLE_S = 25
 # Longest rest any profile schedules is the LMG's ~3.6s.
 STALL_GAP_MS = 5000
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
@@ -78,7 +80,7 @@ def scenario(short: str) -> Scenario:
         dvars=common.ENHANCED_DVARS + (("bz_test_companion_fire_log", "1"),),
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=300.0,
+        timeout_s=600.0,
         render_timeout_s=0.0,  # menus and combat telemetry are observable during the stock intro fade
     )
 
