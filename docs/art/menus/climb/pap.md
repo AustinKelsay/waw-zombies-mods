@@ -87,3 +87,8 @@ alongside the map's native Pack-a-Punch interaction used in play.
 | Unupgraded | [Before](pap-before-plain.png) | [After](pap-after-plain.png) |
 | Pack-a-Punch I | [Before](pap-before-tier-i.png) | [After](pap-after-tier-i.png) |
 | Pack-a-Punch II | [Before](pap-before-tier-ii.png) | [After](pap-after-tier-ii.png) |
+
+Use `scripts/capture_menus.py --map factory --station-resolution 1920x1080`
+for the Station-only Der Riese and Apex checks. The Station-only run waits
+for the map to render and keeps the client at the requested resolution
+throughout the capture.

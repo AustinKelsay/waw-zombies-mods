@@ -362,7 +362,8 @@ def checked_state(actual: dict[str, str], expected: dict[str, str]) -> dict[str,
     return state if matches else {}
 
 
-def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock: bool) -> MenuCapture:
+def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock: bool,
+        stations_only: bool = False) -> MenuCapture:
     dist = None if stock else build_mod.profile_dist_dir(build_mod.PROFILE_TEST)
     dvars = (("con_enable", "1"), ("cg_drawFPS", "0"), ("r_aaSamples", "1"), ("net_ip", "127.0.0.1"))
     # Keep concurrent playtest clients on different ports, with LAN traffic local.
@@ -387,8 +388,11 @@ def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock:
             if stock:
                 rig.stock_frames(map_name)
             else:
+                if stations_only:
+                    scenarios.wait_rendered(engine.display_name, rig.window, directory / ".render.png", 120, 5)
                 rig.station_frames(bridge.Bridge(engine.appdata, engine.tail, rig.press))
-                rig.frontend_frames()
+                if not stations_only:
+                    rig.frontend_frames()
     finally:
         engine.stop_game()
         if dist:
@@ -400,11 +404,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--map", type=map_arg, default="factory")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--resolution", choices=("1280x720", "1920x1080"), default=session.DEFAULT_R_MODE)
+    parser.add_argument("--station-resolution", choices=("1280x720", "1920x1080"),
+                        help="Capture only the Station menus at the selected client size.")
     parser.add_argument("--playtest-prefix", type=Path, help="Private reflink copy. Defaults to a temporary copy.")
     parser.add_argument("--skip-build", action="store_true", help="Reuse the current worktree's test build.")
     parser.add_argument("--stock", action="store_true", help="Capture the original game using an empty fs_game.")
     args = parser.parse_args(argv)
+    if args.stock and args.station_resolution:
+        parser.error("--station-resolution requires the mod's Station menus")
+    resolution = args.station_resolution or session.DEFAULT_R_MODE
     started = time.monotonic()
     out = args.out.expanduser().resolve()
     try:
@@ -417,14 +425,15 @@ def main(argv: list[str] | None = None) -> int:
             if not args.stock:
                 manifest = build_mod.profile_dist_dir(build_mod.PROFILE_TEST).parent / "manifest.json"
                 build_id = json.loads(manifest.read_text(encoding="utf-8"))["build_id"]
-            geometry = session.WINDOWED_GEOMETRY if args.resolution == "1280x720" else "2000x1200x24"
+            geometry = session.WINDOWED_GEOMETRY if resolution == session.DEFAULT_R_MODE else "2000x1200x24"
             with session.EngineSession(role="menu capture", prefix=prefix, geometry=geometry,
-                                       r_mode=args.resolution) as engine:
+                                       r_mode=resolution) as engine:
                 out.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix=".capture-", dir=out) as pending:
                     directory = Path(pending)
                     try:
-                        rig = run(engine, directory, args.map, stock=args.stock)
+                        rig = run(engine, directory, args.map, stock=args.stock,
+                                  stations_only=args.station_resolution is not None)
                     finally:
                         (out / "console.log").write_text(engine.tail.text, encoding="latin1")
                     contact_sheet(directory, [frame["label"] for frame in rig.frames])
