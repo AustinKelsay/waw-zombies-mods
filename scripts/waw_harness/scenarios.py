@@ -373,7 +373,7 @@ class RunnerConfig:
     dist_test_dir: Path
     log_root: Path = SCENARIO_LOG_ROOT
     window_timeout_s: float = 20.0
-    render_timeout_s: float = 30.0
+    render_timeout_s: float = 60.0  # stock intro fades can advance slowly on a shared headless rig
     render_min_variance: float = 20.0
     strict_known_issues: frozenset = frozenset()
 
