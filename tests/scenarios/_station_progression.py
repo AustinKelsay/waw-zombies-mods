@@ -44,24 +44,25 @@ def origin(ctx):
 
 def walk(ctx, *waypoints, tolerance=20):
     """Reach each waypoint with W; the bridge only aims and reads the player's position."""
+    px, py, z = origin(ctx)
     for x, y, floor in waypoints:
         for _ in range(10):
-            px, py, z = origin(ctx)
             dx, dy = x - px, y - py
             distance = math.hypot(dx, dy)
             if distance <= tolerance:
-                ctx.require("walked_to_floor", floor is None or abs(z - floor) <= 14, str((px, py, z)))
-                ctx.evidence.steps[-1].data.setdefault("waypoints", []).append(
-                    {"target": [x, y, floor], "reached": [px, py, z]}
-                )
                 break
             yaw = round(math.degrees(math.atan2(dy, dx)))
             ctx.send(f"face {yaw}")
             ctx.input.press("w", duration_s=max(0.08, distance / 195))
             time.sleep(0.14)
-        else:
+            px, py, z = origin(ctx)
+        if math.hypot(x - px, y - py) > tolerance:
             ctx.capture("walk_blocked")
-            ctx.fail(f"Could not walk to {(x, y, floor)} from {origin(ctx)}")
+            ctx.fail(f"Could not walk to {(x, y, floor)} from {(px, py, z)}")
+        ctx.require("walked_to_floor", floor is None or abs(z - floor) <= 14, str((px, py, z)))
+        ctx.evidence.steps[-1].data.setdefault("waypoints", []).append(
+            {"target": [x, y, floor], "reached": [px, py, z]}
+        )
 
 
 def buy_blocker(ctx, target, yaw):
