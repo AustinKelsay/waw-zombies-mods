@@ -475,23 +475,23 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.player.set_field("origin", GscArray(list(origin)))
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
 
-    def test_moving_between_stations_updates_text_and_color_on_one_client_hud(self) -> None:
+    def test_moving_between_stations_updates_text_on_one_white_client_hud(self) -> None:
         cases = (
-            ("perks", "[PERKS] Specialty Perk Station - Press [{+activate}]", (1.0, 0.35, 0.35)),
-            ("class", "[CLASS] Class Altar - Press [{+activate}]", (0.35, 0.85, 1.0)),
-            ("arsenal", "[ARSENAL] Arsenal & Squad Station - Press [{+activate}]", (0.45, 1.0, 0.55)),
-            ("pap", "[PAP] Pack-a-Punch Station - Press [{+activate}]", (1.0, 0.85, 0.30)),
+            ("perks", "Hold [{+activate}] to open the Specialty Perk Station"),
+            ("class", "Hold [{+activate}] to open the Class Altar"),
+            ("arsenal", "Hold [{+activate}] to open the Arsenal & Squad Station"),
+            ("pap", "Hold [{+activate}] to open the Pack-a-Punch Station"),
         )
         self.assertEqual(self.gsc.hud_elems, [])
         stations = self.gsc.level.get_field("bz_stations")
-        for sid, label, color in cases:
+        for sid, label in cases:
             with self.subTest(label=label):
                 self.update_at(tuple(stations[sid].get_field("origin").to_list()))
                 hud = self.player.get_field("bz_station_prompt_hud")
                 self.assertEqual(self.gsc.hud_elems, [hud])
                 self.assertIs(hud.get_field("owner"), self.player)
                 self.assertEqual(hud.get_field("text"), label)
-                self.assertEqual(tuple(hud.get_field("color").to_list()), color)
+                self.assertEqual(tuple(hud.get_field("color").to_list()), (1, 1, 1))
                 self.assertEqual(hud.get_field("alpha"), 1)
 
     def test_prompt_uses_nearest_station_within_64_unit_trigger_cylinder(self) -> None:
@@ -503,7 +503,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.update_at((-124, 330, 24))  # 64u horizontally (on trigger boundary)
         hud = self.player.get_field("bz_station_prompt_hud")
         self.assertEqual(hud.get_field("alpha"), 1)
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
 
         # Turning away at 60u hides the HUD prompt AND rejects Use (S14/O23)
         self.player.set_field("angles", GscArray([0, 0, 0]))  # Facing East, away from Perks (-188, 330)
@@ -511,14 +511,14 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, ""), "")
 
-        for sid in ("pap", "arsenal"):
+        for sid, name in (("pap", "Pack-a-Punch Station"), ("arsenal", "Arsenal & Squad Station")):
             st = self.gsc.level.get_field("bz_stations")[sid]
             x, y, z = st.get_field("origin").to_list()
             yaw = st.get_field("angles")[1]
             dx, dy = (round(math.cos(math.radians(yaw))), round(math.sin(math.radians(yaw))))
             self.player.set_field("angles", GscArray([0, (yaw + 180) % 360, 0]))
             self.update_at((x + dx * 54, y + dy * 54, z))
-            self.assertIn(f"[{sid.upper()}]", hud.get_field("text"))
+            self.assertEqual(hud.get_field("text"), f"Hold [{{+activate}}] to open the {name}")
 
         self.player.set_field("angles", UNDEFINED)
         self.update_at((-188, 330, 96))  # +72u vertically (inside trigger height)
@@ -615,7 +615,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         player.set_field("origin", GscArray([877, 178, 72]))
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
         hud = player.get_field("bz_station_prompt_hud")
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
 
         # Move to (877, 181, 72) BEFORE the next HUD refresh (Perks 57u, Class 53u — both eligible).
         # Exercise Class's actual bz_station_trigger_think(): it must open the displayed Perks station.
@@ -625,12 +625,12 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(player.get_field("bz_active_station_id"), "perks")
         self.assertEqual(player.get_field("bz_active_station_menu"), "bz_station_perks")
 
-        # Close menu, advance past Use cooldown, refresh HUD at (877, 181, 72) -> [CLASS].
+        # Close menu, advance past Use cooldown, refresh HUD at (877, 181, 72) to show the Class Altar.
         # Now Perks's trigger firing Use must open the displayed Class station.
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "close")
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[CLASS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Class Altar")
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
             gsc.call_on(perks_station, BZ_STATIONS_MOD, "bz_station_trigger_think")
@@ -646,20 +646,20 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         player.set_field("angles", GscArray([0, 90, 0]))
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[CLASS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Class Altar")
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
             gsc.call_on(perks_station, BZ_STATIONS_MOD, "bz_station_trigger_think")
         self.assertEqual(player.get_field("bz_active_station_id"), "class")
         self.assertEqual(player.get_field("bz_active_station_menu"), "bz_station_class")
 
-        # S14 between-tick turn regression: HUD shows [PERKS] while facing Perks (yaw 270); player turns to Class (yaw 90)
-        # BEFORE the next HUD tick and presses Use -> trigger must sync HUD to [CLASS] and open Class, never disagree!
+        # S14 between-tick turn regression: HUD shows the Perk Station while facing Perks (yaw 270); player turns to Class (yaw 90)
+        # BEFORE the next HUD tick and presses Use -> trigger must sync HUD to the Class Altar and open Class, never disagree!
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "close")
         player.set_field("angles", GscArray([0, 270, 0]))
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
         player.set_field("angles", GscArray([0, 90, 0]))
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
@@ -680,6 +680,19 @@ class TestBzStationProximityPrompt(unittest.TestCase):
             gsc.call_on(perks_station, BZ_STATIONS_MOD, "bz_station_trigger_think")
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(player.get_field("bz_station_prompt_id"), "")
+
+    def test_stage_clear_explains_why_the_station_cannot_open(self) -> None:
+        self.gsc.level.set_field("gauntlet_stage_clearing", True)
+        self.update_at((-140, 330, 24))
+        hud = self.player.get_field("bz_station_prompt_hud")
+        self.assertEqual(hud.get_field("text"), "Stations are closed until the next Stage")
+        self.assertEqual(hud.get_field("alpha"), 1)
+        self.assertEqual(self.player.get_field("bz_station_prompt_id"), "")
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks"))
+
+        self.gsc.level.set_field("intermission", True)
+        self.update_at((-140, 330, 24))
+        self.assertEqual(hud.get_field("alpha"), 0)
 
     def test_prompt_hides_when_dead_in_last_stand_or_in_station_menu(self) -> None:
         origin = (-140, 330, 24)

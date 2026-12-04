@@ -737,51 +737,10 @@ bz_station_trigger_think()
 	}
 }
 
-bz_stations_get_prompt_tag( station_id )
-{
-	if ( station_id == "perks" )
-	{
-		return "[PERKS]";
-	}
-	if ( station_id == "class" )
-	{
-		return "[CLASS]";
-	}
-	if ( station_id == "arsenal" )
-	{
-		return "[ARSENAL]";
-	}
-	if ( station_id == "pap" )
-	{
-		return "[PAP]";
-	}
-	return "";
-}
-
-bz_stations_get_prompt_color( station_id )
-{
-	if ( station_id == "perks" )
-	{
-		return ( 1.0, 0.35, 0.35 );
-	}
-	if ( station_id == "class" )
-	{
-		return ( 0.35, 0.85, 1.0 );
-	}
-	if ( station_id == "arsenal" )
-	{
-		return ( 0.45, 1.0, 0.55 );
-	}
-	if ( station_id == "pap" )
-	{
-		return ( 1.0, 0.85, 0.30 );
-	}
-	return ( 1.0, 1.0, 1.0 );
-}
-
+// Preserve the test API signature used by the visual tour.
 bz_stations_format_prompt_text( station_id, display_name )
 {
-	return bz_stations_get_prompt_tag( station_id ) + " " + display_name + " - Press [{+activate}]";
+	return "Hold [{+activate}] to open the " + display_name;
 }
 
 bz_stations_ensure_prompt_hud( player )
@@ -797,12 +756,14 @@ bz_stations_ensure_prompt_hud( player )
 
 	hud = NewClientHudElem( player );
 	hud.alignX = "center";
-	hud.alignY = "bottom";
+	hud.alignY = "middle";
 	hud.horzAlign = "center";
-	hud.vertAlign = "bottom";
+	hud.vertAlign = "middle";
 	hud.x = 0;
-	hud.y = -132;
-	hud.fontScale = 1.45;
+	// Match the stock Cursorhints lane below the crosshair.
+	hud.y = 70;
+	hud.fontScale = 1.2;
+	hud.color = ( 1, 1, 1 );
 	hud.alpha = 0;
 	hud.sort = 10;
 	hud.hidewheninmenu = true;
@@ -977,7 +938,7 @@ bz_stations_update_prompt_hud( player )
 	if ( !bz_enabled() || !IsAlive( player ) || !IsDefined( player.origin ) ||
 		!IsDefined( level.bz_stations ) ||
 		bz_stations_is_player_downed( player ) ||
-		bz_stations_is_match_locked() ||
+		( IsDefined( level.intermission ) && level.intermission ) ||
 		( IsDefined( player.bz_station_open ) && player.bz_station_open ) )
 	{
 		bz_stations_hide_prompt_hud( player );
@@ -999,9 +960,13 @@ bz_stations_update_prompt_hud( player )
 
 	label = bz_stations_format_prompt_text( best.id, best.display_name );
 	player.bz_station_prompt_id = best.id;
+	if ( bz_stations_is_match_locked() )
+	{
+		label = "Stations are closed until the next Stage";
+		player.bz_station_prompt_id = "";
+	}
 	if ( player.bz_station_prompt_text != label )
 	{
-		hud.color = bz_stations_get_prompt_color( best.id );
 		hud SetText( label );
 		player.bz_station_prompt_text = label;
 	}
