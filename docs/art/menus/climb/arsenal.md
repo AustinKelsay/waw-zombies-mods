@@ -128,3 +128,72 @@ scenarios passed on rerun after a missing combat target and a low SMG damage
 sample, respectively. The regular War Club scenario still records both
 known-red animation checks under #122. The run summaries are
 `iter-05/live/regression.json` and `iter-05/live/arsenal-station-buy.json`.
+
+## Round 2
+
+Arsenal-only scores use the matched fresh and mixed Der Riese captures at
+1280×720. Categories follow rubric order. Evidence lives under
+`~/Games/waw-zombies-dev/menu-hc/arsenal-r2/`.
+
+| Capture set | Theme | Structure | Layout | State | Readability | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Integration baseline | 9 | 7 | 6 | 7 | 8 | 37/50 |
+| Iteration 01 | 9 | 7 | 8 | 7 | 8 | 39/50 |
+| Iteration 02 | 9 | 9 | 7 | 8 | 8 | 41/50 |
+| Iteration 03 | 9 | 9 | 9 | 8 | 9 | 44/50 |
+| Iteration 04 | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 05 | 9 | 10 | 9 | 9 | 9 | 46/50 |
+| Iteration 06 | 9 | 10 | 10 | 9 | 9 | 47/50 |
+| Iteration 07 | 9 | 10 | 10 | 10 | 9 | 48/50 |
+
+The integration baseline preserves the amber steel plate, but section rails
+sit against the purchase rows. The mixed squad shelf makes Hire look like a
+fourth slot, and the footer leaves the method for refilling a weapon unclear.
+The fresh and mixed text stays legible at native size.
+
+Iteration 01 keeps the amber plate and creates a visible gutter below each
+section rail and between adjacent rows. The long Multi-Crossbow, Blade
+Boomerang and Portal Grenade labels clear their aligned right-hand states.
+The empty squad slots and ammo wording are still the same in both fixtures.
+
+Iteration 02 places shared capacity above three equal owner slots and puts
+Hire on its own full-width row. The fresh capture shows quiet, explicitly empty
+slots. In the mixed crop, Takeo's `Next: WONDER` touches `NEED 10000` on the
+shared baseline, and the old footer meets the bottom of Hire. Keep the
+structure and give those fields separate vertical space.
+
+Iteration 03 puts each price or limit on the same right-aligned bottom
+baseline. The mixed crop gives both `Next: WONDER` and `NEED 10000` room at
+720p. The fresh crop keeps all three empty slots the same size, and both
+states have a clean gap between Hire and the feedback footer.
+
+Iteration 04 tells players to select a weapon row with an ammo price. The
+default footer fits on both maps. The mixed Der Riese and Nacht captures
+keep Blade Boomerang marked `OWNED`, keep Portal Grenade's charge count
+clear of its name, and distinguish the affordable Rifle-to-SMG action
+from the short-balance LMG-to-Wonder action.
+
+Iteration 04 was reviewed on Der Riese and Nacht at 1280×720 and
+1920×1080. The frontend tour timed out after the iteration 04 720p Station frames,
+so the published contact sheets use the Station-only capture path. The
+Nacht carryover scenario shows three owned Companions and one player. The
+full-capacity capture shows `MAXED`, a focused upgrade and `SQUAD FULL`.
+
+Iteration 05 labels the separate action `Hire Rifle Companion`. The
+mixed crop now reads as a hire even when the status says `NEED 5000`.
+The fresh capture keeps the same action and price alignment.
+
+Iteration 06 matches the weapon rows' 13-unit gap between title and effect
+baselines on the Companion cards. At 720p, the mixed capture shows a clear
+gap between `Nikolai: RIFLE` and `Next: SMG` without crowding either price.
+
+Iteration 07 adds a muted `Hire below` hint to each empty slot. The fresh
+and mixed Der Riese crops show the hint, title-to-tier spacing and Hire
+action together at 720p without overlap. The final capture and Station
+contact sheet are in `iter-07/`.
+
+The final test build and seven focused offline menu tests passed. The
+source comparison matched all 24 literal names and 17 response tokens.
+The cross-file GSC reference count is 497 of 499. The full offline gate
+passed at iteration 04 with 1,399 tests and one skip. Extended final live
+verification was deferred to the integrated branch.

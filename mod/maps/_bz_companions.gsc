@@ -3008,9 +3008,9 @@ bz_companions_sync_arsenal_row( player, row, score, arsenal_open )
 		bz_companions_set_client_dvar( player, key, "No Companion" );
 		if ( arsenal_open )
 		{
-			bz_companions_set_client_dvar( player, key + "_title", "No Companion" );
-			bz_companions_set_client_dvar( player, key + "_next", "" );
-			bz_companions_set_arsenal_action( player, key + "_action", "HIRE FIRST", 0 );
+			bz_companions_set_client_dvar( player, key + "_title", "Empty slot" );
+			bz_companions_set_client_dvar( player, key + "_next", "Hire below" );
+			bz_companions_set_arsenal_action( player, key + "_action", "", 0 );
 		}
 		return;
 	}

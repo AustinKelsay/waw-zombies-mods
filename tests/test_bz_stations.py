@@ -1246,10 +1246,13 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_init")
 
         ui_dir = MOD_ROOT / "ui"
-        # Execute every non-close token in each menu in file order (buy_perk before buy_t2; single_pap before double_pap)
+        # Replay purchase prerequisites before their upgrades.
         for menu_name in EXPECTED_MENUS:
             text = (ui_dir / f"{menu_name}.menu").read_text(encoding="latin1")
             tokens = SCRIPT_MENU_RESP_RE.findall(text)
+            if "buy_companion:hire" in tokens:
+                tokens.remove("buy_companion:hire")
+                tokens.insert(tokens.index("buy_companion:upgrade_1"), "buy_companion:hire")
             seen: set[str] = set()
             for tok in tokens:
                 if tok == "close" or tok in seen:

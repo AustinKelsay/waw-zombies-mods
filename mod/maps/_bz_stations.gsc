@@ -1952,7 +1952,7 @@ bz_stations_open_for_player( player, station_id, source )
 	}
 	else if ( sid == "arsenal" )
 	{
-		help = "Refill ammo here. Upgrade each Companion on their own row.";
+		help = "Select a weapon showing AMMO and a price to refill it.";
 	}
 	else if ( sid == "pap" )
 	{
