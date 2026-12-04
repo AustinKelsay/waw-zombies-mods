@@ -2652,11 +2652,26 @@ bz_companions_in_revive_reach( owner )
 	return false;
 }
 
+// Local copies of the _bz_stations checks: each cross-file call costs a precache entry (budget 499).
+bz_companions_is_player_downed( player )
+{
+	return IsDefined( player ) && ( IsDefined( player.revivetrigger ) ||
+		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) );
+}
+
+bz_companions_is_match_locked()
+{
+	return ( IsDefined( level.intermission ) && level.intermission ) ||
+		( IsDefined( level.gauntlet_stage_cleared ) && level.gauntlet_stage_cleared ) ||
+		( IsDefined( level.gauntlet_stage_clearing ) && level.gauntlet_stage_clearing );
+}
+
 bz_companions_get_order_target( owner )
 {
 	if ( !IsDefined( level.bz_companions ) || level.bz_companions.size == 0 || bz_companions_owner_is_out( owner ) ||
-		!bz_companions_enabled() || maps\_bz_stations::bz_stations_is_player_downed( owner ) ||
-		maps\_bz_stations::bz_stations_is_match_locked() ||
+		!bz_companions_enabled() || bz_companions_is_player_downed( owner ) ||
+		bz_companions_is_match_locked() ||
 		( IsDefined( owner.intermission ) && owner.intermission ) ||
 		( IsDefined( owner.bz_station_open ) && owner.bz_station_open ) ||
 		( IsDefined( owner.bz_station_prompt_id ) && owner.bz_station_prompt_id != "" ) ||
