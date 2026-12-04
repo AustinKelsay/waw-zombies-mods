@@ -281,7 +281,7 @@
 			name			"btn_companion_hire"
 			type			ITEM_TYPE_BUTTON
 			rect			422 324 188 36
-			BZ_ST_ROW_BUTTON("stat_companion_hire", "Hire Companion", 7, 15)
+			BZ_ST_ROW_BUTTON("stat_companion_hire", "Hire", 7, 15)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
 			{

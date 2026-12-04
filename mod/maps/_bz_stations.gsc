@@ -1382,7 +1382,7 @@ bz_stations_get_weapon_display_name( weapon_name )
 
 // Public UI sync seam for Chunk 3 modules (T4/T5/T6) and Station menu refreshes.
 // Uses per-player SetClientDvar exclusively so Co-op teammates are never affected.
-bz_stations_sync_player_ui( player, feedback )
+bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
@@ -1560,12 +1560,17 @@ bz_stations_sync_player_ui( player, feedback )
 		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "NEED " + dpap_cost );
 	}
 
-	if ( companions_ui && IsDefined( level.bz_companions_sync_arsenal_ui_fn ) &&
-	     IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal" )
+	arsenal_open = IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal";
+	if ( companions_ui && arsenal_open && IsDefined( level.bz_companions_sync_arsenal_ui_fn ) )
 	{
 		[[ level.bz_companions_sync_arsenal_ui_fn ]]( player );
 	}
-	bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state );
+	// Connect, spawn and Gauntlet restore can share a single reliable-command burst.
+	// The Arsenal opener can populate its rows when the client needs them.
+	if ( arsenal_open || !IsDefined( defer_arsenal ) || !defer_arsenal )
+	{
+		bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state );
+	}
 
 	if ( IsDefined( feedback ) )
 	{
@@ -1798,7 +1803,7 @@ bz_stations_on_player_connect( player )
 	player.bz_station_open = false;
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	bz_stations_sync_player_ui( player, "Select an item to purchase.", true );
 }
 
 bz_stations_on_player_spawned( player )
@@ -1808,7 +1813,7 @@ bz_stations_on_player_spawned( player )
 		return;
 	}
 	bz_state_ensure_init( player );
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	bz_stations_sync_player_ui( player, "Select an item to purchase.", true );
 	if ( !IsDefined( player.bz_station_prompt_watching ) || !player.bz_station_prompt_watching )
 	{
 		player.bz_station_prompt_watching = true;

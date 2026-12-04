@@ -11,6 +11,11 @@ Der Riese, 1280×720. Categories are in [rubric](../RUBRIC.md) order and use the
 | Iteration 01 mixed | 9 | 9 | 6 | 8 | 8 | 40/50 |
 | Iteration 02 fresh | 9 | 9 | 9 | 9 | 9 | 45/50 |
 | Iteration 02 mixed | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 03 fresh | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 03 mixed | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 04 at 1080p | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 05 fresh | 9 | 9 | 9 | 9 | 9 | 45/50 |
+| Iteration 05 mixed | 9 | 9 | 9 | 9 | 9 | 45/50 |
 
 ## Baseline
 
@@ -68,13 +73,32 @@ the first spawn and point restore. The added Arsenal state and Companion display
 fields had been sent during spawn alongside the existing dvars. This pass keeps
 those new fields scoped to the active Arsenal popup. Opening the Station sets
 its active ID before syncing the client, and squad changes refresh open popups.
+In the GSC simulator, connect and the first Gauntlet point refresh issue 102
+client dvar writes, compared with 103 at the base commit `41ea9bc`. Opening
+Arsenal then sends the new presentation fields. The 720p recapture keeps the
+same layout and state labels as iteration 02 at the same scores.
+
+## Iteration 04
+
+The Nacht carryover run showed the `Hire Companion` label overlapping
+`SQUAD FULL` at capacity. Shortening it to `Hire` gives the action and status
+separate space. The fresh, mixed, and full Nacht captures at 1920×1080 are in
+`~/Games/waw-zombies-dev/menu-hc/arsenal/iter-04/prototype-1080p/`.
+
+## Iteration 05
+
+Iteration 03 cleared the initial spawn overflow and accepted all seven
+Companion hire and upgrade clicks on Nacht. The next map still overflowed
+during restore. Connect, spawn, and Gauntlet restore now also defer the
+existing Arsenal labels if the popup is closed. The matched 720p recapture
+preserves the visual score and shows the shorter Hire label.
 
 ## Before and after
 
 Both unedited captures use the mixed Der Riese fixture with 3,200 points and
 two Companions. Fresh and mixed originals are in
 `~/Games/waw-zombies-dev/menu-hc/baseline/factory/` and
-`~/Games/waw-zombies-dev/menu-hc/arsenal/iter-02/`.
+`~/Games/waw-zombies-dev/menu-hc/arsenal/iter-05/`.
 
 ![Before the climb, mixed Der Riese Arsenal](arsenal-before.png)
 

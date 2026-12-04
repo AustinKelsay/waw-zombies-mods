@@ -1342,6 +1342,8 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         menu = "bz_station_arsenal"
         action = "buy_element:acid_sprayer"
         weapon = "bz_acid_sprayer"
+        self.gsc.call(STATIONS_MOD, "bz_stations_on_player_connect", self.p1)
+        self.assertNotIn("ui_bz_elem_acid_sprayer", self.p1.client_dvars)
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
         self.assertNotIn("ui_bz_elem_acid_sprayer_state", self.p1.client_dvars)
         self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.p1, "arsenal"))
