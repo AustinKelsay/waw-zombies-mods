@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import unittest
 from argparse import Namespace
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -563,6 +564,7 @@ class TestProfileDistAndDeploy(unittest.TestCase):
     def _args(self, root: Path, deploy_steam: bool) -> Namespace:
         return Namespace(
             steam_appdata=root / "steam",
+            playtest_prefix=root / "prefix",
             deploy_steam=deploy_steam,
             skip_build=True,
             tools_root=root / "tools",
@@ -595,6 +597,116 @@ class TestProfileDistAndDeploy(unittest.TestCase):
                 shutil.rmtree(root / "dist/release")
                 with self.assertRaisesRegex(FileNotFoundError, "release"):
                     build_mod.verifier_build_and_deploy(self._args(root, True), playtest)
+
+    def test_playtest_deploy_waits_for_other_process_lease(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefix = root / "prefix"
+            appdata = root / "appdata"
+            dist = root / "dist"
+            appdata.mkdir()
+            dist.mkdir()
+            for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+                (dist / name).write_bytes(b"leased build")
+            code = (
+                "import sys, time; sys.path.insert(0, %r); "
+                "from pathlib import Path; from waw_harness import lease; "
+                "cm=lease.prefix_lease(Path(%r), label='test-holder'); cm.__enter__(); "
+                "print('acquired', flush=True); time.sleep(0.5); cm.__exit__(None, None, None)"
+            ) % (str(REPO_ROOT / "scripts"), str(prefix))
+            holder = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "acquired")
+                started = time.monotonic()
+                build_mod.deploy_mod(dist, appdata, playtest_prefix=prefix, lease_timeout_s=3)
+                self.assertGreater(time.monotonic() - started, 0.25)
+                self.assertEqual((appdata / "mods" / build_mod.MOD_NAME / "mod.ff").read_bytes(), b"leased build")
+            finally:
+                holder.wait(timeout=3)
+                holder.stdout.close()
+
+    def test_verifier_deploy_requires_an_explicit_playtest_prefix(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = self._args(root, False)
+            del args.playtest_prefix
+            with self.assertRaisesRegex(ValueError, "requires the Proton playtest prefix"):
+                build_mod.verifier_build_and_deploy(args, root / "appdata")
+
+    def test_build_sequence_releases_linker_before_waiting_with_a_snapshot(self) -> None:
+        code = """
+import sys
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+import build_mod
+
+root = Path(sys.argv[2])
+sys.stdin.readline()
+args = Namespace(tools_root=root / 'tools', playtest_prefix=root / 'prefix', skip_build=False,
+                 steam_appdata=root / 'steam', deploy_steam=False, steam_root=root,
+                 dev_root=root, steam_game=root / 'game')
+dist = root / 'dist/test' / build_mod.MOD_NAME
+with (patch.object(build_mod, 'DIST_DIR', root / 'dist' / build_mod.MOD_NAME),
+      patch.object(build_mod, 'compile_custom_weapon_assets'),
+      patch.object(build_mod, 'build_profile', return_value=([], dist.parent / 'manifest.json'))):
+    if sys.argv[3] == 'verifier':
+        build_mod.verifier_build_and_deploy(args, root / 'appdata')
+    else:
+        build_mod.build_and_optionally_deploy(
+            args.tools_root, args.steam_root, args.dev_root, args.steam_game,
+            [root / 'appdata'], playtest_prefix=args.playtest_prefix)
+"""
+        for mode in ("verifier", "legacy"):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prefix, appdata, tools = root / "prefix", root / "appdata", root / "tools"
+                dist = root / "dist/test" / build_mod.MOD_NAME
+                appdata.mkdir()
+                dist.mkdir(parents=True)
+                (root / "dist" / build_mod.MOD_NAME).symlink_to(dist, target_is_directory=True)
+                names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+                for name in names:
+                    (dist / name).write_bytes(b"first build")
+                log = root / "child.log"
+                with log.open("w") as output, subprocess.Popen(
+                    [sys.executable, "-u", "-c", code, str(SCRIPTS_DIR), str(root), mode],
+                    stdout=output, stderr=subprocess.STDOUT,
+                    stdin=subprocess.PIPE, text=True,
+                ) as child:
+                    try:
+                        with build_mod.harness_lease.prefix_lease(prefix):
+                            child.stdin.write("\n")
+                            child.stdin.flush()
+                            deadline = time.monotonic() + 5
+                            while "Waiting for playtest prefix lease" not in log.read_text():
+                                self.assertIsNone(child.poll(), log.read_text())
+                                self.assertLess(time.monotonic(), deadline, log.read_text())
+                                time.sleep(0.02)
+                            with build_mod.exclusive_build(tools, label="second worktree"):
+                                for name in names:
+                                    (dist / name).write_bytes(b"second build")
+                        self.assertEqual(child.wait(timeout=5), 0, log.read_text())
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                installed = appdata / "mods" / build_mod.MOD_NAME
+                for name in names:
+                    self.assertEqual((installed / name).read_bytes(), b"first build")
+
+    def test_playtest_deploy_is_reentrant_for_current_lease_holder(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefix, appdata, dist = root / "prefix", root / "appdata", root / "dist"
+            appdata.mkdir()
+            dist.mkdir()
+            for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+                (dist / name).write_bytes(b"same process")
+            with build_mod.harness_lease.prefix_lease(prefix, label="scenario"):
+                build_mod.deploy_mod(dist, appdata, playtest_prefix=prefix, lease_timeout_s=0.1)
+            self.assertEqual((appdata / "mods" / build_mod.MOD_NAME / "mod.ff").read_bytes(), b"same process")
 
     def test_compiled_fastfile_scan_finds_test_symbols(self) -> None:
         import zlib

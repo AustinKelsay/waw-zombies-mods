@@ -1,6 +1,6 @@
 // Base Zombies Squad Companion script_model animtree (P3C-T2, #114).
 // Companion bodies are player-character models, so this mirrors the stock player-body
-// split in multiplayer.atr: full-body pb_ poses on legs, the pt_ torso shot on torso.
+// split in multiplayer.atr: full-body pb_ poses on legs, the pt_ torso shot and reload on torso.
 // Stock xanims packaged into mod.ff (0 FX).
 bz_companion_legs
 {
@@ -11,4 +11,5 @@ bz_companion_legs
 bz_companion_torso
 {
 	pt_stand_shoot_ads
+	pt_reload_stand_rifle
 }

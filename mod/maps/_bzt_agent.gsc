@@ -16,7 +16,8 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new], freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target] [health],
+// freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -28,7 +29,8 @@
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
 // they turn again the next time they move or shoot),
-// stage_companion slot x y z (holds one hired Companion in place and idle for a capture or collision lane).
+// stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
+// show_tracers (slows and brightens engine tracers for a firing capture).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -256,6 +258,14 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_stage_companion( toks );
 	}
+	if ( verb == "show_tracers" )
+	{
+		p SetClientDvar( "cg_tracerchance", "1" );
+		p SetClientDvar( "cg_tracerSpeed", "350" );
+		p SetClientDvar( "cg_tracerlength", "70" );
+		p SetClientDvar( "cg_tracerwidth", "2" );
+		return bzt_agent_result( true, "", "" );
+	}
 	return bzt_agent_result( false, "unknown_verb", "" );
 }
 
@@ -381,9 +391,41 @@ bzt_agent_spawn_zombie_at( toks )
 		return bzt_agent_result( false, "usage_spawn_zombie_at_x_y_z", "" );
 	}
 	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
-	// A fifth word "new" always spawns one more zombie instead of moving the first live one.
+	mode = "";
+	if ( toks.size >= 5 )
+	{
+		mode = toks[4];
+	}
+	health = 0;
+	if ( toks.size >= 6 )
+	{
+		health = Int( toks[5] );
+		if ( health < 1 )
+		{
+			return bzt_agent_result( false, "health_below_1", "" );
+		}
+	}
+
+	// Named targets leave an identifiable actor for the probe and can be moved later.
 	z = undefined;
-	if ( toks.size < 5 || toks[4] != "new" )
+	if ( mode == "move_walker" || mode == "move_crawler" )
+	{
+		mode = GetSubStr( mode, 5 );
+		if ( !IsDefined( level.bzt_arranged_zombies ) || !IsDefined( level.bzt_arranged_zombies[mode] ) ||
+			!IsAlive( level.bzt_arranged_zombies[mode] ) )
+		{
+			return bzt_agent_result( false, "no_arranged_zombie", "" );
+		}
+		z = level.bzt_arranged_zombies[mode];
+	}
+	if ( mode == "walker" || mode == "crawler" )
+	{
+		if ( !IsDefined( level.bzt_arranged_zombies ) )
+		{
+			level.bzt_arranged_zombies = [];
+		}
+	}
+	else if ( mode != "new" )
 	{
 		z = bzt_agent_first_live_zombie();
 	}
@@ -402,10 +444,40 @@ bzt_agent_spawn_zombie_at( toks )
 	{
 		return bzt_agent_result( false, "no_zombie", "" );
 	}
+	if ( mode == "crawler" )
+	{
+		// Same stance and locomotion fields used by the stock spawner after leg loss.
+		z.has_legs = false;
+		z AllowedStances( "crouch" );
+		if ( IsDefined( z.animname ) && IsDefined( level.scr_anim[z.animname]["crawl1"] ) )
+		{
+			crawl = level.scr_anim[z.animname]["crawl1"];
+			z.run_combatanim = crawl;
+			z.crouchRunAnim = crawl;
+			z.crouchrun_combatanim = crawl;
+		}
+	}
+	if ( mode == "walker" || mode == "crawler" )
+	{
+		level.bzt_arranged_zombies[mode] = z;
+	}
+	if ( health > 0 )
+	{
+		z.health = health;
+	}
 	z ForceTeleport( pos, ( 0, 0, 0 ) );
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
+	}
+	if ( mode == "firing_target" || mode == "walker" )
+	{
+		// Named walkers must survive the full Hold Fire sample even on Nacht.
+		z.bzt_firing_target = true;
+		z.ignoreall = true;
+		z ClearEnemy();
+		z.goalradius = 32;
+		z SetGoalPos( pos );
 	}
 	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( z.origin ) );
 }
@@ -576,9 +648,9 @@ bzt_agent_face_companions( toks )
 
 bzt_agent_stage_companion( toks )
 {
-	if ( toks.size != 5 )
+	if ( toks.size != 5 && ( toks.size != 6 || toks[5] != "fire" ) )
 	{
-		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z", "" );
+		return bzt_agent_result( false, "usage_stage_companion_slot_x_y_z_optional_fire", "" );
 	}
 	slot = Int( toks[1] );
 	if ( !IsDefined( level.bz_companions ) || slot < 0 || slot >= level.bz_companions.size )
@@ -591,6 +663,7 @@ bzt_agent_stage_companion( toks )
 		return bzt_agent_result( false, "no_standing_companion", "" );
 	}
 	comp.bzt_staged = true;
+	comp.bzt_fire_in_place = toks.size == 6;
 	comp.origin = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
 	return bzt_agent_result( true, "", "id=" + comp.bz_companion_id + ";origin=" + bzt_agent_vec( comp.origin ) );
 }
@@ -655,6 +728,11 @@ bzt_agent_apply_freeze()
 			continue;
 		}
 		bzt_agent_freeze_one( z );
+		if ( IsDefined( z.bzt_firing_target ) && z.bzt_firing_target )
+		{
+			// Keep the round spawner's stuck-zombie timer from despawning the stationary target.
+			z.lastchunk_destroy_time = GetTime();
+		}
 		if ( IsDefined( z.bzt_frozen_origin ) && Distance( z.origin, z.bzt_frozen_origin ) > 4 )
 		{
 			z ForceTeleport( z.bzt_frozen_origin, z.angles );
@@ -800,7 +878,7 @@ bzt_agent_probe( seq, toks, p )
 	}
 	if ( kind == "companions" )
 	{
-		bzt_agent_emit( "PROBE", head + bzt_agent_probe_companions() );
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_companions( p ) );
 		return bzt_agent_result( true, "", "kind=companions" );
 	}
 	if ( kind == "players" )
@@ -831,7 +909,35 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_weapons( p ) );
 		return bzt_agent_result( true, "", "kind=weapons" );
 	}
+	if ( kind == "wall_use" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wall_use( p ) );
+		return bzt_agent_result( true, "", "kind=wall_use" );
+	}
 	return bzt_agent_result( false, "unknown_probe", "kind=" + kind );
+}
+
+bzt_agent_probe_wall_use( p )
+{
+	walls = GetEntArray( "weapon_upgrade", "targetname" );
+	closest = undefined;
+	range = 200;
+	eye = p GetEye();
+	for ( i = 0; i < walls.size; i++ )
+	{
+		dist = Distance( eye, walls[i].origin );
+		if ( dist < range )
+		{
+			closest = walls[i];
+			range = dist;
+		}
+	}
+	if ( !IsDefined( closest ) )
+	{
+		return "wall=none";
+	}
+	return "wall=" + closest.zombie_weapon_upgrade + ";touching=" + bzt_agent_bool( p IsTouching( closest ) ) +
+		";last_stock_use=" + bzt_agent_int_field( p.bz_companion_stock_use_ms );
 }
 
 bzt_agent_probe_hud( p )
@@ -1262,7 +1368,9 @@ bzt_agent_probe_player( p )
 		return "defined=0";
 	}
 	downed = IsDefined( p.revivetrigger ) || ( IsDefined( p.is_in_laststand ) && p.is_in_laststand );
+	view = p GetPlayerAngles();
 	return "player=" + bzt_agent_label( p ) + ";origin=" + bzt_agent_vec( p.origin ) + ";yaw=" + Int( p.angles[1] ) +
+		";eye=" + bzt_agent_vec( p GetEye() ) + ";pitch=" + Int( view[0] ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
 		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );
@@ -1288,11 +1396,25 @@ bzt_agent_probe_ai()
 			listed++;
 		}
 	}
+	if ( IsDefined( level.bzt_arranged_zombies ) )
+	{
+		out = out + bzt_agent_probe_arranged_zombie( "walker" ) + bzt_agent_probe_arranged_zombie( "crawler" );
+	}
 	return out;
 }
 
+bzt_agent_probe_arranged_zombie( slot )
+{
+	z = level.bzt_arranged_zombies[slot];
+	if ( !IsDefined( z ) || !IsAlive( z ) )
+	{
+		return ";" + slot + "=-";
+	}
+	return ";" + slot + "=" + bzt_agent_vec( z.origin ) + "/" + z.health + "/" + bzt_agent_bool( IsDefined( z.has_legs ) && !z.has_legs );
+}
+
 // count=<n>;c<i>=<id>/<origin>/<yaw>/<model>/<down>/<health>, in hire order.
-bzt_agent_probe_companions()
+bzt_agent_probe_companions( player )
 {
 	if ( !IsDefined( level.bz_companions ) )
 	{
@@ -1304,6 +1426,32 @@ bzt_agent_probe_companions()
 		c = level.bz_companions[i];
 		out = out + ";c" + i + "=" + c.bz_companion_id + "/" + bzt_agent_vec( c.origin ) + "/" + Int( c.angles[1] ) + "/" +
 			c.model + "/" + bzt_agent_bool( c.bz_down ) + "/" + bzt_agent_int_field( c.bz_health );
+		if ( IsDefined( player ) )
+		{
+			out = out + ";shots" + i + "=" + bzt_agent_int_field( c.bz_shots ) + ";hits" + i + "=" + bzt_agent_int_field( c.bz_bullet_hits );
+		}
+	}
+	if ( IsDefined( player ) )
+	{
+		order = "fire_at_will";
+		if ( IsDefined( player.bz_companion_order ) )
+		{
+			order = player.bz_companion_order;
+		}
+		prompt = "";
+		if ( IsDefined( player.bz_companion_prompt ) && player.bz_companion_prompt.alpha > 0 )
+		{
+			prompt = player.bz_companion_prompt_text;
+		}
+		out = out + ";order=" + order + ";prompt=" + prompt;
+		if ( IsDefined( player.bz_companion_hud_text ) )
+		{
+			out = out + ";squad=" + player.bz_companion_hud_text;
+		}
+		if ( IsDefined( player.bz_companion_order_text ) )
+		{
+			out = out + ";order_hud=" + player.bz_companion_order_text;
+		}
 	}
 	return out;
 }

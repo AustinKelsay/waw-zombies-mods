@@ -375,6 +375,12 @@ class RunnerConfig:
     render_min_variance: float = 20.0
     strict_known_issues: frozenset = frozenset()
 
+    @property
+    def test_artifacts(self) -> Path:
+        import build_mod
+
+        return self.dist_test_dir / build_mod.MOD_NAME
+
 
 def strict_known_issues_from(values=(), env: dict | None = None) -> frozenset:
     """Merge ``--strict-known-issue`` values with ``WAW_STRICT_KNOWN_ISSUES`` (comma separated)."""
@@ -431,6 +437,7 @@ def _boot(session, spec: Scenario, config: RunnerConfig):
         extra_args=bridge_mod.launch_args(),
         timeout_s=spec.boot_timeout_s,
         before_launch=install,
+        expected_dist=config.test_artifacts,
     )
 
 
@@ -542,6 +549,8 @@ def run_selected(
                 except Exception as exc:  # noqa: BLE001 - record and reboot
                     bundle.errors.append(f"{type(exc).__name__}: {exc}")
                     bundle.meta["traceback"] = traceback.format_exc()
+                if session.build_redeploy is not None:
+                    bundle.meta["test_build_redeploy"] = session.build_redeploy
                 passed = bundle.passed
                 session.tail.poll()
                 bundle.finalize(log_text=session.tail.slice(start_cursor), dvars=session.tail.dvar_snapshot())
@@ -562,7 +571,8 @@ def run_selected(
                     attached[0].close()
             finally:
                 try:
-                    bridge_mod.remove_bridge_files(session.appdata)
+                    if session.owns_prefix:
+                        bridge_mod.remove_bridge_files(session.appdata)
                 finally:
                     session.close()
     from waw_harness import coop

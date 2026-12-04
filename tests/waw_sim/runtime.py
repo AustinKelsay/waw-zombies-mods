@@ -158,6 +158,7 @@ class GscRuntime:
         self.spawned_entities: list[FakeEntity] = []
         self.world_entities: dict[tuple[str, str], list[FakeEntity]] = {}
         self.world_structs: dict[tuple[str, str], list[Any]] = {}
+        self.model_parts: dict[str, tuple[str, ...]] = {}
         self.bullet_trace_fn: Callable[[GscArray, GscArray], dict[str, Any]] | None = None
         self.sim_time_ms: int = 1000
         self.notifies: list[tuple[Any, str]] = []
@@ -276,6 +277,8 @@ class GscRuntime:
             vec = [float(args[0][i]) for i in range(3)]
             length = math.hypot(*vec) or 1.0
             return True, GscArray([c / length for c in vec])
+        if name_lower == "vectordot":
+            return True, sum(float(args[0][i]) * float(args[1][i]) for i in range(3))
         if name_lower == "vectortoangles":
             vec = args[0] if args else GscArray([1.0, 0.0, 0.0])
             vx, vy, vz = float(vec[0]), float(vec[1]), float(vec[2])
@@ -292,6 +295,13 @@ class GscRuntime:
             return True, bool(fn(args[0], args[1])) if fn is not None else True
         if name_lower == "getweaponmodel":
             return True, "weapon_" + (_waw_to_str(args[0]) if args else "")
+        if name_lower == "getnumparts":
+            return True, len(self.model_parts.get(_waw_to_str(args[0]), ()))
+        if name_lower == "getpartname":
+            return True, self.model_parts[_waw_to_str(args[0])][int(args[1])]
+        if name_lower == "bullettracer":
+            self.__dict__.setdefault("bullet_tracers", []).append(tuple(args))
+            return True, UNDEFINED
         if name_lower == "magicbullet":
             weapon = _waw_to_str(args[0]) if len(args) > 0 else ""
             if is_projectile_weapon(weapon):
@@ -769,6 +779,8 @@ class GscRuntime:
             return self.call_on(receiver, mod_path, fn_name, *args)
         if isinstance(receiver, FakeEntity):
             receiver.__dict__.setdefault("method_log", []).append(method)
+        if method == "gettagorigin":
+            return vars(receiver).get("tag_origins", {}).get(_waw_to_str(args[0]), UNDEFINED)
         if method == "attach":
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("attachments", []).append(

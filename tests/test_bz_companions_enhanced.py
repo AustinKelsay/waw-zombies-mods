@@ -372,8 +372,9 @@ class TestLiveScenariosMatchTheMenus(unittest.TestCase):
                 self.assertEqual(boot_dvars["classic"]["bz_companions_enabled"], "1")
                 self.assertEqual(boot_dvars["gauntlet"]["bz_companions_enabled"], "0")
                 self.assertEqual((boot_dvars["classic"]["bz_enabled"], boot_dvars["gauntlet"]["gauntlet_enabled"]), ("0", "1"))
-                for name in (f"companion_visuals_{short}", f"companion_tiers_{short}"):
-                    self.assertEqual(dict(registry[name].spec.dvars), MODE_GATES[ENHANCED])
+                self.assertEqual(dict(registry[f"companion_visuals_{short}"].spec.dvars), MODE_GATES[ENHANCED])
+                tier_dvars = MODE_GATES[ENHANCED] | {"bz_test_companion_fire_log": "1"}
+                self.assertEqual(dict(registry[f"companion_tiers_{short}"].spec.dvars), tier_dvars)
 
 
 class TestProfilesShipTheSameGates(unittest.TestCase):

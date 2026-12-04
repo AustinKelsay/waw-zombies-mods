@@ -154,6 +154,7 @@ class TestRoundTrip(unittest.TestCase):
         zombie.set_pos(float(x) + 300.0, float(y), 0.0)
         zombie.set_field("health", 500)
         gsc.ai_enemies.append(zombie)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 4700)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 5000)
         self.assertEqual([(b["weapon"], b["owner"]) for b in gsc.magic_bullets], [("zombie_thompson", player)])
         self.assertEqual(_upgrade(gsc, player), "ok")

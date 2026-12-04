@@ -114,6 +114,7 @@ def smoke_map(
     playtest_prefix: Path,
     timeout_s: float,
     settle_s: float,
+    expected_dist: Path | None = None,
 ) -> MapSmokeResult:
     appdata = harness.appdata_for(playtest_prefix)
     env = harness.launch_env(
@@ -130,6 +131,7 @@ def smoke_map(
     # Wine's pre-map $init / sys_configSum stall is intermittent on plebdev-ultra; retry it twice.
     run = harness.run_engine(
         cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
+        expected_dist=build_mod.DIST_DIR if expected_dist is None else expected_dist,
         timeout_s=timeout_s, done=lambda log: expected_mod_loaded in log, settle_s=settle_s, max_attempts=3,
     )
     saved_log = harness.save_log(SMOKE_LOG_DIR, f"{map_name}_gauntlet{gauntlet_enabled}.console.log", run.log_text)
@@ -269,6 +271,7 @@ def run_clean_prefix_smoke(args: argparse.Namespace) -> int:
                     steam_root=args.steam_root,
                     steam_game=args.steam_game,
                     playtest_prefix=clean_prefix,
+                    expected_dist=dist_dir,
                     timeout_s=args.timeout,
                     settle_s=args.settle,
                 )

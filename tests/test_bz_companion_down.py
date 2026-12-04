@@ -878,6 +878,7 @@ class TestRoundStartRespawn(unittest.TestCase):
         _round_start(gsc)
         cx, cy, _ = comp.get_pos()
         gsc.ai_enemies.append(_zombie("Z", cx + 200.0, cy))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, gsc.sim_time_ms + 1700)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, gsc.sim_time_ms + 2000)
         self.assertEqual([b["weapon"] for b in gsc.magic_bullets], ["zombie_thompson"])
 
@@ -930,6 +931,8 @@ class TestOwnerDownAndLeaving(unittest.TestCase):
         gsc.ai_enemies.append(_zombie("Z", 200.0, 0.0))
         self.assertNotEqual(_think(gsc, comp), "down")
         self.assertFalse(comp.get_field("bz_down"))
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1000)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1300)
         self.assertEqual(len(gsc.magic_bullets), 1)
 
     def test_round_start_respawns_beside_an_owner_in_last_stand(self) -> None:

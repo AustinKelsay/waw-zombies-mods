@@ -697,9 +697,10 @@ class TestBuildSequenceLease(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def step(self, name: str, result):
-        self.assertTrue(
+        self.assertEqual(
             build_mod.harness_lease.is_held(self.root / build_mod.harness_lease.LINKER_LEASE_NAME),
-            f"lease dropped before {name}",
+            name != "deploy_mod" or self.deploy_holds_linker,
+            f"unexpected linker lease state during {name}",
         )
         self.steps.append(name)
         return result
@@ -707,7 +708,8 @@ class TestBuildSequenceLease(unittest.TestCase):
     def args(self, **extra) -> argparse.Namespace:
         return argparse.Namespace(
             tools_root=self.root, steam_root=self.root, dev_root=self.root, steam_game=self.root,
-            steam_appdata=self.root / "steam", skip_build=False, **extra,
+            steam_appdata=self.root / "steam", skip_build=False,
+            playtest_prefix=extra.pop("playtest_prefix", self.root / "prefix"), **extra,
         )
 
     def test_sequences_hold_one_lease(self) -> None:
@@ -743,6 +745,7 @@ class TestBuildSequenceLease(unittest.TestCase):
         for name, (run, expected) in sequences.items():
             with self.subTest(name):
                 self.steps.clear()
+                self.deploy_holds_linker = name == "main"
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     run()
                 self.assertEqual(self.steps, expected)

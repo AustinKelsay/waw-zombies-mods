@@ -10,7 +10,7 @@ dispatch through the shared runtime:
      damage on zombies.
   4. Persistence across rounds and the owner's down.
   5. Arsenal menu rows, station feedback.
-  6. Squad HUD: one ASCII element per owner, zero leaks.
+  6. Squad and order HUDs: ASCII elements, zero leaks.
 """
 
 from __future__ import annotations
@@ -77,23 +77,35 @@ class TestCompanionTierRules(unittest.TestCase):
         tiers = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, "nazi_zombie_factory") for t in range(4)]
         self.assertEqual([t.get_field("label") for t in tiers], ["RIFLE", "SMG", "LMG", "WONDER"])
         self.assertEqual([t.get_field("price") for t in tiers], [0, 3000, 5000, 10000])
-        self.assertEqual([t.get_field("fire_interval_ms") for t in tiers], [600, 400, 300, 1000])
-        # Damage per shot measured live, close and at the 1100u engage range (the stock SMG is past its
-        # 800u full-damage range there): every paid upgrade must out-damage the tier below it.
-        for map_name, far in product(TIER_WEAPONS, (False, True)):
-            variants = map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory")
-            shot = (131 if variants else 85, 108 if far else 120, 128 if far else 130, 128 + 1000)
-            specs = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, map_name) for t in range(4)]
-            # The Companion loop ticks every 100 ms and cannot keep a finer interval.
-            self.assertTrue(all(spec.get_field("fire_interval_ms") % 100 == 0 for spec in specs), map_name)
-            dps = [dmg * 1000 / spec.get_field("fire_interval_ms") for dmg, spec in zip(shot, specs)]
-            self.assertTrue(all(low < high for low, high in zip(dps, dps[1:])), f"{map_name}: {dps}")
         # Only the Wonder tier adds scripted impact damage.
         self.assertEqual([t.get_field("impact_damage") for t in tiers], [0, 0, 0, 1000])
         self.assertEqual([t.get_field("splash_damage") for t in tiers], [0, 0, 0, 500])
         self.assertEqual([t.get_field("splash_radius") for t in tiers], [0, 0, 0, 128])
         for bad in (-1, 4):
             self.assertIs(gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", bad, "nazi_zombie_factory"), UNDEFINED)
+
+    def test_cycle_damage_matches_v096_on_every_stock_map(self) -> None:
+        _, gsc, _ = _setup()
+        for map_name, far in product(TIER_WEAPONS, (False, True)):
+            variants = map_name in ("nazi_zombie_sumpf", "nazi_zombie_factory")
+            # Stock weapon damage, without splash or player bonuses, close and at 1100u.
+            mg42 = 128 if far else 130
+            shot_damage = (131 if variants else 85, 108 if far else 120, mg42, mg42 + 1000)
+            old_ms = (600 if variants else 400, 400, 300, 1000)
+            rates = []
+            for tier, (damage, previous_ms) in enumerate(zip(shot_damage, old_ms)):
+                spec = gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", tier, map_name)
+                shots = (spec.get_field("burst_min") + spec.get_field("burst_max")) / 2
+                # Seven rifle follow-ups plus the reload, or N-1 automatic gaps plus the pause.
+                # Symmetric jitter averages out; every fourth LMG gap includes the extra pause.
+                cycle_ms = ((shots - 1) * spec.get_field("shot_ms") + spec.get_field("pause_ms")
+                            + (shots - spec.get_field("burst_min")) * spec.get_field("pause_per_round_ms")
+                            + spec.get_field("long_pause_ms") / 4)
+                dps = 1000 * damage * shots / cycle_ms
+                previous_dps = 1000 * damage / previous_ms
+                self.assertLessEqual(abs(dps / previous_dps - 1), 0.10, (map_name, far, tier, dps))
+                rates.append(dps)
+            self.assertTrue(all(low < high for low, high in zip(rates, rates[1:])), (map_name, far, rates))
 
     def test_per_map_weapons_are_listed_in_the_stock_zone_inventory(self) -> None:
         stock = json.loads(STOCK_ASSETS.read_text(encoding="utf-8"))["maps"]
@@ -230,11 +242,22 @@ class TestCompanionTierCombat(unittest.TestCase):
             p.set_pos(-2000.0, 0.0, 0.0)
         return gsc, players, comp
 
+    def _tick(self, gsc, comp, now: int):
+        gsc.sim_time_ms = now
+        return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
+
     def _fire(self, gsc, comp, *times: int) -> list[str]:
+        # For hit/impact contracts at explicit times, give a new target time to be acquired.
+        if comp.get_field("bz_target") is UNDEFINED:
+            self._tick(gsc, comp, times[0] - 300)
         for now in times:
-            gsc.sim_time_ms = now
-            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, now)
+            self._tick(gsc, comp, now)
         return [b["weapon"] for b in getattr(gsc, "magic_bullets", [])]
+
+    def _fire_rounds(self, gsc, comp, count: int, start: int) -> None:
+        self._fire(gsc, comp, start)
+        for _ in range(count - 1):
+            self._tick(gsc, comp, comp.get_field("bz_next_fire_ms"))
 
     def _bullets_hit(self, gsc, damage: int = 130) -> None:
         """Engine bullet: hurts the live AI whose aim column the shot ends in, at once."""
@@ -251,17 +274,87 @@ class TestCompanionTierCombat(unittest.TestCase):
         rows = [e.split("|", 2)[2] for e in gsc.emitted_events if f"|{kind}|" in e]
         return [dict(kv.split("=", 1) for kv in row.split(";")) for row in rows]
 
-    def test_every_tier_fires_a_bullet_weapon_at_its_own_rate_on_every_map(self) -> None:
+    def test_fire_profiles_execute_clips_bursts_and_variable_pauses_on_every_map(self) -> None:
         for map_name, weapons in FIRED_WEAPONS.items():
-            rifle = 600 if weapons[0] == "zombie_m1garand" else 400
-            for tier, interval in enumerate((rifle, 400, 300, 1000)):
+            rifle = 500 if weapons[0] == "zombie_m1garand" else 300
+            reload = 1300 if rifle == 500 else 1100
+            for tier in range(4):
                 with self.subTest(map=map_name, tier=tier):
                     gsc, (player,), comp = self._armed(tier, map_name)
                     gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0, health=100000))
-                    shots = self._fire(gsc, comp, 1000, 1000 + interval - 1, 1000 + interval, 1000 + 2 * interval)
-                    self.assertEqual(shots, [weapons[tier]] * 3)
+                    self._tick(gsc, comp, 700)
+                    gaps = []
+                    cycles = []
+                    pauses = []
+                    rounds = 0
+                    now = 1000
+                    for _ in range(80):
+                        self.assertIsNot(self._tick(gsc, comp, now), UNDEFINED)
+                        due = comp.get_field("bz_next_fire_ms")
+                        self.assertEqual(due % 50, 0)
+                        rounds += 1
+                        gaps.append(due - now)
+                        if comp.get_field("bz_burst_left") == 0:
+                            cycles.append(rounds)
+                            pauses.append(due - now)
+                            rounds = 0
+                        self.assertIs(self._tick(gsc, comp, due - 1), UNDEFINED)
+                        now = due
+                    self.assertEqual({b["weapon"] for b in gsc.magic_bullets}, {weapons[tier]})
                     self.assertTrue(all(b["owner"] is player for b in gsc.magic_bullets))
                     self.assertEqual(comp.get_field("bz_weapon"), TIER_WEAPONS[map_name][tier])
+                    self.assertGreater(len(set(gaps)), 1)
+                    if tier == 0:
+                        self.assertEqual(set(cycles), {8})
+                        self.assertEqual(sum(g >= reload - 100 for g in gaps), 10)
+                        self.assertTrue(all(rifle - 100 <= g <= rifle + 100 or reload - 100 <= g <= reload + 100 for g in gaps))
+                    elif tier == 1:
+                        self.assertTrue(all(3 <= n <= 6 for n in cycles))
+                        self.assertTrue(all(abs(gap - (300 * length + 100)) <= 200
+                                            for gap, length in zip(pauses, cycles)))
+                        self.assertEqual(gaps.count(100) + len(pauses), len(gaps))
+                    elif tier == 2:
+                        self.assertTrue(all(7 <= n <= 11 for n in cycles))
+                        self.assertEqual(gaps.count(50) + len(pauses), len(gaps))
+                        extras = [gap - (250 * length - 150) for gap, length in zip(pauses, cycles)]
+                        self.assertTrue(all(abs(delta) <= 200 or abs(delta - 800) <= 200 for delta in extras))
+                        rests = [i for i, delta in enumerate(extras) if delta >= 600]
+                        self.assertTrue(rests and rests[0] < 4)
+                        self.assertTrue(all(b - a == 4 for a, b in zip(rests, rests[1:])))
+                    else:
+                        self.assertEqual(set(cycles), {1})
+                        self.assertTrue(all(850 <= g <= 1150 for g in gaps))
+
+    def test_sustained_damage_against_durable_and_one_shot_lanes(self) -> None:
+        # One map per stock weapon family. Damage amounts and v0.9.6 intervals are
+        # independent of the profiles, and Wonder damage includes its delayed impact.
+        for map_name, rifle_damage, rifle_interval in (
+            ("nazi_zombie_prototype", 85, 0.4), ("nazi_zombie_factory", 131, 0.6),
+        ):
+            rates = (rifle_damage / rifle_interval, 300, 130 / 0.3, 1130)
+            for tier, one_shot in product(range(4), (False, True)):
+                with self.subTest(map=map_name, tier=tier, one_shot=one_shot):
+                    gsc, _, comp = self._armed(tier, map_name)
+                    bullet_damage = (rifle_damage, 120, 130, 130)[tier]
+                    self._bullets_hit(gsc, bullet_damage)
+                    health = bullet_damage + (1000 if tier == 3 else 0) if one_shot else 100000
+                    # Both enemies stay visible. The 140u gap isolates direct Wonder damage.
+                    positions = ((115, -70), (115, 70)) if one_shot else ((115, 0),)
+                    gsc.ai_enemies.extend(_zombie("Target", *pos, health=health) for pos in positions)
+                    dealt, kills = 0, 0
+                    duration = 60_000
+                    for now in range(0, duration, 50):
+                        before = [int(z.get_field("health")) for z in gsc.ai_enemies]
+                        self._tick(gsc, comp, now)
+                        for i, z in enumerate(gsc.ai_enemies):
+                            remaining = max(0, int(z.get_field("health")))
+                            dealt += before[i] - remaining
+                            if remaining == 0:
+                                kills += 1
+                                gsc.ai_enemies[i] = _zombie("Replacement", *positions[i], health=health)
+                    self.assertLessEqual(abs(dealt / (duration / 1000) / rates[tier] - 1), 0.10)
+                    if one_shot:
+                        self.assertGreater(kills, 40)
 
     def test_fire_event_names_the_weapon_called_and_the_weapon_held(self) -> None:
         gsc, (player,), comp = self._armed(0)
@@ -292,7 +385,7 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self._bullets_hit(gsc, 130)
                 z = _zombie("Z", 600.0, 0.0, health=100000)
                 gsc.ai_enemies.append(z)
-                self._fire(gsc, comp, 1000, 2000)
+                self._fire_rounds(gsc, comp, 2, 1000)
                 bullet = [h for h in self._events(gsc, "COMPANION_HIT") if h["src"] == "bullet"]
                 self.assertEqual(len(bullet), 1)
                 self.assertEqual((bullet[0]["held"], bullet[0]["dmg"], bullet[0]["killed"]), (TIER_WEAPONS["nazi_zombie_factory"][tier], "130", "0"))
@@ -354,6 +447,8 @@ class TestCompanionTierCombat(unittest.TestCase):
         calls = self._block_line(gsc, blockers, see_through_world=see_through_world)
         if blocked_calls is not None:
             blocked_calls.append((comp, calls))
+        if blocked_calls is not None:
+            return int(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_find_target", comp) is not UNDEFINED)
         return len(self._fire(gsc, comp, 1000))
 
     def test_power_ups_and_corpses_do_not_hide_a_zombie_behind_them(self) -> None:
@@ -487,26 +582,26 @@ class TestCompanionTierCombat(unittest.TestCase):
     def test_shots_that_hurt_nothing_are_reported_not_claimed(self) -> None:
         gsc, _, comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        self._fire(gsc, comp, *range(1000, 1000 + 600 * 9, 600))
+        self._fire_rounds(gsc, comp, 9, 1000)
         self.assertEqual(self._events(gsc, "COMPANION_NO_HIT"), [])
-        self._fire(gsc, comp, *range(10000, 10000 + 600 * 21, 600))
+        self._fire_rounds(gsc, comp, 21, 10000)
         self.assertEqual(self._events(gsc, "COMPANION_HIT"), [])
         self.assertEqual(comp.get_field("bz_bullet_hits"), 0)
         # 30 misses in a row: one line for the whole streak.
         self.assertEqual([(m["weapon"], m["held"], m["shots"]) for m in self._events(gsc, "COMPANION_NO_HIT")], [("zombie_m1garand", "zombie_m1garand", "10")])
         # A hit ends the streak; the next ten misses are a new one.
         self._bullets_hit(gsc, 1)
-        self._fire(gsc, comp, 30000)
+        self._fire(gsc, comp, 40000)
         gsc.magic_bullet_fn = None
-        self._fire(gsc, comp, *range(40000, 40000 + 600 * 10, 600))
+        self._fire_rounds(gsc, comp, 10, 50000)
         self.assertEqual(len(self._events(gsc, "COMPANION_NO_HIT")), 2)
 
     def test_each_tier_starts_its_own_miss_streak(self) -> None:
         gsc, (player,), comp = self._armed(0)
         gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0))
-        self._fire(gsc, comp, *range(1000, 1000 + 600 * 9, 600))
+        self._fire_rounds(gsc, comp, 9, 1000)
         _upgrade(gsc, player)
-        self._fire(gsc, comp, *range(10000, 10000 + 600 * 9, 600))
+        self._fire_rounds(gsc, comp, 9, 10000)
         self.assertEqual(self._events(gsc, "COMPANION_NO_HIT"), [])
 
     def test_crawlers_are_aimed_at_low(self) -> None:
@@ -517,7 +612,9 @@ class TestCompanionTierCombat(unittest.TestCase):
                 target.set_field("has_legs", not crawler)
                 gsc.ai_enemies.append(target)
                 self._fire(gsc, comp, 1000)
-                self.assertEqual([float(gsc.magic_bullets[0]["end"][i]) for i in range(3)], [300.0, 0.0, float(z)])
+                end = gsc.magic_bullets[0]["end"]
+                self.assertEqual([float(end[i]) for i in range(2)], [300.0, 0.0])
+                self.assertLessEqual(abs(float(end[2]) - z), 2)
 
     def test_hellhounds_still_spawning_are_not_targeted(self) -> None:
         for field in ("ignoreall", "magic_bullet_shield", "bz_spawning_dog"):
@@ -534,7 +631,7 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self._fire(gsc, comp, 2000)
                 self.assertEqual(float(gsc.magic_bullets[0]["end"][0]), 700.0)
                 dog.set_field(field, False)
-                self._fire(gsc, comp, 4000)
+                self._fire(gsc, comp, 4000, 4300)
                 self.assertEqual(float(gsc.magic_bullets[1]["end"][0]), 300.0)
 
     # ----- Wonder impact -----
@@ -560,7 +657,8 @@ class TestCompanionTierCombat(unittest.TestCase):
                 # One impact per shot.
                 self._fire(gsc, comp, 1200, 1300)
                 self.assertEqual(self._damage(z), [1000])
-                self._fire(gsc, comp, 2000, 2100)
+                due = comp.get_field("bz_next_fire_ms")
+                self._fire(gsc, comp, due, due + 100)
                 self.assertEqual(self._damage(z), [1000, 1000])
 
     def test_wonder_beats_the_lmg_more_than_twice_over(self) -> None:
@@ -570,7 +668,8 @@ class TestCompanionTierCombat(unittest.TestCase):
             gsc, _, comp = self._armed(tier)
             gsc.ai_enemies.append(z)
             self._bullets_hit(gsc, 140)  # live mg42 bullet, p3 rig run
-            self._fire(gsc, comp, *range(1000, 13000, 100))
+            self._tick(gsc, comp, 700)
+            self._fire(gsc, comp, *range(1000, 13000, 50))
             dealt[tier] = 1000000 - int(z.get_field("health"))
         self.assertGreater(dealt[3], 2 * dealt[2])
 
@@ -667,7 +766,10 @@ class TestCompanionTierCombat(unittest.TestCase):
         traces = []
         gsc.trace_passed_fn = lambda start, end: traces.append([[round(float(v[i])) for i in range(3)] for v in (start, end)]) or True
         self._fire(gsc, comp, 1100)
-        self.assertEqual(traces, [[[600, 0, 44], [600, 100, 44]]])
+        ((before, after),) = traces
+        self.assertEqual(before[:2], [600, 0])
+        self.assertLessEqual(abs(before[2] - 44), 2)
+        self.assertEqual(after, [600, 100, 44])
 
     def test_splash_is_bounded(self) -> None:
         crowd = [_zombie(f"Z{i}", 600.0, float(i), health=100000) for i in range(12)]
@@ -882,7 +984,7 @@ class TestSquadHud(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sync_status_all")
         self.assertEqual(_squad_huds(gsc), [])
 
-    def test_one_ascii_element_per_owner_updated_in_place(self) -> None:
+    def test_squad_and_fixed_order_elements_updated_in_place(self) -> None:
         _, gsc, (p1, p2) = _setup(player_count=2)
         before = len(gsc.live_hud_elems)
         _hire(gsc, p1)
@@ -894,8 +996,12 @@ class TestSquadHud(unittest.TestCase):
         _hire(gsc, p1)
         _upgrade(gsc, p1, 2)
         self.assertEqual(hud.current_text, "SQUAD 2: RIFLE SMG")
-        # A non-owner pays no HUD element; the owner pays exactly one for the whole squad.
-        self.assertEqual(len(gsc.live_hud_elems) - before, 1)
+        order = p1.get_field("bz_companion_order_hud")
+        for value in ("spare_crawlers", "hold_fire", "fire_at_will"):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_set_order", p1, value, "use")
+        self.assertEqual(order.set_text_calls, ["FIRE AT WILL", "SPARE CRAWLERS", "HOLD FIRE", "FIRE AT WILL"])
+        self.assertEqual(hud.set_text_calls, ["SQUAD 1: RIFLE", "SQUAD 2: RIFLE RIFLE", "SQUAD 2: RIFLE SMG"])
+        self.assertEqual(len(gsc.live_hud_elems) - before, 2)
         self.assertTrue(all(t.isascii() for t in hud.set_text_calls))
 
     def test_unchanged_text_is_not_reset(self) -> None:
@@ -950,7 +1056,7 @@ class TestSquadHud(unittest.TestCase):
         (hud,) = _squad_huds(gsc)
         self.assertIs(hud.owner, p2)
         self.assertEqual([c.get_field("bz_owner") for c in _companions(gsc)], [p2])
-        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 1)
+        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 2)
         self.assertIn("Squad 2/4", p2.client_dvars["ui_bz_companion_status"])
 
     def test_line_sits_18_lower_under_the_gauntlet_badge(self) -> None:
@@ -965,7 +1071,7 @@ class TestSquadHud(unittest.TestCase):
         self.assertIs(gsc.level.get_field("bz_companion_hud_elems"), UNDEFINED)
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
         _hire(gsc, player)
-        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 1)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 2)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
 

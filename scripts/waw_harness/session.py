@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,6 +60,33 @@ OPTIMAL_SETTINGS_TITLE = "Set Optimal Settings?"
 
 def appdata_for(prefix: Path) -> Path:
     return Path(prefix) / APPDATA_REL
+
+
+def playtest_lease(prefix: Path, label: str):
+    return _lease.prefix_lease(
+        prefix, label=f"{label}:{build_mod.REPO_ROOT}", timeout_s=_lease.prefix_wait_s(),
+        wait_message=f"Waiting for playtest prefix lease at {prefix}...",
+    )
+
+
+def ensure_expected_build(dist: Path, appdata: Path, prefix: Path) -> dict | None:
+    """Check the two boot artifacts under the caller's prefix lease and repair drift."""
+    if not _lease.is_held(Path(prefix) / _lease.PREFIX_LEASE_NAME):
+        raise RuntimeError(f"Checking installed artifacts requires the playtest prefix lease at {prefix}")
+    names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+    missing = [str(dist / name) for name in names if not (dist / name).is_file()]
+    if missing:
+        raise FileNotFoundError("Expected build is missing required artifacts: " + ", ".join(missing))
+    deployed = appdata / "mods" / build_mod.MOD_NAME
+    old_parts = [build_mod.sha256_file(deployed / name) if (deployed / name).is_file() else "missing" for name in names]
+    new_parts = [build_mod.sha256_file(dist / name) for name in names]
+    if old_parts == new_parts:
+        return None
+    build_mod.deploy_mod(dist, appdata, playtest_prefix=prefix)
+    changed = next(i for i, (old, new) in enumerate(zip(old_parts, new_parts)) if old != new)
+    print(f"Redeployed expected build: {names[changed]} ({old_parts[changed][:16]} -> {new_parts[changed][:16]})",
+          flush=True)
+    return {"old_sha256": ":".join(old_parts), "new_sha256": ":".join(new_parts), "artifacts": list(names)}
 
 
 # --------------------------------------------------------------------------------------
@@ -460,6 +488,7 @@ def run_engine(
     prefix: Path,
     timeout_s: float,
     done: Callable[[str], bool],
+    expected_dist: Path,
     settle_s: float = 0.0,
     on_log: Callable[[str, float], None] | None = None,
     on_attempt: Callable[[int], None] | None = None,
@@ -473,9 +502,10 @@ def run_engine(
     A transient pre-``common.ff`` Wine stall restarts the game (up to ``max_attempts``
     launches). ``total_budget`` makes ``timeout_s`` span every attempt instead of each one.
     ``on_log(text, elapsed)`` runs whenever the log grows. The game process group and the
-    prefix's wineserver are always torn down, and the crash sentinel is removed.
+    prefix's wineserver are always torn down, and the crash sentinel is removed. Each
+    launch checks the artifacts in ``expected_dist`` while holding the prefix lease.
     """
-    lease_cm = _lease.prefix_lease(prefix, label="run_engine") if take_lease else _NullContext()
+    lease_cm = playtest_lease(prefix, "run_engine") if take_lease else nullcontext()
     with lease_cm:
         t0 = time.monotonic()
         log_text = ""
@@ -486,6 +516,7 @@ def run_engine(
         stall_retries = 0
         while True:
             attempt += 1
+            ensure_expected_build(expected_dist, appdata, prefix)
             clear_previous_run_state(appdata)
             if on_attempt is not None:
                 on_attempt(attempt)
@@ -564,14 +595,6 @@ def run_engine(
             exit_code=exit_code,
             min_free_block_mb=min_free_block_mb,
         )
-
-
-class _NullContext:
-    def __enter__(self):
-        return None
-
-    def __exit__(self, *_exc):
-        return False
 
 
 def save_log(log_dir: Path, filename: str, text: str) -> Path:
@@ -744,6 +767,7 @@ class EngineSession:
     proc: subprocess.Popen[bytes] | None = field(default=None, init=False)
     map_name: str = field(default="", init=False)
     launch_count: int = field(default=0, init=False)
+    build_redeploy: dict | None = field(default=None, init=False)
     _owns_display: bool = field(default=False, init=False)
     _responder: DialogResponder | None = field(default=None, init=False)
     _lease_cm: object | None = field(default=None, init=False)
@@ -765,14 +789,19 @@ class EngineSession:
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
+    @property
+    def owns_prefix(self) -> bool:
+        return self._lease_cm is not None
+
     def open(self) -> "EngineSession":
         if not self.appdata.is_dir():
             raise SessionError(f"Playtest AppData folder missing: {self.appdata}")
         if not Path(self.proton).is_file():
             raise SessionError(f"Proton launcher not found: {self.proton}")
-        if self._lease_cm is None:
-            self._lease_cm = _lease.prefix_lease(self.prefix, label=f"EngineSession:{self.role}")
-            self._lease_cm.__enter__()
+        if not self.owns_prefix:
+            cm = playtest_lease(self.prefix, f"EngineSession:{self.role}")
+            cm.__enter__()
+            self._lease_cm = cm
         try:
             if self.display is None:
                 self.display = VirtualDisplay(self.geometry)
@@ -795,6 +824,7 @@ class EngineSession:
         dvars: Sequence[tuple[str, str]] = (),
         *,
         ready: Callable[[LogTail], object],
+        expected_dist: Path,
         launch_cmd: str = "+devmap",
         extra_args: Sequence[str] = (),
         timeout_s: float = 120.0,
@@ -811,8 +841,12 @@ class EngineSession:
             display_num=self.display.number, xdg_config_home=self.display.xdg_config_home,
         )
         last_error = "not launched"
+        self.build_redeploy = None
         for attempt in range(1, self.max_attempts + 1):
             self.stop_game()
+            repair = ensure_expected_build(expected_dist, self.appdata, self.prefix)
+            if repair is not None:
+                self.build_redeploy = repair
             clear_previous_run_state(self.appdata)
             if before_launch is not None:
                 before_launch()

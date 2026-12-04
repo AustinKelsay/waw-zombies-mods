@@ -1026,6 +1026,26 @@ def inject_world_state_hooks(script_bytes: bytes, map_name: str, rel: str) -> by
     return text.replace("\n", newline).encode("latin1")
 
 
+def inject_companion_repair_use(script_bytes: bytes) -> bytes:
+    """Expose the live repair radius and record each stock repair action for Companion Use."""
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    active = "if ( IsDefined( level.bz_companion_use_enabled ) )"
+    text, radii = re.subn(
+        r'^(\t+)trigger\s*=\s*Spawn\(\s*"trigger_radius",\s*trigger_pos,\s*0,\s*radius,\s*height\s*\);[^\r\n]*',
+        lambda m: f"{m[0]}{newline}{m[1]}{active} {{ self.bz_companion_repair_trigger = trigger; }}",
+        text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+    text, repairs = re.subn(
+        r'^(\t+)chunk\s*=\s*get_random_destroyed_chunk\(\s*self\.barrier_chunks\s*\);',
+        lambda m: f"{m[1]}{active} {{ player.bz_companion_stock_use_ms = GetTime(); }}{newline}{m[0]}",
+        text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+    if radii != 1 or repairs != 1:
+        raise ValueError(f"Expected one stock repair radius and one repair action, found {radii} and {repairs}")
+    return text.encode("latin1")
+
+
 def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, tools_root: Path) -> None:
     """Stage the map's hooked blockers scripts and rewire its staged stock callers (#128)."""
     maps_dir = stage_dir / "maps"
@@ -1035,7 +1055,10 @@ def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, 
     module = blockers_module_for_map(map_name)
     for rel in WORLD_STATE_SCRIPTS[map_name]:
         stock = extract_stock_script(map_name, rel, steam_game, tools_root)
-        patched = rewire_blockers_refs(inject_world_state_hooks(stock, map_name, rel).decode("latin1"), module)
+        patched = inject_world_state_hooks(stock, map_name, rel)
+        if rel == blockers_stock_rel_for_map(map_name):
+            patched = inject_companion_repair_use(patched)
+        patched = rewire_blockers_refs(patched.decode("latin1"), module)
         # nazi_zombie_sumpf_blockers (Shi No Numa hut and outer doors) keeps its name: the stock map
         # scripts #include it, and the iwd copy wins like the other patched stock scripts.
         dst = f"maps/{module}.gsc" if rel == blockers_stock_rel_for_map(map_name) else rel
@@ -1342,6 +1365,19 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_weapons.gsc with dynamic weapon caps, Mystery Box cost, and wall-buy hooks."""
     text = script_bytes.decode("latin1")
     newline = "\r\n" if "\r\n" in text else "\n"
+    wall_think = re.search(r"^weapon_spawn_think\(\s*\)[ \t]*\r?\n\{", text, re.MULTILINE | re.IGNORECASE)
+    if wall_think is not None:
+        # Let the engine choose the usable wall-buy. The stock handler accepts this event
+        # directly, including an activation that a brush overlap test could miss.
+        wall_end = text.index(newline + "}", wall_think.end())
+        match = re.compile(r'^(?P<indent>\t+)self\s+waittill\(\s*"trigger",\s*player\s*\);[^\r\n]*', re.MULTILINE).search(
+            text, wall_think.end(), wall_end
+        )
+        if match is None:
+            raise ValueError("Expected stock wall-buy trigger wait in weapon_spawn_think()")
+        stamp = (f"{newline}{match['indent']}if ( IsDefined( level.bz_companion_use_enabled ) && IsDefined( player ) ) "
+                 "{ player.bz_companion_stock_use_ms = GetTime(); }")
+        text = text[:match.end()] + stamp + text[match.end():]
     text, cap_count = _replace_weapon_cap_checks(text)
     if cap_count == 0:
         raise ValueError(
@@ -4583,7 +4619,13 @@ def verifier_deploy_targets(playtest_appdata: Path, steam_appdata: Path, deploy_
     return [steam_appdata, playtest_appdata] if deploy_steam else [playtest_appdata]
 
 
-def deploy_mod(dist_dir: Path, appdata: Path) -> list[Path]:
+PLAYTEST_DEPLOY_LEASE_TIMEOUT_S = 30 * 60
+
+
+def deploy_mod(
+    dist_dir: Path, appdata: Path, *, playtest_prefix: Path | None = None,
+    lease_timeout_s: float = PLAYTEST_DEPLOY_LEASE_TIMEOUT_S,
+) -> list[Path]:
     """Atomically deploy mod.ff and waw_gauntlet.iwd to <appdata>/mods/waw_gauntlet/.
 
     Serializes overlapping deployments targeting the same mod directory, stages both
@@ -4602,8 +4644,22 @@ def deploy_mod(dist_dir: Path, appdata: Path) -> list[Path]:
         sources.append((artifact_name, src))
 
     mod_dir = appdata / "mods" / MOD_NAME
-    mod_dir.mkdir(parents=True, exist_ok=True)
 
+    prefix_cm = nullcontext()
+    if playtest_prefix is not None:
+        prefix = Path(playtest_prefix)
+        prefix_cm = harness_lease.prefix_lease(
+            prefix,
+            label=f"deploy_mod:{REPO_ROOT}",
+            timeout_s=lease_timeout_s,
+            wait_message=f"Waiting for playtest prefix lease at {prefix} before deploying {MOD_NAME}...",
+        )
+    with prefix_cm:
+        mod_dir.mkdir(parents=True, exist_ok=True)
+        return _deploy_artifacts(mod_dir, sources)
+
+
+def _deploy_artifacts(mod_dir: Path, sources: list[tuple[str, Path]]) -> list[Path]:
     installed: list[Path] = []
     replaced: list[tuple[Path, Path | None]] = []
     with _deploy_mod_lock(mod_dir):
@@ -4797,6 +4853,14 @@ def _build_profile_locked(
     return [dist_ff, dist_iwd], manifest_path
 
 
+def _snapshot_deploy_dist(stack: ExitStack, dist_dir: Path) -> Path:
+    """Keep the artifact pair from this build while waiting outside the linker lease."""
+    snapshot = Path(stack.enter_context(TemporaryDirectory(prefix=".deploy-", dir=dist_dir.parent)))
+    for name in ("mod.ff", f"{MOD_NAME}.iwd"):
+        shutil.copyfile(dist_dir / name, snapshot / name)
+    return snapshot
+
+
 def build_and_optionally_deploy(
     tools_root: Path = DEFAULT_TOOLS_ROOT,
     steam_root: Path = DEFAULT_STEAM_ROOT,
@@ -4804,16 +4868,20 @@ def build_and_optionally_deploy(
     steam_game: Path = DEFAULT_STEAM_GAME,
     deploy_targets: list[Path] | None = None,
     profile: str = PROFILE_TEST,
+    playtest_prefix: Path | None = None,
 ) -> tuple[list[Path], list[Path]]:
     """Build one profile (default ``test``, what the live verifiers run) and deploy it to ``deploy_targets``."""
     installed: list[Path] = []
-    with exclusive_build(tools_root, label=f"build_and_optionally_deploy:{profile}"):
-        compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
-        artifacts, manifest_path = build_profile(
-            profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
-        )
+    with ExitStack() as snapshots:
+        with exclusive_build(tools_root, label=f"build_and_optionally_deploy:{profile}"):
+            compile_custom_weapon_assets(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root)
+            artifacts, manifest_path = build_profile(
+                profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
+            )
+            if deploy_targets:
+                dist = _snapshot_deploy_dist(snapshots, profile_dist_dir(profile))
         for target in deploy_targets or []:
-            installed.extend(deploy_mod(profile_dist_dir(profile), target))
+            installed.extend(deploy_mod(dist, target, playtest_prefix=playtest_prefix))
     return [*artifacts, manifest_path], installed
 
 
@@ -4824,6 +4892,8 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
     With ``--deploy-steam`` the Steam prefix gets the ``release`` profile, never the test one.
     ``--skip-build`` reuses dist/waw_gauntlet (test) and, for Steam, dist/release/waw_gauntlet.
     """
+    if getattr(args, "playtest_prefix", None) is None:
+        raise ValueError("verifier_build_and_deploy requires the Proton playtest prefix")
     deploy_verifier_targets = verifier_deploy_targets(playtest_appdata, args.steam_appdata, args.deploy_steam)
     steam_targets = [t for t in deploy_verifier_targets if t is not playtest_appdata]
     if steam_targets and (playtest_appdata / "mods" / MOD_NAME).resolve() == (
@@ -4833,28 +4903,33 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
             "Playtest and Steam mod folders are the same; --deploy-steam installs the release build there, "
             "which would replace the test build this verifier needs."
         )
-    with nullcontext() if args.skip_build else exclusive_build(args.tools_root, label="verifier_build_and_deploy"):
-        if not args.skip_build:
-            print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
-            compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
-            for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
-                artifacts, manifest_path = build_profile(
-                    profile,
-                    tools_root=args.tools_root,
-                    steam_root=args.steam_root,
-                    dev_root=args.dev_root,
-                    steam_game=args.steam_game,
-                )
-                for artifact in artifacts:
-                    print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
-                print(f"Wrote {manifest_path}")
-        plan = [(DIST_DIR, playtest_appdata)] + [(profile_dist_dir(PROFILE_RELEASE), t) for t in steam_targets]
-        for dist_dir, _ in plan:
-            for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
-                if not (dist_dir / artifact_name).is_file():
-                    raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
-        for dist_dir, target in plan:
-            for dest in deploy_mod(dist_dir, target):
+    plan = [(DIST_DIR, playtest_appdata, Path(args.playtest_prefix))] + [
+        (profile_dist_dir(PROFILE_RELEASE), t, None) for t in steam_targets
+    ]
+    with ExitStack() as snapshots:
+        if args.skip_build:
+            for dist_dir, _, _ in plan:
+                for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
+                    if not (dist_dir / artifact_name).is_file():
+                        raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
+        else:
+            with exclusive_build(args.tools_root, label="verifier_build_and_deploy"):
+                print("=== Building waw_gauntlet (mod.ff + waw_gauntlet.iwd) ===")
+                compile_custom_weapon_assets(tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root)
+                for profile in ((PROFILE_RELEASE, PROFILE_TEST) if steam_targets else (PROFILE_TEST,)):
+                    artifacts, manifest_path = build_profile(
+                        profile,
+                        tools_root=args.tools_root,
+                        steam_root=args.steam_root,
+                        dev_root=args.dev_root,
+                        steam_game=args.steam_game,
+                    )
+                    for artifact in artifacts:
+                        print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
+                    print(f"Wrote {manifest_path}")
+                plan = [(_snapshot_deploy_dist(snapshots, dist), target, prefix) for dist, target, prefix in plan]
+        for dist_dir, target, prefix in plan:
+            for dest in deploy_mod(dist_dir, target, playtest_prefix=prefix):
                 print(f"Deployed {dest}")
 
 

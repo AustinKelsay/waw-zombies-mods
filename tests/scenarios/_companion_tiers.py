@@ -24,12 +24,29 @@ TARGET_DISTANCE = 115
 # Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
-# About 8 LMG shots fit a window: fewer than this means the 1.5x check has no real LMG to beat.
-MIN_LMG_SHOTS = 4
 PLACE_TRIES = 5
-# bz_get_companion_tier fire intervals for RIFLE, SMG and LMG: shots are too few per window to rank tiers by.
-OLD_INTERVALS_MS = (400, 400, 300)
-NEW_INTERVALS_MS = (600, 400, 300)
+# v0.9.6 rates for close body hits, with the Wonder's direct impact and without splash.
+BASELINE_DPS = {
+    "prototype": (212.5, 300, 130 / 0.3, 1130),
+    "asylum": (212.5, 300, 130 / 0.3, 1130),
+    "sumpf": (131 / 0.6, 300, 130 / 0.3, 1130),
+    "factory": (131 / 0.6, 300, 130 / 0.3, 1130),
+}
+# Engine close-range body and head/helmet damage. The stock actor can put its head
+# in the nominal body lane during a flinch or crouch, especially on Shi No Numa.
+BULLET_DAMAGE = {
+    "prototype": ((85, 183), (120, 480), (130, 390), (130, 390)),
+    "asylum": ((85, 183), (120, 480), (130, 390), (130, 390)),
+    "sumpf": ((131, 315), (120, 480), (130, 390), (130, 390)),
+    "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
+}
+MIN_CYCLES = (3, 6, 6, 8)
+CADENCE_TIMEOUT_S = 45
+CADENCE_IDLE_S = 9
+# Longest rest any profile schedules is the LMG's ~3.6s; a longer silence means the arranged target was
+# replaced (the stock stuck-zombie failsafe kills it after 30s still), not that the Companion paused.
+STALL_GAP_MS = 5000
+PINNED_TARGET_MAPS = ("prototype", "asylum")
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("RIFLE", 5000, "m1garand", "m1garand"),
@@ -43,7 +60,6 @@ NEW_TIERS = (
     ("LMG", 5000, "zombie_mg42", "zombie_mg42"),
     ("WONDER", 10000, "ray_gun", "zombie_mg42"),
 )
-INTERVALS_MS = {"prototype": OLD_INTERVALS_MS, "asylum": OLD_INTERVALS_MS, "sumpf": NEW_INTERVALS_MS, "factory": NEW_INTERVALS_MS}
 TIERS = {"prototype": OLD_TIERS, "asylum": OLD_TIERS, "sumpf": NEW_TIERS, "factory": NEW_TIERS}
 
 
@@ -54,7 +70,7 @@ def scenario(short: str) -> Scenario:
         title=f"Companion Rifle, SMG, LMG and Wonder tiers hurt zombies on {plan.map_name}",
         map_name=plan.map_name,
         tiers=("nightly",),
-        dvars=common.ENHANCED_DVARS,
+        dvars=common.ENHANCED_DVARS + (("bz_test_companion_fire_log", "1"),),
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=300.0,
@@ -84,11 +100,12 @@ def lost_health(zombies) -> int:
     return max((ZOMBIE_HEALTH - z.health for z in zombies if z.health > HEALTH_FLOOR), default=0)
 
 
-def _place(ctx, target) -> None:
+def _place(ctx, target, *, firing_target=False) -> None:
     """Put a live zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
     for attempt in range(PLACE_TRIES):
         try:
-            ctx.send("spawn_zombie_at {} {} {}".format(*target))
+            command = "spawn_zombie_at {} {} {}".format(*target)
+            ctx.send(command + (" firing_target" if firing_target else ""))
             break
         except ScenarioFailure as exc:
             # A spawner can come up empty just after the last zombie died.
@@ -98,14 +115,102 @@ def _place(ctx, target) -> None:
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
 
 
-def measure(ctx, target) -> int:
+def measure(ctx, target, *, firing_target=False) -> int:
     """The best of a few short windows of ``lost_health``: one may lose its target early."""
     best = 0
     for _ in range(FIRE_WINDOWS):
-        _place(ctx, target)
+        _place(ctx, target, firing_target=firing_target)
         time.sleep(FIRE_WINDOW_S)
         best = max(best, lost_health(oracles.parse_ai(ctx.probe("ai"))))
     return best
+
+
+def complete_cycles(shots):
+    """Bracket each complete clip or burst by the first shots on either side."""
+    starts = [i + 1 for i, shot in enumerate(shots[:-1]) if shot["burst_left"] == "0"]
+    return [(shots[a:b], shots[b]) for a, b in zip(starts, starts[1:])
+            if int(shots[b]["shot"]) - int(shots[a]["shot"]) == b - a]
+
+
+def _check_cadence(ctx, short, tier, ident, held, target, cursor):
+    def read_shots(tail):
+        return [e.fields for e in tail.events_since(cursor, "BZ_EVENT", "COMPANION_FIRE", id=ident, held=held)]
+
+    for attempt in range(2):
+        count = 0
+        last_shot = time.monotonic()
+
+        def ready(tail):
+            nonlocal count, last_shot
+            shots = read_shots(tail)
+            if len(shots) > count:
+                count, last_shot = len(shots), time.monotonic()
+            return len(complete_cycles(shots)) >= MIN_CYCLES[tier] or time.monotonic() - last_shot >= CADENCE_IDLE_S
+
+        ctx.tail.wait_until(ready, CADENCE_TIMEOUT_S, poll_s=0.2, alive=ctx.session.alive)
+        shots = read_shots(ctx.tail)
+        cycles = complete_cycles(shots)
+        if len(cycles) >= MIN_CYCLES[tier] or attempt == 1:
+            break
+        # The stock stuck-zombie failsafe can remove the frozen actor during this longer
+        # sample. Retry only after confirming the arranged target is actually gone.
+        zombies = oracles.parse_ai(ctx.probe("ai"))
+        if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
+            break
+        common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
+        _place(ctx, target, firing_target=short in PINNED_TARGET_MAPS)
+        # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
+
+    impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
+               for e in ctx.tail.events_since(cursor, "BZ_EVENT", "COMPANION_IMPACT", id=ident)}
+    common.record(ctx, "shot_timestamps_ms", [int(shot["ms"]) for shot in shots])
+    common.record(ctx, "muzzle_sources", sorted({shot["muzzle"] for shot in shots}))
+    common.record(ctx, "muzzle_distances", [int(shot["muzzle_dist"]) for shot in shots])
+    ctx.require("attached_barrel_tag_resolved", any(shot["muzzle"] == "tag_flash"
+                                                   and int(shot["muzzle_dist"]) > 8 for shot in shots), str(shots[:2]))
+    ctx.require("complete_cycles", len(cycles) >= MIN_CYCLES[tier], f"{len(cycles)} complete cycles, {len(shots)} shots")
+    lengths = [len(cycle) for cycle, _ in cycles]
+    gaps = [[int(b["ms"]) - int(a["ms"]) for a, b in zip(cycle, cycle[1:] + [following])]
+            for cycle, following in cycles]
+    inside = [gap for cycle in gaps for gap in cycle[:-1]]
+    pauses = [cycle[-1] for cycle in gaps]
+    common.record(ctx, "within_cycles_ms", inside)
+    common.record(ctx, "between_cycles_ms", pauses)
+    if tier == 0:
+        ctx.require("garand_clip_and_reload", set(lengths) == {8} and min(pauses) > max(inside), str(gaps))
+        ctx.require("irregular_rifle_followups", len(set(inside)) >= 3, str(inside))
+    elif tier in (1, 2):
+        lo, hi, expected_ms = (3, 6, 100) if tier == 1 else (7, 11, 50)
+        ctx.require("automatic_bursts_and_pauses",
+                    all(lo <= count <= hi for count in lengths) and min(inside) == expected_ms
+                    and min(pauses) > max(inside), str(gaps))
+    else:
+        ctx.require("irregular_wonder_cadence", len(set(pauses)) >= 3, str(pauses))
+
+    # A cycle that ends in a target-replacement stall measures the harness, not the fire profile.
+    stalls = [cycle[-1] for cycle in gaps if cycle[-1] > STALL_GAP_MS]
+    common.record(ctx, "target_replacement_stalls_ms", stalls)
+    ctx.require("at_most_one_target_stall", len(stalls) <= 1, str(stalls))
+    kept = [(cycle, gap) for (cycle, _), gap in zip(cycles, gaps) if gap[-1] <= STALL_GAP_MS]
+    hit_shots = [shot for cycle, _ in kept for shot in cycle]
+    body, head = BULLET_DAMAGE[short][tier]
+    bullet_damage = [int(shot["dmg"]) for shot in hit_shots]
+    head_hits = bullet_damage.count(head)
+    impact_damage = sum(impacts.get(shot["ms"], 0) for shot in hit_shots)
+    raw_dealt = sum(bullet_damage) + impact_damage
+    # Compare with the v0.9.6 body-hit baseline. Only recognized headshot values
+    # are converted, so misses and unrecognized damage still affect the check.
+    ctx.require("body_hit_damage_observed", body in bullet_damage, str(sorted(set(bullet_damage))))
+    dealt = raw_dealt - head_hits * (head - body)
+    elapsed_ms = sum(sum(gap) for _, gap in kept)
+    actual = 1000 * dealt / elapsed_ms
+    baseline = BASELINE_DPS[short][tier]
+    common.record(ctx, "sustained_direct_dps", {"observed": round(actual, 2), "v0.9.6": round(baseline, 2),
+                                                "shots": len(hit_shots), "damage": dealt, "raw_damage": raw_dealt,
+                                                "head_hits": head_hits, "elapsed_ms": elapsed_ms})
+    ctx.require("sustained_direct_dps_within_ten_percent", abs(actual / baseline - 1) <= 0.10,
+                f"{dealt} damage in {elapsed_ms}ms = {actual:.1f}/s, previous {baseline:.1f}/s")
+    return actual
 
 
 def run(ctx, short: str) -> None:
@@ -116,7 +221,10 @@ def run(ctx, short: str) -> None:
     x, y, z = arsenal.stand
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
-    bullet: list[int] = []
+    measured_rates = []
+    # The pinned target keeps the stock stuck-zombie cleanup on Nacht and Verrueckt from removing a
+    # frozen target mid-sample. Der Riese and Shi No Numa keep the ordinary freeze arrangement.
+    firing_target = short in PINNED_TARGET_MAPS
 
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
@@ -128,16 +236,17 @@ def run(ctx, short: str) -> None:
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
-            _place(ctx, target)
+            _place(ctx, target, firing_target=firing_target)
+            cadence_start = ctx.tail.cursor()
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
-            bullet.append(_hit(ctx, cursor, "bullet", held, fired))
+            _hit(ctx, cursor, "bullet", held, fired)
             if label == "WONDER":
                 _hit(ctx, cursor, "impact", held, fired)
             ctx.send("invuln 0")
             ctx.send(f"health {PLAYER_HEALTH}")
             score_before = int(ctx.probe("hud")["score"])
-            dealt[label] = measure(ctx, target)
+            dealt[label] = measure(ctx, target, firing_target=firing_target)
             player = ctx.probe("players")
             score_after = int(ctx.probe("hud")["score"])
             ctx.send("invuln 1")
@@ -146,11 +255,14 @@ def run(ctx, short: str) -> None:
             ctx.require("owner_credited", score_after > score_before, f"{score_before} -> {score_after}")
             ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
             ctx.capture(f"{short}_{label.lower()}")
+            measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
+            if row == 0:
+                ctx.wait_event("BZ_EVENT", "COMPANION_ANIM", since=cursor, id=fire.fields["id"],
+                               state="reload", anim="pb_stand_ads+pt_reload_stand_rifle")
 
     with ctx.step("assert_tiers_rank"):
         common.record(ctx, "dealt_by_tier", dealt)
-        rates = [dmg * 1000 // ms for dmg, ms in zip(bullet, INTERVALS_MS[short])]
-        common.record(ctx, "bullet_rates", rates)
-        ctx.require("rifle_smg_lmg_rank", rates[0] < rates[1] < rates[2], str(rates))
-        ctx.require("lmg_had_a_target", dealt["LMG"] >= MIN_LMG_SHOTS * bullet[2], str(dealt))
-        ctx.require("wonder_beats_lmg", dealt["WONDER"] > 1.5 * dealt["LMG"], str(dealt))
+        common.record(ctx, "measured_rates", measured_rates)
+        rifle, smg, lmg, wonder = measured_rates
+        ctx.require("rifle_smg_lmg_rank", rifle < smg < lmg, str(measured_rates))
+        ctx.require("wonder_beats_lmg", wonder > 1.5 * lmg, str(measured_rates))
