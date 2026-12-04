@@ -470,8 +470,9 @@ bzt_agent_spawn_zombie_at( toks )
 	{
 		z.bzt_frozen_origin = pos;
 	}
-	if ( mode == "firing_target" )
+	if ( mode == "firing_target" || mode == "walker" )
 	{
+		// Named walkers must survive the full Hold Fire sample even on Nacht.
 		z.bzt_firing_target = true;
 		z.ignoreall = true;
 		z ClearEnemy();
