@@ -31,7 +31,9 @@ The stock run captures the main menu, options, Solo Zombies pause and Mission
 Objectives screens, and the Zombies Game Setup and LAN lobby. Retail Start
 Match requires two players for the Zombies scoreboard. When the lobby has one
 player, the script records that restriction in the manifest and captures the
-game's error dialog.
+game's error dialog. The baseline also includes an engine-drawn stock
+Multiplayer scoreboard from local Free-for-All on Castle, captured with Tab
+in `CoDWaWmp.exe`.
 
 ## Station fixtures
 
@@ -116,6 +118,7 @@ with an empty `fs_game`, so the captures use the retail menus. Follow the
 | Main, `ui/main.menu` | `front_end_sp` cinematic, `logo_cod2`, `menu_button_backing`, `menu_button_backing_highlight`, `menu_white_line_faded` | `UI_FONT_NORMAL`, `COLOR_TITLE`, `CHOICE_TEXTCOLOR`, `COLOR_FOCUSED` |
 | Zombies pause, `ui/objective_info.menu` and `ui_mp/overlaybg.inc` | `white` dark fade, `menu_black_line`, `menu_white_line_faded`, `menu_button_backing_right`, `menu_button_backing_highlight_right` | `UI_FONT_DEFAULT` heading, `CHOICE_TEXTFONT` buttons, `COLOR_TITLE`, `CHOICE_TEXTCOLOR`, `COLOR_FOCUSED` |
 | Scoreboard source, `ui/scriptmenus/scoreboard.menu` | `line_horizontal_scorebar`, `menu_white_line_faded` | `UI_FONT_NORMAL` with literal gold `0.95 0.72 0.21 1` for the mission-success ribbon. The match table is engine-drawn. |
+| Multiplayer scoreboard, `ui_mp/scriptmenus/scoreboard.menu` | `line_horizontal_scorebar` and translucent black backing | `UI_FONT_NORMAL`, `UI_FONT_OBJECTIVE`, white rules and literal gold/orange ribbon accents |
 | Host LAN and Game Setup, `ui/xboxlive_lobby.menu` and `ui/pc_gamesetup_coop.menu` | `menu_background_coop`, `menu_black_line`, `menu_white_line_faded`, map preview from the selected arena, lobby player strip `menu_lobby_title_strip` | `UI_FONT_NORMAL` choices and map list, `UI_FONT_DEFAULT` on some lobby text, `CHOICE_TEXTCOLOR`, `COLOR_FOCUSED`, `COLOR_TITLE` |
 | Options & Controls, `ui/options_new_pc.menu`, `ui/overlaybg.inc`, `ui_mp/leftside_options.inc` | `menu_background_coop_blurred`, `white` fade, `menu_white_line_faded`, stock button backings | `UI_FONT_NORMAL` through `CHOICE_TEXTFONT`, `CHOICE_TEXTCOLOR`, `COLOR_TITLE`, `COLOR_FOCUSED` |
 
