@@ -44,18 +44,25 @@ def origin(ctx):
 
 def walk(ctx, *waypoints, tolerance=20):
     """Reach each waypoint with W; the bridge only aims and reads the player's position."""
+    # Estimate movement per wall second from the previous hold so a slow engine
+    # still gets enough input time without overshooting tight landings.
+    speed = 110.0
     px, py, z = origin(ctx)
     for x, y, floor in waypoints:
-        for _ in range(10):
+        for _ in range(16):
             dx, dy = x - px, y - py
             distance = math.hypot(dx, dy)
             if distance <= tolerance:
                 break
             yaw = round(math.degrees(math.atan2(dy, dx)))
             ctx.send(f"face {yaw}")
-            ctx.input.press("w", duration_s=max(0.08, distance / 195))
-            time.sleep(0.14)
-            px, py, z = origin(ctx)
+            hold_s = min(4.0, max(0.1, (distance - tolerance / 2) / speed))
+            ctx.input.press("w", duration_s=hold_s)
+            time.sleep(0.18)
+            nx, ny, z = origin(ctx)
+            observed = math.hypot(nx - px, ny - py) / hold_s
+            speed = max(30.0, min(195.0, (speed + observed) / 2))
+            px, py = nx, ny
         if math.hypot(x - px, y - py) > tolerance:
             ctx.capture("walk_blocked")
             ctx.fail(f"Could not walk to {(x, y, floor)} from {(px, py, z)}")
