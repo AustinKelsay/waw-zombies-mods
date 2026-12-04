@@ -2535,6 +2535,83 @@
         -1083.0,
         -584.0
       ]
+    },
+    {
+      "classname": "node_negotiation_end",
+      "targetname": "pf6797_auto2108",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10738.0,
+        995.0,
+        -488.0
+      ]
+    },
+    {
+      "classname": "node_negotiation_begin",
+      "targetname": "traverse",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10738.0,
+        925.0,
+        -488.0
+      ]
+    },
+    {
+      "classname": "node_negotiation_end",
+      "targetname": "pf6830_auto2108",
+      "script_noteworthy": "",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        7832.64,
+        -1569.84,
+        -640.5
+      ]
+    },
+    {
+      "classname": "trigger_use",
+      "targetname": "elec_trap_trig",
+      "script_noteworthy": "south_east",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        7949.0,
+        -1351.0,
+        -628.0
+      ]
+    },
+    {
+      "classname": "actor_zombie_dog",
+      "targetname": "center_stairs_blocker_dog_spawn",
+      "script_noteworthy": "zombie_dog_spawner",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10704.8,
+        1033.0,
+        -525.0
+      ]
+    },
+    {
+      "classname": "actor_zombie_dog",
+      "targetname": "center_stairs_blocker_dog_spawn",
+      "script_noteworthy": "zombie_dog_spawner",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        10586.8,
+        892.0,
+        -525.0
+      ]
+    },
+    {
+      "classname": "actor_zombie_dog",
+      "targetname": "sw_perk_hut_dog_spawners",
+      "script_noteworthy": "zombie_dog_spawner",
+      "zombie_weapon_upgrade": "",
+      "origin": [
+        7914.1,
+        -1397.3,
+        -670.0
+      ]
     }
   ]
 }

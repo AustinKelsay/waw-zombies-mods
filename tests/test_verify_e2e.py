@@ -68,6 +68,17 @@ def _make_fake_repo(tmp_dir: Path, existing_scripts: list[str] | None = None) ->
 
 
 class TestStagePlanning(unittest.TestCase):
+    def test_playtest_prefix_is_forwarded_only_to_live_commands(self) -> None:
+        prefix = Path("/test/isolated playtest")
+        stages = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="nightly", playtest_prefix=prefix))
+        for stage in stages:
+            with self.subTest(stage=stage.stage_id):
+                if stage.category == "engine":
+                    index = stage.args.index("--playtest-prefix")
+                    self.assertEqual(stage.args[index + 1], str(prefix))
+                else:
+                    self.assertNotIn("--playtest-prefix", stage.args)
+
     def test_default_stage_order_and_exact_commands(self) -> None:
         config = verify_e2e.GateConfig(python_executable="python3")
         planned = verify_e2e.plan_stages(config)

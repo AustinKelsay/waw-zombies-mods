@@ -147,7 +147,7 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 
 Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
 
-- **Stations:** Nacht keeps the Specialty Perk Station in spawn and puts the other Stations in the HELP room and upstairs. On Verrückt, look for the Specialty Perk Station in the north spawn wing, the Class Altar in the south spawn wing, the Arsenal & Squad Station past the first north door, and the Pack-a-Punch Station in the power room. See the [Station locations and door costs](docs/playtest-guide.md#station-locations).
+- **Station placement** follows map progression on all four Stock Maps. Verrückt shares one set across both wings, and Der Riese uses its stock Pack-a-Punch machine. See the [Station locations and door costs](docs/playtest-guide.md#station-locations).
 - **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
 - **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.

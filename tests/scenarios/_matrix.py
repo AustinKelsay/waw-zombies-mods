@@ -46,7 +46,12 @@ VERRUCKT = MapPlan(
 )
 SHI_NO_NUMA = MapPlan(
     "nazi_zombie_sumpf",
-    spots(perks=(9924, 706, -527, 90), **{"class": (10240, 330, -527, 270)}, arsenal=(10599, 650, -527, 0), pap=(10505, 332, -527, 270)),
+    spots(
+        perks=(9924, 706, -527, 90),
+        **{"class": (10599, 964, -527, 0)},
+        arsenal=(10804, 407, -659, 180),
+        pap=(7893, -1444, -678, 315),
+    ),
     door=(10448, 838), door_stand=(10448, 795, -527, 90), door_cost=1000, power="-1",
 )
 DER_RIESE = MapPlan(

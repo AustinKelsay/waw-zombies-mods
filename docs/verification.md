@@ -235,10 +235,10 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 | Mode | Asserted on each of the four stock maps |
 | --- | --- |
 | Classic | Stock 500 points, no custom HUD; held F at every Station spot is inert (zero `BZ_EVENT`, no `ui_bz_*` dvars); a stock door still opens with its exact debit. Boots with a leaked `bz_companions_enabled=1` (`#117`). |
-| Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on Nacht and Shi No Numa, 8 on Verrückt); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage; `BZ_INIT companions=1` (`#117`). |
+| Enhanced | `BUILD_PARITY_ACK match=1`; exact Station set (3 on Der Riese, 4 on each other map); every Station opens and closes on real input; Juggernog bought by click; stock world state, door debit; no Gauntlet stage; `BZ_INIT companions=1` (`#117`). |
 | Gauntlet | `STAGE_INIT` for the map with the other `bz_*` left unset (ADR-0006 auto-coupling), then the same parity, Station, purchase, and door checks. Boots with `bz_companions_enabled=0` and must log `BZ_INIT companions=1`. |
 
-A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stage 2-4 of a Run in progress. Verrückt visits both starting wings (north and south): Juggernog Tier 1 is bought in the north wing, Tier 2 from the south wing's kiosk. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
+A fresh Run always opens on Nacht, so the other three boot as Cycle 1 Stages 2–4 of a Run in progress. Verrückt buys both Juggernog tiers at the north wing's Specialty Perk Station and visits the Class Altar in the south wing. On the rig Shi No Numa's black intro fade starts anywhere from 12 s to over 2 minutes after spawn, in Classic and Enhanced alike (menus still draw over it), so its cells skip the non-blank wait (`Scenario.render_timeout_s=0`) and their frames may be black.
 
 `parity_waits_for_station` (nightly) opens the Perk Station right after spawn, inside the 2 s parity timer: a click must still land on the Station, and `BUILD_PARITY_ACK` must come only after it closes (`parity_window_exercised` in the report says whether that boot was fast enough).
 
@@ -302,6 +302,7 @@ py scripts\run_coop_peer_win.py --game-dir "C:\...\Call of Duty World at War"
 | --- | --- |
 | `python3 scripts/verify_e2e.py --list-stages` | Print all configured gate stages, commands, and script presence, then exit `0`. |
 | `python3 scripts/verify_e2e.py --skip-build` | Skip `build-deploy` and reuse already-built `dist/waw_gauntlet/` (test profile) artifacts. |
+| `python3 scripts/verify_e2e.py --tier pr --playtest-prefix <path>` | Run the PR tier against an alternate playtest Proton prefix for every live stage. |
 | `python3 scripts/verify_e2e.py --deploy-steam` | Also build the release profile and deploy it to the Steam CoDWaW AppData (`build_mod.py --profile all --deploy`). Each `verify_*.py` / `smoke_verify.py` runner takes the same opt-in flag and likewise sends only the release build to Steam. |
 | `python3 scripts/verify_e2e.py --only solo-cycle1 solo-cycle2` | Run only the named stage IDs (always executed in canonical gate order). |
 | `python3 scripts/verify_e2e.py --include-visual-tour` | Append the optional 15th stage (`bz-visual-tour`, 4-map screenshot capture; requires ImageMagick `import`). |

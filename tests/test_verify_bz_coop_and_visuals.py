@@ -669,9 +669,9 @@ class TestLiveHookGates(unittest.TestCase):
                 f_frames.append(verifier.CapturedFrame(phase, p, hashlib.sha256(raw).hexdigest(), t_ms))
                 f_lines.append(f"BZ_EVENT|VISUAL_TOUR_PHASE|phase={phase};t={t_ms}")
             f_audits = [
-                "BZ_EVENT|STATION_AUDIT|station=factory_perks;x=-293;y=-140;z=20;back_dist=13;floor_delta=0;skirt_gap=0;misses=0",
-                "BZ_EVENT|STATION_AUDIT|station=factory_class;x=-291;y=-48;z=20;back_dist=15;floor_delta=0;skirt_gap=0;misses=0",
-                "BZ_EVENT|STATION_AUDIT|station=factory_arsenal;x=220;y=-155;z=20;back_dist=16;floor_delta=0;skirt_gap=0;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_perks;x=-293;y=-140;z=-2;back_dist=13;floor_delta=0;skirt_gap=0;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_class;x=365;y=455;z=61;back_dist=14;floor_delta=2;skirt_gap=1;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_arsenal;x=-1100;y=-625;z=67;back_dist=15;floor_delta=0;skirt_gap=0;misses=0",
             ]
             f_done = f"BZ_EVENT|VISUAL_TOUR_DONE|map=nazi_zombie_factory;phases={len(f_phases)}"
             f_ok = "\n".join(("Loading fastfile mod", *f_audits, "BZ_EVENT|WAR_CLUB_MELEE_CYCLE|raised=1;smash_ok=1;restored=1", *f_lines, f_done))

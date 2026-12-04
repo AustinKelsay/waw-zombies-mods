@@ -22,18 +22,45 @@ If you lose something, note the map, the round, and what you were holding.
 
 Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door and debris costs assume a fresh map and exclude the Station purchases themselves.
 
-| Map | Station | Where to find it | Door and debris cost |
-|---|---|---|---:|
-| Nacht der Untoten | Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
-| Nacht der Untoten | Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
-| Nacht der Untoten | Arsenal & Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
-| Nacht der Untoten | Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
-| Verrückt | Specialty Perk Station | North spawn wing, near the north door | 0 from north spawn |
-| Verrückt | Class Altar | South spawn wing, on the west wall north of the Kar98k | 0 from south spawn |
-| Verrückt | Arsenal & Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
-| Verrückt | Pack-a-Punch Station | South wall inside the upstairs power room | 2,500 from south spawn or 4,250 through the north wing |
+### Nacht der Untoten
 
-From Round 5, the first possible Stage 2, the Points Floor gives each player at least 2,500 points. That covers Nacht's HELP door and spawn stairs, or the south route to Verrückt's power room. The complete north route to Verrückt's power room costs more than a solo player's Points Floor until Round 9. The power switch opens the divider between the starting wings. On later Cycles, door and debris purchases carry over when the Gauntlet returns to the map.
+| Station | Where to find it | Door and debris cost |
+|---|---|---:|
+| Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
+| Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
+| Arsenal & Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
+| Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
+
+### Verrückt
+
+| Station | Where to find it | Door and debris cost |
+|---|---|---:|
+| Specialty Perk Station | North spawn wing, near the north door | 0 from north spawn |
+| Class Altar | South spawn wing, on the west wall north of the Kar98k | 0 from south spawn |
+| Arsenal & Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
+| Pack-a-Punch Station | South wall inside the upstairs power room | 2,500 from south spawn or 4,250 through the north wing |
+
+### Shi No Numa
+
+| Station | Where to find it | Door and debris cost |
+|---|---|---:|
+| Specialty Perk Station | Upstairs in the starting hut, against the northwest wall | 0 |
+| Class Altar | Against the east wall past the upstairs attic door | 1,000 |
+| Arsenal & Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
+| Pack-a-Punch Station | Inside the Comm Room, against the diagonal plank wall | 2,750 (stair debris, outer door, and hut door) |
+
+### Der Riese
+
+| Station | Where to find it | Door and debris cost |
+|---|---|---:|
+| Specialty Perk Station | At the west wall of the starting courtyard | 0 |
+| Class Altar | Against the parapet outside the east courtyard gate | 750 |
+| Arsenal & Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
+| Stock Pack-a-Punch | Starting courtyard, behind the mainframe door | Varies by route to the three teleporters |
+
+Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
+
+The earliest possible Stage 2 starts at Round 5. The Points Floor gives each player at least 2,500 points then, enough for both Nacht routes or Verrückt's south route to power. A solo player starting with exactly 2,500 points needs another 250 for Shi No Numa's Comm Room. The Points Floor covers Verrückt's full north route from Round 9. Door and debris purchases carry over when a later Cycle revisits the map.
 
 ## New prices
 

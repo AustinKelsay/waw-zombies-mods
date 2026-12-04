@@ -55,9 +55,12 @@ def buy_single_pap(ctx, plan) -> None:
 
 
 def require_arrival(ctx, short: str, stage) -> None:
-    saved, guns = ARRIVALS[short]
+    expected, guns = ARRIVALS[short]
     events = ctx.tail.events_since(0, "BZ_EVENT", "GAUNTLET_BZ_SAVED")
-    ctx.require(f"{short}_saved", bool(events) and events[-1].fields.get("weapons") == saved, events[-1].raw if events else "none")
+    saved = events[-1].fields.get("weapons", "") if events else ""
+    # The engine can enumerate the arranged guns in a different order. Check every family and
+    # tier, then verify restore preserves the actual order from this run.
+    ctx.require(f"{short}_saved", sorted(saved.split(",")) == sorted(expected.split(",")), events[-1].raw if events else "none")
     event = ctx.wait_event("BZ_EVENT", "GAUNTLET_BZ_RESTORED", since=stage.offset, timeout_s=60.0, map=f"nazi_zombie_{short}")
     common.record(ctx, f"{short}_restored", event.fields)
     ctx.require(f"{short}_ledger_kept", event.fields.get("weapons") == saved, event.raw)
