@@ -30,7 +30,7 @@ def scenario(short, order, start_round):
 def start_prep(ctx, plan, points):
     prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=0, map=plan.map_name)
     ctx.require("stock_prep_duration", prep.fields["duration"] == "45", prep.raw)
-    ctx.wait_build_parity()
+    ctx.wait_build_parity(timeout_s=45)
     ctx.send("invuln 1")
     ctx.send("freeze_ai 1")
     _matrix.require_station_spawns(ctx, plan)
