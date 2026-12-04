@@ -7,14 +7,12 @@ final value. Maps here have no local ``waw_solo_fov()`` patch (Der Riese and Shi
 
 from __future__ import annotations
 
-import time
-
 import _common as common
 
 STOCK_FOV_TRIPLET = ("cg_thirdperson", "cg_fov", "cg_thirdpersonangle")
 STOCK_FOV = "65"
 DEFAULT_FOV = "90"
-SETTLE_S = 4.0
+SETTLE_MS = 4000
 
 
 def stock_script_fov_writes(dvars) -> list[str]:
@@ -29,11 +27,16 @@ def stock_script_fov_writes(dvars) -> list[str]:
 
 def run_check(ctx, expected: str) -> None:
     with ctx.step("arrange"):
+        if expected == DEFAULT_FOV:
+            ctx.wait_build_parity(timeout_s=45.0)
         ctx.send("ping")
         ctx.send("invuln 1")
-        ctx.send("freeze_ai 1")
-        time.sleep(SETTLE_S)
-        ctx.tail.poll()
+        frozen_at = int(ctx.send("freeze_ai 1").ack.fields["t"])
+        settled = ctx.tail.wait_until(
+            lambda _: int(ctx.probe("world")["t"]) >= frozen_at + SETTLE_MS,
+            timeout_s=25.0, poll_s=0.5, alive=ctx.session.alive,
+        )
+        ctx.require("fov_settled_after_spawn", settled, "Waited for four seconds on the server clock")
 
     with ctx.step("assert_fov_after_spawn"):
         history = ctx.tail.dvar_history("cg_fov")
