@@ -12,15 +12,14 @@ import time
 
 import _common as common
 
-SPOT = common.FACTORY_OPEN_FLOOR
-FACE_YAW = 90
-# Run-up toward the Perk Station kiosk (its stand spot is -245,-140, 48u in front of it, facing 180):
-# the slide starts a few metres short of the kiosk and runs into it.
-KIOSK_RUNUP = (60, -140, 1)
+# Eastbound from the Perk Station approach across the flat middle of the courtyard.
+SPOT = (-245, -140, 1)
+FACE_YAW = 0
+# Westbound toward the Perk Station kiosk, with room to reach sprint speed before the slide.
+KIOSK_RUNUP = (0, -140, 1)
 KIOSK_YAW = 180
-RUNUP_S = 1.0  # stock sprint reaches full speed well inside this
-AFTER_CROUCH_S = 1.6  # the slide (0.9 s), then ordinary crouched movement with W still held
-TRACE_TICKS = 60  # 3.0 s: run-up, crouch, slide, crouch walk
+RUNUP_TICKS = 16  # 0.8 s of server time, enough to reach stock sprint speed
+AFTER_CROUCH_TICKS = 32  # the slide (0.9 s), then ordinary crouched movement
 STAMINA_S = 4.0
 SLIDE_MIN_DIST = 150  # a stock crouch out of a sprint covers about 100u in 0.9 s
 CROUCH_SLICE_MAX = 135  # measured stock slices after the crouch: 94-120 u/s (2026-12-03)
@@ -37,29 +36,28 @@ def stand_up(ctx) -> None:
     time.sleep(0.6)
 
 
-def run_and_crouch(ctx, label: str, *, sprint: bool = True, crouch: bool = True,
+def run_and_crouch(ctx, label: str, *, sprint: bool = True,
                    spot: tuple[int, int, int] = SPOT, yaw: int = FACE_YAW) -> dict:
-    """Hold W (and Shift when ``sprint``) for ``RUNUP_S``, tap C, keep W held; returns trace and events."""
+    """Run up with real input for a fixed number of server ticks, then crouch and trace the slide."""
     ctx.send("health 100")
-    common.stand_at(ctx, spot, yaw)
     time.sleep(STAMINA_S)
+    common.stand_at(ctx, spot, yaw)
     cursor = ctx.tail.cursor()
-    trace = ctx.start_trace("origin", TRACE_TICKS)
+    runup = ctx.start_trace("origin", RUNUP_TICKS)
     ctx.refocus()
     try:
         if sprint:
             ctx.input.key_down("Shift_L")
         ctx.input.key_down("w")
-        time.sleep(RUNUP_S)
-        if crouch:
-            ctx.input.press("c", 0.08)
+        ctx.wait_trace(runup)
+        ctx.input.press("c", 0.15)
         if sprint:
             ctx.input.key_up("Shift_L")
-        time.sleep(AFTER_CROUCH_S)
+        trace = ctx.start_trace("origin", AFTER_CROUCH_TICKS)
+        profile = ctx.wait_trace(trace)
     finally:
         ctx.input.key_up("w")
         ctx.input.key_up("Shift_L")
-    profile = ctx.wait_trace(trace)
     ctx.tail.poll()
     starts = ctx.tail.events_since(cursor, "BZ_EVENT", "SLIDE_START")
     ends = ctx.tail.events_since(cursor, "BZ_EVENT", "SLIDE_END")
@@ -87,14 +85,9 @@ def walk_after(ctx, label: str) -> dict:
     return result
 
 
-def after_crouch(result: dict) -> list[int]:
-    """Slices from 1.0 s on: the crouch lands at about 1.0 s, W is released at about 2.6 s."""
-    return result["slices"][2:5]
-
-
 def check_no_slide(ctx, label: str, result: dict) -> None:
-    """A stock crouch out of the run: no slide events, and no slice after the crouch above a crouch walk."""
+    """A stock crouch out of the run: no slide events and steady crouch speed after the transition."""
     ctx.check(f"{label}_no_slide_event", not result["starts"] and not result["ends"], str(result["starts"]))
-    after = after_crouch(result)
+    after = result["slices"][1:]
     ctx.check(f"{label}_crouch_speed_after", bool(after) and max(after) <= CROUCH_SLICE_MAX,
               f"slices {result['slices']}")
