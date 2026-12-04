@@ -120,3 +120,11 @@ initial Portal Grenade charges, three special primary buys, and both denial
 and purchase of a Cryo Cannon refill. Its supplemental frames show the
 equipped PaP War Club, the focused `AMMO 2500` action and the `AMMO FULL`
 state after purchase. Evidence is in `iter-05/live/` alongside the 720p set.
+
+All 17 existing Arsenal-click scenarios passed. The Gauntlet carryover
+scenario kept the squad and tiers through all three map transitions and
+cleared them on a team wipe. The landing-smash and Der Riese Companion tier
+scenarios passed on rerun after a missing combat target and a low SMG damage
+sample, respectively. The regular War Club scenario still records both
+known-red animation checks under #122. The run summaries are
+`iter-05/live/regression.json` and `iter-05/live/arsenal-station-buy.json`.
