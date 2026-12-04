@@ -335,10 +335,12 @@ class TestRetirementIsComplete(unittest.TestCase):
     def test_class_station_menu_lists_exactly_the_four_classes_and_the_assassin_kit(self) -> None:
         menu = (MOD_ROOT / "ui" / "bz_station_class.menu").read_text(encoding="ascii")
         self.assertEqual(re.findall(r'scriptMenuResponse "buy_class:(\w+)"', menu), ROSTER)
-        for prefix in ("btn", "desc", "stat"):
-            self.assertEqual(re.findall(rf'"{prefix}_class_(\w+)"', menu)[:4], ROSTER)
-        desc = re.search(r'"desc_class_assassin".*?text\s+"([^"]+)"', menu, re.S).group(1)
-        for part in ("5x headshot", "Slip-Through", "Backstab", "behind"):
+        self.assertEqual(re.findall(r'name\s+"btn_class_(\w+)"', menu), [*ROSTER, "close"])
+        self.assertEqual(re.findall(r'CLASS_DOSSIER\("stat_class_(\w+)"', menu), ROSTER)
+        self.assertEqual(re.findall(r'BZ_ST_ICON\([^\n]+"bz_icon_class_(\w+)"', menu), ROSTER)
+        assassin = menu.split('CLASS_DOSSIER("stat_class_assassin"', 1)[1].split("CLASS_DOSSIER(", 1)[0]
+        desc = " ".join(re.findall(r'BZ_ST_EFFECT\([^"\n]+"([^"]+)"', assassin))
+        for part in ("5x headshot", "Walk through zombies", "Melee also hits", "behind you"):
             self.assertIn(part, desc)
         for gone in ("jump", "pound", "slam", "Fall", "Burst"):
             self.assertNotIn(gone, desc)
