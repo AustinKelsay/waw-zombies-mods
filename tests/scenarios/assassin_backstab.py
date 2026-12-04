@@ -22,6 +22,7 @@ SCENARIO = Scenario(
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     fresh_boot=True,
+    render_timeout_s=0.0,  # the real melee checks read damage and BZ telemetry
     timeout_s=240.0,
 )
 

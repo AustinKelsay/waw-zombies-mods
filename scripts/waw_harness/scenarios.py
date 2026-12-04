@@ -203,7 +203,9 @@ class ScenarioContext:
 
     def wait_trace(self, reply, *, timeout_s: float | None = None) -> dict[str, str]:
         ticks = int(reply.ack.fields.get("ticks", "40"))
-        limit = timeout_s if timeout_s is not None else ticks * 0.05 + 4.0
+        # The sampler uses 50 ms server ticks. A headless boot can advance the
+        # server clock much more slowly than the harness clock.
+        limit = timeout_s if timeout_s is not None else ticks * 0.20 + 4.0
         event = self.wait_event("BZT", "TRACE", since=reply.ack.offset, timeout_s=limit, seq=str(reply.seq))
         if self.evidence.steps:
             self.evidence.steps[-1].data.setdefault("traces", []).append(dict(event.fields))
