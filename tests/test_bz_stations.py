@@ -1177,10 +1177,10 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 f"scriptMenuResponse token set mismatch in {menu_path.name}",
             )
 
-        # Verify Phase 2 & Phase 3 future placeholders exist in Arsenal menu
+        # The weapon and Companion purchases have separate sections.
         arsenal_text = (ui_dir / "bz_station_arsenal.menu").read_text(encoding="latin1")
-        self.assertIn("Phase 2", arsenal_text)
-        self.assertIn("Phase 3", arsenal_text)
+        for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "SQUAD COMPANIONS"):
+            self.assertIn(f'"{heading}"', arsenal_text)
 
         # Verify the Mule Kick II effect names the fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")

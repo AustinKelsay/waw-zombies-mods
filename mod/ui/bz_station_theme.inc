@@ -165,10 +165,14 @@
                     stateDvar, stateValue, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
 
 #define BZ_ST_ROW_STATE(itemName, groupField, bounds, inset, baseline, statusField, stateDvar, stateValue, fill, edge, ink) \
+    BZ_ST_ROW_WHEN(itemName, groupField, bounds, inset, baseline, statusField, dvarInt( stateDvar ) == stateValue, fill, edge, ink)
+
+// Alternate visibility predicate for a row behind a client-local feature gate.
+#define BZ_ST_ROW_WHEN(itemName, groupField, bounds, inset, baseline, statusField, condition, fill, edge, ink) \
     itemDef { name itemName groupField rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT statusField \
               style WINDOW_STYLE_FILLED backcolor fill \
               border WINDOW_BORDER_HORZ bordersize 1 bordercolor edge decoration \
-              visible when( dvarInt( stateDvar ) == stateValue ); \
+              visible when( condition ); \
               BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_STATUS_SCALE, ITEM_ALIGN_RIGHT, inset, baseline, ink) }
 
 #define BZ_ST_TEXT(face, size, align, inset, baseline, ink) \

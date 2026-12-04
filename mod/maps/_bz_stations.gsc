@@ -1560,96 +1560,90 @@ bz_stations_sync_player_ui( player, feedback )
 		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "NEED " + dpap_cost );
 	}
 
-	knife_cost = bz_get_pap_upgrade_price( "pap_knife" );
-	if ( bz_state_has_pap_upgrade( player, "pap_knife", weapon_name ) )
+	if ( companions_ui && IsDefined( level.bz_companions_sync_arsenal_ui_fn ) &&
+	     IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal" )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "OWNED" );
+		[[ level.bz_companions_sync_arsenal_ui_fn ]]( player );
 	}
-	else if ( score >= knife_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "BUY " + knife_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "NEED " + knife_cost );
-	}
+	bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state );
 
-	bowie_cost = bz_get_pap_upgrade_price( "pap_bowie" );
-	if ( bz_state_has_pap_upgrade( player, "pap_bowie", weapon_name ) )
+	if ( IsDefined( feedback ) )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "OWNED" );
+		bz_stations_set_client_dvar_cached( player, "ui_bz_feedback", "" + feedback );
 	}
-	else if ( !bz_stations_player_has_bowie( player ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "REQ BOWIE" );
-	}
-	else if ( score >= bowie_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "BUY " + bowie_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "NEED " + bowie_cost );
-	}
+}
 
-	cluster_cost = bz_get_pap_upgrade_price( "pap_cluster" );
-	if ( bz_state_has_pap_upgrade( player, "pap_cluster", weapon_name ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "OWNED" );
-	}
-	else if ( score >= cluster_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "BUY " + cluster_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "NEED " + cluster_cost );
-	}
-
-	// Phase 2 Elemental & Special Arsenal status dvars
+bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state )
+{
 	pap_on = bz_pap_enabled();
 	elements_on = bz_elements_enabled();
+	owns_bowie = bz_stations_player_has_bowie( player );
+	upgrades = [];
+	upgrades[0] = "pap_knife";
+	upgrades[1] = "pap_bowie";
+	upgrades[2] = "pap_cluster";
+	for ( i = 0; i < upgrades.size; i++ )
+	{
+		id = upgrades[i];
+		dvar_name = "ui_bz_pap_" + id;
+		if ( !pap_on )
+		{
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "DISABLED", 0 );
+		}
+		else if ( bz_state_has_pap_upgrade( player, id, weapon_name ) )
+		{
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "OWNED", 3 );
+		}
+		else if ( id == "pap_bowie" && !owns_bowie )
+		{
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "GET BOWIE", 0 );
+		}
+		else
+		{
+			bz_stations_set_arsenal_price( player, dvar_name, score, bz_get_pap_upgrade_price( id ) );
+		}
+	}
+
 	elem_ids = [[ rules.bz_get_element_weapon_ids ]]();
 	for ( i = 0; i < elem_ids.size; i++ )
 	{
 		eid = elem_ids[i];
+		dvar_name = "ui_bz_elem_" + eid;
 		if ( !elements_on )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "DISABLED" );
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "DISABLED", 0 );
 			continue;
 		}
-		e_cost = [[ rules.bz_get_element_weapon_price ]]( eid );
-		e_weap = bz_get_element_weapon_name( eid );
-		owned_weap = bz_stations_find_owned_element_weapon( player, e_weap );
-		if ( owned_weap != "" )
+		owned_weap = bz_stations_find_owned_element_weapon( player, bz_get_element_weapon_name( eid ) );
+		if ( owned_weap == "" )
 		{
-			if ( bz_stations_is_infinite_item( owned_weap ) )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "OWNED" );
-			}
-			else if ( bz_stations_is_element_ammo_full( player, owned_weap ) )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "FULL" );
-			}
-			else
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "AMMO " + bz_get_element_ammo_cost( eid ) );
-			}
+			bz_stations_set_arsenal_price( player, dvar_name, score, [[ rules.bz_get_element_weapon_price ]]( eid ) );
 		}
-		else if ( score >= e_cost )
+		else if ( bz_stations_is_infinite_item( owned_weap ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "BUY " + e_cost );
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "OWNED", 3 );
+		}
+		else if ( bz_stations_is_element_ammo_full( player, owned_weap ) )
+		{
+			bz_stations_set_arsenal_row_ui( player, dvar_name, "AMMO FULL", 3 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "NEED " + e_cost );
+			ammo_cost = bz_get_element_ammo_cost( eid );
+			if ( score < ammo_cost )
+			{
+				bz_stations_set_arsenal_row_ui( player, dvar_name, "AMMO: NEED " + ammo_cost, 2 );
+			}
+			else
+			{
+				bz_stations_set_arsenal_row_ui( player, dvar_name, "AMMO " + ammo_cost, 1 );
+			}
 		}
 	}
 
 	melee_slot = [[ state.bz_state_get_melee_slot ]]( player );
 	owns_wc = [[ state.bz_state_owns_war_club ]]( player );
 	has_pap_wc = [[ state.bz_state_has_pap_war_club ]]( player );
-	owns_bowie = bz_stations_player_has_bowie( player );
 	owns_portal = [[ state.bz_state_owns_portal_grenade ]]( player );
 	portal_charges = [[ state.bz_state_get_portal_charges ]]( player );
 
@@ -1690,96 +1684,95 @@ bz_stations_sync_player_ui( player, feedback )
 	wc_cost = bz_get_special_gear_price( "war_club" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "DISABLED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_war_club", "DISABLED", 0 );
 	}
 	else if ( owns_wc )
 	{
 		if ( melee_slot == "war_club" )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "EQUIPPED" );
+			bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_war_club", "EQUIPPED", 4 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "EQUIP FREE" );
+			bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_war_club", "EQUIP FREE", 1 );
 		}
-	}
-	else if ( score >= wc_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "BUY " + wc_cost );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "NEED " + wc_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_war_club", score, wc_cost );
 	}
 
 	pap_wc_cost = bz_get_special_gear_price( "pap_war_club" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "DISABLED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_pap_war_club", "DISABLED", 0 );
 	}
 	else if ( has_pap_wc )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "OWNED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_pap_war_club", "OWNED", 3 );
 	}
 	else if ( !owns_wc )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "REQ WAR CLUB" );
-	}
-	else if ( score >= pap_wc_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "BUY " + pap_wc_cost );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_pap_war_club", "GET WAR CLUB", 0 );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "NEED " + pap_wc_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_pap_war_club", score, pap_wc_cost );
 	}
 
 	bowie_buy_cost = bz_get_special_gear_price( "equip_bowie" );
 	if ( !pap_on && !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "DISABLED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_equip_bowie", "DISABLED", 0 );
 	}
 	else if ( !owns_bowie )
 	{
-		if ( score >= bowie_buy_cost )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "BUY " + bowie_buy_cost );
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "NEED " + bowie_buy_cost );
-		}
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_equip_bowie", score, bowie_buy_cost );
 	}
 	else if ( melee_slot == "bowie" )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "EQUIPPED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIPPED", 4 );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "EQUIP FREE" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIP FREE", 1 );
 	}
 
 	portal_cost = bz_get_special_gear_price( "portal_grenade" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "DISABLED" );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_portal", "DISABLED", 0 );
 	}
 	else if ( owns_portal )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "READY (" + portal_charges + ")" );
-	}
-	else if ( score >= portal_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "BUY " + portal_cost );
+		bz_stations_set_arsenal_row_ui( player, "ui_bz_portal", "READY (" + portal_charges + ")", 3 );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "NEED " + portal_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_portal", score, portal_cost );
 	}
+}
 
-	if ( IsDefined( feedback ) )
+bz_stations_set_arsenal_price( player, dvar_name, score, cost )
+{
+	if ( score < cost )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_feedback", "" + feedback );
+		bz_stations_set_arsenal_row_ui( player, dvar_name, "NEED " + cost, 2 );
+	}
+	else
+	{
+		bz_stations_set_arsenal_row_ui( player, dvar_name, "BUY " + cost, 1 );
+	}
+}
+
+// Match bz_station_theme.inc: locked 0, available 1, short 2, owned 3, equipped 4.
+bz_stations_set_arsenal_row_ui( player, dvar_name, label, state )
+{
+	bz_stations_set_client_dvar_cached( player, dvar_name, label );
+	// Keep the extra presentation dvars out of the reliable command burst on spawn.
+	if ( IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal" )
+	{
+		bz_stations_set_client_dvar_cached( player, dvar_name + "_state", state );
 	}
 }
 
@@ -1912,10 +1905,14 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		help = "Buy Tier I before Tier II. Perks are lost when you go down.";
 	}
-	bz_stations_sync_player_ui( player, help );
+	else if ( sid == "arsenal" )
+	{
+		help = "Refill ammo here. Upgrade each Companion on their own row.";
+	}
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
+	bz_stations_sync_player_ui( player, help );
 	bz_stations_hide_prompt_hud( player );
 	player openMenu( menu_name );
 	bz_stations_play_sound( player, "lid_open" );
