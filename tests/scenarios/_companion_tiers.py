@@ -241,14 +241,16 @@ def run(ctx, short: str) -> None:
             warp_cursor = ctx.tail.cursor()
             common.stand_at(ctx, stand, facing)
             ctx.wait_event("BZ_EVENT", "COMPANION_WARP", since=warp_cursor, reason="teleport")
+            cadence_start = ctx.tail.cursor()
             # Keep the live target in place through the stock stuck-zombie cleanup on every map.
             _place(ctx, target, firing_target=True)
-            cadence_start = ctx.tail.cursor()
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
             _hit(ctx, cursor, "bullet", held, fired)
             if label == "WONDER":
                 _hit(ctx, cursor, "impact", held, fired)
+            # Sample a continuous engagement before the damage windows reposition the target.
+            measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
             ctx.send("invuln 0")
             ctx.send(f"health {PLAYER_HEALTH}")
             score_before = int(ctx.probe("hud")["score"])
@@ -261,7 +263,6 @@ def run(ctx, short: str) -> None:
             ctx.require("owner_credited", score_after > score_before, f"{score_before} -> {score_after}")
             ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
             ctx.capture(f"{short}_{label.lower()}")
-            measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
             if row == 0:
                 ctx.wait_event("BZ_EVENT", "COMPANION_ANIM", since=cursor, id=fire.fields["id"],
                                state="reload", anim="pb_stand_ads+pt_reload_stand_rifle")
