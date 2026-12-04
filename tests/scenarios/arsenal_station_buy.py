@@ -19,6 +19,9 @@ SCENARIO = Scenario(
 
 MENU = "bz_station_arsenal"
 FUNDS = 48000
+REFILL_ITEM = "cryo_cannon"
+REFILL_BUTTON = "btn_elem_cryo_cannon"
+REFILL_WEAPON = "bz_cryo_cannon"
 
 
 def buy(ctx, button, item, score, *, cost=5000, status="ok", category=None):
@@ -31,6 +34,10 @@ def buy(ctx, button, item, score, *, cost=5000, status="ok", category=None):
     if status == "ok":
         ctx.require(f"{item}_cost", int(event.fields["cost"]) == cost, event.raw)
     return remaining
+
+
+def weapon_clip(weapons, weapon):
+    return int(dict(clip.split(":") for clip in weapons["clips"].split(","))[weapon])
 
 
 def run(ctx):
@@ -56,26 +63,30 @@ def run(ctx):
 
     with ctx.step("buy_primaries"):
         common.open_station(ctx, "arsenal")
-        score = buy(ctx, "btn_elem_cryo_cannon", "cryo_cannon", score, category="element_weapon")
+        score = buy(ctx, "btn_elem_acid_sprayer", "acid_sprayer", score, category="element_weapon")
         score = buy(ctx, "btn_elem_multi_crossbow", "multi_crossbow", score, category="element_weapon")
-        buy(ctx, "btn_elem_acid_sprayer", "acid_sprayer", score, category="element_weapon")
+        buy(ctx, REFILL_BUTTON, REFILL_ITEM, score, category="element_weapon")
         common.close_station(ctx)
 
     with ctx.step("fire_to_make_room_for_ammo"):
         common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 180)
         weapons = ctx.probe("weapons")
-        ctx.require("acid_sprayer_equipped", weapons["current"] == "bz_acid_sprayer", str(weapons))
-        with ctx.input.hold_button(1):
-            time.sleep(0.15)
-        time.sleep(0.7)
-        clips = ctx.probe("weapons")["clips"]
-        ammo = int(dict(clip.split(":") for clip in clips.split(","))["bz_acid_sprayer"])
-        ctx.require("acid_sprayer_has_room_for_ammo", 0 <= ammo < 30, clips)
+        ctx.require("cryo_cannon_equipped", weapons["current"] == REFILL_WEAPON, str(weapons))
+        full_clip = weapon_clip(weapons, REFILL_WEAPON)
+        # The stock intro can accept menu actions before it enables the player's weapon.
+        cx, cy = menu_rects.virtual_to_screen(320, 240, ctx.window.client_origin, ctx.window.client_size)
+        for _ in range(8):
+            ctx.input.click(round(cx), round(cy))
+            time.sleep(0.8)
+            weapons = ctx.probe("weapons")
+            if weapon_clip(weapons, REFILL_WEAPON) < full_clip:
+                break
+        ctx.require("cryo_cannon_has_room_for_ammo", 0 <= weapon_clip(weapons, REFILL_WEAPON) < full_clip, str(weapons))
 
     with ctx.step("deny_short_refill_then_buy"):
         ctx.send("points 2499")
         common.open_station(ctx, "arsenal")
-        buy(ctx, "btn_elem_acid_sprayer", "acid_sprayer", 2499,
+        buy(ctx, REFILL_BUTTON, REFILL_ITEM, 2499,
             status="insufficient_points", category="element_ammo")
         time.sleep(0.5)
         ctx.capture("arsenal_refill_short")
@@ -84,18 +95,18 @@ def run(ctx):
         ctx.send("points 3200")
         common.open_station(ctx, "arsenal")
         bounds = menu_rects.item_screen_rect(
-            ctx.menu_rects, MENU, "btn_elem_acid_sprayer", ctx.window.client_origin, ctx.window.client_size,
+            ctx.menu_rects, MENU, REFILL_BUTTON, ctx.window.client_origin, ctx.window.client_size,
         )
         ctx.input.move(bounds.center[0] + 4, bounds.center[1] + 4)
         time.sleep(0.12)
         ctx.input.move(*bounds.center)
         time.sleep(0.3)
         ctx.capture("arsenal_refill_focus")
-        score = buy(ctx, "btn_elem_acid_sprayer", "acid_sprayer", 3200, cost=2500, category="element_ammo")
+        score = buy(ctx, REFILL_BUTTON, REFILL_ITEM, 3200, cost=2500, category="element_ammo")
         time.sleep(0.5)
         ctx.capture("arsenal_refilled")
         common.close_station(ctx)
         hud = ctx.probe("hud")
         ctx.require("refill_hud_score", int(hud["score"]) == score, str(hud))
-        clips = ctx.probe("weapons")["clips"]
-        ctx.require("acid_sprayer_refilled", "bz_acid_sprayer:30" in clips, clips)
+        weapons = ctx.probe("weapons")
+        ctx.require("cryo_cannon_refilled", weapon_clip(weapons, REFILL_WEAPON) == full_clip, str(weapons))

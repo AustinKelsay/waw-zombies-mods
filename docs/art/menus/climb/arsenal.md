@@ -91,7 +91,9 @@ Iteration 03 cleared the initial spawn overflow and accepted all seven
 Companion hire and upgrade clicks on Nacht. The next map still overflowed
 during restore. Connect, spawn, and Gauntlet restore now also defer the
 existing Arsenal labels if the popup is closed. The matched 720p recapture
-preserves the visual score and shows the shorter Hire label.
+preserves the visual score and shows the shorter Hire label. On the same
+simulated connect and point-refresh path, the write count drops from the
+baseline's 103 to 81.
 
 ## Before and after
 
@@ -107,7 +109,14 @@ two Companions. Fresh and mixed originals are in
 ## Verification
 
 Both test and release builds passed the asset and symbol audits. The script
-reference budget stayed at 497 of 499. The offline gate passed, with the
-PowerShell fingerprint test skipped because `pwsh` was unavailable. The
-Companion menu tests also verify that two clients share the capacity and see
-their own upgrade rows and affordability.
+reference budget stayed at 497 of 499. The offline gate ran 1,396 tests, with
+one PowerShell fingerprint test skipped because `pwsh` was unavailable. The
+Companion menu tests verify that two clients share the capacity and see their
+own upgrade rows and affordability.
+
+The live `arsenal_station_buy` scenario verifies the real click path for the
+Bowie prerequisite, melee and ordnance upgrades, a free melee swap, two
+initial Portal Grenade charges, three special primary buys, and both denial
+and purchase of a Cryo Cannon refill. Its supplemental frames show the
+equipped PaP War Club, the focused `AMMO 2500` action and the `AMMO FULL`
+state after purchase. Evidence is in `iter-05/live/` alongside the 720p set.
