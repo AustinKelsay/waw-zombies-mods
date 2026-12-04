@@ -196,8 +196,9 @@ class MenuCapture:
         finally:
             path.unlink(missing_ok=True)
 
-    def wait_menu(self, since: int, names: set[str]) -> str:
-        return self.wait(lambda tail: menu_seen(tail.slice(since), names), " or ".join(sorted(names)))
+    def wait_menu(self, since: int, names: set[str], *, seconds: float = 12) -> str:
+        return self.wait(lambda tail: menu_seen(tail.slice(since), names), " or ".join(sorted(names)),
+                         seconds=seconds)
 
     def open_frontend_menu(self, x: int, y: int, names: set[str]) -> str:
         cursor = self.tail.cursor()
@@ -277,7 +278,8 @@ class MenuCapture:
         time.sleep(0.5)
         cursor = self.tail.cursor()
         self.click(170, 432)  # No on the Notice, load the retail offline profile
-        self.wait_menu(cursor, {"main_text"})
+        # The retail offline profile reloads the renderer and the frontend fastfiles.
+        self.wait_menu(cursor, {"main_text"}, seconds=45)
         time.sleep(2.0)
         self.find_window()  # Loading the offline profile recreates the client window.
 

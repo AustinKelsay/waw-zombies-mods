@@ -164,8 +164,11 @@ def pack_a_punch(ctx, button: str, item: str, tier: str, double_status: str) -> 
         return all(current.get(name) == value for name, value in expected.items())
 
     updated = ctx.tail.wait_until(refreshed, 8.0, alive=ctx.session.alive)
-    actual = {name: ctx.tail.dvar_snapshot().get(name) for name in expected}
+    dvars = ctx.tail.dvar_snapshot()
+    actual = {name: dvars.get(name) for name in expected}
     ctx.require(f"{item}_rows_refreshed_in_place", bool(updated), f"expected {expected}, got {actual}")
+    # The server logs the row update before the client draws it.
+    time.sleep(1.0)
     closed = ctx.tail.first_since(cursor, "BZ_EVENT", "STATION_CLOSE", menu="bz_station_pap")
     ctx.require(f"{item}_menu_still_open", closed is None)
     ctx.capture(f"{item}_station_updated")
