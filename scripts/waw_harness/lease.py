@@ -108,6 +108,18 @@ def is_held(path: Path) -> bool:
         return str(Path(path).resolve()) in _HELD
 
 
+def prefix_wait_s(env: dict | None = None) -> float:
+    """How long a session waits for a prefix another worktree is using (``WAW_PREFIX_LEASE_WAIT_S``, default 30 min).
+
+    Waiting is safe: the kernel drops a dead holder's ``flock``, so a busy lease always has a live owner.
+    """
+    raw = (os.environ if env is None else env).get("WAW_PREFIX_LEASE_WAIT_S", "")
+    try:
+        return max(0.0, float(raw)) if raw else 1800.0
+    except ValueError:
+        return 1800.0
+
+
 def prefix_lease(
     prefix: Path, *, label: str = "playtest", timeout_s: float | None = 0.0,
     wait_message: str | None = None,

@@ -9,6 +9,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -348,6 +349,36 @@ class TestLease(unittest.TestCase):
             out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.strip(), "acquired")
 
+
+    def test_sessions_wait_for_a_busy_prefix_with_a_bounded_default(self) -> None:
+        self.assertEqual(lease.prefix_wait_s({}), 1800.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "5"}), 5.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "-1"}), 0.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "soon"}), 1800.0)
+        source = (REPO_ROOT / "scripts" / "waw_harness" / "session.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("timeout_s=_lease.prefix_wait_s()"), 2)
+
+    def test_a_second_process_acquires_once_the_holder_releases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            code = (
+                "import sys; sys.path.insert(0, %r)\n"
+                "from waw_harness import lease\n"
+                "from pathlib import Path\n"
+                "with lease.prefix_lease(Path(%r), timeout_s=10, wait_message='waiting'): print('acquired')\n"
+            ) % (str(REPO_ROOT / "scripts"), str(prefix))
+            proc = None
+            try:
+                with lease.prefix_lease(prefix, label="holder"):
+                    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+                    time.sleep(0.5)
+                    self.assertIsNone(proc.poll())
+                out, _ = proc.communicate(timeout=10)
+            finally:
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+            self.assertEqual(out.split(), ["waiting", "acquired"])
 
 class TestSessionHelpers(unittest.TestCase):
     def test_scenario_start_repairs_mismatched_build_and_skips_matching_build(self) -> None:

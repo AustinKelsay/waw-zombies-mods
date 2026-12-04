@@ -475,7 +475,10 @@ def run_engine(
     ``on_log(text, elapsed)`` runs whenever the log grows. The game process group and the
     prefix's wineserver are always torn down, and the crash sentinel is removed.
     """
-    lease_cm = _lease.prefix_lease(prefix, label="run_engine") if take_lease else _NullContext()
+    lease_cm = _lease.prefix_lease(
+        prefix, label=f"run_engine:{build_mod.REPO_ROOT}", timeout_s=_lease.prefix_wait_s(),
+        wait_message=f"Waiting for playtest prefix lease at {prefix}...",
+    ) if take_lease else _NullContext()
     with lease_cm:
         t0 = time.monotonic()
         log_text = ""
@@ -772,7 +775,9 @@ class EngineSession:
             raise SessionError(f"Proton launcher not found: {self.proton}")
         if self._lease_cm is None:
             self._lease_cm = _lease.prefix_lease(
-                self.prefix, label=f"EngineSession:{self.role}:{build_mod.REPO_ROOT}"
+                self.prefix, label=f"EngineSession:{self.role}:{build_mod.REPO_ROOT}",
+                timeout_s=_lease.prefix_wait_s(),
+                wait_message=f"Waiting for playtest prefix lease at {self.prefix} (another worktree is running)...",
             )
             self._lease_cm.__enter__()
         try:
