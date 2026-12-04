@@ -42,7 +42,7 @@ def find(zombies, spot):
     return near[0] if near else None
 
 
-def swing(ctx):
+def swing(ctx, *, expect_backstab=False):
     """One real melee press; returns (health lost ahead, behind, side, ASSASSIN_BACKSTAB events)."""
     common.stand_at(ctx, STAND, FACE_YAW)
     common.settle(ctx)
@@ -51,7 +51,10 @@ def swing(ctx):
     cursor = ctx.tail.cursor()
     ctx.refocus()
     ctx.input.press("v", 0.1)
-    time.sleep(1.2)
+    if expect_backstab:
+        ctx.wait_event("BZ_EVENT", "ASSASSIN_BACKSTAB", since=cursor, timeout_s=15.0)
+    else:
+        time.sleep(1.2)
     ctx.tail.poll()
     after = oracles.parse_ai(ctx.probe("ai"))
     lost = {}
@@ -85,7 +88,7 @@ def run(ctx) -> None:
         ctx.require("class_assassin", ctx.probe("perks").get("class") == "assassin")
 
     with ctx.step("act_assassin_swing"):
-        lost, events = swing(ctx)
+        lost, events = swing(ctx, expect_backstab=True)
         common.record(ctx, "assassin", dict(lost, events=[e.raw for e in events]))
         ctx.capture("after_backstab")
 
