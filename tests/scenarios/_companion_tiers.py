@@ -47,7 +47,8 @@ BULLET_DAMAGE = {
     "sumpf": ((131, 315), (120, 480), (130, 390), (130, 390)),
     "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
 }
-MIN_CYCLES = (3, 6, 6, 8)
+# The SMG's short bursts make one hit reaction a large fraction of a short sample.
+MIN_CYCLES = (3, 12, 6, 8)
 # The headless server clock can run at a fraction of wall time under load.
 # Cadence and DPS checks still use server timestamps.
 CADENCE_TIMEOUT_S = 120
