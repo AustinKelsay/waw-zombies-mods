@@ -59,6 +59,10 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
     ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
     common.settle(ctx)
+    # A teleport can start a fall. Require the last seven 50 ms ticks to be grounded so the
+    # teleport's landing has aged past the club's 250 ms window before any melee input.
+    trace = ctx.wait_trace(ctx.start_trace("origin", 12), timeout_s=15.0)
+    ctx.require(f"{name}_grounded_after_teleport", int(trace["air_last"]) < 5, str(trace))
     cursor = ctx.tail.cursor()
     ctx.refocus()
     if jump:
