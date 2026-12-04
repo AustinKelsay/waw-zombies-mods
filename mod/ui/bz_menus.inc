@@ -42,50 +42,47 @@
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set waw_game_mode 1; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
-// Single-map Enhanced Mode status and the local build ID for all Co-op lobbies
-// (visible to both hosts and clean-profile guests regardless of local bz_enabled).
-#define BZ_COOP_LOBBY_STATUS_PANEL( px, py, pw, ph, halign, valign ) \
+// Use stock font, shadow, and foreground for text over the front-end background.
+#define WAW_FRONTEND_TEXT( itemName, itemRect, content, size, color, visibility ) \
 	itemDef \
 	{ \
-		name			bz_lobby_banner_bg \
-		rect			px py pw ph halign valign \
-		style			WINDOW_STYLE_FILLED \
-		backcolor		0 0 0 0.55 \
-		border			1 \
-		bordersize		1 \
-		bordercolor		0.45 0.88 1.0 0.45 \
-		visible			when( dvarInt( bz_enabled ) == 1 && dvarInt( gauntlet_enabled ) == 0 ); \
-		decoration \
-	} \
-	itemDef \
-	{ \
-		name			bz_lobby_status_text \
-		type			ITEM_TYPE_TEXT \
-		rect			(px + 8) (py + 6) (pw - 16) (ph - 12) halign valign \
-		text			"ENHANCED MODE - Perks + Classes + PaP + Arsenal" \
-		textfont		UI_FONT_NORMAL \
-		textscale		0.24 \
-		textstyle		ITEM_TEXTSTYLE_SHADOWED \
-		textalign		ITEM_ALIGN_TOP_LEFT \
-		forecolor		BZ_COLOR_ACCENT \
-		visible			when( dvarInt( bz_enabled ) == 1 && dvarInt( gauntlet_enabled ) == 0 ); \
-		autowrapped \
-		decoration \
-	} \
-	itemDef \
-	{ \
-		name			bz_lobby_build_text \
-		type			ITEM_TYPE_TEXT \
-		rect			(px + 8) (py + ph + 34) (pw - 16) 14 halign valign \
-		text			"BUILD: 0.9.7-dev" \
-		textfont		UI_FONT_NORMAL \
-		textscale		0.22 \
-		textstyle		ITEM_TEXTSTYLE_SHADOWED \
-		textalign		ITEM_ALIGN_TOP_LEFT \
-		forecolor		BZ_COLOR_SUBTEXT \
-		visible			1 \
+		name            itemName \
+		type            ITEM_TYPE_TEXT \
+		rect            itemRect \
+		content \
+		textfont        UI_FONT_NORMAL \
+		textscale       size \
+		textstyle       ITEM_TEXTSTYLE_SHADOWED \
+		textalign       ITEM_ALIGN_TOP_LEFT \
+		forecolor       color \
+		visible         visibility \
 		decoration \
 	}
+
+// Match the faint stock separators with a rule above the lobby status.
+#define WAW_FRONTEND_RULE( itemName, itemRect, visibility ) \
+	itemDef \
+	{ \
+		name            itemName \
+		rect            itemRect \
+		style           WINDOW_STYLE_SHADER \
+		background      "menu_white_line_faded" \
+		forecolor       1 1 1 0.45 \
+		visible         visibility \
+		decoration \
+	}
+
+#define BZ_LOBBY_ENHANCED_VISIBLE when( dvarInt( bz_enabled ) == 1 && dvarInt( gauntlet_enabled ) == 0 );
+
+// Keep the build ID visible to both hosts and clean-profile guests.
+#define BZ_COOP_LOBBY_STATUS_PANEL( px, py, pw ) \
+	WAW_FRONTEND_RULE( bz_lobby_banner_bg, px (py - 5) pw 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, BZ_LOBBY_ENHANCED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( bz_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ENHANCED MODE", TEXTSIZE_DEFAULT, COLOR_TITLE, BZ_LOBBY_ENHANCED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( bz_lobby_status_text, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Perks, classes, gear and Companions.", TEXTSIZE_SMALL, COLOR_TEXT, BZ_LOBBY_ENHANCED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.9.7-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
+
+#define WAW_SOLO_SUMMARY( itemIndex, summary ) \
+	WAW_FRONTEND_TEXT( solo_mode_summary, 224 (CHOICE_Y( itemIndex ) + 3) 365 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text summary, TEXTSIZE_SMALL, COLOR_TEXT, when( !localvarBool( ui_hideBack ) ); )
 
 // Solo Nazi Zombies level entry with a unique preview group key (p_id) separate from
 // the stock loadscreen shader (p_shader_map), preventing preview title/description

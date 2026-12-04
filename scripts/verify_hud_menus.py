@@ -163,7 +163,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ("map nazi_zombie_prototype", "Solo launch Nacht der Untoten"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode disable macro"),
             ("set gauntlet_enabled 0", "Classic Mode explicit disable"),
-            ("GAUNTLET_COOP_SETUP_TOGGLE", "Co-op Host Setup 3-mode selector macro"),
+            ("GAUNTLET_COOP_SETUP_CHOICES", "Co-op Host Setup 3-mode selector macro"),
             ("waw_game_mode", "Co-op 3-mode selector dvar binding"),
             ("Classic Mode", "Co-op selector Classic Mode label"),
             ("Enhanced Mode", "Co-op selector Enhanced Mode label"),
@@ -191,7 +191,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('#include "ui/gauntlet_menus.inc"', "gauntlet_menus.inc include"),
             ("menuDef", "menuDef block"),
             ('"pc_gamesetup_coop"', "pc_gamesetup_coop menu name"),
-            ("GAUNTLET_COOP_SETUP_TOGGLE", "Zombie Gauntlet toggle item"),
+            ("GAUNTLET_COOP_SETUP_CHOICES", "co-op mode choice rows"),
             ("GAUNTLET_COOP_SETUP_LOCKED_MAP_BOX", "locked map / queued status panel"),
             ("FEEDER_ALLMAPS", "stock Classic Mode maplist feeder"),
             ("dvarInt( gauntlet_enabled ) == 0", "Classic Mode unmodified maplist visibility"),
@@ -252,7 +252,8 @@ def patch_main_menu(source: str) -> str:
         indent = match.group("indent")
         gauntlet_btn = (
             f'{indent}CHOICE_BUTTON_VIS( 4, "ZOMBIE GAUNTLET", '
-            f'GAUNTLET_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); )'
+            f'GAUNTLET_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY( 4, "Start a new Run on Nacht. Shuffled maps, continuous rounds." )'
         )
         text = text[: match.end()] + f"{newline}{gauntlet_btn}" + text[match.end() :]
 
@@ -301,7 +302,7 @@ def patch_levels_menu(source: str) -> str:
         indent = match.group("indent")
         gauntlet_entry = (
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 1, "ZOMBIE GAUNTLET", GAUNTLET_SOLO_START_ACTION, '
-            f'"gauntlet_prototype", "nazi_zombie_prototype", "Endless shuffled 4-map Zombie Gauntlet with Enhanced Mode & continuous rounds.", '
+            f'"gauntlet_prototype", "nazi_zombie_prototype", "Start a new Run on Nacht. Play Enhanced Mode across shuffled maps with continuous rounds.", '
             f'15, exec "set ui_load_index 15" ){newline}'
         )
         text = text[: match.start()] + gauntlet_entry + text[match.start() :]
@@ -330,9 +331,9 @@ def patch_xboxlive_lobby_menu(source: str) -> str:
         replacement = (
             f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", SETUP_ACTION_STARTMATCH,{rest}'
             f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 0 ),{tail}{newline}'
-            f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH,{rest}'
+            f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "CONTINUE RUN", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH,{rest}'
             f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 ),{tail}{newline}'
-            f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH,{rest}'
+            f'{indent}CHOICE_BUTTON_FOCUS_VIS_EX( 1, "START FRESH RUN", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH,{rest}'
             f'when( IS_PARTY_HOST && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 ),{tail}'
         )
         text = text[: match.start()] + replacement + text[match.end() :]
@@ -345,7 +346,7 @@ def patch_xboxlive_lobby_menu(source: str) -> str:
             raise ValueError('Could not locate #include "ui/safearea.menu" in ui/xboxlive_lobby.menu')
         indent = match.group("indent")
         panel = (
-            f"{indent}GAUNTLET_COOP_LOBBY_STATUS_PANEL( 30, 178, 250, 44, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP ){newline}"
+            f"{indent}GAUNTLET_COOP_LOBBY_STATUS_PANEL( 52, 204, 345 ){newline}"
         )
         text = text[: match.start()] + panel + text[match.start() :]
 
@@ -384,9 +385,9 @@ def patch_systemlink_lobby_menu(source: str) -> str:
         replacement = (
             f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", SETUP_ACTION_STARTMATCH, '
             f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 0 ) ){tail}{newline}'
-            f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH, '
+            f'{indent}CHOICE_BUTTON_VIS( 1, "CONTINUE RUN", GAUNTLET_COOP_QUEUED_START_ACTION SETUP_ACTION_STARTMATCH, '
             f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 ) ){tail}{newline}'
-            f'{indent}CHOICE_BUTTON_VIS( 1, "@MPUI_START_MATCH", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH, '
+            f'{indent}CHOICE_BUTTON_VIS( 1, "START FRESH RUN", GAUNTLET_COOP_FRESH_LOCK_ACTION SETUP_ACTION_STARTMATCH, '
             f'when( dvarbool( systemlinkpartyandhost ) && dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 ) ){tail}'
         )
         text = text[: match.start()] + replacement + text[match.end() :]
@@ -398,7 +399,7 @@ def patch_systemlink_lobby_menu(source: str) -> str:
             raise ValueError('Could not locate #include "ui/safearea.menu" in ui/systemlink_lobby.menu')
         indent = match.group("indent")
         panel = (
-            f"{indent}GAUNTLET_COOP_LOBBY_STATUS_PANEL( 30, 178, 250, 44, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP ){newline}"
+            f"{indent}GAUNTLET_COOP_LOBBY_STATUS_PANEL( 52, 204, 345 ){newline}"
         )
         text = text[: match.start()] + panel + text[match.start() :]
 
