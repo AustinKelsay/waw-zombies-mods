@@ -897,7 +897,35 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_weapons( p ) );
 		return bzt_agent_result( true, "", "kind=weapons" );
 	}
+	if ( kind == "wall_use" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wall_use( p ) );
+		return bzt_agent_result( true, "", "kind=wall_use" );
+	}
 	return bzt_agent_result( false, "unknown_probe", "kind=" + kind );
+}
+
+bzt_agent_probe_wall_use( p )
+{
+	walls = GetEntArray( "weapon_upgrade", "targetname" );
+	closest = undefined;
+	range = 200;
+	eye = p GetEye();
+	for ( i = 0; i < walls.size; i++ )
+	{
+		dist = Distance( eye, walls[i].origin );
+		if ( dist < range )
+		{
+			closest = walls[i];
+			range = dist;
+		}
+	}
+	if ( !IsDefined( closest ) )
+	{
+		return "wall=none";
+	}
+	return "wall=" + closest.zombie_weapon_upgrade + ";touching=" + bzt_agent_bool( p IsTouching( closest ) ) +
+		";last_stock_use=" + bzt_agent_int_field( p.bz_companion_stock_use_ms );
 }
 
 bzt_agent_probe_hud( p )
@@ -1328,7 +1356,9 @@ bzt_agent_probe_player( p )
 		return "defined=0";
 	}
 	downed = IsDefined( p.revivetrigger ) || ( IsDefined( p.is_in_laststand ) && p.is_in_laststand );
+	view = p GetPlayerAngles();
 	return "player=" + bzt_agent_label( p ) + ";origin=" + bzt_agent_vec( p.origin ) + ";yaw=" + Int( p.angles[1] ) +
+		";eye=" + bzt_agent_vec( p GetEye() ) + ";pitch=" + Int( view[0] ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
 		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );
@@ -1405,6 +1435,10 @@ bzt_agent_probe_companions( player )
 		if ( IsDefined( player.bz_companion_hud_text ) )
 		{
 			out = out + ";squad=" + player.bz_companion_hud_text;
+		}
+		if ( IsDefined( player.bz_companion_order_text ) )
+		{
+			out = out + ";order_hud=" + player.bz_companion_order_text;
 		}
 	}
 	return out;

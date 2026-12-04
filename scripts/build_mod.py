@@ -1026,6 +1026,26 @@ def inject_world_state_hooks(script_bytes: bytes, map_name: str, rel: str) -> by
     return text.replace("\n", newline).encode("latin1")
 
 
+def inject_companion_repair_use(script_bytes: bytes) -> bytes:
+    """Expose the live repair radius and record each stock repair action for Companion Use."""
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    active = "if ( IsDefined( level.bz_companion_use_enabled ) )"
+    text, radii = re.subn(
+        r'^(\t+)trigger\s*=\s*Spawn\(\s*"trigger_radius",\s*trigger_pos,\s*0,\s*radius,\s*height\s*\);[^\r\n]*',
+        lambda m: f"{m[0]}{newline}{m[1]}{active} {{ self.bz_companion_repair_trigger = trigger; }}",
+        text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+    text, repairs = re.subn(
+        r'^(\t+)chunk\s*=\s*get_random_destroyed_chunk\(\s*self\.barrier_chunks\s*\);',
+        lambda m: f"{m[1]}{active} {{ player.bz_companion_stock_use_ms = GetTime(); }}{newline}{m[0]}",
+        text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+    if radii != 1 or repairs != 1:
+        raise ValueError(f"Expected one stock repair radius and one repair action, found {radii} and {repairs}")
+    return text.encode("latin1")
+
+
 def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, tools_root: Path) -> None:
     """Stage the map's hooked blockers scripts and rewire its staged stock callers (#128)."""
     maps_dir = stage_dir / "maps"
@@ -1035,7 +1055,10 @@ def stage_world_state_scripts(map_name: str, stage_dir: Path, steam_game: Path, 
     module = blockers_module_for_map(map_name)
     for rel in WORLD_STATE_SCRIPTS[map_name]:
         stock = extract_stock_script(map_name, rel, steam_game, tools_root)
-        patched = rewire_blockers_refs(inject_world_state_hooks(stock, map_name, rel).decode("latin1"), module)
+        patched = inject_world_state_hooks(stock, map_name, rel)
+        if rel == blockers_stock_rel_for_map(map_name):
+            patched = inject_companion_repair_use(patched)
+        patched = rewire_blockers_refs(patched.decode("latin1"), module)
         # nazi_zombie_sumpf_blockers (Shi No Numa hut and outer doors) keeps its name: the stock map
         # scripts #include it, and the iwd copy wins like the other patched stock scripts.
         dst = f"maps/{module}.gsc" if rel == blockers_stock_rel_for_map(map_name) else rel
@@ -1342,6 +1365,19 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_weapons.gsc with dynamic weapon caps, Mystery Box cost, and wall-buy hooks."""
     text = script_bytes.decode("latin1")
     newline = "\r\n" if "\r\n" in text else "\n"
+    wall_think = re.search(r"^weapon_spawn_think\(\s*\)[ \t]*\r?\n\{", text, re.MULTILINE | re.IGNORECASE)
+    if wall_think is not None:
+        # Let the engine choose the usable wall-buy. The stock handler accepts this event
+        # directly, including an activation that a brush overlap test could miss.
+        wall_end = text.index(newline + "}", wall_think.end())
+        match = re.compile(r'^(?P<indent>\t+)self\s+waittill\(\s*"trigger",\s*player\s*\);[^\r\n]*', re.MULTILINE).search(
+            text, wall_think.end(), wall_end
+        )
+        if match is None:
+            raise ValueError("Expected stock wall-buy trigger wait in weapon_spawn_think()")
+        stamp = (f"{newline}{match['indent']}if ( IsDefined( level.bz_companion_use_enabled ) && IsDefined( player ) ) "
+                 "{ player.bz_companion_stock_use_ms = GetTime(); }")
+        text = text[:match.end()] + stamp + text[match.end():]
     text, cap_count = _replace_weapon_cap_checks(text)
     if cap_count == 0:
         raise ValueError(

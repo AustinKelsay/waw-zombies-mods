@@ -254,6 +254,17 @@ debris_think()
 }
 """
 
+# Stand-in for the repair span used by both stock blockers eras.
+REPAIR_THINK = r"""
+blocker_trigger_think()
+{
+	trigger = Spawn( "trigger_radius", trigger_pos, 0, radius, height );
+			chunk = get_random_destroyed_chunk( self.barrier_chunks );
+}
+"""
+OLD_BLOCKERS += REPAIR_THINK
+NEW_BLOCKERS += REPAIR_THINK
+
 DOUBLE_DOOR_BLOCKERS = r"""
 init()
 {
@@ -738,6 +749,8 @@ class TestStockInjection(unittest.TestCase):
                 with self.subTest(map=m):
                     hooked = (stage / "maps" / f"{module}.gsc").read_text(encoding="latin1")
                     self.assertEqual(hooked.count("self.gauntlet_world_hooked = true;"), 2)
+                    self.assertEqual(hooked.count("self.bz_companion_repair_trigger = trigger;"), 1)
+                    self.assertEqual(hooked.count("player.bz_companion_stock_use_ms = GetTime();"), 1)
                     self.assertIn(f"rawfile,maps/{module}.gsc", csv)
                     for stem in (m, f"_zombiemode_gauntlet_{slug}"):
                         staged = (stage / "maps" / f"{stem}.gsc").read_text(encoding="latin1")

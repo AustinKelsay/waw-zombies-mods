@@ -58,11 +58,19 @@ def _cycle(ctx, expected: str, owner: str, extra_hold_s: float = 0):
     ctx.require("looking_at_companion", bool(ready.get("prompt")), str(ready))
     cursor = ctx.tail.cursor()
     with ctx.input.hold("f"):
-        event = ctx.wait_event("BZ_EVENT", "COMPANION_ORDER", since=cursor, timeout_s=5,
-                               owner=owner, order=expected, source="use")
+        started = _game_time(ctx)
+        held_ms = 0
+        for _ in range(12):
+            time.sleep(0.2)
+            held_ms = _game_time(ctx) - started
+            if held_ms >= 650:
+                break
+        ctx.require("full_hold", held_ms >= 650, f"{held_ms} game ms")
         if extra_hold_s:
             time.sleep(extra_hold_s)
-    time.sleep(0.15)
+        ctx.require("order_waits_for_release", not _order_events(ctx, cursor), "Use still held")
+    event = ctx.wait_event("BZ_EVENT", "COMPANION_ORDER", since=cursor, timeout_s=5,
+                           owner=owner, order=expected, source="use")
     events = _order_events(ctx, cursor)
     ctx.require("one_order_per_hold", events == [event], str([e.raw for e in events]))
     probe = ctx.probe("companions")
@@ -70,8 +78,8 @@ def _cycle(ctx, expected: str, owner: str, extra_hold_s: float = 0):
     return probe
 
 
-def _place(ctx, target, locomotion: str) -> int:
-    reply = ctx.send("spawn_zombie_at {} {} {} {} {}".format(*target, locomotion, TARGET_HEALTH))
+def _place(ctx, target, locomotion: str, health: int = TARGET_HEALTH) -> int:
+    reply = ctx.send("spawn_zombie_at {} {} {} {} {}".format(*target, locomotion, health))
     return int(reply.ack.fields["t"])
 
 
@@ -93,6 +101,47 @@ def _game_time(ctx):
     return int(ctx.send("ping").ack.fields["t"])
 
 
+def _check_wall_buy(ctx):
+    samples = []
+    # Approach the Nacht starting room's Kar98k from the middle of the room.
+    for x in (-116, -132, -148, -164, -180, -196):
+        common.stand_at(ctx, (x, 242, 1), 180)
+        before = ctx.probe("wall_use")
+        ctx.require("facing_kar98k_wall_buy", before.get("wall") == "kar98k", str(before))
+        ctx.input.press("f", duration_s=0.25)
+        after = ctx.probe("wall_use")
+        activated = after.get("last_stock_use") != before.get("last_stock_use")
+        samples.append({"x": x, "touching": before["touching"] == "1", "activated": activated})
+        if activated:
+            break
+    common.record(ctx, "wall_buy_use_from_room", samples)
+    ctx.require("wall_buy_activates_outside_brush",
+                any(sample["activated"] and not sample["touching"] for sample in samples), str(samples))
+    inventory = ctx.probe("weapons")["weapons"].split(",")
+    ctx.require("stock_wall_buy_grants_kar98k", "kar98k" in inventory, str(inventory))
+
+
+def _check_blocked_lane(ctx, walker):
+    (comp,) = parse_companions(ctx.probe("companions"))
+    point = tuple(round(v) for v in comp.origin)
+    ctx.send("stage_companion 0 {} {} {} fire".format(*point))
+    # Der Riese keeps the raised crawler at this spot on the bullet's path.
+    x, y, z = (round(a + 0.7 * (b - a)) for a, b in zip(point, walker))
+    in_lane = x, y, z + 16
+    start = _place(ctx, in_lane, "crawler", health=1)
+    walker_before = _zombie(ctx, "walker", walker)
+    shots_before = _counts(ctx.probe("companions"))
+    for _ in range(20):
+        time.sleep(0.25)
+        elapsed = _game_time(ctx) - start
+        if elapsed >= 1300:
+            break
+    ctx.require("blocked_lane_duration", elapsed >= 1300, f"{elapsed} game ms")
+    ctx.require("blocked_lane_crawler_unhurt", _zombie(ctx, "crawler", in_lane) == 1, str(in_lane))
+    ctx.require("blocked_lane_walker_unhurt", _zombie(ctx, "walker", walker) == walker_before, str(walker_before))
+    ctx.require("blocked_lane_no_shot", _counts(ctx.probe("companions")) == shots_before, str(shots_before))
+
+
 def run(ctx, short: str) -> None:
     camera, yaw, walker, crawler = LANES[short]
     spots = next(iter(_matrix.PLANS[short].wings.values()))
@@ -100,6 +149,8 @@ def run(ctx, short: str) -> None:
     with ctx.step("hire_and_face_owned_companion"):
         common.arrange_solo(ctx, points=10000)
         _buy(ctx, "hire", 5000, spots)
+        if short == "prototype":
+            _check_wall_buy(ctx)
         owner = ctx.probe("players")["player"]
         common.stand_at(ctx, camera, yaw)
         time.sleep(0.3)
@@ -117,8 +168,8 @@ def run(ctx, short: str) -> None:
         time.sleep(0.2)
         ctx.require("short_press_does_nothing", not _order_events(ctx, cursor), "200 ms Use")
         probe = _cycle(ctx, "spare_crawlers", owner, extra_hold_s=1.25)
-        ctx.require("spare_hud_and_prompt", (probe.get("squad"), probe.get("prompt")) ==
-                    ("SQUAD 1: RIFLE - SPARE CRAWLERS", "Hold USE to order: HOLD FIRE"), str(probe))
+        ctx.require("spare_hud_and_prompt", (probe.get("squad"), probe.get("order_hud"), probe.get("prompt")) ==
+                    ("SQUAD 1: RIFLE", "SPARE CRAWLERS", "Hold USE to order: HOLD FIRE"), str(probe))
         time.sleep(0.6)
         ctx.capture("spare_crawlers_and_next_order")
 
@@ -134,13 +185,17 @@ def run(ctx, short: str) -> None:
                     f"walker health={walker_health}, shots/hits={before}->{after}")
         ctx.require("crawler_unhurt", crawler_health == TARGET_HEALTH, str(crawler_health))
 
+    if short == "factory":
+        with ctx.step("low_health_crawler_blocks_the_shot_lane"):
+            _check_blocked_lane(ctx, walker)
+
     with ctx.step("hold_fire_stops_shots_and_hits"):
         hold = _cycle(ctx, "hold_fire", owner)
-        ctx.require("hold_fire_hud", hold.get("squad") == "SQUAD 1: RIFLE - HOLD FIRE", str(hold))
+        ctx.require("hold_fire_hud", (hold.get("squad"), hold.get("order_hud")) == ("SQUAD 1: RIFLE", "HOLD FIRE"), str(hold))
         before = _counts(hold)
         cursor = ctx.tail.cursor()
         start = _place(ctx, walker, "walker")
-        for _ in range(18):
+        for _ in range(30):
             time.sleep(0.35)
             held_ms = _game_time(ctx) - start
             if held_ms >= 3000:
@@ -155,10 +210,13 @@ def run(ctx, short: str) -> None:
 
     with ctx.step("fire_at_will_resumes"):
         probe = _cycle(ctx, "fire_at_will", owner)
-        ctx.require("default_squad_hud", probe.get("squad") == "SQUAD 1: RIFLE", str(probe))
+        ctx.require("default_squad_hud", (probe.get("squad"), probe.get("order_hud")) == ("SQUAD 1: RIFLE", "FIRE AT WILL"), str(probe))
         _place(ctx, RESUME_WALKER[short], "walker")
-        time.sleep(1.2)
-        after = _counts(ctx.probe("companions"))
+        for _ in range(12):
+            time.sleep(0.25)
+            after = _counts(ctx.probe("companions"))
+            if after[1] > before[1]:
+                break
         ctx.require("fire_at_will_shots_and_hits", after[0] > before[0] and after[1] > before[1],
                     f"shots/hits={before}->{after}")
 

@@ -2082,6 +2082,8 @@ bz_get_companion_tier( tier, map_name )
 	spec.pause_per_round_ms = 0;
 	spec.long_pause_ms = 0;
 	has_zombie_variants = map_name == "nazi_zombie_sumpf" || map_name == "nazi_zombie_factory";
+	// Rates describe sustained direct damage with a clear lane after initial acquisition.
+	// An uninterrupted supply of visible targets uses the same schedule as a durable target.
 
 	if ( tier == 0 )
 	{

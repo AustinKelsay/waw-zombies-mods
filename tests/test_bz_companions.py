@@ -337,6 +337,21 @@ class TestCompanionFollow(unittest.TestCase):
             self.assertLessEqual(step, 29.0 + 1e-6)  # catch-up speed 290 u/s * 0.1 s
             prev = dest
 
+    def test_follow_moves_along_crumbs_while_aiming_across_the_path(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0, 0, 0)
+        comp.set_field("bz_target", _zombie("Walker", 0, 400))
+        comp.set_field("bz_aim_until", gsc.sim_time_ms + 2000)
+        results = self._walk(gsc, player, comp, [40, 80, 120, 160])
+        self.assertEqual(results[-1], "move")
+        self.assertGreater(comp.get_pos()[0], 0)
+        self.assertGreater(comp.get_field("angles")[1], 90)
+        gsc.sim_time_ms += 3000
+        self.assertEqual(self._walk(gsc, player, comp, [200])[-1], "move")
+        self.assertEqual(comp.get_field("angles")[1], 0)
+
     def test_owner_teleport_warps_companion_behind_owner(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
@@ -474,7 +489,7 @@ class TestCompanionCombat(unittest.TestCase):
         self.assertLessEqual(abs(float(shot["end"][2]) - 44), 2)
         self.assertTrue(any("COMPANION_FIRE" in ev for ev in gsc.emitted_events))
 
-    def test_muzzle_uses_barrel_then_hand_then_chest_with_cover_checks(self) -> None:
+    def test_muzzle_rejects_obstructed_or_misaligned_barrel_and_falls_back_for_missing_tag(self) -> None:
         _, gsc, (player,) = _setup()
         _hire(gsc, player)
         (comp,) = _companions(gsc)
@@ -482,6 +497,8 @@ class TestCompanionCombat(unittest.TestCase):
         aim = GscArray([200.0, 0.0, 52.0])
         flash = GscArray([38.0, 6.0, 52.0])
         comp.tag_origins = {"tag_flash": flash, "tag_weapon_right": GscArray([12.0, 0.0, 52.0])}
+        gsc.model_parts[RIFLE_MODEL["nazi_zombie_factory"]] = ("tag_origin", "tag_flash")
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_swap_weapon_model", comp)
 
         def muzzle():
             return gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_muzzle", comp, chest, aim)
@@ -491,6 +508,15 @@ class TestCompanionCombat(unittest.TestCase):
         # The primary muzzle's outgoing ray is clear, but the return line enters cover.
         gsc.trace_passed_fn = lambda start, end: start is not flash or end is not chest
         gsc.sight_passed_fn = gsc.trace_passed_fn
+        self.assertIs(muzzle(), UNDEFINED)
+        gsc.trace_passed_fn = None
+        gsc.sight_passed_fn = None
+        for bad in ((-4, 0, 52), (60, 0, 52)):
+            comp.tag_origins["tag_flash"] = GscArray(list(bad))
+            self.assertIs(muzzle(), UNDEFINED)
+        del comp.tag_origins["tag_flash"]
+        gsc.model_parts[RIFLE_MODEL["nazi_zombie_factory"]] = ("tag_origin",)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_swap_weapon_model", comp)
         fallback = muzzle()
         self.assertEqual(fallback.get_field("source"), "tag_weapon_right")
         self.assertEqual([float(fallback.get_field("origin")[i]) for i in range(3)], [30., 0., 52.])
@@ -506,6 +532,7 @@ class TestCompanionCombat(unittest.TestCase):
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
         comp.tag_origins = {"tag_flash": GscArray([6.0, 38.0, 51.0])}
+        comp.set_field("bz_weapon_has_muzzle", True)
         gsc.ai_enemies.append(_zombie("Side", 0.0, 300.0))
         traced = []
         gsc.trace_passed_fn = lambda start, end: traced.append((start, end)) or True
@@ -534,12 +561,29 @@ class TestCompanionCombat(unittest.TestCase):
         self.assertIs(tick(2000), first)
         urgent = _zombie("Urgent", 160.0, 0.0)
         gsc.ai_enemies.append(urgent)
-        self.assertIs(tick(2700), UNDEFINED)
-        self.assertIs(tick(2799), UNDEFINED)
-        self.assertIs(tick(3000), urgent)
+        self.assertIs(tick(2700), urgent)
         urgent.set_field("health", 0)
         self.assertIs(tick(3050), UNDEFINED)
         self.assertIs(tick(3700), gsc.ai_enemies[1])
+        gsc.ai_enemies[1].set_field("health", 0)
+        gsc.ai_enemies.clear()
+        self.assertIs(tick(4500), UNDEFINED)
+        gsc.ai_enemies.append(first)
+        self.assertIs(tick(4650), UNDEFINED)
+        self.assertIs(tick(4950), first)
+
+    def test_retained_target_is_faced_while_waiting_to_fire(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0, 0, 0)
+        walker = _zombie("Walker", 120, 0)
+        gsc.ai_enemies.append(walker)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1000)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1300)
+        walker.set_pos(0, 120, 0)
+        self.assertIs(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_combat", comp, 1350), UNDEFINED)
+        self.assertEqual(comp.get_field("angles")[1], 90)
 
     def test_ignores_dead_out_of_range_and_hidden_zombies(self) -> None:
         _, gsc, (player,) = _setup()
@@ -576,14 +620,18 @@ class TestCompanionOrders(unittest.TestCase):
 
         self.call("tick_order", self.owner, hold, True, 1000)
         self.call("tick_order", self.owner, hold, True, 2100)
+        self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
+        self.call("tick_order", self.owner, hold, False, 2150)
+        self.call("tick_order", self.owner, hold, False, 2200)
         self.call("on_round_start", 2)
-        self.assertEqual(self.call("get_hud_text", self.owner), "SQUAD 1: RIFLE - SPARE CRAWLERS")
+        self.assertEqual(self.call("get_hud_text", self.owner), "SQUAD 1: RIFLE")
+        self.assertEqual(self.owner.get_field("bz_companion_order_hud").current_text, "SPARE CRAWLERS")
         self.assertEqual(self.call("get_hud_text", self.teammate), "SQUAD 1: RIFLE")
 
         for now, expected in ((2300, "hold_fire"), (3100, "fire_at_will")):
-            self.call("tick_order", self.owner, hold, False, now)
-            self.call("tick_order", self.owner, hold, True, now + 100)
-            self.call("tick_order", self.owner, hold, True, now + 700)
+            self.call("tick_order", self.owner, hold, True, now)
+            self.call("tick_order", self.owner, hold, False, now + 600)
+            self.call("tick_order", self.owner, hold, False, now + 650)
             self.assertEqual(self.call("get_order", self.owner), expected)
         order_prints = [entry for entry in self.gsc.player_prints if entry[1].startswith("Squad order")]
         self.assertEqual(order_prints, [
@@ -600,6 +648,8 @@ class TestCompanionOrders(unittest.TestCase):
         self.call("tick_order", self.owner, hold, True, 300)
         self.owner.set_angles(0, 0, 0)
         self.call("tick_order", self.owner, hold, True, 700)
+        self.call("tick_order", self.owner, hold, False, 750)
+        self.call("tick_order", self.owner, hold, False, 800)
         self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
 
         self.comp.set_pos(151, 0, 0)
@@ -626,45 +676,76 @@ class TestCompanionOrders(unittest.TestCase):
         with patch.object(self.gsc, "_exec_method", side_effect=touching):
             self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
 
-    def test_standing_in_a_stock_use_trigger_never_gives_an_order(self) -> None:
-        self.comp.set_pos(100, 0, 0)
-        self.assertIs(self.call("get_order_target", self.owner), self.comp)
-
+    def test_wall_buy_cancels_the_press_on_engine_use_even_outside_its_brush(self) -> None:
         wall_buy = GscStruct()
-        scanned: list[str] = []
+        wall_buy.set_field("targetname", "weapon_upgrade")
         touching = [False]
-        original_builtin, original_method = self.gsc._call_builtin, self.gsc._exec_method
-
-        def builtin(name, args, line):
-            if name == "getentarray":
-                scanned.append(args[0])
-                self.assertEqual(args[1], "classname")
-                return True, (GscArray([wall_buy]) if args[0] == "trigger_use" else GscArray([]))
-            return original_builtin(name, args, line)
+        self.gsc.world_entities["classname", "trigger_use"] = [wall_buy]
+        original_method = self.gsc._exec_method
 
         def method(receiver, name, args, line):
             if name == "istouching" and args == [wall_buy]:
                 return touching[0]
             return original_method(receiver, name, args, line)
 
-        with patch.object(self.gsc, "_call_builtin", side_effect=builtin), patch.object(
-            self.gsc, "_exec_method", side_effect=method
-        ):
-            self.assertIs(self.call("get_order_target", self.owner), self.comp)
-            self.assertEqual(scanned, ["trigger_use", "trigger_use_touch"])
-            touching[0] = True
-            self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
+        with patch.object(self.gsc, "_exec_method", side_effect=method):
             hold = GscStruct()
             hold.set_field("down", False)
+            self.assertIs(self.call("get_order_target", self.owner), self.comp)
             self.call("tick_order", self.owner, hold, True, 0)
             self.call("tick_order", self.owner, hold, True, 700)
+            self.call("tick_order", self.owner, hold, False, 900)
+            # Engine trigger delivered after the order worker on the release frame.
+            self.owner.set_field("bz_companion_stock_use_ms", 900)
+            self.call("tick_order", self.owner, hold, False, 950)
             self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
 
-            # Looking away from every Companion skips the trigger scan entirely.
-            scanned.clear()
-            self.owner.set_angles(0, 90, 0)
+            touching[0] = True
+            self.assertIs(self.call("get_order_target", self.owner), self.comp)
+            for down, ms in ((True, 1000), (False, 1650), (False, 1700)):
+                self.call("tick_order", self.owner, hold, down, ms)
+            self.assertEqual(self.call("get_order", self.owner), "spare_crawlers")
+
+    def test_repair_overlap_cancels_the_entire_press_even_after_last_board(self) -> None:
+        window, repair, other = GscStruct(), GscStruct(), GscStruct()
+        self.gsc.level.set_field("exterior_goals", GscArray([window]))
+        self.gsc.world_entities["classname", "trigger_radius"] = [repair, other]
+        original_method = self.gsc._exec_method
+
+        def method(receiver, name, args, line):
+            if name == "istouching":
+                return args[0] in (repair, other)
+            return original_method(receiver, name, args, line)
+
+        with patch.object(self.gsc, "_exec_method", side_effect=method):
+            hold = GscStruct()
+            hold.set_field("down", False)
+            self.assertIs(self.call("get_order_target", self.owner), self.comp)
+            self.call("tick_order", self.owner, hold, True, 0)
+            window.set_field("bz_companion_repair_trigger", repair)
             self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
-            self.assertEqual(scanned, [])
+            self.call("tick_order", self.owner, hold, True, 250)
+            window.set_field("bz_companion_repair_trigger", UNDEFINED)
+            for down, ms in ((True, 800), (False, 850), (False, 900)):
+                self.call("tick_order", self.owner, hold, down, ms)
+            self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
+
+    def test_spare_crawlers_skips_blocked_and_penetrating_paths(self) -> None:
+        self.comp.set_pos(0, 0, 0)
+        self.comp.tag_origins = {"tag_flash": GscArray([30, 0, 48])}
+        self.comp.set_field("bz_weapon_has_muzzle", True)
+        walker = _zombie("Walker", 160, 0)
+        crawler = _zombie("Crawler", 90, 0, 22, health=1)
+        crawler.set_field("has_legs", False)
+        self.gsc.ai_enemies.extend((walker, crawler))
+        self.call("set_order", self.owner, "spare_crawlers", "use")
+        self.call("tick_combat", self.comp, 1000)
+        self.assertIs(self.call("tick_combat", self.comp, 1300), UNDEFINED)
+        crawler.set_pos(205, 0, 20)
+        self.assertIs(self.call("tick_combat", self.comp, 1350), UNDEFINED)
+        self.assertEqual(getattr(self.gsc, "magic_bullets", []), [])
+        crawler.set_pos(90, 30, 22)
+        self.assertIs(self.call("tick_combat", self.comp, 1400), walker)
 
     def test_spares_crawlers_in_target_selection_and_wonder_splash_but_keeps_dogs(self) -> None:
         self.comp.set_pos(0, 0, 0)
@@ -723,16 +804,35 @@ class TestCompanionOrders(unittest.TestCase):
         self.call("update_order_prompt", self.owner, self.comp)
         hud = self.owner.get_field("bz_companion_prompt")
         self.assertEqual(hud.current_text, "Hold USE to order: SPARE CRAWLERS")
-        self.assertEqual(self.call("count_huds"), 3)
+        order_hud = self.owner.get_field("bz_companion_order_hud")
+        self.assertEqual(self.call("count_huds"), 5)
         self.call("on_owner_disconnect", self.owner)
-        self.assertEqual(self.call("count_huds"), 1)
+        self.assertEqual(self.call("count_huds"), 2)
         self.assertTrue(hud.destroyed)
+        self.assertTrue(order_hud.destroyed)
 
         self.call("update_order_prompt", self.teammate, self.other)
         hud = self.teammate.get_field("bz_companion_prompt")
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertEqual(self.call("count_huds"), 0)
         self.assertTrue(hud.destroyed)
+
+    def test_last_release_resets_order_and_end_game_only_logs(self) -> None:
+        self.call("set_order", self.owner, "hold_fire", "use")
+        self.call("dismiss_at", 0)
+        self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
+        _hire(self.gsc, self.owner)
+        self.assertEqual(self.owner.get_field("bz_companion_order_hud").current_text, "FIRE AT WILL")
+        self.call("set_order", self.owner, "hold_fire", "use")
+        self.owner.set_field("intermission", True)
+        prints = list(self.gsc.player_prints)
+        hud = self.owner.get_field("bz_companion_order_hud")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+        self.assertEqual(self.gsc.player_prints, prints)
+        self.assertEqual(hud.current_text, "HOLD FIRE")
+        self.assertEqual(self.call("count_huds"), 0)
+        self.assertTrue(any("order=fire_at_will;source=safety;reason=owner_downed" in e
+                            for e in self.gsc.emitted_events))
 
 
 class TestCompanionTeardown(unittest.TestCase):

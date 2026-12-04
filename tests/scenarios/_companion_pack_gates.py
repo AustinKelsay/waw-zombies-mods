@@ -136,6 +136,11 @@ def capture_fog(ctx, short):
             # Look around the near fence and brush at Shi No Numa's far mark.
             heading = 114 if short == "sumpf" and distance == 750 else yaw
             stand = offset(target, heading, -distance)
+            if short == "asylum" and distance == 500:
+                # The central stand can slide forward on the steps while settling.
+                # Centre the camera on the staged squad's depth to keep all three near 500u.
+                xs = [pos[0] for pos in positions]
+                stand = (stand[0] + round((min(xs) + max(xs)) / 2 - target[0]), *stand[1:])
             height = stand[2] + 110 if short == "factory" and distance == 750 else stand[2] + 20
             camera = camera_at(ctx, (*stand[:2], height), heading, 0)
             if short == "sumpf" and distance == DISTANCES[0]:

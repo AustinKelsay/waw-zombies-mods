@@ -32,6 +32,14 @@ BASELINE_DPS = {
     "sumpf": (131 / 0.6, 300, 130 / 0.3, 1130),
     "factory": (131 / 0.6, 300, 130 / 0.3, 1130),
 }
+# Engine close-range body and head/helmet damage. The stock actor can put its head
+# in the nominal body lane during a flinch or crouch, especially on Shi No Numa.
+BULLET_DAMAGE = {
+    "prototype": ((85, 183), (120, 480), (130, 390), (130, 390)),
+    "asylum": ((85, 183), (120, 480), (130, 390), (130, 390)),
+    "sumpf": ((131, 315), (120, 480), (130, 390), (130, 390)),
+    "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
+}
 MIN_CYCLES = (3, 6, 6, 8)
 CADENCE_TIMEOUT_S = 45
 CADENCE_IDLE_S = 9
@@ -176,12 +184,21 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
         ctx.require("irregular_wonder_cadence", len(set(pauses)) >= 3, str(pauses))
 
     hit_shots = [shot for cycle, _ in cycles for shot in cycle]
-    dealt = sum(int(shot["dmg"]) + impacts.get(shot["ms"], 0) for shot in hit_shots)
+    body, head = BULLET_DAMAGE[short][tier]
+    bullet_damage = [int(shot["dmg"]) for shot in hit_shots]
+    head_hits = bullet_damage.count(head)
+    impact_damage = sum(impacts.get(shot["ms"], 0) for shot in hit_shots)
+    raw_dealt = sum(bullet_damage) + impact_damage
+    # Compare with the v0.9.6 body-hit baseline. Only recognized headshot values
+    # are converted, so misses and unrecognized damage still affect the check.
+    ctx.require("body_hit_damage_observed", body in bullet_damage, str(sorted(set(bullet_damage))))
+    dealt = raw_dealt - head_hits * (head - body)
     elapsed_ms = sum(sum(cycle) for cycle in gaps)
     actual = 1000 * dealt / elapsed_ms
     baseline = BASELINE_DPS[short][tier]
     common.record(ctx, "sustained_direct_dps", {"observed": round(actual, 2), "v0.9.6": round(baseline, 2),
-                                                "shots": len(hit_shots), "damage": dealt, "elapsed_ms": elapsed_ms})
+                                                "shots": len(hit_shots), "damage": dealt, "raw_damage": raw_dealt,
+                                                "head_hits": head_hits, "elapsed_ms": elapsed_ms})
     ctx.require("sustained_direct_dps_within_ten_percent", abs(actual / baseline - 1) <= 0.10,
                 f"{dealt} damage in {elapsed_ms}ms = {actual:.1f}/s, previous {baseline:.1f}/s")
     return actual

@@ -16,7 +16,7 @@
 //     idle when stationary, run while following, ADS pose plus torso shot when shooting.
 //   - Weapon tiers Rifle -> SMG -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
 //     kept on the Companion for the match, priced and resolved per Stock Map in _bz_rules.
-//   - Squad HUD (#115): one ASCII client element per owner, tracked for zero leaks.
+//   - Squad and order HUDs: ASCII client elements tracked for zero leaks.
 //   - One fire order per owner, changed by looking at their Companion and holding Use.
 //   - Damage, down and respawn (#116): zombies target a Companion through a short goal lease, swing at it
 //     when in reach, and at zero health it hides until the next round start.
@@ -280,6 +280,8 @@ bz_companions_rig_model()
 bz_companions_on_init()
 {
 	bz_companions_ensure_level_tables();
+	level.bz_companion_use_enabled = true;
+	level.bz_companion_fire_log = maps\_bz_test_seam::bz_test_companion_fire_log();
 
 	fields = [];
 	fields[0] = bz_log_kv( "map", bz_get_map_name() );
@@ -356,6 +358,7 @@ bz_companions_on_round_start( round_num )
 bz_companions_on_end_game()
 {
 	bz_companions_ensure_level_tables();
+	level.bz_companion_ending = true;
 	// Stock ends the match without player_downed when the last standing player falls.
 	players = GetPlayers();
 	for ( i = 0; IsDefined( players ) && i < players.size; i++ )
@@ -685,11 +688,25 @@ bz_companions_swap_weapon_model( comp )
 	{
 		comp Attach( weapon_model, "tag_weapon_right" );
 		comp.bz_weapon_model = weapon_model;
+		comp.bz_weapon_has_muzzle = bz_companions_model_has_muzzle( weapon_model );
 	}
 	// Order matters: contents must be cleared after SetModel() and every Attach().
 	comp SetContents( 0 );
 	comp NotSolid();
 	comp.bz_contents_cleared = true;
+}
+
+bz_companions_model_has_muzzle( model )
+{
+	count = GetNumParts( model );
+	for ( i = 0; i < count; i++ )
+	{
+		if ( GetPartName( model, i ) == "tag_flash" )
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -1009,8 +1026,10 @@ bz_companions_restore( owner, raw )
 bz_companions_remove_at( idx, reason )
 {
 	comp = level.bz_companions[idx];
+	owner = undefined;
 	if ( IsDefined( comp ) )
 	{
+		owner = comp.bz_owner;
 		fields = [];
 		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
 		fields[1] = bz_log_kv( "reason", reason );
@@ -1028,6 +1047,10 @@ bz_companions_remove_at( idx, reason )
 		}
 	}
 	level.bz_companions = kept;
+	if ( IsDefined( owner ) && bz_companions_count_for_owner( owner ) == 0 )
+	{
+		bz_companions_set_order( owner, "fire_at_will", "safety", reason );
+	}
 }
 
 bz_companions_release_owner( owner, reason )
@@ -1280,6 +1303,7 @@ bz_companions_warp( comp, reason )
 	pos = bz_companions_get_warp_pos( owner, comp.bz_slot );
 	comp.origin = pos;
 	comp.bz_target = undefined;
+	comp.bz_react_ms = undefined;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps++;
@@ -1354,7 +1378,15 @@ bz_companions_tick_follow( comp, dt )
 		dest = ground["position"];
 	}
 
-	bz_companions_face( comp, dest );
+	if ( IsDefined( comp.bz_aim_until ) && GetTime() < comp.bz_aim_until && bz_companions_target_is_eligible( comp.bz_target ) &&
+		bz_companions_order_allows( bz_companions_get_order( owner ), comp.bz_target ) )
+	{
+		bz_companions_face( comp, comp.bz_target.origin );
+	}
+	else
+	{
+		bz_companions_face( comp, dest );
+	}
 	comp MoveTo( dest, dt );
 	return "move";
 }
@@ -1383,7 +1415,14 @@ bz_companions_get_chest( comp )
 // see the aim point. Check back toward the chest too: a trace can leave a solid it starts in.
 bz_companions_muzzle_clear( comp, chest, muzzle, aim )
 {
-	return IsDefined( muzzle ) && Distance( muzzle, chest ) < Distance( aim, chest ) &&
+	// The stock MG42 reaches 53u from chest height during its firing animation.
+	limit = 48;
+	if ( comp.bz_tier == 2 )
+	{
+		limit = 56;
+	}
+	dist = Distance( muzzle, chest );
+	return dist <= limit && dist < Distance( aim, chest ) && VectorDot( muzzle - chest, aim - chest ) > 0 &&
 		bz_companions_line_clear( chest, muzzle, comp ) && bz_companions_line_clear( muzzle, chest, comp ) &&
 		bz_companions_line_clear( muzzle, aim, comp );
 }
@@ -1399,9 +1438,13 @@ bz_companions_get_muzzle( comp, chest, aim )
 	{
 		return shot;
 	}
-	muzzle = comp GetTagOrigin( "tag_flash" );
-	if ( bz_companions_muzzle_clear( comp, chest, muzzle, aim ) )
+	if ( comp.bz_weapon_has_muzzle )
 	{
+		muzzle = comp GetTagOrigin( "tag_flash" );
+		if ( !bz_companions_muzzle_clear( comp, chest, muzzle, aim ) )
+		{
+			return undefined;
+		}
 		shot.origin = muzzle;
 		shot.source = "tag_flash";
 		return shot;
@@ -1417,6 +1460,41 @@ bz_companions_get_muzzle( comp, chest, aim )
 		}
 	}
 	return shot;
+}
+
+// All current Companion bullets have medium or large penetration. Include the lane just
+// beyond the aimed-at zombie. The crawler's low body is covered by two overlapping spheres.
+bz_companions_crawler_in_shot_path( muzzle, aim )
+{
+	direction = VectorNormalize( aim - muzzle );
+	length = Distance( muzzle, aim ) + 64;
+	zombies = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; IsDefined( zombies ) && i < zombies.size; i++ )
+	{
+		z = zombies[i];
+		if ( !bz_companions_target_is_eligible( z ) || bz_companions_order_allows( "spare_crawlers", z ) )
+		{
+			continue;
+		}
+		for ( height = 8; height <= 28; height += 20 )
+		{
+			centre = z.origin + ( 0, 0, height );
+			along = VectorDot( centre - muzzle, direction );
+			if ( along < 0 )
+			{
+				along = 0;
+			}
+			else if ( along > length )
+			{
+				along = length;
+			}
+			if ( Distance( centre, muzzle + direction * along ) <= 20 )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bz_companions_get_aim_point( target )
@@ -1749,7 +1827,7 @@ bz_companions_tick_impact( comp, now_ms )
 	{
 		bz_companions_log_hit( comp, "impact", dealt, hurt, killed );
 	}
-	if ( maps\_bz_test_seam::bz_test_companion_fire_log() )
+	if ( level.bz_companion_fire_log )
 	{
 		bz_log_emit( "COMPANION_IMPACT", "id=" + comp.bz_companion_id + ";ms=" + ( now_ms - age ) + ";direct_dmg=" + direct_damage );
 	}
@@ -1759,6 +1837,7 @@ bz_companions_tick_impact( comp, now_ms )
 bz_companions_reset_combat( comp )
 {
 	comp.bz_target = undefined;
+	comp.bz_react_ms = undefined;
 	comp.bz_scan_ms = 0;
 	comp.bz_next_fire_ms = 0;
 	comp.bz_burst_left = 0;
@@ -1805,10 +1884,13 @@ bz_companions_advance_fire( comp, now_ms )
 // Owner firing orders can gate the step here and candidate eligibility above.
 bz_companions_tick_combat( comp, now_ms )
 {
-	if ( bz_companions_get_order( comp.bz_owner ) == "hold_fire" )
+	order = bz_companions_get_order( comp.bz_owner );
+	if ( order == "hold_fire" )
 	{
 		// Hold Fire drops the target and any pending Wonder impact, so nothing lands after the order.
 		comp.bz_target = undefined;
+		comp.bz_react_ms = undefined;
+		comp.bz_aim_until = 0;
 		comp.bz_impact_ms = undefined;
 		comp.bz_impact_target = undefined;
 		return undefined;
@@ -1816,13 +1898,15 @@ bz_companions_tick_combat( comp, now_ms )
 	if ( comp.bz_down || bz_companions_owner_is_out( comp.bz_owner ) || maps\_bz_test_seam::bz_test_companion_silent( comp ) )
 	{
 		comp.bz_target = undefined;
+		comp.bz_react_ms = undefined;
 		return undefined;
 	}
 	bz_companions_tick_impact( comp, now_ms );
 	current = comp.bz_target;
 	due = now_ms >= comp.bz_next_fire_ms;
-	if ( !due && bz_companions_target_is_eligible( current ) )
+	if ( !due && bz_companions_target_is_eligible( current ) && bz_companions_order_allows( order, current ) )
 	{
+		bz_companions_face( comp, current.origin );
 		return undefined;
 	}
 	if ( now_ms < comp.bz_scan_ms )
@@ -1833,13 +1917,16 @@ bz_companions_tick_combat( comp, now_ms )
 	comp.bz_target = target;
 	if ( !IsDefined( target ) )
 	{
+		comp.bz_react_ms = undefined;
 		comp.bz_scan_ms = now_ms + 100;
 		return undefined;
 	}
 
 	centre = bz_companions_get_aim_point( target );
 	bz_companions_face( comp, centre );
-	if ( !IsDefined( current ) || target != current )
+	// Once engaged, visible replacements use the current firing schedule. Only losing
+	// contact long enough to scan an empty lane starts a fresh reaction delay.
+	if ( !IsDefined( comp.bz_react_ms ) )
 	{
 		comp.bz_react_ms = now_ms + 50 * RandomIntRange( 2, 5 ) + comp.bz_fire_phase_ms;
 		comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
@@ -1857,6 +1944,10 @@ bz_companions_tick_combat( comp, now_ms )
 		aim = centre;
 	}
 	muzzle = bz_companions_get_muzzle( comp, chest, aim );
+	if ( !IsDefined( muzzle ) || ( order == "spare_crawlers" && bz_companions_crawler_in_shot_path( muzzle.origin, aim ) ) )
+	{
+		return undefined;
+	}
 	if ( comp.bz_impact_damage > 0 )
 	{
 		comp.bz_impact_ms = now_ms;
@@ -1866,12 +1957,9 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 	health_before = bz_companions_get_health( target );
 	MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
-	// The native tracer event uses both endpoints. Emit it at the start of a burst and
-	// every third round within one, from the same cover-checked position as the bullet.
-	if ( muzzle.source != "chest" && comp.bz_burst_left % 3 == 0 )
-	{
-		BulletTracer( muzzle.origin, aim, true );
-	}
+	// Broadcast one tracer event with explicit endpoints for each scripted shot.
+	// MagicBullet supplies the hit and owner credit without a player fire event.
+	BulletTracer( muzzle.origin, aim, true );
 	bz_companions_advance_fire( comp, now_ms );
 	if ( comp.bz_tier == 0 && comp.bz_burst_left == 0 )
 	{
@@ -1883,6 +1971,10 @@ bz_companions_tick_combat( comp, now_ms )
 	comp.bz_last_shot_ms = now_ms;
 	comp.bz_fire_anim_until = now_ms + bz_companions_get_fire_pose_ms();
 	comp.bz_aim_until = now_ms + bz_companions_get_aim_hold_ms();
+	if ( comp.bz_next_fire_ms > comp.bz_aim_until )
+	{
+		comp.bz_aim_until = comp.bz_next_fire_ms;
+	}
 	comp.bz_fire_restart = true;
 	damage = bz_companions_note_bullet( comp, target, health_before );
 
@@ -1892,7 +1984,7 @@ bz_companions_tick_combat( comp, now_ms )
 	{
 		comp.bz_fired_weapons = [];
 	}
-	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) || maps\_bz_test_seam::bz_test_companion_fire_log() )
+	if ( !IsDefined( comp.bz_fired_weapons[comp.bz_weapon] ) || level.bz_companion_fire_log )
 	{
 		comp.bz_fired_weapons[comp.bz_weapon] = true;
 		fields = [];
@@ -1909,6 +2001,7 @@ bz_companions_tick_combat( comp, now_ms )
 		fields[10] = bz_log_kv( "muzzle_pos", muzzle.origin );
 		fields[11] = bz_log_kv( "chest_pos", chest );
 		fields[12] = bz_log_kv( "burst_left", comp.bz_burst_left );
+		fields[13] = bz_log_kv( "aim_pos", aim );
 		bz_log_emit( "COMPANION_FIRE", bz_log_join( fields ) );
 	}
 	return target;
@@ -2616,8 +2709,11 @@ bz_companions_set_order( owner, order, source, reason )
 		return;
 	}
 	owner.bz_companion_order = order;
-	owner IPrintLn( "Squad order: " + bz_companions_order_label( order ) );
-	bz_companions_update_hud( owner );
+	if ( !IsDefined( level.bz_companion_ending ) && bz_companions_count_for_owner( owner ) > 0 )
+	{
+		owner IPrintLn( "Squad order: " + bz_companions_order_label( order ) );
+		bz_companions_update_hud( owner );
+	}
 
 	fields = [];
 	fields[0] = bz_log_kv( "owner", bz_get_player_label( owner ) );
@@ -2713,10 +2809,19 @@ bz_companions_get_order_target( owner )
 	return best;
 }
 
-// Stock use triggers (wall-buys, doors, debris, perks, the box, Pack-a-Punch, traps, teleporters) are trigger_use
-// brushes: standing in one means held Use is buying or opening something, so it never also gives an order.
+// Barricades create a repair radius only while boards need replacing. The stock patch
+// exposes that exact trigger, so intact windows and unrelated radius triggers stay clear.
 bz_companions_on_stock_use_trigger( owner )
 {
+	for ( i = 0; IsDefined( level.exterior_goals ) && i < level.exterior_goals.size; i++ )
+	{
+		goal = level.exterior_goals[i];
+		if ( IsDefined( goal ) && IsDefined( goal.bz_companion_repair_trigger ) && owner IsTouching( goal.bz_companion_repair_trigger ) )
+		{
+			return true;
+		}
+	}
+	// Wall buys arbitrate through the engine's actual trigger event (see tick_order).
 	classes = [];
 	classes[0] = "trigger_use";
 	classes[1] = "trigger_use_touch";
@@ -2725,7 +2830,12 @@ bz_companions_on_stock_use_trigger( owner )
 		triggers = GetEntArray( classes[c], "classname" );
 		for ( i = 0; IsDefined( triggers ) && i < triggers.size; i++ )
 		{
-			if ( IsDefined( triggers[i] ) && owner IsTouching( triggers[i] ) )
+			trigger = triggers[i];
+			if ( !IsDefined( trigger ) || ( IsDefined( trigger.targetname ) && trigger.targetname == "weapon_upgrade" ) )
+			{
+				continue;
+			}
+			if ( owner IsTouching( trigger ) )
 			{
 				return true;
 			}
@@ -2751,8 +2861,23 @@ bz_companions_watch_orders()
 bz_companions_tick_order( owner, hold, use_down, now_ms )
 {
 	target = bz_companions_get_order_target( owner );
+	// The stock trigger can arrive before or after this worker in the same server frame.
+	// Resolve a completed hold one tick after release so stock retains the entire press.
+	if ( IsDefined( hold.released ) )
+	{
+		if ( !IsDefined( owner.bz_companion_stock_use_ms ) || owner.bz_companion_stock_use_ms < hold.started_ms )
+		{
+			next = bz_companions_next_order( bz_companions_get_order( owner ) );
+			bz_companions_set_order( owner, next, "use" );
+		}
+		hold.released = undefined;
+	}
 	if ( !use_down )
 	{
+		if ( hold.down && IsDefined( target ) && IsDefined( hold.target ) && target == hold.target && now_ms - hold.started_ms >= 600 )
+		{
+			hold.released = target;
+		}
 		hold.target = undefined;
 	}
 	else if ( !hold.down )
@@ -2763,12 +2888,6 @@ bz_companions_tick_order( owner, hold, use_down, now_ms )
 	else if ( !IsDefined( target ) || !IsDefined( hold.target ) || hold.target != target )
 	{
 		hold.target = undefined;
-	}
-	else if ( now_ms - hold.started_ms >= 600 )
-	{
-		hold.target = undefined;
-		next = bz_companions_next_order( bz_companions_get_order( owner ) );
-		bz_companions_set_order( owner, next, "use" );
 	}
 	hold.down = use_down;
 	bz_companions_update_order_prompt( owner, target );
@@ -2901,11 +3020,6 @@ bz_companions_get_hud_text( player )
 		}
 		text = text + " " + label;
 	}
-	order = bz_companions_get_order( player );
-	if ( order != "fire_at_will" )
-	{
-		text = text + " - " + bz_companions_order_label( order );
-	}
 	return text;
 }
 
@@ -2920,28 +3034,40 @@ bz_companions_update_hud( player )
 	}
 	if ( !IsDefined( player.bz_companion_hud ) )
 	{
-		hud = NewClientHudElem( player );
-		hud.alignX = "right";
-		hud.alignY = "top";
-		hud.horzAlign = "right";
-		hud.vertAlign = "top";
-		hud.x = -12;
-		hud.y = bz_get_hud_lane_y( 100 );
-		hud.foreground = true;
-		hud.sort = 6;
-		hud.hidewheninmenu = true;
-		hud.fontScale = 1.15;
-		hud.color = ( 1.0, 0.78, 0.35 );
-		hud.alpha = 0.92;
-		player.bz_companion_hud = hud;
-		player.bz_companion_hud_text = "";
-		bz_companions_track_hud( hud );
+		lane = bz_get_hud_lane_y( 100 );
+		player.bz_companion_hud = bz_companions_new_squad_hud( player, lane );
+		player.bz_companion_order_hud = bz_companions_new_squad_hud( player, lane + 14 );
 	}
-	if ( player.bz_companion_hud_text != text )
+	if ( !IsDefined( player.bz_companion_hud_text ) || player.bz_companion_hud_text != text )
 	{
 		player.bz_companion_hud SetText( text );
 		player.bz_companion_hud_text = text;
 	}
+	order_label = bz_companions_order_label( bz_companions_get_order( player ) );
+	if ( !IsDefined( player.bz_companion_order_text ) || player.bz_companion_order_text != order_label )
+	{
+		player.bz_companion_order_hud SetText( order_label );
+		player.bz_companion_order_text = order_label;
+	}
+}
+
+bz_companions_new_squad_hud( player, y )
+{
+	hud = NewClientHudElem( player );
+	hud.alignX = "right";
+	hud.alignY = "top";
+	hud.horzAlign = "right";
+	hud.vertAlign = "top";
+	hud.x = -12;
+	hud.y = y;
+	hud.foreground = true;
+	hud.sort = 6;
+	hud.hidewheninmenu = true;
+	hud.fontScale = 1.15;
+	hud.color = ( 1.0, 0.78, 0.35 );
+	hud.alpha = 0.92;
+	bz_companions_track_hud( hud );
+	return hud;
 }
 
 bz_companions_destroy_hud( player )
@@ -2951,9 +3077,12 @@ bz_companions_destroy_hud( player )
 		return;
 	}
 	bz_companions_untrack_hud( player.bz_companion_hud );
+	bz_companions_untrack_hud( player.bz_companion_order_hud );
 	bz_companions_untrack_hud( player.bz_companion_prompt );
 	player.bz_companion_hud = undefined;
 	player.bz_companion_hud_text = undefined;
+	player.bz_companion_order_hud = undefined;
+	player.bz_companion_order_text = undefined;
 	player.bz_companion_prompt = undefined;
 	player.bz_companion_prompt_text = undefined;
 }

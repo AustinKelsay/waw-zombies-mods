@@ -10,7 +10,7 @@ dispatch through the shared runtime:
      damage on zombies.
   4. Persistence across rounds and the owner's down.
   5. Arsenal menu rows, station feedback.
-  6. Squad HUD: one ASCII element per owner, zero leaks.
+  6. Squad and order HUDs: ASCII elements, zero leaks.
 """
 
 from __future__ import annotations
@@ -324,6 +324,37 @@ class TestCompanionTierCombat(unittest.TestCase):
                     else:
                         self.assertEqual(set(cycles), {1})
                         self.assertTrue(all(850 <= g <= 1150 for g in gaps))
+
+    def test_sustained_damage_against_durable_and_one_shot_lanes(self) -> None:
+        # One map per stock weapon family. Damage amounts and v0.9.6 intervals are
+        # independent of the profiles, and Wonder damage includes its delayed impact.
+        for map_name, rifle_damage, rifle_interval in (
+            ("nazi_zombie_prototype", 85, 0.4), ("nazi_zombie_factory", 131, 0.6),
+        ):
+            rates = (rifle_damage / rifle_interval, 300, 130 / 0.3, 1130)
+            for tier, one_shot in product(range(4), (False, True)):
+                with self.subTest(map=map_name, tier=tier, one_shot=one_shot):
+                    gsc, _, comp = self._armed(tier, map_name)
+                    bullet_damage = (rifle_damage, 120, 130, 130)[tier]
+                    self._bullets_hit(gsc, bullet_damage)
+                    health = bullet_damage + (1000 if tier == 3 else 0) if one_shot else 100000
+                    # Both enemies stay visible. The 140u gap isolates direct Wonder damage.
+                    positions = ((115, -70), (115, 70)) if one_shot else ((115, 0),)
+                    gsc.ai_enemies.extend(_zombie("Target", *pos, health=health) for pos in positions)
+                    dealt, kills = 0, 0
+                    duration = 60_000
+                    for now in range(0, duration, 50):
+                        before = [int(z.get_field("health")) for z in gsc.ai_enemies]
+                        self._tick(gsc, comp, now)
+                        for i, z in enumerate(gsc.ai_enemies):
+                            remaining = max(0, int(z.get_field("health")))
+                            dealt += before[i] - remaining
+                            if remaining == 0:
+                                kills += 1
+                                gsc.ai_enemies[i] = _zombie("Replacement", *positions[i], health=health)
+                    self.assertLessEqual(abs(dealt / (duration / 1000) / rates[tier] - 1), 0.10)
+                    if one_shot:
+                        self.assertGreater(kills, 40)
 
     def test_fire_event_names_the_weapon_called_and_the_weapon_held(self) -> None:
         gsc, (player,), comp = self._armed(0)
@@ -953,7 +984,7 @@ class TestSquadHud(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sync_status_all")
         self.assertEqual(_squad_huds(gsc), [])
 
-    def test_one_ascii_element_per_owner_updated_in_place(self) -> None:
+    def test_squad_and_fixed_order_elements_updated_in_place(self) -> None:
         _, gsc, (p1, p2) = _setup(player_count=2)
         before = len(gsc.live_hud_elems)
         _hire(gsc, p1)
@@ -965,8 +996,12 @@ class TestSquadHud(unittest.TestCase):
         _hire(gsc, p1)
         _upgrade(gsc, p1, 2)
         self.assertEqual(hud.current_text, "SQUAD 2: RIFLE SMG")
-        # A non-owner pays no HUD element; the owner pays exactly one for the whole squad.
-        self.assertEqual(len(gsc.live_hud_elems) - before, 1)
+        order = p1.get_field("bz_companion_order_hud")
+        for value in ("spare_crawlers", "hold_fire", "fire_at_will"):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_set_order", p1, value, "use")
+        self.assertEqual(order.set_text_calls, ["FIRE AT WILL", "SPARE CRAWLERS", "HOLD FIRE", "FIRE AT WILL"])
+        self.assertEqual(hud.set_text_calls, ["SQUAD 1: RIFLE", "SQUAD 2: RIFLE RIFLE", "SQUAD 2: RIFLE SMG"])
+        self.assertEqual(len(gsc.live_hud_elems) - before, 2)
         self.assertTrue(all(t.isascii() for t in hud.set_text_calls))
 
     def test_unchanged_text_is_not_reset(self) -> None:
@@ -1021,7 +1056,7 @@ class TestSquadHud(unittest.TestCase):
         (hud,) = _squad_huds(gsc)
         self.assertIs(hud.owner, p2)
         self.assertEqual([c.get_field("bz_owner") for c in _companions(gsc)], [p2])
-        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 1)
+        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 2)
         self.assertIn("Squad 2/4", p2.client_dvars["ui_bz_companion_status"])
 
     def test_line_sits_18_lower_under_the_gauntlet_badge(self) -> None:
@@ -1036,7 +1071,7 @@ class TestSquadHud(unittest.TestCase):
         self.assertIs(gsc.level.get_field("bz_companion_hud_elems"), UNDEFINED)
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
         _hire(gsc, player)
-        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 1)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 2)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
 

@@ -1097,6 +1097,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             "\n"
             "weapon_spawn_think()\n"
             "{\n"
+            '\tself waittill( "trigger", player );\n'
             "\tprimaryWeapons = player GetWeaponsListPrimaries();\n"
             "\tif( primaryWeapons.size >= 2 )\n"
             "\t{\n"
@@ -1106,6 +1107,9 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             "}\n"
         ).encode("latin1")
         dlc_patched = self.bm.inject_zombiemode_weapons_hooks(dlc_weapons).decode("latin1")
+        self.assertIn('self waittill( "trigger", player );\n'
+                      '\tif ( IsDefined( level.bz_companion_use_enabled ) && IsDefined( player ) ) '
+                      '{ player.bz_companion_stock_use_ms = GetTime(); }', dlc_patched)
         self.assertIn("user.score >= maps\\_bz_hooks::bz_box_cost_modify( user, cost )", dlc_patched)
         self.assertIn("user.score < maps\\_bz_hooks::bz_box_cost_modify( user, cost )", dlc_patched)
         self.assertIn(
