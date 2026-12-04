@@ -813,6 +813,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         # Verify p1 received live affordability dvars
         self.assertEqual(self.p1.client_dvars["ui_bz_score"], "POINTS: 50000")
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: NONE")
+        self.assertNotIn("ui_bz_class_titan", self.p1.client_dvars)
+        self.assertNotIn("ui_bz_class_titan_state", self.p1.client_dvars)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick"], "BUY 4000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick_state"], "1")
@@ -900,12 +902,18 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "OWNED")
 
         # 5. Buy Titan Class (7000) -> 22000 remaining
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.p1, "class"))
+        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "A new class replaces your current class.")
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         )
         self.assertEqual(self.p1.get_field("score"), 22000)
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: Titan")
         self.assertEqual(self.p1.client_dvars["ui_bz_class_titan"], "ACTIVE")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_titan_state"], "4")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin"], "SWAP 7000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin_state"], "1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "close")
 
         # 6. Top up score and buy Single PaP (5000) -> Double PaP (5000 test cap) -> PaP Knife / Bowie / Cluster
         self.p1.set_field("score", 35000)
@@ -949,7 +957,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 ("PlayerOne", "pap", "pap_cluster", 5000, "thompson"),
             ],
         )
-        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "cha_ching")] * 10)
+        sounds = ["cha_ching"] * 4 + ["lid_open", "cha_ching", "lid_close"] + ["cha_ching"] * 5
+        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, sound) for sound in sounds])
         self.assertIn(
             "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_perks;category=perk;item=staminup;status=ok;cost=2000;score=48000",
             self.gsc.emitted_events,
@@ -973,26 +982,32 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 player = FakeEntity("Buyer", ent_num=2)
                 player.give_weapon("thompson", make_current=True)
                 player.set_field("score", prereq_price + price - 1)
+                if menu == "bz_station_class":
+                    self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", player, "class"))
                 if prereq is not None:
                     self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, prereq)
                 self.assertEqual(player.get_field("score"), price - 1)
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), price - 1, "one point short must not buy")
                 self.assertEqual(player.client_dvars[dvar], f"NEED {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "2")
                 player.set_field("score", price + 10)
                 self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", player)
                 self.assertEqual(player.client_dvars[dvar], f"{verb} {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "1")
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), 10)
                 self.assertIn(player.client_dvars[dvar], ("OWNED", "ACTIVE"))
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "4" if verb == "SELECT" else "3")
 
     def test_static_menu_and_readme_text_matches_the_retiered_economy_and_balance(self) -> None:
         ui = MOD_ROOT / "ui"
         class_menu = (ui / "bz_station_class.menu").read_text(encoding="ascii")
-        self.assertIn('"CLASS ALTAR (7000 PTS)"', class_menu)
-        self.assertIn("Swap anytime at this Altar for 7000 pts.", class_menu)
-        self.assertIn("reserve mag every 23s", class_menu)
-        self.assertNotIn("5000", class_menu)
+        self.assertIn('"CLASS ALTAR"', class_menu)
+        self.assertIn("reserve magazine every 23 seconds", class_menu)
+        self.assertIn("survives a down and carries between Gauntlet Stages", class_menu)
+        for price in ("5000", "7000"):
+            self.assertNotIn(price, class_menu)
         perks_menu = (ui / "bz_station_perks.menu").read_text(encoding="ascii")
         self.assertIn('"APEX PERKS"', perks_menu)
         for stale in ("5000", "8000", "10000"):

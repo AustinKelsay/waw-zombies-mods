@@ -1434,33 +1434,33 @@ bz_stations_sync_player_ui( player, feedback )
 		p_cost = [[ rules.bz_get_standard_perk_price ]]( pid );
 		if ( has_t1 )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "OWNED", 3 );
+			bz_stations_set_item_ui( player, "ui_bz_perk_" + pid, "OWNED", 3 );
 		}
 		else if ( score >= p_cost )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "BUY " + p_cost, 1 );
+			bz_stations_set_item_ui( player, "ui_bz_perk_" + pid, "BUY " + p_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_perk_" + pid, "NEED " + p_cost, 2 );
+			bz_stations_set_item_ui( player, "ui_bz_perk_" + pid, "NEED " + p_cost, 2 );
 		}
 
 		t2_cost = [[ rules.bz_get_perk_t2_price ]]( pid );
 		if ( [[ state.bz_state_has_perk_t2 ]]( player, pid ) )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "OWNED", 3 );
+			bz_stations_set_item_ui( player, "ui_bz_t2_" + pid, "OWNED", 3 );
 		}
 		else if ( !has_t1 )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "REQ TIER 1", 0 );
+			bz_stations_set_item_ui( player, "ui_bz_t2_" + pid, "REQ TIER 1", 0 );
 		}
 		else if ( score >= t2_cost )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost, 1 );
+			bz_stations_set_item_ui( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_t2_" + pid, "NEED " + t2_cost, 2 );
+			bz_stations_set_item_ui( player, "ui_bz_t2_" + pid, "NEED " + t2_cost, 2 );
 		}
 	}
 
@@ -1472,43 +1472,23 @@ bz_stations_sync_player_ui( player, feedback )
 		a_cost = [[ rules.bz_get_apex_perk_price ]]( aid );
 		if ( bz_state_has_apex( player, aid ) )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "OWNED", 3 );
+			bz_stations_set_item_ui( player, "ui_bz_apex_" + aid, "OWNED", 3 );
 		}
 		else if ( score >= a_cost )
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "BUY " + a_cost, 1 );
+			bz_stations_set_item_ui( player, "ui_bz_apex_" + aid, "BUY " + a_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_perk_ui( player, "ui_bz_apex_" + aid, "NEED " + a_cost, 2 );
+			bz_stations_set_item_ui( player, "ui_bz_apex_" + aid, "NEED " + a_cost, 2 );
 		}
 	}
 
-	// Classes status dvars
-	class_ids = [[ rules.bz_get_class_ids ]]();
-	for ( i = 0; i < class_ids.size; i++ )
+	// Class rows are only needed while the Altar is open. Leave room in WaW's
+	// reliable-command queue for stock map setup and Gauntlet Stage restores.
+	if ( IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "class" )
 	{
-		cid = class_ids[i];
-		c_cost = [[ rules.bz_get_class_price ]]( cid );
-		if ( active_class == cid )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "ACTIVE" );
-		}
-		else if ( score >= c_cost )
-		{
-			if ( active_class != "" )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "SWAP " + c_cost );
-			}
-			else
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "SELECT " + c_cost );
-			}
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "NEED " + c_cost );
-		}
+		bz_stations_sync_class_rows( player, rules, score, active_class );
 	}
 
 	// Pack-a-Punch & Arsenal status dvars
@@ -1783,8 +1763,35 @@ bz_stations_sync_player_ui( player, feedback )
 	}
 }
 
-// Match bz_station_theme.inc: locked 0, available 1, short 2, owned 3.
-bz_stations_set_perk_ui( player, dvar_name, label, state )
+bz_stations_sync_class_rows( player, rules, score, active_class )
+{
+	class_ids = [[ rules.bz_get_class_ids ]]();
+	for ( i = 0; i < class_ids.size; i++ )
+	{
+		cid = class_ids[i];
+		cost = [[ rules.bz_get_class_price ]]( cid );
+		dvar_name = "ui_bz_class_" + cid;
+		if ( active_class == cid )
+		{
+			bz_stations_set_item_ui( player, dvar_name, "ACTIVE", 4 );
+		}
+		else if ( score < cost )
+		{
+			bz_stations_set_item_ui( player, dvar_name, "NEED " + cost, 2 );
+		}
+		else if ( active_class != "" )
+		{
+			bz_stations_set_item_ui( player, dvar_name, "SWAP " + cost, 1 );
+		}
+		else
+		{
+			bz_stations_set_item_ui( player, dvar_name, "SELECT " + cost, 1 );
+		}
+	}
+}
+
+// Match bz_station_theme.inc (locked 0, available 1, short 2, owned 3, equipped 4).
+bz_stations_set_item_ui( player, dvar_name, label, state )
 {
 	bz_stations_set_client_dvar_cached( player, dvar_name, label );
 	bz_stations_set_client_dvar_cached( player, dvar_name + "_state", state );
@@ -1912,10 +1919,14 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		help = "Buy Tier I before Tier II. Perks are lost when you go down.";
 	}
-	bz_stations_sync_player_ui( player, help );
+	else if ( sid == "class" )
+	{
+		help = "A new class replaces your current class.";
+	}
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
+	bz_stations_sync_player_ui( player, help );
 	bz_stations_hide_prompt_hud( player );
 	player openMenu( menu_name );
 	bz_stations_play_sound( player, "lid_open" );

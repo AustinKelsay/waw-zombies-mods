@@ -1,8 +1,40 @@
 #include "ui/menudef.h"
+#include "ui/bz_station_theme.inc"
 
-// Base Zombies - Class Altar Popup (Call of Duty: WaW 1.7)
-// 4 permanent-until-swapped Classes (7000 pts each, never lost on down).
-// Strictly ASCII-only strings and balanced braces.
+// The full dossier is the click target. Prices and status share the lower rule.
+#define CLASS_DOSSIER(itemName, bounds, valueDvar, stateDvar) \
+    BZ_ST_ROW_AVAILABLE(itemName, bounds, -10, 133, valueDvar, stateDvar) \
+    BZ_ST_ROW_SHORT(bounds, -10, 133, valueDvar, stateDvar) \
+    BZ_ST_ROW_EQUIPPED(bounds, -10, 133, valueDvar, stateDvar)
+
+#define CLASS_ACCENT(readyRail, bounds, stateDvar) \
+    itemDef { name readyRail group "bz_class_ready_rail" rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              style WINDOW_STYLE_FILLED backcolor 0 0 0 0 decoration \
+              visible when( dvarInt( stateDvar ) == BZ_ST_AVAILABLE ); } \
+    itemDef { rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              style WINDOW_STYLE_FILLED backcolor BZ_ST_SET_INK decoration \
+              visible when( dvarInt( stateDvar ) == BZ_ST_EQUIPPED ); }
+
+#define CLASS_TITLE(itemName, bounds, caption, stateDvar) \
+    itemDef { name itemName group "bz_class_ready_title" rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              type ITEM_TYPE_TEXT text caption decoration visible when( dvarInt( stateDvar ) == BZ_ST_AVAILABLE ); \
+              BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 39, BZ_ST_INK) } \
+    itemDef { rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              type ITEM_TYPE_TEXT text caption decoration visible when( dvarInt( stateDvar ) != BZ_ST_AVAILABLE ); \
+              BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 39, BZ_ST_INK) }
+
+// Focus only the available layers so a short or active class keeps its own state.
+#define CLASS_BUTTON(readyItem, readyRail, readyTitle) \
+    style WINDOW_STYLE_EMPTY visible 1 \
+    mouseEnter { play "mouse_over"; } \
+    onFocus { setitemcolor readyItem backcolor BZ_ST_FOCUS_FILL; \
+              setitemcolor readyItem bordercolor BZ_ST_FOCUS_EDGE; \
+              setitemcolor readyItem forecolor BZ_ST_GOLD; \
+              setitemcolor readyRail backcolor BZ_ST_GOLD; \
+              setitemcolor readyTitle forecolor BZ_ST_GOLD; } \
+    leaveFocus { BZ_ST_RESTORE_READY(readyItem) \
+                 setitemcolor readyRail backcolor 0 0 0 0; \
+                 setitemcolor readyTitle forecolor BZ_ST_INK; }
 
 {
 	menuDef
@@ -10,9 +42,14 @@
 		name			"bz_station_class"
 		fullscreen		0
 		rect			0 0 640 480
-		focuscolor		1 0.85 0.35 1
+		focuscolor		BZ_ST_INK
 		style			WINDOW_STYLE_EMPTY
-		border			0
+		onOpen
+		{
+			BZ_ST_RESET_FOCUS
+			setitemcolor "bz_class_ready_rail" backcolor 0 0 0 0;
+			setitemcolor "bz_class_ready_title" forecolor BZ_ST_INK;
+		}
 		onEsc
 		{
 			play "mouse_click";
@@ -20,369 +57,128 @@
 			close self;
 		}
 
-		itemDef
-		{
-			name			"bz_class_bg"
-			rect			26 30 588 420
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.04 0.06 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.65
-			visible			1
-			decoration
-		}
-
-		// Header bar
-		itemDef
-		{
-			name			"bz_class_header_bg"
-			rect			26 30 588 42
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.07 0.12 0.18 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.45
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"bz_class_title"
-			type			ITEM_TYPE_TEXT
-			rect			38 38 250 24
-			text			"CLASS ALTAR (7000 PTS)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.35
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		18
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
+		BZ_ST_FRAME(18 20 604 431)
+		BZ_ST_HEADER_RAIL(19 23 602 43)
+		BZ_ST_HEADER_TITLE(30 29 188 31, "CLASS ALTAR", BZ_ST_CLASS_ENAMEL, BZ_ST_CLASS_TINT)
 		itemDef
 		{
 			name			"bz_class_active_readout"
-			type			ITEM_TYPE_TEXT
-			rect			290 40 160 20
-			exp				text( dvarString( "ui_bz_class" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		15
-			forecolor		0.85 0.95 1.0 1
-			visible			1
-			decoration
+			rect			293 32 185 25
+			BZ_ST_LIVE("ui_bz_class")
+			BZ_ST_CONTEXT
 		}
 		itemDef
 		{
 			name			"bz_class_score_readout"
-			type			ITEM_TYPE_TEXT
-			rect			460 39 144 22
+			rect			490 32 120 25
 			exp				text( dvarString( "ui_bz_score" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
+			BZ_ST_POINTS
 		}
-
 		itemDef
 		{
-			name			"bz_class_subtitle"
-			type			ITEM_TYPE_TEXT
-			rect			38 78 564 18
-			text			"Permanent per match (kept on down). Swap anytime at this Altar for 7000 pts."
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.78 0.86 0.92 0.95
-			visible			1
-			decoration
+			rect			30 70 580 30
+			text			"Your class survives a down and carries between Gauntlet Stages."
+			BZ_ST_FOOTER
 		}
 
-		// Row 1 Left: Field Medic
+		CLASS_DOSSIER("stat_class_medic", 30 110 284 140, "ui_bz_class_medic", "ui_bz_class_medic_state")
+		CLASS_ACCENT("rail_class_medic", 30 110 3 140, "ui_bz_class_medic_state")
+		CLASS_TITLE("title_class_medic", 92 110 211 52, "FIELD MEDIC", "ui_bz_class_medic_state")
+		BZ_ST_ICON(40 120 46 46, "bz_icon_class_medic")
+		BZ_ST_EFFECT(41 170 262 15, "Half revive time (instant with Quick Revive)", 12)
+		BZ_ST_EFFECT(41 188 262 15, "1 reserve magazine every 23 seconds", 12)
+		BZ_ST_EFFECT(41 206 262 15, "Nearby allies get a smaller ammo refill", 12)
+		BZ_ST_HEADER_RAIL(41 226 262 1)
 		itemDef
 		{
 			name			"btn_class_medic"
 			type			ITEM_TYPE_BUTTON
-			rect			38 102 274 140
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.09 0.16 0.20 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.40 0.85 0.75 0.50
-			text			"FIELD MEDIC"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 110 284 140
+			CLASS_BUTTON("stat_class_medic", "rail_class_medic", "title_class_medic")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_class:medic";
 			}
 		}
-		itemDef
-		{
-			name			"desc_class_medic"
-			type			ITEM_TYPE_TEXT
-			rect			48 132 254 100
-			text			"Instant revive with Quick Revive (2x without). Regenerates +1 reserve mag every 23s + ally ammo trickle."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_medic"
-			type			ITEM_TYPE_TEXT
-			rect			160 107 142 18
-			exp				text( dvarString( "ui_bz_class_medic" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Row 1 Right: Titan
+		CLASS_DOSSIER("stat_class_titan", 326 110 284 140, "ui_bz_class_titan", "ui_bz_class_titan_state")
+		CLASS_ACCENT("rail_class_titan", 326 110 3 140, "ui_bz_class_titan_state")
+		CLASS_TITLE("title_class_titan", 388 110 211 52, "TITAN", "ui_bz_class_titan_state")
+		BZ_ST_ICON(336 120 46 46, "bz_icon_class_titan")
+		BZ_ST_EFFECT(337 170 262 15, "2x max health (440 with Juggernog II)", 12)
+		BZ_ST_EFFECT(337 188 262 15, "2x weapon damage while standing still", 12)
+		BZ_ST_EFFECT(337 206 262 15, "Nearby zombies favor you", 12)
+		BZ_ST_HEADER_RAIL(337 226 262 1)
 		itemDef
 		{
 			name			"btn_class_titan"
 			type			ITEM_TYPE_BUTTON
-			rect			328 102 274 140
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.14 0.12 0.20 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.70 0.55 1.0 0.50
-			text			"TITAN"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			326 110 284 140
+			CLASS_BUTTON("stat_class_titan", "rail_class_titan", "title_class_titan")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_class:titan";
 			}
 		}
-		itemDef
-		{
-			name			"desc_class_titan"
-			type			ITEM_TYPE_TEXT
-			rect			338 132 254 100
-			text			"2x Max HP (up to 440 with Juggernog II), 2x zombie aggro priority, and 2x weapon damage while standing still."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_titan"
-			type			ITEM_TYPE_TEXT
-			rect			450 107 142 18
-			exp				text( dvarString( "ui_bz_class_titan" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Row 2 Left: Assassin
+		CLASS_DOSSIER("stat_class_assassin", 30 260 284 140, "ui_bz_class_assassin", "ui_bz_class_assassin_state")
+		CLASS_ACCENT("rail_class_assassin", 30 260 3 140, "ui_bz_class_assassin_state")
+		CLASS_TITLE("title_class_assassin", 92 260 211 52, "ASSASSIN", "ui_bz_class_assassin_state")
+		BZ_ST_ICON(40 270 46 46, "bz_icon_class_assassin")
+		BZ_ST_EFFECT(41 320 262 15, "5x headshot damage", 12)
+		BZ_ST_EFFECT(41 338 262 15, "Walk through zombies you touch", 12)
+		BZ_ST_EFFECT(41 356 262 15, "Melee also hits zombies right behind you", 12)
+		BZ_ST_HEADER_RAIL(41 376 262 1)
 		itemDef
 		{
 			name			"btn_class_assassin"
 			type			ITEM_TYPE_BUTTON
-			rect			38 252 274 140
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.18 0.09 0.13 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.42 0.62 0.50
-			text			"ASSASSIN"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 260 284 140
+			CLASS_BUTTON("stat_class_assassin", "rail_class_assassin", "title_class_assassin")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_class:assassin";
 			}
 		}
-		itemDef
-		{
-			name			"desc_class_assassin"
-			type			ITEM_TYPE_TEXT
-			rect			48 282 254 100
-			text			"5x headshot damage, Ghost Slip-Through past zombies, and Backstab: your melee swing also hits zombies right behind you."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_assassin"
-			type			ITEM_TYPE_TEXT
-			rect			160 257 142 18
-			exp				text( dvarString( "ui_bz_class_assassin" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Row 2 Right: Broker
+		CLASS_DOSSIER("stat_class_broker", 326 260 284 140, "ui_bz_class_broker", "ui_bz_class_broker_state")
+		CLASS_ACCENT("rail_class_broker", 326 260 3 140, "ui_bz_class_broker_state")
+		CLASS_TITLE("title_class_broker", 388 260 211 52, "BROKER", "ui_bz_class_broker_state")
+		BZ_ST_ICON(336 270 46 46, "bz_icon_class_broker")
+		BZ_ST_EFFECT(337 320 262 15, "Double points for you", 12)
+		BZ_ST_EFFECT(337 338 262 15, "Nearby allies earn 1.5x points", 12)
+		BZ_ST_EFFECT(337 356 262 15, "Half-price Mystery Box spins (usually 475)", 12)
+		BZ_ST_HEADER_RAIL(337 376 262 1)
 		itemDef
 		{
 			name			"btn_class_broker"
 			type			ITEM_TYPE_BUTTON
-			rect			328 252 274 140
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.12 0.16 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.72 0.95 0.35 0.50
-			text			"BROKER"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		10
-			textaligny		22
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			326 260 284 140
+			CLASS_BUTTON("stat_class_broker", "rail_class_broker", "title_class_broker")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_class:broker";
 			}
 		}
-		itemDef
-		{
-			name			"desc_class_broker"
-			type			ITEM_TYPE_TEXT
-			rect			338 282 254 100
-			text			"2x personal points, 1.5x Team Points Aura for nearby Co-op allies, and 50% off Mystery Box spins (475 pts)."
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_class_broker"
-			type			ITEM_TYPE_TEXT
-			rect			450 257 142 18
-			exp				text( dvarString( "ui_bz_class_broker" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		14
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Footer feedback bar & Close button
-		itemDef
-		{
-			name			"bz_class_footer_bg"
-			rect			26 402 588 48
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.06 0.09 0.14 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			visible			1
-			decoration
-		}
+		BZ_ST_HEADER_RAIL(19 417 602 31)
 		itemDef
 		{
 			name			"bz_class_feedback"
-			type			ITEM_TYPE_TEXT
-			rect			38 414 446 24
+			rect			30 420 472 25
 			exp				text( dvarString( "ui_bz_feedback" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		16
-			forecolor		0.85 0.95 1.0 1
-			visible			1
-			decoration
+			BZ_ST_FOOTER
 		}
 		itemDef
 		{
 			name			"btn_class_close"
 			type			ITEM_TYPE_BUTTON
-			rect			500 411 102 28
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.24 0.10 0.10 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.45 0.45 0.70
-			text			"CLOSE [ESC]"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		19
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			510 420 100 25
+			BZ_ST_CLOSE_BUTTON
 			action
 			{
 				play "mouse_click";
