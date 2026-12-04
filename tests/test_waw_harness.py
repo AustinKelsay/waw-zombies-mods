@@ -9,6 +9,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -349,7 +350,66 @@ class TestLease(unittest.TestCase):
             self.assertEqual(out.strip(), "acquired")
 
 
+    def test_sessions_wait_for_a_busy_prefix_with_a_bounded_default(self) -> None:
+        self.assertEqual(lease.prefix_wait_s({}), 1800.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "5"}), 5.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "-1"}), 0.0)
+        self.assertEqual(lease.prefix_wait_s({"WAW_PREFIX_LEASE_WAIT_S": "soon"}), 1800.0)
+        source = (REPO_ROOT / "scripts" / "waw_harness" / "session.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("timeout_s=_lease.prefix_wait_s()"), 2)
+
+    def test_a_second_process_acquires_once_the_holder_releases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            code = (
+                "import sys; sys.path.insert(0, %r)\n"
+                "from waw_harness import lease\n"
+                "from pathlib import Path\n"
+                "with lease.prefix_lease(Path(%r), timeout_s=10, wait_message='waiting'): print('acquired')\n"
+            ) % (str(REPO_ROOT / "scripts"), str(prefix))
+            proc = None
+            try:
+                with lease.prefix_lease(prefix, label="holder"):
+                    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+                    time.sleep(0.5)
+                    self.assertIsNone(proc.poll())
+                out, _ = proc.communicate(timeout=10)
+            finally:
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+            self.assertEqual(out.split(), ["waiting", "acquired"])
+
 class TestSessionHelpers(unittest.TestCase):
+    def test_scenario_start_repairs_mismatched_build_and_skips_matching_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "dist"
+            dist_artifacts = dist / build_mod.MOD_NAME
+            deployed = root / "appdata" / "mods" / build_mod.MOD_NAME
+            dist_artifacts.mkdir(parents=True)
+            deployed.mkdir(parents=True)
+            names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+            for name in names:
+                (dist_artifacts / name).write_bytes(("worktree-" + name).encode())
+                (deployed / name).write_bytes(("other-build-" + name).encode())
+
+            class FakeSession:
+                appdata = root / "appdata"
+
+            config = scenarios.RunnerConfig(
+                prefix=root / "prefix", proton=Path("p"), steam_root=Path("s"), steam_game=Path("g"),
+                dist_test_dir=dist, log_root=root / "logs",
+            )
+            messages = []
+            repaired = scenarios._ensure_test_build(FakeSession(), config, messages.append)
+            self.assertIsNotNone(repaired)
+            self.assertIn("Redeployed test build", messages[0])
+            self.assertEqual([ (deployed / name).read_bytes() for name in names ],
+                             [ (dist_artifacts / name).read_bytes() for name in names ])
+            self.assertIsNone(scenarios._ensure_test_build(FakeSession(), config, messages.append))
+            self.assertEqual(len(messages), 1)
+
     def test_windowed_launch_command_and_sanitized_env(self) -> None:
         cmd = session.launch_command(
             proton=Path("/p/proton"), steam_game=Path("/g"), map_name="nazi_zombie_factory",
@@ -602,6 +662,12 @@ class TestScenarioRegistry(unittest.TestCase):
                 dist_test_dir=Path(tmpdir) / "dist", log_root=Path(tmpdir) / "logs", render_timeout_s=0,
             )
             (Path(tmpdir) / "appdata" / "main").mkdir(parents=True)
+            (Path(tmpdir) / "dist" / build_mod.MOD_NAME).mkdir(parents=True)
+            deployed = Path(tmpdir) / "appdata" / "mods" / build_mod.MOD_NAME
+            deployed.mkdir(parents=True)
+            for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+                (Path(tmpdir) / "dist" / build_mod.MOD_NAME / name).write_bytes(b"same build")
+                (deployed / name).write_bytes(b"same build")
             with patch.object(scenarios, "_attach", lambda s, c: (FakeInput(), session_window(), object())):
                 outcomes = scenarios.run_selected(selected, config, session_factory=FakeSession, out=lambda m: None)
             self.assertEqual([o.passed for o in outcomes], [False, True, True])

@@ -136,7 +136,7 @@ The scenario context (`ctx`) offers:
   - `EngineSession` is windowed (`r_fullscreen 0`, `r_mode 1280x720`) on a 1600x900 Xvfb, so the decorated window is never clipped. Its client area sits at (3, 58).
 - `logtail.py`: incremental `console.log` reading, `BZ_EVENT`/`GAUNTLET_EVENT`/`BZT` parsing, map-load epochs (`Loading fastfile '<map>_load'` + `Server Initialization`), fresh-event cursors, and `dvar set` history.
 - `bridge.py`, `input.py`, `menu_rects.py`, `capture.py`, `evidence.py`, `scenarios.py`.
-- `lease.py`: an exclusive, reentrant `fcntl.flock` lease on each prefix (`<prefix>/.waw_harness.lease`) and on the shared linker workspace (`<tools_root>/.waw_harness_linker.lease`, held by `build_mod.py`). Two harness processes can never boot one prefix or link into one stage at the same time.
+- `lease.py`: an exclusive, reentrant `fcntl.flock` lease on each prefix (`<prefix>/.waw_harness.lease`) and on the shared linker workspace (`<tools_root>/.waw_harness_linker.lease`, held by `build_mod.py`). Playtest deployments wait up to 30 minutes for the prefix lease, and each scenario checks its deployed test artifacts under that lease and repairs worktree drift before booting. Engine sessions also wait for a busy prefix (`WAW_PREFIX_LEASE_WAIT_S`, default 30 minutes) instead of failing at once, so parallel worktrees queue.
 - Scratch directories go under `~/Games/waw-zombies-dev/harness-tmp/`, because `/tmp` is quota-limited on plebdev-ultra.
 
 **F11 bridge and the test-only agent.** `mod/maps/_bzt_agent.gsc` ships only in the test profile, and `--profile release` drops every `_bzt_*` file. It starts from the test seam when `bzt_agent=1`, which the scenario runner sets. It polls every 0.05 s.
