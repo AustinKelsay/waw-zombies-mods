@@ -1703,7 +1703,7 @@ restore_player_bz_state( player, current_map )
 	if ( !bz_gauntlet_player_is_alive_non_spectator( player ) )
 	{
 		player.gauntlet_bz_restore_pending = true;
-		maps\_bz_stations::bz_stations_sync_player_ui( player );
+		maps\_bz_stations::bz_stations_sync_player_ui( player, undefined, true );
 		return false;
 	}
 
@@ -1764,7 +1764,7 @@ restore_player_bz_state( player, current_map )
 		player.health = restored_max;
 		player.maxhealth = restored_max;
 	}
-	maps\_bz_stations::bz_stations_sync_player_ui( player );
+	maps\_bz_stations::bz_stations_sync_player_ui( player, undefined, true );
 	player.gauntlet_bz_restore_pending = false;
 	player.bz_deferred_restore_fn = undefined;
 	player.gauntlet_bz_restored = true;

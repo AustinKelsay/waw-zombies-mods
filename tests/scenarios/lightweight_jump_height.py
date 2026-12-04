@@ -21,6 +21,7 @@ SCENARIO = Scenario(
     launch_cmd="+map",
     fresh_boot=True,
     timeout_s=300.0,
+    render_timeout_s=0.0,  # the jump and clearance checks use server traces and telemetry
 )
 
 FUNDS = 20000

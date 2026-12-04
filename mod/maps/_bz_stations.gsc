@@ -138,9 +138,12 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_factory" )
 	{
-		// Der Riese: 3 BSP-verified courtyard wall-hugging stations (floor z=-2, west wall x=-306, east riveted-iron wall x=+236).
-		// No duplicate 4th standalone PaP station: Double PaP & scripted bz_* Tier 1 live inside
-		// Der Riese's real native Pack-a-Punch console (vending_pack_a_punch).
+		// Der Riese: Perks stay at the courtyard west wall (x=-306, floor z=-2).
+		// Class is on the outer face of the east parapet (x=350, floor z=61), through the 750-point
+		// courtyard gate, before the trap and side door, away from the mainframe and the Carbine.
+		// Arsenal is in the Furnace-side garage's west steel bay (x=-1116, floor z=67), past
+		// two 750-point doors. It clears the trap, garage barricades, stairs and teleporter route.
+		// Double PaP and scripted bz_* Tier 1 still use the native machine (vending_pack_a_punch).
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -154,7 +157,7 @@ bz_stations_get_map_specs( map_name )
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( -291, -48, 20 ),
+			( 365, 455, 70 ),
 			( 0, 0, 0 ),
 			false,
 			false
@@ -163,8 +166,8 @@ bz_stations_get_map_specs( map_name )
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 220, -155, 20 ),
-			( 0, 180, 0 ),
+			( -1100, -625, 75 ),
+			( 0, 0, 0 ),
 			false,
 			false
 		);
@@ -173,8 +176,7 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_prototype" )
 	{
-		// Nacht der Untoten: BSP-verified flat-floor (z=1) solid wall placements (west pilaster x=-201, west bay x=-207, north wall y=578).
-		// Clears Kar98k (-206,242), HELP door (178,574), west barricade (-220,487), east sandbags, and all 4 spawns.
+		// Nacht: floor z=1, west pilaster x=-201. Clears Kar98k (-206,242), barricades and spawn points.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -184,30 +186,33 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
+		// Upstairs east bay: floor z=145, wall x=213. Between the rubble and wall, away from the sawed-off (213,463) and climb-in (191,251).
 		specs[1] = bz_make_station_spec(
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( -192, 92, 24 ),
-			( 0, 0, 0 ),
+			( 198, 348, 153 ),
+			( 0, 180, 0 ),
 			false,
 			false
 		);
+		// HELP room: floor z=1, north wall y=1009. Clear of the Thompson (943,1008), box and climb-in bays.
 		specs[2] = bz_make_station_spec(
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 66, 562, 24 ),
+			( 860, 993, 9 ),
 			( 0, 270, 0 ),
 			false,
 			false
 		);
+		// Upstairs over HELP: floor z=144, south wall y=626. Tucked into the wall bay, away from the cabinet and stairs.
 		specs[3] = bz_make_station_spec(
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( -144, 561, 24 ),
-			( 0, 270, 0 ),
+			( 478, 643, 152 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);
@@ -216,9 +221,7 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_asylum" )
 	{
-		// Verruckt North: BSP-verified solid masonry walls (floor z=64, north y=479, west x=864 south bay, east x=1167).
-		// Every kiosk is >=82u center (>=52u edge) from M1 Garand (867,296), Quick Revive (1151.5,402), north door (1009,492),
-		// electric door (1010,78), and NW barricade wall (864,417).
+		// Verruckt north spawn: floor z=64, north wall y=479. Clears Quick Revive, the north door and the spawns.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -228,45 +231,8 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
+		// South spawn: floor z=64, west wall x=864. Between the boarded bay and the Kar98k (868,-235).
 		specs[1] = bz_make_station_spec(
-			"class",
-			"Class Altar",
-			"Press &&1 to open Class Altar",
-			( 1152, 320, 72 ),
-			( 0, 180, 0 ),
-			false,
-			false
-		);
-		specs[2] = bz_make_station_spec(
-			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
-			( 916, 464, 72 ),
-			( 0, 270, 0 ),
-			false,
-			false
-		);
-		specs[3] = bz_make_station_spec(
-			"pap",
-			"Pack-a-Punch Station",
-			"Press &&1 to open Pack-a-Punch Station",
-			( 880, 114, 72 ),
-			( 0, 0, 0 ),
-			false,
-			false
-		);
-		// Verruckt South: BSP-verified solid masonry walls (floor z=64, north divider y=63, south wall y=-279, west x=864, east x=1167).
-		// Clears boarded west window (y=-80..-20), east chair (y=+40..+60), east doorway (y=-220..-120), Kar98k (868,-235), & all south spawns.
-		specs[4] = bz_make_station_spec(
-			"perks",
-			"Specialty Perk Station",
-			"Press &&1 to open Specialty Perk Station",
-			( 1142, -266, 72 ),
-			( 0, 90, 0 ),
-			false,
-			false
-		);
-		specs[5] = bz_make_station_spec(
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
@@ -275,21 +241,23 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
-		specs[6] = bz_make_station_spec(
+		// North ground-floor corridor past the 750-point door: floor z=64, south wall y=496. Clear of breach and Box.
+		specs[2] = bz_make_station_spec(
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 1151, -40, 72 ),
-			( 0, 180, 0 ),
+			( 681, 512, 72 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);
-		specs[7] = bz_make_station_spec(
+		// Power room: floor z=226, south wall y=-407. Clear of the switch, both doorways, the Box and the Trench Gun.
+		specs[3] = bz_make_station_spec(
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( 924, 46, 72 ),
-			( 0, 270, 0 ),
+			( -353, -390, 234 ),
+			( 0, 90, 0 ),
 			false,
 			false
 		);
@@ -298,8 +266,14 @@ bz_stations_get_map_specs( map_name )
 
 	if ( norm == "nazi_zombie_sumpf" )
 	{
-		// Shi No Numa: BSP-verified level-floor (z=-528) solid wall bays (NW plank y=768, south wall y=267, east plank x=10663).
-		// Clears straw mound (x=9980..10080), slatted divider, south/east barricades, Type 99 (10661,395), and stair debris (10124,373).
+		// Shi No Numa: BSP-checked wall bays on four separate parts of the map.
+		// Perks stay upstairs at the NW plank (y=768, floor z=-529), clear of the spawn points and Gewehr.
+		// Class sits along the attic's east wall (x=10662, floor z=-529), beyond the 1000-point attic door
+		// and south of the balcony opening. It clears the attic Box, the zipline, and the nearest window route.
+		// Arsenal uses the sheltered side of the Storage exit porch (x=10740, floor z=-661).
+		// It takes 1000 for the stair debris and 1000 for the outer door. The boardwalk stays clear.
+		// PaP sits against the diagonal Comm Room wall (floor z=-680), past the 1000-point stair
+		// debris, 1000-point outer door and 750-point hut door, clear of the trap, random perk and Box.
 		specs[0] = bz_make_station_spec(
 			"perks",
 			"Specialty Perk Station",
@@ -313,8 +287,8 @@ bz_stations_get_map_specs( map_name )
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( 10240, 282, -520 ),
-			( 0, 90, 0 ),
+			( 10647, 964, -521 ),
+			( 0, 180, 0 ),
 			false,
 			false
 		);
@@ -322,8 +296,8 @@ bz_stations_get_map_specs( map_name )
 			"arsenal",
 			"Arsenal & Squad Station",
 			"Press &&1 to open Arsenal & Squad Station",
-			( 10647, 650, -520 ),
-			( 0, 180, 0 ),
+			( 10756, 407, -653 ),
+			( 0, 0, 0 ),
 			false,
 			false
 		);
@@ -331,8 +305,8 @@ bz_stations_get_map_specs( map_name )
 			"pap",
 			"Pack-a-Punch Station",
 			"Press &&1 to open Pack-a-Punch Station",
-			( 10505, 284, -520 ),
-			( 0, 90, 0 ),
+			( 7927, -1478, -672 ),
+			( 0, 135, 0 ),
 			false,
 			false
 		);
@@ -763,51 +737,10 @@ bz_station_trigger_think()
 	}
 }
 
-bz_stations_get_prompt_tag( station_id )
-{
-	if ( station_id == "perks" )
-	{
-		return "[PERKS]";
-	}
-	if ( station_id == "class" )
-	{
-		return "[CLASS]";
-	}
-	if ( station_id == "arsenal" )
-	{
-		return "[ARSENAL]";
-	}
-	if ( station_id == "pap" )
-	{
-		return "[PAP]";
-	}
-	return "";
-}
-
-bz_stations_get_prompt_color( station_id )
-{
-	if ( station_id == "perks" )
-	{
-		return ( 1.0, 0.35, 0.35 );
-	}
-	if ( station_id == "class" )
-	{
-		return ( 0.35, 0.85, 1.0 );
-	}
-	if ( station_id == "arsenal" )
-	{
-		return ( 0.45, 1.0, 0.55 );
-	}
-	if ( station_id == "pap" )
-	{
-		return ( 1.0, 0.85, 0.30 );
-	}
-	return ( 1.0, 1.0, 1.0 );
-}
-
+// Preserve the test API signature used by the visual tour.
 bz_stations_format_prompt_text( station_id, display_name )
 {
-	return bz_stations_get_prompt_tag( station_id ) + " " + display_name + " - Press [{+activate}]";
+	return "Hold [{+activate}] to open the " + display_name;
 }
 
 bz_stations_ensure_prompt_hud( player )
@@ -823,12 +756,14 @@ bz_stations_ensure_prompt_hud( player )
 
 	hud = NewClientHudElem( player );
 	hud.alignX = "center";
-	hud.alignY = "bottom";
+	hud.alignY = "middle";
 	hud.horzAlign = "center";
-	hud.vertAlign = "bottom";
+	hud.vertAlign = "middle";
 	hud.x = 0;
-	hud.y = -132;
-	hud.fontScale = 1.45;
+	// Match the stock Cursorhints lane below the crosshair.
+	hud.y = 70;
+	hud.fontScale = 1.2;
+	hud.color = ( 1, 1, 1 );
 	hud.alpha = 0;
 	hud.sort = 10;
 	hud.hidewheninmenu = true;
@@ -1003,7 +938,7 @@ bz_stations_update_prompt_hud( player )
 	if ( !bz_enabled() || !IsAlive( player ) || !IsDefined( player.origin ) ||
 		!IsDefined( level.bz_stations ) ||
 		bz_stations_is_player_downed( player ) ||
-		bz_stations_is_match_locked() ||
+		( IsDefined( level.intermission ) && level.intermission ) ||
 		( IsDefined( player.bz_station_open ) && player.bz_station_open ) )
 	{
 		bz_stations_hide_prompt_hud( player );
@@ -1025,9 +960,13 @@ bz_stations_update_prompt_hud( player )
 
 	label = bz_stations_format_prompt_text( best.id, best.display_name );
 	player.bz_station_prompt_id = best.id;
+	if ( bz_stations_is_match_locked() )
+	{
+		label = "Stations are closed until the next Stage";
+		player.bz_station_prompt_id = "";
+	}
 	if ( player.bz_station_prompt_text != label )
 	{
-		hud.color = bz_stations_get_prompt_color( best.id );
 		hud SetText( label );
 		player.bz_station_prompt_text = label;
 	}
@@ -1044,6 +983,15 @@ bz_stations_watch_player_prompt()
 	{
 		wait( 0.05 );
 		bz_stations_update_prompt_hud( self );
+		if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id == "pap" )
+		{
+			// The engine can finish a PaP variant switch after the purchase sync runs.
+			weapon = bz_stations_get_player_weapon_safe( self );
+			if ( weapon != self.bz_pap_ui_weapon )
+			{
+				bz_stations_sync_pap_ui( self, weapon, bz_state_get_score_safe( self ) );
+			}
+		}
 	}
 }
 
@@ -1294,7 +1242,7 @@ bz_stations_is_element_ammo_full( player, weap_name )
 	return !IsDefined( clip_size ) || clip_size <= 0 || player GetWeaponAmmoClip( weap_name ) >= clip_size;
 }
 
-bz_stations_get_weapon_display_name( weapon_name )
+bz_stations_get_weapon_display_name( weapon_name, omit_pap_suffix )
 {
 	w = bz_normalize_id( weapon_name );
 	if ( w == "" || w == "none" )
@@ -1304,11 +1252,12 @@ bz_stations_get_weapon_display_name( weapon_name )
 	pap_tier = bz_get_custom_pap_tier_from_weapon( w );
 	base_custom = bz_strip_pap_suffix( w );
 	pap_suffix = "";
-	if ( pap_tier == 1 )
+	include_tier = !IsDefined( omit_pap_suffix ) || !omit_pap_suffix;
+	if ( include_tier && pap_tier == 1 )
 	{
 		pap_suffix = " (PaP)";
 	}
-	else if ( pap_tier == 2 )
+	else if ( include_tier && pap_tier == 2 )
 	{
 		pap_suffix = " (PaP II)";
 	}
@@ -1373,7 +1322,7 @@ bz_stations_get_weapon_display_name( weapon_name )
 	else if ( base == "panzerschrek" || base == "panzerschrek_zombie" ) { label = "Panzerschreck"; }
 	else if ( base == "colt_dirty_harry" ) { label = "M1911"; }
 
-	if ( is_upg )
+	if ( include_tier && is_upg )
 	{
 		return label + " (PaP)";
 	}
@@ -1382,7 +1331,7 @@ bz_stations_get_weapon_display_name( weapon_name )
 
 // Public UI sync seam for Chunk 3 modules (T4/T5/T6) and Station menu refreshes.
 // Uses per-player SetClientDvar exclusively so Co-op teammates are never affected.
-bz_stations_sync_player_ui( player, feedback )
+bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
 	{
@@ -1434,33 +1383,33 @@ bz_stations_sync_player_ui( player, feedback )
 		p_cost = [[ rules.bz_get_standard_perk_price ]]( pid );
 		if ( has_t1 )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "OWNED" );
+			bz_stations_set_row_ui( player, "ui_bz_perk_" + pid, "OWNED", 3 );
 		}
 		else if ( score >= p_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "BUY " + p_cost );
+			bz_stations_set_row_ui( player, "ui_bz_perk_" + pid, "BUY " + p_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_perk_" + pid, "NEED " + p_cost );
+			bz_stations_set_row_ui( player, "ui_bz_perk_" + pid, "NEED " + p_cost, 2 );
 		}
 
 		t2_cost = [[ rules.bz_get_perk_t2_price ]]( pid );
 		if ( [[ state.bz_state_has_perk_t2 ]]( player, pid ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "OWNED" );
+			bz_stations_set_row_ui( player, "ui_bz_t2_" + pid, "OWNED", 3 );
 		}
 		else if ( !has_t1 )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "REQ TIER 1" );
+			bz_stations_set_row_ui( player, "ui_bz_t2_" + pid, "REQ TIER 1", 0 );
 		}
 		else if ( score >= t2_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost );
+			bz_stations_set_row_ui( player, "ui_bz_t2_" + pid, "UPGRADE " + t2_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_t2_" + pid, "NEED " + t2_cost );
+			bz_stations_set_row_ui( player, "ui_bz_t2_" + pid, "NEED " + t2_cost, 2 );
 		}
 	}
 
@@ -1472,184 +1421,116 @@ bz_stations_sync_player_ui( player, feedback )
 		a_cost = [[ rules.bz_get_apex_perk_price ]]( aid );
 		if ( bz_state_has_apex( player, aid ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "OWNED" );
+			bz_stations_set_row_ui( player, "ui_bz_apex_" + aid, "OWNED", 3 );
 		}
 		else if ( score >= a_cost )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "BUY " + a_cost );
+			bz_stations_set_row_ui( player, "ui_bz_apex_" + aid, "BUY " + a_cost, 1 );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_apex_" + aid, "NEED " + a_cost );
+			bz_stations_set_row_ui( player, "ui_bz_apex_" + aid, "NEED " + a_cost, 2 );
 		}
 	}
 
-	// Classes status dvars
-	class_ids = [[ rules.bz_get_class_ids ]]();
-	for ( i = 0; i < class_ids.size; i++ )
+	// Class rows are only needed while the Altar is open. Leave room in WaW's
+	// reliable-command queue for stock map setup and Gauntlet Stage restores.
+	if ( IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "class" )
 	{
-		cid = class_ids[i];
-		c_cost = [[ rules.bz_get_class_price ]]( cid );
-		if ( active_class == cid )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "ACTIVE" );
-		}
-		else if ( score >= c_cost )
-		{
-			if ( active_class != "" )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "SWAP " + c_cost );
-			}
-			else
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "SELECT " + c_cost );
-			}
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_class_" + cid, "NEED " + c_cost );
-		}
+		bz_stations_sync_class_rows( player, rules, score, active_class );
 	}
 
-	// Pack-a-Punch & Arsenal status dvars
-	valid_primary = bz_stations_is_held_primary( player, weapon_name );
-	if ( weapon_name == "" )
+	bz_stations_sync_pap_ui( player, weapon_name, score );
+
+	arsenal_open = IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal";
+	if ( companions_ui && arsenal_open && IsDefined( level.bz_companions_sync_arsenal_ui_fn ) )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_weapon", "WEAPON: NONE" );
+		[[ level.bz_companions_sync_arsenal_ui_fn ]]( player );
 	}
-	else
+	// Connect, spawn and Gauntlet restore can share a single reliable-command burst.
+	// The Arsenal opener can populate its rows when the client needs them.
+	if ( arsenal_open || !IsDefined( defer_arsenal ) || !defer_arsenal )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_weapon", "WEAPON: " + bz_stations_get_weapon_display_name( weapon_name ) );
+		bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state );
 	}
 
-	is_pap = valid_primary && bz_stations_is_weapon_pap( player, weapon_name );
-	is_dpap = valid_primary && bz_state_has_pap_upgrade( player, "double_pap", weapon_name );
+	if ( IsDefined( feedback ) )
+	{
+		bz_stations_set_client_dvar_cached( player, "ui_bz_feedback", "" + feedback );
+	}
+}
 
-	if ( weapon_name == "" || !valid_primary )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_single_pap", "NO WEAPON" );
-	}
-	else if ( is_pap )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_single_pap", "UPGRADED" );
-	}
-	else if ( score >= 5000 )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_single_pap", "UPGRADE 5000" );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_single_pap", "NEED 5000" );
-	}
-
-	dpap_cost = bz_get_pap_upgrade_price( "double_pap" );
-	if ( is_dpap )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "MAXED (II)" );
-	}
-	else if ( !is_pap )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "REQ PAP" );
-	}
-	else if ( score >= dpap_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "UPGRADE " + dpap_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_double_pap", "NEED " + dpap_cost );
-	}
-
-	knife_cost = bz_get_pap_upgrade_price( "pap_knife" );
-	if ( bz_state_has_pap_upgrade( player, "pap_knife", weapon_name ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "OWNED" );
-	}
-	else if ( score >= knife_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "BUY " + knife_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_knife", "NEED " + knife_cost );
-	}
-
-	bowie_cost = bz_get_pap_upgrade_price( "pap_bowie" );
-	if ( bz_state_has_pap_upgrade( player, "pap_bowie", weapon_name ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "OWNED" );
-	}
-	else if ( !bz_stations_player_has_bowie( player ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "REQ BOWIE" );
-	}
-	else if ( score >= bowie_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "BUY " + bowie_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_bowie", "NEED " + bowie_cost );
-	}
-
-	cluster_cost = bz_get_pap_upgrade_price( "pap_cluster" );
-	if ( bz_state_has_pap_upgrade( player, "pap_cluster", weapon_name ) )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "OWNED" );
-	}
-	else if ( score >= cluster_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "BUY " + cluster_cost );
-	}
-	else
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_pap_pap_cluster", "NEED " + cluster_cost );
-	}
-
-	// Phase 2 Elemental & Special Arsenal status dvars
+bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state )
+{
 	pap_on = bz_pap_enabled();
 	elements_on = bz_elements_enabled();
+	owns_bowie = bz_stations_player_has_bowie( player );
+	upgrades = [];
+	upgrades[0] = "pap_knife";
+	upgrades[1] = "pap_bowie";
+	upgrades[2] = "pap_cluster";
+	for ( i = 0; i < upgrades.size; i++ )
+	{
+		id = upgrades[i];
+		dvar_name = "ui_bz_pap_" + id;
+		if ( !pap_on )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "DISABLED", 0, "arsenal" );
+		}
+		else if ( bz_state_has_pap_upgrade( player, id, weapon_name ) )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "OWNED", 3, "arsenal" );
+		}
+		else if ( id == "pap_bowie" && !owns_bowie )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "GET BOWIE", 0, "arsenal" );
+		}
+		else
+		{
+			bz_stations_set_arsenal_price( player, dvar_name, score, bz_get_pap_upgrade_price( id ) );
+		}
+	}
+
 	elem_ids = [[ rules.bz_get_element_weapon_ids ]]();
 	for ( i = 0; i < elem_ids.size; i++ )
 	{
 		eid = elem_ids[i];
+		dvar_name = "ui_bz_elem_" + eid;
 		if ( !elements_on )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "DISABLED" );
+			bz_stations_set_row_ui( player, dvar_name, "DISABLED", 0, "arsenal" );
 			continue;
 		}
-		e_cost = [[ rules.bz_get_element_weapon_price ]]( eid );
-		e_weap = bz_get_element_weapon_name( eid );
-		owned_weap = bz_stations_find_owned_element_weapon( player, e_weap );
-		if ( owned_weap != "" )
+		owned_weap = bz_stations_find_owned_element_weapon( player, bz_get_element_weapon_name( eid ) );
+		if ( owned_weap == "" )
 		{
-			if ( bz_stations_is_infinite_item( owned_weap ) )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "OWNED" );
-			}
-			else if ( bz_stations_is_element_ammo_full( player, owned_weap ) )
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "FULL" );
-			}
-			else
-			{
-				bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "AMMO " + bz_get_element_ammo_cost( eid ) );
-			}
+			bz_stations_set_arsenal_price( player, dvar_name, score, [[ rules.bz_get_element_weapon_price ]]( eid ) );
 		}
-		else if ( score >= e_cost )
+		else if ( bz_stations_is_infinite_item( owned_weap ) )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "BUY " + e_cost );
+			bz_stations_set_row_ui( player, dvar_name, "OWNED", 3, "arsenal" );
+		}
+		else if ( bz_stations_is_element_ammo_full( player, owned_weap ) )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "AMMO FULL", 3, "arsenal" );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_elem_" + eid, "NEED " + e_cost );
+			ammo_cost = bz_get_element_ammo_cost( eid );
+			if ( score < ammo_cost )
+			{
+				bz_stations_set_row_ui( player, dvar_name, "AMMO: NEED " + ammo_cost, 2, "arsenal" );
+			}
+			else
+			{
+				bz_stations_set_row_ui( player, dvar_name, "AMMO " + ammo_cost, 1, "arsenal" );
+			}
 		}
 	}
 
 	melee_slot = [[ state.bz_state_get_melee_slot ]]( player );
 	owns_wc = [[ state.bz_state_owns_war_club ]]( player );
 	has_pap_wc = [[ state.bz_state_has_pap_war_club ]]( player );
-	owns_bowie = bz_stations_player_has_bowie( player );
 	owns_portal = [[ state.bz_state_owns_portal_grenade ]]( player );
 	portal_charges = [[ state.bz_state_get_portal_charges ]]( player );
 
@@ -1690,96 +1571,195 @@ bz_stations_sync_player_ui( player, feedback )
 	wc_cost = bz_get_special_gear_price( "war_club" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "DISABLED" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "DISABLED", 0, "arsenal" );
 	}
 	else if ( owns_wc )
 	{
 		if ( melee_slot == "war_club" )
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "EQUIPPED" );
+			bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "EQUIPPED", 4, "arsenal" );
 		}
 		else
 		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "EQUIP FREE" );
+			bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "EQUIP FREE", 1, "arsenal" );
 		}
-	}
-	else if ( score >= wc_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "BUY " + wc_cost );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_war_club", "NEED " + wc_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_war_club", score, wc_cost );
 	}
 
 	pap_wc_cost = bz_get_special_gear_price( "pap_war_club" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "DISABLED" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "DISABLED", 0, "arsenal" );
 	}
 	else if ( has_pap_wc )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "OWNED" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "OWNED", 3, "arsenal" );
 	}
 	else if ( !owns_wc )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "REQ WAR CLUB" );
-	}
-	else if ( score >= pap_wc_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "BUY " + pap_wc_cost );
+		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "GET WAR CLUB", 0, "arsenal" );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_pap_war_club", "NEED " + pap_wc_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_pap_war_club", score, pap_wc_cost );
 	}
 
 	bowie_buy_cost = bz_get_special_gear_price( "equip_bowie" );
 	if ( !pap_on && !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "DISABLED" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "DISABLED", 0, "arsenal" );
 	}
 	else if ( !owns_bowie )
 	{
-		if ( score >= bowie_buy_cost )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "BUY " + bowie_buy_cost );
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "NEED " + bowie_buy_cost );
-		}
+		bz_stations_set_arsenal_price( player, "ui_bz_gear_equip_bowie", score, bowie_buy_cost );
 	}
 	else if ( melee_slot == "bowie" )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "EQUIPPED" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIPPED", 4, "arsenal" );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_gear_equip_bowie", "EQUIP FREE" );
+		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIP FREE", 1, "arsenal" );
 	}
 
 	portal_cost = bz_get_special_gear_price( "portal_grenade" );
 	if ( !elements_on )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "DISABLED" );
+		bz_stations_set_row_ui( player, "ui_bz_portal", "DISABLED", 0, "arsenal" );
 	}
 	else if ( owns_portal )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "READY (" + portal_charges + ")" );
-	}
-	else if ( score >= portal_cost )
-	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "BUY " + portal_cost );
+		bz_stations_set_row_ui( player, "ui_bz_portal", "READY (" + portal_charges + ")", 3, "arsenal" );
 	}
 	else
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_portal", "NEED " + portal_cost );
+		bz_stations_set_arsenal_price( player, "ui_bz_portal", score, portal_cost );
+	}
+}
+
+bz_stations_set_arsenal_price( player, dvar_name, score, cost )
+{
+	if ( score < cost )
+	{
+		bz_stations_set_row_ui( player, dvar_name, "NEED " + cost, 2, "arsenal" );
+	}
+	else
+	{
+		bz_stations_set_row_ui( player, dvar_name, "BUY " + cost, 1, "arsenal" );
+	}
+}
+
+bz_stations_sync_class_rows( player, rules, score, active_class )
+{
+	class_ids = [[ rules.bz_get_class_ids ]]();
+	for ( i = 0; i < class_ids.size; i++ )
+	{
+		cid = class_ids[i];
+		cost = [[ rules.bz_get_class_price ]]( cid );
+		dvar_name = "ui_bz_class_" + cid;
+		if ( active_class == cid )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "ACTIVE", 4 );
+		}
+		else if ( score < cost )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "NEED " + cost, 2 );
+		}
+		else if ( active_class != "" )
+		{
+			bz_stations_set_row_ui( player, dvar_name, "SWAP " + cost, 1 );
+		}
+		else
+		{
+			bz_stations_set_row_ui( player, dvar_name, "SELECT " + cost, 1 );
+		}
+	}
+}
+
+bz_stations_sync_pap_ui( player, weapon_name, score )
+{
+	player.bz_pap_ui_weapon = weapon_name;
+	valid_primary = bz_stations_is_held_primary( player, weapon_name );
+	is_pap = valid_primary && bz_stations_is_weapon_pap( player, weapon_name );
+	is_dpap = valid_primary && bz_state_has_pap_upgrade( player, "double_pap", weapon_name );
+
+	weapon_label = "NONE";
+	if ( valid_primary || ( weapon_name != "" && player HasWeapon( weapon_name ) ) )
+	{
+		weapon_label = bz_stations_get_weapon_display_name( weapon_name, true );
+	}
+	tier_label = "UNUPGRADED";
+	if ( !valid_primary )
+	{
+		tier_label = "NO PRIMARY";
+	}
+	else if ( is_dpap )
+	{
+		tier_label = "PACK-A-PUNCH II";
+	}
+	else if ( is_pap )
+	{
+		tier_label = "PACK-A-PUNCH I";
+	}
+	bz_stations_set_client_dvar_cached( player, "ui_bz_pap_weapon", weapon_label );
+	bz_stations_set_client_dvar_cached( player, "ui_bz_pap_tier", tier_label );
+
+	single = "ui_bz_pap_single_pap";
+	double_dvar = "ui_bz_pap_double_pap";
+	if ( !valid_primary )
+	{
+		bz_stations_set_row_ui( player, single, "HOLD A PRIMARY", 0 );
+		bz_stations_set_row_ui( player, double_dvar, "HOLD A PRIMARY", 0 );
+		return;
 	}
 
-	if ( IsDefined( feedback ) )
+	if ( is_pap )
 	{
-		bz_stations_set_client_dvar_cached( player, "ui_bz_feedback", "" + feedback );
+		bz_stations_set_row_ui( player, single, "UPGRADED", 3 );
+	}
+	else
+	{
+		bz_stations_set_pap_action_ui( player, single, bz_stations_get_single_pap_price(), score );
+	}
+
+	if ( is_dpap )
+	{
+		bz_stations_set_row_ui( player, double_dvar, "MAXED (II)", 5 );
+	}
+	else if ( !is_pap )
+	{
+		bz_stations_set_row_ui( player, double_dvar, "PACK-A-PUNCH FIRST", 0 );
+	}
+	else
+	{
+		bz_stations_set_pap_action_ui( player, double_dvar, bz_get_pap_upgrade_price( "double_pap" ), score );
+	}
+}
+
+bz_stations_set_pap_action_ui( player, dvar_name, cost, score )
+{
+	if ( score >= cost )
+	{
+		bz_stations_set_row_ui( player, dvar_name, "UPGRADE " + cost, 1 );
+	}
+	else
+	{
+		bz_stations_set_row_ui( player, dvar_name, "NEED " + cost, 2 );
+	}
+}
+
+// Match bz_station_theme.inc: locked 0, available 1, short 2, owned 3, equipped 4, maxed 5.
+bz_stations_set_row_ui( player, dvar_name, label, state, state_station )
+{
+	bz_stations_set_client_dvar_cached( player, dvar_name, label );
+	// Arsenal keeps the legacy labels current but sends presentation state only on open.
+	if ( !IsDefined( state_station ) || ( IsDefined( player.bz_active_station_id ) &&
+	     player.bz_active_station_id == state_station ) )
+	{
+		bz_stations_set_client_dvar_cached( player, dvar_name + "_state", state );
 	}
 }
 
@@ -1798,7 +1778,7 @@ bz_stations_on_player_connect( player )
 	player.bz_station_open = false;
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	bz_stations_sync_player_ui( player, "Select an item to purchase.", true );
 }
 
 bz_stations_on_player_spawned( player )
@@ -1808,7 +1788,7 @@ bz_stations_on_player_spawned( player )
 		return;
 	}
 	bz_state_ensure_init( player );
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	bz_stations_sync_player_ui( player, "Select an item to purchase.", true );
 	if ( !IsDefined( player.bz_station_prompt_watching ) || !player.bz_station_prompt_watching )
 	{
 		player.bz_station_prompt_watching = true;
@@ -1900,10 +1880,27 @@ bz_stations_open_for_player( player, station_id, source )
 		return false;
 	}
 
-	bz_stations_sync_player_ui( player, "Select an item to purchase." );
+	help = "Select an item to purchase.";
+	if ( sid == "perks" )
+	{
+		help = "Buy Tier I before Tier II. Perks are lost when you go down.";
+	}
+	else if ( sid == "class" )
+	{
+		help = "A new class replaces your current class.";
+	}
+	else if ( sid == "arsenal" )
+	{
+		help = "Select a weapon showing AMMO and a price to refill it.";
+	}
+	else if ( sid == "pap" )
+	{
+		help = "The press upgrades the weapon in your hands.";
+	}
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
+	bz_stations_sync_player_ui( player, help );
 	bz_stations_hide_prompt_hud( player );
 	player openMenu( menu_name );
 	bz_stations_play_sound( player, "lid_open" );
@@ -1922,11 +1919,16 @@ bz_stations_open_for_player( player, station_id, source )
 	return true;
 }
 
+bz_stations_get_single_pap_price()
+{
+	return 5000;
+}
+
 bz_stations_try_buy_single_pap( player, weapon_name )
 {
 	bz_state_ensure_init( player );
 	score = bz_state_get_score_safe( player );
-	cost = 5000;
+	cost = bz_stations_get_single_pap_price();
 	norm = bz_normalize_id( weapon_name );
 
 	if ( norm == "" || norm == "none" || !bz_stations_is_held_primary( player, norm ) )

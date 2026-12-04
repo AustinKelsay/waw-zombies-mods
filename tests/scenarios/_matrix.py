@@ -1,8 +1,7 @@
 """Nightly 4-map x mode matrix: shared Classic / Enhanced / Gauntlet playthroughs (TH-T6, #143).
 
-Each ``matrix_<mode>_<map>.py`` is one boot of one stock map in one mode. Verruckt covers both
-starting wings. Station spots stand 48u in front of each kiosk in ``_bz_stations.gsc`` and
-door spots were checked live on plebdev-ultra.
+Each ``matrix_<mode>_<map>.py`` is one boot of one stock map in one mode. The Station
+approaches and stock door stands were checked live on plebdev-ultra.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ def spots(**stands: tuple[int, int, int, int]) -> dict[str, StationSpot]:
 @dataclass(frozen=True)
 class MapPlan:
     map_name: str
-    wings: dict[str, dict[str, StationSpot]]  # starting area -> its Stations
+    stations: dict[str, StationSpot]
     door: tuple[int, int]  # a stock buyable door (trigger x, y)
     door_stand: tuple[int, int, int, int]  # x y z yaw
     door_cost: int
@@ -37,24 +36,26 @@ class MapPlan:
 
 NACHT = MapPlan(
     "nazi_zombie_prototype",
-    {"spawn": spots(perks=(-140, 330, 1, 180), **{"class": (-144, 92, 1, 180)}, arsenal=(66, 514, 1, 90), pap=(-144, 513, 1, 90))},
+    spots(perks=(-140, 330, 1, 180), **{"class": (150, 322, 146, 28)}, arsenal=(860, 945, 2, 90), pap=(478, 691, 145, 270)),
     door=(178, 574), door_stand=(178, 540, 1, 90), door_cost=1000, power="-1",
 )
 VERRUCKT = MapPlan(
     "nazi_zombie_asylum",
-    {
-        "north": spots(perks=(1100, 418, 65, 90), **{"class": (1104, 320, 65, 0)}, arsenal=(916, 416, 65, 90), pap=(928, 114, 65, 180)),
-        "south": spots(perks=(1142, -218, 65, 270), **{"class": (927, -142, 65, 180)}, arsenal=(1103, -40, 65, 0), pap=(924, -2, 65, 90)),
-    },
+    spots(perks=(1100, 418, 65, 90), **{"class": (927, -142, 65, 180)}, arsenal=(681, 560, 65, 270), pap=(-353, -342, 227, 270)),
     door=(1009, 492), door_stand=(1009, 445, 65, 90), door_cost=750, power="-1",
 )
 SHI_NO_NUMA = MapPlan(
     "nazi_zombie_sumpf",
-    {"spawn": spots(perks=(9924, 706, -527, 90), **{"class": (10240, 330, -527, 270)}, arsenal=(10599, 650, -527, 0), pap=(10505, 332, -527, 270))},
+    spots(
+        perks=(9924, 706, -527, 90),
+        **{"class": (10599, 964, -527, 0)},
+        arsenal=(10804, 407, -659, 180),
+        pap=(7893, -1444, -678, 315),
+    ),
     door=(10448, 838), door_stand=(10448, 795, -527, 90), door_cost=1000, power="-1",
 )
 DER_RIESE = MapPlan(
-    "nazi_zombie_factory", {"courtyard": dict(common.FACTORY_STATIONS)},
+    "nazi_zombie_factory", dict(common.FACTORY_STATIONS),
     door=(359, 304), door_stand=(300, 304, 1, 0), door_cost=750, power="0",
 )
 PLANS = {"prototype": NACHT, "asylum": VERRUCKT, "sumpf": SHI_NO_NUMA, "factory": DER_RIESE}
@@ -166,29 +167,28 @@ def require_companions_gate(ctx, plan: MapPlan, want: str) -> None:
 
 def require_station_spawns(ctx, plan: MapPlan) -> None:
     spawns = [e.fields.get("station") for e in ctx.tail.events_since(0, "BZ_EVENT", "STATION_SPAWN")]
-    expected = sorted(sid for wing in plan.wings.values() for sid in wing)
+    expected = sorted(plan.stations)
     ctx.require("stations_spawned", sorted(spawns) == expected, f"expected {expected}, got {sorted(spawns)}")
 
 
 def visit_stations(ctx, plan: MapPlan) -> None:
-    """Every Station of every wing opens on a real held F and closes on Escape; perks are bought by click."""
+    """Open each Station with real Use and exercise perk purchases by click."""
     score = int(ctx.probe("hud")["score"])
-    # One purchase per wing: Tier 1 in the first, the Tier 2 upgrade from the other wing's kiosk.
-    purchases = [("btn_perk_juggernog", common.JUGGERNOG_COST), ("btn_t2_juggernog", common.JUGGERNOG_T2_COST)]
-    for index, (wing, stations) in enumerate(plan.wings.items()):
-        with ctx.step(f"stations_{wing}"):
-            for station in stations:
-                common.open_station(ctx, station, spots=stations)
-                ctx.capture(f"{wing}_{station}_open")
-                if station == "perks":
-                    button, cost = purchases[index]
-                    event = common.click_item(ctx, station, button, "juggernog", spots=stations)
-                    common.close_station(ctx)
-                    score = common.expect_purchase(ctx, event, status="ok", cost=cost, score_before=score)
-                else:
-                    common.close_station(ctx)
+    for station in plan.stations:
+        with ctx.step(f"station_{station}"):
+            common.open_station(ctx, station, spots=plan.stations)
+            ctx.capture(f"{station}_open")
+            if station == "perks":
+                event = common.click_item(ctx, station, "btn_perk_juggernog", "juggernog", spots=plan.stations)
+                common.close_station(ctx)
+                score = common.expect_purchase(ctx, event, status="ok", cost=common.JUGGERNOG_COST, score_before=score)
+                if plan is VERRUCKT:
+                    common.buy_from_station(ctx, station, "btn_t2_juggernog", "juggernog",
+                                            cost=common.JUGGERNOG_T2_COST, score_before=score, spots=plan.stations)
+            else:
+                common.close_station(ctx)
             hud = ctx.probe("hud")
-            ctx.require(f"{wing}_stations_closed", hud.get("station_open") == "0", str(hud))
+            ctx.require(f"{station}_closed", hud.get("station_open") == "0", str(hud))
     perks = ctx.probe("perks")
     ctx.require("juggernog_owned", "juggernog" in perks.get("t1", "").split(",") and "specialty_armorvest" in perks.get("stock", ""), str(perks))
 
@@ -209,17 +209,16 @@ def run_classic(ctx, plan: MapPlan) -> None:
         stock_world(ctx, plan)
 
     with ctx.step("act_hold_use_at_every_station_spot"):
-        for wing, stations in plan.wings.items():
-            for station, spot in stations.items():
-                common.stand_at(ctx, spot)
-                cursor = ctx.tail.cursor()
-                ctx.refocus()
-                ctx.input.press("f", 1.0)
-                time.sleep(0.2)
-                ctx.tail.poll()
-                opened = ctx.tail.events_since(cursor, "BZ_EVENT")
-                ctx.require(f"{wing}_{station}_inert", not opened, "; ".join(e.raw for e in opened))
-            ctx.capture(f"classic_{wing}")
+        for station, spot in plan.stations.items():
+            common.stand_at(ctx, spot)
+            cursor = ctx.tail.cursor()
+            ctx.refocus()
+            ctx.input.press("f", 1.0)
+            time.sleep(0.2)
+            ctx.tail.poll()
+            opened = ctx.tail.events_since(cursor, "BZ_EVENT")
+            ctx.require(f"{station}_inert", not opened, "; ".join(e.raw for e in opened))
+        ctx.capture("classic_station_spots")
 
     with ctx.step("act_stock_door"):
         ctx.send(f"points {FUNDS}")

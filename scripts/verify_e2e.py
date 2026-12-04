@@ -117,6 +117,8 @@ class GateConfig:
     visual_out_dir: Path = DEFAULT_VISUAL_OUT_DIR
     tier: str | None = None
     scenarios: tuple[str, ...] = ()
+    playtest_prefix: Path | None = None
+    scenario_retries: int | None = None
 
 
 @dataclass
@@ -177,6 +179,8 @@ class GateReport:
                 "allow_missing_scripts": self.config.allow_missing_scripts,
                 "tier": self.config.tier,
                 "scenarios": list(self.config.scenarios),
+                "playtest_prefix": str(self.config.playtest_prefix) if self.config.playtest_prefix is not None else None,
+                "scenario_retries": self.config.scenario_retries,
             },
             "summary": self.summary_counts(),
             "stages": [r.to_dict() for r in self.results],
@@ -436,6 +440,8 @@ def _tail_output(output: str) -> str:
 
 
 def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
+    if stage.category == "engine" and config.playtest_prefix is not None:
+        stage = replace(stage, args=(*stage.args, "--playtest-prefix", str(config.playtest_prefix)))
     if stage.stage_id == "build-deploy" and config.deploy_steam:
         # Steam only ever gets the release build; the engine stages still run the test build.
         return replace(stage, args=("scripts/build_mod.py", "--profile", "all", "--deploy"))
@@ -443,6 +449,8 @@ def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
         return replace(stage, args=(*stage.args, "--capture-visuals", str(config.visual_out_dir)))
     if stage.stage_id == "scenarios":
         extra: tuple[str, ...] = ()
+        if config.scenario_retries is not None:
+            extra += ("--retries", str(config.scenario_retries))
         if config.tier in LIVE_TIERS:
             extra += ("--tier", config.tier)
         if config.scenarios:
@@ -474,6 +482,8 @@ def plan_stages(
     """
     if config.tier is not None and config.tier not in TIERS:
         raise ValueError(f"Unknown tier {config.tier!r}; expected one of {', '.join(TIERS)}.")
+    if config.scenario_retries is not None and config.scenario_retries < 0:
+        raise ValueError("--scenario-retries must be zero or more.")
     offline_only = config.offline_only or config.tier == "offline"
     if offline_only and config.include_visual_tour:
         raise ValueError("--offline-only cannot be combined with --include-visual-tour.")
@@ -890,6 +900,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also deploy the build to the Steam CoDWaW AppData used for real playtests (off by default).",
     )
     parser.add_argument(
+        "--playtest-prefix",
+        type=Path,
+        help="Use this Proton playtest prefix for every engine stage.",
+    )
+    parser.add_argument(
         "--only",
         nargs="+",
         metavar="STAGE",
@@ -942,6 +957,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run only these live scenarios from tests/scenarios/ (ids or globs, e.g. 'smoke_*').",
     )
     parser.add_argument(
+        "--scenario-retries",
+        type=int,
+        help="Retry failed live scenarios on fresh boots and report recovered scenarios as flaky.",
+    )
+    parser.add_argument(
         "--list-stages",
         action="store_true",
         help="Print all configured verification gate stages and exit 0.",
@@ -979,6 +999,8 @@ def main(
         visual_out_dir=args.visual_out_dir,
         tier=args.tier,
         scenarios=tuple(args.scenario),
+        playtest_prefix=args.playtest_prefix.expanduser().resolve() if args.playtest_prefix else None,
+        scenario_retries=args.scenario_retries,
     )
 
     try:

@@ -1,0 +1,225 @@
+/* The composition fits WaW's default-aligned 640x480 canvas. All rules, fills
+   and inset edges represent individual filled rects or menu borders. */
+:root {
+  --iron: #201f1b;
+  --rail: #302d25;
+  --bay: #272620;
+  --row: #333128;
+  --line: #585243;
+  --edge: #7b7058;
+  --paper: #f2ebdb;
+  --muted: #c9c0ac;
+  --dim: #b9af9c;
+  --focus: #f3b836;
+  --brass: #d9bd82;
+  --owned: #bdc898;
+  --need: #ecab90;
+  --accent: #bf925d;
+  --accent-dark: #453522;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 640px; height: 480px; overflow: hidden; }
+body {
+  background: #151511 url("assets/der-riese.jpg") center / 640px 480px no-repeat;
+  color: var(--paper);
+  font: 13px / 1.18 Arial, "Liberation Sans", sans-serif;
+}
+body::before { position: absolute; inset: 0; background: #100e0bb3; content: ""; }
+body.perks { --accent: #92b28a; --accent-dark: #303a2c; }
+body.classes { --accent: #9eafbc; --accent-dark: #2c3438; }
+body.pap { --accent: #ba9cbd; --accent-dark: #3c303e; }
+body.front { background-image: url("assets/frontend.jpg"); }
+body.front::before { background: #100e0b73; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3, .readout, .status, .close, .setting dt {
+  font: bold 14px / 1.05 "Nimbus Sans Narrow", "Liberation Sans", Arial, sans-serif;
+}
+.plate {
+  position: absolute; left: 18px; top: 20px; width: 604px; height: 440px;
+  background: #201f1bf7;
+  border: 1px solid var(--edge);
+}
+.plate::before, .plate::after {
+  content: ""; position: absolute; inset: 2px 0 auto; height: 1px; background: #10100e;
+}
+.plate::after { inset: auto 0 2px; }
+.top {
+  position: absolute; inset: 3px 0 auto; height: 43px;
+  padding: 5px 11px 4px; background: var(--rail); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.top h1 {
+  color: var(--paper); background: var(--accent-dark); border-left: 3px solid var(--accent);
+  padding: 3px 8px 3px 7px; font-size: 23px;
+}
+.top .meters { display: flex; gap: 12px; align-items: center; }
+.readout { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.score {
+  color: var(--brass); font-size: 16px; text-align: right; min-width: 112px;
+  padding: 4px 6px 3px; background: #211e17; border: 1px solid var(--line);
+}
+.content { position: absolute; inset: 49px 11px 45px; }
+.foot {
+  position: absolute; left: 11px; right: 11px; bottom: 6px; height: 36px;
+  border-top: 1px solid var(--edge); background: #28261f;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 4px 0 0 8px;
+}
+.foot p { color: var(--muted); }
+.close {
+  display: grid; place-items: center;
+  width: 100px; height: 27px; flex: none; color: var(--paper);
+  background: #352b23; border: 1px solid #856c55;
+}
+.rail {
+  height: 17px; padding: 1px 5px 0; color: var(--accent);
+  border-bottom: 1px solid var(--line);
+}
+.row {
+  position: relative; background: var(--row); border-top: 1px solid var(--line);
+  border-bottom: 1px solid #1b1a16;
+}
+.row:nth-child(even) { background-color: #2d2b24; }
+.row h3 { color: var(--paper); font-size: 16px; }
+.row p { color: var(--muted); }
+.row .status { color: var(--brass); text-align: right; white-space: nowrap; }
+.row.is-set { background: #33382a; border-top-color: #687251; }
+.row.is-set .status { color: var(--owned); }
+.row.is-locked { background: #25241f; border-top-color: #454239; }
+.row.is-locked h3, .row.is-locked .status { color: var(--dim); }
+.row.is-locked .icon { opacity: .65; }
+.row.is-short .status { color: var(--need); }
+.row.is-focus {
+  background: #473b26; border-top-color: #a68248;
+  box-shadow: inset 3px 0 var(--focus);
+}
+.row.is-focus h3, .row.is-focus .status { color: var(--focus); }
+.status { text-transform: uppercase; }
+
+/* One cell corresponds to a named in-game material. The atlas is for docs. */
+.icon {
+  width: 24px; height: 24px; display: block; flex: none;
+  background: url("assets/badges.png") calc(var(--col) * 100% / 6) calc(var(--tile-row) * 100% / 3) / 700% 400%;
+}
+.jugg { --col: 0; --tile-row: 0; }
+.speed { --col: 1; --tile-row: 0; }
+.dtap { --col: 2; --tile-row: 0; }
+.revive { --col: 3; --tile-row: 0; }
+.staminup { --col: 4; --tile-row: 0; }
+.mulekick { --col: 5; --tile-row: 0; }
+.armorpiercing { --col: 6; --tile-row: 0; }
+.lucky { --col: 0; --tile-row: 1; }
+.lightweight { --col: 1; --tile-row: 1; }
+.jugg-ii { --col: 2; --tile-row: 1; }
+.speed-ii { --col: 3; --tile-row: 1; }
+.dtap-ii { --col: 4; --tile-row: 1; }
+.revive-ii { --col: 5; --tile-row: 1; }
+.staminup-ii { --col: 6; --tile-row: 1; }
+.mulekick-ii { --col: 0; --tile-row: 2; }
+.armorpiercing-ii { --col: 1; --tile-row: 2; }
+.lucky-ii { --col: 2; --tile-row: 2; }
+.lightweight-ii { --col: 3; --tile-row: 2; }
+.dblammo { --col: 4; --tile-row: 2; }
+.lightheavy { --col: 5; --tile-row: 2; }
+.secondchance { --col: 6; --tile-row: 2; }
+.blastshield { --col: 0; --tile-row: 3; }
+.grenadier { --col: 1; --tile-row: 3; }
+.medic { --col: 2; --tile-row: 3; }
+.titan { --col: 3; --tile-row: 3; }
+.assassin { --col: 4; --tile-row: 3; }
+.broker { --col: 5; --tile-row: 3; }
+.pap2 { --col: 6; --tile-row: 3; }
+
+/* Perks. Two purchases per ruled line, followed by a separate Apex column. */
+.perk-layout { display: grid; grid-template-columns: 396px 172px; gap: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; }
+.pair-labels .rail + .rail { padding-left: 8px; border-left: 1px solid var(--line); }
+.perk-lines, .apex-lines { display: grid; gap: 2px; margin-top: 4px; }
+.perk-lines .row { height: 34px; }
+.perk-cell {
+  position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr);
+  gap: 6px; align-items: center; padding: 1px 6px;
+}
+.perk-cell + .perk-cell { border-left: 1px solid var(--line); }
+.perk-cell h3, .perk-cell p, .apex-lines h3 { white-space: nowrap; }
+.perk-cell .meta { display: flex; justify-content: space-between; align-items: baseline; gap: 3px; }
+.perk-cell .meta p { font-size: 12px; }
+.perk-cell .status { margin-left: auto; }
+.apex-lines { gap: 4px; }
+.apex-lines .row { height: 61px; padding: 2px 6px; }
+.apex-lines .icon { position: absolute; width: 19px; height: 19px; }
+.apex-lines .status { position: absolute; right: 6px; bottom: 3px; }
+.apex-lines h3 { margin-left: 24px; }
+.apex-lines p { position: absolute; top: 21px; left: 6px; right: 6px; font-size: 12px; line-height: 12px; }
+
+/* Class dossiers. */
+.class-note { padding: 7px 8px; color: var(--muted); background: var(--bay); border-bottom: 1px solid var(--line); }
+.class-grid { margin-top: 10px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 12px; }
+.dossier { height: 140px; padding: 10px; }
+.dossier .icon { width: 46px; height: 46px; }
+.dossier .dossier-head { display: flex; gap: 10px; align-items: center; }
+.dossier h3 { font-size: 20px; }
+.dossier .effects { position: absolute; top: 58px; left: 12px; right: 12px; display: grid; gap: 3px; }
+.dossier .status {
+  position: absolute; bottom: 5px; right: 11px; left: 11px;
+  padding-top: 3px; border-top: 1px solid var(--line);
+}
+
+/* Workbench trays and shared squad shelf. */
+.trays { display: grid; gap: 4px; }
+.tray-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; margin-top: 2px; }
+.tray-grid.three, .squad-grid { grid-template-columns: repeat(3, 1fr); }
+.tray-grid .row { height: 36px; padding: 3px 7px 2px; }
+.tray-grid .row h3 { padding-right: 91px; white-space: nowrap; }
+.tray-grid .row p { font-size: 12px; margin-top: 1px; white-space: nowrap; }
+.tray-grid .status { position: absolute; top: 5px; right: 7px; }
+.squad-shelf { margin-top: 2px; padding-top: 3px; background: var(--bay); border-top: 1px solid var(--edge); }
+.squad-head { display: grid; grid-template-columns: 1fr 188px; gap: 8px; }
+.squad-head h2 { color: var(--accent); padding-left: 5px; }
+.squad-head p { padding: 2px 5px 0; color: var(--muted); font-size: 12px; }
+.hire { padding: 5px 7px; }
+.hire.is-locked .status { color: var(--dim); }
+.hire .status { position: absolute; right: 7px; top: 7px; }
+.squad-grid { display: grid; gap: 8px; margin-top: 4px; }
+.squad-grid .row { height: 40px; padding: 3px 7px; }
+.squad-grid p { font-size: 12px; }
+.squad-action { display: flex; align-items: baseline; margin-top: 2px; }
+.squad-action .status { margin-left: auto; }
+
+/* Press. The held weapon is a shared readout above the two operation steps. */
+.press { inset: 68px auto auto 64px; width: 512px; height: 344px; }
+.press .content { inset: 58px 11px 46px; }
+.weapon { padding: 9px 8px; color: var(--paper); background: #2d2830; border-bottom: 1px solid #766379; }
+.weapon h2 { font-size: 17px; }
+.press .operations { display: grid; gap: 8px; margin-top: 12px; }
+.operation { display: grid; grid-template-columns: 39px 1fr; gap: 10px; align-items: start; height: 78px; padding: 7px 8px; }
+.operation .icon { width: 38px; height: 38px; }
+.operation .stage {
+  display: grid; place-items: center; height: 36px; border: 1px solid var(--edge);
+  color: var(--brass); background: #201e18; font: bold 20px "Nimbus Sans Narrow", Arial, sans-serif;
+}
+.operation h3 { font-size: 19px; }
+.operation p { margin-top: 4px; }
+.operation .status { position: absolute; right: 9px; bottom: 5px; }
+
+/* Co-op host setup. Settings remain visible beneath the mode and map choice. */
+.front .plate { background: #201f1be8; }
+.front .content { top: 53px; }
+.mode-grid { display: grid; grid-template-columns: 282px 282px; gap: 16px; }
+.mode-list { display: grid; gap: 4px; margin-top: 4px; }
+.mode-list .row { height: 61px; padding: 6px 8px; }
+.mode-list h3 { font-size: 18px; }
+.mode-list p { margin-top: 3px; }
+.mode-list .status { position: absolute; top: 7px; right: 8px; }
+.map-panel { padding: 4px 8px 5px; background: var(--bay); border-bottom: 1px solid var(--line); }
+.map-panel img { display: block; width: 264px; height: 132px; border: 1px solid var(--edge); }
+.map-panel h3 { margin-top: 4px; color: var(--brass); font-size: 16px; }
+.map-panel p { color: var(--muted); margin-top: 2px; }
+.settings { margin-top: 9px; }
+.settings dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 3px 0 0; gap: 3px 8px; }
+.setting { min-height: 40px; padding: 4px 6px; border-top: 1px solid var(--line); background: var(--row); }
+.setting dt { color: var(--paper); }
+.setting dd { margin: 2px 0 0; color: var(--muted); }
+.setting.is-locked { background: var(--bay); }
+.front .foot .close:first-child { width: 79px; }
+.front .foot .confirm { width: 121px; border-color: var(--edge); background: #473b26; color: var(--brass); }

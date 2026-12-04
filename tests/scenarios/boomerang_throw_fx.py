@@ -35,10 +35,12 @@ SCENARIO = Scenario(
 
 FUNDS = 60000
 BOOMERANG_COST = 5000
-PLAN = _matrix.NACHT.wings["spawn"]
+PLAN = _matrix.NACHT.stations
 STAND = (-140, 330, 1)
 FACE_YAW = 270  # -y: 520u of open lane, a full-range throw (probed on the rig)
-ZOMBIE_AT = (-140, 215, 1)  # 115u ahead, inside the throw
+# Keep the target on the player's side of the support column. The faster
+# Double Pack-a-Punch throw samples different points on the outbound arc.
+ZOMBIE_AT = (-140, 260, 1)
 TARGET_HEALTH = 100000  # survives every throw, so the next tier never finds the lane empty
 PLACE_TOLERANCE = 8  # units from ZOMBIE_AT
 PLACE_ATTEMPTS = 3
@@ -146,10 +148,37 @@ def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | N
                     f"peak green {peak:.4f} vs baseline {baseline:.4f} (allowed +{GREEN_EXTRA_FRACTION}) in {worst}")
 
 
-def pack_a_punch(ctx, button: str, item: str) -> None:
+def pack_a_punch(ctx, button: str, item: str, tier: str, double_status: str) -> None:
     common.open_station(ctx, "pap", spots=PLAN)
+    cursor = ctx.tail.cursor()
     event = common.click_item(ctx, "pap", button, item, spots=PLAN)
     ctx.require(f"{item}_bought", event.fields.get("status") == "ok", event.raw)
+    expected = {
+        "ui_bz_pap_weapon": "Blade Boomerang",
+        "ui_bz_pap_tier": tier,
+        "ui_bz_pap_single_pap": "UPGRADED",
+        "ui_bz_pap_double_pap": double_status,
+        "ui_bz_score": f"POINTS: {event.fields['score']}",
+    }
+
+    def refreshed(tail):
+        current = tail.dvar_snapshot()
+        return all(current.get(name) == value for name, value in expected.items())
+
+    updated = ctx.tail.wait_until(refreshed, 8.0, alive=ctx.session.alive)
+    dvars = ctx.tail.dvar_snapshot()
+    actual = {name: dvars.get(name) for name in expected}
+    ctx.require(f"{item}_rows_refreshed_in_place", bool(updated), f"expected {expected}, got {actual}")
+    # The server logs the row update before the client draws it.
+    time.sleep(1.0)
+    closed = ctx.tail.first_since(cursor, "BZ_EVENT", "STATION_CLOSE", menu="bz_station_pap")
+    ctx.require(f"{item}_menu_still_open", closed is None)
+    ctx.capture(f"{item}_station_updated")
+
+    if item == "double_pap":
+        repeated = common.click_item(ctx, "pap", button, item, spots=PLAN)
+        ctx.require("maxed_pap_purchase_denied", repeated.fields["status"] == "already_owned", repeated.raw)
+        ctx.require("maxed_pap_score_unchanged", repeated.fields["score"] == event.fields["score"], repeated.raw)
     common.close_station(ctx)
 
 
@@ -167,14 +196,12 @@ def run(ctx) -> None:
     throw_and_check(ctx, "base", "bz_blade_boomerang", ("0", "0"))
 
     with ctx.step("act_pack_a_punch"):
-        pack_a_punch(ctx, "btn_pap_single", "single_pap")
+        pack_a_punch(ctx, "btn_pap_single", "single_pap", "PACK-A-PUNCH I", "UPGRADE 5000")
     throw_and_check(ctx, "pap", "bz_blade_boomerang_pap1", ("1", "0"))
 
     with ctx.step("act_double_pack_a_punch"):
-        pack_a_punch(ctx, "btn_pap_double", "double_pap")
-    # The throw event still reports pap=1;double_pap=0 for the _pap2 blade (damage and pierce stay at the PaP tier): a
-    # separate, older bug, so the tier flags are not asserted here.
-    throw_and_check(ctx, "double_pap", "bz_blade_boomerang_pap2", None)
+        pack_a_punch(ctx, "btn_pap_double", "double_pap", "PACK-A-PUNCH II", "MAXED (II)")
+    throw_and_check(ctx, "double_pap", "bz_blade_boomerang_pap2", ("1", "1"))
 
     with ctx.step("assert_no_sound_alias_error"):
         ctx.tail.poll()

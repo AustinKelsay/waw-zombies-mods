@@ -48,6 +48,7 @@ bz_companions_register()
 
 	// Stations dispatch buy_companion:* through this pointer (no cross-file reference).
 	level.bz_companions_try_buy_fn = ::bz_companions_try_buy;
+	level.bz_companions_sync_arsenal_ui_fn = ::bz_companions_sync_arsenal_ui;
 	// The Gauntlet carryover (_bz_gauntlet_bridge, _gauntlet_mode) saves and restores through these.
 	level.bz_companions_encode_fn = ::bz_companions_encode;
 	level.bz_companions_restore_fn = ::bz_companions_restore;
@@ -2936,16 +2937,6 @@ bz_companions_update_order_prompt( owner, target )
 // Station UI Status
 // ---------------------------------------------------------------------------
 
-bz_companions_get_status_text( player )
-{
-	text = "Squad " + bz_companions_count_squad() + "/" + bz_companions_get_squad_cap() + " - Your Companions: " + bz_companions_count_for_owner( player );
-	if ( bz_companions_get_open_slots() <= 0 )
-	{
-		return text + " - Squad full";
-	}
-	return text + " - Hire for " + bz_companions_get_hire_price() + " pts";
-}
-
 bz_companions_sync_status_all()
 {
 	players = GetPlayers();
@@ -2957,30 +2948,117 @@ bz_companions_sync_status_all()
 	{
 		if ( IsDefined( players[i] ) )
 		{
-			players[i] SetClientDvar( "ui_bz_companion_status", bz_companions_get_status_text( players[i] ) );
-			for ( row = 1; row <= bz_companions_get_max_rows(); row++ )
-			{
-				bz_companions_set_client_dvar( players[i], "ui_bz_companion_up" + row, bz_companions_get_upgrade_text( players[i], row ) );
-			}
+			bz_companions_sync_arsenal_ui( players[i] );
 			bz_companions_update_hud( players[i] );
 		}
 	}
 }
 
-// Arsenal upgrade row text: the Companion's current tier, the next tier and its price.
-bz_companions_get_upgrade_text( player, row )
+bz_companions_sync_arsenal_ui( player )
 {
+	score = 0;
+	if ( IsDefined( player.score ) )
+	{
+		score = Int( player.score );
+	}
+
+	squad_count = bz_companions_count_squad();
+	cap = bz_companions_get_squad_cap();
+	owned_count = bz_companions_count_for_owner( player );
+	price = bz_companions_get_hire_price();
+	count = "Squad " + squad_count + "/" + cap;
+	// Only send the split menu fields when the client has Arsenal open. Spawn and
+	// Gauntlet restore already use most of the reliable server command queue.
+	arsenal_open = IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal";
+	legacy = count + " - Your Companions: " + owned_count;
+	if ( squad_count >= cap )
+	{
+		bz_companions_set_client_dvar( player, "ui_bz_companion_status", legacy + " - Squad full" );
+	}
+	else
+	{
+		bz_companions_set_client_dvar( player, "ui_bz_companion_status", legacy + " - Hire for " + price + " pts" );
+	}
+	if ( arsenal_open )
+	{
+		bz_companions_set_client_dvar( player, "ui_bz_companion_capacity", count + " (players + Companions)  |  Yours: " + owned_count );
+		if ( squad_count >= cap )
+		{
+			bz_companions_set_arsenal_action( player, "ui_bz_companion_hire", "SQUAD FULL", 0 );
+		}
+		else
+		{
+			bz_companions_set_arsenal_price( player, "ui_bz_companion_hire", score, "HIRE ", price );
+		}
+	}
+
+	for ( row = 1; row <= bz_companions_get_max_rows(); row++ )
+	{
+		bz_companions_sync_arsenal_row( player, row, score, arsenal_open );
+	}
+}
+
+// Use the same owner and hire-order lookup as the purchase handler.
+bz_companions_sync_arsenal_row( player, row, score, arsenal_open )
+{
+	key = "ui_bz_companion_up" + row;
 	comp = bz_companions_get_owned( player, row );
 	if ( !IsDefined( comp ) )
 	{
-		return "No Companion";
+		bz_companions_set_client_dvar( player, key, "No Companion" );
+		if ( arsenal_open )
+		{
+			bz_companions_set_client_dvar( player, key + "_title", "Empty slot" );
+			bz_companions_set_client_dvar( player, key + "_next", "Hire below" );
+			bz_companions_set_arsenal_action( player, key + "_action", "", 0 );
+		}
+		return;
 	}
+
+	current = comp.bz_display_name + ": " + comp.bz_tier_label;
 	next = bz_companions_get_tier( comp.bz_tier + 1 );
 	if ( !IsDefined( next ) )
 	{
-		return comp.bz_display_name + ": " + comp.bz_tier_label + " (MAX)";
+		bz_companions_set_client_dvar( player, key, current + " (MAX)" );
 	}
-	return comp.bz_display_name + ": " + comp.bz_tier_label + " to " + next.label + " (" + next.price + ")";
+	else
+	{
+		bz_companions_set_client_dvar( player, key, current + " to " + next.label + " (" + next.price + ")" );
+	}
+
+	if ( arsenal_open )
+	{
+		bz_companions_set_client_dvar( player, key + "_title", current );
+		if ( !IsDefined( next ) )
+		{
+			bz_companions_set_client_dvar( player, key + "_next", "" );
+			bz_companions_set_arsenal_action( player, key + "_action", "MAXED", 5 );
+		}
+		else
+		{
+			bz_companions_set_client_dvar( player, key + "_next", "Next: " + next.label );
+			bz_companions_set_arsenal_price( player, key + "_action", score, "UPGRADE ", next.price );
+		}
+	}
+}
+
+bz_companions_set_arsenal_price( player, key, score, action, price )
+{
+	if ( score < price )
+	{
+		bz_companions_set_arsenal_action( player, key, "NEED " + price, 2 );
+	}
+	else
+	{
+		bz_companions_set_arsenal_action( player, key, action + price, 1 );
+	}
+}
+
+// Match the Station kit's locked, available, short and maxed states.
+bz_companions_set_arsenal_action( player, key, label, state )
+{
+	bz_companions_set_client_dvar( player, key, label );
+	bz_companions_set_client_dvar( player, key + "_state", state );
 }
 
 // Only sends changed values (each SetClientDvar is a reliable command).

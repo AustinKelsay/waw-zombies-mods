@@ -17,7 +17,8 @@ from waw_harness.scenarios import Scenario
 TARGET_HEALTH = 100000
 LANES = {
     "factory": (common.FACTORY_OPEN_FLOOR, 270, (20, -85, 1), (-100, -95, 1)),
-    "prototype": ((-40, 205, 1), 270, (-40, 325, 1), (-125, 215, 1)),
+    # Keep Nacht's pinned walker clear of the nearby geometry.
+    "prototype": ((-40, 205, 1), 270, (-64, 325, 1), (-125, 215, 1)),
 }
 # Stock spawn areas beyond the Companion's 1100u range from the order lane.
 CRAWLER_PARK = {"factory": (-165, 1079, -65), "prototype": (-1215, 966, 0)}
@@ -152,7 +153,7 @@ def _check_blocked_lane(ctx, walker):
 
 def run(ctx, short: str) -> None:
     camera, yaw, walker, crawler = LANES[short]
-    spots = next(iter(_matrix.PLANS[short].wings.values()))
+    spots = _matrix.PLANS[short].stations
 
     with ctx.step("hire_and_face_owned_companion"):
         common.arrange_solo(ctx, points=10000)

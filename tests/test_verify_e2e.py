@@ -68,6 +68,26 @@ def _make_fake_repo(tmp_dir: Path, existing_scripts: list[str] | None = None) ->
 
 
 class TestStagePlanning(unittest.TestCase):
+    def test_explicit_retry_budget_is_forwarded_only_to_scenarios(self) -> None:
+        stages = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="pr", scenario_retries=2))
+        for stage in stages:
+            if stage.stage_id == "scenarios":
+                index = stage.args.index("--retries")
+                self.assertEqual(stage.args[index + 1], "2")
+            else:
+                self.assertNotIn("--retries", stage.args)
+
+    def test_playtest_prefix_is_forwarded_only_to_live_commands(self) -> None:
+        prefix = Path("/test/isolated playtest")
+        stages = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="nightly", playtest_prefix=prefix))
+        for stage in stages:
+            with self.subTest(stage=stage.stage_id):
+                if stage.category == "engine":
+                    index = stage.args.index("--playtest-prefix")
+                    self.assertEqual(stage.args[index + 1], str(prefix))
+                else:
+                    self.assertNotIn("--playtest-prefix", stage.args)
+
     def test_default_stage_order_and_exact_commands(self) -> None:
         config = verify_e2e.GateConfig(python_executable="python3")
         planned = verify_e2e.plan_stages(config)
@@ -127,6 +147,21 @@ class TestStagePlanning(unittest.TestCase):
     def test_offline_only_selects_only_offline_tests(self) -> None:
         planned = verify_e2e.plan_stages(verify_e2e.GateConfig(offline_only=True))
         self.assertEqual([s.stage_id for s in planned], ["offline-tests"])
+
+    def test_playtest_prefix_is_forwarded_to_every_engine_stage(self) -> None:
+        prefix = Path("/tmp/private playtest")
+        args = verify_e2e.build_parser().parse_args(["--playtest-prefix", str(prefix)])
+        self.assertEqual(args.playtest_prefix, prefix)
+        planned = verify_e2e.plan_stages(
+            verify_e2e.GateConfig(tier="nightly", include_visual_tour=True, playtest_prefix=prefix)
+        )
+        for stage in planned:
+            with self.subTest(stage=stage.stage_id):
+                if stage.category == "engine":
+                    index = stage.args.index("--playtest-prefix")
+                    self.assertEqual(stage.args[index + 1], str(prefix))
+                else:
+                    self.assertNotIn("--playtest-prefix", stage.args)
 
     def test_deploy_steam_is_the_only_way_the_gate_writes_the_steam_prefix(self) -> None:
         def build_cmd(config):

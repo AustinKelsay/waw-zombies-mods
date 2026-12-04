@@ -28,6 +28,7 @@ rawfile,maps/_bz_hooks.gsc
 rawfile,maps/_bz_test_seam.gsc
 rawfile,maps/_bz_selftest.gsc
 rawfile,maps/_bzt_agent.gsc
+rawfile,maps/_bzt_menu_lab.gsc
 rawfile,maps/_bz_rules.gsc
 rawfile,maps/_bz_state.gsc
 rawfile,maps/_bz_stations.gsc

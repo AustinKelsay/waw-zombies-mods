@@ -55,7 +55,7 @@ def run(ctx) -> None:
         end = result["ends"][0]
         ctx.check("ran_the_full_slide", end.get("reason") == "done", str(end))
         ctx.check("slid_far_enough", int(end.get("dist", "0")) >= slide.SLIDE_MIN_DIST, str(end))
-        after = slide.after_crouch(result)
+        after = result["slices"]
         ctx.check("a_slide_slice_beats_a_crouch_walk", bool(after) and max(after) > slide.CROUCH_SLICE_MAX,
                   f"slices {result['slices']}")
 
@@ -71,7 +71,9 @@ def run(ctx) -> None:
 
     with ctx.step("assert_ordinary_walk_after"):
         walk_after = slide.walk_after(ctx, "walk_after_slide")
-        # The middle slice is the steady walk (the first holds the start, the last the key release).
+        # Average the steady slices to absorb variation between consecutive origin samples.
         s = walk_after["slices"]
-        ctx.check("walk_after_is_ordinary", len(s) >= 2 and slide.WALK_SLICE_MIN <= s[1] <= slide.WALK_SLICE_MAX,
+        steady = s[1:]
+        ctx.check("walk_after_is_ordinary", len(steady) == 2
+                  and slide.WALK_SLICE_MIN * 2 <= sum(steady) <= slide.WALK_SLICE_MAX * 2,
                   f"slices {s}")

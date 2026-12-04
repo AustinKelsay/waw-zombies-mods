@@ -38,7 +38,12 @@ FORBIDDEN_CALL_RE = re.compile(
     re.IGNORECASE,
 )
 # The only other-module functions the agent may call.
-ALLOWED_EXTERNAL_CALLS = {"maps/_zombiemode_score::set_player_score_hud", "maps/_bz_hooks::bz_get_revive_time"}
+ALLOWED_EXTERNAL_CALLS = {
+    "maps/_zombiemode_score::set_player_score_hud",
+    "maps/_bz_hooks::bz_get_revive_time",
+    "maps/_bzt_menu_lab::bzt_menu_lab_open",
+    "maps/_bzt_menu_lab::bzt_menu_lab_dvars",
+}
 
 
 def _agent_functions():

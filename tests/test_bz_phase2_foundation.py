@@ -1302,7 +1302,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
                 self.gsc.call(STATIONS_MOD, "bz_stations_sync_player_ui", self.p1)
                 self.assertEqual(self.p1.client_dvars[pill], "BUY 5000")
                 self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-                self.assertEqual(self.p1.client_dvars[pill], "FULL")
+                self.assertEqual(self.p1.client_dvars[pill], "AMMO FULL")
 
                 self.p1.weapon_clips[weapon] = 29
                 self.gsc.call(STATIONS_MOD, "bz_stations_sync_player_ui", self.p1)
@@ -1313,7 +1313,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
                 self.assertEqual(self.p1.get_field("score"), score - 2500)
                 self.assertEqual(self.p1.weapon_clips[weapon], 30)
                 self.assertEqual(self.p1.weapon_stocks[weapon], base_stock)
-                self.assertEqual(self.p1.client_dvars[pill], "FULL")
+                self.assertEqual(self.p1.client_dvars[pill], "AMMO FULL")
                 self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], f"Refilled {display_name} ammo (-2500)")
                 self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "cha_ching")] * 2)
                 self.gsc.played_local_sounds.clear()
@@ -1342,7 +1342,11 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         menu = "bz_station_arsenal"
         action = "buy_element:acid_sprayer"
         weapon = "bz_acid_sprayer"
+        self.gsc.call(STATIONS_MOD, "bz_stations_on_player_connect", self.p1)
+        self.assertNotIn("ui_bz_elem_acid_sprayer", self.p1.client_dvars)
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
+        self.assertNotIn("ui_bz_elem_acid_sprayer_state", self.p1.client_dvars)
+        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.p1, "arsenal"))
         self.p1.set_field("score", 2499)
 
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
@@ -1356,12 +1360,13 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.assertEqual(self.p1.get_field("score"), 2499)
         self.assertEqual(self.p1.weapon_stocks[weapon], 119)
         self.assertEqual(self.p1.weapon_clips[weapon], 30)
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO 2500")
+        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO: NEED 2500")
+        self.assertEqual(int(self.p1.client_dvars["ui_bz_elem_acid_sprayer_state"]), 2)
         self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "Need 2500 pts for Acid Sprayer Ammo")
         self.assertIn(event + ";status=insufficient_points;cost=2500;score=2499", self.gsc.emitted_events)
         self.assertEqual(
             self.gsc.played_local_sounds,
-            [(self.p1, "cha_ching"), (self.p1, "no_cha_ching"), (self.p1, "no_cha_ching")],
+            [(self.p1, "cha_ching"), (self.p1, "lid_open"), (self.p1, "no_cha_ching"), (self.p1, "no_cha_ching")],
         )
 
     def test_elemental_ammo_refills_scale_reserve_and_update_existing_pap_cache(self) -> None:
@@ -1400,7 +1405,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
                 self.assertEqual(self.p1.get_field("score"), 0)
                 self.assertEqual(self.p1.weapon_stocks[weapon], expected)
                 self.assertEqual(cache[weapon], expected)
-                self.assertEqual(self.p1.client_dvars["ui_bz_elem_multi_crossbow"], "FULL")
+                self.assertEqual(self.p1.client_dvars["ui_bz_elem_multi_crossbow"], "AMMO FULL")
                 self.assertEqual(self.p1.current_weapon, "thompson")
 
     def test_elemental_ammo_falls_back_to_120_reserve_and_supports_clipless_weapons(self) -> None:
@@ -1465,7 +1470,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
             self.assertEqual(self.p1.weapon_clips[weapon], 20)
             self.assertEqual(self.p1.get_field("bz_pap_target_stock")[weapon], 360)
             self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_element_ammo_full", self.p1, weapon))
-            self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "FULL")
+            self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO FULL")
 
             # Clicking again while full at 360 must reject already_full with 0 pts spent.
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
@@ -1520,7 +1525,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.assertEqual(self.p1.get_field("score"), 71000)
         self.assertIn("bz_acid_sprayer", self.p1.weapons)
         self.assertEqual(self.p1.current_weapon, "bz_acid_sprayer")
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "FULL")
+        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO FULL")
         self.assertEqual(self.p1.client_dvars["ui_bz_elem_cryo_cannon"], "BUY 5000")
 
         # 2. Buy Cryo Cannon (5000 test cap) -> fills 3rd Mule Kick slot without dropping thompson
@@ -1677,7 +1682,6 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
             "close",
         }
         self.assertEqual(found_tokens, expected_tokens)
-        self.assertIn("Phase 3", arsenal_text)
         self.assertIn("SQUAD COMPANIONS", arsenal_text)
         for line in arsenal_text.splitlines():
             if "exp" in line and "text(" in line:

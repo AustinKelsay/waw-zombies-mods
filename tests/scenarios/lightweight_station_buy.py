@@ -18,6 +18,7 @@ SCENARIO = Scenario(
     launch_cmd="+map",
     fresh_boot=True,
     timeout_s=150.0,
+    render_timeout_s=0.0,  # purchases and icon shaders are verified by menu events and HUD probes
 )
 
 FUNDS = 20000

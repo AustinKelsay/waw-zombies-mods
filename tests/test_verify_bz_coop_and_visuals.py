@@ -32,8 +32,6 @@ FACTORY_VISUAL_PHASES = (
 
 ASYLUM_VISUAL_PHASES = (
     "asylum_perks_prompt", "asylum_class_prompt", "asylum_arsenal_prompt", "asylum_pap_prompt",
-    "asylum_south_perks_prompt", "asylum_south_class_prompt",
-    "asylum_south_arsenal_prompt", "asylum_south_pap_prompt",
 )
 
 COOP_LOG = """Loading fastfile 'mod'
@@ -264,7 +262,7 @@ class TestVisualTourAnalyzer(unittest.TestCase):
 
     def test_accepts_all_twenty_four_factory_capture_phases(self) -> None:
         self.assertEqual(verifier.expected_visual_phases("factory"), FACTORY_VISUAL_PHASES)
-        self.assertEqual(sum(len(verifier.expected_visual_phases(slug)) for slug in verifier.MAP_SLUGS), 40)
+        self.assertEqual(sum(len(verifier.expected_visual_phases(slug)) for slug in verifier.MAP_SLUGS), 36)
         log, frames = self.make_tour("factory", FACTORY_VISUAL_PHASES)
         _, errors = verifier.analyze_visual_tour_result(log, frames)
         self.assertEqual(errors, [])
@@ -282,25 +280,23 @@ class TestVisualTourAnalyzer(unittest.TestCase):
                 _, errors = verifier.analyze_visual_tour_result(log, frames)
                 self.assertEqual(errors, [])
 
-    def test_accepts_eight_station_phases_across_both_verruckt_wings(self) -> None:
+    def test_accepts_four_station_phases_on_verruckt(self) -> None:
         self.assertEqual(verifier.expected_visual_phases("asylum"), ASYLUM_VISUAL_PHASES)
         log, frames = self.make_tour("asylum", ASYLUM_VISUAL_PHASES)
         _, errors = verifier.analyze_visual_tour_result(log, frames)
         self.assertEqual(errors, [])
 
-    def test_rejects_four_frame_verruckt_tour_without_south_wing(self) -> None:
-        log, frames = self.make_tour("asylum", ASYLUM_VISUAL_PHASES[:4])
+    def test_rejects_verruckt_tour_without_pack_a_punch(self) -> None:
+        log, frames = self.make_tour("asylum", ASYLUM_VISUAL_PHASES[:3])
         _, errors = verifier.analyze_visual_tour_result(log, frames)
-        self.assertTrue(any("Expected 8 phases" in error for error in errors), errors)
-        self.assertTrue(any("asylum_south_pap_prompt" in error for error in errors), errors)
+        self.assertTrue(any("Expected 4 phases" in error for error in errors), errors)
+        self.assertTrue(any("asylum_pap_prompt" in error for error in errors), errors)
 
     def test_rejects_frozen_verruckt_frames(self) -> None:
         for frozen_phases, expected in (
             (ASYLUM_VISUAL_PHASES, "all captured frames"),
-            (ASYLUM_VISUAL_PHASES[:4], "north wing"),
-            (ASYLUM_VISUAL_PHASES[4:], "south wing"),
-            (("asylum_class_prompt", "asylum_south_class_prompt"), "asylum_south_class_prompt"),
-            (("asylum_perks_prompt", "asylum_south_pap_prompt"), "asylum_south_pap_prompt"),
+            (("asylum_class_prompt", "asylum_arsenal_prompt"), "asylum_arsenal_prompt"),
+            (("asylum_perks_prompt", "asylum_pap_prompt"), "asylum_pap_prompt"),
         ):
             with self.subTest(frozen_phases=frozen_phases):
                 log, frames = self.make_tour("asylum", ASYLUM_VISUAL_PHASES, frozen_phases)
@@ -673,9 +669,9 @@ class TestLiveHookGates(unittest.TestCase):
                 f_frames.append(verifier.CapturedFrame(phase, p, hashlib.sha256(raw).hexdigest(), t_ms))
                 f_lines.append(f"BZ_EVENT|VISUAL_TOUR_PHASE|phase={phase};t={t_ms}")
             f_audits = [
-                "BZ_EVENT|STATION_AUDIT|station=factory_perks;x=-293;y=-140;z=20;back_dist=13;floor_delta=0;skirt_gap=0;misses=0",
-                "BZ_EVENT|STATION_AUDIT|station=factory_class;x=-291;y=-48;z=20;back_dist=15;floor_delta=0;skirt_gap=0;misses=0",
-                "BZ_EVENT|STATION_AUDIT|station=factory_arsenal;x=220;y=-155;z=20;back_dist=16;floor_delta=0;skirt_gap=0;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_perks;x=-293;y=-140;z=-2;back_dist=13;floor_delta=0;skirt_gap=0;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_class;x=365;y=455;z=61;back_dist=14;floor_delta=2;skirt_gap=1;misses=0",
+                "BZ_EVENT|STATION_AUDIT|station=factory_arsenal;x=-1100;y=-625;z=67;back_dist=15;floor_delta=0;skirt_gap=0;misses=0",
             ]
             f_done = f"BZ_EVENT|VISUAL_TOUR_DONE|map=nazi_zombie_factory;phases={len(f_phases)}"
             f_ok = "\n".join(("Loading fastfile mod", *f_audits, "BZ_EVENT|WAR_CLUB_MELEE_CYCLE|raised=1;smash_ok=1;restored=1", *f_lines, f_done))

@@ -381,13 +381,19 @@ class TestGauntletBzIntegration(unittest.TestCase):
         bz_inc = (ui_dir / "bz_menus.inc").read_text(encoding="latin1")
         coop_menu = (ui_dir / "pc_gamesetup_coop.menu").read_text(encoding="latin1")
 
-        # 1. Co-op Host Setup uses a single 3-mode GAME MODE selector (no separate BZ toggle)
+        # 1. Co-op Host Setup exposes the three direct choices with the original mode IDs.
         self.assertNotIn("BZ_COOP_SETUP_TOGGLE", bz_inc)
         self.assertNotIn("BZ_COOP_SETUP_TOGGLE", coop_menu)
-        toggle_m = re.search(r"#define\s+GAUNTLET_COOP_SETUP_TOGGLE\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
-        self.assertIsNotNone(toggle_m)
-        for label in ('"Classic Mode" 0', '"Enhanced Mode" 1', '"Zombie Gauntlet" 2'):
-            self.assertIn(label, toggle_m.group(0))
+        self.assertIn("GAUNTLET_COOP_SETUP_CHOICES", coop_menu)
+        choices = re.findall(
+            r'GAUNTLET_COOP_SETUP_CHOICE\(\s*(mode_\w+),\s*\d+,\s*(\d+),\s*"([^"]+)"',
+            gauntlet_inc,
+        )
+        self.assertEqual(choices, [
+            ("mode_classic", "0", "Classic Mode"),
+            ("mode_enhanced", "1", "Enhanced Mode"),
+            ("mode_gauntlet", "2", "Zombie Gauntlet"),
+        ])
 
         # 2. Retired Classic-vs-Enhanced Gauntlet split macros/labels are completely absent
         for forbidden in ("GAUNTLET_ENHANCED_SOLO_START_ACTION", "ENHANCED GAUNTLET", "Classic Gauntlet"):

@@ -1257,35 +1257,28 @@ bz_run_visual_tour()
 		ids[3] = "pap";
 	}
 
-	station_count = ids.size;
-	if ( slug == "asylum" )
-	{
-		station_count = station_count * 2;
-	}
-
 	phase_count = 0;
-	for ( i = 0; i < station_count; i++ )
+	for ( i = 0; i < ids.size; i++ )
 	{
-		id = ids[i % ids.size];
-		prefix = slug;
-		// Verruckt spawns the four north stations first, then the matching south stations.
-		if ( slug == "asylum" && i >= ids.size )
-		{
-			prefix = "asylum_south";
-		}
+		id = ids[i];
 		if ( !IsDefined( level.bz_station_list ) || i >= level.bz_station_list.size ||
 			level.bz_station_list[i].id != id )
 		{
-			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_station;station=" + prefix + "_" + id );
+			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_station;station=" + slug + "_" + id );
 			return;
 		}
 
 		station = level.bz_station_list[i];
-		bz_test_visual_audit_station( prefix, id, station );
+		bz_test_visual_audit_station( slug, id, station );
 		fwd = AnglesToForward( station.angles );
 		right = AnglesToRight( station.angles );
 		org = station.origin;
 		pos = ( org[0] + fwd[0] * 60, org[1] + fwd[1] * 60, org[2] );
+		if ( slug == "prototype" && id == "class" )
+		{
+			// Approach the Altar from the open south side of the rubble.
+			pos = ( org[0] - 48, org[1] - 26, org[2] + 4 );
+		}
 		bz_test_visual_pose( p, pos, station );
 		wait( 0.85 );
 
@@ -1293,10 +1286,10 @@ bz_run_visual_tour()
 		if ( !IsDefined( p.bz_station_prompt_hud ) || p.bz_station_prompt_hud.alpha != 1 ||
 			p.bz_station_prompt_text != prompt )
 		{
-			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_station_prompt;station=" + prefix + "_" + id );
+			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_station_prompt;station=" + slug + "_" + id );
 			return;
 		}
-		bz_test_visual_phase( prefix + "_" + id + "_prompt" );
+		bz_test_visual_phase( slug + "_" + id + "_prompt" );
 		phase_count++;
 		wait( 0.95 );
 
@@ -1333,7 +1326,7 @@ bz_run_visual_tour()
 			}
 			bz_test_visual_pose( p, ob_cand, station );
 			wait( 0.75 );
-			bz_test_visual_phase( prefix + "_" + id + "_oblique" );
+			bz_test_visual_phase( slug + "_" + id + "_oblique" );
 			wait( 0.85 );
 		}
 	}

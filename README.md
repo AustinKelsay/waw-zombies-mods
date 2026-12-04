@@ -100,7 +100,7 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 
 ## Enhanced Mode economy
 
-Prices live in `mod/maps/_bz_rules.gsc`. Station price pills read them from there; the Class and Apex menu headers are static text, so update both when retuning.
+Prices live in `mod/maps/_bz_rules.gsc`. Station price readouts use that catalog. The Class Altar also shows its fixed price in the header.
 
 | Item | Price |
 |---|---|
@@ -147,6 +147,7 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 
 Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
 
+- **Station placement** follows map progression on all four Stock Maps. Verrückt shares one set across both wings, and Der Riese uses its stock Pack-a-Punch machine. See the [Station locations and door costs](docs/playtest-guide.md#station-locations).
 - **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
 - **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.

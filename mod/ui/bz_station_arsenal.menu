@@ -1,12 +1,27 @@
 #include "ui/menudef.h"
+#include "ui/bz_station_theme.inc"
 
-// Base Zombies - Arsenal & Squad Station Popup (Call of Duty: WaW 1.7)
-// Phase 1: PaP Knife, PaP Bowie Knife, PaP Cluster Grenade.
-// Phase 2: Elemental & Special Primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow,
-//          Blade Boomerang) plus Special Gear / Melee Slot (War Club, PaP War Club,
-//          Equip Bowie Knife swap, Portal Grenade).
-// Phase 3: Squad Companions hire panel (Enhanced Mode and Zombie Gauntlet) and per-Companion weapon upgrade rows (host gate mirrored per client as ui_bz_companions_enabled).
-// Strictly ASCII-only strings and balanced braces.
+#define ARSENAL_STATES(itemName, bounds, valueDvar, stateDvar) \
+    BZ_ST_ROW_AVAILABLE(itemName, bounds, -8, 16, valueDvar, stateDvar) \
+    BZ_ST_ROW_SHORT(bounds, -8, 16, valueDvar, stateDvar) \
+    BZ_ST_ROW_LOCKED(bounds, -8, 16, BZ_ST_LIVE(valueDvar), stateDvar) \
+    BZ_ST_ROW_OWNED(bounds, -8, 16, valueDvar, stateDvar)
+
+#define ARSENAL_SQUAD_ENABLED dvarInt( "ui_bz_companions_enabled" ) == 1
+
+#define ARSENAL_SQUAD_ROW(itemName, groupField, bounds, baseline, valueDvar, stateDvar, stateValue, fill, edge, ink) \
+    BZ_ST_ROW_WHEN(itemName, groupField, bounds, -7, baseline, BZ_ST_LIVE(valueDvar), \
+                   ARSENAL_SQUAD_ENABLED && dvarInt( stateDvar ) == stateValue, fill, edge, ink)
+
+#define ARSENAL_SQUAD_STATES(itemName, bounds, baseline, valueDvar, stateDvar) \
+    ARSENAL_SQUAD_ROW(itemName, group "bz_station_ready", bounds, baseline, valueDvar, stateDvar, BZ_ST_AVAILABLE, BZ_ST_ROW, BZ_ST_RULE, BZ_ST_BRASS) \
+    ARSENAL_SQUAD_ROW("", group "bz_station_inactive", bounds, baseline, valueDvar, stateDvar, BZ_ST_SHORT, BZ_ST_ROW, BZ_ST_RULE, BZ_ST_SHORT_INK) \
+    ARSENAL_SQUAD_ROW("", group "bz_station_inactive", bounds, baseline, valueDvar, stateDvar, BZ_ST_LOCKED, BZ_ST_LOCKED_FILL, BZ_ST_LOCKED_EDGE, BZ_ST_LOCKED_INK)
+
+#define ARSENAL_SQUAD_TEXT(bounds, valueDvar, font, scale, baseline, ink) \
+    itemDef { rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT \
+              BZ_ST_LIVE(valueDvar) decoration visible when( ARSENAL_SQUAD_ENABLED ); \
+              BZ_ST_TEXT(font, scale, ITEM_ALIGN_LEFT, 0, baseline, ink) }
 
 {
 	menuDef
@@ -14,9 +29,9 @@
 		name			"bz_station_arsenal"
 		fullscreen		0
 		rect			0 0 640 480
-		focuscolor		1 0.85 0.35 1
+		focuscolor		BZ_ST_INK
 		style			WINDOW_STYLE_EMPTY
-		border			0
+		onOpen { BZ_ST_RESET_FOCUS }
 		onEsc
 		{
 			play "mouse_click";
@@ -24,818 +39,305 @@
 			close self;
 		}
 
-		itemDef
-		{
-			name			"bz_arsenal_bg"
-			rect			28 18 584 446
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.04 0.06 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.65
-			visible			1
-			decoration
-		}
-
-		// Header bar
-		itemDef
-		{
-			name			"bz_arsenal_header_bg"
-			rect			28 18 584 34
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.07 0.12 0.18 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.45
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"bz_arsenal_title"
-			type			ITEM_TYPE_TEXT
-			rect			40 24 270 22
-			text			"ARSENAL & SQUAD STATION"
-			textfont		UI_FONT_NORMAL
-			textscale		0.33
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		16
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
+		BZ_ST_FRAME(18 20 604 440)
+		BZ_ST_HEADER_RAIL(19 23 602 43)
+		BZ_ST_HEADER_TITLE(30 29 330 31, "ARSENAL & SQUAD STATION", BZ_ST_ARSENAL_ENAMEL, BZ_ST_ARSENAL_TINT)
 		itemDef
 		{
 			name			"bz_arsenal_melee_readout"
+			rect			367 32 111 25
+			BZ_ST_LIVE("ui_bz_melee_slot")
 			type			ITEM_TYPE_TEXT
-			rect			306 25 148 20
-			exp				text( dvarString( "ui_bz_melee_slot" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		14
-			forecolor		0.72 0.94 1.0 1
 			visible			1
 			decoration
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, 0.25, ITEM_ALIGN_MIDDLE_RIGHT, 0, 0, BZ_ST_SECONDARY)
 		}
 		itemDef
 		{
 			name			"bz_arsenal_score_readout"
-			type			ITEM_TYPE_TEXT
-			rect			458 24 142 22
+			rect			490 32 120 25
 			exp				text( dvarString( "ui_bz_score" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.28
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
+			BZ_ST_POINTS
 		}
 
-		// Phase 1 Section: Melee & Ordnance Upgrades (3-column compact row)
-		itemDef
-		{
-			name			"bz_arsenal_p1_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			40 56 560 15
-			text			"MELEE & ORDNANCE UPGRADES (PERMANENT PER MATCH)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		12
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
-
-		// PaP Knife (5000)
+		BZ_ST_SECTION(30 70 580 13, "MELEE & ORDNANCE UPGRADES", BZ_ST_ARSENAL_ENAMEL)
+		ARSENAL_STATES("stat_pap_knife", 30 88 188 32, "ui_bz_pap_pap_knife", "ui_bz_pap_pap_knife_state")
+		BZ_ST_EFFECT(37 104 174 15, "Triple knife damage", 13)
 		itemDef
 		{
 			name			"btn_pap_knife"
 			type			ITEM_TYPE_BUTTON
-			rect			40 73 182 42
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.40
-			text			"PaP Knife (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		16
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 88 188 32
+			BZ_ST_ROW_BUTTON("stat_pap_knife", "PaP Knife", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_pap:pap_knife";
 			}
 		}
-		itemDef
-		{
-			name			"desc_pap_knife"
-			type			ITEM_TYPE_TEXT
-			rect			46 94 108 16
-			text			"3x knife dmg"
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.90 0.94 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_pap_knife"
-			type			ITEM_TYPE_TEXT
-			rect			138 94 78 16
-			exp				text( dvarString( "ui_bz_pap_pap_knife" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		11
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// PaP Bowie Knife (5000)
+		ARSENAL_STATES("stat_pap_bowie", 226 88 188 32, "ui_bz_pap_pap_bowie", "ui_bz_pap_pap_bowie_state")
+		BZ_ST_EFFECT(233 104 174 15, "One hit on regular zombies", 13)
 		itemDef
 		{
 			name			"btn_pap_bowie"
 			type			ITEM_TYPE_BUTTON
-			rect			229 73 182 42
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.40
-			text			"PaP Bowie (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		16
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			226 88 188 32
+			BZ_ST_ROW_BUTTON("stat_pap_bowie", "PaP Bowie", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_pap:pap_bowie";
 			}
 		}
-		itemDef
-		{
-			name			"desc_pap_bowie"
-			type			ITEM_TYPE_TEXT
-			rect			235 94 102 16
-			text			"1-hit reg zombies"
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.90 0.94 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_pap_bowie"
-			type			ITEM_TYPE_TEXT
-			rect			327 94 78 16
-			exp				text( dvarString( "ui_bz_pap_pap_bowie" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		11
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// PaP Cluster Grenade (5000)
+		ARSENAL_STATES("stat_pap_cluster", 422 88 188 32, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
+		BZ_ST_EFFECT(429 104 174 15, "Four extra frag blasts", 13)
 		itemDef
 		{
 			name			"btn_pap_cluster"
 			type			ITEM_TYPE_BUTTON
-			rect			418 73 182 42
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.40
-			text			"PaP Cluster (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		16
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			422 88 188 32
+			BZ_ST_ROW_BUTTON("stat_pap_cluster", "PaP Cluster", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_pap:pap_cluster";
 			}
 		}
-		itemDef
-		{
-			name			"desc_pap_cluster"
-			type			ITEM_TYPE_TEXT
-			rect			424 94 102 16
-			text			"4x mini-clusters"
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.90 0.94 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_pap_cluster"
-			type			ITEM_TYPE_TEXT
-			rect			516 94 78 16
-			exp				text( dvarString( "ui_bz_pap_pap_cluster" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		11
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Phase 2 Section A: Elemental & Special Primary Weapons (2x2 grid)
-		itemDef
-		{
-			name			"bz_arsenal_p2_elem_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			40 122 560 15
-			text			"ELEMENTAL & SPECIAL PRIMARIES (WORK WITH MULE KICK & PACK-A-PUNCH)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		12
-			forecolor		0.45 0.95 0.65 1
-			visible			1
-			decoration
-		}
 
-		// Acid Sprayer (5000)
+		BZ_ST_SECTION(30 126 580 13, "SPECIAL PRIMARIES", BZ_ST_ARSENAL_ENAMEL)
+		ARSENAL_STATES("stat_elem_acid_sprayer", 30 144 286 32, "ui_bz_elem_acid_sprayer", "ui_bz_elem_acid_sprayer_state")
+		BZ_ST_EFFECT(37 160 272 15, "6s acid puddles: 40% slow + 25% brittle.", 13)
 		itemDef
 		{
 			name			"btn_elem_acid_sprayer"
 			type			ITEM_TYPE_BUTTON
-			rect			40 140 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.09 0.16 0.14 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.40 0.92 0.55 0.45
-			text			"Acid Sprayer (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 144 286 32
+			BZ_ST_ROW_BUTTON("stat_elem_acid_sprayer", "Acid Sprayer", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_element:acid_sprayer";
 			}
 		}
-		itemDef
-		{
-			name			"desc_elem_acid_sprayer"
-			type			ITEM_TYPE_TEXT
-			rect			48 163 180 16
-			text			"6s acid puddles: 40% slow + 25% brittle."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.94 0.88 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_elem_acid_sprayer"
-			type			ITEM_TYPE_TEXT
-			rect			222 148 86 18
-			exp				text( dvarString( "ui_bz_elem_acid_sprayer" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Cryo Cannon (5000)
+		ARSENAL_STATES("stat_elem_cryo_cannon", 324 144 286 32, "ui_bz_elem_cryo_cannon", "ui_bz_elem_cryo_cannon_state")
+		BZ_ST_EFFECT(331 160 272 15, "5s solid freeze + 2.5x shatter damage.", 13)
 		itemDef
 		{
 			name			"btn_elem_cryo_cannon"
 			type			ITEM_TYPE_BUTTON
-			rect			324 140 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.09 0.14 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.82 1.0 0.45
-			text			"Cryo Cannon (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			324 144 286 32
+			BZ_ST_ROW_BUTTON("stat_elem_cryo_cannon", "Cryo Cannon", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_element:cryo_cannon";
 			}
 		}
-		itemDef
-		{
-			name			"desc_elem_cryo_cannon"
-			type			ITEM_TYPE_TEXT
-			rect			332 163 180 16
-			text			"5s solid freeze + 2.5x shatter damage."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.92 0.98 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_elem_cryo_cannon"
-			type			ITEM_TYPE_TEXT
-			rect			506 148 86 18
-			exp				text( dvarString( "ui_bz_elem_cryo_cannon" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Multi-Crossbow (5000)
+		ARSENAL_STATES("stat_elem_multi_crossbow", 30 182 286 32, "ui_bz_elem_multi_crossbow", "ui_bz_elem_multi_crossbow_state")
+		BZ_ST_EFFECT(37 198 272 15, "Three sticky explosive bolts", 13)
 		itemDef
 		{
 			name			"btn_elem_multi_crossbow"
 			type			ITEM_TYPE_BUTTON
-			rect			40 192 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.13 0.10 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.72 0.35 0.45
-			text			"Multi-Crossbow (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 182 286 32
+			BZ_ST_ROW_BUTTON("stat_elem_multi_crossbow", "Multi-Crossbow", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_element:multi_crossbow";
 			}
 		}
-		itemDef
-		{
-			name			"desc_elem_multi_crossbow"
-			type			ITEM_TYPE_TEXT
-			rect			48 215 180 16
-			text			"3-bolt sticky explosive spread."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.94 0.90 0.84 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_elem_multi_crossbow"
-			type			ITEM_TYPE_TEXT
-			rect			222 200 86 18
-			exp				text( dvarString( "ui_bz_elem_multi_crossbow" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Blade Boomerang (5000)
+		ARSENAL_STATES("stat_elem_blade_boomerang", 324 182 286 32, "ui_bz_elem_blade_boomerang", "ui_bz_elem_blade_boomerang_state")
+		BZ_ST_EFFECT(331 198 272 15, "Returns after piercing up to six zombies", 13)
 		itemDef
 		{
 			name			"btn_elem_blade_boomerang"
 			type			ITEM_TYPE_BUTTON
-			rect			324 192 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.14 0.11 0.18 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.80 0.60 1.0 0.45
-			text			"Blade Boomerang (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			324 182 286 32
+			BZ_ST_ROW_BUTTON("stat_elem_blade_boomerang", "Blade Boomerang", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_element:blade_boomerang";
 			}
 		}
-		itemDef
-		{
-			name			"desc_elem_blade_boomerang"
-			type			ITEM_TYPE_TEXT
-			rect			332 215 180 16
-			text			"Pierces up to 6 zombies and returns."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.92 0.88 0.96 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_elem_blade_boomerang"
-			type			ITEM_TYPE_TEXT
-			rect			506 200 86 18
-			exp				text( dvarString( "ui_bz_elem_blade_boomerang" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Phase 2 Section B: Special Gear & Melee Slot Swap (2x2 grid)
-		itemDef
-		{
-			name			"bz_arsenal_p2_gear_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			40 245 560 15
-			text			"SPECIAL GEAR & MELEE SLOT (KEPT ON DOWN - FREE MELEE SWAP)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		12
-			forecolor		1.0 0.80 0.40 1
-			visible			1
-			decoration
-		}
 
-		// War Club (5000 / Free swap once owned)
+		BZ_ST_SECTION(30 220 580 13, "MELEE SLOT & GEAR", BZ_ST_ARSENAL_ENAMEL)
+		ARSENAL_STATES("stat_gear_war_club", 30 238 286 32, "ui_bz_gear_war_club", "ui_bz_gear_war_club_state")
+		BZ_ST_ROW_EQUIPPED(30 238 286 32, -8, 16, "ui_bz_gear_war_club", "ui_bz_gear_war_club_state")
+		BZ_ST_EFFECT(37 254 272 15, "Heavy swing cleaves multiple targets", 13)
 		itemDef
 		{
 			name			"btn_gear_war_club"
 			type			ITEM_TYPE_BUTTON
-			rect			40 263 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.14 0.12 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.72 0.35 0.45
-			text			"War Club (5000 / Swap)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 238 286 32
+			BZ_ST_ROW_BUTTON("stat_gear_war_club", "War Club", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_gear:war_club";
 			}
 		}
-		itemDef
-		{
-			name			"desc_gear_war_club"
-			type			ITEM_TYPE_TEXT
-			rect			48 286 175 16
-			text			"Heavy melee cleave; free swap once owned."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.94 0.90 0.84 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_gear_war_club"
-			type			ITEM_TYPE_TEXT
-			rect			218 271 90 18
-			exp				text( dvarString( "ui_bz_gear_war_club" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// PaP War Club (5000)
+		ARSENAL_STATES("stat_gear_pap_war_club", 324 238 286 32, "ui_bz_gear_pap_war_club", "ui_bz_gear_pap_war_club_state")
+		BZ_ST_EFFECT(331 254 272 15, "Smash knocks back nearby zombies", 13)
 		itemDef
 		{
 			name			"btn_gear_pap_war_club"
 			type			ITEM_TYPE_BUTTON
-			rect			324 263 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.11 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.98 0.58 0.32 0.45
-			text			"PaP War Club (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			324 238 286 32
+			BZ_ST_ROW_BUTTON("stat_gear_pap_war_club", "PaP War Club", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_gear:pap_war_club";
 			}
 		}
-		itemDef
-		{
-			name			"desc_gear_pap_war_club"
-			type			ITEM_TYPE_TEXT
-			rect			332 286 175 16
-			text			"Req War Club. Frontal AOE knockback smash."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.94 0.88 0.84 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_gear_pap_war_club"
-			type			ITEM_TYPE_TEXT
-			rect			502 271 90 18
-			exp				text( dvarString( "ui_bz_gear_pap_war_club" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Bowie Knife (3000 / Free Swap once owned)
+		ARSENAL_STATES("stat_gear_equip_bowie", 30 276 286 32, "ui_bz_gear_equip_bowie", "ui_bz_gear_equip_bowie_state")
+		BZ_ST_ROW_EQUIPPED(30 276 286 32, -8, 16, "ui_bz_gear_equip_bowie", "ui_bz_gear_equip_bowie_state")
+		BZ_ST_EFFECT(37 292 272 15, "Free melee swap after purchase", 13)
 		itemDef
 		{
 			name			"btn_gear_equip_bowie"
 			type			ITEM_TYPE_BUTTON
-			rect			40 315 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.40
-			text			"Bowie Knife (3000 / Swap)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 276 286 32
+			BZ_ST_ROW_BUTTON("stat_gear_equip_bowie", "Bowie Knife", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_gear:equip_bowie";
 			}
 		}
-		itemDef
-		{
-			name			"desc_gear_equip_bowie"
-			type			ITEM_TYPE_TEXT
-			rect			48 338 175 16
-			text			"1000-dmg Bowie; free swap once owned."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.84 0.90 0.94 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_gear_equip_bowie"
-			type			ITEM_TYPE_TEXT
-			rect			218 323 90 18
-			exp				text( dvarString( "ui_bz_gear_equip_bowie" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Portal Grenade (5000)
+		ARSENAL_STATES("stat_gear_portal_grenade", 324 276 286 32, "ui_bz_portal", "ui_bz_portal_state")
+		BZ_ST_EFFECT(331 292 272 15, "Opens a squad escape portal", 13)
 		itemDef
 		{
 			name			"btn_gear_portal_grenade"
 			type			ITEM_TYPE_BUTTON
-			rect			324 315 276 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.12 0.24 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.65 0.65 1.0 0.50
-			text			"Portal Grenade (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.24
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			324 276 286 32
+			BZ_ST_ROW_BUTTON("stat_gear_portal_grenade", "Portal Grenade", 7, 16)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_gear:portal_grenade";
 			}
 		}
-		itemDef
-		{
-			name			"desc_gear_portal_grenade"
-			type			ITEM_TYPE_TEXT
-			rect			332 338 175 16
-			text			"[4 / Slot 2] Co-op escape portal."
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.86 0.88 0.98 0.95
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_gear_portal_grenade"
-			type			ITEM_TYPE_TEXT
-			rect			502 323 90 18
-			exp				text( dvarString( "ui_bz_portal" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Phase 3 Squad Companions panel (hidden unless the host companions gate is open; synced per client)
+		// Phase 3: the shared cap and three owner rows live in the same shelf.
 		itemDef
 		{
 			name			"bz_arsenal_p3_panel"
-			rect			40 368 560 44
+			rect			30 314 580 13
 			style			WINDOW_STYLE_FILLED
-			backcolor		0.08 0.09 0.12 0.85
-			border			1
+			backcolor		BZ_ST_RAIL
+			border			WINDOW_BORDER_HORZ
 			bordersize		1
-			bordercolor		0.55 0.55 0.62 0.40
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			bordercolor		BZ_ST_RULE
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			decoration
 		}
 		itemDef
 		{
 			name			"bz_arsenal_p3_title"
 			type			ITEM_TYPE_TEXT
-			rect			50 372 130 16
+			rect			30 314 580 13
 			text			"SQUAD COMPANIONS"
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		12
-			forecolor		0.72 0.76 0.82 0.95
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 6, 0, BZ_ST_ARSENAL_ENAMEL)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			decoration
 		}
 		itemDef
 		{
 			name			"bz_arsenal_p3_desc"
 			type			ITEM_TYPE_TEXT
-			rect			184 372 292 16
-			exp				text( dvarString( "ui_bz_companion_status" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		11
-			forecolor		0.62 0.66 0.72 0.90
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			rect			36 330 568 19
+			BZ_ST_LIVE("ui_bz_companion_capacity")
+			BZ_ST_TEXT(BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 0, 0, BZ_ST_SECONDARY)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			decoration
 		}
 
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_1", 30 351 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 30 351 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(37 351 174 19, "ui_bz_companion_up1_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(37 366 174 17, "ui_bz_companion_up1_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		itemDef
+		{
+			name			"btn_companion_upgrade_1"
+			type			ITEM_TYPE_BUTTON
+			rect			30 351 188 47
+			BZ_ST_ROW_BUTTON("stat_companion_upgrade_1", " ", 7, 15)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_companion:upgrade_1";
+			}
+		}
+
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_2", 226 351 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 226 351 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(233 351 174 19, "ui_bz_companion_up2_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(233 366 174 17, "ui_bz_companion_up2_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		itemDef
+		{
+			name			"btn_companion_upgrade_2"
+			type			ITEM_TYPE_BUTTON
+			rect			226 351 188 47
+			BZ_ST_ROW_BUTTON("stat_companion_upgrade_2", " ", 7, 15)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_companion:upgrade_2";
+			}
+		}
+
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_3", 422 351 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 422 351 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(429 351 174 19, "ui_bz_companion_up3_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(429 366 174 17, "ui_bz_companion_up3_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		itemDef
+		{
+			name			"btn_companion_upgrade_3"
+			type			ITEM_TYPE_BUTTON
+			rect			422 351 188 47
+			BZ_ST_ROW_BUTTON("stat_companion_upgrade_3", " ", 7, 15)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_companion:upgrade_3";
+			}
+		}
+
+		ARSENAL_SQUAD_STATES("stat_companion_hire", 30 402 580 20, 15, "ui_bz_companion_hire", "ui_bz_companion_hire_state")
+		itemDef
+		{
+			name			"bz_arsenal_hire_effect"
+			type			ITEM_TYPE_TEXT
+			rect			37 402 280 20
+			text			"Hire Rifle Companion"
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 15, BZ_ST_INK)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
+			decoration
+		}
 		itemDef
 		{
 			name			"btn_companion_hire"
 			type			ITEM_TYPE_BUTTON
-			rect			482 371 112 17
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.05 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.69 0.13 0.70
-			text			"Hire Companion (5000)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		13
-			forecolor		1 1 1 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 402 580 20
+			BZ_ST_ROW_BUTTON("stat_companion_hire", " ", 7, 15)
+			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
 			{
 				play "mouse_click";
@@ -843,166 +345,19 @@
 			}
 		}
 
-		// Weapon upgrade rows (current tier, next tier and price), one per hired Companion
-		itemDef
-		{
-			name			"btn_companion_upgrade_1"
-			type			ITEM_TYPE_BUTTON
-			rect			46 390 178 19
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.05 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.69 0.13 0.55
-			text			" "
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			forecolor		1 1 1 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_companion:upgrade_1";
-			}
-		}
-		itemDef
-		{
-			name			"stat_companion_upgrade_1"
-			type			ITEM_TYPE_TEXT
-			rect			46 390 178 19
-			exp				text( dvarString( "ui_bz_companion_up1" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		13
-			forecolor		1.0 0.88 0.60 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			decoration
-		}
-		itemDef
-		{
-			name			"btn_companion_upgrade_2"
-			type			ITEM_TYPE_BUTTON
-			rect			231 390 178 19
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.05 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.69 0.13 0.55
-			text			" "
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			forecolor		1 1 1 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_companion:upgrade_2";
-			}
-		}
-		itemDef
-		{
-			name			"stat_companion_upgrade_2"
-			type			ITEM_TYPE_TEXT
-			rect			231 390 178 19
-			exp				text( dvarString( "ui_bz_companion_up2" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		13
-			forecolor		1.0 0.88 0.60 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			decoration
-		}
-		itemDef
-		{
-			name			"btn_companion_upgrade_3"
-			type			ITEM_TYPE_BUTTON
-			rect			416 390 178 19
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.05 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.69 0.13 0.55
-			text			" "
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			forecolor		1 1 1 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_companion:upgrade_3";
-			}
-		}
-		itemDef
-		{
-			name			"stat_companion_upgrade_3"
-			type			ITEM_TYPE_TEXT
-			rect			416 390 178 19
-			exp				text( dvarString( "ui_bz_companion_up3" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.19
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		13
-			forecolor		1.0 0.88 0.60 1
-			visible			when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
-			decoration
-		}
-
-		// Footer feedback bar & Close button
-		itemDef
-		{
-			name			"bz_arsenal_footer_bg"
-			rect			28 418 584 46
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.06 0.09 0.14 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			visible			1
-			decoration
-		}
 		itemDef
 		{
 			name			"bz_arsenal_feedback"
-			type			ITEM_TYPE_TEXT
-			rect			40 429 448 24
+			rect			30 426 470 27
 			exp				text( dvarString( "ui_bz_feedback" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		16
-			forecolor		0.85 0.95 1.0 1
-			visible			1
-			decoration
+			BZ_ST_FOOTER
 		}
 		itemDef
 		{
 			name			"btn_arsenal_close"
 			type			ITEM_TYPE_BUTTON
-			rect			498 426 102 28
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.24 0.10 0.10 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.45 0.45 0.70
-			text			"CLOSE [ESC]"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		19
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			510 426 100 27
+			BZ_ST_CLOSE_BUTTON
 			action
 			{
 				play "mouse_click";

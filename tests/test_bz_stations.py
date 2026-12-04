@@ -53,25 +53,12 @@ EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
 EXPECTED_FACTORY_STATION_IDS = ("perks", "class", "arsenal")
 EXPECTED_STATION_IDS_BY_MAP = {
     "nazi_zombie_factory": EXPECTED_FACTORY_STATION_IDS,
-    "nazi_zombie_asylum": EXPECTED_STATION_IDS * 2,
 }
-VERRUCKT_STATION_PLACEMENTS = (
-    ((1100, 466, 72), (0, 270, 0)),
-    ((1152, 320, 72), (0, 180, 0)),
-    ((916, 464, 72), (0, 270, 0)),
-    ((880, 114, 72), (0, 0, 0)),
-    ((1142, -266, 72), (0, 90, 0)),
-    ((879, -142, 72), (0, 0, 0)),
-    ((1151, -40, 72), (0, 180, 0)),
-    ((924, 46, 72), (0, 270, 0)),
-)
 STOCK_ENTITIES_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "stock_map_entities.json"
-# Starting-room bounding boxes (x0, x1, y0, y1, z0, z1) for filtering raw .ff entities + physical non-entity props/barricades
-STARTING_ROOM_BOUNDS: dict[str, tuple[float, float, float, float, float, float]] = {
-    "nazi_zombie_factory": (-480, 360, -280, 400, -40, 140),
-    "nazi_zombie_prototype": (-260, 260, 0, 620, -20, 100),
-    "nazi_zombie_asylum": (780, 1260, -380, 530, 20, 160),
-    "nazi_zombie_sumpf": (9800, 10750, 200, 880, -560, -420),
+# Live floor-snap heights in registry order, including the upstairs Stations.
+STOCK_FLOORS = {
+    "nazi_zombie_prototype": (1, 145, 1, 144),
+    "nazi_zombie_asylum": (64, 64, 64, 226),
 }
 PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]] = {
     "nazi_zombie_factory": (),
@@ -87,15 +74,12 @@ PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]]
     ),
     "nazi_zombie_sumpf": (),
 }
-# Committed BSP wall plane coordinates (axis 'x'|'y', plane_val, sign toward room +1|-1) per station index (O17)
-STOCK_WALL_PLANES: dict[str, tuple[tuple[str, float, int], ...]] = {
-    "nazi_zombie_factory": (("x", -306.0, +1), ("x", -306.0, +1), ("x", 236.0, -1)),
-    "nazi_zombie_prototype": (("x", -201.0, +1), ("x", -207.0, +1), ("y", 578.0, -1), ("y", 578.0, -1)),
-    "nazi_zombie_asylum": (
-        ("y", 479.0, -1), ("x", 1167.0, -1), ("y", 479.0, -1), ("x", 864.0, +1),
-        ("y", -279.0, +1), ("x", 864.0, +1), ("x", 1167.0, -1), ("y", 63.0, -1),
-    ),
-    "nazi_zombie_sumpf": (("y", 768.0, -1), ("y", 267.0, +1), ("x", 10663.0, -1), ("y", 267.0, +1)),
+# BSP wall points (x, y) and inward yaw per station index (O17).
+STOCK_WALL_PLANES: dict[str, tuple[tuple[float, float, int], ...]] = {
+    "nazi_zombie_factory": ((-306, 0, 0), (350.125, 0, 0), (-1115.875, 0, 0)),
+    "nazi_zombie_prototype": ((-201, 0, 0), (213, 0, 180), (0, 1009, 270), (0, 626, 90)),
+    "nazi_zombie_asylum": ((0, 479, 270), (864, 0, 0), (0, 496, 90), (0, -407, 90)),
+    "nazi_zombie_sumpf": ((0, 768, 270), (10662.4, 0, 180), (10740.1, 0, 0), (7919.75, -1510, 135)),
 }
 KIOSK_BACK_DEPTH = {"perks": 11.0, "class": 13.0, "arsenal": 14.0, "pap": 15.0}
 KIOSK_HALF_EXTENTS = {"perks": (11.0, 13.0), "class": (13.0, 16.0), "arsenal": (14.0, 27.0), "pap": (15.0, 20.0)}
@@ -166,37 +150,35 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
             self.assertEqual(tuple(seen_ids), expected_ids, f"Station IDs mismatch on {map_name}")
 
-            # Keep at least 85u between same-room station anchors (and >=75u across Verruckt's solid N/S concrete divider wall).
+            # Keep the 64u Use radii disjoint on every map.
             for i in range(len(origins)):
                 for j in range(i + 1, len(origins)):
                     sid_a, pos_a = origins[i]
                     sid_b, pos_b = origins[j]
                     dist = _vec_dist(pos_a, pos_b)
-                    cross_wing = map_name == "nazi_zombie_asylum" and (i < 4) != (j < 4)
-                    min_sep = 75.0 if cross_wing else 85.0
                     self.assertGreaterEqual(
                         dist,
-                        min_sep,
-                        f"{map_name}: stations {sid_a} and {sid_b} too close ({dist:.1f} units < {min_sep:.0f}u)",
+                        128.0,
+                        f"{map_name}: stations {sid_a} and {sid_b} too close ({dist:.1f} units < 128u)",
                     )
 
             # Verify BSP-verified wall-hugging non-blocking station placement polish
             if map_name == "nazi_zombie_factory":
                 self.assertEqual(tuple(by_id["perks"].get_field("origin")[i] for i in range(3)), (-293, -140, 20))
                 self.assertEqual(tuple(by_id["perks"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
-                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (-291, -48, 20))
+                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (365, 455, 70))
                 self.assertEqual(tuple(by_id["class"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (220, -155, 20))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("angles")[i] for i in range(3)), (0, 180, 0))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (-1100, -625, 75))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("angles")[i] for i in range(3)), (0, 0, 0))
                 self.assertNotIn("pap", by_id)
             elif map_name == "nazi_zombie_sumpf":
                 # Shi No Numa level-floor solid-wall placements
                 self.assertEqual(tuple(by_id["perks"].get_field("origin")[i] for i in range(3)), (9924, 754, -520))
-                self.assertEqual(tuple(by_id["class"].get_field("origin")[i] for i in range(3)), (10240, 282, -520))
-                self.assertEqual(tuple(by_id["arsenal"].get_field("origin")[i] for i in range(3)), (10647, 650, -520))
-                self.assertEqual(tuple(by_id["pap"].get_field("origin")[i] for i in range(3)), (10505, 284, -520))
+                self.assertEqual(tuple(by_id["class"].get_field("origin").to_list()), (10647, 964, -521))
+                self.assertEqual(tuple(by_id["arsenal"].get_field("origin").to_list()), (10756, 407, -653))
+                self.assertEqual(tuple(by_id["pap"].get_field("origin").to_list()), (7927, -1478, -672))
 
-    def test_all_19_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
+    def test_all_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
         """Fixture-backed, footprint-aware clearance & wall-flushness proof across all 4 Stock Maps (O17/O20/O21/F16/F17/G10/G15)."""
         self.assertTrue(STOCK_ENTITIES_FIXTURE.is_file(), "Missing committed raw .ff entity fixture")
         raw_entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
@@ -204,41 +186,48 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
             wall_planes = STOCK_WALL_PLANES[map_name]
             self.assertEqual(specs.size, len(wall_planes))
-            x0, x1, y0, y1, z0, z1 = STARTING_ROOM_BOUNDS[map_name]
-            room_ents = [
-                e for e in raw_entities[map_name]
-                if x0 <= e["origin"][0] <= x1 and y0 <= e["origin"][1] <= y1 and z0 <= e["origin"][2] <= z1
-            ]
-            self.assertGreater(len(room_ents), 0, f"No starting-room entities loaded for {map_name}")
             for i in range(specs.size):
                 spec = specs[i]
                 sid = spec.get_field("id")
                 org = spec.get_field("origin")
                 ang = spec.get_field("angles")
-                sx, sy = float(org[0]), float(org[1])
+                sx, sy, sz = map(float, org.to_list())
                 yaw = int(round(float(ang[1]))) % 360
                 # 1. Wall flushness: kiosk back sits strictly 1.0u..3.0u in front of its committed BSP wall plane (F17)
-                axis, plane_val, sign = wall_planes[i]
-                coord = sx if axis == "x" else sy
-                back_gap = (coord - plane_val) * sign - KIOSK_BACK_DEPTH[sid]
+                px, py, inward_yaw = wall_planes[i]
+                self.assertEqual(yaw, inward_yaw, f"{map_name}/{sid} must face into the room")
+                fx = round(math.cos(math.radians(yaw)), 10)
+                fy = round(math.sin(math.radians(yaw)), 10)
+                back_gap = (sx - px) * fx + (sy - py) * fy - KIOSK_BACK_DEPTH[sid]
                 self.assertGreaterEqual(
-                    back_gap, 1.0, f"{map_name}[{i}]/{sid} clips into {axis}={plane_val} wall (gap={back_gap:.1f}u)"
+                    back_gap, 1.0, f"{map_name}[{i}]/{sid} clips into wall (gap={back_gap:.1f}u)"
                 )
                 self.assertLessEqual(
-                    back_gap, 3.0, f"{map_name}[{i}]/{sid} floats off {axis}={plane_val} wall (gap={back_gap:.1f}u)"
+                    back_gap, 3.0, f"{map_name}[{i}]/{sid} floats off wall (gap={back_gap:.1f}u)"
                 )
-                # 2. Rotated kiosk footprint AABB edge clearance against every .ff starting-room entity (incl. Quick Revive!)
+                # 2. Measure clearance in kiosk-local coordinates on the same floor.
+                if map_name in STOCK_FLOORS:
+                    floor = STOCK_FLOORS[map_name][i]
+                    z_min, z_max = floor - 12, floor + 94
+                else:
+                    z_min, z_max = sz - 45, sz + 105
+                entities = [e for e in raw_entities[map_name] if z_min <= e["origin"][2] <= z_max]
+                self.assertTrue(entities, f"No same-floor stock entities loaded for {map_name}/{sid}")
                 half_d, half_w = KIOSK_HALF_EXTENTS[sid]
-                hx, hy = (half_d, half_w) if yaw in (0, 180) else (half_w, half_d)
-                for e in room_ents:
-                    ex, ey = float(e["origin"][0]), float(e["origin"][1])
+
+                def edge_distance(x, y):
+                    dx, dy = x - sx, y - sy
+                    depth = abs(dx * fx + dy * fy)
+                    width = abs(-dx * fy + dy * fx)
+                    return math.hypot(max(0, depth - half_d), max(0, width - half_w))
+
+                for e in entities:
+                    ex, ey, _ = e["origin"]
                     tn = e["targetname"]
                     cn = e["classname"]
-                    cx = min(max(ex, sx - hx), sx + hx)
-                    cy = min(max(ey, sy - hy), sy + hy)
-                    edge_dist = math.hypot(ex - cx, ey - cy)
+                    edge_dist = edge_distance(ex, ey)
                     center_dist = math.hypot(ex - sx, ey - sy)
-                    if tn == "initial_spawn_points" or cn.startswith("info_player"):
+                    if tn == "initial_spawn_points" or cn.startswith(("info_player", "actor_")):
                         self.assertGreaterEqual(
                             center_dist, 55.0, f"{map_name}[{i}]/{sid} too close to spawn ({center_dist:.1f}u)"
                         )
@@ -255,27 +244,27 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                         )
                 # 3. Physical wall-face barricades / props
                 for label, px, py, min_edge in PHYSICAL_PROP_EXCLUSIONS[map_name]:
-                    cx = min(max(px, sx - hx), sx + hx)
-                    cy = min(max(py, sy - hy), sy + hy)
-                    edge_dist = math.hypot(px - cx, py - cy)
+                    edge_dist = edge_distance(px, py)
                     self.assertGreaterEqual(
                         edge_dist,
                         min_edge,
                         f"{map_name}[{i}]/{sid} footprint too close to {label} ({edge_dist:.1f}u < {min_edge:.1f}u)",
                     )
 
-    def test_verruckt_arsenal_trigger_clears_all_four_north_spawns(self) -> None:
-        specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", "nazi_zombie_asylum")
-        arsenal = next(spec for spec in specs.to_list() if spec.get_field("id") == "arsenal")
-        origin = arsenal.get_field("origin")
-        self.assertEqual(tuple(origin.to_list()), (916, 464, 72))
-        self.assertEqual(tuple(arsenal.get_field("angles").to_list()), (0, 270, 0))
-
-        # initial_spawn_points with script_noteworthy=north_spawn in nazi_zombie_asylum.ff.
-        north_spawns = ((1097, 302, 91), (1098, 237, 91), (1076.5, 394.5, 97), (1137.5, 121.5, 88))
-        for x, y, z in north_spawns:
-            with self.subTest(spawn=(x, y, z)):
-                self.assertGreaterEqual(math.hypot(origin[0] - x, origin[1] - y), 65.0)
+    def test_verruckt_starting_stations_clear_all_split_spawns(self) -> None:
+        map_name = "nazi_zombie_asylum"
+        specs = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
+        entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))[map_name]
+        spawns = [
+            e["origin"] for e in entities
+            if e["targetname"] == "initial_spawn_points"
+        ]
+        self.assertEqual(len(spawns), 8)
+        for spec in specs.to_list()[:2]:
+            origin = spec.get_field("origin")
+            for x, y, _ in spawns:
+                with self.subTest(station=spec.get_field("id"), spawn=(x, y)):
+                    self.assertGreaterEqual(math.hypot(origin[0] - x, origin[1] - y), 65.0)
 
     def test_unrecognized_map_uses_safe_spawn_offset_fallback_and_floor_snap(self) -> None:
         spawn_ent = FakeEntity("info_player_start", ent_num=50, is_player=False)
@@ -379,28 +368,20 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
             self.assertEqual(len(gsc2.spawned_entities), len(expected_ids) * 3, non_factory)
 
-    def test_verruckt_spawns_eight_stations_preserves_north_primaries_and_cleans_up(self) -> None:
+    def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
         self._enable_all_phase1()
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         primaries = self.gsc.level.get_field("bz_stations")
         instances = self.gsc.level.get_field("bz_station_list").to_list()
-        self.assertEqual(tuple(st.get_field("id") for st in instances), EXPECTED_STATION_IDS * 2)
-        for i, (station, (origin, angles)) in enumerate(zip(instances, VERRUCKT_STATION_PLACEMENTS)):
-            with self.subTest(station=i):
-                self.assertEqual(tuple(station.get_field("origin").to_list()), origin)
-                self.assertEqual(tuple(station.get_field("angles").to_list()), angles)
-                self.assertIs(primaries[station.get_field("id")], instances[i % 4])
-
-        south_origins = [station.get_field("origin") for station in instances[4:]]
-        for i, origin in enumerate(south_origins):
-            for other in south_origins[i + 1:]:
-                self.assertGreaterEqual(_vec_dist(origin, other), 128.0)
+        self.assertEqual(tuple(st.get_field("id") for st in instances), EXPECTED_STATION_IDS)
+        for station in instances:
+            self.assertIs(primaries[station.get_field("id")], station)
 
         tracked = self.gsc.level.get_field("bz_station_entities").to_list()
         expected = [st.get_field(part) for st in instances for part in ("anchor", "trigger", "model")]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 24)
+        self.assertEqual(len({id(ent) for ent in tracked}), 12)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
@@ -494,22 +475,23 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.player.set_field("origin", GscArray(list(origin)))
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
 
-    def test_moving_between_stations_updates_text_and_color_on_one_client_hud(self) -> None:
+    def test_moving_between_stations_updates_text_on_one_white_client_hud(self) -> None:
         cases = (
-            ((-188, 330, 24), "[PERKS] Specialty Perk Station - Press [{+activate}]", (1.0, 0.35, 0.35)),
-            ((-192, 92, 24), "[CLASS] Class Altar - Press [{+activate}]", (0.35, 0.85, 1.0)),
-            ((66, 562, 24), "[ARSENAL] Arsenal & Squad Station - Press [{+activate}]", (0.45, 1.0, 0.55)),
-            ((-144, 561, 24), "[PAP] Pack-a-Punch Station - Press [{+activate}]", (1.0, 0.85, 0.30)),
+            ("perks", "Hold [{+activate}] to open the Specialty Perk Station"),
+            ("class", "Hold [{+activate}] to open the Class Altar"),
+            ("arsenal", "Hold [{+activate}] to open the Arsenal & Squad Station"),
+            ("pap", "Hold [{+activate}] to open the Pack-a-Punch Station"),
         )
         self.assertEqual(self.gsc.hud_elems, [])
-        for origin, label, color in cases:
+        stations = self.gsc.level.get_field("bz_stations")
+        for sid, label in cases:
             with self.subTest(label=label):
-                self.update_at(origin)
+                self.update_at(tuple(stations[sid].get_field("origin").to_list()))
                 hud = self.player.get_field("bz_station_prompt_hud")
                 self.assertEqual(self.gsc.hud_elems, [hud])
                 self.assertIs(hud.get_field("owner"), self.player)
                 self.assertEqual(hud.get_field("text"), label)
-                self.assertEqual(tuple(hud.get_field("color").to_list()), color)
+                self.assertEqual(tuple(hud.get_field("color").to_list()), (1, 1, 1))
                 self.assertEqual(hud.get_field("alpha"), 1)
 
     def test_prompt_uses_nearest_station_within_64_unit_trigger_cylinder(self) -> None:
@@ -521,7 +503,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.update_at((-124, 330, 24))  # 64u horizontally (on trigger boundary)
         hud = self.player.get_field("bz_station_prompt_hud")
         self.assertEqual(hud.get_field("alpha"), 1)
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
 
         # Turning away at 60u hides the HUD prompt AND rejects Use (S14/O23)
         self.player.set_field("angles", GscArray([0, 0, 0]))  # Facing East, away from Perks (-188, 330)
@@ -529,14 +511,14 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, ""), "")
 
-        # Within 64u of PaP (-144, 561) facing West toward PaP
-        self.player.set_field("angles", GscArray([0, 180, 0]))
-        self.update_at((-90, 561, 24))
-        self.assertIn("[PAP]", hud.get_field("text"))
-        # Within 64u of Arsenal (66, 562) facing East toward Arsenal
-        self.player.set_field("angles", GscArray([0, 0, 0]))
-        self.update_at((10, 562, 24))
-        self.assertIn("[ARSENAL]", hud.get_field("text"))
+        for sid, name in (("pap", "Pack-a-Punch Station"), ("arsenal", "Arsenal & Squad Station")):
+            st = self.gsc.level.get_field("bz_stations")[sid]
+            x, y, z = st.get_field("origin").to_list()
+            yaw = st.get_field("angles")[1]
+            dx, dy = (round(math.cos(math.radians(yaw))), round(math.sin(math.radians(yaw))))
+            self.player.set_field("angles", GscArray([0, (yaw + 180) % 360, 0]))
+            self.update_at((x + dx * 54, y + dy * 54, z))
+            self.assertEqual(hud.get_field("text"), f"Hold [{{+activate}}] to open the {name}")
 
         self.player.set_field("angles", UNDEFINED)
         self.update_at((-188, 330, 96))  # +72u vertically (inside trigger height)
@@ -549,43 +531,23 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertTrue(triggers)
         self.assertTrue(all(trig.get_field("radius") == 64 for trig in triggers))
 
-    def test_verruckt_prompts_and_use_resolve_each_wing(self) -> None:
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cleanup")
-        self.gsc.level.set_field("script", "nazi_zombie_asylum")
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_init")
-        instances = self.gsc.level.get_field("bz_station_list")
-        for i, (origin, _) in enumerate(VERRUCKT_STATION_PLACEMENTS):
-            sid = EXPECTED_STATION_IDS[i % 4]
-            with self.subTest(station=sid, origin=origin):
-                self.update_at(origin)
-                hud = self.player.get_field("bz_station_prompt_hud")
-                self.assertEqual(hud.get_field("alpha"), 1)
-                self.assertTrue(hud.get_field("text").startswith(f"[{sid.upper()}]"))
-                self.assertEqual(self.player.get_field("bz_station_prompt_id"), sid)
-                self.assertIs(
-                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), instances[i]
-                )
-                self.assertEqual(
-                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, "fallback"), sid
-                )
-
-        # Simulate overlapping instances to distinguish the south HUD preference from the nearest fallback.
-        self.update_at((1142, -266, 72))
-        instances[5].set_field("origin", GscArray([1142, -216, 72]))
-        self.player.set_field("origin", GscArray([1142, -236, 72]))
+    def test_station_use_matches_the_prompt_when_candidates_overlap(self) -> None:
+        # Arrange overlapping fixtures independent of the placement registry.
+        perks = self.gsc.level.get_field("bz_stations")["perks"]
+        altar = self.gsc.level.get_field("bz_stations")["class"]
+        perks.set_field("origin", GscArray([0, 0, 0]))
+        altar.set_field("origin", GscArray([0, 50, 0]))
+        self.update_at((0, 0, 0))
+        self.player.set_field("origin", GscArray([0, 30, 0]))
         self.assertIs(
-            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), instances[5]
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_find_nearest_in_range", self.player), altar
         )
         self.assertEqual(
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, "class"), "perks"
         )
 
-        # Verify solid divider wall blocks phantom prompts through Verruckt N/S divider (F23)
-        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.45, "position": GscArray([924, 73, 108])}
-        self.player.set_field("origin", GscArray([924, 92, 72]))
-        self.player.set_field("angles", GscArray([0, 270, 0]))
-        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_is_player_in_station_range", self.player, instances[7]))
-        self.gsc.bullet_trace_fn = None
+        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.45, "position": GscArray([0, 21, 40])}
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_is_player_in_station_range", self.player, perks))
 
     def test_station_selection_falls_back_to_primary_registry(self) -> None:
         perks = self.gsc.level.get_field("bz_stations")["perks"]
@@ -653,7 +615,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         player.set_field("origin", GscArray([877, 178, 72]))
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
         hud = player.get_field("bz_station_prompt_hud")
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
 
         # Move to (877, 181, 72) BEFORE the next HUD refresh (Perks 57u, Class 53u — both eligible).
         # Exercise Class's actual bz_station_trigger_think(): it must open the displayed Perks station.
@@ -663,12 +625,12 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(player.get_field("bz_active_station_id"), "perks")
         self.assertEqual(player.get_field("bz_active_station_menu"), "bz_station_perks")
 
-        # Close menu, advance past Use cooldown, refresh HUD at (877, 181, 72) -> [CLASS].
+        # Close menu, advance past Use cooldown, refresh HUD at (877, 181, 72) to show the Class Altar.
         # Now Perks's trigger firing Use must open the displayed Class station.
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "close")
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[CLASS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Class Altar")
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
             gsc.call_on(perks_station, BZ_STATIONS_MOD, "bz_station_trigger_think")
@@ -684,20 +646,20 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         player.set_field("angles", GscArray([0, 90, 0]))
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[CLASS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Class Altar")
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
             gsc.call_on(perks_station, BZ_STATIONS_MOD, "bz_station_trigger_think")
         self.assertEqual(player.get_field("bz_active_station_id"), "class")
         self.assertEqual(player.get_field("bz_active_station_menu"), "bz_station_class")
 
-        # S14 between-tick turn regression: HUD shows [PERKS] while facing Perks (yaw 270); player turns to Class (yaw 90)
-        # BEFORE the next HUD tick and presses Use -> trigger must sync HUD to [CLASS] and open Class, never disagree!
+        # S14 between-tick turn regression: HUD shows the Perk Station while facing Perks (yaw 270); player turns to Class (yaw 90)
+        # BEFORE the next HUD tick and presses Use -> trigger must sync HUD to the Class Altar and open Class, never disagree!
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_class", "close")
         player.set_field("angles", GscArray([0, 270, 0]))
         player.set_field("bz_station_next_use_time", 0)
         gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
-        self.assertIn("[PERKS]", hud.get_field("text"))
+        self.assertEqual(hud.get_field("text"), "Hold [{+activate}] to open the Specialty Perk Station")
         player.set_field("angles", GscArray([0, 90, 0]))
         gsc.trigger_delivered = False
         with self.assertRaises(_StopTriggerLoop):
@@ -719,8 +681,21 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(player.get_field("bz_station_prompt_id"), "")
 
+    def test_stage_clear_explains_why_the_station_cannot_open(self) -> None:
+        self.gsc.level.set_field("gauntlet_stage_clearing", True)
+        self.update_at((-140, 330, 24))
+        hud = self.player.get_field("bz_station_prompt_hud")
+        self.assertEqual(hud.get_field("text"), "Stations are closed until the next Stage")
+        self.assertEqual(hud.get_field("alpha"), 1)
+        self.assertEqual(self.player.get_field("bz_station_prompt_id"), "")
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks"))
+
+        self.gsc.level.set_field("intermission", True)
+        self.update_at((-140, 330, 24))
+        self.assertEqual(hud.get_field("alpha"), 0)
+
     def test_prompt_hides_when_dead_in_last_stand_or_in_station_menu(self) -> None:
-        origin = (-110, 561, 24)
+        origin = (-140, 330, 24)
         self.update_at(origin)
         hud = self.player.get_field("bz_station_prompt_hud")
         for field, blocked, restored in (
@@ -748,7 +723,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         third = FakeEntity("PlayerThree", ent_num=2)
         self.gsc.players.extend([second, third])
         for player in (self.player, second, third):
-            player.set_field("origin", GscArray([-110, 561, 24]))
+            player.set_field("origin", GscArray([-140, 330, 24]))
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
 
@@ -813,9 +788,13 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         # Verify p1 received live affordability dvars
         self.assertEqual(self.p1.client_dvars["ui_bz_score"], "POINTS: 50000")
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: NONE")
+        self.assertNotIn("ui_bz_class_titan", self.p1.client_dvars)
+        self.assertNotIn("ui_bz_class_titan_state", self.p1.client_dvars)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick"], "BUY 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick_state"], "1")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "REQ TIER 1")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "0")
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 10000")
         self.assertIn(
             "BZ_EVENT|STATION_OPEN|player=PlayerOne;station=perks;menu=bz_station_perks;score=50000",
@@ -837,6 +816,24 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.closed_menus, 1)
         self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "lid_open"), (self.p1, "lid_close")])
+
+    def test_pap_readout_reflects_funds_and_the_held_weapon(self) -> None:
+        def sync_and_read():
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", self.p1, "")
+            keys = ("weapon", "tier", "single_pap", "single_pap_state", "double_pap", "double_pap_state")
+            return tuple(self.p1.client_dvars[f"ui_bz_pap_{key}"] for key in keys)
+
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "NEED 5000", "2", "PACK-A-PUNCH FIRST", "0"))
+        self.p1.set_field("score", 5000)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "UPGRADE 5000", "1", "PACK-A-PUNCH FIRST", "0"))
+
+        self.p1.give_weapon("zombie_thompson_upgraded", make_current=True)
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "PACK-A-PUNCH I", "UPGRADED", "3", "NEED 5000", "2"))
+
+        self.p1.current_weapon = "none"
+        self.assertEqual(sync_and_read(), ("NONE", "NO PRIMARY", "HOLD A PRIMARY", "0", "HOLD A PRIMARY", "0"))
 
     def test_valid_purchases_deduct_score_dispatch_item_purchased_and_sync_ui(self) -> None:
         purchased_log: list[tuple[str, str, str, int, str]] = []
@@ -867,7 +864,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.get_field("score"), 48000)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "OWNED")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup_state"], "3")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "UPGRADE 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "1")
 
         # 2. Upgrade Stamin-Up II (4000) -> 44000 remaining
         self.assertTrue(
@@ -896,12 +895,18 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "OWNED")
 
         # 5. Buy Titan Class (7000) -> 22000 remaining
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.p1, "class"))
+        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "A new class replaces your current class.")
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         )
         self.assertEqual(self.p1.get_field("score"), 22000)
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: Titan")
         self.assertEqual(self.p1.client_dvars["ui_bz_class_titan"], "ACTIVE")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_titan_state"], "4")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin"], "SWAP 7000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin_state"], "1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "close")
 
         # 6. Top up score and buy Single PaP (5000) -> Double PaP (5000 test cap) -> PaP Knife / Bowie / Cluster
         self.p1.set_field("score", 35000)
@@ -910,6 +915,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:single_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 30000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH I")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_single_pap"], "UPGRADED")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "UPGRADE 5000")
 
@@ -917,7 +923,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:double_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 25000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH II")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap_state"], "5")
 
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_knife")
@@ -945,7 +953,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 ("PlayerOne", "pap", "pap_cluster", 5000, "thompson"),
             ],
         )
-        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "cha_ching")] * 10)
+        sounds = ["cha_ching"] * 4 + ["lid_open", "cha_ching", "lid_close"] + ["cha_ching"] * 5
+        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, sound) for sound in sounds])
         self.assertIn(
             "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_perks;category=perk;item=staminup;status=ok;cost=2000;score=48000",
             self.gsc.emitted_events,
@@ -969,29 +978,35 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 player = FakeEntity("Buyer", ent_num=2)
                 player.give_weapon("thompson", make_current=True)
                 player.set_field("score", prereq_price + price - 1)
+                if menu == "bz_station_class":
+                    self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", player, "class"))
                 if prereq is not None:
                     self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, prereq)
                 self.assertEqual(player.get_field("score"), price - 1)
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), price - 1, "one point short must not buy")
                 self.assertEqual(player.client_dvars[dvar], f"NEED {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "2")
                 player.set_field("score", price + 10)
                 self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", player)
                 self.assertEqual(player.client_dvars[dvar], f"{verb} {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "1")
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), 10)
                 self.assertIn(player.client_dvars[dvar], ("OWNED", "ACTIVE"))
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "4" if verb == "SELECT" else "3")
 
     def test_static_menu_and_readme_text_matches_the_retiered_economy_and_balance(self) -> None:
         ui = MOD_ROOT / "ui"
         class_menu = (ui / "bz_station_class.menu").read_text(encoding="ascii")
-        self.assertIn('"CLASS ALTAR (7000 PTS)"', class_menu)
-        self.assertIn("Swap anytime at this Altar for 7000 pts.", class_menu)
-        self.assertIn("reserve mag every 23s", class_menu)
-        self.assertNotIn("5000", class_menu)
+        self.assertIn('"CLASS ALTAR"', class_menu)
+        self.assertIn("reserve magazine every 23 seconds", class_menu)
+        self.assertIn("survives a down and carries between Gauntlet Stages", class_menu)
+        for price in ("5000", "7000"):
+            self.assertNotIn(price, class_menu)
         perks_menu = (ui / "bz_station_perks.menu").read_text(encoding="ascii")
-        self.assertIn("APEX PERKS (10000 PTS EACH)", perks_menu)
-        for stale in ("5000", "8000"):
+        self.assertIn('"APEX PERKS"', perks_menu)
+        for stale in ("5000", "8000", "10000"):
             self.assertNotIn(stale, perks_menu)
         arsenal = (ui / "bz_station_arsenal.menu").read_text(encoding="ascii")
         self.assertIn("6s acid puddles: 40% slow + 25% brittle.", arsenal)
@@ -1018,6 +1033,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:staminup")
         self.assertEqual(self.p2.get_field("score"), 1500)
         self.assertIn("Need 2000", self.p2.client_dvars["ui_bz_feedback"])
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_staminup_state"], "2")
 
         # Missing prereq: Tier 2 without Tier 1, Double PaP without PaP, PaP Bowie without Bowie
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_t2:mule_kick")
@@ -1155,8 +1171,11 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             self.assertIn(f'name\t\t\t"{menu_name}"', text)
             self.assertRegex(text, r"fullscreen\s+0\b")
             self.assertIn("onEsc", text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_score" ) );', text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_feedback" ) );', text)
+            for dvar in ("ui_bz_score", "ui_bz_feedback"):
+                self.assertTrue(
+                    f'exp\t\t\t\ttext( dvarString( "{dvar}" ) );' in text or f'BZ_ST_LIVE("{dvar}")' in text,
+                    f"Missing live {dvar} binding in {menu_path.name}",
+                )
             # Every WaW 1.7 `exp text(...)` directive must be semicolon-terminated for linker_pc.exe
             for line in text.splitlines():
                 if "exp" in line and "text(" in line:
@@ -1172,14 +1191,18 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 f"scriptMenuResponse token set mismatch in {menu_path.name}",
             )
 
-        # Verify Phase 2 & Phase 3 future placeholders exist in Arsenal menu
+        # The weapon and Companion purchases have separate sections.
         arsenal_text = (ui_dir / "bz_station_arsenal.menu").read_text(encoding="latin1")
-        self.assertIn("Phase 2", arsenal_text)
-        self.assertIn("Phase 3", arsenal_text)
+        for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "SQUAD COMPANIONS"):
+            self.assertIn(f'"{heading}"', arsenal_text)
 
-        # Verify Mule Kick II - 4th Slot label is present in Perks menu
+        # Verify the Mule Kick II row names the upgrade and its fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")
-        self.assertIn("4th Slot", perks_text)
+        self.assertIn('"stat_t2_mule_kick", "Mule Kick II"', perks_text)
+        self.assertRegex(
+            perks_text,
+            r'PERK_EFFECT\([^\n]+"4 primaries"[^\n]+\)\s+itemDef\s+\{\s+name\s+"btn_t2_mule_kick"',
+        )
 
     def test_every_menu_script_response_token_executes_cleanly_in_stations_gsc(self) -> None:
         dvars = FakeDvarStore()
@@ -1202,10 +1225,13 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_init")
 
         ui_dir = MOD_ROOT / "ui"
-        # Execute every non-close token in each menu in file order (buy_perk before buy_t2; single_pap before double_pap)
+        # Replay purchase prerequisites before their upgrades.
         for menu_name in EXPECTED_MENUS:
             text = (ui_dir / f"{menu_name}.menu").read_text(encoding="latin1")
             tokens = SCRIPT_MENU_RESP_RE.findall(text)
+            if "buy_companion:hire" in tokens:
+                tokens.remove("buy_companion:hire")
+                tokens.insert(tokens.index("buy_companion:upgrade_1"), "buy_companion:hire")
             seen: set[str] = set()
             for tok in tokens:
                 if tok == "close" or tok in seen:
@@ -1330,12 +1356,12 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             (MOD_ROOT / "ui" / "bz_station_pap.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t86 404 468 14", pap_stamped)
+        self.assertIn("rect\t\t\t76 413 488 14", pap_stamped)
         perks_stamped = bm.stamp_bz_station_menu_build_parity(
             (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t28 456 584 14", perks_stamped)
+        self.assertIn("rect\t\t\t30 465 580 14", perks_stamped)
 
         # Phase 3 companions panel follows the host gate, mirrored per client (co-op guests included)
         arsenal_text = (MOD_ROOT / "ui" / "bz_station_arsenal.menu").read_text(encoding="latin1")

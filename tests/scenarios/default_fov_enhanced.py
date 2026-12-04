@@ -10,6 +10,7 @@ SCENARIO = Scenario(
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     fresh_boot=True,
+    render_timeout_s=0.0,  # the FOV oracle reads the engine's dvar writes
 )
 
 

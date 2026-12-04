@@ -203,7 +203,9 @@ class ScenarioContext:
 
     def wait_trace(self, reply, *, timeout_s: float | None = None) -> dict[str, str]:
         ticks = int(reply.ack.fields.get("ticks", "40"))
-        limit = timeout_s if timeout_s is not None else ticks * 0.05 + 4.0
+        # The sampler uses 50 ms server ticks. A headless boot can advance the
+        # server clock much more slowly than the harness clock.
+        limit = timeout_s if timeout_s is not None else ticks * 0.20 + 4.0
         event = self.wait_event("BZT", "TRACE", since=reply.ack.offset, timeout_s=limit, seq=str(reply.seq))
         if self.evidence.steps:
             self.evidence.steps[-1].data.setdefault("traces", []).append(dict(event.fields))
@@ -371,7 +373,7 @@ class RunnerConfig:
     dist_test_dir: Path
     log_root: Path = SCENARIO_LOG_ROOT
     window_timeout_s: float = 20.0
-    render_timeout_s: float = 30.0
+    render_timeout_s: float = 60.0  # stock intro fades can advance slowly on a shared headless rig
     render_min_variance: float = 20.0
     strict_known_issues: frozenset = frozenset()
 
@@ -516,6 +518,7 @@ def run_selected(
                     session.tail.poll()
                     start_cursor = session.tail.cursor()
                     if attached is None or not session.alive():
+                        start_cursor = 0  # retain the fresh log even if window setup or rendering fails
                         with bundle.step("boot") as boot_step:
                             _boot(session, spec, config)
                             attached = _attach(session, config)
@@ -525,7 +528,6 @@ def run_selected(
                                     session.display_name, attached[1], bundle.ensure() / ".render_probe.png",
                                     render_timeout_s, config.render_min_variance,
                                 ), 1)
-                        start_cursor = 0  # fresh launch: the whole log belongs to this scenario
                         bundle.meta["launch_count"] = session.launch_count
                     else:
                         bundle.meta["reused_boot"] = True

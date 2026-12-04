@@ -52,7 +52,7 @@ def run(ctx) -> None:
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=SCENARIO.map_name)
         ws.ready(ctx)
         ctx.send(f"points {ws.FUNDS}")
-        plan = _matrix.NACHT.wings["spawn"]
+        plan = _matrix.NACHT.stations
         score = ws.FUNDS
         score = common.buy_from_station(ctx, "class", "btn_class_titan", "titan", cost=common.CLASS_COST,
                                         score_before=score, spots=plan)

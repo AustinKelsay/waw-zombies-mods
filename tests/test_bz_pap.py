@@ -295,6 +295,26 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
             f"Missing PAP_DOUBLE_UPGRADE event: {gsc.emitted_events}",
         )
 
+    def test_purchased_custom_tier_ii_survives_weapon_switch_and_cannot_be_rebought(self) -> None:
+        _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_prototype")
+        player.give_weapon("bz_acid_sprayer_pap1", make_current=True, stock=120)
+        menu = "bz_station_pap"
+        buy_double = "buy_pap:double_pap"
+
+        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, buy_double)
+        self.assertEqual(player.current_weapon, "bz_acid_sprayer_pap2")
+        self.assertEqual(player.get_field("score"), 45000)
+
+        gsc.call(BZ_PAP_MOD, "bz_pap_prune_unheld_weapons", player)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, buy_double)
+        self.assertEqual(player.get_field("score"), 45000)
+        self.assertEqual(player.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
+
+        player.weapons.discard("bz_acid_sprayer_pap2")
+        player.current_weapon = "thompson"
+        gsc.call(BZ_PAP_MOD, "bz_pap_prune_unheld_weapons", player)
+        self.assertFalse(gsc.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", player, "bz_acid_sprayer_pap2"))
+
     def test_double_pap_composes_with_double_ammo_in_both_purchase_orders(self) -> None:
         # Order A: Double Ammo first -> then Double PaP on native thompson_upgraded (220 * 3.0 = 660)
         _dvars1, gsc1, p1 = _setup_pap_env(map_name="nazi_zombie_factory")

@@ -21,6 +21,13 @@ PLAYER_HEALTH = 100000
 HEALTH_FLOOR = 4000000
 # Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
 TARGET_DISTANCE = 115
+# Keep the live DPS fixtures on their calibrated flat lanes when the Arsenal moves.
+FIRING_LANES = {
+    "prototype": ((66, 514, 1), 90),
+    "asylum": ((1118, 329, 65), 0),  # east-to-west across the north spawn floor
+    "sumpf": ((10599, 650, -527), 0),
+    "factory": ((172, -155, 1), 0),
+}
 # Short: on Nacht a placed zombie with no path to its goal is gone after about 3 s.
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
@@ -40,13 +47,14 @@ BULLET_DAMAGE = {
     "sumpf": ((131, 315), (120, 480), (130, 390), (130, 390)),
     "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
 }
-MIN_CYCLES = (3, 6, 6, 8)
-CADENCE_TIMEOUT_S = 45
-CADENCE_IDLE_S = 9
-# Longest rest any profile schedules is the LMG's ~3.6s; a longer silence means the arranged target was
-# replaced (the stock stuck-zombie failsafe kills it after 30s still), not that the Companion paused.
+# The SMG's short bursts make one hit reaction a large fraction of a short sample.
+MIN_CYCLES = (3, 12, 6, 8)
+# The headless server clock can run at a fraction of wall time under load.
+# Cadence and DPS checks still use server timestamps.
+CADENCE_TIMEOUT_S = 120
+CADENCE_IDLE_S = 25
+# Longest rest any profile schedules is the LMG's ~3.6s.
 STALL_GAP_MS = 5000
-PINNED_TARGET_MAPS = ("prototype", "asylum")
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("RIFLE", 5000, "m1garand", "m1garand"),
@@ -73,8 +81,8 @@ def scenario(short: str) -> Scenario:
         dvars=common.ENHANCED_DVARS + (("bz_test_companion_fire_log", "1"),),
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=300.0,
-        render_timeout_s=0.0 if short == "sumpf" else None,
+        timeout_s=600.0,
+        render_timeout_s=0.0,  # menus and combat telemetry are observable during the stock intro fade
     )
 
 
@@ -100,12 +108,12 @@ def lost_health(zombies) -> int:
     return max((ZOMBIE_HEALTH - z.health for z in zombies if z.health > HEALTH_FLOOR), default=0)
 
 
-def _place(ctx, target, *, firing_target=False) -> None:
-    """Put a live zombie at ``target``: stock round_spawn_failsafe() kills one that has not moved for 30 s."""
+def _place(ctx, target, *, mode="") -> None:
+    """Put a live zombie at ``target`` through the test agent."""
     for attempt in range(PLACE_TRIES):
         try:
             command = "spawn_zombie_at {} {} {}".format(*target)
-            ctx.send(command + (" firing_target" if firing_target else ""))
+            ctx.send(f"{command} {mode}" if mode else command)
             break
         except ScenarioFailure as exc:
             # A spawner can come up empty just after the last zombie died.
@@ -115,11 +123,11 @@ def _place(ctx, target, *, firing_target=False) -> None:
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
 
 
-def measure(ctx, target, *, firing_target=False) -> int:
+def measure(ctx, target) -> int:
     """The best of a few short windows of ``lost_health``: one may lose its target early."""
     best = 0
     for _ in range(FIRE_WINDOWS):
-        _place(ctx, target, firing_target=firing_target)
+        _place(ctx, target, mode="move_walker")
         time.sleep(FIRE_WINDOW_S)
         best = max(best, lost_health(oracles.parse_ai(ctx.probe("ai"))))
     return best
@@ -158,7 +166,7 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
         if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
             break
         common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
-        _place(ctx, target, firing_target=short in PINNED_TARGET_MAPS)
+        _place(ctx, target, mode="walker")
         # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
 
     impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
@@ -215,38 +223,43 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
-    spots = next(iter(plan.wings.values()))
-    arsenal = spots["arsenal"]
-    yaw = math.radians(arsenal.yaw)
-    x, y, z = arsenal.stand
+    spots = plan.stations
+    stand, facing = FIRING_LANES[short]
+    yaw = math.radians(facing)
+    x, y, z = stand
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
-    # The pinned target keeps the stock stuck-zombie cleanup on Nacht and Verrueckt from removing a
-    # frozen target mid-sample. Der Riese and Shi No Numa keep the ordinary freeze arrangement.
-    firing_target = short in PINNED_TARGET_MAPS
-
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
-        common.stand_at(ctx, arsenal)
 
     for row, (label, price, held, fired) in enumerate(TIERS[short]):
         item = "upgrade_1" if row else "hire"
         with ctx.step(f"tier_{label.lower()}"):
+            if row:
+                # Give each tier a fresh walking actor, clear of the previous tier's hit reactions.
+                # The Class Altar is behind stock blockers from each firing lane.
+                _place(ctx, spots["class"].stand, mode="move_walker")
             cursor = ctx.tail.cursor()
             ctx.send(f"points {FUNDS}")
             _buy(ctx, item, price, spots)
-            _place(ctx, target, firing_target=firing_target)
+            warp_cursor = ctx.tail.cursor()
+            common.stand_at(ctx, stand, facing)
+            ctx.wait_event("BZ_EVENT", "COMPANION_WARP", since=warp_cursor, reason="teleport")
             cadence_start = ctx.tail.cursor()
-            fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
+            # Keep the live target in place through the stock stuck-zombie cleanup on every map.
+            _place(ctx, target, mode="walker")
+            fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cadence_start, timeout_s=30.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
-            _hit(ctx, cursor, "bullet", held, fired)
+            _hit(ctx, cadence_start, "bullet", held, fired)
             if label == "WONDER":
-                _hit(ctx, cursor, "impact", held, fired)
+                _hit(ctx, cadence_start, "impact", held, fired)
+            # Sample a continuous engagement before the damage windows reposition the target.
+            measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
             ctx.send("invuln 0")
             ctx.send(f"health {PLAYER_HEALTH}")
             score_before = int(ctx.probe("hud")["score"])
-            dealt[label] = measure(ctx, target, firing_target=firing_target)
+            dealt[label] = measure(ctx, target)
             player = ctx.probe("players")
             score_after = int(ctx.probe("hud")["score"])
             ctx.send("invuln 1")
@@ -255,7 +268,6 @@ def run(ctx, short: str) -> None:
             ctx.require("owner_credited", score_after > score_before, f"{score_before} -> {score_after}")
             ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
             ctx.capture(f"{short}_{label.lower()}")
-            measured_rates.append(_check_cadence(ctx, short, row, fire.fields["id"], held, target, cadence_start))
             if row == 0:
                 ctx.wait_event("BZ_EVENT", "COMPANION_ANIM", since=cursor, id=fire.fields["id"],
                                state="reload", anim="pb_stand_ads+pt_reload_stand_rifle")

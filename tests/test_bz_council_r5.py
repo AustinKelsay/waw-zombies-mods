@@ -334,7 +334,7 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         r.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", p, "pap")
         r.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_pap", "buy_pap:single_pap")
         self.assertEqual(p.get_field("score"), before)
-        self.assertEqual(p.client_dvars["ui_bz_pap_single_pap"], "NO WEAPON")
+        self.assertEqual(p.client_dvars["ui_bz_pap_single_pap"], "HOLD A PRIMARY")
 
         r.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", p, "arsenal")
         r.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_arsenal", "buy_element:acid_sprayer")
