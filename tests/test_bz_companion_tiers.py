@@ -920,7 +920,8 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         self.assertEqual(dvars["ui_bz_companion_up1_title"], "Nikolai: RIFLE")
         self.assertEqual(dvars["ui_bz_companion_up1_next"], "Next: SMG")
         self.assertEqual(dvars["ui_bz_companion_up1_action"], "UPGRADE 3000")
-        self.assertEqual(dvars["ui_bz_companion_up2_action"], "HIRE FIRST")
+        self.assertEqual(dvars["ui_bz_companion_up2_next"], "Hire below")
+        self.assertEqual(dvars["ui_bz_companion_up2_action"], "")
         _hire(gsc, player)
         _upgrade(gsc, player, 1)
         self.assertEqual(rows(), ["Nikolai: SMG to LMG (5000)", "Takeo: RIFLE to SMG (3000)", "No Companion"])
@@ -932,8 +933,9 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         self.assertEqual(int(dvars["ui_bz_companion_up1_action_state"]), 5)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         self.assertEqual(rows(), ["No Companion"] * 3)
-        self.assertEqual(dvars["ui_bz_companion_up1_title"], "No Companion")
-        self.assertEqual(dvars["ui_bz_companion_up1_action"], "HIRE FIRST")
+        self.assertEqual(dvars["ui_bz_companion_up1_title"], "Empty slot")
+        self.assertEqual(dvars["ui_bz_companion_up1_next"], "Hire below")
+        self.assertEqual(dvars["ui_bz_companion_up1_action"], "")
 
     def test_unchanged_rows_are_not_resent(self) -> None:
         _, gsc, (player,) = _setup()
@@ -959,7 +961,7 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
             self.assertTrue(gsc.call("maps\\_bz_stations", "bz_stations_open_for_player", player, "arsenal"))
         _hire(gsc, host)
         self.assertIn("Squad 3/4", guest.client_dvars["ui_bz_companion_capacity"])
-        self.assertEqual(guest.client_dvars["ui_bz_companion_up1_action"], "HIRE FIRST")
+        self.assertEqual(guest.client_dvars["ui_bz_companion_up1_action"], "")
         _hire(gsc, guest)
         guest.set_field("score", 2999)
         gsc.call("maps\\_bz_stations", "bz_stations_sync_player_ui", guest)
@@ -981,12 +983,12 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         self.assertEqual(player.client_dvars["ui_bz_companion_hire"], "NEED 5000")
         self.assertEqual(int(player.client_dvars["ui_bz_companion_hire_state"]), 2)
 
-    def test_companion_panel_items_fit_the_panel_without_overlap(self) -> None:
+    def test_companion_shelf_items_follow_the_grid_without_overlap(self) -> None:
         text = ARSENAL_MENU.read_text(encoding="ascii")
         items = parse_menu_source(text)[ARSENAL]["items"]
         rects = {name: item["rect"] for name, item in items.items()
                  if name.startswith(("bz_arsenal_p3_", "btn_companion_"))}
-        px, py, pw, ph = rects.pop("bz_arsenal_p3_panel")
+        self.assertEqual(rects.pop("bz_arsenal_p3_panel"), rects["bz_arsenal_p3_title"])
         self.assertEqual(
             set(rects),
             {
@@ -998,10 +1000,18 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
                 "btn_companion_upgrade_3",
             },
         )
-        self.assertLessEqual(py + ph, items["bz_arsenal_feedback"]["rect"][1])
+        px, py, pw, _ = rects["bz_arsenal_p3_title"]
+        footer_top = items["bz_arsenal_feedback"]["rect"][1]
+        slots = [rects[f"btn_companion_upgrade_{row}"] for row in (1, 2, 3)]
+        self.assertEqual(len({tuple(slot[1:]) for slot in slots}), 1)
+        count = rects["bz_arsenal_p3_desc"]
+        hire = rects["btn_companion_hire"]
+        self.assertLess(count[1], slots[0][1])
+        self.assertLess(slots[0][1], hire[1])
+
         placed = sorted(rects.items())
         for i, (name, (x, y, w, h)) in enumerate(placed):
-            self.assertTrue(px <= x and x + w <= px + pw and py <= y and y + h <= py + ph, name)
+            self.assertTrue(px <= x and x + w <= px + pw and py <= y and y + h <= footer_top, name)
             for other, (ox, oy, ow, oh) in placed[i + 1 :]:
                 overlap = x < ox + ow and ox < x + w and y < oy + oh and oy < y + h
                 self.assertFalse(overlap, f"{name} overlaps {other}")
