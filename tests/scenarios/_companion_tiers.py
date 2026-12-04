@@ -43,6 +43,10 @@ BULLET_DAMAGE = {
 MIN_CYCLES = (3, 6, 6, 8)
 CADENCE_TIMEOUT_S = 45
 CADENCE_IDLE_S = 9
+# Longest rest any profile schedules is the LMG's ~3.6s; a longer silence means the arranged target was
+# replaced (the stock stuck-zombie failsafe kills it after 30s still), not that the Companion paused.
+STALL_GAP_MS = 5000
+PINNED_TARGET_MAPS = ("prototype", "asylum")
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("RIFLE", 5000, "m1garand", "m1garand"),
@@ -154,8 +158,8 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
         if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
             break
         common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
-        _place(ctx, target, firing_target=short == "prototype")
-        cursor = ctx.tail.cursor()
+        _place(ctx, target, firing_target=short in PINNED_TARGET_MAPS)
+        # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
 
     impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
                for e in ctx.tail.events_since(cursor, "BZ_EVENT", "COMPANION_IMPACT", id=ident)}
@@ -183,7 +187,12 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
     else:
         ctx.require("irregular_wonder_cadence", len(set(pauses)) >= 3, str(pauses))
 
-    hit_shots = [shot for cycle, _ in cycles for shot in cycle]
+    # A cycle that ends in a target-replacement stall measures the harness, not the fire profile.
+    stalls = [cycle[-1] for cycle in gaps if cycle[-1] > STALL_GAP_MS]
+    common.record(ctx, "target_replacement_stalls_ms", stalls)
+    ctx.require("at_most_one_target_stall", len(stalls) <= 1, str(stalls))
+    kept = [(cycle, gap) for (cycle, _), gap in zip(cycles, gaps) if gap[-1] <= STALL_GAP_MS]
+    hit_shots = [shot for cycle, _ in kept for shot in cycle]
     body, head = BULLET_DAMAGE[short][tier]
     bullet_damage = [int(shot["dmg"]) for shot in hit_shots]
     head_hits = bullet_damage.count(head)
@@ -193,7 +202,7 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
     # are converted, so misses and unrecognized damage still affect the check.
     ctx.require("body_hit_damage_observed", body in bullet_damage, str(sorted(set(bullet_damage))))
     dealt = raw_dealt - head_hits * (head - body)
-    elapsed_ms = sum(sum(cycle) for cycle in gaps)
+    elapsed_ms = sum(sum(gap) for _, gap in kept)
     actual = 1000 * dealt / elapsed_ms
     baseline = BASELINE_DPS[short][tier]
     common.record(ctx, "sustained_direct_dps", {"observed": round(actual, 2), "v0.9.6": round(baseline, 2),
@@ -213,9 +222,9 @@ def run(ctx, short: str) -> None:
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
-    # The pinned target keeps Nacht's pathing cleanup from interrupting a long cadence sample.
-    # The Arsenal lane on the other maps can use the ordinary freeze arrangement.
-    firing_target = short == "prototype"
+    # The pinned target keeps the stock stuck-zombie cleanup on Nacht and Verrueckt from removing a
+    # frozen target mid-sample. Der Riese and Shi No Numa keep the ordinary freeze arrangement.
+    firing_target = short in PINNED_TARGET_MAPS
 
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
