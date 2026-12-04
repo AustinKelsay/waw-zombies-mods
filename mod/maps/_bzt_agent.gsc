@@ -16,7 +16,7 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new], freeze_ai 0|1, set_round n, damage_from_zombie n,
+// spawn_zombie_at x y z [new|walker|crawler] [health], freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -381,9 +381,31 @@ bzt_agent_spawn_zombie_at( toks )
 		return bzt_agent_result( false, "usage_spawn_zombie_at_x_y_z", "" );
 	}
 	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
-	// A fifth word "new" always spawns one more zombie instead of moving the first live one.
+	mode = "";
+	if ( toks.size >= 5 )
+	{
+		mode = toks[4];
+	}
+	health = 0;
+	if ( toks.size >= 6 )
+	{
+		health = Int( toks[5] );
+		if ( health < 1 )
+		{
+			return bzt_agent_result( false, "health_below_1", "" );
+		}
+	}
+
+	// Named targets spawn fresh and leave an identifiable actor for the probe.
 	z = undefined;
-	if ( toks.size < 5 || toks[4] != "new" )
+	if ( mode == "walker" || mode == "crawler" )
+	{
+		if ( !IsDefined( level.bzt_arranged_zombies ) )
+		{
+			level.bzt_arranged_zombies = [];
+		}
+	}
+	else if ( mode != "new" )
 	{
 		z = bzt_agent_first_live_zombie();
 	}
@@ -401,6 +423,27 @@ bzt_agent_spawn_zombie_at( toks )
 	if ( !IsDefined( z ) || !IsAlive( z ) )
 	{
 		return bzt_agent_result( false, "no_zombie", "" );
+	}
+	if ( mode == "crawler" )
+	{
+		// Same stance and locomotion fields used by the stock spawner after leg loss.
+		z.has_legs = false;
+		z AllowedStances( "crouch" );
+		if ( IsDefined( z.animname ) && IsDefined( level.scr_anim[z.animname]["crawl1"] ) )
+		{
+			crawl = level.scr_anim[z.animname]["crawl1"];
+			z.run_combatanim = crawl;
+			z.crouchRunAnim = crawl;
+			z.crouchrun_combatanim = crawl;
+		}
+	}
+	if ( mode == "walker" || mode == "crawler" )
+	{
+		level.bzt_arranged_zombies[mode] = z;
+	}
+	if ( health > 0 )
+	{
+		z.health = health;
 	}
 	z ForceTeleport( pos, ( 0, 0, 0 ) );
 	if ( IsDefined( z.bzt_frozen_origin ) )
@@ -800,7 +843,7 @@ bzt_agent_probe( seq, toks, p )
 	}
 	if ( kind == "companions" )
 	{
-		bzt_agent_emit( "PROBE", head + bzt_agent_probe_companions() );
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_companions( p ) );
 		return bzt_agent_result( true, "", "kind=companions" );
 	}
 	if ( kind == "players" )
@@ -1288,11 +1331,25 @@ bzt_agent_probe_ai()
 			listed++;
 		}
 	}
+	if ( IsDefined( level.bzt_arranged_zombies ) )
+	{
+		out = out + bzt_agent_probe_arranged_zombie( "walker" ) + bzt_agent_probe_arranged_zombie( "crawler" );
+	}
 	return out;
 }
 
+bzt_agent_probe_arranged_zombie( slot )
+{
+	z = level.bzt_arranged_zombies[slot];
+	if ( !IsDefined( z ) || !IsAlive( z ) )
+	{
+		return ";" + slot + "=-";
+	}
+	return ";" + slot + "=" + bzt_agent_vec( z.origin ) + "/" + z.health + "/" + bzt_agent_bool( IsDefined( z.has_legs ) && !z.has_legs );
+}
+
 // count=<n>;c<i>=<id>/<origin>/<yaw>/<model>/<down>/<health>, in hire order.
-bzt_agent_probe_companions()
+bzt_agent_probe_companions( player )
 {
 	if ( !IsDefined( level.bz_companions ) )
 	{
@@ -1304,6 +1361,28 @@ bzt_agent_probe_companions()
 		c = level.bz_companions[i];
 		out = out + ";c" + i + "=" + c.bz_companion_id + "/" + bzt_agent_vec( c.origin ) + "/" + Int( c.angles[1] ) + "/" +
 			c.model + "/" + bzt_agent_bool( c.bz_down ) + "/" + bzt_agent_int_field( c.bz_health );
+		if ( IsDefined( player ) )
+		{
+			out = out + ";shots" + i + "=" + bzt_agent_int_field( c.bz_shots ) + ";hits" + i + "=" + bzt_agent_int_field( c.bz_bullet_hits );
+		}
+	}
+	if ( IsDefined( player ) )
+	{
+		order = "fire_at_will";
+		if ( IsDefined( player.bz_companion_order ) )
+		{
+			order = player.bz_companion_order;
+		}
+		prompt = "";
+		if ( IsDefined( player.bz_companion_prompt ) && player.bz_companion_prompt.alpha > 0 )
+		{
+			prompt = player.bz_companion_prompt_text;
+		}
+		out = out + ";order=" + order + ";prompt=" + prompt;
+		if ( IsDefined( player.bz_companion_hud_text ) )
+		{
+			out = out + ";squad=" + player.bz_companion_hud_text;
+		}
 	}
 	return out;
 }
