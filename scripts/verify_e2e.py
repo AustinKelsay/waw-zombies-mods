@@ -117,6 +117,7 @@ class GateConfig:
     visual_out_dir: Path = DEFAULT_VISUAL_OUT_DIR
     tier: str | None = None
     scenarios: tuple[str, ...] = ()
+    playtest_prefix: Path | None = None
 
 
 @dataclass
@@ -436,6 +437,8 @@ def _tail_output(output: str) -> str:
 
 
 def _configure_stage(stage: StageSpec, config: GateConfig) -> StageSpec:
+    if stage.category == "engine" and config.playtest_prefix is not None:
+        stage = replace(stage, args=(*stage.args, "--playtest-prefix", str(config.playtest_prefix)))
     if stage.stage_id == "build-deploy" and config.deploy_steam:
         # Steam only ever gets the release build; the engine stages still run the test build.
         return replace(stage, args=("scripts/build_mod.py", "--profile", "all", "--deploy"))
@@ -890,6 +893,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also deploy the build to the Steam CoDWaW AppData used for real playtests (off by default).",
     )
     parser.add_argument(
+        "--playtest-prefix",
+        type=Path,
+        help="Use this Proton playtest prefix for every engine stage.",
+    )
+    parser.add_argument(
         "--only",
         nargs="+",
         metavar="STAGE",
@@ -979,6 +987,7 @@ def main(
         visual_out_dir=args.visual_out_dir,
         tier=args.tier,
         scenarios=tuple(args.scenario),
+        playtest_prefix=args.playtest_prefix.expanduser().resolve() if args.playtest_prefix else None,
     )
 
     try:

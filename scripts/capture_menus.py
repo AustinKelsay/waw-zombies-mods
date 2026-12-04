@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture WaW menu references at 1280x720 in one isolated game session."""
+"""Capture WaW menu references at 720p or 1080p in one isolated game session."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ class StationFrame:
     station: str
     points: int
     text: tuple[tuple[str, str], ...]
+    preset: str = ""
 
 
 STATION_FRAMES = (
@@ -43,14 +44,33 @@ STATION_FRAMES = (
     )),
     StationFrame("class_none", "class", 40000, (("class_titan", "SELECT 7000"),)),
     StationFrame("class_selected", "class", 40000, (("class_titan", "ACTIVE"), ("class_assassin", "SWAP 7000"))),
+    StationFrame("class_short", "class", 6999, (
+        ("class_titan", "ACTIVE"), ("class_assassin", "NEED 7000"),
+    ), preset="class_selected"),
     StationFrame("arsenal_fresh", "arsenal", 40000, (("companion_up1", "No Companion"), ("gear_war_club", "BUY 5000"))),
     StationFrame("arsenal_mixed", "arsenal", 3200, (
         ("companion_up1", ": RIFLE to "), ("companion_up2", ": LMG to "),
         ("gear_war_club", "EQUIP FREE"), ("portal", "READY (2)"),
     )),
-    StationFrame("pap_plain_gun", "pap", 40000, (("pap_single_pap", "UPGRADE 5000"), ("pap_double_pap", "REQ PAP"))),
-    StationFrame("pap_tier1_gun", "pap", 40000, (("pap_single_pap", "UPGRADED"), ("pap_double_pap", "UPGRADE 5000"))),
-    StationFrame("pap_double", "pap", 40000, (("pap_single_pap", "UPGRADED"), ("pap_double_pap", "MAXED (II)"))),
+    StationFrame("pap_plain_gun", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "UNUPGRADED"),
+        ("pap_single_pap", "UPGRADE 5000"), ("pap_double_pap", "PACK-A-PUNCH FIRST"),
+    )),
+    StationFrame("pap_tier1_gun", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "PACK-A-PUNCH I"),
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "UPGRADE 5000"),
+    )),
+    StationFrame("pap_double", "pap", 40000, (
+        ("pap_weapon", "Acid Sprayer"), ("pap_tier", "PACK-A-PUNCH II"),
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "MAXED (II)"),
+    )),
+    StationFrame("pap_short", "pap", 4999, (
+        ("pap_single_pap", "UPGRADED"), ("pap_double_pap", "NEED 5000"),
+    ), preset="pap_tier1_gun"),
+    StationFrame("pap_no_primary", "pap", 40000, (
+        ("pap_weapon", "NONE"), ("pap_tier", "NO PRIMARY"), ("pap_single_pap", "HOLD A PRIMARY"),
+        ("pap_double_pap", "HOLD A PRIMARY"),
+    )),
 )
 
 
@@ -134,8 +154,10 @@ class MenuCapture:
     def find_window(self) -> None:
         self.window = self.wait(lambda _: self.input.find_game_window(), "game window")
         self.input.focus(self.window)
-        if self.window.client_size != (1280, 720):
-            raise RuntimeError(f"Expected 1280x720, got {self.window.client_size}")
+        width, height = self.window.client_size
+        actual_size = f"{width}x{height}"
+        if actual_size != self.engine.r_mode:
+            raise RuntimeError(f"Expected {self.engine.r_mode}, got {actual_size}")
 
     def press(self, key: str) -> None:
         self.input.press(key)
@@ -186,15 +208,22 @@ class MenuCapture:
                 return opened
         raise RuntimeError(f"Could not open {' or '.join(sorted(names))}")
 
-    def station_frames(self, transport: bridge.Bridge) -> None:
+    def station_frames(self, transport: bridge.Bridge, *, wait_for_intro: bool = False) -> None:
         send_checked(transport, "invuln 1")
         send_checked(transport, "freeze_ai 1")
-        # Wait out the stock map's fade and intro captions before the first variant.
-        time.sleep(14)
+        # At 1080p the engine can advance much more slowly than the wall clock.
+        if wait_for_intro:
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if int(send_checked(transport, "ping").ack.fields["t"]) >= 11000:
+                    break
+                time.sleep(0.45)
+        else:
+            time.sleep(14)
         for spec in STATION_FRAMES:
             send_checked(transport, f"points {spec.points}")
             cursor = self.tail.cursor()
-            reply = send_checked(transport, f"menu_lab {spec.name}")
+            reply = send_checked(transport, f"menu_lab {spec.preset or spec.name}")
             menu = f"bz_station_{spec.station}"
             self.wait(lambda tail: tail.first_since(cursor, "BZ_EVENT", "STATION_OPEN", menu=menu, score=str(spec.points)),
                       f"{spec.name} to open")
@@ -227,6 +256,8 @@ class MenuCapture:
         for mode, label in enumerate(("classic", "enhanced", "gauntlet")):
             self.set_mode(mode)
             self.grab(f"game_setup_{label}", menu="pc_gamesetup_coop")
+        self.set_mode(2, queued=True)
+        self.grab("game_setup_gauntlet_queued", menu="pc_gamesetup_coop")
         self.press("Escape")
         time.sleep(0.5)
         self.set_mode(1)
@@ -343,7 +374,8 @@ def checked_state(actual: dict[str, str], expected: dict[str, str]) -> dict[str,
     return state if matches else {}
 
 
-def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock: bool) -> MenuCapture:
+def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock: bool,
+        stations_only: bool = False) -> MenuCapture:
     dist = None if stock else build_mod.profile_dist_dir(build_mod.PROFILE_TEST)
     dvars = (("con_enable", "1"), ("cg_drawFPS", "0"), ("r_aaSamples", "1"), ("net_ip", "127.0.0.1"))
     # Keep concurrent playtest clients on different ports, with LAN traffic local.
@@ -368,8 +400,10 @@ def run(engine: session.EngineSession, directory: Path, map_name: str, *, stock:
             if stock:
                 rig.stock_frames(map_name)
             else:
-                rig.station_frames(bridge.Bridge(engine.appdata, engine.tail, rig.press))
-                rig.frontend_frames()
+                rig.station_frames(bridge.Bridge(engine.appdata, engine.tail, rig.press),
+                                   wait_for_intro=stations_only)
+                if not stations_only:
+                    rig.frontend_frames()
     finally:
         engine.stop_game()
         if dist:
@@ -381,10 +415,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--map", type=map_arg, default="factory")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--station-resolution", choices=("1280x720", "1920x1080"),
+                        help="Capture only the Station menus at the selected client size.")
     parser.add_argument("--playtest-prefix", type=Path, help="Private reflink copy. Defaults to a temporary copy.")
     parser.add_argument("--skip-build", action="store_true", help="Reuse the current worktree's test build.")
     parser.add_argument("--stock", action="store_true", help="Capture the original game using an empty fs_game.")
     args = parser.parse_args(argv)
+    if args.stock and args.station_resolution:
+        parser.error("--station-resolution requires the mod's Station menus")
+    resolution = args.station_resolution or session.DEFAULT_R_MODE
     started = time.monotonic()
     out = args.out.expanduser().resolve()
     try:
@@ -397,12 +436,15 @@ def main(argv: list[str] | None = None) -> int:
             if not args.stock:
                 manifest = build_mod.profile_dist_dir(build_mod.PROFILE_TEST).parent / "manifest.json"
                 build_id = json.loads(manifest.read_text(encoding="utf-8"))["build_id"]
-            with session.EngineSession(role="menu capture", prefix=prefix) as engine:
+            geometry = session.WINDOWED_GEOMETRY if resolution == session.DEFAULT_R_MODE else "2000x1200x24"
+            with session.EngineSession(role="menu capture", prefix=prefix, geometry=geometry,
+                                       r_mode=resolution) as engine:
                 out.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix=".capture-", dir=out) as pending:
                     directory = Path(pending)
                     try:
-                        rig = run(engine, directory, args.map, stock=args.stock)
+                        rig = run(engine, directory, args.map, stock=args.stock,
+                                  stations_only=args.station_resolution is not None)
                     finally:
                         (out / "console.log").write_text(engine.tail.text, encoding="latin1")
                     contact_sheet(directory, [frame["label"] for frame in rig.frames])

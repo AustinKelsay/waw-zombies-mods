@@ -128,6 +128,21 @@ class TestStagePlanning(unittest.TestCase):
         planned = verify_e2e.plan_stages(verify_e2e.GateConfig(offline_only=True))
         self.assertEqual([s.stage_id for s in planned], ["offline-tests"])
 
+    def test_playtest_prefix_is_forwarded_to_every_engine_stage(self) -> None:
+        prefix = Path("/tmp/private playtest")
+        args = verify_e2e.build_parser().parse_args(["--playtest-prefix", str(prefix)])
+        self.assertEqual(args.playtest_prefix, prefix)
+        planned = verify_e2e.plan_stages(
+            verify_e2e.GateConfig(tier="nightly", include_visual_tour=True, playtest_prefix=prefix)
+        )
+        for stage in planned:
+            with self.subTest(stage=stage.stage_id):
+                if stage.category == "engine":
+                    index = stage.args.index("--playtest-prefix")
+                    self.assertEqual(stage.args[index + 1], str(prefix))
+                else:
+                    self.assertNotIn("--playtest-prefix", stage.args)
+
     def test_deploy_steam_is_the_only_way_the_gate_writes_the_steam_prefix(self) -> None:
         def build_cmd(config):
             planned = {s.stage_id: s for s in verify_e2e.plan_stages(config)}

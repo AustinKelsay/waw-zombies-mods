@@ -18,10 +18,11 @@ copies in place. Use the mod and stock commands sequentially.
 
 Each output directory contains named PNGs, a `contact_sheet.png`, a
 `manifest.json` with elapsed time and frame hashes, and `console.log`.
-The mod run starts directly on the map, captures nine Station states, then
+The mod run starts directly on the map, captures twelve Station states, then
 disconnects to the frontend in the same game process. It visits Solo and Host
-LAN, renders all three Game Mode choices in Game Setup, and captures the
-Enhanced, fresh Gauntlet and queued Gauntlet banners in the LAN lobby. The
+LAN, renders all three Game Mode choices and the queued Gauntlet state in Game
+Setup, and captures the Enhanced, fresh Gauntlet and queued Gauntlet banners in
+the LAN lobby. The
 queued Stage display uses fixture dvars. This path uses the PC Host LAN lobby
 and a local profile. Host Online requires an online sign-in. The Linux harness
 follows the retail PC navigation and reaches `menu_xboxlive_lobby` through
@@ -42,9 +43,11 @@ in `CoDWaWmp.exe`.
 | `perks_fresh` | 40,000 points, empty Tier 1, Tier 2 and Apex ownership |
 | `perks_mixed` | 1,100 points, Juggernog and Stamin-Up, Juggernog II, Double Ammo |
 | `class_none`, `class_selected` | 40,000 points, empty class or active Titan |
+| `class_short` | 6,999 points, active Titan with insufficient points to swap |
 | `arsenal_fresh` | 40,000 points, empty Arsenal and squad |
 | `arsenal_mixed` | 3,200 points, Blade Boomerang, owned War Club, Portal Grenade with two charges, Rifle and LMG Companions |
 | `pap_plain_gun`, `pap_tier1_gun`, `pap_double` | 40,000 points, Acid Sprayer at each of its three tiers |
+| `pap_short`, `pap_no_primary` | 4,999 points with a tier I Acid Sprayer, or 40,000 points with no weapon held |
 
 The test-only bridge arranges player state and calls the same Station opener
 and dvar sync used in play. The fixture validates representative status strings

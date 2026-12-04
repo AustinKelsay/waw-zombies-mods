@@ -307,6 +307,7 @@ py scripts\run_coop_peer_win.py --game-dir "C:\...\Call of Duty World at War"
 | `python3 scripts/verify_e2e.py --continue-on-error` | Keep running remaining stages after a failure so every broken scenario surfaces in one pass (still exits `1`). |
 | `python3 scripts/verify_e2e.py --allow-missing-scripts` | Mark not-yet-merged stage scripts as `SKIPPED` instead of failing strict gate mode. |
 | `python3 scripts/verify_e2e.py --tier offline\|pr\|nightly` | Run one cumulative verification tier (see above). |
+| `python3 scripts/verify_e2e.py --tier pr --playtest-prefix <path>` | Run the PR tier with every engine stage using the specified Proton playtest prefix. |
 | `python3 scripts/verify_e2e.py --skip-build --scenario <id-or-glob>` | Run only the selected live scenarios from `tests/scenarios/` (plus `build-deploy` unless `--skip-build`). |
 | `python3 scripts/run_scenarios.py --strict-known-issue 129` | Turn the `ctx.known_issue` checks of an issue into hard checks (`WAW_STRICT_KNOWN_ISSUES` for `verify_e2e.py`). |
 | `python3 scripts/run_scenarios.py --retries N` | Re-run failed scenarios up to N times (default 1 for `--tier nightly`, else 0). |
