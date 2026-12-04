@@ -1196,9 +1196,13 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
         for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "SQUAD COMPANIONS"):
             self.assertIn(f'"{heading}"', arsenal_text)
 
-        # Verify the Mule Kick II effect names the fourth primary slot.
+        # Verify the Mule Kick II row names the upgrade and its fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")
-        self.assertIn('"stat_t2_mule_kick", "4 primary weapons"', perks_text)
+        self.assertIn('"stat_t2_mule_kick", "Mule Kick II"', perks_text)
+        self.assertRegex(
+            perks_text,
+            r'PERK_EFFECT\([^\n]+"4 primaries"[^\n]+\)\s+itemDef\s+\{\s+name\s+"btn_t2_mule_kick"',
+        )
 
     def test_every_menu_script_response_token_executes_cleanly_in_stations_gsc(self) -> None:
         dvars = FakeDvarStore()

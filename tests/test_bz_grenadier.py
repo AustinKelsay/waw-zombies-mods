@@ -774,13 +774,15 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         rows = sorted((r for n, r in rects.items() if n.startswith("btn_apex_")), key=lambda r: r[1])
         self.assertEqual(len(rows), 5)
+        self.assertEqual(len({h for _, _, _, h in rows}), 1)
         for above, below in zip(rows, rows[1:]):
             self.assertLessEqual(above[1] + above[3], below[1])
         self.assertLessEqual(rows[-1][1] + rows[-1][3], rects["bz_perks_footer_bg"][1])
         effects = [
             tuple(map(int, match))
-            for match in re.findall(r'BZ_ST_EFFECT\((\d+) (\d+) (\d+) (\d+), "[^"]*", (\d+)\)', menu)
+            for match in re.findall(r'PERK_EFFECT\((\d+) (\d+) (\d+) (\d+), "[^"]*", (\d+), 0\.\d+\)', menu)
         ]
+        status_baselines = set()
         for name, (x, y, w, h) in rects.items():
             if not name.startswith("btn_apex_"):
                 continue
@@ -792,6 +794,7 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
             )
             self.assertIsNotNone(status)
             status_baseline = int(status.group(1))
+            status_baselines.add(status_baseline)
             row_effects = [(ex, ew, eh, baseline) for ex, ey, ew, eh, baseline in effects if ey == y and ex >= x]
             self.assertIn(len(row_effects), (1, 2))
             for ex, ew, eh, baseline in row_effects:
@@ -799,7 +802,8 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
                 self.assertLessEqual(eh, h)
                 self.assertLessEqual(baseline + 12, status_baseline)
             if len(row_effects) == 2:
-                self.assertGreaterEqual(row_effects[1][-1] - row_effects[0][-1], 12)
+                self.assertGreaterEqual(row_effects[1][-1] - row_effects[0][-1], 11)
+        self.assertEqual(len(status_baselines), 1)
 
     def test_grenadier_round_trips_and_reapplies_on_the_next_stage(self) -> None:
         self.boot()

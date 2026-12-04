@@ -1,12 +1,16 @@
 #include "ui/menudef.h"
 #include "ui/bz_station_theme.inc"
 
-// Perk rows share a baseline across Standard and Tier II. The Tier II icon
-// identifies the upgrade, leaving its title lane open for the actual effect.
 #define PERK_STATES(itemName, bounds, baseline, valueDvar, stateDvar) \
     BZ_ST_ROW_AVAILABLE(itemName, bounds, -7, baseline, valueDvar, stateDvar) \
     BZ_ST_ROW_SHORT(bounds, -7, baseline, valueDvar, stateDvar) \
     BZ_ST_ROW_OWNED(bounds, -7, baseline, valueDvar, stateDvar)
+
+// Keep perk effect type readable at 720p.
+#define PERK_EFFECT(bounds, caption, baseline, scale) \
+    itemDef { type ITEM_TYPE_TEXT rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              text caption visible 1 decoration \
+              BZ_ST_TEXT(BZ_ST_BODY_FONT, scale, ITEM_ALIGN_LEFT, 0, baseline, BZ_ST_SECONDARY) }
 
 {
 	menuDef
@@ -42,18 +46,18 @@
 			BZ_ST_POINTS
 		}
 
-		BZ_ST_SECTION(30 70 214 17, "STANDARD PERKS", BZ_ST_PERKS_ENAMEL)
-		BZ_ST_SECTION(245 70 181 17, "TIER II UPGRADES", BZ_ST_PERKS_ENAMEL)
-		BZ_ST_SECTION(438 70 172 17, "APEX PERKS", BZ_ST_PERKS_ENAMEL)
+		BZ_ST_SECTION(30 70 218 17, "STANDARD PERKS", BZ_ST_PERKS_ENAMEL)
+		BZ_ST_SECTION(249 70 189 17, "TIER II UPGRADES", BZ_ST_PERKS_ENAMEL)
+		BZ_ST_SECTION(446 70 164 17, "APEX PERKS", BZ_ST_PERKS_ENAMEL)
 
-		PERK_STATES("stat_perk_juggernog", 30 91 214 34, 15, "ui_bz_perk_juggernog", "ui_bz_perk_juggernog_state")
+		PERK_STATES("stat_perk_juggernog", 30 91 218 34, 15, "ui_bz_perk_juggernog", "ui_bz_perk_juggernog_state")
 		BZ_ST_ICON(36 96 24 24, "specialty_juggernaut_zombies")
-		BZ_ST_EFFECT(66 109 172 15, "160 base health", 12)
+		PERK_EFFECT(66 109 172 15, "160 base health", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			30 91 214 34
+			rect			30 91 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_juggernog", "Juggernog", 36, 15)
 			action
 			{
@@ -61,15 +65,16 @@
 				scriptMenuResponse "buy_perk:juggernog";
 			}
 		}
-		PERK_STATES("stat_t2_juggernog", 245 91 181 34, 30, "ui_bz_t2_juggernog", "ui_bz_t2_juggernog_state")
-		BZ_ST_ROW_LOCKED(245 91 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_juggernog_state")
-		BZ_ST_ICON(251 96 24 24, "bz_icon_perk_jugg_t2")
+		PERK_STATES("stat_t2_juggernog", 249 91 189 34, 30, "ui_bz_t2_juggernog", "ui_bz_t2_juggernog_state")
+		BZ_ST_ROW_LOCKED(249 91 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_juggernog_state")
+		BZ_ST_ICON(255 92 17 17, "bz_icon_perk_jugg_t2")
+		PERK_EFFECT(255 91 79 34, "220 health", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			245 91 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_juggernog", "220 base health", 36, 15)
+			rect			249 91 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_juggernog", "Juggernog II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -77,14 +82,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_speed_cola", 30 127 214 34, 15, "ui_bz_perk_speed_cola", "ui_bz_perk_speed_cola_state")
+		PERK_STATES("stat_perk_speed_cola", 30 127 218 34, 15, "ui_bz_perk_speed_cola", "ui_bz_perk_speed_cola_state")
 		BZ_ST_ICON(36 132 24 24, "specialty_fastreload_zombies")
-		BZ_ST_EFFECT(66 145 172 15, "Faster reloads", 12)
+		PERK_EFFECT(66 145 172 15, "Faster reloads", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_speed_cola"
 			type			ITEM_TYPE_BUTTON
-			rect			30 127 214 34
+			rect			30 127 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_speed_cola", "Speed Cola", 36, 15)
 			action
 			{
@@ -92,15 +97,16 @@
 				scriptMenuResponse "buy_perk:speed_cola";
 			}
 		}
-		PERK_STATES("stat_t2_speed_cola", 245 127 181 34, 30, "ui_bz_t2_speed_cola", "ui_bz_t2_speed_cola_state")
-		BZ_ST_ROW_LOCKED(245 127 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_speed_cola_state")
-		BZ_ST_ICON(251 132 24 24, "bz_icon_perk_speed_t2")
+		PERK_STATES("stat_t2_speed_cola", 249 127 189 34, 30, "ui_bz_t2_speed_cola", "ui_bz_t2_speed_cola_state")
+		BZ_ST_ROW_LOCKED(249 127 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_speed_cola_state")
+		BZ_ST_ICON(255 128 17 17, "bz_icon_perk_speed_t2")
+		PERK_EFFECT(255 127 79 34, "Reload/swap", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_speed_cola"
 			type			ITEM_TYPE_BUTTON
-			rect			245 127 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_speed_cola", "Fast reload and swap", 36, 15)
+			rect			249 127 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_speed_cola", "Speed Cola II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -108,14 +114,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_double_tap", 30 163 214 34, 15, "ui_bz_perk_double_tap", "ui_bz_perk_double_tap_state")
+		PERK_STATES("stat_perk_double_tap", 30 163 218 34, 15, "ui_bz_perk_double_tap", "ui_bz_perk_double_tap_state")
 		BZ_ST_ICON(36 168 24 24, "specialty_doubletap_zombies")
-		BZ_ST_EFFECT(66 181 172 15, "Faster fire rate", 12)
+		PERK_EFFECT(66 177 172 15, "Faster fire rate", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_double_tap"
 			type			ITEM_TYPE_BUTTON
-			rect			30 163 214 34
+			rect			30 163 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_double_tap", "Double Tap", 36, 15)
 			action
 			{
@@ -123,15 +129,16 @@
 				scriptMenuResponse "buy_perk:double_tap";
 			}
 		}
-		PERK_STATES("stat_t2_double_tap", 245 163 181 34, 30, "ui_bz_t2_double_tap", "ui_bz_t2_double_tap_state")
-		BZ_ST_ROW_LOCKED(245 163 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_double_tap_state")
-		BZ_ST_ICON(251 168 24 24, "bz_icon_perk_dtap_t2")
+		PERK_STATES("stat_t2_double_tap", 249 163 189 34, 30, "ui_bz_t2_double_tap", "ui_bz_t2_double_tap_state")
+		BZ_ST_ROW_LOCKED(249 163 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_double_tap_state")
+		BZ_ST_ICON(255 164 17 17, "bz_icon_perk_dtap_t2")
+		PERK_EFFECT(255 163 79 34, "Bullet +25%", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_double_tap"
 			type			ITEM_TYPE_BUTTON
-			rect			245 163 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_double_tap", "+25% bullet damage", 36, 15)
+			rect			249 163 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_double_tap", "Double Tap II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -139,14 +146,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_quick_revive", 30 199 214 34, 15, "ui_bz_perk_quick_revive", "ui_bz_perk_quick_revive_state")
+		PERK_STATES("stat_perk_quick_revive", 30 199 218 34, 15, "ui_bz_perk_quick_revive", "ui_bz_perk_quick_revive_state")
 		BZ_ST_ICON(36 204 24 24, "specialty_quickrevive_zombies")
-		BZ_ST_EFFECT(66 217 172 15, "Fast revives, 1 solo save", 12)
+		PERK_EFFECT(66 217 172 15, "Fast revives, 1 solo save", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_quick_revive"
 			type			ITEM_TYPE_BUTTON
-			rect			30 199 214 34
+			rect			30 199 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_quick_revive", "Quick Revive", 36, 15)
 			action
 			{
@@ -154,15 +161,16 @@
 				scriptMenuResponse "buy_perk:quick_revive";
 			}
 		}
-		PERK_STATES("stat_t2_quick_revive", 245 199 181 34, 30, "ui_bz_t2_quick_revive", "ui_bz_t2_quick_revive_state")
-		BZ_ST_ROW_LOCKED(245 199 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_quick_revive_state")
-		BZ_ST_ICON(251 204 24 24, "bz_icon_perk_revive_t2")
+		PERK_STATES("stat_t2_quick_revive", 249 199 189 34, 30, "ui_bz_t2_quick_revive", "ui_bz_t2_quick_revive_state")
+		BZ_ST_ROW_LOCKED(249 199 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_quick_revive_state")
+		BZ_ST_ICON(255 200 17 17, "bz_icon_perk_revive_t2")
+		PERK_EFFECT(255 199 79 34, "Safe for 2s", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_quick_revive"
 			type			ITEM_TYPE_BUTTON
-			rect			245 199 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_quick_revive", "2s safe after revive", 36, 15)
+			rect			249 199 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_quick_revive", "Quick Revive II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -170,14 +178,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_staminup", 30 235 214 34, 15, "ui_bz_perk_staminup", "ui_bz_perk_staminup_state")
+		PERK_STATES("stat_perk_staminup", 30 235 218 34, 15, "ui_bz_perk_staminup", "ui_bz_perk_staminup_state")
 		BZ_ST_ICON(36 240 24 24, "bz_icon_perk_staminup")
-		BZ_ST_EFFECT(66 253 172 15, "Sprint faster and longer", 12)
+		PERK_EFFECT(66 253 172 15, "Sprint faster and longer", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_staminup"
 			type			ITEM_TYPE_BUTTON
-			rect			30 235 214 34
+			rect			30 235 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_staminup", "Stamin-Up", 36, 15)
 			action
 			{
@@ -185,15 +193,16 @@
 				scriptMenuResponse "buy_perk:staminup";
 			}
 		}
-		PERK_STATES("stat_t2_staminup", 245 235 181 34, 30, "ui_bz_t2_staminup", "ui_bz_t2_staminup_state")
-		BZ_ST_ROW_LOCKED(245 235 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_staminup_state")
-		BZ_ST_ICON(251 240 24 24, "bz_icon_perk_staminup_t2")
+		PERK_STATES("stat_t2_staminup", 249 235 189 34, 30, "ui_bz_t2_staminup", "ui_bz_t2_staminup_state")
+		BZ_ST_ROW_LOCKED(249 235 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_staminup_state")
+		BZ_ST_ICON(255 236 17 17, "bz_icon_perk_staminup_t2")
+		PERK_EFFECT(255 235 79 34, "+25% speed", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_staminup"
 			type			ITEM_TYPE_BUTTON
-			rect			245 235 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_staminup", "+25% move speed", 36, 15)
+			rect			249 235 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_staminup", "Stamin-Up II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -201,14 +210,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_mule_kick", 30 271 214 34, 15, "ui_bz_perk_mule_kick", "ui_bz_perk_mule_kick_state")
+		PERK_STATES("stat_perk_mule_kick", 30 271 218 34, 15, "ui_bz_perk_mule_kick", "ui_bz_perk_mule_kick_state")
 		BZ_ST_ICON(36 276 24 24, "bz_icon_perk_mulekick")
-		BZ_ST_EFFECT(66 289 172 15, "3 primary weapon slots", 12)
+		PERK_EFFECT(66 289 172 15, "3 primary weapon slots", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_mule_kick"
 			type			ITEM_TYPE_BUTTON
-			rect			30 271 214 34
+			rect			30 271 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_mule_kick", "Mule Kick", 36, 15)
 			action
 			{
@@ -216,15 +225,16 @@
 				scriptMenuResponse "buy_perk:mule_kick";
 			}
 		}
-		PERK_STATES("stat_t2_mule_kick", 245 271 181 34, 30, "ui_bz_t2_mule_kick", "ui_bz_t2_mule_kick_state")
-		BZ_ST_ROW_LOCKED(245 271 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_mule_kick_state")
-		BZ_ST_ICON(251 276 24 24, "bz_icon_perk_mulekick_t2")
+		PERK_STATES("stat_t2_mule_kick", 249 271 189 34, 30, "ui_bz_t2_mule_kick", "ui_bz_t2_mule_kick_state")
+		BZ_ST_ROW_LOCKED(249 271 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_mule_kick_state")
+		BZ_ST_ICON(255 272 17 17, "bz_icon_perk_mulekick_t2")
+		PERK_EFFECT(255 271 79 34, "4 primaries", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_mule_kick"
 			type			ITEM_TYPE_BUTTON
-			rect			245 271 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_mule_kick", "4 primary weapons", 36, 15)
+			rect			249 271 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_mule_kick", "Mule Kick II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -232,14 +242,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_ap", 30 307 214 34, 15, "ui_bz_perk_ap", "ui_bz_perk_ap_state")
+		PERK_STATES("stat_perk_ap", 30 307 218 34, 15, "ui_bz_perk_ap", "ui_bz_perk_ap_state")
 		BZ_ST_ICON(36 312 24 24, "bz_icon_perk_armorpiercing")
-		BZ_ST_EFFECT(66 325 172 15, "+35% bullet damage", 12)
+		PERK_EFFECT(66 325 172 15, "+35% bullet damage", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_ap"
 			type			ITEM_TYPE_BUTTON
-			rect			30 307 214 34
+			rect			30 307 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_ap", "Armor Piercing", 36, 15)
 			action
 			{
@@ -247,15 +257,16 @@
 				scriptMenuResponse "buy_perk:ap";
 			}
 		}
-		PERK_STATES("stat_t2_ap", 245 307 181 34, 30, "ui_bz_t2_ap", "ui_bz_t2_ap_state")
-		BZ_ST_ROW_LOCKED(245 307 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_ap_state")
-		BZ_ST_ICON(251 312 24 24, "bz_icon_perk_armorpiercing_t2")
+		PERK_STATES("stat_t2_ap", 249 307 189 34, 30, "ui_bz_t2_ap", "ui_bz_t2_ap_state")
+		BZ_ST_ROW_LOCKED(249 307 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_ap_state")
+		BZ_ST_ICON(255 308 17 17, "bz_icon_perk_armorpiercing_t2")
+		PERK_EFFECT(255 307 79 34, "Bullet +60%", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_ap"
 			type			ITEM_TYPE_BUTTON
-			rect			245 307 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_ap", "+60% bullet damage", 36, 15)
+			rect			249 307 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_ap", "Armor Piercing II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -263,14 +274,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_lucky", 30 343 214 34, 15, "ui_bz_perk_lucky", "ui_bz_perk_lucky_state")
+		PERK_STATES("stat_perk_lucky", 30 343 218 34, 15, "ui_bz_perk_lucky", "ui_bz_perk_lucky_state")
 		BZ_ST_ICON(36 348 24 24, "bz_icon_perk_lucky")
-		BZ_ST_EFFECT(66 361 172 15, "25% bonus drop, 1/round", 12)
+		PERK_EFFECT(66 361 172 15, "25% bonus drop, 1/round", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_lucky"
 			type			ITEM_TYPE_BUTTON
-			rect			30 343 214 34
+			rect			30 343 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_lucky", "Lucky", 36, 15)
 			action
 			{
@@ -278,15 +289,16 @@
 				scriptMenuResponse "buy_perk:lucky";
 			}
 		}
-		PERK_STATES("stat_t2_lucky", 245 343 181 34, 30, "ui_bz_t2_lucky", "ui_bz_t2_lucky_state")
-		BZ_ST_ROW_LOCKED(245 343 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_lucky_state")
-		BZ_ST_ICON(251 348 24 24, "bz_icon_perk_lucky_t2")
+		PERK_STATES("stat_t2_lucky", 249 343 189 34, 30, "ui_bz_t2_lucky", "ui_bz_t2_lucky_state")
+		BZ_ST_ROW_LOCKED(249 343 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_lucky_state")
+		BZ_ST_ICON(255 344 17 17, "bz_icon_perk_lucky_t2")
+		PERK_EFFECT(255 343 79 34, "50%, 2/rd", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lucky"
 			type			ITEM_TYPE_BUTTON
-			rect			245 343 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_lucky", "50% bonus, 2/round", 36, 15)
+			rect			249 343 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_lucky", "Lucky II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -294,14 +306,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_lightweight", 30 379 214 34, 15, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
+		PERK_STATES("stat_perk_lightweight", 30 379 218 34, 15, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
 		BZ_ST_ICON(36 384 24 24, "bz_icon_perk_lightweight")
-		BZ_ST_EFFECT(66 397 172 15, "No fall damage, long sprint", 12)
+		PERK_EFFECT(66 397 172 15, "No fall damage, long sprint", 12, 0.34)
 		itemDef
 		{
 			name			"btn_perk_lightweight"
 			type			ITEM_TYPE_BUTTON
-			rect			30 379 214 34
+			rect			30 379 218 34
 			BZ_ST_ROW_BUTTON("stat_perk_lightweight", "Lightweight", 36, 15)
 			action
 			{
@@ -309,15 +321,16 @@
 				scriptMenuResponse "buy_perk:lightweight";
 			}
 		}
-		PERK_STATES("stat_t2_lightweight", 245 379 181 34, 30, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
-		BZ_ST_ROW_LOCKED(245 379 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_lightweight_state")
-		BZ_ST_ICON(251 384 24 24, "bz_icon_perk_lightweight_t2")
+		PERK_STATES("stat_t2_lightweight", 249 379 189 34, 30, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
+		BZ_ST_ROW_LOCKED(249 379 189 34, -7, 30, text "GET TIER I", "ui_bz_t2_lightweight_state")
+		BZ_ST_ICON(255 380 17 17, "bz_icon_perk_lightweight_t2")
+		PERK_EFFECT(255 379 79 34, "4x jump", 30, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lightweight"
 			type			ITEM_TYPE_BUTTON
-			rect			245 379 181 34
-			BZ_ST_ROW_BUTTON("stat_t2_lightweight", "4x jump height", 36, 15)
+			rect			249 379 189 34
+			BZ_ST_ROW_BUTTON("stat_t2_lightweight", "Lightweight II", 28, 15)
 			action
 			{
 				play "mouse_click";
@@ -325,14 +338,14 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_double_ammo", 438 91 172 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
-		BZ_ST_ICON(444 94 20 20, "bz_icon_apex_dblammo")
-		BZ_ST_EFFECT(445 91 158 61, "Doubles reserve ammo", 33)
+		PERK_STATES("stat_apex_double_ammo", 446 91 164 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
+		BZ_ST_ICON(452 93 18 18, "bz_icon_apex_dblammo")
+		PERK_EFFECT(455 91 146 61, "Doubles reserve ammo", 39, 0.34)
 		itemDef
 		{
 			name			"btn_apex_double_ammo"
 			type			ITEM_TYPE_BUTTON
-			rect			438 91 172 61
+			rect			446 91 164 61
 			BZ_ST_ROW_BUTTON("stat_apex_double_ammo", "Double Ammo", 31, 17)
 			action
 			{
@@ -341,14 +354,14 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_lightweight_heavy", 438 156 172 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
-		BZ_ST_ICON(444 159 20 20, "bz_icon_apex_lightheavy")
-		BZ_ST_EFFECT(445 156 158 61, "Move freely with heavy guns", 33)
+		PERK_STATES("stat_apex_lightweight_heavy", 446 156 164 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
+		BZ_ST_ICON(452 158 18 18, "bz_icon_apex_lightheavy")
+		PERK_EFFECT(455 156 146 61, "No heavy-gun slowdown", 39, 0.34)
 		itemDef
 		{
 			name			"btn_apex_lightweight_heavy"
 			type			ITEM_TYPE_BUTTON
-			rect			438 156 172 61
+			rect			446 156 164 61
 			BZ_ST_ROW_BUTTON("stat_apex_lightweight_heavy", "Lightweight Heavy", 31, 17)
 			action
 			{
@@ -357,15 +370,15 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_second_chance", 438 221 172 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
-		BZ_ST_ICON(444 224 20 20, "bz_icon_apex_secondchance")
-		BZ_ST_EFFECT(445 221 158 61, "Survive a lethal hit, stun foes", 33)
-		BZ_ST_EFFECT(445 221 158 61, "Once per round", 45)
+		PERK_STATES("stat_apex_second_chance", 446 221 164 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
+		BZ_ST_ICON(452 223 18 18, "bz_icon_apex_secondchance")
+		PERK_EFFECT(455 221 146 61, "Survive a lethal hit", 31, 0.34)
+		PERK_EFFECT(455 221 146 61, "Stun foes once a round", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_second_chance"
 			type			ITEM_TYPE_BUTTON
-			rect			438 221 172 61
+			rect			446 221 164 61
 			BZ_ST_ROW_BUTTON("stat_apex_second_chance", "Second Chance", 31, 17)
 			action
 			{
@@ -374,15 +387,15 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_blast_shield", 438 286 172 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
-		BZ_ST_ICON(444 289 20 20, "bz_icon_apex_blastshield")
-		BZ_ST_EFFECT(445 286 158 61, "Immune to fire, falls and", 33)
-		BZ_ST_EFFECT(445 286 158 61, "your own blasts", 45)
+		PERK_STATES("stat_apex_blast_shield", 446 286 164 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
+		BZ_ST_ICON(452 288 18 18, "bz_icon_apex_blastshield")
+		PERK_EFFECT(455 286 146 61, "Immune to fire, falls", 31, 0.34)
+		PERK_EFFECT(455 286 146 61, "and your own blasts", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_blast_shield"
 			type			ITEM_TYPE_BUTTON
-			rect			438 286 172 61
+			rect			446 286 164 61
 			BZ_ST_ROW_BUTTON("stat_apex_blast_shield", "Blast Shield", 31, 17)
 			action
 			{
@@ -391,15 +404,15 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_grenadier", 438 351 172 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
-		BZ_ST_ICON(444 354 20 20, "bz_icon_apex_grenadier")
-		BZ_ST_EFFECT(445 351 158 61, "2x grenade count, damage", 33)
-		BZ_ST_EFFECT(445 351 158 61, "and blast radius", 45)
+		PERK_STATES("stat_apex_grenadier", 446 351 164 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
+		BZ_ST_ICON(452 353 18 18, "bz_icon_apex_grenadier")
+		PERK_EFFECT(455 351 146 61, "2x count, damage", 31, 0.34)
+		PERK_EFFECT(455 351 146 61, "and blast radius", 44, 0.34)
 		itemDef
 		{
 			name			"btn_apex_grenadier"
 			type			ITEM_TYPE_BUTTON
-			rect			438 351 172 61
+			rect			446 351 164 61
 			BZ_ST_ROW_BUTTON("stat_apex_grenadier", "Grenadier", 31, 17)
 			action
 			{
