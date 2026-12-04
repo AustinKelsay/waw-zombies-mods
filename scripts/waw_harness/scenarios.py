@@ -516,6 +516,7 @@ def run_selected(
                     session.tail.poll()
                     start_cursor = session.tail.cursor()
                     if attached is None or not session.alive():
+                        start_cursor = 0  # retain the fresh log even if window setup or rendering fails
                         with bundle.step("boot") as boot_step:
                             _boot(session, spec, config)
                             attached = _attach(session, config)
@@ -525,7 +526,6 @@ def run_selected(
                                     session.display_name, attached[1], bundle.ensure() / ".render_probe.png",
                                     render_timeout_s, config.render_min_variance,
                                 ), 1)
-                        start_cursor = 0  # fresh launch: the whole log belongs to this scenario
                         bundle.meta["launch_count"] = session.launch_count
                     else:
                         bundle.meta["reused_boot"] = True

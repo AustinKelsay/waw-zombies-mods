@@ -50,10 +50,8 @@ BULLET_DAMAGE = {
 MIN_CYCLES = (3, 6, 6, 8)
 CADENCE_TIMEOUT_S = 45
 CADENCE_IDLE_S = 9
-# Longest rest any profile schedules is the LMG's ~3.6s; a longer silence means the arranged target was
-# replaced (the stock stuck-zombie failsafe kills it after 30s still), not that the Companion paused.
+# Longest rest any profile schedules is the LMG's ~3.6s.
 STALL_GAP_MS = 5000
-PINNED_TARGET_MAPS = ("prototype", "asylum")
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("RIFLE", 5000, "m1garand", "m1garand"),
@@ -81,7 +79,7 @@ def scenario(short: str) -> Scenario:
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=300.0,
-        render_timeout_s=0.0 if short == "sumpf" else None,
+        render_timeout_s=0.0,  # menus and combat telemetry are observable during the stock intro fade
     )
 
 
@@ -122,11 +120,11 @@ def _place(ctx, target, *, firing_target=False) -> None:
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
 
 
-def measure(ctx, target, *, firing_target=False) -> int:
+def measure(ctx, target) -> int:
     """The best of a few short windows of ``lost_health``: one may lose its target early."""
     best = 0
     for _ in range(FIRE_WINDOWS):
-        _place(ctx, target, firing_target=firing_target)
+        _place(ctx, target, firing_target=True)
         time.sleep(FIRE_WINDOW_S)
         best = max(best, lost_health(oracles.parse_ai(ctx.probe("ai"))))
     return best
@@ -165,7 +163,7 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
         if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
             break
         common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
-        _place(ctx, target, firing_target=short in PINNED_TARGET_MAPS)
+        _place(ctx, target, firing_target=True)
         # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
 
     impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
@@ -229,10 +227,6 @@ def run(ctx, short: str) -> None:
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
-    # The pinned target keeps the stock stuck-zombie cleanup on Nacht and Verrueckt from removing a
-    # frozen target mid-sample. Der Riese and Shi No Numa keep the ordinary freeze arrangement.
-    firing_target = short in PINNED_TARGET_MAPS
-
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
 
@@ -245,7 +239,8 @@ def run(ctx, short: str) -> None:
             warp_cursor = ctx.tail.cursor()
             common.stand_at(ctx, stand, facing)
             ctx.wait_event("BZ_EVENT", "COMPANION_WARP", since=warp_cursor, reason="teleport")
-            _place(ctx, target, firing_target=firing_target)
+            # Keep the live target in place through the stock stuck-zombie cleanup on every map.
+            _place(ctx, target, firing_target=True)
             cadence_start = ctx.tail.cursor()
             fire = ctx.wait_event("BZ_EVENT", "COMPANION_FIRE", since=cursor, timeout_s=15.0, held=held)
             ctx.require("fired_weapon", fire.fields.get("weapon") == fired, fire.raw)
@@ -255,7 +250,7 @@ def run(ctx, short: str) -> None:
             ctx.send("invuln 0")
             ctx.send(f"health {PLAYER_HEALTH}")
             score_before = int(ctx.probe("hud")["score"])
-            dealt[label] = measure(ctx, target, firing_target=firing_target)
+            dealt[label] = measure(ctx, target)
             player = ctx.probe("players")
             score_after = int(ctx.probe("hud")["score"])
             ctx.send("invuln 1")
