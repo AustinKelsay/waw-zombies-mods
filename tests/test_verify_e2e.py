@@ -68,6 +68,15 @@ def _make_fake_repo(tmp_dir: Path, existing_scripts: list[str] | None = None) ->
 
 
 class TestStagePlanning(unittest.TestCase):
+    def test_explicit_retry_budget_is_forwarded_only_to_scenarios(self) -> None:
+        stages = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="pr", scenario_retries=2))
+        for stage in stages:
+            if stage.stage_id == "scenarios":
+                index = stage.args.index("--retries")
+                self.assertEqual(stage.args[index + 1], "2")
+            else:
+                self.assertNotIn("--retries", stage.args)
+
     def test_playtest_prefix_is_forwarded_only_to_live_commands(self) -> None:
         prefix = Path("/test/isolated playtest")
         stages = verify_e2e.plan_stages(verify_e2e.GateConfig(tier="nightly", playtest_prefix=prefix))

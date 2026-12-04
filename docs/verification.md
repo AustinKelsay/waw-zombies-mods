@@ -313,6 +313,7 @@ py scripts\run_coop_peer_win.py --game-dir "C:\...\Call of Duty World at War"
 | `python3 scripts/verify_e2e.py --skip-build --scenario <id-or-glob>` | Run only the selected live scenarios from `tests/scenarios/` (plus `build-deploy` unless `--skip-build`). |
 | `python3 scripts/run_scenarios.py --strict-known-issue 129` | Turn the `ctx.known_issue` checks of an issue into hard checks (`WAW_STRICT_KNOWN_ISSUES` for `verify_e2e.py`). |
 | `python3 scripts/run_scenarios.py --retries N` | Re-run failed scenarios up to N times (default 1 for `--tier nightly`, else 0). |
+| `python3 scripts/verify_e2e.py --scenario-retries N` | Pass an explicit retry budget to the scenarios stage. The report flags any scenario that passes on retry as flaky. |
 | `python3 scripts/verify_e2e.py --json-report .smoke_logs/e2e_report.json` | Emit the schema v2 JSON report (see below). |
 
 > **Fail-fast default:** Without `--continue-on-error`, `verify_e2e.py` stops immediately on the first failed stage (such as broken offline tests or a failed linker build) and marks remaining stages `NOT_RUN`.
