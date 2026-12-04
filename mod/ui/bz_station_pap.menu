@@ -1,8 +1,35 @@
 #include "ui/menudef.h"
+#include "ui/bz_station_theme.inc"
 
-// Base Zombies - Pack-a-Punch & Double Pack-a-Punch Station Popup (Call of Duty: WaW 1.7)
-// Provides Tier 1 Pack-a-Punch (5000) and Double Pack-a-Punch (5000) with held-weapon status.
-// Strictly ASCII-only strings and balanced braces.
+#define PAP_STATES(readyItem, bounds, valueDvar, stateDvar) \
+    BZ_ST_ROW_AVAILABLE(readyItem, bounds, -9, 70, valueDvar, stateDvar) \
+    BZ_ST_ROW_SHORT(bounds, -9, 70, valueDvar, stateDvar) \
+    BZ_ST_ROW_LOCKED(bounds, -9, 70, BZ_ST_LIVE(valueDvar), stateDvar)
+
+#define PAP_ACTION_TITLE(bounds, railBounds, caption, titleItem, railItem, stateDvar) \
+    itemDef { name railItem group "pap_ready_rails" rect railBounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              style WINDOW_STYLE_FILLED backcolor BZ_ST_ROW decoration \
+              visible when( dvarInt( stateDvar ) == BZ_ST_AVAILABLE ); } \
+    itemDef { name titleItem group "pap_ready_titles" rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT \
+              type ITEM_TYPE_TEXT text caption decoration \
+              visible when( dvarInt( stateDvar ) == BZ_ST_AVAILABLE ); \
+              BZ_ST_TEXT(BZ_ST_NAME_FONT, 0.44, ITEM_ALIGN_LEFT, 57, 28, BZ_ST_INK) } \
+    itemDef { rect bounds HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT text caption decoration \
+              visible when( dvarInt( stateDvar ) != BZ_ST_AVAILABLE ); \
+              BZ_ST_TEXT(BZ_ST_NAME_FONT, 0.44, ITEM_ALIGN_LEFT, 57, 28, BZ_ST_LOCKED_INK) }
+
+// Leave the hit target available for server feedback. Only the ready layers take focus color.
+#define PAP_ACTION(readyItem, titleItem, railItem) \
+    style WINDOW_STYLE_EMPTY visible 1 \
+    mouseEnter { play "mouse_over"; } \
+    onFocus { setitemcolor readyItem backcolor BZ_ST_FOCUS_FILL; \
+              setitemcolor readyItem bordercolor BZ_ST_FOCUS_EDGE; \
+              setitemcolor readyItem forecolor BZ_ST_GOLD; \
+              setitemcolor titleItem forecolor BZ_ST_GOLD; \
+              setitemcolor railItem backcolor BZ_ST_GOLD; } \
+    leaveFocus { BZ_ST_RESTORE_READY(readyItem) \
+                 setitemcolor titleItem forecolor BZ_ST_INK; \
+                 setitemcolor railItem backcolor BZ_ST_ROW; }
 
 {
 	menuDef
@@ -10,9 +37,14 @@
 		name			"bz_station_pap"
 		fullscreen		0
 		rect			0 0 640 480
-		focuscolor		1 0.85 0.35 1
 		style			WINDOW_STYLE_EMPTY
-		border			0
+		focuscolor		BZ_ST_INK
+		onOpen
+		{
+			BZ_ST_RESET_FOCUS
+			setitemcolor "pap_ready_titles" forecolor BZ_ST_INK;
+			setitemcolor "pap_ready_rails" backcolor BZ_ST_ROW;
+		}
 		onEsc
 		{
 			play "mouse_click";
@@ -20,253 +52,113 @@
 			close self;
 		}
 
-		itemDef
-		{
-			name			"bz_pap_bg"
-			rect			72 78 496 324
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.05 0.05 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.80 0.50 1.0 0.70
-			visible			1
-			decoration
-		}
-
-		// Header bar
-		itemDef
-		{
-			name			"bz_pap_header_bg"
-			rect			72 78 496 42
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.11 0.08 0.18 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.80 0.50 1.0 0.50
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"bz_pap_title"
-			type			ITEM_TYPE_TEXT
-			rect			86 86 280 24
-			text			"PACK-A-PUNCH STATION"
-			textfont		UI_FONT_NORMAL
-			textscale		0.36
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		18
-			forecolor		0.88 0.65 1.0 1
-			visible			1
-			decoration
-		}
+		BZ_ST_FRAME(64 68 512 344)
+		BZ_ST_HEADER_RAIL(65 71 510 44)
+		BZ_ST_HEADER_TITLE(76 78 318 30, "PACK-A-PUNCH STATION", BZ_ST_PAP_ENAMEL, BZ_ST_PAP_TINT)
 		itemDef
 		{
 			name			"bz_pap_score_readout"
-			type			ITEM_TYPE_TEXT
-			rect			390 87 164 22
-			exp				text( dvarString( "ui_bz_score" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
+			rect			444 80 120 26
+			BZ_ST_LIVE("ui_bz_score")
+			BZ_ST_POINTS
 		}
 
-		// Held weapon status bar
 		itemDef
 		{
-			name			"bz_pap_weapon_bg"
-			rect			88 130 464 30
+			rect			76 127 488 38
+			type			ITEM_TYPE_TEXT
 			style			WINDOW_STYLE_FILLED
-			backcolor		0.08 0.10 0.16 0.92
-			border			1
+			backcolor		BZ_ST_PAP_TINT
+			border			WINDOW_BORDER_HORZ
 			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			visible			1
+			bordercolor		BZ_ST_RULE
+			text			"HELD WEAPON"
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 8, 0, BZ_ST_PAP_ENAMEL)
+			visible 1
 			decoration
 		}
 		itemDef
 		{
 			name			"bz_pap_weapon_readout"
 			type			ITEM_TYPE_TEXT
-			rect			98 135 444 20
-			exp				text( dvarString( "ui_bz_pap_weapon" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.27
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		15
-			forecolor		0.85 0.95 1.0 1
-			visible			1
+			rect			194 127 226 38
+			BZ_ST_LIVE("ui_bz_pap_weapon")
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, 0.45, ITEM_ALIGN_MIDDLE_LEFT, 0, 0, BZ_ST_INK)
+			visible 1
+			decoration
+		}
+		itemDef
+		{
+			name			"bz_pap_tier_readout"
+			type			ITEM_TYPE_TEXT
+			rect			410 127 154 38
+			BZ_ST_LIVE("ui_bz_pap_tier")
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_STATUS_SCALE, ITEM_ALIGN_MIDDLE_RIGHT, -9, 0, BZ_ST_BRASS)
+			visible 1
 			decoration
 		}
 
-		// Tier 1 Pack-a-Punch (5000)
+		PAP_STATES("stat_pap_single", 76 176 488 78, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
+		BZ_ST_ROW_OWNED(76 176 488 78, -9, 70, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
+		PAP_ACTION_TITLE(76 176 488 78, 76 176 3 78, "Pack-a-Punch", "pap_single_title", "pap_single_rail", "ui_bz_pap_single_pap_state")
+		itemDef
+		{
+			rect			84 187 38 38
+			style			WINDOW_STYLE_FILLED
+			backcolor		BZ_ST_PLATE
+			border			WINDOW_BORDER_FULL
+			bordersize		1
+			bordercolor		BZ_ST_RIM
+			text			"I"
+			BZ_ST_TEXT(BZ_ST_TITLE_FONT, BZ_ST_TITLE_SCALE, ITEM_ALIGN_MIDDLE_CENTER, 0, 0, BZ_ST_BRASS)
+			visible 1
+			decoration
+		}
+		BZ_ST_EFFECT(133 207 410 24, "Upgrade and refill your held primary weapon.", 12)
 		itemDef
 		{
 			name			"btn_pap_single"
 			type			ITEM_TYPE_BUTTON
-			rect			88 172 464 74
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.12 0.12 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.65 0.55 1.0 0.50
-			text			"Pack-a-Punch Weapon"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		12
-			textaligny		24
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			76 176 488 78
+			PAP_ACTION("stat_pap_single", "pap_single_title", "pap_single_rail")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_pap:single_pap";
 			}
 		}
-		itemDef
-		{
-			name			"desc_pap_single"
-			type			ITEM_TYPE_TEXT
-			rect			100 202 310 34
-			text			"Upgrades currently held primary weapon to Tier 1 Pack-a-Punch."
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_pap_single"
-			type			ITEM_TYPE_TEXT
-			rect			410 198 130 22
-			exp				text( dvarString( "ui_bz_pap_single_pap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Tier 2 Double Pack-a-Punch (5000)
+		PAP_STATES("stat_pap_double", 76 262 488 78, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
+		BZ_ST_ROW_MAXED(76 262 488 78, -9, 70, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
+		PAP_ACTION_TITLE(76 262 488 78, 76 262 3 78, "Double Pack-a-Punch", "pap_double_title", "pap_double_rail", "ui_bz_pap_double_pap_state")
+		BZ_ST_ICON(84 273 38 38, "bz_icon_pap2_badge")
+		BZ_ST_EFFECT(133 293 410 24, "+75% bullet damage and +50% reserve ammo.", 12)
 		itemDef
 		{
 			name			"btn_pap_double"
 			type			ITEM_TYPE_BUTTON
-			rect			88 258 464 74
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.18 0.10 0.20 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.55 0.85 0.55
-			text			"Double Pack-a-Punch"
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		12
-			textaligny		24
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			76 262 488 78
+			PAP_ACTION("stat_pap_double", "pap_double_title", "pap_double_rail")
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_pap:double_pap";
 			}
 		}
-		itemDef
-		{
-			name			"desc_pap_double"
-			type			ITEM_TYPE_TEXT
-			rect			100 288 310 34
-			text			"Requires Pack-a-Punched weapon. Grants +75% damage, +50% reserve ammo, and II badge."
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textalign		ITEM_ALIGN_TOP_LEFT
-			forecolor		0.84 0.90 0.94 0.95
-			autowrapped
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_pap_double"
-			type			ITEM_TYPE_TEXT
-			rect			410 284 130 22
-			exp				text( dvarString( "ui_bz_pap_double_pap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Footer feedback bar & Close button
-		itemDef
-		{
-			name			"bz_pap_footer_bg"
-			rect			72 354 496 48
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.07 0.08 0.14 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.80 0.50 1.0 0.40
-			visible			1
-			decoration
-		}
 		itemDef
 		{
 			name			"bz_pap_feedback"
-			type			ITEM_TYPE_TEXT
-			rect			86 366 362 24
-			exp				text( dvarString( "ui_bz_feedback" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		16
-			forecolor		0.85 0.95 1.0 1
-			visible			1
-			decoration
+			rect			76 369 376 34
+			BZ_ST_LIVE("ui_bz_feedback")
+			BZ_ST_FOOTER
 		}
 		itemDef
 		{
 			name			"btn_pap_close"
 			type			ITEM_TYPE_BUTTON
-			rect			454 363 102 28
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.24 0.10 0.10 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.45 0.45 0.70
-			text			"CLOSE [ESC]"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		19
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			464 374 100 27
+			BZ_ST_CLOSE_BUTTON
 			action
 			{
 				play "mouse_click";

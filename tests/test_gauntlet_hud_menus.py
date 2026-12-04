@@ -344,11 +344,14 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
             self.vhm.patch_xboxlive_lobby_menu(SYNTHETIC_STOCK_XBOXLIVE_LOBBY_MENU),
             self.vhm.patch_systemlink_lobby_menu(SYNTHETIC_STOCK_SYSTEMLINK_LOBBY_MENU),
         ):
-            starts = [line for line in patched.splitlines() if '( 1, "@MPUI_START_MATCH", ' in line and "SETUP_ACTION_STARTMATCH" in line]
-            by_action = {line.split('"@MPUI_START_MATCH", ', 1)[1].split("SETUP_ACTION_STARTMATCH", 1)[0].strip(): line for line in starts}
+            starts = [line for line in patched.splitlines() if "( 1, " in line and "SETUP_ACTION_STARTMATCH" in line]
+            by_action = {line.split(', ', 2)[2].split("SETUP_ACTION_STARTMATCH", 1)[0].strip(): line for line in starts}
             self.assertEqual(
                 set(by_action), {"", "GAUNTLET_COOP_QUEUED_START_ACTION", "GAUNTLET_COOP_FRESH_LOCK_ACTION"}
             )
+            self.assertIn('"@MPUI_START_MATCH"', by_action[""])
+            self.assertIn('"CONTINUE RUN"', by_action["GAUNTLET_COOP_QUEUED_START_ACTION"])
+            self.assertIn('"START FRESH RUN"', by_action["GAUNTLET_COOP_FRESH_LOCK_ACTION"])
             self.assertIn("dvarInt( gauntlet_enabled ) == 0 )", by_action[""])
             self.assertNotIn("gauntlet_pending_transition", by_action[""])
             self.assertIn(

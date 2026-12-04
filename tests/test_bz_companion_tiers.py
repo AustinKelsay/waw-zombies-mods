@@ -20,6 +20,7 @@ import json
 import re
 import unittest
 
+from scripts.waw_harness.menu_rects import parse_menu_source
 from tests.gsc_runtime import UNDEFINED, GscArray, GscRuntimeError
 from tests.test_bz_companions import (
     ARSENAL,
@@ -910,16 +911,29 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
     def test_rows_show_next_upgrade_and_price_per_companion(self) -> None:
         _, gsc, (player,) = _setup()
         rows = lambda: [player.client_dvars.get(f"ui_bz_companion_up{i}") for i in (1, 2, 3)]  # noqa: E731
+        dvars = player.client_dvars
         _hire(gsc, player)
         self.assertEqual(rows(), ["Nikolai: RIFLE to SMG (3000)", "No Companion", "No Companion"])
+        self.assertNotIn("ui_bz_companion_up1_title", dvars)
+        self.assertNotIn("ui_bz_companion_capacity", dvars)
+        self.assertTrue(gsc.call("maps\\_bz_stations", "bz_stations_open_for_player", player, "arsenal"))
+        self.assertEqual(dvars["ui_bz_companion_up1_title"], "Nikolai: RIFLE")
+        self.assertEqual(dvars["ui_bz_companion_up1_next"], "Next: SMG")
+        self.assertEqual(dvars["ui_bz_companion_up1_action"], "UPGRADE 3000")
+        self.assertEqual(dvars["ui_bz_companion_up2_action"], "HIRE FIRST")
         _hire(gsc, player)
         _upgrade(gsc, player, 1)
         self.assertEqual(rows(), ["Nikolai: SMG to LMG (5000)", "Takeo: RIFLE to SMG (3000)", "No Companion"])
         _upgrade(gsc, player, 1)
         _upgrade(gsc, player, 1)
         self.assertEqual(rows()[0], "Nikolai: WONDER (MAX)")
+        self.assertEqual(dvars["ui_bz_companion_up1_next"], "")
+        self.assertEqual(dvars["ui_bz_companion_up1_action"], "MAXED")
+        self.assertEqual(int(dvars["ui_bz_companion_up1_action_state"]), 5)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         self.assertEqual(rows(), ["No Companion"] * 3)
+        self.assertEqual(dvars["ui_bz_companion_up1_title"], "No Companion")
+        self.assertEqual(dvars["ui_bz_companion_up1_action"], "HIRE FIRST")
 
     def test_unchanged_rows_are_not_resent(self) -> None:
         _, gsc, (player,) = _setup()
@@ -933,30 +947,45 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         items = re.findall(r"itemDef\s*\{(.*?)\n\t\t\}", text, re.DOTALL)
         for row in (1, 2, 3):
             button = [i for i in items if f'scriptMenuResponse "buy_companion:upgrade_{row}"' in i]
-            label = [i for i in items if f'dvarString( "ui_bz_companion_up{row}" )' in i]
-            self.assertEqual((len(button), len(label)), (1, 1))
-            for item in button + label:
-                self.assertIn('when( dvarInt( "ui_bz_companions_enabled" ) == 1 )', item)
-            self.assertIn("decoration", label[0])
+            self.assertEqual(len(button), 1)
+            self.assertIn('when( dvarInt( "ui_bz_companions_enabled" ) == 1 )', button[0])
+            for field in ("title", "next"):
+                self.assertRegex(text, rf'ARSENAL_SQUAD_TEXT\([^\n]+"ui_bz_companion_up{row}_{field}"')
+        self.assertIn('decoration visible when( ARSENAL_SQUAD_ENABLED );', text)
+
+    def test_teammates_share_capacity_with_their_own_rows_and_prices(self) -> None:
+        _, gsc, (host, guest) = _setup(player_count=2)
+        for player in (host, guest):
+            self.assertTrue(gsc.call("maps\\_bz_stations", "bz_stations_open_for_player", player, "arsenal"))
+        _hire(gsc, host)
+        self.assertIn("Squad 3/4", guest.client_dvars["ui_bz_companion_capacity"])
+        self.assertEqual(guest.client_dvars["ui_bz_companion_up1_action"], "HIRE FIRST")
+        _hire(gsc, guest)
+        guest.set_field("score", 2999)
+        gsc.call("maps\\_bz_stations", "bz_stations_sync_player_ui", guest)
+        self.assertIn("Squad 4/4", guest.client_dvars["ui_bz_companion_capacity"])
+        self.assertEqual(guest.client_dvars["ui_bz_companion_hire"], "SQUAD FULL")
+        self.assertEqual(guest.client_dvars["ui_bz_companion_up1_action"], "NEED 3000")
+        self.assertEqual(host.client_dvars["ui_bz_companion_up1_action"], "UPGRADE 3000")
 
     def test_hire_button_shows_the_price_the_script_charges(self) -> None:
         _, gsc, (player,) = _setup()
         price = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_get_hire_price")
         self.assertEqual(price, 5000)
-        self.assertIn('text\t\t\t"Hire Companion (5000)"', ARSENAL_MENU.read_text(encoding="ascii"))
-        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sync_status_all")
-        self.assertIn("Hire for 5000 pts", player.client_dvars["ui_bz_companion_status"])
+        self.assertTrue(gsc.call("maps\\_bz_stations", "bz_stations_open_for_player", player, "arsenal"))
+        self.assertEqual(player.client_dvars["ui_bz_companion_hire"], "HIRE 5000")
+        self.assertIn("Squad 1/4 (players + Companions)", player.client_dvars["ui_bz_companion_capacity"])
         player.set_field("score", 4999)
         _hire(gsc, player)
         self.assertEqual((_feedback(gsc, player), player.get_field("score")), ("Need 5000 pts for Companion", 4999))
+        self.assertEqual(player.client_dvars["ui_bz_companion_hire"], "NEED 5000")
+        self.assertEqual(int(player.client_dvars["ui_bz_companion_hire_state"]), 2)
 
     def test_companion_panel_items_fit_the_panel_without_overlap(self) -> None:
         text = ARSENAL_MENU.read_text(encoding="ascii")
-        rects = {}
-        for item in re.findall(r"itemDef\s*\{(.*?)\n\t\t\}", text, re.DOTALL):
-            name = re.search(r'name\s+"([^"]+)"', item).group(1)
-            if name.startswith(("bz_arsenal_p3_", "btn_companion_")):
-                rects[name] = [int(v) for v in re.search(r"rect\s+(\d+) (\d+) (\d+) (\d+)", item).groups()]
+        items = parse_menu_source(text)[ARSENAL]["items"]
+        rects = {name: item["rect"] for name, item in items.items()
+                 if name.startswith(("bz_arsenal_p3_", "btn_companion_"))}
         px, py, pw, ph = rects.pop("bz_arsenal_p3_panel")
         self.assertEqual(
             set(rects),
@@ -969,7 +998,7 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
                 "btn_companion_upgrade_3",
             },
         )
-        self.assertLessEqual(py + ph, 418)  # footer bar
+        self.assertLessEqual(py + ph, items["bz_arsenal_feedback"]["rect"][1])
         placed = sorted(rects.items())
         for i, (name, (x, y, w, h)) in enumerate(placed):
             self.assertTrue(px <= x and x + w <= px + pw and py <= y and y + h <= py + ph, name)

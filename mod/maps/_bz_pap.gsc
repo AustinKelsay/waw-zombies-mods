@@ -2457,7 +2457,9 @@ bz_pap_prune_unheld_weapons( player )
 		for ( i = 0; i < keys.size; i++ )
 		{
 			k = keys[i];
-			if ( IsDefined( player.bz_double_pap_weapons[k] ) && player.bz_double_pap_weapons[k] && !IsDefined( held[k] ) )
+			// The Double PaP table is keyed by base name. A held Tier II variant still owns that upgrade.
+			if ( IsDefined( player.bz_double_pap_weapons[k] ) && player.bz_double_pap_weapons[k] &&
+				!IsDefined( held[k] ) && !IsDefined( held[k + "_pap2"] ) )
 			{
 				player.bz_double_pap_weapons[k] = false;
 				pruned++;

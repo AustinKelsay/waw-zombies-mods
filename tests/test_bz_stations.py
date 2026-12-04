@@ -788,9 +788,13 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         # Verify p1 received live affordability dvars
         self.assertEqual(self.p1.client_dvars["ui_bz_score"], "POINTS: 50000")
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: NONE")
+        self.assertNotIn("ui_bz_class_titan", self.p1.client_dvars)
+        self.assertNotIn("ui_bz_class_titan_state", self.p1.client_dvars)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "BUY 2000")
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick"], "BUY 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_mule_kick_state"], "1")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "REQ TIER 1")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "0")
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "BUY 10000")
         self.assertIn(
             "BZ_EVENT|STATION_OPEN|player=PlayerOne;station=perks;menu=bz_station_perks;score=50000",
@@ -812,6 +816,24 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.closed_menus, 1)
         self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "lid_open"), (self.p1, "lid_close")])
+
+    def test_pap_readout_reflects_funds_and_the_held_weapon(self) -> None:
+        def sync_and_read():
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", self.p1, "")
+            keys = ("weapon", "tier", "single_pap", "single_pap_state", "double_pap", "double_pap_state")
+            return tuple(self.p1.client_dvars[f"ui_bz_pap_{key}"] for key in keys)
+
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "NEED 5000", "2", "PACK-A-PUNCH FIRST", "0"))
+        self.p1.set_field("score", 5000)
+        self.assertEqual(sync_and_read(), ("Thompson", "UNUPGRADED", "UPGRADE 5000", "1", "PACK-A-PUNCH FIRST", "0"))
+
+        self.p1.give_weapon("zombie_thompson_upgraded", make_current=True)
+        self.p1.set_field("score", 4999)
+        self.assertEqual(sync_and_read(), ("Thompson", "PACK-A-PUNCH I", "UPGRADED", "3", "NEED 5000", "2"))
+
+        self.p1.current_weapon = "none"
+        self.assertEqual(sync_and_read(), ("NONE", "NO PRIMARY", "HOLD A PRIMARY", "0", "HOLD A PRIMARY", "0"))
 
     def test_valid_purchases_deduct_score_dispatch_item_purchased_and_sync_ui(self) -> None:
         purchased_log: list[tuple[str, str, str, int, str]] = []
@@ -842,7 +864,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         )
         self.assertEqual(self.p1.get_field("score"), 48000)
         self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup"], "OWNED")
+        self.assertEqual(self.p1.client_dvars["ui_bz_perk_staminup_state"], "3")
         self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup"], "UPGRADE 4000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_t2_staminup_state"], "1")
 
         # 2. Upgrade Stamin-Up II (4000) -> 44000 remaining
         self.assertTrue(
@@ -871,12 +895,18 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_apex_second_chance"], "OWNED")
 
         # 5. Buy Titan Class (7000) -> 22000 remaining
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.p1, "class"))
+        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "A new class replaces your current class.")
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         )
         self.assertEqual(self.p1.get_field("score"), 22000)
         self.assertEqual(self.p1.client_dvars["ui_bz_class"], "CLASS: Titan")
         self.assertEqual(self.p1.client_dvars["ui_bz_class_titan"], "ACTIVE")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_titan_state"], "4")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin"], "SWAP 7000")
+        self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin_state"], "1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "close")
 
         # 6. Top up score and buy Single PaP (5000) -> Double PaP (5000 test cap) -> PaP Knife / Bowie / Cluster
         self.p1.set_field("score", 35000)
@@ -885,6 +915,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:single_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 30000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH I")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_single_pap"], "UPGRADED")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "UPGRADE 5000")
 
@@ -892,7 +923,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:double_pap")
         )
         self.assertEqual(self.p1.get_field("score"), 25000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_tier"], "PACK-A-PUNCH II")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap_state"], "5")
 
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_knife")
@@ -920,7 +953,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 ("PlayerOne", "pap", "pap_cluster", 5000, "thompson"),
             ],
         )
-        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "cha_ching")] * 10)
+        sounds = ["cha_ching"] * 4 + ["lid_open", "cha_ching", "lid_close"] + ["cha_ching"] * 5
+        self.assertEqual(self.gsc.played_local_sounds, [(self.p1, sound) for sound in sounds])
         self.assertIn(
             "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_perks;category=perk;item=staminup;status=ok;cost=2000;score=48000",
             self.gsc.emitted_events,
@@ -944,29 +978,35 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 player = FakeEntity("Buyer", ent_num=2)
                 player.give_weapon("thompson", make_current=True)
                 player.set_field("score", prereq_price + price - 1)
+                if menu == "bz_station_class":
+                    self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", player, "class"))
                 if prereq is not None:
                     self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, prereq)
                 self.assertEqual(player.get_field("score"), price - 1)
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), price - 1, "one point short must not buy")
                 self.assertEqual(player.client_dvars[dvar], f"NEED {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "2")
                 player.set_field("score", price + 10)
                 self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", player)
                 self.assertEqual(player.client_dvars[dvar], f"{verb} {price}")
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "1")
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, token)
                 self.assertEqual(player.get_field("score"), 10)
                 self.assertIn(player.client_dvars[dvar], ("OWNED", "ACTIVE"))
+                self.assertEqual(player.client_dvars[f"{dvar}_state"], "4" if verb == "SELECT" else "3")
 
     def test_static_menu_and_readme_text_matches_the_retiered_economy_and_balance(self) -> None:
         ui = MOD_ROOT / "ui"
         class_menu = (ui / "bz_station_class.menu").read_text(encoding="ascii")
-        self.assertIn('"CLASS ALTAR (7000 PTS)"', class_menu)
-        self.assertIn("Swap anytime at this Altar for 7000 pts.", class_menu)
-        self.assertIn("reserve mag every 23s", class_menu)
-        self.assertNotIn("5000", class_menu)
+        self.assertIn('"CLASS ALTAR"', class_menu)
+        self.assertIn("reserve magazine every 23 seconds", class_menu)
+        self.assertIn("survives a down and carries between Gauntlet Stages", class_menu)
+        for price in ("5000", "7000"):
+            self.assertNotIn(price, class_menu)
         perks_menu = (ui / "bz_station_perks.menu").read_text(encoding="ascii")
-        self.assertIn("APEX PERKS (10000 PTS EACH)", perks_menu)
-        for stale in ("5000", "8000"):
+        self.assertIn('"APEX PERKS"', perks_menu)
+        for stale in ("5000", "8000", "10000"):
             self.assertNotIn(stale, perks_menu)
         arsenal = (ui / "bz_station_arsenal.menu").read_text(encoding="ascii")
         self.assertIn("6s acid puddles: 40% slow + 25% brittle.", arsenal)
@@ -993,6 +1033,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:staminup")
         self.assertEqual(self.p2.get_field("score"), 1500)
         self.assertIn("Need 2000", self.p2.client_dvars["ui_bz_feedback"])
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_staminup_state"], "2")
 
         # Missing prereq: Tier 2 without Tier 1, Double PaP without PaP, PaP Bowie without Bowie
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_t2:mule_kick")
@@ -1130,8 +1171,11 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             self.assertIn(f'name\t\t\t"{menu_name}"', text)
             self.assertRegex(text, r"fullscreen\s+0\b")
             self.assertIn("onEsc", text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_score" ) );', text)
-            self.assertIn('exp\t\t\t\ttext( dvarString( "ui_bz_feedback" ) );', text)
+            for dvar in ("ui_bz_score", "ui_bz_feedback"):
+                self.assertTrue(
+                    f'exp\t\t\t\ttext( dvarString( "{dvar}" ) );' in text or f'BZ_ST_LIVE("{dvar}")' in text,
+                    f"Missing live {dvar} binding in {menu_path.name}",
+                )
             # Every WaW 1.7 `exp text(...)` directive must be semicolon-terminated for linker_pc.exe
             for line in text.splitlines():
                 if "exp" in line and "text(" in line:
@@ -1147,14 +1191,14 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 f"scriptMenuResponse token set mismatch in {menu_path.name}",
             )
 
-        # Verify Phase 2 & Phase 3 future placeholders exist in Arsenal menu
+        # The weapon and Companion purchases have separate sections.
         arsenal_text = (ui_dir / "bz_station_arsenal.menu").read_text(encoding="latin1")
-        self.assertIn("Phase 2", arsenal_text)
-        self.assertIn("Phase 3", arsenal_text)
+        for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "SQUAD COMPANIONS"):
+            self.assertIn(f'"{heading}"', arsenal_text)
 
-        # Verify Mule Kick II - 4th Slot label is present in Perks menu
+        # Verify the Mule Kick II effect names the fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")
-        self.assertIn("4th Slot", perks_text)
+        self.assertIn('"stat_t2_mule_kick", "4 primary weapons"', perks_text)
 
     def test_every_menu_script_response_token_executes_cleanly_in_stations_gsc(self) -> None:
         dvars = FakeDvarStore()
@@ -1305,12 +1349,12 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             (MOD_ROOT / "ui" / "bz_station_pap.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t86 404 468 14", pap_stamped)
+        self.assertIn("rect\t\t\t76 413 488 14", pap_stamped)
         perks_stamped = bm.stamp_bz_station_menu_build_parity(
             (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t28 456 584 14", perks_stamped)
+        self.assertIn("rect\t\t\t30 465 580 14", perks_stamped)
 
         # Phase 3 companions panel follows the host gate, mirrored per client (co-op guests included)
         arsenal_text = (MOD_ROOT / "ui" / "bz_station_arsenal.menu").read_text(encoding="latin1")

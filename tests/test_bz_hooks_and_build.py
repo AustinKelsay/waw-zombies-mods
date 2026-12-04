@@ -1660,7 +1660,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
 
         # Verify pc_gamesetup_coop.menu exposes 3-mode selector without separate BZ toggle
         coop_menu = (ui_dir / "pc_gamesetup_coop.menu").read_text(encoding="latin1")
-        self.assertIn("GAUNTLET_COOP_SETUP_TOGGLE", coop_menu)
+        self.assertIn("GAUNTLET_COOP_SETUP_CHOICES", coop_menu)
         self.assertNotIn("BZ_COOP_SETUP_TOGGLE", coop_menu)
         self.assertIn("accept_bz_enhancements", coop_menu)
         self.assertIn("GAUNTLET_CLASSIC_MODE_ACTION", coop_menu)
@@ -1761,14 +1761,9 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         self.assertEqual(self.bm.patch_xboxlive_lobby_menu_bz(patched), patched)
 
         bz_inc = (MOD_ROOT / "ui" / "bz_menus.inc").read_text(encoding="ascii")
-        build_item = re.search(r"name\s+bz_lobby_build_text\b.*?decoration", bz_inc, re.DOTALL)
-        self.assertIsNotNone(build_item)
-        assert build_item is not None
-        self.assertRegex(build_item.group(0), r"\bvisible\s+1\b")
-        self.assertNotIn("bz_enabled", build_item.group(0))
-        # Panel sits at y=178..222, queued BZ banner at y=226..248, stock online count at y=196..232.
-        # Build stamp sits below all three at py + ph + 34 (y=256).
-        self.assertIn("(py + ph + 34)", build_item.group(0))
+        build_item = next(line for line in bz_inc.splitlines() if "WAW_FRONTEND_TEXT( bz_lobby_build_text," in line)
+        self.assertIn("VERTICAL_ALIGN_BOTTOM", build_item)
+        self.assertTrue(build_item.endswith(", COLOR_TEXT, 1 )"))
 
     def test_bz_hooks_cross_file_ref_budget_prevents_max_precache_entries(self) -> None:
         # Leave room for stock and Gauntlet scripts in WaW 1.7's 1,024-entry table.

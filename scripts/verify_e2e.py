@@ -902,7 +902,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--playtest-prefix",
         type=Path,
-        help="Use this Proton prefix for all live stages.",
+        help="Use this Proton playtest prefix for every engine stage.",
     )
     parser.add_argument(
         "--only",
@@ -999,7 +999,7 @@ def main(
         visual_out_dir=args.visual_out_dir,
         tier=args.tier,
         scenarios=tuple(args.scenario),
-        playtest_prefix=args.playtest_prefix,
+        playtest_prefix=args.playtest_prefix.expanduser().resolve() if args.playtest_prefix else None,
         scenario_retries=args.scenario_retries,
     )
 

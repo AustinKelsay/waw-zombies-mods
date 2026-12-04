@@ -1,8 +1,12 @@
 #include "ui/menudef.h"
+#include "ui/bz_station_theme.inc"
 
-// Base Zombies - Specialty Perk Station Popup (Call of Duty: WaW 1.7)
-// Non-fullscreen, per-player Co-op safe clickable shop menu.
-// Strictly ASCII-only strings and balanced braces.
+// Perk rows share a baseline across Standard and Tier II. The Tier II icon
+// identifies the upgrade, leaving its title lane open for the actual effect.
+#define PERK_STATES(itemName, bounds, baseline, valueDvar, stateDvar) \
+    BZ_ST_ROW_AVAILABLE(itemName, bounds, -7, baseline, valueDvar, stateDvar) \
+    BZ_ST_ROW_SHORT(bounds, -7, baseline, valueDvar, stateDvar) \
+    BZ_ST_ROW_OWNED(bounds, -7, baseline, valueDvar, stateDvar)
 
 {
 	menuDef
@@ -10,9 +14,9 @@
 		name			"bz_station_perks"
 		fullscreen		0
 		rect			0 0 640 480
-		focuscolor		1 0.85 0.35 1
+		focuscolor		BZ_ST_INK
 		style			WINDOW_STYLE_EMPTY
-		border			0
+		onOpen { BZ_ST_RESET_FOCUS }
 		onEsc
 		{
 			play "mouse_click";
@@ -20,1242 +24,403 @@
 			close self;
 		}
 
-		// Main dark shop backdrop
-		itemDef
-		{
-			name			"bz_perks_bg"
-			rect			16 26 608 428
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.04 0.06 0.09 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.65
-			visible			1
-			decoration
-		}
-
-		// Header bar
-		itemDef
-		{
-			name			"bz_perks_header_bg"
-			rect			16 26 608 38
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.07 0.12 0.18 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.45
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"bz_perks_title"
-			type			ITEM_TYPE_TEXT
-			rect			28 33 280 24
-			text			"SPECIALTY PERK STATION"
-			textfont		UI_FONT_NORMAL
-			textscale		0.36
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		18
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
+		BZ_ST_FRAME(18 20 604 440)
+		BZ_ST_HEADER_RAIL(19 23 602 43)
+		BZ_ST_HEADER_TITLE(30 29 333 31, "SPECIALTY PERK STATION", BZ_ST_PERKS_ENAMEL, BZ_ST_PERKS_TINT)
 		itemDef
 		{
 			name			"bz_perks_class_readout"
-			type			ITEM_TYPE_TEXT
-			rect			300 35 155 20
-			exp				text( dvarString( "ui_bz_class" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		15
-			forecolor		0.85 0.92 1.0 0.95
-			visible			1
-			decoration
+			rect			369 32 109 25
+			BZ_ST_LIVE("ui_bz_class")
+			BZ_ST_CONTEXT
 		}
 		itemDef
 		{
 			name			"bz_perks_score_readout"
-			type			ITEM_TYPE_TEXT
-			rect			465 34 148 22
+			rect			490 32 120 25
 			exp				text( dvarString( "ui_bz_score" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.30
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		16
-			forecolor		1.0 0.88 0.35 1
-			visible			1
-			decoration
+			BZ_ST_POINTS
 		}
 
-		// ================================================================
-		// COLUMN 1: STANDARD PERKS (ALL 9 AVAILABLE ON EVERY MAP)
-		// ================================================================
-		itemDef
-		{
-			name			"bz_col1_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			26 72 184 18
-			text			"STANDARD PERKS"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		14
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
+		BZ_ST_SECTION(30 70 214 17, "STANDARD PERKS", BZ_ST_PERKS_ENAMEL)
+		BZ_ST_SECTION(245 70 181 17, "TIER II UPGRADES", BZ_ST_PERKS_ENAMEL)
+		BZ_ST_SECTION(438 70 172 17, "APEX PERKS", BZ_ST_PERKS_ENAMEL)
 
-		// Juggernog (2500)
+		PERK_STATES("stat_perk_juggernog", 30 91 214 34, 15, "ui_bz_perk_juggernog", "ui_bz_perk_juggernog_state")
+		BZ_ST_ICON(36 96 24 24, "specialty_juggernaut_zombies")
+		BZ_ST_EFFECT(66 109 172 15, "160 base health", 12)
 		itemDef
 		{
 			name			"btn_perk_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			26 94 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Juggernog"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			30 91 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_juggernog", "Juggernog", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_perk:juggernog";
 			}
 		}
-		itemDef
-		{
-			name			"stat_perk_juggernog"
-			type			ITEM_TYPE_TEXT
-			rect			32 108 172 16
-			exp				text( dvarString( "ui_bz_perk_juggernog" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Speed Cola (3000)
-		itemDef
-		{
-			name			"btn_perk_speed_cola"
-			type			ITEM_TYPE_BUTTON
-			rect			26 128 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Speed Cola"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:speed_cola";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_speed_cola"
-			type			ITEM_TYPE_TEXT
-			rect			32 142 172 16
-			exp				text( dvarString( "ui_bz_perk_speed_cola" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Double Tap (2000)
-		itemDef
-		{
-			name			"btn_perk_double_tap"
-			type			ITEM_TYPE_BUTTON
-			rect			26 162 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Double Tap"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:double_tap";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_double_tap"
-			type			ITEM_TYPE_TEXT
-			rect			32 176 172 16
-			exp				text( dvarString( "ui_bz_perk_double_tap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Quick Revive (1500)
-		itemDef
-		{
-			name			"btn_perk_quick_revive"
-			type			ITEM_TYPE_BUTTON
-			rect			26 196 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Quick Revive"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:quick_revive";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_quick_revive"
-			type			ITEM_TYPE_TEXT
-			rect			32 210 172 16
-			exp				text( dvarString( "ui_bz_perk_quick_revive" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Stamin-Up (2000)
-		itemDef
-		{
-			name			"btn_perk_staminup"
-			type			ITEM_TYPE_BUTTON
-			rect			26 230 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Stamin-Up"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:staminup";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_staminup"
-			type			ITEM_TYPE_TEXT
-			rect			32 244 172 16
-			exp				text( dvarString( "ui_bz_perk_staminup" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Mule Kick (4000)
-		itemDef
-		{
-			name			"btn_perk_mule_kick"
-			type			ITEM_TYPE_BUTTON
-			rect			26 264 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Mule Kick"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:mule_kick";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_mule_kick"
-			type			ITEM_TYPE_TEXT
-			rect			32 278 172 16
-			exp				text( dvarString( "ui_bz_perk_mule_kick" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Armor Piercing (3000)
-		itemDef
-		{
-			name			"btn_perk_ap"
-			type			ITEM_TYPE_BUTTON
-			rect			26 298 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Armor Piercing"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:ap";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_ap"
-			type			ITEM_TYPE_TEXT
-			rect			32 312 172 16
-			exp				text( dvarString( "ui_bz_perk_ap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Lucky (2500)
-		itemDef
-		{
-			name			"btn_perk_lucky"
-			type			ITEM_TYPE_BUTTON
-			rect			26 332 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Lucky"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:lucky";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_lucky"
-			type			ITEM_TYPE_TEXT
-			rect			32 346 172 16
-			exp				text( dvarString( "ui_bz_perk_lucky" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// Lightweight (2500)
-		itemDef
-		{
-			name			"btn_perk_lightweight"
-			type			ITEM_TYPE_BUTTON
-			rect			26 366 184 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Lightweight"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:lightweight";
-			}
-		}
-		itemDef
-		{
-			name			"stat_perk_lightweight"
-			type			ITEM_TYPE_TEXT
-			rect			32 380 172 16
-			exp				text( dvarString( "ui_bz_perk_lightweight" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
-
-		// ================================================================
-		// COLUMN 2: PERK TIER 2 (2X THE STANDARD PRICE, REQUIRES TIER 1)
-		// ================================================================
-		itemDef
-		{
-			name			"bz_col2_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			222 72 196 18
-			text			"PERK TIER 2 UPGRADES"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		14
-			forecolor		0.45 0.88 1.0 1
-			visible			1
-			decoration
-		}
-
-		// Juggernog II
+		PERK_STATES("stat_t2_juggernog", 245 91 181 34, 30, "ui_bz_t2_juggernog", "ui_bz_t2_juggernog_state")
+		BZ_ST_ROW_LOCKED(245 91 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_juggernog_state")
+		BZ_ST_ICON(251 96 24 24, "bz_icon_perk_jugg_t2")
 		itemDef
 		{
 			name			"btn_t2_juggernog"
 			type			ITEM_TYPE_BUTTON
-			rect			222 94 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Juggernog II (220 HP)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 91 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_juggernog", "220 base health", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:juggernog";
 			}
 		}
+
+		PERK_STATES("stat_perk_speed_cola", 30 127 214 34, 15, "ui_bz_perk_speed_cola", "ui_bz_perk_speed_cola_state")
+		BZ_ST_ICON(36 132 24 24, "specialty_fastreload_zombies")
+		BZ_ST_EFFECT(66 145 172 15, "Faster reloads", 12)
 		itemDef
 		{
-			name			"stat_t2_juggernog"
-			type			ITEM_TYPE_TEXT
-			rect			228 108 184 16
-			exp				text( dvarString( "ui_bz_t2_juggernog" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_speed_cola"
+			type			ITEM_TYPE_BUTTON
+			rect			30 127 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_speed_cola", "Speed Cola", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:speed_cola";
+			}
 		}
-
-		// Speed Cola II
+		PERK_STATES("stat_t2_speed_cola", 245 127 181 34, 30, "ui_bz_t2_speed_cola", "ui_bz_t2_speed_cola_state")
+		BZ_ST_ROW_LOCKED(245 127 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_speed_cola_state")
+		BZ_ST_ICON(251 132 24 24, "bz_icon_perk_speed_t2")
 		itemDef
 		{
 			name			"btn_t2_speed_cola"
 			type			ITEM_TYPE_BUTTON
-			rect			222 128 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Speed Cola II (Fast Swap)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 127 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_speed_cola", "Fast reload and swap", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:speed_cola";
 			}
 		}
+
+		PERK_STATES("stat_perk_double_tap", 30 163 214 34, 15, "ui_bz_perk_double_tap", "ui_bz_perk_double_tap_state")
+		BZ_ST_ICON(36 168 24 24, "specialty_doubletap_zombies")
+		BZ_ST_EFFECT(66 181 172 15, "Faster fire rate", 12)
 		itemDef
 		{
-			name			"stat_t2_speed_cola"
-			type			ITEM_TYPE_TEXT
-			rect			228 142 184 16
-			exp				text( dvarString( "ui_bz_t2_speed_cola" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_double_tap"
+			type			ITEM_TYPE_BUTTON
+			rect			30 163 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_double_tap", "Double Tap", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:double_tap";
+			}
 		}
-
-		// Double Tap II
+		PERK_STATES("stat_t2_double_tap", 245 163 181 34, 30, "ui_bz_t2_double_tap", "ui_bz_t2_double_tap_state")
+		BZ_ST_ROW_LOCKED(245 163 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_double_tap_state")
+		BZ_ST_ICON(251 168 24 24, "bz_icon_perk_dtap_t2")
 		itemDef
 		{
 			name			"btn_t2_double_tap"
 			type			ITEM_TYPE_BUTTON
-			rect			222 162 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Double Tap II (+25% Dmg)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 163 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_double_tap", "+25% bullet damage", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:double_tap";
 			}
 		}
+
+		PERK_STATES("stat_perk_quick_revive", 30 199 214 34, 15, "ui_bz_perk_quick_revive", "ui_bz_perk_quick_revive_state")
+		BZ_ST_ICON(36 204 24 24, "specialty_quickrevive_zombies")
+		BZ_ST_EFFECT(66 217 172 15, "Fast revives, 1 solo save", 12)
 		itemDef
 		{
-			name			"stat_t2_double_tap"
-			type			ITEM_TYPE_TEXT
-			rect			228 176 184 16
-			exp				text( dvarString( "ui_bz_t2_double_tap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_quick_revive"
+			type			ITEM_TYPE_BUTTON
+			rect			30 199 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_quick_revive", "Quick Revive", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:quick_revive";
+			}
 		}
-
-		// Quick Revive II
+		PERK_STATES("stat_t2_quick_revive", 245 199 181 34, 30, "ui_bz_t2_quick_revive", "ui_bz_t2_quick_revive_state")
+		BZ_ST_ROW_LOCKED(245 199 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_quick_revive_state")
+		BZ_ST_ICON(251 204 24 24, "bz_icon_perk_revive_t2")
 		itemDef
 		{
 			name			"btn_t2_quick_revive"
 			type			ITEM_TYPE_BUTTON
-			rect			222 196 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Quick Revive II (Invuln)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 199 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_quick_revive", "2s safe after revive", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:quick_revive";
 			}
 		}
+
+		PERK_STATES("stat_perk_staminup", 30 235 214 34, 15, "ui_bz_perk_staminup", "ui_bz_perk_staminup_state")
+		BZ_ST_ICON(36 240 24 24, "bz_icon_perk_staminup")
+		BZ_ST_EFFECT(66 253 172 15, "Sprint faster and longer", 12)
 		itemDef
 		{
-			name			"stat_t2_quick_revive"
-			type			ITEM_TYPE_TEXT
-			rect			228 210 184 16
-			exp				text( dvarString( "ui_bz_t2_quick_revive" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_staminup"
+			type			ITEM_TYPE_BUTTON
+			rect			30 235 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_staminup", "Stamin-Up", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:staminup";
+			}
 		}
-
-		// Stamin-Up II
+		PERK_STATES("stat_t2_staminup", 245 235 181 34, 30, "ui_bz_t2_staminup", "ui_bz_t2_staminup_state")
+		BZ_ST_ROW_LOCKED(245 235 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_staminup_state")
+		BZ_ST_ICON(251 240 24 24, "bz_icon_perk_staminup_t2")
 		itemDef
 		{
 			name			"btn_t2_staminup"
 			type			ITEM_TYPE_BUTTON
-			rect			222 230 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Stamin-Up II (+25% Spd)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 235 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_staminup", "+25% move speed", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:staminup";
 			}
 		}
+
+		PERK_STATES("stat_perk_mule_kick", 30 271 214 34, 15, "ui_bz_perk_mule_kick", "ui_bz_perk_mule_kick_state")
+		BZ_ST_ICON(36 276 24 24, "bz_icon_perk_mulekick")
+		BZ_ST_EFFECT(66 289 172 15, "3 primary weapon slots", 12)
 		itemDef
 		{
-			name			"stat_t2_staminup"
-			type			ITEM_TYPE_TEXT
-			rect			228 244 184 16
-			exp				text( dvarString( "ui_bz_t2_staminup" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_mule_kick"
+			type			ITEM_TYPE_BUTTON
+			rect			30 271 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_mule_kick", "Mule Kick", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:mule_kick";
+			}
 		}
-
-		// Mule Kick II - 4th Slot
+		PERK_STATES("stat_t2_mule_kick", 245 271 181 34, 30, "ui_bz_t2_mule_kick", "ui_bz_t2_mule_kick_state")
+		BZ_ST_ROW_LOCKED(245 271 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_mule_kick_state")
+		BZ_ST_ICON(251 276 24 24, "bz_icon_perk_mulekick_t2")
 		itemDef
 		{
 			name			"btn_t2_mule_kick"
 			type			ITEM_TYPE_BUTTON
-			rect			222 264 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Mule Kick II - 4th Slot"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 271 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_mule_kick", "4 primary weapons", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:mule_kick";
 			}
 		}
+
+		PERK_STATES("stat_perk_ap", 30 307 214 34, 15, "ui_bz_perk_ap", "ui_bz_perk_ap_state")
+		BZ_ST_ICON(36 312 24 24, "bz_icon_perk_armorpiercing")
+		BZ_ST_EFFECT(66 325 172 15, "+35% bullet damage", 12)
 		itemDef
 		{
-			name			"stat_t2_mule_kick"
-			type			ITEM_TYPE_TEXT
-			rect			228 278 184 16
-			exp				text( dvarString( "ui_bz_t2_mule_kick" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_ap"
+			type			ITEM_TYPE_BUTTON
+			rect			30 307 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_ap", "Armor Piercing", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:ap";
+			}
 		}
-
-		// Armor Piercing II
+		PERK_STATES("stat_t2_ap", 245 307 181 34, 30, "ui_bz_t2_ap", "ui_bz_t2_ap_state")
+		BZ_ST_ROW_LOCKED(245 307 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_ap_state")
+		BZ_ST_ICON(251 312 24 24, "bz_icon_perk_armorpiercing_t2")
 		itemDef
 		{
 			name			"btn_t2_ap"
 			type			ITEM_TYPE_BUTTON
-			rect			222 298 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Armor Piercing II (+60%)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 307 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_ap", "+60% bullet damage", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:ap";
 			}
 		}
+
+		PERK_STATES("stat_perk_lucky", 30 343 214 34, 15, "ui_bz_perk_lucky", "ui_bz_perk_lucky_state")
+		BZ_ST_ICON(36 348 24 24, "bz_icon_perk_lucky")
+		BZ_ST_EFFECT(66 361 172 15, "25% bonus drop, 1/round", 12)
 		itemDef
 		{
-			name			"stat_t2_ap"
-			type			ITEM_TYPE_TEXT
-			rect			228 312 184 16
-			exp				text( dvarString( "ui_bz_t2_ap" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_lucky"
+			type			ITEM_TYPE_BUTTON
+			rect			30 343 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_lucky", "Lucky", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:lucky";
+			}
 		}
-
-		// Lucky II
+		PERK_STATES("stat_t2_lucky", 245 343 181 34, 30, "ui_bz_t2_lucky", "ui_bz_t2_lucky_state")
+		BZ_ST_ROW_LOCKED(245 343 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_lucky_state")
+		BZ_ST_ICON(251 348 24 24, "bz_icon_perk_lucky_t2")
 		itemDef
 		{
 			name			"btn_t2_lucky"
 			type			ITEM_TYPE_BUTTON
-			rect			222 332 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Lucky II (+50% Drops)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 343 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_lucky", "50% bonus, 2/round", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:lucky";
 			}
 		}
+
+		PERK_STATES("stat_perk_lightweight", 30 379 214 34, 15, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
+		BZ_ST_ICON(36 384 24 24, "bz_icon_perk_lightweight")
+		BZ_ST_EFFECT(66 397 172 15, "No fall damage, long sprint", 12)
 		itemDef
 		{
-			name			"stat_t2_lucky"
-			type			ITEM_TYPE_TEXT
-			rect			228 346 184 16
-			exp				text( dvarString( "ui_bz_t2_lucky" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
+			name			"btn_perk_lightweight"
+			type			ITEM_TYPE_BUTTON
+			rect			30 379 214 34
+			BZ_ST_ROW_BUTTON("stat_perk_lightweight", "Lightweight", 36, 15)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_perk:lightweight";
+			}
 		}
-
-		// Lightweight II
+		PERK_STATES("stat_t2_lightweight", 245 379 181 34, 30, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
+		BZ_ST_ROW_LOCKED(245 379 181 34, -7, 30, text "GET TIER I", "ui_bz_t2_lightweight_state")
+		BZ_ST_ICON(251 384 24 24, "bz_icon_perk_lightweight_t2")
 		itemDef
 		{
 			name			"btn_t2_lightweight"
 			type			ITEM_TYPE_BUTTON
-			rect			222 366 196 30
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.10 0.15 0.22 0.92
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			text			"Lightweight II (4x Jump)"
-			textfont		UI_FONT_NORMAL
-			textscale		0.23
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		6
-			textaligny		15
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			245 379 181 34
+			BZ_ST_ROW_BUTTON("stat_t2_lightweight", "4x jump height", 36, 15)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_t2:lightweight";
 			}
 		}
-		itemDef
-		{
-			name			"stat_t2_lightweight"
-			type			ITEM_TYPE_TEXT
-			rect			228 380 184 16
-			exp				text( dvarString( "ui_bz_t2_lightweight" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.21
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		12
-			forecolor		0.95 0.85 0.40 1
-			visible			1
-			decoration
-		}
 
-		// ================================================================
-		// COLUMN 3: APEX PERKS (10000 PTS EACH)
-		// ================================================================
-		itemDef
-		{
-			name			"bz_col3_hdr"
-			type			ITEM_TYPE_TEXT
-			rect			430 72 184 18
-			text			"APEX PERKS"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		14
-			forecolor		1.0 0.72 0.28 1
-			visible			1
-			decoration
-		}
-
-		// Double Ammo
+		PERK_STATES("stat_apex_double_ammo", 438 91 172 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
+		BZ_ST_ICON(444 94 20 20, "bz_icon_apex_dblammo")
+		BZ_ST_EFFECT(445 91 158 61, "Doubles reserve ammo", 33)
 		itemDef
 		{
 			name			"btn_apex_double_ammo"
 			type			ITEM_TYPE_BUTTON
-			rect			430 94 184 56
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.72 0.28 0.45
-			text			"Double Ammo"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			438 91 172 61
+			BZ_ST_ROW_BUTTON("stat_apex_double_ammo", "Double Ammo", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:double_ammo";
 			}
 		}
-		itemDef
-		{
-			name			"desc_apex_double_ammo"
-			type			ITEM_TYPE_TEXT
-			rect			438 112 168 18
-			text			"2x max reserve ammo"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.85 0.85 0.85 0.9
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_apex_double_ammo"
-			type			ITEM_TYPE_TEXT
-			rect			438 130 168 18
-			exp				text( dvarString( "ui_bz_apex_double_ammo" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.85 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Lightweight Heavy
+		PERK_STATES("stat_apex_lightweight_heavy", 438 156 172 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
+		BZ_ST_ICON(444 159 20 20, "bz_icon_apex_lightheavy")
+		BZ_ST_EFFECT(445 156 158 61, "Move freely with heavy guns", 33)
 		itemDef
 		{
 			name			"btn_apex_lightweight_heavy"
 			type			ITEM_TYPE_BUTTON
-			rect			430 156 184 56
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.72 0.28 0.45
-			text			"Lightweight Heavy"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			438 156 172 61
+			BZ_ST_ROW_BUTTON("stat_apex_lightweight_heavy", "Lightweight Heavy", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:lightweight_heavy";
 			}
 		}
-		itemDef
-		{
-			name			"desc_apex_lightweight_heavy"
-			type			ITEM_TYPE_TEXT
-			rect			438 174 168 18
-			text			"No LMG/heavy slow"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.85 0.85 0.85 0.9
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_apex_lightweight_heavy"
-			type			ITEM_TYPE_TEXT
-			rect			438 192 168 18
-			exp				text( dvarString( "ui_bz_apex_lightweight_heavy" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.85 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Second Chance
+		PERK_STATES("stat_apex_second_chance", 438 221 172 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
+		BZ_ST_ICON(444 224 20 20, "bz_icon_apex_secondchance")
+		BZ_ST_EFFECT(445 221 158 61, "Survive a lethal hit, stun foes", 33)
+		BZ_ST_EFFECT(445 221 158 61, "Once per round", 45)
 		itemDef
 		{
 			name			"btn_apex_second_chance"
 			type			ITEM_TYPE_BUTTON
-			rect			430 218 184 56
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.72 0.28 0.45
-			text			"Second Chance"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			438 221 172 61
+			BZ_ST_ROW_BUTTON("stat_apex_second_chance", "Second Chance", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:second_chance";
 			}
 		}
-		itemDef
-		{
-			name			"desc_apex_second_chance"
-			type			ITEM_TYPE_TEXT
-			rect			438 236 168 18
-			text			"1x/rnd lethal save + stun"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.85 0.85 0.85 0.9
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_apex_second_chance"
-			type			ITEM_TYPE_TEXT
-			rect			438 254 168 18
-			exp				text( dvarString( "ui_bz_apex_second_chance" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.85 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Blast Shield
+		PERK_STATES("stat_apex_blast_shield", 438 286 172 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
+		BZ_ST_ICON(444 289 20 20, "bz_icon_apex_blastshield")
+		BZ_ST_EFFECT(445 286 158 61, "Immune to fire, falls and", 33)
+		BZ_ST_EFFECT(445 286 158 61, "your own blasts", 45)
 		itemDef
 		{
 			name			"btn_apex_blast_shield"
 			type			ITEM_TYPE_BUTTON
-			rect			430 280 184 56
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.72 0.28 0.45
-			text			"Blast Shield"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			438 286 172 61
+			BZ_ST_ROW_BUTTON("stat_apex_blast_shield", "Blast Shield", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:blast_shield";
 			}
 		}
-		itemDef
-		{
-			name			"desc_apex_blast_shield"
-			type			ITEM_TYPE_TEXT
-			rect			438 298 168 18
-			text			"Self blast/fire/fall immune"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.85 0.85 0.85 0.9
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_apex_blast_shield"
-			type			ITEM_TYPE_TEXT
-			rect			438 316 168 18
-			exp				text( dvarString( "ui_bz_apex_blast_shield" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.85 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Grenadier
+		PERK_STATES("stat_apex_grenadier", 438 351 172 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
+		BZ_ST_ICON(444 354 20 20, "bz_icon_apex_grenadier")
+		BZ_ST_EFFECT(445 351 158 61, "2x grenade count, damage", 33)
+		BZ_ST_EFFECT(445 351 158 61, "and blast radius", 45)
 		itemDef
 		{
 			name			"btn_apex_grenadier"
 			type			ITEM_TYPE_BUTTON
-			rect			430 342 184 56
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.16 0.12 0.08 0.92
-			border			1
-			bordersize		1
-			bordercolor		1.0 0.72 0.28 0.45
-			text			"Grenadier"
-			textfont		UI_FONT_NORMAL
-			textscale		0.25
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textalignx		8
-			textaligny		17
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			438 351 172 61
+			BZ_ST_ROW_BUTTON("stat_apex_grenadier", "Grenadier", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:grenadier";
 			}
 		}
-		itemDef
-		{
-			name			"desc_apex_grenadier"
-			type			ITEM_TYPE_TEXT
-			rect			438 360 168 18
-			text			"2x grenades, damage, radius"
-			textfont		UI_FONT_NORMAL
-			textscale		0.20
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		13
-			forecolor		0.85 0.85 0.85 0.9
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"stat_apex_grenadier"
-			type			ITEM_TYPE_TEXT
-			rect			438 378 168 18
-			exp				text( dvarString( "ui_bz_apex_grenadier" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.22
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_RIGHT
-			textaligny		13
-			forecolor		1.0 0.85 0.35 1
-			visible			1
-			decoration
-		}
 
-		// Footer feedback bar & Close button
 		itemDef
 		{
 			name			"bz_perks_footer_bg"
-			rect			16 406 608 48
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.06 0.09 0.14 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.45 0.88 1.0 0.35
-			visible			1
-			decoration
-		}
-		itemDef
-		{
-			name			"bz_perks_feedback"
-			type			ITEM_TYPE_TEXT
-			rect			28 418 460 24
+			rect			30 417 471 36
 			exp				text( dvarString( "ui_bz_feedback" ) );
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_LEFT
-			textaligny		16
-			forecolor		0.85 0.95 1.0 1
-			visible			1
-			decoration
+			BZ_ST_FOOTER
 		}
 		itemDef
 		{
 			name			"btn_perks_close"
 			type			ITEM_TYPE_BUTTON
-			rect			510 415 102 28
-			style			WINDOW_STYLE_FILLED
-			backcolor		0.24 0.10 0.10 0.95
-			border			1
-			bordersize		1
-			bordercolor		0.95 0.45 0.45 0.70
-			text			"CLOSE [ESC]"
-			textfont		UI_FONT_NORMAL
-			textscale		0.26
-			textstyle		ITEM_TEXTSTYLE_SHADOWED
-			textalign		ITEM_ALIGN_CENTER
-			textaligny		19
-			forecolor		1 1 1 1
-			visible			1
-			mouseEnter		{ play "mouse_over"; }
+			rect			510 424 100 27
+			BZ_ST_CLOSE_BUTTON
 			action
 			{
 				play "mouse_click";

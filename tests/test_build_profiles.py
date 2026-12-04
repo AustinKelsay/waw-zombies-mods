@@ -228,7 +228,9 @@ class TestReleaseStaging(unittest.TestCase):
             def files(stage: Path) -> set[str]:
                 return {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
 
-            self.assertEqual(files(test) - files(release), {"maps/_bz_selftest.gsc", "maps/_bzt_agent.gsc"})
+            self.assertEqual(files(test) - files(release), {
+                "maps/_bz_selftest.gsc", "maps/_bzt_agent.gsc", "maps/_bzt_menu_lab.gsc",
+            })
             self.assertEqual(files(release) - files(test), set())
             self.assertNotIn("profiles/release/maps/_bz_test_seam.gsc", files(test))
             self.assertEqual((release / "maps/_bz_test_seam.gsc").read_bytes(), RELEASE_SEAM.read_bytes())
@@ -242,6 +244,7 @@ class TestReleaseStaging(unittest.TestCase):
             test_entries = build_audit.parse_mod_csv((test / "mod.csv").read_text(encoding="latin1"))
             self.assertIn(("rawfile", "maps/_bz_selftest.gsc"), test_entries)
             self.assertIn(("rawfile", "maps/_bzt_agent.gsc"), test_entries)
+            self.assertIn(("rawfile", "maps/_bzt_menu_lab.gsc"), test_entries)
 
             with ZipFile(root / "dist/release" / build_mod.MOD_NAME / f"{build_mod.MOD_NAME}.iwd") as zf:
                 names = zf.namelist()
@@ -255,6 +258,7 @@ class TestReleaseStaging(unittest.TestCase):
                         self.assertNotRegex(code, r'"(?:gauntlet|bz)_test_[A-Za-z0-9_]*"', name)
             with ZipFile(root / "dist/test" / build_mod.MOD_NAME / f"{build_mod.MOD_NAME}.iwd") as zf:
                 self.assertIn("maps/_bz_selftest.gsc", zf.namelist())
+                self.assertIn("maps/_bzt_menu_lab.gsc", zf.namelist())
 
             owned = build_mod.owned_mod_relpaths(build_mod.PROFILE_RELEASE)
             audits = build_audit.run_staged_audits(
@@ -281,6 +285,8 @@ class TestReleaseStaging(unittest.TestCase):
                     if profile == build_mod.PROFILE_TEST:
                         for name in names:
                             self.assertIn(f'setdvar bzt_menu "{name}";', source)
+                        if set(names) & build_mod.MENU_LAB_FRONTEND_MENUS:
+                            self.assertIn('execOnDvarIntValue bzt_menu_lab 1 "exec bzt_menu_lab.cfg";', source)
                     else:
                         self.assertNotIn("bzt_menu", source)
                         self.assertNotIn('exec "gauntlet_next_map";', source)

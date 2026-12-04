@@ -2447,8 +2447,10 @@ def stamp_bz_station_menu_build_parity(menu_text: str, build_id: str) -> str:
 
     # Align build parity footer directly beneath each station menu's panel border
     footer_rect = "28 456 584 14"
-    if '"bz_station_pap"' in menu_text:
-        footer_rect = "86 404 468 14"
+    if '"bz_station_perks"' in menu_text:
+        footer_rect = "30 465 580 14"
+    elif '"bz_station_pap"' in menu_text:
+        footer_rect = "76 413 488 14"
     elif '"bz_station_class"' in menu_text:
         footer_rect = "38 452 564 14"
     elif '"bz_station_arsenal"' in menu_text:
@@ -3603,7 +3605,8 @@ def patch_main_menu_bz(source: str) -> str:
         indent = match.group("indent")
         bz_btn = (
             f'{indent}CHOICE_BUTTON_VIS( 5, "ENHANCED MODE", '
-            f'BZ_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); )'
+            f'BZ_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY( 5, "Der Riese with new perks, classes, gear and Companions." )'
         )
         text = text[: match.end()] + f"{newline}{bz_btn}" + text[match.end() :]
 
@@ -3647,16 +3650,16 @@ def patch_levels_menu_bz(source: str) -> str:
         indent = match.group("indent")
         bz_entries = (
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 6, "ENHANCED: DER RIESE", BZ_SOLO_START_ACTION, '
-            f'"bz_factory", "nazi_zombie_factory", "Enhanced Mode on Der Riese (Perks, Classes, PaP & Arsenal).", '
+            f'"bz_factory", "nazi_zombie_factory", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
             f'18, exec "set ui_load_index 18" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 7, "ENHANCED: NACHT", BZ_SOLO_START_PROTOTYPE_ACTION, '
-            f'"bz_prototype", "nazi_zombie_prototype", "Enhanced Mode on Nacht der Untoten (Perks, Classes, PaP & Arsenal).", '
+            f'"bz_prototype", "nazi_zombie_prototype", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
             f'15, exec "set ui_load_index 15" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 8, "ENHANCED: VERRUCKT", BZ_SOLO_START_ASYLUM_ACTION, '
-            f'"bz_asylum", "nazi_zombie_asylum", "Enhanced Mode on Verruckt (Perks, Classes, PaP & Arsenal).", '
+            f'"bz_asylum", "nazi_zombie_asylum", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
             f'16, exec "set ui_load_index 16" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 9, "ENHANCED: SHI NO NUMA", BZ_SOLO_START_SUMPF_ACTION, '
-            f'"bz_sumpf", "nazi_zombie_sumpf", "Enhanced Mode on Shi No Numa (Perks, Classes, PaP & Arsenal).", '
+            f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
             f'17, exec "set ui_load_index 17" )'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]
@@ -3670,14 +3673,14 @@ def _patch_coop_lobby_menu_bz(source: str, filename: str) -> str:
     text = source
     if "BZ_COOP_LOBBY_STATUS_PANEL" not in text:
         anchor_re = re.compile(
-            r"^(?P<indent>[ \t]*)GAUNTLET_COOP_LOBBY_STATUS_PANEL\([^\n]*$",
+            r"^(?P<indent>[ \t]*)GAUNTLET_COOP_LOBBY_STATUS_PANEL(?P<args>\([^\r\n]*\))",
             re.MULTILINE,
         )
         match = anchor_re.search(text)
         if match is None:
             raise ValueError(f"Could not locate GAUNTLET_COOP_LOBBY_STATUS_PANEL in {filename}")
         indent = match.group("indent")
-        panel = f"{indent}BZ_COOP_LOBBY_STATUS_PANEL( 30, 178, 250, 44, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP )"
+        panel = f"{indent}BZ_COOP_LOBBY_STATUS_PANEL{match.group('args')}"
         text = text[: match.end()] + f"{newline}{panel}" + text[match.end() :]
     return text
 
@@ -3696,6 +3699,8 @@ FRONTEND_BEACON_MENUS = {
     "xboxlive_lobby.menu": ("menu_xboxlive_lobby",),
     "pc_gamesetup_coop.menu": ("pc_gamesetup_coop",),
 }
+MENU_LAB_FRONTEND_MENUS = {"menu_systemlink_lobby", "menu_xboxlive_lobby", "pc_gamesetup_coop"}
+MENU_LAB_FRONTEND_CFG = "bzt_menu_lab.cfg"
 
 
 def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
@@ -3710,6 +3715,11 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
         name = tokens[i + 3].group().strip('"')
         if name not in names:
             continue
+        if name in MENU_LAB_FRONTEND_MENUS:
+            end = tokens[i + 3].end()
+            handler = f'\n\t\texecKey "m" {{ execOnDvarIntValue bzt_menu_lab 1 "exec {MENU_LAB_FRONTEND_CFG}"; }}\n'
+            if not source.startswith(handler, end):
+                insertions.append((end, handler))
         depth = 1
         for j in range(i + 4, len(tokens) - 1):
             word = tokens[j].group()
@@ -4723,7 +4733,9 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     if len(data) < 12 or not data.startswith(b"IWff"):
         raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
     blob = zlib.decompress(data[12:])
-    hits = {m.group(0).decode("latin1") for m in re.finditer(rb"_bz_selftest|_bzt_|\bbzt_menu\b|\bbzt_stage_init\b", blob, re.IGNORECASE)}
+    hits = {m.group(0).decode("latin1") for m in re.finditer(
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b", blob, re.IGNORECASE
+    )}
     hits |= {
         m.group(1).decode("latin1")
         for m in re.finditer(rb'"((?:gauntlet|bz)_test_[A-Za-z0-9_]*)"', blob, re.IGNORECASE)

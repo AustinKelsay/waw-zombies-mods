@@ -362,6 +362,6 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
                     ui_pill = p_dst.client_dvars.get(f"ui_bz_elem_{elem_id}", "")
                     self.assertIn(
                         ui_pill,
-                        ("OWNED", "FULL", "AMMO 2500"),
+                        ("OWNED", "AMMO FULL", "AMMO 2500"),
                         f"Arsenal failed to recognize {expected_variant}: {ui_pill}",
                     )
