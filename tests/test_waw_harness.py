@@ -350,6 +350,35 @@ class TestLease(unittest.TestCase):
 
 
 class TestSessionHelpers(unittest.TestCase):
+    def test_scenario_start_repairs_mismatched_build_and_skips_matching_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "dist"
+            dist_artifacts = dist / build_mod.MOD_NAME
+            deployed = root / "appdata" / "mods" / build_mod.MOD_NAME
+            dist_artifacts.mkdir(parents=True)
+            deployed.mkdir(parents=True)
+            names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+            for name in names:
+                (dist_artifacts / name).write_bytes(("worktree-" + name).encode())
+                (deployed / name).write_bytes(("other-build-" + name).encode())
+
+            class FakeSession:
+                appdata = root / "appdata"
+
+            config = scenarios.RunnerConfig(
+                prefix=root / "prefix", proton=Path("p"), steam_root=Path("s"), steam_game=Path("g"),
+                dist_test_dir=dist, log_root=root / "logs",
+            )
+            messages = []
+            repaired = scenarios._ensure_test_build(FakeSession(), config, messages.append)
+            self.assertIsNotNone(repaired)
+            self.assertIn("Redeployed test build", messages[0])
+            self.assertEqual([ (deployed / name).read_bytes() for name in names ],
+                             [ (dist_artifacts / name).read_bytes() for name in names ])
+            self.assertIsNone(scenarios._ensure_test_build(FakeSession(), config, messages.append))
+            self.assertEqual(len(messages), 1)
+
     def test_windowed_launch_command_and_sanitized_env(self) -> None:
         cmd = session.launch_command(
             proton=Path("/p/proton"), steam_game=Path("/g"), map_name="nazi_zombie_factory",
@@ -602,6 +631,12 @@ class TestScenarioRegistry(unittest.TestCase):
                 dist_test_dir=Path(tmpdir) / "dist", log_root=Path(tmpdir) / "logs", render_timeout_s=0,
             )
             (Path(tmpdir) / "appdata" / "main").mkdir(parents=True)
+            (Path(tmpdir) / "dist" / build_mod.MOD_NAME).mkdir(parents=True)
+            deployed = Path(tmpdir) / "appdata" / "mods" / build_mod.MOD_NAME
+            deployed.mkdir(parents=True)
+            for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
+                (Path(tmpdir) / "dist" / build_mod.MOD_NAME / name).write_bytes(b"same build")
+                (deployed / name).write_bytes(b"same build")
             with patch.object(scenarios, "_attach", lambda s, c: (FakeInput(), session_window(), object())):
                 outcomes = scenarios.run_selected(selected, config, session_factory=FakeSession, out=lambda m: None)
             self.assertEqual([o.passed for o in outcomes], [False, True, True])

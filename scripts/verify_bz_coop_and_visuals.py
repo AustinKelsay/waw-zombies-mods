@@ -735,12 +735,12 @@ def main(argv: list[str] | None = None) -> int:
         for name in ("mod.ff", f"{build_mod.MOD_NAME}.iwd"):
             if not (build_mod.DIST_DIR / name).is_file():
                 parser.exit(1, f"ERROR: --skip-build specified but {build_mod.DIST_DIR / name} does not exist\n")
-        build_mod.deploy_mod(build_mod.DIST_DIR, appdata)
+        build_mod.deploy_mod(build_mod.DIST_DIR, appdata, playtest_prefix=args.playtest_prefix)
     else:
         try:
             build_mod.build_and_optionally_deploy(
                 tools_root=args.tools_root, steam_root=args.steam_root, dev_root=args.dev_root,
-                steam_game=args.steam_game, deploy_targets=[appdata],
+                steam_game=args.steam_game, deploy_targets=[appdata], playtest_prefix=args.playtest_prefix,
             )
         except (OSError, ValueError, RuntimeError) as exc:
             parser.exit(1, f"ERROR: {exc}\n")

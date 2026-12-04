@@ -36,7 +36,7 @@ def _holder_info(path: Path) -> str:
         return "unknown holder"
 
 
-def _acquire(path: Path, label: str, timeout_s: float | None, poll_s: float) -> None:
+def _acquire(path: Path, label: str, timeout_s: float | None, poll_s: float, wait_message: str | None = None) -> None:
     key = str(path.resolve())
     with _HELD_LOCK:
         held = _HELD.get(key)
@@ -46,12 +46,16 @@ def _acquire(path: Path, label: str, timeout_s: float | None, poll_s: float) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     deadline = None if timeout_s is None else time.monotonic() + timeout_s
+    waiting_reported = False
     try:
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
+                if wait_message and not waiting_reported:
+                    print(wait_message, flush=True)
+                    waiting_reported = True
                 if deadline is not None and time.monotonic() >= deadline:
                     raise LeaseBusy(f"Lease {path} is held by {_holder_info(path)}") from None
                 time.sleep(poll_s)
@@ -83,12 +87,15 @@ def _release(path: Path) -> None:
 
 
 @contextmanager
-def lease(path: Path, *, label: str = "", timeout_s: float | None = 0.0, poll_s: float = 0.25) -> Iterator[Path]:
+def lease(
+    path: Path, *, label: str = "", timeout_s: float | None = 0.0, poll_s: float = 0.25,
+    wait_message: str | None = None,
+) -> Iterator[Path]:
     """Hold an exclusive lease on ``path`` (a lock file) for the ``with`` body.
 
     ``timeout_s=0`` fails fast with ``LeaseBusy``; ``None`` waits forever.
     """
-    _acquire(Path(path), label, timeout_s, poll_s)
+    _acquire(Path(path), label, timeout_s, poll_s, wait_message)
     try:
         yield Path(path)
     finally:
@@ -101,9 +108,12 @@ def is_held(path: Path) -> bool:
         return str(Path(path).resolve()) in _HELD
 
 
-def prefix_lease(prefix: Path, *, label: str = "playtest", timeout_s: float | None = 0.0):
+def prefix_lease(
+    prefix: Path, *, label: str = "playtest", timeout_s: float | None = 0.0,
+    wait_message: str | None = None,
+):
     """Lease on one Proton prefix (``STEAM_COMPAT_DATA_PATH``)."""
-    return lease(Path(prefix) / PREFIX_LEASE_NAME, label=label, timeout_s=timeout_s)
+    return lease(Path(prefix) / PREFIX_LEASE_NAME, label=label, timeout_s=timeout_s, wait_message=wait_message)
 
 
 def linker_lease(tools_root: Path, *, label: str = "build", timeout_s: float | None = None):

@@ -376,6 +376,28 @@ class RunnerConfig:
     strict_known_issues: frozenset = frozenset()
 
 
+def _ensure_test_build(session, config: RunnerConfig, out=print) -> dict | None:
+    """Verify the leased prefix has this worktree's test artifacts, repairing drift in place."""
+    import build_mod
+
+    names = ("mod.ff", f"{build_mod.MOD_NAME}.iwd")
+    dist = Path(config.dist_test_dir) / build_mod.MOD_NAME
+    missing = [str(dist / name) for name in names if not (dist / name).is_file()]
+    if missing:
+        raise FileNotFoundError("Scenario test build is missing required artifacts: " + ", ".join(missing))
+    deployed = Path(session.appdata) / "mods" / build_mod.MOD_NAME
+    old_parts = [build_mod.sha256_file(deployed / name) if (deployed / name).is_file() else "missing" for name in names]
+    new_parts = [build_mod.sha256_file(dist / name) for name in names]
+    old_fp = ":".join(old_parts)
+    new_fp = ":".join(new_parts)
+    if old_fp == new_fp:
+        return None
+    build_mod.deploy_mod(dist, session.appdata, playtest_prefix=config.prefix)
+    event = {"old_sha256": old_fp, "new_sha256": new_fp, "artifacts": list(names)}
+    out(f"Redeployed test build: playtest held another worktree's build ({old_fp[:16]} -> {new_fp[:16]})")
+    return event
+
+
 def strict_known_issues_from(values=(), env: dict | None = None) -> frozenset:
     """Merge ``--strict-known-issue`` values with ``WAW_STRICT_KNOWN_ISSUES`` (comma separated)."""
     env = os.environ if env is None else env
@@ -488,9 +510,11 @@ def run_selected(
     for group in group_by_boot([loaded for loaded in selected if not loaded.spec.requires_peer]):
         session = make_session()
         attached = None
+        build_redeploy = None
         try:
             try:
                 session.open()
+                build_redeploy = _ensure_test_build(session, config, out)
             except Exception as exc:  # noqa: BLE001 - no display or prefix: this group fails, the rest still runs
                 outcomes.extend(_infrastructure_failure(loaded, config, exc, out) for loaded in group)
                 continue
@@ -502,6 +526,8 @@ def run_selected(
                     "dvars": [list(d) for d in spec.dvars], "source": str(loaded.path.relative_to(REPO_ROOT))
                     if loaded.path.is_relative_to(REPO_ROOT) else str(loaded.path),
                 }
+                if build_redeploy is not None:
+                    bundle.meta["test_build_redeploy"] = build_redeploy
                 out(f"--> Scenario {spec.id} on {spec.map_name}")
                 t0 = time.monotonic()
                 start_cursor = 0

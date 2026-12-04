@@ -4583,7 +4583,13 @@ def verifier_deploy_targets(playtest_appdata: Path, steam_appdata: Path, deploy_
     return [steam_appdata, playtest_appdata] if deploy_steam else [playtest_appdata]
 
 
-def deploy_mod(dist_dir: Path, appdata: Path) -> list[Path]:
+PLAYTEST_DEPLOY_LEASE_TIMEOUT_S = 30 * 60
+
+
+def deploy_mod(
+    dist_dir: Path, appdata: Path, *, playtest_prefix: Path | None = None,
+    lease_timeout_s: float = PLAYTEST_DEPLOY_LEASE_TIMEOUT_S,
+) -> list[Path]:
     """Atomically deploy mod.ff and waw_gauntlet.iwd to <appdata>/mods/waw_gauntlet/.
 
     Serializes overlapping deployments targeting the same mod directory, stages both
@@ -4606,7 +4612,16 @@ def deploy_mod(dist_dir: Path, appdata: Path) -> list[Path]:
 
     installed: list[Path] = []
     replaced: list[tuple[Path, Path | None]] = []
-    with _deploy_mod_lock(mod_dir):
+    prefix_cm = nullcontext()
+    if playtest_prefix is not None:
+        prefix = Path(playtest_prefix)
+        prefix_cm = harness_lease.prefix_lease(
+            prefix,
+            label=f"deploy_mod:{REPO_ROOT}",
+            timeout_s=lease_timeout_s,
+            wait_message=f"Waiting for playtest prefix lease at {prefix} before deploying {MOD_NAME}...",
+        )
+    with prefix_cm, _deploy_mod_lock(mod_dir):
         with TemporaryDirectory(dir=mod_dir) as tmp:
             tmp_dir = Path(tmp)
             staged_pairs: list[tuple[Path, Path, Path | None]] = []
@@ -4804,6 +4819,7 @@ def build_and_optionally_deploy(
     steam_game: Path = DEFAULT_STEAM_GAME,
     deploy_targets: list[Path] | None = None,
     profile: str = PROFILE_TEST,
+    playtest_prefix: Path | None = None,
 ) -> tuple[list[Path], list[Path]]:
     """Build one profile (default ``test``, what the live verifiers run) and deploy it to ``deploy_targets``."""
     installed: list[Path] = []
@@ -4813,7 +4829,7 @@ def build_and_optionally_deploy(
             profile, tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, steam_game=steam_game
         )
         for target in deploy_targets or []:
-            installed.extend(deploy_mod(profile_dist_dir(profile), target))
+            installed.extend(deploy_mod(profile_dist_dir(profile), target, playtest_prefix=playtest_prefix))
     return [*artifacts, manifest_path], installed
 
 
@@ -4848,13 +4864,16 @@ def verifier_build_and_deploy(args: argparse.Namespace, playtest_appdata: Path) 
                 for artifact in artifacts:
                     print(f"Built {artifact} ({artifact.stat().st_size} bytes)")
                 print(f"Wrote {manifest_path}")
-        plan = [(DIST_DIR, playtest_appdata)] + [(profile_dist_dir(PROFILE_RELEASE), t) for t in steam_targets]
-        for dist_dir, _ in plan:
+        playtest_prefix = Path(getattr(args, "playtest_prefix", playtest_appdata))
+        plan = [(DIST_DIR, playtest_appdata, playtest_prefix)] + [
+            (profile_dist_dir(PROFILE_RELEASE), t, None) for t in steam_targets
+        ]
+        for dist_dir, _, _ in plan:
             for artifact_name in ("mod.ff", f"{MOD_NAME}.iwd"):
                 if not (dist_dir / artifact_name).is_file():
                     raise FileNotFoundError(f"--skip-build specified but {dist_dir / artifact_name} does not exist")
-        for dist_dir, target in plan:
-            for dest in deploy_mod(dist_dir, target):
+        for dist_dir, target, prefix in plan:
+            for dest in deploy_mod(dist_dir, target, playtest_prefix=prefix):
                 print(f"Deployed {dest}")
 
 

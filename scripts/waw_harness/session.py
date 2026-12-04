@@ -771,7 +771,9 @@ class EngineSession:
         if not Path(self.proton).is_file():
             raise SessionError(f"Proton launcher not found: {self.proton}")
         if self._lease_cm is None:
-            self._lease_cm = _lease.prefix_lease(self.prefix, label=f"EngineSession:{self.role}")
+            self._lease_cm = _lease.prefix_lease(
+                self.prefix, label=f"EngineSession:{self.role}:{build_mod.REPO_ROOT}"
+            )
             self._lease_cm.__enter__()
         try:
             if self.display is None:
