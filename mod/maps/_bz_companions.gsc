@@ -2491,7 +2491,33 @@ bz_companions_get_order_target( owner )
 			best_dot = dot;
 		}
 	}
+	// Checked only once a Companion is in the cone, so the trigger scan never runs while the owner looks elsewhere.
+	if ( IsDefined( best ) && bz_companions_on_stock_use_trigger( owner ) )
+	{
+		return undefined;
+	}
 	return best;
+}
+
+// Stock use triggers (wall-buys, doors, debris, perks, the box, Pack-a-Punch, traps, teleporters) are trigger_use
+// brushes: standing in one means held Use is buying or opening something, so it never also gives an order.
+bz_companions_on_stock_use_trigger( owner )
+{
+	classes = [];
+	classes[0] = "trigger_use";
+	classes[1] = "trigger_use_touch";
+	for ( c = 0; c < classes.size; c++ )
+	{
+		triggers = GetEntArray( classes[c], "classname" );
+		for ( i = 0; IsDefined( triggers ) && i < triggers.size; i++ )
+		{
+			if ( IsDefined( triggers[i] ) && owner IsTouching( triggers[i] ) )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bz_companions_watch_orders()

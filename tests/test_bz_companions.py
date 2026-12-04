@@ -582,6 +582,46 @@ class TestCompanionOrders(unittest.TestCase):
         with patch.object(self.gsc, "_exec_method", side_effect=touching):
             self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
 
+    def test_standing_in_a_stock_use_trigger_never_gives_an_order(self) -> None:
+        self.comp.set_pos(100, 0, 0)
+        self.assertIs(self.call("get_order_target", self.owner), self.comp)
+
+        wall_buy = GscStruct()
+        scanned: list[str] = []
+        touching = [False]
+        original_builtin, original_method = self.gsc._call_builtin, self.gsc._exec_method
+
+        def builtin(name, args, line):
+            if name == "getentarray":
+                scanned.append(args[0])
+                self.assertEqual(args[1], "classname")
+                return True, (GscArray([wall_buy]) if args[0] == "trigger_use" else GscArray([]))
+            return original_builtin(name, args, line)
+
+        def method(receiver, name, args, line):
+            if name == "istouching" and args == [wall_buy]:
+                return touching[0]
+            return original_method(receiver, name, args, line)
+
+        with patch.object(self.gsc, "_call_builtin", side_effect=builtin), patch.object(
+            self.gsc, "_exec_method", side_effect=method
+        ):
+            self.assertIs(self.call("get_order_target", self.owner), self.comp)
+            self.assertEqual(scanned, ["trigger_use", "trigger_use_touch"])
+            touching[0] = True
+            self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
+            hold = GscStruct()
+            hold.set_field("down", False)
+            self.call("tick_order", self.owner, hold, True, 0)
+            self.call("tick_order", self.owner, hold, True, 700)
+            self.assertEqual(self.call("get_order", self.owner), "fire_at_will")
+
+            # Looking away from every Companion skips the trigger scan entirely.
+            scanned.clear()
+            self.owner.set_angles(0, 90, 0)
+            self.assertIs(self.call("get_order_target", self.owner), UNDEFINED)
+            self.assertEqual(scanned, [])
+
     def test_spares_crawlers_in_target_selection_and_wonder_splash_but_keeps_dogs(self) -> None:
         self.comp.set_pos(0, 0, 0)
         crawler = _zombie("Crawler", 95, 30)
