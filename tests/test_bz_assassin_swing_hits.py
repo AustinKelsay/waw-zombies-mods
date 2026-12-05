@@ -117,6 +117,8 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
                 side = self.zombie("side", 0, 10000, 14)
                 side.set_pos(0, 60, 0)
                 front_cleave = self.zombie("front_cleave", -reach, 10000, 15)
+                overlap = self.zombie("front_cone_overlap", -10, 10000, 16)
+                overlap.set_pos(-10, 90, 0)
                 self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.player)
                 for z, expected in ((front, direct), (rear, direct), (far, cleave), (oblique, cleave),
                                     (front_cleave, cleave)):
@@ -126,6 +128,9 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
                 # PaP's ordinary cone already includes the perpendicular side;
                 # only one cleave, never an additional Backstab.
                 self.assertEqual([e["damage"] for e in side.damage_events], [cleave] if pap else [])
+                # The near-rear overlap (-0.35 <= dot < 0) also belongs
+                # to PaP's ordinary front cone, not Assassin telemetry.
+                self.assertEqual([e["damage"] for e in overlap.damage_events], [cleave] if pap else [])
                 events = [e for e in self.gsc.emitted_events if "ASSASSIN_BACKSTAB" in e]
                 self.assertEqual(len(events), 1)
                 self.assertIn(f"hits=3;damage={direct + 2 * cleave}", events[0])

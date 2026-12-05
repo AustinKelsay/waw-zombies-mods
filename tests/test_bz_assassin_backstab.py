@@ -101,7 +101,12 @@ class TestBackstabRules(unittest.TestCase):
                 self.assertEqual(self.rear_zone(pap, False, 50, 0), "")
                 self.assertEqual(self.rear_zone(pap, False, 0, 60), "")
         self.assertEqual(self.rear_zone(False, False, -10, 90), "")
-        self.assertEqual(self.rear_zone(True, False, -10, 90), "cleave")
+        self.assertEqual(self.rear_zone(True, False, -10, 90), "")
+        # PaP's forward cone reaches dot -0.35; the near-side overlap
+        # remains front damage, including a landing smash's wider radius.
+        for landing in (False, True):
+            self.assertEqual(self.rear_zone(True, landing, -34, 94), "")
+            self.assertEqual(self.rear_zone(True, landing, -36, 93), "cleave")
 
     def test_club_rear_radius_is_three_dimensional_and_landing_is_already_360(self) -> None:
         self.assertEqual(self.rear_zone(False, False, -112, 0), "cleave")

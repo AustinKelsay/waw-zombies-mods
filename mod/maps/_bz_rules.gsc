@@ -1963,7 +1963,8 @@ bz_calc_war_club_smash_profile( is_pap_war_club, full_circle, smash_damage )
 
 // Assassin rear zone within the SAME three-dimensional smash radius. Preserve the 80u/120-degree
 // direct-hit Backstab (#185); beyond it, mirror the normal cleave cone. Only classify zombies in
-// the rear hemisphere: the wider PaP front cone already covers the perpendicular side.
+// the part of the rear hemisphere outside the normal cone: the wider PaP front
+// cone already covers dot >= -0.35, so those hits must not count as Backstabs.
 bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
 {
 	radius = bz_get_war_club_aoe_radius( is_pap_war_club );
@@ -1982,7 +1983,8 @@ bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
 		return "";
 	}
 	dot = ( dx * fwd_x + dy * fwd_y ) / ( hdist * fl );
-	if ( dot >= 0.0 )
+	min_dot = bz_get_war_club_min_dot( is_pap_war_club );
+	if ( dot >= 0.0 || dot >= min_dot )
 	{
 		return "";
 	}
@@ -1990,7 +1992,7 @@ bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
 	{
 		return "direct";
 	}
-	if ( bz_is_true( landing ) || dot <= 0.0 - bz_get_war_club_min_dot( is_pap_war_club ) )
+	if ( bz_is_true( landing ) || dot <= 0.0 - min_dot )
 	{
 		return "cleave";
 	}
