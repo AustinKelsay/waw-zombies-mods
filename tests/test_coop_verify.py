@@ -36,6 +36,9 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=1;map=nazi_zombie_prototype;completed_round=1;next_cycle=1;next_stage=2;next_map=nazi_zombie_asylum",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=coop;next_map=nazi_zombie_asylum;next_cycle=1;next_stage=2;player_count=1",
             "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=1;systemlink=0;onlinegame=0;players=1;next_map=nazi_zombie_asylum",
+            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_POLICY|requested=unset;chosen=lobby;reason=coop_session",
+            *[f"      dvar set gauntlet_event GAUNTLET_EVENT|LOBBY_HANDOFF|path=stage_clear;step={step};next_map=nazi_zombie_asylum"
+              for step in ("closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued")],
             "----- Server Shutdown -----",
             "Loading fastfile 'ui'",
             "      dvar set cl_ingame 0",
@@ -104,6 +107,21 @@ class TestCoopLogAnalyzers(unittest.TestCase):
         ):
             _, errors = verify_coop.analyze_coop_stage_clear_log(mutated)
             self.assertTrue(any("TRANSITION_PATH" in err for err in errors), errors)
+
+    def test_coop_transition_requires_policy_and_ordered_handoff(self) -> None:
+        log = self._build_valid_coop_transition_log()
+        no_policy = "\n".join(line for line in log.splitlines() if "|TRANSITION_POLICY|" not in line)
+        _, errors = verify_coop.analyze_coop_stage_clear_log(no_policy)
+        self.assertTrue(any("transition policy" in err for err in errors), errors)
+        for mutated in (
+            log.replace("step=settled;", "step=exit_level;"),
+            log.replace("step=exit_returned;", "step=next_level_queued;").replace(
+                "step=next_level_queued;next_map=nazi_zombie_asylum\n----- Server Shutdown",
+                "step=exit_returned;next_map=nazi_zombie_asylum\n----- Server Shutdown",
+            ),
+        ):
+            _, errors = verify_coop.analyze_coop_stage_clear_log(mutated)
+            self.assertTrue(any("out-of-order lobby handoff" in err for err in errors), errors)
 
     def test_level_exit_evidence_must_follow_the_transition(self) -> None:
         # The boot-time UI load is in every log, so it proves nothing about exitLevel() (#130).

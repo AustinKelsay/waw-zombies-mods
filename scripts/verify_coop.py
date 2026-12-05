@@ -156,6 +156,16 @@ def analyze_coop_stage_clear_log(
             f"Expected exactly one TRANSITION_PATH with {expected_path}, saw {[e.raw for e in path_events]}"
         )
 
+    policy = [e for e in events if e.event_type == "TRANSITION_POLICY"]
+    if len(policy) != 1 or policy[0].fields.get("chosen") != "lobby":
+        errors.append(f"Missing safe co-op transition policy: {[e.raw for e in policy]}")
+    handoff = [e for e in events if e.event_type == "LOBBY_HANDOFF" and e.fields.get("path") == "stage_clear"]
+    expected_steps = ["closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued"]
+    if [e.fields.get("step") for e in handoff] != expected_steps or any(
+        e.fields.get("next_map") != expected_next_map for e in handoff
+    ):
+        errors.append(f"Incomplete or out-of-order lobby handoff: {[e.raw for e in handoff]}")
+
     # exitLevel(false) must tear the map down AFTER the transition: the boot-time UI load is in
     # every log. This forced-co-op scenario has no party, so it cannot prove the lobby opens (#130).
     after_transition = log_text.rpartition("GAUNTLET_EVENT|STAGE_TRANSITION|")[2]
@@ -373,10 +383,10 @@ def main(argv: list[str] | None = None) -> int:
         coop_transition_seen_at: list[float] = []
 
         def _stop_after_coop_exit(evs: list[GauntletEvent]) -> bool:
-            if any(e.event_type == "STAGE_TRANSITION" for e in evs):
+            if any(e.event_type == "LOBBY_HANDOFF" and e.fields.get("step") == "exit_level" for e in evs):
                 if not coop_transition_seen_at:
                     coop_transition_seen_at.append(time.monotonic())
-                # Settle briefly after exitLevel(false) to verify ChangeLevel never fires
+                # Allow the stock exit/queue to finish and prove ChangeLevel never fires.
                 return (time.monotonic() - coop_transition_seen_at[0]) >= 2.5
             return False
 
@@ -393,9 +403,8 @@ def main(argv: list[str] | None = None) -> int:
                 ("gauntlet_test_cycle_order", "nazi_zombie_prototype,nazi_zombie_asylum,nazi_zombie_sumpf,nazi_zombie_factory"),
                 ("gauntlet_test_stage_span", "1"),
                 ("gauntlet_test_force_coop", "1"),
-                # The lobby hand-back is now opt-in (#130); the in-place default is the
-                # gauntlet_coop_stage_in_place live scenario.
-                ("gauntlet_coop_transition", "lobby"),
+                # Real co-op always uses the lobby path. The legacy map override
+                # is exercised separately by gauntlet_coop_stage_in_place.
                 ("gauntlet_test_target_round", "1"),
                 ("gauntlet_test_banner_delay", str(args.banner_delay)),
                 ("gauntlet_test_autoclear", "1"),

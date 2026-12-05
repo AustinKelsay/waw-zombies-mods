@@ -82,26 +82,65 @@ sync_client_handoff( next_map, next_display, status )
 	}
 }
 
-// How a co-op Stage Clear reaches the next Stage (#130). "map" (default): the host changes the map in
-// place, so every connected player follows the server to the next map, including a friend who joined
-// with /connect over the internet. "lobby": the stock co-op hand-back to the System Link lobby with the
-// next map queued, which drops a /connect player to the main menu. The host can switch it from the
-// console: set gauntlet_coop_transition lobby
-get_coop_transition_method()
+// A real System Link party hit Server Initialization for the next map without
+// loading its fastfile (v0.9.8, #130). Never ChangeLevel() a latched/live co-op
+// session. Keep the old dvar readable for diagnostics rather than silently
+// honoring an unsafe legacy override.
+log_coop_policy()
 {
 	method = ToLower( GetDvar( "gauntlet_coop_transition" ) );
-	if ( method == "lobby" )
+	if ( method == "" )
 	{
-		return "lobby";
+		method = "unset";
 	}
-	return "map";
+	else if ( method != "map" && method != "lobby" )
+	{
+		method = "unknown";
+	}
+	maps\_gauntlet_log::emit( "TRANSITION_POLICY", "requested=" + method + ";chosen=lobby;reason=coop_session" );
 }
 
-// Co-op Stage Clear with the "map" method: the server loads next_map with every connected player.
-change_map_in_place( path, next_map )
+// Follow the safe subset of stock _cooplogic::endGame(): mark postgame, close
+// menus and freeze every player, settle reliable commands, then intermission.
+// Do not call the campaign score/bonus wait or notify stock end_game again:
+// Gauntlet has already captured its ledger and destroyed its Stage Clear banner.
+prepare_stage_lobby_handoff( next_map )
 {
-	log_path( path, "coop_changelevel", next_map );
-	ChangeLevel( next_map, false );
+	game["state"] = "postgame";
+	level.gameEndTime = GetTime();
+	level.gameEnded = true;
+	level.inGracePeriod = false;
+
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=stage_clear;step=closing_menus;next_map=" + next_map );
+	stations_closed = maps\_bz_gauntlet_bridge::close_all_bz_station_menus();
+	maps\_gauntlet_hud::destroy_gauntlet_hud( "coop_handoff" );
+
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( IsDefined( players[i] ) )
+		{
+			players[i] CloseMenu();
+			players[i] CloseInGameMenu();
+			players[i] FreezeControls( true );
+		}
+	}
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=stage_clear;step=players_frozen;players=" + players.size + ";stations_closed=" + stations_closed + ";next_map=" + next_map );
+	wait( 1.0 );
+	level.intermission = true;
+
+	// As stock endGame does, regain the roster after the wait.
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( IsDefined( players[i] ) )
+		{
+			players[i] CloseMenu();
+			players[i] CloseInGameMenu();
+		}
+	}
+	SetDvar( "gauntlet_lobby_arrival", "awaiting" );
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=stage_clear;step=settled;players=" + players.size + ";next_map=" + next_map );
 }
 
 // Returns the party to the Co-op lobby with next_map queued. Never calls ChangeLevel() (ADR-0001)
@@ -109,10 +148,18 @@ change_map_in_place( path, next_map )
 exit_to_lobby( path, next_map )
 {
 	log_path( path, "coop_lobby", next_map );
-	SetUINextLevel( next_map );
+	if ( path == "stage_clear" )
+	{
+		log_coop_policy();
+		prepare_stage_lobby_handoff( next_map );
+	}
+
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=" + path + ";step=exit_level;next_map=" + next_map );
 	exitLevel( false );
-	// Stock _endmission.gsc queues the map after exitLevel(), so repeat it in that order.
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=" + path + ";step=exit_returned;next_map=" + next_map );
+	// Stock _endmission.gsc queues the map exactly once, after exitLevel().
 	SetUINextLevel( next_map );
+	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=" + path + ";step=next_level_queued;next_map=" + next_map );
 }
 
 exit_solo( path )

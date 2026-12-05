@@ -577,7 +577,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         coop_gsc.coop_game = True
         coop_gsc.level.set_field("script", "nazi_zombie_factory")
         coop_gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
-        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype", "nazi_zombie_prototype"])
+        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype"])
         self.assertEqual(coop_gsc.exit_level_calls, [False])
         self.assertEqual(coop_dvars.get("gauntlet_active"), "0")
         self.assertTrue(
