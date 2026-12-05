@@ -764,6 +764,7 @@ class EngineSession:
     r_mode: str = DEFAULT_R_MODE
     fullscreen: bool = False
     max_attempts: int = 3
+    game_launcher: tuple[str, ...] = ()
     tail: LogTail = field(init=False)
     proc: subprocess.Popen[bytes] | None = field(default=None, init=False)
     map_name: str = field(default="", init=False)
@@ -858,7 +859,7 @@ class EngineSession:
             self.launch_count += 1
             t0 = time.monotonic()
             stall_watch = StartupStallWatch(t0, init_seen_s=10.0)
-            self.proc = popen_game(cmd, steam_game=self.steam_game, env=env)
+            self.proc = popen_game([*self.game_launcher, *cmd], steam_game=self.steam_game, env=env)
             while True:
                 now = time.monotonic()
                 self.tail.poll()

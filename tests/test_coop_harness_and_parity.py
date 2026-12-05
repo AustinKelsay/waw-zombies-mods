@@ -13,6 +13,21 @@ import verify_hud_menus
 
 
 class FrontendBeaconTests(unittest.TestCase):
+    def test_test_party_start_keeps_stock_popup_unless_explicitly_enabled(self):
+        source = (
+            '#define SETUP_ACTION_STARTMATCH \\\n'
+            '\texecOnDvarIntValue party_playerCount 1 "openmenu startmatch_popup"; \\\n'
+            '\texecOnDvarIntValue party_playerCount 2 "xpartygo";\n'
+        )
+        patched = build_mod.patch_test_party_start(source)
+        self.assertIn('setdvar bzt_party_start_one "openmenu startmatch_popup"; \\\n', patched)
+        self.assertIn('execOnDvarIntValue bzt_party_one 1 "set party_minplayers 1; set bzt_party_start_one xpartygo";', patched)
+        self.assertIn('execOnDvarIntValue party_playerCount 1 "vstr bzt_party_start_one";', patched)
+        self.assertIn('execOnDvarIntValue party_playerCount 2 "xpartygo";', patched)
+        self.assertNotIn("bzt_party_one", source)
+        with self.assertRaisesRegex(ValueError, "stock one-player party start rule"):
+            build_mod.patch_test_party_start("no anchor")
+
     def test_beacons_preserve_stock_actions_and_scope_to_named_menus(self):
         source = '''{
             menuDef { name main onOpen { open main_text; } }
@@ -167,6 +182,206 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_host_only_party_diagnostic_does_not_create_a_guest(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop, scenarios
+
+        host = Mock()
+        pair = coop.CoopSession(host, None, {
+            "transport": "local", "host_name": "Host", "host_port": 28960,
+        }, {})
+        self.assertEqual(pair.endpoints, {"host": host})
+        with patch.object(pair, "frames"), patch.object(pair, "_save"):
+            with pair.match((("bzt_party_one", "1"), ("party_minplayers", "1"))):
+                host.open.assert_called_once_with((
+                    ("net_port", "28960"), ("name", "Host"),
+                    ("bzt_party_one", "1"), ("party_minplayers", "1"),
+                ))
+            host.close.assert_called_once()
+            self.assertEqual(pair.endpoints, {"host": host})
+        with self.assertRaisesRegex(scenarios.ScenarioFailure, "requires a guest"):
+            pair.setup_lobby("gauntlet", "nazi_zombie_prototype")
+
+    def test_party_probe_requires_real_session_flags_not_forced_coop(self):
+        from unittest.mock import Mock
+        import run_party_host
+
+        pair = Mock()
+        init = pair.wait_host.return_value
+        self.assertIs(run_party_host.wait_host_stage(pair, 5, "nazi_zombie_prototype", 1, 1), init)
+        pair.wait_host.assert_any_call(5, "GAUNTLET_EVENT", "SESSION_MODE", timeout=30,
+                                      coop=1, systemlink=1, onlinegame=1, players=1,
+                                      map="nazi_zombie_prototype")
+
+    def test_loopback_probe_records_unknown_command_and_echo_separately(self):
+        from unittest.mock import Mock, patch
+        import run_party_host
+        from waw_harness.logtail import LogTail
+
+        pair = Mock()
+        guest = Mock()
+        guest.tail = LogTail(None)
+        guest.connect_loopback.side_effect = lambda port: guest.tail.feed(
+            f']connect 127.0.0.1:{port}\nUnknown command "connect"\n')
+        pair.endpoints = {"guest": guest}
+        pair.config = {"host_port": 28963}
+        pair.bundles = {"guest": Mock(meta={})}
+        pair.host.tail.text = "Opening IP socket: 0.0.0.0:28963\n"
+        with patch.object(run_party_host.time, "sleep"):
+            run_party_host.probe_connect(pair, "lobby")
+        result = pair.bundles["guest"].meta["direct_connect"]["lobby"]
+        self.assertTrue(result["echoed"])
+        self.assertTrue(result["unknown_command"])
+        guest.connect_loopback.assert_called_once_with(28963)
+
+    def test_loopback_probe_rejects_a_server_port_collision(self):
+        import run_party_host
+        from waw_harness import scenarios
+
+        run_party_host.assert_configured_host_port("Opening IP socket: 0.0.0.0:28963\n", 28963)
+        for log in (
+            "Opening IP socket: 0.0.0.0:28963\nWARNING: UDP_OpenSocket: bind: WSAEADDRINUSE\n",
+            "Opening IP socket: 0.0.0.0:28963\nWARNING: UDP_OpenSocket: bind: WSAEADDRINUSE\n"
+            "Opening IP socket: 0.0.0.0:28964\n",
+            "",
+        ):
+            with self.subTest(log=log), self.assertRaises(scenarios.ScenarioFailure):
+                run_party_host.assert_configured_host_port(log, 28963)
+
+    def test_context_cmdlist_requires_complete_exact_command(self):
+        import run_party_host
+
+        log = ']cmdlist\r\ncmdlist\r\ndwconnect\r\ndisconnect\r\n3 commands\r\n'
+        self.assertEqual(run_party_host.parse_cmdlist(log), {"count": 3, "connect": False, "dwconnect": True})
+        self.assertIsNone(run_party_host.parse_cmdlist(log.rsplit("3 commands", 1)[0]))
+        self.assertTrue(run_party_host.parse_cmdlist(log.replace("disconnect", "connect"))["connect"])
+
+    def test_context_join_requires_native_host_and_guest_evidence(self):
+        import run_party_host
+
+        host = "Request for 1 players to join the gameSession\nAdded player to party\n"
+        guest = "      dvar set bzt_menu menu_xboxlive_lobby\n"
+        self.assertTrue(run_party_host.real_join_observed(host, guest, "2"))
+        for h, g, count in (("", guest, "2"), (host, "", "2"), (host, guest, "1")):
+            with self.subTest(host=h, guest=g, count=count):
+                self.assertFalse(run_party_host.real_join_observed(h, g, count))
+
+    def test_local_config_constructs_independent_slotted_endpoints(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from waw_harness import coop, scenarios, session
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            host, guest, steam = root / "host", root / "guest", root / "steam"
+            for prefix in (host, guest):
+                session.appdata_for(prefix).mkdir(parents=True)
+            launcher = root / "gameslot.sh"
+            launcher.write_text("#!/bin/sh\nexec \"$@\"\n")
+            launcher.chmod(0o700)
+            settings = {
+                "transport": "local", "guest_prefix": str(guest), "game_slot": str(launcher),
+                "host_name": "Host", "guest_name": "Guest", "host_port": 28960, "guest_port": 28961,
+                "host_create": [], "guest_join": [], "setup": {}, "start": [0, 0],
+            }
+            config_path = root / "local.json"
+            config_path.write_text(json.dumps(settings))
+            with patch.dict("os.environ", {coop.CONFIG_ENV: str(config_path)}):
+                self.assertEqual(coop.load_config(), settings)
+                config_path.write_text(json.dumps({**settings, "guest_port": "28960"}))
+                with self.assertRaisesRegex(ValueError, "distinct ports"):
+                    coop.load_config()
+            config = scenarios.RunnerConfig(host, root / "proton", steam, root / "game", root / "dist")
+            left, right = coop.make_pair(config, settings)
+            self.assertIsInstance(left, coop.LocalEndpoint)
+            self.assertIsInstance(right, coop.LocalEndpoint)
+            self.assertEqual((left.engine.prefix, right.engine.prefix), (host, guest))
+            self.assertEqual(right.config.prefix, guest)
+            self.assertEqual((left.engine.role, right.engine.role), ("host", "guest"))
+            self.assertIsNot(left.tail, right.tail)
+            for endpoint in (left, right):
+                self.assertEqual(endpoint.engine.game_launcher, (str(launcher),))
+            with self.assertRaisesRegex(ValueError, "independent"):
+                coop.validate_local_prefixes(settings, guest, steam)
+            with patch.object(session, "DEFAULT_PLAYTEST_PREFIX", host):
+                with self.assertRaisesRegex(ValueError, "shared or Steam"):
+                    coop.validate_local_prefixes(settings, host, steam)
+            protected = steam / "steamapps/compatdata/10090"
+            session.appdata_for(protected).mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "shared or Steam"):
+                coop.validate_local_prefixes(settings, protected, steam)
+            linked = root / "linked-prefix"
+            linked.symlink_to(guest, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "independent"):
+                coop.validate_local_prefixes(settings, linked, steam)
+
+    def test_local_match_uses_distinct_names_and_ports(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        host, guest = Mock(), Mock()
+        pair = coop.CoopSession(host, guest, {
+            "transport": "local", "host_name": "Host", "guest_name": "Guest",
+            "host_port": 28960, "guest_port": 28961,
+        }, {})
+        with patch.object(pair, "frames"), patch.object(pair, "_save"):
+            with pair.match((("developer", "1"),)):
+                host.open.assert_called_once_with((("net_port", "28960"), ("name", "Host"), ("developer", "1")))
+                guest.open.assert_called_once_with((("net_port", "28961"), ("name", "Guest")))
+            host.close.assert_called_once()
+            guest.close.assert_called_once()
+            with self.assertRaisesRegex(Exception, "parity mismatch"):
+                with pair.match((), variant="mismatched"):
+                    self.fail("Cannot report a matched local build as a mismatch")
+
+    def test_local_endpoint_refocuses_recreated_window_for_bridge_input(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        engine = Mock()
+        endpoint = coop.LocalEndpoint(engine, Mock())
+        old, current, xin, bridge = Mock(), Mock(), Mock(), Mock()
+        xin.find_game_window.return_value = current
+        with patch.object(coop.scenarios, "_attach", return_value=(xin, old, bridge)):
+            endpoint.open(())
+        bridge.press_key("F11")
+        self.assertIs(endpoint.window, current)
+        xin.focus.assert_called_once_with(current)
+        xin.press.assert_called_once_with("F11", 0.08)
+
+    def test_ui_calibration_supports_explicit_waits(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        host = Mock()
+        pair = coop.CoopSession(host, Mock(), {}, {})
+        with patch.object(coop.time, "sleep") as sleep:
+            pair._ui_actions("host", [[15, 124], {"wait_s": 5}, "Escape"])
+            host.click.assert_called_once_with(15, 124)
+            host.press.assert_called_once_with("Escape")
+            self.assertIn(5.0, [call.args[0] for call in sleep.call_args_list])
+
+    def test_start_map_waits_for_the_guest_roster_after_host_ready(self):
+        from unittest.mock import Mock
+        from waw_harness import coop, scenarios
+
+        pair = Mock()
+        cursors = pair.cursors.return_value = {"host": 5, "guest": 8}
+        roster = {"Host": {}, "Guest": {}}
+        pair.players.side_effect = [scenarios.ScenarioFailure("one player"), roster]
+
+        def poll(predicate, timeout, what):
+            self.assertFalse(predicate())
+            return predicate()
+
+        pair.poll.side_effect = poll
+        self.assertEqual(coop.start_map(pair, "nazi_zombie_asylum"), cursors)
+        pair.start.assert_called_once()
+        pair.wait_host.assert_called_once_with(5, "BZT", "READY", timeout=120, map="nazi_zombie_asylum")
+        self.assertEqual(pair.players.call_count, 2)
+
     def test_mismatch_match_uses_the_separate_guest_command(self):
         from unittest.mock import Mock, patch
 
@@ -195,7 +410,10 @@ class PairedSessionTests(unittest.TestCase):
         from waw_harness import scenarios
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
-        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals"})
+        self.assertEqual({s.spec.id for s in selected}, {
+            "coop_gauntlet_transitions", "coop_gauntlet_stage_in_place",
+            "coop_down_revive_rebuy", "coop_client_visuals",
+        })
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
         host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
         with TemporaryDirectory() as tmp:

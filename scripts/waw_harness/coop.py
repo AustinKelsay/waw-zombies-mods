@@ -10,7 +10,7 @@ import select
 import subprocess
 import time
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -21,6 +21,7 @@ from waw_harness.logtail import LogTail, parse_events
 
 CONFIG_ENV = "WAW_COOP_CONFIG"
 UNAVAILABLE = f"Second licensed LAN peer unavailable. Set {CONFIG_ENV} on the host."
+DEFAULT_GAME_SLOT = Path.home() / "Games/waw-zombies-dev/menu-hc/gameslot.sh"
 
 
 def assert_lobby_handoff(beacons: list[MenuBeacon], next_map: str, status: str) -> MenuBeacon:
@@ -79,6 +80,9 @@ class LocalEndpoint:
             expected_dist=self.config.test_artifacts,
         )
         self.input, self.window, self.bridge = scenarios._attach(self.engine, self.config)
+        # The bridge must refresh/focus the current window just like other input.
+        # _attach's default closure captures the original (frontend) XID.
+        self.bridge.press_key = self.press
 
     def poll(self) -> None:
         self.tail.poll()
@@ -86,17 +90,55 @@ class LocalEndpoint:
             raise scenarios.ScenarioFailure(f"{self.engine.role} CoDWaW exited")
 
     def click(self, x: float, y: float) -> None:
+        self._refresh_window()
         self.input.focus(self.window)
         screen = menu_rects.virtual_to_screen(x, y, self.window.client_origin, self.window.client_size)
         self.input.click(*(round(value) for value in screen))
 
     def press(self, key: str, seconds: float = 0.08) -> None:
+        self._refresh_window()
         self.input.focus(self.window)
         self.input.press(key, seconds)
 
     def frame(self, path: Path) -> None:
+        self._refresh_window()
         region = (*self.window.client_origin, *self.window.client_size)
         capture.capture_frame(self.engine.display_name, path, label=path.stem, region=region)
+
+    def connect_loopback(self, port: int, *, slash: bool = False) -> None:
+        """Type the stock connect command on the private guest's enabled console.
+
+        Only the explicitly configured local host is supported; this probe is
+        not a substitute for verifying a System Link party join.
+        """
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid loopback port")
+        self._type_console(f"{'/' if slash else ''}connect 127.0.0.1:{port}")
+
+    def console_cmdlist(self) -> None:
+        self._type_console("cmdlist")
+
+    def _type_console(self, command: str) -> None:
+        self.press("grave")
+        time.sleep(0.25)
+        for char in command:
+            if char == ":":
+                with self.input.hold("Shift_L"):
+                    self.press("semicolon", 0.025)
+            else:
+                self.press({" ": "space", ".": "period", "/": "slash"}.get(char, char), 0.025)
+        self.press("Return")
+        time.sleep(0.15)
+        self.press("grave")
+
+    def _refresh_window(self) -> None:
+        # Selecting/dismissing a profile can recreate the Wine X11 window.
+        if self.input is None:
+            raise scenarios.ScenarioFailure(f"{self.engine.role} input is not attached")
+        window = self.input.find_game_window()
+        if window is None:
+            raise scenarios.ScenarioFailure(f"{self.engine.role} CoDWaW window not found")
+        self.window = window
 
     def close(self) -> None:
         try:
@@ -203,20 +245,90 @@ def load_config() -> dict | None:
         raise ValueError(f"{CONFIG_ENV} must point to a JSON object")
     required = {
         "host_name", "guest_name", "host_port", "guest_port", "host_create",
-        "guest_join", "setup", "start", "peer_command", "ssh_host",
+        "guest_join", "setup", "start",
     }
+    transport = document.get("transport", "ssh")
+    if transport not in {"ssh", "local"}:
+        raise ValueError(f"Unknown co-op transport: {transport}")
+    required |= {"guest_prefix"} if transport == "local" else {"peer_command", "ssh_host"}
     if missing := required - document.keys():
         raise ValueError(f"Missing {CONFIG_ENV} fields: {', '.join(sorted(missing))}")
-    if document["host_name"] == document["guest_name"]:
+    names = (document["host_name"], document["guest_name"])
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("Co-op profiles must have nonempty player names")
+    if names[0] == names[1]:
         raise ValueError("Co-op profiles must have distinct player names")
-    if document["host_port"] == document["guest_port"]:
+    ports = []
+    for role in ("host", "guest"):
+        value = document[f"{role}_port"]
+        if not isinstance(value, (int, str)) or isinstance(value, bool):
+            raise ValueError(f"Invalid {role}_port: {value}")
+        try:
+            port = int(value)
+        except ValueError:
+            raise ValueError(f"Invalid {role}_port: {value}") from None
+        if not 1 <= port <= 65535:
+            raise ValueError(f"Invalid {role}_port: {value}")
+        ports.append(port)
+    if ports[0] == ports[1]:
         raise ValueError("Co-op endpoints must use distinct ports")
     return document
 
 
+def validate_private_prefix(prefix: Path, steam_root: Path) -> Path:
+    prefix = prefix.expanduser().resolve()
+    protected = (session.DEFAULT_PLAYTEST_PREFIX.resolve(),
+                 (steam_root / "steamapps/compatdata").resolve())
+    appdata = session.appdata_for(prefix).resolve()
+    if any(prefix == p or p in prefix.parents or appdata == p or p in appdata.parents for p in protected):
+        raise ValueError(f"Local co-op cannot use a shared or Steam prefix: {prefix}")
+    if prefix not in appdata.parents or not appdata.is_dir():
+        raise ValueError(f"Local co-op prefix must contain private WaW AppData: {prefix}")
+    return prefix
+
+
+def local_game_launcher(config: dict) -> tuple[str, ...]:
+    launcher = Path(config.get("game_slot", DEFAULT_GAME_SLOT)).expanduser().resolve()
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise ValueError(f"Local co-op game slot launcher is not executable: {launcher}")
+    return (str(launcher),)
+
+
+def validate_local_prefixes(config: dict, host_prefix: Path, steam_root: Path) -> Path:
+    """Reject shared/Steam destinations before either endpoint deploys a test build."""
+    host = validate_private_prefix(host_prefix, steam_root)
+    guest = validate_private_prefix(Path(config["guest_prefix"]), steam_root)
+    if host == guest or host in guest.parents or guest in host.parents:
+        raise ValueError("Local co-op requires two independent private prefix copies")
+    local_game_launcher(config)
+    return guest
+
+
+def make_pair(config: scenarios.RunnerConfig, settings: dict):
+    local = settings.get("transport") == "local"
+    launcher = local_game_launcher(settings) if local else ()
+    host = LocalEndpoint(session.EngineSession(
+        prefix=config.prefix, proton=config.proton, steam_root=config.steam_root,
+        steam_game=config.steam_game, game_launcher=launcher,
+    ), config)
+    if not local:
+        return host, RemotePeerSession(settings["ssh_host"], settings["peer_command"])
+    guest_prefix = validate_local_prefixes(settings, config.prefix, config.steam_root)
+    guest_config = replace(config, prefix=guest_prefix)
+    guest = LocalEndpoint(session.EngineSession(
+        role="guest", prefix=guest_prefix, proton=config.proton, steam_root=config.steam_root,
+        steam_game=config.steam_game, game_launcher=launcher,
+    ), guest_config)
+    return host, guest
+
+
 class CoopSession:
-    def __init__(self, host: LocalEndpoint, guest: PeerEndpoint, config: dict, bundles: dict):
-        self.endpoints = {"host": host, "guest": guest}
+    def __init__(self, host: LocalEndpoint, guest: PeerEndpoint | None, config: dict, bundles: dict):
+        # The normal nightly scenarios always have two endpoints; the explicit
+        # one-player party diagnostic may use just the host.
+        self.endpoints = {"host": host}
+        if guest is not None:
+            self.endpoints["guest"] = guest
         self.host = host
         self.config = config
         self.bundles = bundles
@@ -242,21 +354,35 @@ class CoopSession:
     def _ui_actions(self, role: str, actions: list) -> None:
         endpoint = self.endpoints[role]
         for action in actions:
-            if isinstance(action, str):
+            if isinstance(action, dict) and set(action) == {"wait_s"}:
+                seconds = float(action["wait_s"])
+                if not 0 <= seconds <= 60:
+                    raise ValueError("UI wait_s must be in [0, 60]")
+                time.sleep(seconds)
+            elif isinstance(action, str):
                 endpoint.press(action)
             else:
                 endpoint.click(*action)
             time.sleep(0.4)
 
-    def setup_lobby(self, mode: str, map_name: str) -> None:
-        """Create, join and configure the session through stock clickable menus."""
+    def create_host_lobby(self) -> None:
         self._ui_actions("host", self.config["host_create"])
         self.poll(lambda: self.beacons("host", 0)[-1:] and self.beacons("host", 0)[-1].menu in LOBBIES,
                   30, "host System Link lobby")
+
+    def setup_lobby(self, mode: str, map_name: str) -> None:
+        """Create, join and configure the session through stock clickable menus."""
+        if "guest" not in self.endpoints:
+            raise scenarios.ScenarioFailure("A two-player lobby requires a guest endpoint")
+        self.create_host_lobby()
+        setup = self.config["setup"][mode][map_name]
+        if self.config.get("setup_before_join"):
+            self._ui_actions("host", setup)
         self._ui_actions("guest", self.config["guest_join"])
         self.poll(lambda: self.beacons("guest", 0)[-1:] and self.beacons("guest", 0)[-1].menu in LOBBIES,
                   30, "guest System Link lobby")
-        self._ui_actions("host", self.config["setup"][mode][map_name])
+        if not self.config.get("setup_before_join"):
+            self._ui_actions("host", setup)
 
     def beacons(self, role: str, since: int) -> list[MenuBeacon]:
         return parse_menu_beacons(self.endpoints[role].tail.slice(since))
@@ -330,7 +456,9 @@ class CoopSession:
         ``dvars`` go to the host only; ``shared_dvars`` (e.g. ``developer 1`` for paired asset
         logs) go on both launch lines.
         """
-        guest = self.endpoints["guest"]
+        guest = self.endpoints.get("guest")
+        if variant == "mismatched" and self.config.get("transport") == "local":
+            raise scenarios.ScenarioFailure("Local matched-build mode cannot exercise the parity mismatch; use a separate SSH guest build")
         if variant == "mismatched" and isinstance(guest, RemotePeerSession):
             if not self.config.get("mismatch_command"):
                 raise scenarios.ScenarioFailure("The parity mismatch case needs mismatch_command in WAW_COOP_CONFIG")
@@ -341,6 +469,8 @@ class CoopSession:
                     stack.callback(endpoint.close)
                     stack.callback(self._save, role, variant)
                     boot_dvars = (("net_port", str(self.config[f"{role}_port"])), *shared_dvars)
+                    if self.config.get("transport") == "local":
+                        boot_dvars = (*boot_dvars, ("name", self.config[f"{role}_name"]))
                     endpoint.open((*boot_dvars, *dvars) if role == "host" else boot_dvars)
                 self.frames(f"{variant}_frontend")
                 try:
@@ -353,7 +483,8 @@ class CoopSession:
                             pass
                     raise
         finally:
-            self.endpoints["guest"] = guest
+            if guest is not None:
+                self.endpoints["guest"] = guest
 
     def _save(self, role: str, variant: str) -> None:
         endpoint, bundle = self.endpoints[role], self.bundles[role]
@@ -380,13 +511,8 @@ def run_scenario(loaded, config, settings: dict | None, *, pair_factory=None):
         return scenarios.ScenarioOutcome(spec.id, False, time.monotonic() - t0, root.dir, [], UNAVAILABLE)
     bundles = {role: evidence.EvidenceBundle(role, root.ensure()) for role in ("host", "guest")}
 
-    def default_pair():
-        engine = session.EngineSession(prefix=config.prefix, proton=config.proton,
-                                       steam_root=config.steam_root, steam_game=config.steam_game)
-        return LocalEndpoint(engine, config), RemotePeerSession(settings["ssh_host"], settings["peer_command"])
-
     try:
-        host, guest = (pair_factory or default_pair)()
+        host, guest = pair_factory() if pair_factory else make_pair(config, settings)
         pair = CoopSession(host, guest, settings, bundles)
         prefix_cm = session.playtest_lease(config.prefix, "coop") if pair_factory is None else nullcontext()
         with prefix_cm:
@@ -435,5 +561,12 @@ def start_map(pair: CoopSession, map_name: str) -> dict[str, int]:
     cursors = pair.cursors()
     pair.start()
     pair.wait_host(cursors["host"], "BZT", "READY", timeout=120, map=map_name)
-    pair.players()
+    # The host test agent may become ready before the guest finishes loading the
+    # map. Wait for the real two-player roster instead of racing the remote spawn.
+    def roster_ready():
+        try:
+            return pair.players()
+        except scenarios.ScenarioFailure:
+            return False
+    pair.poll(roster_ready, 45, "both named System Link players")
     return cursors

@@ -3744,6 +3744,33 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
     return source
 
 
+def patch_test_party_start(source: str) -> str:
+    """In the test profile only, let a one-player LAN host exercise xpartygo.
+
+    The retail UI checks party_playerCount directly, independently of
+    party_minplayers. Preserve its single-player popup unless the host opts in.
+    """
+    newline = "\r\n" if "\r\n" in source else "\n"
+    anchor = re.compile(
+        r'^(?P<indent>[ \t]*)execOnDvarIntValue party_playerCount 1 "openmenu startmatch_popup";',
+        re.MULTILINE,
+    )
+
+    def replacement(match):
+        indent = match.group("indent")
+        continuation = " \\" + newline + indent
+        return indent + continuation.join((
+            'setdvar bzt_party_start_one "openmenu startmatch_popup";',
+            'execOnDvarIntValue bzt_party_one 1 "set party_minplayers 1; set bzt_party_start_one xpartygo";',
+            'execOnDvarIntValue party_playerCount 1 "vstr bzt_party_start_one";',
+        ))
+
+    patched, count = anchor.subn(replacement, source)
+    if count != 1:
+        raise ValueError(f"Expected one stock one-player party start rule; found {count}")
+    return patched
+
+
 def stage_frontend_beacons(stage_dir: Path, profile: str) -> None:
     if profile != PROFILE_TEST:
         return
@@ -3752,6 +3779,8 @@ def stage_frontend_beacons(stage_dir: Path, profile: str) -> None:
     for filename, names in FRONTEND_BEACON_MENUS.items():
         path = stage_dir / "ui" / filename
         patched = patch_frontend_beacons(path.read_text(encoding="latin1"), names)
+        if filename in {"xboxlive_lobby.menu", "systemlink_lobby.menu"}:
+            patched = patch_test_party_start(patched)
         if errors := validate_menu_braces(patched, filename=filename):
             raise ValueError(f"Frontend beacon patch failed: {errors}")
         path.write_text(patched, encoding="latin1")
@@ -4734,7 +4763,7 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
         raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
     blob = zlib.decompress(data[12:])
     hits = {m.group(0).decode("latin1") for m in re.finditer(
-        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b", blob, re.IGNORECASE
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bbzt_party_(?:one|start_one)\b", blob, re.IGNORECASE
     )}
     hits |= {
         m.group(1).decode("latin1")

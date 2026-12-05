@@ -455,17 +455,27 @@ settings path should work after each fresh frontend boot.
 
 | Field | Value |
 | --- | --- |
-| `ssh_host` | SSH alias for the second machine on the game's LAN |
+| `transport` | `ssh` (default), or `local` for two independent Proton prefixes/displays on the host |
+| `ssh_host` | SSH alias for the second machine on the game's LAN (SSH transport only) |
 | `peer_command` | Remote command, e.g. `python3 /path/to/repo/scripts/run_coop_peer.py --prefix /path/to/licensed-playtest` |
 | `mismatch_command` | Same adapter command pointing to the separate mismatched guest prefix |
+| `guest_prefix` | Local transport only: absolute path to a **private** Proton prefix copy, independent of the host's `--playtest-prefix` |
+| `game_slot` | Optional local transport executable override (default `~/Games/waw-zombies-dev/menu-hc/gameslot.sh`); each client holds its own slot |
 | `host_port`, `guest_port` | Distinct WaW ports, e.g. `28960` and `28961` |
 | `host_name`, `guest_name` | Distinct in-game profile names as the server logs them |
 | `host_create` | Actions from the frontend through Cooperative → System Link → Create Game |
 | `guest_join` | Actions from the frontend through Cooperative → System Link → Join Game and selection of the host's lobby |
+| `setup_before_join` | Optional boolean; configure the host's mode and map before the guest searches (default false) |
 | `setup` | Nested map of action lists, keyed by `gauntlet` or `enhanced`, then stock map ID. Include `gauntlet/nazi_zombie_prototype` and `enhanced/nazi_zombie_factory` and `enhanced/nazi_zombie_asylum`; `enhanced/nazi_zombie_sumpf` is optional (Shi No Numa half of `coop_client_visuals`). Each path selects the mode and map in Game Setup and returns to the lobby |
 | `start` | Single `[x, y]` click on the host's Start Match button |
 | `seed` | Optional integer to replay a shuffle. The run records the generated seed when omitted |
 | `perk_origin` | Optional `{"host": [x, y], "guest": [x, y]}` for the first perk icon's upper-left corner, measured relative to the framebuffer in 480-high virtual units |
+
+An action can also be `{"wait_s": 10}` (0–60 seconds) for slowly opening menus
+or the LAN discovery refresh. The stock PC UI may label the System Link route
+**Cooperative → Host LAN / Find Game → Source: LAN**. The host LAN lobby then
+uses `menu_xboxlive_lobby` with `systemlink=1;onlinegame=1`; the label is not
+evidence of an internet game.
 
 `run_coop_peer.py` is the Proton/XTest adapter for a Linux guest and
 `run_coop_peer_win.py` the native Windows one; both serve the newline-delimited JSON
@@ -482,9 +492,157 @@ python3 scripts/verify_e2e.py --tier nightly --scenario 'coop_*'
 ```
 
 When the peer is unavailable, `python3 scripts/verify_e2e.py --tier nightly
---skip-build --scenario 'coop_*'` reports all three scenarios as blocked. For configured
+--skip-build --scenario 'coop_*'` reports all four scenarios as blocked. For configured
 runs, the scenario report links to the host and guest evidence directories with
 per-match console logs, dvars, menu beacons, and screenshots.
+
+### Experimental same-machine LAN transport (December 2026)
+
+The local transport uses two `LocalEndpoint` objects (no SSH or shared
+framebuffer), each with its own Proton prefix, Xvfb display, console tail and
+game-slot wrapper. It installs the same test artifacts into both prefixes and
+passes distinct configured names and UDP ports on the launch lines. A profile
+may override its launch name; the in-match roster check requires both actual
+names to match the config. Do not wrap the entire command in a third
+`gameslot.sh`: the local transport acquires two slots itself.
+
+Prepare private copies on the rig:
+
+```sh
+dev="$HOME/Games/waw-zombies-dev"
+host="$dev/coop-host-$RANDOM"
+guest="$dev/coop-guest-$RANDOM"
+cp -a --reflink=always "$dev/playtest" "$host"
+cp -a --reflink=always "$dev/playtest" "$guest"
+mkdir -p .smoke_logs/coop-local
+cp docs/coop.local.example.json .smoke_logs/coop-local/local.json
+# Edit the local JSON: set guest_prefix to $guest and calibrate both profiles/menus.
+export WAW_COOP_CONFIG="$PWD/.smoke_logs/coop-local/local.json"
+python3 scripts/build_mod.py --profile test
+python3 scripts/run_scenarios.py --skip-build --playtest-prefix "$host" \
+    --scenario coop_gauntlet_stage_in_place coop_gauntlet_transitions coop_client_visuals
+# After both endpoints have closed, remove only the two copies made for this run.
+rm -rf -- "$host" "$guest"
+```
+
+The example contains the 640×480 click path for the PC LAN host and Gauntlet
+Game Setup with no profile modal and the guest's browser initially set to Internet
+(Source clicks at `[380, 10]` cycle Internet → Friends → LAN).
+It is a calibration starting point, **not** a known-working join path. Confirm
+the first server row belongs to the intended host. If the game prompts to select
+an online profile, use the operator's available test profiles and calibrate
+that screen first. Add an `enhanced/nazi_zombie_factory` setup path for
+`coop_client_visuals`: choose Enhanced Mode, select Der Riese from the map list,
+and Apply Settings. Optionally add the Shi No Numa path. Keep the actual
+configuration in the ignored `.smoke_logs/` directory. Local mode exercises
+matched artifacts only; use the SSH transport and a separate guest build for
+the parity-mismatch part of `coop_down_revive_rebuy`.
+
+**Observed limitation on plebdev-ultra, baseline v0.9.8 (dc3e281):** two private
+Proton games booted concurrently, one bound to 28960 and the other to 28961.
+The host could create a LAN lobby, select Gauntlet/Nacht, and remain there;
+the guest's LAN refresh repeatedly displayed zero servers. A second attempt
+with distinct visible/configured test names still failed discovery (another
+game on the rig occupied 28960, so the endpoints bound 28961/28962). A private
+virtual-Ethernet experiment with two unprivileged network namespaces established
+IP reachability, but CoDWaW never reached its first console log/frontend after
+120 seconds in the isolated namespace. The local scenario runner also
+reproduced the empty LAN browser with distinct requested and actual ports
+28963/28964 and distinct names, recording a host lobby frame and guest LAN
+browser failure frame. The precise cause of discovery failure
+is not established; same-account/profile limitations and same-host LAN
+discovery remain possible. Starting the LAN lobby with only the host produces
+the stock “You need at least two players in the lobby to start the match”
+error. A direct `/connect` is acceptable **only** if it actually creates a
+native party member and both peers reach the same lobby. The real v0.9.8
+playtest host's LAN party accepted the Windows friend's console
+`/connect <host public IP>:28960`, with the host port forwarded.
+
+Consequently this transport is available for experimentation but not yet a
+release acceptance rig. Use a separately licensed, signed-in second LAN
+machine with the matching test mod and peer adapter until discovery on this
+host is demonstrated. A native Windows guest remains necessary to establish
+Windows-specific rendering parity; a local Proton guest alone cannot prove it.
+
+### One-player real-party and direct-connect diagnostics
+
+The stock lobby menu dispatches `xpartygo` only when `party_playerCount` is
+2–4; at 1 it opens `startmatch_popup`, regardless of the
+`party_minplayers` dvar. The **test build only** adds an explicit
+`bzt_party_one=1` opt-in to the two patched lobby menus: it selects the
+usual `xpartygo` command for the one-player case and sets the host's
+`party_minplayers=1`. Without that opt-in the stock one-player popup
+remains. The release build does not contain the test menu symbols.
+
+Use the same local JSON/configuration and private prefix preparation above.
+For a host-only diagnostic the guest prefix need not exist. Do not launch
+with `gauntlet_test_force_coop`, `+map`, or manually force
+`systemlink`/`onlinegame`: the host must enter the LAN lobby and click
+Start Fresh Run through the actual UI. Each invocation acquires its own
+game slot(s) and requires a previously built test profile.
+
+```sh
+python3 scripts/build_mod.py --profile test
+export WAW_COOP_CONFIG="$PWD/.smoke_logs/coop-local/local.json"
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method map --handoffs 4
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --handoffs 4
+# Optional extra private guest: set guest_prefix in local.json, enable the
+# console in its private profile's Options, and calibrate guest_frontend
+# (actions to dismiss profile popups and reach a frontend with console closed).
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --connect-probe
+# Context matrix, neither host nor guest starts a match; requires both private
+# prefixes and the guest_connect_contexts list in the local JSON.
+python3 scripts/run_party_host.py --playtest-prefix "$host" --connect-contexts
+```
+
+The host-only runner checks actual session flags, continuous run ID, cycle and
+stage, and carried host points for each requested handoff. For the lobby
+method it requires the queued next map and intact one-player party before
+clicking Continue Run. `--connect-probe` adds two **diagnostic** attempts
+to enter `connect 127.0.0.1:<host_port>` on the guest's console (host in
+LAN lobby, and host beginning server initialization). It records whether
+the command was echoed and recognized, not a synthetic party join. A
+successful connection would still need a real roster/rendering check, and
+the one-player host assertions are not two-player acceptance.
+
+**Observed result, v0.9.8 with the test-only lobby seam:** the host loaded
+Nacht through `xpartygo` and logged
+`SESSION_MODE|coop=1;systemlink=1;onlinegame=1;players=1`, followed by
+`STAGE_INIT`. Before Round 1 or Stage Clear, the engine aborted with
+`ERROR: There are not enough players to continue the game.`
+This occurred on both transition settings; the stock lobby gate is not
+the only minimum-player check. Setting Maximum Players to 1 in Game Setup
+also produced `party_maxplayers=1` and `sv_maxclients=1` at map startup
+but the same native error. No Stage handoff was reached.
+The distinct second CoDWaW.exe instance echoed the loopback command both
+in the lobby and during initial server startup, then printed
+`Unknown command "connect"` each time. Its `cmdlist` did not list
+`connect`. This is a client command availability failure, not evidence
+that the server rejected a duplicate Steam identity. No guest joined and
+no guest dog gait measurement was possible. Do not disable or spoof the
+engine's party/session checks to treat this diagnostic as a real-party pass.
+
+**Direct-connect context retry (Dec 5, 2026):** the host waited in a real
+Gauntlet/Nacht LAN lobby on UDP 28963, and the guest bound UDP 28964.
+After dismissing the unavailable online-profile prompts in the private
+copies, the guest tried both `connect 127.0.0.1:28963` and
+`/connect 127.0.0.1:28963` at the root frontend, Cooperative Campaign
+menu, Find Game's Internet source, Find Game's actual LAN source, and
+its own LAN lobby. Each `cmdlist` completed with 259 commands, including
+`dwconnect` but **not** standalone `connect`. Every spelling was echoed
+and rejected as `Unknown command "connect"`; the host remained at 1/4
+with no incoming party request. The LAN-source browser also showed zero
+servers. This is not a duplicate-XUID rejection. Both private copies
+were offline (the engine prompted to create an online profile); differences
+in the friend's executable, profile/session state, or Windows environment
+remain possible. Collect the friend's `cmdlist` in their successful join
+context and executable fingerprint before concluding why the command differs.
+
+`--connect-contexts` captures the complete command list, exact echo/error,
+host roster, logs and frames for each calibrated context, and reports
+BLOCKED rather than PASS if there is no actual native join. A successful
+probe requires host `Added player to party`, 2/4 roster, and a new guest
+lobby beacon; only then can the paired gameplay scenarios prove a handoff.
 
 ## Reading a co-op Stage Transition playtest log (#130)
 
@@ -507,3 +665,23 @@ connected and received the handoff. It is a readout only: no menu on a client na
 `verify_coop.py` forces co-op on one partyless client. It proves the branch, the host dvars and the map
 teardown, but not that the lobby opens or that the map is pre-selected. Only
 `coop_gauntlet_transitions` (two licensed peers) proves those.
+`coop_gauntlet_stage_in_place` is the independent real-party test of the default
+`map` method, fixed Nacht → Verruckt, with both clients' Stage Init, roster,
+points carryover, parity and real input required before passing. A missing BSP
+error after the transition is a fatal harness error, not a slow map load.
+
+In the actual v0.9.8 two-player playtest, the host logged
+`TRANSITION_PATH|path=stage_clear;branch=coop_changelevel;latched=1;live=1;systemlink=1;onlinegame=1;players=2;next_map=nazi_zombie_asylum`,
+then `Server: nazi_zombie_asylum` and the missing BSP error. No Verruckt
+fastfile load preceded the error. This identifies the failing engine path;
+it does not establish why the next zone failed to load or whether lobby
+hand-back is safe. The reported lobby-path crash has no retained log.
+
+For the guest Hellhound issue (#123/#131), the absence of dog assets from
+`mod.ff` alone does not establish a mismatch. On the rig, decompressing the
+stock Der Riese fastfile finds null-terminated `zombie_dog_run`,
+`zombie_dog_walk`, `zombie_dog_trot` and `zombie_dog_idle` names; the stock
+Der Riese patch and `common.ff` contain `animtrees/dog.atr`. Verify the
+actual guest's install with `preflight_fingerprint`, compare paired
+`developer 1` logs and run `coop_client_visuals` before deciding whether
+duplicate precaches in the Mod Package are necessary.
