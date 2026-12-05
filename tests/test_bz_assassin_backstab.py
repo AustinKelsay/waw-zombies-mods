@@ -73,17 +73,56 @@ class TestBackstabRules(unittest.TestCase):
 
     def test_damage_matches_the_forward_swing_for_every_melee(self) -> None:
         calls = {
-            "knife": ("knife", 150, 1000, False, False, False, True),
-            "pap_knife": ("knife", 150, 1000, True, False, False, True),
-            "bowie": ("bowie", 1000, 1000, False, False, False, True),
-            "pap_bowie": ("bowie", 1000, 1000, False, True, False, True),
+            "knife": ("knife", 150, 1000, False, False, True, 150),
+            "pap_knife": ("knife", 150, 1000, True, False, True, 450),
+            "bowie": ("bowie", 1000, 1000, False, False, True, 1000),
+            "pap_bowie": ("bowie", 1000, 10000, False, True, True, 10000),
+            "pap_bowie_special": ("bowie", 1000, 10000, False, True, False, 3000),
         }
-        for label, (kind, base, hp, pk, pb, _unused, regular) in calls.items():
+        for label, (kind, base, hp, pk, pb, regular, expected) in calls.items():
             with self.subTest(label):
                 backstab = self.gsc.call(RULES, "bz_calc_backstab_damage", kind, base, hp, pk, pb, regular)
                 forward = self.gsc.call(RULES, "bz_calc_melee_damage", base, hp, pk, pb, kind == "bowie", regular)
                 self.assertEqual(backstab, forward)
-                self.assertGreater(backstab, 0)
+                self.assertEqual(backstab, expected)
+
+    def rear_zone(self, pap, landing, dx, dy, dz=0):
+        return self.gsc.call(RULES, "bz_calc_war_club_rear_zone", pap, landing, 1.0, 0.0, dx, dy, dz)
+
+    def test_club_rear_zone_keeps_direct_backstab_and_adds_mirrored_cleave(self) -> None:
+        # Facing +x: preserve the 80u, 120 degree direct zone (#185), but
+        # the outer/wider cone gets ordinary club cleave (not direct damage).
+        for pap in (False, True):
+            with self.subTest(pap=pap):
+                self.assertEqual(self.rear_zone(pap, False, -40, 0), "direct")
+                self.assertEqual(self.rear_zone(pap, False, -75, 0), "direct")
+                self.assertEqual(self.rear_zone(pap, False, -100, 0), "cleave")
+                self.assertEqual(self.rear_zone(pap, False, -40, 85), "cleave")
+                self.assertEqual(self.rear_zone(pap, False, 50, 0), "")
+                self.assertEqual(self.rear_zone(pap, False, 0, 60), "")
+        self.assertEqual(self.rear_zone(False, False, -10, 90), "")
+        self.assertEqual(self.rear_zone(True, False, -10, 90), "")
+        # PaP's forward cone reaches dot -0.35; the near-side overlap
+        # remains front damage, including a landing smash's wider radius.
+        for landing in (False, True):
+            self.assertEqual(self.rear_zone(True, landing, -34, 94), "")
+            self.assertEqual(self.rear_zone(True, landing, -36, 93), "cleave")
+
+    def test_club_rear_radius_is_three_dimensional_and_landing_is_already_360(self) -> None:
+        self.assertEqual(self.rear_zone(False, False, -112, 0), "cleave")
+        self.assertEqual(self.rear_zone(False, False, -113, 0), "")
+        self.assertEqual(self.rear_zone(False, False, -110, 0, 30), "")
+        self.assertEqual(self.rear_zone(True, False, -168, 0), "cleave")
+        self.assertEqual(self.rear_zone(True, False, -169, 0), "")
+        self.assertEqual(self.rear_zone(False, True, -10, 130), "cleave")
+        self.assertEqual(self.rear_zone(False, True, -141, 0), "")
+        self.assertEqual(self.rear_zone(True, True, -210, 0), "cleave")
+        self.assertEqual(self.rear_zone(True, True, -211, 0), "")
+
+    def test_club_cleave_damage_uses_the_same_integer_ratio_and_floor_in_both_cones(self) -> None:
+        for damage, pap, expected in ((600, False, 450), (1250, False, 937), (1500, True, 1275),
+                                      (2500, True, 2125), (200, False, 300), (200, True, 300)):
+            self.assertEqual(self.gsc.call(RULES, "bz_calc_war_club_cleave_damage", damage, pap), expected)
 
     def test_swing_cooldowns_block_a_held_key(self) -> None:
         self.assertEqual(self.gsc.call(RULES, "bz_get_backstab_cooldown_ms", "knife"), 500)

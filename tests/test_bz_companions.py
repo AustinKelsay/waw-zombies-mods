@@ -895,7 +895,11 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
 
         csv_lines = [ln.strip() for ln in (MOD_ROOT / "mod.csv").read_text(encoding="latin1").splitlines()]
         self.assertIn("rawfile,animtrees/bz_companion.atr", csv_lines)
-        self.assertEqual({ln.split(",", 1)[1] for ln in csv_lines if ln.startswith("xanim,")}, xanims)
+        # #123 explicitly links the stock Hellhound set too; keep the exact
+        # Companion animation contract scoped to the non-dog entries.
+        linked = {ln.split(",", 1)[1] for ln in csv_lines if ln.startswith("xanim,")}
+        companion_xanims = {name for name in linked if not name.startswith(("zombie_dog_", "ai_zombie_dog_"))}
+        self.assertEqual(companion_xanims, xanims)
         # xanims cost no FX slots: the manifest still declares zero fx entries.
         self.assertFalse(any(ln.startswith("fx,") for ln in csv_lines))
 

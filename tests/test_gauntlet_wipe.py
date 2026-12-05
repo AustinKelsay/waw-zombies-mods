@@ -248,7 +248,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
 
         self.assertTrue(self.gsc.call(WIPE_MOD, "handle_team_wipe"))
         # Queued before and after exitLevel(): stock _endmission.gsc uses the second order (#130).
-        self.assertEqual(self.gsc.next_level_calls, ["nazi_zombie_prototype", "nazi_zombie_prototype"])
+        self.assertEqual(self.gsc.next_level_calls, ["nazi_zombie_prototype"])
         self.assertEqual(self.gsc.exit_level_calls, [False])
         self.assertEqual(len(self.gsc.created_huds), 4)
         self.assertTrue(all(h.destroyed for h in self.gsc.created_huds))

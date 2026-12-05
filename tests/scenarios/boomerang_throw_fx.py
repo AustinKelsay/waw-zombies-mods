@@ -84,19 +84,10 @@ def start_clip(ctx, label: str) -> subprocess.Popen:
 
 
 def place_target(ctx, tier: str) -> None:
-    """A live, pinned, full-health zombie standing on ZOMBIE_AT, checked before the throw.
-
-    ``spawn_zombie_at`` moves the first live zombie, and the earlier tiers' throws killed theirs (800 and 1200
-    damage against a round-1 zombie), so the next tier's target was whichever zombie the game had spawned
-    since: moved once, with no check that it stood on the spot. The Double Pack-a-Punch throw once flew
-    past with 0 hits. Now every attempt gives all zombies the big health (the target survives its throw),
-    moves one onto the spot (then sets the health, so a freshly spawned one gets it too), re-pins the AI (``freeze_ai 1`` pins a new zombie where it now stands) and
-    reads the spot back with ``probe ai``; the throw only starts once a zombie is seen on it.
-    """
+    """Pin a live target and protect it from the stock stuck-zombie cull."""
     seen = []
     for attempt in range(1, PLACE_ATTEMPTS + 1):
-        ctx.send("spawn_zombie_at {} {} {}".format(*ZOMBIE_AT))
-        ctx.send(f"zombie_health {TARGET_HEALTH}")  # after the move: an empty lane spawns a fresh zombie
+        ctx.send("spawn_zombie_at {} {} {} firing_target {}".format(*ZOMBIE_AT, TARGET_HEALTH))
         ctx.send("freeze_ai 1")
         time.sleep(1.0)
         seen = oracles.parse_ai(ctx.probe("ai"))
@@ -109,21 +100,27 @@ def place_target(ctx, tier: str) -> None:
 
 def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | None) -> None:
     """One real throw at a fresh frozen zombie: events, hit, and no green frame in the recorded clip."""
-    ox, oy, width, height = ctx.client_region()
     with ctx.step(f"arrange_{tier}"):
         common.stand_at(ctx, STAND, FACE_YAW)
-        place_target(ctx, tier)
         weapons = ctx.probe("weapons")
         ctx.require(f"{tier}_in_hand", weapons.get("current") == weapon, str(weapons))
         common.settle(ctx)
+        place_target(ctx, tier)
         ctx.capture(f"{tier}_before_throw_full")
 
     with ctx.step(f"act_throw_{tier}"):
-        cursor = ctx.tail.cursor()
         ctx.refocus()
+        # click(x, y) is for menus: its pointer approach also moves the in-game aim.
+        # Reassert the view after station input, then fire without a mouse movement.
+        ctx.send(f"face {FACE_YAW} 0")
+        view = ctx.probe("players")
+        yaw = int(view["yaw"]) % 360
+        ctx.require(f"{tier}_aim_on_lane", abs(yaw - FACE_YAW) <= 1 and abs(int(view["pitch"])) <= 1, str(view))
+        cursor = ctx.tail.cursor()
         recorder = start_clip(ctx, f"clip_{tier}")
         time.sleep(0.6)  # ffmpeg start-up: the first frames are the pre-throw baseline
-        ctx.input.click(ox + width // 2, oy + height // 2)
+        with ctx.input.hold_button(1):
+            time.sleep(0.15)
         thrown = ctx.wait_event("BZ_EVENT", "SPECIAL_BOOMERANG_THROW", since=cursor, timeout_s=4.0)
         caught = ctx.wait_event("BZ_EVENT", "SPECIAL_BOOMERANG_RETURN", since=cursor, timeout_s=8.0)
         recorder.wait(timeout=CLIP_SECONDS + 15.0)

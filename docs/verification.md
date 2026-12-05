@@ -488,22 +488,84 @@ per-match console logs, dvars, menu beacons, and screenshots.
 
 ## Reading a co-op Stage Transition playtest log (#130)
 
-Collect `console.log` from the host **and** every client (`+set logfile 2`). Host telemetry works in
-release builds; the client lines are `dvar set` changes pushed with `SetClientDvar`.
+Collect `console.log` from the host **and** every client (`+set logfile 2 +set developer 1`).
+Host telemetry works in release builds; the client lines are `dvar set` changes pushed with
+`SetClientDvar`. A real party defaults to the lobby hand-back. The host can explicitly
+select `set gauntlet_coop_transition map` mid-Stage to diagnose the in-place path (which has a
+known native failure); `set gauntlet_coop_transition lobby` restores the default. With no
+native party (`systemlink=0;onlinegame=0`), the Stage advances in place regardless of the request.
+The real v0.9.8 System Link host attempted
+`Server: nazi_zombie_asylum` without `Loading fastfile nazi_zombie_asylum`, then failed to find
+the BSP. Stock co-op queues the next map after exiting the current level.
 
 | Line in the host log | Meaning |
 | --- | --- |
-| `SESSION_MODE\|coop=1;systemlink=1;...` at Stage start | The Stage latched co-op. `coop=0` with `players=2` means the match was not started from a System Link / Online lobby, so stock `coopGame()` is false and there is no party to return to. |
-| `TRANSITION_PATH\|...;branch=coop_changelevel;...` | The default co-op Stage Clear: the host changed the map in place (`ChangeLevel`), so connected players should follow (#130). `set gauntlet_coop_transition lobby` on the host switches back to the lobby hand-back below. |
-| `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=1` | The lobby handoff ran (`SetUINextLevel` + `exitLevel(false)`). A main menu after this line is an engine / party problem, not a wrong script branch. |
-| `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=0` | Hypothesis A happened: `systemlink` / `onlinegame` changed mid-Stage, and the latch overrode it. |
-| `TRANSITION_PATH\|...;branch=solo_changelevel` | The session was solo at Stage start and at the transition. |
-| `map_rotate...` then `No map specified in sv_mapRotation - forcing map_restart.` | `exitLevel(false)` took the engine's map-rotation path. The partyless rig prints it on every forced-co-op run. Compare it with a run that does reach the lobby. |
-| `dvar set gauntlet_enabled 0` after the transition | A frontend menu ran `LOCAL_ZOMBIE_RESET` (`main_online` / `main_solo`) on the way back, so the next Stage would start in Classic Mode. |
+| `SESSION_MODE\|coop=1;systemlink=1;...` at Stage start | The Stage latched co-op. `coop=0` means the match is not recognized as a native party unless live co-op subsequently changes. |
+| `TRANSITION_PATH\|...;branch=coop_changelevel;...` | In-place map advance: either an explicit host override in a real party (known BSP-load risk), or no real party to return to. |
+| `TRANSITION_PATH\|...;branch=coop_lobby;latched=1;live=1` | The candidate default for a real party. If the native flags both drop mid-Stage, the latched co-op Stage instead advances in place. |
+| `TRANSITION_POLICY\|requested=unset;chosen=lobby;reason=real_party_default` | Real party uses the candidate lobby default. |
+| `TRANSITION_POLICY\|requested=map;chosen=map;reason=explicit_override` | Host explicitly requested in-place map advance; known native BSP failure, use only for a diagnostic data point. |
+| `TRANSITION_POLICY\|...;chosen=map;reason=partyless` | No real party at the transition; even a requested lobby cannot advance via native exit. |
+| `LOBBY_HANDOFF\|path=stage_clear;step=closing_menus` → `players_frozen` → `settled` | Station and Gauntlet UI is closed, players are frozen, and the stock-style postgame intermission settles before exit. |
+| `LOBBY_HANDOFF\|...;step=exit_level` → `exit_returned` → `next_level_queued` | Native `exitLevel(false)` returned and `SetUINextLevel(next_map)` was called once, in stock order. A missing breadcrumb pinpoints the last completed step. |
+| `gauntlet_lobby_arrival ... menu_systemlink_lobby` / `menu_xboxlive_lobby` | The queued hand-back reached the corresponding lobby onOpen. The following dvar readout includes mode, active Run, pending flag, Run ID, cycle/stage, next map, status, UI map and roster size on open; stock settings restoration may update the UI map afterward, so compare the Continue readout. |
+| `gauntlet_lobby_arrival ... continue_run` | The host pressed CONTINUE RUN; the following readout captures the Run ID, queued map, reasserted UI map and roster before stock Start Match. |
+| `TRANSITION_PATH\|...;branch=solo_changelevel` | The session was solo at Stage start and transition. |
+| `map_rotate...` then `No map specified in sv_mapRotation - forcing map_restart.` | The native exit took the map-rotation path. This is a failure to hand back if it occurs during a real party Stage exit; the partyless Stage path now avoids it. |
+| `dvar set gauntlet_enabled 0` after the transition | A frontend reset ran. The mode must remain 1 across a queued party hand-back; check the arrival marker and subsequent menu/dvar lines. |
 
-On a client, `dvar set gauntlet_lobby_status NEXT STAGE: ...` before the disconnect proves it was still
-connected and received the handoff. It is a readout only: no menu on a client navigates by it.
+On a client, `dvar set gauntlet_lobby_status NEXT STAGE: ...` before disconnect proves it was still
+connected and received the handoff. It is a readout only: no client menu navigates by it.
 
-`verify_coop.py` forces co-op on one partyless client. It proves the branch, the host dvars and the map
-teardown, but not that the lobby opens or that the map is pre-selected. Only
-`coop_gauntlet_transitions` (two licensed peers) proves those.
+`verify_coop.py` and the legacy-ID scenario `gauntlet_coop_stage_in_place` force co-op on a
+partyless client. They prove the actual next-map load and Run/points continuity, not that a
+real party returns to its lobby. Offline tests exercise the stock-ordered lobby hand-back,
+explicit map override, and reset of the stock postgame state and transient arrival marker. The actual two-player acceptance scenario
+is `coop_gauntlet_transitions`. A same-account two-instance LAN browser did not discover the
+host on the development rig; a real one-player party reached Stage Init but the native engine
+rejected it before the first round ("There are not enough players to continue the game.").
+
+### Next real two-player playtest checklist (#130, #123, #131)
+
+1. Both players install the same candidate release artifacts; compare
+   `scripts/preflight_fingerprint.py` / `scripts/preflight_fingerprint.ps1` results and stock-zone
+   hashes. Enable console logging on both. The host opens Cooperative → Host LAN (System Link)
+   and forwards UDP 28960; the friend uses the console command `/connect <host public IP>:28960`.
+   Confirm the host logs the incoming native party member and reports 2/4 before Start Match.
+   This is the actual v0.9.8 playtest join route, not a LAN-browser requirement.
+2. Select Gauntlet on Nacht, complete the Stage with both players in the match. Keep the host and
+   guest logs and a screenshot after Stage Clear and after returning to the lobby (or at any error).
+   Check all six hand-back breadcrumbs, both players in the lobby, NEXT STAGE text, CONTINUE RUN,
+   queued map and preserved Run ID / points. Press CONTINUE RUN, then verify both enter the next
+   map and start at the expected round with their carried points and upgrades.
+3. Repeat the four Cycle 1 handoffs through Cycle 2, Stage 1; the map order is shuffled. If a
+   transition fails, do not overwrite either console log by relaunching. Save the last breadcrumb,
+   exact native error, and screenshot of each player's screen. If needed, switch the host to
+   `set gauntlet_coop_transition map` for a separate diagnostic attempt; record the policy and
+   any BSP error. Do not confuse an override attempt with a successful default handoff.
+4. On Der Riese and Shi No Numa, observe a stock dog round on both screens. Save a few seconds of
+   each view showing a moving Hellhound. The candidate explicitly packages all 96 stock
+   `zombie_dog_*` xanims, `ai_zombie_dog_attack_v1` and `animtrees/dog.atr` in `mod.ff`;
+   normal stock dog initialization on both maps already invokes `dog_init::initDogAnimations`.
+   This is the #123 asset-availability hypothesis, **not a confirmed guest fix**. The baseline
+   Der Riese host calibration reported five missing zombie-dog pain xanims; those specific warnings
+   disappeared with this package. Unrelated stock human/player-view animation warnings are not
+   covered by this check. Report rigid glides, absent FX or any script/asset errors with matching
+   host/guest evidence.
+
+On the rig, the following test-profile scenarios check the partyless map advance, stock dog rounds
+and host-camera running-vs-gliding gait. With a private prefix and shared gameslot wrapper:
+
+```sh
+prefix="$HOME/Games/waw-zombies-dev/coop-check-$RANDOM"
+cp -a --reflink=always "$HOME/Games/waw-zombies-dev/playtest" "$prefix"
+python3 scripts/build_mod.py --profile test
+"$HOME/Games/waw-zombies-dev/menu-hc/gameslot.sh" python3 scripts/run_scenarios.py \
+  --skip-build --playtest-prefix "$prefix" --scenario gauntlet_coop_stage_in_place \
+  hellhound_round_factory hellhound_round_sumpf client_visual_calibration
+```
+
+Delete the **private copy** after the run. These scenarios do not draw from a remote client's
+zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
+explicitly linked dog asset names (not playback). The paired gait scenario
+`coop_client_visuals` still requires a second licensed peer.

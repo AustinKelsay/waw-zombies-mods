@@ -6,7 +6,7 @@
 
 #include "ui/bz_menus.inc"
 
-// Clears all 22 persisted Gauntlet Run state dvars without altering mode gates.
+// Clears all persisted Gauntlet Run state dvars and the transient arrival marker.
 // Uses native menu setdvar instead of escaped empty quotes inside exec strings
 // (linker_pc.exe strips the backslashes, which breaks UI_RunMenuScript).
 #define GAUNTLET_CLEAR_RUN_STATE_EXEC \
@@ -32,6 +32,7 @@
 	setdvar gauntlet_disconnected_players ""; \
 	setdvar gauntlet_spectators ""; \
 	setdvar gauntlet_lobby_status ""; \
+	setdvar gauntlet_lobby_arrival "idle"; \
 	setdvar gauntlet_world_state "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped
@@ -59,7 +60,8 @@
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
-	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory";
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory"; \
+	exec "set gauntlet_lobby_arrival continue_run; gauntlet_run_id; gauntlet_next_map; ui_mapname; party_playerCount";
 
 // Co-op Host Setup 3-Mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet).
 // Each mode updates mode gates then clears all 22 persisted Run dvars via setdvar.

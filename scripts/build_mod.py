@@ -28,7 +28,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.9.8"
+BZ_BUILD_VERSION = "0.9.9"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -2292,6 +2292,20 @@ def inject_zombiemode_tesla_hooks(source_text: str | bytes) -> str | bytes:
         flags=re.MULTILINE,
     )
 
+    # Stock head gibs remove J_Eyeball_LE before a subsequent Tesla hit can play the
+    # eye shock FX. Keep the body shock and damage path; skip only the missing-tag FX.
+    text = re.sub(
+        r'^(?P<indent>[ \t]*)(?P<stmt>PlayFxOnTag\(\s*level\._effect\["tesla_shock_eyes"\]\s*,\s*self\s*,\s*"J_Eyeball_LE"\s*\)\s*;)',
+        (
+            rf"\g<indent>if ( !IsDefined( self.head_gibbed ) || !self.head_gibbed ){newline}"
+            rf"\g<indent>{{{newline}"
+            rf"\g<indent>\t\g<stmt>{newline}"
+            rf"\g<indent>}}"
+        ),
+        text,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+
     # 4. Route Wunderwaffe chain-kill powerup drops through the active map's
     #    patched powerups module (bound to level.bz_powerup_drop_fn by inject_map_hooks)
     #    so Max Ammo drops on Shi No Numa and Der Riese never bypass the Portal
@@ -3585,7 +3599,7 @@ def patch_main_menu_bz(source: str) -> str:
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
         new_text, count = reset_re.subn(
-            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";',
+            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
             text,
             count=1,
         )
@@ -3703,8 +3717,8 @@ MENU_LAB_FRONTEND_MENUS = {"menu_systemlink_lobby", "menu_xboxlive_lobby", "pc_g
 MENU_LAB_FRONTEND_CFG = "bzt_menu_lab.cfg"
 
 
-def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
-    """Insert S4 beacons before existing onOpen actions (some open another menu)."""
+def patch_frontend_beacons(source: str, names: tuple[str, ...], *, lobby_handoff: bool = False) -> str:
+    """Insert test beacons, or the release-safe queued-party arrival readout."""
     tokens = list(re.finditer(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|[{}]|[\w]+', source))
     tokens = [m for m in tokens if not m.group().startswith(("//", "/*"))]
     seen = set()
@@ -3715,7 +3729,7 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
         name = tokens[i + 3].group().strip('"')
         if name not in names:
             continue
-        if name in MENU_LAB_FRONTEND_MENUS:
+        if not lobby_handoff and name in MENU_LAB_FRONTEND_MENUS:
             end = tokens[i + 3].end()
             handler = f'\n\t\texecKey "m" {{ execOnDvarIntValue bzt_menu_lab 1 "exec {MENU_LAB_FRONTEND_CFG}"; }}\n'
             if not source.startswith(handler, end):
@@ -3725,11 +3739,21 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
             word = tokens[j].group()
             if depth == 1 and word.lower() == "onopen" and tokens[j + 1].group() == "{":
                 end = tokens[j + 1].end()
-                beacon = (
-                    f'\n\t\t\tsetdvar bzt_menu "opening"; setdvar bzt_menu "{name}";'
-                    '\n\t\t\texec "gauntlet_next_map"; exec "gauntlet_lobby_status";'
-                    '\n\t\t\texec "ui_mapname"; exec "party_playerCount";\n'
-                )
+                if lobby_handoff:
+                    # Only the host arms this breadcrumb immediately before the
+                    # Stage exit. No Run or map-selection mutation on lobby open.
+                    beacon = (
+                        f'\n\t\t\texecOnDvarStringValue "gauntlet_lobby_arrival" awaiting '
+                        f'"set gauntlet_lobby_arrival {name}; gauntlet_enabled; gauntlet_active; '
+                        'gauntlet_pending_transition; gauntlet_run_id; gauntlet_cycle; gauntlet_stage; '
+                        'gauntlet_next_map; gauntlet_lobby_status; ui_mapname; party_playerCount";\n'
+                    )
+                else:
+                    beacon = (
+                        f'\n\t\t\tsetdvar bzt_menu "opening"; setdvar bzt_menu "{name}";'
+                        '\n\t\t\texec "gauntlet_next_map"; exec "gauntlet_lobby_status";'
+                        '\n\t\t\texec "ui_mapname"; exec "party_playerCount";\n'
+                    )
                 if not source.startswith(beacon, end):
                     insertions.append((end, beacon))
                 seen.add(name)
@@ -3745,13 +3769,18 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...]) -> str:
 
 
 def stage_frontend_beacons(stage_dir: Path, profile: str) -> None:
-    if profile != PROFILE_TEST:
-        return
     from verify_hud_menus import validate_menu_braces
 
     for filename, names in FRONTEND_BEACON_MENUS.items():
+        lobby = filename in ("systemlink_lobby.menu", "xboxlive_lobby.menu")
+        if not lobby and profile != PROFILE_TEST:
+            continue
         path = stage_dir / "ui" / filename
-        patched = patch_frontend_beacons(path.read_text(encoding="latin1"), names)
+        patched = path.read_text(encoding="latin1")
+        if lobby:
+            patched = patch_frontend_beacons(patched, names, lobby_handoff=True)
+        if profile == PROFILE_TEST:
+            patched = patch_frontend_beacons(patched, names)
         if errors := validate_menu_braces(patched, filename=filename):
             raise ValueError(f"Frontend beacon patch failed: {errors}")
         path.write_text(patched, encoding="latin1")
@@ -4727,12 +4756,16 @@ def load_stock_inventory_for_build(steam_game: Path, stage_dir: Path) -> dict:
     return inventory
 
 
-def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
-    """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
+def read_fastfile_payload(mod_ff: Path) -> bytes:
     data = mod_ff.read_bytes()
     if len(data) < 12 or not data.startswith(b"IWff"):
         raise ValueError(f"Not a valid WaW fastfile: {mod_ff}")
-    blob = zlib.decompress(data[12:])
+    return zlib.decompress(data[12:])
+
+
+def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
+    """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
+    blob = read_fastfile_payload(mod_ff)
     hits = {m.group(0).decode("latin1") for m in re.finditer(
         rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b", blob, re.IGNORECASE
     )}
@@ -4741,6 +4774,27 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
         for m in re.finditer(rb'"((?:gauntlet|bz)_test_[A-Za-z0-9_]*)"', blob, re.IGNORECASE)
     }
     return sorted(hits)
+
+
+def audit_hellhound_fastfile(mod_ff: Path, mod_csv: str) -> dict:
+    """Check linked names for the explicit #123 dog animtree and xanim set.
+
+    This is a packaging guard, not proof that a network client plays an anim.
+    The linker must also succeed with all entries present in mod.csv.
+    """
+    entries = build_audit.parse_mod_csv(mod_csv)
+    names = sorted({
+        name for kind, name in entries
+        if (kind == "xanim" and name.startswith(("zombie_dog_", "ai_zombie_dog_")))
+        or (kind == "rawfile" and name == "animtrees/dog.atr")
+    })
+    blob = read_fastfile_payload(mod_ff).lower()
+    missing = [name for name in names if name.lower().encode("ascii") + b"\x00" not in blob]
+    return {
+        "declared": len(names),
+        "missing": missing,
+        "status": "pass" if not missing and "animtrees/dog.atr" in names and len(names) > 1 else "fail",
+    }
 
 
 def _refresh_compat_dist(test_out_dir: Path) -> None:
@@ -4831,11 +4885,15 @@ def _build_profile_locked(
         members = sorted(archive.namelist())
     excluded_members = [m for m in members if build_audit.is_release_excluded(m)]
     ff_hits = fastfile_test_symbol_hits(dist_ff)
+    dog_assets = audit_hellhound_fastfile(dist_ff, (stage_dir / "mod.csv").read_text(encoding="latin1"))
     audits["artifacts"] = {
         "iwd_members": len(members),
         "iwd_excluded_members": excluded_members,
         "mod_ff_test_symbols": ff_hits,
-        "status": "pass" if profile != PROFILE_RELEASE or not (excluded_members or ff_hits) else "fail",
+        "hellhound_assets": dog_assets,
+        "status": "pass" if dog_assets["status"] == "pass" and (
+            profile != PROFILE_RELEASE or not (excluded_members or ff_hits)
+        ) else "fail",
     }
     if audits["artifacts"]["status"] != "pass":
         audits["status"] = "fail"
@@ -4850,7 +4908,7 @@ def _build_profile_locked(
         dist_iwd.unlink(missing_ok=True)
         raise RuntimeError(
             f"{profile} artifacts failed the post-link audit (see {manifest_path}): "
-            f"iwd excluded={excluded_members} mod.ff test symbols={ff_hits}"
+            f"iwd excluded={excluded_members} mod.ff test symbols={ff_hits} hellhound assets={dog_assets}"
         )
     profile_root = profile_manifest_path(profile).parent
     if profile == PROFILE_TEST:

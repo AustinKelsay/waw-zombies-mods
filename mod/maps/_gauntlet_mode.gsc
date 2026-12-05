@@ -1037,6 +1037,12 @@ run_test_autoclear( round_num )
 			enemy = enemies[i];
 			if ( IsDefined( enemy ) && IsAlive( enemy ) )
 			{
+				// The test-only autoclear must not delete a hidden Hellhound
+				// while stock dog_spawn_fx still holds its entity reference.
+				if ( IsDefined( enemy.bz_spawning_dog ) && enemy.bz_spawning_dog )
+				{
+					continue;
+				}
 				enemy.allowdeath = true;
 				if ( IsDefined( attacker ) )
 				{
@@ -1382,8 +1388,8 @@ execute_stage_transition( next_state, next_info )
 	}
 }
 
-// Co-op Stage Transition (#130): by default the host changes the map in place and every connected
-// player follows; set gauntlet_coop_transition lobby for the lobby-assisted hand-back (ADR-0001).
+// Co-op Stage Transition (#130): default real parties to the lobby hand-back,
+// retain the explicit host override and advance in place without a real party.
 execute_coop_stage_transition( next_state, next_info )
 {
 	players = GetPlayers();
@@ -1397,17 +1403,7 @@ execute_coop_stage_transition( next_state, next_info )
 	trans_fields[4] = maps\_gauntlet_log::kv( "player_count", player_count );
 	maps\_gauntlet_log::emit( "STAGE_TRANSITION", maps\_gauntlet_log::join_fields( trans_fields ) );
 
-	// Default: change the map in place so every connected player follows (#130). The "lobby" method
-	// pre-selects the next stock map for the Co-op lobby via native SetUINextLevel() instead
-	// (WaW 1.7 forbids GSC SetDvar("ui_mapname", ...) as an internal UI dvar).
-	if ( maps\_gauntlet_transition::get_coop_transition_method() == "lobby" )
-	{
-		maps\_gauntlet_transition::exit_to_lobby( "stage_clear", next_info.map_name );
-	}
-	else
-	{
-		maps\_gauntlet_transition::change_map_in_place( "stage_clear", next_info.map_name );
-	}
+	maps\_gauntlet_transition::stage_handoff( next_info.map_name );
 }
 
 // Seam called inside end_game() immediately after level.intermission = true when

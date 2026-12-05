@@ -495,13 +495,10 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 		return undefined;
 	}
 
-	// A landing swing is a full 360 degree hit with a wider radius; every other swing is the frontal cone.
-	landing = maps\_bz_rules::bz_is_true( full_circle );
-	radius = maps\_bz_rules::bz_get_war_club_aoe_radius( has_pap_wc );
-	if ( landing )
-	{
-		radius = maps\_bz_rules::bz_get_war_club_landing_radius( has_pap_wc );
-	}
+	// A landing swing is a full 360 degree hit with a wider radius; a grounded Assassin adds the rear cone.
+	profile = maps\_bz_rules::bz_calc_war_club_smash_profile( has_pap_wc, full_circle, smash_damage );
+	landing = profile.landing;
+	radius = profile.radius;
 	p_org = attacker.origin;
 	smash_pos = hit_origin;
 	if ( !IsDefined( smash_pos ) )
@@ -526,8 +523,8 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	max_push_dist = 84.0;
 	min_push_dist = 36.0;
 	stagger_sec = 1.4;
-	min_dot = 0.25;
-	cleave_dmg = Int( smash_damage * 0.75 );
+	min_dot = profile.min_dot;
+	cleave_dmg = profile.cleave_damage;
 	eq_scale = 0.14;
 	eq_dur = 0.20;
 	eq_rad = 112;
@@ -536,19 +533,14 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 		max_push_dist = 118.0;
 		min_push_dist = 54.0;
 		stagger_sec = 2.1;
-		min_dot = -0.35;
-		cleave_dmg = Int( smash_damage * 0.85 );
 		eq_scale = 0.34;
 		eq_dur = 0.30;
 		eq_rad = 160;
 	}
-	if ( cleave_dmg < 300 )
-	{
-		cleave_dmg = 300;
-	}
-
 	cleave_hits = 0;
 	knockbacks = 0;
+	rear_hits = 0;
+	rear_damage = 0;
 	now = GetTime();
 	attacker.bz_war_club_last_smash_ms = now;
 	stagger_until = now + Int( stagger_sec * 1000 );
@@ -605,7 +597,8 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 			is_stock_primary = ( IsDefined( primary_zombie ) && z == primary_zombie );
 			is_direct_primary = ( IsDefined( direct_primary ) && z == direct_primary );
-			if ( !landing && !is_stock_primary && !is_direct_primary && dist > 48.0 )
+			rear_zone = maps\_bz_classes::bz_assassin_club_rear_zone( attacker, z, fwd, has_pap_wc, landing );
+			if ( !landing && !is_stock_primary && !is_direct_primary && rear_zone == "" && dist > 48.0 )
 			{
 				hdist = Distance( ( p_org[0], p_org[1], 0 ), ( z.origin[0], z.origin[1], 0 ) );
 				if ( hdist > 1.0 )
@@ -622,22 +615,17 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 			if ( !is_stock_primary )
 			{
 				base_hit_dmg = cleave_dmg;
-				rear_direct = maps\_bz_classes::bz_assassin_club_rear_gets_direct_hit( attacker, z, fwd );
-				if ( is_direct_primary || rear_direct )
+				if ( is_direct_primary || rear_zone == "direct" )
 				{
 					base_hit_dmg = smash_damage;
 				}
 				final_cleave_dmg = maps\_bz_elem_new::bz_elem_new_apply_status_damage_mult( z, base_hit_dmg, "MOD_MELEE", "war_club", attacker, smash_pos );
-				if ( rear_direct )
+				// Both cones use the same damage path, including the held-weapon zero-damage fallback.
+				maps\_bz_hooks::bz_scripted_melee_damage( z, attacker, final_cleave_dmg, smash_pos, Int( z.health ), true );
+				if ( rear_zone != "" && final_cleave_dmg > 0 )
 				{
-					// The Backstab's own damage path: a held weapon that zeroes scripted damage still lands it (#185).
-					maps\_bz_hooks::bz_scripted_melee_damage( z, attacker, final_cleave_dmg, smash_pos, Int( z.health ), true );
-				}
-				else
-				{
-					z.bz_in_damage_dispatch = true;
-					z.bz_damage_dispatch_time = now;
-					z DoDamage( final_cleave_dmg, smash_pos, attacker );
+					rear_hits++;
+					rear_damage += final_cleave_dmg;
 				}
 				cleave_hits++;
 			}
@@ -681,6 +669,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	fields[5] = bz_log_kv( "knockbacks", knockbacks );
 	fields[6] = bz_log_kv( "landing", maps\_bz_hooks::bz_bool_int( landing ) );
 	bz_log_emit( "SPECIAL_WAR_CLUB_SMASH", bz_log_join( fields ) );
+	maps\_bz_classes::bz_assassin_backstab_log( attacker, "war_club", rear_hits, rear_damage );
 
 	res = SpawnStruct();
 	res.pap = has_pap_wc;
@@ -758,12 +747,7 @@ bz_special_war_club_swing_smash( player, full_circle )
 			player.origin[2] + 36.0
 		);
 	}
-	swing_ms = GetTime();
-	res = bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
-	// An Assassin's Backstab belongs to this same swing: the zombies the smash struck are skipped, the
-	// rest right behind the player take the smash's direct-hit damage.
-	maps\_bz_classes::bz_assassin_backstab_club( player, swing_ms, target_dmg );
-	return res;
+	return bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
 }
 
 // Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed

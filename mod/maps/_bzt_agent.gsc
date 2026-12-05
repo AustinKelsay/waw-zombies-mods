@@ -16,7 +16,7 @@
 // Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target] [health],
+// spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target|target0..target4] [health],
 // freeze_ai 0|1, set_round n, damage_from_zombie n,
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
@@ -431,11 +431,16 @@ bzt_agent_spawn_zombie_at( toks )
 		}
 		z = level.bzt_arranged_zombies[mode];
 	}
-	if ( mode == "walker" || mode == "crawler" )
+	named_target = mode == "target0" || mode == "target1" || mode == "target2" || mode == "target3" || mode == "target4";
+	if ( mode == "walker" || mode == "crawler" || named_target )
 	{
 		if ( !IsDefined( level.bzt_arranged_zombies ) )
 		{
 			level.bzt_arranged_zombies = [];
+		}
+		if ( named_target && IsDefined( level.bzt_arranged_zombies[mode] ) && IsAlive( level.bzt_arranged_zombies[mode] ) )
+		{
+			z = level.bzt_arranged_zombies[mode];
 		}
 	}
 	else if ( mode != "new" )
@@ -470,20 +475,24 @@ bzt_agent_spawn_zombie_at( toks )
 			z.crouchrun_combatanim = crawl;
 		}
 	}
-	if ( mode == "walker" || mode == "crawler" )
+	if ( mode == "walker" || mode == "crawler" || named_target )
 	{
 		level.bzt_arranged_zombies[mode] = z;
 	}
 	if ( health > 0 )
 	{
 		z.health = health;
+		if ( named_target )
+		{
+			z.maxhealth = health;
+		}
 	}
 	z ForceTeleport( pos, ( 0, 0, 0 ) );
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
 	}
-	if ( mode == "firing_target" || mode == "walker" )
+	if ( mode == "firing_target" || mode == "walker" || named_target )
 	{
 		// Named walkers must survive the full Hold Fire sample even on Nacht.
 		z.bzt_firing_target = true;
@@ -1206,6 +1215,11 @@ bzt_agent_trace( seq, toks, p )
 		level thread bzt_agent_trace_weapon( p, seq, ticks );
 		return bzt_agent_result( true, "", "trace=weapon;ticks=" + ticks );
 	}
+	if ( trace_kind == "melee" )
+	{
+		level thread bzt_agent_trace_melee( p, seq, ticks );
+		return bzt_agent_result( true, "", "trace=melee;ticks=" + ticks );
+	}
 	if ( trace_kind == "origin" )
 	{
 		level thread bzt_agent_trace_origin( p, seq, ticks );
@@ -1217,6 +1231,42 @@ bzt_agent_trace( seq, toks, p )
 		return bzt_agent_result( true, "", "trace=spine;ticks=" + ticks );
 	}
 	return bzt_agent_result( false, "unknown_trace", "kind=" + trace_kind );
+}
+
+// Count native melee and scripted swing ticks during real input. Read-only, no trigger calls.
+bzt_agent_trace_melee( p, seq, ticks )
+{
+	level endon( "end_game" );
+	pressed = 0;
+	native = 0;
+	pap = 0;
+	club = 0;
+	for ( i = 0; i < ticks; i++ )
+	{
+		if ( !IsDefined( p ) )
+		{
+			break;
+		}
+		if ( p MeleeButtonPressed() )
+		{
+			pressed++;
+		}
+		if ( p IsMeleeing() )
+		{
+			native++;
+		}
+		if ( IsDefined( p.bz_pap_melee_swinging ) && p.bz_pap_melee_swinging )
+		{
+			pap++;
+		}
+		if ( IsDefined( p.bz_war_club_swinging ) && p.bz_war_club_swinging )
+		{
+			club++;
+		}
+		wait( 0.05 );
+	}
+	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=melee;ticks=" + ticks + ";pressed=" + pressed +
+		";native=" + native + ";pap=" + pap + ";club=" + club );
 }
 
 // Run-length weapon timeline: runs=<weapon>@<first tick>+<ticks>,...; swaps = run count - 1.
@@ -1412,6 +1462,19 @@ bzt_agent_probe_ai()
 	if ( IsDefined( level.bzt_arranged_zombies ) )
 	{
 		out = out + bzt_agent_probe_arranged_zombie( "walker" ) + bzt_agent_probe_arranged_zombie( "crawler" );
+		for ( i = 0; i < 5; i++ )
+		{
+			slot = "target" + i;
+			z = level.bzt_arranged_zombies[slot];
+			if ( IsDefined( z ) && IsAlive( z ) )
+			{
+				out = out + ";" + slot + "=" + bzt_agent_vec( z.origin ) + "/" + Int( z.health ) + "/" + bzt_agent_int_field( z.bz_knockback_seq );
+			}
+			else
+			{
+				out = out + ";" + slot + "=-";
+			}
+		}
 	}
 	return out;
 }

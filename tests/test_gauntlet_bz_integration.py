@@ -424,6 +424,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_disconnected_players",
             "gauntlet_spectators",
             "gauntlet_lobby_status",
+            "gauntlet_lobby_arrival",
             "gauntlet_world_state",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
@@ -577,7 +578,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         coop_gsc.coop_game = True
         coop_gsc.level.set_field("script", "nazi_zombie_factory")
         coop_gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
-        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype", "nazi_zombie_prototype"])
+        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype"])
         self.assertEqual(coop_gsc.exit_level_calls, [False])
         self.assertEqual(coop_dvars.get("gauntlet_active"), "0")
         self.assertTrue(

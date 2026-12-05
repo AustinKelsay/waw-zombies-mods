@@ -282,6 +282,14 @@ class TestReleaseStaging(unittest.TestCase):
                 for filename, names in build_mod.FRONTEND_BEACON_MENUS.items():
                     source = (stage / "ui" / filename).read_text(encoding="latin1")
                     self.assertEqual(verify_hud_menus.validate_menu_braces(source), [])
+                    if filename in ("systemlink_lobby.menu", "xboxlive_lobby.menu"):
+                        name = names[0]
+                        self.assertEqual(source.count(f'set gauntlet_lobby_arrival {name};'), 1)
+                        self.assertIn('execOnDvarStringValue "gauntlet_lobby_arrival" awaiting', source)
+                        self.assertIn("gauntlet_pending_transition; gauntlet_run_id;", source)
+                        self.assertNotIn("set gauntlet_pending_transition", source)
+                    else:
+                        self.assertNotIn("gauntlet_lobby_arrival", source)
                     if profile == build_mod.PROFILE_TEST:
                         for name in names:
                             self.assertIn(f'setdvar bzt_menu "{name}";', source)
@@ -724,6 +732,32 @@ with (patch.object(build_mod, 'DIST_DIR', root / 'dist' / build_mod.MOD_NAME),
             self.assertEqual(build_mod.fastfile_test_symbol_hits(ff), [])
             ff.write_bytes(b"IWffu100" + b"\x00" * 4 + zlib.compress(body + b'maps/_bz_selftest.gsc\x00GetDvarInt( "bz_test_selftest" )\x00'))
             self.assertEqual(build_mod.fastfile_test_symbol_hits(ff), ["_bz_selftest", "bz_test_selftest"])
+
+    def test_hellhound_manifest_and_linked_names(self) -> None:
+        import zlib
+
+        csv = (MOD_ROOT / "mod.csv").read_text(encoding="latin1")
+        entries = build_audit.parse_mod_csv(csv)
+        dogs = [name for kind, name in entries if kind == "xanim" and name.startswith("zombie_dog_")]
+        self.assertEqual(len(dogs), 96)
+        self.assertEqual(len(set(dogs)), 96)
+        self.assertIn(("xanim", "ai_zombie_dog_attack_v1"), entries)
+        self.assertEqual(entries.count(("rawfile", "animtrees/dog.atr")), 1)
+        with TemporaryDirectory() as tmp:
+            ff = Path(tmp) / "mod.ff"
+            names = dogs + ["ai_zombie_dog_attack_v1", "animtrees/dog.atr"]
+
+            def write(names):
+                body = b"".join(name.encode("ascii") + b"\x00" for name in names)
+                ff.write_bytes(b"IWffu100" + b"\x00" * 4 + zlib.compress(body))
+
+            write(names)
+            self.assertEqual(build_mod.audit_hellhound_fastfile(ff, csv),
+                             {"declared": 98, "missing": [], "status": "pass"})
+            write(names[1:] + [names[0] + "_suffix"])
+            self.assertEqual(build_mod.audit_hellhound_fastfile(ff, csv)["missing"], [names[0]])
+            write(names[:-1])
+            self.assertEqual(build_mod.audit_hellhound_fastfile(ff, csv)["status"], "fail")
 
     def test_cli_refuses_to_deploy_a_test_build(self) -> None:
         with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):

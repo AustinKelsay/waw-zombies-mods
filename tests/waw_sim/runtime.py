@@ -145,6 +145,7 @@ class GscRuntime:
         self.async_driver: Callable[[Any, str, list[Any]], Any] | None = None
         self.registries = registries
         self.level = GscStruct()
+        self.game = GscArray()
         self.level.set_field("script", "nazi_zombie_factory")
         self.players: list[FakeEntity] = []
         self.emitted_events: list[str] = []
@@ -552,6 +553,8 @@ class GscRuntime:
             name = target.name.lower()
             if name == "level":
                 return self.level
+            if name == "game":
+                return self.game
             if name == "self":
                 return self._current_self
             return env.get(name, UNDEFINED)
