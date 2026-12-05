@@ -80,6 +80,9 @@ class LocalEndpoint:
             expected_dist=self.config.test_artifacts,
         )
         self.input, self.window, self.bridge = scenarios._attach(self.engine, self.config)
+        # The bridge must refresh/focus the current window just like other input.
+        # _attach's default closure captures the original (frontend) XID.
+        self.bridge.press_key = self.press
 
     def poll(self) -> None:
         self.tail.poll()

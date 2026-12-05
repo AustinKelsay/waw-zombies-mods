@@ -237,6 +237,21 @@ class PairedSessionTests(unittest.TestCase):
                 with pair.match((), variant="mismatched"):
                     self.fail("Cannot report a matched local build as a mismatch")
 
+    def test_local_endpoint_refocuses_recreated_window_for_bridge_input(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        engine = Mock()
+        endpoint = coop.LocalEndpoint(engine, Mock())
+        old, current, xin, bridge = Mock(), Mock(), Mock(), Mock()
+        xin.find_game_window.return_value = current
+        with patch.object(coop.scenarios, "_attach", return_value=(xin, old, bridge)):
+            endpoint.open(())
+        bridge.press_key("F11")
+        self.assertIs(endpoint.window, current)
+        xin.focus.assert_called_once_with(current)
+        xin.press.assert_called_once_with("F11", 0.08)
+
     def test_ui_calibration_supports_explicit_waits(self):
         from unittest.mock import Mock, patch
         from waw_harness import coop
