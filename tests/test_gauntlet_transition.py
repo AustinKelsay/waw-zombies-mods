@@ -236,6 +236,27 @@ class TestCoopLatch(unittest.TestCase):
         self.assertIs(gsc.level.get_field("gauntlet_coop_latched"), UNDEFINED)
 
 
+class TestNativePartyProbe(unittest.TestCase):
+    def test_probe_modes_keep_native_party_and_only_mode_three_skips_settle(self):
+        class ProbeRuntime(TransitionRuntime):
+            def _call_builtin(self, name_lower, args, line):
+                if name_lower in ("getnumconnectedplayers", "getnumexpectedplayers"):
+                    return True, len(self.players)
+                return super()._call_builtin(name_lower, args, line)
+
+        for mode in (1, 2, 3):
+            with self.subTest(mode=mode):
+                gsc = ProbeRuntime(systemlink="1", onlinegame="1")
+                gsc.players.append(FakeEntity("host", ent_num=0))
+                gsc.dvars.set("gauntlet_test_party_probe", str(mode))
+                armed = gsc.call("maps/_bz_test_seam", "gauntlet_test_early_party_clear")
+                self.assertEqual(bool(armed), mode != 1)
+                self.assertIn("connected=1;expected=1", gsc.dvars.get("bzt_event"))
+                gsc.transition_to()
+                self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
+                self.assertEqual(sum(call[0] == "wait" for call in gsc.lifecycle), 0 if mode == 3 else 1)
+
+
 class TestClientHandoff(unittest.TestCase):
     def _player(self, gsc, num: int) -> FakeEntity:
         player = FakeEntity(f"player_{num}", ent_num=num)

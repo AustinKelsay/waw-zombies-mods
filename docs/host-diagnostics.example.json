@@ -1,0 +1,75 @@
+{
+  "host_create": [
+    {
+      "wait_s": 25
+    },
+    [
+      15,
+      288
+    ],
+    {
+      "wait_s": 2
+    },
+    [
+      15,
+      288
+    ],
+    {
+      "wait_s": 8
+    },
+    [
+      15,
+      124
+    ],
+    {
+      "wait_s": 1
+    },
+    [
+      15,
+      124
+    ],
+    {
+      "wait_s": 2
+    },
+    [
+      15,
+      158
+    ],
+    {
+      "wait_s": 2
+    }
+  ],
+  "setup": {
+    "gauntlet": {
+      "nazi_zombie_prototype": [
+        [
+          15,
+          114
+        ],
+        [
+          15,
+          163
+        ],
+        [
+          540,
+          464
+        ]
+      ]
+    }
+  },
+  "profile_dismiss": [
+    {
+      "wait_s": 25
+    },
+    "Escape",
+    {
+      "wait_s": 1
+    },
+    "Escape",
+    {
+      "wait_s": 2
+    }
+  ],
+  "host_name": "DiagnosticHost",
+  "host_port": 28963
+}

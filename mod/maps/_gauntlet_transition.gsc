@@ -161,7 +161,13 @@ prepare_stage_lobby_handoff( next_map )
 		}
 	}
 	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=stage_clear;step=players_frozen;players=" + players.size + ";stations_closed=" + stations_closed + ";next_map=" + next_map );
-	wait( 1.0 );
+	// The test profile can omit the settle to reach the native exit call in
+	// the one-player party's sub-second diagnostic window. The release seam
+	// never defines this flag; released handoffs always settle for one second.
+	if ( !IsDefined( level.gauntlet_diag_skip_lobby_settle ) || !level.gauntlet_diag_skip_lobby_settle )
+	{
+		wait( 1.0 );
+	}
 	level.intermission = true;
 
 	// As stock endGame does, regain the roster after the wait.

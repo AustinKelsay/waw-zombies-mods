@@ -103,6 +103,12 @@ resolve_effective_target_round( stage_info )
 resolve_banner_delay()
 {
 	override_delay = maps\_bz_test_seam::gauntlet_test_banner_delay();
+	// Test profile sentinel for the pre-round party timing diagnostic.
+	// The release seam always returns zero, which selects the normal banner.
+	if ( override_delay == -1 )
+	{
+		return 0;
+	}
 	if ( override_delay > 0 )
 	{
 		return override_delay;
@@ -325,7 +331,13 @@ on_stage_init()
 	init_fields[5] = maps\_gauntlet_log::kv( "run_id", state.run_id );
 	init_payload = maps\_gauntlet_log::join_fields( init_fields );
 	maps\_gauntlet_log::emit( "STAGE_INIT", init_payload );
-	maps\_bz_test_seam::bz_test_publish_client_stage( init_payload );
+	// Test-profile-only accelerated diagnostic: bypass the round wait, not the
+	// native party check. The regular Stage Clear path still owns the handoff.
+	if ( maps\_bz_test_seam::bz_test_publish_client_stage( init_payload ) )
+	{
+		on_round_completed( effective_target_round );
+		return;
+	}
 
 	// Map World State (#128): replay this map's saved doors, debris and power on a revisit. Runs
 	// beside the players' point restore, and on_stage_ready() waits for it.
@@ -1296,7 +1308,10 @@ handle_stage_clear( completed_round )
 	maps\_gauntlet_log::emit( "STAGE_CLEAR", maps\_gauntlet_log::join_fields( clear_fields ) );
 
 	banner_delay = resolve_banner_delay();
-	show_stage_clear_banner( prev_state, prev_info, next_state, next_info, banner_delay );
+	if ( banner_delay > 0 )
+	{
+		show_stage_clear_banner( prev_state, prev_info, next_state, next_info, banner_delay );
+	}
 
 	execute_stage_transition( next_state, next_info );
 }

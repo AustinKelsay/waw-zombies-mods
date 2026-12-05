@@ -40,6 +40,27 @@ gauntlet_test_autoclear()
 	return GetDvarInt( "gauntlet_test_autoclear" ) == 1;
 }
 
+// Host-only native-party diagnostic. Mode 1 records Stage Init state; mode 2
+// additionally exercises the real Stage Clear before the first round. Mode 3
+// also omits the lobby settle, to observe the native exit/queue calls. Never
+// forces session flags or the native connected/expected player counts.
+gauntlet_test_early_party_clear()
+{
+	probe = GetDvarInt( "gauntlet_test_party_probe" );
+	if ( probe == 0 || ( GetDvarInt( "systemlink" ) == 0 && GetDvarInt( "onlinegame" ) == 0 ) )
+	{
+		return false;
+	}
+	players = GetPlayers();
+	if ( players.size != 1 )
+	{
+		return false;
+	}
+	SetDvar( "bzt_event", "BZT|PARTY_STAGE_PROBE|t=" + GetTime() + ";connected=" + GetNumConnectedPlayers() + ";expected=" + GetNumExpectedPlayers() + ";all_connected=" + GetDvar( "all_players_are_connected" ) + ";party_minplayers=" + GetDvar( "party_minplayers" ) + ";sp_minplayers=" + GetDvar( "sp_minplayers" ) + ";probe=" + probe );
+	level.gauntlet_diag_skip_lobby_settle = ( probe == 3 );
+	return probe == 2 || probe == 3;
+}
+
 gauntlet_test_stage_span()
 {
 	return GetDvarInt( "gauntlet_test_stage_span" );
@@ -135,7 +156,7 @@ bz_test_publish_client_stage( payload )
 {
 	if ( GetDvarInt( "bzt_agent" ) != 1 )
 	{
-		return;
+		return false;
 	}
 	level.bzt_client_stage_payload = "GAUNTLET_EVENT|STAGE_INIT|" + payload;
 	players = GetPlayers();
@@ -143,6 +164,7 @@ bz_test_publish_client_stage( payload )
 	{
 		bz_test_sync_client_stage( players[i] );
 	}
+	return gauntlet_test_early_party_clear();
 }
 
 bz_test_sync_client_stage( player )
