@@ -2292,6 +2292,20 @@ def inject_zombiemode_tesla_hooks(source_text: str | bytes) -> str | bytes:
         flags=re.MULTILINE,
     )
 
+    # Stock head gibs remove J_Eyeball_LE before a subsequent Tesla hit can play the
+    # eye shock FX. Keep the body shock and damage path; skip only the missing-tag FX.
+    text = re.sub(
+        r'^(?P<indent>[ \t]*)(?P<stmt>PlayFxOnTag\(\s*level\._effect\["tesla_shock_eyes"\]\s*,\s*self\s*,\s*"J_Eyeball_LE"\s*\)\s*;)',
+        (
+            rf"\g<indent>if ( !IsDefined( self.head_gibbed ) || !self.head_gibbed ){newline}"
+            rf"\g<indent>{{{newline}"
+            rf"\g<indent>\t\g<stmt>{newline}"
+            rf"\g<indent>}}"
+        ),
+        text,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+
     # 4. Route Wunderwaffe chain-kill powerup drops through the active map's
     #    patched powerups module (bound to level.bz_powerup_drop_fn by inject_map_hooks)
     #    so Max Ammo drops on Shi No Numa and Der Riese never bypass the Portal

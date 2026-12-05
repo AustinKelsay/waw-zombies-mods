@@ -504,6 +504,9 @@ bz_init()
 	}
 	level.bz_initialized = true;
 	level.bz_end_game_notified = false;
+	// This is a campaign-only warning. Stock _load::map_is_early_in_the_game()
+	// returns undefined for zombie maps, before _gameskill checks whether we are in co-op.
+	level.enable_cover_warning = false;
 	SetDvar( "bz_build_id", maps\_bz_version::bz_get_build_id() );
 	// Ensure Bowie Knife deals canonical 1000 base damage across all 4 Stock Maps (not only Der Riese).
 	SetDvar( "perk_altMeleeDamage", 1000 );

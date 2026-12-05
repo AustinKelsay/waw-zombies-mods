@@ -9,7 +9,7 @@ FUNDS = 20000
 ICON = ("bz_apex_grenadier", "bz_icon_apex_grenadier")
 FRAG = "stielhandgranate"
 FRAG_KEY = "g"  # default WaW PC bind for +frag
-FUSE_S = 4.5  # 3.5 s fuse plus the throw
+FUSE_TICKS = 80  # four engine seconds after ammo decreases, beyond the 3.5 s fuse
 AT_FEET_PITCH = 80
 
 
@@ -56,4 +56,10 @@ def throw_at_feet(ctx, spot, *, wait_blast: bool = True) -> None:
         after = sum(frags(ctx))
     ctx.require("real_throw_used_one_frag", after == before - 1, f"{before} -> {after} (key {FRAG_KEY!r} must be +frag)")
     if wait_blast:
-        time.sleep(FUSE_S)
+        # The headless rig can advance game time much more slowly than wall time.
+        # A fixed sleep allowed the next +frag press to throw the previous live
+        # grenade back rather than spend another one. Sample 80 server ticks
+        # after the clip decrement; even at low FPS this is past its fuse.
+        ctx.wait_trace(ctx.start_trace("origin", FUSE_TICKS))
+        ctx.require("frag_total_after_fuse", sum(frags(ctx)) == before - 1,
+                    f"expected {before - 1} after detonation")

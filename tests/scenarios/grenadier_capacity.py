@@ -1,8 +1,8 @@
 """Grenadier: Perk Station buy, 8 frags, real throws, and the +4 refill on a real round start (#133).
 
 Arrange: invulnerable host, AI pinned, the spawn loadout's frags.
-Act: buy Grenadier with real F + click, throw five with the real grenade key, then let the round 1
-zombies come, knife them, and wait for the real round 2 start.
+Act: buy Grenadier with real F + click, throw five with the real grenade key, then bring the live round 1
+zombies within knife range, knife them, and wait for the real round 2 start.
 Assert: clip 4 + reserve 4 after the buy, each throw costs one and the reserve empties first, and
 half of 8 (4) comes back at the round start on top of the three left.
 
@@ -11,7 +11,6 @@ Throwing the rest, and an empty pool, is covered offline. Max Ammo arrives as a 
 chance; if it does, its own refill event is accepted.
 """
 
-import math
 import time
 
 import _common as common
@@ -32,7 +31,7 @@ SCENARIO = Scenario(
 
 SPOT = common.FACTORY_OPEN_FLOOR
 ROUND_TIMEOUT_S = 240.0
-KNIFE_RANGE = 90.0
+KNIFE_TARGET = (SPOT[0], SPOT[1] + 48, SPOT[2])
 
 
 def run(ctx) -> None:
@@ -49,24 +48,27 @@ def run(ctx) -> None:
         ctx.capture("grenadier_owned")
 
     with ctx.step("act_throw_five"):
-        for _ in range(5):
+        for clip, reserve in ((4, 3), (4, 2), (4, 1), (4, 0), (3, 0)):
             gren.throw_at_feet(ctx, SPOT)  # a press inside the fuse throws the live frag back
+            held = gren.frags(ctx)
+            ctx.require(f"frags_{clip}_{reserve}", held == (clip, reserve), str(held))
         ctx.require("three_left_in_the_clip", gren.frags(ctx) == (3, 0), str(gren.frags(ctx)))
 
     with ctx.step("act_clear_round_one"):
         cursor = ctx.tail.cursor()
-        ctx.send("freeze_ai 0")
+        common.stand_at(ctx, SPOT, 90)
         started = None
         deadline = time.monotonic() + ROUND_TIMEOUT_S
         while started is None and time.monotonic() < deadline:
-            near = [z for z in oracles.parse_ai(ctx.probe("ai")) if math.hypot(z.x - SPOT[0], z.y - SPOT[1]) < KNIFE_RANGE]
-            if near:
-                z = min(near, key=lambda z: math.hypot(z.x - SPOT[0], z.y - SPOT[1]))
-                yaw = math.degrees(math.atan2(z.y - SPOT[1], z.x - SPOT[0]))
-                ctx.send("teleport {} {} {} {:.0f} 0".format(*SPOT, yaw))
+            # Frozen zombies can be outside sealed barricades. Move a real,
+            # already spawned zombie into melee range; never create an extra
+            # one just to end the round. Real melee still owns every kill.
+            if oracles.parse_ai(ctx.probe("ai")):
+                ctx.send("spawn_zombie_at {} {} {} firing_target".format(*KNIFE_TARGET))
+                ctx.send("freeze_ai 1")
                 ctx.refocus()
-                ctx.input.press("v", 0.1)
-            time.sleep(0.5)
+                ctx.input.press("v", 0.15)
+            time.sleep(0.8)
             ctx.tail.poll()
             started = ctx.tail.first_since(cursor, "BZ_EVENT", "ROUND_START", round="2")
         ctx.require("round_two_started", started is not None, "round 1 did not end in time")

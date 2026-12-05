@@ -1,7 +1,7 @@
 """War Club landing smash: a swing as the player lands a jump is a full 360 hit at 1.25x radius.
 
-The test agent moves one live zombie per ``spawn_zombie_at``, so each probe point is one trial:
-park the zombie at an offset from the player, give every zombie 100000 health so none dies, make
+Keep the test zombie on one playable, pinned floor point, then move the player
+to the required offset, give every zombie 100000 health so none dies, make
 one real swing, then read ``SPECIAL_WAR_CLUB_SMASH`` and the zombie's health.
 
 Arrange: invulnerable host, AI pinned, 20000 points, War Club bought at the Arsenal with a real click.
@@ -33,36 +33,50 @@ SCENARIO = Scenario(
 )
 
 FUNDS = 20000
-STAND = (-40, -200, 1)
+TARGET = common.FACTORY_OPEN_FLOOR
 FACE_YAW = 90  # +y is "front"; the player's right is +x
 FULL_HEALTH = 100000
 JUMP_TO_SWING_S = 0.35  # swing pressed in the air; the stock jump lands about 0.55 s after take-off
 SWING_MAX_DAMAGE = 10000  # far above any single War Club hit
 TARGET_DRIFT = 160  # knockback moves a hit zombie at most ~120u
 SWING_GAP_S = 1.3  # past the 750 ms swing gate and the club's restore
+PLACE_ATTEMPTS = 3
 
 
-def spot(side: str, distance: int) -> tuple[int, int, int]:
-    x, y, z = STAND
+def stand_for(side: str, distance: int, yaw: int) -> tuple[int, int, int]:
+    # The stock engine rejects some AI placements even after ForceTeleport ACKs
+    # their requested origin. Keep the zombie on the known-good open floor and
+    # move the player instead, preserving exactly the same relative geometry.
+    x, y, z = TARGET
     dx, dy = {"front": (0, 1), "behind": (0, -1), "right": (1, 0)}[side]
-    return x + dx * distance, y + dy * distance, z
+    if yaw == 180:  # rotate the relative geometry 90 degrees
+        dx, dy = -dy, dx
+    return x - dx * distance, y - dy * distance, z
 
 
-def swing_once(ctx, name: str, target, *, jump: bool):
+def swing_once(ctx, name: str, stand, target, *, jump: bool, yaw: int):
     """Place the zombie, make one real swing and return (smash event, hit, zombies after)."""
-    common.stand_at(ctx, STAND, FACE_YAW)
-    # Place first: with no live zombie left (a cull), spawn_zombie_at makes a new one, which the health
-    # reset must then cover.
-    ctx.send("spawn_zombie_at {} {} {}".format(*target))
-    ctx.send(f"zombie_health {FULL_HEALTH}")
-    zombies = oracles.parse_ai(ctx.probe("ai"))
-    placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
-    ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
+    common.stand_at(ctx, stand, yaw)
     common.settle(ctx)
     # A teleport can start a fall. Require the last seven 50 ms ticks to be grounded so the
     # teleport's landing has aged past the club's 250 ms window before any melee input.
     trace = ctx.wait_trace(ctx.start_trace("origin", 12), timeout_s=15.0)
     ctx.require(f"{name}_grounded_after_teleport", int(trace["air_last"]) < 5, str(trace))
+    # Place the target immediately before input and opt out of the stock stuck-zombie timer.
+    # Without this, an intentionally frozen zombie can be relocated by round cleanup (#195).
+    for attempt in range(1, PLACE_ATTEMPTS + 1):
+        ctx.send("spawn_zombie_at {} {} {} firing_target {}".format(*target, FULL_HEALTH))
+        ctx.send(f"zombie_health {FULL_HEALTH}")
+        ctx.send("freeze_ai 1")
+        # ForceTeleport can briefly report the previous position while the actor's
+        # animation catches up. Probe after the freeze loop has re-pinned it.
+        time.sleep(0.4)
+        zombies = oracles.parse_ai(ctx.probe("ai"))
+        placed = [z for z in zombies if abs(z.x - target[0]) <= 8 and abs(z.y - target[1]) <= 8]
+        if placed and placed[0].health == FULL_HEALTH:
+            break
+    ctx.require(f"{name}_placed", bool(placed) and placed[0].health == FULL_HEALTH, str(zombies))
+    common.record(ctx, f"{name}_placement", {"attempt": attempt, "target": target})
     cursor = ctx.tail.cursor()
     ctx.refocus()
     if jump:
@@ -88,17 +102,18 @@ def swing_once(ctx, name: str, target, *, jump: bool):
     return smash, hit, touched, after
 
 
-def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: bool, radius: int, landing: bool) -> None:
+def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: bool, radius: int, landing: bool, yaw: int = FACE_YAW) -> None:
     with ctx.step(name):
-        target = spot(side, distance)
-        smash, hit, touched, after = swing_once(ctx, name, target, jump=jump)
+        target = TARGET
+        stand = stand_for(side, distance, yaw)
+        smash, hit, touched, after = swing_once(ctx, name, stand, target, jump=jump, yaw=yaw)
         if jump and smash.fields.get("landing") != "1":
             # The Space press reached the game late, so the swing came before take-off (#186). That is
             # input timing, not the smash: record it and jump again once.
-            common.record(ctx, f"{name}_retry", {"smash": smash.fields, "target": target})
+            common.record(ctx, f"{name}_retry", {"smash": smash.fields, "stand": stand, "target": target})
             time.sleep(SWING_GAP_S)
-            smash, hit, touched, after = swing_once(ctx, name, target, jump=jump)
-        common.record(ctx, name, {"smash": smash.fields, "target": target, "hit": hit, "touched": touched, "after": [z.__dict__ for z in after]})
+            smash, hit, touched, after = swing_once(ctx, name, stand, target, jump=jump, yaw=yaw)
+        common.record(ctx, name, {"smash": smash.fields, "stand": stand, "target": target, "hit": hit, "touched": touched, "after": [z.__dict__ for z in after]})
         ctx.require(f"{name}_landing_flag", smash.fields.get("landing") == ("1" if landing else "0"), smash.raw)
         ctx.require(f"{name}_radius", smash.fields.get("radius") == str(radius), smash.raw)
         ok = hit if expect_hit else not touched
@@ -128,4 +143,6 @@ def run(ctx) -> None:
     trial(ctx, "pap_grounded_behind", "behind", 60, jump=False, expect_hit=False, radius=168, landing=False)
     trial(ctx, "pap_landing_behind_200", "behind", 200, jump=True, expect_hit=True, radius=210, landing=True)
     trial(ctx, "pap_landing_right_200", "right", 200, jump=True, expect_hit=True, radius=210, landing=True)
-    trial(ctx, "pap_landing_behind_230", "behind", 230, jump=True, expect_hit=False, radius=210, landing=True)
+    # At y=-30 the player stands in a solid lip and IsOnGround stays false.
+    # Rotate this rear-boundary check onto the clear cross-courtyard axis.
+    trial(ctx, "pap_landing_behind_230", "behind", 230, jump=True, expect_hit=False, radius=210, landing=True, yaw=180)
