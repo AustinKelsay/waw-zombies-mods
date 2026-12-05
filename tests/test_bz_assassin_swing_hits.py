@@ -100,6 +100,60 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
         self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.player)
         self.assertEqual([e["damage"] for e in rear.damage_events], [e["damage"] for e in front.damage_events])
 
+    def test_rear_direct_and_cleave_share_smash_knockback_and_telemetry(self) -> None:
+        for pap, reach, wide, direct, cleave in (
+            (False, -100, (-40, 85), 1250, 937),
+            (True, -140, (-70, 120), 2500, 2125),
+        ):
+            with self.subTest(pap=pap):
+                self.setUp()
+                if pap:
+                    self.buy(self.player, "bz_station_arsenal", "buy_gear:pap_war_club")
+                front = self.zombie("front", 50, 10000, 10)
+                rear = self.zombie("rear", -50, 10000, 11)
+                far = self.zombie("far", reach, 10000, 12)
+                oblique = self.zombie("wide", wide[0], 10000, 13)
+                oblique.set_pos(*wide, 0)
+                side = self.zombie("side", 0, 10000, 14)
+                side.set_pos(0, 60, 0)
+                front_cleave = self.zombie("front_cleave", -reach, 10000, 15)
+                self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.player)
+                for z, expected in ((front, direct), (rear, direct), (far, cleave), (oblique, cleave),
+                                    (front_cleave, cleave)):
+                    self.assertEqual([e["damage"] for e in z.damage_events], [expected], z.name)
+                    self.assertEqual(z.get_field("bz_knockback_seq"), 1, z.name)
+                    self.assertTrue(z.get_field("bz_war_club_staggered"), z.name)
+                # PaP's ordinary cone already includes the perpendicular side;
+                # only one cleave, never an additional Backstab.
+                self.assertEqual([e["damage"] for e in side.damage_events], [cleave] if pap else [])
+                events = [e for e in self.gsc.emitted_events if "ASSASSIN_BACKSTAB" in e]
+                self.assertEqual(len(events), 1)
+                self.assertIn(f"hits=3;damage={direct + 2 * cleave}", events[0])
+
+    def test_the_guest_assassins_smash_uses_the_guests_position_and_class(self) -> None:
+        host = self.player
+        host.set_pos(500, 500, 0)
+        host.set_field("bz_class", "")  # the host is not the Assassin
+        guest = SpecialFakeEntity("Guest", ent_num=1, is_player=True)
+        guest.set_pos(0, 0, 0)
+        guest.set_angles(0, 90, 0)
+        guest.set_field("score", 50000)
+        guest.give_weapon("thompson", make_current=True)
+        self.gsc.players.append(guest)
+        self.buy(guest, "bz_station_class", "buy_class:assassin")
+        self.buy(guest, "bz_station_arsenal", "buy_gear:war_club")
+        front = self.zombie("front", 0, 10000, 10)
+        front.set_pos(0, 50, 0)
+        rear = self.zombie("rear", 0, 10000, 11)
+        rear.set_pos(0, -100, 0)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", guest)
+        self.assertEqual([e["damage"] for e in front.damage_events], [1250])
+        self.assertEqual([e["damage"] for e in rear.damage_events], [937])
+        self.assertIs(rear.damage_events[0]["attacker"], guest)
+        events = [e for e in self.gsc.emitted_events if "ASSASSIN_BACKSTAB" in e]
+        self.assertEqual(len(events), 1)
+        self.assertIn("player=Guest", events[0])
+
     def test_the_backstab_is_the_players_own_swing_only(self) -> None:
         other = SpecialFakeEntity("Other", ent_num=1, is_player=True)
         other.set_pos(500, 500, 0)
@@ -300,13 +354,13 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
 class TestV092FollowUps(SwingHitCase):
     """#183 to #187: a press with no swing, the landing air wait, the 40u rear zombie, the fallback flag."""
 
-    def drive_backstab_loop(self, meleeing_from_ms) -> None:
+    def drive_backstab_loop(self, meleeing_from_ms, press_window=(10050, 10400)) -> None:
         p = self.player
 
         def melee(runtime, receiver, method, args, line):
             now = self.gsc.sim_time_ms
             if method == "meleebuttonpressed":
-                return True, 10050 <= now < 10400
+                return True, press_window is not None and press_window[0] <= now < press_window[1]
             if method == "ismeleeing":
                 return True, meleeing_from_ms is not None and now >= meleeing_from_ms
             return False, None
@@ -336,6 +390,23 @@ class TestV092FollowUps(SwingHitCase):
         self.drive_backstab_loop(10150)
         self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
         self.assertEqual(self.player.get_field("bz_assassin_last_backstab_ms"), 10050)
+
+    def test_an_engine_confirmed_pap_knife_swing_needs_no_sampled_button_edge(self) -> None:
+        self.buy(self.player, "bz_station_class", "buy_class:assassin")
+        self.buy(self.player, "bz_station_arsenal", "buy_pap:pap_knife")
+        self.zombie("rear", -55, 1000, 10)
+        # A real engine swing is authoritative even if a press was not sampled
+        # by this thread (e.g. asynchronous input on a joining player).
+        self.drive_backstab_loop(10100, press_window=None)
+        self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
+
+    def test_delayed_engine_confirmed_pap_bowie_swing_is_not_lost_with_expired_press(self) -> None:
+        self.buy(self.player, "bz_station_class", "buy_class:assassin")
+        self.buy(self.player, "bz_station_arsenal", "buy_gear:equip_bowie")
+        self.buy(self.player, "bz_station_arsenal", "buy_pap:pap_bowie")
+        self.zombie("rear", -55, 10000, 10)
+        self.drive_backstab_loop(10400, press_window=(10050, 10100))
+        self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
 
     def jump_swing_landing(self, touchdown_after_ms: int) -> str:
         p = self.player

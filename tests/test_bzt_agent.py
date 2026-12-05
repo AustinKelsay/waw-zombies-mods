@@ -241,6 +241,25 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(3, "h3", "zombie_health 0")
         self.assertIn(";ok=0;err=health_below_1", self._event())
 
+    def test_named_melee_target_can_be_reset_and_probed_independent_of_ai_order(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray
+
+        self._start()
+        target = FakeEntity("target", ent_num=44, is_player=False)
+        target.set_field("health", 150)
+        target.set_field("origin", GscArray([-40, -250, 1]))
+        target.set_field("bz_knockback_seq", 3)
+        slots = GscArray()
+        slots.set_item("target2", target)
+        self.rt.level.set_field("bzt_arranged_zombies", slots)
+        self._send(1, "target", bridge.validate_command("spawn_zombie_at -40 -250 1 target2 10000"))
+        self.assertIn(";ok=1;src=existing", self._event())
+        self.assertEqual(target.get_field("health"), 10000)
+        self.assertEqual(target.get_field("maxhealth"), 10000)
+        self.assertIn(";target2=-40,-250,1/10000/3", self.rt.call(AGENT_MODULE, "bzt_agent_probe_ai"))
+        target.set_field("health", 0)
+        self.assertIn(";target2=-;", self.rt.call(AGENT_MODULE, "bzt_agent_probe_ai"))
+
     def test_show_model_places_only_mod_models_and_clears_them(self) -> None:
         self._start()
         self._send(1, "m1", bridge.validate_command("show_model world_bz_war_club_pap 10 20 1 90"))
@@ -578,6 +597,23 @@ class TestAgentTh4Probes(unittest.TestCase):
         event = self.dvars.get("bzt_event")
         self.assertTrue(event.startswith("BZT|TRACE|seq=7;kind=weapon;ticks=6;t0="), event)
         self.assertTrue(event.endswith(";swaps=2;swing_ticks=0;runs=kar98k@0+2,bz_war_club@2+3,kar98k@5+1"), event)
+
+    def test_melee_trace_distinguishes_native_and_scripted_swing_ticks(self) -> None:
+        presses = iter((False, True, True, False))
+        native = iter((False, True, False, False))
+
+        def methods(rt, receiver, method, args, line):
+            if method == "meleebuttonpressed":
+                return True, next(presses)
+            if method == "ismeleeing":
+                return True, next(native)
+            return False, None
+
+        self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
+        self.player.set_field("bz_pap_melee_swinging", True)
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_melee", self.player, 8, 4)
+        self.assertEqual(self.dvars.get("bzt_event"),
+                         "BZT|TRACE|seq=8;kind=melee;ticks=4;pressed=2;native=1;pap=4;club=0")
 
     def test_trace_origin_reports_apex_and_airborne_window(self) -> None:
         from tests.waw_sim import GscArray

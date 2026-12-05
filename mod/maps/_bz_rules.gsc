@@ -1050,8 +1050,8 @@ bz_get_backstab_delay_ms()
 	return 250;
 }
 
-// A knife or Bowie press only starts a Backstab once the game is really swinging (IsMeleeing) within this
-// many ms of the press; a press the game ignores (mid-reload, weapon switch) starts none (#183).
+// A recent melee press timestamps the native swing for same-swing damage deduplication.
+// IsMeleeing itself confirms the swing; a missed or stale press cannot suppress a real swing (#183).
 bz_get_backstab_swing_wait_ms()
 {
 	return 200;
@@ -1919,6 +1919,82 @@ bz_get_war_club_aoe_radius( is_pap_war_club )
 		return 168;
 	}
 	return 112;
+}
+
+// The ordinary smash's cone and cleave damage are shared with the Assassin's rear smash.
+bz_get_war_club_min_dot( is_pap_war_club )
+{
+	if ( bz_is_true( is_pap_war_club ) )
+	{
+		return -0.35;
+	}
+	return 0.25;
+}
+
+bz_calc_war_club_cleave_damage( smash_damage, is_pap_war_club )
+{
+	mult = 0.75;
+	if ( bz_is_true( is_pap_war_club ) )
+	{
+		mult = 0.85;
+	}
+	dmg = Int( smash_damage * mult );
+	if ( dmg < 300 )
+	{
+		return 300;
+	}
+	return dmg;
+}
+
+// Resolve the shared smash values together to stay below WaW's cross-file reference ceiling.
+bz_calc_war_club_smash_profile( is_pap_war_club, full_circle, smash_damage )
+{
+	profile = SpawnStruct();
+	profile.landing = bz_is_true( full_circle );
+	profile.radius = bz_get_war_club_aoe_radius( is_pap_war_club );
+	if ( profile.landing )
+	{
+		profile.radius = bz_get_war_club_landing_radius( is_pap_war_club );
+	}
+	profile.min_dot = bz_get_war_club_min_dot( is_pap_war_club );
+	profile.cleave_damage = bz_calc_war_club_cleave_damage( smash_damage, is_pap_war_club );
+	return profile;
+}
+
+// Assassin rear zone within the SAME three-dimensional smash radius. Preserve the 80u/120-degree
+// direct-hit Backstab (#185); beyond it, mirror the normal cleave cone. Only classify zombies in
+// the rear hemisphere: the wider PaP front cone already covers the perpendicular side.
+bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
+{
+	radius = bz_get_war_club_aoe_radius( is_pap_war_club );
+	if ( bz_is_true( landing ) )
+	{
+		radius = bz_get_war_club_landing_radius( is_pap_war_club );
+	}
+	if ( ( dx * dx + dy * dy + dz * dz ) > radius * radius )
+	{
+		return "";
+	}
+	hdist = bz_calc_sqrt( dx * dx + dy * dy );
+	fl = bz_calc_sqrt( fwd_x * fwd_x + fwd_y * fwd_y );
+	if ( hdist < 1.0 || fl < 0.001 )
+	{
+		return "";
+	}
+	dot = ( dx * fwd_x + dy * fwd_y ) / ( hdist * fl );
+	if ( dot >= 0.0 )
+	{
+		return "";
+	}
+	if ( bz_calc_backstab_in_range( "war_club", fwd_x, fwd_y, dx, dy, dz ) )
+	{
+		return "direct";
+	}
+	if ( bz_is_true( landing ) || dot <= 0.0 - bz_get_war_club_min_dot( is_pap_war_club ) )
+	{
+		return "cleave";
+	}
+	return "";
 }
 
 // Landing smash: a War Club swing as the player lands a jump hits all around at a wider radius.
