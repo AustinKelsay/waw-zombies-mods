@@ -222,6 +222,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_spawn_dog_at( p, toks );
 	}
+	if ( verb == "anim_diag" )
+	{
+		return bzt_agent_anim_diag( p, toks );
+	}
 	if ( verb == "glide_dog_model" )
 	{
 		return bzt_agent_glide_dog_model( toks );
@@ -569,7 +573,134 @@ bzt_agent_spawn_dog_at( p, toks )
 	{
 		dog.bzt_frozen_origin = pos;
 	}
-	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( dog.origin ) );
+	return bzt_agent_result( true, "", "src=" + src + ";origin=" + bzt_agent_vec( dog.origin ) + ";entnum=" + dog GetEntityNumber() );
+}
+
+// Native animation dvar diagnostics, test build only. The closed list does
+// not accept arbitrary dvar names or values, and the write probe restores the
+// original value in the same script tick.
+bzt_agent_anim_diag( p, toks )
+{
+	if ( toks.size != 3 )
+	{
+		return bzt_agent_result( false, "usage_anim_diag_write_saved_visibility", "" );
+	}
+	action = ToLower( toks[1] );
+	arg = ToLower( toks[2] );
+	if ( action == "write" || action == "saved" )
+	{
+		names = [];
+		names[0] = "sv_useAnimCulling";
+		names[1] = "sv_useAnimAcks";
+		names[2] = "sv_netcull_animcmdsize_threshold";
+		names[3] = "sv_netcull_msgsize_threshold";
+		names[4] = "g_dumpAnims";
+		names[5] = "g_dumpAnimsNetwork";
+		names[6] = "g_dumpAnimsCommands";
+		names[7] = "sv_showAverageBPS";
+		values = [];
+		values[0] = "0";
+		values[1] = "0";
+		values[2] = "2200";
+		values[3] = "3200";
+		values[4] = "1";
+		values[5] = "1";
+		values[6] = "1";
+		values[7] = "1";
+		for ( i = 0; i < names.size; i++ )
+		{
+			if ( ToLower( names[i] ) == arg || ( action == "write" && arg == "all" ) )
+			{
+				before = GetDvar( names[i] );
+				if ( before == "" )
+				{
+					return bzt_agent_result( true, "", "dvar=" + names[i] + ";registered=0" );
+				}
+				if ( action == "saved" )
+				{
+					if ( i >= 4 )
+					{
+						return bzt_agent_result( false, "not_saved_anim_dvar", "" );
+					}
+					SetSavedDvar( names[i], values[i] );
+				}
+				else
+				{
+					SetDvar( names[i], values[i] );
+				}
+				after = GetDvar( names[i] );
+				if ( after != before )
+				{
+					if ( action == "saved" )
+					{
+						SetSavedDvar( names[i], before );
+					}
+					else
+					{
+						SetDvar( names[i], before );
+					}
+				}
+				detail = "dvar=" + names[i] + ";registered=1;before=" + before + ";requested=" + values[i] + ";after=" + after + ";restored=" + GetDvar( names[i] );
+				if ( arg == "all" )
+				{
+					bzt_agent_emit( "TRACE", "kind=anim_dvar;method=SetDvar;" + detail );
+					if ( i < 4 )
+					{
+						SetSavedDvar( names[i], values[i] );
+						after = GetDvar( names[i] );
+						if ( after != before )
+						{
+							SetSavedDvar( names[i], before );
+						}
+						bzt_agent_emit( "TRACE", "kind=anim_dvar;method=SetSavedDvar;dvar=" + names[i] + ";before=" + before + ";requested=" + values[i] + ";after=" + after + ";restored=" + GetDvar( names[i] ) );
+					}
+				}
+				else
+				{
+					return bzt_agent_result( true, "", detail );
+				}
+			}
+		}
+		if ( arg == "all" && action == "write" )
+		{
+			return bzt_agent_result( true, "", "batch=1" );
+		}
+		return bzt_agent_result( false, "unknown_anim_dvar", "" );
+	}
+	dog = bzt_agent_first_live_dog();
+	if ( !IsDefined( dog ) )
+	{
+		return bzt_agent_result( false, "no_dog", "" );
+	}
+	entnum = dog GetEntityNumber();
+	// Stock dog_move::need_to_run checks health < maxhealth even when
+	// the harness gives the dog a goal with no enemy. Arrange that natural
+	// predicate, never write a.movement or call an animscript directly.
+	if ( action == "wound" && arg == "1" )
+	{
+		if ( !IsDefined( dog.maxhealth ) || dog.maxhealth <= 1 )
+		{
+			return bzt_agent_result( false, "dog_maxhealth_missing", "" );
+		}
+		if ( dog.health >= dog.maxhealth )
+		{
+			dog DoDamage( Int( dog.maxhealth * 0.1 ), dog.origin, p );
+		}
+		return bzt_agent_result( true, "", "entnum=" + entnum + ";health=" + dog.health + ";maxhealth=" + dog.maxhealth );
+	}
+	if ( action == "visibility" && ( arg == "0" || arg == "1" ) )
+	{
+		if ( arg == "0" )
+		{
+			dog Hide();
+		}
+		else
+		{
+			dog Show();
+		}
+		return bzt_agent_result( true, "", "entnum=" + entnum + ";visible=" + arg );
+	}
+	return bzt_agent_result( false, "unknown_anim_diag", "" );
 }
 
 // The #123 failure on purpose: the live dog's own xmodel with no xanim, sliding to the goal.

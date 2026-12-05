@@ -387,6 +387,17 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(5, "d5", "spawn_dog_at 10 20")
         self.assertIn(";ok=0;err=usage_spawn_dog_at_x_y_z_yaw", self._event())
 
+    def test_anim_diag_only_accepts_fixed_native_dvar_names_and_restores_value(self) -> None:
+        self._start()
+        self.dvars.set("sv_useAnimCulling", "1")
+        self._send(1, "ad1", "anim_diag write sv_useanimculling")
+        self.assertIn(";registered=1;before=1;requested=0;after=0;restored=1", self._event())
+        self.assertEqual(self.dvars.get("sv_useAnimCulling"), "1")
+        self._send(2, "ad2", "anim_diag write sv_cheats")
+        self.assertIn(";ok=0;err=unknown_anim_dvar", self._event())
+        self._send(3, "ad3", "anim_diag visibility 0")
+        self.assertIn(";ok=0;err=no_dog", self._event())
+
     def test_glide_dog_model_is_an_unanimated_negative_control(self) -> None:
         self._start()
         self._send(1, "g1", bridge.validate_command("glide_dog_model 0 0 0 0 100 0 0 1300"))
