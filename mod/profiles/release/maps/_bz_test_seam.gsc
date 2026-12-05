@@ -41,6 +41,11 @@ gauntlet_test_autoclear()
 	return false;
 }
 
+gauntlet_test_early_party_clear()
+{
+	return false;
+}
+
 gauntlet_test_stage_span()
 {
 	return 0;
@@ -118,6 +123,7 @@ bz_test_start_agent()
 
 bz_test_publish_client_stage( payload )
 {
+	return false;
 }
 
 bz_test_sync_client_stage( player )

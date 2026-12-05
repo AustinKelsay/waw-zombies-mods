@@ -569,3 +569,127 @@ Delete the **private copy** after the run. These scenarios do not draw from a re
 zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
 explicitly linked dog asset names (not playback). The paired gait scenario
 `coop_client_visuals` still requires a second licensed peer.
+
+### Single-machine native-party timing and dog asset controls (v0.9.9)
+
+These diagnostics complement the draft two-client rig (#202). They never count a
+single host as two-player acceptance. Run from a **test** build for the party
+probe; the dog comparison uses immutable **release** artifact snapshots (and a
+stock control). `scripts/diagnose_party_handoff.py` uses the actual Host LAN
+frontend and its `xpartygo` action rather than setting session flags. It uses the
+existing test seam at `STAGE_INIT` because the sub-second abort window is shorter
+than an F11 bridge round trip.
+
+Use disposable prefix and game copies; never pass the shared playtest prefix or
+Steam game directory as a writable launch target. The following assumes the
+normal plebdev-ultra layout. Calibrate `docs/host-diagnostics.example.json` into
+an ignored local JSON: `host_create` and `setup.gauntlet` are virtual UI clicks,
+`profile_dismiss` is the stock or mod frontend profile dismissal sequence. The
+example is for the offline-profile prompt; if the profile already reaches the
+root menu, omit the dismissal actions. The runner enables the console only in
+the copied profiles. Create a fresh prefix for each invocation and remove it
+once its owned game has exited.
+
+```sh
+# Repeat this copy step for each probe. Do not copy Steam's pfx or mods/.
+dev="$HOME/Games/waw-zombies-dev"
+source="$HOME/.local/share/Steam/steamapps/common/Call of Duty World at War"
+host="$dev/diagnostic-host-$RANDOM"
+game=$(mktemp -d "$dev/diagnostic-game-XXXXXX")
+cp -a --reflink=always "$dev/playtest" "$host"
+cp -a --reflink=always "$source"/{CoDWaW.exe,binkw32.dll,main,zone,localization.txt,version.inf} "$game/"
+config="$PWD/.smoke_logs/host-diagnostics.local.json"
+cp docs/host-diagnostics.example.json "$config"
+slot="$dev/menu-hc/gameslot.sh"
+python3 scripts/build_mod.py --profile test
+
+# Native baseline, stock round timing; observe only.
+"$slot" python3 scripts/diagnose_party_handoff.py --prefix "$host" --game "$game" \
+  --frontend-config "$config" --probe observe --out .smoke_logs/party-observe
+# With fresh private prefix/out directory: accelerate Stage Clear (no banner),
+# retaining the real v0.9.9 one-second lobby settle. --sp-minplayers queries and
+# attempts this setting only in the private host; it is not a shipped default.
+"$slot" python3 scripts/diagnose_party_handoff.py --prefix "$host" --game "$game" \
+  --frontend-config "$config" --probe early --sp-minplayers --method lobby \
+  --handoffs 4 --out .smoke_logs/party-early-lobby
+# With another fresh prefix, use --method map for the explicit override.
+# --probe immediate-exit is a *separate diagnostic*, not release-equivalent:
+# it also omits the settle to observe native exitLevel and SetUINextLevel.
+```
+
+The `report.json` timeline records first observation of flushed engine lines in
+the host log (relative to typing Start, not an engine call stack or exact CPU
+timestamp). A successful host-only round trip requires the native session flags,
+exit/queue telemetry, the actual lobby and expected map/roster/run dvars, and
+another `STAGE_INIT` with the same run ID. `handoff_N.png` is evidence for the
+visible CONTINUE RUN label; do not infer it from a pending dvar alone. A native
+minimum-player error is BLOCKED (nonzero), not successful Stage acceptance.
+
+Observed on Steam 1.7.1263 (executable SHA-256
+`732900d158982c33e3121f0b86d22230be79839bbcbfe3bdfc1238f408a7d64d`):
+
+- `party_minplayers=1` allows neither a full solo party nor a Stage clear by
+  itself. The native party reached Stage Init with `connected=1;expected=1;`
+  `all_connected=1` (the stock `_load.gsc` sets `all_players_are_connected`
+  when connected equals expected). The error `EXE_TOOFEWPLAYERS` occurred
+  approximately 102 ms after Stage Init, after `AUTOSAVE_LEVELSTART`, before
+  the first playable round. Native source/symbols are unavailable; this is an
+  observed order, not a proven internal C++ call site.
+- Querying `sp_minplayers` before setting it returned `Unknown command`. A
+  launch `+set` and another console `set` immediately before `xpartygo` both
+  succeeded, but its domain was `any text`, and the Stage probe still read `1`
+  when the same minimum-player error fired. There is no evidence it is a
+  recognized native minimum-player control in retail Steam WaW.
+- Early Stage Clear with the banner skipped reached the real `coop_lobby`
+  branch, queued logical C1 S2 Verrückt run state and saved the host's original
+  500 points, logged `closing_menus` / `players_frozen`, then hit the native
+  error about 155 ms after Stage Init **during the unchanged 1 s settle**, before
+  `exitLevel`. The explicit `map` branch was also reached; the native error
+  occurred about 128 ms after Stage Init, before the next server/map load.
+  Neither proves or disproves the production lobby return, BSP load or
+  four-stage carryover in an actual two-player party.
+- The deliberately non-release-equivalent immediate-exit arm reached
+  `exit_level`, `exit_returned`, and `next_level_queued` in the Stage Init
+  tick. The stock `_callbackglobal.gsc:760` then errored comparing `self` to
+  undefined `get_players()[0]` during the unfinished spawn callback. Native
+  `map_rotate` found empty rotation and attempted `map_restart`, followed by
+  the same minimum-player error and `Party_StopParty`, returning to the
+  frontend rather than the LAN lobby. This is evidence that both native
+  calls returned in that timing experiment, not evidence that the released
+  one-second settle crashes. Do not patch the stock callback or shorten the
+  released settle to make this synthetic pre-round test pass.
+
+For dog assets, build v0.9.8 (`dc3e281`) and v0.9.9 (`2411812`) releases in
+clean checkouts, saving the two build artifacts and each profile manifest
+outside `dist/` before changing checkouts. This command compares identical map
+boots with `developer 1`, Classic Mode and a native local client (`map`, after
+frontend loading); omit `--dist` for the unmodded control (`fs_game` empty):
+
+```sh
+"$slot" python3 scripts/diagnose_dog_assets.py --prefix "$host" --game "$game" \
+  --frontend-config "$config" --map nazi_zombie_factory \
+  --out .smoke_logs/dog-stock-factory
+# Fresh private prefix for each invocation; repeat with nazi_zombie_sumpf,
+# and --dist /absolute/path/to/saved/release/waw_gauntlet for each version.
+```
+
+All six successful boot controls reached an active local client, with no
+script/asset-limit fatal signatures. Distinct **dog-related xanim** warning
+sets from the target map's server initialization onward:
+
+| Map | Stock | v0.9.8 | v0.9.9 |
+| --- | --- | --- | --- |
+| Der Riese | 5 dog pain + 5 player-view knockdown | same 10 | 5 player-view knockdown only |
+| Shi No Numa | 0 | 0 | 0 |
+
+The dog names are `zombie_dog_pain_hit_{back,front,left,right}` and
+`zombie_dog_run_pain_front`; player names are `player_view_dog_knockdown`
+plus `_late`, `_neck_miss`, `_neck_snap`, `_saved`. The early warnings are
+native stock Der Riese warnings, not introduced by the mod. Packing the dog
+set in v0.9.9 resolves the five corresponding warnings on the host (so the
+assets really load), but these are pain reactions, not proof of remote gait.
+Do not pack the stock player-view set merely to silence stock warnings; their
+`player.atr` leaves drive the separate first-person knockdown sequence in
+stock `dog_combat`, not the dogs' locomotion. Leave the existing v0.9.9 dog
+assets in place. No remote client animtree or replicated tree build can be
+observed from this host alone.

@@ -42,6 +42,7 @@ DVAR_CALL_RE = re.compile(r"\b(?:Get|Set)Dvar(?:Int|Float|Bool)?\s*\(", re.IGNOR
 # Every knob a verifier sets, with a value that differs from the production default.
 TEST_DVARS = {
     "gauntlet_test_force_coop": "1",
+    "gauntlet_test_party_probe": "2",
     "gauntlet_test_target_round": "3",
     "gauntlet_test_banner_delay": "0.5",
     "gauntlet_test_prep_duration": "2",
@@ -174,10 +175,20 @@ class TestTestSeam(unittest.TestCase):
             self.assertEqual(release.call(SEAM_MODULE, "gauntlet_test_take_grant_perks"), "")
             self.assertEqual(release.dvars.get("gauntlet_test_grant_perks"), "specialty_armorvest")
             self.assertFalse(release.call(SEAM_MODULE, "bz_test_coop_selftest"))
+            self.assertFalse(release.call(SEAM_MODULE, "gauntlet_test_early_party_clear"))
+            self.assertFalse(release.call(SEAM_MODULE, "bz_test_publish_client_stage", "test"))
+            self.assertIs(release.level.get_field("gauntlet_diag_skip_lobby_settle"), UNDEFINED)
             self.assertIs(release.call(SEAM_MODULE, "bz_test_start_selftests"), UNDEFINED)
 
             # Same calls through the test seam honor the knobs (worked example literals).
             self._assert_test_knobs(test, stage_info)
+
+    def test_party_probe_and_banner_are_opt_in(self) -> None:
+        gsc = GscRuntime(MOD_ROOT, _dvars({"gauntlet_test_party_probe": "2"}))
+        self.assertFalse(gsc.call(SEAM_MODULE, "gauntlet_test_early_party_clear"))
+        with TemporaryDirectory() as tmp:
+            test = GscRuntime(_seam_mod_root(Path(tmp), TEST_SEAM), _dvars({"gauntlet_test_banner_delay": "-1"}))
+            self.assertEqual(test.call("maps/_gauntlet_mode", "resolve_banner_delay"), 0)
 
     def _assert_test_knobs(self, test: GscRuntime, stage_info: GscStruct) -> None:
         self.assertEqual(test.call("maps/_gauntlet_mode", "resolve_effective_target_round", stage_info), 3)
