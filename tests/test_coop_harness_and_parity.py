@@ -167,6 +167,107 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_local_config_constructs_independent_slotted_endpoints(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from waw_harness import coop, scenarios, session
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            host, guest, steam = root / "host", root / "guest", root / "steam"
+            for prefix in (host, guest):
+                session.appdata_for(prefix).mkdir(parents=True)
+            launcher = root / "gameslot.sh"
+            launcher.write_text("#!/bin/sh\nexec \"$@\"\n")
+            launcher.chmod(0o700)
+            settings = {
+                "transport": "local", "guest_prefix": str(guest), "game_slot": str(launcher),
+                "host_name": "Host", "guest_name": "Guest", "host_port": 28960, "guest_port": 28961,
+                "host_create": [], "guest_join": [], "setup": {}, "start": [0, 0],
+            }
+            config_path = root / "local.json"
+            config_path.write_text(json.dumps(settings))
+            with patch.dict("os.environ", {coop.CONFIG_ENV: str(config_path)}):
+                self.assertEqual(coop.load_config(), settings)
+                config_path.write_text(json.dumps({**settings, "guest_port": "28960"}))
+                with self.assertRaisesRegex(ValueError, "distinct ports"):
+                    coop.load_config()
+            config = scenarios.RunnerConfig(host, root / "proton", steam, root / "game", root / "dist")
+            left, right = coop.make_pair(config, settings)
+            self.assertIsInstance(left, coop.LocalEndpoint)
+            self.assertIsInstance(right, coop.LocalEndpoint)
+            self.assertEqual((left.engine.prefix, right.engine.prefix), (host, guest))
+            self.assertEqual(right.config.prefix, guest)
+            self.assertEqual((left.engine.role, right.engine.role), ("host", "guest"))
+            self.assertIsNot(left.tail, right.tail)
+            for endpoint in (left, right):
+                self.assertEqual(endpoint.engine.game_launcher, (str(launcher),))
+            with self.assertRaisesRegex(ValueError, "independent"):
+                coop.validate_local_prefixes(settings, guest, steam)
+            with patch.object(session, "DEFAULT_PLAYTEST_PREFIX", host):
+                with self.assertRaisesRegex(ValueError, "shared or Steam"):
+                    coop.validate_local_prefixes(settings, host, steam)
+            protected = steam / "steamapps/compatdata/10090"
+            session.appdata_for(protected).mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "shared or Steam"):
+                coop.validate_local_prefixes(settings, protected, steam)
+            linked = root / "linked-prefix"
+            linked.symlink_to(guest, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "independent"):
+                coop.validate_local_prefixes(settings, linked, steam)
+
+    def test_local_match_uses_distinct_names_and_ports(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        host, guest = Mock(), Mock()
+        pair = coop.CoopSession(host, guest, {
+            "transport": "local", "host_name": "Host", "guest_name": "Guest",
+            "host_port": 28960, "guest_port": 28961,
+        }, {})
+        with patch.object(pair, "frames"), patch.object(pair, "_save"):
+            with pair.match((("developer", "1"),)):
+                host.open.assert_called_once_with((("net_port", "28960"), ("name", "Host"), ("developer", "1")))
+                guest.open.assert_called_once_with((("net_port", "28961"), ("name", "Guest")))
+            host.close.assert_called_once()
+            guest.close.assert_called_once()
+            with self.assertRaisesRegex(Exception, "parity mismatch"):
+                with pair.match((), variant="mismatched"):
+                    self.fail("Cannot report a matched local build as a mismatch")
+
+    def test_ui_calibration_supports_explicit_waits(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop
+
+        host = Mock()
+        pair = coop.CoopSession(host, Mock(), {}, {})
+        with patch.object(coop.time, "sleep") as sleep:
+            pair._ui_actions("host", [[15, 124], {"wait_s": 5}, "Escape"])
+            host.click.assert_called_once_with(15, 124)
+            host.press.assert_called_once_with("Escape")
+            self.assertIn(5.0, [call.args[0] for call in sleep.call_args_list])
+
+    def test_start_map_waits_for_the_guest_roster_after_host_ready(self):
+        from unittest.mock import Mock
+        from waw_harness import coop, scenarios
+
+        pair = Mock()
+        cursors = pair.cursors.return_value = {"host": 5, "guest": 8}
+        roster = {"Host": {}, "Guest": {}}
+        pair.players.side_effect = [scenarios.ScenarioFailure("one player"), roster]
+
+        def poll(predicate, timeout, what):
+            self.assertFalse(predicate())
+            return predicate()
+
+        pair.poll.side_effect = poll
+        self.assertEqual(coop.start_map(pair, "nazi_zombie_asylum"), cursors)
+        pair.start.assert_called_once()
+        pair.wait_host.assert_called_once_with(5, "BZT", "READY", timeout=120, map="nazi_zombie_asylum")
+        self.assertEqual(pair.players.call_count, 2)
+
     def test_mismatch_match_uses_the_separate_guest_command(self):
         from unittest.mock import Mock, patch
 
@@ -195,7 +296,10 @@ class PairedSessionTests(unittest.TestCase):
         from waw_harness import scenarios
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
-        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals"})
+        self.assertEqual({s.spec.id for s in selected}, {
+            "coop_gauntlet_transitions", "coop_gauntlet_stage_in_place",
+            "coop_down_revive_rebuy", "coop_client_visuals",
+        })
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
         host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
         with TemporaryDirectory() as tmp:

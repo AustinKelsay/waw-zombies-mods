@@ -37,6 +37,7 @@ FATAL_LOG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Unknown GSC function", re.compile(r"unknown function", re.IGNORECASE)),
     ("Sys_Error", re.compile(r"Sys_Error|Fatal error", re.IGNORECASE)),
     ("Fastfile load failure", re.compile(r"ERROR: Could not find zone 'mod'", re.IGNORECASE)),
+    ("Map BSP load failure", re.compile(r"ERROR: Couldn't find the bsp for this map", re.IGNORECASE)),
     (
         "Missing weapon file",
         re.compile(r"WARNING:\s*Could not load weapon file\s+'weapons/sp/", re.IGNORECASE),

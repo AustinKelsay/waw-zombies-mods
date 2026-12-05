@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         coop_settings = coop.load_config() if any(s.spec.requires_peer for s in selected) else None
+        if coop_settings and coop_settings.get("transport") == "local":
+            coop.validate_local_prefixes(coop_settings, args.playtest_prefix, args.steam_root)
     except (OSError, ValueError) as exc:
         print(f"ERROR: Co-op configuration: {exc}", file=sys.stderr)
         return 2

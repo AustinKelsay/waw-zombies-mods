@@ -129,6 +129,15 @@ class TestLogTail(unittest.TestCase):
         self.assertIn("Script compile error", tail.fatal[0][1])
         self.assertEqual(logtail.fatal_errors("Exceeded limit of 400 'fx' assets\n")[0].split(":")[0], "400-FX asset limit exceeded")
 
+    def test_missing_map_bsp_is_fatal(self) -> None:
+        log = (
+            'Error: Could not load col_map_mp "maps/nazi_zombie_asylum.d3dbsp".\n'
+            "ERROR: Couldn't find the bsp for this map.  Please build the fast file associated "
+            "with maps/nazi_zombie_asylum.d3dbsp and try again.\n"
+        )
+        self.assertEqual(len(logtail.fatal_errors(log)), 1)
+        self.assertTrue(logtail.fatal_errors(log)[0].startswith("Map BSP load failure"))
+
     def test_wait_until_stops_on_predicate_or_timeout(self) -> None:
         tail = logtail.LogTail(None)
         now = [0.0]

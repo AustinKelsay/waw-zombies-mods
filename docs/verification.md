@@ -455,17 +455,27 @@ settings path should work after each fresh frontend boot.
 
 | Field | Value |
 | --- | --- |
-| `ssh_host` | SSH alias for the second machine on the game's LAN |
+| `transport` | `ssh` (default), or `local` for two independent Proton prefixes/displays on the host |
+| `ssh_host` | SSH alias for the second machine on the game's LAN (SSH transport only) |
 | `peer_command` | Remote command, e.g. `python3 /path/to/repo/scripts/run_coop_peer.py --prefix /path/to/licensed-playtest` |
 | `mismatch_command` | Same adapter command pointing to the separate mismatched guest prefix |
+| `guest_prefix` | Local transport only: absolute path to a **private** Proton prefix copy, independent of the host's `--playtest-prefix` |
+| `game_slot` | Optional local transport executable override (default `~/Games/waw-zombies-dev/menu-hc/gameslot.sh`); each client holds its own slot |
 | `host_port`, `guest_port` | Distinct WaW ports, e.g. `28960` and `28961` |
 | `host_name`, `guest_name` | Distinct in-game profile names as the server logs them |
 | `host_create` | Actions from the frontend through Cooperative → System Link → Create Game |
 | `guest_join` | Actions from the frontend through Cooperative → System Link → Join Game and selection of the host's lobby |
+| `setup_before_join` | Optional boolean; configure the host's mode and map before the guest searches (default false) |
 | `setup` | Nested map of action lists, keyed by `gauntlet` or `enhanced`, then stock map ID. Include `gauntlet/nazi_zombie_prototype` and `enhanced/nazi_zombie_factory` and `enhanced/nazi_zombie_asylum`; `enhanced/nazi_zombie_sumpf` is optional (Shi No Numa half of `coop_client_visuals`). Each path selects the mode and map in Game Setup and returns to the lobby |
 | `start` | Single `[x, y]` click on the host's Start Match button |
 | `seed` | Optional integer to replay a shuffle. The run records the generated seed when omitted |
 | `perk_origin` | Optional `{"host": [x, y], "guest": [x, y]}` for the first perk icon's upper-left corner, measured relative to the framebuffer in 480-high virtual units |
+
+An action can also be `{"wait_s": 10}` (0–60 seconds) for slowly opening menus
+or the LAN discovery refresh. The stock PC UI may label the System Link route
+**Cooperative → Host LAN / Find Game → Source: LAN**. The host LAN lobby then
+uses `menu_xboxlive_lobby` with `systemlink=1;onlinegame=1`; the label is not
+evidence of an internet game.
 
 `run_coop_peer.py` is the Proton/XTest adapter for a Linux guest and
 `run_coop_peer_win.py` the native Windows one; both serve the newline-delimited JSON
@@ -482,9 +492,73 @@ python3 scripts/verify_e2e.py --tier nightly --scenario 'coop_*'
 ```
 
 When the peer is unavailable, `python3 scripts/verify_e2e.py --tier nightly
---skip-build --scenario 'coop_*'` reports all three scenarios as blocked. For configured
+--skip-build --scenario 'coop_*'` reports all four scenarios as blocked. For configured
 runs, the scenario report links to the host and guest evidence directories with
 per-match console logs, dvars, menu beacons, and screenshots.
+
+### Experimental same-machine LAN transport (December 2026)
+
+The local transport uses two `LocalEndpoint` objects (no SSH or shared
+framebuffer), each with its own Proton prefix, Xvfb display, console tail and
+game-slot wrapper. It installs the same test artifacts into both prefixes and
+passes distinct configured names and UDP ports on the launch lines. A profile
+may override its launch name; the in-match roster check requires both actual
+names to match the config. Do not wrap the entire command in a third
+`gameslot.sh`: the local transport acquires two slots itself.
+
+Prepare private copies on the rig:
+
+```sh
+dev="$HOME/Games/waw-zombies-dev"
+host="$dev/coop-host-$RANDOM"
+guest="$dev/coop-guest-$RANDOM"
+cp -a --reflink=always "$dev/playtest" "$host"
+cp -a --reflink=always "$dev/playtest" "$guest"
+mkdir -p .smoke_logs/coop-local
+cp docs/coop.local.example.json .smoke_logs/coop-local/local.json
+# Edit the local JSON: set guest_prefix to $guest and calibrate both profiles/menus.
+export WAW_COOP_CONFIG="$PWD/.smoke_logs/coop-local/local.json"
+python3 scripts/build_mod.py --profile test
+python3 scripts/run_scenarios.py --skip-build --playtest-prefix "$host" \
+    --scenario coop_gauntlet_stage_in_place coop_gauntlet_transitions coop_client_visuals
+# After both endpoints have closed, remove only the two copies made for this run.
+rm -rf -- "$host" "$guest"
+```
+
+The example contains the 640×480 click path for the PC LAN host and Gauntlet
+Game Setup with no profile modal and the guest's browser already set to LAN.
+It is a calibration starting point, **not** a known-working join path. Confirm
+the first server row belongs to the intended host. If the game prompts to select
+an online profile, use the operator's available test profiles and calibrate
+that screen first. Add an `enhanced/nazi_zombie_factory` setup path for
+`coop_client_visuals`: choose Enhanced Mode, select Der Riese from the map list,
+and Apply Settings. Optionally add the Shi No Numa path. Keep the actual
+configuration in the ignored `.smoke_logs/` directory. Local mode exercises
+matched artifacts only; use the SSH transport and a separate guest build for
+the parity-mismatch part of `coop_down_revive_rebuy`.
+
+**Observed limitation on plebdev-ultra, baseline v0.9.8 (dc3e281):** two private
+Proton games booted concurrently, one bound to 28960 and the other to 28961.
+The host could create a LAN lobby, select Gauntlet/Nacht, and remain there;
+the guest's LAN refresh repeatedly displayed zero servers. A second attempt
+with distinct visible/configured test names still failed discovery (another
+game on the rig occupied 28960, so the endpoints bound 28961/28962). A private
+virtual-Ethernet experiment with two unprivileged network namespaces established
+IP reachability, but CoDWaW never reached its first console log/frontend after
+120 seconds in the isolated namespace. The local scenario runner also
+reproduced the empty LAN browser with distinct requested and actual ports
+28963/28964 and distinct names, recording a host lobby frame and guest LAN
+browser failure frame. The precise cause of discovery failure
+is not established; same-account/profile limitations and same-host LAN
+discovery remain possible. Starting the LAN lobby with only the host produces
+the stock “You need at least two players in the lobby to start the match”
+error. No `/connect` fallback is considered a System Link pass.
+
+Consequently this transport is available for experimentation but not yet a
+release acceptance rig. Use a separately licensed, signed-in second LAN
+machine with the matching test mod and peer adapter until discovery on this
+host is demonstrated. A native Windows guest remains necessary to establish
+Windows-specific rendering parity; a local Proton guest alone cannot prove it.
 
 ## Reading a co-op Stage Transition playtest log (#130)
 
@@ -507,3 +581,23 @@ connected and received the handoff. It is a readout only: no menu on a client na
 `verify_coop.py` forces co-op on one partyless client. It proves the branch, the host dvars and the map
 teardown, but not that the lobby opens or that the map is pre-selected. Only
 `coop_gauntlet_transitions` (two licensed peers) proves those.
+`coop_gauntlet_stage_in_place` is the independent real-party test of the default
+`map` method, fixed Nacht → Verruckt, with both clients' Stage Init, roster,
+points carryover, parity and real input required before passing. A missing BSP
+error after the transition is a fatal harness error, not a slow map load.
+
+In the actual v0.9.8 two-player playtest, the host logged
+`TRANSITION_PATH|path=stage_clear;branch=coop_changelevel;latched=1;live=1;systemlink=1;onlinegame=1;players=2;next_map=nazi_zombie_asylum`,
+then `Server: nazi_zombie_asylum` and the missing BSP error. No Verruckt
+fastfile load preceded the error. This identifies the failing engine path;
+it does not establish why the next zone failed to load or whether lobby
+hand-back is safe. The reported lobby-path crash has no retained log.
+
+For the guest Hellhound issue (#123/#131), the absence of dog assets from
+`mod.ff` alone does not establish a mismatch. On the rig, decompressing the
+stock Der Riese fastfile finds null-terminated `zombie_dog_run`,
+`zombie_dog_walk`, `zombie_dog_trot` and `zombie_dog_idle` names; the stock
+Der Riese patch and `common.ff` contain `animtrees/dog.atr`. Verify the
+actual guest's install with `preflight_fingerprint`, compare paired
+`developer 1` logs and run `coop_client_visuals` before deciding whether
+duplicate precaches in the Mod Package are necessary.
