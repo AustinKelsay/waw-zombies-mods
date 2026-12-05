@@ -1697,6 +1697,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
 
             self.assertIn("ENHANCED MODE", patched_main)
             self.assertIn("BZ_SOLO_START_ACTION", patched_main)
+            self.assertIn("set gauntlet_lobby_arrival idle", patched_main)
             for gate in (
                 "set bz_enabled 0",
                 "set bz_perks_enabled 0",

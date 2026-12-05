@@ -3585,7 +3585,7 @@ def patch_main_menu_bz(source: str) -> str:
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
         new_text, count = reset_re.subn(
-            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";',
+            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
             text,
             count=1,
         )

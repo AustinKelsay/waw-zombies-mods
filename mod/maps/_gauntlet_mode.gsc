@@ -1388,9 +1388,8 @@ execute_stage_transition( next_state, next_info )
 	}
 }
 
-// Co-op Stage Transition (#130): return the party to the lobby with the next
-// map queued. Only solo may ChangeLevel; an in-place party change missed the
-// next zone load in the v0.9.8 real System Link playtest.
+// Co-op Stage Transition (#130): default real parties to the lobby hand-back,
+// retain the explicit host override and advance in place without a real party.
 execute_coop_stage_transition( next_state, next_info )
 {
 	players = GetPlayers();
@@ -1404,7 +1403,7 @@ execute_coop_stage_transition( next_state, next_info )
 	trans_fields[4] = maps\_gauntlet_log::kv( "player_count", player_count );
 	maps\_gauntlet_log::emit( "STAGE_TRANSITION", maps\_gauntlet_log::join_fields( trans_fields ) );
 
-	maps\_gauntlet_transition::exit_to_lobby( "stage_clear", next_info.map_name );
+	maps\_gauntlet_transition::stage_handoff( next_info.map_name );
 }
 
 // Seam called inside end_game() immediately after level.intermission = true when

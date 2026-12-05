@@ -86,7 +86,7 @@ def run(pair):
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_PATH", path="stage_clear",
                            branch="coop_lobby", latched=1, players=2, next_map=next_map)
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_POLICY",
-                           chosen="lobby", reason="coop_session")
+                           chosen="lobby", reason="real_party_default")
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "LOBBY_HANDOFF", path="stage_clear",
                            step="next_level_queued", next_map=next_map)
             handoff_steps = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "LOBBY_HANDOFF")

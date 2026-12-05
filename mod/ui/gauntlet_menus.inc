@@ -6,7 +6,7 @@
 
 #include "ui/bz_menus.inc"
 
-// Clears all 22 persisted Gauntlet Run state dvars without altering mode gates.
+// Clears all persisted Gauntlet Run state dvars and the transient arrival marker.
 // Uses native menu setdvar instead of escaped empty quotes inside exec strings
 // (linker_pc.exe strips the backslashes, which breaks UI_RunMenuScript).
 #define GAUNTLET_CLEAR_RUN_STATE_EXEC \
@@ -32,6 +32,7 @@
 	setdvar gauntlet_disconnected_players ""; \
 	setdvar gauntlet_spectators ""; \
 	setdvar gauntlet_lobby_status ""; \
+	setdvar gauntlet_lobby_arrival "idle"; \
 	setdvar gauntlet_world_state "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped

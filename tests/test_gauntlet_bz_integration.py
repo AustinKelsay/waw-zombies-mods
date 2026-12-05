@@ -424,6 +424,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_disconnected_players",
             "gauntlet_spectators",
             "gauntlet_lobby_status",
+            "gauntlet_lobby_arrival",
             "gauntlet_world_state",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)

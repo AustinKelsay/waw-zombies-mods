@@ -35,8 +35,8 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2/4 - Verruckt (Starting R2)",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=1;map=nazi_zombie_prototype;completed_round=1;next_cycle=1;next_stage=2;next_map=nazi_zombie_asylum",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=coop;next_map=nazi_zombie_asylum;next_cycle=1;next_stage=2;player_count=1",
-            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=1;systemlink=0;onlinegame=0;players=1;next_map=nazi_zombie_asylum",
-            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_POLICY|requested=unset;chosen=lobby;reason=coop_session",
+            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=1;systemlink=1;onlinegame=1;players=1;next_map=nazi_zombie_asylum",
+            "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_POLICY|requested=unset;chosen=lobby;reason=real_party_default",
             *[f"      dvar set gauntlet_event GAUNTLET_EVENT|LOBBY_HANDOFF|path=stage_clear;step={step};next_map=nazi_zombie_asylum"
               for step in ("closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued")],
             "----- Server Shutdown -----",
@@ -76,6 +76,23 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=500;start_round=1;map=nazi_zombie_prototype;carried=none;floor=500",
         ]
         return "\n".join(lines) + "\n"
+
+    def test_partyless_coop_requires_actual_next_stage_and_same_run(self) -> None:
+        log = self._build_valid_coop_transition_log()
+        log = "\n".join(line for line in log.splitlines() if "|LOBBY_HANDOFF|" not in line)
+        log = log.replace("branch=coop_lobby", "branch=coop_changelevel").replace(
+            "systemlink=1;onlinegame=1", "systemlink=0;onlinegame=0").replace(
+            "chosen=lobby;reason=real_party_default", "chosen=map;reason=partyless")
+        log += (
+            "\nLoading fastfile 'nazi_zombie_asylum'\n"
+            "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=2;map=nazi_zombie_asylum;start_round=2;target_round=4;run_id=run_1234\n"
+            "      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=560;map=nazi_zombie_asylum\n"
+        )
+        self.assertEqual(verify_coop.analyze_partyless_coop_advance_log(log)[1], [])
+        for broken in (log.replace("run_id=run_1234\n", "run_id=other\n", 1),
+                       log.replace("points=560;map=nazi_zombie_asylum", "points=500;map=nazi_zombie_asylum"),
+                       log.replace("chosen=map;reason=partyless", "chosen=lobby;reason=real_party_default")):
+            self.assertTrue(verify_coop.analyze_partyless_coop_advance_log(broken)[1])
 
     def test_valid_coop_transition_passes(self) -> None:
         _, errors = verify_coop.analyze_coop_stage_clear_log(

@@ -10,6 +10,13 @@
 // Called once at Stage start. Session dvars that change later cannot turn a co-op Stage solo.
 latch_session_mode()
 {
+	// Stock _cooplogic::init() only initializes an undefined game["state"].
+	// A restart/continuation must not inherit the previous map's postgame guard.
+	if ( IsDefined( game["state"] ) && game["state"] == "postgame" )
+	{
+		game["state"] = "playing";
+	}
+	SetDvar( "gauntlet_lobby_arrival", "idle" );
 	level.gauntlet_coop_latched = maps\_gauntlet_mode::is_coop_session();
 	maps\_gauntlet_log::emit( "SESSION_MODE", "coop=" + flag_str( level.gauntlet_coop_latched ) + ";" + session_fields() + ";map=" + maps\_gauntlet_mode::get_current_map_name() );
 
@@ -82,11 +89,11 @@ sync_client_handoff( next_map, next_display, status )
 	}
 }
 
-// A real System Link party hit Server Initialization for the next map without
-// loading its fastfile (v0.9.8, #130). Never ChangeLevel() a latched/live co-op
-// session. Keep the old dvar readable for diagnostics rather than silently
-// honoring an unsafe legacy override.
-log_coop_policy()
+// Real parties default to the stock lobby hand-back (#130). Retain the
+// explicit host map override for diagnosing engines that cannot return to
+// their lobby. A partyless session cannot hand back at all: exitLevel()
+// forces map_restart instead of advancing.
+stage_handoff( next_map )
 {
 	method = ToLower( GetDvar( "gauntlet_coop_transition" ) );
 	if ( method == "" )
@@ -97,7 +104,35 @@ log_coop_policy()
 	{
 		method = "unknown";
 	}
-	maps\_gauntlet_log::emit( "TRANSITION_POLICY", "requested=" + method + ";chosen=lobby;reason=coop_session" );
+	chosen = "lobby";
+	reason = "real_party_default";
+	if ( GetDvarInt( "systemlink" ) == 0 && GetDvarInt( "onlinegame" ) == 0 )
+	{
+		chosen = "map";
+		reason = "partyless";
+	}
+	else if ( method == "map" )
+	{
+		chosen = "map";
+		reason = "explicit_override";
+	}
+
+	branch = "coop_lobby";
+	if ( chosen == "map" )
+	{
+		branch = "coop_changelevel";
+	}
+	log_path( "stage_clear", branch, next_map );
+	maps\_gauntlet_log::emit( "TRANSITION_POLICY", "requested=" + method + ";chosen=" + chosen + ";reason=" + reason );
+
+	if ( chosen == "map" )
+	{
+		SetDvar( "gauntlet_lobby_arrival", "idle" );
+		ChangeLevel( next_map, false );
+		return;
+	}
+	prepare_stage_lobby_handoff( next_map );
+	exit_level_and_queue( "stage_clear", next_map );
 }
 
 // Follow the safe subset of stock _cooplogic::endGame(): mark postgame, close
@@ -148,12 +183,11 @@ prepare_stage_lobby_handoff( next_map )
 exit_to_lobby( path, next_map )
 {
 	log_path( path, "coop_lobby", next_map );
-	if ( path == "stage_clear" )
-	{
-		log_coop_policy();
-		prepare_stage_lobby_handoff( next_map );
-	}
+	exit_level_and_queue( path, next_map );
+}
 
+exit_level_and_queue( path, next_map )
+{
 	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=" + path + ";step=exit_level;next_map=" + next_map );
 	exitLevel( false );
 	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=" + path + ";step=exit_returned;next_map=" + next_map );
