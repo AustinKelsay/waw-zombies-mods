@@ -86,11 +86,15 @@ class TestCoopLogAnalyzers(unittest.TestCase):
         log += (
             "\nLoading fastfile 'nazi_zombie_asylum'\n"
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=2;map=nazi_zombie_asylum;start_round=2;target_round=4;run_id=run_1234\n"
-            "      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=560;map=nazi_zombie_asylum\n"
+            "      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=1000;carried=560;floor=1000;map=nazi_zombie_asylum\n"
         )
         self.assertEqual(verify_coop.analyze_partyless_coop_advance_log(log)[1], [])
+        surplus = log.replace("points=560;map=nazi_zombie_prototype", "points=6200;map=nazi_zombie_prototype").replace(
+            "points=1000;carried=560", "points=6200;carried=6200")
+        self.assertEqual(verify_coop.analyze_partyless_coop_advance_log(surplus)[1], [])
         for broken in (log.replace("run_id=run_1234\n", "run_id=other\n", 1),
-                       log.replace("points=560;map=nazi_zombie_asylum", "points=500;map=nazi_zombie_asylum"),
+                       log.replace("points=1000;carried=560", "points=500;carried=560"),
+                       log.replace("carried=560;floor=1000", "carried=0;floor=1000"),
                        log.replace("chosen=map;reason=partyless", "chosen=lobby;reason=real_party_default")):
             self.assertTrue(verify_coop.analyze_partyless_coop_advance_log(broken)[1])
 

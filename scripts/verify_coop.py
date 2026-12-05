@@ -221,9 +221,19 @@ def analyze_partyless_coop_advance_log(log_text: str) -> tuple[list[GauntletEven
         errors.append("Missing Verruckt fastfile load")
     saved = matching("POINTS_SAVED", map="nazi_zombie_prototype")
     applied = matching("POINTS_APPLIED", map="nazi_zombie_asylum")
-    if not saved or not any(e.fields.get("player") == saved[-1].fields.get("player")
-                            and e.fields.get("points") == saved[-1].fields.get("points") for e in applied):
-        errors.append("Points ledger did not carry to Verruckt")
+    def carries_points(event):
+        if not saved or event.fields.get("player") != saved[-1].fields.get("player"):
+            return False
+        try:
+            carried = int(saved[-1].fields["points"])
+            floor = int(event.fields["floor"])
+            return (int(event.fields["carried"]) == carried
+                    and int(event.fields["points"]) == max(carried, floor))
+        except (KeyError, ValueError):
+            return False
+
+    if not any(carries_points(e) for e in applied):
+        errors.append("Points ledger did not carry to Verruckt (including Points Floor)")
     if matching("RUN_RESET"):
         # A fresh Run reset at the first boot is permitted; a reset AFTER Stage
         # Clear is not. The two Stage IDs above must stay the same as well.
