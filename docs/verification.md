@@ -526,7 +526,8 @@ rm -rf -- "$host" "$guest"
 ```
 
 The example contains the 640×480 click path for the PC LAN host and Gauntlet
-Game Setup with no profile modal and the guest's browser already set to LAN.
+Game Setup with no profile modal and the guest's browser initially set to Internet
+(Source clicks at `[380, 10]` cycle Internet → Friends → LAN).
 It is a calibration starting point, **not** a known-working join path. Confirm
 the first server row belongs to the intended host. If the game prompts to select
 an online profile, use the operator's available test profiles and calibrate
@@ -552,7 +553,10 @@ browser failure frame. The precise cause of discovery failure
 is not established; same-account/profile limitations and same-host LAN
 discovery remain possible. Starting the LAN lobby with only the host produces
 the stock “You need at least two players in the lobby to start the match”
-error. No `/connect` fallback is considered a System Link pass.
+error. A direct `/connect` is acceptable **only** if it actually creates a
+native party member and both peers reach the same lobby. The real v0.9.8
+playtest host's LAN party accepted the Windows friend's console
+`/connect <host public IP>:28960`, with the host port forwarded.
 
 Consequently this transport is available for experimentation but not yet a
 release acceptance rig. Use a separately licensed, signed-in second LAN
@@ -586,6 +590,9 @@ python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --han
 # console in its private profile's Options, and calibrate guest_frontend
 # (actions to dismiss profile popups and reach a frontend with console closed).
 python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --connect-probe
+# Context matrix, neither host nor guest starts a match; requires both private
+# prefixes and the guest_connect_contexts list in the local JSON.
+python3 scripts/run_party_host.py --playtest-prefix "$host" --connect-contexts
 ```
 
 The host-only runner checks actual session flags, continuous run ID, cycle and
@@ -614,6 +621,28 @@ in the lobby and during initial server startup, then printed
 that the server rejected a duplicate Steam identity. No guest joined and
 no guest dog gait measurement was possible. Do not disable or spoof the
 engine's party/session checks to treat this diagnostic as a real-party pass.
+
+**Direct-connect context retry (Dec 5, 2026):** the host waited in a real
+Gauntlet/Nacht LAN lobby on UDP 28963, and the guest bound UDP 28964.
+After dismissing the unavailable online-profile prompts in the private
+copies, the guest tried both `connect 127.0.0.1:28963` and
+`/connect 127.0.0.1:28963` at the root frontend, Cooperative Campaign
+menu, Find Game's Internet source, Find Game's actual LAN source, and
+its own LAN lobby. Each `cmdlist` completed with 259 commands, including
+`dwconnect` but **not** standalone `connect`. Every spelling was echoed
+and rejected as `Unknown command "connect"`; the host remained at 1/4
+with no incoming party request. The LAN-source browser also showed zero
+servers. This is not a duplicate-XUID rejection. Both private copies
+were offline (the engine prompted to create an online profile); differences
+in the friend's executable, profile/session state, or Windows environment
+remain possible. Collect the friend's `cmdlist` in their successful join
+context and executable fingerprint before concluding why the command differs.
+
+`--connect-contexts` captures the complete command list, exact echo/error,
+host roster, logs and frames for each calibrated context, and reports
+BLOCKED rather than PASS if there is no actual native join. A successful
+probe requires host `Added player to party`, 2/4 roster, and a new guest
+lobby beacon; only then can the paired gameplay scenarios prove a handoff.
 
 ## Reading a co-op Stage Transition playtest log (#130)
 

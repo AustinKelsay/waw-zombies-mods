@@ -248,6 +248,24 @@ class PairedSessionTests(unittest.TestCase):
             with self.subTest(log=log), self.assertRaises(scenarios.ScenarioFailure):
                 run_party_host.assert_configured_host_port(log, 28963)
 
+    def test_context_cmdlist_requires_complete_exact_command(self):
+        import run_party_host
+
+        log = ']cmdlist\r\ncmdlist\r\ndwconnect\r\ndisconnect\r\n3 commands\r\n'
+        self.assertEqual(run_party_host.parse_cmdlist(log), {"count": 3, "connect": False, "dwconnect": True})
+        self.assertIsNone(run_party_host.parse_cmdlist(log.rsplit("3 commands", 1)[0]))
+        self.assertTrue(run_party_host.parse_cmdlist(log.replace("disconnect", "connect"))["connect"])
+
+    def test_context_join_requires_native_host_and_guest_evidence(self):
+        import run_party_host
+
+        host = "Request for 1 players to join the gameSession\nAdded player to party\n"
+        guest = "      dvar set bzt_menu menu_xboxlive_lobby\n"
+        self.assertTrue(run_party_host.real_join_observed(host, guest, "2"))
+        for h, g, count in (("", guest, "2"), (host, "", "2"), (host, guest, "1")):
+            with self.subTest(host=h, guest=g, count=count):
+                self.assertFalse(run_party_host.real_join_observed(h, g, count))
+
     def test_local_config_constructs_independent_slotted_endpoints(self):
         import json
         from tempfile import TemporaryDirectory

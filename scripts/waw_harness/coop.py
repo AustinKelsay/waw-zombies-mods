@@ -105,23 +105,30 @@ class LocalEndpoint:
         region = (*self.window.client_origin, *self.window.client_size)
         capture.capture_frame(self.engine.display_name, path, label=path.stem, region=region)
 
-    def connect_loopback(self, port: int) -> None:
+    def connect_loopback(self, port: int, *, slash: bool = False) -> None:
         """Type the stock connect command on the private guest's enabled console.
 
         Only the explicitly configured local host is supported; this probe is
-        not a substitute for a System Link party join.
+        not a substitute for verifying a System Link party join.
         """
         if not 1 <= port <= 65535:
             raise ValueError("Invalid loopback port")
+        self._type_console(f"{'/' if slash else ''}connect 127.0.0.1:{port}")
+
+    def console_cmdlist(self) -> None:
+        self._type_console("cmdlist")
+
+    def _type_console(self, command: str) -> None:
         self.press("grave")
         time.sleep(0.25)
-        for char in f"connect 127.0.0.1:{port}":
+        for char in command:
             if char == ":":
                 with self.input.hold("Shift_L"):
                     self.press("semicolon", 0.025)
             else:
-                self.press({" ": "space", ".": "period"}.get(char, char), 0.025)
+                self.press({" ": "space", ".": "period", "/": "slash"}.get(char, char), 0.025)
         self.press("Return")
+        time.sleep(0.15)
         self.press("grave")
 
     def _refresh_window(self) -> None:
