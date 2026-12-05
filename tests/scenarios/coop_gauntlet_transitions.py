@@ -64,8 +64,8 @@ def run(pair):
         ("gauntlet_test_prep_duration", "16"),
     )
 
-    # This scenario proves the lobby hand-back, now opt-in (#130).
-    with pair.match((*common, ("gauntlet_test_autoclear", "1"), ("gauntlet_coop_transition", "lobby"))):
+    # This scenario proves the default party-safe lobby hand-back (#130).
+    with pair.match((*common, ("gauntlet_test_autoclear", "1"))):
         pair.setup_lobby("gauntlet", NACHT)
         boot = start_map(pair, NACHT)
         first = pair.wait_host(boot["host"], "GAUNTLET_EVENT", "STAGE_INIT", stage=1, map=NACHT, target_round=4)
@@ -85,6 +85,14 @@ def run(pair):
                            mode="coop", next_map=next_map, player_count=2)
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_PATH", path="stage_clear",
                            branch="coop_lobby", latched=1, players=2, next_map=next_map)
+            pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_POLICY",
+                           chosen="lobby", reason="real_party_default")
+            pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "LOBBY_HANDOFF", path="stage_clear",
+                           step="next_level_queued", next_map=next_map)
+            handoff_steps = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "LOBBY_HANDOFF")
+            expected = ["closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued"]
+            if [e.fields["step"] for e in handoff_steps] != expected:
+                raise ScenarioFailure(f"Unexpected hand-back order: {handoff_steps}")
             start_round = int(clear.fields["completed_round"]) + 1
             status = f"NEXT STAGE: C1 S{stage}/4 - {DISPLAY[next_map]} (Starting R{start_round})"
             saved = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "POINTS_SAVED")

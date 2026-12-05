@@ -2,16 +2,10 @@
 """Real in-engine Co-op lobby-assisted Stage Transition and squad roster verification harness.
 
 Runs focused CoDWaW.exe verification scenarios against the built waw_gauntlet mod:
-  1. Co-op Stage Clear on Nacht der Untoten (gauntlet_test_force_coop=1):
-     - Verifies STAGE_CLEAR, POINTS_SAVED, and STAGE_TRANSITION|mode=coop
-       with next_map=nazi_zombie_asylum and player_count>=1.
-     - Verifies TRANSITION_PATH|branch=coop_lobby and that exitLevel(false) tears the map down
-       without calling in-game ChangeLevel() (no nazi_zombie_asylum fastfile load / second
-       STAGE_INIT). There is no party here, so this cannot prove the lobby opens or that
-       SetUINextLevel pre-selects the map: that needs coop_gauntlet_transitions (#130).
-     - Verifies persisted host dvars: gauntlet_active=1, gauntlet_pending_transition=1,
-       gauntlet_next_map=nazi_zombie_asylum, gauntlet_next_display=Verruckt,
-       gauntlet_lobby_status="NEXT STAGE: C1 S2/4 - Verruckt (R1-R10)".
+  1. Partyless forced-co-op Stage Clear on Nacht (gauntlet_test_force_coop=1):
+     - Verifies the partyless policy, actual Verruckt fastfile load, same Run ID,
+       next Stage and carried points. Real parties default to lobby hand-back;
+       that engine path requires coop_gauntlet_transitions with a second peer.
   2. Co-op next-Stage launch on Verruckt (nazi_zombie_asylum, Cycle 2 Stage 2, R10):
      Seeded with persisted Co-op host dvars testing all 4 squad roster recovery roles
      against real CoDWaW.exe player entities:
@@ -156,6 +150,16 @@ def analyze_coop_stage_clear_log(
             f"Expected exactly one TRANSITION_PATH with {expected_path}, saw {[e.raw for e in path_events]}"
         )
 
+    policy = [e for e in events if e.event_type == "TRANSITION_POLICY"]
+    if len(policy) != 1 or policy[0].fields.get("chosen") != "lobby" or policy[0].fields.get("reason") != "real_party_default":
+        errors.append(f"Missing safe co-op transition policy: {[e.raw for e in policy]}")
+    handoff = [e for e in events if e.event_type == "LOBBY_HANDOFF" and e.fields.get("path") == "stage_clear"]
+    expected_steps = ["closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued"]
+    if [e.fields.get("step") for e in handoff] != expected_steps or any(
+        e.fields.get("next_map") != expected_next_map for e in handoff
+    ):
+        errors.append(f"Incomplete or out-of-order lobby handoff: {[e.raw for e in handoff]}")
+
     # exitLevel(false) must tear the map down AFTER the transition: the boot-time UI load is in
     # every log. This forced-co-op scenario has no party, so it cannot prove the lobby opens (#130).
     after_transition = log_text.rpartition("GAUNTLET_EVENT|STAGE_TRANSITION|")[2]
@@ -185,6 +189,57 @@ def analyze_coop_stage_clear_log(
                 f"Persisted dvar {dvar_key}={actual!r}, expected {exp_val!r}"
             )
 
+    return events, errors
+
+
+def analyze_partyless_coop_advance_log(log_text: str) -> tuple[list[GauntletEvent], list[str]]:
+    """The forced-co-op single-client rig has no native party to hand back to."""
+    events = verify_cycle1.parse_gauntlet_events(log_text)
+    errors: list[str] = []
+    verify_cycle2._check_fatal_patterns(log_text, errors)
+
+    def matching(kind, **fields):
+        return [e for e in events if e.event_type == kind and
+                all(e.fields.get(key) == str(value) for key, value in fields.items())]
+
+    first = matching("STAGE_INIT", cycle=1, stage=1, map="nazi_zombie_prototype")
+    second = matching("STAGE_INIT", cycle=1, stage=2, map="nazi_zombie_asylum", start_round=2)
+    if len(first) != 1 or len(second) != 1 or first[0].fields.get("run_id") != second[0].fields.get("run_id"):
+        errors.append("Missing next Stage with the original Run ID")
+    if not matching("STAGE_CLEAR", next_cycle=1, next_stage=2, next_map="nazi_zombie_asylum"):
+        errors.append("Missing Stage Clear for Verruckt")
+    if not matching("STAGE_TRANSITION", mode="coop", next_map="nazi_zombie_asylum"):
+        errors.append("Missing co-op Stage Transition")
+    if not matching("TRANSITION_PATH", path="stage_clear", branch="coop_changelevel", latched=1,
+                    systemlink=0, onlinegame=0, next_map="nazi_zombie_asylum"):
+        errors.append("Missing partyless TRANSITION_PATH")
+    if not matching("TRANSITION_POLICY", chosen="map", reason="partyless"):
+        errors.append("Missing partyless TRANSITION_POLICY")
+    if matching("LOBBY_HANDOFF", path="stage_clear"):
+        errors.append("Partyless co-op unexpectedly exited to a lobby")
+    if not re.search(r"Loading fastfile\s+'?nazi_zombie_asylum", log_text, re.IGNORECASE):
+        errors.append("Missing Verruckt fastfile load")
+    saved = matching("POINTS_SAVED", map="nazi_zombie_prototype")
+    applied = matching("POINTS_APPLIED", map="nazi_zombie_asylum")
+    def carries_points(event):
+        if not saved or event.fields.get("player") != saved[-1].fields.get("player"):
+            return False
+        try:
+            carried = int(saved[-1].fields["points"])
+            floor = int(event.fields["floor"])
+            return (int(event.fields["carried"]) == carried
+                    and int(event.fields["points"]) == max(carried, floor))
+        except (KeyError, ValueError):
+            return False
+
+    if not any(carries_points(e) for e in applied):
+        errors.append("Points ledger did not carry to Verruckt (including Points Floor)")
+    if matching("RUN_RESET"):
+        # A fresh Run reset at the first boot is permitted; a reset AFTER Stage
+        # Clear is not. The two Stage IDs above must stay the same as well.
+        clear_line = log_text.rfind("GAUNTLET_EVENT|STAGE_CLEAR|")
+        if log_text.rfind("GAUNTLET_EVENT|RUN_RESET|") > clear_line:
+            errors.append("Unexpected Run reset after Stage Clear")
     return events, errors
 
 
@@ -368,21 +423,16 @@ def main(argv: list[str] | None = None) -> int:
     display_num, xvfb, xfwm, xdg_tmp = smoke_verify.start_virtual_display()
     results: list[ScenarioResult] = []
     try:
-        # Scenario 1: Co-op Stage Clear on Nacht -> SetUINextLevel + exitLevel(false), NO ChangeLevel()
-        print("\n--> Scenario 1: Co-op Stage Clear on Nacht -> Verruckt lobby handoff (no ChangeLevel)")
-        coop_transition_seen_at: list[float] = []
+        # Scenario 1: forced co-op without a native party advances in place.
+        print("\n--> Scenario 1: Partyless co-op Stage Clear -> Verruckt")
 
-        def _stop_after_coop_exit(evs: list[GauntletEvent]) -> bool:
-            if any(e.event_type == "STAGE_TRANSITION" for e in evs):
-                if not coop_transition_seen_at:
-                    coop_transition_seen_at.append(time.monotonic())
-                # Settle briefly after exitLevel(false) to verify ChangeLevel never fires
-                return (time.monotonic() - coop_transition_seen_at[0]) >= 2.5
-            return False
+        def _stop_after_coop_advance(evs: list[GauntletEvent]) -> bool:
+            return any(e.event_type == "POINTS_APPLIED" and e.fields.get("map") == "nazi_zombie_asylum"
+                       for e in evs)
 
         res1 = verify_cycle2.run_waw_scenario(
-            name="S1: Co-op Stage Clear -> lobby handoff",
-            log_filename="coop_s1_stage_clear_lobby_handoff.console.log",
+            name="S1: Partyless co-op Stage Clear -> next map",
+            log_filename="coop_s1_partyless_advance.console.log",
             start_map="nazi_zombie_prototype",
             extra_dvars=[
                 ("gauntlet_active", "0"),
@@ -393,15 +443,12 @@ def main(argv: list[str] | None = None) -> int:
                 ("gauntlet_test_cycle_order", "nazi_zombie_prototype,nazi_zombie_asylum,nazi_zombie_sumpf,nazi_zombie_factory"),
                 ("gauntlet_test_stage_span", "1"),
                 ("gauntlet_test_force_coop", "1"),
-                # The lobby hand-back is now opt-in (#130); the in-place default is the
-                # gauntlet_coop_stage_in_place live scenario.
-                ("gauntlet_coop_transition", "lobby"),
                 ("gauntlet_test_target_round", "1"),
                 ("gauntlet_test_banner_delay", str(args.banner_delay)),
                 ("gauntlet_test_autoclear", "1"),
             ],
-            stop_predicate=_stop_after_coop_exit,
-            analyzer=analyze_coop_stage_clear_log,
+            stop_predicate=_stop_after_coop_advance,
+            analyzer=analyze_partyless_coop_advance_log,
             display_num=display_num,
             xdg_config_home=xdg_tmp.name,
             proton=args.proton,

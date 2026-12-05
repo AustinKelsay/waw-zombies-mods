@@ -1,4 +1,4 @@
-"""#130: co-op Stage Transitions change the map in place by default (lobby on request), and the log proves which path ran.
+"""#130: co-op Stage Transitions use the stock lobby hand-back, and the log proves which path ran.
 
 Runs the real _gauntlet_transition / _gauntlet_mode / _gauntlet_wipe scripts offline.
 Nothing here proves what the engine does after exitLevel(); that needs a second licensed peer.
@@ -33,14 +33,25 @@ class TransitionRuntime(GauntletBzRuntime):
         dvars.set("onlinegame", onlinegame)
         super().__init__(MOD_ROOT, dvars)
         self.engine_calls: list[tuple[str, str]] = []
+        self.lifecycle: list[tuple[str, str]] = []
         self.level.set_field("script", "nazi_zombie_prototype")
 
     def _call_builtin(self, name_lower: str, args, line: int):
+        if name_lower == "wait":
+            self.lifecycle.append(("wait", _waw_to_str(args[0])))
+            return True, UNDEFINED
         if name_lower in ("changelevel", "setuinextlevel", "exitlevel"):
             arg = str(bool(args[0])) if name_lower == "exitlevel" else _waw_to_str(args[0])
             self.engine_calls.append((name_lower, arg))
+            self.lifecycle.append((name_lower, arg))
             return True, UNDEFINED
         return super()._call_builtin(name_lower, args, line)
+
+    def _exec_method(self, receiver, method, args, line):
+        if method in ("closemenu", "closeingamemenu", "freezecontrols"):
+            self.lifecycle.append((method, receiver.get_field("name")))
+            return UNDEFINED
+        return super()._exec_method(receiver, method, args, line)
 
     def call(self, module_path: str, func_name: str, *args):
         if self.normalize_module_key(module_path) == "maps/_utility" and func_name.lower() == "coopgame":
@@ -61,11 +72,11 @@ class TransitionRuntime(GauntletBzRuntime):
 
 
 def _lobby_handoff(map_name: str) -> list[tuple[str, str]]:
-    return [("setuinextlevel", map_name), ("exitlevel", "False"), ("setuinextlevel", map_name)]
+    return [("exitlevel", "False"), ("setuinextlevel", map_name)]
 
 
 class TestCoopLatch(unittest.TestCase):
-    def test_coop_stage_stays_coop_when_session_dvars_drop_before_the_transition(self) -> None:
+    def test_latched_coop_advances_in_place_when_party_flags_drop(self) -> None:
         for dvar in ("systemlink", "onlinegame"):
             with self.subTest(dvar=dvar):
                 gsc = TransitionRuntime(**{dvar: "1"})
@@ -73,25 +84,108 @@ class TestCoopLatch(unittest.TestCase):
                 gsc.dvars.set(dvar, "0")
                 gsc.transition_to()
                 self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
+                self.assertIn("chosen=map;reason=partyless", gsc.events("TRANSITION_POLICY")[0])
                 self.assertEqual(
                     gsc.events("TRANSITION_PATH"),
                     ["GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_changelevel;latched=1;live=0;"
                      "systemlink=0;onlinegame=0;players=0;next_map=nazi_zombie_sumpf"],
                 )
 
-    def test_a_coop_stage_clear_changes_the_map_in_place_by_default(self) -> None:
+    def test_a_coop_stage_clear_returns_to_the_lobby_by_default(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
         gsc.call(TRANSITION, "latch_session_mode")
         gsc.transition_to("nazi_zombie_factory")
-        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_factory")])
-        self.assertIn("branch=coop_changelevel;latched=1;live=1;systemlink=1", gsc.events("TRANSITION_PATH")[0])
+        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_factory"))
+        self.assertIn("branch=coop_lobby;latched=1;live=1;systemlink=1", gsc.events("TRANSITION_PATH")[0])
         self.assertIn("mode=coop", gsc.events("STAGE_TRANSITION")[0])
 
-    def test_an_unknown_method_value_still_changes_the_map_in_place(self) -> None:
+    def test_an_unknown_method_value_still_returns_to_the_lobby(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
         gsc.dvars.set("gauntlet_coop_transition", "bogus")
         gsc.transition_to()
+        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
+        self.assertIn("requested=unknown;chosen=lobby;reason=real_party_default", gsc.events("TRANSITION_POLICY")[0])
+
+    def test_lobby_prepares_every_player_before_exit(self) -> None:
+        gsc = TransitionRuntime(systemlink="1")
+        gsc.dvars.set("gauntlet_coop_transition", "lobby")
+        gsc.dvars.set("gauntlet_active", "1")
+        gsc.dvars.set("gauntlet_pending_transition", "1")
+        gsc.dvars.set("gauntlet_run_id", "keep_run")
+        gsc.dvars.set("gauntlet_next_map", "nazi_zombie_sumpf")
+        host, guest = FakeEntity("host", ent_num=0), FakeEntity("guest", ent_num=1)
+        guest.set_field("bz_station_open", True)
+        guest.set_field("bz_active_station_id", "perks")
+        guest.set_field("bz_active_station_menu", "bz_station_perks")
+        gsc.players.extend((host, guest))
+        badge = gsc._call_builtin("newhudelem", [], 0)[1]
+        gsc.level.set_field("gauntlet_hud_badge", badge)
+        gsc.call(TRANSITION, "latch_session_mode")
+        gsc.transition_to()
+
+        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
+        self.assertEqual(gsc.game.get_item("state"), "postgame")
+        self.assertTrue(gsc.level.get_field("intermission"))
+        self.assertTrue(badge.destroyed)
+        self.assertFalse(guest.get_field("bz_station_open"))
+        self.assertEqual(guest.get_field("bz_active_station_id"), "")
+        self.assertEqual(gsc.lifecycle, [
+            ("closemenu", "guest"),
+            ("closemenu", "host"), ("closeingamemenu", "host"), ("freezecontrols", "host"),
+            ("closemenu", "guest"), ("closeingamemenu", "guest"), ("freezecontrols", "guest"),
+            ("wait", "1"),
+            ("closemenu", "host"), ("closeingamemenu", "host"),
+            ("closemenu", "guest"), ("closeingamemenu", "guest"),
+            ("exitlevel", "False"), ("setuinextlevel", "nazi_zombie_sumpf"),
+        ])
+        self.assertIn("requested=lobby;chosen=lobby;reason=real_party_default", gsc.events("TRANSITION_POLICY")[0])
+        self.assertEqual([e.split("step=")[1].split(";")[0] for e in gsc.events("LOBBY_HANDOFF")], [
+            "closing_menus", "players_frozen", "settled", "exit_level", "exit_returned", "next_level_queued",
+        ])
+        for key, value in (("gauntlet_enabled", "1"), ("gauntlet_active", "1"),
+                           ("gauntlet_pending_transition", "1"), ("gauntlet_run_id", "keep_run"),
+                           ("gauntlet_next_map", "nazi_zombie_sumpf"), ("gauntlet_lobby_arrival", "awaiting")):
+            self.assertEqual(gsc.dvars.get(key), value)
+
+    def test_explicit_map_override_is_read_at_transition_and_does_not_enter_postgame(self) -> None:
+        gsc = TransitionRuntime(systemlink="1")
+        gsc.game.set_item("state", "playing")
+        gsc.call(TRANSITION, "latch_session_mode")
+        gsc.dvars.set("gauntlet_coop_transition", "MAP")  # host changes it mid-Stage
+        gsc.dvars.set("gauntlet_lobby_arrival", "awaiting")
+        gsc.transition_to()
         self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
+        self.assertIn("branch=coop_changelevel", gsc.events("TRANSITION_PATH")[0])
+        self.assertIn("requested=map;chosen=map;reason=explicit_override", gsc.events("TRANSITION_POLICY")[0])
+        self.assertEqual(gsc.game.get_item("state"), "playing")
+        self.assertEqual(gsc.dvars.get("gauntlet_lobby_arrival"), "idle")
+        self.assertEqual(gsc.events("LOBBY_HANDOFF"), [])
+
+    def test_partyless_coop_cannot_be_forced_to_lobby(self) -> None:
+        gsc = TransitionRuntime()
+        gsc.level.set_field("gauntlet_coop_latched", True)
+        gsc.dvars.set("gauntlet_coop_transition", "lobby")
+        gsc.transition_to()
+        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
+        self.assertIn("requested=lobby;chosen=map;reason=partyless", gsc.events("TRANSITION_POLICY")[0])
+        self.assertIs(gsc.game.get_item("state"), UNDEFINED)
+
+    def test_next_stage_resets_postgame_and_transient_arrival_marker(self) -> None:
+        gsc = TransitionRuntime(systemlink="1")
+        gsc.call(TRANSITION, "latch_session_mode")
+        gsc.transition_to()
+        self.assertEqual(gsc.game.get_item("state"), "postgame")
+        self.assertEqual(gsc.dvars.get("gauntlet_lobby_arrival"), "awaiting")
+        # Simulate the game array surviving a native map restart.
+        gsc.call(TRANSITION, "latch_session_mode")
+        self.assertEqual(gsc.game.get_item("state"), "playing")
+        self.assertEqual(gsc.dvars.get("gauntlet_lobby_arrival"), "idle")
+
+    def test_clear_run_discards_arrival_marker(self) -> None:
+        gsc = TransitionRuntime()
+        gsc.dvars.set("gauntlet_lobby_arrival", "awaiting")
+        gsc.call(STATE, "clear_run_state")
+        self.assertEqual(gsc.dvars.get("gauntlet_lobby_arrival"), "idle")
 
     def test_the_lobby_method_queues_the_map_in_stock_order_and_never_changes_level(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
@@ -105,8 +199,8 @@ class TestCoopLatch(unittest.TestCase):
     def test_coop_session_without_a_latch_still_uses_the_live_decision(self) -> None:
         gsc = TransitionRuntime(onlinegame="1")
         gsc.transition_to()
-        self.assertEqual(gsc.engine_calls, [("changelevel", "nazi_zombie_sumpf")])
-        self.assertIn("branch=coop_changelevel;latched=0;live=1", gsc.events("TRANSITION_PATH")[0])
+        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_sumpf"))
+        self.assertIn("branch=coop_lobby;latched=0;live=1", gsc.events("TRANSITION_PATH")[0])
 
     def test_solo_stage_still_changes_level_directly(self) -> None:
         gsc = TransitionRuntime()
@@ -199,7 +293,7 @@ class TestTeamWipeHandoff(unittest.TestCase):
 
     def test_latched_coop_wipe_queues_nacht_with_cleared_lobby_dvars(self) -> None:
         gsc, path = self._wipe(True, False)
-        self.assertEqual(set(gsc.next_level_calls), {"nazi_zombie_prototype"})
+        self.assertEqual(gsc.next_level_calls, ["nazi_zombie_prototype"])
         self.assertEqual(gsc.exit_level_calls, [False])
         self.assertIn("path=team_wipe;branch=coop_lobby;latched=1;live=0", path)
         for key in ("gauntlet_next_map", "gauntlet_next_display", "gauntlet_lobby_status"):

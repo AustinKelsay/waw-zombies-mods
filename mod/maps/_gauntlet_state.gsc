@@ -393,6 +393,7 @@ clear_lobby_handoff_dvars()
 	SetDvar( "gauntlet_next_map", "" );
 	SetDvar( "gauntlet_next_display", "" );
 	SetDvar( "gauntlet_lobby_status", "" );
+	SetDvar( "gauntlet_lobby_arrival", "idle" );
 }
 
 clear_run_state()
