@@ -198,6 +198,12 @@ class TestReleaseStaging(unittest.TestCase):
                 if filename == "pc_gamesetup_coop.menu":
                     continue
                 body = "\n".join(f'menuDef {{ name {name} onOpen {{ exec "stock"; }} }}' for name in names)
+                if filename in {"xboxlive_lobby.menu", "systemlink_lobby.menu"}:
+                    body = (
+                        '#define SETUP_ACTION_STARTMATCH \\\n'
+                        '\texecOnDvarIntValue party_playerCount 1 "openmenu startmatch_popup"; \\\n'
+                        '\texecOnDvarIntValue party_playerCount 2 "xpartygo";\n'
+                    ) + body
                 (stage_dir / "ui" / filename).write_text("{\n" + body + "\n}", encoding="ascii")
 
         with ExitStack() as stack:
@@ -287,8 +293,11 @@ class TestReleaseStaging(unittest.TestCase):
                             self.assertIn(f'setdvar bzt_menu "{name}";', source)
                         if set(names) & build_mod.MENU_LAB_FRONTEND_MENUS:
                             self.assertIn('execOnDvarIntValue bzt_menu_lab 1 "exec bzt_menu_lab.cfg";', source)
+                        if filename in {"xboxlive_lobby.menu", "systemlink_lobby.menu"}:
+                            self.assertIn('execOnDvarIntValue bzt_party_one 1', source)
                     else:
                         self.assertNotIn("bzt_menu", source)
+                        self.assertNotIn("bzt_party_", source)
                         self.assertNotIn('exec "gauntlet_next_map";', source)
                 rel = "ui/scriptmenus/bz_parity.menu"
                 menu = (stage / rel).read_text(encoding="ascii")
@@ -724,6 +733,8 @@ with (patch.object(build_mod, 'DIST_DIR', root / 'dist' / build_mod.MOD_NAME),
             self.assertEqual(build_mod.fastfile_test_symbol_hits(ff), [])
             ff.write_bytes(b"IWffu100" + b"\x00" * 4 + zlib.compress(body + b'maps/_bz_selftest.gsc\x00GetDvarInt( "bz_test_selftest" )\x00'))
             self.assertEqual(build_mod.fastfile_test_symbol_hits(ff), ["_bz_selftest", "bz_test_selftest"])
+            ff.write_bytes(b"IWffu100" + b"\x00" * 4 + zlib.compress(body + b'bzt_party_one\x00bzt_party_start_one\x00'))
+            self.assertEqual(build_mod.fastfile_test_symbol_hits(ff), ["bzt_party_one", "bzt_party_start_one"])
 
     def test_cli_refuses_to_deploy_a_test_build(self) -> None:
         with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):

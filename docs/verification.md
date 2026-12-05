@@ -560,6 +560,61 @@ machine with the matching test mod and peer adapter until discovery on this
 host is demonstrated. A native Windows guest remains necessary to establish
 Windows-specific rendering parity; a local Proton guest alone cannot prove it.
 
+### One-player real-party and direct-connect diagnostics
+
+The stock lobby menu dispatches `xpartygo` only when `party_playerCount` is
+2–4; at 1 it opens `startmatch_popup`, regardless of the
+`party_minplayers` dvar. The **test build only** adds an explicit
+`bzt_party_one=1` opt-in to the two patched lobby menus: it selects the
+usual `xpartygo` command for the one-player case and sets the host's
+`party_minplayers=1`. Without that opt-in the stock one-player popup
+remains. The release build does not contain the test menu symbols.
+
+Use the same local JSON/configuration and private prefix preparation above.
+For a host-only diagnostic the guest prefix need not exist. Do not launch
+with `gauntlet_test_force_coop`, `+map`, or manually force
+`systemlink`/`onlinegame`: the host must enter the LAN lobby and click
+Start Fresh Run through the actual UI. Each invocation acquires its own
+game slot(s) and requires a previously built test profile.
+
+```sh
+python3 scripts/build_mod.py --profile test
+export WAW_COOP_CONFIG="$PWD/.smoke_logs/coop-local/local.json"
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method map --handoffs 4
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --handoffs 4
+# Optional extra private guest: set guest_prefix in local.json, enable the
+# console in its private profile's Options, and calibrate guest_frontend
+# (actions to dismiss profile popups and reach a frontend with console closed).
+python3 scripts/run_party_host.py --playtest-prefix "$host" --method lobby --connect-probe
+```
+
+The host-only runner checks actual session flags, continuous run ID, cycle and
+stage, and carried host points for each requested handoff. For the lobby
+method it requires the queued next map and intact one-player party before
+clicking Continue Run. `--connect-probe` adds two **diagnostic** attempts
+to enter `connect 127.0.0.1:<host_port>` on the guest's console (host in
+LAN lobby, and host beginning server initialization). It records whether
+the command was echoed and recognized, not a synthetic party join. A
+successful connection would still need a real roster/rendering check, and
+the one-player host assertions are not two-player acceptance.
+
+**Observed result, v0.9.8 with the test-only lobby seam:** the host loaded
+Nacht through `xpartygo` and logged
+`SESSION_MODE|coop=1;systemlink=1;onlinegame=1;players=1`, followed by
+`STAGE_INIT`. Before Round 1 or Stage Clear, the engine aborted with
+`ERROR: There are not enough players to continue the game.`
+This occurred on both transition settings; the stock lobby gate is not
+the only minimum-player check. Setting Maximum Players to 1 in Game Setup
+also produced `party_maxplayers=1` and `sv_maxclients=1` at map startup
+but the same native error. No Stage handoff was reached.
+The distinct second CoDWaW.exe instance echoed the loopback command both
+in the lobby and during initial server startup, then printed
+`Unknown command "connect"` each time. Its `cmdlist` did not list
+`connect`. This is a client command availability failure, not evidence
+that the server rejected a duplicate Steam identity. No guest joined and
+no guest dog gait measurement was possible. Do not disable or spoof the
+engine's party/session checks to treat this diagnostic as a real-party pass.
+
 ## Reading a co-op Stage Transition playtest log (#130)
 
 Collect `console.log` from the host **and** every client (`+set logfile 2`). Host telemetry works in

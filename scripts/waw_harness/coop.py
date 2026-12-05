@@ -105,6 +105,25 @@ class LocalEndpoint:
         region = (*self.window.client_origin, *self.window.client_size)
         capture.capture_frame(self.engine.display_name, path, label=path.stem, region=region)
 
+    def connect_loopback(self, port: int) -> None:
+        """Type the stock connect command on the private guest's enabled console.
+
+        Only the explicitly configured local host is supported; this probe is
+        not a substitute for a System Link party join.
+        """
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid loopback port")
+        self.press("grave")
+        time.sleep(0.25)
+        for char in f"connect 127.0.0.1:{port}":
+            if char == ":":
+                with self.input.hold("Shift_L"):
+                    self.press("semicolon", 0.025)
+            else:
+                self.press({" ": "space", ".": "period"}.get(char, char), 0.025)
+        self.press("Return")
+        self.press("grave")
+
     def _refresh_window(self) -> None:
         # Selecting/dismissing a profile can recreate the Wine X11 window.
         if self.input is None:
@@ -249,29 +268,38 @@ def load_config() -> dict | None:
     return document
 
 
-def validate_local_prefixes(config: dict, host_prefix: Path, steam_root: Path) -> Path:
-    """Reject shared/Steam destinations before either endpoint deploys a test build."""
-    host = host_prefix.expanduser().resolve()
-    guest = Path(config["guest_prefix"]).expanduser().resolve()
+def validate_private_prefix(prefix: Path, steam_root: Path) -> Path:
+    prefix = prefix.expanduser().resolve()
     protected = (session.DEFAULT_PLAYTEST_PREFIX.resolve(),
                  (steam_root / "steamapps/compatdata").resolve())
-    if host == guest or host in guest.parents or guest in host.parents:
-        raise ValueError("Local co-op requires two independent private prefix copies")
-    for prefix in (host, guest):
-        appdata = session.appdata_for(prefix).resolve()
-        if any(prefix == p or p in prefix.parents or appdata == p or p in appdata.parents for p in protected):
-            raise ValueError(f"Local co-op cannot use a shared or Steam prefix: {prefix}")
-        if prefix not in appdata.parents or not appdata.is_dir():
-            raise ValueError(f"Local co-op prefix must contain private WaW AppData: {prefix}")
-    launcher = Path(config.get("game_slot", DEFAULT_GAME_SLOT)).expanduser()
+    appdata = session.appdata_for(prefix).resolve()
+    if any(prefix == p or p in prefix.parents or appdata == p or p in appdata.parents for p in protected):
+        raise ValueError(f"Local co-op cannot use a shared or Steam prefix: {prefix}")
+    if prefix not in appdata.parents or not appdata.is_dir():
+        raise ValueError(f"Local co-op prefix must contain private WaW AppData: {prefix}")
+    return prefix
+
+
+def local_game_launcher(config: dict) -> tuple[str, ...]:
+    launcher = Path(config.get("game_slot", DEFAULT_GAME_SLOT)).expanduser().resolve()
     if not launcher.is_file() or not os.access(launcher, os.X_OK):
         raise ValueError(f"Local co-op game slot launcher is not executable: {launcher}")
+    return (str(launcher),)
+
+
+def validate_local_prefixes(config: dict, host_prefix: Path, steam_root: Path) -> Path:
+    """Reject shared/Steam destinations before either endpoint deploys a test build."""
+    host = validate_private_prefix(host_prefix, steam_root)
+    guest = validate_private_prefix(Path(config["guest_prefix"]), steam_root)
+    if host == guest or host in guest.parents or guest in host.parents:
+        raise ValueError("Local co-op requires two independent private prefix copies")
+    local_game_launcher(config)
     return guest
 
 
 def make_pair(config: scenarios.RunnerConfig, settings: dict):
     local = settings.get("transport") == "local"
-    launcher = (str(Path(settings.get("game_slot", DEFAULT_GAME_SLOT)).expanduser().resolve()),) if local else ()
+    launcher = local_game_launcher(settings) if local else ()
     host = LocalEndpoint(session.EngineSession(
         prefix=config.prefix, proton=config.proton, steam_root=config.steam_root,
         steam_game=config.steam_game, game_launcher=launcher,
@@ -288,8 +316,12 @@ def make_pair(config: scenarios.RunnerConfig, settings: dict):
 
 
 class CoopSession:
-    def __init__(self, host: LocalEndpoint, guest: PeerEndpoint, config: dict, bundles: dict):
-        self.endpoints = {"host": host, "guest": guest}
+    def __init__(self, host: LocalEndpoint, guest: PeerEndpoint | None, config: dict, bundles: dict):
+        # The normal nightly scenarios always have two endpoints; the explicit
+        # one-player party diagnostic may use just the host.
+        self.endpoints = {"host": host}
+        if guest is not None:
+            self.endpoints["guest"] = guest
         self.host = host
         self.config = config
         self.bundles = bundles
@@ -326,11 +358,16 @@ class CoopSession:
                 endpoint.click(*action)
             time.sleep(0.4)
 
-    def setup_lobby(self, mode: str, map_name: str) -> None:
-        """Create, join and configure the session through stock clickable menus."""
+    def create_host_lobby(self) -> None:
         self._ui_actions("host", self.config["host_create"])
         self.poll(lambda: self.beacons("host", 0)[-1:] and self.beacons("host", 0)[-1].menu in LOBBIES,
                   30, "host System Link lobby")
+
+    def setup_lobby(self, mode: str, map_name: str) -> None:
+        """Create, join and configure the session through stock clickable menus."""
+        if "guest" not in self.endpoints:
+            raise scenarios.ScenarioFailure("A two-player lobby requires a guest endpoint")
+        self.create_host_lobby()
         setup = self.config["setup"][mode][map_name]
         if self.config.get("setup_before_join"):
             self._ui_actions("host", setup)
@@ -412,7 +449,7 @@ class CoopSession:
         ``dvars`` go to the host only; ``shared_dvars`` (e.g. ``developer 1`` for paired asset
         logs) go on both launch lines.
         """
-        guest = self.endpoints["guest"]
+        guest = self.endpoints.get("guest")
         if variant == "mismatched" and self.config.get("transport") == "local":
             raise scenarios.ScenarioFailure("Local matched-build mode cannot exercise the parity mismatch; use a separate SSH guest build")
         if variant == "mismatched" and isinstance(guest, RemotePeerSession):
@@ -439,7 +476,8 @@ class CoopSession:
                             pass
                     raise
         finally:
-            self.endpoints["guest"] = guest
+            if guest is not None:
+                self.endpoints["guest"] = guest
 
     def _save(self, role: str, variant: str) -> None:
         endpoint, bundle = self.endpoints[role], self.bundles[role]

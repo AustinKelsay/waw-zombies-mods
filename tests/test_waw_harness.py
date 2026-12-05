@@ -138,6 +138,10 @@ class TestLogTail(unittest.TestCase):
         self.assertEqual(len(logtail.fatal_errors(log)), 1)
         self.assertTrue(logtail.fatal_errors(log)[0].startswith("Map BSP load failure"))
 
+    def test_native_party_minimum_error_is_fatal(self) -> None:
+        self.assertEqual(len(logtail.fatal_errors("ERROR: There are not enough players to continue the game.\n")), 1)
+        self.assertTrue(logtail.fatal_errors("ERROR: There are not enough players to continue the game.\n")[0].startswith("Party player minimum"))
+
     def test_wait_until_stops_on_predicate_or_timeout(self) -> None:
         tail = logtail.LogTail(None)
         now = [0.0]

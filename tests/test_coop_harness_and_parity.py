@@ -13,6 +13,21 @@ import verify_hud_menus
 
 
 class FrontendBeaconTests(unittest.TestCase):
+    def test_test_party_start_keeps_stock_popup_unless_explicitly_enabled(self):
+        source = (
+            '#define SETUP_ACTION_STARTMATCH \\\n'
+            '\texecOnDvarIntValue party_playerCount 1 "openmenu startmatch_popup"; \\\n'
+            '\texecOnDvarIntValue party_playerCount 2 "xpartygo";\n'
+        )
+        patched = build_mod.patch_test_party_start(source)
+        self.assertIn('setdvar bzt_party_start_one "openmenu startmatch_popup"; \\\n', patched)
+        self.assertIn('execOnDvarIntValue bzt_party_one 1 "set party_minplayers 1; set bzt_party_start_one xpartygo";', patched)
+        self.assertIn('execOnDvarIntValue party_playerCount 1 "vstr bzt_party_start_one";', patched)
+        self.assertIn('execOnDvarIntValue party_playerCount 2 "xpartygo";', patched)
+        self.assertNotIn("bzt_party_one", source)
+        with self.assertRaisesRegex(ValueError, "stock one-player party start rule"):
+            build_mod.patch_test_party_start("no anchor")
+
     def test_beacons_preserve_stock_actions_and_scope_to_named_menus(self):
         source = '''{
             menuDef { name main onOpen { open main_text; } }
@@ -167,6 +182,72 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_host_only_party_diagnostic_does_not_create_a_guest(self):
+        from unittest.mock import Mock, patch
+        from waw_harness import coop, scenarios
+
+        host = Mock()
+        pair = coop.CoopSession(host, None, {
+            "transport": "local", "host_name": "Host", "host_port": 28960,
+        }, {})
+        self.assertEqual(pair.endpoints, {"host": host})
+        with patch.object(pair, "frames"), patch.object(pair, "_save"):
+            with pair.match((("bzt_party_one", "1"), ("party_minplayers", "1"))):
+                host.open.assert_called_once_with((
+                    ("net_port", "28960"), ("name", "Host"),
+                    ("bzt_party_one", "1"), ("party_minplayers", "1"),
+                ))
+            host.close.assert_called_once()
+            self.assertEqual(pair.endpoints, {"host": host})
+        with self.assertRaisesRegex(scenarios.ScenarioFailure, "requires a guest"):
+            pair.setup_lobby("gauntlet", "nazi_zombie_prototype")
+
+    def test_party_probe_requires_real_session_flags_not_forced_coop(self):
+        from unittest.mock import Mock
+        import run_party_host
+
+        pair = Mock()
+        init = pair.wait_host.return_value
+        self.assertIs(run_party_host.wait_host_stage(pair, 5, "nazi_zombie_prototype", 1, 1), init)
+        pair.wait_host.assert_any_call(5, "GAUNTLET_EVENT", "SESSION_MODE", timeout=30,
+                                      coop=1, systemlink=1, onlinegame=1, players=1,
+                                      map="nazi_zombie_prototype")
+
+    def test_loopback_probe_records_unknown_command_and_echo_separately(self):
+        from unittest.mock import Mock, patch
+        import run_party_host
+        from waw_harness.logtail import LogTail
+
+        pair = Mock()
+        guest = Mock()
+        guest.tail = LogTail(None)
+        guest.connect_loopback.side_effect = lambda port: guest.tail.feed(
+            f']connect 127.0.0.1:{port}\nUnknown command "connect"\n')
+        pair.endpoints = {"guest": guest}
+        pair.config = {"host_port": 28963}
+        pair.bundles = {"guest": Mock(meta={})}
+        pair.host.tail.text = "Opening IP socket: 0.0.0.0:28963\n"
+        with patch.object(run_party_host.time, "sleep"):
+            run_party_host.probe_connect(pair, "lobby")
+        result = pair.bundles["guest"].meta["direct_connect"]["lobby"]
+        self.assertTrue(result["echoed"])
+        self.assertTrue(result["unknown_command"])
+        guest.connect_loopback.assert_called_once_with(28963)
+
+    def test_loopback_probe_rejects_a_server_port_collision(self):
+        import run_party_host
+        from waw_harness import scenarios
+
+        run_party_host.assert_configured_host_port("Opening IP socket: 0.0.0.0:28963\n", 28963)
+        for log in (
+            "Opening IP socket: 0.0.0.0:28963\nWARNING: UDP_OpenSocket: bind: WSAEADDRINUSE\n",
+            "Opening IP socket: 0.0.0.0:28963\nWARNING: UDP_OpenSocket: bind: WSAEADDRINUSE\n"
+            "Opening IP socket: 0.0.0.0:28964\n",
+            "",
+        ):
+            with self.subTest(log=log), self.assertRaises(scenarios.ScenarioFailure):
+                run_party_host.assert_configured_host_port(log, 28963)
+
     def test_local_config_constructs_independent_slotted_endpoints(self):
         import json
         from tempfile import TemporaryDirectory
