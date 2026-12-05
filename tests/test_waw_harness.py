@@ -691,6 +691,16 @@ class TestScenarioRegistry(unittest.TestCase):
             groups = scenarios.group_by_boot(scenarios.select(reg, []))
             self.assertEqual([[s.spec.id for s in g] for g in groups], [["deep_wipe"], ["smoke_box", "smoke_station_open"]])
 
+    def test_untiered_diagnostic_needs_exact_id_without_tier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "normal.py").write_text(SCENARIO_TEMPLATE.format(sid="normal", map="m", tiers=("pr",)))
+            (root / "diagnostic.py").write_text(SCENARIO_TEMPLATE.format(sid="diagnostic", map="m", tiers=()))
+            registry = scenarios.discover(root)
+            for patterns, tier in (((), None), (("*",), None), ((), "nightly"), (("diagnostic", "normal"), "nightly")):
+                self.assertEqual([s.spec.id for s in scenarios.select(registry, patterns, tier)], ["normal"])
+            self.assertEqual([s.spec.id for s in scenarios.select(registry, ("diagnostic",))], ["diagnostic"])
+
     def test_scenario_id_must_match_file_and_tiers_are_known(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "a.py").write_text(SCENARIO_TEMPLATE.format(sid="b", map="m", tiers=("pr",)))

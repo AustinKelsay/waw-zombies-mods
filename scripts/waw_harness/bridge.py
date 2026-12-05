@@ -50,7 +50,7 @@ SAFE_CMD_RE = re.compile(r"^[A-Za-z0-9_ .,:\-+]{1,200}$")
 NONCE_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
 ARRANGE_VERBS = (
     "ping", "teleport", "face", "points", "health", "invuln", "give_weapon",
-    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "trace",
+    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "anim_diag", "trace",
     "roll_drops", "zombie_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use")

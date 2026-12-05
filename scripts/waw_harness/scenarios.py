@@ -108,8 +108,10 @@ def select(
 ) -> list[LoadedScenario]:
     """Scenarios matching any id/glob in ``patterns`` (all when empty), filtered by ``tier``.
 
-    Tiers are cumulative: ``nightly`` runs every live scenario, ``pr`` only those tagged
-    ``pr``, ``offline`` none (live scenarios never run offline). Unmatched patterns raise.
+    Tiers are cumulative: ``nightly`` runs every tiered live scenario, ``pr`` only those tagged
+    ``pr``, ``offline`` none. Untiered diagnostic scenarios require their exact ID without
+    a tier: intentionally failing native probes must not enter a release gate or glob.
+    Unmatched patterns raise.
     """
     if tier is not None and tier not in TIERS:
         raise ValueError(f"Unknown tier {tier!r}; expected one of {', '.join(TIERS)}")
@@ -125,6 +127,7 @@ def select(
         chosen = ids
     if tier == "offline":
         return []
+    chosen = [sid for sid in chosen if registry[sid].spec.tiers or (tier is None and sid in patterns)]
     if tier == "pr":
         chosen = [sid for sid in chosen if "pr" in registry[sid].spec.tiers]
     return [registry[sid] for sid in chosen]

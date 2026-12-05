@@ -567,12 +567,63 @@ bz_init()
 		}
 	}
 	level thread bz_watch_connecting_players();
+	// Native animation server dvars are console-writable but forbidden to
+	// both SetDvar and SetSavedDvar in retail 1.7. Observe the host's manual
+	// setting only; never make a persistent archived setting change here.
+	if ( GetDvarInt( "systemlink" ) == 1 || GetDvarInt( "onlinegame" ) == 1 )
+	{
+		level thread bz_watch_net_anim_policy();
+	}
 	if ( !IsDefined( level.bz_powerups_hooked ) || !level.bz_powerups_hooked )
 	{
 		level thread bz_watch_max_ammo_powerups();
 	}
 
 	maps\_bz_test_seam::bz_test_start_selftests();
+}
+
+// #123: log only genuine Enhanced/Gauntlet co-op with a real peer, and
+// observe subsequent roster or console changes without touching native dvars.
+bz_net_anim_policy_sample()
+{
+	if ( !bz_enabled() || ( GetDvarInt( "systemlink" ) == 0 && GetDvarInt( "onlinegame" ) == 0 ) )
+	{
+		return;
+	}
+	players = GetPlayers();
+	if ( players.size < 2 )
+	{
+		level.bz_net_anim_policy_last = undefined;
+		return;
+	}
+	culling = GetDvar( "sv_useAnimCulling" );
+	policy = "unknown";
+	if ( culling == "0" )
+	{
+		policy = "manual_culling_off";
+	}
+	else if ( culling == "1" )
+	{
+		policy = "native_culling_on";
+	}
+	payload = "policy=" + policy + ";players=" + players.size + ";systemlink=" + GetDvar( "systemlink" ) + ";onlinegame=" + GetDvar( "onlinegame" ) + ";culling=" + culling + ";acks=" + GetDvar( "sv_useAnimAcks" ) + ";animcmd_bits=" + GetDvar( "sv_netcull_animcmdsize_threshold" ) + ";message_bits=" + GetDvar( "sv_netcull_msgsize_threshold" ) + ";map=" + bz_get_map_name();
+	if ( IsDefined( level.bz_net_anim_policy_last ) && level.bz_net_anim_policy_last == payload )
+	{
+		return;
+	}
+	level.bz_net_anim_policy_last = payload;
+	bz_log_emit( "NET_ANIM_POLICY", payload );
+}
+
+bz_watch_net_anim_policy()
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_stage_clear" );
+	for ( ;; )
+	{
+		bz_net_anim_policy_sample();
+		wait( 1.0 );
+	}
 }
 
 bz_watch_connecting_players()

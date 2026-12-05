@@ -569,3 +569,104 @@ Delete the **private copy** after the run. These scenarios do not draw from a re
 zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
 explicitly linked dog asset names (not playback). The paired gait scenario
 `coop_client_visuals` still requires a second licensed peer.
+
+### Retail Hellhound animation-command diagnostics (#123)
+
+The guest skating hypothesis is that the native server culls or loses the
+initial dog run animation command while the dog is hidden or outside a guest's
+frustum. Do **not** equate a host API dump or local renderer with a received
+remote animation packet. The Steam 1.7.1263 executable tested here has SHA-256
+`732900d158982c33e3121f0b86d22230be79839bbcbfe3bdfc1238f408a7d64d`.
+
+The retail `dvarlist` and query output established these defaults/domains. The
+server culling controls are server-info/archived (`S A`); the dump controls
+are cheat-protected (`C`) and take an entity selector, not a boolean.
+
+| Dvar | Default | Domain / flags | Console with `sv_cheats=0` |
+| --- | ---: | --- | --- |
+| `sv_useAnimCulling` | 1 | integer 0..1, S A | writable |
+| `sv_useAnimAcks` | 1 | integer 0..1, S A | writable |
+| `sv_netcull_animcmdsize_threshold` | 2000 | integer 0..25000, S A | writable |
+| `sv_netcull_msgsize_threshold` | 3000 | integer 0..25000, S A | writable |
+| `g_dumpAnims` | -1 | integer -1..1023, C | cheat-protected |
+| `g_dumpAnimsNetwork` | -1 | integer -1..1023, C | cheat-protected |
+| `g_dumpAnimsCommands` | -1 | integer -1..1023, C | cheat-protected |
+| `sv_showAverageBPS` | 0 | boolean, no listed flags | writable |
+
+Every ordinary GSC `SetDvar` attempt on these eight names raised the native
+`Internal Dvars cannot be changed by script` error, with unchanged readback.
+`SetSavedDvar` also rejected all four archived server culling/ack/threshold
+names because they do **not** carry the separate `SAVED` flag. The console
+writes to the server controls succeeded, with `sv_cheats=0`, and were restored
+in the diagnostic. Do not use protected script writes in production or route
+around the restriction through client dvars. An automatic menu change to an
+archived engine setting would risk leaving it changed after a crash, including
+later Solo/Classic/stock games.
+
+**Manual host-only experiment:** in actual Enhanced/Gauntlet co-op with two or
+more players, the host can query `sv_useAnimCulling`, set it to `0` in the
+console, then restore its original value (normally `1`) when done or if
+bandwidth/stability deteriorates. This is an explicit, unproven workaround;
+leave the ACK and message/animation-size thresholds at their original values.
+The native `sv_useAnimCulling 1` console command is the immediate off-switch
+for the experiment. Because the setting is archived, verify/restore it even
+after a crash. The mod never automatically writes any of these engine dvars.
+It logs `BZ_EVENT|NET_ANIM_POLICY|...` only in Enhanced/Gauntlet with native
+System Link/online game flags and at least two connected players, and again
+when the observed values or roster change. `manual_culling_off` records the
+host's existing setting, not successful animation delivery. No writes or
+telemetry are made for ordinary one-player or Classic play.
+
+The local diagnostic dump is enabled using `+devmap` only in the test profile
+because the native `g_dumpAnims*` selectors are cheat-protected in normal
+`+map`. The arranged dog is given a real player enemy before its path goal so
+the stock run movement begins, rather than only the trot used by the usual
+gait lane. The harness collects these server animation API calls, node
+weights/times and poses with the dog entity number, then temporarily hides or
+turns the local camera away from the dog. No production animation scripts are
+modified. In the first successful true-run capture, `SetAnim` and
+`SetFlaggedAnimKnob` repeated every 200 ms: 28 ordinary calls over 7 ticks with
+the dog visible, 36 over 9 ticks with the camera facing away. The hidden-start
+trial logged two restart calls at one tick and no ordinary run call during
+that short startup window, while the dog moved from y=-190 to y=-540. This
+is not evidence that the network discarded a command; it can include a
+separate stock startMove phase. Extra attempts at a controlled mid-run hide
+were inconclusive because the dog did not stay in the run loop on the longer
+arranged goal path; do not infer command suppression from those. The visible
+and out-of-view server calls
+already refresh the run weights, which makes a second script-driven periodic
+restart risky (could fight the stock attack/pain/death/traverse states).
+`sv_showAverageBPS` reported zero packets/bytes in the local-only boot, so
+there is no measured remote bandwidth bound. No resend thread is shipped.
+
+Repeat the diagnostics from a test build on plebdev-ultra. These scenarios
+have **no tier**, so none run in PR/nightly/full gates or globs. Request the
+exact IDs with no `--tier`. The dvar-write probe intentionally produces
+native script errors; its report must be FAIL rather than gameplay PASS.
+Use a fresh private prefix for each invocation; never run a live game in the
+Steam installation or deploy to the shared prefix:
+
+```sh
+dev="$HOME/Games/waw-zombies-dev"
+source="$HOME/.local/share/Steam/steamapps/common/Call of Duty World at War"
+prefix="$dev/anim-probe-$RANDOM"
+game=$(mktemp -d "$dev/anim-game-XXXXXX")
+cp -a --reflink=always "$dev/playtest" "$prefix"
+cp -a --reflink=always "$source"/{CoDWaW.exe,binkw32.dll,main,zone,localization.txt,version.inf} "$game/"
+# Enable the developer console in the disposable copy's profiles if needed.
+find "$prefix/pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW/players/profiles" \
+  -name config.cfg -exec sed -i 's/seta monkeytoy "1"/seta monkeytoy "0"/' {} +
+python3 scripts/build_mod.py --profile test
+"$dev/menu-hc/gameslot.sh" python3 scripts/run_scenarios.py --skip-build \
+  --playtest-prefix "$prefix" --steam-game "$game" --scenario hellhound_anim_dvars
+# Fresh prefix for each subsequent exact ID:
+# hellhound_anim_probe             (developer-map local engine command dumps)
+# hellhound_anim_gait_culling_off  (normal-map host gait and bind-pose control)
+# Remove your disposable prefix/game copies after their owned processes exit.
+```
+
+Observed manual culling-off host gait: 0.1528 and 0.1637 for the two camera
+positions, with the known bind-pose glide control scoring 0.0855 (below the
+0.095 gait threshold). This shows host animation remains healthy, not that the
+remote client's gait or bandwidth improves. Keep the existing packaged dog
+assets; no new assets are required for this experiment.
