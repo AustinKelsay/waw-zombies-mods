@@ -37,6 +37,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from tests.waw_sim.domains.stock_elements import ElemStockGscRuntime, ElemStockFakeEntity
+from tests.waw_sim.domains.new_elements import ElemNewGscRuntime, ElemNewFakeEntity
 from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
@@ -321,6 +322,37 @@ class TestTeslaBuildPatcherAndStaging(unittest.TestCase):
         code_no_pp = "\n".join(line for line in patched.splitlines() if not line.lstrip().startswith("#"))
         tokens = tokenize(code_no_pp, filename="era_safe_tesla.gsc")
         BzGscParser(tokens, filename="era_safe_tesla.gsc").parse_module()
+
+    def test_tesla_eye_fx_skips_headless_zombies_in_both_stock_shapes(self) -> None:
+        for source, eye_fx in (
+            (SYNTHETIC_FACTORY_TESLA_GSC,
+             'network_safe_play_fx_on_tag( "tesla_death_fx", 2, level._effect["tesla_shock_eyes"], self, "J_Eyeball_LE" );'),
+            (SYNTHETIC_SUMPF_TESLA_GSC,
+             'PlayFxOnTag( level._effect["tesla_shock_eyes"], self, "J_Eyeball_LE" );'),
+        ):
+            src = source + (
+                '\ntesla_play_death_fx( arc_num )\n{\n'
+                '\tPlayFxOnTag( level._effect["tesla_shock"], self, "J_SpineUpper" );\n'
+                f'\t{eye_fx}\n}}\n'
+            )
+            patched = self.bm.inject_zombiemode_tesla_hooks(src)
+            assert isinstance(patched, str)
+            rt = ElemNewGscRuntime(MOD_ROOT)
+            rt.load_source_module("maps/_zombiemode_tesla", patched)
+            effects = GscArray()
+            effects.set_item("tesla_shock", "body_shock")
+            effects.set_item("tesla_shock_eyes", "eye_shock")
+            rt.level.set_field("_effect", effects)
+            for gibbed, expected in (
+                (UNDEFINED, ["J_SpineUpper", "J_Eyeball_LE"]),
+                (False, ["J_SpineUpper", "J_Eyeball_LE"]),
+                (True, ["J_SpineUpper"]),
+            ):
+                z = ElemNewFakeEntity("zombie", is_player=False)
+                z.set_field("head_gibbed", gibbed)
+                rt.played_fx_on_tag.clear()
+                rt.call_on(z, "maps/_zombiemode_tesla", "tesla_play_death_fx", 1)
+                self.assertEqual([tag for _, _, tag in rt.played_fx_on_tag], expected)
 
     def test_stage_bz_tesla_script_and_generate_staged_mod_csv(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

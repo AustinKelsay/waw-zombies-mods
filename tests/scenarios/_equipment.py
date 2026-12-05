@@ -124,7 +124,7 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         after = clips(ctx).get(weapon, 0)
     ctx.require(f"{weapon}_thrown", after == before - 1, f"{before} -> {after}")
     hurt: list = []
-    for i in range(14):
+    for i in range(6 if weapon == MONKEY else 14):
         time.sleep(1.0)
         if i in (0, 2, 5):
             ctx.capture(f"{weapon}_{i}s")
@@ -135,6 +135,16 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         if not zombies:  # on Nacht a spawned test zombie dies by itself within about 4 s
             ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
             ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
+    if weapon == MONKEY and not hurt:
+        # Stock resets the monkey's 8s fuse after it lands. Under load even
+        # 14 wall-clock polls covered only 6.7 engine seconds. After the visual
+        # captures, allow the full fuse in server time without a second bomb.
+        for _ in range(2):
+            ctx.wait_trace(ctx.start_trace("origin", 80))
+            zombies = oracles.parse_ai(ctx.probe("ai"))
+            hurt = [s for s in zombies if 0 < s.health < ZOMBIE_HEALTH]
+            if hurt:
+                break
     common.record(ctx, f"{weapon}_hurt", [s.__dict__ for s in hurt])
     if hurts:
         ctx.require(f"{weapon}_hurt_the_zombie", bool(hurt), str(ctx.probe("ai")))

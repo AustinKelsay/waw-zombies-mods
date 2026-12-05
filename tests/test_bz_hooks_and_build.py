@@ -235,6 +235,7 @@ class TestBzHooksAndComposition(unittest.TestCase):
         self.assertEqual(self.player.speed_scale_calls, [])
         self.assertEqual(self.gsc.level.get_field("overrideplayerdamage"), stock_cb)
         self.assertIs(self.gsc.level.get_field("bz_initialized"), UNDEFINED)
+        self.assertIs(self.gsc.level.get_field("enable_cover_warning"), UNDEFINED)
 
     def test_bz_init_and_lifecycle_hooks_emit_telemetry_and_dispatch(self) -> None:
         self._enable_all_phase1()
@@ -284,6 +285,8 @@ class TestBzHooksAndComposition(unittest.TestCase):
         )
 
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        self.assertFalse(self.gsc.level.get_field("enable_cover_warning"))
+        self.assertIsNot(self.gsc.level.get_field("enable_cover_warning"), UNDEFINED)
         # Calling bz_init a second time must be idempotent
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.player)
