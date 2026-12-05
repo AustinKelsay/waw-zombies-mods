@@ -13,20 +13,22 @@ def scenario(short: str) -> Scenario:
     # A late-Stage Der Riese round exercises the high-round schedule. Numa's
     # slow swamp arrivals are cheaper to verify with a smaller seeded Round.
     start_round = 4 if short == "sumpf" else ws.START_ROUND
+    # Keep one value per name: WaW's startup command buffer is bounded, and
+    # duplicated +set arguments can swallow the trailing +exec/+map commands.
+    dvars = dict(ws.run_dvars(
+        1, ORDER.index(short) + 1, ORDER,
+        ("gauntlet_test_target_round", str(start_round + 9)),
+        ("gauntlet_test_prep_duration", "8"),
+        ("gauntlet_test_autoclear", "1"),
+    ))
+    dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
+                 gauntlet_target_round=str(start_round))
     return Scenario(
         id=f"hellhound_round_{short}",
         title=f"Stock dog round on {short} spawns live Hellhounds with the packaged assets (#123)",
         map_name=f"nazi_zombie_{short}",
         tiers=("nightly",),
-        dvars=ws.run_dvars(
-            1, ORDER.index(short) + 1, ORDER,
-            ("gauntlet_start_round", str(start_round)),
-            ("gauntlet_total_rounds", str(start_round - 1)),
-            ("gauntlet_target_round", str(start_round + 9)),
-            ("gauntlet_test_target_round", str(start_round + 9)),
-            ("gauntlet_test_prep_duration", "8"),
-            ("gauntlet_test_autoclear", "1"),
-        ),
+        dvars=tuple(dvars.items()),
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=420,
