@@ -61,7 +61,34 @@
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory"; \
-	exec "set gauntlet_lobby_arrival continue_run; gauntlet_run_id; gauntlet_next_map; ui_mapname; party_playerCount";
+	exec "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_lobby_arrival continue_run; gauntlet_run_id; gauntlet_next_map; ui_mapname; party_playerCount";
+
+// Co-op lobby arrival restore (#130): after exitLevel() returns a party to the Co-op lobby,
+// stock menu open / resetServerSettings resets ui_mapname to "mak" and ui_gametype to "cmp".
+// Re-assert the active Zombies mode and queued Stage map (or Nacht after Team Wipe), sync it
+// to party clients via xupdatepartystate, and dismiss the stock 0-XP After Action popup mid-Run.
+#define GAUNTLET_COOP_LOBBY_RESTORE_ACTION \
+	execOnDvarIntValue bz_enabled 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; xupdatepartystate"; \
+	execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; xupdatepartystate"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; xupdatepartystate"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory; xupdatepartystate"; \
+	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_unlock"; \
+	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_summary"; \
+	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_summary_body"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_prototype "popup_unlock"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_prototype "popup_summary"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_prototype "popup_summary_body"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_asylum "popup_unlock"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_asylum "popup_summary"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_asylum "popup_summary_body"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_sumpf "popup_unlock"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_sumpf "popup_summary"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_sumpf "popup_summary_body"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_factory "popup_unlock"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_factory "popup_summary"; \
+	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_factory "popup_summary_body";
 
 // Co-op Host Setup 3-Mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet).
 // Each mode updates mode gates then clears all 22 persisted Run dvars via setdvar.

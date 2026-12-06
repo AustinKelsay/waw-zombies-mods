@@ -3739,6 +3739,14 @@ def patch_frontend_beacons(source: str, names: tuple[str, ...], *, lobby_handoff
             word = tokens[j].group()
             if depth == 1 and word.lower() == "onopen" and tokens[j + 1].group() == "{":
                 end = tokens[j + 1].end()
+                # If the lobby restores queued map / mode dvars in onOpen, insert the
+                # arrival & test beacons right after GAUNTLET_COOP_LOBBY_RESTORE_ACTION
+                # so the logged ui_mapname reflects the restored map (#130).
+                on_open_close = source.find("}", end)
+                restore_marker = "GAUNTLET_COOP_LOBBY_RESTORE_ACTION"
+                restore_pos = source.find(restore_marker, end, on_open_close if on_open_close != -1 else None)
+                if restore_pos != -1:
+                    end = restore_pos + len(restore_marker)
                 if lobby_handoff:
                     # Only the host arms this breadcrumb immediately before the
                     # Stage exit. No Run or map-selection mutation on lobby open.
