@@ -1921,32 +1921,6 @@ bz_get_war_club_aoe_radius( is_pap_war_club )
 	return 112;
 }
 
-// Half-angle (degrees) of the smash cone, matching bz_get_war_club_min_dot (acos 0.25 ~ 75.5,
-// acos -0.35 ~ 110.5): the edge the range markers draw.
-bz_get_war_club_arc_half_deg( is_pap_war_club )
-{
-	if ( bz_is_true( is_pap_war_club ) )
-	{
-		return 110.0;
-	}
-	return 75.0;
-}
-
-bz_get_war_club_marker_steps( is_pap_war_club )
-{
-	if ( bz_is_true( is_pap_war_club ) )
-	{
-		return 9;
-	}
-	return 7;
-}
-
-// Seconds from the club's swing starting on screen to its impact frame (#122).
-bz_get_war_club_impact_delay_sec()
-{
-	return 0.10;
-}
-
 // The ordinary smash's cone and cleave damage are shared with the Assassin's rear smash.
 bz_get_war_club_min_dot( is_pap_war_club )
 {

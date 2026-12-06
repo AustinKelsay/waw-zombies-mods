@@ -794,6 +794,32 @@ bz_special_war_club_landing_resolve()
 }
 
 // The War Club weapon a swing shows: the Pack-a-Punched copy (Sheet 13) once the player owns that upgrade.
+// Half-angle (degrees) of the smash cone, matching bz_get_war_club_min_dot (acos 0.25 ~ 75.5,
+// acos -0.35 ~ 110.5). Kept local: _bz_special_weapons is at the cross-file reference budget.
+bz_special_war_club_arc_half_deg( has_pap_wc )
+{
+	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	{
+		return 110.0;
+	}
+	return 75.0;
+}
+
+bz_special_war_club_marker_steps( has_pap_wc )
+{
+	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	{
+		return 9;
+	}
+	return 7;
+}
+
+// Seconds from the club's swing starting on screen to its impact frame (#122).
+bz_special_war_club_impact_delay_sec()
+{
+	return 0.10;
+}
+
 // Debris along the edge of what the swing covered, so the player can read its reach: the front cone,
 // plus the mirrored rear cone for an Assassin, or the whole ring for a landing smash.
 bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius )
@@ -804,32 +830,32 @@ bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius )
 	}
 	view = attacker GetPlayerAngles();
 	base_yaw = view[1];
-	half = maps\_bz_rules::bz_get_war_club_arc_half_deg( has_pap_wc );
-	steps = maps\_bz_rules::bz_get_war_club_marker_steps( has_pap_wc );
+	half = bz_special_war_club_arc_half_deg( has_pap_wc );
+	marks = bz_special_war_club_marker_steps( has_pap_wc );
 	marked = 0;
 	if ( landing )
 	{
 		half = 180.0;
-		steps = 12;
+		marks = 12;
 	}
 	arcs = 1;
-	if ( !landing && maps\_bz_hooks::bz_classes_enabled() && maps\_bz_state::bz_state_get_class( attacker ) == "assassin" )
+	if ( !landing && maps\_bz_state::bz_state_get_class( attacker ) == "assassin" )
 	{
 		arcs = 2;
 	}
 	for ( a = 0; a < arcs; a++ )
 	{
 		center = base_yaw + ( a * 180.0 );
-		for ( i = 0; i < steps; i++ )
+		for ( i = 0; i < marks; i++ )
 		{
-			if ( landing && i == steps - 1 )
+			if ( landing && i == marks - 1 )
 			{
 				break;
 			}
 			yaw = center - half;
-			if ( steps > 1 )
+			if ( marks > 1 )
 			{
-				yaw = center - half + ( ( 2.0 * half ) * i / ( steps - 1 ) );
+				yaw = center - half + ( ( 2.0 * half ) * i / ( marks - 1 ) );
 			}
 			dir = AnglesToForward( ( 0, yaw, 0 ) );
 			if ( bz_special_play_stock_fx( "war_club", ( p_org[0] + dir[0] * radius, p_org[1] + dir[1] * radius, p_org[2] + 6.0 ) ) )
@@ -853,12 +879,8 @@ bz_special_war_club_deferred_smash( full_circle )
 	{
 		wait( 0.05 );
 	}
-	wait( maps\_bz_rules::bz_get_war_club_impact_delay_sec() );
+	wait( bz_special_war_club_impact_delay_sec() );
 	if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )
-	{
-		return;
-	}
-	if ( maps\_bz_state::bz_state_get_melee_slot( self ) != "war_club" )
 	{
 		return;
 	}
@@ -982,7 +1004,7 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 	{
 		player.bz_landed_ms = -1;
 	}
-	if ( maps\_bz_rules::bz_is_true( defer_to_swing ) )
+	if ( IsDefined( defer_to_swing ) && defer_to_swing )
 	{
 		player.bz_war_club_last_smash_ms = now;
 		player thread bz_special_war_club_deferred_smash( full_circle );
