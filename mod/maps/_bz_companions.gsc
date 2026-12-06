@@ -13,7 +13,8 @@
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
-//     idle when stationary, run while following, ADS pose plus torso shot when shooting.
+//     idle when stationary, run while following, ADS pose plus torso shot when shooting. The %anims
+//     live in _bz_companion_anims.gsc, reached only through level.bz_companion_anim_fn (#123).
 //   - Weapon tiers Rifle -> SMG -> LMG -> Wonder (#115), bought per Companion (buy_companion:upgrade_1..3),
 //     kept on the Companion for the match, priced and resolved per Stock Map in _bz_rules.
 //   - Squad and order HUDs: ASCII client elements tracked for zero leaks.
@@ -31,8 +32,6 @@
 //   - Zero endon() inside synchronous hooks or tick helpers; waits live in child threads.
 //   - Zero LoadFX() calls and zero custom models.
 //   - Cross-file references kept minimal (forwarding helpers at the bottom of the file).
-
-#using_animtree( "bz_companion" );
 
 // ---------------------------------------------------------------------------
 // Idempotent Hook Registration (Gate: "companions")
@@ -817,8 +816,7 @@ bz_companions_spawn( owner, tier, id )
 	}
 	comp.angles = ( 0, yaw, 0 );
 	comp SetModel( ch.body );
-	comp UseAnimTree( #animtree );
-	comp SetAnim( %bz_companion_legs, 1.0, 0, 1.0 );
+	bz_companions_anim( "spawn", comp, undefined );
 	for ( i = 0; i < ch.attach.size; i++ )
 	{
 		if ( i == 0 && ch.attach.size > 0 && IsSubStr( ch.attach[0], "head" ) )
@@ -2039,17 +2037,14 @@ bz_companions_get_aim_hold_ms()
 	return 2000;
 }
 
-bz_companions_get_anim( state )
+// No %anim here: the companion animtree belongs to _bz_companion_anims.gsc, which the level script
+// registers through level.bz_companion_anim_fn after every stock script compiles (#123).
+bz_companions_anim( event, comp, arg )
 {
-	if ( state == "run" )
+	if ( IsDefined( level.bz_companion_anim_fn ) )
 	{
-		return %pb_combatrun_forward_loop_rifles;
+		[[ level.bz_companion_anim_fn ]]( event, comp, arg );
 	}
-	if ( state == "aim" || state == "fire" || state == "reload" )
-	{
-		return %pb_stand_ads;
-	}
-	return %pb_stand_alert;
 }
 
 // Legs-branch pose name (aim and fire share the ADS legs; fire adds the torso shot).
@@ -2092,23 +2087,15 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 	}
 	if ( !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
 	{
-		comp SetAnimKnob( bz_companions_get_anim( state ), 1.0, 0.2, 1.0 );
+		bz_companions_anim( "legs", comp, state );
 	}
 	if ( torso != "" && ( torso != prev_torso || shot ) )
 	{
-		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
-		if ( torso == "reload" )
-		{
-			comp SetAnimKnobRestart( %pt_reload_stand_rifle, 1.0, 0.1, 1.75 );
-		}
-		else
-		{
-			comp SetAnimKnobRestart( %pt_stand_shoot_ads, 1.0, 0.05, 1.0 );
-		}
+		bz_companions_anim( "torso", comp, torso );
 	}
 	else if ( torso == "" && IsDefined( prev_torso ) && prev_torso != "" )
 	{
-		comp ClearAnim( %bz_companion_torso, 0.2 );
+		bz_companions_anim( "clear_torso", comp, undefined );
 	}
 	comp.bz_torso_anim = torso;
 	comp.bz_anim_state = state;

@@ -27,6 +27,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
 BZ_COMPANIONS_MOD = "maps\\_bz_companions"
 BZ_COMPANIONS_PATH = MOD_ROOT / "maps" / "_bz_companions.gsc"
+BZ_COMPANION_ANIMS_MOD = "maps\\_bz_companion_anims"
+BZ_COMPANION_ANIMS_PATH = MOD_ROOT / "maps" / "_bz_companion_anims.gsc"
 ARSENAL = "bz_station_arsenal"
 HIRE = "buy_companion:hire"
 # World model of the Rifle every hired Companion starts with (#115).
@@ -68,6 +70,9 @@ def _setup(
         players.append(p)
 
     gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+    # The level script's bz_late_compiled_init() (#123) registers the companion animtree file.
+    if dvars.get("bz_enabled") == "1" or dvars.get("gauntlet_enabled") == "1":
+        gsc.call(BZ_COMPANION_ANIMS_MOD, "bz_companion_anims_init")
     gsc.call(BZ_HOOKS_MOD, "bz_init")
     return dvars, gsc, players
 
@@ -880,7 +885,13 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
     def test_animtree_and_xanims_are_packaged_in_mod_ff(self) -> None:
         import re
 
-        code = BZ_COMPANIONS_PATH.read_text(encoding="ascii")
+        # #123: every companion %anim lives in _bz_companion_anims.gsc, which only the level
+        # script's last function names; _bz_companions reaches it through a level pointer.
+        companions_code = BZ_COMPANIONS_PATH.read_text(encoding="ascii")
+        self.assertNotIn("#using_animtree", companions_code)
+        self.assertNotRegex(companions_code, r"(?<![\w/ ])%[A-Za-z_]")
+        self.assertNotIn("_bz_companion_anims::", companions_code)
+        code = BZ_COMPANION_ANIMS_PATH.read_text(encoding="ascii")
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
         nodes = {"bz_companion_legs", "bz_companion_torso"}
