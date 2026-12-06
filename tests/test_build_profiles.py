@@ -493,7 +493,7 @@ class TestAssetClosure(unittest.TestCase):
         )
         self.assertEqual(result["missing"], [], result["missing"][:5])
         self.assertGreater(result["counts"]["references"], 40)
-        companion = build_audit.extract_script_refs((MOD_ROOT / "maps/_bz_companions.gsc").read_text(encoding="latin1"))
+        companion = build_audit.extract_script_refs((MOD_ROOT / "maps/_bz_companion_anims.gsc").read_text(encoding="latin1"))
         self.assertTrue({"pb_stand_alert", "pt_stand_shoot_ads", "bz_companion_legs"} <= companion.xanim)
 
     def test_stock_fixture_covers_all_four_maps(self) -> None:

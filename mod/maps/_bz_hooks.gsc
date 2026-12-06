@@ -460,6 +460,36 @@ bz_register_box_weapons()
 	return true;
 }
 
+// The patched stock _laststand.gsc calls Base Zombies only through level.bz_laststand_fn.
+// _laststand compiles before _load and most animscripts, so naming maps\_bz_* there would
+// compile this graph out of stock order and break co-op guests' Hellhound animations (#123).
+bz_laststand_event( event, a, b )
+{
+	if ( event == "revive_time" )
+	{
+		return bz_get_revive_time( a, b );
+	}
+	if ( event == "max_health" )
+	{
+		return bz_recompute_player_max_health( a );
+	}
+	if ( event == "try_solo_revive" )
+	{
+		return maps\_bz_perks::bz_perks_try_consume_solo_revive( a );
+	}
+	if ( event == "revive_completed" )
+	{
+		maps\_bz_perks::bz_perks_apply_revive_completed( a, b );
+		return undefined;
+	}
+	if ( event == "revived" )
+	{
+		maps\_bz_perks::bz_perks_on_player_revived( a, b );
+		return undefined;
+	}
+	return undefined;
+}
+
 // Synchronous pre-zombiemode init seam (for precaching in downstream modules).
 // Complete noop when bz_enabled != 1.
 bz_pre_init()
@@ -471,6 +501,7 @@ bz_pre_init()
 
 	ensure_bz_dvars();
 	ensure_hook_registry();
+	level.bz_laststand_fn = ::bz_laststand_event;
 	bz_ensure_default_modules_registered();
 	PrecacheMenu( "bz_parity" );
 	bz_precache_element_weapons();
