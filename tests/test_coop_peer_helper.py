@@ -38,6 +38,17 @@ class TestCoopPeerHelper(unittest.TestCase):
         self.assertIn('--form-string "content=$content"', self.ps1)
         self.assertIn('-F "file=@$toSend" $Webhook', self.ps1)
 
+    def test_unattended_mode_never_waits_on_a_person(self) -> None:
+        # An AI agent drives the friend's side: every Read-Host, popup and Explorer window must be
+        # skipped with -Unattended, and each step ends with one RESULT line.
+        for switch in ("[switch]$Unattended", "[switch]$InstallOnly", "[switch]$LaunchOnly", "[string]$Note"):
+            self.assertIn(switch, self.ps1)
+        for m in re.finditer(r"Read-Host", self.ps1):
+            before = self.ps1[max(0, m.start() - 1500) : m.start()]
+            self.assertTrue("Unattended" in before or "NoQuestions" in before, before[-200:])
+        self.assertIn('trap { Write-Host "RESULT: error', self.ps1)
+        self.assertIn('Write-Host "RESULT: report $zip sent=$sent"', self.ps1)
+
     def test_summary_flags_dogs_crashes_and_stage_changes(self) -> None:
         for pattern in ("dog_start", 'Could not load xanim "(zombie_dog|ai_zombie_dog)', "script runtime error",
                         "MT_AllocIndex", "LOBBY_HANDOFF", "BUILD_PARITY", "Connection Interrupted"):
