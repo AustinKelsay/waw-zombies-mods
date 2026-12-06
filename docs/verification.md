@@ -525,6 +525,35 @@ is `coop_gauntlet_transitions`. A same-account two-instance LAN browser did not 
 host on the development rig; a real one-player party reached Stage Init but the native engine
 rejected it before the first round ("There are not enough players to continue the game.").
 
+### Animation compile order (`#123`)
+
+A joining co-op player animates actors by the order in which the server's GSC compiler first
+meets each `#using_animtree` and `%anim`. The host resolves animations locally, so a mod that
+compiles stock animscripts earlier or later than stock does shows correct animations on the host
+and broken ones on every guest. In v0.9.9 the patched `_laststand.gsc` (which stock `_collectibles`
+compiles before `_load`) called `maps\_bz_hooks::...`. That pulled the Base Zombies graph, and
+through it `_zombiemode_dogs` and `animscripts\dog_init`, about 50 positions early, so guests saw
+bind-pose Hellhounds on Der Riese. The `bz_companion` animtree also registered in the middle of
+the stock order.
+
+Rules, enforced at build time by `scripts/animtree_order.py` (manifest key
+`audits.animtree_order`; run it by hand with `python3 scripts/animtree_order.py -v`):
+
+- Stock animtrees and `%anim`s keep stock's order on all four maps, with `developer_script` 0 and 1.
+  Mod-only ones come after all of them.
+- `_laststand.gsc` never names a `maps\_bz_*`/`maps\_gauntlet_*` script. Its hooks go through
+  `level.bz_laststand_fn`, which `_bz_hooks::bz_pre_init()` sets.
+- Mod animations live in `_bz_companion_anims.gsc`, which only `bz_late_compiled_init()` names.
+  The build appends that function as the last function of each level script.
+- A hook that replaces a stock cross-script call keeps the stock call as an unreachable fallback
+  when that call is what compiles a stock script at its stock point (the Tesla powerup drop).
+
+Rig evidence (2026-12-06, Plutonium r5369 host and guest on one machine, devgui dog round on
+Der Riese). Guest dogs animated with stock, with an empty mod, and with every variant that kept
+stock order. They stayed in bind pose with v0.9.9 (Classic and Enhanced) and with every variant
+that moved the order. The model matched all 11 bisection runs. The fixed build animated in both
+Classic and Enhanced.
+
 ### Next real two-player playtest checklist (#130, #123, #131)
 
 1. Both players install the same candidate release artifacts; compare
@@ -545,13 +574,11 @@ rejected it before the first round ("There are not enough players to continue th
    any BSP error. Do not confuse an override attempt with a successful default handoff.
 4. On Der Riese and Shi No Numa, observe a stock dog round on both screens. Save a few seconds of
    each view showing a moving Hellhound. The candidate explicitly packages all 96 stock
-   `zombie_dog_*` xanims, `ai_zombie_dog_attack_v1` and `animtrees/dog.atr` in `mod.ff`;
-   normal stock dog initialization on both maps already invokes `dog_init::initDogAnimations`.
-   This is the #123 asset-availability hypothesis, **not a confirmed guest fix**. The baseline
-   Der Riese host calibration reported five missing zombie-dog pain xanims; those specific warnings
-   disappeared with this package. Unrelated stock human/player-view animation warnings are not
-   covered by this check. Report rigid glides, absent FX or any script/asset errors with matching
-   host/guest evidence.
+   `zombie_dog_*` xanims, `ai_zombie_dog_attack_v1` and `animtrees/dog.atr` in `mod.ff`.
+   Those assets were **not** the #123 cause. The cause was the GSC compile order (see
+   "Animation compile order" above), fixed after v0.9.9 and confirmed on the two-instance
+   Plutonium rig. A real Steam guest should still confirm it. Report rigid glides, absent FX
+   or any script/asset errors with matching host/guest evidence.
 
 On the rig, the following test-profile scenarios check the partyless map advance, stock dog rounds
 and host-camera running-vs-gliding gait. With a private prefix and shared gameslot wrapper:

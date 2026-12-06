@@ -1519,12 +1519,14 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             "}\n"
         ).encode("latin1")
         patched_ls = self.bm.inject_laststand_hooks(synthetic_ls).decode("latin1")
-        self.assertIn("reviveTime = maps\\_bz_hooks::bz_get_revive_time( self, 3.0 );", patched_ls)
-        self.assertIn("maps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );", patched_ls)
-        self.assertIn("maps\\_bz_perks::bz_perks_try_consume_solo_revive( self )", patched_ls)
+        self.assertIn('reviveTime = [[ level.bz_laststand_fn ]]( "revive_time", self, 3.0 );', patched_ls)
+        self.assertIn('[[ level.bz_laststand_fn ]]( "revive_completed", reviver, self );', patched_ls)
+        self.assertIn('[[ level.bz_laststand_fn ]]( "try_solo_revive", self )', patched_ls)
+        # #123: _laststand compiles before _load, so it must never name a Base Zombies script.
+        self.assertNotRegex(patched_ls, r"maps\\_(?:bz|gauntlet)_\w+::")
         self.assertIn("if ( !IsDefined( self.revivetrigger ) ) { return; }", patched_ls)
         self.assertIn("if ( !IsDefined( playerBeingRevived ) || !IsDefined( playerBeingRevived.revivetrigger ) )", patched_ls)
-        self.assertIn("maps\\_bz_perks::bz_perks_on_player_revived( self, reviver );", patched_ls)
+        self.assertIn('[[ level.bz_laststand_fn ]]( "revived", self, reviver );', patched_ls)
         self.assertIn("\tself reviveplayer();", patched_ls)
 
         # Real installed stock scripts (runs on plebdev-ultra when WaW fastfiles exist)
@@ -1558,12 +1560,14 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                 "nazi_zombie_factory", "maps/_laststand.gsc", self.bm.DEFAULT_STEAM_GAME, self.bm.DEFAULT_TOOLS_ROOT
             )
             ls_patched = self.bm.inject_laststand_hooks(ls).decode("latin1")
-            self.assertIn("reviveTime = maps\\_bz_hooks::bz_get_revive_time( self, 3.0 );", ls_patched)
-            self.assertIn("maps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );", ls_patched)
-            self.assertIn("maps\\_bz_perks::bz_perks_try_consume_solo_revive( self )", ls_patched)
+            self.assertIn('reviveTime = [[ level.bz_laststand_fn ]]( "revive_time", self, 3.0 );', ls_patched)
+            self.assertIn('[[ level.bz_laststand_fn ]]( "revive_completed", reviver, self );', ls_patched)
+            self.assertIn('[[ level.bz_laststand_fn ]]( "try_solo_revive", self )', ls_patched)
+            # #123: _laststand compiles before _load, so it must never name a Base Zombies script.
+            self.assertNotRegex(ls_patched, r"maps\\_(?:bz|gauntlet)_\w+::")
             self.assertIn("if ( !IsDefined( self.revivetrigger ) ) { return; }", ls_patched)
             self.assertIn("if ( !IsDefined( playerBeingRevived ) || !IsDefined( playerBeingRevived.revivetrigger ) )", ls_patched)
-            self.assertIn("maps\\_bz_perks::bz_perks_on_player_revived( self, reviver );", ls_patched)
+            self.assertIn('[[ level.bz_laststand_fn ]]( "revived", self, reviver );', ls_patched)
 
             # Real stock _zombiemode_perks.gsc: Factory hooks native PaP console; Verruckt & Sumpf skip cleanly
             fp = self.bm.extract_stock_script(
@@ -1600,7 +1604,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                     staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
                     staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
                 self.assertIn("maps\\_bz_hooks::bz_points_modify(", staged_score)
-                self.assertIn("maps\\_bz_hooks::bz_get_revive_time(", staged_ls)
+                self.assertIn("[[ level.bz_laststand_fn ]]( \"revive_time\"", staged_ls)
                 self.assertIn("rawfile,maps/_zombiemode_score.gsc", staged_csv)
                 self.assertIn("rawfile,maps/_laststand.gsc", staged_csv)
 
@@ -1815,9 +1819,15 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         )
         patched_tesla = self.bm.inject_zombiemode_tesla_hooks(tesla_src)
         assert isinstance(patched_tesla, str)
-        self.assertNotIn(r"maps\_zombiemode_powerups::powerup_drop", patched_tesla)
         self.assertIn("if ( IsDefined( level.bz_powerup_drop_fn ) )", patched_tesla)
         self.assertIn("level thread [[ level.bz_powerup_drop_fn ]]( self.origin, player );", patched_tesla)
+        # #123: the stock call stays as the unreachable fallback so Der Riese still compiles
+        # _zombiemode_powerups (and the dog animscripts) at the stock point.
+        self.assertLess(
+            patched_tesla.index("level thread [[ level.bz_powerup_drop_fn ]]"),
+            patched_tesla.index(r"maps\_zombiemode_powerups::powerup_drop"),
+        )
+        self.assertEqual(patched_tesla.count(r"maps\_zombiemode_powerups::powerup_drop( self.origin );"), 1)
 
         map_src = b'main()\n{\n\tmaps\\_zombiemode::main("spawners");\n}\n'
         for slug in ("sumpf", "factory"):

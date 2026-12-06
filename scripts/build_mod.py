@@ -93,6 +93,12 @@ PRE_HOOK_CALL = "maps\\_gauntlet_bootstrap::pre_zombiemode_init();"
 POST_HOOK_CALL = "level thread maps\\_gauntlet_bootstrap::post_zombiemode_init();"
 BZ_PRE_HOOK_CALL = "if ( maps\\_bz_hooks::bz_enabled() ) { maps\\_bz_hooks::bz_pre_init(); }"
 BZ_POST_HOOK_CALL = "if ( maps\\_bz_hooks::bz_enabled() ) { level thread maps\\_bz_hooks::bz_init(); }"
+# #123: the level script defines this function last, so the scripts it names compile after every
+# stock script. Joining co-op players animate actors by the order the compiler first meets each
+# %anim; mod-only animtrees (bz_companion) must register after all the stock ones.
+BZ_LATE_INIT_FUNC = "bz_late_compiled_init"
+BZ_LATE_INIT_CALL = f"if ( maps\\_bz_hooks::bz_enabled() ) {{ {BZ_LATE_INIT_FUNC}(); }}"
+BZ_LATE_INIT_REFS = ("maps\\_bz_companion_anims::bz_companion_anims_init();",)
 
 WEAPON_ARRAY_CAP_RE = re.compile(
     r"(?P<lhs>\b(?:primaries|primaryweapons|primary_weapons|weapons|weaponslist|weapon_list|current_weapons)\.size)[ \t]*>=[ \t]*2\b",
@@ -1143,6 +1149,7 @@ def inject_map_hooks(
     replacement = (
         f"{indent}{PRE_HOOK_CALL}{newline}"
         f"{indent}{BZ_PRE_HOOK_CALL}{newline}"
+        f"{indent}{BZ_LATE_INIT_CALL}{newline}"
         f"{coop_dog_hook}"
         f"{powerups_flag_hook}"
         f"{p2_powerup_hook}"
@@ -1159,6 +1166,13 @@ def inject_map_hooks(
         rewire_dogs_module=rewire_dogs_module,
         rewire_powerups_module=rewire_powerups_module,
         rewire_spawner_module=rewire_spawner_module,
+    )
+    late_body = "".join(f"\t{ref}{newline}" for ref in BZ_LATE_INIT_REFS)
+    patched = (
+        patched.rstrip("\r\n")
+        + f"{newline}{newline}// #123: defined last on purpose. The scripts named here compile after every stock{newline}"
+        + f"// script, so their animtrees and %anims cannot shift the stock ones for co-op guests.{newline}"
+        + f"{BZ_LATE_INIT_FUNC}(){newline}{{{newline}{late_body}}}{newline}"
     )
     return patched.encode("latin1")
 
@@ -1997,7 +2011,15 @@ def inject_zombiemode_score_hooks(script_bytes: bytes) -> bytes:
 
 
 def inject_laststand_hooks(script_bytes: bytes) -> bytes:
-    """Patch stock _laststand.gsc with unified revive speed, QR II invuln, and Solo extra revive."""
+    """Patch stock _laststand.gsc with unified revive speed, QR II invuln, and Solo extra revive.
+
+    Stock _collectibles compiles _laststand.gsc before _load and most of the animscripts, so
+    the hooks must never name a ``maps\\_bz_*`` script here: that would compile the Base
+    Zombies graph (and the stock scripts it reaches, the dog animscripts among them) out of
+    stock order and shift every %anim after it for joining players (#123, animtree_order.py).
+    Every hook goes through ``level.bz_laststand_fn``, which _bz_hooks.bz_pre_init() sets only
+    when Base Zombies is on.
+    """
     text = script_bytes.decode("latin1")
     newline = "\r\n" if "\r\n" in text else "\n"
 
@@ -2010,9 +2032,9 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     rev_ending = "\r" if rev_match.group(0).endswith("\r") else ""
     rev_hook = (
         f"{rev_orig}{newline}"
-        f"{rev_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
+        f"{rev_indent}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
         f"{rev_indent}{{{newline}"
-        f"{rev_indent}\treviveTime = maps\\_bz_hooks::bz_get_revive_time( self, 3.0 );{newline}"
+        f"{rev_indent}\treviveTime = [[ level.bz_laststand_fn ]]( \"revive_time\", self, 3.0 );{newline}"
         f"{rev_indent}}}{rev_ending}"
     )
     text = text[: rev_match.start()] + rev_hook + text[rev_match.end() :]
@@ -2029,12 +2051,12 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     succ_ending = "\r" if succ_match.group(0).endswith("\r") else ""
     succ_hook = (
         f"{succ_orig}{newline}"
-        f"{succ_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
+        f"{succ_indent}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
         f"{succ_indent}{{{newline}"
-        f"{succ_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{succ_indent}\tbz_max_hp = [[ level.bz_laststand_fn ]]( \"max_health\", self );{newline}"
         f"{succ_indent}\tself.health = bz_max_hp;{newline}"
         f"{succ_indent}\tself.maxhealth = bz_max_hp;{newline}"
-        f"{succ_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( reviver, self );{newline}"
+        f"{succ_indent}\t[[ level.bz_laststand_fn ]]( \"revive_completed\", reviver, self );{newline}"
         f"{succ_indent}}}{succ_ending}"
     )
     text = text[: succ_match.start()] + succ_hook + text[succ_match.end() :]
@@ -2045,13 +2067,13 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         raise ValueError("Could not locate player_all_players_in_laststand() check in _laststand.gsc")
     all_indent = all_match.group("indent")
     solo_hook = (
-        f"{all_indent}if ( maps\\_bz_hooks::bz_enabled() && GetPlayers().size == 1 && maps\\_bz_perks::bz_perks_try_consume_solo_revive( self ) ){newline}"
+        f"{all_indent}if ( IsDefined( level.bz_laststand_fn ) && GetPlayers().size == 1 && [[ level.bz_laststand_fn ]]( \"try_solo_revive\", self ) ){newline}"
         f"{all_indent}{{{newline}"
         f"{all_indent}\tself reviveplayer();{newline}"
-        f"{all_indent}\tbz_max_hp = maps\\_bz_hooks::bz_recompute_player_max_health( self );{newline}"
+        f"{all_indent}\tbz_max_hp = [[ level.bz_laststand_fn ]]( \"max_health\", self );{newline}"
         f"{all_indent}\tself.health = bz_max_hp;{newline}"
         f"{all_indent}\tself.maxhealth = bz_max_hp;{newline}"
-        f"{all_indent}\tmaps\\_bz_perks::bz_perks_apply_revive_completed( self, self );{newline}"
+        f"{all_indent}\t[[ level.bz_laststand_fn ]]( \"revive_completed\", self, self );{newline}"
         f"{all_indent}\treturn;{newline}"
         f"{all_indent}}}{newline}"
         f"{all_match.group(0)}"
@@ -2125,13 +2147,15 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     gb_ending = "\r" if gb_match.group(0).endswith("\r") else ""
     gb_hook = (
         f"{gb_orig}{newline}"
-        f"{gb_indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
+        f"{gb_indent}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
         f"{gb_indent}{{{newline}"
-        f"{gb_indent}\tmaps\\_bz_perks::bz_perks_on_player_revived( self, reviver );{newline}"
+        f"{gb_indent}\t[[ level.bz_laststand_fn ]]( \"revived\", self, reviver );{newline}"
         f"{gb_indent}}}{gb_ending}"
     )
     text = text[: gb_match.start()] + gb_hook + text[gb_match.end() :]
 
+    if re.search(r"maps\\_(?:bz|gauntlet)_\w+::", text, re.IGNORECASE):
+        raise ValueError("_laststand.gsc must not reference Base Zombies or Gauntlet scripts directly (#123)")
     return text.encode("latin1")
 
 
@@ -2310,12 +2334,18 @@ def inject_zombiemode_tesla_hooks(source_text: str | bytes) -> str | bytes:
     #    patched powerups module (bound to level.bz_powerup_drop_fn by inject_map_hooks)
     #    so Max Ammo drops on Shi No Numa and Der Riese never bypass the Portal
     #    Grenade refill hook while staying stock-identical in Classic Mode.
+    #    The stock call stays as the else branch: it is what makes Der Riese compile
+    #    _zombiemode_powerups (and the dog animscripts) at the stock point (#123).
     text = re.sub(
         r"^(?P<indent>[ \t]*)level\s+thread\s+maps\\_zombiemode_powerups::powerup_drop\(\s*(?P<args>[^)]+?)\s*\)\s*;",
         (
             rf"\g<indent>if ( IsDefined( level.bz_powerup_drop_fn ) ){newline}"
             rf"\g<indent>{{{newline}"
             rf"\g<indent>\tlevel thread [[ level.bz_powerup_drop_fn ]]( \g<args>, player );{newline}"
+            rf"\g<indent>}}{newline}"
+            rf"\g<indent>else{newline}"
+            rf"\g<indent>{{{newline}"
+            rf"\g<indent>\tlevel thread maps\\_zombiemode_powerups::powerup_drop( \g<args> );{newline}"
             rf"\g<indent>}}"
         ),
         text,
@@ -4881,9 +4911,16 @@ def _build_profile_locked(
         load_stock_inventory_for_build(steam_game, stage_dir),
         owned=owned_mod_relpaths(profile),
     )
+    # #123: co-op guests animate by the server's %anim compile order; the mod must keep stock's.
+    import animtree_order
+
+    audits["animtree_order"] = animtree_order.audit_stage(stage_dir, steam_game, tools_root)
+    if audits["animtree_order"]["status"] == "fail":
+        audits["status"] = "fail"
     if audits["status"] != "pass":
         raise RuntimeError(
             f"{profile} build audit failed before linking:\n{build_audit.audit_failure_summary(audits)}"
+            + "".join(f"\nanimtree order: {f}" for f in audits["animtree_order"].get("findings", []))
         )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)

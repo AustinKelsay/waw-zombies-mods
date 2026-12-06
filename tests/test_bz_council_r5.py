@@ -507,7 +507,7 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertNotIn("stop_revive_trigger", patched)
         self.assertIn("if ( !IsDefined( self.revivetrigger ) ) { return; }", patched)
         self.assertIn("if ( !IsDefined( playerBeingRevived ) || !IsDefined( playerBeingRevived.revivetrigger ) )", patched)
-        self.assertIn("maps\\_bz_perks::bz_perks_on_player_revived( self, reviver );", patched)
+        self.assertIn('[[ level.bz_laststand_fn ]]( "revived", self, reviver );', patched)
 
         # S1 runtime proof: execute patched revive_do_revive() after Stage Clear deletes
         # playerBeingRevived.revivetrigger -> destroys HUD and returns false without touching
