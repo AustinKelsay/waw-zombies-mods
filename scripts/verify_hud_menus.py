@@ -257,6 +257,44 @@ def patch_main_menu(source: str) -> str:
         )
         text = text[: match.end()] + f"{newline}{gauntlet_btn}" + text[match.end() :]
 
+    # 3. Preserve active Co-op Zombies mode gates across exitLevel() lobby hand-back (#130).
+    # When exitLevel(false) returns a party from a match to menu_xboxlive_lobby, the engine
+    # rebuilds the menu stack through main_online, firing main_online's onOpen. Removing
+    # LOCAL_ZOMBIE_RESET from main_online's onOpen (while keeping it on main_text's COOPERATIVE
+    # button, main_online's BACK_OPEN, fresh lobby creation macros, and lobby leave) prevents
+    # match-to-lobby hand-back from wiping gauntlet_enabled / bz_*_enabled back to 0.
+    main_online_open_re = re.compile(
+        r'(name[ \t]+main_online\b[\s\S]*?onOpen[ \t]*\r?\n[ \t]*\{[\s\S]*?)'
+        r'^([ \t]*)LOCAL_ZOMBIE_RESET[ \t]*$',
+        re.MULTILINE,
+    )
+    m_online = main_online_open_re.search(text)
+    if m_online is not None:
+        # Ensure the match didn't cross out of main_online's onOpen block
+        on_open_body = m_online.group(1).split("onOpen", 1)[1]
+        if "}" not in on_open_body:
+            indent = m_online.group(2)
+            comment = (
+                f"{indent}// LOCAL_ZOMBIE_RESET deferred to fresh Co-op entry / leave "
+                f"so exitLevel() lobby hand-back preserves active Zombies mode (#130)"
+            )
+            text = text[: m_online.start()] + m_online.group(1) + comment + text[m_online.end() :]
+
+    for macro_name in ("SETUP_ACTION_HOSTONLINE", "SETUP_ACTION_GAMEBROWSER", "SETUP_ACTION_HOSTLAN"):
+        macro_re = re.compile(
+            rf'^([ \t]*#define[ \t]+{macro_name}[ \t]*\\\r?\n)',
+            re.MULTILINE,
+        )
+        m_macro = macro_re.search(text)
+        if m_macro is not None:
+            macro_tail = text[m_macro.end() : m_macro.end() + 400]
+            if "LOCAL_ZOMBIE_RESET" not in macro_tail.split("\n\n", 1)[0]:
+                text = (
+                    text[: m_macro.end()]
+                    + f"\t\t\tLOCAL_ZOMBIE_RESET \\{newline}"
+                    + text[m_macro.end() :]
+                )
+
     return text
 
 
@@ -350,14 +388,31 @@ def patch_xboxlive_lobby_menu(source: str) -> str:
         )
         text = text[: match.start()] + panel + text[match.start() :]
 
-    # 3. Clear persisted Run state if the host/player leaves the Co-op lobby
+    # 3. Restore active Zombies mode & queued Stage map on Co-op lobby arrival (#130)
+    if "GAUNTLET_COOP_LOBBY_RESTORE_ACTION" not in text:
+        restore_anchor_re = re.compile(
+            r'^(?P<indent>[ \t]*)uiScript[ \t]+openMenuOnDvar[ \t]+"ui_lobbypopup"[ \t]+summary[ \t]+"popup_unlock";[ \t]*$',
+            re.MULTILINE,
+        )
+        match = restore_anchor_re.search(text)
+        if match is not None:
+            indent = match.group("indent")
+            text = (
+                text[: match.end()]
+                + f"{newline}{indent}GAUNTLET_COOP_LOBBY_RESTORE_ACTION"
+                + text[match.end() :]
+            )
+
+    # 4. Clear persisted Run state and mode gates if the host/player leaves the Co-op lobby
     if "GAUNTLET_CLEAR_RUN_STATE_EXEC" not in text:
         leave_re = re.compile(
             r'(#define[ \t]+LOCAL_ACCEPT_LEAVELOBBY_PC[ \t]*\\\r?\n)',
             re.MULTILINE,
         )
         new_text, count = leave_re.subn(
-            rf"\1\t\t\t\tGAUNTLET_CLEAR_RUN_STATE_EXEC \\{newline}", text, count=1
+            rf"\1\t\t\t\tGAUNTLET_CLEAR_RUN_STATE_EXEC \\{newline}\t\t\t\tGAUNTLET_CLASSIC_MODE_ACTION \\{newline}",
+            text,
+            count=1,
         )
         if count != 1:
             raise ValueError("Could not locate LOCAL_ACCEPT_LEAVELOBBY_PC in ui/xboxlive_lobby.menu")
@@ -403,13 +458,29 @@ def patch_systemlink_lobby_menu(source: str) -> str:
         )
         text = text[: match.start()] + panel + text[match.start() :]
 
+    if "GAUNTLET_COOP_LOBBY_RESTORE_ACTION" not in text:
+        restore_anchor_re = re.compile(
+            r'^(?P<indent>[ \t]*)exec[ \t]+"exec dvar_defaults\.cfg";[ \t]*$',
+            re.MULTILINE,
+        )
+        match = restore_anchor_re.search(text)
+        if match is not None:
+            indent = match.group("indent")
+            text = (
+                text[: match.end()]
+                + f"{newline}{indent}GAUNTLET_COOP_LOBBY_RESTORE_ACTION"
+                + text[match.end() :]
+            )
+
     if "GAUNTLET_CLEAR_RUN_STATE_EXEC" not in text:
         leave_re = re.compile(
             r'(#define[ \t]+LOCAL_ACCEPT_LEAVE[ \t]*\\\r?\n)',
             re.MULTILINE,
         )
         new_text, count = leave_re.subn(
-            rf"\1\t\t\t\tGAUNTLET_CLEAR_RUN_STATE_EXEC \\{newline}", text, count=1
+            rf"\1\t\t\t\tGAUNTLET_CLEAR_RUN_STATE_EXEC \\{newline}\t\t\t\tGAUNTLET_CLASSIC_MODE_ACTION \\{newline}",
+            text,
+            count=1,
         )
         if count != 1:
             raise ValueError("Could not locate LOCAL_ACCEPT_LEAVE in ui/systemlink_lobby.menu")
