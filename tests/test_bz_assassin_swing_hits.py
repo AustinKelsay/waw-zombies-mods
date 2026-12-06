@@ -621,7 +621,10 @@ class TestHeldMeleeLanding(SwingHitCase):
             if now == 10450:
                 p.on_ground = True
                 self.run_thread(BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve", p)
-            if now >= 11100:
+            # A live grounded press resolves on the club's impact frame (#122), a moment after the press.
+            if self.queued("bz_special_war_club_deferred_smash"):
+                self.run_thread(BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash", p)
+            if now >= 11400:
                 raise StopWatcher
 
         self.gsc.async_driver = drive
