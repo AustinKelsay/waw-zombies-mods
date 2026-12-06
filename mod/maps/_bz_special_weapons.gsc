@@ -657,6 +657,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	attacker.bz_war_club_cleaving = false;
 
 	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
+	bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 
@@ -793,6 +794,99 @@ bz_special_war_club_landing_resolve()
 }
 
 // The War Club weapon a swing shows: the Pack-a-Punched copy (Sheet 13) once the player owns that upgrade.
+// Half-angle (degrees) of the smash cone, matching bz_get_war_club_min_dot (acos 0.25 ~ 75.5,
+// acos -0.35 ~ 110.5). Kept local: _bz_special_weapons is at the cross-file reference budget.
+bz_special_war_club_arc_half_deg( has_pap_wc )
+{
+	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	{
+		return 110.0;
+	}
+	return 75.0;
+}
+
+bz_special_war_club_marker_steps( has_pap_wc )
+{
+	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	{
+		return 9;
+	}
+	return 7;
+}
+
+// Seconds from the club's swing starting on screen to its impact frame (#122).
+bz_special_war_club_impact_delay_sec()
+{
+	return 0.10;
+}
+
+// Debris along the edge of what the swing covered, so the player can read its reach: the front cone,
+// plus the mirrored rear cone for an Assassin, or the whole ring for a landing smash.
+bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius )
+{
+	if ( !IsDefined( attacker ) || !IsDefined( p_org ) )
+	{
+		return 0;
+	}
+	view = attacker GetPlayerAngles();
+	base_yaw = view[1];
+	half = bz_special_war_club_arc_half_deg( has_pap_wc );
+	marks = bz_special_war_club_marker_steps( has_pap_wc );
+	marked = 0;
+	if ( landing )
+	{
+		half = 180.0;
+		marks = 12;
+	}
+	arcs = 1;
+	if ( !landing && maps\_bz_state::bz_state_get_class( attacker ) == "assassin" )
+	{
+		arcs = 2;
+	}
+	for ( a = 0; a < arcs; a++ )
+	{
+		center = base_yaw + ( a * 180.0 );
+		for ( i = 0; i < marks; i++ )
+		{
+			if ( landing && i == marks - 1 )
+			{
+				break;
+			}
+			yaw = center - half;
+			if ( marks > 1 )
+			{
+				yaw = center - half + ( ( 2.0 * half ) * i / ( marks - 1 ) );
+			}
+			dir = AnglesToForward( ( 0, yaw, 0 ) );
+			if ( bz_special_play_stock_fx( "war_club", ( p_org[0] + dir[0] * radius, p_org[1] + dir[1] * radius, p_org[2] + 6.0 ) ) )
+			{
+				marked++;
+			}
+		}
+	}
+	return marked;
+}
+
+// Live presses land the hit with the swing on screen: the club's swing is its raise, which starts only
+// once the previous weapon is down, so the smash waits for that and the swing's impact frame (#122).
+bz_special_war_club_deferred_smash( full_circle )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	club = bz_special_war_club_weapon( self );
+	for ( t = 0; t < 12 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; t++ )
+	{
+		wait( 0.05 );
+	}
+	wait( bz_special_war_club_impact_delay_sec() );
+	if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )
+	{
+		return;
+	}
+	bz_special_war_club_swing_smash( self, full_circle );
+}
+
 bz_special_war_club_weapon( player )
 {
 	if ( maps\_bz_state::bz_state_has_pap_war_club( player ) )
@@ -850,7 +944,7 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 	self.bz_war_club_swinging = false;
 }
 
-bz_special_trigger_war_club_swing( player )
+bz_special_trigger_war_club_swing( player, defer_to_swing )
 {
 	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_special_player_is_downed( player ) )
 	{
@@ -909,6 +1003,12 @@ bz_special_trigger_war_club_swing( player )
 	if ( full_circle )
 	{
 		player.bz_landed_ms = -1;
+	}
+	if ( IsDefined( defer_to_swing ) && defer_to_swing )
+	{
+		player.bz_war_club_last_smash_ms = now;
+		player thread bz_special_war_club_deferred_smash( full_circle );
+		return undefined;
 	}
 	return bz_special_war_club_swing_smash( player, full_circle );
 }
@@ -2874,7 +2974,7 @@ bz_special_watch_war_club_melee()
 			maps\_bz_state::bz_state_get_melee_slot( self ) == "war_club" &&
 			self MeleeButtonPressed() )
 		{
-			bz_special_trigger_war_club_swing( self );
+			bz_special_trigger_war_club_swing( self, true );
 			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
 			{
 				bz_special_track_player_air( self );

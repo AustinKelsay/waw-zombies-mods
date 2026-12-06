@@ -515,9 +515,15 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.level.set_field("_effect", effects)
         p1.set_pos(10.0, 20.0, 64.0)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
-        self.assertEqual([fx["fx"] for fx in gsc.played_fx], ["fx:wood_chunk_destory"])
+        # One impact puff plus a dotted debris edge marking the cone's reach (7 points, 112u out).
+        self.assertEqual({fx["fx"] for fx in gsc.played_fx}, {"fx:wood_chunk_destory"})
+        self.assertEqual(len(gsc.played_fx), 1 + 7)
         # 56u ahead of the player and 20u above their feet, not at eye height.
         self.assertEqual(gsc.played_fx[0]["pos"], (66.0, 20.0, 84.0))
+        for edge in gsc.played_fx[1:]:
+            reach = ((edge["pos"][0] - 10.0) ** 2 + (edge["pos"][1] - 20.0) ** 2) ** 0.5
+            self.assertAlmostEqual(reach, 112.0, places=3)
+            self.assertEqual(edge["pos"][2], 70.0)
         self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.14)
         self.assertEqual(gsc.played_sounds_at_pos[0]["alias"], "couch_slam")
         # No large dirt burst may come back as a fallback.
@@ -670,7 +676,8 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 hit = {n: len(z.damage_events) for n, z in zs.items()}
                 self.assertEqual(hit, {"behind_in": 1, "behind_out": 0, "side_in": 1, "side_out": 0})
                 # Damage is the normal smash's, not boosted.
-                self.assertEqual(len(gsc.played_fx), 1)
+                # Impact puff plus an 11-point ring at the landing radius.
+                self.assertEqual(len(gsc.played_fx), 1 + 11)
 
     def test_grounded_swing_stays_frontal_and_standing_still_never_triggers_landing(self) -> None:
         _, gsc, p1 = _setup_special_env()
