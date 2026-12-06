@@ -359,6 +359,9 @@ get_prep_phase_duration( start_round )
 	return 45;
 }
 
+// Stage Points Floor: a player who reaches a Stage below this is topped up to it. It was
+// start_round * 500 (9,000 at round 18), which handed out far too many points between Stages;
+// now 100 per start round, between 500 and 2,000 (1,000 at round 10, 2,000 from round 20).
 get_points_floor( starting_round )
 {
 	if ( !IsDefined( starting_round ) || Int( starting_round ) <= 1 )
@@ -366,7 +369,16 @@ get_points_floor( starting_round )
 		return 500;
 	}
 
-	return Int( starting_round ) * 500;
+	floor_points = Int( starting_round ) * 100;
+	if ( floor_points < 500 )
+	{
+		floor_points = 500;
+	}
+	if ( floor_points > 2000 )
+	{
+		floor_points = 2000;
+	}
+	return floor_points;
 }
 
 apply_points_floor( carried_points, starting_round )
