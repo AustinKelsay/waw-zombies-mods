@@ -412,6 +412,45 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
             self.assertEqual(len(errors), 1, errors)
             self.assertIn("gauntlet_world_state", errors[0])
 
+    def test_coop_lobby_return_preserves_mode_and_restores_queued_map(self) -> None:
+        import build_mod
+
+        stock_main = (
+            SYNTHETIC_STOCK_MAIN_MENU[:-2]
+            + '\tmenuDef\n\t{\n\t\tname\tmain_online\n\t\tonOpen\n\t\t{\n\t\t\tCLEARUIHINT\n\t\t\tLOCAL_ZOMBIE_RESET\n\t\t}\n'
+            + '\t\t#define SETUP_ACTION_HOSTONLINE \\\n\t\t\texec "onlinegame 1";\n\n'
+            + '\t\t#define SETUP_ACTION_GAMEBROWSER \\\n\t\t\topen pc_join_unranked;\n\n'
+            + '\t\t#define SETUP_ACTION_HOSTLAN \\\n\t\t\texec "systemlink 1";\n'
+            + '\t}\n}\n'
+        )
+        patched_main = self.vhm.patch_main_menu(stock_main)
+        self.assertEqual(self.vhm.validate_menu_braces(patched_main), [])
+        on_open = patched_main.split("name\tmain_online", 1)[1].split("}", 1)[0]
+        self.assertNotIn("\n\t\t\tLOCAL_ZOMBIE_RESET\n", on_open)
+        for macro in ("SETUP_ACTION_HOSTONLINE", "SETUP_ACTION_GAMEBROWSER", "SETUP_ACTION_HOSTLAN"):
+            body = patched_main.split(f"#define {macro}", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("LOCAL_ZOMBIE_RESET", body)
+
+        stock_xbox = SYNTHETIC_STOCK_XBOXLIVE_LOBBY_MENU.replace(
+            "\t\tname\tmenu_xboxlive_lobby\n",
+            '\t\tname\tmenu_xboxlive_lobby\n\t\tonOpen\n\t\t{\n\t\t\tuiScript resetServerSettings;\n\t\t\tuiScript openMenuOnDvar "ui_lobbypopup" summary "popup_unlock";\n\t\t}\n',
+        )
+        patched_xbox = self.vhm.patch_xboxlive_lobby_menu(stock_xbox)
+        self.assertIn("GAUNTLET_COOP_LOBBY_RESTORE_ACTION", patched_xbox)
+        self.assertIn("GAUNTLET_CLASSIC_MODE_ACTION", patched_xbox)
+        beaconed = build_mod.patch_frontend_beacons(patched_xbox, ("menu_xboxlive_lobby",), lobby_handoff=True)
+        self.assertGreater(
+            beaconed.index("gauntlet_lobby_arrival"),
+            beaconed.index("GAUNTLET_COOP_LOBBY_RESTORE_ACTION"),
+        )
+
+        inc = (self.vhm.DEFAULT_MOD_UI_DIR / "gauntlet_menus.inc").read_text(encoding="ascii")
+        restore_macro = inc.split("#define GAUNTLET_COOP_LOBBY_RESTORE_ACTION", 1)[1].split("\n\n", 1)[0]
+        for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
+            self.assertIn(f'execOnDvarStringValue "gauntlet_next_map" {map_name} "set ui_mapname {map_name}; xupdatepartystate";', restore_macro)
+            self.assertIn(f'uiScript closeMenuOnDvar "gauntlet_next_map" {map_name} "popup_summary_body";', restore_macro)
+            self.assertNotIn(f'"gauntlet_next_map" "{map_name}"', restore_macro)
+
 
 # ---------------------------------------------------------------------------
 # 3. In-Engine HUD Log Analyzer Tests
