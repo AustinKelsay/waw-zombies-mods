@@ -1074,7 +1074,7 @@ bz_get_second_chance_invuln_duration()
 
 bz_get_titan_stationary_threshold()
 {
-	return 0.25;
+	return 3.0;
 }
 
 bz_get_medic_ammo_regen_interval()
