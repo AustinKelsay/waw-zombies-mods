@@ -23,6 +23,14 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File coop_peer_helper.ps1 -CollectOnly
   Just zip (and send) the logs from the last session; no download, no launch.
+
+.EXAMPLE
+  Driven by an AI agent (never blocks on a prompt; each step returns):
+    coop_peer_helper.ps1 -Unattended -InstallOnly
+    coop_peer_helper.ps1 -Unattended -LaunchOnly
+    (players play; the agent asks the player how it went)
+    coop_peer_helper.ps1 -Unattended -CollectOnly -Webhook '<url>' -Note 'dogs ran: yes; stage change: yes; crash: no'
+  The last line of output is always "RESULT: ..." for the agent to read.
 #>
 [CmdletBinding()]
 param(
@@ -33,6 +41,10 @@ param(
     [switch]$CollectOnly,
     [switch]$NoQuestions,
     [switch]$NoLaunch,
+    [switch]$InstallOnly,
+    [switch]$LaunchOnly,
+    [switch]$Unattended,
+    [string]$Note = "",
     [string]$Name = $env:USERNAME
 )
 
@@ -47,6 +59,9 @@ $AppId = "10090"
 $WebhookLimitBytes = 9MB
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $SessionStart = Get-Date
+trap { Write-Host "RESULT: error $($_.Exception.Message)"; exit 1 }
+if ($Unattended) { $NoQuestions = $true }
+if ($LaunchOnly) { $SkipInstall = $true }
 
 function Say([string]$msg, [string]$color = "Gray") { Write-Host $msg -ForegroundColor $color }
 function Step([string]$msg) { Write-Host ""; Write-Host "== $msg" -ForegroundColor Cyan }
@@ -93,11 +108,15 @@ $Steam = Get-SteamPath
 if (-not $GameDir) { $GameDir = Find-GameDir $Steam }
 if (-not $GameDir) {
     Say "Could not find World at War automatically." Yellow
+    if ($Unattended) { Write-Host "RESULT: error game_not_found (pass -GameDir <folder with CoDWaW.exe>)"; exit 2 }
     $exe = Read-Host "Paste the full path to CoDWaW.exe (or its folder)"
     $exe = $exe.Trim('"', ' ')
     if (Test-Path $exe -PathType Container) { $exe = Join-Path $exe "CoDWaW.exe" }
     if (-not (Test-Path $exe)) { throw "CoDWaW.exe not found at $exe" }
     $GameDir = Split-Path $exe -Parent
+}
+if (-not (Test-Path (Join-Path $GameDir "CoDWaW.exe"))) {
+    Write-Host "RESULT: error game_not_found (no CoDWaW.exe in the -GameDir folder)"; exit 2
 }
 $IsSteamCopy = [bool]($Steam -and ($GameDir -like "*steamapps*"))
 $AppDataRoot = Join-Path $env:LOCALAPPDATA "Activision\CoDWaW"
@@ -140,6 +159,7 @@ if (-not $SkipInstall -and -not $CollectOnly) {
     $Installed = $rel.tag_name
     Say "Installed $Installed into %LOCALAPPDATA%\Activision\CoDWaW\mods\$ModName" Green
 }
+if ($InstallOnly) { Write-Host "RESULT: installed $(if ($Installed) { $Installed } else { 'nothing (skipped)' })"; exit 0 }
 
 # --------------------------------------------------------------------------- play
 $GameExit = $null
@@ -148,6 +168,7 @@ if (-not $CollectOnly -and -not $NoLaunch) {
     Step "Starting World at War with the mod and full logging"
     $gameArgs = @("+set", "fs_game", "mods/$ModName", "+set", "logfile", "2")
     if (Get-Process -Name "CoDWaW" -ErrorAction SilentlyContinue) {
+        if ($Unattended) { Write-Host "RESULT: error game_already_running (close World at War first)"; exit 3 }
         Say "World at War is already running. Close it, then press Enter here." Yellow
         Read-Host | Out-Null
     }
@@ -161,6 +182,10 @@ if (-not $CollectOnly -and -not $NoLaunch) {
     for ($i = 0; $i -lt 120 -and -not $proc; $i++) {
         Start-Sleep -Seconds 2
         $proc = Get-Process -Name "CoDWaW" -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    if ($LaunchOnly) {
+        if ($proc) { Write-Host "RESULT: launched (CoDWaW.exe pid $($proc.Id)); logs go to <game>\mods\$ModName\console.log" ; exit 0 }
+        Write-Host "RESULT: error game_did_not_start"; exit 4
     }
     if (-not $proc) {
         Say "The game did not start within 4 minutes. Collecting what is there anyway." Yellow
@@ -276,6 +301,7 @@ $summary.Add("WaW co-op report from $Name, $Stamp")
 $summary.Add("Installed this run: $(if ($Installed) { $Installed } else { 'no (skipped)' })")
 $summary.Add("Game ran: $GameWasRunning, exit code: $(if ($null -ne $GameExit) { $GameExit } else { 'unknown' })")
 foreach ($k in $Answers.Keys) { $summary.Add("Answer $k : $($Answers[$k])") }
+if ($Note) { $summary.Add("Player note: $Note") }
 foreach ($k in $sys.Keys) { $summary.Add("System $k : $($sys[$k])") }
 $summary.Add("Windows crash events for CoDWaW: $(@($crashText).Count); crash dumps: $(@($dumps).Count)")
 $summary.Add("")
@@ -307,7 +333,7 @@ if ($main) {
     $summary.Add("No console.log found. Was +set logfile 2 on? Logs looked for in the game and AppData mod folders.")
 }
 $summary | Set-Content -Encoding UTF8 (Join-Path $OutRoot "SUMMARY.txt")
-([pscustomobject]@{ answers = $Answers; system = $sys; logs = $logs; installed = $Installed; exit_code = $GameExit } | ConvertTo-Json -Depth 4) |
+([pscustomobject]@{ answers = $Answers; note = $Note; system = $sys; logs = $logs; installed = $Installed; exit_code = $GameExit } | ConvertTo-Json -Depth 4) |
     Set-Content -Encoding UTF8 (Join-Path $OutRoot "report.json")
 
 $desktop = [Environment]::GetFolderPath("Desktop")
@@ -330,7 +356,10 @@ if ($Webhook) {
         Compress-Archive -Path $keep -DestinationPath $small -Force
         $toSend = $small
     }
-    $content = "WaW co-op report from $Name ($Stamp). Hellhounds ran: $($Answers['hellhounds']); Stage change: $($Answers['stage_change']); crash: $($Answers['crash'])"
+    $content = "WaW co-op report from $Name ($Stamp)."
+    if ($Answers.Count) { $content += " Hellhounds ran: $($Answers['hellhounds']); Stage change: $($Answers['stage_change']); crash: $($Answers['crash'])" }
+    if ($Note) { $content += " Note: $Note" }
+    if ($content.Length -gt 1900) { $content = $content.Substring(0, 1900) }
     try {
         $curl = Get-Command curl.exe -ErrorAction Stop
         $out = & $curl.Source -sS -o NUL -w "%{http_code}" --form-string "content=$content" -F "file=@$toSend" $Webhook
@@ -339,9 +368,12 @@ if ($Webhook) {
         Say "Upload failed: $($_.Exception.Message)" Yellow
     }
 }
-if (-not $sent) {
+if (-not $sent -and -not $Unattended) {
     Say "Please send the zip on your Desktop to the host (drag it into Discord)." Yellow
     try { Start-Process explorer.exe "/select,`"$zip`"" } catch { }
 }
-Say ""
-Read-Host "Done. Press Enter to close"
+Write-Host "RESULT: report $zip sent=$sent"
+if (-not $Unattended) {
+    Say ""
+    Read-Host "Done. Press Enter to close"
+}
