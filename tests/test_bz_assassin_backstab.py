@@ -72,7 +72,7 @@ class TestBackstabRules(unittest.TestCase):
         self.assertFalse(self.in_range("knife", 0, 0, 0))
 
     def test_damage_matches_the_forward_swing_for_every_melee(self) -> None:
-        # Brawler multiplies the stock hit (ADR-0010): 1.5x at Tier 1, 2.5x at Brawler II.
+        # Brawler multiplies the stock hit (ADR-0011): 1.5x at Tier 1, 2.5x at Brawler II.
         calls = {
             "knife": ("knife", 150, 0, 150),
             "knife_brawler": ("knife", 150, 1, 225),

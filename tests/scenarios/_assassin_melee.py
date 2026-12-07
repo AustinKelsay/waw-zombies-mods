@@ -17,7 +17,7 @@ HP = 10000
 HIT_SPREAD = 15
 
 # Der Riese's stock Bowie wall buy (its knife hangs at (224,-2368,160) on the y=-2369 wall); no mod
-# Bowie wall is added on Der Riese (ADR-0010).
+# Bowie wall is added on Der Riese (ADR-0011).
 STOCK_BOWIE_STAND = (226, -2330, 96)
 STOCK_BOWIE_COST = 3000
 
@@ -42,7 +42,7 @@ def buy_war_club(ctx):
     common.buy_from_wall(ctx, "war_club")
 
 
-# Melee gear and Brawler II (ADR-0010: the PaP Knife, PaP Bowie and PaP War Club retired).
+# Melee gear and Brawler II (ADR-0011: the PaP Knife, PaP Bowie and PaP War Club retired).
 PURCHASES = {
     "knife": (),
     "brawler_knife": (buy_brawler_ii,),
@@ -173,7 +173,7 @@ def run_variant(ctx, variant):
 
     with ctx.step("assert_backstab"):
         ctx.check("forward_hit_is_one_hit", lost["ahead"] > 0 and abs(lost["ahead"] - control["ahead"]) <= HIT_SPREAD, f"control {control} assassin {lost}")
-        # Brawler II is 2.5x every melee hit (ADR-0010).
+        # Brawler II is 2.5x every melee hit (ADR-0011).
         expected_direct = {"knife": 150, "brawler_knife": 375, "bowie": 1000, "brawler_bowie": 2500,
                            "war_club": 600, "brawler_war_club": 1500}[variant]
         ctx.check("correct_variant_damage", abs(lost["ahead"] - expected_direct) <= HIT_SPREAD,

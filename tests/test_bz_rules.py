@@ -192,7 +192,7 @@ class TestBzRulesCatalog(unittest.TestCase):
 
     def test_pap_expansion_catalog_and_prices(self) -> None:
         ids = self.gsc.call(RULES_MOD, "bz_get_pap_upgrade_ids").to_list()
-        # ADR-0010 retired the PaP Knife and PaP Bowie (Brawler replaces them).
+        # ADR-0011 retired the PaP Knife and PaP Bowie (Brawler replaces them).
         self.assertEqual(ids, ["double_pap", "pap_cluster"])
 
         expected = [
@@ -441,7 +441,7 @@ class TestBzRulesMath(unittest.TestCase):
         )
 
     def test_brawler_tiers_and_melee_multipliers(self) -> None:
-        # ADR-0010: Brawler 1.5x, Brawler II 2.5x on every melee hit; a Tier II flag without Tier I is no Brawler.
+        # ADR-0011: Brawler 1.5x, Brawler II 2.5x on every melee hit; a Tier II flag without Tier I is no Brawler.
         tier = lambda t1, t2: self.gsc.call(RULES_MOD, "bz_calc_brawler_tier", t1, t2)  # noqa: E731
         self.assertEqual(tier(False, False), 0)
         self.assertEqual(tier(True, False), 1)
@@ -815,7 +815,7 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_is_weapon_double_pap", p, "zombie_mg42_upgraded"))
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_mark_weapon_double_pap", p, ""))
 
-        # The retired PaP Knife and PaP Bowie (ADR-0010) are no longer sold and charge nothing.
+        # The retired PaP Knife and PaP Bowie (ADR-0011) are no longer sold and charge nothing.
         for retired in ("pap_knife", "pap_bowie"):
             res = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, retired, "", True)
             self.assertEqual(res.status, "invalid_item")
@@ -840,7 +840,7 @@ class TestBzStatePurchases(unittest.TestCase):
 
 
     def test_melee_slot_holds_one_wall_buy_weapon_and_brawler_scales_it(self) -> None:
-        """ADR-0010: buying a melee weapon replaces the one in the slot; the same one is already owned."""
+        """ADR-0011: buying a melee weapon replaces the one in the slot; the same one is already owned."""
         p = _make_player(30000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
         slot_for = lambda gear: self.gsc.call(RULES_MOD, "bz_get_melee_slot_for_gear", gear)  # noqa: E731

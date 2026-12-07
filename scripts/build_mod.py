@@ -420,7 +420,7 @@ BZ_ELEMENT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...]
 
 # Wave 3 (NSV-W3, Sheet 10): +6 zero-FX Pack-a-Punch Stage 1 (_pap1) & Stage 2 (_pap2) weapon
 # variants strictly for the 3 PaP-eligible special primaries (ADR-0006/ADR-0007; the Blade Boomerang
-# lives in the Melee Slot and has no PaP tiers, ADR-0010).
+# lives in the Melee Slot and has no PaP tiers, ADR-0011).
 BZ_PAP_VARIANT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...] = tuple(
     (
         f"{base_name}_pap{tier}",
@@ -561,7 +561,7 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
             "displayName": "Blade Boomerang",
             "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_blade_boomerang"],
             "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_blade_boomerang"],
-            # ADR-0010: a Melee Slot item, never a primary. Its viewmodel is borrowed for the throw,
+            # ADR-0011: a Melee Slot item, never a primary. Its viewmodel is borrowed for the throw,
             # so the raise animation IS the throw (the ADR-0006 War Club pattern) and the clip stays 0.
             "inventoryType": "item",
             "weaponType": "bullet",
@@ -2399,7 +2399,7 @@ def stamp_bz_station_menu_build_parity(menu_text: str, build_id: str) -> str:
     elif '"bz_station_class"' in menu_text:
         footer_rect = "38 452 564 14"
     elif '"bz_station_arsenal"' in menu_text:
-        # Squad Station (ADR-0010): the compact Companion-only panel ends at y=300.
+        # Squad Station (ADR-0011): the compact Companion-only panel ends at y=300.
         footer_rect = "34 302 572 14"
 
     snippet = (

@@ -146,7 +146,7 @@
 			}
 		}
 
-		// PaP Cluster Grenade (ADR-0010, moved here from the old Arsenal): not tied to the held weapon.
+		// PaP Cluster Grenade (ADR-0011, moved here from the old Arsenal): not tied to the held weapon.
 		PAP_STATES("stat_pap_cluster", 76 308 488 78, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
 		BZ_ST_ROW_OWNED(76 308 488 78, -9, 70, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
 		PAP_ACTION_TITLE(76 308 488 78, 76 308 3 78, "PaP Cluster Grenade", "pap_cluster_title", "pap_cluster_rail", "ui_bz_pap_pap_cluster_state")

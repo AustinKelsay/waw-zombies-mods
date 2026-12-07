@@ -345,7 +345,7 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
         zombie = PapFakeEntity("Z1", ent_num=20, is_player=False)
         zombie.set_field("health", 5000)
 
-        # Single PaP (5000) + Double PaP (10000) + PaP Cluster (5000, Pack-a-Punch Station since ADR-0010)
+        # Single PaP (5000) + Double PaP (10000) + PaP Cluster (5000, Pack-a-Punch Station since ADR-0011)
         self.assertTrue(
             gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:single_pap")
         )
@@ -403,7 +403,7 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
 
 
 class TestBzPapMeleeUpgrades(unittest.TestCase):
-    """Seam 3: the PaP Cluster Grenade. (The PaP Knife and PaP Bowie retired for Brawler, ADR-0010.)"""
+    """Seam 3: the PaP Cluster Grenade. (The PaP Knife and PaP Bowie retired for Brawler, ADR-0011.)"""
 
     def test_cluster_grenade_scales_lethally_spawns_mini_clusters_and_respects_blast_shield(self) -> None:
         _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
@@ -1053,7 +1053,7 @@ class TestBzNativePapConsoleIntegration(unittest.TestCase):
         # Phase 1 mode (bz_elements_enabled=0, bz_pap_enabled=1): station sync + boomerang lookup must be clean
         gsc.call("maps/_bz_stations.gsc", "bz_stations_sync_player_ui", player, "test")
         self.assertFalse(gsc.call("maps/_bz_special_weapons.gsc", "bz_special_owns_boomerang", player))
-        # The Squad Station has no special-primary rows to sync (ADR-0010).
+        # The Squad Station has no special-primary rows to sync (ADR-0011).
         self.assertNotIn("ui_bz_elem_acid_sprayer", player.client_dvars)
 
         # Elements enabled, PaP disabled (bz_elements_enabled=1, bz_pap_enabled=0): must skip _pap1/_pap2 & cluster

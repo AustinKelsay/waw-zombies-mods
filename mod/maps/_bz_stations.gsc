@@ -3,8 +3,8 @@
 //   - Specialty Perk Station (`perks` -> `bz_station_perks`)
 //   - Class Altar (`class` -> `bz_station_class`)
 //   - Squad Station (`arsenal` -> `bz_station_arsenal`; the id, menu and kiosk keep their old names,
-//     ADR-0010): Companion hire and upgrades only. Hidden when Companions are off.
-//   - Wall buys (`wb_<item>`, ADR-0010): Melee Slot weapons, the Portal Grenade and, on Der Riese,
+//     ADR-0011): Companion hire and upgrades only. Hidden when Companions are off.
+//   - Wall buys (`wb_<item>`, ADR-0011): Melee Slot weapons, the Portal Grenade and, on Der Riese,
 //     the PaP Cluster Grenade. They share the Stations' prompt, range, facing and lifecycle.
 //   - Pack-a-Punch Station (`pap` -> `bz_station_pap` on Nacht, Verruckt, and Shi No Numa;
 //     Der Riese integrates Double PaP + scripted bz_* Tier 1 directly into native PaP)
@@ -29,7 +29,7 @@ bz_stations_get_menu_names()
 	return menus;
 }
 
-// The purchase categories each station menu sells (ADR-0010: the Squad Station sells Companions only).
+// The purchase categories each station menu sells (ADR-0011: the Squad Station sells Companions only).
 bz_stations_menu_sells_category( norm_menu, category )
 {
 	if ( norm_menu == "bz_station_perks" )
@@ -1465,7 +1465,7 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	}
 }
 
-// The Squad Station sells Companions only (ADR-0010); _bz_companions fills those rows. This keeps the
+// The Squad Station sells Companions only (ADR-0011); _bz_companions fills those rows. This keeps the
 // Melee Slot readout in its header current.
 bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state )
 {
@@ -1517,7 +1517,7 @@ bz_stations_sync_pap_ui( player, weapon_name, score )
 {
 	player.bz_pap_ui_weapon = weapon_name;
 
-	// PaP Cluster Grenade (moved here from the old Arsenal, ADR-0010): not tied to the held weapon.
+	// PaP Cluster Grenade (moved here from the old Arsenal, ADR-0011): not tied to the held weapon.
 	cluster = "ui_bz_pap_pap_cluster";
 	if ( !bz_pap_enabled() )
 	{
@@ -2243,7 +2243,7 @@ bz_stations_on_menu_response( player, menu, response )
 }
 
 // ---------------------------------------------------------------------------
-// Wall Buys (ADR-0010): Melee Slot weapons, the Portal Grenade, and Der Riese's PaP Cluster Grenade
+// Wall Buys (ADR-0011): Melee Slot weapons, the Portal Grenade, and Der Riese's PaP Cluster Grenade
 // ---------------------------------------------------------------------------
 // Each wall buy is a Station without a menu: the same trigger_radius(64, 72), facing + line of sight
 // gated custom prompt and end_game teardown, so a Gauntlet Stage (a fresh map load) rebuilds them all

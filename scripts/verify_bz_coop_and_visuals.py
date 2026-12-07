@@ -91,7 +91,7 @@ def _has_seeded_perm_and_perks(perm: str, perks: str) -> bool:
     flags = {tok for tok in flags_csv.split(",") if tok and tok != "-"}
     perks_parts = perks.split("|")
     t1 = {tok for tok in perks_parts[0].split(",") if tok and tok != "-"} if perks_parts else set()
-    # The seed carries the War Club in the Melee Slot (ADR-0010 retired the PaP War Club "pwc" flag).
+    # The seed carries the War Club in the Melee Slot (ADR-0011 retired the PaP War Club "pwc" flag).
     return cls == "titan" and "wc" in flags and melee_slot == "war_club" and {"su", "mk"} <= t1
 
 

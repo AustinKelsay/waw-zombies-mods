@@ -1,4 +1,4 @@
-"""ADR-0010 wall buys on one Stock Map, by real input.
+"""ADR-0011 wall buys on one Stock Map, by real input.
 
 Arrange: invulnerable host, AI pinned, points. Probe: every curated wall buy spawned against a real
 wall (``WALLBUY_SPAWN wall=1``). Act, per wall buy: stand at it facing the model, photograph it, read

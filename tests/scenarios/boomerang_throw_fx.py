@@ -1,7 +1,7 @@
 """Blade Boomerang real throw: no green effect and no missing sound alias (playtest bug).
 
 Arrange: invulnerable host, AI pinned, a frozen zombie ahead in an open Nacht lane.
-Act: buy the Blade Boomerang from its Nacht wall buy with real F (it fills the Melee Slot, ADR-0010),
+Act: buy the Blade Boomerang from its Nacht wall buy with real F (it fills the Melee Slot, ADR-0011),
 then throw it with the real melee key (V), without Brawler and again with Brawler II, while ffmpeg
 records the game window at 30 fps (the throw, hit and catch take about a second, too fast for the
 one-frame-a-second ``import`` grabs). The clip also shows the borrowed throw viewmodel.

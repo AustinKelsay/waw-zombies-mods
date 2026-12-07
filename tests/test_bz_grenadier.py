@@ -377,7 +377,7 @@ class TestGrenadierCapacity(GrenadierCase):
         self.boot(elements=True)
         self.buy("buy_apex:grenadier")
         for player, count in ((self.owner, 4), (self.players[1], 2)):
-            # The Portal Grenade is a wall buy (ADR-0010).
+            # The Portal Grenade is a wall buy (ADR-0011).
             self.assertTrue(self.rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", player, "portal_grenade", ""))
             self.assertEqual(self.rt.call(STATE, "bz_state_get_portal_charges", player), count)
 

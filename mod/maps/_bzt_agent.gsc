@@ -1206,7 +1206,7 @@ bzt_agent_wallscan( seq, toks, p )
 	return bzt_agent_result( true, "", "kind=walls" );
 }
 
-// ADR-0010 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
+// ADR-0011 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
 // on, the model, and the prompt this player sees. list=<id>/<x,y,z>/<wall x,y,z>/<model>,...
 bzt_agent_probe_wallbuys( p )
 {

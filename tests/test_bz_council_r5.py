@@ -336,7 +336,7 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertEqual(p.get_field("score"), before)
         self.assertEqual(p.client_dvars["ui_bz_pap_single_pap"], "HOLD A PRIMARY")
 
-        # No Station sells the special primaries any more (ADR-0010): a forged Squad Station token sells
+        # No Station sells the special primaries any more (ADR-0011): a forged Squad Station token sells
         # nothing and leaves the equipment alone.
         r.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", p, "arsenal")
         r.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_arsenal", "buy_element:acid_sprayer")

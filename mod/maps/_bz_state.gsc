@@ -32,7 +32,7 @@ bz_state_init_player( player )
 	player.bz_pap_cluster = false;
 	player.bz_second_chance_ready = false;
 
-	// Special Weapons per-player state. The Melee Slot holds one weapon (ADR-0010).
+	// Special Weapons per-player state. The Melee Slot holds one weapon (ADR-0011).
 	player.bz_melee_slot = "knife";
 	player.bz_owns_war_club = false;
 	player.bz_owns_boomerang = false;
@@ -314,7 +314,7 @@ bz_state_owns_boomerang( player )
 	return IsDefined( player.bz_owns_boomerang ) && player.bz_owns_boomerang;
 }
 
-// Brawler tier (0, 1 or 2) and the melee damage multiplier it gives (ADR-0010). Brawler is a Standard
+// Brawler tier (0, 1 or 2) and the melee damage multiplier it gives (ADR-0011). Brawler is a Standard
 // Perk, so a down clears it with the other perks.
 bz_state_get_brawler_tier( player )
 {
@@ -327,7 +327,7 @@ bz_state_get_melee_damage_mult( player )
 }
 
 // Fill the Melee Slot with one weapon and drop whatever it held: the slot holds one weapon at a time,
-// so buying a melee weapon replaces the previous one (ADR-0010). "knife" empties it.
+// so buying a melee weapon replaces the previous one (ADR-0011). "knife" empties it.
 bz_state_set_melee_weapon( player, slot )
 {
 	if ( !bz_state_ensure_init( player ) )
@@ -688,7 +688,7 @@ bz_try_buy_special_gear( player, item_id, owns_bowie_override )
 	id = bz_state_norm( item_id );
 	score = bz_state_get_score_safe( player );
 
-	// Melee Slot weapons (ADR-0010): one at a time. Buying one replaces the weapon in the slot;
+	// Melee Slot weapons (ADR-0011): one at a time. Buying one replaces the weapon in the slot;
 	// buying the one already there is refused as already owned.
 	slot = maps\_bz_rules::bz_get_melee_slot_for_gear( id );
 	if ( slot != "" )

@@ -224,7 +224,7 @@ class TestEnhancedGauntletAnalyzer(unittest.TestCase):
         dvars.set("bz_classes_enabled", "0")
         dvars.set("bz_pap_enabled", "1")
         dvars.set("bz_elements_enabled", "0")
-        # A pre-ADR-0010 record: the legacy pwc (PaP War Club) flag is read and ignored.
+        # A pre-ADR-0011 record: the legacy pwc (PaP War Club) flag is read and ignored.
         dvars.set("gauntlet_bz_perm", "n_host=titan|wc,pwc|war_club")
         dvars.set("gauntlet_bz_perks", "n_host=su,mk|-|-")
         runtime = BzGscRuntime(REPO_ROOT / "mod", dvars)

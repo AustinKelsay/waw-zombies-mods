@@ -1,7 +1,7 @@
 #include "ui/menudef.h"
 #include "ui/bz_station_theme.inc"
 
-// Squad Station (ADR-0010): Companion hire and upgrades only. Melee weapons and the Portal Grenade
+// Squad Station (ADR-0011): Companion hire and upgrades only. Melee weapons and the Portal Grenade
 // are wall buys, the special primaries come from the Mystery Box and the PaP Cluster Grenade from
 // the Pack-a-Punch Station. The menu name keeps its old "arsenal" id.
 

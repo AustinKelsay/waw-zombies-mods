@@ -60,7 +60,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 
 Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
 
-The Squad Station hires and upgrades Companions only (ADR-0010). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
+The Squad Station hires and upgrades Companions only (ADR-0011). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
 
 ## Wall buys
 
@@ -77,7 +77,7 @@ Der Riese also has the PaP Cluster Grenade wall buy (5,000) in the spawn courtya
 
 The earliest possible Stage 2 starts at Round 5. The Points Floor gives each player at least 2,500 points then, enough for both Nacht routes or Verrückt's south route to power. A solo player starting with exactly 2,500 points needs another 250 for Shi No Numa's Comm Room. The Points Floor covers Verrückt's full north route from Round 9. Door and debris purchases carry over when a later Cycle revisits the map.
 
-## Melee rework (ADR-0010)
+## Melee rework (ADR-0011)
 
 - **Melee weapons come from walls.** The Bowie Knife, War Club and Blade Boomerang are wall buys on every Stock Map, and so is the Portal Grenade. You carry one melee weapon (the Melee Slot); buying another replaces it. It never takes a gun slot and stays through downs and Gauntlet Stages.
 - **Blade Boomerang:** press melee to throw it. It pierces up to six zombies, comes back, and never runs out. While it is in the air, melee is the plain knife. The HUD shows `MELEE: BOOMERANG (OUT)` while it flies.

@@ -1,4 +1,4 @@
-"""Brawler and Brawler II: real knife swings against a zombie with known health (ADR-0010).
+"""Brawler and Brawler II: real knife swings against a zombie with known health (ADR-0011).
 
 Arrange: invulnerable host, AI pinned, a frozen 10,000-health zombie 50u ahead (plus one behind and one to
 the side, which a swing without the Assassin Class must never touch). Act: a real melee press (V) with no

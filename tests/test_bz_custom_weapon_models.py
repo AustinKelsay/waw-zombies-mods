@@ -176,7 +176,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 build_mod.DIST_DIR = orig_dist
 
     def test_war_club_keeps_four_slots_and_the_pap_finish_is_retired(self) -> None:
-        """Sheet 13's PaP War Club finish retired with ADR-0010: one club, four material slots, no unused slot."""
+        """Sheet 13's PaP War Club finish retired with ADR-0011: one club, four material slots, no unused slot."""
         for is_world in (False, True):
             name = "world_bz_war_club" if is_world else "viewmodel_bz_war_club"
             mesh = bz_models.build_war_club_held(name, is_world=is_world)
@@ -401,7 +401,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         self.assertLessEqual(len(by_name["viewmodel_bz_pap_cluster"].verts), 1650)
         self.assertLessEqual(len(by_name["world_bz_pap_cluster"].verts), 950)
         self.assertLessEqual(len(by_name["bz_pap_cluster_sub"].verts), 340)
-        # The PaP Knife and PaP Bowie retired (ADR-0010); the Bowie wall-buy model reuses the blade.
+        # The PaP Knife and PaP Bowie retired (ADR-0011); the Bowie wall-buy model reuses the blade.
         for retired in ("viewmodel_bz_pap_knife", "world_bz_pap_knife", "viewmodel_bz_pap_bowie", "world_bz_pap_bowie"):
             self.assertNotIn(retired, by_name)
         self.assertLessEqual(len(by_name["world_bz_bowie_knife"].verts), 520)
@@ -637,7 +637,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
     def test_northstar_wave3_pap_finishes_and_weapon_staging(self) -> None:
         """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 3: 6 PaP variants / 12 XMODELs, <=4 slots, zero violet.
 
-        The Blade Boomerang's two PaP tiers retired when it moved to the Melee Slot (ADR-0010)."""
+        The Blade Boomerang's two PaP tiers retired when it moved to the Melee Slot (ADR-0011)."""
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
         self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS), 6)
         self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS), 6)
@@ -686,7 +686,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
 
     def test_northstar_wave4_23_hud_icon_materials_gdt_and_mod_csv(self) -> None:
         """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 26 linked 64x64 2D HUD icons (Brawler and Brawler II
-        joined with ADR-0010), valid GDT, 0 violet on PaP II."""
+        joined with ADR-0011), valid GDT, 0 violet on PaP II."""
         self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
         self.assertIn("bz_icon_perk_brawler", bz_models.HUD_ICON_MATERIALS)
         self.assertIn("bz_icon_perk_brawler_t2", bz_models.HUD_ICON_MATERIALS)

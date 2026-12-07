@@ -92,7 +92,7 @@ EXPECTED_MENUS = (
 
 
 def _station_entities(entities: list[Any]) -> list[Any]:
-    """Station entities only: wall buys (ids "wb_*", ADR-0010) spawn alongside and are tested apart."""
+    """Station entities only: wall buys (ids "wb_*", ADR-0011) spawn alongside and are tested apart."""
     out = []
     for ent in entities:
         sid = ent.__dict__.get("fields", {}).get("bz_station_id") if hasattr(ent, "__dict__") else None
@@ -129,7 +129,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.dvars.set("bz_classes_enabled", "1")
         self.dvars.set("bz_pap_enabled", "1")
         self.dvars.set("bz_elements_enabled", "0")
-        # The Squad Station spawns only with Companions on (ADR-0010).
+        # The Squad Station spawns only with Companions on (ADR-0011).
         self.dvars.set("bz_companions_enabled", "1")
 
     def test_all_four_stock_maps_have_distinct_non_overlapping_ascii_station_specs(self) -> None:
@@ -465,7 +465,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["pap"], UNDEFINED)
         self.assertEqual(len(self.gsc.spawned_entities), 3)
 
-        # The Squad Station follows the Companions gate alone (ADR-0010): Special Weapons on without
+        # The Squad Station follows the Companions gate alone (ADR-0011): Special Weapons on without
         # Companions leaves it unspawned, Companions on spawns it even with every other gate off.
         for companions, expect_squad in (("0", False), ("1", True)):
             dvars2 = FakeDvarStore()
@@ -485,7 +485,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
 
 class TestBzWallBuyPlacement(unittest.TestCase):
-    """ADR-0010 wall buys: one of each per Stock Map, spread out, clear of stock triggers and Stations."""
+    """ADR-0011 wall buys: one of each per Stock Map, spread out, clear of stock triggers and Stations."""
 
     ITEMS = {
         "nazi_zombie_prototype": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
@@ -1003,7 +1003,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap_state"], "5")
 
-        # The PaP Cluster Grenade moved to the Pack-a-Punch Station (ADR-0010).
+        # The PaP Cluster Grenade moved to the Pack-a-Punch Station (ADR-0011).
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_pap_cluster"], "UPGRADE 5000")
         self.assertTrue(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:pap_cluster")
@@ -1185,7 +1185,7 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_class:broker",
         "close",
     },
-    # The Squad Station sells Companions only (ADR-0010).
+    # The Squad Station sells Companions only (ADR-0011).
     "bz_station_arsenal": {
         "buy_companion:hire",
         "buy_companion:upgrade_1",
@@ -1259,7 +1259,7 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 f"scriptMenuResponse token set mismatch in {menu_path.name}",
             )
 
-        # The Squad Station has only the Companion section and the new name (ADR-0010).
+        # The Squad Station has only the Companion section and the new name (ADR-0011).
         arsenal_text = (ui_dir / "bz_station_arsenal.menu").read_text(encoding="latin1")
         self.assertIn('"SQUAD COMPANIONS"', arsenal_text)
         self.assertIn('"SQUAD STATION"', arsenal_text)

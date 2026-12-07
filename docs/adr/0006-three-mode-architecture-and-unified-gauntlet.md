@@ -7,7 +7,7 @@ status: accepted
 Amends [ADR-0002](0002-points-only-cross-map-carryover.md), [ADR-0003](0003-single-unified-mod-with-dvar-mode-gate.md), [ADR-0004](0004-perk-carryover-across-stages.md), and [ADR-0005](0005-modular-feature-gates-in-unified-package.md): the unified `waw_gauntlet` Mod Package exposes exactly **three** player-facing modes instead of a four-way Classic/Enhanced Gauntlet matrix:
 
 1. **Classic Mode** (`gauntlet_enabled=0`, `bz_enabled=0`) — 100% untouched vanilla Call of Duty: World at War Nazi Zombies on any single Stock Map.
-2. **Enhanced Mode** (`gauntlet_enabled=0`, `bz_enabled=1`) — Single-map Base Zombies enhancements (Perks Expansion, Classes, Pack-a-Punch Expansion, Elemental and Special Weapons with melee wall buys (Base Zombies ADR-0010), and Squad Companions) playable on any of the four individual Stock Maps.
+2. **Enhanced Mode** (`gauntlet_enabled=0`, `bz_enabled=1`) — Single-map Base Zombies enhancements (Perks Expansion, Classes, Pack-a-Punch Expansion, Elemental and Special Weapons with melee wall buys (Base Zombies ADR-0011), and Squad Companions) playable on any of the four individual Stock Maps.
 3. **Zombie Gauntlet** (`gauntlet_enabled=1`, implicitly enabling Enhanced Mode) — Enhanced Mode composed with the endless four-map Gauntlet progression loop and cross-Stage progression carryover.
 
 There is no standalone un-enhanced "Classic Gauntlet" mode and no separate "Enhanced Gauntlet" menu label or launch path.

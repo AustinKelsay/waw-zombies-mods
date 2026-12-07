@@ -633,7 +633,7 @@ class TestAgentTh4Probes(unittest.TestCase):
             return False, None
 
         self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
-        # The Melee Slot Boomerang's borrowed throw viewmodel (ADR-0010) counts as a scripted swing.
+        # The Melee Slot Boomerang's borrowed throw viewmodel (ADR-0011) counts as a scripted swing.
         self.player.set_field("bz_boomerang_throwing", True)
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_melee", self.player, 8, 4)
         self.assertEqual(self.dvars.get("bzt_event"),
@@ -689,7 +689,7 @@ class TestSelftestFrozen(unittest.TestCase):
             "perk_jugg_t2_220", "apex_double_ammo", "apex_lightweight_heavy", "apex_blast_shield",
             "apex_second_chance_trigger", "apex_second_chance_recharge", "class_medic",
             "class_daredevil_slam_burst", "down_reset_boundary",
-            # ADR-0010 retired the PaP Bowie, PaP War Club and the Arsenal weapon rows.
+            # ADR-0011 retired the PaP Bowie, PaP War Club and the Arsenal weapon rows.
             "pap_bowie", "pap_war_club_aoe_smash", "war_club_bowie_swap_and_pap", "arsenal_all_4_bz_primaries",
             "arsenal_acid_ammo_refill", "boomerang_single_item_zero_reserve", "box_weapons_4_registered",
         ):

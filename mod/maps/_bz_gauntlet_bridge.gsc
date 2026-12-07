@@ -7,7 +7,7 @@
 //   - gauntlet_bz_perm  : Permanent-per-Run gear (survives downs & stage clears):
 //                         Class, PaP Cluster, the Melee Slot weapon (Bowie, War Club or
 //                         Blade Boomerang), Portal Grenade. Legacy PaP Knife/Bowie/War Club
-//                         flags (pk, pb, pwc) from older builds are read and ignored (ADR-0010).
+//                         flags (pk, pb, pwc) from older builds are read and ignored (ADR-0011).
 //   - gauntlet_bz_perks : Alive-only perks (carried across Stage clears when alive;
 //                         cleared on death/spectator just like _gauntlet_perks):
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
@@ -210,7 +210,7 @@ bz_gauntlet_code_to_weapon( code )
 	{
 		return "bz_multi_crossbow";
 	}
-	// "bm" (the Blade Boomerang as a primary, before ADR-0010) is no longer a weapon: it is skipped.
+	// "bm" (the Blade Boomerang as a primary, before ADR-0011) is no longer a weapon: it is skipped.
 	return "";
 }
 
@@ -525,7 +525,7 @@ encode_perm_record( player )
 		cls_tok = cls;
 	}
 
-	// The Melee Slot holds one weapon (ADR-0010), so its slot names the one melee weapon carried.
+	// The Melee Slot holds one weapon (ADR-0011), so its slot names the one melee weapon carried.
 	melee_slot = maps\_bz_state::bz_state_get_melee_slot( player );
 	if ( melee_slot != "bowie" && melee_slot != "war_club" && melee_slot != "boomerang" )
 	{
@@ -1623,7 +1623,7 @@ restore_player_bz_state( player, current_map )
 			bz_pap_update_hud( player );
 		}
 
-		// The carried Melee Slot weapon (ADR-0010). An older record may own several melee weapons:
+		// The carried Melee Slot weapon (ADR-0011). An older record may own several melee weapons:
 		// only the one in the slot comes back, and the slot empties to the knife if it is not owned.
 		melee = "knife";
 		if ( perm.melee_slot == "bowie" && perm.owns_bowie )

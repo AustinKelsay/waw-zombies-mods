@@ -39,7 +39,7 @@ from waw_harness import session as harness  # noqa: E402
 
 REPO_ROOT = build_mod.REPO_ROOT
 DEFAULT_LOG_DIR = REPO_ROOT / ".smoke_logs"
-# The P1 run keeps Companions off, so the Squad Station (the "arsenal" id) is not spawned (ADR-0010).
+# The P1 run keeps Companions off, so the Squad Station (the "arsenal" id) is not spawned (ADR-0011).
 REQUIRED_STATIONS: tuple[str, ...] = ("perks", "class")
 NON_FACTORY_REQUIRED_STATIONS: tuple[str, ...] = ("perks", "class", "pap")
 

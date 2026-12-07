@@ -459,7 +459,7 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             spec_templates["bz_multi_crossbow"],
             ("fg42_scoped",),
         )
-        # The Blade Boomerang is a Melee Slot item now (ADR-0010), staged with the item-slot weapons.
+        # The Blade Boomerang is a Melee Slot item now (ADR-0011), staged with the item-slot weapons.
         self.assertNotIn("bz_blade_boomerang", spec_templates)
         self.assertEqual(
             len({templates[0] for templates in spec_templates.values()}),
@@ -618,7 +618,7 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             self.assertEqual(xbow["fireSound"], "gr_kar98_bolt_front_plr")
             self.assertEqual(xbow["fireSoundPlayer"], "gr_kar98_bolt_front_plr")
 
-            # The Melee Slot Blade Boomerang has no Pack-a-Punch tiers (ADR-0010).
+            # The Melee Slot Blade Boomerang has no Pack-a-Punch tiers (ADR-0011).
             self.assertEqual(
                 [name for name, _tpl, _ov in self.bm.BZ_PAP_VARIANT_WEAPON_SPECS if "blade_boomerang" in name], []
             )
@@ -857,7 +857,7 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
                 "bz_multi_crossbow",
                 "bz_portal_grenade",
                 "bz_war_club",
-                # The Melee Slot throw viewmodel (ADR-0010); never a box weapon.
+                # The Melee Slot throw viewmodel (ADR-0011); never a box weapon.
                 "bz_blade_boomerang",
             ],
         )
@@ -964,7 +964,7 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_element_weapon_id_from_weapon", "ray_gun"), "")
 
         gear_ids = self.gsc.call(RULES_MOD, "bz_get_special_gear_ids").to_list()
-        # The wall-buy gear (ADR-0010): the three Melee Slot weapons and the Portal Grenade.
+        # The wall-buy gear (ADR-0011): the three Melee Slot weapons and the Portal Grenade.
         self.assertEqual(gear_ids, ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"])
 
         expected_gear = [
@@ -1024,7 +1024,7 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertGreater(r10_close_up, r10_close_base)
         self.assertGreater(r30_long_up, r10_long_up)
 
-        # War Club melee damage & AOE radius (ordinary vs the Brawler II heavy smash, ADR-0010)
+        # War Club melee damage & AOE radius (ordinary vs the Brawler II heavy smash, ADR-0011)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 150), 600)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 2000), 1000)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 4000), 2000)
@@ -1108,7 +1108,7 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
         self.assertEqual(self.player.get_field("score"), 4999)
 
     def test_melee_slot_holds_one_weapon_and_each_purchase_replaces_it(self) -> None:
-        """ADR-0010: Bowie Knife (3000), War Club (5000) and Blade Boomerang (5000) share the one Melee Slot."""
+        """ADR-0011: Bowie Knife (3000), War Club (5000) and Blade Boomerang (5000) share the one Melee Slot."""
         # The retired PaP War Club is no longer for sale.
         gone = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "pap_war_club", False)
         self.assertFalse(gone.ok)
@@ -1209,7 +1209,7 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
 
 
 class TestArsenalStationPhase2AndMenus(unittest.TestCase):
-    """Slice 3: wall buys end-to-end (ADR-0010), the Companion-only Squad Station, bz_menus.inc, WaW 1.7 compliance."""
+    """Slice 3: wall buys end-to-end (ADR-0011), the Companion-only Squad Station, bz_menus.inc, WaW 1.7 compliance."""
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
@@ -1237,7 +1237,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.assertEqual(self.p1.get_field("score"), 80000)
         self.assertEqual(self.gsc.emitted_events, [])
 
-        # Enhanced Mode: a forged Arsenal weapon token sells nothing at the Squad Station (ADR-0010).
+        # Enhanced Mode: a forged Arsenal weapon token sells nothing at the Squad Station (ADR-0011).
         self.dvars.set("bz_enabled", "1")
         self.dvars.set("bz_pap_enabled", "1")
         self.dvars.set("bz_companions_enabled", "1")
@@ -1399,7 +1399,7 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
 
         # The Squad Station's clickable buttons in bz_station_arsenal.menu
         found_tokens = set(re.findall(r'scriptMenuResponse\s+"([^"]+)"\s*;', arsenal_text))
-        # The Squad Station sells Companions only (ADR-0010).
+        # The Squad Station sells Companions only (ADR-0011).
         expected_tokens = {
             "buy_companion:hire",
             "buy_companion:upgrade_1",

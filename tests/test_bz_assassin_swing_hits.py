@@ -34,7 +34,7 @@ class SwingHitCase(unittest.TestCase):
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, action))
 
     def wall_buy(self, player, item) -> None:
-        """Melee Slot weapons come from wall buys (ADR-0010)."""
+        """Melee Slot weapons come from wall buys (ADR-0011)."""
         self.assertTrue(self.gsc.call("maps\\_bz_stations", "bz_wallbuy_purchase", player, item, ""))
 
     def brawler(self, player, tier) -> None:
@@ -113,7 +113,7 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
     def test_rear_direct_and_cleave_share_smash_knockback_and_telemetry(self) -> None:
         for pap, reach, wide, direct, cleave in (
             (False, -100, (-40, 85), 1250, 937),
-            # Brawler II: the heavy smash at 2.5x (1250 * 2.5 = 3125, cleave 85% = 2656), ADR-0010.
+            # Brawler II: the heavy smash at 2.5x (1250 * 2.5 = 3125, cleave 85% = 2656), ADR-0011.
             (True, -140, (-70, 120), 3125, 2656),
         ):
             with self.subTest(pap=pap):
@@ -258,7 +258,7 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.assertFalse(z.get_field("bz_is_frozen"))
 
     def test_a_brawler_ii_bowie_backstab_kills_while_holding_a_weapon_that_zeroes_scripted_damage(self) -> None:
-        # Brawler II Bowie: 1000 x 2.5 = 2500 a hit, forward and rear alike (ADR-0010).
+        # Brawler II Bowie: 1000 x 2.5 = 2500 a hit, forward and rear alike (ADR-0011).
         p = self.player
         self.wall_buy(p, "equip_bowie")
         self.brawler(p, 2)

@@ -10,7 +10,7 @@ and the smash logs ``landing=0`` at the normal 112u radius.
 Landing (real Space, then a real melee press while still in the air; the swing resolves on
 touchdown): ``landing=1`` at 140u, and zombies 130u behind and beside are hit while those at 165u
 are not.
-Brawler II (bought by real click; its heavy smash replaced the PaP War Club, ADR-0010): the same at
+Brawler II (bought by real click; its heavy smash replaced the PaP War Club, ADR-0011): the same at
 210u, with zombies 200u away hit and 230u away not.
 Stock jump only: no class is involved.
 """

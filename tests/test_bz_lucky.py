@@ -145,7 +145,7 @@ class TestLuckyCatalog(unittest.TestCase):
 
     def test_lucky_is_the_eighth_of_ten_standard_perks_at_2500_and_lucky_two_at_5000(self) -> None:
         ids = self.rt.call(RULES, "bz_get_standard_perk_ids").to_list()
-        self.assertEqual(len(ids), 10)  # Brawler (ADR-0010) is the tenth
+        self.assertEqual(len(ids), 10)  # Brawler (ADR-0011) is the tenth
         self.assertEqual(ids[7], "lucky")
         self.assertEqual(ids[8], "lightweight")
         self.assertEqual(self.rt.call(RULES, "bz_get_standard_perk_price", "lucky"), 2500)
@@ -426,7 +426,7 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
         footer_y = rects["bz_perks_footer_bg"][1]
         for tier in ("perk", "t2"):
             rows = sorted(r for n, r in rects.items() if n.startswith(f"btn_{tier}_"))
-            self.assertEqual(len(rows), 10)  # ten Standard Perks with Brawler (ADR-0010)
+            self.assertEqual(len(rows), 10)  # ten Standard Perks with Brawler (ADR-0011)
             for above, below in zip(rows, rows[1:]):
                 self.assertLessEqual(above[1] + above[3], below[1])
             self.assertLessEqual(rows[-1][1] + rows[-1][3], footer_y)

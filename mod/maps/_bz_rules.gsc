@@ -8,7 +8,7 @@
 //   - 5 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap and pap_cluster)
-//   - Melee Slot wall buys (Bowie Knife, War Club, Blade Boomerang) and the Portal Grenade (ADR-0010)
+//   - Melee Slot wall buys (Bowie Knife, War Club, Blade Boomerang) and the Portal Grenade (ADR-0011)
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon;
 // zero level or player runtime state side effects).
@@ -111,7 +111,7 @@ bz_get_element_weapon_ids()
 	return ids;
 }
 
-// Melee Slot weapons and the Portal Grenade, all sold from wall buys (ADR-0010).
+// Melee Slot weapons and the Portal Grenade, all sold from wall buys (ADR-0011).
 bz_get_special_gear_ids()
 {
 	ids = [];
@@ -1214,7 +1214,7 @@ bz_calc_limb_damage_mult( has_ap, has_ap_t2, hitloc )
 	return 1.0;
 }
 
-// Brawler (ADR-0010): the Standard Perk for melee. Tier 0 = no Brawler, 1 = Brawler, 2 = Brawler II.
+// Brawler (ADR-0011): the Standard Perk for melee. Tier 0 = no Brawler, 1 = Brawler, 2 = Brawler II.
 bz_calc_brawler_tier( has_brawler, has_brawler_t2 )
 {
 	if ( !bz_is_true( has_brawler ) )
@@ -2074,7 +2074,7 @@ bz_calc_crossbow_bolt_damage( round_num, zombie_health, is_double_pap, is_pap )
 	return dmg;
 }
 
-// The Blade Boomerang lives in the Melee Slot (ADR-0010): it cannot be Pack-a-Punched, and Brawler
+// The Blade Boomerang lives in the Melee Slot (ADR-0011): it cannot be Pack-a-Punched, and Brawler
 // scales its hits instead.
 bz_get_boomerang_max_pierce()
 {

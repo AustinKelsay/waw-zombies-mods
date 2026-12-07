@@ -1,6 +1,6 @@
 // Base Zombies Phase 2 Special Weapons Runtime (Call of Duty: WaW 1.7).
 // Implements under Feature Gate "elements" per Base Zombies ADR-0003:
-//   - Melee Slot (ADR-0006, ADR-0010): one melee weapon at a time, bought from wall buys.
+//   - Melee Slot (ADR-0006, ADR-0011): one melee weapon at a time, bought from wall buys.
 //   - War Club: Melee Slot swing viewmodel, cleave and knockback smash with BulletTrace wall
 //     safety; Brawler II turns it into the heavy smash (wider cone and radius, harder knockback).
 //   - Multi-Crossbow (bz_multi_crossbow): 3-bolt sticky explosive spread.
@@ -309,7 +309,7 @@ bz_special_sync_war_club_melee_lock( player )
 		bz_special_take_stock_bowie( player );
 		slot = "bowie";
 	}
-	// A Boomerang in flight leaves the basic knife on the melee input (ADR-0010).
+	// A Boomerang in flight leaves the basic knife on the melee input (ADR-0011).
 	boomerang_ready = ( slot == "boomerang" ) && ( !IsDefined( player.bz_boomerang_in_flight ) || !player.bz_boomerang_in_flight );
 	should_suppress = bz_elements_enabled() &&
 		IsAlive( player ) &&
@@ -916,7 +916,7 @@ bz_special_is_melee_slot_viewmodel( weap )
 	return IsDefined( weap ) && ( weap == "bz_war_club" || weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" );
 }
 
-// Brawler tier (0, 1, 2) and the damage it gives a melee hit (ADR-0010).
+// Brawler tier (0, 1, 2) and the damage it gives a melee hit (ADR-0011).
 bz_special_brawler_tier( player )
 {
 	return maps\_bz_state::bz_state_get_brawler_tier( player );
@@ -1546,7 +1546,7 @@ bz_special_detonate_crossbow_bolt( player, bolt, is_double_pap, round_num )
 }
 
 // ---------------------------------------------------------------------------
-// 3. Blade Boomerang (Melee Slot Piercing Blade, ADR-0010)
+// 3. Blade Boomerang (Melee Slot Piercing Blade, ADR-0011)
 //
 // Owning the Boomerang fills the Melee Slot (no primary weapon slot). The melee input throws it:
 // the bz_blade_boomerang item viewmodel is borrowed for its throw (its raise animation is the throw,

@@ -22,7 +22,7 @@ ACID = "bz_acid_sprayer"
 CRYO = "bz_cryo_cannon"
 CROSSBOW = "bz_multi_crossbow"
 BOOMERANG = "bz_blade_boomerang"
-# The three special primaries. The Blade Boomerang moved to the Melee Slot (ADR-0010), so an older
+# The three special primaries. The Blade Boomerang moved to the Melee Slot (ADR-0011), so an older
 # ledger's "bm" token is skipped and its Melee Slot carries in gauntlet_bz_perm instead.
 ELEMENTAL_LOADOUT = (ACID, CRYO, CROSSBOW)
 
@@ -74,7 +74,7 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
             [(record.get_field("weapon_name"), record.get_field("pap_tier")) for record in records],
             [(ACID, 2), (CRYO, 1), (CROSSBOW, 1)],
         )
-        # A ledger written before ADR-0010 still names the Boomerang as a primary: it is skipped.
+        # A ledger written before ADR-0011 still names the Boomerang as a primary: it is skipped.
         legacy = runtime.call(BRIDGE_MOD, "parse_weapons_record", "ac:1,bm:2,cr:0").to_list()
         self.assertEqual(
             [(record.get_field("weapon_name"), record.get_field("pap_tier")) for record in legacy],
@@ -174,7 +174,7 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
             with self.subTest(perks=perks):
                 dvars = _make_enhanced_dvars()
                 dvars.set("gauntlet_bz_perks", perks)
-                # The legacy "bm:1" (Boomerang as a primary, before ADR-0010) takes no slot.
+                # The legacy "bm:1" (Boomerang as a primary, before ADR-0011) takes no slot.
                 dvars.set(LEDGER, "g_1=ac:2,bm:1,cr:0,xb:2")
                 runtime = self.make_stage(dvars, VERRUCKT)
                 player = self.add_player(runtime)

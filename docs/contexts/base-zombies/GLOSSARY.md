@@ -19,7 +19,7 @@ A physical in-world interactive terminal or kiosk spawned at curated coordinates
 _Avoid_: Vendor, Menu shop, Console command
 
 **Squad Station**:
-The Station that hires and upgrades Companions, and nothing else. It is not spawned when Companions are off. It replaced the Arsenal & Squad Station (ADR-0010).
+The Station that hires and upgrades Companions, and nothing else. It is not spawned when Companions are off. It replaced the Arsenal & Squad Station (ADR-0011).
 _Avoid_: Arsenal, Arsenal & Squad Station
 
 ### Perks & Classes
@@ -53,7 +53,7 @@ A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 a
 _Avoid_: Jump perk, Feather perk
 
 **Brawler**:
-A Standard Perk (2,500) for melee: every melee hit (knife, Bowie, War Club smash and cleave, landing smash, Assassin Backstab, Blade Boomerang) deals 1.5x damage, and 2.5x at Perk Tier 2 (Brawler II, 5,000), which also turns the War Club swing into the heavy smash. It replaced the PaP Knife, PaP Bowie and PaP War Club (ADR-0010).
+A Standard Perk (2,500) for melee: every melee hit (knife, Bowie, War Club smash and cleave, landing smash, Assassin Backstab, Blade Boomerang) deals 1.5x damage, and 2.5x at Perk Tier 2 (Brawler II, 5,000), which also turns the War Club swing into the heavy smash. It replaced the PaP Knife, PaP Bowie and PaP War Club (ADR-0011).
 _Avoid_: Melee perk, PaP melee, Knife upgrade
 
 **Slide**:
@@ -87,11 +87,11 @@ A non-elemental bespoke weapon or tactical gear item expanding combat roles beyo
 _Avoid_: Wonder weapon, Gadget, Bonus gun
 
 **Melee Slot**:
-The one melee weapon a player carries, beside the primary weapons and never using a primary weapon slot: the Combat Knife (the default), the Bowie Knife, the War Club, or the Blade Boomerang. Buying another melee weapon replaces the one in the slot; it is kept through downs and Gauntlet Stages (ADR-0006, ADR-0010). The melee input throws a Blade Boomerang, and while it is in flight the melee is the Combat Knife.
+The one melee weapon a player carries, beside the primary weapons and never using a primary weapon slot: the Combat Knife (the default), the Bowie Knife, the War Club, or the Blade Boomerang. Buying another melee weapon replaces the one in the slot; it is kept through downs and Gauntlet Stages (ADR-0006, ADR-0011). The melee input throws a Blade Boomerang, and while it is in flight the melee is the Combat Knife.
 _Avoid_: Knife perk, Secondary melee, Melee weapon slot
 
 **Wall Buy**:
-A weapon or item bought from a wall: its model hangs on the wall, a hint shows its name and price, and holding Use buys it. Besides the stock wall weapons, the mod adds wall buys for the Bowie Knife (except on Der Riese, which already has one), the War Club, the Blade Boomerang and the Portal Grenade on every Stock Map, plus the PaP Cluster Grenade in Der Riese's spawn courtyard below its Pack-a-Punch room, sold once Pack-a-Punch is linked (ADR-0010).
+A weapon or item bought from a wall: its model hangs on the wall, a hint shows its name and price, and holding Use buys it. Besides the stock wall weapons, the mod adds wall buys for the Bowie Knife (except on Der Riese, which already has one), the War Club, the Blade Boomerang and the Portal Grenade on every Stock Map, plus the PaP Cluster Grenade in Der Riese's spawn courtyard below its Pack-a-Punch room, sold once Pack-a-Punch is linked (ADR-0011).
 _Avoid_: Chalk buy, Wall weapon station
 
 **Companion**:

@@ -795,7 +795,7 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_apex", self.p1, "second_chance"))
         self.assertEqual(self.gsc.call(BZ_STATE_MOD, "bz_state_get_class", self.p1), "titan")
         self.assertTrue(self.gsc.call(BZ_STATE_MOD, "bz_state_has_pap_upgrade", self.p1, "pap_cluster", ""))
-        # Brawler is a Standard Perk: a down takes both tiers and the melee multiplier goes back to 1x (ADR-0010).
+        # Brawler is a Standard Perk: a down takes both tiers and the melee multiplier goes back to 1x (ADR-0011).
         self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_perk", self.p1, "brawler"))
         self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_perk_t2", self.p1, "brawler"))
         self.assertEqual(self.gsc.call(BZ_STATE_MOD, "bz_state_get_melee_damage_mult", self.p1), 1.0)

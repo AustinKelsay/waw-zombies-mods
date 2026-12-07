@@ -39,7 +39,7 @@ CUSTOM_WEAPON_WORLDMODELS: dict[str, str] = {
 }
 
 # Wave 3 (NSV-W3, Sheet 10 — PaP variant weapons for the 3 PaP-eligible special primaries; the Blade
-# Boomerang moved to the Melee Slot and lost its PaP tiers, ADR-0010)
+# Boomerang moved to the Melee Slot and lost its PaP tiers, ADR-0011)
 CUSTOM_PAP_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_acid_sprayer_pap1": "viewmodel_bz_acid_sprayer_pap1",
     "bz_acid_sprayer_pap2": "viewmodel_bz_acid_sprayer_pap2",
@@ -65,7 +65,7 @@ CUSTOM_PROJECTILE_XMODELS: tuple[str, ...] = (
     "bz_pap_cluster_sub",
 )
 
-# Item-slot weapons (ADR-0006, ADR-0010): the Blade Boomerang's viewmodel is borrowed for its Melee Slot throw.
+# Item-slot weapons (ADR-0006, ADR-0011): the Blade Boomerang's viewmodel is borrowed for its Melee Slot throw.
 CUSTOM_SPECIAL_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_portal_grenade": "viewmodel_bz_portal_grenade",
     "bz_war_club": "viewmodel_bz_war_club",
@@ -78,7 +78,7 @@ CUSTOM_SPECIAL_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_blade_boomerang": "world_bz_blade_boomerang",
 }
 
-# Wall-buy display models (ADR-0010) with no weapon of their own: the Bowie Knife hangs on the
+# Wall-buy display models (ADR-0011) with no weapon of their own: the Bowie Knife hangs on the
 # Nacht, Verrueckt and Shi No Numa walls (Der Riese keeps its stock Bowie wall buy).
 CUSTOM_WALLBUY_XMODELS: tuple[str, ...] = (
     "world_bz_bowie_knife",
@@ -126,7 +126,7 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "viewmodel_bz_pap_cluster",
     "world_bz_pap_cluster",
     "bz_pap_cluster_sub",
-    # ADR-0010 wall-buy Bowie Knife (the retired PaP Bowie's blade without its coil windows)
+    # ADR-0011 wall-buy Bowie Knife (the retired PaP Bowie's blade without its coil windows)
     "world_bz_bowie_knife",
     # Wave 3 (NSV-W3, Sheet 10 — 12 XMODELs, +6 weapons, 0 FX)
     "viewmodel_bz_acid_sprayer_pap1",
@@ -195,7 +195,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_cryo_glow_pap2",
     "mtl_bz_xbow_glow_pap1",
     "mtl_bz_xbow_glow_pap2",
-    # Sheet 13 — War Club leather trim atlas (the PaP club finish retired with ADR-0010)
+    # Sheet 13 — War Club leather trim atlas (the PaP club finish retired with ADR-0011)
     "mtl_bz_club_pap_trim",
     # Sheet 10 Phase 3 — Companion field-relay pack
     "mtl_bz_companion_steel",
@@ -2191,7 +2191,7 @@ def _drop_unused_materials(m: MeshBuilder) -> None:
 def build_war_club_held(name: str, is_world: bool) -> MeshBuilder:
     """Sheet 07 War Club: flared octagonal iron head with 4 framed solenoid windows, 8-lug collar + crown lug,
     charred ash shaft, stitched leather grip inside a WWI D-guard, domed pommel. (The Sheet 13 PaP finish
-    retired with the PaP War Club, ADR-0010.)"""
+    retired with the PaP War Club, ADR-0011.)"""
     bones = world_weapon_bones((12.0, 0.0, 2.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
     b_gun = 0
@@ -2844,7 +2844,7 @@ def build_pap_cluster_submunition() -> MeshBuilder:
 
 
 def build_bowie_knife(name: str, is_world: bool = False) -> MeshBuilder:
-    """Bowie Knife wall-buy model (ADR-0010): clipped-point heavy blade and stacked leather grip, plain
+    """Bowie Knife wall-buy model (ADR-0011): clipped-point heavy blade and stacked leather grip, plain
     brushed steel (the retired Sheet 09 PaP Bowie without its coil windows; WM <=520v)."""
     bones = world_weapon_bones((8.0, 0.0, 1.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
@@ -3010,7 +3010,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_perk_armorpiercing_t2", "2d", "<none>", "hud_t2_armorpiercing", (34, 84, 136), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lightweight_t2", "2d", "<none>", "hud_t2_lightweight", (34, 104, 112), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lucky_t2", "2d", "<none>", "hud_t2_lucky", (22, 70, 72), (255, 220, 130), blend_func="Blend", fogable=False),
-    # ADR-0010 Brawler: Beveled Steel Square, oxblood field, ember clenched fist (Tier II gold bezel + "II")
+    # ADR-0011 Brawler: Beveled Steel Square, oxblood field, ember clenched fist (Tier II gold bezel + "II")
     MaterialSpec("bz_icon_perk_brawler", "2d", "<none>", "hud_perk_brawler", (66, 26, 22), (255, 132, 74), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_brawler_t2", "2d", "<none>", "hud_t2_brawler", (122, 40, 30), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_dblammo", "2d", "<none>", "hud_apex_dblammo", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
@@ -4545,7 +4545,7 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),
         build_pap_cluster_grenade("world_bz_pap_cluster", is_world=True),
         build_pap_cluster_submunition(),
-        # ADR-0010 wall-buy Bowie Knife (1 XMODEL)
+        # ADR-0011 wall-buy Bowie Knife (1 XMODEL)
         build_bowie_knife("world_bz_bowie_knife", is_world=True),
         # Wave 3 (NSV-W3, Sheet 10 — 12 XMODELs)
         *pap_variants,

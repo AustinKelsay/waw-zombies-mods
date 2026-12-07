@@ -41,7 +41,7 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         sp.set_field("angles", GscArray([0.0, 180.0, 0.0]))
         rt.world_structs[("targetname", "initial_spawn_points")] = [sp]
         player.set_pos(350.0, 500.0, 25.0)
-        rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", player, "portal_grenade", "")  # its wall buy (ADR-0010)
+        rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", player, "portal_grenade", "")  # its wall buy (ADR-0011)
         portal = rt.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
         self.assertIsNot(portal, UNDEFINED)
         player.set_pos(*portal.get_pos())
@@ -68,7 +68,7 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         _, empty_rt, ep = _setup_special_env(map_name="nazi_zombie_factory")
         ep.set_field("bz_initial_spawn_origin", UNDEFINED)
         ep.set_pos(400.0, 400.0, 10.0)
-        empty_rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", ep, "portal_grenade", "")  # its wall buy (ADR-0010)
+        empty_rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", ep, "portal_grenade", "")  # its wall buy (ADR-0011)
         ep_portal = empty_rt.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", ep)
         ep.set_pos(*ep_portal.get_pos())
         before = ep.get_pos()
@@ -81,7 +81,7 @@ class TestCouncilPass2Fixes(unittest.TestCase):
         sp.set_field("origin", GscArray([800.0, -300.0, 80.0]))
         rt.world_structs[("targetname", "initial_spawn_points")] = [sp]
         p1.set_pos(200.0, 200.0, 0.0)
-        rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", p1, "portal_grenade", "")  # its wall buy (ADR-0010)
+        rt.call("maps\\_bz_stations", "bz_wallbuy_purchase", p1, "portal_grenade", "")  # its wall buy (ADR-0011)
 
         # Downed player cannot activate portal or spend a charge
         p1.set_field("revivetrigger", GscStruct())

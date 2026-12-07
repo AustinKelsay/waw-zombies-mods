@@ -9,7 +9,7 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
      Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT with
      elements=1, ELEMENTS_BOX_REGISTER for the 3 zero-FX cloned special primaries
      (bz_acid_sprayer, bz_cryo_cannon, bz_multi_crossbow; the Blade Boomerang is a
-     Melee Slot wall buy since ADR-0010), Phase 2 combat/gear telemetry
+     Melee Slot wall buy since ADR-0011), Phase 2 combat/gear telemetry
      (ELEM_TESLA_SELF_GUARD, ELEM_TESLA_STUN, ELEM_FLAME_DOT, ELEM_ACID_PUDDLE,
      ELEM_CRYO_FREEZE, ELEM_CRYO_SHATTER, SPECIAL_CROSSBOW_FIRE,
      SPECIAL_CROSSBOW_DETONATE, SPECIAL_BOOMERANG_THROW, SPECIAL_PORTAL_OPEN,
@@ -165,7 +165,7 @@ def analyze_bz_p2_log(
                     f"BZ_P2_SELFTEST_PASS {key}={actual!r}, expected {exp!r} ({pev.raw})"
                 )
         checks_raw = pev.fields.get("checks", "0")
-        # 19 checks since ADR-0010 retired the Arsenal weapon rows and the PaP War Club smash.
+        # 19 checks since ADR-0011 retired the Arsenal weapon rows and the PaP War Club smash.
         if not checks_raw.isdigit() or int(checks_raw) < 15:
             errors.append(
                 f"BZ_P2_SELFTEST_PASS checks={checks_raw!r}, expected >= 15 ({pev.raw})"

@@ -1,4 +1,4 @@
-"""The Squad Station sells Companions only (ADR-0010): no weapon rows, and a real Companion hire.
+"""The Squad Station sells Companions only (ADR-0011): no weapon rows, and a real Companion hire.
 
 Arrange: invulnerable host, AI pinned, 20000 points. Act: real F at the Squad Station (the old Arsenal
 kiosk), photograph the open menu, click Hire. Assert: the built menu has only the Companion hire and

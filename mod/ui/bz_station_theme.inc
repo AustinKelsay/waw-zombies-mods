@@ -47,7 +47,7 @@
 #define BZ_ST_PERKS_TINT     0.188 0.227 0.173 1
 #define BZ_ST_CLASS_ENAMEL   0.620 0.686 0.737 1
 #define BZ_ST_CLASS_TINT     0.173 0.204 0.220 1
-// Squad Station (the former Arsenal & Squad Station, ADR-0010): olive drab field enamel.
+// Squad Station (the former Arsenal & Squad Station, ADR-0011): olive drab field enamel.
 #define BZ_ST_SQUAD_ENAMEL   0.690 0.667 0.427 1
 #define BZ_ST_SQUAD_TINT     0.212 0.204 0.129 1
 #define BZ_ST_PAP_ENAMEL     0.729 0.612 0.741 1

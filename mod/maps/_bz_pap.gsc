@@ -8,7 +8,7 @@
 //     (composing with Double Ammo to 3.0x), strictly independent of Elemental
 //     Weapons.
 //   - PaP Cluster Grenade (5,000 pts, Pack-a-Punch Station; a wall buy beside the native machine on
-//     Der Riese, ADR-0010): round-scaled lethal primary blast +
+//     Der Riese, ADR-0011): round-scaled lethal primary blast +
 //     4 staggered secondary mini-clusters, with Blast Shield
 //     self-damage immunity.
 //   - Compact top-right ASCII PaP HUD badge with zero leaks on disconnect /
@@ -2441,7 +2441,7 @@ bz_pap_on_actor_damage( zombie, ctx )
 
 	mod = bz_normalize_id( ctx.mod );
 
-	// Melee damage belongs to the Brawler perk now (ADR-0010); Pack-a-Punch only scales guns.
+	// Melee damage belongs to the Brawler perk now (ADR-0011); Pack-a-Punch only scales guns.
 	if ( mod == "mod_melee" )
 	{
 		return;

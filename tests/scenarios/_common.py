@@ -248,7 +248,7 @@ def record(ctx, key: str, value) -> None:
         ctx.evidence.steps[-1].data.setdefault("measurements", {})[key] = value
 
 
-# ADR-0010 wall buys: prices (independent literals from the rules table) and the real-input buy.
+# ADR-0011 wall buys: prices (independent literals from the rules table) and the real-input buy.
 WALLBUY_COSTS = {"equip_bowie": 3000, "war_club": 5000, "blade_boomerang": 5000, "portal_grenade": 5000,
                  "pap_cluster": 5000}
 BRAWLER_COST = 2500

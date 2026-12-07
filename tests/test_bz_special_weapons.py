@@ -49,12 +49,12 @@ BZ_PAP_MOD = "maps\\_bz_pap"
 
 
 def _wall_buy(gsc: SpecialWeaponsGscRuntime, player: Any, item: str) -> bool:
-    """Buy item from its wall buy (ADR-0010); the wall it hangs on only names the item."""
+    """Buy item from its wall buy (ADR-0011); the wall it hangs on only names the item."""
     return bool(gsc.call(BZ_STATIONS_MOD, "bz_wallbuy_purchase", player, item, ""))
 
 
 def _buy_brawler(gsc: SpecialWeaponsGscRuntime, player: Any, tier: int) -> bool:
-    """Brawler (and Brawler II for tier 2) from the Perk Station (ADR-0010)."""
+    """Brawler (and Brawler II for tier 2) from the Perk Station (ADR-0011)."""
     ok = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_perk:brawler")
     if tier >= 2:
         ok = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_t2:brawler")
@@ -375,7 +375,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         p1.current_weapon = "thompson"
         swing_res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         self.assertIsNot(swing_res, UNDEFINED)
-        # One War Club model for every tier: the PaP War Club finish retired with ADR-0010.
+        # One War Club model for every tier: the PaP War Club finish retired with ADR-0011.
         self.assertEqual(p1.current_weapon, "bz_war_club")
         self.assertIn("bz_war_club", p1.weapons)
         self.assertEqual(len(z_primary.damage_events), 1)
@@ -503,7 +503,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertEqual(gsc.earthquakes, [])
 
     def _equip_war_club(self, gsc, player, pap=False):
-        # pap: Brawler II, which gives the War Club the heavy smash the retired PaP War Club had (ADR-0010).
+        # pap: Brawler II, which gives the War Club the heavy smash the retired PaP War Club had (ADR-0011).
         self.assertTrue(_wall_buy(gsc, player, "war_club"))
         if pap:
             self.assertTrue(_buy_brawler(gsc, player, 2))
@@ -1007,7 +1007,7 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         player.set_angles(0.0, 0.0, 0.0)
         primaries_before = list(player.weapons)
         self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
-        # The Melee Slot holds it: no primary weapon slot is used (ADR-0010).
+        # The Melee Slot holds it: no primary weapon slot is used (ADR-0011).
         self.assertEqual(list(player.weapons), primaries_before)
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", player), "boomerang")
 
@@ -1124,7 +1124,7 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
                 self.assertEqual(ev["damage"], 1500)
                 self.assertIs(ev["attacker"], player)
 
-        # Brawler II boomerang damage = 1500 * 2.5 = 3750 (ADR-0010), and disconnect/end_game clean up
+        # Brawler II boomerang damage = 1500 * 2.5 = 3750 (ADR-0011), and disconnect/end_game clean up
         # mid-flight blades
         self.assertTrue(_buy_brawler(gsc, player, 2))
         p2 = SpecialFakeEntity("PlayerTwo", ent_num=1, is_player=True)
@@ -1192,7 +1192,7 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         self.assertEqual(res_t2.get_field("damage"), 4200)
         self.assertEqual(res_t2.get_field("radius"), 176)
 
-        # 2. The Blade Boomerang lives in the Melee Slot (ADR-0010): Pack-a-Punch refuses it, Brawler scales it
+        # 2. The Blade Boomerang lives in the Melee Slot (ADR-0011): Pack-a-Punch refuses it, Brawler scales it
         # (1500 * 1.5 = 2250), it still pierces six, and it always comes back.
         self.assertEqual(gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_blade_boomerang"), "")
         self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
@@ -1881,7 +1881,7 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         _dvars, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
         player.set_pos(0.0, 0.0, 0.0)
         player.set_angles(-24.0, 0.0, 0.0)
-        # The Blade Boomerang fills the Melee Slot (ADR-0010): no primary weapon to give.
+        # The Blade Boomerang fills the Melee Slot (ADR-0011): no primary weapon to give.
         self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
 
         res = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang")

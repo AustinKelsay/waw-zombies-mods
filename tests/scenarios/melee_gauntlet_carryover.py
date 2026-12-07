@@ -1,4 +1,4 @@
-"""Brawler II and the Melee Slot Blade Boomerang cross a Stage Transition; the wall buys rebuild (ADR-0010).
+"""Brawler II and the Melee Slot Blade Boomerang cross a Stage Transition; the wall buys rebuild (ADR-0011).
 
 Nacht -> Verruckt, one round per Stage. On Nacht: Brawler and Brawler II by real click at the Perk
 Station, the Blade Boomerang from its Nacht wall buy with real F. Across the Transition the Base Zombies

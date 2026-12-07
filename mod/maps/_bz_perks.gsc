@@ -806,7 +806,7 @@ bz_perks_on_actor_damage( zombie, ctx )
 		return;
 	}
 
-	// Brawler (ADR-0010) multiplies every knife and Bowie hit. The War Club scales its own smash
+	// Brawler (ADR-0011) multiplies every knife and Bowie hit. The War Club scales its own smash
 	// (Special Weapons), so its forward hit is left to that hook and never counted twice.
 	if ( IsDefined( ctx.mod ) && bz_normalize_id( ctx.mod ) == "mod_melee" )
 	{

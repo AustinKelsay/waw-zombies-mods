@@ -152,7 +152,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertIn("g_1001=titan|", perm_dvar)
         self.assertIn("|boomerang", perm_dvar)
         self.assertIn("g_1001=", perks_dvar)
-        self.assertIn("br", perks_dvar.split("=", 1)[1].split("|")[0].split(","))  # Brawler (ADR-0010)
+        self.assertIn("br", perks_dvar.split("=", 1)[1].split("|")[0].split(","))  # Brawler (ADR-0011)
 
         # Stage 2 (Verruckt): fresh runtime sharing host dvars
         gsc2 = GauntletBzRuntime(MOD_ROOT, dvars)
@@ -197,7 +197,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
 
 
     def test_legacy_pap_melee_flags_and_boomerang_primary_restore_harmlessly(self) -> None:
-        """A save from before ADR-0010: pk / pb / pwc flags and a "bm" weapon token are ignored."""
+        """A save from before ADR-0011: pk / pb / pwc flags and a "bm" weapon token are ignored."""
         dvars = _make_enhanced_dvars()
         dvars.set("gauntlet_bz_perm", "g_1001=titan|pk,pb,pc,wc,pwc,bw|war_club")
         dvars.set("gauntlet_bz_weapons", "g_1001=bm:2,ac:0")
