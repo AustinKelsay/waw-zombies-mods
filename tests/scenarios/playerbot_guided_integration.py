@@ -9,7 +9,7 @@ import time
 import _common as common
 from waw_harness.playerbot import AttemptAudit, VisibleFrame, ports
 from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat, summarize_combat
-from waw_harness.playerbot_motion import measure_motion
+from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_navigation import station_visible
 from waw_harness.scenarios import Scenario
 
@@ -56,6 +56,7 @@ def run(ctx):
     recovered = None
     loss = None
     recovery_attempts = 0
+    recoveries = []
     clip = directory / "integration.mp4"
     with (directory / "capture.log").open("w") as capture_log:
         video = subprocess.Popen(
@@ -83,12 +84,15 @@ def run(ctx):
                 player.set_phase("recovery")
                 recovery_attempts += 1
                 search_start = time.monotonic()
+                attempt = {"loss_at": loss, "search_started": search_start, "reacquired_at": None}
+                recoveries.append(attempt)
                 while time.monotonic() < search_start + 2.4:
                     visible = player.frame()
                     recognized = station_visible(visible)
                     scene.append({"at": visible.t_mono, "recognized": recognized, "phase": "recovery"})
                     if recognized:
                         recovered = visible.t_mono
+                        attempt["reacquired_at"] = recovered
                         break
                     elapsed = time.monotonic() - search_start
                     player.maneuver_tick("reacquire_right" if elapsed < .8 else "reacquire")
@@ -157,28 +161,39 @@ def run(ctx):
             # Pose is evaluated only after the visual route has ended.
             excursion = max((math.dist(samples[0]["eye"][:2], s["eye"][:2])
                              for s in samples), default=0) if samples else 0
+            # The evidence checker may inspect private pose only AFTER the
+            # route finishes. A valid recovery must be one chronology:
+            # matched shot -> horizontal displacement -> landmark loss ->
+            # deliberate fresh recognition during that search.
+            shot_times = [row["decision_at"] for row in report["shot_brackets"]
+                          if row["decision_at"] is not None]
+            first_shot = min(shot_times, default=None)
+            shot_samples = [r for r in combat.track if r.get("sample") and first_shot is not None
+                            and r["decision_at"] >= first_shot]
+            for attempt in recoveries:
+                lost_at = attempt["loss_at"]
+                reacquired_at = attempt["reacquired_at"]
+                before_loss = [r["sample"] for r in shot_samples if lost_at is not None
+                               and r["decision_at"] <= lost_at]
+                displacement = max((math.dist(before_loss[0]["eye"][:2], s["eye"][:2])
+                                    for s in before_loss), default=0) if before_loss else 0
+                attempt["post_shot_horizontal_excursion"] = displacement
+                attempt["passed"] = bool(first_shot is not None and lost_at is not None
+                                         and reacquired_at is not None and first_shot <= lost_at < reacquired_at
+                                         and displacement > 5)
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
-                          eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts, diagnostic_only=True, error=error)
+                          eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
+                          recovery_evidence=recoveries, diagnostic_only=True, error=error)
             motion = (measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
                       if start is not None and end > start else {"passed": False})
-            # Consecutive requested-look decisions make a continuous active
-            # interval. Missing actual packets and delayed ticks are retained.
-            look_entries = [r for r in combat.track if r.get("decision", {}).get("action") == "look"]
-            missing = sum(not any(e[1] == "move_relative" for e in r.get("input", []))
-                          for r in look_entries)
-            gaps = [(a["decision_at"], b["decision_at"]) for a, b in zip(combat.track, combat.track[1:])
-                    if a.get("decision", {}).get("action") == b.get("decision", {}).get("action") == "look"
-                    and b["decision_at"] - a["decision_at"] > .15]
-            route_missed = [r for r in audit.records if r["kind"] == "maneuver_missed_slots"]
-            route_looks = [r for r in audit.records if r["kind"] == "maneuver_look"]
-            motion.update(envelope_passed=motion["passed"], active_look_requests=len(look_entries),
-                          route_missed_look_slots=route_missed, route_look_requests=len(route_looks),
-                          missing_active_look_packets=missing, active_look_gaps=gaps,
+            certification = certify_active_look(combat.track, audit.records)
+            motion.update(envelope_passed=motion["passed"],
                           frame_gaps=[(a["at"], b["at"]) for a, b in zip(scene, scene[1:])
                                       if b["at"] - a["at"] >= .5],
                           clip=str(clip), exceptions=envelope.events)
-            motion["passed"] = bool(motion["envelope_passed"] and look_entries and not missing and not gaps
-                                    and not motion["frame_gaps"] and not route_missed)
+            motion.update(certification)
+            motion["passed"] = bool(motion["envelope_passed"] and certification["passed"]
+                                    and not motion["frame_gaps"])
             (directory / "combat-private.json").write_text(json.dumps(
                 {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
             (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
@@ -191,7 +206,6 @@ def run(ctx):
     ctx.check("real_kills", report["kills"] > 0)
     ctx.check("real_reload", report["reload_completions"] > 0)
     ctx.check("close_knife_attempt", report["knife_attempts"] > 0)
-    ctx.check("combat_displacement_and_recovery", excursion > 5 and report["shots"] > 0
-              and loss is not None and recovered is not None)
+    ctx.check("combat_displacement_and_recovery", any(row["passed"] for row in recoveries))
     ctx.check("motion_envelope", motion["passed"])
     ctx.check("video_complete", video.returncode == 0 and clip.is_file() and clip.stat().st_size > 0)

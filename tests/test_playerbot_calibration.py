@@ -38,9 +38,9 @@ class CalibrationRecordTests(unittest.TestCase):
                                 for n in (16, 64, 256, 512) for sign in (1, -1)]
         return {
             "axes": {"yaw": {"min_deg_per_count": -0.12, "max_deg_per_count": -0.10,
-                             "max_count_supported": 512},
+                             "small_step_median": -0.11, "max_count_supported": 512},
                      "pitch": {"min_deg_per_count": 0.10, "max_deg_per_count": 0.12,
-                               "max_count_supported": 512}},
+                               "small_step_median": 0.11, "max_count_supported": 512}},
             "pitch_clamp": [{"direction": 1, "clamped": True, "limit_deg": 85},
                             {"direction": -1, "clamped": True, "limit_deg": -85}],
             "pose_trials": [trial(c, i) for i, c in enumerate(counts)],

@@ -295,3 +295,50 @@ class ManeuverCursor:
             else:
                 self.missed_look_slots.append(self.last_look)
         return Chord(tuple(controls), look, min(.15, self.duration - elapsed))
+
+
+def certify_active_look(track, audit_records):
+    """Check actual packets in continuous requested-look segments.
+
+    A sub-100ms request suppressed by the shared envelope is not a dropped
+    slot. A gap in the actual packet stream still fails coverage. Deliberate
+    idle/phase changes separate episodes. Named route slots are independently
+    certified against their dispatched effective counts.
+    """
+    requests = 0
+    suppressed = 0
+    missing = 0
+    gaps = []
+    episode = []
+
+    def finish():
+        if not episode:
+            return
+        packets = [e[0] for row in episode for e in row.get("input", [])
+                   if e[1] == "move_relative"]
+        first, last = episode[0]["decision_at"], episode[-1]["decision_at"]
+        times = [first, *packets, max(last, packets[-1] if packets else last)]
+        gaps.extend((a, b) for a, b in zip(times, times[1:]) if b-a > .15 + 1e-9)
+        episode.clear()
+
+    for row in track:
+        if row.get("decision", {}).get("action") != "look":
+            finish()
+            continue
+        requests += 1
+        episode.append(row)
+        if any(e[1] == "move_relative" for e in row.get("input", [])):
+            continue
+        if any(e[1] == "look_suppressed" for e in row.get("motion_events", [])):
+            suppressed += 1
+        else:
+            missing += 1
+    finish()
+    route_missed = [r for r in audit_records if r["kind"] == "maneuver_missed_slots"]
+    route_looks = [r for r in audit_records if r["kind"] == "maneuver_look"]
+    route_suppressed = sum(not any(r["effective"]) for r in route_looks)
+    return {"active_look_requests": requests, "combat_suppressed_requests": suppressed,
+            "missing_active_look_packets": missing, "active_look_gaps": gaps,
+            "route_look_requests": len(route_looks), "route_missed_look_slots": route_missed,
+            "route_suppressed_requests": route_suppressed,
+            "passed": bool(requests and not missing and not gaps and not route_missed and not route_suppressed)}

@@ -539,6 +539,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             if phase == "recovery" and name not in {"reacquire", "reacquire_right"}:
                 audit.reject("gameplay", name, "recovery permits stationary search only")
             visible, last_visible = last_visible, None
+            if navigation_allowed(visible, recovery=True) and ctx.input.motion is None and combat is not None:
+                combat.prepare()
             if not navigation_allowed(visible, recovery=True) or ctx.input.motion is None:
                 maneuver_cursor = None
                 ctx.input.release_all()

@@ -1021,15 +1021,15 @@ frame. The v2 test probe also reports native switching, melee and firing
 activity; this does not imply a native reload-completion signal.
 
 ```sh
-export WAW_COMBAT_CALIBRATION_ROOT="$CAL/playerbot_look_calibration"
-export WAW_GUIDED_CALIBRATION_DIGEST="$(sha256sum "$CAL"/playerbot_look_calibration/*/calibration.json | cut -d' ' -f1)"
-# Record AimSettings().provenance(digest) in the launch evidence first.
-python3 scripts/run_scenarios.py --skip-build --scenario playerbot_guided_integration --retries 0 --log-root "$RUN"
+python3 scripts/run_playerbot_guided.py --calibration-root "$CAL/playerbot_look_calibration" --log-root "$RUN"
 ```
 
-Run under the existing prefix lease and restore/verify original playtest
-profile bytes before releasing it, as with the other diagnostics. The
-uncut `integration.mp4`, `motion.json`, `combat-private.json`,
+The dedicated command records guidance before boot, acquires the existing
+prefix lease and restores/verifies original playtest profile bytes before
+releasing it. Restricted frontend attempts can explicitly opt in through
+`RunnerConfig.player_guidance` with a `GuidedCombatConfig`; the calibration
+is checked before boot and bound to the actual game on the first authorized
+navigation tick. The uncut `integration.mp4`, `motion.json`, `combat-private.json`,
 `combat-metrics.json`, `audit.json` and `input_log.json` are diagnostic
 evidence outside the route cohort. Actual engine shot and stock award
 events are counted independently of requested inputs. Reload completion

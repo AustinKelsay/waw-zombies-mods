@@ -184,6 +184,8 @@ class RunnerTests(unittest.TestCase):
 
         class FakeInput:
             f11_presses = 0
+            held = ()
+            held_buttons = ()
 
             def focus(self, window):
                 pass
@@ -268,6 +270,46 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse((self.appdata / "main" / bridge.NEXT_CFG_NAME).exists())
         self.assertFalse((self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME).exists())
         self.assertFalse(self.sessions[-1].owns_prefix)
+
+    def test_opt_in_guidance_is_selected_before_boot_and_attached_privately(self):
+        import time
+        from dataclasses import replace
+        from unittest.mock import Mock
+        from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat
+
+        settings = AimSettings()
+        guidance = settings.provenance("synthetic-digest")
+        previous_capture = self.capture
+
+        def fresh_capture(*args, **kwargs):
+            frame = previous_capture(*args, **kwargs)
+            now = time.monotonic()
+            return replace(frame, t_mono_start=now, t_mono_end=now)
+
+        self.capture = fresh_capture
+
+        def select(_):
+            self.assertFalse(any(isinstance(item, tuple) and item[0] == "launch"
+                                 for item in self.events))
+            return guidance
+
+        configuration = SimpleNamespace(settings=settings, provenance=select)
+        self.config = replace(self.config, player_guidance=configuration)
+        combat = Mock(track=[])
+
+        def run(player, _observer):
+            player.set_phase("navigation")
+            player.frame()
+            self.assertIsNone(player.combat_tick())
+
+        with patch.object(GuidedGameCombat, "deferred", return_value=combat) as attach:
+            outcome, integrity = self.run_attempt(run)
+        self.assertTrue(outcome.passed, outcome.errors)
+        attach.assert_called_once()
+        combat.tick.assert_called_once()
+        self.assertEqual(json.loads((outcome.bundle_dir / "guided-launch.json").read_text()), guidance)
+        self.assertTrue((outcome.bundle_dir / "combat-private.json").is_file())
+        self.assertTrue(any(r["kind"] == "guided_launch" for r in integrity["records"]))
 
     def test_route_port_rejects_direct_combat_and_gameplay_menu_clicks(self):
         def run(player, observer):

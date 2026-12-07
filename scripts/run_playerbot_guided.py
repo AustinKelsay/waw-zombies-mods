@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Explicit guided test-game diagnostic with preboot provenance and profile restoration."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import os
+from pathlib import Path
+
+import build_mod
+import run_scenarios
+from waw_harness import session
+from waw_harness.playerbot_calibration import latest_for_test_build
+from waw_harness.playerbot_combat import AimSettings
+from waw_harness.playerbot_recorder import ARTIFACT_ROOT, digest, read_json, save_json
+
+SCENARIO = "playerbot_guided_integration"
+
+
+matching_calibration = latest_for_test_build
+
+
+def run(root, calibration_root):
+    root, calibration_root = root.resolve(), calibration_root.resolve()
+    if not root.is_relative_to(ARTIFACT_ROOT.resolve()):
+        raise ValueError(f"Use stable rig evidence storage under {ARTIFACT_ROOT}")
+    root.mkdir(parents=True, exist_ok=True)
+    identifier = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
+    launch_path = root / f"guided-launch-{identifier}.json"
+    settings = AimSettings()
+    guidance = settings.provenance(None)
+    try:
+        manifest = read_json(build_mod.DIST_DIR.parent / build_mod.PROFILE_TEST / "manifest.json")
+        calibration = matching_calibration(calibration_root, manifest)
+        guidance = settings.provenance(digest(calibration))
+        save_json(launch_path, guidance)
+        os.environ["WAW_COMBAT_CALIBRATION_ROOT"] = str(calibration_root)
+        os.environ["WAW_GUIDED_CALIBRATION_DIGEST"] = guidance["calibration_digest"]
+        prefix = session.DEFAULT_PLAYTEST_PREFIX
+        profiles = session.appdata_for(prefix) / "players" / "profiles"
+        with session.playtest_lease(prefix, SCENARIO):
+            paths = [profiles / "active.txt", *profiles.glob("*/config.cfg")]
+            if any(p.is_symlink() or not p.resolve().is_relative_to(profiles.resolve()) for p in paths):
+                raise ValueError("Unsafe playtest profile paths")
+            originals = {p: p.read_bytes() for p in paths}
+            backup = root / f"profile-recovery-{identifier}"
+            backup.mkdir(mode=0o700)
+            for index, data in enumerate(originals.values()):
+                (backup / f"{index}.original").write_bytes(data)
+            save_json(backup / "paths.json", [str(p) for p in originals])
+            try:
+                result = run_scenarios.main(["--skip-build", "--scenario", SCENARIO,
+                                             "--retries", "0", "--log-root", str(root)])
+            finally:
+                for path, original in originals.items():
+                    scratch = path.with_suffix(path.suffix + f".restore-{identifier}")
+                    scratch.write_bytes(original)
+                    scratch.replace(path)
+                verification = {str(p): {"original_sha256": hashlib.sha256(data).hexdigest(),
+                                         "restored_sha256": digest(p), "equal": p.read_bytes() == data}
+                                for p, data in originals.items()}
+                save_json(root / f"profile-restore-{identifier}.json", verification)
+                if not all(detail["equal"] for detail in verification.values()):
+                    raise RuntimeError("Playtest profile restoration verification failed")
+                print("Verified original playtest profile bytes restored under lease", flush=True)
+        print("Playtest lease released", flush=True)
+        return result
+    except Exception as exc:
+        save_json(launch_path, {**guidance, "error": str(exc)})
+        raise
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log-root", type=Path, required=True)
+    parser.add_argument("--calibration-root", type=Path, required=True)
+    args = parser.parse_args()
+    raise SystemExit(run(args.log_root, args.calibration_root))

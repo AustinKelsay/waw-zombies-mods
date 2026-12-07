@@ -247,8 +247,6 @@ class ReleaseArtifactTests(unittest.TestCase):
             self.assertEqual(set(build_mod.fastfile_test_symbol_hits(ff)),
                              {"combat_sample", "COMBAT_SHOT", "bzt_combat_watch"})
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class GuidedGameTickTests(unittest.TestCase):
@@ -365,3 +363,7 @@ class GuidedGameTickTests(unittest.TestCase):
         swapped = run(b"abc", replace(sample, targets=(ZombieTarget(2, (100, 200, 0)),)))
         self.assertNotEqual(swapped[:2], baseline[:2])
         self.assertEqual(swapped[2], baseline[2])
+
+
+if __name__ == "__main__":
+    unittest.main()

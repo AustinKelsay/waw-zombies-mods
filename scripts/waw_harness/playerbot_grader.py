@@ -858,6 +858,8 @@ def grade_attempt(manifest_path: str | Path) -> Verdict:
                        Eligibility(False, "missing_audit", (str(path),)))
     eligibility = _eligibility(manifest["settings"], events)
     if eligibility.eligible and any(e.kind == "audit" and e.fields.get("owner") == "combat" for e in events):
+        from waw_harness.playerbot_combat import GUIDANCE_VERSIONS
+
         guidance = manifest.get("guidance")
         required = {"aim_source", "reaction_delay_ms", "aim_error_sd_deg", "error_distribution",
                     "seed", "combat_controller_version", "combat_probe_version", "calibration_digest"}
@@ -871,7 +873,7 @@ def grade_attempt(manifest_path: str | Path) -> Verdict:
                 or guidance["error_distribution"] != "independent_normal_per_acquisition"
                 or type(guidance["combat_controller_version"]) is not int
                 or type(guidance["combat_probe_version"]) is not int
-                or (guidance["combat_controller_version"], guidance["combat_probe_version"]) not in ((1, 1), (2, 2), (3, 2))
+                or (guidance["combat_controller_version"], guidance["combat_probe_version"]) not in GUIDANCE_VERSIONS
                 or type(guidance["seed"]) is not int):
             eligibility = Eligibility(False, "missing_guided_provenance", ("attempt.json#guidance",))
     terminal = next((event for event in events if event.kind in ("death", "script_error")

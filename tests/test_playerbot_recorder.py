@@ -246,6 +246,64 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(RecordingError, "pilot"):
             checked_manifest(self.route)
 
+    def test_guided_archives_retain_historical_versions(self):
+        from waw_harness.playerbot_recorder import checked_manifest, digest, save_json
+
+        self.make_agent_archive()
+        path = self.route / "combat-private.json"
+        save_json(path, {"samples": []})
+        for controller, probe in ((1, 1), (2, 2), (3, 2)):
+            with self.subTest(controller=controller):
+                def guide(doc):
+                    doc["files"]["combat-private.json"] = digest(path)
+                    doc["guidance"] = {
+                        "aim_source": "engine_guided", "reaction_delay_ms": 250,
+                        "aim_error_sd_deg": 1.25, "error_distribution": "independent_normal_per_acquisition",
+                        "seed": 0, "combat_controller_version": controller, "combat_probe_version": probe,
+                        "calibration_digest": doc["files"][doc["calibration"]],
+                    }
+                self.reseal(guide)
+                result = checked_manifest(self.route, agent_reference=True, require_landmarks=False)
+                self.assertEqual(result["guidance"]["combat_controller_version"], controller)
+
+    def test_guided_dispatches_are_sealed_with_route_owner_separate(self):
+        from dataclasses import asdict
+        from waw_harness.playerbot_combat import AimSettings, CombatPolicy, CombatSample, ZombieTarget
+        from waw_harness.playerbot_recorder import checked_manifest, digest, read_json, save_json
+
+        self.make_agent_archive()
+        inputs = read_json(self.route / "inputs.json")
+        dispatch = read_json(self.route / "dispatch.json")
+        for index, (at, operation) in enumerate(((700, "button_down"), (760, "button_up")), 3):
+            inputs.append({"seq": index, "t_ms": at, "dispatch_ms": at, "operation": operation,
+                           "control": 1, "mode": "relative", "source": "engine_guided"})
+            dispatch.append({"t_ms": at, "operation": operation, "control": "1"})
+        save_json(self.route / "inputs.json", inputs)
+        save_json(self.route / "dispatch.json", dispatch)
+        pilot = read_json(self.route / "pilot.json")
+        stop = pilot["decisions"][-1]
+        pilot["decisions"].insert(-1, {**stop, "requested_ms": 650,
+                                      "action": {"kind": "combat", "ms": 500}})
+        save_json(self.route / "pilot.json", pilot)
+        calibration = self.route / read_json(self.route / "route.json")["calibration"]
+        axes = read_json(calibration)["measurements"]["axes"]
+        settings = AimSettings(0, 0)
+        observation = CombatSample(1, 1, 1, 100, .65, .7, (0, 0, 0), 0, 0,
+                                   "zombie_colt", 8, 20, (ZombieTarget(1, (200, 0, 0)),))
+        decision = CombatPolicy(settings, axes).decide(observation, now=.7, enabled=True)
+        self.assertEqual(decision.action, "fire")
+        entry = {"sample": asdict(observation), "decision": asdict(decision), "decision_at": .7,
+                 "enabled": True, "owner": "engine_guided", "input_first_seq": 3,
+                 "input_end_seq": 5, "dispatched": True}
+        save_json(self.route / "combat-private.json", {"samples": [entry]})
+        def change(doc):
+            doc["guidance"] = settings.provenance(digest(calibration))
+            doc["files"].update({name: digest(self.route / name) for name in
+                                 ("inputs.json", "dispatch.json", "pilot.json", "combat-private.json")})
+        self.reseal(change)
+        self.assertEqual(checked_manifest(self.route, agent_reference=True, require_landmarks=False)
+                         ["guidance"]["aim_source"], "engine_guided")
+
     def test_agent_requests_must_match_every_game_input(self):
         from waw_harness.playerbot_recorder import checked_manifest, digest, read_json, save_json
         self.make_agent_archive()

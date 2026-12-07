@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 import re
 import threading
 import time
@@ -14,6 +15,7 @@ from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 2
 CONTROLLER_VERSION = 3
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2))
 FRESH_S = .5
 MAX_TARGETS = 8
 
@@ -145,10 +147,14 @@ class AimSettings:
                 or type(self.seed) is not int):
             raise ValueError("Invalid game combat settings")
 
-    def provenance(self, calibration_digest):
+    def provenance(self, calibration_digest, *, controller_version=CONTROLLER_VERSION,
+                   probe_version=PROBE_VERSION):
+        if (type(controller_version) is not int or type(probe_version) is not int
+                or (controller_version, probe_version) not in GUIDANCE_VERSIONS):
+            raise ValueError("Unsupported guided game provenance version")
         return {"aim_source": "engine_guided", "reaction_delay_ms": self.reaction_delay_ms,
                 "aim_error_sd_deg": self.aim_error_sd_deg, "error_distribution": "independent_normal_per_acquisition",
-                "seed": self.seed, "combat_controller_version": CONTROLLER_VERSION, "combat_probe_version": PROBE_VERSION,
+                "seed": self.seed, "combat_controller_version": controller_version, "combat_probe_version": probe_version,
                 "calibration_digest": calibration_digest}
 
 
@@ -354,6 +360,20 @@ def replay_decisions(track, settings, axes, *, controller_version=CONTROLLER_VER
             raise ValueError("Private combat policy replay mismatch")
 
 
+@dataclass(frozen=True)
+class GuidedCombatConfig:
+    """Trusted restricted-runner opt-in, never a PlayerPort capability."""
+    calibration_root: Path
+    settings: AimSettings = AimSettings()
+
+    def provenance(self, dist_test_dir):
+        from waw_harness.playerbot_calibration import latest_for_test_build
+        from waw_harness.playerbot_recorder import digest, read_json
+
+        candidate = latest_for_test_build(self.calibration_root, read_json(dist_test_dir / "manifest.json"))
+        return self.settings.provenance(digest(candidate))
+
+
 class GuidedGameCombat:
     """Private PlayerPort adapter for the leased test game and calibrated input.
 
@@ -363,12 +383,26 @@ class GuidedGameCombat:
     """
 
     def __init__(self, ctx, policy, *, clock=time.monotonic):
-        if ctx.input.motion is None:
+        if policy is not None and ctx.input.motion is None:
             raise ValueError("Guided gameplay requires the shared calibrated motion owner")
         self.ctx = ctx
         self.policy = policy
         self.clock = clock
         self.track = []
+        self.pending = None
+
+    @classmethod
+    def deferred(cls, ctx, configuration, guidance):
+        """Frontend boots in menus; bind exact calibration after real Solo spawn."""
+        adapter = cls(ctx, None)
+        adapter.pending = (configuration.settings, configuration.calibration_root, guidance["calibration_digest"])
+        return adapter
+
+    def prepare(self):
+        if self.policy is None:
+            settings, root, expected = self.pending
+            self.policy = self.calibrated(self.ctx, settings, root, expected_digest=expected).policy
+            self.pending = None
 
     @classmethod
     def calibrated(cls, ctx, settings, root, *, expected_digest):
@@ -388,13 +422,18 @@ class GuidedGameCombat:
         return cls(ctx, policy)
 
     def reset(self):
-        self.policy.reset()
+        if self.policy is not None:
+            self.policy.reset()
         if self.track and not self.track[-1].get("reset"):
             self.track.append({"reset": True, "decision_at": self.clock()})
 
     def tick(self, allowed):
         from dataclasses import asdict
 
+        if not allowed():
+            self.reset()
+            return
+        self.prepare()
         if not allowed() or self.ctx.input.motion is None:
             self.reset()
             return
@@ -407,6 +446,7 @@ class GuidedGameCombat:
                  "enabled": enabled, "owner": "engine_guided"}
         self.track.append(entry)
         first = len(self.ctx.input.log)
+        motion_first = len(self.ctx.input.motion.events)
 
         def fresh():
             return (allowed() and sample is not None
@@ -420,6 +460,7 @@ class GuidedGameCombat:
             raise
         finally:
             entry["input"] = self.ctx.input.log[first:]
+            entry["motion_events"] = self.ctx.input.motion.events[motion_first:]
 
 
 def summarize_combat(track, events):
@@ -436,6 +477,7 @@ def summarize_combat(track, events):
     actions = [r["decision"] for r in track if r.get("dispatched")]
     samples = [r["sample"] for r in track if r.get("sample")]
     reaction, error, shot_brackets = [], [], []
+    first_responses = {}
     completed_reloads = 0
     pending = None
     for index, entry in enumerate(track):
@@ -452,6 +494,11 @@ def summarize_combat(track, events):
         if not entry.get("dispatched"):
             continue
         decision = entry["decision"]
+        if (decision["action"] in {"look", "fire", "knife"} and decision["reaction_ms"] is not None
+                and entry.get("input")):
+            acquired = entry["decision_at"] - decision["reaction_ms"] / 1000
+            key = (sample["epoch"], sample.get("generation"), decision.get("entity"), round(acquired, 6))
+            first_responses.setdefault(key, (entry["input"][0][0] - acquired) * 1000)
         if decision["action"] == "reload":
             pending = sample
         elif decision["action"] == "fire" and index + 1 < len(track):
@@ -477,6 +524,7 @@ def summarize_combat(track, events):
                 if decision["angular_error_deg"] is not None:
                     error.append(decision["angular_error_deg"])
                 shot_brackets.append({"shot_engine_ms": int(event["t"]),
+                                      "decision_at": entry.get("decision_at"),
                                       "probe_engine_ms": sample["engine_ms"],
                                       "next_probe_engine_ms": after["engine_ms"]})
     return {
@@ -495,6 +543,9 @@ def summarize_combat(track, events):
         "median_reaction_ms": median(reaction) if reaction else None,
         "median_angular_error_deg": median(error) if error else None,
         "matched_shot_count": len(shot_brackets),
+        "first_response_ms": list(first_responses.values()),
+        "median_first_response_ms": median(first_responses.values()) if first_responses else None,
+        "first_response_denominator": len(first_responses),
         "reaction_denominator": len(reaction),
         "angular_error_denominator": len(error),
         "shot_brackets": shot_brackets,
