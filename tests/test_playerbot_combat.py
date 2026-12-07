@@ -349,6 +349,82 @@ class DispatchTests(unittest.TestCase):
             replay_decisions(track, settings, axes)
 
 
+class ReloadEvidenceTests(unittest.TestCase):
+    """v4: an empty clip must not sit behind a blind two second cooldown."""
+
+    axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+            "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+
+    def policy(self, version):
+        from waw_harness.playerbot_combat import CombatPolicy, AimSettings
+        return CombatPolicy(AimSettings(0, 0, 1), self.axes, controller_version=version)
+
+    def empty(self, **fields):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import CombatSample, ZombieTarget
+        sample = CombatSample(1, 1, 0, 100, 0, .1, (0, 0, 0), 0, 0, "zombie_colt", 0, 20,
+                              (ZombieTarget(1, (200, 0, 0)),))
+        return replace(sample, **fields)
+
+    def test_dropped_reload_tap_is_retried_inside_the_bounded_window(self):
+        from waw_harness.playerbot_combat import RELOAD_RETRY_S
+        policy = self.policy(4)
+        self.assertEqual(policy.decide(self.empty(), now=.1, enabled=True).action, "reload")
+        # The engine silently ignored the tap; the clip never moved.
+        dropped = self.empty(seq=2, engine_ms=200, started=.2, ended=.3)
+        self.assertEqual(policy.decide(dropped, now=.3, enabled=True).action, "wait")
+        retry = self.empty(seq=3, engine_ms=700, started=RELOAD_RETRY_S, ended=RELOAD_RETRY_S + .1)
+        self.assertEqual(policy.decide(retry, now=RELOAD_RETRY_S + .1, enabled=True).action, "reload")
+
+    def test_landed_reload_re_arms_from_the_observed_clip(self):
+        policy = self.policy(4)
+        self.assertEqual(policy.decide(self.empty(), now=.1, enabled=True).action, "reload")
+        restored = self.empty(seq=2, engine_ms=200, started=.2, ended=.3, clip=8, stock=12)
+        self.assertEqual(policy.decide(restored, now=.3, enabled=True).action, "fire")
+
+    def test_camera_keeps_tracking_while_a_reload_is_pending(self):
+        from waw_harness.playerbot_combat import ZombieTarget
+        policy = self.policy(4)
+        self.assertEqual(policy.decide(self.empty(), now=.1, enabled=True).action, "reload")
+        off = self.empty(seq=2, engine_ms=200, started=.2, ended=.3,
+                         targets=(ZombieTarget(1, (200, 60, 0)),))
+        self.assertEqual(policy.decide(off, now=.3, enabled=True).action, "look")
+
+    def test_v3_archives_keep_their_original_blind_cooldown(self):
+        policy = self.policy(3)
+        self.assertEqual(policy.decide(self.empty(), now=.1, enabled=True).action, "reload")
+        dropped = self.empty(seq=2, engine_ms=200, started=.2, ended=.3)
+        self.assertEqual(policy.decide(dropped, now=.3, enabled=True).action, "wait")
+        # v3 keeps waiting out the whole fixed cooldown before a second tap.
+        late = self.empty(seq=3, engine_ms=2000, started=1.9, ended=2.0)
+        self.assertEqual(policy.decide(late, now=2.0, enabled=True).action, "wait")
+        later = self.empty(seq=4, engine_ms=2200, started=2.1, ended=2.2)
+        self.assertEqual(policy.decide(later, now=2.2, enabled=True).action, "reload")
+
+    def test_provenance_admits_only_the_supported_controller_pairs(self):
+        from waw_harness.playerbot_combat import AimSettings
+        self.assertEqual(AimSettings().provenance(None, controller_version=4, probe_version=3)["combat_controller_version"], 4)
+        for controller, probe in ((5, 3), (4, 2), (4, 4)):
+            with self.subTest(controller=controller), self.assertRaises(ValueError):
+                AimSettings().provenance(None, controller_version=controller, probe_version=probe)
+
+    def test_no_round_is_spent_where_the_aim_solution_cannot_land(self):
+        from waw_harness.playerbot_combat import FIRE_MISS_UNITS, ZombieTarget
+        policy = self.policy(4)
+        # A 1.4 degree true offset is inside the fire gate, but at 900 units it
+        # is a ~22 unit miss, far outside the bounded engagement solution.
+        far = self.empty(seq=1, clip=8, targets=(ZombieTarget(1, (900, 22, 0)),))
+        self.assertEqual(policy.decide(far, now=.1, enabled=True).action, "wait")
+        # The same aim solution at 120 units is a ~3 unit miss.
+        near = self.empty(seq=2, engine_ms=200, started=.2, ended=.3, clip=8,
+                          targets=(ZombieTarget(1, (120, 3, 0)),))
+        self.assertEqual(policy.decide(near, now=.3, enabled=True).action, "fire")
+        # v3 archives keep spending the round at any distance.
+        legacy = self.policy(3)
+        self.assertEqual(legacy.decide(far, now=.1, enabled=True).action, "fire")
+        self.assertEqual(FIRE_MISS_UNITS, 20.)
+
+
 class ReleaseArtifactTests(unittest.TestCase):
     def test_compiled_probe_event_leak_is_detected(self):
         import tempfile

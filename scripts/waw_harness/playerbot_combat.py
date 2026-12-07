@@ -14,11 +14,24 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 3
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3))
+CONTROLLER_VERSION = 4
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
+# v4: a reload tap issued just after a shot can be dropped by the engine, and a
+# fixed 2 s cooldown then leaves an empty clip while a zombie closes. The retry
+# window is bounded and evidence-based instead: re-arm as soon as a fresh sample
+# shows the clip restored, otherwise allow one more tap after RELOAD_RETRY_S.
+RELOAD_RETRY_S = .6
+IDLE_RELOAD_S = 2.0
+# v4: a round is only spent when the current aim solution can plausibly land.
+# The per-acquisition error is fixed, so this bounds the useful engagement
+# distance instead of emptying a clip into a zombie 800 units away. Measured
+# on the #260 final guard take, 30 of 58 dispatched rounds were beyond 640
+# units at a 40+ unit miss; a 10 unit bound starved the take to 8 rounds, so
+# the bound sits where it removes that waste and keeps mid-range fire.
+FIRE_MISS_UNITS = 20.0
 
 
 def _int(fields, key, lo, hi):
@@ -173,7 +186,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3):
+        if controller_version not in (1, 2, 3, 4):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -191,6 +204,9 @@ class CombatPolicy:
         self.acquired = None
         self.error = (0., 0.)
         self.next_action = 0.
+        self.reload_at = None
+        self.reload_clip = None
+        self.reload_weapon = None
 
     @classmethod
     def calibrated(cls, settings, root, effective):
@@ -201,10 +217,23 @@ class CombatPolicy:
 
     def reset(self):
         self.target = self.acquired = None
+        self.reload_at = None
 
     @staticmethod
     def wrap(angle):
         return (angle + 180) % 360 - 180
+
+    def _reload_evidence(self, sample, now):
+        """Re-arm a pending reload from the observed clip, not a blind timer."""
+        if self.controller_version < 4 or self.reload_at is None:
+            return
+        if sample.weapon != self.reload_weapon or sample.clip > self.reload_clip:
+            # The transfer landed (or the held weapon changed): act immediately.
+            self.next_action = min(self.next_action, now)
+            self.reload_at = None
+        elif now - self.reload_at >= RELOAD_RETRY_S:
+            # A dropped tap is retried once the bounded retry window elapses.
+            self.reload_at = None
 
     def decide(self, sample, *, now, enabled):
         if (not enabled or sample is None or not math.isfinite(now)
@@ -226,12 +255,16 @@ class CombatPolicy:
         self.last_engine_ms = sample.engine_ms
         if self.controller_version >= 3 and sample.clip >= 0:
             self.max_clip[sample.weapon] = max(sample.clip, self.max_clip.get(sample.weapon, 0))
+        self._reload_evidence(sample, now)
         if not sample.targets:
             self.reset()
             if (self.controller_version >= 3 and not sample.weapon_busy and sample.stock > 0
                     and (sample.clip == 0 or 0 < sample.clip <= self.max_clip.get(sample.weapon, 0) - 2)
                     and now >= self.next_action):
-                self.next_action = now + 2.0
+                self.next_action = now + IDLE_RELOAD_S
+                if self.controller_version >= 4:
+                    self.reload_at, self.reload_clip = now, sample.clip
+                    self.reload_weapon = sample.weapon
                 return CombatDecision("reload")
             return CombatDecision()
         targets = {target.entity: target for target in sample.targets}
@@ -242,7 +275,9 @@ class CombatPolicy:
             self.acquired = sample.ended
             self.error = tuple(self.random.gauss(0, self.settings.aim_error_sd_deg) for _ in range(2))
         age = (now-self.acquired)*1000
-        if age < self.settings.reaction_delay_ms or now < self.next_action:
+        if age < self.settings.reaction_delay_ms:
+            return CombatDecision(entity=target.entity)
+        if self.controller_version < 4 and now < self.next_action:
             return CombatDecision(entity=target.entity)
         offset = pose_error(target.position, sample.eye, sample.yaw, sample.pitch)
         if offset is None:
@@ -253,7 +288,8 @@ class CombatPolicy:
         angular_error = math.hypot(yaw, pitch)
         if math.hypot(*errors) > 1.5:
             # A conservative per-sample step, additionally subject to the
-            # input owner's shared navigation/combat camera budget.
+            # input owner's shared navigation/combat camera budget. From v4 the
+            # camera keeps tracking the acquisition while a reload is pending.
             scale = min(1, 4/max(math.hypot(*errors), .01))
             counts = tuple(max(-axis["max_count_supported"], min(axis["max_count_supported"],
                                round(error*scale/axis["small_step_median"])))
@@ -261,15 +297,25 @@ class CombatPolicy:
             return CombatDecision("look", counts, target.entity, age, angular_error)
         if self.controller_version >= 2 and sample.weapon_busy:
             return CombatDecision(entity=target.entity)
+        if now < self.next_action:
+            return CombatDecision(entity=target.entity)
         if math.dist(target.position, sample.eye) <= 64:
             action, cooldown = "knife", .75
         elif sample.clip > 0:
+            if (self.controller_version >= 4
+                    and math.dist(target.position, sample.eye) * math.radians(angular_error) > FIRE_MISS_UNITS):
+                # Keep tracking the acquisition, but do not spend a round the
+                # current aim solution cannot land at this distance.
+                return CombatDecision(entity=target.entity)
             action, cooldown = "fire", .16
         elif sample.clip == 0 and sample.stock > 0:
-            action, cooldown = "reload", 2.0
+            action, cooldown = "reload", RELOAD_RETRY_S if self.controller_version >= 4 else 2.0
         else:
             return CombatDecision(entity=target.entity)
         self.next_action = now + cooldown
+        if action == "reload" and self.controller_version >= 4:
+            self.reload_at, self.reload_clip = now, sample.clip
+            self.reload_weapon = sample.weapon
         return CombatDecision(action, (0, 0), target.entity, age, angular_error)
 
 

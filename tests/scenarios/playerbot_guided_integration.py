@@ -11,7 +11,7 @@ from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
@@ -54,6 +54,8 @@ def run(ctx):
     interaction = None
     last_walk = None
     station_attempted = False
+    station_attempts = 0
+    hold_until = start = None
     snapshots = []
     use_windows = []
 
@@ -68,7 +70,7 @@ def run(ctx):
         snapshots.append((visible, name))
 
     def search():
-        nonlocal recovered, recovery_attempts, last_walk
+        nonlocal recovered, recovery_attempts, last_walk, hold_until
         player.set_phase("recovery")
         recovery_attempts += 1
         search_start = time.monotonic()
@@ -91,6 +93,10 @@ def run(ctx):
                 attempt["reacquired_at"] = recovered
                 screenshot(visible, f"recovery-{recovery_attempts}.png")
                 last_walk = None
+                # Dwell on the reacquired landmark before leaving it again. A
+                # search is a declared recovery phase with no combat, so
+                # back-to-back searches leave the route defenceless.
+                hold_until = time.monotonic() + 10
                 break
             now = time.monotonic()
             if now - wide_at >= .15:
@@ -204,15 +210,21 @@ def run(ctx):
             start = time.monotonic()
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
-            # Allow a bounded natural engagement before the first route
-            # displacement. Early walking/search can exhaust recovery attempts
+            # Allow a bounded natural engagement before the first landmark
+            # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
             departure_at = start + 85
-            next_walk = departure_at
+            # The named arcs themselves need no engagement gate: they are the
+            # bounded kite loop #252 asks for, and they must run while the
+            # spawn-room landmark is still in view or the route never leaves
+            # its first stance.
+            next_walk = start + 20
             loss_retries = 0
             walking_until = start
             walk_names = ("strafe_left", "retreat", "reposition", "reload_walk")
             walk_index = 0
+            walked = set()
+            station_after = None
             walking_name = walk_names[walk_index]
             last_recognized = initial
             last_scene_at = first.t_mono
@@ -221,6 +233,14 @@ def run(ctx):
                     break
                 visible = player.frame()
                 now = time.monotonic()
+                # The Station approach is the sequence terminus and finds the
+                # facade itself with bounded reacquire turns, so it does not
+                # wait for a currently recognized scene. Once its preconditions
+                # hold it outranks further landmark searches, which otherwise
+                # consume the remaining sequence in declared recovery phases.
+                station_ready = (recovered is not None and now >= start + 110
+                                 and walked >= set(walk_names) and station_attempts < 3
+                                 and now >= (station_after or 0))
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     last_scene_at = visible.t_mono
@@ -230,8 +250,15 @@ def run(ctx):
                     elif last_recognized or loss is None:
                         loss = visible.t_mono
                         loss_retries = 0
-                    if (not recognized and now >= departure_at and recovery_attempts < 6
-                            and loss_retries < 2 and (last_recognized or now >= next_walk)):
+                    # A facade that stays lost must not end the search after two
+                    # tries: #252 requires reacquisition after combat or a
+                    # shove. A failed search is still a declared recovery phase
+                    # with no combat, so the per-episode retries stay bounded
+                    # and a reacquisition holds the landmark before leaving it.
+                    if (not station_ready and not recognized and now >= departure_at
+                            and recovery_attempts < 8 and loss_retries < 2
+                            and now >= (hold_until or 0)
+                            and (last_recognized or now >= next_walk)):
                         loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
                         search()
@@ -242,19 +269,24 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if (recovered is not None and now >= start + 110 and walk_index >= len(walk_names)
-                        and recognized and not station_attempted):
-                    station_attempted = True
+                # The Station approach finds the facade itself with bounded
+                # reacquire turns, so it does not wait for a currently
+                # recognized scene; a bounded retry keeps a failed approach
+                # from consuming the rest of the sequence.
+                if station_ready:
+                    station_attempts += 1
                     station_interaction()
                     if interaction:
                         break
+                    station_after = time.monotonic() + 8
                     next_walk = time.monotonic() + 5
                     continue
                 if recognized and now >= next_walk:
                     walking_until = now + .8
-                    next_walk = now + 5
+                    next_walk = now + 3
                     walking_name = walk_names[walk_index % len(walk_names)]
                     walk_index += 1
+                    walked.add(walking_name)
                 if now < walking_until and recognized:
                     player.maneuver_tick(walking_name)
                     last_walk = walking_name
@@ -262,8 +294,9 @@ def run(ctx):
                     player.combat_tick()
                 time.sleep(.005)
             if scene and not scene[-1]["recognized"] and interaction is None:
-                if loss is None:
-                    loss = scene[-1]["at"]
+                # The sequence-exit fallback is a fresh episode, not the stale
+                # stamp left by an earlier search that never reacquired.
+                loss = current_loss(scene) or loss
                 search()
                 if scene[-1]["recognized"] and not station_attempted:
                     station_interaction()
