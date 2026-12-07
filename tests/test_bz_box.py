@@ -506,7 +506,8 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             (stage / "weapons" / "sp").mkdir(parents=True)
             for name in (*box_weapons.BOX_RETAIL_WEAPONS, "zombie_ppsh"):
                 (stage / "weapons" / "sp" / name).write_text("zero-fx")
-            path = build_mod._write_link_override_iwd(stage)
+            path = build_mod._write_link_override_iwd(stage, build_mod._link_override_iwd_path(stage / "tools"))
+            self.assertEqual(path, stage / "tools" / "main" / "iw_zz_bz_box_link.iwd")
             with ZipFile(path) as archive:
                 self.assertEqual(sorted(archive.namelist()), sorted(f"weapons/sp/{w}" for w in box_weapons.BOX_RETAIL_WEAPONS))
 

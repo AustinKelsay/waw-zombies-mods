@@ -4568,6 +4568,7 @@ def exclusive_build(tools_root: Path, label: str):
         except harness_lease.LeaseBusy as exc:
             raise harness_lease.LeaseBusy(f"Another build is running; wait for it to finish. {exc}") from None
         _recover_raw_ui_overlay(tools_root)
+        _link_override_iwd_path(tools_root).unlink(missing_ok=True)  # left by a killed link
         yield
 
 
@@ -4642,21 +4643,27 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
     return errors
 
 
-BOX_LINK_OVERRIDE_IWD = "zz_bz_box_link.iwd"
+BOX_LINK_OVERRIDE_IWD = "iw_zz_bz_box_link.iwd"
 
 
-def _write_link_override_iwd(stage_dir: Path) -> Path | None:
-    """For the link only: the zero-FX copies of the retail-named box imports in an .iwd in the mod folder.
+def _link_override_iwd_path(tools_root: Path) -> Path:
+    return tools_root / "main" / BOX_LINK_OVERRIDE_IWD
+
+
+def _write_link_override_iwd(stage_dir: Path, path: Path) -> Path | None:
+    """For the link only: the zero-FX copies of the retail-named box imports in an .iwd that sorts after
+    the Mod Tools' main/iw_*.iwd.
 
     linker_pc reads springfield, bar_bipod and kar98k_scoped_zombie from the retail main/iw_*.iwd ahead
-    of raw/ and loose mod files, so the raw/ overlay cannot replace them (Base Zombies ADR-0012).
-    Removed again in run_linker's ``finally``; never shipped.
+    of raw/ and the mod folder, so neither the raw/ overlay nor a mod-folder .iwd replaces them (Base
+    Zombies ADR-0012). Removed in run_linker's ``finally`` and, after a killed build, by
+    exclusive_build(); never shipped.
     """
     files = [stage_dir / "weapons" / "sp" / w for w in box_weapons.BOX_RETAIL_WEAPONS]
     files = [f for f in files if f.is_file()]
     if not files:
         return None
-    path = stage_dir / BOX_LINK_OVERRIDE_IWD
+    path.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(path, "w") as archive:
         for f in files:
             archive.writestr(ZipInfo(f"weapons/sp/{f.name}"), f.read_bytes(), compress_type=ZIP_DEFLATED)
@@ -4690,7 +4697,7 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         shutil.copyfile(mod_csv_src, zone_csv)
         if not assetlist_csv.exists():
             assetlist_csv.write_bytes(b"")
-        _write_link_override_iwd(stage_dir)
+        _write_link_override_iwd(stage_dir, _link_override_iwd_path(tools_root))
         _overlay_staged_ui_into_raw(
             stage_dir=stage_dir,
             tools_root=tools_root,
@@ -4742,7 +4749,7 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         primary_exc = exc
         raise
     finally:
-        (stage_dir / BOX_LINK_OVERRIDE_IWD).unlink(missing_ok=True)
+        _link_override_iwd_path(tools_root).unlink(missing_ok=True)
         restore_errors = _restore_raw_ui_overlay(raw_ui_backups)
         if raw_ui_backups and not restore_errors:
             try:
