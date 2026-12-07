@@ -1,0 +1,605 @@
+"""Independent offline Grader for the Enhanced Nacht Player Bot route.
+
+See tests/fixtures/playerbot_grader/README.md for the observer contract.
+No game, display, Player, or evidence writer dependency.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+
+
+HELP = "nacht_help"
+ARSENAL = "bz_station_arsenal"
+OTHER_PANELS = {"none", "bz_station_perks", "bz_station_class", "bz_station_pap"}
+PRICE = 1000
+FRESH_MS = 500
+PROMPT_MS = 1000
+USE_MS = 2000
+PANEL_MS = 2500
+CROSS_MS = 1000
+READ_ONLY_PROBES = {"hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use"}
+AUDIT_SCOPES = {"launch", "settings", "bindings", "bridge", "inputs"}
+NORMAL_SETTINGS = {
+    "map": "nazi_zombie_prototype", "mode": "enhanced",
+    "zombie_health": "normal", "zombie_spawns": "normal",
+    "economy": "normal", "invulnerability": False, "round_forcing": False,
+}
+
+
+@dataclass(frozen=True)
+class Event:
+    t_ms: int
+    kind: str
+    fields: dict
+    source: str
+
+
+@dataclass(frozen=True)
+class _ScoreFault:
+    outcome: str
+    reason: str
+    event: Event
+
+
+@dataclass(frozen=True)
+class Eligibility:
+    eligible: bool
+    reason: str
+    proof: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Verdict:
+    outcome: str
+    reason: str
+    last_objective: str | None
+    t_ms: int | None
+    proof: tuple[str, ...]
+    eligibility: Eligibility
+
+
+def _relative_path(root: Path, value: object) -> Path:
+    if not isinstance(value, str) or not value or Path(value).is_absolute():
+        raise ValueError("expected relative artifact path")
+    path = (root / value).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("artifact path escapes manifest directory")
+    return path
+
+
+def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
+    manifest = json.loads(path.read_text())
+    if not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1:
+        raise ValueError("unsupported manifest schema")
+    for key in ("attempt_id", "build_id", "route_version", "controller_version", "calibration_id"):
+        if not isinstance(manifest.get(key), str) or not manifest[key]:
+            raise ValueError(f"missing {key}")
+    if not isinstance(manifest.get("settings"), dict):
+        raise ValueError("missing settings")
+    if "clip" not in manifest:
+        raise ValueError("missing clip")
+    if manifest["clip"] is None:
+        if not isinstance(manifest.get("clip_reason"), str) or not manifest["clip_reason"]:
+            raise ValueError("missing clip reason")
+    else:
+        _relative_path(path.parent.resolve(), manifest["clip"])
+    events = []
+    for line in _relative_path(path.parent.resolve(), manifest.get("events")).read_text().splitlines():
+        record = json.loads(line)
+        if not isinstance(record, dict):
+            raise ValueError("invalid event")
+        timestamp, kind, fields, source = (record.get(key) for key in ("t_ms", "kind", "fields", "source"))
+        if (type(timestamp) is not int or timestamp < 0
+                or (events and timestamp < events[-1].t_ms)
+                or not isinstance(kind, str) or not kind
+                or not isinstance(fields, dict) or not isinstance(source, str) or not source.strip()):
+            raise ValueError("invalid or unordered event")
+        events.append(Event(timestamp, kind, fields, source))
+    if not events:
+        raise ValueError("empty timeline")
+    return manifest, events
+
+
+def _read_only_command(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    parts = value.lower().split()
+    if parts and parts[0] == "p0":
+        parts = parts[1:]
+    return parts == ["ping"] or (len(parts) == 2 and parts[0] == "probe" and parts[1] in READ_ONLY_PROBES)
+
+
+def _eligibility(settings: dict, events: list[Event]) -> Eligibility:
+    for key, expected in NORMAL_SETTINGS.items():
+        actual = settings.get(key)
+        if actual != expected or type(actual) is not type(expected):
+            return Eligibility(False, "unknown_settings" if actual is None else "assisted_settings",
+                               (f"attempt.json#settings/{key}",))
+    audits = [event for event in events if event.kind == "audit"]
+    for event in audits:
+        status = event.fields.get("status")
+        if status != "normal":
+            return Eligibility(False, "unknown_audit" if status in (None, "unknown") else "audit_mutation",
+                               (event.source,))
+        if event.fields.get("scope") == "bridge":
+            requested, sent, reply = (event.fields.get(key) for key in ("requested", "sent", "reply"))
+            if (requested is not None and not _read_only_command(requested)
+                    or sent is not None and not _read_only_command(sent)):
+                return Eligibility(False, "audit_mutation", (event.source,))
+            if requested is None or sent is None or not isinstance(reply, str) or not reply:
+                return Eligibility(False, "incomplete_audit", (event.source,))
+            if requested.lower().split() != sent.lower().split():
+                return Eligibility(False, "unknown_audit", (event.source,))
+    start = next((event for event in audits if event.fields.get("phase") == "begin"), None)
+    end = next((event for event in reversed(audits) if event.fields.get("phase") == "end"), None)
+    if start is None or end is None:
+        return Eligibility(False, "missing_audit", tuple(event.source for event in audits))
+    for event in (start, end):
+        coverage = event.fields.get("coverage")
+        if not isinstance(coverage, list) or not all(scope in coverage for scope in AUDIT_SCOPES):
+            return Eligibility(False, "incomplete_audit", (event.source,))
+    # The audit brackets the whole attempt, including teardown after death.
+    if start.t_ms != events[0].t_ms or end.t_ms != events[-1].t_ms:
+        return Eligibility(False, "incomplete_audit", (start.source, end.source))
+    return Eligibility(True, "normal_audited_play", (start.source, end.source))
+
+
+def _refs(*events: Event) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(event.source for event in events))
+
+
+def _number(value: object) -> bool:
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _within(fields: dict, key: str, low: float, high: float) -> bool:
+    value = fields.get(key)
+    return _number(value) and low <= value <= high
+
+
+def _near_help(event: Event) -> bool:
+    return (_within(event.fields, "along", -96, -12)
+            and _in_doorway(event)
+            and _within(event.fields, "facing_error", -25, 25))
+
+
+def _in_doorway(event: Event) -> bool:
+    return (_within(event.fields, "across", -32, 32)
+            and _within(event.fields, "floor_delta", -16, 16)
+            and _within(event.fields, "along", -96, 96))
+
+
+def _near_arsenal(event: Event) -> bool:
+    return (_within(event.fields, "distance", 0, 96)
+            and _within(event.fields, "facing_error", -25, 25))
+
+
+def _match(record: Event, kind: str, **fields) -> bool:
+    return record.kind == kind and all(
+        record.fields.get(key) is value if isinstance(value, bool) else record.fields.get(key) == value
+        for key, value in fields.items())
+
+
+def _closed_solid(event: Event) -> bool:
+    return event.fields.get("state") == "closed" and event.fields.get("solid") is True
+
+
+def _open_clear(event: Event) -> bool:
+    return event.fields.get("state") == "open" and event.fields.get("solid") is False
+
+
+def _new_down(event: Event, previous: list[Event], *, requires_release: bool = False) -> bool:
+    return (event.fields.get("edge") == "down"
+            and (bool(previous) or not requires_release)
+            and (not previous or previous[-1].fields.get("edge") == "up"))
+
+
+def _dense(events: list[Event], start: int, end: int) -> bool:
+    """Require observations spanning the window without a capture/probe gap."""
+    return bool(events and events[0].t_ms - start <= FRESH_MS
+                and end - events[-1].t_ms <= FRESH_MS
+                and all(b.t_ms - a.t_ms <= FRESH_MS for a, b in zip(events, events[1:])))
+
+
+def _window(events: list[Event], start: int, deadline: int) -> list[Event]:
+    """Include the first observation at or just after the full observer window."""
+    observed = []
+    for event in events:
+        if event.t_ms < start:
+            continue
+        if event.t_ms > deadline + FRESH_MS:
+            break
+        observed.append(event)
+        if event.t_ms >= deadline:
+            break
+    if not observed or observed[-1].t_ms < deadline or not _dense(observed, start, deadline):
+        return []
+    return observed
+
+
+class _Route:
+    def __init__(self, events: list[Event], eligibility: Eligibility):
+        self.events = events
+        self.eligibility = eligibility
+        self.proof: list[Event] = []
+        self.end = events[-1]
+        self.index = {id(event): index for index, event in enumerate(events)}
+        self.verdict_event = self.end
+        self.score_fault: _ScoreFault | None = None
+
+    def after(self, anchor: Event, kind: str, **fields) -> list[Event]:
+        return [item for item in self.events[self.index[id(anchor)] + 1:] if _match(item, kind, **fields)]
+
+    def before(self, anchor: Event, kind: str, **fields) -> list[Event]:
+        return [item for item in self.events[:self.index[id(anchor)]] if _match(item, kind, **fields)]
+
+    def verdict(self, outcome: str, reason: str, at: Event, *proof: Event) -> Verdict:
+        objectives = self.before(at, "objective")
+        objective = objectives[-1].fields.get("name") if objectives else None
+        if not isinstance(objective, str):
+            objective = None
+        self.verdict_event = at
+        ordered = sorted((event for event in (*self.proof, *proof, at)
+                          if self.index[id(event)] <= self.index[id(at)]),
+                         key=lambda event: self.index[id(event)])
+        return Verdict(outcome, reason, objective, at.t_ms, _refs(*ordered), self.eligibility)
+
+    def missing(self, reason: str, *proof: Event) -> Verdict:
+        return self.verdict("rig_failed", reason, self.end, *proof)
+
+    def first(self, after: Event, kind: str, **fields) -> Event | None:
+        return next(iter(self.after(after, kind, **fields)), None)
+
+    def fresh(self, before: Event, kind: str, **fields) -> Event | None:
+        matches = self.before(before, kind, **fields)
+        if matches and before.t_ms - matches[-1].t_ms <= FRESH_MS:
+            return matches[-1]
+        return None
+
+    def frontend(self) -> Event | None:
+        frontend = next((event for event in self.events if _match(event, "start", phase="frontend", fresh=True)), None)
+        if frontend is None:
+            return None
+        selection = self.first(frontend, "frame", selection="ENHANCED: NACHT", healthy=True)
+        if selection is None:
+            return None
+        choose = self.first(selection, "input", action="select_map", edge="down")
+        if choose is None or choose.t_ms - selection.t_ms > FRESH_MS:
+            return None
+        spawn = self.first(choose, "start", phase="spawn", map="nazi_zombie_prototype",
+                           mode="enhanced", fresh=True)
+        if spawn:
+            self.proof.extend((frontend, selection, choose, spawn))
+        return spawn
+
+    def economy(self, spawn: Event) -> tuple[Event, Event | None] | Verdict:
+        scores = self.after(spawn, "score")
+        if not scores or scores[0].fields.get("change") != "spawn" or scores[0].t_ms - spawn.t_ms > FRESH_MS:
+            return self.missing("spawn_balance_missing", spawn)
+        initial = scores[0].fields.get("balance")
+        if type(initial) is not int or initial < 0:
+            return self.missing("score_evidence_incomplete", scores[0])
+        self.proof.append(scores[0])
+        balance = initial
+        funded = None
+        debit = None
+        for event in scores[1:]:
+            change, amount, observed = (event.fields.get(key) for key in ("change", "amount", "balance"))
+            if change not in ("income", "spend") or type(amount) is not int or amount <= 0 or type(observed) is not int:
+                if funded is None:
+                    return self.missing("score_evidence_incomplete", event)
+                self.score_fault = _ScoreFault("rig_failed", "score_evidence_incomplete", event)
+                break
+            expected = balance + amount if change == "income" else balance - amount
+            if expected != observed or observed < 0:
+                if funded is None:
+                    return self.missing("score_unreconciled", event)
+                self.score_fault = _ScoreFault("rig_failed", "score_unreconciled", event)
+                break
+            balance = observed
+            self.proof.append(event)
+            if change == "income":
+                if funded is None and debit is None and balance - initial >= PRICE:
+                    funded = event
+                continue
+            target = event.fields.get("target")
+            if not isinstance(target, str) or not target.strip():
+                if funded is None:
+                    return self.missing("spend_target_unknown", event)
+                self.score_fault = _ScoreFault("rig_failed", "spend_target_unknown", event)
+                break
+            if funded is None:
+                reason = "help_spent_before_earning" if target == HELP else "spent_before_earning"
+                return self.verdict("controller_stuck", reason, event)
+            if target != HELP:
+                continue
+            if debit is not None:
+                self.score_fault = _ScoreFault("game_assertion_failed", "help_repeated_charge", event)
+                break
+            debit = event
+            if amount != PRICE:
+                self.score_fault = _ScoreFault("game_assertion_failed", "help_wrong_debit", event)
+                break
+        if funded is None:
+            if self.end.kind == "rig" and self.end.fields.get("state") == "complete":
+                return self.verdict("controller_stuck", "points_not_earned", self.end)
+            return self.missing("earning_evidence_incomplete")
+        return funded, debit
+
+    def _action_in_window(self, action: str, start: Event, end: Event) -> bool:
+        prior = self.before(start, "input", action=action)
+        return (bool(prior and prior[-1].fields.get("edge") == "down")
+                or any(item.fields.get("edge") == "down" for item in self.after(start, "input", action=action)
+                       if self.index[id(item)] <= self.index[id(end)]))
+
+    def _prompt_failure(self, funded: Event, closed: Event) -> Verdict:
+        positions = self.after(funded, "position", target=HELP)
+        frames = self.after(funded, "frame")
+        # Search sustained valid approaches. A single absent or ambiguous frame
+        # cannot establish a missing prompt.
+        for start in positions:
+            if not _near_help(start):
+                continue
+            end_ms = start.t_ms + PROMPT_MS
+            window = _window(positions, start.t_ms, end_ms)
+            observed = _window(frames, start.t_ms, end_ms)
+            if not window or not observed:
+                continue
+            if (not all(_near_help(item) for item in window)
+                    or not all(item.fields.get("healthy") is True for item in observed)):
+                continue
+            # A current specific closed blocker is needed to judge the prompt.
+            doors = self.after(funded, "door", blocker=HELP)
+            last = [item for item in doors if item.t_ms <= start.t_ms]
+            if not last or start.t_ms - last[-1].t_ms > FRESH_MS or not _closed_solid(last[-1]):
+                continue
+            door_window = _window(doors, start.t_ms, end_ms)
+            if (not door_window
+                    or not all(_closed_solid(item) for item in door_window)):
+                continue
+            witnessed_until = max((window[-1], door_window[-1], observed[-1]),
+                                  key=lambda item: self.index[id(item)])
+            score = self.before(start, "score")
+            if (not score or type(score[-1].fields.get("balance")) is not int
+                    or score[-1].fields["balance"] < PRICE
+                    or any(type(item.fields.get("balance")) is not int or item.fields["balance"] < PRICE
+                           for item in self.after(start, "score")
+                           if self.index[id(item)] <= self.index[id(witnessed_until)])):
+                continue
+            if all(item.fields.get("help_prompt") == "none" for item in observed):
+                return self.verdict("game_assertion_failed", "help_prompt_missing", witnessed_until,
+                                    closed, last[-1], *door_window, *window, *observed)
+            if (all(item.fields.get("help_prompt") == "1000" for item in observed)
+                    and not self._action_in_window("use", start, witnessed_until)):
+                return self.verdict("controller_stuck", "help_prompt_ignored", witnessed_until,
+                                    closed, last[-1], *door_window, *window, *observed)
+        wrong = [item for item in positions if _in_doorway(item)
+                 and _within(item.fields, "along", -96, -12)
+                 and _within(item.fields, "facing_error", -180, 180)
+                 and not _near_help(item)]
+        if (self.end.kind == "rig" and self.end.fields.get("state") == "complete"
+                and wrong and wrong[-1].t_ms - wrong[0].t_ms >= PROMPT_MS
+                and _dense(wrong, wrong[0].t_ms, wrong[-1].t_ms)
+                and not any(_near_help(item) for item in positions)):
+            witnessed = [item for item in frames if wrong[0].t_ms <= item.t_ms <= wrong[-1].t_ms]
+            if (_dense(witnessed, wrong[0].t_ms, wrong[-1].t_ms)
+                    and all(item.fields.get("healthy") is True and item.fields.get("help_prompt") == "none"
+                            for item in witnessed)):
+                return self.verdict("controller_stuck", "help_wrong_angle", wrong[-1], *wrong, *witnessed)
+        return self.missing("help_purchase_evidence_incomplete", closed)
+
+    def purchase(self, spawn: Event, funded: Event, debit: Event | None) -> tuple[Event, Event | None] | Verdict:
+        doors = self.after(spawn, "door", blocker=HELP)
+        closed = next((item for item in doors if _closed_solid(item)), None)
+        if closed is None:
+            return self.missing("help_closed_state_missing")
+        if debit is None:
+            return self._prompt_failure(funded, closed)
+        uses = self.before(debit, "input", action="use")
+        if not uses or not _new_down(uses[-1], uses[:-1]):
+            prompt_failure = self._prompt_failure(funded, closed)
+            if prompt_failure.outcome != "rig_failed":
+                return prompt_failure
+            return self.missing("help_use_missing", debit)
+        use = uses[-1]
+        position = self.fresh(use, "position", target=HELP)
+        frame = self.fresh(use, "frame")
+        scores = self.before(use, "score")
+        if (self.index[id(use)] <= self.index[id(funded)] or debit.t_ms - use.t_ms > USE_MS
+                or not scores or type(scores[-1].fields.get("balance")) is not int
+                or scores[-1].fields["balance"] < PRICE
+                or position is None or not _near_help(position)
+                or frame is None or frame.fields.get("help_prompt") != "1000"
+                or frame.fields.get("healthy") is not True
+                or self.index[id(closed)] >= self.index[id(use)]):
+            prompt_failure = self._prompt_failure(funded, closed)
+            if prompt_failure.outcome != "rig_failed":
+                return prompt_failure
+            return self.missing("help_purchase_evidence_incomplete", closed, use, debit)
+        door_before = self.fresh(use, "door", blocker=HELP)
+        if door_before is None or not _closed_solid(door_before):
+            return self.missing("help_closed_state_missing", closed)
+        self.proof.extend((closed, door_before, position, frame, use, debit))
+        if self.score_fault is not None and self.score_fault.event is debit:
+            return self.verdict(self.score_fault.outcome, self.score_fault.reason, self.score_fault.event)
+        opened = next((item for item in self.after(debit, "door", blocker=HELP)
+                       if _open_clear(item) and item.t_ms - debit.t_ms <= USE_MS), None)
+        return debit, opened
+
+    def crossing(self, debit: Event, opened: Event | None) -> Event | Verdict:
+        # A traversal attempt must be genuine sustained forward motion from
+        # the near side, not a far-side position or unrelated opening.
+        anchor = opened or debit
+        positions = self.after(anchor, "position", target=HELP)
+        moves = self.after(debit, "input", action="move_forward")
+        for move in moves:
+            prior_moves = self.before(move, "input", action="move_forward")
+            if not _new_down(move, prior_moves):
+                continue
+            release = self.first(move, "input", action="move_forward")
+            if release is not None and release.fields.get("edge") != "up":
+                continue
+            samples = [item for item in positions if self.index[id(item)] > self.index[id(move)]
+                       and (release is None or self.index[id(item)] < self.index[id(release)])]
+            if not samples or not _near_help(samples[0]) or samples[0].t_ms - move.t_ms > FRESH_MS:
+                continue
+            trail = [samples[0]]
+            for sample in samples[1:]:
+                prior = trail[-1]
+                if (not _in_doorway(sample) or sample.t_ms - prior.t_ms > FRESH_MS
+                        or sample.t_ms == prior.t_ms
+                        or math.dist([prior.fields[key] for key in ("along", "across", "floor_delta")],
+                                     [sample.fields[key] for key in ("along", "across", "floor_delta")])
+                        > min(64, 8 + 0.5 * (sample.t_ms - prior.t_ms))
+                        or sample.fields["along"] < prior.fields["along"] - 8):
+                    break
+                trail.append(sample)
+                fresh_open = self.fresh(sample, "door", blocker=HELP)
+                if (opened is not None and fresh_open is not None
+                        and _open_clear(fresh_open)
+                        and samples[0].t_ms - opened.t_ms <= FRESH_MS
+                        and len(trail) >= 4
+                        and any(-12 < item.fields["along"] < 12 for item in trail[1:-2])
+                        and all(item.fields["along"] >= 12 for item in trail[-2:])
+                        and sample.t_ms - trail[-2].t_ms >= 100
+                        and all(_open_clear(item) for item in self.after(opened, "door", blocker=HELP)
+                                if self.index[id(item)] <= self.index[id(sample)])):
+                    self.proof.extend((opened, move, *trail, fresh_open))
+                    return sample
+                if (sample.t_ms - trail[0].t_ms >= CROSS_MS
+                        and -16 <= sample.fields["along"] < 12
+                        and all(item.fields["along"] < 12 for item in trail)
+                        and all(_within(item.fields, "facing_error", -25, 25) for item in trail)):
+                    solid = [item for item in self.after(debit, "door", blocker=HELP)
+                             if trail[0].t_ms <= item.t_ms <= sample.t_ms]
+                    # Close-range failed motion alone may be a zombie shove.
+                    # Require independent solid-blocker observations throughout.
+                    if (_dense(solid, trail[0].t_ms, sample.t_ms)
+                            and all(item.fields.get("solid") is True for item in solid)):
+                        return self.verdict("game_assertion_failed", "help_door_still_solid", sample,
+                                            move, *trail, *solid)
+        if opened and self.end.kind == "rig" and self.end.fields.get("state") == "complete":
+            # A proven open passage with a sustained valid approach and healthy
+            # capture but no forward edge is a controller stall, not lost evidence.
+            doors = self.after(opened, "door", blocker=HELP)
+            frames = self.after(opened, "frame")
+            for start in positions:
+                deadline = start.t_ms + CROSS_MS
+                trail = _window(positions, start.t_ms, deadline)
+                states = _window(doors, start.t_ms, deadline)
+                observed = _window(frames, start.t_ms, deadline)
+                if not trail or not states or not observed:
+                    continue
+                until = max((trail[-1], states[-1], observed[-1]), key=lambda item: self.index[id(item)])
+                if (all(_near_help(item) for item in trail) and all(_open_clear(item) for item in states)
+                        and all(item.fields.get("healthy") is True for item in observed)
+                        and not self._action_in_window("move_forward", start, until)):
+                    return self.verdict("controller_stuck", "help_traversal_not_attempted", until,
+                                        opened, *trail, *states, *observed)
+        return self.missing("help_crossing_evidence_incomplete", anchor)
+
+    def station(self, crossed: Event) -> Verdict:
+        uses = self.after(crossed, "input", action="use", edge="down")
+        for use in uses:
+            prior = self.before(use, "input", action="use")
+            position = self.fresh(use, "position", target="arsenal")
+            frame = self.fresh(use, "frame")
+            if (not _new_down(use, prior, requires_release=True)
+                    or position is None or not _near_arsenal(position)
+                    or frame is None or frame.fields.get("panel") != "none" or frame.fields.get("healthy") is not True):
+                continue
+            station = self.first(use, "station", station="arsenal", event="STATION_OPEN",
+                                 menu=ARSENAL, source="ui")
+            release = self.first(use, "input", action="use")
+            if (station is None or station.t_ms - use.t_ms > USE_MS
+                    or (release is not None and self.index[id(release)] < self.index[id(station)])):
+                continue
+            self.proof.extend((prior[-1], position, frame, use, station))
+            frames = self.after(station, "frame")
+            panels = [item for item in frames if item.t_ms - station.t_ms <= PANEL_MS]
+            for panel in panels:
+                if panel.fields.get("panel") == ARSENAL and panel.fields.get("healthy") is True:
+                    if self.end.kind != "rig" or self.end.fields.get("state") != "complete":
+                        return self.missing("attempt_completion_missing", panel)
+                    return self.verdict("pass", "arsenal_panel_rendered", panel)
+            # A confirmed engine open followed by a full healthy capture
+            # window without the correct panel is a game assertion failure.
+            deadline = station.t_ms + PANEL_MS
+            observed = _window(frames, station.t_ms, deadline)
+            if (observed
+                    and all(item.fields.get("healthy") is True
+                            and isinstance(item.fields.get("panel"), str)
+                            and item.fields["panel"] in OTHER_PANELS for item in observed)):
+                return self.verdict("game_assertion_failed", "arsenal_panel_missing", observed[-1], *observed)
+            return self.missing("arsenal_panel_evidence_incomplete", *panels)
+        if self.end.kind == "rig" and self.end.fields.get("state") == "complete":
+            positions = self.after(crossed, "position", target="arsenal")
+            frames = self.after(crossed, "frame")
+            for start in positions:
+                deadline = start.t_ms + PROMPT_MS
+                approach = _window(positions, start.t_ms, deadline)
+                observed = _window(frames, start.t_ms, deadline)
+                if not approach or not observed:
+                    continue
+                until = max((approach[-1], observed[-1]), key=lambda item: self.index[id(item)])
+                if (all(_near_arsenal(item) for item in approach)
+                        and all(item.fields.get("healthy") is True
+                                and item.fields.get("station_prompt") == "arsenal"
+                                and item.fields.get("panel") == "none" for item in observed)
+                        and not self._action_in_window("use", start, until)):
+                    return self.verdict("controller_stuck", "arsenal_prompt_ignored", until,
+                                        *approach, *observed)
+        return self.missing("arsenal_use_evidence_incomplete")
+
+    def grade(self) -> Verdict:
+        spawn = self.frontend()
+        if spawn is None:
+            return self.missing("fresh_frontend_spawn_missing")
+        economy = self.economy(spawn)
+        if isinstance(economy, Verdict):
+            return economy
+        purchase = self.purchase(spawn, *economy)
+        if isinstance(purchase, Verdict):
+            verdict = purchase
+        else:
+            crossed = self.crossing(*purchase)
+            verdict = crossed if isinstance(crossed, Verdict) else self.station(crossed)
+        if self.score_fault is not None and (not isinstance(purchase, Verdict)
+                                             or self.score_fault.outcome != "game_assertion_failed"):
+            fault_event = self.score_fault.event
+            if verdict.outcome == "pass" or self.index[id(fault_event)] < self.index[id(self.verdict_event)]:
+                return self.verdict(self.score_fault.outcome, self.score_fault.reason, self.score_fault.event)
+        return verdict
+
+
+def grade_attempt(manifest_path: str | Path) -> Verdict:
+    """Grade a copied manifest; malformed/missing evidence yields rig_failed."""
+    path = Path(manifest_path)
+    try:
+        manifest, events = _load_attempt(path)
+    except (OSError, ValueError, UnicodeError):
+        return Verdict("rig_failed", "invalid_attempt_evidence", None, None, (str(path),),
+                       Eligibility(False, "missing_audit", (str(path),)))
+    eligibility = _eligibility(manifest["settings"], events)
+    terminal = next((event for event in events if event.kind in ("death", "script_error")
+                     or (event.kind == "rig" and event.fields.get("state") == "failed")), None)
+    if terminal is not None:
+        # Stop the physical route at the first terminal observation; subsequent
+        # frames, charges and logs cannot retroactively change that outcome.
+        events = events[:next(i for i, event in enumerate(events) if event is terminal) + 1]
+    grader = _Route(events, eligibility)
+    verdict = grader.grade()
+    if terminal is not None and grader.verdict_event is terminal:
+        if terminal.kind == "death":
+            return grader.verdict("player_died", "player_died", terminal)
+        if terminal.kind == "script_error":
+            message = terminal.fields.get("message")
+            if isinstance(message, str) and message.strip():
+                return grader.verdict("game_assertion_failed", "script_error", terminal)
+            return grader.verdict("rig_failed", "script_error_evidence_incomplete", terminal)
+        return grader.verdict("rig_failed", "rig_failure", terminal)
+    return verdict
