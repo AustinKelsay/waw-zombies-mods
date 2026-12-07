@@ -480,6 +480,12 @@ bz_laststand_event( event, a, b )
 	if ( event == "revive_completed" )
 	{
 		maps\_bz_perks::bz_perks_apply_revive_completed( a, b );
+		// Reviver and revived are the same player only on the patched Solo Quick Revive save, which
+		// returns from PlayerLastStand() right after reviveplayer() and never reaches "revived".
+		if ( IsDefined( a ) && IsDefined( b ) && a == b )
+		{
+			bz_on_player_revive_settled( b );
+		}
 		return undefined;
 	}
 	if ( event == "revived" )

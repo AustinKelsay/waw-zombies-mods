@@ -184,6 +184,47 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.assertEqual(self.p1.get_field("threatbias"), 500)
         self.assertEqual(self.events("CLASS_REASSERTED"), [])
 
+    def test_solo_quick_revive_save_settles_the_class_after_reviveplayer(self) -> None:
+        """The patched Solo save calls revive_completed( self, self ) after reviveplayer() and returns."""
+        self.enable()
+        self.buy(self.p1, "titan")
+        self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
+        self.p1.set_field("threatbias", 0)
+        self.p1.get_field("bz_hp_mult_mods").set_item("bz_class_titan", UNDEFINED)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.p1, self.p1)
+        self.assertEqual(self.p1.get_field("threatbias"), 500)
+        self.assertEqual(self.p1.get_field("bz_hp_mult_mods").get_item("bz_class_titan"), 2.0)
+        self.assertEqual(self.p1.get_field("maxhealth"), 200)
+        self.assertEqual(self.events("CLASS_REASSERTED"),
+                         ["BZ_EVENT|CLASS_REASSERTED|player=PlayerOne;class=titan;reason=titan_health"])
+
+    def test_teammate_revive_completed_leaves_the_settle_to_the_revived_event(self) -> None:
+        """revive_success() calls revive_completed( reviver, self ) before the revive trigger goes."""
+        self.enable()
+        self.buy(self.p1, "titan")
+        self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
+        self.p1.get_field("bz_hp_mult_mods").set_item("bz_class_titan", UNDEFINED)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.p2, self.p1)
+        self.assertEqual(self.events("CLASS_REASSERTED"), [])
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", self.p1, self.p2)
+        self.assertEqual(len(self.events("CLASS_REASSERTED")), 1)
+
+    def test_patched_solo_branch_reports_revive_completed_after_reviveplayer(self) -> None:
+        from scripts import build_mod
+
+        stock = (
+            "revive_trigger_think()\n{\n\twhile ( 1 )\n\t{\n\t\tself.revivetrigger setHintString( \"\" );\n\t}\n}\n"
+            "revive_do_revive( playerBeingRevived, reviverGun )\n{\n\treviveTime = 3;\n\trevived = false;\n"
+            "\tif ( !revived )\n\t{\n\t\tplayerBeingRevived stoprevive( self );\n\t}\n\treturn revived;\n}\n"
+            "PlayerLastStand()\n{\n\tif ( player_all_players_in_laststand() )\n\t{\n\t}\n}\n"
+            "revive_success( reviver )\n{\n\tself notify( \"player_revived\", reviver );\n"
+            "\tself reviveplayer();\n\tself laststand_giveback_player_weapons();\n}\n"
+        )
+        patched = build_mod.inject_laststand_hooks(stock.encode("latin1")).decode("latin1")
+        solo = patched[patched.index("PlayerLastStand()"):patched.index("revive_success(")]
+        self.assertLess(solo.index("self reviveplayer();"),
+                        solo.index('[[ level.bz_laststand_fn ]]( "revive_completed", self, self );'))
+
     def test_revive_settle_is_a_noop_without_the_classes_gate(self) -> None:
         self.enable()
         self.buy(self.p1, "titan")
