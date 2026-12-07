@@ -483,6 +483,57 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                 self.assertIs(stations2["pap"], UNDEFINED)
 
 
+
+class TestBzWallBuyPlacement(unittest.TestCase):
+    """ADR-0010 wall buys: one of each per Stock Map, spread out, clear of stock triggers and Stations."""
+
+    ITEMS = {
+        "nazi_zombie_prototype": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        "nazi_zombie_asylum": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        "nazi_zombie_sumpf": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        # Der Riese keeps its stock Bowie wall buy and adds the PaP Cluster Grenade.
+        "nazi_zombie_factory": ["war_club", "blade_boomerang", "portal_grenade", "pap_cluster"],
+    }
+
+    def setUp(self) -> None:
+        self.gsc = BzGscRuntime(MOD_ROOT, FakeDvarStore())
+        self.entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
+
+    def specs(self, map_name: str) -> list[tuple[str, tuple[float, float, float], float]]:
+        arr = self.gsc.call(BZ_STATIONS_MOD, "bz_wallbuy_get_map_specs", map_name)
+        return [
+            (arr[i].get_field("item"), tuple(float(v) for v in arr[i].get_field("origin").to_list()),
+             float(arr[i].get_field("yaw")))
+            for i in range(arr.size)
+        ]
+
+    def test_each_map_has_one_of_each_item_and_custom_maps_get_none(self) -> None:
+        for map_name, items in self.ITEMS.items():
+            with self.subTest(map=map_name):
+                self.assertEqual([item for item, _, _ in self.specs(map_name)], items)
+        self.assertEqual(self.specs("nazi_zombie_custom"), [])
+
+    def test_wall_buys_clear_stock_triggers_stations_and_each_other(self) -> None:
+        for map_name in self.ITEMS:
+            specs = self.specs(map_name)
+            stations = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
+            station_spots = [tuple(float(v) for v in stations[i].get_field("origin").to_list()) for i in range(stations.size)]
+            triggers = [e for e in self.entities[map_name] if e["classname"] == "trigger_use"]
+            for item, (x, y, z), yaw in specs:
+                with self.subTest(map=map_name, item=item):
+                    self.assertIn(int(yaw) % 360, set(range(360)))
+                    for e in triggers:
+                        ex, ey, ez = e["origin"]
+                        if abs(ez - z) < 150:
+                            self.assertGreaterEqual(math.hypot(ex - x, ey - y), 150.0, f"too close to {e['targetname']}")
+                    for sx, sy, sz in station_spots:
+                        if abs(sz - z) < 100:  # same floor (Nacht's upstairs is 144u up)
+                            self.assertGreaterEqual(math.hypot(sx - x, sy - y), 200.0, "too close to a Station")
+                    for other, (ox, oy, oz), _ in specs:
+                        if other != item and abs(oz - z) < 150:
+                            self.assertGreaterEqual(math.hypot(ox - x, oy - y), 400.0, f"clustered with {other}")
+
+
 class TestBzStationProximityPrompt(unittest.TestCase):
     def setUp(self) -> None:
         dvars = FakeDvarStore()
@@ -1037,7 +1088,8 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertIn("buy_pap:pap_cluster", (ui / "bz_station_pap.menu").read_text(encoding="ascii"))
         readme = (MOD_ROOT.parent / "README.md").read_text(encoding="utf-8")
         for row in (
-            "| Class (any) | 7,000 |", "| Apex Perk (any) | 10,000 |", "| Juggernog | 2,500 | 5,000 |",
+            "| Class (any) | Class Altar | 7,000 |", "| Apex Perk (any) | Specialty Perk Station | 10,000 |",
+            "| Bowie Knife | Wall buy (Der Riese: its stock wall buy) | 3,000 |", "| Juggernog | 2,500 | 5,000 |",
             "| Speed Cola | 3,000 | 6,000 |", "| Double Tap | 2,000 | 4,000 |", "| Quick Revive | 1,500 | 3,000 |",
             "| Stamin-Up | 2,000 | 4,000 |", "| Mule Kick | 4,000 | 8,000 |", "| Armor Piercing | 3,000 | 6,000 |",
             "| Brawler | 2,500 | 5,000 |",
