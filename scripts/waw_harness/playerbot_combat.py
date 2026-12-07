@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import re
+import threading
 import time
 
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
@@ -269,15 +270,47 @@ def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
         control = {"knife": "v", "reload": "r"}[decision.action]
     else:
         raise ValueError("Unknown game combat decision")
+    # The release deadline cannot depend on a responsive game bridge, the
+    # caller's gate or even the driver thread finishing its bounded sleep.
+    # An acquisition still in flight at expiry is ambiguous: neutralize
+    # immediately, retry once it settles and fail the diagnostic.
+    from waw_harness.input import InputError
+
+    finished = threading.Event()
+    acquired = threading.Event()
+    expired = threading.Event()
+    ambiguous = threading.Event()
+    release_errors = []
+
+    def watch():
+        if finished.wait(.06):
+            return
+        expired.set()
+        if not acquired.is_set():
+            ambiguous.set()
+        try:
+            up(control)
+        except BaseException as exc:
+            release_errors.append(exc)
+
+    watchdog = threading.Thread(target=watch, name="playerbot-combat-release", daemon=True)
+    watchdog.start()
     try:
         down(control)
-        if not allowed():
+        acquired.set()
+        if expired.is_set() or not allowed():
             return False
-        # Never sleep through a full probe interval with the trigger held.
         sleep(.06)
         return True
     finally:
-        up(control)
+        finished.set()
+        watchdog.join()
+        if not expired.is_set() or ambiguous.is_set() or release_errors:
+            up(control)
+        if ambiguous.is_set():
+            raise InputError("Game input acquisition exceeded its release deadline")
+        if release_errors:
+            raise InputError("Independent game input release failed") from release_errors[0]
 
 
 def replay_decisions(track, settings, axes):
