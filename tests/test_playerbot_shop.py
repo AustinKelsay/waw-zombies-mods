@@ -42,6 +42,19 @@ class ShoppingTests(unittest.TestCase):
         short = ShopPolicy(500).decide(view(1, clip=8, reserve=32, balance=199), 1)
         self.assertEqual((short.action, short.reason), ("skip", "short_funds"))
 
+    def test_the_spawn_buy_needs_the_loadout_and_funds_not_the_ammo_readings(self):
+        # The live HUD reserve is often unreadable on a bright background; the Kar98k is still owed.
+        unknown_ammo = ShopView(1, "spawn", 500, "kar98k:gun", "colt", None, None)
+        self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "wall")
+
+    def test_an_unknown_loadout_does_not_buy_the_wall_gun(self):
+        unknown_weapon = ShopView(1, "spawn", 500, "kar98k:gun", None, 8, 32)
+        self.assertEqual(ShopPolicy(500).decide(unknown_weapon, 1).reason, "unknown_loadout")
+
+    def test_an_unknown_ammo_wall_refill_still_does_not_act(self):
+        unknown_ammo = ShopView(1, "spawn", 500, "kar98k:ammo", "kar98k", None, None)
+        self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "unknown_ammo")
+
     def test_the_wall_hold_is_bounded_by_the_rendered_action_limit(self):
         self.assertGreater(WALL_HOLD_MS, USE_MS)
         self.assertLessEqual(WALL_HOLD_MS / 1000, .5)

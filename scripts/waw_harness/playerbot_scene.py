@@ -17,6 +17,9 @@ from dataclasses import dataclass
 
 # A reading may be used only while its frame is recent; a stale one is unknown.
 SCENE_MAX_AGE_S = .35
+# At most one analysis per interval: ~40 ms of pixel work on every 20 fps frame
+# would hold the interpreter for most of each frame and delay the look loop.
+SCENE_MIN_INTERVAL_S = .1
 
 
 @dataclass(frozen=True)
@@ -31,10 +34,13 @@ class SceneReading:
 class SceneReader:
     """Latest-only worker: ``offer`` never blocks, ``latest`` never blocks."""
 
-    def __init__(self, analyze, *, clock=time.monotonic, max_age=SCENE_MAX_AGE_S):
+    def __init__(self, analyze, *, clock=time.monotonic, max_age=SCENE_MAX_AGE_S,
+                 min_interval=SCENE_MIN_INTERVAL_S):
         self._analyze = analyze
         self._clock = clock
         self._max_age = max_age
+        self._min_interval = min_interval
+        self._last_start = -float("inf")
         self._condition = threading.Condition()
         self._pending = None
         self._latest = None
@@ -89,11 +95,14 @@ class SceneReader:
     def _run(self):
         while True:
             with self._condition:
-                while self._pending is None and not self._closed:
-                    self._condition.wait()
+                while not self._closed and (self._pending is None
+                                            or self._clock() - self._last_start < self._min_interval):
+                    timeout = max(0.0, self._last_start + self._min_interval - self._clock())
+                    self._condition.wait(timeout if self._pending is not None else None)
                 if self._closed:
                     return
                 frame, self._pending = self._pending, None
+                self._last_start = self._clock()
             try:
                 reading = self._analyze(frame)
             except Exception as exc:  # an unreadable frame is unknown, not fatal

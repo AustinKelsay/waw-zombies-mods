@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import sys
 from pathlib import Path
 import time
 
@@ -32,6 +33,18 @@ SCENARIO = Scenario(
 
 
 def run(ctx):
+    # The scene reader and the capture pipe share the interpreter with the look loop.
+    # A 1 ms GIL hand-off keeps the look slots on time (the default 5 ms lets a frame
+    # arrive late and push a route look past the 150 ms certificate).
+    previous_interval = sys.getswitchinterval()
+    sys.setswitchinterval(min(previous_interval, .001))
+    try:
+        return _run(ctx)
+    finally:
+        sys.setswitchinterval(previous_interval)
+
+
+def _run(ctx):
     directory = ctx.evidence.ensure()
     settings = AimSettings()
     root = Path(os.environ["WAW_COMBAT_CALIBRATION_ROOT"])

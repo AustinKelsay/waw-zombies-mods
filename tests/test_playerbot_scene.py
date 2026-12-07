@@ -107,6 +107,22 @@ class ReadThroughTests(unittest.TestCase):
             reader.close(timeout=3)
 
 
+class DutyCycleTests(unittest.TestCase):
+    def test_the_reader_analyses_at_most_ten_frames_a_second_however_fast_it_is_offered(self):
+        # Offered at 50 Hz, the worker must leave most of the interpreter to the capture
+        # and control threads (a 40 ms reading on every 20 fps frame starves them).
+        reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {}, {}, None, {}))
+        try:
+            started = time.monotonic()
+            while time.monotonic() - started < 1.0:
+                reader.offer(frame_at(time.monotonic()))
+                time.sleep(.02)
+            self.assertLessEqual(reader.completed, 11)
+            self.assertGreaterEqual(reader.completed, 8)
+        finally:
+            reader.close()
+
+
 class FreshnessTests(unittest.TestCase):
     def test_a_reading_older_than_the_age_limit_is_unknown_not_reused(self):
         reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {}, {}, None, {}))

@@ -187,16 +187,20 @@ class ShopPolicy:
             return ShopDecision("skip", "already_attempted")
         if view.prompt in SHOP_PRICES and view.prompt != "box:spin" and view.room == "spawn":
             gun, kind = view.prompt.split(":")
-            if type(view.clip) is not int or type(view.reserve) is not int or min(view.clip, view.reserve) < 0:
+            ammo_known = (type(view.clip) is int and type(view.reserve) is int
+                          and min(view.clip, view.reserve) >= 0)
+            if kind == "ammo" and not ammo_known:
                 return self._decision(view, "skip", "unknown_ammo")
-            if view.clip == 0 and view.reserve > 0:
+            if ammo_known and view.clip == 0 and view.reserve > 0:
                 return self._decision(view, "reload", "reserve_available")
             if kind == "ammo" and (view.weapon != gun or view.ammo_full is True
                                    or view.clip + view.reserve > LOW_AMMO
                                    or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
             # The first Kar98k is bought at spawn with the starting Colt (#253), whatever
-            # its clip; a pistol refill is still the depleted-ammo path below.
+            # its clip; the wall gun needs only a readable loadout and funds.
+            if kind == "gun" and view.weapon is None:
+                return self._decision(view, "skip", "unknown_loadout")
             if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt"):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:

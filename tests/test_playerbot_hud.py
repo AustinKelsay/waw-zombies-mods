@@ -196,6 +196,12 @@ class ExemplarTests(unittest.TestCase):
                 self.assertEqual(hud.read_weapon(frame, weapons), "colt")
         self.assertIsNone(hud.read_weapon(blank_frame(), weapons))
 
+    def test_the_live_spawn_name_band_on_light_scenery_reads_as_colt(self):
+        # A live Nacht spawn frame (attempt 1, wall cue 1). The five stock-frame exemplars miss it.
+        weapons, _ = hud.load_exemplars()
+        frame = compose({"name": read_png(FIXTURES / "name-colt-live-a1-cue1.png")})
+        self.assertEqual(hud.read_weapon(frame, weapons), "colt")
+
     def test_repeated_exemplars_of_one_label_are_not_ambiguous(self):
         base = (0,) * 192
         near = (3,) + (0,) * 191
