@@ -70,5 +70,24 @@
     "recall": 0.6667,
     "recall_note": "vid3:0158 is the faded render; it is unknown, not a purchase. Non-Kar98k frames read as kar98k: 0 of 1151.",
     "same_frame_check": "A four-pixel shift of the f069 band reads unknown."
+  },
+  "live_post_hoc": {
+    "note": "Live frames from attempt 3 (spawn approach), labelled by reading the screenshots after the run. Not used to fit anything.",
+    "outline_cues": {
+      "frames": 4,
+      "read_as_outline_by_eye": 4,
+      "recognized_by_rule": 4
+    },
+    "prompt_cues": {
+      "frames": 4,
+      "read_as_kar98k_by_eye": 3,
+      "read_as_kar98k_by_reader": 3,
+      "faded_cue_4": "text nearly invisible: read as 'none' (no white ink), which should be unknown; recorded as a known gap"
+    },
+    "attempts_with_a_visible_offer_on_the_newest_frame": [
+      "attempt-4",
+      "attempt-5",
+      "attempt-6"
+    ]
   }
 }
