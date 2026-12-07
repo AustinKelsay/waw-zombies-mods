@@ -543,6 +543,23 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             with ZipFile(path) as archive:
                 self.assertEqual(sorted(archive.namelist()), sorted(f"weapons/sp/{w}" for w in box_weapons.BOX_RETAIL_WEAPONS))
 
+    def test_build_fails_when_the_linked_mod_ff_carries_fx(self) -> None:
+        import tempfile
+        import zlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for fx in ("weapon/muzzleflashes/fx_kar98k", "env/electrical/fx_elec_short_oneshot"):
+                (root / "raw" / "fx" / f"{fx}.efx").parent.mkdir(parents=True, exist_ok=True)
+                (root / "raw" / "fx" / f"{fx}.efx").write_text("x")
+            ff = root / "mod.ff"
+            ff.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00env/electrical/fx_elec_short_oneshot\x00"))
+            build_mod.require_zero_fx_mod_ff(ff, root)  # an all-maps FX is allowed
+            ff.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00weapon/muzzleflashes/fx_kar98k\x00"))
+            self.assertEqual(box_weapons.mod_ff_fx(ff, root), ["weapon/muzzleflashes/fx_kar98k"])
+            with self.assertRaises(RuntimeError):
+                build_mod.require_zero_fx_mod_ff(ff, root)
+
     def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
         inventory = build_audit.load_stock_inventory()
         for fx in box_weapons.BOX_CHAIN_FX:

@@ -4643,6 +4643,20 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
     return errors
 
 
+def require_zero_fx_mod_ff(mod_ff: Path, tools_root: Path) -> None:
+    """The built mod.ff may carry only FX every Stock Map loads (ADR-0003, ADR-0012).
+
+    An FX mod.ff carries takes a slot in each map's 400 even when the map's own zones load it, and Der
+    Riese has fewer than 14 to spare. Skipped without the Mod Tools raw/fx to name the stock FX.
+    """
+    if not (tools_root / "raw" / "fx").is_dir():
+        return
+    allowed = {fx.lower() for fx in VERIFIED_ALL_4_MAP_FX}
+    extra = [fx for fx in box_weapons.mod_ff_fx(mod_ff, tools_root) if fx not in allowed]
+    if extra:
+        raise RuntimeError(f"{mod_ff} carries FX outside the all-maps set (400-FX pool): {', '.join(extra)}")
+
+
 BOX_LINK_OVERRIDE_IWD = "iw_zz_bz_box_link.iwd"
 
 
@@ -5132,6 +5146,7 @@ def _build_profile_locked(
         )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
+    require_zero_fx_mod_ff(dist_ff, tools_root)
     dist_iwd = build_iwd(stage_dir=stage_dir, out_dir=out_dir)
 
     with ZipFile(dist_iwd, "r") as archive:

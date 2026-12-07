@@ -6,11 +6,11 @@ Pure data plus pure helpers, stdlib only. ``scripts/build_mod.py`` stages these 
 ``maps\\_bz_box`` carries the same import table (``bz_box_import_rows``), and
 ``tests/test_bz_box.py`` keeps the two in step.
 
-CLI (``plebdev-ultra``): print each import's missing references against the installed zones, and each
-map's FX load and headroom with the union::
+CLI (``plebdev-ultra``): print each import's missing references against the installed zones, and the
+stock FX a built mod.ff carries::
 
     python3 scripts/box_weapons.py --report
-    python3 scripts/box_weapons.py --fx-headroom
+    python3 scripts/box_weapons.py --mod-ff-fx dist/release/waw_gauntlet/mod.ff
 """
 
 from __future__ import annotations
@@ -459,39 +459,19 @@ def fx_closure(names, fx_root: Path) -> list[str]:
     return sorted(seen)
 
 
-def fx_headroom(steam_game: Path, tools_root: Path) -> dict:
-    """Per map: stock FX loaded (the union of FX names across its zones), FX mod.ff adds, and headroom.
+def mod_ff_fx(mod_ff: Path, tools_root: Path) -> list[str]:
+    """The stock FX names a built mod.ff carries (zone tokens that name a ``raw/fx/<name>.efx``).
 
-    An FX name is a zone token that names a stock ``raw/fx/<name>.efx``. A name in two zones takes one
-    pool slot (stock Der Riese's common.ff + map zone would otherwise exceed 400), so the per-map load
-    is the union of names. ``worst_case`` bounds the load if mod.ff's copy of an FX the map already has
-    did take a second slot: stock union plus every FX in ``BOX_STOCK_FX``.
+    Any FX mod.ff carries takes a slot in each map's 400-FX pool, even one the map's own zones load
+    (measured: Der Riese overflowed with 14 such FX). The build fails on any outside the all-maps set.
     """
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_audit
 
     fx_root = tools_root / "raw" / "fx"
-    stock_fx = {
-        p.relative_to(fx_root).with_suffix("").as_posix().lower().encode() for p in fx_root.rglob("*.efx")
-    }
-    zone_dir = steam_game / "zone" / "english"
-    reader = build_audit.ZoneReader(zone_dir)
-    box_fx = {fx.encode() for fx in fx_closure(BOX_STOCK_FX, fx_root)}
-    out: dict = {"_unlisted_in_BOX_STOCK_FX": sorted(f.decode() for f in box_fx - {x.encode() for x in BOX_STOCK_FX})}
-    for map_name in STOCK_MAPS:
-        per_zone = {z: reader.tokens(z) & stock_fx for z in build_audit.stock_zone_names(map_name, zone_dir)}
-        union = set().union(*per_zone.values())
-        added = sorted(fx.decode() for fx in box_fx - union)
-        worst = len(union) + len(box_fx)
-        out[map_name] = {
-            "zones": {z: len(v) for z, v in per_zone.items()},
-            "stock": len(union),
-            "added": added,
-            "total": len(union) + len(added),
-            "headroom": FX_CAP - len(union) - len(added),
-            "worst_case": worst,
-        }
-    return out
+    stock_fx = {p.relative_to(fx_root).with_suffix("").as_posix().lower().encode() for p in fx_root.rglob("*.efx")}
+    tokens = build_audit.ZoneReader(mod_ff.parent).tokens(mod_ff.name)
+    return sorted(t.decode() for t in tokens & stock_fx)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -500,17 +480,17 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report", action="store_true", help="Print each import's missing references per map.")
-    parser.add_argument("--fx-headroom", action="store_true", help="Print each map's FX load with the union and its headroom.")
+    parser.add_argument("--mod-ff-fx", type=Path, metavar="MOD_FF", help="Print the stock FX a built mod.ff carries.")
     parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
     parser.add_argument("--tools-root", type=Path, default=build_mod.DEFAULT_TOOLS_ROOT)
     parser.add_argument("--iwd", type=Path, default=build_mod.profile_dist_dir("test") / f"{build_mod.MOD_NAME}.iwd")
     args = parser.parse_args(argv)
-    if not (args.report or args.fx_headroom):
-        parser.error("nothing to do: pass --report or --fx-headroom")
+    if not (args.report or args.mod_ff_fx):
+        parser.error("nothing to do: pass --report or --mod-ff-fx")
     if args.report:
         print(json.dumps(report(args.steam_game, args.tools_root, args.iwd), indent=1, sort_keys=True))
-    if args.fx_headroom:
-        print(json.dumps(fx_headroom(args.steam_game, args.tools_root), indent=1, sort_keys=True))
+    if args.mod_ff_fx:
+        print(json.dumps(mod_ff_fx(args.mod_ff_fx, args.tools_root), indent=1))
     return 0
 
 
