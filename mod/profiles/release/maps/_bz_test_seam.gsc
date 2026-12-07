@@ -141,3 +141,9 @@ bz_test_publish_client_stage( payload )
 bz_test_sync_client_stage( player )
 {
 }
+
+// Shipping builds never collect private playtester transaction state.
+bz_test_observe_shop( player, target, cost )
+{
+	return;
+}

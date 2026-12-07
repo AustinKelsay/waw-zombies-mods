@@ -339,12 +339,55 @@ class TestPlayerbotGrader(unittest.TestCase):
         events.append(self.event(7300, "score", "unknown:score", change=None, balance=None))
         self.assertEqual(self.replay(self.finish(events, 7400)).reason, "help_prompt_missing")
 
-    def test_other_normal_spend_after_earning_does_not_invalidate_route(self):
+    def test_unknown_spend_after_earning_is_not_allowed(self):
         debit = next(i for i, event in enumerate(self.events) if event["source"] == "log:debit1")
         self.events.insert(debit, self.event(6400, "score", "log:ammo", change="spend",
                                             target="ammo", amount=200, balance=1300))
         self.events[debit + 1]["fields"]["balance"] = 300
-        self.assertEqual(self.replay().outcome, "pass")
+        self.assertEqual(self.replay().reason, "spend_target_unknown")
+
+    def wall_buy(self, *, target="kar98k:gun", amount=200, earned=1200):
+        index = next(i for i, event in enumerate(self.events) if event["source"] == "objective:1")
+        self.events[index:index] = [
+            self.event(610, "frame", "wall:before", healthy=True, shop_prompt=target,
+                       visible_score=500, equipped="colt", clip=0, reserve=0),
+            self.event(620, "input", "wall:use", action="use", edge="down"),
+            self.event(630, "purchase", "wall:accepted", target=target),
+            self.event(640, "score", "wall:debit", change="spend", target=target,
+                       amount=amount, balance=500-amount),
+            self.event(650, "input", "wall:release", action="use", edge="up"),
+            self.event(660, "frame", "wall:after", healthy=True, shop_prompt=None,
+                       visible_score=500-amount, equipped="kar98k", clip=5, reserve=25),
+        ]
+        next(e for e in self.events if e["source"] == "log:earned1")["fields"].update(
+            balance=500-amount+earned, amount=earned, round=2)
+        next(e for e in self.events if e["source"] == "frame:2")["fields"]["visible_score"] = 500-amount+earned
+        next(e for e in self.events if e["source"] == "log:debit1")["fields"]["balance"] = 500-amount+earned-1000
+
+    def test_wall_debit_requires_gross_1200_to_fund_help(self):
+        self.wall_buy()
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["gross_income"], 1200)
+        self.assertEqual(verdict.economy["wall_spend"], 200)
+        self.assertEqual(verdict.economy["first_funded"], {"balance": 1500, "round": 2, "t_ms": 6000})
+        self.assertEqual(verdict.economy["help_spend"], 1000)
+        self.assertIn("wall:accepted", verdict.proof)
+
+    def test_early_help_after_wall_purchase_is_red(self):
+        self.wall_buy(earned=1000)
+        self.assertEqual(self.replay().reason, "help_spent_before_earning")
+
+    def test_wall_debit_needs_actual_purchase_and_fresh_hud(self):
+        self.wall_buy()
+        for source in ("wall:accepted", "wall:before", "wall:after"):
+            with self.subTest(source=source):
+                events = [e for e in self.events if e["source"] != source]
+                self.assertEqual(self.replay(events).outcome, "rig_failed")
+
+    def test_wall_wrong_price_is_rejected(self):
+        self.wall_buy(amount=100)
+        self.assertNotEqual(self.replay().outcome, "pass")
 
     def test_unknown_spend_identity_is_evidence_failure(self):
         next(event for event in self.events if event["source"] == "log:debit1")["fields"]["target"] = None

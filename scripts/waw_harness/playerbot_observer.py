@@ -16,7 +16,7 @@ from typing import Callable, Mapping
 
 from waw_harness import capture, logtail, oracles
 from waw_harness.playerbot import ObserverPort, VisibleFrame, KEY_ACTIONS, REQUIRED_EFFECTIVE
-from waw_harness.playerbot_grader import ARSENAL, HELP
+from waw_harness.playerbot_grader import ARSENAL, HELP, PURCHASE_PRICES
 from waw_harness.playerbot_terminal import game_over_title
 
 MAP = "nazi_zombie_prototype"
@@ -31,6 +31,20 @@ FRESH_S = 0.5
 MAX_CAPTURE_S = 0.25
 TERMINAL_WINDOW_S = 2
 COVERAGE = ["launch", "settings", "bindings", "bridge", "inputs"]
+SHOP_VISUAL_FIELDS = ("shop_prompt", "visible_score", "equipped", "clip", "reserve",
+                      "ammo_full", "primaries", "offer")
+NATIVE_SHOP_NAMES = {"zombie_kar98k": "kar98k", "zombie_m1carbine": "carbine"}
+
+
+def _shop_target(raw):
+    if raw == "box:spin":
+        return raw
+    if isinstance(raw, str):
+        weapon, _, kind = raw.partition(":")
+        if weapon in NATIVE_SHOP_NAMES and kind in {"gun", "ammo"}:
+            return NATIVE_SHOP_NAMES[weapon] + ":" + kind
+    return None
+
 
 
 @dataclass(frozen=True)
@@ -111,8 +125,8 @@ class PixelRecognizer:
         out = {}
         keys = {key for _, fields in candidates for key in fields}
         for key in keys:
-            matches = sorted((d, f[key]) for d, f in candidates if key in f
-                             and f[key] is not None)
+            matches = sorted(((d, f[key]) for d, f in candidates if key in f
+                              and f[key] is not None), key=lambda item: item[0])
             if not matches or matches[0][0] > self.max_error:
                 continue
             best, label = matches[0]
@@ -227,6 +241,8 @@ class NachtObserver:
         self.last_input = {}
         self.last_log = None
         self.purchase_log = []
+        self.shop_serial = None
+        self.shop_version = False
         self.serial = 0
         self.pending_world = None
         self.menu_pending = False
@@ -260,7 +276,8 @@ class NachtObserver:
 
     def frame(self, frame, png, *, focused, label: HumanLabel | None = None):
         fields = {"healthy": None, "selection": None, "help_prompt": None,
-                  "station_prompt": None, "panel": None}
+                  "station_prompt": None, "panel": None,
+                  **dict.fromkeys(SHOP_VISUAL_FIELDS)}
         image = None
         if focused is True and png is not None and 0 <= frame.t_mono_end-frame.t_mono_start <= MAX_CAPTURE_S:
             try:
@@ -282,7 +299,7 @@ class NachtObserver:
         if self.station_event_at is not None and frame.t_mono_start < self.station_event_at <= frame.t_mono_end:
             fields["panel"] = None
         proof = image is not None and any(fields[key] is not None for key in
-                                          ("selection", "help_prompt", "station_prompt", "panel"))
+                                          ("selection", "help_prompt", "station_prompt", "panel", *SHOP_VISUAL_FIELDS))
         # Normal observer already decoded this image; retain prospective title
         # proof even if the matching console line arrives one poll later.
         terminal_candidate = (self.spawned and not self.death_seen and image is not None
@@ -309,7 +326,8 @@ class NachtObserver:
         for independent offline replay, without changing the raw journal.
         """
         fields = {"healthy": bool(focused and 0 <= frame.t_mono_end-frame.t_mono_start <= MAX_CAPTURE_S),
-                  "selection": None, "help_prompt": None, "station_prompt": None, "panel": None}
+                  "selection": None, "help_prompt": None, "station_prompt": None, "panel": None,
+                  **dict.fromkeys(SHOP_VISUAL_FIELDS)}
         path = self.writer.record_frame(frame, png, proof=True, fields=fields)
         self.last_frame = (frame.t_mono, fields, frame.t_mono_start, frame.t_mono_end)
         self.terminal_frame(frame.t_mono_start, frame.t_mono_end, frame.sha256, png,
@@ -480,15 +498,42 @@ class NachtObserver:
         valid_score = (balance is not None and balance >= 0
                        and (hud is None or balance == _integer(hud.fields.get("score"))))
         current = (t, door, others, help_pos, balance if valid_score else None, min(world.started, players.started))
-        if not valid_score:
+        # The test-profile counter advances only at native stock acceptance.
+        # A jump, reset, missing counter or net mixed delta is unresolved.
+        serial = _integer(world.fields.get("solo_shop_serial"))
+        self.shop_version |= "solo_shop_serial" in world.fields
+        round_number = _integer(world.fields.get("round"))
+        extra = {"round": round_number} if self.shop_version else {}
+        changed = self.shop_version and serial != self.shop_serial
+        if not valid_score or (self.shop_version and (serial is None or serial < 0)):
             self._event(t, "score", {"change": None, "balance": balance}, source)
         elif self.balance is None:
-            self._event(t, "score", {"change": "spawn", "balance": balance}, source)
+            if self.shop_version and serial != 0:
+                self._event(t, "score", {"change": None, "balance": balance}, source)
+            else:
+                self._event(t, "score", {"change": "spawn", "balance": balance,
+                                          **({"economy_version": 2, **extra} if self.shop_version else {})}, source)
             self.balance = balance
-        elif balance != self.balance or (self.last_snapshot and self.last_snapshot[1]["state"] == "closed"
-                                         and door["state"] == "open"):
-            self._score_change(t, balance, current, source)
+        elif (changed or balance != self.balance or
+              (self.last_snapshot and self.last_snapshot[1]["state"] == "closed" and door["state"] == "open")):
+            native = None
+            if changed:
+                raw_target = world.fields.get("solo_shop_target")
+                native = {"target": _shop_target(raw_target),
+                          "native_target": raw_target,
+                          "cost": _integer(world.fields.get("solo_shop_cost")),
+                          "serial": serial, "previous_serial": self.shop_serial}
+                self._event(t, "purchase", native, source)
+            self._score_change(t, balance, current, source, native=native, extra=extra)
             self.balance = balance
+        self.shop_serial = serial
+        if self.shop_version:
+            inventory = {}
+            for label in ("weapons", "primaries"):
+                raw = world.fields.get("solo_" + label)
+                inventory[label] = (None if raw is None else [] if raw == "-" else raw.split(","))
+            inventory["equipped"] = world.fields.get("solo_equipped")
+            self._event(t, "inventory", inventory, source)
         self._event(t, "door", door, source)
         self._event(t, "position", help_pos, source)
         self._event(t, "position", station_pos, source)
@@ -512,17 +557,30 @@ class NachtObserver:
             self.solo_player = None
         self.last_snapshot = current
 
-    def _score_change(self, t, balance, current, source):
+    def _score_change(self, t, balance, current, source, *, native=None, extra=None):
         delta = balance - self.balance
         previous = self.last_snapshot
         _, door, others, _, _, started = current
         transition = bool(previous and previous[1]["state"] == "closed" and door["state"] == "open")
         removed = previous[2] - others if previous else set()
-        fields = {"balance": balance, "amount": abs(delta), "change": "income" if delta > 0 else "spend"}
+        fields = {"balance": balance, "amount": abs(delta), "change": "income" if delta > 0 else "spend",
+                  **(extra or {})}
         purchases = [(low, high, event) for low, high, event in self.purchase_log
                      if previous and low <= t and high >= previous[0]
                      and _integer(event.get("cost")) is not None and _integer(event.get("cost")) > 0]
-        if (not removed and not purchases and delta == -1000
+        if native is not None:
+            target = native["target"]
+            expected = PURCHASE_PRICES.get(target)
+            if (previous is not None and type(native["previous_serial"]) is int
+                    and native["serial"] == native["previous_serial"] + 1
+                    and expected is not None and delta == -expected
+                    and not (transition or removed or purchases)
+                    and native["cost"] == (expected if target == "box:spin" else -1)):
+                fields["target"] = target
+            else:
+                fields["change"] = None
+                fields["target"] = target
+        elif (not removed and not purchases and delta == -1000
                 and door["state"] in {"closed", "open"} and self._help_use(started, t)):
             # The verified specific prompt + genuine Use + exact score debit
             # can witness a paid-but-solid defect even if the trigger remains.
@@ -537,7 +595,7 @@ class NachtObserver:
                 fields["change"] = None
         elif delta < 0:
             matches = [event for low, high, event in purchases
-                       if previous[0] <= low <= high <= t and high-low <= FRESH_S
+                       if previous is not None and previous[0] <= low <= high <= t and high-low <= FRESH_S
                        and _integer(event.get("cost")) == -delta
                        and _integer(event.get("score")) == balance]
             fields["target"] = matches[0].get("item") if len(matches) == len(purchases) == 1 else None
@@ -595,7 +653,12 @@ class NachtObserver:
                 and event.fields.get("map") == MAP and self.solo_player is not None
                 and 0 <= t-self.solo_player[0] <= TERMINAL_WINDOW_S and self.end_game is None):
             self.end_game = EndGameWitness(t, source, self.solo_player[1], self.spawn_source)
-        if event.matches("BZ_EVENT", "STATION_OPEN"):
+        if event.matches("BZ_EVENT", "BOX_GIVE"):
+            self._event(t, "box_give", {"weapon": event.fields.get("weapon"),
+                                        "map": event.fields.get("map"),
+                                        "player": event.fields.get("player"),
+                                        "fresh": fresh}, source)
+        elif event.matches("BZ_EVENT", "STATION_OPEN"):
             if fresh and self.last_use and observed_since >= self.last_use[0]:
                 self.station_event_at = t
                 self._event(t, "station", {**event.fields, "event": "STATION_OPEN"}, source)

@@ -16,6 +16,9 @@ HELP = "nacht_help"
 ARSENAL = "bz_station_arsenal"
 OTHER_PANELS = {"none", "bz_station_perks", "bz_station_class", "bz_station_pap"}
 PRICE = 1000
+# Independent expected prices (issue #253, verified retail Nacht + Enhanced).
+PURCHASE_PRICES = {"kar98k:gun": 200, "kar98k:ammo": 100,
+                   "carbine:gun": 600, "carbine:ammo": 300, "box:spin": 950}
 FRESH_MS = 500
 PROMPT_MS = 1000
 USE_MS = 2000
@@ -60,6 +63,7 @@ class Verdict:
     t_ms: float | None
     proof: tuple[str, ...]
     eligibility: Eligibility
+    economy: dict | None = None
 
 
 def _relative_path(root: Path, value: object) -> Path:
@@ -240,6 +244,10 @@ class _Route:
         self.index = {id(event): index for index, event in enumerate(events)}
         self.verdict_event = self.end
         self.score_fault: _ScoreFault | None = None
+        self.accounts = None
+        self.shop_uses = set()
+        self.box_spend = None
+        self.strict_hud = False
 
     def after(self, anchor: Event, kind: str, **fields) -> list[Event]:
         return [item for item in self.events[self.index[id(anchor)] + 1:] if _match(item, kind, **fields)]
@@ -256,7 +264,7 @@ class _Route:
         ordered = sorted((event for event in (*self.proof, *proof, at)
                           if self.index[id(event)] <= self.index[id(at)]),
                          key=lambda event: self.index[id(event)])
-        return Verdict(outcome, reason, objective, at.t_ms, _refs(*ordered), self.eligibility)
+        return Verdict(outcome, reason, objective, at.t_ms, _refs(*ordered), self.eligibility, self.accounts)
 
     def missing(self, reason: str, *proof: Event) -> Verdict:
         return self.verdict("rig_failed", reason, self.end, *proof)
@@ -286,6 +294,56 @@ class _Route:
             self.proof.extend((frontend, selection, choose, spawn))
         return spawn
 
+    def _shop_proof(self, debit: Event, initial_balance: int):
+        """Bind one accepted native interaction and resulting HUD to a new Use."""
+        target = debit.fields["target"]
+        uses = self.before(debit, "input", action="use")
+        if not uses or not _new_down(uses[-1], uses[:-1]):
+            return False
+        use = uses[-1]
+        if id(use) in self.shop_uses or debit.t_ms - use.t_ms > USE_MS:
+            return False
+        frame = self.fresh(use, "frame")
+        if (frame is None or frame.fields.get("healthy") is not True
+                or frame.fields.get("shop_prompt") != target
+                or frame.fields.get("visible_score") != initial_balance
+                or initial_balance < PURCHASE_PRICES[target]
+                or not isinstance(frame.fields.get("equipped"), str)
+                or not all(type(frame.fields.get(k)) is int and frame.fields[k] >= 0
+                           for k in ("clip", "reserve"))):
+            return False
+        accepted = [event for event in self.after(use, "purchase", target=target)
+                    if self.index[id(event)] <= self.index[id(debit)]]
+        if len(accepted) != 1:
+            return False
+        next_use = next((e for e in self.after(use, "input", action="use", edge="down")), None)
+        after = [e for e in self.after(debit, "frame")
+                 if e.t_ms - debit.t_ms <= USE_MS and e.fields.get("healthy") is True
+                 and e.fields.get("visible_score") == debit.fields["balance"]
+                 and (next_use is None or self.index[id(e)] < self.index[id(next_use)])]
+        if target == "box:spin":
+            # Charge and receipt are distinct; receipt is assessed later,
+            # after the actual crossing has been independently established.
+            after = [e for e in after if e.fields.get("shop_prompt") in
+                     {"box:spinning", "box:trade"}]
+        else:
+            weapon, kind = target.split(":")
+            after = [e for e in after if e.fields.get("equipped") == weapon
+                     and all(type(e.fields.get(k)) is int and e.fields[k] >= 0
+                             for k in ("clip", "reserve"))]
+            if kind == "ammo":
+                if frame.fields.get("equipped") != weapon:
+                    return False
+                after = [e for e in after if e.fields["clip"] + e.fields["reserve"]
+                         > frame.fields["clip"] + frame.fields["reserve"]]
+            elif frame.fields.get("equipped") == weapon:
+                return False
+        if not after:
+            return False
+        self.shop_uses.add(id(use))
+        self.proof.extend((frame, use, accepted[0], debit, after[0]))
+        return True
+
     def economy(self, spawn: Event) -> tuple[Event, Event | None] | Verdict:
         scores = self.after(spawn, "score")
         if not scores or scores[0].fields.get("change") != "spawn" or scores[0].t_ms - spawn.t_ms > FRESH_MS:
@@ -294,46 +352,72 @@ class _Route:
         if type(initial) is not int or initial < 0:
             return self.missing("score_evidence_incomplete", scores[0])
         self.proof.append(scores[0])
+        self.strict_hud = (scores[0].fields.get("economy_version") == 2
+                           or any(isinstance(e.fields.get("target"), str) and e.fields["target"] in PURCHASE_PRICES
+                                  for e in scores))
+        self.accounts = {"spawn": initial, "gross_income": 0, "wall_spend": 0,
+                         "ammo_spend": 0, "box_spend": 0, "help_spend": 0,
+                         "net_gain": 0, "balance": initial, "first_funded": None,
+                         "purchases": []}
         balance = initial
         funded = None
         debit = None
         for event in scores[1:]:
             change, amount, observed = (event.fields.get(key) for key in ("change", "amount", "balance"))
+            previous = balance
+            reason = None
             if change not in ("income", "spend") or type(amount) is not int or amount <= 0 or type(observed) is not int:
-                if funded is None:
-                    return self.missing("score_evidence_incomplete", event)
-                self.score_fault = _ScoreFault("rig_failed", "score_evidence_incomplete", event)
-                break
-            expected = balance + amount if change == "income" else balance - amount
-            if expected != observed or observed < 0:
-                if funded is None:
-                    return self.missing("score_unreconciled", event)
-                self.score_fault = _ScoreFault("rig_failed", "score_unreconciled", event)
+                reason = "score_evidence_incomplete"
+            elif (balance + amount if change == "income" else balance - amount) != observed or observed < 0:
+                reason = "score_unreconciled"
+            if reason:
+                self.score_fault = _ScoreFault("rig_failed", reason, event)
                 break
             balance = observed
+            self.accounts.update(balance=balance, net_gain=balance-initial)
             self.proof.append(event)
             if change == "income":
+                self.accounts["gross_income"] += amount
                 if funded is None and debit is None and balance - initial >= PRICE:
                     funded = event
+                    self.accounts["first_funded"] = {"balance": balance, "round": event.fields.get("round"),
+                                                      "t_ms": event.t_ms}
                 continue
             target = event.fields.get("target")
-            if not isinstance(target, str) or not target.strip():
-                if funded is None:
-                    return self.missing("spend_target_unknown", event)
+            if target == HELP:
+                if debit is not None:
+                    self.score_fault = _ScoreFault("game_assertion_failed", "help_repeated_charge", event)
+                    break
+                if previous - initial < PRICE:
+                    return self.verdict("controller_stuck", "help_spent_before_earning", event)
+                debit = event
+                self.accounts["help_spend"] += amount
+                if amount != PRICE:
+                    self.score_fault = _ScoreFault("game_assertion_failed", "help_wrong_debit", event)
+                    break
+            elif isinstance(target, str) and target in PURCHASE_PRICES:
+                if amount != PURCHASE_PRICES[target] or not self._shop_proof(event, previous):
+                    self.score_fault = _ScoreFault("rig_failed", "shop_purchase_evidence_incomplete", event)
+                    break
+                if target == "box:spin":
+                    if self.box_spend is not None:
+                        self.score_fault = _ScoreFault("controller_stuck", "box_repeated_spin", event)
+                        break
+                    self.box_spend = event
+                    self.accounts["box_spend"] += amount
+                else:
+                    if funded is not None:
+                        self.score_fault = _ScoreFault("controller_stuck", "discretionary_spend_after_funding", event)
+                        break
+                    self.accounts["ammo_spend" if target.endswith(":ammo") else "wall_spend"] += amount
+                self.accounts["purchases"].append({"target": target, "amount": amount, "t_ms": event.t_ms,
+                                                    "balance": balance, "source": event.source})
+            else:
                 self.score_fault = _ScoreFault("rig_failed", "spend_target_unknown", event)
                 break
-            if funded is None:
-                reason = "help_spent_before_earning" if target == HELP else "spent_before_earning"
-                return self.verdict("controller_stuck", reason, event)
-            if target != HELP:
-                continue
-            if debit is not None:
-                self.score_fault = _ScoreFault("game_assertion_failed", "help_repeated_charge", event)
-                break
-            debit = event
-            if amount != PRICE:
-                self.score_fault = _ScoreFault("game_assertion_failed", "help_wrong_debit", event)
-                break
+        if self.score_fault is not None and funded is None:
+            fault = self.score_fault
+            return self.missing(fault.reason, fault.event)
         if funded is None:
             if self.end.kind == "rig" and self.end.fields.get("state") == "complete":
                 return self.verdict("controller_stuck", "points_not_earned", self.end)
@@ -425,6 +509,9 @@ class _Route:
                 or position is None or not _near_help(position)
                 or frame is None or frame.fields.get("help_prompt") != "1000"
                 or frame.fields.get("healthy") is not True
+                or (self.strict_hud and (type(frame.fields.get("visible_score")) is not int
+                    or frame.fields["visible_score"] - self.accounts["spawn"] < PRICE
+                    or frame.fields["visible_score"] != scores[-1].fields["balance"]))
                 or self.index[id(closed)] >= self.index[id(use)]):
             prompt_failure = self._prompt_failure(funded, closed)
             if prompt_failure.outcome != "rig_failed":
@@ -577,7 +664,12 @@ class _Route:
             verdict = purchase
         else:
             crossed = self.crossing(*purchase)
-            verdict = crossed if isinstance(crossed, Verdict) else self.station(crossed)
+            if isinstance(crossed, Verdict):
+                verdict = crossed
+            elif self.box_spend is not None and self.index[id(self.box_spend)] <= self.index[id(crossed)]:
+                verdict = self.verdict("controller_stuck", "box_before_help_crossing", self.box_spend)
+            else:
+                verdict = self.station(crossed)
         if self.score_fault is not None and (not isinstance(purchase, Verdict)
                                              or self.score_fault.outcome != "game_assertion_failed"):
             fault_event = self.score_fault.event
