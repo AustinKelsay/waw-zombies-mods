@@ -109,7 +109,7 @@ bz_box_import_rows( map_name )
 	{
 		rows[rows.size] = "zombie_type99_rifle|t9|-";
 		rows[rows.size] = "zombie_type100_smg|t1|-";
-		rows[rows.size] = "ppsh|pp|-";
+		rows[rows.size] = "zombie_ppsh|pp|-";
 		rows[rows.size] = "bar_bipod|bb|-";
 		rows[rows.size] = "tesla_gun|tg|-";
 	}

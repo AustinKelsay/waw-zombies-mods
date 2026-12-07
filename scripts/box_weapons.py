@@ -34,7 +34,7 @@ BOX_IMPORTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "nazi_zombie_prototype": (
         ("zombie_type99_rifle", "t9", ""),
         ("zombie_type100_smg", "t1", ""),
-        ("ppsh", "pp", ""),
+        ("zombie_ppsh", "pp", ""),
         ("bar_bipod", "bb", ""),
         ("tesla_gun", "tg", ""),
     ),
@@ -248,6 +248,19 @@ def all_import_weapons() -> list[str]:
     return seen
 
 
+# Imports whose weapon asset the importing map's own zones already carry: precached, never linked.
+# (Shi No Numa precaches kar98k from its own zone; measured in the clean-prefix smoke.)
+BOX_IN_ZONE = ("kar98k",)
+# Imports the linker reads from the retail main/iw_*.iwd, where the raw/ overlay cannot reach them; their
+# zero-FX copies go into a temporary override .iwd in the mod folder for the link (build_mod.run_linker).
+BOX_RETAIL_WEAPONS = ("springfield", "bar_bipod", "kar98k_scoped_zombie")
+
+
+def linked_weapons() -> list[str]:
+    """The imports linked into mod.ff as zero-FX weapon assets."""
+    return [w for w in all_import_weapons() if w not in BOX_IN_ZONE]
+
+
 def box_weight(weapon: str) -> int:
     return WONDER_WEIGHT if weapon in WONDER_WEAPONS else REGULAR_WEIGHT
 
@@ -260,7 +273,7 @@ def box_odds(candidates: list[str]) -> dict[str, float]:
 
 def mod_csv_lines() -> list[str]:
     """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound; no fx)."""
-    lines = [f"weapon,sp/{w}" for w in all_import_weapons()]
+    lines = [f"weapon,sp/{w}" for w in linked_weapons()]
     lines += [f"xmodel,{x}" for x in BOX_XMODELS]
     lines += [f"xanim,{x}" for x in BOX_XANIMS]
     lines += [f"material,{x}" for x in BOX_MATERIALS]

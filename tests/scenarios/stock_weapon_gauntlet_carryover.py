@@ -16,7 +16,7 @@ PREP_S = 75
 ORDER = ("sumpf", "prototype", "factory", "asylum")
 # map -> (ledger it arrives with, primaries held after the restore)
 ARRIVALS = {
-    "prototype": ("tg:0,gl:0,pp:1", ("tesla_gun", "m1garand_gl", "ppsh")),
+    "prototype": ("tg:0,gl:0,pp:1", ("tesla_gun", "m1garand_gl", "zombie_ppsh")),
     "factory": ("tg:1,gl:0,pp:1", ("tesla_gun_upgraded", "m1garand_gl_zombie", "zombie_ppsh_upgraded")),
     "asylum": ("tg:1,gl:0,pp:1", ("tesla_gun", "m1garand_gl_zombie", "ppsh")),
 }

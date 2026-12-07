@@ -669,10 +669,13 @@ def audit_box_weapon_closure(
     stock_inventory: dict,
     maps: tuple[str, ...] = STOCK_MAPS,
 ) -> dict:
-    """Every import resolves on the map that imports it: each reference is in mod.ff or that map's stock zones.
+    """Every import resolves on the map that imports it.
 
-    A missing weapon file or reference fails: the gun would show a default model, a frozen viewmodel or
-    an invisible effect. Sound aliases are not resolved here (a missing one is a silent shot).
+    A linked import (``box_weapons.linked_weapons()``) carries its references into mod.ff: the linker
+    pulls them in and fails the build on a missing one, so only its weapon file is required here. An
+    import precached from the map's own zone (``BOX_IN_ZONE``) must find each reference in mod.ff or
+    that map's stock zones. A missing one fails: the gun would show a default model, a frozen viewmodel
+    or an invisible effect. Sound aliases are not resolved here (a missing one is a silent shot).
     """
     import box_weapons
 
@@ -685,6 +688,9 @@ def audit_box_weapon_closure(
             refs = box_refs.get(weapon)
             if refs is None:
                 missing.append({"map": map_name, "weapon": weapon, "kind": "weapon", "name": weapon})
+                continue
+            if weapon in box_weapons.linked_weapons():
+                checked += 1
                 continue
             for kind in BOX_REF_KINDS:
                 for name in refs.get(kind, []):

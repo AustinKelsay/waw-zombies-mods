@@ -125,39 +125,6 @@
         "weapon_zombie_kar98_scoped_rifle_up"
       ]
     },
-    "ppsh": {
-      "fx": [],
-      "material": [
-        "hud_icon_ppsh",
-        "reticle_side_small"
-      ],
-      "xanim": [
-        "viewmodel_knife_slash",
-        "viewmodel_knife_stick",
-        "viewmodel_ppsh_ads_down",
-        "viewmodel_ppsh_ads_up",
-        "viewmodel_ppsh_fire",
-        "viewmodel_ppsh_idle",
-        "viewmodel_ppsh_idle_empty",
-        "viewmodel_ppsh_lastshot",
-        "viewmodel_ppsh_pullout",
-        "viewmodel_ppsh_pullout_empty",
-        "viewmodel_ppsh_pullout_fast",
-        "viewmodel_ppsh_putaway",
-        "viewmodel_ppsh_putaway_empty",
-        "viewmodel_ppsh_putaway_fast",
-        "viewmodel_ppsh_reload",
-        "viewmodel_ppsh_reload_notempty",
-        "viewmodel_ppsh_switch"
-      ],
-      "xmodel": [
-        "viewmodel_hands_no_model",
-        "viewmodel_rus_ppsh_smg",
-        "viewmodel_usa_kbar_knife",
-        "weapon_rus_ppsh_smg",
-        "weapon_usa_kbar_knife"
-      ]
-    },
     "springfield": {
       "fx": [],
       "material": [
@@ -274,6 +241,39 @@
         "viewmodel_zombie_db_shotgun_sawed_up",
         "weapon_usa_kbar_knife",
         "weapon_zombie_db_shotgun_sawed_up"
+      ]
+    },
+    "zombie_ppsh": {
+      "fx": [],
+      "material": [
+        "hud_icon_ppsh",
+        "reticle_side_small"
+      ],
+      "xanim": [
+        "viewmodel_knife_slash",
+        "viewmodel_knife_stick",
+        "viewmodel_ppsh_ads_down",
+        "viewmodel_ppsh_ads_up",
+        "viewmodel_ppsh_fire",
+        "viewmodel_ppsh_idle",
+        "viewmodel_ppsh_idle_empty",
+        "viewmodel_ppsh_lastshot",
+        "viewmodel_ppsh_pullout",
+        "viewmodel_ppsh_pullout_empty",
+        "viewmodel_ppsh_pullout_fast",
+        "viewmodel_ppsh_putaway",
+        "viewmodel_ppsh_putaway_empty",
+        "viewmodel_ppsh_putaway_fast",
+        "viewmodel_ppsh_reload",
+        "viewmodel_ppsh_reload_notempty",
+        "viewmodel_ppsh_switch"
+      ],
+      "xmodel": [
+        "viewmodel_hands_no_model",
+        "viewmodel_usa_kbar_knife",
+        "viewmodel_zombie_ppsh_smg",
+        "weapon_usa_kbar_knife",
+        "weapon_zombie_ppsh_smg"
       ]
     },
     "zombie_type100_smg": {
@@ -1940,10 +1940,12 @@
         "viewmodel_hands_no_model",
         "viewmodel_usa_kbar_knife",
         "viewmodel_usa_tesla_gun",
+        "viewmodel_zombie_ppsh_smg",
         "viewmodel_zombie_type100_smg",
         "weapon_ger_kar98_rifle",
         "weapon_usa_kbar_knife",
         "weapon_usa_tesla",
+        "weapon_zombie_ppsh_smg",
         "weapon_zombie_type100_smg",
         "zombie_teddybear",
         "zombie_vending_doubletap_on",
@@ -3235,12 +3237,14 @@
         "viewmodel_usa_kbar_knife",
         "viewmodel_usa_tesla_gun",
         "viewmodel_zombie_db_shotgun_sawed",
+        "viewmodel_zombie_ppsh_smg",
         "viewmodel_zombie_type100_smg",
         "viewmodel_zombie_type99_rifle",
         "weapon_ger_kar98_rifle",
         "weapon_usa_kbar_knife",
         "weapon_usa_tesla",
         "weapon_zombie_db_shotgun_sawed",
+        "weapon_zombie_ppsh_smg",
         "weapon_zombie_type100_smg",
         "weapon_zombie_type99_rifle",
         "zombie_teddybear",

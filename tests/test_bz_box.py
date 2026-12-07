@@ -247,7 +247,7 @@ class TestBoxChooser(unittest.TestCase):
         runtime = make_map(NACHT, enhanced_dvars())
         player = add_player(runtime, guns=("thompson", "bz_cryo_cannon_pap1"))
         cands = self.candidates(runtime, player)
-        for weapon in ("tesla_gun", "ppsh", "zombie_type100_smg", "zombie_type99_rifle", "bar_bipod", "ray_gun",
+        for weapon in ("tesla_gun", "zombie_ppsh", "zombie_type100_smg", "zombie_type99_rifle", "bar_bipod", "ray_gun",
                        "bz_acid_sprayer", "bz_multi_crossbow", "springfield", "kar98k"):
             self.assertIn(weapon, cands)
         for weapon in ("thompson", "bz_cryo_cannon", "zombie_colt", "bz_blade_boomerang"):
@@ -339,7 +339,7 @@ class TestHarnessBoxProbes(unittest.TestCase):
         runtime = make_map(NACHT, enhanced_dvars())
         got = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box"))
         self.assertEqual(got["union"], "1")
-        self.assertTrue({"tesla_gun", "ppsh", "bz_cryo_cannon"} <= set(got["in_box"].split(",")))
+        self.assertTrue({"tesla_gun", "zombie_ppsh", "bz_cryo_cannon"} <= set(got["in_box"].split(",")))
         draw = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box_draw", add_player(runtime)))
         self.assertEqual(draw["draws"], "120")
         self.assertNotIn("zombie_colt", draw["drawn"].split(","))
@@ -412,7 +412,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
         self.assertEqual(
             [line for line in lines if line.startswith("weapon,")],
-            [f"weapon,sp/{w}" for w in box_weapons.all_import_weapons()],
+            [f"weapon,sp/{w}" for w in box_weapons.all_import_weapons() if w != "kar98k"],
         )
         # Zero added FX: Der Riese overflowed its 400 with the imports' 39 stock FX in mod.ff.
         self.assertEqual([line for line in lines if line.startswith("fx,")], [])
@@ -467,15 +467,12 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         mod_assets = build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines())))
         result = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory)
         self.assertEqual(result["status"], "pass", result["missing"][:5])
-        self.assertGreater(result["checked"], 100)
-
-        mod_assets["xmodel"].discard("viewmodel_usa_tesla_gun")
-        broken = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory)
-        self.assertEqual(broken["status"], "fail")
-        self.assertEqual(
-            {(m["map"], m["weapon"]) for m in broken["missing"]},
-            {(NACHT, "tesla_gun"), (VERRUCKT, "tesla_gun")},
-        )
+        # kar98k is precached from Shi No Numa's own zone: its references must be stock there.
+        broken = {k: dict(v) for k, v in refs.items()}
+        broken["kar98k"] = {**refs["kar98k"], "xmodel": [*refs["kar98k"]["xmodel"], "not_a_stock_model"]}
+        failed = build_audit.audit_box_weapon_closure(broken, mod_assets, inventory)
+        self.assertEqual(failed["status"], "fail")
+        self.assertEqual({(m["map"], m["weapon"]) for m in failed["missing"]}, {(SHI_NO, "kar98k")})
 
     def test_import_copies_overlay_raw_for_the_link_and_are_restored(self) -> None:
         # linker_pc reads raw/ ahead of mods/<mod>/ for a stock file name, so the zero-FX copies must
@@ -488,17 +485,30 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             stage = root / "mods" / build_mod.MOD_NAME / "weapons" / "sp"
             raw.mkdir(parents=True)
             stage.mkdir(parents=True)
-            for name in ("kar98k", "thompson"):
+            for name in ("springfield", "thompson"):
                 (raw / name).write_text("stock")
                 (stage / name).write_text("zero-fx")
             backups = build_mod._overlay_staged_ui_into_raw(root / "mods" / build_mod.MOD_NAME, root)
-            self.assertEqual((raw / "kar98k").read_text(), "zero-fx")
+            self.assertEqual((raw / "springfield").read_text(), "zero-fx")
             self.assertEqual((raw / "thompson").read_text(), "stock")  # not an import
             self.assertTrue((root / build_mod.RAW_UI_BACKUP_NAME).is_file())
             self.assertEqual(build_mod._restore_raw_ui_overlay(backups), [])
-            self.assertEqual((raw / "kar98k").read_text(), "stock")
+            self.assertEqual((raw / "springfield").read_text(), "stock")
         with self.assertRaises(ValueError):
             build_mod._raw_ui_target(Path("/x"), "weapons/sp/thompson")
+
+    def test_retail_imports_go_into_a_link_only_override_iwd(self) -> None:
+        import tempfile
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "weapons" / "sp").mkdir(parents=True)
+            for name in (*box_weapons.BOX_RETAIL_WEAPONS, "zombie_ppsh"):
+                (stage / "weapons" / "sp" / name).write_text("zero-fx")
+            path = build_mod._write_link_override_iwd(stage)
+            with ZipFile(path) as archive:
+                self.assertEqual(sorted(archive.namelist()), sorted(f"weapons/sp/{w}" for w in box_weapons.BOX_RETAIL_WEAPONS))
 
     def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
         inventory = build_audit.load_stock_inventory()

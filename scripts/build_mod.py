@@ -3207,7 +3207,7 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
         for name in box_weapons.BOX_SOUND_SOURCES
         if (alias_dir / name).is_file()
     }
-    missing += [f"weapon {w}" for w in box_weapons.all_import_weapons() if not (raw / "weapons" / "sp" / w).is_file()]
+    missing += [f"weapon {w}" for w in box_weapons.linked_weapons() if not (raw / "weapons" / "sp" / w).is_file()]
     alias_csv = box_weapons.build_sound_alias_csv(alias_texts)
     wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv)}
     missing += [f"sound {rel}" for rel, src in wavs.items() if src is None]
@@ -3218,7 +3218,7 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(alias_csv, encoding="latin1")
     weapons_dir = stage_dir / "weapons" / "sp"
     weapons_dir.mkdir(parents=True, exist_ok=True)
-    for weapon in box_weapons.all_import_weapons():
+    for weapon in box_weapons.linked_weapons():
         # Same name, zero added FX: FX fields not loaded on all four maps are cleared (ADR-0003). This
         # copy replaces any DLC copy stage_dlc_iwd_weapon_files() put here.
         text = (raw / "weapons" / "sp" / weapon).read_text(encoding="latin1")
@@ -4461,7 +4461,7 @@ def _raw_ui_backup_digest(files: dict[str, dict[str, str | None]]) -> str:
 # Staged files the linker must read instead of a raw/ file of the same name: the Mystery Box union's
 # zero-FX import weapon copies (Base Zombies ADR-0012). Overlaid and restored like raw/ui.
 def _raw_overlay_weapon_rels() -> frozenset[str]:
-    return frozenset(f"weapons/sp/{w}" for w in box_weapons.all_import_weapons())
+    return frozenset(f"weapons/sp/{w}" for w in box_weapons.linked_weapons())
 
 
 def _raw_ui_target(tools_root: Path, rel: str) -> Path:
@@ -4642,6 +4642,27 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
     return errors
 
 
+BOX_LINK_OVERRIDE_IWD = "zz_bz_box_link.iwd"
+
+
+def _write_link_override_iwd(stage_dir: Path) -> Path | None:
+    """For the link only: the zero-FX copies of the retail-named box imports in an .iwd in the mod folder.
+
+    linker_pc reads springfield, bar_bipod and kar98k_scoped_zombie from the retail main/iw_*.iwd ahead
+    of raw/ and loose mod files, so the raw/ overlay cannot replace them (Base Zombies ADR-0012).
+    Removed again in run_linker's ``finally``; never shipped.
+    """
+    files = [stage_dir / "weapons" / "sp" / w for w in box_weapons.BOX_RETAIL_WEAPONS]
+    files = [f for f in files if f.is_file()]
+    if not files:
+        return None
+    path = stage_dir / BOX_LINK_OVERRIDE_IWD
+    with ZipFile(path, "w") as archive:
+        for f in files:
+            archive.writestr(ZipInfo(f"weapons/sp/{f.name}"), f.read_bytes(), compress_type=ZIP_DEFLATED)
+    return path
+
+
 def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path | None = None) -> Path:
     """Compile mod.ff using Treyarch's linker_pc.exe under Proton Experimental into ``out_dir`` (default DIST_DIR)."""
     out_dir = DIST_DIR if out_dir is None else out_dir
@@ -4669,6 +4690,7 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         shutil.copyfile(mod_csv_src, zone_csv)
         if not assetlist_csv.exists():
             assetlist_csv.write_bytes(b"")
+        _write_link_override_iwd(stage_dir)
         _overlay_staged_ui_into_raw(
             stage_dir=stage_dir,
             tools_root=tools_root,
@@ -4720,6 +4742,7 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         primary_exc = exc
         raise
     finally:
+        (stage_dir / BOX_LINK_OVERRIDE_IWD).unlink(missing_ok=True)
         restore_errors = _restore_raw_ui_overlay(raw_ui_backups)
         if raw_ui_backups and not restore_errors:
             try:
