@@ -478,6 +478,10 @@ bz_register_box_weapons()
 // compile this graph out of stock order and break co-op guests' Hellhound animations (#123).
 bz_laststand_event( event, a, b )
 {
+	if ( event == "weapon_handoff" )
+	{
+		return maps\_bz_special_weapons::bz_special_weapon_handoff( a, b );
+	}
 	if ( event == "revive_time" )
 	{
 		return bz_get_revive_time( a, b );
@@ -488,7 +492,12 @@ bz_laststand_event( event, a, b )
 	}
 	if ( event == "try_solo_revive" )
 	{
-		return maps\_bz_perks::bz_perks_try_consume_solo_revive( a );
+		if ( maps\_bz_perks::bz_perks_try_consume_solo_revive( a ) )
+		{
+			maps\_bz_special_weapons::bz_special_weapon_handoff( a, a GetCurrentWeapon() );
+			return true;
+		}
+		return false;
 	}
 	if ( event == "revive_completed" )
 	{

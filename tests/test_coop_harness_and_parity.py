@@ -195,7 +195,10 @@ class PairedSessionTests(unittest.TestCase):
         from waw_harness import scenarios
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
-        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals", "coop_class_persistence"})
+        self.assertEqual({s.spec.id for s in selected}, {
+            "coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals",
+            "coop_class_persistence", "coop_borrowed_weapon_revive",
+        })
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
         host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
         with TemporaryDirectory() as tmp:

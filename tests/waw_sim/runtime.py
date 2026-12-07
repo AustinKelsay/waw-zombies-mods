@@ -924,7 +924,7 @@ class GscRuntime:
             return False
         if method == "getweaponslistprimaries":
             if isinstance(receiver, FakeEntity):
-                item_only = {"bz_portal_grenade", "bz_war_club", "bz_war_club_pap", "mine_bouncing_betty", "zombie_bowie_flourish"}
+                item_only = {"bz_portal_grenade", "bz_blade_boomerang", "bz_war_club", "bz_war_club_pap", "mine_bouncing_betty", "zombie_bowie_flourish"}
                 primaries = receiver.__dict__.get("primary_weapons")
                 if isinstance(primaries, (list, tuple, set)):
                     return GscArray([w for w in primaries if str(w).lower() not in item_only])
@@ -956,6 +956,11 @@ class GscRuntime:
         if method == "giveweapon":
             if isinstance(receiver, FakeEntity) and args:
                 receiver.give_weapon(_waw_to_str(args[0]))
+            return UNDEFINED
+        if method == "takeallweapons":
+            if isinstance(receiver, FakeEntity):
+                receiver.weapons.clear()
+                receiver.current_weapon = "none"
             return UNDEFINED
         if method == "takeweapon":
             if isinstance(receiver, FakeEntity) and args:

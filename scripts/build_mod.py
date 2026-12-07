@@ -1171,6 +1171,12 @@ def inject_zombiemode_hooks(
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
     text = _patch_stock_jugg_heal_clamp(text, map_name)
+    # Stock low-ammo VO ignores bottle and syrette models. Ignore the two loan items too.
+    text = re.sub(
+        r'(?i)(\bweap\s*==\s*"zombie_perk_bottle_doubletap")',
+        r'weap == "bz_war_club" || weap == "bz_blade_boomerang" || \1',
+        text,
+    )
 
     text = _rewire_stock_module_refs(
         text,
@@ -1303,6 +1309,34 @@ def require_box_union_hooks(map_name: str, patched: bytes) -> None:
     for needle in (b"[[ level.bz_box_choose_fn ]]", b"[[ level.bz_box_on_give_fn ]]"):
         if needle not in patched:
             raise ValueError(f"Mystery Box union hook {needle.decode()} missing from {map_name} _zombiemode_weapons")
+
+
+def _patch_borrowed_weapon_grant(body: str, newline: str) -> str:
+    """End a Melee Slot viewmodel loan before stock counts/replaces primaries (#237).
+
+    Use the returned logical gun at the cap: the engine's current weapon may lag a switch.
+    Do this at the beginning, even below the cap, so the delayed restore cannot undo a buy.
+    """
+    current = re.compile(
+        r"^(?P<indent>[ \t]*)current_weapon\s*=\s*self\s+GetCurrentWeapon\(\s*\);",
+        re.MULTILINE | re.IGNORECASE,
+    )
+    if current.search(body) is None:
+        return body  # minimal synthetic patcher fixtures may omit the replacement path
+    inventory = re.compile(
+        r"^(?P<indent>[ \t]*)primaryWeapons\s*=\s*self\s+GetWeaponsListPrimaries\(\s*\);",
+        re.MULTILINE | re.IGNORECASE,
+    )
+    body, hits = inventory.subn(
+        lambda m: (
+            f"{m['indent']}bz_grant_current = maps\\_bz_special_weapons::bz_special_weapon_handoff( "
+            f"self, self GetCurrentWeapon() );{newline}{m[0]}"
+        ),
+        body, count=1,
+    )
+    if hits != 1:
+        raise ValueError("Could not locate primary inventory in stock weapon grant")
+    return current.sub(lambda m: f"{m['indent']}current_weapon = bz_grant_current;", body, count=1)
 
 
 def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
@@ -1480,7 +1514,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     if weap_give_match is not None:
         next_fn = TOP_LEVEL_FUNC_DEF_RE.search(text, pos=weap_give_match.end())
         wg_end = next_fn.start() if next_fn is not None else len(text)
-        wg_body = text[weap_give_match.start() : wg_end]
+        wg_body = _patch_borrowed_weapon_grant(text[weap_give_match.start() : wg_end], newline)
 
         def _inject_wg_norm(match: re.Match[str]) -> str:
             indent = match.group("indent")
@@ -1500,7 +1534,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     if box_give_match is not None:
         next_fn = TOP_LEVEL_FUNC_DEF_RE.search(text, pos=box_give_match.end())
         box_give_end = next_fn.start() if next_fn is not None else len(text)
-        box_give_body = text[box_give_match.start() : box_give_end]
+        box_give_body = _patch_borrowed_weapon_grant(text[box_give_match.start() : box_give_end], newline)
 
         def _inject_box_element_ammo(match: re.Match[str]) -> str:
             indent = match.group("indent")
@@ -1520,6 +1554,26 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
 
     text = inject_box_union_hooks(text, newline)
     return text.encode("latin1")
+
+
+def _patch_stock_animation_gun_capture(text: str) -> str:
+    # Perk bottles, knuckle crack and Bowie flourish remember a gun to switch
+    # back to. Never save a temporary melee item, or leave its restore running.
+    return re.sub(
+        r"^(?P<indent>[ \t]*)gun\s*=\s*self\s+GetCurrentWeapon\(\s*\);",
+        lambda m: (
+            f"{m['indent']}gun = maps\\_bz_special_weapons::bz_special_weapon_handoff( "
+            "self, self GetCurrentWeapon() );"
+        ),
+        text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+
+def inject_zombiemode_bowie_hooks(script_bytes: bytes) -> bytes:
+    text = script_bytes.decode("latin1")
+    patched = _patch_stock_animation_gun_capture(text)
+    if text == patched:
+        raise ValueError("Could not locate gun capture in stock Bowie flourish")
+    return patched.encode("latin1")
 
 
 def inject_zombiemode_perks_hooks(
@@ -1575,6 +1629,8 @@ def inject_zombiemode_perks_hooks(
             "Expected at least 1 weapon-cap or maxhealth hook site in _zombiemode_perks.gsc"
         )
 
+    text = _patch_stock_animation_gun_capture(text)
+
     # Der Riese native Pack-a-Punch console hooks (only when vending_upgrade() exists,
     # so Verruckt & Shi No Numa _zombiemode_perks.gsc patch cleanly without error).
     vu_match = VENDING_UPGRADE_DEF_RE.search(text)
@@ -1599,6 +1655,8 @@ def inject_zombiemode_perks_hooks(
             indent = match.group("indent")
             orig = match.group(0)
             return (
+                f"{indent}if ( maps\\_bz_special_weapons::bz_special_has_borrowed_weapon( player ) ){newline}"
+                f"{indent}{{{newline}{indent}\tcontinue;{newline}{indent}}}{newline}"
                 f"{indent}if ( maps\\_bz_hooks::bz_pap_enabled() && "
                 f"maps\\_bz_pap::bz_pap_try_native_console_upgrade( self, player, current_weapon, perk_machine, packa_rollers ) ){newline}"
                 f"{indent}{{{newline}"
@@ -1660,6 +1718,12 @@ def inject_zombiemode_perks_hooks(
                     f"{{ maps\\_bz_pap::bz_pap_on_native_weapon_taken( {ent}, {weap} ); }}{ending}"
                 )
 
+            take_body = PAP_TAKE_GIVE_WEAPON_RE.sub(
+                lambda m: (
+                    f"{m['indent']}maps\\_bz_special_weapons::bz_special_weapon_handoff( "
+                    f"{m['ent']}, {m['ent']} GetCurrentWeapon() );{newline}{m[0]}"
+                ), take_body,
+            )
             take_body, wg_hits = PAP_TAKE_WEAPON_GIVE_RE.subn(_inject_after_take, take_body)
             take_body, gma_hits = PAP_TAKE_GIVE_MAX_AMMO_RE.subn(_inject_after_take, take_body)
             gw_hits = 0
@@ -2088,6 +2152,41 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     )
     do_body = do_body[: nr_match.start()] + nr_hook + do_body[nr_match.end() :]
     text = text[: do_match.start()] + do_body + text[do_end:]
+
+    # #237: Take the temporary melee loan out of the real inventory BEFORE saving it.
+    # The logical active gun must be captured explicitly because switching is asynchronous.
+    snapshot_re = re.compile(
+        r"^(?P<indent>[ \t]*)self\.weaponInventory\s*=\s*self\s+GetWeaponsList\(\s*\);[ \t]*\r?\n"
+        r"(?P=indent)self\.lastActiveWeapon\s*=\s*self\s+GetCurrentWeapon\(\s*\);",
+        re.MULTILINE | re.IGNORECASE,
+    )
+    text, snapshot_hits = snapshot_re.subn(
+        lambda m: (
+            f"{m['indent']}self.lastActiveWeapon = self GetCurrentWeapon();{newline}"
+            f"{m['indent']}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
+            f"{m['indent']}{{{newline}"
+            f"{m['indent']}\tself.lastActiveWeapon = [[ level.bz_laststand_fn ]]( "
+            f"\"weapon_handoff\", self, self.lastActiveWeapon );{newline}"
+            f"{m['indent']}}}{newline}"
+            f"{m['indent']}self.weaponInventory = self GetWeaponsList();"
+        ), text,
+    )
+    # Synthetic test fixtures may omit the function; real stock must match exactly once.
+    if re.search(r"(?im)^laststand_take_player_weapons\(\s*\)\s*$", text) and snapshot_hits != 1:
+        raise ValueError(f"#237 laststand weapon snapshot hook: expected 1 site, found {snapshot_hits}")
+    # The reviver can also be mid-swing when stock hands them the syrette.
+    text, reviver_hits = re.subn(
+        r"^(?P<indent>[ \t]*)gun\s*=\s*reviver\s+GetCurrentWeapon\(\s*\);",
+        lambda m: (
+            f"{m[0]}{newline}"
+            f"{m['indent']}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
+            f"{m['indent']}{{{newline}"
+            f"{m['indent']}\tgun = [[ level.bz_laststand_fn ]]( \"weapon_handoff\", reviver, gun );{newline}"
+            f"{m['indent']}}}"
+        ), text, flags=re.MULTILINE | re.IGNORECASE,
+    )
+    if re.search(r'(?i)reviver\s+GiveWeapon\(\s*"syrette"\s*\)', text) and reviver_hits != 1:
+        raise ValueError(f"#237 reviver syrette hook: expected 1 site, found {reviver_hits}")
 
     # 6. Strip excess Mule Kick weapons AFTER stock revive_success() gives back saved weapons.
     giveback_re = re.compile(
@@ -3724,6 +3823,7 @@ def generate_staged_mod_csv(
             or stem
             in (
                 "_zombiemode_score.gsc",
+                "_zombiemode_bowie.gsc",
                 "_laststand.gsc",
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
@@ -4363,6 +4463,14 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     laststand_dst = stage_dir / "maps" / "_laststand.gsc"
     laststand_dst.parent.mkdir(parents=True, exist_ok=True)
     laststand_dst.write_bytes(laststand_patched)
+
+    # The stock Bowie wall on Der Riese also borrows a flourish viewmodel. It
+    # must not remember an empty Melee Slot loan as the weapon to restore.
+    bowie_stock = try_extract_stock_script(
+        "nazi_zombie_factory", "maps/_zombiemode_bowie.gsc", steam_game, tools_root
+    )
+    if bowie_stock is not None:
+        (stage_dir / "maps" / "_zombiemode_bowie.gsc").write_bytes(inject_zombiemode_bowie_hooks(bowie_stock))
 
     # Patch and stage stock maps/_zombiemode_tesla.gsc (Wunderwaffe Juggernog fix & chain-stun)
     stage_bz_tesla_script(tools_root=tools_root, stage_dir=stage_dir, steam_game=steam_game)

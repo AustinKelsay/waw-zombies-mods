@@ -1046,8 +1046,17 @@ bzt_agent_probe_box()
 			count++;
 		}
 	}
+	ready = false;
+	chests = GetEntArray( "treasure_chest_use", "targetname" );
+	for ( i = 0; IsDefined( chests ) && i < chests.size; i++ )
+	{
+		if ( IsDefined( chests[i].grab_weapon_hint ) && chests[i].grab_weapon_hint )
+		{
+			ready = true;
+		}
+	}
 	return "union=" + bzt_agent_bool( IsDefined( level.bz_box_choose_fn ) ) + ";registered=" + total + ";count=" + count +
-		";in_box=" + bzt_agent_dash( names );
+		";in_box=" + bzt_agent_dash( names ) + ";ready=" + bzt_agent_bool( ready );
 }
 
 // 120 draws from the live union chooser for p (read-only: it only picks names), the distinct guns
@@ -1587,6 +1596,9 @@ bzt_agent_trace_weapon( p, seq, ticks )
 			{
 				runs = bzt_agent_csv_add( runs, run_weap + "@" + run_start + "+" + ( i - run_start ) );
 			}
+			// Read-only transition beacon: lets real input land inside short weapon windows
+			// instead of guessing from wall-clock sleeps on a busy headless rig (#237).
+			bzt_agent_emit( "WEAPON_CHANGE", "seq=" + seq + ";weapon=" + w + ";tick=" + i );
 			run_weap = w;
 			run_start = i;
 			run_count++;
