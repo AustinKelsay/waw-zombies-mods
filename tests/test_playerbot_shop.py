@@ -61,9 +61,10 @@ class ShoppingTests(unittest.TestCase):
         unknown_ammo = ShopView(1, "spawn", 500, "kar98k:ammo", "kar98k", None, None)
         self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "unknown_ammo")
 
-    def test_the_wall_hold_is_bounded_by_the_rendered_action_limit(self):
+    def test_the_wall_hold_is_bounded_by_the_held_use_port(self):
+        from waw_harness.playerbot import HOLD_USE_MAX_S
         self.assertGreater(WALL_HOLD_MS, USE_MS)
-        self.assertLessEqual(WALL_HOLD_MS / 1000, .5)
+        self.assertLessEqual(WALL_HOLD_MS / 1000, HOLD_USE_MAX_S)
 
     def test_reload_wrong_wall_and_full_ammo(self):
         for prompt, clip, reserve, expected in (

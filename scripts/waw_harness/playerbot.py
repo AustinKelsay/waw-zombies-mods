@@ -50,6 +50,8 @@ KEY_ACTIONS = {
 }
 ROUTE_PHASES = frozenset({"menu", "navigation", "recovery", "price", "crossing", "station", "paused"})
 FRESH_FRAME_S = .5
+# A held wall purchase (#253) is bounded here; the observed debit ends it earlier.
+HOLD_USE_MAX_S = 2.5
 KEY_BINDINGS = {key.lower(): value for key, value in KEY_ACTIONS.values()}
 KEY_BINDINGS.update({"shift": "+breath_sprint", "escape": "togglemenu",
                      "mouse1": "+attack"})
@@ -425,6 +427,8 @@ class PlayerPort:
     set_phase: Callable[[str], None]
     combat_tick: Callable[[], None]
     maneuver_tick: Callable[[str], None]
+    # Held Use for a wall purchase: holds until ``confirmed()`` or ``max_s``; returns the seconds held if confirmed, else None.
+    hold_use: Callable[..., float | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -656,6 +660,34 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             recent.append((time.monotonic(), action))
             audit.record("gameplay_executed", action=action.name, duration=action.duration_s, point=action.point)
 
+    def hold_use(max_s, confirmed):
+        """Hold Use until the caller's rendered confirmation or a bounded time (#253).
+
+        The hold is the only action that may exceed the one-tap cap, and only here:
+        it is bounded by ``HOLD_USE_MAX_S`` and released on every exit. ``confirmed``
+        must read fresh rendered evidence (the HUD debit); it is polled between frames.
+        """
+        nonlocal maneuver_cursor, last_visible
+        with lock:
+            ensure_active()
+            if not math.isfinite(max_s) or not 0 < max_s <= HOLD_USE_MAX_S:
+                audit.reject("gameplay", "use", "hold outside its bound")
+            if phase != "navigation":
+                audit.reject("gameplay", "use", "held use outside the navigation phase")
+            if combat is not None:
+                combat.reset()
+            maneuver_cursor = None
+            last_visible = None
+            ctx.input.focus(ctx.window)
+            started = time.monotonic()
+            audit.record("gameplay_requested", action="use_hold", duration=max_s, point=None)
+            value = ctx.input.hold_until(KEY_ACTIONS["use"][0], confirmed, max_s)
+            held = time.monotonic() - started
+            audit.record("gameplay_executed", action="use_hold", duration=round(held, 3), point=None,
+                         confirmed=bool(value))
+            recent.append((started, GameplayAction("use", min(.5, held))))
+            return held if value else None
+
     def request(command: str):
         with lock:
             ensure_active()
@@ -694,4 +726,5 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
         finally:
             lock.release()
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick), ObserverPort(request, measure), revoke
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick,
+                      hold_use), ObserverPort(request, measure), revoke

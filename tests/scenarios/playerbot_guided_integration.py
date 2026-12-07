@@ -16,7 +16,7 @@ from waw_harness.playerbot_integration_evidence import current_loss, match_conti
 from waw_harness.playerbot_hud import load_exemplars
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
-from waw_harness.playerbot_shop import ShopPolicy, ShopView, spawn_room_for_prompt
+from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
 from waw_harness.scenarios import Scenario
 
 
@@ -159,9 +159,25 @@ def _run(ctx):
             first_edge = len(ctx.input.log)
             press_at = time.monotonic()
             entry = {"at": visible.t_mono, "reason": decision.reason,
-                     "hold_s": decision.hold_ms / 1000, "press_at": press_at}
+                     "max_hold_s": decision.hold_ms / 1000, "press_at": press_at}
             shop_dispatches.append(entry)
-            player.act(decision.gameplay_action())
+            if decision.reason == "wall":
+                # Held until the rendered debit (-price) on a fresh frame, or the bound.
+                before, price, since = view.balance, SHOP_PRICES[view.prompt], press_at
+
+                def debited():
+                    reader.offer(player.frame())
+                    fresh = reader.latest()
+                    if fresh is None or fresh.t_mono <= since:
+                        return False
+                    score = fresh.labels.get("visible_score")
+                    return type(score) is int and score <= before - price
+
+                held = player.hold_use(decision.hold_ms / 1000, debited)
+                entry["held_s"] = held
+                entry["debit_confirmed"] = held is not None
+            else:
+                player.act(decision.gameplay_action())
             entry["input"] = ctx.input.log[first_edge:]
 
     def spawn_approach():

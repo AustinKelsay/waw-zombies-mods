@@ -31,11 +31,10 @@ FRESH_S = .5
 WALL_WAIT_S = 2
 BOX_WAIT_S = 20  # animation plus bounded offer wait; not engine-time measurement
 USE_MS = 80
-# A wall buy's prompt says "Press & hold". The bounded hold is the longest one the
-# visual route may dispatch (playerbot.act caps an action at 0.5 s); the debit and
-# the Kar98k name band confirm it, so a shorter hold is never assumed. Measured
-# on the live rig in the #263 takes (see the PR's hold table).
-WALL_HOLD_MS = 500
+# A wall buy's prompt says "Press & hold". Use is held until the rendered -200 debit
+# or this bound (playerbot.HOLD_USE_MAX_S); a shorter hold is never assumed. The
+# measured requirement is the held time to the observed debit (the PR's hold table).
+WALL_HOLD_MS = 2000
 LOW_AMMO = 8
 
 
