@@ -297,6 +297,23 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
                 if (type(begin) is not int or type(end) is not int or not 0 <= begin <= end <= len(records)
                         or any(e.get("source") != "engine_guided" for e in records[begin:end])):
                     raise RecordingError("Combat replay track disagrees with actual input owner")
+                action = entry["decision"]["action"]
+                look = entry["decision"]["look"]
+                if action == "look":
+                    expected = [("move_relative", look)]
+                elif action in {"fire", "reload", "knife"}:
+                    kind, control = {"fire": ("button", 1), "reload": ("key", "r"), "knife": ("key", "v")}[action]
+                    expected = [(kind+"_down", control), (kind+"_up", control)]
+                elif action == "wait":
+                    expected = []
+                else:
+                    raise RecordingError("Unknown private combat action")
+                actual = [(e["operation"], e["control"]) for e in records[begin:end]]
+                dispatched = entry.get("dispatched")
+                if type(dispatched) is not bool or (dispatched and (not expected or actual != expected)):
+                    raise RecordingError("Combat decision disagrees with dispatched edges")
+                if not dispatched and actual and not (action in {"knife", "reload", "fire"} and actual == expected):
+                    raise RecordingError("Aborted combat acquisition did not release")
                 seen.extend(records[begin:end])
             if seen != guided_inputs:
                 raise RecordingError("Unattributed guided input")

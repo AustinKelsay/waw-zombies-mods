@@ -18,7 +18,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
-from waw_harness.playerbot_combat import CombatPolicy, dispatch_combat, sample_game
+from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -391,13 +391,15 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     interval = .05 if {"w", "f"} & set(ctx.input.held) else .25
                     next_probe = time.monotonic()+(interval if pilot else PROBE_INTERVAL_S)
                 if combat is not None:
-                    def allowed():
-                        current = time.monotonic()
+                    def phase_allowed(current):
                         return (pilot.combat_active(current) and observer.spawned
                                 and not observer.menu_pending and pilot.relative
                                 and ctx.session.owns_prefix and ctx.input.is_focused(ctx.window)
                                 and bool(frame_stream.frames)
-                                and 0 <= relative_ms(current, started)-frame_stream.frames[-1]["end_ms"] <= 500
+                                and 0 <= relative_ms(current, started)-frame_stream.frames[-1]["end_ms"] <= FRESH_S*1000)
+
+                    def allowed():
+                        return (phase_allowed(time.monotonic())
                                 and not ctx.input.held and not ctx.input.held_buttons)
                     # The sole recorder input owner serializes every observation
                     # with pilot and observer traffic. No combat acquisitions
@@ -423,11 +425,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         # must not mistake that one acquisition for route input.
                         def combat_gate():
                             current = time.monotonic()
-                            return (pilot.combat_active(current) and observer.spawned and not observer.menu_pending
-                                    and ctx.session.owns_prefix and ctx.input.is_focused(ctx.window)
-                                    and bool(frame_stream.frames)
-                                    and 0 <= relative_ms(current, started)-frame_stream.frames[-1]["end_ms"] <= 500
-                                    and sample is not None and 0 <= current-sample.started <= .5)
+                            return (phase_allowed(current) and sample is not None
+                                    and sample.ended <= current <= sample.started + FRESH_S)
                         entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate)
                         entry["input_end_seq"] = len(journal.records)
                         next_combat = time.monotonic()+.02
