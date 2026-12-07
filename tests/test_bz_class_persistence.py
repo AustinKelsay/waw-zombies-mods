@@ -151,7 +151,7 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.assertEqual(self.p1.get_field("bz_hp_mult_mods").get_item("bz_class_titan"), 2.0)
         self.assertEqual(self.p1.get_field("maxhealth"), 200)
         self.assertFalse(self.p1.get_field("bz_is_downed"))
-        self.assertIn("BZ_EVENT|CLASS_REASSERTED|player=PlayerOne;class=titan;reason=titan_threat", self.gsc.emitted_events)
+        self.assertIn("BZ_EVENT|CLASS_REASSERTED|player=PlayerOne;class=titan;reason=titan_health", self.gsc.emitted_events)
 
     def test_revive_settle_on_a_healthy_class_changes_nothing(self) -> None:
         self.enable()
@@ -173,6 +173,16 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.assertIsNot(fn, UNDEFINED)
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", self.p1, self.p2)
         self.assertEqual(self.p1.get_field("threatbias"), 500)
+
+    def test_stock_threat_bias_rewrite_is_pinned_back_without_a_log_line(self) -> None:
+        """Stock _gameskill sets every player's threatbias every 5 s (150 at the zombie difficulty)."""
+        self.enable()
+        self.buy(self.p1, "titan")
+        self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
+        self.p1.set_field("threatbias", 150)
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_watchdog_tick", self.p1), "")
+        self.assertEqual(self.p1.get_field("threatbias"), 500)
+        self.assertEqual(self.events("CLASS_REASSERTED"), [])
 
     def test_revive_settle_is_a_noop_without_the_classes_gate(self) -> None:
         self.enable()

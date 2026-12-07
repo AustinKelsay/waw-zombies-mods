@@ -780,6 +780,7 @@ bz_class_player_is_up( player )
 // Puts back any part of the owned Class that is missing and returns why ("" when all of it was
 // there). Idempotent: Titan health is a keyed multiplier (2x, never 4x), and loops restart only
 // when they are gone, so a Field Medic's 23 s regen timer is not reset by a healthy check.
+// Titan's threat bias is pinned silently: stock rewrites it every 5 s.
 bz_class_reassert( player )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) )
@@ -836,8 +837,9 @@ bz_class_reassert( player )
 		}
 		if ( !IsDefined( player.threatbias ) || player.threatbias != 500 )
 		{
+			// Stock _gameskill (coop_player_threat_bias_adjuster) rewrites every player's threat
+			// bias every 5 s, so this is routine, not drift: pin it again without a log line.
 			player.threatbias = 500;
-			reason = "titan_threat";
 		}
 	}
 
