@@ -1,0 +1,1211 @@
+// Gauntlet Roguelite (Zombie Gauntlet ADR-0004) for Call of Duty: WaW 1.7.
+//
+// Zombie Gauntlet with no unified Specialty Perk Station. Each map load the host rolls
+// 3 perks from the mod-added catalog pool (maps\_bz_rules::bz_get_roguelite_perk_pool) and
+// spawns one Perk Machine for each at a distinct candidate spot in a distinct zone of the map.
+// A machine sells Tier 1 on the first Use and Perk Tier 2 on the next (Apex Perks: one tier),
+// at the Perk Station catalog prices. Stock perk machines keep working; owning their perk turns
+// the stock machine into a Perk Tier 2 upgrade for that perk.
+//
+// Gate: gauntlet_enabled 1 AND gauntlet_roguelite 1. Every Roguelite menu entry sets both; a
+// stale gauntlet_roguelite 1 alone never changes Classic, Enhanced or plain Zombie Gauntlet.
+//
+// Machines are server script_models, so every co-op client sees the host's roll. Telemetry:
+//   GAUNTLET_EVENT|ROGUELITE_PERKS|map=;perks=;spots=;previous=;pool=
+//   GAUNTLET_EVENT|ROGUELITE_MACHINE|map=;perk=;spot=;zone=;x=;y=;z=;yaw=;wall=;model=
+//   GAUNTLET_EVENT|ROGUELITE_BUY|player=;perk=;category=;status=;cost=;score=;machine=
+//
+// Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach). Every per-player wait
+// runs in its own child thread. Cross-file calls are kept to a handful (precache table budget).
+
+// ---------------------------------------------------------------------------
+// Gate, constants and small local helpers
+// ---------------------------------------------------------------------------
+
+roguelite_enabled()
+{
+	return GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1;
+}
+
+roguelite_ensure_dvars()
+{
+	if ( GetDvar( "gauntlet_roguelite" ) == "" )
+	{
+		SetDvar( "gauntlet_roguelite", "0" );
+	}
+	if ( GetDvar( "gauntlet_roguelite_last" ) == "" )
+	{
+		SetDvar( "gauntlet_roguelite_last", "" );
+	}
+}
+
+roguelite_machine_count()
+{
+	return 3;
+}
+
+roguelite_max_apex_per_map()
+{
+	return 1;
+}
+
+// Reskinned stock Speed Cola machine: its front is the model's local -Y axis.
+roguelite_model_yaw_offset()
+{
+	return 90;
+}
+
+// Distance from the model origin to its back panel, plus a 1-unit gap to the wall.
+roguelite_model_back_depth()
+{
+	return 14;
+}
+
+roguelite_use_range()
+{
+	return 64;
+}
+
+kv( key, value )
+{
+	return key + "=" + value;
+}
+
+join_fields( fields )
+{
+	if ( !IsDefined( fields ) || fields.size == 0 )
+	{
+		return "";
+	}
+	out = "" + fields[0];
+	for ( i = 1; i < fields.size; i++ )
+	{
+		out = out + ";" + fields[i];
+	}
+	return out;
+}
+
+join_csv( arr )
+{
+	if ( !IsDefined( arr ) || arr.size == 0 )
+	{
+		return "";
+	}
+	out = "" + arr[0];
+	for ( i = 1; i < arr.size; i++ )
+	{
+		out = out + "," + arr[i];
+	}
+	return out;
+}
+
+emit( event_type, fields )
+{
+	maps\_gauntlet_log::emit( event_type, join_fields( fields ) );
+}
+
+array_has( arr, value )
+{
+	if ( !IsDefined( arr ) )
+	{
+		return false;
+	}
+	for ( i = 0; i < arr.size; i++ )
+	{
+		if ( arr[i] == value )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+csv_to_ids( csv )
+{
+	out = [];
+	if ( !IsDefined( csv ) || csv == "" )
+	{
+		return out;
+	}
+	parts = StrTok( tolower( csv ), "," );
+	for ( i = 0; i < parts.size; i++ )
+	{
+		if ( parts[i] != "" && !array_has( out, parts[i] ) )
+		{
+			out[out.size] = parts[i];
+		}
+	}
+	return out;
+}
+
+player_label( player )
+{
+	if ( IsDefined( player.playername ) && player.playername != "" )
+	{
+		return player.playername;
+	}
+	return "player_" + player GetEntityNumber();
+}
+
+rules_api()
+{
+	if ( !IsDefined( level.gauntlet_rl_rules ) )
+	{
+		level.gauntlet_rl_rules = maps\_bz_rules::bz_rules_get_stations_api();
+	}
+	return level.gauntlet_rl_rules;
+}
+
+state_api()
+{
+	if ( !IsDefined( level.gauntlet_rl_state ) )
+	{
+		level.gauntlet_rl_state = maps\_bz_state::bz_state_get_stations_api();
+	}
+	return level.gauntlet_rl_state;
+}
+
+roguelite_is_apex( perk_id )
+{
+	rules = rules_api();
+	return [[ rules.bz_is_valid_apex_perk ]]( perk_id );
+}
+
+roguelite_display_name( perk_id )
+{
+	rules = rules_api();
+	category = "perk";
+	if ( roguelite_is_apex( perk_id ) )
+	{
+		category = "apex";
+	}
+	name = [[ rules.bz_get_item_display_name ]]( category, perk_id );
+	if ( !IsDefined( name ) )
+	{
+		return perk_id;
+	}
+	return name;
+}
+
+// ---------------------------------------------------------------------------
+// Machine models (reskinned stock Speed Cola machine per perk, see
+// scripts/generate_bz_weapon_models.py VENDING_MACHINE_SPECS)
+// ---------------------------------------------------------------------------
+
+roguelite_model_perk_ids()
+{
+	ids = [];
+	ids[0] = "staminup";
+	ids[1] = "mule_kick";
+	ids[2] = "ap";
+	ids[3] = "lucky";
+	ids[4] = "lightweight";
+	ids[5] = "double_ammo";
+	ids[6] = "lightweight_heavy";
+	ids[7] = "second_chance";
+	ids[8] = "blast_shield";
+	ids[9] = "grenadier";
+	return ids;
+}
+
+// A perk added to the catalog without its own reskin uses the generic machine; the
+// on-screen prompt still names it.
+roguelite_machine_model( perk_id )
+{
+	if ( array_has( roguelite_model_perk_ids(), perk_id ) )
+	{
+		return "bz_vending_" + perk_id;
+	}
+	return "bz_vending_generic";
+}
+
+// ---------------------------------------------------------------------------
+// Candidate spots: id, zone (one machine per zone), floor origin, facing yaw (into the room).
+// Machines back onto the wall behind them (see roguelite_place_on_spot).
+// ---------------------------------------------------------------------------
+
+make_spot( id, zone, origin, yaw )
+{
+	spot = SpawnStruct();
+	spot.id = id;
+	spot.zone = zone;
+	spot.origin = origin;
+	spot.yaw = yaw;
+	return spot;
+}
+
+roguelite_get_map_spots( map_name )
+{
+	spots = [];
+	m = tolower( map_name );
+
+	if ( m == "nazi_zombie_prototype" )
+	{
+		// Nacht: spawn room, HELP room and the upstairs over it.
+		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -188, 330, 24 ), 0 );
+		spots[spots.size] = make_spot( "n_help_north", "help", ( 600, 993, 9 ), 270 );
+		spots[spots.size] = make_spot( "n_help_west", "help", ( -186, 880, 9 ), 0 );
+		spots[spots.size] = make_spot( "n_upstairs_help", "upstairs", ( 300, 643, 152 ), 90 );
+		return spots;
+	}
+
+	if ( m == "nazi_zombie_asylum" )
+	{
+		// Verruckt: both spawn wings, the north ground-floor corridor and the upstairs.
+		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 466, 72 ), 270 );
+		spots[spots.size] = make_spot( "a_south_spawn", "south_spawn", ( 879, -420, 72 ), 0 );
+		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 512, 72 ), 90 );
+		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs", ( -100, 860, 234 ), 270 );
+		spots[spots.size] = make_spot( "a_power_room", "upstairs", ( -200, -390, 234 ), 90 );
+		return spots;
+	}
+
+	if ( m == "nazi_zombie_sumpf" )
+	{
+		// Shi No Numa: starting hut, attic, Storage porch and the Comm Room.
+		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 754, -520 ), 270 );
+		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -521 ), 180 );
+		spots[spots.size] = make_spot( "s_porch", "porch", ( 10756, 600, -653 ), 0 );
+		spots[spots.size] = make_spot( "s_comm_room", "comm", ( 7990, -1410, -672 ), 135 );
+		return spots;
+	}
+
+	if ( m == "nazi_zombie_factory" )
+	{
+		// Der Riese: starting courtyard, east gate, Furnace garage and the power room side.
+		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -293, -140, 20 ), 0 );
+		spots[spots.size] = make_spot( "f_east_gate", "east", ( 365, 620, 70 ), 0 );
+		spots[spots.size] = make_spot( "f_garage", "garage", ( -1100, -470, 75 ), 0 );
+		return spots;
+	}
+
+	return spots;
+}
+
+// ---------------------------------------------------------------------------
+// Pure roll and spot picking (RandomInt only; offline-tested)
+// ---------------------------------------------------------------------------
+
+shuffle( arr )
+{
+	out = [];
+	for ( i = 0; i < arr.size; i++ )
+	{
+		out[i] = arr[i];
+	}
+	for ( i = out.size - 1; i > 0; i-- )
+	{
+		j = RandomInt( i + 1 );
+		tmp = out[i];
+		out[i] = out[j];
+		out[j] = tmp;
+	}
+	return out;
+}
+
+// Picks `count` distinct perks from `pool` with at most `max_apex` Apex Perks. Perks rolled on the
+// previous Stage (`previous`) are skipped while enough others remain, so consecutive Stages offer
+// different machines; the apex cap is relaxed last, only when the pool cannot fill otherwise.
+roguelite_roll_perks( pool, apex_ids, previous, count, max_apex )
+{
+	picked = [];
+	apex_taken = 0;
+	order = shuffle( pool );
+
+	for ( pass = 0; pass < 3 && picked.size < count; pass++ )
+	{
+		for ( i = 0; i < order.size && picked.size < count; i++ )
+		{
+			id = order[i];
+			if ( array_has( picked, id ) )
+			{
+				continue;
+			}
+			if ( pass == 0 && array_has( previous, id ) )
+			{
+				continue;
+			}
+			is_apex = array_has( apex_ids, id );
+			if ( pass < 2 && is_apex && apex_taken >= max_apex )
+			{
+				continue;
+			}
+			picked[picked.size] = id;
+			if ( is_apex )
+			{
+				apex_taken++;
+			}
+		}
+	}
+	return picked;
+}
+
+// Picks `count` spots in distinct zones where the map has enough zones, else any distinct spots.
+roguelite_pick_spots( spots, count )
+{
+	picked = [];
+	zones = [];
+	order = shuffle( spots );
+	for ( pass = 0; pass < 2 && picked.size < count; pass++ )
+	{
+		for ( i = 0; i < order.size && picked.size < count; i++ )
+		{
+			spot = order[i];
+			if ( array_has( picked, spot ) )
+			{
+				continue;
+			}
+			if ( pass == 0 && array_has( zones, spot.zone ) )
+			{
+				continue;
+			}
+			picked[picked.size] = spot;
+			zones[zones.size] = spot.zone;
+		}
+	}
+	return picked;
+}
+
+// Test knob: named spots in the order given, or every spot for a placement survey.
+roguelite_forced_spots( spots, forced_csv )
+{
+	if ( forced_csv == "all" )
+	{
+		return spots;
+	}
+	want = csv_to_ids( forced_csv );
+	out = [];
+	for ( w = 0; w < want.size; w++ )
+	{
+		for ( i = 0; i < spots.size; i++ )
+		{
+			if ( spots[i].id == want[w] )
+			{
+				out[out.size] = spots[i];
+			}
+		}
+	}
+	return out;
+}
+
+// "map=<map>;perks=a,b,c" -> [a, b, c]
+roguelite_parse_last_perks( ledger )
+{
+	out = [];
+	if ( !IsDefined( ledger ) || ledger == "" )
+	{
+		return out;
+	}
+	fields = StrTok( ledger, ";" );
+	for ( i = 0; i < fields.size; i++ )
+	{
+		pair = StrTok( fields[i], "=" );
+		if ( pair.size == 2 && pair[0] == "perks" )
+		{
+			return csv_to_ids( pair[1] );
+		}
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Registration and lifecycle (BZ hook registry; gate "perks" is open in every Gauntlet)
+// ---------------------------------------------------------------------------
+
+// Called from _gauntlet_mode::on_pre_zombiemode_init() before bz_pre_init() runs the hooks.
+roguelite_pre_init()
+{
+	roguelite_ensure_dvars();
+	if ( !roguelite_enabled() )
+	{
+		return;
+	}
+	if ( IsDefined( level.gauntlet_rl_registered ) && level.gauntlet_rl_registered )
+	{
+		return;
+	}
+	level.gauntlet_rl_registered = true;
+	maps\_bz_hooks::bz_register_hook( "pre_init", ::roguelite_on_pre_init, "perks" );
+	maps\_bz_hooks::bz_register_hook( "init", ::roguelite_on_init, "perks" );
+	maps\_bz_hooks::bz_register_hook( "player_spawned", ::roguelite_on_player_spawned, "perks" );
+	maps\_bz_hooks::bz_register_hook( "player_downed", ::roguelite_on_player_downed, "perks" );
+	maps\_bz_hooks::bz_register_hook( "end_game", ::roguelite_cleanup, "perks" );
+}
+
+// Rolls this map's perks and precaches only their machine models (runs before _load).
+roguelite_on_pre_init()
+{
+	if ( !roguelite_enabled() )
+	{
+		return;
+	}
+	rules = rules_api();
+	pool = [[ rules.bz_get_roguelite_perk_pool ]]();
+	apex_ids = [[ rules.bz_get_apex_perk_ids ]]();
+	previous = roguelite_parse_last_perks( GetDvar( "gauntlet_roguelite_last" ) );
+
+	forced = csv_to_ids( maps\_bz_test_seam::gauntlet_test_roguelite_perks() );
+	if ( forced.size > 0 )
+	{
+		roll = forced;
+	}
+	else
+	{
+		roll = roguelite_roll_perks( pool, apex_ids, previous, roguelite_machine_count(), roguelite_max_apex_per_map() );
+	}
+
+	level.gauntlet_rl_pool = pool;
+	level.gauntlet_rl_previous = previous;
+	level.gauntlet_rl_roll = roll;
+	// A survey spawns every candidate spot, cycling through the whole pool.
+	level.gauntlet_rl_survey = ( maps\_bz_test_seam::gauntlet_test_roguelite_spots() == "all" );
+
+	models = roll;
+	if ( level.gauntlet_rl_survey )
+	{
+		models = pool;
+	}
+	for ( i = 0; i < models.size; i++ )
+	{
+		PrecacheModel( roguelite_machine_model( models[i] ) );
+	}
+}
+
+roguelite_on_init()
+{
+	if ( !roguelite_enabled() || !IsDefined( level.gauntlet_rl_roll ) )
+	{
+		return;
+	}
+	if ( IsDefined( level.gauntlet_rl_initialized ) && level.gauntlet_rl_initialized )
+	{
+		return;
+	}
+	level.gauntlet_rl_initialized = true;
+	level.gauntlet_rl_machines = [];
+	level.gauntlet_rl_entities = [];
+	level.gauntlet_rl_huds = [];
+
+	map_name = tolower( level.script );
+	spots = roguelite_get_map_spots( map_name );
+	forced_spots = maps\_bz_test_seam::gauntlet_test_roguelite_spots();
+	if ( forced_spots != "" )
+	{
+		chosen = roguelite_forced_spots( spots, forced_spots );
+	}
+	else
+	{
+		chosen = roguelite_pick_spots( spots, spots.size );
+	}
+
+	roll = level.gauntlet_rl_roll;
+	spawned_perks = [];
+	spawned_spots = [];
+	next_spot = 0;
+	if ( level.gauntlet_rl_survey )
+	{
+		for ( i = 0; i < chosen.size; i++ )
+		{
+			perk_id = level.gauntlet_rl_pool[i % level.gauntlet_rl_pool.size];
+			if ( IsDefined( roguelite_spawn_machine( map_name, perk_id, chosen[i] ) ) )
+			{
+				spawned_perks[spawned_perks.size] = perk_id;
+				spawned_spots[spawned_spots.size] = chosen[i].id;
+			}
+		}
+	}
+	else
+	{
+		// Spots are tried in picked order; one that fails its floor check yields to the next.
+		for ( i = 0; i < roll.size; i++ )
+		{
+			for ( ; next_spot < chosen.size; next_spot++ )
+			{
+				machine = roguelite_spawn_machine( map_name, roll[i], chosen[next_spot] );
+				if ( IsDefined( machine ) )
+				{
+					spawned_perks[spawned_perks.size] = roll[i];
+					spawned_spots[spawned_spots.size] = chosen[next_spot].id;
+					next_spot++;
+					break;
+				}
+			}
+		}
+	}
+
+	level.gauntlet_rl_spawned_perks = spawned_perks;
+
+	fields = [];
+	fields[0] = kv( "map", map_name );
+	fields[1] = kv( "perks", join_csv( spawned_perks ) );
+	fields[2] = kv( "spots", join_csv( spawned_spots ) );
+	fields[3] = kv( "previous", join_csv( level.gauntlet_rl_previous ) );
+	fields[4] = kv( "pool", level.gauntlet_rl_pool.size );
+	emit( "ROGUELITE_PERKS", fields );
+
+	roguelite_init_stock_machines();
+	roguelite_create_list_hud( spawned_perks );
+	level thread roguelite_save_roll_on_stage_clear( map_name, spawned_perks );
+	level thread roguelite_watch_hud_cleanup( "gauntlet_stage_clear" );
+	level thread roguelite_watch_hud_cleanup( "gauntlet_run_wipe" );
+
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		roguelite_on_player_spawned( players[i] );
+	}
+}
+
+// The next Stage avoids this Stage's perks; written at Stage Clear so a Run reset during this
+// map's start-up (which clears the Run dvars) cannot leave a stale entry behind.
+roguelite_save_roll_on_stage_clear( map_name, perks )
+{
+	level endon( "end_game" );
+	level waittill( "gauntlet_stage_clear" );
+	SetDvar( "gauntlet_roguelite_last", "map=" + map_name + ";perks=" + join_csv( perks ) );
+}
+
+// ---------------------------------------------------------------------------
+// Spawning
+// ---------------------------------------------------------------------------
+
+roguelite_snap_to_floor( origin )
+{
+	start = ( origin[0], origin[1], origin[2] + 48 );
+	end = ( origin[0], origin[1], origin[2] - 128 );
+	trace = BulletTrace( start, end, false, undefined );
+	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 && IsDefined( trace["position"] ) )
+	{
+		hit = trace["position"];
+		return ( origin[0], origin[1], hit[2] );
+	}
+	return undefined;
+}
+
+// Floor-snaps the spot and slides the machine back until its back panel sits 1 unit off the wall
+// behind it (within 96 units). Returns a struct with origin and wall distance (-1 = freestanding).
+roguelite_place_on_spot( spot )
+{
+	floor = roguelite_snap_to_floor( spot.origin );
+	if ( !IsDefined( floor ) )
+	{
+		return undefined;
+	}
+	fwd = AnglesToForward( ( 0, spot.yaw, 0 ) );
+	reach = 96;
+	start = ( floor[0], floor[1], floor[2] + 48 );
+	end = ( start[0] - fwd[0] * reach, start[1] - fwd[1] * reach, start[2] );
+	trace = BulletTrace( start, end, false, undefined );
+	place = SpawnStruct();
+	place.origin = floor;
+	place.wall = -1;
+	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
+	{
+		dist = reach * trace["fraction"];
+		shift = dist - roguelite_model_back_depth();
+		place.origin = ( floor[0] - fwd[0] * shift, floor[1] - fwd[1] * shift, floor[2] );
+		place.wall = Int( dist );
+	}
+	return place;
+}
+
+roguelite_spawn_machine( map_name, perk_id, spot )
+{
+	place = roguelite_place_on_spot( spot );
+	if ( !IsDefined( place ) )
+	{
+		fields = [];
+		fields[0] = kv( "map", map_name );
+		fields[1] = kv( "spot", spot.id );
+		fields[2] = kv( "reason", "no_floor" );
+		emit( "ROGUELITE_SPOT_REJECTED", fields );
+		return undefined;
+	}
+
+	model_name = roguelite_machine_model( perk_id );
+	model = Spawn( "script_model", place.origin );
+	model.angles = ( 0, spot.yaw + roguelite_model_yaw_offset(), 0 );
+	model SetModel( model_name );
+	model SetContents( 0 );
+	model NotSolid();
+
+	machine = SpawnStruct();
+	machine.perk_id = perk_id;
+	machine.is_apex = roguelite_is_apex( perk_id );
+	machine.display_name = roguelite_display_name( perk_id );
+	machine.spot_id = spot.id;
+	machine.origin = place.origin;
+	machine.yaw = spot.yaw;
+	machine.model = model;
+	level.gauntlet_rl_machines[level.gauntlet_rl_machines.size] = machine;
+	level.gauntlet_rl_entities[level.gauntlet_rl_entities.size] = model;
+
+	fields = [];
+	fields[0] = kv( "map", map_name );
+	fields[1] = kv( "perk", perk_id );
+	fields[2] = kv( "spot", spot.id );
+	fields[3] = kv( "zone", spot.zone );
+	fields[4] = kv( "x", Int( place.origin[0] ) );
+	fields[5] = kv( "y", Int( place.origin[1] ) );
+	fields[6] = kv( "z", Int( place.origin[2] ) );
+	fields[7] = kv( "yaw", spot.yaw );
+	fields[8] = kv( "wall", place.wall );
+	fields[9] = kv( "model", model_name );
+	emit( "ROGUELITE_MACHINE", fields );
+	return machine;
+}
+
+// Stock machines (trigger_use zombie_vending): owning the perk makes the stock trigger invisible
+// to that player, so the machine offers its Perk Tier 2 here once its power is on.
+roguelite_stock_perk_id( specialty )
+{
+	if ( specialty == "specialty_armorvest" )
+	{
+		return "juggernog";
+	}
+	if ( specialty == "specialty_fastreload" )
+	{
+		return "speed_cola";
+	}
+	if ( specialty == "specialty_rof" )
+	{
+		return "double_tap";
+	}
+	if ( specialty == "specialty_quickrevive" )
+	{
+		return "quick_revive";
+	}
+	return "";
+}
+
+roguelite_init_stock_machines()
+{
+	level.gauntlet_rl_stock = [];
+	triggers = GetEntArray( "zombie_vending", "targetname" );
+	if ( !IsDefined( triggers ) )
+	{
+		return;
+	}
+	for ( i = 0; i < triggers.size; i++ )
+	{
+		trig = triggers[i];
+		if ( !IsDefined( trig.script_noteworthy ) )
+		{
+			continue;
+		}
+		perk_id = roguelite_stock_perk_id( trig.script_noteworthy );
+		if ( perk_id == "" )
+		{
+			continue;
+		}
+		stock = SpawnStruct();
+		stock.perk_id = perk_id;
+		stock.specialty = trig.script_noteworthy;
+		stock.trigger = trig;
+		stock.powered = false;
+		level.gauntlet_rl_stock[level.gauntlet_rl_stock.size] = stock;
+		level thread roguelite_watch_stock_power( stock );
+	}
+}
+
+roguelite_watch_stock_power( stock )
+{
+	level endon( "end_game" );
+	level waittill( stock.specialty + "_power_on" );
+	stock.powered = true;
+}
+
+// ---------------------------------------------------------------------------
+// Player prompt and Use
+// ---------------------------------------------------------------------------
+
+roguelite_on_player_spawned( player )
+{
+	if ( !roguelite_enabled() || !IsDefined( player ) || !IsDefined( level.gauntlet_rl_machines ) )
+	{
+		return;
+	}
+	if ( IsDefined( player.gauntlet_rl_watching ) && player.gauntlet_rl_watching )
+	{
+		return;
+	}
+	player.gauntlet_rl_watching = true;
+	player thread roguelite_player_watch();
+	player thread roguelite_watch_disconnect();
+}
+
+roguelite_on_player_downed( player )
+{
+	if ( IsDefined( player ) )
+	{
+		roguelite_hide_prompt( player );
+	}
+}
+
+roguelite_is_player_downed( player )
+{
+	if ( IsDefined( player.revivetrigger ) )
+	{
+		return true;
+	}
+	return IsDefined( player.is_in_laststand ) && player.is_in_laststand;
+}
+
+roguelite_is_match_locked()
+{
+	if ( IsDefined( level.intermission ) && level.intermission )
+	{
+		return true;
+	}
+	if ( IsDefined( level.gauntlet_stage_cleared ) && level.gauntlet_stage_cleared )
+	{
+		return true;
+	}
+	return IsDefined( level.gauntlet_stage_clearing ) && level.gauntlet_stage_clearing;
+}
+
+roguelite_is_drinking( player )
+{
+	weapons = player GetWeaponsList();
+	for ( i = 0; IsDefined( weapons ) && i < weapons.size; i++ )
+	{
+		if ( IsSubStr( weapons[i], "zombie_perk_bottle_" ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Facing within ~66 degrees and nothing solid between the eyes and the machine front.
+roguelite_can_use_at( player, origin )
+{
+	if ( !IsDefined( player.origin ) )
+	{
+		return false;
+	}
+	dz = player.origin[2] - origin[2];
+	if ( dz < -32 || dz > 72 )
+	{
+		return false;
+	}
+	dist = Distance( ( player.origin[0], player.origin[1], 0 ), ( origin[0], origin[1], 0 ) );
+	if ( dist > roguelite_use_range() )
+	{
+		return false;
+	}
+	if ( dist > 24 )
+	{
+		ang = player GetPlayerAngles();
+		fwd = AnglesToForward( ( 0, ang[1], 0 ) );
+		dot = ( fwd[0] * ( origin[0] - player.origin[0] ) + fwd[1] * ( origin[1] - player.origin[1] ) ) / dist;
+		if ( dot < 0.40 )
+		{
+			return false;
+		}
+	}
+	eye = ( player.origin[0], player.origin[1], player.origin[2] + 44 );
+	mid = ( origin[0], origin[1], origin[2] + 44 );
+	trace = BulletTrace( eye, mid, false, player );
+	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 0.90 )
+	{
+		return IsDefined( trace["position"] ) && Distance( trace["position"], mid ) <= 24;
+	}
+	return true;
+}
+
+roguelite_sync_stock_perks( player )
+{
+	state = state_api();
+	[[ state.bz_state_ensure_init ]]( player );
+	if ( player HasPerk( "specialty_armorvest" ) )
+	{
+		player.bz_perks["juggernog"] = true;
+	}
+	if ( player HasPerk( "specialty_fastreload" ) )
+	{
+		player.bz_perks["speed_cola"] = true;
+	}
+	if ( player HasPerk( "specialty_rof" ) )
+	{
+		player.bz_perks["double_tap"] = true;
+	}
+	if ( player HasPerk( "specialty_quickrevive" ) )
+	{
+		player.bz_perks["quick_revive"] = true;
+	}
+}
+
+// What a Use would buy at this machine: "perk" (Tier 1), "perk_t2", "apex", or "" when owned.
+roguelite_next_purchase( player, perk_id, is_apex )
+{
+	state = state_api();
+	if ( is_apex )
+	{
+		if ( [[ state.bz_state_has_apex ]]( player, perk_id ) )
+		{
+			return "";
+		}
+		return "apex";
+	}
+	has_t1 = [[ state.bz_state_has_perk ]]( player, perk_id );
+	if ( !has_t1 )
+	{
+		return "perk";
+	}
+	has_t2 = [[ state.bz_state_has_perk_t2 ]]( player, perk_id );
+	if ( !has_t2 )
+	{
+		return "perk_t2";
+	}
+	return "";
+}
+
+roguelite_price( category, perk_id )
+{
+	rules = rules_api();
+	if ( category == "apex" )
+	{
+		return [[ rules.bz_get_apex_perk_price ]]( perk_id );
+	}
+	if ( category == "perk_t2" )
+	{
+		return [[ rules.bz_get_perk_t2_price ]]( perk_id );
+	}
+	return [[ rules.bz_get_standard_perk_price ]]( perk_id );
+}
+
+roguelite_prompt_text( category, display_name, perk_id )
+{
+	if ( category == "" )
+	{
+		return display_name + " owned";
+	}
+	if ( category == "perk_t2" )
+	{
+		return "Hold [{+activate}] for " + display_name + " II [" + roguelite_price( category, perk_id ) + "]";
+	}
+	return "Hold [{+activate}] to buy " + display_name + " [" + roguelite_price( category, perk_id ) + "]";
+}
+
+roguelite_target_for_machine( machine )
+{
+	target = SpawnStruct();
+	target.perk_id = machine.perk_id;
+	target.is_apex = machine.is_apex;
+	target.display_name = machine.display_name;
+	target.machine_id = machine.spot_id;
+	target.stock_only_t2 = false;
+	return target;
+}
+
+// Nearest usable target: a Roguelite machine, or a powered stock machine whose perk the player
+// owns without its Tier 2. Returns undefined when nothing is in reach.
+roguelite_find_target( player )
+{
+	best = undefined;
+	best_dist = roguelite_use_range() + 1;
+	for ( i = 0; i < level.gauntlet_rl_machines.size; i++ )
+	{
+		machine = level.gauntlet_rl_machines[i];
+		if ( !roguelite_can_use_at( player, machine.origin ) )
+		{
+			continue;
+		}
+		dist = Distance( player.origin, machine.origin );
+		if ( dist < best_dist )
+		{
+			best_dist = dist;
+			best = roguelite_target_for_machine( machine );
+		}
+	}
+	if ( IsDefined( level.gauntlet_rl_stock ) )
+	{
+		for ( i = 0; i < level.gauntlet_rl_stock.size; i++ )
+		{
+			stock = level.gauntlet_rl_stock[i];
+			if ( !stock.powered || !IsDefined( stock.trigger ) || !( player HasPerk( stock.specialty ) ) )
+			{
+				continue;
+			}
+			if ( !roguelite_can_use_at( player, stock.trigger.origin ) )
+			{
+				continue;
+			}
+			dist = Distance( player.origin, stock.trigger.origin );
+			if ( dist < best_dist )
+			{
+				best_dist = dist;
+				best = SpawnStruct();
+				best.perk_id = stock.perk_id;
+				best.is_apex = false;
+				best.display_name = roguelite_display_name( stock.perk_id );
+				best.machine_id = "stock";
+				best.stock_only_t2 = true;
+			}
+		}
+	}
+	return best;
+}
+
+roguelite_ensure_prompt( player )
+{
+	if ( IsDefined( player.gauntlet_rl_prompt ) )
+	{
+		return player.gauntlet_rl_prompt;
+	}
+	hud = NewClientHudElem( player );
+	hud.alignX = "center";
+	hud.alignY = "middle";
+	hud.horzAlign = "center";
+	hud.vertAlign = "middle";
+	hud.x = 0;
+	hud.y = 70;
+	hud.fontScale = 1.2;
+	hud.color = ( 1, 1, 1 );
+	hud.alpha = 0;
+	hud.sort = 10;
+	hud.hidewheninmenu = true;
+	hud.archived = false;
+	player.gauntlet_rl_prompt = hud;
+	player.gauntlet_rl_prompt_text = "";
+	level.gauntlet_rl_huds[level.gauntlet_rl_huds.size] = hud;
+	return hud;
+}
+
+roguelite_hide_prompt( player )
+{
+	if ( IsDefined( player.gauntlet_rl_prompt ) )
+	{
+		player.gauntlet_rl_prompt.alpha = 0;
+	}
+}
+
+roguelite_show_prompt( player, text )
+{
+	hud = roguelite_ensure_prompt( player );
+	if ( player.gauntlet_rl_prompt_text != text )
+	{
+		hud SetText( text );
+		player.gauntlet_rl_prompt_text = text;
+	}
+	hud.alpha = 1;
+}
+
+roguelite_player_watch()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	was_pressed = false;
+	for ( ;; )
+	{
+		wait( 0.05 );
+		target = undefined;
+		if ( IsAlive( self ) && !roguelite_is_player_downed( self ) && !roguelite_is_match_locked() &&
+			( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) )
+		{
+			roguelite_sync_stock_perks( self );
+			target = roguelite_find_target( self );
+		}
+		category = "";
+		if ( IsDefined( target ) )
+		{
+			category = roguelite_next_purchase( self, target.perk_id, target.is_apex );
+			if ( target.stock_only_t2 && category != "perk_t2" )
+			{
+				target = undefined;
+			}
+		}
+		if ( !IsDefined( target ) )
+		{
+			roguelite_hide_prompt( self );
+			was_pressed = self UseButtonPressed();
+			continue;
+		}
+		roguelite_show_prompt( self, roguelite_prompt_text( category, target.display_name, target.perk_id ) );
+
+		pressed = self UseButtonPressed();
+		if ( pressed && !was_pressed && category != "" )
+		{
+			roguelite_try_buy( self, target, category );
+		}
+		was_pressed = pressed;
+	}
+}
+
+roguelite_watch_disconnect()
+{
+	level endon( "end_game" );
+	self waittill( "disconnect" );
+	if ( !IsDefined( self.gauntlet_rl_prompt ) )
+	{
+		return;
+	}
+	hud = self.gauntlet_rl_prompt;
+	self.gauntlet_rl_prompt = undefined;
+	kept = [];
+	for ( i = 0; i < level.gauntlet_rl_huds.size; i++ )
+	{
+		if ( IsDefined( level.gauntlet_rl_huds[i] ) && level.gauntlet_rl_huds[i] != hud )
+		{
+			kept[kept.size] = level.gauntlet_rl_huds[i];
+		}
+	}
+	level.gauntlet_rl_huds = kept;
+	hud Destroy();
+}
+
+roguelite_try_buy( player, target, category )
+{
+	state = state_api();
+	if ( roguelite_is_drinking( player ) )
+	{
+		// A stock machine has charged the player but not set the perk yet.
+		res = [[ state.bz_make_purchase_result ]]( "unavailable", target.perk_id, 0, [[ state.bz_state_get_score_safe ]]( player ) );
+	}
+	else if ( category == "apex" )
+	{
+		res = [[ state.bz_try_buy_apex ]]( player, target.perk_id );
+	}
+	else if ( category == "perk_t2" )
+	{
+		res = [[ state.bz_try_buy_perk_t2 ]]( player, target.perk_id );
+	}
+	else
+	{
+		res = [[ state.bz_try_buy_perk ]]( player, target.perk_id );
+	}
+
+	fields = [];
+	fields[0] = kv( "player", player_label( player ) );
+	fields[1] = kv( "perk", target.perk_id );
+	fields[2] = kv( "category", category );
+	fields[3] = kv( "status", res.status );
+	fields[4] = kv( "cost", res.cost );
+	fields[5] = kv( "score", res.remaining_score );
+	fields[6] = kv( "machine", target.machine_id );
+	emit( "ROGUELITE_BUY", fields );
+
+	if ( res.status != "ok" )
+	{
+		player PlayLocalSound( "no_cha_ching" );
+		return false;
+	}
+	player PlayLocalSound( "cha_ching" );
+	if ( IsDefined( player.old_score ) )
+	{
+		player maps\_zombiemode_score::set_player_score_hud();
+	}
+	weapon = player GetCurrentWeapon();
+	maps\_bz_hooks::bz_on_item_purchased( player, category, target.perk_id, res, weapon );
+	player SetBlur( 4, 0.1 );
+	player thread roguelite_clear_blur();
+	return true;
+}
+
+roguelite_clear_blur()
+{
+	self endon( "disconnect" );
+	wait( 0.1 );
+	self SetBlur( 0, 0.1 );
+}
+
+// ---------------------------------------------------------------------------
+// HUD: this map's machines under the Gauntlet badge
+// ---------------------------------------------------------------------------
+
+roguelite_list_text( perks )
+{
+	if ( perks.size == 0 )
+	{
+		return "PERK MACHINES: NONE";
+	}
+	text = "PERK MACHINES: " + roguelite_display_name( perks[0] );
+	for ( i = 1; i < perks.size; i++ )
+	{
+		text = text + ", " + roguelite_display_name( perks[i] );
+	}
+	return text;
+}
+
+roguelite_create_list_hud( perks )
+{
+	hud = NewHudElem();
+	hud.alignX = "right";
+	hud.alignY = "top";
+	hud.horzAlign = "right";
+	hud.vertAlign = "top";
+	hud.x = -12;
+	hud.y = 32;
+	hud.foreground = true;
+	hud.sort = 5;
+	hud.hidewheninmenu = true;
+	hud.fontScale = 1.1;
+	hud.color = ( 0.95, 0.85, 0.45 );
+	hud.alpha = 0.85;
+	hud SetText( roguelite_list_text( perks ) );
+	level.gauntlet_rl_list_hud = hud;
+}
+
+roguelite_watch_hud_cleanup( event_name )
+{
+	level endon( "gauntlet_rl_list_destroyed" );
+	level waittill( event_name );
+	roguelite_destroy_list_hud();
+}
+
+roguelite_destroy_list_hud()
+{
+	if ( IsDefined( level.gauntlet_rl_list_hud ) )
+	{
+		level.gauntlet_rl_list_hud Destroy();
+		level.gauntlet_rl_list_hud = undefined;
+		// Notify last: the cleanup watchers end on it.
+		level notify( "gauntlet_rl_list_destroyed" );
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Cleanup (end_game, Team Wipe, Stage Transition)
+// ---------------------------------------------------------------------------
+
+roguelite_cleanup()
+{
+	if ( IsDefined( level.gauntlet_rl_entities ) )
+	{
+		for ( i = 0; i < level.gauntlet_rl_entities.size; i++ )
+		{
+			if ( IsDefined( level.gauntlet_rl_entities[i] ) )
+			{
+				level.gauntlet_rl_entities[i] Delete();
+			}
+		}
+	}
+	roguelite_destroy_list_hud();
+	if ( IsDefined( level.gauntlet_rl_huds ) )
+	{
+		for ( i = 0; i < level.gauntlet_rl_huds.size; i++ )
+		{
+			if ( IsDefined( level.gauntlet_rl_huds[i] ) )
+			{
+				level.gauntlet_rl_huds[i] Destroy();
+			}
+		}
+	}
+	level.gauntlet_rl_entities = [];
+	level.gauntlet_rl_huds = [];
+	level.gauntlet_rl_machines = [];
+	level.gauntlet_rl_stock = [];
+	level.gauntlet_rl_initialized = false;
+
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( IsDefined( players[i] ) )
+		{
+			players[i].gauntlet_rl_prompt = undefined;
+			players[i].gauntlet_rl_prompt_text = "";
+		}
+	}
+}

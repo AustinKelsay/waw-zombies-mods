@@ -76,6 +76,18 @@ gauntlet_test_wipe_round()
 	return 0;
 }
 
+// --- Gauntlet Roguelite knobs ---
+
+gauntlet_test_roguelite_perks()
+{
+	return "";
+}
+
+gauntlet_test_roguelite_spots()
+{
+	return "";
+}
+
 // --- Base Zombies live self-test switches ---
 
 bz_test_p2_selftest()

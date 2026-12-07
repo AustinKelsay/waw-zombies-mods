@@ -22,6 +22,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import build_audit
+import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
 from waw_harness import bridge as harness_bridge
 from waw_harness import lease as harness_lease
@@ -3141,6 +3142,7 @@ def _custom_weapon_manifest_path(tools_root: Path) -> Path:
 def _custom_weapon_source_digest() -> str:
     hasher = hashlib.sha256()
     hasher.update(Path(bz_models.__file__).read_bytes())
+    hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
     return hasher.hexdigest()
 
 
@@ -3155,6 +3157,7 @@ def _expected_custom_image_stems() -> tuple[list[str], list[str]]:
             direct_images.append(f"{stem}_c")
             direct_images.append(f"{stem}_n")
             spec_stems.append(f"{stem}_s")
+    direct_images.extend(bz_vending_reskin.VENDING_IMAGES)
     return direct_images, spec_stems
 
 
@@ -3319,7 +3322,17 @@ def compile_custom_weapon_assets(
 ) -> dict[str, list[str]]:
     """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
     with exclusive_build(tools_root, label="compile_custom_weapon_assets"):
-        return _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
+        summary = _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
+        stage_vending_xmodels(tools_root)
+        return summary
+
+
+def stage_vending_xmodels(tools_root: Path) -> list[Path]:
+    """Write the Gauntlet Roguelite Perk Machine xmodels (stock Speed Cola machine, perk materials)."""
+    stock = tools_root / "raw" / "xmodel" / bz_vending_reskin.STOCK_BASE_XMODEL
+    if not _is_nonempty_file(stock):
+        raise FileNotFoundError(f"Stock Perk Machine base xmodel missing: {stock}")
+    return bz_vending_reskin.build_vending_xmodels(stock, tools_root / "raw" / "xmodel")
 
 
 def _compile_custom_weapon_assets_locked(
@@ -3348,6 +3361,10 @@ def _compile_custom_weapon_assets_locked(
     manifest_path.unlink(missing_ok=True)
 
     summary = bz_models.generate_all_assets(tools_root)
+    if not summary.get("vending_stock_bases"):
+        raise FileNotFoundError(
+            f"Perk Machine reskins need the stock Speed Cola textures from {tools_root / 'main'}/iw_*.iwd"
+        )
 
     direct_images = [img for img in summary["images"] if not img.endswith(("_s", "_g"))]
     spec_stems = [img for img in summary["images"] if img.endswith("_s")]
@@ -3655,7 +3672,7 @@ def patch_main_menu_bz(source: str) -> str:
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
         new_text, count = reset_re.subn(
-            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
+            r'\1; set gauntlet_roguelite 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
             text,
             count=1,
         )
@@ -3680,6 +3697,23 @@ def patch_main_menu_bz(source: str) -> str:
         )
         text = text[: match.end()] + f"{newline}{bz_btn}" + text[match.end() :]
 
+    # 3. Inject Solo "GAUNTLET ROGUELITE" (slot 6) right after "ENHANCED MODE" (slot 5)
+    if "GAUNTLET_ROGUELITE_SOLO_START_ACTION" not in text:
+        enhanced_btn_re = re.compile(
+            r'^(?P<indent>[ \t]*)WAW_SOLO_SUMMARY\(\s*5,[^\n]*$',
+            re.MULTILINE,
+        )
+        match = enhanced_btn_re.search(text)
+        if match is None:
+            raise ValueError("Could not locate Solo ENHANCED MODE summary in ui/main.menu")
+        indent = match.group("indent")
+        rl_btn = (
+            f'{indent}CHOICE_BUTTON_VIS( 6, "GAUNTLET ROGUELITE", '
+            f'GAUNTLET_ROGUELITE_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY( 6, "Zombie Gauntlet with 3 random Perk Machines on every map." )'
+        )
+        text = text[: match.end()] + f"{newline}{rl_btn}" + text[match.end() :]
+
     return text
 
 
@@ -3695,7 +3729,8 @@ def patch_levels_menu_bz(source: str) -> str:
             re.MULTILINE,
         )
         new_text, count = gauntlet_zero_re.subn(
-            rf'\1\tsetdvar bz_enabled "0"; \\{newline}'
+            rf'\1\tsetdvar gauntlet_roguelite "0"; \\{newline}'
+            rf'\tsetdvar bz_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_perks_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_classes_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_pap_enabled "0"; \\{newline}'
@@ -3730,7 +3765,10 @@ def patch_levels_menu_bz(source: str) -> str:
             f'16, exec "set ui_load_index 16" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 9, "ENHANCED: SHI NO NUMA", BZ_SOLO_START_SUMPF_ACTION, '
             f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
-            f'17, exec "set ui_load_index 17" )'
+            f'17, exec "set ui_load_index 17" ){newline}'
+            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 10, "GAUNTLET ROGUELITE", GAUNTLET_ROGUELITE_SOLO_START_ACTION, '
+            f'"roguelite_prototype", "nazi_zombie_prototype", "Start a new Roguelite Run on Nacht. No Perk Station: each map rolls 3 Perk Machines.", '
+            f'15, exec "set ui_load_index 15" )'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]
 
@@ -4255,7 +4293,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 )
         compat_xmodels = [
             xm
-            for xm in (*DER_RIESE_COMPAT_XMODELS, *bz_models.ALL_CUSTOM_XMODELS)
+            for xm in (*DER_RIESE_COMPAT_XMODELS, *bz_models.ALL_CUSTOM_XMODELS, *bz_vending_reskin.VENDING_XMODELS)
             if (raw_xmodel_dir / xm).is_file()
         ]
         raw_mat_dir = tools_root / "raw" / "materials"

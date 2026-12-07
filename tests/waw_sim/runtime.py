@@ -1037,6 +1037,10 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 return receiver.use_pressed
             return False
+        if method == "setblur":
+            if isinstance(receiver, FakeEntity):
+                receiver.__dict__.setdefault("blur_calls", []).append(tuple(float(a) for a in args))
+            return UNDEFINED
         if method == "setorigin":
             if isinstance(receiver, FakeEntity) and args:
                 receiver.set_field("origin", args[0])

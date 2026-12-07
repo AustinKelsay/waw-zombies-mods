@@ -120,6 +120,35 @@ bz_get_special_gear_ids()
 	return ids;
 }
 
+// The four engine-native stock perks (stock machines on Verruckt, Shi No Numa and Der Riese).
+// Every other Standard Perk in the catalog was added by this mod.
+bz_is_stock_perk( perk_id )
+{
+	id = bz_normalize_id( perk_id );
+	return id == "juggernog" || id == "speed_cola" || id == "double_tap" || id == "quick_revive";
+}
+
+// Gauntlet Roguelite Perk Machine pool: every mod-added Standard Perk, then every Apex Perk.
+// Built from the catalog lists above, so a new perk joins the pool with its catalog entry alone.
+bz_get_roguelite_perk_pool()
+{
+	pool = [];
+	std_ids = bz_get_standard_perk_ids();
+	for ( i = 0; i < std_ids.size; i++ )
+	{
+		if ( !bz_is_stock_perk( std_ids[i] ) )
+		{
+			pool[pool.size] = std_ids[i];
+		}
+	}
+	apex_ids = bz_get_apex_perk_ids();
+	for ( i = 0; i < apex_ids.size; i++ )
+	{
+		pool[pool.size] = apex_ids[i];
+	}
+	return pool;
+}
+
 // ---------------------------------------------------------------------------
 // Catalog Validation
 // ---------------------------------------------------------------------------
@@ -2274,5 +2303,7 @@ bz_rules_get_stations_api()
 	api.bz_normalize_id = ::bz_normalize_id;
 	api.bz_strip_pap_suffix = ::bz_strip_pap_suffix;
 	api.bz_get_custom_pap_tier_from_weapon = ::bz_get_custom_pap_tier_from_weapon;
+	api.bz_is_valid_apex_perk = ::bz_is_valid_apex_perk;
+	api.bz_get_roguelite_perk_pool = ::bz_get_roguelite_perk_pool;
 	return api;
 }

@@ -393,6 +393,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             ("mode_classic", "0", "Classic Mode"),
             ("mode_enhanced", "1", "Enhanced Mode"),
             ("mode_gauntlet", "2", "Zombie Gauntlet"),
+            ("mode_roguelite", "3", "Gauntlet Roguelite"),
         ])
 
         # 2. Retired Classic-vs-Enhanced Gauntlet split macros/labels are completely absent
@@ -426,6 +427,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_lobby_status",
             "gauntlet_lobby_arrival",
             "gauntlet_world_state",
+            "gauntlet_roguelite_last",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
         self.assertIsNotNone(clear_m)

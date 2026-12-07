@@ -77,6 +77,12 @@ bz_stations_is_station_enabled( station_id )
 	sid = bz_normalize_id( station_id );
 	if ( sid == "perks" )
 	{
+		// Gauntlet Roguelite replaces the unified Perk Station with per-map Perk Machines
+		// (maps\_gauntlet_roguelite::roguelite_enabled, read inline to add no cross-file call).
+		if ( GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1 )
+		{
+			return false;
+		}
 		return maps\_bz_hooks::bz_perks_enabled();
 	}
 	if ( sid == "class" )

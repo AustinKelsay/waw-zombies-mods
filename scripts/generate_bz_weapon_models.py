@@ -21,6 +21,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import bz_vending_reskin as vending
+
 ASSET_SUBDIR = "bz_weapons"
 GDT_FILENAME = "bz_weapons.gdt"
 DEFAULT_TEX_SIZE = 512
@@ -242,6 +244,8 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_apex_blastshield",
     "bz_icon_apex_grenadier",
     "bz_icon_pap2_badge",
+    # Gauntlet Roguelite Perk Machines (reskinned stock Speed Cola machine, 3 per perk, 0 FX)
+    *vending.VENDING_MATERIALS,
 )
 
 EFFECT_MATERIALS: tuple[str, ...] = (
@@ -4633,6 +4637,33 @@ def generate_all_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) -> d
         for p in paths.values():
             generated_images.append(Path(p.replace("\\\\", "/")).stem)
 
+    # Gauntlet Roguelite Perk Machine reskins: body atlas at 2x and badge at 1x the texture size.
+    vending_paths, vending_from_stock = vending.generate_vending_textures(
+        tex_dir,
+        [tools_root / "main"],
+        body_size=tex_size * 2,
+        logo_size=tex_size,
+        write_tga=write_tga_rgba,
+        render_icon=_render_named_hud_icon,
+    )
+    for perk_id, files in vending_paths.items():
+        names = vending.vending_material_names(perk_id)
+        body_path = f"texture_assets\\\\{ASSET_SUBDIR}\\\\{files['body']}"
+        logo_path = f"texture_assets\\\\{ASSET_SUBDIR}\\\\{files['logo']}"
+        material_paths[names["body"]] = (
+            MaterialSpec(names["body"], "model phong", "metal", "vending_body", (128, 128, 128), (128, 128, 128), (60, 60, 60), 150),
+            {"colorMap": body_path},
+        )
+        material_paths[names["lit"]] = (
+            MaterialSpec(names["lit"], "model unlit", "glass", "vending_body", (128, 128, 128), (128, 128, 128)),
+            {"colorMap": body_path},
+        )
+        material_paths[names["logo"]] = (
+            MaterialSpec(names["logo"], "model unlit", "glass", "vending_logo", (128, 128, 128), (128, 128, 128)),
+            {"colorMap": logo_path},
+        )
+        generated_images.extend(Path(f).stem for f in files.values())
+
     meshes = build_all_meshes()
     xmodel_entries: list[tuple[str, str, str]] = []
     for mesh in meshes:
@@ -4645,11 +4676,20 @@ def generate_all_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) -> d
     gdt_path.write_text(gdt_text, encoding="ascii")
 
     return {
-        "materials": [spec.name for spec in MATERIAL_SPECS],
+        "materials": [spec.name for spec in MATERIAL_SPECS] + list(vending.VENDING_MATERIALS),
         "xmodels": [mesh.name for mesh in meshes],
         "images": sorted(set(generated_images)),
         "gdt": [str(gdt_path)],
+        "vending_stock_bases": vending_from_stock,
     }
+
+
+def _render_named_hud_icon(material_name: str, size: int) -> bytearray:
+    """Render one of the 2D HUD icon materials (by name) at ``size`` px for a Perk Machine badge."""
+    for spec in MATERIAL_SPECS:
+        if spec.name == material_name and spec.material_type == "2d":
+            return _render_hud_icon_64(spec, size=size)
+    raise KeyError(f"No 2D HUD icon material named {material_name!r}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
