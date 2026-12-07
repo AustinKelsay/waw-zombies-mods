@@ -2,8 +2,9 @@
 
 Shi No Numa -> Nacht -> Der Riese -> Verruckt, one round per Stage. The Wunderwaffe, a Garand with
 launcher (an alt-mode weapon) and a PPSh with a real Station Pack-a-Punch, held with Mule Kick, must
-arrive as each map's own weapon: stand-ins on Nacht and Verruckt, the native *_upgraded guns on Der
-Riese.
+arrive as each map's own copy of the same gun: since the Mystery Box union (Base Zombies ADR-0012)
+the Wunderwaffe and the PPSh exist on Nacht and Verruckt too, so no stand-in is played, and Der Riese
+gives the native *_upgraded guns.
 """
 
 import _common as common
@@ -15,9 +16,9 @@ PREP_S = 75
 ORDER = ("sumpf", "prototype", "factory", "asylum")
 # map -> (ledger it arrives with, primaries held after the restore)
 ARRIVALS = {
-    "prototype": ("tg:0,gl:0,pp:1", ("ray_gun", "m1garand_gl", "thompson")),
+    "prototype": ("tg:0,gl:0,pp:1", ("tesla_gun", "m1garand_gl", "ppsh")),
     "factory": ("tg:1,gl:0,pp:1", ("tesla_gun_upgraded", "m1garand_gl_zombie", "zombie_ppsh_upgraded")),
-    "asylum": ("tg:1,gl:0,pp:1", ("ray_gun", "m1garand_gl_zombie", "ppsh")),
+    "asylum": ("tg:1,gl:0,pp:1", ("tesla_gun", "m1garand_gl_zombie", "ppsh")),
 }
 OWNER = "n_wavetest"  # the rig profile's player key
 PISTOLS = ("zombie_colt", "colt")
@@ -94,5 +95,9 @@ def run(ctx) -> None:
             stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=stage.offset + 1, timeout_s=PREP_S + 240.0, map=f"nazi_zombie_{short}")
             require_arrival(ctx, short, stage)
             if short == "prototype":
-                # Pack-a-Punch the Ray Gun that stands in for the Wunderwaffe: the Wunderwaffe comes back upgraded.
+                # Pack-a-Punch the imported Wunderwaffe at Nacht's Station: Der Riese gives it back native-upgraded.
+                ctx.send("give_weapon tesla_gun")  # already held: just switch to it
+                common.settle(ctx, strict=False)
+                names, current = held(ctx, "prototype_before_pap")
+                ctx.require("prototype_wunderwaffe_in_hand", current == "tesla_gun", current)
                 buy_single_pap(ctx, _matrix.NACHT)

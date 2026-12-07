@@ -158,16 +158,20 @@ BOX_MATERIALS: tuple[str, ...] = (
     "hud_icon_type_99_rifle",
 )
 
-# The only FX mod.ff may carry (ADR-0012 amends ADR-0003): stock FX that some importing map lacks.
-# Weapon FX of the PPSh, the Wunderwaffe, the Type 99 and the Springfield / BAR bipod rifle flash, the
-# Wunderwaffe chain FX the port loads, and the one sub-effect the linker pulls in with them. Every one
-# is a stock FX at least one Stock Map already loads; fx_headroom() measures what each map gains.
+# The only FX mod.ff may carry (ADR-0012 amends ADR-0003). The imports are linked into mod.ff as
+# weapon assets (PrecacheItem only finds a weapon some loaded zone carries), so the linker pulls in
+# every FX their weapon files name, plus each FX's sub-effects; the Wunderwaffe chain port loads the
+# tesla FX by name. All are stock FX that at least one Stock Map already loads. fx_headroom() measures
+# what each map gains (a name already loaded by the map's own zones takes no second slot).
 BOX_STOCK_FX: tuple[str, ...] = (
     "maps/zombie/fx_zombie_tesla_bolt_secondary",
     "maps/zombie/fx_zombie_tesla_electric_bolt",
     "maps/zombie/fx_zombie_tesla_shock",
     "maps/zombie/fx_zombie_tesla_shock_eyes",
+    "maps/zombie/fx_zombie_tesla_shock_ground",
     "maps/zombie/fx_zombie_tesla_shock_secondary",
+    "weapon/muzzleflashes/fx_kar98k",
+    "weapon/muzzleflashes/fx_kar98k_view",
     "weapon/muzzleflashes/fx_muz_ppsh_view",
     "weapon/muzzleflashes/fx_muz_ppsh_world",
     "weapon/muzzleflashes/fx_tesla_view",
@@ -176,14 +180,43 @@ BOX_STOCK_FX: tuple[str, ...] = (
     "weapon/muzzleflashes/fx_type99_rifle_view",
     "weapon/muzzleflashes/rifle_flash_view",
     "weapon/muzzleflashes/rifleflash",
+    "weapon/muzzleflashes/shotgunflash",
+    "weapon/muzzleflashes/shotgunflash_ug",
+    "weapon/muzzleflashes/standardflashview",
+    "weapon/muzzleflashes/standardflashworld",
+    "weapon/muzzleflashes/standardflashworld_ug",
     "weapon/shellejects/fx_ppsh",
+    "weapon/shellejects/fx_ppsh_resting",
     "weapon/shellejects/fx_ppsh_view",
     "weapon/shellejects/fx_ppsh_view_blurred01",
+    "weapon/shellejects/fx_smk_weapon_shell_eject",
+    "weapon/shellejects/fx_smk_weapon_shell_emit",
+    "weapon/shellejects/pistol",
+    "weapon/shellejects/pistol_resting",
+    "weapon/shellejects/pistol_view",
+    "weapon/shellejects/pistol_view_blurred01",
+    "weapon/shellejects/rifle",
+    "weapon/shellejects/rifle_resting",
+    "weapon/shellejects/rifle_view",
+    "weapon/shellejects/rifle_view_blurred01",
+    "weapon/shellejects/shotgun",
+    "weapon/shellejects/shotgun_resting",
+    "weapon/shellejects/shotgun_view",
+    "weapon/shellejects/shotgun_view_blurred01",
+)
+# The tesla FX the chain port loads by name (maps\_bz_box LoadFX).
+BOX_CHAIN_FX: tuple[str, ...] = (
+    "maps/zombie/fx_zombie_tesla_bolt_secondary",
+    "maps/zombie/fx_zombie_tesla_shock",
+    "maps/zombie/fx_zombie_tesla_shock_eyes",
+    "maps/zombie/fx_zombie_tesla_shock_secondary",
 )
 
 # The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile, reload notetracks)
-# for Nacht and Verruckt,
-# copied row for row from the stock alias files into soundaliases/bz_box_weapons.csv.
+# for Nacht and Verruckt, copied row for row from the stock alias files into
+# soundaliases/bz_box_weapons.csv as STREAMED sounds: their wavs ship in waw_gauntlet.iwd under sound/.
+# A loaded sound would take a slot in the 1600 'loaded_sound' pool, and Verruckt and Der Riese have
+# fewer than 16 left (the clean-prefix smoke overflowed with these 16 loaded).
 BOX_SOUND_ALIASES: tuple[str, ...] = (
     "tesla_clip_in",
     "tesla_foley",
@@ -206,6 +239,7 @@ BOX_SOUND_SOURCES = ("dlc_share.csv", "dlc2_share.csv", "weapons.csv")
 BOX_SOUND_ALIAS_FILE = "bz_box_weapons"
 # The loadspec every staged row gets, so the linker keeps it for any zone (mod.csv: sound,<file>,,all_sp).
 BOX_SOUND_LOADSPEC = "all_sp"
+BOX_SOUND_TYPE = "streamed"
 
 
 def import_weapons(map_name: str) -> list[str]:
@@ -238,8 +272,9 @@ def box_odds(candidates: list[str]) -> dict[str, float]:
 
 
 def mod_csv_lines() -> list[str]:
-    """mod.csv entries the union adds (xmodel, xanim, material, fx, sound)."""
-    lines = [f"xmodel,{x}" for x in BOX_XMODELS]
+    """mod.csv entries the union adds (weapon, xmodel, xanim, material, fx, sound)."""
+    lines = [f"weapon,sp/{w}" for w in all_import_weapons()]
+    lines += [f"xmodel,{x}" for x in BOX_XMODELS]
     lines += [f"xanim,{x}" for x in BOX_XANIMS]
     lines += [f"material,{x}" for x in BOX_MATERIALS]
     lines += [f"fx,{x}" for x in BOX_STOCK_FX]
@@ -277,6 +312,7 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
             fields += [""] * (len(cols) - len(fields))
             by_col = {col: fields[i] for i, col in enumerate(cols) if col}
             by_col["loadspec"] = BOX_SOUND_LOADSPEC
+            by_col["type"] = BOX_SOUND_TYPE
             # Stock files order their columns differently; write every row in the first file's order.
             rows.append(",".join(by_col.get(col, "") if col else "" for col in header))
             taken.add(alias)
@@ -284,7 +320,24 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
     missing = sorted(set(BOX_SOUND_ALIASES) - found)
     if missing:
         raise ValueError(f"Box sound aliases missing from {', '.join(BOX_SOUND_SOURCES)}: {', '.join(missing)}")
+    if header is None or "type" not in header:
+        raise ValueError("Box sound alias header has no 'type' column for streamed rows")
     return "\r\n".join([",".join(header or []), *rows]) + "\r\n"
+
+
+def sound_alias_files(alias_csv: str) -> list[str]:
+    """The wav paths (relative to sound/, forward slashes) the staged alias file streams."""
+    lines = alias_csv.splitlines()
+    cols = [c.strip().lower() for c in lines[0].split(",")]
+    idx = cols.index("file")
+    out: list[str] = []
+    for line in lines[1:]:
+        fields = line.split(",")
+        if len(fields) > idx and fields[idx].strip():
+            path = fields[idx].strip().replace("\\", "/")
+            if path not in out:
+                out.append(path)
+    return out
 
 
 # --------------------------------------------------------------------------------------
@@ -373,6 +426,23 @@ def report(steam_game: Path, tools_root: Path, iwd: Path | None) -> dict:
 FX_CAP = 400
 
 
+def fx_closure(names, fx_root: Path) -> list[str]:
+    """names plus every FX their stock .efx files name, recursively (the linker links sub-effects too)."""
+    seen: list[str] = []
+    todo = [n.lower() for n in names]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.append(name)
+        path = fx_root / f"{name}.efx"
+        if path.is_file():
+            for ref in re.findall(r'"([a-z0-9_]+/[a-z0-9_/]+)"', path.read_text(encoding="latin1").lower()):
+                if (fx_root / f"{ref}.efx").is_file():
+                    todo.append(ref)
+    return sorted(seen)
+
+
 def fx_headroom(steam_game: Path, tools_root: Path) -> dict:
     """Per map: stock FX loaded (the union of FX names across its zones), FX mod.ff adds, and headroom.
 
@@ -390,8 +460,8 @@ def fx_headroom(steam_game: Path, tools_root: Path) -> dict:
     }
     zone_dir = steam_game / "zone" / "english"
     reader = build_audit.ZoneReader(zone_dir)
-    box_fx = {fx.encode() for fx in BOX_STOCK_FX}
-    out: dict = {}
+    box_fx = {fx.encode() for fx in fx_closure(BOX_STOCK_FX, fx_root)}
+    out: dict = {"_unlisted_in_BOX_STOCK_FX": sorted(f.decode() for f in box_fx - {x.encode() for x in BOX_STOCK_FX})}
     for map_name in STOCK_MAPS:
         per_zone = {z: reader.tokens(z) & stock_fx for z in build_audit.stock_zone_names(map_name, zone_dir)}
         union = set().union(*per_zone.values())

@@ -5,6 +5,8 @@ date: 2026-11-23
 
 # ADR-0003: Zero-FX Cloned Primary Weapons, Melee-Slot State & ActionSlot 2 Portal Key
 
+_Amended by [ADR-0012](0012-mystery-box-weapon-union.md): `mod.ff` now carries the stock FX of the Mystery Box union's imported guns (`scripts/box_weapons.py` `BOX_STOCK_FX`), each one a stock FX some Stock Map already loads. It still adds no custom FX._
+
 ## Context
 
 Base Zombies Phase 2 (#19) adds four Elemental Weapons (Enhanced Flamethrower, Wunderwaffe DG-2 fix/stun, Acid Sprayer, Cryo Cannon) and four Special Weapons (War Club, Multi-Crossbow, Blade Boomerang, Portal Grenade) to the unified `waw_gauntlet` mod package. Primary-source inspection of stock WaW 1.7 fastfiles and `CoDWaW.exe` (`docs/research/phase2-phase3-engine-feasibility.md`) revealed four hard engine constraints:

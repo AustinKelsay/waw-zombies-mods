@@ -72,7 +72,15 @@ _Avoid_: Element attachment, Elemental ammo
 
 **Special Weapon**:
 A non-elemental bespoke weapon or tactical gear item expanding combat roles beyond standard firearms (War Club, Multi-Crossbow, Blade Boomerang, Portal Grenade).
-_Avoid_: Wonder weapon, Gadget, Bonus gun
+_Avoid_: Gadget, Bonus gun
+
+**Mystery Box Union**:
+In Enhanced Mode and Zombie Gauntlet, every Stock Map's Mystery Box offers one copy of every gun from all four maps' boxes and walls, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. A gun the map lacks is an **Import**. Classic Mode keeps the map's stock box (ADR-0012).
+_Avoid_: All-weapons box, Global box, Shared loot pool
+
+**Wonder Weapon**:
+A Mystery Box gun drawn at a third of the odds of any other: the Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon and Multi-Crossbow (ADR-0012).
+_Avoid_: Rare gun, Legendary, Super weapon
 
 **Melee Slot**:
 The single active close-quarters melee loadout carried by a player (Combat Knife, Bowie Knife, or War Club), swappable without consuming a primary weapon slot.

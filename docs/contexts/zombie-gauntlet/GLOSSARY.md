@@ -59,7 +59,7 @@ A living player's guns, their Pack-a-Punch, equipment and grenades arriving on t
 _Avoid_: Loadout save, Inventory transfer
 
 **Stand-in**:
-The gun a player holds in place of a carried gun the current Stock Map does not have. The carried gun returns on the next map that has it.
+The gun a player holds in place of a carried gun the current Stock Map cannot register. The carried gun returns on the next map that has it. Since the Mystery Box Union registers every gun family on every map, this is only a fallback (Base Zombies ADR-0012).
 _Avoid_: Replacement, Substitute, Fallback gun
 
 **Parked Equipment**:

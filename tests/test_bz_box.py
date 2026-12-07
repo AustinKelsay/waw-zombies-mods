@@ -319,6 +319,33 @@ class TestBoxChooser(unittest.TestCase):
         self.assertIn("weapon=thompson;import=0", gives[1])
 
 
+class TestHarnessBoxProbes(unittest.TestCase):
+    """The test-only agent's probe box / probe box_draw the live scenarios read."""
+
+    AGENT = "maps\\_bzt_agent"
+
+    def fields(self, payload: str) -> dict[str, str]:
+        return dict(part.split("=", 1) for part in payload.split(";"))
+
+    def test_classic_reports_the_stock_list_and_no_union(self) -> None:
+        runtime = make_map(VERRUCKT, classic_dvars(), init=False)
+        got = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box"))
+        self.assertEqual(got["union"], "0")
+        self.assertEqual(sorted(got["in_box"].split(",")), sorted(STOCK_GUNS[VERRUCKT]))
+        draw = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box_draw", add_player(runtime)))
+        self.assertEqual((draw["union"], draw["draws"]), ("0", "0"))
+
+    def test_enhanced_draws_imports_and_rarely_wonder_weapons(self) -> None:
+        runtime = make_map(NACHT, enhanced_dvars())
+        got = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box"))
+        self.assertEqual(got["union"], "1")
+        self.assertTrue({"tesla_gun", "ppsh", "bz_cryo_cannon"} <= set(got["in_box"].split(",")))
+        draw = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box_draw", add_player(runtime)))
+        self.assertEqual(draw["draws"], "120")
+        self.assertNotIn("zombie_colt", draw["drawn"].split(","))
+        self.assertLess(int(draw["wonder"]), 40)
+
+
 class TestWunderwaffePort(unittest.TestCase):
     def test_chain_ends_like_stock(self) -> None:
         runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
@@ -380,9 +407,15 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         patched = build_mod.inject_box_union_hooks(self.NACHT_LIKE, "\r\n").encode("latin1")
         build_mod.require_box_union_hooks(NACHT, patched)
 
-    def test_mod_csv_lines_add_the_sixteen_stock_fx_and_one_sound_file(self) -> None:
+    def test_mod_csv_lines_link_every_import_and_add_the_stock_fx_and_one_sound_file(self) -> None:
         lines = box_weapons.mod_csv_lines()
-        self.assertEqual(len([line for line in lines if line.startswith("fx,")]), 16)
+        # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
+        self.assertEqual(
+            [line for line in lines if line.startswith("weapon,")],
+            [f"weapon,sp/{w}" for w in box_weapons.all_import_weapons()],
+        )
+        self.assertEqual(len([line for line in lines if line.startswith("fx,")]), 39)
+        self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= set(box_weapons.BOX_STOCK_FX))
         self.assertEqual([line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp"])
         self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23)
         self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78)
@@ -390,17 +423,19 @@ class TestBoxBuildAndAudit(unittest.TestCase):
 
     def test_sound_alias_file_forces_all_sp_and_keeps_column_order(self) -> None:
         dlc = (
-            "name,file,platform,loadspec,secondaryaliasname\n"
-            + "".join(f"{a},SFX\\{a}.wav,,nazi_zombie_factory,\n" for a in box_weapons.BOX_SOUND_ALIASES)
-            + "unrelated,SFX\\x.wav,,,\n"
+            "name,file,platform,type,loadspec,secondaryaliasname\n"
+            + "".join(f"{a},SFX\\{a}.wav,,,nazi_zombie_factory,\n" for a in box_weapons.BOX_SOUND_ALIASES)
+            + "unrelated,SFX\\x.wav,,,,\n"
         )
-        weapons = "name,platform,file,loadspec\nwpn_tesla_fire_plr,,SFX\\dupe.wav,\n"
+        weapons = "name,platform,file,type,loadspec\nwpn_tesla_fire_plr,,SFX\\dupe.wav,,\n"
         out = box_weapons.build_sound_alias_csv({"dlc_share.csv": dlc, "weapons.csv": weapons})
         rows = out.strip().split("\r\n")
-        self.assertEqual(rows[0], "name,file,platform,loadspec,secondaryaliasname")
+        self.assertEqual(rows[0], "name,file,platform,type,loadspec,secondaryaliasname")
         self.assertEqual(len(rows), 1 + len(box_weapons.BOX_SOUND_ALIASES))
-        self.assertIn("wpn_tesla_fire_plr,SFX\\wpn_tesla_fire_plr.wav,,all_sp,", rows)
+        # Streamed: no slot in the 1600 'loaded_sound' pool, which Verruckt and Der Riese nearly fill.
+        self.assertIn("wpn_tesla_fire_plr,SFX\\wpn_tesla_fire_plr.wav,,streamed,all_sp,", rows)
         self.assertNotIn("dupe", out)
+        self.assertEqual(box_weapons.sound_alias_files(out), [f"SFX/{a}.wav" for a in box_weapons.BOX_SOUND_ALIASES])
         with self.assertRaises(ValueError):
             box_weapons.build_sound_alias_csv({"dlc_share.csv": "name,file,loadspec\n"})
 

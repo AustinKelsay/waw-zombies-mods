@@ -19,7 +19,7 @@ import threading
 import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import box_weapons
 import build_audit
@@ -3186,9 +3186,12 @@ DER_RIESE_COMPAT_XMODELS: tuple[str, ...] = (
 def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
 
-    Every import's missing xmodels, xanims, HUD icons, the twelve ADR-approved stock FX, and the
-    Wunderwaffe sound aliases (``soundaliases/bz_box_weapons.csv``, built from the stock alias files).
-    Raises when the Mod Tools ``raw/`` lacks one, so a build never ships a box gun with a hole in it.
+    Every import's weapon file (linked into mod.ff: PrecacheItem only finds a weapon a loaded zone
+    carries, never one that exists only as an .iwd file), its missing xmodels, xanims and HUD icons,
+    the ADR-approved stock FX, and the Wunderwaffe sound aliases as streamed sounds
+    (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
+    under ``sound/`` for waw_gauntlet.iwd. Raises when the Mod Tools ``raw/`` lacks one, so a build
+    never ships a box gun with a hole in it.
     """
     raw = tools_root / "raw"
     xanim_case = build_xanim_case_map(raw / "xanim")
@@ -3203,13 +3206,25 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
         for name in box_weapons.BOX_SOUND_SOURCES
         if (alias_dir / name).is_file()
     }
+    missing += [f"weapon {w}" for w in box_weapons.all_import_weapons() if not (raw / "weapons" / "sp" / w).is_file()]
+    alias_csv = box_weapons.build_sound_alias_csv(alias_texts)
+    wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv)}
+    missing += [f"sound {rel}" for rel, src in wavs.items() if src is None]
     if missing:
         raise FileNotFoundError(f"Mystery Box union assets missing from {raw}: {', '.join(missing)}")
     out_dir = stage_dir / "soundaliases"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(
-        box_weapons.build_sound_alias_csv(alias_texts), encoding="latin1"
-    )
+    (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(alias_csv, encoding="latin1")
+    weapons_dir = stage_dir / "weapons" / "sp"
+    weapons_dir.mkdir(parents=True, exist_ok=True)
+    for weapon in box_weapons.all_import_weapons():
+        dst = weapons_dir / weapon
+        if not dst.exists():
+            shutil.copy2(raw / "weapons" / "sp" / weapon, dst)
+    for rel, src in wavs.items():
+        dst = stage_dir / "sound" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
     lines = []
     for line in box_weapons.mod_csv_lines():
         kind, _, name = line.partition(",")
@@ -3217,6 +3232,19 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
             line = f"xanim,{xanim_case.get(name.lower(), name)}"
         lines.append(line)
     return lines
+
+
+def _find_case_insensitive(root: Path, rel: str) -> Path | None:
+    """root/rel matched one path segment at a time without case (the Mod Tools raw/ mixes cases)."""
+    current = root
+    for part in rel.replace("\\", "/").split("/"):
+        if not current.is_dir():
+            return None
+        match = next((child for child in current.iterdir() if child.name.lower() == part.lower()), None)
+        if match is None:
+            return None
+        current = match
+    return current if current.is_file() else None
 
 
 CUSTOM_WEAPON_MANIFEST_NAME = ".bz_weapons_manifest.json"
@@ -4781,6 +4809,9 @@ def build_iwd(stage_dir: Path, out_dir: Path | None = None) -> Path:
         if images_dir.is_dir()
         else []
     )
+    # Streamed sounds (the Mystery Box union's Wunderwaffe, Base Zombies ADR-0012), stored uncompressed.
+    sound_dir = stage_dir / "sound"
+    sound_files = sorted(p for p in sound_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".wav") if sound_dir.is_dir() else []
 
     with TemporaryDirectory(dir=out_dir) as tmp:
         staged_iwd = Path(tmp) / dist_iwd.name
@@ -4788,6 +4819,9 @@ def build_iwd(stage_dir: Path, out_dir: Path | None = None) -> Path:
             for file_path in (*gsc_files, *csc_files, *weapon_files, *image_files):
                 rel = file_path.relative_to(stage_dir).as_posix()
                 archive.writestr(ZipInfo(rel), file_path.read_bytes(), compress_type=ZIP_DEFLATED)
+            for file_path in sound_files:
+                rel = file_path.relative_to(stage_dir).as_posix()
+                archive.writestr(ZipInfo(rel), file_path.read_bytes(), compress_type=ZIP_STORED)
         staged_iwd.replace(dist_iwd)
     return dist_iwd
 

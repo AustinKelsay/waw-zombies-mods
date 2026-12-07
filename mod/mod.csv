@@ -1,10 +1,10 @@
 // Unified Zombie Gauntlet mod fastfile manifest (compiled into mod.ff)
 // Zero custom FX: mod.ff adds no custom fx assets. The only fx it carries are the
-// sixteen stock FX the Mystery Box union's imported guns need on maps that lack them
-// (Wunderwaffe, PPSh, Type 99, Springfield/BAR bipod rifle flash; scripts/box_weapons.py
-// BOX_STOCK_FX, Base Zombies ADR-0012), appended at staging. Every stock map stays
-// below Call of Duty: World at War's 400-FX ceiling (Der Riese, the tightest, loads
-// 371 stock FX with its common.ff and gains 4: 375/400).
+// stock FX of the Mystery Box union's imported guns, which are linked in as weapon
+// assets, and the Wunderwaffe chain FX (scripts/box_weapons.py BOX_STOCK_FX, Base
+// Zombies ADR-0012), appended at staging. An FX a map's own zones already load takes
+// no second slot, so every stock map stays below Call of Duty: World at War's 400-FX
+// ceiling (Der Riese, the tightest, loads 371 stock FX with its common.ff and gains 4).
 // mod.ff does carry other assets: GSC/CSC scripts, menus, the bz_companion
 // animtree plus stock player-body xanims, stock HUD materials, and (appended
 // by scripts/build_mod.py at staging time) zero-FX cloned bz_* weapons, custom
