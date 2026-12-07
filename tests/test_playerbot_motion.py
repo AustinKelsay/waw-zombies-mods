@@ -216,3 +216,13 @@ class VisibleNavigationTest(unittest.TestCase):
         search = navigator.step(self.frame(1.2), now=1.2)
         self.assertEqual(search.maneuver, "reacquire")
         self.assertEqual(search.chord.controls, ())
+
+    def test_search_is_bounded_even_without_reacquisition(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        for at in (1, 1.85, 2.7):
+            tick = navigator.step(self.frame(at), now=at)
+            self.assertEqual(tick.maneuver, "reacquire")
+            self.assertEqual(tick.chord.controls, ())
+        self.assertEqual(navigator.step(self.frame(3.55), now=3.55).maneuver, "wait")
+        self.assertEqual(navigator.step(self.frame(4.4), now=4.4).maneuver, "wait")

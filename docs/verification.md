@@ -966,8 +966,8 @@ attempt, and is not a combat timing result.
 The separate explicit static-landmark check uses the same calibrated input
 owner and captures the fixed green-lit Station facade region while a bounded
 departure moves. A fresh lost-landmark cue stops walking; the local
-scene adapter runs a bounded stationary search and stops when the facade is
-recognized. It records full-client `landmark.mp4`, recognition crops and
+scene adapter runs up to three bounded stationary search arcs and stops when
+the facade is recognized. It records full-client `landmark.mp4`, recognition crops and
 `motion.json` with capture timestamps, moving/recognized labels, actual
 dispatch and envelope measurements. This is a noncombat diagnostic, not a
 reference route, full active-look continuity certification or cohort result.

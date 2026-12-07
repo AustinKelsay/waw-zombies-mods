@@ -111,7 +111,7 @@ def run(ctx):
 
             navigator = VisibleNavigation()
             seen = -math.inf
-            deadline = time.monotonic() + 1.5
+            deadline = time.monotonic() + 3.2
             while time.monotonic() < deadline:
                 grabbed, recognized = frames[-1]
                 if grabbed.t_mono <= seen:

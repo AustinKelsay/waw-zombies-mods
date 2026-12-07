@@ -40,7 +40,7 @@ class VisibleNavigation:
     """
 
     def __init__(self):
-        self.policy = NavigationPolicy()
+        self.policy = NavigationPolicy(max_searches=3)
         self.cursor = None
         self.maneuver = "wait"
         self.last_frame = -math.inf
