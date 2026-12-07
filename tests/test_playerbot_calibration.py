@@ -255,3 +255,31 @@ class PoseMeasurementTests(unittest.TestCase):
         before = Pose(1, 1000, 0, 0, (0, 0, 0), 10.0, 10.1)
         early = Pose(2, 1100, 0, 1, (0, 0, 0), 10.1, 10.4)
         self.assertIsNone(transition_bounds(before, [early], 10.2))
+
+
+class GamePoseProbeTests(unittest.TestCase):
+    def test_real_test_profile_probe_retains_legacy_fields_and_signed_centidegrees(self):
+        from tests.waw_sim import BuiltinRegistry, FakePlayer, GscArray, GscRuntime
+
+        player = FakePlayer("WaveTest")
+        player.set_field("origin", GscArray([20.5, -9.5, 1]))
+        player.set_field("angles", GscArray([0, 90, 0]))
+
+        def methods(rt, receiver, method, args, line):
+            if method == "getplayerangles":
+                return True, GscArray([-17.125, 173.625, 0])
+            if method == "geteye":
+                return True, GscArray([20.5, -9.5, 61])
+            return False, None
+
+        runtime = GscRuntime(Path(__file__).resolve().parents[1] / "mod",
+                             registries=(BuiltinRegistry(methods=methods),))
+        runtime.sim_time_ms = 4123
+        raw = runtime.call("maps/_bzt_agent", "bzt_agent_probe_player", player)
+        fields = dict(pair.split("=", 1) for pair in raw.split(";"))
+        self.assertEqual(fields["origin"], "20,-9,1")
+        self.assertEqual(fields["yaw"], "90")
+        self.assertEqual(fields["pitch"], "-17")
+        self.assertEqual(fields["pose_t_ms"], "4123")
+        self.assertEqual(fields["view_pitch_cdeg"], "-1712")
+        self.assertEqual(fields["view_yaw_cdeg"], "17362")
