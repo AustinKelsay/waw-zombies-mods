@@ -94,6 +94,7 @@ def capture_frame(
     region: tuple[int, int, int, int] | None = None,
     backend: str | None = None,
     timeout_s: float = 5.0,
+    fast_png: bool = False,
 ) -> Frame:
     backend = backend or available_backend()
     if backend is None:
@@ -102,6 +103,11 @@ def capture_frame(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     cmd = capture_command(backend, display, path, region)
+    if fast_png and backend == "import":
+        # Keep the measured capture backend and full resolution; avoid slow
+        # adaptive filters/compression on the recorder's continuous stream.
+        cmd[-1:-1] = ["-define", "png:compression-level=1", "-define", "png:compression-filter=0",
+                      "-define", "png:color-type=2"]
     env = dict(os.environ, DISPLAY=display)
     wall = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     t_start = time.monotonic()

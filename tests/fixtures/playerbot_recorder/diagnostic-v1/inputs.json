@@ -1,0 +1,88 @@
+[
+  {
+    "control": [
+      64,
+      0
+    ],
+    "dispatch_ms": 1302.622,
+    "mode": "relative",
+    "operation": "move_relative",
+    "queue_age_ms": 0,
+    "seq": 0,
+    "t_ms": 1302.473
+  },
+  {
+    "control": [
+      -64,
+      0
+    ],
+    "dispatch_ms": 3007.427,
+    "mode": "relative",
+    "operation": "move_relative",
+    "queue_age_ms": 0,
+    "seq": 1,
+    "t_ms": 3007.348
+  },
+  {
+    "control": "v",
+    "dispatch_ms": 4504.527,
+    "mode": "relative",
+    "operation": "key_down",
+    "queue_age_ms": 0,
+    "seq": 2,
+    "t_ms": 4504.39
+  },
+  {
+    "control": "v",
+    "dispatch_ms": 4654.537,
+    "mode": "relative",
+    "operation": "key_up",
+    "queue_age_ms": 0,
+    "seq": 3,
+    "t_ms": 4654.412
+  },
+  {
+    "control": "f",
+    "dispatch_ms": 5443.136,
+    "mode": "relative",
+    "operation": "key_down",
+    "queue_age_ms": 0,
+    "seq": 4,
+    "t_ms": 5442.999
+  },
+  {
+    "control": "f",
+    "dispatch_ms": 6101.959,
+    "mode": "relative",
+    "operation": "key_up",
+    "queue_age_ms": 0,
+    "seq": 5,
+    "t_ms": 6101.773
+  },
+  {
+    "control": 5,
+    "dispatch_ms": 7005.271,
+    "mode": "relative",
+    "operation": "button_down",
+    "point": [
+      0,
+      0
+    ],
+    "queue_age_ms": 0,
+    "seq": 6,
+    "t_ms": 7005.066
+  },
+  {
+    "control": 5,
+    "dispatch_ms": 7216.555,
+    "mode": "relative",
+    "operation": "button_up",
+    "point": [
+      0,
+      0
+    ],
+    "queue_age_ms": 0,
+    "seq": 7,
+    "t_ms": 7216.426
+  }
+]

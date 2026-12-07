@@ -273,6 +273,23 @@ class XInput:
                 continue
         return best
 
+    def client_pixels(self, window: GameWindow) -> bytes:
+        """Read only the game client for the local operator's live preview.
+
+        The dedicated Xvfb uses 24-bit depth in 32-bit little-endian pixels.
+        The recorder's separately timed evidence captures use capture.py.
+        """
+        if self.backend != "xlib":
+            raise InputError("Local game view requires the rig's Xlib backend")
+        from Xlib import X
+
+        width, height = window.client_size
+        resource = self._conn.create_resource_object("window", window.window_id)
+        image = resource.get_image(0, 0, width, height, X.ZPixmap, 0xffffff)
+        if image.depth != 24 or len(image.data) != width * height * 4:
+            raise InputError("Unsupported dedicated game client pixel format")
+        return image.data
+
     def focus(self, window: GameWindow) -> None:
         if self.backend == "xlib":
             from Xlib import X

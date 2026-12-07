@@ -265,6 +265,19 @@ class NachtObserver:
             return VisibleFrame(frame.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
         return None
 
+    def reference_frame(self, frame, png, *, focused):
+        """Archive the full game-client reference while visual labels are deferred.
+
+        No prompt/selection/panel is inferred from an unlabelled frame.
+        The #224 reviewer can bind HumanLabel fields to these exact images
+        for independent offline replay, without changing the raw journal.
+        """
+        fields = {"healthy": bool(focused and 0 <= frame.t_mono_end-frame.t_mono_start <= MAX_CAPTURE_S),
+                  "selection": None, "help_prompt": None, "station_prompt": None, "panel": None}
+        path = self.writer.record_frame(frame, png, proof=True, fields=fields)
+        self.last_frame = (frame.t_mono, fields, frame.t_mono_start, frame.t_mono_end)
+        return path
+
     def input_edge(self, t, action, edge, source):
         if edge not in {"down", "up"} or self.last_input.get(action) == edge:
             return
@@ -482,33 +495,40 @@ class NachtObserver:
               and event.fields.get("status") == "ok"):
             self.purchase_log.append((observed_since, t, event.fields))
 
-    def logs(self, t, tail):
+    def logs(self, t, tail, *, reference=False, diagnostic_map=False):
         """Consume an incremental LogTail, refusing reset/stale epochs."""
         tail.poll()
         cursor = tail.cursor()
         if self.last_log is None:
             self.last_log = (tail.generation, tail.epoch, cursor, t)
             self.frontend_epoch = tail.epoch
+            if diagnostic_map:
+                self._observe_spawn(t, tail, 0, deferred=True)
             return
         generation, epoch, previous, since = self.last_log
         self.last_log = (tail.generation, tail.epoch, cursor, t)
         if generation != tail.generation or cursor < previous or (self.spawned and epoch != tail.epoch):
             self._event(t, "rig", {"state": "failed", "reason": "log_cursor_reset"}, "console.log")
             return
-        if not self.spawned and tail.epoch > self.frontend_epoch and tail.current_map == MAP:
-            # The agent's READY must be new within this map epoch, and the
-            # effective mode must agree with the frontend choice.
-            ready = next((event for event in tail.events_since(previous, "BZT", "READY", map=MAP)
-                          if event.epoch == tail.epoch), None)
-            dvars = tail.dvar_snapshot()
-            if (ready is not None and self.last_input.get("select_map") in {"down", "up"}
-                    and dvars.get("bz_enabled", "").strip('"') == "1"
-                    and dvars.get("gauntlet_enabled", "").strip('"') == "0"):
-                self.spawn(t, MAP, "enhanced", f"console.log:{ready.offset}")
+        if not self.spawned and tail.epoch > self.frontend_epoch:
+            self._observe_spawn(t, tail, previous, deferred=reference)
         offset = previous
         for line in tail.text[previous:cursor].splitlines(keepends=True):
             self.log_line(t, line, source=f"console.log:{offset}", observed_since=since)
             offset += len(line)
+
+    def _observe_spawn(self, t, tail, previous, *, deferred):
+        if self.spawned or tail.current_map != MAP:
+            return
+        ready = next((event for event in tail.events_since(previous, "BZT", "READY", map=MAP)
+                      if event.epoch == tail.epoch), None)
+        dvars = tail.dvar_snapshot()
+        # Human reference selection will be labelled after play. This only
+        # witnesses the fresh engine epoch, not a rendered menu choice.
+        if (ready is not None and (deferred or self.last_input.get("select_map") in {"down", "up"})
+                and dvars.get("bz_enabled", "").strip('"') == "1"
+                and dvars.get("gauntlet_enabled", "").strip('"') == "0"):
+            self.spawn(t, MAP, "enhanced", f"console.log:{ready.offset}")
 
     def finish(self, t, audit, *, complete):
         records = audit.get("records", [])

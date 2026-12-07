@@ -71,6 +71,15 @@ def main(argv: list[str] | None = None) -> int:
             known = f" known={','.join(spec.known_issues)}" if spec.known_issues else ""
             print(f"  {sid:<28s} map={spec.map_name:<24s} {spec.launch_cmd:<8s} tiers={','.join(spec.tiers):<12s} {spec.title}{known}")
         return 0
+    # Rebuilding can change the actual fastfile/.iwd fingerprint even with
+    # identical source. An explicit recorder diagnostic therefore measures
+    # calibration on this exact deployed test build in its own fresh boot.
+    if any(item.spec.id == "playerbot_recorder_check" for item in selected):
+        prerequisite = registry.get("playerbot_look_calibration")
+        if prerequisite is None:
+            print("ERROR: recorder diagnostic requires playerbot_look_calibration", file=sys.stderr)
+            return 2
+        selected = [prerequisite, *(item for item in selected if item.spec.id != prerequisite.spec.id)]
     if not selected:
         print("No live scenarios selected (nothing to run).")
         return 0

@@ -92,7 +92,11 @@ class RunnerTests(unittest.TestCase):
                     raise RuntimeError("frontend timeout")
                 if not test.missing_effective:
                     self.tail.feed("execing profiles/Player/config.cfg from disk\n"
-                                   "execing bzt_binds.cfg from disk\n")
+                                   "execing bzt_binds.cfg from disk\n"
+                                   f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} from disk\n")
+                    defaults = self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
+                    self.tail.feed("".join(f"dvar set {name} {value}\n"
+                                           for _, name, value in map(shlex.split, defaults.read_text().splitlines())))
                     self.tail.feed("".join(f"dvar set {argv[i+1]} {argv[i+2]}\n"
                                            for i, arg in enumerate(argv) if arg == "+set"))
                 self.tail.feed("dvar set bzt_menu main\n")
@@ -178,12 +182,27 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("+map", argv)
         self.assertNotIn("+devmap", argv)
         self.assertIn("mods/waw_gauntlet", argv)
+        command_line = " ".join(argv[2:])
+        self.assertLess(len(command_line), 1024)
+        self.assertIn(bridge.FRONTEND_DEFAULTS_CFG_NAME, argv)
+        self.assertTrue(any(r["kind"] == "frontend_defaults" for r in integrity["records"]))
         self.assertIn(("key", "w"), self.events)
         self.assertEqual(self.events.count(("key", "F11")), 2)
         self.assertEqual([r["press"] for r in integrity["records"] if r["kind"] == "bridge_dispatch"], [1, 2])
         self.assertEqual(self.events[-3:], ["input_close", "stop", "close"])
         self.assertFalse((self.appdata / "main" / bridge.NEXT_CFG_NAME).exists())
+        self.assertFalse((self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME).exists())
         self.assertFalse(self.sessions[-1].owns_prefix)
+
+    def test_frontend_defaults_file_mutation_is_not_eligible(self):
+        def run(player, observer):
+            path = self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
+            path.write_text(path.read_text().replace('set bz_test_selftest "0"', 'set bz_test_selftest "1"'))
+
+        outcome, integrity = self.run_attempt(run)
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+        self.assertTrue(any(r.get("reason") == "unexpected frontend defaults" for r in integrity["records"]))
 
     def test_unsafe_inherited_binding_is_rejected_before_launch(self):
         self.profile.write_text('bind W "+forward; give ammo"\n')
@@ -331,8 +350,12 @@ class RunnerTests(unittest.TestCase):
             for i, arg in enumerate(argv):
                 if arg == "+set":
                     engine.tail.feed(f"dvar set {argv[i+1]} {argv[i+2]}\n")
+            defaults = engine.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
+            engine.tail.feed("".join(f"dvar set {name} {value}\n"
+                                     for _, name, value in map(shlex.split, defaults.read_text().splitlines())))
             engine.tail.feed("execing profiles/Player/config.cfg from disk\n"
                              "execing bzt_binds.cfg from disk\n"
+                             f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} from disk\n"
                              "dvar set bzt_menu main\n")
             return SimpleNamespace(poll=lambda: None)
 

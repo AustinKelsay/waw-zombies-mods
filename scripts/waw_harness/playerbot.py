@@ -99,6 +99,16 @@ sv_useanimacks sv_useanimculling sv_voice
 PRIVILEGED_PREFIXES = ("cheat_", "player_", "zombie_", "jump_", "ai_", "g_", "sv_", "scr_")
 
 
+# WaW 1.7 serializes this exact stock console-channel line when it writes
+# config.cfg on shutdown. It is not a gameplay command. Do not accept
+# arbitrary channel changes or any other compound command.
+STOCK_CONSOLE_SERIALIZATION = (
+    "con_hidechannel *; con_showchannel dontfilter error gamenotify boldgame subtitle obituary "
+    "logfile_only console_only gfx sound files devgui profile ui client server system playerweap "
+    "ai anim physics fx leaderboards parserscript script coopinfo"
+)
+
+
 def same_value(value: str, default: str) -> bool:
     if value == default:
         return True
@@ -108,6 +118,17 @@ def same_value(value: str, default: str) -> bool:
         return False
 
 
+def frontend_defaults_text():
+    """Exact safe boot defaults for WaW's bounded native command line."""
+    # The first set can register a mod-owned external dvar silently; the
+    # repeated identical set must leave its actual value in console.log.
+    return "".join(f'set {name} "{value}"\n' * 2 for name, value in EFFECTIVE_DEFAULTS.items())
+
+
+def frontend_launch_args():
+    return (*bridge.launch_args(), "+exec", bridge.FRONTEND_DEFAULTS_CFG_NAME)
+
+
 @dataclass
 class AttemptAudit:
     started: float = field(default_factory=time.monotonic)
@@ -115,6 +136,7 @@ class AttemptAudit:
     contaminated: bool = False
     incomplete: bool = False
     active_profile: str | None = None
+    defaults_cfg: bool = False
 
     def record(self, kind: str, **fields) -> None:
         self.records.append({"t_ms": round((time.monotonic() - self.started) * 1000),
@@ -156,11 +178,12 @@ class AttemptAudit:
                     dvars=list(dvars), extra_args=list(extra_args))
         if spec.launch_cmd or spec.requires_peer:
             self.reject("launch", spec.launch_cmd, "restricted Solo frontend only")
-        if extra_args != bridge.launch_args():
+        if extra_args != (frontend_launch_args() if self.defaults_cfg else bridge.launch_args()):
             self.reject("launch", extra_args, "unexpected launch arguments")
         for name, value in spec.dvars:
             if name.lower() not in EFFECTIVE_DEFAULTS:
                 self.reject("launch", [name, value], "settings must be selected in the frontend")
+            self.check_dvar(name, value, "launch", boot=True)
         for name, value in dvars:
             self.check_dvar(name, value, "launch", boot=True)
 
@@ -174,7 +197,7 @@ class AttemptAudit:
         base = {"fs_homepath", "fs_game", "logfile", "r_fullscreen", "r_mode",
                 "com_introPlayed", "vid_xpos", "vid_ypos"}
         settings = {}
-        exec_count = 0
+        execs = []
         args = iter(argv[3:])
         for argument in args:
             if argument == "+set":
@@ -187,15 +210,19 @@ class AttemptAudit:
                     self.reject("argv", [name, value], "duplicate launch dvar")
                 settings[name] = value
                 self.check_dvar(name, value, "argv", boot=True)
-            elif argument == "+exec" and next(args, None) == bridge.BINDS_CFG_NAME:
-                exec_count += 1
+            elif argument == "+exec":
+                execs.append(next(args, None))
             else:
                 self.reject("argv", argv, "unexpected launch command")
+        expected_execs = [bridge.BINDS_CFG_NAME]
+        if self.defaults_cfg:
+            expected_execs.append(bridge.FRONTEND_DEFAULTS_CFG_NAME)
         if (settings.get("fs_game") != f"mods/{MOD_NAME}" or settings.get("logfile") != "2"
-                or settings.get("fs_homepath") != FS_HOMEPATH or exec_count != 1):
+                or settings.get("fs_homepath") != FS_HOMEPATH or execs != expected_execs):
             self.reject("argv", argv, "expected test mod with logging")
+        required = BOOT_DVARS if self.defaults_cfg else {**BOOT_DVARS, **EFFECTIVE_DEFAULTS}
         if any(name not in settings or not same_value(settings[name], value)
-               for name, value in {**BOOT_DVARS, **EFFECTIVE_DEFAULTS}.items()):
+               for name, value in required.items()):
             self.reject("argv", argv, "required frontend dvars missing")
         self.record("launch_executed", argv=argv, attempt=attempt)
 
@@ -204,37 +231,43 @@ class AttemptAudit:
             raw = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             self.reject(str(path), str(exc), "config unavailable", missing=True)
-        self.record("config", source=str(path), text=raw)
+        return self.inspect_config_text(raw, str(path), final=final)
+
+    def inspect_config_text(self, raw: str, source: str, *, final: bool = False) -> dict[str, str]:
+        """Use the same policy for a temporary clean playtest config and its audit."""
+        self.record("config", source=source, text=raw)
         bindings = {}
         for line in raw.splitlines():
             if not line.strip() or line.lstrip().startswith("//"):
                 continue
+            if final and line.strip() == STOCK_CONSOLE_SERIALIZATION:
+                continue
             try:
                 parts = shlex.split(line, comments=False, posix=True)
             except ValueError:
-                self.reject(str(path), line, "unparseable config")
+                self.reject(source, line, "unparseable config")
             command = parts[0].lower()
             if command in {"set", "seta", "setu", "sets"} and len(parts) == 3:
                 if any(c in parts[1] + parts[2] for c in ";\n\r"):
-                    self.reject(str(path), line, "compound config command")
-                self.check_dvar(parts[1], parts[2], str(path), boot=not final or parts[1].lower() in {"bzt_cmd", "bzt_nonce", "bzt_seq"})
+                    self.reject(source, line, "compound config command")
+                self.check_dvar(parts[1], parts[2], source, boot=not final or parts[1].lower() in {"bzt_cmd", "bzt_nonce", "bzt_seq"})
                 key, value = parts[1].lower(), parts[2].lower()
                 if key.startswith(("ai_debug", "ai_show")) and not same_value(value, "0"):
-                    self.reject(str(path), line, "non-default debug setting")
+                    self.reject(source, line, "non-default debug setting")
                 elif (key.startswith(PRIVILEGED_PREFIXES) and key not in PRIVILEGED_DEFAULTS
                       and key not in STOCK_PREFERENCES and not key.startswith(("ai_debug", "ai_show"))):
-                    self.reject(str(path), line, "unknown privileged setting")
+                    self.reject(source, line, "unknown privileged setting")
             elif command == "bind" and len(parts) == 3:
                 key, action = parts[1].lower(), parts[2].lower()
                 bindings[key] = action
                 if key == "f11" and action == "exec bzt_next.cfg":
                     continue
                 if action not in NORMAL_BINDINGS or (key in KEY_BINDINGS and action != KEY_BINDINGS[key]):
-                    self.reject(str(path), line, "non-gameplay or mismatched binding")
+                    self.reject(source, line, "non-gameplay or mismatched binding")
             elif command == "unbindall" and len(parts) == 1:
                 bindings.clear()
             elif command != "unbindallaxis" or len(parts) != 1:
-                self.reject(str(path), line, "unknown config command")
+                self.reject(source, line, "unknown config command")
         return bindings
 
     def config(self, appdata: Path, binds_src: Path, *, final: bool = False) -> None:
@@ -273,6 +306,15 @@ class AttemptAudit:
         if text != bridge.binds_cfg_text():
             self.reject("bridge binds", text, "unexpected bridge bind contents")
         self.record("bridge_binds", text=text)
+        if self.defaults_cfg:
+            setup = appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
+            try:
+                text = setup.read_text(encoding="ascii")
+            except (OSError, UnicodeError) as exc:
+                self.reject(str(setup), str(exc), "frontend defaults unavailable", missing=True)
+            if text != frontend_defaults_text():
+                self.reject(str(setup), text, "unexpected frontend defaults")
+            self.record("frontend_defaults", source=str(setup), text=text)
 
     def check_command(self, requested: str) -> str:
         self.record("bridge_requested", requested=requested)
@@ -343,6 +385,8 @@ class AttemptAudit:
                 self.missing("console.log", "active profile load not witnessed")
             if f"execing {bridge.BINDS_CFG_NAME} " not in log:
                 self.missing("console.log", "observer binds load not witnessed")
+            if self.defaults_cfg and f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} " not in log:
+                self.missing("console.log", "frontend defaults load not witnessed")
         self.record("effective_dvars", values=tail.dvar_snapshot(),
                     frontend_ready=frontend_ready, generation=generation)
 

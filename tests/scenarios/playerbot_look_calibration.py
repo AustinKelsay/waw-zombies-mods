@@ -2,13 +2,12 @@
 
 import json
 import math
-import re
 import time
 from dataclasses import asdict
 
 import _common as common
 from waw_harness import capture
-from waw_harness.playerbot_calibration import (LOOK_MAGNITUDES, STATION_REGION, STATION_TOLERANCE, Pose, edge_verdict, pose_delta,
+from waw_harness.playerbot_calibration import (LOOK_MAGNITUDES, STATION_REGION, STATION_TOLERANCE, Pose, edge_verdict, effective_settings, pose_delta,
                                                recognize_station_landmark, save_record, summarize_pose_trials, transition_bounds)
 from waw_harness.playerbot_controls import Chord, Observation, PlayerController
 from waw_harness.scenarios import Scenario
@@ -316,24 +315,6 @@ def scenery(ctx, measurements):
     measurements["checks"]["landmarks"] = ctx.check("static_scene_reacquisition",
                                                      reference["recognized"] and standing >= 4 and moving >= 4,
                                                      f"standing={standing}/5 moving={moving}/5")
-
-
-def effective_settings(ctx):
-    ctx.tail.poll()
-    manifest = json.loads((ctx.menu_rects_path.parent / "manifest.json").read_text())
-    ctx.require("test_build_profile", manifest["profile"] == "test")
-    # The engine's startup dvar dump includes unchanged values (e.g. m_yaw).
-    # Apply subsequent logged changes over that baseline.
-    effective = {key.lower(): value for key, value in re.findall(
-        r'^\s*([A-Za-z0-9_]+) "([^"]*)"[ \t\r]*$', ctx.tail.text, re.MULTILINE)}
-    effective.update({k.lower(): v.strip('"') for k, v in ctx.tail.dvar_snapshot().items()})
-    keys = ("cg_fov", "sensitivity", "m_yaw", "m_pitch", "m_filter")
-    settings = {"build_id": manifest["build_id"], "capture_backend": capture.available_backend(),
-                "input_backend": ctx.input.backend, "client_size": list(ctx.window.client_size),
-                "dvars": {key: effective[key] for key in keys if key in effective}}
-    if "m_pitch" in settings["dvars"]:
-        settings["dvars"]["m_invert"] = str(int(float(settings["dvars"]["m_pitch"]) < 0))
-    return settings
 
 
 def run(ctx):

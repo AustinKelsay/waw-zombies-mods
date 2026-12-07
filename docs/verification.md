@@ -171,6 +171,146 @@ subdirectories. Matching compares the entire settings object; schema-v1
 metadata-only passes and incomplete or failed measured checks require a new
 diagnostic. A newer failed matching run invalidates any older pass.
 
+**Human Player Bot reference recording (#224 → #225).**
+
+The normal EngineSession Xvfb is invisible on the Omarchy desktop. The recorder
+opens a separate, explicitly labelled SDL2 game-only window on the local
+Wayland/X11 desktop. It displays the exact 1280×720 game client, not the
+desktop or another window; menu pixels are mapped from the live viewer size
+to the client's origin/size. F8 switches between absolute menu motion and
+native relative gameplay motion; the Wine/Xvfb game's pointer recentering
+never moves the operator's desktop pointer. SDL-delivered relative counts
+are passed unchanged to the same XTest backend measured by #222. They are
+not reconstructed from cursor positions or screen content. Only events
+delivered to that view while focused and within its active recording interval
+are recorded. No device/global keyboard hooks or desktop screenshots. The
+viewer is the sole gameplay input owner; read-only F11 world observations
+are serialized when controls are released in LOOK mode and the Station
+menu is not pending.
+
+Run the following **on plebdev-ultra from a terminal on the logged-in desktop**,
+from the repository checkout containing the recorder. SDL2, Xlib and the
+ordinary rig capture backend must be installed (all are present on the rig).
+This builds and calibrates the same exact test artifacts; do not rebuild
+between calibration and recording because a rebuild can change the build ID.
+
+```sh
+cd ~/Work/waw-zombies-mods
+ROOT="$HOME/Games/waw-zombies-dev/playerbot-recordings"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+CAL="$ROOT/calibration-$STAMP"
+RUN="$ROOT/human-$STAMP"
+mkdir -p "$ROOT"
+python3 scripts/build_mod.py --profile test
+python3 scripts/run_scenarios.py --skip-build --scenario playerbot_look_calibration --retries 0 --log-root "$CAL"
+python3 scripts/record_playerbot.py record --calibration-root "$CAL/playerbot_look_calibration" --out "$RUN"
+```
+
+Only proceed past calibration when it passes. The recorder waits for the
+exclusive playtest prefix lease; it never uses Steam deployment. WaW 1.7's
+native command line truncates the original long list of restricted defaults,
+so the frontend runner execs a canonical `main/bzt_frontend_defaults.cfg`
+with the safe defaults and their logged repeated sets. The audit checks exact
+contents before and after, exec witness, effective values and other
+mutations. These harness files are removed with the F11 bridge under the lease. It
+temporarily removes inherited arranged-test bindings from the **playtest**
+profile and retains calibrated settings and a recovery copy in
+`$RUN.recovery/config.cfg.original`. Original config bytes are restored
+after the engine shuts down, while still holding the lease. If the
+recorder is killed without cleanup, stop the leased engine through the
+harness before restoring the backup to the exact path printed in
+`$RUN.recovery/restore-path.txt`. Do not manually steal a live lease.
+
+1. Click the **Player Bot recording – MENU** window to focus it (within 30
+   seconds). If the compositor cannot grant relative capture after you have
+   actually focused the window, stop and retry with
+   `SDL_VIDEODRIVER=x11 python3 scripts/record_playerbot.py record ...`
+   and a new output directory, using the same measured build. The live image
+   is the fresh leased frontend; it is not a video
+   stream from the Steam install. In the game, select **Solo → Mission
+   Select → ENHANCED: NACHT** from the list. The generic ENHANCED MODE
+   shortcut starts Der Riese. Use the mouse in MENU mode, or the arrows and
+   Return.
+2. When the match HUD appears and the terminal reports a matching measured
+   calibration, press **F8** to switch to LOOK. Use WASD, the captured mouse,
+   V (ordinary melee), hold/release F (repair/Use), Shift, Space, C and R.
+   The viewer forwards only these gameplay/menu keys and the mouse
+   buttons; console, privileged shortcuts, text entry and unrelated input
+   are not forwarded. During the match do not press the firearm button.
+   Follow #225's natural reference route, with static scenery/HUD as cues,
+   no arranged state, no screen-pixel aiming or pixel-driven aim/fire
+   calibration. Keep the game view focused. F8 returns to MENU for menu
+   navigation, without sending F8 to the game.
+3. At the final rendered Station panel, release all controls, leave it visible
+   for at least two seconds of captures, then press
+   **F10** (local stop; not an in-game key). Do not switch away from the view
+   mid-recording. A close/focus loss, game death/exit, unpaired input edge,
+   capture interruption, backed-up input queue or calibration mismatch
+   cannot silently become a valid human reference. The view and leased
+   game close and the terminal prints the archive path.
+
+The raw archive contains full-client timestamped PNG samples (target 5 Hz),
+the physical game-view `inputs.json`, the separately confirmed game owner
+`dispatch.json`, measured calibration and evidence, and the #223 independent
+observer journal at `observer/events.jsonl`. The input clock is a host
+monotonic timestamp reconstructed from SDL queue age and confirmed at
+dispatch; engine probe times remain separate. Key repeats are not new
+physical edges. The focused SDL window's allowed-control state is cross-checked
+against the dispatched holds (not global device state). A stale frame,
+missing control edge, queue stall or focus loss stops the recorder and
+releases the game controls before capture cleanup. Unexpected edge pairing,
+dispatch disagreement or missing frame coverage invalidate the recording. OS-level
+motion coalescing before SDL delivery is not measurable; retain the raw
+delivered deltas rather than claiming hardware-event completeness.
+
+After the game has closed, open the local review file and scrub to the
+representative frames. Use the displayed frame number, not an assumed time,
+for labels. Labels are tied to the exact SHA-256 and timestamp and never
+send gameplay input. Menu, price, Station prompt and panel categories also
+carry explicit #223 HumanLabel-compatible fields for later replay; unlabelled
+frames remain unknown, never inferred positive/negative proof. Use the numeric visible HUD balance for score labels.
+
+```sh
+xdg-open "$RUN/review.html"
+# Example: substitute the actual frame numbers and visible balance values.
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 12 --kind menu --text 'ENHANCED: NACHT selected'
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 93 --kind window --text 'Fixed wooden window frame A'
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 105 --kind repair_prompt --text 'Visible repair prompt'
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 81 --kind score --value 500 --text 'Spawn HUD balance'
+# Repeat for spawn, later score(s), help_lettering, price_prompt, doorway,
+# station, panel; label negative scenery/HUD exemplars as negative.
+python3 scripts/record_playerbot.py validate "$RUN"
+python3 scripts/record_playerbot.py export "$RUN" "$RUN-compact"
+```
+
+A human reference requires menu, spawn, fixed window, repair prompt, two
+distinct visible HUD score values, HELP lettering and price prompt, doorway,
+Station and panel labels. Use labels that actually appear in the image;
+positive/negative exemplars are review data, not proof that a route completed
+successfully. The compact schema-v1 fixture retains labelled PNGs (up to 32),
+raw game-view inputs, the exact calibration fingerprint and a source archive
+digest/retrieval path. It deliberately excludes the private Grader probe/log
+stream. Keep the full archive under the stable rig directory above, not
+`/tmp`; copy only the compact fixture to independent offline worktrees. The
+digest detects accidental modification; it is not an authentication signature.
+
+The explicit-only scripted check uses the same viewer, event decoder, dispatch
+and evidence capture but on a second isolated X11 viewer display to avoid
+taking the user's real desktop focus. It injects only its own synthetic SDL queue events and labels their provenance `scripted_diagnostic`. It measures #222 on
+the freshly built artifacts first in a distinct boot, since #222's exact
+calibration cannot be substituted across builds. The check never needs a
+second human and never counts toward a human reference. To run:
+
+```sh
+python3 scripts/verify_e2e.py --scenario playerbot_recorder_check --scenario-retries 0
+```
+
+The archive is under `$ROOT/diagnostic-<run-id>`; inspect its digest and
+labelled fixture with `python3 scripts/record_playerbot.py validate <archive> --diagnostic`.
+Do not pass `--diagnostic` for #225. The unattended diagnostic exercises
+the SDL/X11 view, while the native desktop compositor must grant a person's
+Wayland window focus and pointer capture during the human recording.
+
 **F11 bridge and the test-only agent.** `mod/maps/_bzt_agent.gsc` ships only in the test profile, and `--profile release` drops every `_bzt_*` file. It starts from the test seam when `bzt_agent=1`, which the scenario runner sets. It polls every 0.05 s.
 
 - **Transport:** the runner writes `<AppData>/CoDWaW/main/bzt_binds.cfg` (`bind F11 "exec bzt_next.cfg"`) and launches with `+exec bzt_binds.cfg`. Each command is one `bzt_next.cfg` (`set bzt_cmd "..."`, `set bzt_seq <n>`, `set bzt_nonce "<nonce>"`) followed by one F11 press.
