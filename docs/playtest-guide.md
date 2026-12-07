@@ -9,6 +9,9 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 
 ## What to try
 
+New this batch: start a **Gauntlet Roguelite** Run (see [Gauntlet Roguelite](#gauntlet-roguelite-new)) and hunt its Perk Machines on each map.
+
+
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
 2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
 3. Carry frags, Bouncing Betties and Monkey Bombs. Check the counts after each Stage Transition, and use them.
@@ -161,7 +164,47 @@ Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zom
 
 Each map picks 3 of these spots, in different areas.
 
-MACHINE_SPOT_TABLES
+#### Nacht der Untoten (one machine in each of the three areas)
+
+| Area | Spots | Door and debris cost |
+|---|---|---:|
+| Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall at the south end by the sandbagged window | 0 |
+| HELP room | East wall by the double-barrel shotgun, or the west wall past the Mystery Box | 1,000 through the HELP door |
+| Room upstairs over HELP | South wall east of the Pack-a-Punch Station, or the north wall | 1,000 via the spawn stairs |
+
+#### Verrückt
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| North spawn | North wall by the north door (the old Perk Station spot) | 0 from north spawn |
+| South spawn | West wall, south of the Class Altar | 0 from south spawn |
+| North corridor | Ground-floor corridor past the first door, west of the Squad Station | 750 from north spawn |
+| Upstairs north | West wall of the room at the top of the north stairs | 1,750 from north spawn |
+| Upstairs south | North wall of the upstairs south hall, on the rubble | 1,000 from south spawn (stair debris) |
+| Power room | South wall, west of the Pack-a-Punch Station | 2,500 from south spawn |
+
+#### Shi No Numa
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| Starting hut | Upstairs, northwest wall (the old Perk Station spot) | 0 |
+| Attic | Past the upstairs attic door, north of the Class Altar | 1,000 |
+| Storage porch | The porch outside the Storage route exit, north of the Squad Station | 2,000 |
+| Doctor's Quarters, Fishing Hut, Storage Hut | Inside each outer hut, clear of its random stock perk machine | 2,750 each (stair debris, an outer door and the hut door) |
+
+#### Der Riese
+
+| Spot | Where |
+|---|---|
+| Courtyard | West wall of the starting courtyard (the old Perk Station spot), free |
+| Garage | Furnace-side garage, west wall, next to the Squad Station (1,500) |
+| Thompson room | The room with the Thompson wall buy, west side |
+| Upstairs west | Upstairs by Double Tap, past the 1,000 debris |
+| East hall | Past the east 1,000 debris, against the brick wall |
+| North upstairs | The upstairs room on the north side |
+| East lab | The east building, by the window wall near the shotgun |
+
+Der Riese door costs depend on the route; the spots were checked by photo, not walked from spawn.
 
 ## Known issues
 
@@ -172,6 +215,8 @@ MACHINE_SPOT_TABLES
 ## Not verified live yet
 
 Treat these as the things most worth trying, and report what you see:
+
+- Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
 - Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
