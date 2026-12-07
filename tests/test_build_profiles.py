@@ -213,6 +213,13 @@ class TestReleaseStaging(unittest.TestCase):
                 stack.enter_context(patch.object(build_mod, target, **kwargs))
             stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_fixture))
             stack.enter_context(patch.object(build_mod, "DIST_DIR", root / "dist" / build_mod.MOD_NAME))
+            # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
+            (xm_dir := root / "tools" / "raw" / "xmodel").mkdir(parents=True, exist_ok=True)
+            for xm in build_mod.bz_vending_reskin.VENDING_XMODELS:
+                (xm_dir / xm).write_bytes(b"xmodel")
+            (img_dir := xm_dir.parent / "images").mkdir(exist_ok=True)
+            for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
+                (img_dir / f"{img}.iwi").write_bytes(b"IWi")
             stage = build_mod.stage_mod_files(root / "tools", root / "steam", profile=profile)
             snapshot = root / f"stage_{profile}"
             shutil.copytree(stage, snapshot)

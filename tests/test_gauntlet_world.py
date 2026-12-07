@@ -741,6 +741,13 @@ class TestStockInjection(unittest.TestCase):
             ):
                 stack.enter_context(mock_patch.object(build_mod, target, **kwargs))
             stack.enter_context(mock_patch("verify_hud_menus.stage_patched_menus"))
+            # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
+            (xm_dir := root / "tools" / "raw" / "xmodel").mkdir(parents=True, exist_ok=True)
+            for xm in build_mod.bz_vending_reskin.VENDING_XMODELS:
+                (xm_dir / xm).write_bytes(b"xmodel")
+            (img_dir := xm_dir.parent / "images").mkdir(exist_ok=True)
+            for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
+                (img_dir / f"{img}.iwi").write_bytes(b"IWi")
             stage = build_mod.stage_mod_files(root / "tools", root / "steam")
             csv = (stage / "mod.csv").read_text(encoding="latin1")
             for m in STOCK_MAPS:

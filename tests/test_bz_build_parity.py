@@ -74,6 +74,13 @@ class TestBzBuildStamp(unittest.TestCase):
         self.assertIn(b'"BUILD: 0.9.13-dev"', original_lobby)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
+            (xm_dir := root / "tools" / "raw" / "xmodel").mkdir(parents=True, exist_ok=True)
+            for xm in build_mod.bz_vending_reskin.VENDING_XMODELS:
+                (xm_dir / xm).write_bytes(b"xmodel")
+            (img_dir := xm_dir.parent / "images").mkdir(exist_ok=True)
+            for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
+                (img_dir / f"{img}.iwi").write_bytes(b"IWi")
             # Isolate Steam extraction and menu patching from the real staging and packaging.
             with (
                 patch.object(build_mod, "STOCK_MAPS", ()),
