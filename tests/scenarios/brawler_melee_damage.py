@@ -48,7 +48,7 @@ def run(ctx) -> None:
         hit(ctx, "control", 150)
 
     with ctx.step("act_buy_brawler"):
-        score = common.buy_from_station(ctx, "perks", "btn_perk_brawler", "brawler", cost=common.BRAWLER_COST)
+        common.buy_from_station(ctx, "perks", "btn_perk_brawler", "brawler", cost=common.BRAWLER_COST)
         perks = ctx.probe("perks")
         ctx.require("brawler_owned", "brawler" in perks.get("t1", "").split(","), str(perks))
         ctx.check("brawler_icon", icon(ctx) == [(ICON_KEY, "bz_icon_perk_brawler")], str(common.icons(ctx)))
@@ -58,6 +58,7 @@ def run(ctx) -> None:
         ctx.capture("brawler_icon_full_frame")
 
     with ctx.step("act_buy_brawler_ii"):
+        score = int(ctx.probe("hud")["score"])  # each knife hit also pays 10 points
         common.open_station(ctx, "perks")
         event = common.click_item(ctx, "perks", "btn_t2_brawler", "brawler")
         common.close_station(ctx)

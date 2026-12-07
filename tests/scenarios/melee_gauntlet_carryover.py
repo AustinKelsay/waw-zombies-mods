@@ -52,6 +52,7 @@ def run(ctx) -> None:
         ctx.require("nacht_brawler_ii", "brawler" in perks.get("t2", "").split(","), str(perks))
 
     with ctx.step("carried_to_verruckt"):
+        nacht_stage = stage
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=stage.offset + 1, timeout_s=PREP_S + 240.0,
                                map="nazi_zombie_asylum")
         restored = ctx.wait_event("BZ_EVENT", "GAUNTLET_BZ_RESTORED", since=stage.offset, timeout_s=60.0,
@@ -68,7 +69,8 @@ def run(ctx) -> None:
         ctx.check("no_primary_slot_used", weapons.get("primaries") == primaries, str(weapons))
 
     with ctx.step("wall_buys_rebuilt"):
-        spawns = [e for e in ctx.tail.events_since(stage.offset, "BZ_EVENT", "WALLBUY_SPAWN")
+        # The wall buys spawn in bz_init, before Verruckt logs its STAGE_INIT.
+        spawns = [e for e in ctx.tail.events_since(nacht_stage.offset, "BZ_EVENT", "WALLBUY_SPAWN")
                   if e.fields.get("map") == "nazi_zombie_asylum"]
         ctx.require("verruckt_wall_buys_spawned", sorted(e.fields.get("item") for e in spawns) == VERRUCKT_WALLBUYS,
                     str([e.raw for e in spawns]))
