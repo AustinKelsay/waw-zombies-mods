@@ -25,6 +25,10 @@ COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT
 # shows the clip restored, otherwise allow one more tap after RELOAD_RETRY_S.
 RELOAD_RETRY_S = .6
 IDLE_RELOAD_S = 2.0
+# v4: a round is only spent when the current aim solution can plausibly land.
+# The per-acquisition error is fixed, so this bounds the useful engagement
+# distance instead of emptying a clip into a zombie 800 units away.
+FIRE_MISS_UNITS = 10.0
 
 
 def _int(fields, key, lo, hi):
@@ -295,6 +299,11 @@ class CombatPolicy:
         if math.dist(target.position, sample.eye) <= 64:
             action, cooldown = "knife", .75
         elif sample.clip > 0:
+            if (self.controller_version >= 4
+                    and math.dist(target.position, sample.eye) * math.radians(angular_error) > FIRE_MISS_UNITS):
+                # Keep tracking the acquisition, but do not spend a round the
+                # current aim solution cannot land at this distance.
+                return CombatDecision(entity=target.entity)
             action, cooldown = "fire", .16
         elif sample.clip == 0 and sample.stock > 0:
             action, cooldown = "reload", RELOAD_RETRY_S if self.controller_version >= 4 else 2.0

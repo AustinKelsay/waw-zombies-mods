@@ -54,6 +54,7 @@ def run(ctx):
     interaction = None
     last_walk = None
     station_attempted = False
+    hold_until = start = None
     snapshots = []
     use_windows = []
 
@@ -68,7 +69,7 @@ def run(ctx):
         snapshots.append((visible, name))
 
     def search():
-        nonlocal recovered, recovery_attempts, last_walk
+        nonlocal recovered, recovery_attempts, last_walk, hold_until
         player.set_phase("recovery")
         recovery_attempts += 1
         search_start = time.monotonic()
@@ -91,6 +92,10 @@ def run(ctx):
                 attempt["reacquired_at"] = recovered
                 screenshot(visible, f"recovery-{recovery_attempts}.png")
                 last_walk = None
+                # Dwell on the reacquired landmark before leaving it again. A
+                # search is a declared recovery phase with no combat, so
+                # back-to-back searches leave the route defenceless.
+                hold_until = time.monotonic() + 10
                 break
             now = time.monotonic()
             if now - wide_at >= .15:
@@ -233,8 +238,9 @@ def run(ctx):
                     # A facade that stays lost must not end the search after two
                     # tries: #252 requires reacquisition after combat or a
                     # shove, and a blind bot cannot certify a later recovery.
-                    if (not recognized and now >= departure_at and recovery_attempts < 12
-                            and loss_retries < 5 and (last_recognized or now >= next_walk)):
+                    if (not recognized and now >= departure_at and recovery_attempts < 10
+                            and loss_retries < 4 and now >= (hold_until or 0)
+                            and (last_recognized or now >= next_walk)):
                         loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
                         search()

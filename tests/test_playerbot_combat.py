@@ -408,6 +408,22 @@ class ReloadEvidenceTests(unittest.TestCase):
             with self.subTest(controller=controller), self.assertRaises(ValueError):
                 AimSettings().provenance(None, controller_version=controller, probe_version=probe)
 
+    def test_no_round_is_spent_where_the_aim_solution_cannot_land(self):
+        from waw_harness.playerbot_combat import FIRE_MISS_UNITS, ZombieTarget
+        policy = self.policy(4)
+        # A 1.4 degree true offset is inside the fire gate, but at 900 units it
+        # is a ~22 unit miss, far outside the bounded engagement solution.
+        far = self.empty(seq=1, clip=8, targets=(ZombieTarget(1, (900, 22, 0)),))
+        self.assertEqual(policy.decide(far, now=.1, enabled=True).action, "wait")
+        # The same aim solution at 120 units is a ~3 unit miss.
+        near = self.empty(seq=2, engine_ms=200, started=.2, ended=.3, clip=8,
+                          targets=(ZombieTarget(1, (120, 3, 0)),))
+        self.assertEqual(policy.decide(near, now=.3, enabled=True).action, "fire")
+        # v3 archives keep spending the round at any distance.
+        legacy = self.policy(3)
+        self.assertEqual(legacy.decide(far, now=.1, enabled=True).action, "fire")
+        self.assertEqual(FIRE_MISS_UNITS, 10.)
+
 
 class ReleaseArtifactTests(unittest.TestCase):
     def test_compiled_probe_event_leak_is_detected(self):
