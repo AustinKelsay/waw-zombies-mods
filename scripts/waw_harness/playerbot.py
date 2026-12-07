@@ -522,6 +522,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 return navigation_allowed(visible)
 
             if not allowed() or ctx.input.held or ctx.input.held_buttons:
+                if phase != "navigation":
+                    audit.record("combat_arbitration", owner="engine_guided", phase=phase, blocked=True)
                 combat.reset()
                 ctx.input.release_all()
                 return
@@ -549,6 +551,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 return
             now = time.monotonic()
             if maneuver_cursor is None or maneuver_name != name:
+                if combat is not None:
+                    combat.reset()
                 maneuver_name = name
                 maneuver_cursor = ManeuverCursor(name, started=now)
             missed_before = len(maneuver_cursor.missed_look_slots)
@@ -564,7 +568,11 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             if chord.look != (0, 0):
                 effective = paced_look(ctx.input, chord.look,
                                         allowed=lambda: navigation_allowed(visible, recovery=True))
-                audit.record("maneuver_look", owner="navigation", maneuver=name, effective=effective)
+                packet_times = [edge[0] for edge in ctx.input.log[first_edge:]
+                                if edge[1] == "move_relative"]
+                audit.record("maneuver_look", owner="navigation", maneuver=name,
+                             episode=maneuver_cursor.started, effective=effective,
+                             packet_at=packet_times[-1] if packet_times else None)
             for control in chord.controls:
                 if navigation_allowed(visible, recovery=True):
                     ctx.input.press(control, min(.035, chord.hold_s))

@@ -355,8 +355,15 @@ def certify_active_look(track, audit_records):
     route_missed = [r for r in audit_records if r["kind"] == "maneuver_missed_slots"]
     route_looks = [r for r in audit_records if r["kind"] == "maneuver_look"]
     route_suppressed = sum(not any(r["effective"]) for r in route_looks)
+    route_gaps = []
+    for a, b in zip(route_looks, route_looks[1:]):
+        if (a.get("episode") is not None and a["episode"] == b.get("episode")
+                and a.get("packet_at") is not None and b.get("packet_at") is not None
+                and b["packet_at"] - a["packet_at"] > .15 + 1e-9):
+            route_gaps.append((a["packet_at"], b["packet_at"]))
     return {"active_look_requests": requests, "combat_suppressed_requests": suppressed,
             "missing_active_look_packets": missing, "active_look_gaps": gaps,
             "route_look_requests": len(route_looks), "route_missed_look_slots": route_missed,
             "route_suppressed_requests": route_suppressed,
-            "passed": bool(requests and not missing and not gaps and not route_missed and not route_suppressed)}
+            "route_active_look_gaps": route_gaps,
+            "passed": bool(requests and not missing and not gaps and not route_missed and not route_suppressed and not route_gaps)}

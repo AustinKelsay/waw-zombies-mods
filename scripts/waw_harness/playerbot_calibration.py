@@ -274,16 +274,16 @@ def transition_bounds(before: Pose, samples: list[Pose], dispatch_s: float) -> t
 
 
 # Static green-lit Station facade in the Nacht start room. The search region
-# excludes the HUD and the held gun; the classifier returns no pixel position.
+# excludes the HUD and the held gun; the bounds are static scenery only.
 STATION_REGION = (.07, .35, .42, .85)
 STATION_TOLERANCE = {"green_min": 75, "green_minus_red": 25, "green_minus_blue": 10,
                      "aspect": [.25, .70], "height_fraction": [.08, .32], "fill": [.12, .55],
                      "vertical_bar_min_fraction": .25, "vertical_bars": 3}
 
 
-def recognize_station_landmark(image, *, client_height=None) -> dict:
+def recognize_station_landmark(image, *, client_height=None, region=None) -> dict:
     """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
-    x0, y0, x1, y1 = STATION_REGION if client_height is None else (0, 0, 1, 1)
+    x0, y0, x1, y1 = region or (STATION_REGION if client_height is None else (0, 0, 1, 1))
     points = []
     lo, hi = int(image.width * x0), int(image.width * x1)
     c = image.channels
@@ -314,7 +314,8 @@ def recognize_station_landmark(image, *, client_height=None) -> dict:
         (relative_height, STATION_TOLERANCE["height_fraction"]),
         (fill, STATION_TOLERANCE["fill"])))
     return {"recognized": recognized, "lit_pixels": len(points),
-            "aspect": aspect, "fill": fill, "relative_height": relative_height, "vertical_bars": bars}
+            "aspect": aspect, "fill": fill, "relative_height": relative_height, "vertical_bars": bars,
+            "facade_bounds": [min(xs), min(ys), max(xs), max(ys)]}
 
 
 def edge_verdict(edges, controls, look, deadline, sample_start, sample_end) -> dict:

@@ -28,11 +28,21 @@ def valid_frame(frame: VisibleFrame) -> bool:
 
 def station_visible(frame: VisibleFrame) -> bool:
     """Conservative fixed facade recognition; no screen coordinate output."""
+    return station_scene(frame)["recognized"]
+
+
+def station_scene(frame: VisibleFrame, *, wide=False):
+    """Recognize the fixed facade using the same calibrated shape thresholds.
+
+    The wider search is only a navigation cue. Recovery certification still
+    requires the calibrated narrow facade to be recognized in a fresh frame.
+    """
     if not valid_frame(frame):
-        return False
+        return {"recognized": False, "lit_pixels": 0}
     stride = frame.width * frame.channels
     rows = [frame.pixels[i:i + stride] for i in range(0, len(frame.pixels), stride)]
-    return recognize_station_landmark(Image(frame.width, frame.height, frame.channels, rows))["recognized"]
+    image = Image(frame.width, frame.height, frame.channels, rows)
+    return recognize_station_landmark(image, region=(.04, .16, .96, .85) if wide else None)
 
 
 class VisibleNavigation:
