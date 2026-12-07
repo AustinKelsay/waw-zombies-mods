@@ -300,7 +300,8 @@ def run(ctx):
                           maneuver_dwell=measure_maneuver_dwell(audit.records))
             motion.update(certification)
             motion["passed"] = bool(motion["envelope_passed"] and certification["passed"]
-                                    and not motion["frame_gaps"] and not motion["capture"]["capture_pts_gaps"])
+                                    and not motion["frame_gaps"] and not motion["scene_label_gaps"]
+                                    and not motion["capture"]["capture_pts_gaps"])
             (directory / "combat-private.json").write_text(json.dumps(
                 {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
             (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))

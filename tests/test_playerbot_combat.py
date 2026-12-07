@@ -356,9 +356,9 @@ class ReleaseArtifactTests(unittest.TestCase):
         import build_mod
         with tempfile.TemporaryDirectory() as tmp:
             ff = Path(tmp) / "mod.ff"
-            ff.write_bytes(b"IWff" + b"\0" * 8 + zlib.compress(b"combat_sample\0COMBAT_SHOT\0bzt_combat_watch\0"))
+            ff.write_bytes(b"IWff" + b"\0" * 8 + zlib.compress(b"combat_sample\0COMBAT_SHOT\0COMBAT_SHOT_TARGET\0COMBAT_RELOAD_START\0bzt_combat_watch\0"))
             self.assertEqual(set(build_mod.fastfile_test_symbol_hits(ff)),
-                             {"combat_sample", "COMBAT_SHOT", "bzt_combat_watch"})
+                             {"combat_sample", "COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_RELOAD_START", "bzt_combat_watch"})
 
 
 

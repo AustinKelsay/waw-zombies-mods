@@ -1040,8 +1040,10 @@ The same x11grab capture supplies the clip and the latest fresh rendered
 route frames; its wall-clock microsecond PTS is converted to host monotonic
 time at clip start, never restamped at pipe delivery. A consumed frame cannot
 be reused. The capture reports PTS gaps and frame-delivery gaps independently
-of the slower static-scene-label cadence. PNG evidence compression runs after
-input and capture stop.
+of the slower static-scene-label cadence. The existing 500 ms scene-label
+gap check is retained as a separate failure condition rather than
+mistakenly reporting it as a missing rendered frame. PNG evidence
+compression runs after input and capture stop.
 
 Actual engine shot and stock award events are counted independently of
 requested inputs. The native shot notification can arrive after an

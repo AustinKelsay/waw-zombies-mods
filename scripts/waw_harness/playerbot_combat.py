@@ -607,6 +607,7 @@ def summarize_combat(track, events):
         "reload_attempts": sum(a["action"] == "reload" for a in actions),
         "reload_completions": completed_reloads,
         "reload_native_starts": len(native_reloads),
+        "native_reload_readiness_observed": False,
         "reload_readiness_clock": "clip restoration and reserve consumption; no native ready observation",
         "remaining_clip": samples[-1]["clip"] if samples else None,
         "remaining_stock": samples[-1]["stock"] if samples else None,
