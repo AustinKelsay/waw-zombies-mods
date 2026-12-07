@@ -147,6 +147,22 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Points Floor:** you start each Stage with at least 500 points x its first round (round 7: 3,500; round 13: 6,500; round 22: 11,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
+## Gauntlet Roguelite (new)
+
+Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
+
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use. The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station.
+- **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
+- **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
+- **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
+
+### Where the machines can be
+
+Each map picks 3 of these spots, in different areas.
+
+MACHINE_SPOT_TABLES
+
 ## Known issues
 
 - **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, PaP 210) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.

@@ -269,7 +269,9 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertTrue(stations)
         self.assertFalse([line for line in stations if "station=perks" in line])
         hud_texts = [h.text for h in self.gsc.live_hud_elems]
-        self.assertTrue(any(t.startswith("PERK MACHINES: ") for t in hud_texts), hud_texts)
+        self.assertIn("PERK MACHINES", hud_texts)
+        names = [self.gsc.call(RL_MOD, "roguelite_display_name", p) for p in perks]
+        self.assertTrue(all(n in hud_texts for n in names), (names, hud_texts))
 
     def test_plain_gauntlet_keeps_the_perk_station_and_spawns_no_machine(self) -> None:
         self.dvars.set("gauntlet_enabled", "1")
@@ -281,18 +283,18 @@ class TestMachinesInMatch(RogueliteCase):
     def test_forced_roll_and_spots_through_the_test_seam(self) -> None:
         self.roguelite_on("nazi_zombie_prototype")
         self.dvars.set("gauntlet_test_roguelite_perks", "lucky,grenadier,ap")
-        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_north,n_spawn_west,n_upstairs_help")
+        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_east,n_spawn_west,n_upstairs_north")
         self.boot()
         rolled = _events(self.gsc, "ROGUELITE_PERKS")[0]
         self.assertEqual(rolled["perks"], "lucky,grenadier,ap")
-        self.assertEqual(rolled["spots"], "n_help_north,n_spawn_west,n_upstairs_help")
+        self.assertEqual(rolled["spots"], "n_help_east,n_spawn_west,n_upstairs_north")
 
     def test_survey_knob_spawns_every_given_spot_including_new_coordinates(self) -> None:
         self.roguelite_on("nazi_zombie_prototype")
-        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_north,c1:-100:860:234:270,c2:5:-6:7:90")
+        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_east,c1:-100:860:234:270,c2:5:-6:7:90")
         self.boot()
         machines = _events(self.gsc, "ROGUELITE_MACHINE")
-        self.assertEqual([m["spot"] for m in machines], ["n_help_north", "c1", "c2"])
+        self.assertEqual([m["spot"] for m in machines], ["n_help_east", "c1", "c2"])
         self.assertEqual((machines[1]["zone"], machines[1]["x"], machines[1]["y"]), ("c1", "-100", "860"))
 
     def _machine(self, perk: str):
@@ -358,7 +360,8 @@ class TestMachinesInMatch(RogueliteCase):
         models = [e for e in self.gsc.spawned_entities if str(e.get_field("model")).startswith("bz_vending_")]
         self.assertTrue(models)
         self.assertTrue(all(e.deleted for e in models))
-        self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text).startswith("PERK MACHINES")])
+        self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text) == "PERK MACHINES"])
+        self.assertEqual(self.gsc.level.get_field("gauntlet_rl_list_huds").to_list(), [])
 
 
 ROGUELITE_GATES = dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "1", "gauntlet_roguelite": "1"}

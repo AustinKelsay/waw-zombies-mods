@@ -42,7 +42,7 @@ def run(ctx) -> None:
         nacht_perks = rl.require_roll(ctx, "prototype", roll, spawned)
         ws.ready(ctx)
         ctx.send(f"points {ws.FUNDS}")
-        standard = [m for m in spawned if m["perk"] not in rl.APEX]
+        standard = [m for m in spawned if m["perk"] in rl.STANDARD_PRICE]
         ctx.require("a_standard_perk_machine", bool(standard), str(spawned))
         bought = standard[0]["perk"]
         rl.buy_tiers(ctx, standard[0])

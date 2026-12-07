@@ -239,34 +239,37 @@ roguelite_get_map_spots( map_name )
 	spots = [];
 	m = tolower( map_name );
 
+	// Every spot was photographed in engine (roguelite_spot_survey_<map>). A zone holds one
+	// machine at most, so a map with two spots in a zone varies where that zone's machine stands.
 	if ( m == "nazi_zombie_prototype" )
 	{
-		// Nacht: the start room (both ends), the HELP room, and the upstairs rooms over each.
+		// Nacht: both ends of the start room's west wall, both side walls of the HELP room, and
+		// the south and north walls of the room upstairs over HELP.
 		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -188, 330, 24 ), 0 );
-		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( 20, -380, 24 ), 90 );
-		spots[spots.size] = make_spot( "n_help_north", "help", ( 600, 993, 9 ), 270 );
-		spots[spots.size] = make_spot( "n_help_west", "help", ( -186, 880, 9 ), 0 );
-		spots[spots.size] = make_spot( "n_upstairs_help", "upstairs_help", ( 300, 643, 152 ), 90 );
-		spots[spots.size] = make_spot( "n_upstairs_spawn", "upstairs_spawn", ( 0, -100, 160 ), 90 );
+		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( -193, -250, 24 ), 0 );
+		spots[spots.size] = make_spot( "n_help_east", "help", ( 1020, 880, 9 ), 180 );
+		spots[spots.size] = make_spot( "n_help_west", "help", ( -186, 800, 9 ), 0 );
+		spots[spots.size] = make_spot( "n_upstairs_south", "upstairs", ( 650, 643, 152 ), 90 );
+		spots[spots.size] = make_spot( "n_upstairs_north", "upstairs", ( 343, 990, 152 ), 270 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_asylum" )
 	{
-		// Verruckt: both spawn wings, the north ground-floor corridor, the north upstairs,
-		// the south upstairs and the power room.
+		// Verruckt: both spawn wings, the north ground-floor corridor, the upstairs north room,
+		// the upstairs south hall and the power room.
 		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 466, 72 ), 270 );
 		spots[spots.size] = make_spot( "a_south_spawn", "south_spawn", ( 879, -420, 72 ), 0 );
 		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 512, 72 ), 90 );
-		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -100, 860, 234 ), 270 );
-		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 560, -470, 240 ), 90 );
-		spots[spots.size] = make_spot( "a_power_room", "power", ( -200, -300, 240 ), 90 );
+		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -235, 760, 234 ), 0 );
+		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 700, -460, 234 ), 270 );
+		spots[spots.size] = make_spot( "a_power_room", "power", ( -490, -330, 234 ), 90 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_sumpf" )
 	{
-		// Shi No Numa: the main hut (upstairs, attic, Storage porch) and the outer huts.
+		// Shi No Numa: the main hut (upstairs, attic, Storage porch) and three outer huts.
 		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 754, -520 ), 270 );
 		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -521 ), 180 );
 		spots[spots.size] = make_spot( "s_porch", "porch", ( 10756, 600, -653 ), 0 );
@@ -278,14 +281,15 @@ roguelite_get_map_spots( map_name )
 
 	if ( m == "nazi_zombie_factory" )
 	{
-		// Der Riese: the starting courtyard, the east gate, the Furnace-side garage, the hall
-		// to Speed Cola, the Thompson room and the Juggernog side.
+		// Der Riese: the starting courtyard, the Furnace-side garage, the Thompson room, upstairs
+		// by Double Tap, the east hall past the debris, the north upstairs and the east lab.
 		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -293, -140, 20 ), 0 );
-		spots[spots.size] = make_spot( "f_east_gate", "east", ( 365, 620, 70 ), 0 );
 		spots[spots.size] = make_spot( "f_garage", "garage", ( -1100, -470, 75 ), 0 );
-		spots[spots.size] = make_spot( "f_kar98k_hall", "hall", ( -220, -600, 100 ), 90 );
-		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -640, -1000, 150 ), 0 );
-		spots[spots.size] = make_spot( "f_jugg_side", "jugg", ( 540, -1300, 180 ), 0 );
+		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -765, -880, 80 ), 0 );
+		spots[spots.size] = make_spot( "f_upstairs_west", "upstairs_west", ( -520, -1100, 205 ), 0 );
+		spots[spots.size] = make_spot( "f_east_hall", "east_hall", ( 1150, -1000, 155 ), 180 );
+		spots[spots.size] = make_spot( "f_north_upstairs", "north", ( 850, 1000, 235 ), 270 );
+		spots[spots.size] = make_spot( "f_east_lab", "lab", ( 980, -176, 70 ), 180 );
 		return spots;
 	}
 
@@ -1161,37 +1165,51 @@ roguelite_clear_blur()
 // HUD: this map's machines under the Gauntlet badge
 // ---------------------------------------------------------------------------
 
-roguelite_list_text( perks )
+// One line per machine under a "PERK MACHINES" header, right-aligned under the Gauntlet badge
+// (short lines stay clear of the centred Prep Phase banner).
+roguelite_list_lines( perks )
 {
+	lines = [];
+	lines[0] = "PERK MACHINES";
 	if ( perks.size == 0 )
 	{
-		return "PERK MACHINES: NONE";
+		lines[1] = "none";
+		return lines;
 	}
-	text = "PERK MACHINES: " + roguelite_display_name( perks[0] );
-	for ( i = 1; i < perks.size; i++ )
+	for ( i = 0; i < perks.size; i++ )
 	{
-		text = text + ", " + roguelite_display_name( perks[i] );
+		lines[lines.size] = roguelite_display_name( perks[i] );
 	}
-	return text;
+	return lines;
 }
 
 roguelite_create_list_hud( perks )
 {
-	hud = NewHudElem();
-	hud.alignX = "right";
-	hud.alignY = "top";
-	hud.horzAlign = "right";
-	hud.vertAlign = "top";
-	hud.x = -12;
-	hud.y = 32;
-	hud.foreground = true;
-	hud.sort = 5;
-	hud.hidewheninmenu = true;
-	hud.fontScale = 1.1;
-	hud.color = ( 0.95, 0.85, 0.45 );
-	hud.alpha = 0.85;
-	hud SetText( roguelite_list_text( perks ) );
-	level.gauntlet_rl_list_hud = hud;
+	lines = roguelite_list_lines( perks );
+	level.gauntlet_rl_list_huds = [];
+	for ( i = 0; i < lines.size; i++ )
+	{
+		hud = NewHudElem();
+		hud.alignX = "right";
+		hud.alignY = "top";
+		hud.horzAlign = "right";
+		hud.vertAlign = "top";
+		hud.x = -12;
+		hud.y = 32 + i * 12;
+		hud.foreground = true;
+		hud.sort = 5;
+		hud.hidewheninmenu = true;
+		hud.fontScale = 1.0;
+		hud.color = ( 0.95, 0.85, 0.45 );
+		hud.alpha = 0.85;
+		if ( i == 0 )
+		{
+			hud.alpha = 0.7;
+		}
+		hud SetText( lines[i] );
+		level.gauntlet_rl_list_huds[i] = hud;
+	}
+	level.gauntlet_rl_list_hud = level.gauntlet_rl_list_huds[0];
 }
 
 roguelite_watch_hud_cleanup( event_name )
@@ -1205,7 +1223,14 @@ roguelite_destroy_list_hud()
 {
 	if ( IsDefined( level.gauntlet_rl_list_hud ) )
 	{
-		level.gauntlet_rl_list_hud Destroy();
+		for ( i = 0; i < level.gauntlet_rl_list_huds.size; i++ )
+		{
+			if ( IsDefined( level.gauntlet_rl_list_huds[i] ) )
+			{
+				level.gauntlet_rl_list_huds[i] Destroy();
+			}
+		}
+		level.gauntlet_rl_list_huds = [];
 		level.gauntlet_rl_list_hud = undefined;
 		// Notify last: the cleanup watchers end on it.
 		level notify( "gauntlet_rl_list_destroyed" );
