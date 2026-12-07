@@ -191,11 +191,14 @@ class Bridge:
         return None
 
     def send(self, cmd: str, *, timeout_s: float | None = None,
-             max_presses: int | None = None, press_key: Callable[[str], None] | None = None) -> BridgeReply:
+             max_presses: int | None = None, press_key: Callable[[str], None] | None = None,
+             on_poll: Callable[[], None] | None = None) -> BridgeReply:
         cmd = self.audit.check_command(cmd) if self.audit else validate_command(cmd)
         self.seq += 1
         seq, nonce = self.seq, self.next_nonce(self.seq)
         self.tail.poll()
+        if on_poll is not None:
+            on_poll()
         cursor = self.tail.cursor()
         _atomic_write(self.cfg_path, format_next_cfg(cmd, seq, nonce))
         per_press = self.ack_timeout_s if timeout_s is None else timeout_s
@@ -210,6 +213,8 @@ class Bridge:
             deadline = self.clock() + per_press
             while True:
                 self.tail.poll()
+                if on_poll is not None:
+                    on_poll()
                 ack = self.find_ack(seq, nonce, cursor)
                 if ack is not None or self.clock() >= deadline:
                     break

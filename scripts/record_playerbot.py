@@ -174,6 +174,9 @@ def parser():
     modes = validation.add_mutually_exclusive_group()
     modes.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
     modes.add_argument("--agent-reference", action="store_true")
+    failed = commands.add_parser("review-failure", help="Replay sealed incomplete evidence offline; never validate/export it")
+    failed.add_argument("recording", type=Path)
+    failed.add_argument("destination", type=Path, help="Separate review directory outside the recording")
     fixture = commands.add_parser("export", help="Export a visible-only versioned subset plus raw inputs and digest")
     fixture.add_argument("recording", type=Path)
     fixture.add_argument("destination", type=Path)
@@ -199,6 +202,9 @@ def main(argv=None):
                 from waw_harness.playerbot_review import assemble_review
                 print(f"Reviewed replay: {assemble_review(args.recording, document)}")
             print(f"VALID {document['provenance']} sha256:{document['digest']}")
+        elif args.command == "review-failure":
+            from waw_harness.playerbot_review import review_failed_recording
+            print(f"Reviewed replay: {review_failed_recording(args.recording, args.destination)}")
         else:
             print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic, agent_reference=args.agent_reference)}")
         return 0

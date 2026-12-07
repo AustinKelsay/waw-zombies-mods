@@ -114,7 +114,8 @@ def dispatch(ctx, view, event):
 def probe_world(ctx, observer):
     started = time.monotonic()
     reply = ctx.bridge.send("probe world", timeout_s=.30, max_presses=1,
-                            press_key=lambda key: ctx.input.press(key, .04))
+                            press_key=lambda key: ctx.input.press(key, .04),
+                            on_poll=lambda: observer.logs(time.monotonic(), ctx.tail, reference=True))
     ended = time.monotonic()
     probes = [p for p in reply.probes if p.fields.get("kind") == "world"]
     if not reply.ok or len(probes) != 1:
@@ -181,6 +182,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     audit_generation = ctx.tail.generation
     dispatch_index = len(ctx.input.log)
     cutoff = started
+    bridge_fault = None
     pilot = PilotView(directory, frame_stream, pilot_model, ctx.window.client_size) if pilot_model else None
     try:
         with (pilot if pilot else recording_view(ctx, scripted=scripted)) as view:
@@ -343,6 +345,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     except (Exception, KeyboardInterrupt) as exc:
         cutoff = time.monotonic()
         errors.append(f"{type(exc).__name__}: {exc}")
+        if isinstance(exc, bridge.BridgeError):
+            bridge_fault = (cutoff, str(exc))
     finally:
         if capture_started:
             frame_stream.stop_at(cutoff)
@@ -354,6 +358,12 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             ctx.input.release_all()
         except Exception as exc:
             errors.append(f"Input cleanup: {exc}")
+        if bridge_fault is not None:
+            # Keep the causal ACK failure at observation time, separately
+            # from rig:end after cleanup. Release controls before journal I/O.
+            writer.record_event(bridge_fault[0], "rig", {"state": "failed",
+                                "reason": "bridge_failure", "message": bridge_fault[1]},
+                                "recorder:bridge")
         if errors:
             cutoff = time.monotonic()
         if capture_started:
