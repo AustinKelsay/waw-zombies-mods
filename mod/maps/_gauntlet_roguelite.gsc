@@ -241,41 +241,51 @@ roguelite_get_map_spots( map_name )
 
 	if ( m == "nazi_zombie_prototype" )
 	{
-		// Nacht: spawn room, HELP room and the upstairs over it.
+		// Nacht: the start room (both ends), the HELP room, and the upstairs rooms over each.
 		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -188, 330, 24 ), 0 );
+		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( 20, -380, 24 ), 90 );
 		spots[spots.size] = make_spot( "n_help_north", "help", ( 600, 993, 9 ), 270 );
 		spots[spots.size] = make_spot( "n_help_west", "help", ( -186, 880, 9 ), 0 );
-		spots[spots.size] = make_spot( "n_upstairs_help", "upstairs", ( 300, 643, 152 ), 90 );
+		spots[spots.size] = make_spot( "n_upstairs_help", "upstairs_help", ( 300, 643, 152 ), 90 );
+		spots[spots.size] = make_spot( "n_upstairs_spawn", "upstairs_spawn", ( 0, -100, 160 ), 90 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_asylum" )
 	{
-		// Verruckt: both spawn wings, the north ground-floor corridor and the upstairs.
+		// Verruckt: both spawn wings, the north ground-floor corridor, the north upstairs,
+		// the south upstairs and the power room.
 		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 466, 72 ), 270 );
 		spots[spots.size] = make_spot( "a_south_spawn", "south_spawn", ( 879, -420, 72 ), 0 );
 		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 512, 72 ), 90 );
-		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs", ( -100, 860, 234 ), 270 );
-		spots[spots.size] = make_spot( "a_power_room", "upstairs", ( -200, -390, 234 ), 90 );
+		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -100, 860, 234 ), 270 );
+		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 560, -470, 240 ), 90 );
+		spots[spots.size] = make_spot( "a_power_room", "power", ( -200, -300, 240 ), 90 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_sumpf" )
 	{
-		// Shi No Numa: starting hut, attic, Storage porch and the Comm Room.
+		// Shi No Numa: the main hut (upstairs, attic, Storage porch) and the outer huts.
 		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 754, -520 ), 270 );
 		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -521 ), 180 );
 		spots[spots.size] = make_spot( "s_porch", "porch", ( 10756, 600, -653 ), 0 );
-		spots[spots.size] = make_spot( "s_comm_room", "comm", ( 7990, -1410, -672 ), 135 );
+		spots[spots.size] = make_spot( "s_doctor_hut", "doctor", ( 12500, -1330, -600 ), 90 );
+		spots[spots.size] = make_spot( "s_fishing_hut", "fishing", ( 11560, 3540, -610 ), 90 );
+		spots[spots.size] = make_spot( "s_storage_hut", "storage", ( 8620, 3120, -620 ), 90 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_factory" )
 	{
-		// Der Riese: starting courtyard, east gate, Furnace garage and the power room side.
+		// Der Riese: the starting courtyard, the east gate, the Furnace-side garage, the hall
+		// to Speed Cola, the Thompson room and the Juggernog side.
 		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -293, -140, 20 ), 0 );
 		spots[spots.size] = make_spot( "f_east_gate", "east", ( 365, 620, 70 ), 0 );
 		spots[spots.size] = make_spot( "f_garage", "garage", ( -1100, -470, 75 ), 0 );
+		spots[spots.size] = make_spot( "f_kar98k_hall", "hall", ( -220, -600, 100 ), 90 );
+		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -640, -1000, 150 ), 0 );
+		spots[spots.size] = make_spot( "f_jugg_side", "jugg", ( 540, -1300, 180 ), 0 );
 		return spots;
 	}
 
@@ -583,7 +593,9 @@ roguelite_snap_to_floor( origin )
 }
 
 // Floor-snaps the spot and slides the machine back until its back panel sits 1 unit off the wall
-// behind it (within 96 units). Returns a struct with origin and wall distance (-1 = freestanding).
+// behind it (within 96 units). The spot's own facing is tried first, then a quarter turn either
+// way and the reverse, so a machine always backs onto a wall when one is in reach. Returns a
+// struct with origin, facing yaw and wall distance (-1 = freestanding at the spot's facing).
 roguelite_place_on_spot( spot )
 {
 	floor = roguelite_snap_to_floor( spot.origin );
@@ -591,22 +603,48 @@ roguelite_place_on_spot( spot )
 	{
 		return undefined;
 	}
-	fwd = AnglesToForward( ( 0, spot.yaw, 0 ) );
-	reach = 96;
-	start = ( floor[0], floor[1], floor[2] + 48 );
-	end = ( start[0] - fwd[0] * reach, start[1] - fwd[1] * reach, start[2] );
-	trace = BulletTrace( start, end, false, undefined );
 	place = SpawnStruct();
 	place.origin = floor;
+	place.yaw = spot.yaw;
 	place.wall = -1;
-	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
+
+	turns = [];
+	turns[0] = 0;
+	turns[1] = 90;
+	turns[2] = -90;
+	turns[3] = 180;
+	reach = 96;
+	start = ( floor[0], floor[1], floor[2] + 48 );
+	for ( t = 0; t < turns.size; t++ )
 	{
-		dist = reach * trace["fraction"];
-		shift = dist - roguelite_model_back_depth();
-		place.origin = ( floor[0] - fwd[0] * shift, floor[1] - fwd[1] * shift, floor[2] );
-		place.wall = Int( dist );
+		yaw = roguelite_norm_yaw( spot.yaw + turns[t] );
+		fwd = AnglesToForward( ( 0, yaw, 0 ) );
+		end = ( start[0] - fwd[0] * reach, start[1] - fwd[1] * reach, start[2] );
+		trace = BulletTrace( start, end, false, undefined );
+		if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
+		{
+			dist = reach * trace["fraction"];
+			shift = dist - roguelite_model_back_depth();
+			place.origin = ( floor[0] - fwd[0] * shift, floor[1] - fwd[1] * shift, floor[2] );
+			place.yaw = yaw;
+			place.wall = Int( dist );
+			return place;
+		}
 	}
 	return place;
+}
+
+roguelite_norm_yaw( yaw )
+{
+	while ( yaw < 0 )
+	{
+		yaw += 360;
+	}
+	while ( yaw >= 360 )
+	{
+		yaw -= 360;
+	}
+	return yaw;
 }
 
 roguelite_spawn_machine( map_name, perk_id, spot )
@@ -624,7 +662,7 @@ roguelite_spawn_machine( map_name, perk_id, spot )
 
 	model_name = roguelite_machine_model( perk_id );
 	model = Spawn( "script_model", place.origin );
-	model.angles = ( 0, spot.yaw + roguelite_model_yaw_offset(), 0 );
+	model.angles = ( 0, place.yaw + roguelite_model_yaw_offset(), 0 );
 	model SetModel( model_name );
 	model SetContents( 0 );
 	model NotSolid();
@@ -635,7 +673,7 @@ roguelite_spawn_machine( map_name, perk_id, spot )
 	machine.display_name = roguelite_display_name( perk_id );
 	machine.spot_id = spot.id;
 	machine.origin = place.origin;
-	machine.yaw = spot.yaw;
+	machine.yaw = place.yaw;
 	machine.model = model;
 	level.gauntlet_rl_machines[level.gauntlet_rl_machines.size] = machine;
 	level.gauntlet_rl_entities[level.gauntlet_rl_entities.size] = model;
@@ -648,7 +686,7 @@ roguelite_spawn_machine( map_name, perk_id, spot )
 	fields[4] = kv( "x", Int( place.origin[0] ) );
 	fields[5] = kv( "y", Int( place.origin[1] ) );
 	fields[6] = kv( "z", Int( place.origin[2] ) );
-	fields[7] = kv( "yaw", spot.yaw );
+	fields[7] = kv( "yaw", place.yaw );
 	fields[8] = kv( "wall", place.wall );
 	fields[9] = kv( "model", model_name );
 	emit( "ROGUELITE_MACHINE", fields );

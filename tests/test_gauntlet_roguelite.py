@@ -11,8 +11,11 @@ import json
 import math
 from pathlib import Path
 import re
+import struct
 import sys
+import tempfile
 import unittest
+from itertools import product
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
@@ -23,6 +26,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, parse_source  # noqa: E402
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, FakeEntity  # noqa: E402
 from tests.waw_sim.domains.stations import StationHudRuntime  # noqa: E402
+from tests.test_bz_companions_enhanced import GATES, LEAKS, MenuSession  # noqa: E402
 
 RL_MOD = "maps\\_gauntlet_roguelite"
 RULES_MOD = "maps\\_bz_rules"
@@ -347,6 +351,111 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertTrue(models)
         self.assertTrue(all(e.deleted for e in models))
         self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text).startswith("PERK MACHINES")])
+
+
+ROGUELITE_GATES = dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "1", "gauntlet_roguelite": "1"}
+
+
+class TestMenus(MenuSession):
+    """Every place a mode is picked: Roguelite sets both gates; every other choice clears it."""
+
+    def gates(self, menus) -> dict[str, str]:
+        return {g: menus.dvars.get(g) for g in ROGUELITE_GATES}
+
+    def test_solo_roguelite_buttons_start_a_roguelite_run_on_nacht(self) -> None:
+        for menu, (leak, dvars) in product(("main.menu", "levels.menu"), LEAKS.items()):
+            with self.subTest(menu=menu, leak=leak):
+                menus = self.session(**(dvars | {"gauntlet_roguelite_last": "map=nazi_zombie_sumpf;perks=lucky"}))
+                menus.button(menu, "GAUNTLET ROGUELITE")
+                self.assertEqual(self.gates(menus), ROGUELITE_GATES)
+                self.assertEqual(menus.maps, ["nazi_zombie_prototype"])
+                self.assertEqual(menus.dvars.get("gauntlet_roguelite_last"), "")
+
+    def test_every_other_solo_entry_clears_a_stale_roguelite_flag(self) -> None:
+        buttons = (("main.menu", "ZOMBIE GAUNTLET"), ("levels.menu", "ZOMBIE GAUNTLET"), ("main.menu", "ENHANCED MODE"),
+                   ("levels.menu", "ENHANCED: NACHT"))
+        for menu, label in buttons:
+            with self.subTest(button=label, menu=menu):
+                menus = self.session(**ROGUELITE_GATES)
+                menus.button(menu, label)
+                self.assertEqual(menus.dvars.get("gauntlet_roguelite"), "0")
+        for entry in ("LOCAL_ZOMBIE_RESET", "BZ_CLASSIC_MODE_ACTION", "GAUNTLET_CLASSIC_MODE_ACTION"):
+            with self.subTest(entry=entry):
+                menus = self.session(**ROGUELITE_GATES)
+                menus.run(entry)
+                self.assertEqual(menus.dvars.get("gauntlet_roguelite"), "0")
+
+    def test_coop_selector_picks_roguelite_and_back(self) -> None:
+        for leak, dvars in LEAKS.items():
+            with self.subTest(leak=leak):
+                menus = self.session(**dvars)
+                menus.open_coop_setup()
+                menus.select_mode(3)
+                self.assertEqual(self.gates(menus), ROGUELITE_GATES)
+                self.assertEqual(menus.accept_coop_setup(), "accept_gauntlet_fresh")
+                self.assertEqual(self.gates(menus), ROGUELITE_GATES)
+                self.assertEqual(menus.dvars.get("waw_game_mode"), "3")
+                menus.open_coop_setup()
+                self.assertEqual(menus.dvars.get("waw_game_mode"), "3")
+                for mode, roguelite, gauntlet in ((2, "0", "1"), (1, "0", "0"), (0, "0", "0"), (3, "1", "1")):
+                    menus.select_mode(mode)
+                    self.assertEqual((menus.dvars.get("gauntlet_roguelite"), menus.dvars.get("gauntlet_enabled")),
+                                     (roguelite, gauntlet), mode)
+
+    def test_lobby_return_keeps_a_roguelite_run(self) -> None:
+        menus = self.session(**(ROGUELITE_GATES | {"gauntlet_pending_transition": "1", "gauntlet_next_map": "nazi_zombie_sumpf"}))
+        menus.run("GAUNTLET_COOP_LOBBY_RESTORE_ACTION")
+        self.assertEqual(self.gates(menus), ROGUELITE_GATES)
+        self.assertEqual(menus.dvars.get("waw_game_mode"), "3")
+        self.assertEqual(menus.dvars.get("ui_mapname"), "nazi_zombie_sumpf")
+        menus.open_coop_setup()
+        self.assertEqual(menus.accept_coop_setup(), "accept_gauntlet_queued")
+        self.assertEqual(self.gates(menus), ROGUELITE_GATES)
+
+
+class TestVendingReskin(unittest.TestCase):
+    """scripts/bz_vending_reskin.py: material-list patching and the converter source assets."""
+
+    @staticmethod
+    def stock_blob() -> bytes:
+        head = struct.pack("<H", 25) + bytes(range(40))
+        lods = [["mtl_zombie_vend_sleight", "mtl_zombie_vending_vent_power_on"], ["mtl_zombie_vend_sleight"]]
+        body = b"".join(struct.pack("<H", len(n)) + b"".join(x.encode() + b"\0" for x in n) for n in lods)
+        return head + body + bytes(range(100, 124))
+
+    def test_material_lists_are_renamed_and_everything_else_is_kept(self) -> None:
+        import bz_vending_reskin as vending
+
+        stock = self.stock_blob()
+        out = vending.reskin_xmodel_bytes(stock, vending.vending_material_map("lucky"))
+        self.assertEqual(out[:42], stock[:42])
+        self.assertEqual(out[-24:], stock[-24:])
+        self.assertEqual(vending.find_material_section(out)[1],
+                         [["mtl_bz_vend_lucky", "mtl_zombie_vending_vent_power_on"], ["mtl_bz_vend_lucky"]])
+
+    def test_every_pool_perk_has_a_distinct_lettered_machine(self) -> None:
+        import bz_vending_reskin as vending
+
+        ids = [spec.perk_id for spec in vending.VENDING_MACHINE_SPECS]
+        self.assertEqual(sorted(ids), sorted(POOL + ["generic"]))
+        self.assertEqual(len({spec.rgb for spec in vending.VENDING_MACHINE_SPECS}), len(ids))
+        for spec in vending.VENDING_MACHINE_SPECS:
+            self.assertTrue(all(vending.can_letter(line) for line in spec.lines), spec.lines)
+        self.assertEqual(len(vending.VENDING_XMODELS), 11)
+        self.assertEqual(len(vending.VENDING_MATERIALS), 33)
+
+    def test_source_assets_write_a_gdt_with_every_material(self) -> None:
+        import bz_vending_reskin as vending
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = vending.generate_vending_assets(root, tex_size=16)
+            self.assertFalse(summary["from_stock"])  # no game iwd here: synthetic base (build_mod refuses it)
+            gdt = (root / "source_data" / vending.GDT_FILENAME).read_text(encoding="ascii")
+            for mtl in vending.VENDING_MATERIALS:
+                self.assertIn(f'"{mtl}" ( "material.gdf" )', gdt)
+            tgas = sorted(p.stem for p in (root / "texture_assets" / vending.ASSET_SUBDIR).glob("*.tga"))
+            self.assertEqual(tgas, sorted(vending.VENDING_IMAGES))
 
 
 class TestSourceRules(unittest.TestCase):

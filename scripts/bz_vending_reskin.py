@@ -53,6 +53,9 @@ BADGE_DISC = 0.168                           # icon disc radius
 
 @dataclass(frozen=True)
 class VendingSpec:
+    """One Perk Machine. Paint colours stay clear of each other and of the stock machines
+    (Juggernog red, Speed Cola green, Double Tap amber, Quick Revive pale blue)."""
+
     perk_id: str
     lines: tuple[str, ...]        # perk name lettering, one or two lines
     rgb: tuple[int, int, int]     # machine paint colour
@@ -60,17 +63,17 @@ class VendingSpec:
 
 
 VENDING_MACHINE_SPECS: tuple[VendingSpec, ...] = (
-    VendingSpec("staminup", ("STAMIN-UP",), (224, 160, 32), "bz_icon_perk_staminup"),
-    VendingSpec("mule_kick", ("MULE KICK",), (60, 140, 60), "bz_icon_perk_mulekick"),
+    VendingSpec("staminup", ("STAMIN-UP",), (235, 125, 30), "bz_icon_perk_staminup"),
+    VendingSpec("mule_kick", ("MULE KICK",), (40, 110, 50), "bz_icon_perk_mulekick"),
     VendingSpec("ap", ("ARMOR", "PIERCING"), (47, 127, 208), "bz_icon_perk_armorpiercing"),
-    VendingSpec("lucky", ("LUCKY",), (140, 203, 58), "bz_icon_perk_lucky"),
+    VendingSpec("lucky", ("LUCKY",), (232, 200, 48), "bz_icon_perk_lucky"),
     VendingSpec("lightweight", ("LIGHTWEIGHT",), (92, 214, 208), "bz_icon_perk_lightweight"),
-    VendingSpec("double_ammo", ("DOUBLE", "AMMO"), (200, 70, 42), "bz_icon_apex_dblammo"),
-    VendingSpec("lightweight_heavy", ("LIGHTWEIGHT", "HEAVY"), (106, 90, 205), "bz_icon_apex_lightheavy"),
+    VendingSpec("double_ammo", ("DOUBLE", "AMMO"), (120, 60, 170), "bz_icon_apex_dblammo"),
+    VendingSpec("lightweight_heavy", ("LIGHTWEIGHT", "HEAVY"), (30, 60, 120), "bz_icon_apex_lightheavy"),
     VendingSpec("second_chance", ("SECOND", "CHANCE"), (208, 74, 140), "bz_icon_apex_secondchance"),
     VendingSpec("blast_shield", ("BLAST", "SHIELD"), (112, 124, 136), "bz_icon_apex_blastshield"),
     VendingSpec("grenadier", ("GRENADIER",), (139, 90, 43), "bz_icon_apex_grenadier"),
-    VendingSpec(GENERIC_PERK_ID, ("PERK",), (150, 150, 150), None),
+    VendingSpec(GENERIC_PERK_ID, ("PERK",), (220, 220, 215), None),
 )
 
 
@@ -544,3 +547,55 @@ def generate_vending_textures(
         write_tga(tex_dir / f"{stems['logo']}.tga", logo_size, logo_size, logo)
         paths[spec.perk_id] = {"body": f"{stems['body']}.tga", "logo": f"{stems['logo']}.tga"}
     return paths, from_stock
+
+
+# ---------------------------------------------------------------------------
+# Source assets for converter.exe (own GDT, own texture folder)
+# ---------------------------------------------------------------------------
+
+ASSET_SUBDIR = "bz_vending"
+GDT_FILENAME = "bz_vending.gdt"
+DEFAULT_TEX_SIZE = 512
+
+
+def vending_material_entries(perk_id: str, files: dict[str, str]) -> dict[str, tuple[object, dict[str, str]]]:
+    """GDT material entries (generate_bz_weapon_models.MaterialSpec, texture paths) for one machine."""
+    import generate_bz_weapon_models as gen
+
+    names = vending_material_names(perk_id)
+    body = f"texture_assets\\\\{ASSET_SUBDIR}\\\\{files['body']}"
+    logo = f"texture_assets\\\\{ASSET_SUBDIR}\\\\{files['logo']}"
+    grey = (128, 128, 128)
+    return {
+        names["body"]: (gen.MaterialSpec(names["body"], "model phong", "metal", "vending_body", grey, grey, (60, 60, 60), 150),
+                        {"colorMap": body}),
+        names["lit"]: (gen.MaterialSpec(names["lit"], "model unlit", "glass", "vending_body", grey, grey), {"colorMap": body}),
+        names["logo"]: (gen.MaterialSpec(names["logo"], "model unlit", "glass", "vending_logo", grey, grey), {"colorMap": logo}),
+    }
+
+
+def generate_vending_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) -> dict:
+    """Write every machine's textures and ``source_data/bz_vending.gdt`` under ``tools_root``.
+
+    Returns ``{"materials", "images", "from_stock"}``. ``from_stock`` is False when the game's
+    ``main/iw_*.iwd`` lacks the stock Speed Cola textures (a synthetic base was used instead).
+    """
+    import generate_bz_weapon_models as gen
+
+    tex_dir = tools_root / "texture_assets" / ASSET_SUBDIR
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    paths, from_stock = generate_vending_textures(
+        tex_dir,
+        [tools_root / "main"],
+        body_size=tex_size * 2,
+        logo_size=tex_size,
+        write_tga=gen.write_tga_rgba,
+        render_icon=gen.render_named_hud_icon,
+    )
+    entries: dict[str, tuple[object, dict[str, str]]] = {}
+    for spec in VENDING_MACHINE_SPECS:
+        entries.update(vending_material_entries(spec.perk_id, paths[spec.perk_id]))
+    gdt_dir = tools_root / "source_data"
+    gdt_dir.mkdir(parents=True, exist_ok=True)
+    (gdt_dir / GDT_FILENAME).write_text(gen.build_gdt_text(entries, []), encoding="ascii")
+    return {"materials": list(VENDING_MATERIALS), "images": list(VENDING_IMAGES), "from_stock": from_stock}

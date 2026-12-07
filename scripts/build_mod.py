@@ -3142,7 +3142,6 @@ def _custom_weapon_manifest_path(tools_root: Path) -> Path:
 def _custom_weapon_source_digest() -> str:
     hasher = hashlib.sha256()
     hasher.update(Path(bz_models.__file__).read_bytes())
-    hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
     return hasher.hexdigest()
 
 
@@ -3157,7 +3156,6 @@ def _expected_custom_image_stems() -> tuple[list[str], list[str]]:
             direct_images.append(f"{stem}_c")
             direct_images.append(f"{stem}_n")
             spec_stems.append(f"{stem}_s")
-    direct_images.extend(bz_vending_reskin.VENDING_IMAGES)
     return direct_images, spec_stems
 
 
@@ -3323,16 +3321,93 @@ def compile_custom_weapon_assets(
     """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
     with exclusive_build(tools_root, label="compile_custom_weapon_assets"):
         summary = _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
-        stage_vending_xmodels(tools_root)
+        _compile_vending_assets_locked(tools_root, steam_root, dev_root, force)
         return summary
 
 
-def stage_vending_xmodels(tools_root: Path) -> list[Path]:
-    """Write the Gauntlet Roguelite Perk Machine xmodels (stock Speed Cola machine, perk materials)."""
-    stock = tools_root / "raw" / "xmodel" / bz_vending_reskin.STOCK_BASE_XMODEL
+def _vending_manifest_path(tools_root: Path) -> Path:
+    return tools_root / "raw" / "bz_vending_manifest.json"
+
+
+def _vending_source_digest(stock: bytes) -> str:
+    hasher = hashlib.sha256()
+    hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
+    hasher.update(Path(bz_models.__file__).read_bytes())
+    hasher.update(stock)
+    return hasher.hexdigest()
+
+
+def _vending_outputs(raw_dir: Path) -> list[Path]:
+    return [
+        *(raw_dir / "materials" / m for m in bz_vending_reskin.VENDING_MATERIALS),
+        *(raw_dir / "images" / f"{img}.iwi" for img in bz_vending_reskin.VENDING_IMAGES),
+        *(raw_dir / "xmodel" / xm for xm in bz_vending_reskin.VENDING_XMODELS),
+    ]
+
+
+def _compile_vending_assets_locked(tools_root: Path, steam_root: Path, dev_root: Path, force: bool = False) -> list[str]:
+    """Gauntlet Roguelite Perk Machines: reskinned copies of the stock Speed Cola machine.
+
+    Skipped (returns []) when the Mod Tools have no stock ``raw/xmodel/zombie_vending_sleight_on``;
+    ``stage_mod_files`` then refuses to stage a build without the machines. Refuses a synthetic
+    texture base: the stock Speed Cola textures must come from ``main/iw_*.iwd``.
+    """
+    raw_dir = tools_root / "raw"
+    stock = raw_dir / "xmodel" / bz_vending_reskin.STOCK_BASE_XMODEL
     if not _is_nonempty_file(stock):
-        raise FileNotFoundError(f"Stock Perk Machine base xmodel missing: {stock}")
-    return bz_vending_reskin.build_vending_xmodels(stock, tools_root / "raw" / "xmodel")
+        return []
+    digest = _vending_source_digest(stock.read_bytes())
+    manifest_path = _vending_manifest_path(tools_root)
+    outputs = _vending_outputs(raw_dir)
+    if not force and manifest_path.is_file():
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            cached = None
+        if isinstance(cached, dict) and cached.get("digest") == digest and all(_is_nonempty_file(p) for p in outputs):
+            return list(bz_vending_reskin.VENDING_XMODELS)
+    manifest_path.unlink(missing_ok=True)
+
+    summary = bz_vending_reskin.generate_vending_assets(tools_root)
+    if not summary["from_stock"]:
+        raise FileNotFoundError(
+            f"Perk Machine reskins need the stock Speed Cola textures from {tools_root / 'main'}/iw_*.iwd"
+        )
+    for out in outputs:
+        out.unlink(missing_ok=True)
+    env = os.environ.copy()
+    env["WAW_STEAM_ROOT"] = str(steam_root)
+    env["WAW_DEV_ROOT"] = str(dev_root)
+    for mtl in summary["materials"]:
+        cmd = [str(OPEN_TOOL_SH), "converter", "-single", "material", mtl, "-n"]
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, env=env, check=False)
+        if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
+            raise RuntimeError(f"converter.exe failed for material {mtl!r} (rc={res.returncode}):\n{(res.stdout or '').strip()}")
+    bz_vending_reskin.build_vending_xmodels(stock, raw_dir / "xmodel")
+    missing = [str(p) for p in outputs if not _is_nonempty_file(p)]
+    if missing:
+        raise FileNotFoundError(f"Perk Machine assets missing after conversion: {', '.join(missing)}")
+    manifest_path.write_text(json.dumps({"digest": digest, "outputs": [p.relative_to(raw_dir).as_posix() for p in outputs]},
+                                        indent=2) + "\n", encoding="ascii")
+    return list(bz_vending_reskin.VENDING_XMODELS)
+
+
+def stage_vending_images(tools_root: Path, stage_dir: Path) -> list[str]:
+    """Copy the Perk Machine .iwi images into stage_dir/images/ for the mod .iwd (when the machines are built)."""
+    raw_dir = tools_root / "raw"
+    if not any((raw_dir / "xmodel" / xm).is_file() for xm in bz_vending_reskin.VENDING_XMODELS):
+        return []
+    out_dir = stage_dir / "images"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    staged: list[str] = []
+    for img in bz_vending_reskin.VENDING_IMAGES:
+        src = raw_dir / "images" / f"{img}.iwi"
+        if not _is_nonempty_file(src):
+            raise FileNotFoundError(f"Perk Machine image missing: {src}")
+        shutil.copyfile(src, out_dir / src.name)
+        staged.append(f"images/{src.name}")
+    return staged
 
 
 def _compile_custom_weapon_assets_locked(
@@ -3361,10 +3436,6 @@ def _compile_custom_weapon_assets_locked(
     manifest_path.unlink(missing_ok=True)
 
     summary = bz_models.generate_all_assets(tools_root)
-    if not summary.get("vending_stock_bases"):
-        raise FileNotFoundError(
-            f"Perk Machine reskins need the stock Speed Cola textures from {tools_root / 'main'}/iw_*.iwd"
-        )
 
     direct_images = [img for img in summary["images"] if not img.endswith(("_s", "_g"))]
     spec_stems = [img for img in summary["images"] if img.endswith("_s")]
@@ -4291,6 +4362,14 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 raise FileNotFoundError(
                     f"Missing compiled custom weapon xmodels in {raw_xmodel_dir}: {', '.join(missing_custom)}"
                 )
+        if staged_weapons and _is_nonempty_file(raw_xmodel_dir / bz_vending_reskin.STOCK_BASE_XMODEL):
+            missing_vending = [
+                xm for xm in bz_vending_reskin.VENDING_XMODELS if not _is_nonempty_file(raw_xmodel_dir / xm)
+            ]
+            if missing_vending:
+                raise FileNotFoundError(
+                    f"Missing Gauntlet Roguelite Perk Machine xmodels in {raw_xmodel_dir}: {', '.join(missing_vending)}"
+                )
         compat_xmodels = [
             xm
             for xm in (*DER_RIESE_COMPAT_XMODELS, *bz_models.ALL_CUSTOM_XMODELS, *bz_vending_reskin.VENDING_XMODELS)
@@ -4313,6 +4392,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
 
     # Stage compiled custom weapon .iwi images so build_iwd() packs them into waw_gauntlet.iwd.
     stage_custom_weapon_images(tools_root=tools_root, stage_dir=stage_dir)
+    stage_vending_images(tools_root=tools_root, stage_dir=stage_dir)
 
     # Stage stock DLC weapon definition files missing from base iw_*.iwd into stage_dir/weapons/sp/
     # so build_iwd() packs them into waw_gauntlet.iwd. Under fs_game, WaW 1.7 resolves weapons/sp/*
