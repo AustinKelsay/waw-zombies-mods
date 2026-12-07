@@ -624,3 +624,4 @@ def _run(ctx):
     ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
     ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)
+    ctx.check("spawn_kar98k_bought_hud_debit", bool(shop_evidence["purchases"]), str(shop_evidence["purchases"]))
