@@ -353,6 +353,7 @@ bz_box_api()
 	api.register_hook = ::bz_register_hook;
 	api.enabled = ::bz_enabled;
 	api.elements_enabled = ::bz_elements_enabled;
+	api.pap_enabled = ::bz_pap_enabled;
 	api.map_name = ::bz_get_map_name;
 	api.player_label = ::bz_get_player_label;
 	api.kv = ::bz_log_kv;

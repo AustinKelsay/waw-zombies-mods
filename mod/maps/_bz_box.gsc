@@ -21,8 +21,8 @@
 // scripts/box_weapons.py holds the same import table; tests/test_bz_box.py keeps them in step.
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; endon only in child threads).
 
-// api: SpawnStruct with register_hook, enabled, elements_enabled, map_name, player_label, kv, join,
-// emit (maps\_bz_hooks function pointers). Idempotent.
+// api: SpawnStruct with register_hook, enabled, elements_enabled, pap_enabled, map_name, player_label,
+// kv, join, emit (maps\_bz_hooks function pointers). Idempotent.
 bz_box_register( api )
 {
 	if ( IsDefined( level.bz_box_registered ) && level.bz_box_registered )
@@ -62,6 +62,17 @@ bz_box_elements_enabled()
 		return false;
 	}
 	return [[ level.bz_box_api.elements_enabled ]]();
+}
+
+// The special primaries' _pap1 / _pap2 tiers are precached only with both the Elements and the
+// Pack-a-Punch gates open (maps\_bz_hooks::bz_precache_element_weapons).
+bz_box_custom_pap_precached()
+{
+	if ( !IsDefined( level.bz_box_api ) || !bz_box_elements_enabled() )
+	{
+		return false;
+	}
+	return [[ level.bz_box_api.pap_enabled ]]();
 }
 
 bz_box_map_name()
@@ -444,13 +455,23 @@ bz_box_player_has( player, weapon )
 	{
 		return false;
 	}
-	if ( player HasWeapon( weapon ) || player HasWeapon( weapon + "_upgraded" ) )
+	// HasWeapon() on a weapon the map never precached is a script runtime error in WaW 1.7: only ask
+	// about variants that exist here (a registered *_upgraded gun, or the custom PaP tiers when precached).
+	if ( player HasWeapon( weapon ) )
 	{
 		return true;
 	}
-	if ( GetSubStr( weapon, 0, 3 ) == "bz_" && ( player HasWeapon( weapon + "_pap1" ) || player HasWeapon( weapon + "_pap2" ) ) )
+	upgraded = weapon + "_upgraded";
+	if ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[upgraded] ) && player HasWeapon( upgraded ) )
 	{
 		return true;
+	}
+	if ( GetSubStr( weapon, 0, 3 ) == "bz_" && bz_box_custom_pap_precached() )
+	{
+		if ( player HasWeapon( weapon + "_pap1" ) || player HasWeapon( weapon + "_pap2" ) )
+		{
+			return true;
+		}
 	}
 	// A downed player's guns are taken and kept in weaponInventory until revive.
 	if ( !IsDefined( player.revivetrigger ) || !IsDefined( player.weaponInventory ) )

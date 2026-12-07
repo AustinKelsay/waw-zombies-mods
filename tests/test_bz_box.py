@@ -263,6 +263,9 @@ class TestBoxChooser(unittest.TestCase):
 
     def test_one_wunderwaffe_squad_wide_any_tier_or_in_the_pap_machine(self) -> None:
         runtime = make_map(DER_RIESE, enhanced_dvars())
+        upgraded = GscStruct()
+        upgraded.set_field("is_in_box", False)
+        runtime.level.get_field("zombie_weapons").set_item("tesla_gun_upgraded", upgraded)  # Der Riese registers it
         p1 = add_player(runtime, guns=("tesla_gun_upgraded",), name="p1")
         p2 = add_player(runtime, name="p2")
         self.assertNotIn("tesla_gun", self.candidates(runtime, p2))
@@ -272,6 +275,30 @@ class TestBoxChooser(unittest.TestCase):
         machine.set_field("current_weapon", "tesla_gun")
         runtime.world_entities[("targetname", "zombie_vending_upgrade")] = [machine]
         self.assertNotIn("tesla_gun", self.candidates(runtime, p2))
+
+    def test_hasweapon_is_only_asked_about_weapons_the_map_precached(self) -> None:
+        # WaW 1.7: HasWeapon() on an unprecached weapon is a script runtime error (live, Nacht:
+        # "Unknown weapon name tesla_gun_upgraded").
+        for map_name, dvars in ((NACHT, enhanced_dvars()), (VERRUCKT, enhanced_dvars()), (SHI_NO, enhanced_dvars(elements=False))):
+            runtime = make_map(map_name, dvars)
+            asked: list[str] = []
+            orig = runtime._exec_method
+
+            def spy(receiver, method, args, line, orig=orig, asked=asked):
+                if method == "hasweapon" and args:
+                    asked.append(str(args[0]).lower())
+                return orig(receiver, method, args, line)
+
+            runtime._exec_method = spy
+            p1 = add_player(runtime, guns=("tesla_gun",), name="p1")
+            add_player(runtime, name="p2")
+            self.candidates(runtime, p1)
+            registered = set(keys(runtime.level.get_field("zombie_weapons")))
+            custom_pap = dvars.get_int("bz_elements_enabled") == 1 and dvars.get_int("bz_pap_enabled") == 1
+            bad = sorted(
+                {w for w in asked if w not in registered and not (custom_pap and w.startswith("bz_") and w.endswith(("_pap1", "_pap2")))}
+            )
+            self.assertEqual(bad, [], map_name)
 
     def test_a_downed_players_stored_flamethrower_still_counts(self) -> None:
         runtime = make_map(VERRUCKT, enhanced_dvars())
