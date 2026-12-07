@@ -1,0 +1,24 @@
+In-engine captures from release player guides (v0.9.13 guide unless noted). 1280x720.
+v0.9.9-000 Hired Companions with amber field packs, Der Riese courtyard (FPS overlay top-right; "SQUAD 3: RIFLE RIFLE RIFLE")
+v0.9.9-007 Der Riese courtyard (used for Classic mode + Der Riese tile)
+v0.9.9-002 Enhanced: Specialty Perk Station, Verrückt ("Near Breslau, Germany")
+v0.9.9-003 Class Altar in-world
+v0.9.9-004 Nacht der Untoten; 005 Verrückt; 006 Shi No Numa
+v0.9.9-008 Der Riese round 18: Wunderwaffe from Shi No Numa still in hand (guns carry over)
+v0.9.9-009 Stand-in: Wunderwaffe -> Ray Gun message
+v0.9.9-010 Prep phase arrival: Thompson + companions before round 13
+v0.9.9-011 Molotov after stage transition; 012 Monkey Bomb; 013 Bouncing Betty; 014 Cluster Grenade
+v0.9.9-015 Specialty Perk station in world; 016 Class Altar; 017 Arsenal & Squad; 068 PaP station (Nacht)
+v0.9.9-019 Perk menu; 020 Arsenal menu (v0.9.x, outdated items); 021 PaP menu
+v0.9.9-049 Lucky II bonus powerup drop
+v0.9.9-060 Grenadier owned, perk station
+v0.9.9-067 Class Altar menu
+v0.9.9-069 Der Riese stock PaP machine upgraded with Double PaP prompt; 070 Double PaP'd weapon
+v0.9.9-071 art ref sheet 10 crossbows (skip)
+v0.9.9-072 Acid Sprayer firing; 073 Cryo Cannon firing; 074 Multi-Crossbow explosive; 075 Blade Boomerang; 076 War Club; 077 Portal Grenade
+v0.9.9-078 Companion field pack in action; 079 Gauntlet next map with companions (Shi No Numa) "SQUAD 3: WONDER RIFLE..."
+v0.9.9-080 Squad companions menu strip
+v0.9.9-081 A long run: Cycle 2 round 26 prep phase (Verrückt? "Power will reunite you" graffiti -> Verrückt)
+v0.9.9-082 Arsenal & Squad station "hire here" (Verrückt)
+v0.9.9-083 War Club swing
+older (v0.9.3/v0.9.7): companions early, old menus (outdated) 

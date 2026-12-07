@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>WaW Zombies Mods · Field Report</title>
+<!-- Guide version: must equal BZ_BUILD_VERSION in scripts/build_mod.py (checked by tests/test_guide.py). Bump it, and the visible version text, with every release. -->
+<meta name="guide-version" content="0.10.0">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="pages.css">
+</head><body>
+
+<!-- COVER -->
+<section class="page cover">
+  <div class="bleed"><img src="img/g/v0.9.9-000.jpg"></div>
+  <div class="scrim-r"></div><div class="vignette"></div>
+  <div class="cv-ver">Version 0.10.0 · December 2026</div>
+  <div class="cv-top kicker" style="justify-content:flex-end">Call of Duty: World at War · Nazi Zombies</div>
+  <div class="cv-block">
+    <div class="cv-title"><span>WaW</span><span>Zombies</span><span class="b">Mods</span></div>
+    <div class="cv-rule"></div>
+    <div class="cv-sub">The four original maps. Four ways to play.<br>One endless game that ends only when your whole team goes down.</div>
+    <div class="cv-meta"><span class="chip brass">Nazi Zombies mod</span><span class="chip">PC · Steam</span><span class="chip">Solo &amp; co-op</span><span class="chip">One-folder install</span></div>
+  </div>
+  <div class="cv-cap cap"><b>In game</b> · AI soldiers you hire, in amber backpacks · Der Riese</div>
+  <div class="rivets"><i></i><i></i><i></i><i></i></div>
+</section>
+
+<!-- BRIEFING -->
+<section class="page plate-bg">
+  <div class="br-img"><img src="img/g/v0.9.3-077.jpg"></div><div class="br-fade"></div>
+  <div class="br-copy">
+    <div class="kicker">Intro <span class="dim">· Briefing</span></div>
+    <h2 style="margin-top:14px">The night,<br>extended.</h2>
+    <p class="lede" style="margin-top:22px">WaW Zombies Mods turns the four original Nazi Zombies maps into one long fight. Every map gets new <b>Stations</b> to shop at: pick a <b>Class</b>, buy stronger perks, hire AI soldiers to fight beside you. There are six new weapons, and the <b>Gauntlet</b> chains all four maps into one endless game.</p>
+    <p>It installs as a single folder for the Steam version of the game. Nothing in the game itself is patched or replaced. Co-op works with anyone who has the same folder, and Classic Mode plays exactly like the original.</p>
+  </div>
+  <div class="br-stats">
+    <div class="stat"><div class="v">4</div><div class="l">Ways to play</div></div>
+    <div class="stat"><div class="v">4</div><div class="l">Classes</div></div>
+    <div class="stat"><div class="v">15</div><div class="l">Perks, 10 with an upgrade</div></div>
+    <div class="stat"><div class="v">6</div><div class="l">New weapons</div></div>
+    <div class="stat"><div class="v">3</div><div class="l">AI soldiers to hire</div></div>
+    <div class="stat"><div class="v">1</div><div class="l">Folder to install</div></div>
+  </div>
+  <div class="br-cap cap"><b>In game</b> · AI soldiers you hired hold the line</div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>02</b> / 24 · Briefing</span></div>
+</section>
+
+<!-- CONTENTS -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Intro <span class="dim">· Contents</span></div><h2>What's inside.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:84px">The next page sets out the four ways to play. After that, five parts, each opening with a page like the ones listed here.</div>
+  <div class="toc"><div class="toc-r" style="--hue:#e3c27a"><div class="th"><img src="img/g/v0.9.7-002.jpg" style="transform:scale(1.6);transform-origin:90% 0%"></div><div class="n">I</div><div><h3>Enhanced Mode</h3><p>Stations, Classes, perks and a second Pack-a-Punch on every map.</p></div><div class="pg">05</div></div><div class="toc-r" style="--hue:#ff6a3a"><div class="th"><img src="img/plates/07-war-club-3p.jpg" style="object-position:30% 40%"></div><div class="n">II</div><div><h3>The Arsenal</h3><p>Six new weapons, a melee slot and a Mystery Box with every gun.</p></div><div class="pg">11</div></div><div class="toc-r" style="--hue:#ffb020"><div class="th"><img src="img/plates/10-companion-3p.jpg" style="object-position:70% 50%"></div><div class="n">III</div><div><h3>Squad and Movement</h3><p>AI soldiers to hire, plus a slide, a wider view and a big jump.</p></div><div class="pg">18</div></div><div class="toc-r" style="--hue:#e8553a"><div class="th"><img src="img/g/v0.9.9-008.jpg" style="object-position:50% 70%"></div><div class="n">IV</div><div><h3>The Zombie Gauntlet</h3><p>All four maps in one endless game, and its Roguelite twist.</p></div><div class="pg">21</div></div><div class="toc-r" style="--hue:#6fb6e8"><div class="th"><img src="img/f/01-tile-arsenal-workbench.jpg" style="object-position:50% 50%"></div><div class="n">V</div><div><h3>The Workshop</h3><p>How it was built, fifteen days of history, and what comes next.</p></div><div class="pg">25</div></div></div>
+  <div class="gl"><div class="cap"><b>Words you'll see</b></div><dl><div><dt>Station</dt><dd>A new shop the mod adds to every map. Hold Use to open one.</dd></div><div><dt>Class</dt><dd>A role you buy once for 7,000 points, with its own powers.</dd></div><div><dt>Tier II</dt><dd>The stronger, second level of a perk. It costs twice as much.</dd></div><div><dt>Apex Perk</dt><dd>One of five premium perks, 10,000 points each.</dd></div><div><dt>Companion</dt><dd>An AI soldier you hire to fight beside you.</dd></div><div><dt>Double Pack-a-Punch</dt><dd>A second upgrade for a gun that is already Pack-a-Punched.</dd></div><div><dt>Run · Stage · Cycle</dt><dd>One Gauntlet game · one map within it · one lap of all four maps.</dd></div><div><dt>Prep Phase</dt><dd>A 45-second break with no zombies when you reach a new map.</dd></div><div><dt>In game · Concept</dt><dd>A real screenshot · the mod’s design art.</dd></div></dl></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Contents</span></div>
+</section>
+
+<!-- MODES -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Intro <span class="dim">· Modes</span></div><h2>Four ways to play.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:84px">Pick a mode from the Solo menu or Co-op setup. Every mode plays solo or with up to four players.</div>
+  <div class="md-row">
+    <div class="md-card" style="--hue:#7d796e">
+      <div class="im"><img src="img/g/v0.9.9-005.jpg" style="object-position:50% 40%"><span class="num">I</span></div>
+      <div class="tx"><h3>Classic</h3>
+      <p>The original Nazi Zombies. None of the mod is switched on, and every map plays as it shipped.</p></div>
+      <div class="chips"><span class="chip">Pick a map</span><span class="chip">Original rules</span></div>
+    </div>
+    <div class="md-card" style="--hue:#c9a24a">
+      <div class="im"><img src="img/g/v0.9.9-002.jpg" class="crop-top" style="object-position:50% 45%"><span class="num">II</span></div>
+      <div class="tx"><h3>Enhanced</h3>
+      <p>One map with everything the mod adds: Stations, Classes, stronger perks, a second Pack-a-Punch, new weapons, AI soldiers and a slide.</p></div>
+      <div class="chips"><span class="chip brass">Pick a map</span><span class="chip">Parts I–III</span></div>
+    </div>
+    <div class="md-card" style="--hue:#d8452b">
+      <div class="im"><img src="img/g/v0.9.9-010.jpg" class="crop-top" style="object-position:50% 30%"><span class="num">III</span></div>
+      <div class="tx"><h3>Zombie Gauntlet</h3>
+      <p>Enhanced Mode across all four maps, in a random order, with no end. Rounds keep climbing and your gear comes with you.</p></div>
+      <div class="chips"><span class="chip red">All 4 maps</span><span class="chip">Part IV</span></div>
+    </div>
+    <div class="md-card" style="--hue:#e8c879">
+      <div class="md-rogue"><div class="badge">3 RANDOM PERK MACHINES</div><img src="img/icons/bz_icon_perk_lucky.png"><img src="img/icons/bz_icon_perk_mulekick.png"><img src="img/icons/bz_icon_apex_grenadier.png"><span class="num" style="top:auto;bottom:10px">IV</span></div>
+      <div class="tx"><h3>Gauntlet Roguelite</h3>
+      <p>The Gauntlet with no perk shop. Each map hides three random perk machines for you to find.</p></div>
+      <div class="chips"><span class="chip brass">New in 0.10.0</span><span class="chip">Part IV</span></div>
+    </div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>03</b> / 24 · Modes</span></div>
+</section>
+
+<!-- DIVIDER I -->
+<section class="page dv r" style="--hue:#e3c27a">
+  <div class="bleed"><img src="img/g/v0.9.7-002.jpg" style="transform:scale(1.6);transform-origin:90% 0%"></div><div class="dv-scrim r"></div><div class="dv-scrim b"></div>
+  <div class="dv-copy">
+    <div class="dv-num">I</div>
+    <div class="dv-part">Part One · Enhanced Mode</div>
+    <h1>Gear up.</h1>
+    <p class="lede">Enhanced Mode adds new shops, called <b>Stations</b>, to every original map. Spend your points on a Class, stronger perks and a second Pack-a-Punch. Everything in Parts I to III also comes with you into the Gauntlet.</p>
+    <div class="dv-list"><div><b>06</b><span>Stations<i>the four new shops</i></span></div><div><b>07</b><span>Classes<i>pick a role and keep it</i></span></div><div><b>08</b><span>Perks<i>ten perks, each with an upgrade</i></span></div><div><b>09</b><span>Apex Perks<i>five premium perks</i></span></div><div><b>10</b><span>Pack-a-Punch<i>upgrade a gun twice</i></span></div></div>
+  </div>
+  <div class="dv-cap cap"><b>In game</b> · the Specialty Perk Station</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Part I</span></div>
+</section>
+
+<!-- STATIONS -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part I <span class="dim">· Stations</span></div><h2>Four Stations on every map.</h2></div>
+    <div class="stn-row">
+    <div class="stn" style="--hue:#3fae5a"><div class="frame"><img src="img/g/v0.9.9-015.jpg" style="object-position:50% 35%"><span class="lbl">In game</span></div><div class="inset"><img src="img/plates/08-kiosk-perk-station.jpg"></div><h3>Specialty Perk Station</h3><div class="hue-bar"></div><p>Ten perks, a stronger upgrade for each, and five premium perks.</p></div>
+    <div class="stn" style="--hue:#4f8fd6"><div class="frame"><img src="img/g/v0.9.9-016.jpg" style="object-position:50% 45%"><span class="lbl">In game</span></div><div class="inset"><img src="img/plates/08-kiosk-class-station.jpg"></div><h3>Class Altar</h3><div class="hue-bar"></div><p>Four Classes at 7,000. A Class is a role you keep all game.</p></div>
+    <div class="stn" style="--hue:#e0952a"><div class="frame"><img src="img/g/v0.9.9-082.jpg" style="object-position:50% 55%"><span class="lbl">In game</span></div><div class="inset"><img src="img/plates/08-kiosk-arsenal-squad.jpg"></div><h3>Squad Station</h3><div class="hue-bar"></div><p>Hire AI soldiers and buy them better guns.</p></div>
+    <div class="stn" style="--hue:#9b4fe0"><div class="frame"><img src="img/g/v0.9.9-068.jpg" style="object-position:50% 50%"><span class="lbl">In game</span></div><div class="inset"><img src="img/plates/08-kiosk-pap-press.jpg"></div><h3>Pack-a-Punch Station</h3><div class="hue-bar"></div><p>Pack-a-Punch, a second upgrade on top, and the Cluster Grenade.</p></div>
+  </div>
+  <table class="data stn-t">
+    <tr><th>Doors to buy to reach it, new game</th><th class="num">Perks</th><th class="num">Class</th><th class="num">Squad</th><th class="num">Pack-a-Punch</th></tr>
+    <tr><td>Nacht der Untoten</td><td class="num g">Free</td><td class="num">1,000</td><td class="num">1,000</td><td class="num">1,000</td></tr>
+    <tr><td>Verrückt</td><td class="num g">Free</td><td class="num g">Free <span class="dim">(south start)</span></td><td class="num">750</td><td class="num">2,500</td></tr>
+    <tr><td>Shi No Numa</td><td class="num g">Free</td><td class="num">1,000</td><td class="num">2,000</td><td class="num">2,750</td></tr>
+    <tr><td>Der Riese</td><td class="num g">Free</td><td class="num">750</td><td class="num">1,500</td><td class="num">Original machine</td></tr>
+  </table>
+  <div class="stn-note cap"><b>Stations</b> are new shops on every map. Hold Use to open one · <b>Small images</b> · concept art</div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>07</b> / 24 · Stations</span></div>
+</section>
+
+<!-- CLASSES -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part I <span class="dim">· Class Altar</span></div><h2>Pick a Class. Keep it.</h2></div>
+  <div class="frame cl-shot"><img src="img/plates/menus/class-after.jpg" style="transform:scale(1.07);transform-origin:20% 0%"><span class="lbl">In game · Class Altar</span></div>
+  <div class="cl-list">
+    <div class="cl-row" style="--hue:#e2574a"><img src="img/icons/bz_icon_class_medic.png"><div><h3>Field Medic</h3><p>Instant revives with Quick Revive. A free spare magazine every 23 seconds, and a smaller top-up for teammates nearby.</p></div></div>
+    <div class="cl-row" style="--hue:#b9c1c9"><img src="img/icons/bz_icon_class_titan.png"><div><h3>Titan</h3><p>Twice the health (440 with upgraded Juggernog). Double bullet damage after 3 seconds standing still. Zombies go for you first.</p></div></div>
+    <div class="cl-row" style="--hue:#ff4f74"><img src="img/icons/bz_icon_class_assassin.png"><div><h3>Assassin</h3><p>5× headshot damage. Walk straight through zombies. Melee hits also strike the zombie behind you.</p></div></div>
+    <div class="cl-row" style="--hue:#e3c27a"><img src="img/icons/bz_icon_class_broker.png"><div><h3>Broker</h3><p>Double points, 1.5× for teammates nearby, and half-price Mystery Box spins.</p></div></div>
+  </div>
+  <div class="cl-band"><div class="big">7,000</div><p><b class="gold">New in 0.10.0:</b> your Class stays until the whole team goes down. Going down, bleeding out, moving to a new map, even leaving and rejoining: you keep it. Perks are still lost when you go down.</p></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>08</b> / 24 · Classes</span></div>
+</section>
+
+<!-- PERKS -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part I <span class="dim">· Specialty Perk Station</span></div><h2>Ten perks. Two tiers.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:72px">Buy a perk, then come back for its <b>Tier II</b> upgrade at twice the price. Six of the ten are new. Go down and you lose them all, just like the original.</div>
+  <table class="data perks">
+    <tr><th></th><th>Perk</th><th class="num" style="padding-right:22px">Price</th><th>Effect</th><th></th><th class="num" style="padding-right:22px">Tier II</th><th>Effect</th></tr>
+    <tr><td class="ico"><div class="lt" style="background:#8e2a24">J</div></td><td class="nm">Juggernog</td><td class="pr">2,500</td><td class="eff">Max health 100 to 160</td><td class="ico t2"><img src="img/icons/bz_icon_perk_jugg_t2.png"></td><td class="pr">5,000</td><td class="eff">220 health. A Titan gets 440.</td></tr>
+    <tr><td class="ico"><div class="lt" style="background:#2d7a3a">S</div></td><td class="nm">Speed Cola</td><td class="pr">3,000</td><td class="eff">Reloads twice as fast</td><td class="ico t2"><img src="img/icons/bz_icon_perk_speed_t2.png"></td><td class="pr">6,000</td><td class="eff">About 3× reloads, 2× swaps in solo</td></tr>
+    <tr><td class="ico"><div class="lt" style="background:#9a5a1a">D</div></td><td class="nm">Double Tap</td><td class="pr">2,000</td><td class="eff">Faster rate of fire</td><td class="ico t2"><img src="img/icons/bz_icon_perk_dtap_t2.png"></td><td class="pr">4,000</td><td class="eff">Adds +25% bullet damage</td></tr>
+    <tr><td class="ico"><div class="lt" style="background:#2a6a9a">Q</div></td><td class="nm">Quick Revive</td><td class="pr">1,500</td><td class="eff">2× faster revives, a self-revive in solo</td><td class="ico t2"><img src="img/icons/bz_icon_perk_revive_t2.png"></td><td class="pr">3,000</td><td class="eff">Faster still, 2 s of safety, two solo self-revives</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_staminup.png"></td><td class="nm">Stamin-Up</td><td class="pr">2,000</td><td class="eff">+15% move speed, a longer sprint</td><td class="ico t2"><img src="img/icons/bz_icon_perk_staminup_t2.png"></td><td class="pr">4,000</td><td class="eff">+25% move speed, faster strafe while aiming</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_mulekick.png"></td><td class="nm">Mule Kick</td><td class="pr">4,000</td><td class="eff">A third primary weapon</td><td class="ico t2"><img src="img/icons/bz_icon_perk_mulekick_t2.png"></td><td class="pr">8,000</td><td class="eff">A fourth primary weapon</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_armorpiercing.png"></td><td class="nm">Armor Piercing</td><td class="pr">3,000</td><td class="eff">+35% bullet damage</td><td class="ico t2"><img src="img/icons/bz_icon_perk_armorpiercing_t2.png"></td><td class="pr">6,000</td><td class="eff">+60%, plus +25% on body and limb hits</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_lucky.png"></td><td class="nm">Lucky</td><td class="pr">2,500</td><td class="eff">Power-ups you earn: 25% chance of a bonus</td><td class="ico t2"><img src="img/icons/bz_icon_perk_lucky_t2.png"></td><td class="pr">5,000</td><td class="eff">50% chance, up to two bonuses a round</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_lightweight.png"></td><td class="nm">Lightweight</td><td class="pr">2,500</td><td class="eff">No fall damage, a longer sprint</td><td class="ico t2"><img src="img/icons/bz_icon_perk_lightweight_t2.png"></td><td class="pr">5,000</td><td class="eff">Four times the jump height</td></tr>
+    <tr><td class="ico"><img src="img/icons/bz_icon_perk_brawler.png"></td><td class="nm">Brawler<span class="new">NEW</span></td><td class="pr">2,500</td><td class="eff">1.5× damage on every melee hit</td><td class="ico t2"><img src="img/icons/bz_icon_perk_brawler_t2.png"></td><td class="pr">5,000</td><td class="eff">2.5×, and a heavier War Club swing</td></tr>
+  </table>
+  <div class="pk-stack">
+    <span class="cap" style="padding-bottom:18px;width:90px"><b>Bonuses multiply</b></span>
+    <div class="st" style="--c:#4a5058"><b>1.0×</b><i style="width:40px"></i><span>Base</span></div><span class="x">×</span>
+    <div class="st" style="--c:#7a6a40"><b>1.6×</b><i style="width:64px"></i><span>Armor Piercing II</span></div><span class="x">×</span>
+    <div class="st" style="--c:#a8873e"><b>2.0×</b><i style="width:80px"></i><span>+ Double Tap II</span></div><span class="x">×</span>
+    <div class="st" style="--c:#e3c27a"><b style="color:var(--gold)">3.5×</b><i style="width:140px"></i><span>+ Double Pack-a-Punch</span></div>
+    <p style="margin-left:auto;font-size:13px;width:330px;padding-bottom:2px">Damage bonuses multiply, so a fully upgraded gun hits about three and a half times as hard as normal.</p>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>09</b> / 24 · Perks</span></div>
+</section>
+
+<!-- APEX -->
+<section class="page olive-bg">
+  <div class="hd"><div class="kicker">Part I <span class="dim">· Apex Perks · 10,000 each</span></div><h2>Five medallions.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:84px">Apex Perks are the premium shelf: 10,000 points each, no upgrade to buy, and lost the moment you go down.</div>
+  <div class="ap-row">
+    <div class="ap"><img src="img/icons/bz_icon_apex_dblammo.png"><h3>Double Ammo</h3><p>Twice the spare ammo for every gun. Three times with Double Pack-a-Punch.</p></div>
+    <div class="ap"><img src="img/icons/bz_icon_apex_lightheavy.png"><h3>Lightweight Heavy</h3><p>Heavy guns stop slowing you down: machine guns, launchers, the flamethrower, the new weapons.</p></div>
+    <div class="ap"><img src="img/icons/bz_icon_apex_secondchance.png"><h3>Second Chance</h3><p>Once a round, a hit that would down you is cancelled. Full health, 2 seconds of safety, nearby zombies stunned.</p></div>
+    <div class="ap"><img src="img/icons/bz_icon_apex_blastshield.png"><h3>Blast Shield</h3><p>No damage from your own explosions, fire or falls.</p></div>
+    <div class="ap"><img src="img/icons/bz_icon_apex_grenadier.png"><h3>Grenadier</h3><p>Carry twice the grenades, with twice the damage and blast size. Half refill every round.</p></div>
+  </div>
+  <div class="ap-band"><div class="v">126,500</div><p>points to own every perk, every upgrade and all five Apex Perks.<br><span class="dim">Going down once loses the lot.</span></p></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>10</b> / 24 · Apex Perks</span></div>
+</section>
+
+<!-- PACK-A-PUNCH -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part I <span class="dim">· Pack-a-Punch Expansion</span></div><h2>Punch it twice.</h2></div>
+  <div class="pp-tri">
+    <div class="frame" style="--hue:#6a7078"><img src="img/plates/10-pap-stage0-crossbow.jpg"><span class="lbl">Standard</span><span class="tagr">Grey steel and walnut</span></div>
+    <div class="frame" style="--hue:#c9a24a"><img src="img/plates/10-pap-stage1-crossbow.jpg"><span class="lbl">Pack-a-Punch · 5,000</span><span class="tagr">Blued steel, brass trim</span></div>
+    <div class="frame" style="--hue:#ffdc82"><img src="img/plates/10-pap-stage2-crossbow.jpg"><span class="lbl">Double · 5,000 more</span><span class="tagr">Bright steel, II mark</span></div>
+  </div>
+  <div class="cap" style="position:absolute;left:48px;top:618px;width:610px">Concept art · how the Multi-Crossbow changes with each upgrade. The Acid Sprayer and Cryo Cannon change their look too.</div>
+  <div class="pp-right">
+    <div class="frame"><img src="img/g/v0.9.9-069.jpg" style="object-position:50% 45%"><span class="lbl">In game · Der Riese</span><span class="tagr">Original machine, second upgrade</span></div>
+    <div class="pp-items">
+      <div class="pp-it"><div class="pr">5,000</div><div><h3>Pack-a-Punch</h3><p>Double bullet damage and a full ammo refill. On Der Riese you use the map's own machine and its original upgraded guns.</p></div></div>
+      <div class="pp-it"><div class="pr">5,000</div><div><h3>Double Pack-a-Punch <img src="img/icons/bz_icon_pap2_badge.png" style="width:22px;height:22px;display:inline;vertical-align:-5px;margin-left:4px"></h3><p>A second upgrade on a gun you've already Pack-a-Punched: +75% bullet damage, +50% spare ammo and a II badge on screen.</p></div></div>
+      <div class="pp-it"><div class="pr">5,000</div><div><h3>Cluster Grenade</h3><p>A frag that bursts into four more blasts. On Der Riese it's a wall buy, unlocked once the teleporters are linked.</p></div></div>
+    </div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>11</b> / 24 · Pack-a-Punch</span></div>
+</section>
+
+<!-- DIVIDER II -->
+<section class="page dv r" style="--hue:#ff6a3a">
+  <div class="bleed"><img src="img/plates/07-war-club-3p.jpg" style="transform:scale(1.3);transform-origin:100% 45%"></div><div class="dv-scrim r"></div><div class="dv-scrim b"></div>
+  <div class="dv-copy">
+    <div class="dv-num">II</div>
+    <div class="dv-part">Part Two · The Arsenal</div>
+    <h1>New hardware.</h1>
+    <p class="lede">Six new weapons, a melee weapon that never takes a gun slot, and a Mystery Box holding every gun from all four maps.</p>
+    <div class="dv-list"><div><b>12</b><span>The six<i>all of them at a glance</i></span></div><div><b>13</b><span>Acid Sprayer · Cryo Cannon<i>from the Mystery Box</i></span></div><div><b>14</b><span>Multi-Crossbow · Portal Grenade<i>box and wall</i></span></div><div><b>15</b><span>War Club<i>the landing smash</i></span></div><div><b>16</b><span>Melee weapons<i>a slot of their own</i></span></div><div><b>17</b><span>Mystery Box<i>every gun, every map</i></span></div></div>
+  </div>
+  <div class="dv-cap cap"><b>Concept art</b> · the War Club</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Part II</span></div>
+</section>
+
+<!-- ARSENAL -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part II <span class="dim">· The Arsenal</span></div><h2>Six weapons the original never had.</h2></div>
+  <div class="ar-row">
+    <div class="ar" style="--hue:var(--acid)"><div class="cpt"><img src="img/plates/01-tile-acid-sprayer.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-072.jpg"><span class="tg">In game</span></div><h3>Acid Sprayer</h3><div class="hue-bar"></div><p>Sprays acid that slows zombies and makes them take extra damage.</p><div class="src">Mystery Box</div></div>
+    <div class="ar" style="--hue:var(--cryo)"><div class="cpt"><img src="img/plates/01-tile-cryo-cannon.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-073.jpg"><span class="tg">In game</span></div><h3>Cryo Cannon</h3><div class="hue-bar"></div><p>A freezing bolt that jumps through up to 16 zombies.</p><div class="src">Mystery Box</div></div>
+    <div class="ar" style="--hue:var(--xbow)"><div class="cpt"><img src="img/plates/01-tile-multi-crossbow.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-074.jpg"><span class="tg">In game</span></div><h3>Multi-Crossbow</h3><div class="hue-bar"></div><p>Three sticky explosive bolts every shot.</p><div class="src">Mystery Box</div></div>
+    <div class="ar" style="--hue:var(--boom)"><div class="cpt"><img src="img/plates/01-tile-blade-boomerang.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-075.jpg"><span class="tg">In game</span></div><h3>Blade Boomerang</h3><div class="hue-bar"></div><p>Press melee to throw it. Cuts through six, then comes back.</p><div class="src">Wall buy · 5,000</div></div>
+    <div class="ar" style="--hue:#b46cf0"><div class="cpt"><img src="img/plates/01-tile-portal-grenade.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-077.jpg"><span class="tg">In game</span></div><h3>Portal Grenade</h3><div class="hue-bar"></div><p>An escape hatch. Step into its portal and you’re back at spawn.</p><div class="src">Wall buy · 5,000</div></div>
+    <div class="ar" style="--hue:var(--club)"><div class="cpt"><img src="img/plates/01-tile-war-club.jpg"><span class="tg">Concept</span></div><div class="eng"><img src="img/g/v0.9.9-076.jpg"><span class="tg">In game</span></div><h3>War Club</h3><div class="hue-bar"></div><p>A heavy trench mace. Swing it as you land a jump.</p><div class="src">Wall buy · 5,000</div></div>
+  </div>
+  <div class="ar-note cap"><b>Top</b> · concept art &nbsp;·&nbsp; <b>Bottom</b> · in-game test shots, Der Riese. Each weapon has its own colour, so you can tell them apart at a glance.</div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>12</b> / 24 · Arsenal</span></div>
+</section>
+
+<!-- ACID / CRYO -->
+<section class="page plate-bg">
+  <div class="wp-half l" style="--hue:var(--acid)">
+    <div class="wp-hero"><img src="img/f/02-acid-sprayer-hero.jpg"></div>
+    <div class="wp-k kicker" style="color:var(--acid)">Part II <span class="dim">· From the Mystery Box</span></div>
+    <div class="wp-tx"><h2>Acid <em>Sprayer</em></h2><p class="lede">Hold the trigger to spray. Zombies slow down, acid puddles on the floor, and anything it touches takes extra damage.</p></div>
+    <div class="wp-specs">
+      <div class="r"><span>Slows zombies by</span><b>40%</b></div><div class="r"><span>Puddles last</span><b>6 s</b></div><div class="r"><span>Extra damage taken</span><b>+25%</b></div><div class="r"><span>Range</span><b>Nearly a flamethrower’s</b></div>
+    </div>
+    <div class="frame wp-eng" style="--hue:var(--acid)"><img src="img/g/v0.9.9-072.jpg" style="object-position:50% 55%"></div>
+    <div class="wp-eng-cap cap"><b>In game</b> · Der Riese</div>
+  </div>
+  <div class="wp-half r" style="--hue:var(--cryo)">
+    <div class="wp-hero"><img src="img/f/03-cryo-cannon-hero.jpg"></div>
+    <div class="wp-k kicker" style="color:var(--cryo)">Part II <span class="dim">· From the Mystery Box</span></div>
+    <div class="wp-tx"><h2>Cryo <em>Cannon</em></h2><p class="lede">A freezing bolt that jumps from zombie to zombie. Frozen ones shatter, taking two and a half times the damage.</p></div>
+    <div class="wp-specs">
+      <div class="r"><span>Zombies per shot</span><b>9 / 12 / 16</b></div><div class="r"><span>Frozen for</span><b>5 s</b></div><div class="r"><span>Frozen zombies take</span><b>2.5× damage</b></div><div class="r"><span>Numbers by upgrade</span><b>none / once / twice</b></div>
+    </div>
+    <div class="frame wp-eng" style="--hue:var(--cryo)"><img src="img/g/v0.9.9-073.jpg" style="object-position:50% 55%"></div>
+    <div class="wp-eng-cap cap"><b>In game</b> · Der Riese</div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>13</b> / 24 · Arsenal</span></div>
+</section>
+
+<!-- CROSSBOW / PORTAL -->
+<section class="page plate-bg">
+  <div class="wp-half l" style="--hue:var(--xbow)">
+    <div class="wp-hero"><img src="img/f/04-multi-crossbow-hero.jpg"></div>
+    <div class="wp-k kicker" style="color:var(--xbow)">Part II <span class="dim">· From the Mystery Box</span></div>
+    <div class="wp-tx"><h2>Multi-<em>Crossbow</em></h2><p class="lede">A heavy crossbow that fires three sticky explosive bolts at once. They stick, then they go off.</p></div>
+    <div class="wp-specs">
+      <div class="r"><span>Bolts per shot</span><b>3</b></div><div class="r"><span>Each bolt</span><b>80% of a zombie's health</b></div><div class="r"><span>Blast radius</span><b>about 3 / 3.7 / 4.5 m</b></div><div class="r"><span>Numbers by upgrade</span><b>none / once / twice</b></div>
+    </div>
+    <div class="frame wp-eng" style="--hue:var(--xbow)"><img src="img/g/v0.9.9-074.jpg" style="object-position:50% 50%"></div>
+    <div class="wp-eng-cap cap"><b>In game</b> · Der Riese</div>
+  </div>
+  <div class="wp-half r" style="--hue:#b46cf0">
+    <div class="wp-hero"><img src="img/f/06-portal-grenade-hero.jpg"></div>
+    <div class="wp-k kicker" style="color:#b46cf0">Part II <span class="dim">· Wall buy · 5,000</span></div>
+    <div class="wp-tx"><h2>Portal <em>Grenade</em></h2><p class="lede">Throw it, step into the portal, and it sends you back to a spawn point. It takes players, never zombies.</p></div>
+    <div class="wp-specs">
+      <div class="r"><span>Stays open</span><b>8 s</b></div><div class="r"><span>Throws</span><b>2 (4 with Grenadier)</b></div><div class="r"><span>Recharge</span><b>25 s</b></div><div class="r"><span>In the Gauntlet</span><b>Full on each new map</b></div>
+    </div>
+    <div class="frame wp-eng" style="--hue:#b46cf0"><img src="img/g/v0.9.9-077.jpg" style="object-position:50% 40%"></div>
+    <div class="wp-eng-cap cap"><b>In game</b> · Der Riese</div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>14</b> / 24 · Arsenal</span></div>
+</section>
+
+<!-- WAR CLUB -->
+<section class="page plate-bg">
+  <div class="wc-hero"><img src="img/f/07-war-club-hero.jpg"></div>
+  <div class="wc-copy">
+    <div class="kicker" style="color:var(--club)">Part II <span class="dim">· Melee weapon · Wall buy 5,000</span></div>
+    <h2 style="margin-top:14px;font-size:62px">Swing it out of a jump.</h2>
+  </div>
+  <div style="position:absolute;left:48px;top:478px;width:600px"><p class="lede" style="font-size:16.5px">A heavy trench mace. Every swing smashes everything in front of you and knocks it back. Swing as you land a jump and it hits all the way around.</p></div>
+  <div class="wc-bottom">
+    <div class="stat"><div class="v">600+</div><div class="l">Damage a hit, or half their health</div></div>
+    <div class="stat"><div class="v">75<small>%</small></div><div class="l">Splash to zombies nearby</div></div>
+    <div class="stat"><div class="v">0.75<small>s</small></div><div class="l">Between swings</div></div>
+  </div>
+  <svg class="wc-dia" viewBox="0 0 512 360" style="font-family:'Barlow Condensed'">
+    <rect x="0.5" y="0.5" width="511" height="359" fill="#121518" stroke="rgba(255,74,18,.45)"/>
+    <text x="16" y="26" fill="#ff4a12" font-weight="700" font-size="12" letter-spacing="2">LANDING SMASH · SEEN FROM ABOVE</text>
+    <g transform="translate(256,196)">
+      <circle r="157.5" fill="rgba(255,74,18,.06)" stroke="#ff4a12" stroke-width="1.2" stroke-dasharray="5 5"/>
+      <circle r="105" fill="rgba(255,74,18,.14)" stroke="#ff4a12" stroke-width="2"/>
+      <path d="M0,0 L-48.5,-71.4 A84,84 0 0 1 48.5,-71.4 Z" fill="rgba(233,226,207,.22)" stroke="#e9e2cf" stroke-width="1.2" transform="rotate(0)"/>
+      <circle r="9" fill="#e9e2cf"/>
+      <path d="M0,-9 L0,-22" stroke="#16191c" stroke-width="3"/>
+      <g fill="#e9e2cf" font-size="13" font-weight="700" letter-spacing="1">
+        <text x="0" y="-88" text-anchor="middle">SWING · ~3 M</text>
+        <text x="74" y="62" fill="#ff8a5c">LANDING · ~3.5 M</text>
+        <text x="112" y="120" fill="#ff4a12">WITH BRAWLER II · ~5 M</text>
+      </g>
+    </g>
+    <text x="16" y="344" fill="#8a8578" font-size="11.5" letter-spacing="1">Swing within a quarter-second of landing. Distances are approximate.</text>
+  </svg>
+  <div class="frame wc-eng" style="--hue:var(--club)"><img src="img/g/v0.9.9-083.jpg" style="object-position:50% 30%"><span class="lbl">In game</span></div>
+  <div class="wc-eng-tx"><p style="font-size:13px;line-height:1.5">With the <b>Brawler II</b> perk, every swing becomes the heavy smash: wider, longer (about 4 m) and harder.</p><p class="cap" style="margin-top:14px"><b>Large image</b> · concept art</p></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>15</b> / 24 · War Club</span></div>
+</section>
+
+<!-- MELEE SLOT -->
+<section class="page plate-bg">
+  <div class="ml-bleed"><img src="img/plates/05-blade-boomerang-3p.jpg"></div><div class="ml-fade"></div>
+  <div class="ml-copy">
+    <div class="kicker">Part II <span class="dim">· Melee weapons · New in 0.10.0</span></div>
+    <h2 style="margin-top:14px">One slot for<br>the close work.</h2>
+    <p class="lede" style="margin-top:18px;font-size:17px">Every map now sells melee weapons on its walls. You carry one in its own slot, so it never costs you a gun, and you keep it when you go down or change maps.</p>
+  </div>
+  <div class="ml-slot">
+    <div class="r"><span class="n">Knife</span><span class="p">—</span><span class="d">Where everyone starts</span></div>
+    <div class="r"><span class="n">Bowie Knife</span><span class="p">3,000</span><span class="d">1,000 a hit</span></div>
+    <div class="r"><span class="n">War Club</span><span class="p">5,000</span><span class="d">Wide smash, landing smash, knockback</span></div>
+    <div class="r"><span class="n" style="color:var(--boom)">Blade Boomerang</span><span class="p">5,000</span><span class="d">Melee throws it ~13 m. Cuts through six. Never runs out.</span></div>
+  </div>
+  <div class="ml-br">
+    <div class="cap" style="margin-bottom:10px"><b>Brawler perk</b> · one knife hit, measured in game</div>
+    <svg width="600" height="96" viewBox="0 0 600 96" style="font-family:'Barlow Condensed'">
+      <g font-size="13" font-weight="700" letter-spacing="1.5" fill="#8a8578">
+        <text x="0" y="17">KNIFE</text><text x="0" y="49">BRAWLER</text><text x="0" y="81">BRAWLER II</text></g>
+      <rect x="110" y="6" width="120" height="14" fill="#4a5058"/>
+      <rect x="110" y="38" width="180" height="14" fill="#a8873e"/>
+      <rect x="110" y="70" width="300" height="14" fill="#e3c27a"/>
+      <g font-size="17" font-weight="800" fill="#e9e2cf"><text x="240" y="19">150</text><text x="300" y="51">225 <tspan fill="#8a8578" font-size="13">1.5×</tspan></text><text x="420" y="83" fill="#e3c27a">375 <tspan fill="#8a8578" font-size="13">2.5×</tspan></text></g>
+    </svg>
+    <p style="font-size:13px;margin-top:4px">With Brawler II, a Bowie Knife hit does 2,500 damage: one hit kills a regular zombie up to round 19.</p>
+  </div>
+  <div class="ml-cap cap"><b>Concept art</b> · Blade Boomerang mid-throw</div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>16</b> / 24 · Melee Slot</span></div>
+</section>
+
+<!-- MYSTERY BOX -->
+<section class="page plate-bg">
+  <div class="bx-copy">
+    <div class="kicker">Part II <span class="dim">· Mystery Box · New in 0.10.0</span></div>
+    <h2 style="margin-top:14px">Every gun.<br>Every box.</h2>
+    <p class="lede" style="margin-top:18px;font-size:17px">The Mystery Box on every map now holds every gun from all four maps, plus the three new wonder weapons. Classic Mode keeps the original boxes.</p>
+  </div>
+  <div class="bx-odds">
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px">
+      <div class="stat"><div class="v">3.6<small>%</small></div><div class="l">Each regular gun, per spin</div></div>
+      <div class="stat"><div class="v" style="color:var(--gold)">1.2<small>%</small></div><div class="l">Each wonder weapon</div></div>
+      <div class="stat"><div class="v" style="color:var(--gold)">≈6<small>%</small></div><div class="l">Any wonder weapon</div></div>
+    </div>
+    <p style="font-size:13.5px;line-height:1.5;margin-top:20px">Each wonder weapon is a third as likely as a regular gun. The box never offers a gun you already hold. One Wunderwaffe and one Flamethrower per team at a time. Brokers pay 475 a spin.</p>
+  </div>
+  <div class="bx-wall">
+    <div class="t"><span class="cap"><b>The box, on every map</b></span><span class="cap">30 weapons</span></div>
+    <div class="bx-grid">
+      <div>.357 Magnum<i>Pistol</i></div><div>Kar98k<i>Rifle</i></div><div>Springfield<i>Rifle</i></div>
+      <div>Arisaka<i>Rifle</i></div><div>M1 Carbine<i>Rifle</i></div><div>M1 Garand<i>Rifle</i></div>
+      <div>M1 Garand + launcher<i>Rifle</i></div><div>Gewehr 43<i>Rifle</i></div><div>Scoped Kar98k<i>Sniper</i></div>
+      <div>PTRS-41<i>Sniper</i></div><div>STG-44<i>Assault</i></div><div>Thompson<i>SMG</i></div>
+      <div>MP40<i>SMG</i></div><div>Type 100<i>SMG</i></div><div>PPSh-41<i>SMG</i></div>
+      <div>Double-Barrel<i>Shotgun</i></div><div>Sawed-Off<i>Shotgun</i></div><div>Trench Gun<i>Shotgun</i></div>
+      <div>FG42<i>LMG</i></div><div>MG42<i>LMG</i></div><div>.30 cal<i>LMG</i></div>
+      <div>BAR<i>LMG</i></div><div>Deployable BAR<i>LMG</i></div><div>Panzerschreck<i>Launcher</i></div>
+      <div>Flamethrower<i>Special</i></div><div class="w">Ray Gun<i>Wonder</i></div><div class="w">Wunderwaffe DG-2<i>Wonder</i></div>
+      <div class="w">Acid Sprayer<i>Wonder</i></div><div class="w">Cryo Cannon<i>Wonder</i></div><div class="w">Multi-Crossbow<i>Wonder</i></div>
+    </div>
+    <div class="bx-imp">
+      <div class="m"><b>+5</b><span>Nacht</span><p>Arisaka, Type 100, PPSh-41, Deployable BAR, Wunderwaffe</p></div>
+      <div class="m"><b>+4</b><span>Verrückt</span><p>Arisaka, Type 100, Scoped Kar98k, Wunderwaffe</p></div>
+      <div class="m"><b>+4</b><span>Shi No Numa</span><p>Kar98k, Springfield, Scoped Kar98k, Deployable BAR</p></div>
+      <div class="m"><b>+5</b><span>Der Riese</span><p>Springfield, Scoped Kar98k, Arisaka, Sawed-Off, Deployable BAR</p></div>
+    </div>
+  </div>
+  <div class="cap" style="position:absolute;left:48px;top:560px;width:470px"><b>+5, +4</b> · guns that map's original box and walls never had</div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>17</b> / 24 · Mystery Box</span></div>
+</section>
+
+<!-- DIVIDER III -->
+<section class="page dv l" style="--hue:#ffb020">
+  <div class="bleed"><img src="img/plates/10-companion-3p.jpg" style="object-position:70% 50%"></div><div class="dv-scrim l"></div><div class="dv-scrim b"></div>
+  <div class="dv-copy">
+    <div class="dv-num">III</div>
+    <div class="dv-part">Part Three · Squad and Movement</div>
+    <h1>Bring backup.</h1>
+    <p class="lede">Hire AI soldiers to fight beside you and upgrade their guns. Then move like WaW never let you: a sprint-slide, a wider view and a much higher jump.</p>
+    <div class="dv-list"><div><b>19</b><span>Companions<i>hire and upgrade AI soldiers</i></span></div><div><b>20</b><span>Movement<i>slide, wider view, higher jump</i></span></div></div>
+  </div>
+  <div class="dv-cap cap"><b>Concept art</b> · a Companion and its backpack</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Part III</span></div>
+</section>
+
+<!-- COMPANIONS -->
+<section class="page cp">
+  <div class="bleed"><img src="img/g/v0.9.9-078.jpg"></div><div class="scrim-l"></div><div class="vignette"></div>
+  <div class="cp-copy">
+    <div class="kicker" style="color:var(--xbow)">Part III <span class="dim">· Companions</span></div>
+    <h2 style="margin-top:14px">Hire the squad.</h2>
+    <p class="lede" style="margin-top:18px;font-size:17px"><b>Companions</b> are AI soldiers you hire, in amber backpacks. They follow you, shoot past you without blocking, and every kill they make earns you points. Players plus Companions never top four.</p>
+  </div>
+  <div class="cp-chart">
+    <div class="cap" style="margin-bottom:10px"><b>Damage per second</b> · one Companion, as you upgrade its gun</div>
+    <svg width="560" height="150" viewBox="0 0 560 150" style="font-family:'Barlow Condensed'">
+      <g font-weight="700" letter-spacing="1">
+        <text x="0" y="22" fill="#e9e2cf" font-size="15">RIFLE</text><text x="0" y="36" fill="#8a8578" font-size="11">HIRE · 5,000</text>
+        <text x="0" y="60" fill="#e9e2cf" font-size="15">SMG</text><text x="0" y="74" fill="#8a8578" font-size="11">+3,000</text>
+        <text x="0" y="98" fill="#e9e2cf" font-size="15">LMG</text><text x="0" y="112" fill="#8a8578" font-size="11">+5,000</text>
+        <text x="0" y="136" fill="#ffb020" font-size="15">RAY GUN</text><text x="0" y="150" fill="#8a8578" font-size="11">+10,000</text>
+      </g>
+      <rect x="130" y="14" width="66" height="16" fill="#6a6250"/>
+      <rect x="130" y="52" width="93" height="16" fill="#8a7a50"/>
+      <rect x="130" y="90" width="133" height="16" fill="#b08d48"/>
+      <rect x="130" y="128" width="350" height="16" fill="#ffb020"/>
+      <g font-weight="800" font-size="16" fill="#e9e2cf"><text x="204" y="27">~215</text><text x="231" y="65">300</text><text x="271" y="103">~430</text><text x="488" y="141" fill="#ffb020">1,130</text></g>
+    </svg>
+    <p style="font-size:12.5px;margin-top:8px">The top upgrade carries a Ray Gun that fires like an MG42, with explosive hits. 23,000 points for a fully upgraded Companion.</p>
+  </div>
+  <div class="cp-orders">
+    <div class="cap"><b>Orders</b> · look at a Companion and hold Use to switch the whole squad</div>
+    <div class="seq"><span class="chip brass">Fire at will</span><span class="ar">›</span><span class="chip">Leave crawlers alive</span><span class="ar">›</span><span class="chip">Hold fire</span></div>
+  </div>
+  <div class="cp-rig"><img src="img/plates/10-companion-rig.jpg"></div>
+  <div class="cp-rig-cap cap"><b>The backpack</b> · concept art</div>
+  <div class="cp-cap cap"><b>In game</b> · A Companion with its backpack, Der Riese<br>400 health · if it goes down, it's back next round</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>18</b> / 24 · Companions</span></div>
+</section>
+
+<!-- MOVEMENT -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part III <span class="dim">· Movement</span></div><h2>Move like you mean it.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:84px">Enhanced Mode and the Gauntlet change how you move. The slide and the wider view are free for everyone.</div>
+  <div class="mv-row">
+    <div class="mv">
+      <div class="k cap"><b>Slide</b> · everyone, free</div>
+      <svg width="358" height="250" viewBox="0 0 358 250" style="margin-top:40px;font-family:'Barlow Condensed'">
+        <g stroke="rgba(233,226,207,.08)"><line x1="40" y1="40" x2="340" y2="40"/><line x1="40" y1="110" x2="340" y2="110"/><line x1="40" y1="180" x2="340" y2="180"/></g>
+        <line x1="40" y1="180" x2="340" y2="180" stroke="rgba(233,226,207,.3)"/>
+        <path d="M40,40 L280,180 L340,180" fill="none" stroke="#e3c27a" stroke-width="3"/>
+        <path d="M40,40 L280,180 L40,180 Z" fill="rgba(227,194,122,.12)"/>
+        <g font-size="12" font-weight="700" fill="#8a8578" letter-spacing="1"><text x="34" y="44" text-anchor="end">3×</text><text x="34" y="184" text-anchor="end">1×</text><text x="40" y="200">0</text><text x="280" y="200" text-anchor="middle">0.9 s</text><text x="340" y="172" text-anchor="end">CROUCH</text></g>
+        <text x="120" y="150" fill="#e9e2cf" font-size="26" font-weight="800">≈5 m</text>
+        <text x="40" y="228" fill="#8a8578" font-size="11.5" letter-spacing="1">SPEED COMPARED WITH CROUCH-WALKING</text>
+      </svg>
+      <div class="tx"><h3>Slide</h3><p>Sprint, then crouch to slide about five metres, starting at three times crouch speed. The host can switch it off.</p></div>
+    </div>
+    <div class="mv">
+      <div class="k cap"><b>Field of view</b> · host sets it</div>
+      <svg width="358" height="250" viewBox="0 0 358 250" style="margin-top:40px;font-family:'Barlow Condensed'">
+        <g transform="translate(179,206)">
+          <path d="M0,0 L-155.9,-90 A180,180 0 0 1 155.9,-90 Z" fill="rgba(233,226,207,.04)" stroke="rgba(233,226,207,.25)" stroke-dasharray="4 4"/>
+          <path d="M0,0 L-127.3,-127.3 A180,180 0 0 1 127.3,-127.3 Z" fill="rgba(227,194,122,.16)" stroke="#e3c27a" stroke-width="2.5"/>
+          <path d="M0,0 L-96.7,-151.8 A180,180 0 0 1 96.7,-151.8 Z" fill="rgba(233,226,207,.06)" stroke="rgba(233,226,207,.45)" stroke-width="1.2"/>
+          <circle r="5" fill="#e9e2cf"/>
+          <g font-size="13" font-weight="700" letter-spacing="1"><text x="0" y="-186" text-anchor="middle" fill="#8a8578">65 · ORIGINAL CO-OP</text><text x="0" y="28" text-anchor="middle" fill="#e3c27a" font-size="15">90 · DEFAULT</text><text x="150" y="-62" fill="#8a8578">120</text></g>
+        </g>
+      </svg>
+      <div class="tx"><h3>A wider view</h3><p>90° by default, up from the original co-op's 65°, so you see more at the edges. The host can pick 65 to 120.</p></div>
+    </div>
+    <div class="mv">
+      <div class="k cap"><b>Lightweight II</b> · 5,000</div>
+      <svg width="358" height="250" viewBox="0 0 358 250" style="margin-top:40px;font-family:'Barlow Condensed'">
+        <line x1="30" y1="200" x2="330" y2="200" stroke="rgba(233,226,207,.3)"/>
+        <rect x="70" y="181" width="70" height="19" fill="#4a5058"/>
+        <rect x="200" y="122" width="70" height="78" fill="#e3c27a"/>
+        <g font-weight="800" font-size="22"><text x="105" y="172" text-anchor="middle" fill="#e9e2cf">~1 m</text><text x="235" y="112" text-anchor="middle" fill="#e3c27a">~4 m</text></g>
+        <g font-weight="700" font-size="12" letter-spacing="1.5" fill="#8a8578"><text x="105" y="220" text-anchor="middle">NORMAL JUMP</text><text x="235" y="220" text-anchor="middle">LIGHTWEIGHT II</text></g>
+        <text x="30" y="40" fill="#8a8578" font-size="11.5" letter-spacing="1">JUMP HEIGHT, TO SCALE</text>
+      </svg>
+      <div class="tx"><h3>Four times the jump</h3><p>The Lightweight perk already removes fall damage and lengthens your sprint. Its Tier II upgrade adds a jump four times as high.</p></div>
+    </div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>19</b> / 24 · Movement</span></div>
+</section>
+
+<!-- DIVIDER IV -->
+<section class="page dv r" style="--hue:#e8553a">
+  <div class="bleed"><img src="img/g/v0.9.9-008.jpg" style="transform:scale(1.45);transform-origin:100% 60%"></div><div class="dv-scrim r"></div><div class="dv-scrim b"></div>
+  <div class="dv-copy">
+    <div class="dv-num">IV</div>
+    <div class="dv-part">Part Four · The Zombie Gauntlet</div>
+    <h1>One run.<br>Four maps.</h1>
+    <p class="lede">The Gauntlet strings all four original maps into one endless game. Survive a few rounds, then the whole team moves to the next map with everything it has earned. It ends only when everyone is down.</p>
+    <div class="dv-list"><div><b>22</b><span>How a Run works<i>maps, Stages and Cycles</i></span></div><div><b>23</b><span>What you keep<i>gear that comes with you</i></span></div><div><b>24</b><span>Roguelite<i>find the perk machines yourself</i></span></div></div>
+  </div>
+  <div class="dv-cap cap"><b>In game</b> · Der Riese, Prep Phase before round 16</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Part IV</span></div>
+</section>
+
+<!-- GAUNTLET -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part IV <span class="dim">· Zombie Gauntlet</span></div><h2>Four maps. No exit.</h2></div>
+  <div class="sub-r lede" style="font-size:16px;top:72px">A <b>Run</b> is one Gauntlet game. Each map in it is a <b>Stage</b>: survive a few rounds and the whole team moves to the next map, round count still climbing. Return to a map later and the doors you opened are still open.</div>
+  <div class="gt-strip">
+    <div class="gt-tile"><img src="img/g/v0.9.9-004.jpg" style="object-position:40% 50%"><div class="sh"></div><span class="st first">Stage 1 · Always first</span><div class="nm"><h3>Nacht der Untoten</h3><p>The bunker. Every Run starts here.</p></div></div>
+    <div class="gt-tile"><img src="img/g/v0.9.9-081.jpg" style="object-position:20% 50%"><div class="sh"></div><span class="st">Stage 2 · Random</span><div class="nm"><h3>Verrückt</h3><p>The asylum. Power and the original perks.</p></div></div>
+    <div class="gt-tile"><img src="img/g/v0.9.9-006.jpg" style="object-position:30% 50%"><div class="sh"></div><span class="st">Stage 3 · Random</span><div class="nm"><h3>Shi No Numa</h3><p>The swamp, Hellhounds and the Wunderwaffe.</p></div></div>
+    <div class="gt-tile"><img src="img/g/v0.9.9-008.jpg" style="object-position:50% 60%"><div class="sh"></div><span class="st">Stage 4 · Random</span><div class="nm"><h3>Der Riese</h3><p>The factory, teleporters and the original Pack-a-Punch.</p></div></div>
+  </div>
+  <div class="gt-arrow" style="left:318px">›</div><div class="gt-arrow" style="left:624px">›</div><div class="gt-arrow" style="left:930px">›</div>
+  <div class="gt-cycle"><span class="cap"><b>Cycle 1</b> · first lap: Nacht, then the rest</span><span class="line"></span><span class="cap"><b>Cycle 2 on</b> · all four in a new order, never one map twice in a row</span><span class="line"></span><span class="cap"><b>All down</b> · Run over</span></div>
+  <div class="gt-stats">
+    <div class="stat"><div class="v">5–8</div><div class="l">Rounds per Stage</div><p>Picked at random. You never know which round ends it.</p></div>
+    <div class="stat"><div class="v">45<small>s</small></div><div class="l">Prep Phase</div><p>A zombie-free break to shop when you reach each new map.</p></div>
+    <div class="stat"><div class="v">500+</div><div class="l">Minimum points</div><p>Arrive short and you get 100 per round number, from 500 up to 2,000.</p></div>
+    <div class="stat"><div class="v">∞</div><div class="l">No finish line</div><p>Zombies get tougher just as in the original, round after round, map after map.</p></div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>04</b> / 24 · Zombie Gauntlet</span></div>
+</section>
+
+<!-- CARRYOVER -->
+<section class="page plate-bg">
+  <div class="hd"><div class="kicker">Part IV <span class="dim">· Gauntlet · What you keep</span></div><h2>Your gear comes with you.</h2></div>
+  <div class="co-shots">
+    <div class="frame"><img src="img/g/v0.9.9-010.jpg" style="object-position:50% 40%"><span class="lbl">Der Riese · Round 13</span><span class="tagr">Thompson in hand, AI soldiers out</span></div>
+    <div class="frame"><img src="img/g/v0.9.9-079.jpg" style="object-position:50% 40%"><span class="lbl">Next map · Round 18</span><span class="tagr">Same gun, same soldiers</span></div>
+  </div>
+  <div class="co-eq">
+    <div class="frame" style="--hue:rgba(233,226,207,.35)"><img src="img/g/v0.9.9-011.jpg"><span class="lbl">Molotov</span></div>
+    <div class="frame" style="--hue:rgba(233,226,207,.35)"><img src="img/g/v0.9.9-012.jpg"><span class="lbl">Monkey Bomb</span></div>
+    <div class="frame" style="--hue:rgba(233,226,207,.35)"><img src="img/g/v0.9.9-013.jpg"><span class="lbl">Bouncing Betty</span></div>
+    <div class="frame" style="--hue:rgba(233,226,207,.35)"><img src="img/g/v0.9.9-014.jpg"><span class="lbl">Cluster Grenade</span></div>
+  </div>
+  <div class="co-side">
+    <h3>Guns</h3><p>Your guns come with you, fully reloaded and still Pack-a-Punched. Mule Kick's third gun and the order you carry them in come too.</p>
+    <h3>Equipment</h3><p>Grenades, Betties and Monkey Bombs arrive with the count you held. If a map has none, the game holds yours until one that does.</p>
+    <h3>Who keeps what</h3><p>Alive, or down but not bled out, when the Stage ends: you keep everything. Bleed out and you start the next map with a pistol.</p>
+  </div>
+  <div class="co-list"><span class="lab">You keep</span><span class="chip">Points</span><span class="chip">Perks &amp; upgrades</span><span class="chip">Class</span><span class="chip">Guns</span><span class="chip">Pack-a-Punch</span><span class="chip">Grenades</span><span class="chip">Equipment</span><span class="chip">Melee weapon</span><span class="chip">AI soldiers</span><span class="chip">Opened doors &amp; power</span></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>05</b> / 24 · What you keep</span></div>
+</section>
+
+<!-- ROGUELITE -->
+<section class="page plate-bg">
+  <div class="rg-copy">
+    <div class="kicker">Part IV <span class="dim">· Gauntlet Roguelite · New in 0.10.0</span></div>
+    <h2 style="margin-top:14px">Walk the map<br>for your perks.</h2>
+    <p class="lede" style="margin-top:20px;font-size:17px">There's no perk shop in this mode. Each map picks three random perk machines from eleven of the mod's perks and hides them around the level. Find them, or go without.</p>
+    <ul class="rg-rules">
+      <li data-n="3">machines per map, each in a different area</li>
+      <li data-n="1">premium Apex Perk at most per map</li>
+      <li data-n="0">repeats from the map before</li>
+      <li data-n="2×">First press buys the perk. Press again for its upgrade, at twice the price.</li>
+      <li data-n="11">machine designs: the Speed Cola machine repainted with each perk's name and icon</li>
+    </ul>
+  </div>
+  <div class="rg-panel">
+    <div class="rg-hud-lab cap"><b>On screen</b> · Cycle 1, Stage 2 of 4, and this map's three</div>
+    <div class="rg-hud"><div class="a">ROGUELITE - C1 S2/4</div><div class="b">PERK MACHINES<br>Lucky · Mule Kick · Grenadier</div></div>
+    <div class="rg-pool">
+      <div class="p"><img src="img/icons/bz_icon_perk_staminup.png"><div>Stamin-Up</div></div>
+      <div class="p on"><img src="img/icons/bz_icon_perk_mulekick.png"><div>Mule Kick</div></div>
+      <div class="p"><img src="img/icons/bz_icon_perk_armorpiercing.png"><div>Armor Piercing</div></div>
+      <div class="p on"><img src="img/icons/bz_icon_perk_lucky.png"><div>Lucky</div></div>
+      <div class="p"><img src="img/icons/bz_icon_perk_lightweight.png"><div>Lightweight</div></div>
+      <div class="p"><img src="img/icons/bz_icon_perk_brawler.png"><div>Brawler</div></div>
+      <div class="p"><img src="img/icons/bz_icon_apex_dblammo.png"><div>Double Ammo</div></div>
+      <div class="p"><img src="img/icons/bz_icon_apex_lightheavy.png"><div>Lightweight Heavy</div></div>
+      <div class="p"><img src="img/icons/bz_icon_apex_secondchance.png"><div>Second Chance</div></div>
+      <div class="p"><img src="img/icons/bz_icon_apex_blastshield.png"><div>Blast Shield</div></div>
+      <div class="p on"><img src="img/icons/bz_icon_apex_grenadier.png"><div>Grenadier</div></div>
+    </div>
+    <div class="rg-spots">
+      <div class="cap" style="margin-bottom:8px"><b>Hiding spots per map</b> · gold = this map's three</div>
+      <div class="row"><span class="n">Nacht</span><span class="dots"><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i></span><span class="c">5</span></div>
+      <div class="row"><span class="n">Verrückt</span><span class="dots"><i></i><i class="on"></i><i class="on"></i><i></i><i class="on"></i></span><span class="c">5</span></div>
+      <div class="row"><span class="n">Shi No Numa</span><span class="dots"><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i></span><span class="c">6</span></div>
+      <div class="row"><span class="n">Der Riese</span><span class="dots"><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i></span><span class="c">7</span></div>
+    </div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>06</b> / 24 · Gauntlet Roguelite</span></div>
+</section>
+
+<!-- DIVIDER V -->
+<section class="page dv plate-bg" style="--hue:#6fb6e8">
+  <div class="dv-obj"><img src="img/f/01-tile-arsenal-workbench.jpg"></div>
+  <div class="dv-copy">
+    <div class="dv-num">V</div>
+    <div class="dv-part">Part Five · The Workshop</div>
+    <h1>Built fast.<br>Still cooking.</h1>
+    <p class="lede">How the mod was made to look and run like part of the original game, how it came together in fifteen days, and what is on the bench next.</p>
+    <div class="dv-list"><div><b>26</b><span>Art direction<i>built to belong in WaW</i></span></div><div><b>27</b><span>Under the hood<i>safe for the original game</i></span></div><div><b>28</b><span>Fifteen days<i>the story so far</i></span></div><div><b>29</b><span>What's cooking<i>what comes next</i></span></div></div>
+  </div>
+  <div class="dv-cap cap"><b>Concept art</b> · the workbench</div>
+  <div class="folio on-image"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · Part V</span></div>
+</section>
+
+<!-- NORTH STAR -->
+<section class="page plate-bg">
+  <div class="ns-copy">
+    <div class="kicker">Part V <span class="dim">· Art direction</span></div>
+    <h2 style="margin-top:14px">Built to<br>belong in WaW.</h2>
+    <p class="lede" style="margin-top:18px;font-size:16.5px">Every new model follows one art style, <b>1945 Group 935 field-retrofitted dieselpunk</b>: wartime kit rebuilt in the field by the zombie lab. Every model has to hold up in the original game's graphics.</p>
+  </div>
+  <div class="ns-sw">
+    <div><div class="s" style="background:#363c42"></div><div class="n">Panzergrau</div><div class="h">German grey</div></div>
+    <div><div class="s" style="background:#2a2e33"></div><div class="n">Parkerized</div><div class="h">Gun metal</div></div>
+    <div><div class="s" style="background:#424b3a"></div><div class="n">Olivgrün</div><div class="h">Army olive</div></div>
+    <div><div class="s" style="background:#5c3528"></div><div class="n">Rotbraun</div><div class="h">Red primer</div></div>
+    <div><div class="s" style="background:#9da4a8"></div><div class="n">Whitewash</div><div class="h">Winter paint, light use</div></div>
+    <div><div class="s" style="background:#583520"></div><div class="n">Oiled walnut</div><div class="h">Stocks and grips</div></div>
+    <div><div class="s" style="background:#563824"></div><div class="n">Charred ash</div><div class="h">Handles</div></div>
+    <div><div class="s" style="background:#4a2e1e"></div><div class="n">Leather</div><div class="h">Wraps and straps</div></div>
+    <div><div class="s" style="background:linear-gradient(135deg,#8a6a2e,#d4b062,#7a5a22)"></div><div class="n">Brass</div><div class="h">Trim, used sparingly</div></div>
+    <div><div class="s" style="background:linear-gradient(90deg,#68f030 0 16.6%,#10a5f6 0 33.3%,#ffb020 0 50%,#e81e50 0 66.6%,#8e22da 0 83.3%,#ff4a12 0)"></div><div class="n">Weapon hues</div><div class="h">One per weapon</div></div>
+  </div>
+  <div class="ns-rules">
+    <div><b>100%</b><span>Solid surfaces. No glass, no liquids.</span></div>
+    <div><b>4</b><span>Materials at most on any weapon or Station</span></div>
+    <div><b>0</b><span>New particle effects. More on the next page.</span></div>
+  </div>
+  <div class="ns-pair">
+    <div class="frame" style="--hue:var(--club)"><img src="img/f/07-war-club-hero.jpg" style="object-position:50% 40%"><span class="lbl">Concept art</span></div>
+    <div class="frame" style="--hue:var(--paper-3)"><img src="img/g/v0.9.9-083.jpg" style="object-position:50% 25%"><span class="lbl">In game</span></div>
+  </div>
+  <div class="ns-stats">
+    <div class="stat"><div class="v">13</div><div class="l">Concept art sheets</div></div>
+    <div class="stat"><div class="v">6</div><div class="l">Rounds of art review</div></div>
+    <div class="stat"><div class="v">48</div><div class="l">New 3D models</div></div>
+    <div class="stat"><div class="v">26</div><div class="l">On-screen icons</div></div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>20</b> / 24 · Art direction</span></div>
+</section>
+
+<!-- UNDER THE HOOD -->
+<section class="page plate-bg">
+  <div class="uh-copy">
+    <div class="kicker">Part V <span class="dim">· Under the hood</span></div>
+    <h2 style="margin-top:14px">Safe for the<br>original game.</h2>
+  </div>
+  <div class="sub-r lede" style="font-size:16px;top:72px;width:520px">The mod never overwrites the game's own zombie code. It adds switchable layers around it, so Classic Mode runs the original untouched and any feature can be turned off.</div>
+  <svg class="uh-flow" viewBox="0 0 1184 150" style="font-family:'Barlow Condensed'">
+    <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#c9a24a"/></marker></defs>
+    <g font-weight="700">
+      <g transform="translate(0,20)"><rect width="170" height="96" fill="#1d2125" stroke="rgba(233,226,207,.2)"/><text x="14" y="26" fill="#8a8578" font-size="11" letter-spacing="2">01 · START</text><text x="14" y="52" fill="#e9e2cf" font-size="18">Original maps</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">all four, as installed</text></g>
+      <g transform="translate(202,20)"><rect width="170" height="96" fill="#1d2125" stroke="rgba(233,226,207,.2)"/><text x="14" y="26" fill="#8a8578" font-size="11" letter-spacing="2">02 · COPY</text><text x="14" y="52" fill="#e9e2cf" font-size="18">Map start-up code</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">each map's own, unchanged</text></g>
+      <g transform="translate(404,20)"><rect width="170" height="96" fill="#2a2416" stroke="#c9a24a"/><text x="14" y="26" fill="#c9a24a" font-size="11" letter-spacing="2">03 · WRAP</text><text x="14" y="52" fill="#e3c27a" font-size="18">Add-on layers</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">switchable, around it</text></g>
+      <g transform="translate(606,20)"><rect width="170" height="96" fill="#1d2125" stroke="rgba(233,226,207,.2)"/><text x="14" y="26" fill="#8a8578" font-size="11" letter-spacing="2">04 · BUILD</text><text x="14" y="52" fill="#e9e2cf" font-size="18">Official mod tools</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">Treyarch's own compiler</text></g>
+      <g transform="translate(808,20)"><rect width="170" height="96" fill="#1d2125" stroke="rgba(233,226,207,.2)"/><text x="14" y="26" fill="#8a8578" font-size="11" letter-spacing="2">05 · PACK</text><text x="14" y="52" fill="#e9e2cf" font-size="18">One mod folder</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">with a file checklist</text></g>
+      <g transform="translate(1010,20)"><rect width="174" height="96" fill="#1a1f1a" stroke="rgba(104,240,48,.5)"/><text x="14" y="26" fill="#68f030" font-size="11" letter-spacing="2">06 · PROVE</text><text x="14" y="52" fill="#e9e2cf" font-size="18">The real game</text><text x="14" y="74" fill="#8a8578" font-size="12.5" font-weight="500">played by script, real keys</text></g>
+    </g>
+    <g stroke="#c9a24a" stroke-width="1.5" marker-end="url(#ah)"><line x1="172" y1="68" x2="198" y2="68"/><line x1="374" y1="68" x2="400" y2="68"/><line x1="576" y1="68" x2="602" y2="68"/><line x1="778" y1="68" x2="804" y2="68"/><line x1="980" y1="68" x2="1006" y2="68"/></g>
+  </svg>
+  <div class="uh-fx">
+    <div class="cap" style="margin-bottom:10px"><b>The effects limit</b> · Der Riese, the fullest map</div>
+    <svg width="560" height="70" viewBox="0 0 560 70" style="font-family:'Barlow Condensed'">
+      <rect x="0" y="10" width="560" height="24" fill="none" stroke="rgba(233,226,207,.25)"/>
+      <rect x="0" y="10" width="462" height="24" fill="#4a5058"/>
+      <line x1="462" y1="4" x2="462" y2="40" stroke="#e3c27a" stroke-width="2.5"/>
+      <g font-weight="700" font-size="13" letter-spacing="1"><text x="10" y="27" fill="#e9e2cf">ORIGINAL · 329</text><text x="470" y="27" fill="#e3c27a">MOD · +0</text><text x="556" y="58" fill="#8a8578" text-anchor="end">LIMIT 400</text><text x="0" y="58" fill="#8a8578">One effect over the limit crashes the game. The build refuses any.</text></g>
+    </svg>
+    <p style="font-size:13px;margin-top:14px;line-height:1.5">WaW can load only 400 particle effects (fire, sparks, smoke) per map. The mod adds none: even the Acid Sprayer's stream reuses the flamethrower's.</p>
+  </div>
+  <div class="uh-stats">
+    <div class="stat"><div class="v">1,550</div><div class="l">Automated tests</div></div>
+    <div class="stat"><div class="v">122</div><div class="l">Tests in the real game</div></div>
+    <div class="stat"><div class="v">14</div><div class="l">Checks before a release</div></div>
+    <div class="stat"><div class="v">40k+</div><div class="l">Lines of game script</div></div>
+    <div class="stat"><div class="v">580</div><div class="l">Saved code changes</div></div>
+    <div class="stat"><div class="v">109</div><div class="l">Reviewed updates</div></div>
+    <div class="stat"><div class="v">22</div><div class="l">Written design decisions</div></div>
+    <div class="stat"><div class="v">48</div><div class="l">Models built from code</div></div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>21</b> / 24 · Under the hood</span></div>
+</section>
+
+<!-- TIMELINE -->
+<section class="page plate-bg">
+  <div class="tl-copy">
+    <div class="kicker">Part V <span class="dim">· Service record</span></div>
+    <h2 style="margin-top:14px">Fifteen days.</h2>
+    <p class="lede" style="margin-top:16px;font-size:17px">From an empty project on 22 November to version 0.10.0 on 7 December, shaped by three playtests with friends.</p>
+  </div>
+  <div class="tl-stats">
+    <div class="stat"><div class="v">19</div><div class="l">Releases</div></div>
+    <div class="stat"><div class="v">13</div><div class="l">In five days</div></div>
+    <div class="stat"><div class="v">3</div><div class="l">Playtests</div></div>
+  </div>
+  <div class="tl" id="tl"></div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>23</b> / 24 · Service record</span></div>
+</section>
+
+<!-- WHAT'S COOKING -->
+<section class="page plate-bg">
+  <div class="ck-copy">
+    <div class="kicker">Part V <span class="dim">· What's cooking</span></div>
+    <h2 style="margin-top:14px">On the bench.</h2>
+  </div>
+  <div class="sub-r lede" style="font-size:16px;top:72px">Version 0.10.0 was finished on 7 December and is waiting on its official release. Here's what's being built next.</div>
+  <div class="ck-bot">
+    <div class="im"><img src="img/g/v0.9.9-017.jpg"></div>
+    <div class="tx">
+      <span class="chip live">In progress · #217</span>
+      <h3>The Player Bot</h3>
+      <p>A robot playtester that plays like you do: it sees only the screen and presses real keys. First job: start Enhanced Nacht, earn 1,000 points, buy the HELP door and open the Squad Station. No cheats, and a separate checker confirms it really happened.</p>
+      <div class="ck-prog"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="cap" style="margin-top:8px"><b>4 of 13</b> steps done · next: ten recorded test games</div>
+    </div>
+  </div>
+  <div class="ck-next">
+    <div class="cap" style="margin-bottom:6px"><b>Next up</b> · open issues</div>
+    <div class="it"><span class="no">#130</span><div><b>Co-op map changes</b><span>Prove a full online team moves to the next map together.</span></div></div>
+    <div class="it"><span class="no">#131</span><div><b>Same view for everyone</b><span>Fix weapon effects and Hellhounds that look different to joining players.</span></div></div>
+    <div class="it"><span class="no">#129</span><div><b>Perk icons after going down</b><span>Perks you buy back must show their icons again.</span></div></div>
+    <div class="it"><span class="no">#237</span><div><b>Melee weapon clean-up</b><span>Stop the Boomerang and War Club tripping the game's own weapon rules.</span></div></div>
+  </div>
+  <div class="ck-hz">
+    <div class="h" style="--hue:var(--signal)"><span class="chip red">Planned · #106</span><h3>Elites and mini-bosses</h3><p>Armoured brutes, chargers and zombies that shrug off elements, from round 15 or the second lap, with bonus points for each kill.</p></div>
+    <div class="h" style="--hue:var(--brass)"><span class="chip brass">Planned · #107</span><h3>Directives and Bounties</h3><p>A rule twist announced as each map starts: Blitz, Headhunter, Bargain Bin, Blackout. Plus optional challenges and new things to spend points on.</p></div>
+    <div class="h" style="--hue:var(--cryo)"><span class="chip">Roadmap · #21</span><h3>Kino der Toten and new weapons</h3><p>Bringing the Kino der Toten map over, plus a Chainsaw, a Riot Shield and a Thundergun.</p></div>
+  </div>
+  <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>22</b> / 24 · What's cooking</span></div>
+</section>
+
+<!-- BACK -->
+<section class="page bk">
+  <div class="bleed"><img src="img/g/v0.9.9-007.jpg"></div><div class="scrim-l"></div><div class="vignette"></div>
+  <div class="bk-copy">
+    <div class="kicker">Install <span class="dim">· Get started</span></div>
+    <h2 style="margin-top:14px;font-size:84px">Load it up.</h2>
+    <p class="lede" style="margin-top:14px;font-size:17px">Copy the <span class="mono" style="font-size:14px">waw_gauntlet</span> folder into the <span class="mono" style="font-size:14px">mods</span> folder of your World at War install. Choose <b>Mods</b> from the main menu, load it, and pick a mode. In co-op everyone needs the exact same files; the download includes a checklist to compare.</p>
+    <div class="bk-cmd"><span class="c"># Advanced: launch straight into the Gauntlet from Steam</span><br>steam -applaunch 10090 +set fs_game mods/waw_gauntlet<br>&nbsp;&nbsp;<b>+set gauntlet_enabled 1</b> +map nazi_zombie_prototype<br><span class="c"># nazi_zombie_prototype is Nacht der Untoten</span></div>
+    <div class="cap" style="margin-top:18px">Mode settings, for the console</div>
+    <div class="bk-modes" style="margin-top:8px">
+      <div><span>Classic</span><span class="mono gold" style="font-size:11px">bz_enabled 0</span></div>
+      <div><span>Enhanced</span><span class="mono gold" style="font-size:11px">bz_enabled 1</span></div>
+      <div><span>Gauntlet</span><span class="mono gold" style="font-size:11px">gauntlet_enabled 1</span></div>
+      <div><span>Roguelite</span><span class="mono gold" style="font-size:11px">+ gauntlet_roguelite 1</span></div>
+    </div>
+  </div>
+  <div class="bk-fine">github.com/AustinKelsay/waw-zombies-mods · v0.10.0<br>A fan mod for Call of Duty: World at War (Steam 1.7). Not affiliated with or endorsed by Activision or Treyarch. Concept art is labelled; in-game screenshots come from the mod's own test runs and player guides.</div>
+  <div class="bk-cap cap"><b>In game</b> · Der Riese courtyard</div>
+  <div class="rivets"><i></i><i></i><i></i><i></i></div>
+</section>
+
+<script>
+// Timeline (page 23): days since 22 Nov.
+(function () {
+  const items = [
+    { d: 0, up: 1, t: '22 Nov', h: 'Project starts', p: 'The Gauntlet built in a day: map rotation, Prep Phase, co-op map changes.' },
+    { d: 1, up: 0, t: '23 Nov', h: 'Enhanced Mode', p: 'Stations, perks, Classes and Pack-a-Punch, then the first new weapons.' },
+    { d: 3, up: 1, t: '25 Nov', h: 'v0.8.0', p: 'Custom 3D weapons, built from code. No new effects.' },
+    { d: 4, up: 0, t: '26 Nov', h: 'v0.9.0', p: 'Playtest fixes: Bowie Knife, War Club, weapon reworks, Station models.' },
+    { d: 6, up: 1, t: '28 Nov', h: 'Playtests 1 + 2', p: 'AI Companions arrive. A wider 90° view by default.' },
+    { d: 10, up: 0, t: '2 Dec', h: 'v0.9.1', p: 'Gear carries between maps. The Assassin, Lightweight, the landing smash.' },
+    { d: 11, up: 1, t: '3–4 Dec', h: 'v0.9.4 – v0.9.8', p: 'The slide, new art, Companion backpacks and orders, new Station menus.' },
+    { d: 14, up: 0, t: '6 Dec', h: 'Playtest 3', p: 'A co-op night, then v0.9.10 – v0.9.13 the same weekend.', right: 1 },
+    { d: 15, up: 1, t: '7 Dec', h: 'v0.10.0', p: 'Roguelite mode, every gun in every box, the melee slot, Classes you keep.', right: 1, hot: 1 },
+  ];
+  const W = 1184, x = (d) => 14 + d * ((W - 28) / 15);
+  const el = document.getElementById('tl');
+  let html = `<div style="position:absolute;left:0;right:0;top:150px;height:2px;background:rgba(233,226,207,.25)"></div>`;
+  for (let d = 0; d <= 15; d++) html += `<div style="position:absolute;left:${x(d) - 0.5}px;top:146px;width:1px;height:10px;background:rgba(233,226,207,.3)"></div>`;
+  for (const it of items) {
+    const X = x(it.d), w = 150;
+    const left = it.right ? X - w : X - 1;
+    const col = it.hot ? 'var(--gold)' : 'var(--paper)';
+    html += `<div style="position:absolute;left:${X - 6}px;top:145px;width:12px;height:12px;border-radius:50%;background:${it.hot ? 'var(--gold)' : 'var(--brass)'};box-shadow:0 0 0 3px var(--steel)"></div>`;
+    html += `<div style="position:absolute;left:${X}px;top:${it.up ? 30 : 157}px;width:1px;height:${it.up ? 115 : 22}px;background:rgba(201,162,74,.45)"></div>`;
+    const top = it.up ? 22 : 186;
+    html += `<div style="position:absolute;left:${left}px;top:${top}px;width:${w}px;text-align:${it.right ? 'right' : 'left'};padding:${it.right ? '0 8px 0 0' : '0 0 0 8px'}">
+      <div class="cap" style="color:var(--brass)">${it.t}</div>
+      <div style="font-family:var(--din);font-weight:800;font-size:20px;text-transform:uppercase;color:${col};line-height:1.05;margin-top:2px">${it.h}</div>
+      <div style="font-size:12px;line-height:1.4;color:var(--paper-2);margin-top:4px">${it.p}</div></div>`;
+  }
+  el.innerHTML = html;
+})();
+</script>
+<script>
+// Folio numbers follow the final page order.
+(function () {
+  const pages = [...document.querySelectorAll('section.page')], total = pages.length;
+  pages.forEach((s, i) => {
+    const b = s.querySelector('.folio .num b'); if (!b) return;
+    b.textContent = String(i + 1).padStart(2, '0');
+    const t = b.nextSibling; if (t && t.nodeType === 3) t.textContent = t.textContent.replace(/\/ \d+/, '/ ' + total);
+  });
+  // Part openers (section.dv) list the pages that follow them, in order; Contents points at the openers.
+  const num = (i) => String(i + 1).padStart(2, '0');
+  const dividers = pages.filter((s) => s.classList.contains('dv'));
+  dividers.forEach((s) => {
+    const at = pages.indexOf(s);
+    s.querySelectorAll('.dv-list > div > b').forEach((b, k) => { b.textContent = num(at + 1 + k); });
+  });
+  document.querySelectorAll('.toc .toc-r .pg').forEach((pg, k) => {
+    if (dividers[k]) pg.textContent = num(pages.indexOf(dividers[k]));
+  });
+})();
+</script>
+</body></html>
