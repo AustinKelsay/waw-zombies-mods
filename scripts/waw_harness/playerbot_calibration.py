@@ -1,13 +1,14 @@
-"""Versioned game-rig diagnostic metadata and exact-setup record discovery.
+"""Pure game-rig calibration measurement, validation and exact-setup record discovery.
 
-This is a storage boundary only: it neither dispatches input nor evaluates
-gameplay. A successful diagnostic must supply its evidence; failed diagnostics
-remain inspectable but are never candidates for reuse.
+The module never dispatches input or receives engine/session handles. Failed
+diagnostics stay inspectable but are not candidates for recorder reuse.
 """
 
 from __future__ import annotations
 
 import json
+import math
+from collections import Counter
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -25,7 +26,7 @@ class CalibrationError(RuntimeError):
 
 
 def _validate_settings(settings: dict) -> None:
-    required_dvars = {"cg_fov", "sensitivity", "m_yaw", "m_pitch", "m_filter"}
+    required_dvars = {"cg_fov", "sensitivity", "m_yaw", "m_pitch", "m_filter", "m_invert"}
     if not isinstance(settings, dict):
         raise CalibrationError("Game rig settings missing")
     for name in ("build_id", "capture_backend", "input_backend"):
@@ -60,7 +61,11 @@ REQUIRED_CHECKS = ("axis_response", "pitch_clamp", "latency", "overlap", "releas
 REQUIRED_MEASUREMENTS = ("axes", "pitch_clamp", "pose_trials", "latency", "release", "landmarks")
 
 
-def _validate_measurements(measurements: dict) -> None:
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _validate_measurements(measurements: dict, settings: dict) -> None:
     if not isinstance(measurements, dict) or any(not measurements.get(key) for key in REQUIRED_MEASUREMENTS):
         raise CalibrationError("Missing measured calibration results")
     checks = measurements.get("checks")
@@ -69,6 +74,80 @@ def _validate_measurements(measurements: dict) -> None:
     for key in REQUIRED_CHECKS:
         if checks.get(key) is not True:
             raise CalibrationError(f"Required measured check did not pass: {key}")
+    try:
+        axes = measurements["axes"]
+        for name in ("yaw", "pitch"):
+            axis = axes[name]
+            lo, hi = axis["min_deg_per_count"], axis["max_deg_per_count"]
+            if not (_number(lo) and _number(hi) and lo <= hi and lo * hi > 0
+                    and axis["max_count_supported"] in (64, 256, 512)):
+                raise CalibrationError(f"Invalid measured axis bounds: {name}")
+        trials = measurements["pose_trials"]
+        expected = Counter({(0, 0): 4})
+        for n in (16, 64, 256, 512):
+            for sign in (-1, 1):
+                expected[(sign * n, 0)] = expected[(0, sign * n)] = 2
+        if (Counter(tuple(t["counts"]) for t in trials) != expected
+                or any(not (t["at_rest"] is True and t["settled"] is True
+                            and len(t["samples"]) >= 3 and t["before"]
+                            and len(t["delta"]) == 2 and _number(t["capture_to_dispatch_ms"]))
+                       for t in trials)):
+            raise CalibrationError("Incomplete pose trial evidence")
+        latency = measurements["latency"]
+        if (latency["count"] != 32 or latency["missed_supported_trials"]
+                or latency["supported_trials"] < 16 or latency["misses"] != len(latency["missed_trials"])):
+            raise CalibrationError("Incomplete measured latency evidence")
+        for key in ("capture_to_dispatch_ms", "lower_ms", "upper_ms"):
+            metric = latency[key]
+            if not (metric["count"] > 0 and _number(metric["median"]) and _number(metric["p95"])
+                    and 0 <= metric["median"] <= metric["p95"]):
+                raise CalibrationError(f"Invalid latency distribution: {key}")
+        clamp = measurements["pitch_clamp"]
+        if (len(clamp) != 2 or {x["direction"] for x in clamp} != {-1, 1}
+                or not all(x["clamped"] is True and _number(x["limit_deg"]) for x in clamp)
+                or abs(clamp[0]["limit_deg"] - clamp[1]["limit_deg"]) < 120):
+            raise CalibrationError("Incomplete pitch clamp evidence")
+        release = measurements["release"]
+        expected_controls = {"strafe_turn", "move_reload", "stop", "stale", "focus_loss",
+                             "delayed_probe", "delayed_planner"}
+        if (len(release["trials"]) != len(expected_controls)
+                or {t["kind"] for t in release["trials"]} != expected_controls
+                or release["full_magazine"] is not True
+                or not (_number(release["budget_ms"]) and _number(release["worst_ms"])
+                        and 0 <= release["worst_ms"] <= release["budget_ms"])
+                or any(not (t["balanced"] is True and t["neutral"] is True
+                            and t["late_rejected"] is True and _number(t["lateness_ms"])
+                            and 0 <= t["lateness_ms"] <= release["budget_ms"])
+                       for t in release["trials"])):
+            raise CalibrationError("Incomplete or failed release evidence")
+        landmarks = measurements["landmarks"]
+        if (landmarks["reference"]["recognized"] is not True or len(landmarks["trials"]) != 10
+                or any(sum(t["moving"] is moving for t in landmarks["trials"]) != 5
+                       or sum(t["moving"] is moving and t["passed"] is True for t in landmarks["trials"]) < 4
+                       for moving in (False, True))):
+            raise CalibrationError("Incomplete landmark evidence")
+        if measurements["settings_after"] != settings:
+            raise CalibrationError("Effective settings changed during calibration")
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise CalibrationError(f"Malformed measured calibration results: {exc}") from exc
+
+
+def _validate_measured_artifacts(directory, evidence, measurements, settings):
+    required = {"measurements.json", "input_log.json", "effective_settings.json",
+                "frames/landmark_reference.png"}
+    for trial in measurements["landmarks"]["trials"]:
+        required.update(f"frames/{trial['label']}_{view}.png" for view in ("initial", "lost", "return"))
+    if not required <= set(evidence):
+        raise CalibrationError("Missing measured evidence artifacts")
+    try:
+        recorded = json.loads((directory / "measurements.json").read_text())
+        inputs = json.loads((directory / "input_log.json").read_text())
+        effective = json.loads((directory / "effective_settings.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise CalibrationError("Missing or invalid measured evidence") from exc
+    if (recorded != json.loads(json.dumps(measurements)) or effective != settings
+            or not isinstance(inputs, list) or not inputs):
+        raise CalibrationError("Blank or mismatched measured evidence")
 
 
 def save_record(directory: Path, *, settings: dict, evidence: list[str],
@@ -82,7 +161,8 @@ def save_record(directory: Path, *, settings: dict, evidence: list[str],
     if diagnostic is None and not evidence:
         raise CalibrationError("Blank diagnostic cannot be marked successful")
     if diagnostic is None:
-        _validate_measurements(measurements)
+        _validate_measurements(measurements, settings)
+        _validate_measured_artifacts(directory, evidence, measurements, settings)
     record = {
         "schema_version": SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -138,7 +218,8 @@ def load_latest(root: Path, settings: dict) -> tuple[Path, dict]:
         _validate_evidence(path.parent, record.get("evidence"))
         if not record["evidence"]:
             raise CalibrationError("Blank diagnostic evidence")
-        _validate_measurements(record.get("measurements"))
+        _validate_measurements(record.get("measurements"), settings)
+        _validate_measured_artifacts(path.parent, record["evidence"], record["measurements"], settings)
     except (CalibrationError, OSError) as exc:
         raise CalibrationError(f"Recalibration required: {path}: {exc}") from exc
     return path, record
@@ -179,7 +260,7 @@ def transition_bounds(before: Pose, samples: list[Pose], dispatch_s: float) -> t
         return None
     for sample in samples:
         if (sample.seq <= last.seq or sample.engine_ms <= last.engine_ms
-                or sample.request_s < last.reply_s
+                or sample.request_s < max(last.reply_s, dispatch_s)
                 or not 0 <= sample.reply_s - sample.request_s <= MAX_CLOCK_BRACKET_S):
             return None
         if pose_delta(before, sample) != (0.0, 0.0):
@@ -192,26 +273,53 @@ def transition_bounds(before: Pose, samples: list[Pose], dispatch_s: float) -> t
 # Static green-lit Station facade in the Nacht start room. The search region
 # excludes the HUD and the held gun; the classifier returns no pixel position.
 STATION_REGION = (.07, .35, .42, .85)
+STATION_TOLERANCE = {"green_min": 75, "green_minus_red": 25, "green_minus_blue": 10,
+                     "aspect": [.25, .70], "height_fraction": [.08, .32], "fill": [.12, .55]}
 
 
-def recognize_station_landmark(image) -> dict:
+def recognize_station_landmark(image, *, client_height=None) -> dict:
     """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
-    x0, y0, x1, y1 = STATION_REGION
+    x0, y0, x1, y1 = STATION_REGION if client_height is None else (0, 0, 1, 1)
     points = []
     for y in range(int(image.height * y0), int(image.height * y1)):
         for x in range(int(image.width * x0), int(image.width * x1)):
             pixel = image.pixel(x, y)
             if len(pixel) >= 3:
                 r, g, b = pixel[:3]
-                if g >= 75 and g - r >= 25 and g - b >= 10:
+                if (g >= STATION_TOLERANCE["green_min"]
+                        and g - r >= STATION_TOLERANCE["green_minus_red"]
+                        and g - b >= STATION_TOLERANCE["green_minus_blue"]):
                     points.append((x, y))
     if not points:
         return {"recognized": False, "lit_pixels": 0}
     xs, ys = zip(*points)
     width, height = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
     aspect, fill = width / height, len(points) / (width * height)
-    relative_height = height / image.height
-    recognized = (.25 <= aspect <= .70 and .08 <= relative_height <= .32
-                  and .12 <= fill <= .55)
+    relative_height = height / (client_height or image.height)
+    recognized = all(lo <= value <= hi for value, (lo, hi) in (
+        (aspect, STATION_TOLERANCE["aspect"]),
+        (relative_height, STATION_TOLERANCE["height_fraction"]),
+        (fill, STATION_TOLERANCE["fill"])))
     return {"recognized": recognized, "lit_pixels": len(points),
             "aspect": aspect, "fill": fill, "relative_height": relative_height}
+
+
+def edge_verdict(edges, controls, look, deadline, sample_start, sample_end) -> dict:
+    """Require one successfully confirmed down/up per control and a real overlap."""
+    downs = [edge for edge in edges if edge["edge"] == "down"]
+    ups = [edge for edge in edges if edge["edge"] == "up"]
+    balanced = (sorted(edge["key"] for edge in downs) == sorted(controls)
+                == sorted(edge["key"] for edge in ups))
+    if balanced:
+        balanced = all(next(d["confirmed_s"] for d in downs if d["key"] == u["key"]) <= u["start_s"]
+                       for u in ups)
+    if not balanced or not controls:
+        return {"balanced": False, "overlap": False, "lateness_ms": None}
+    held_start = max(e["confirmed_s"] for e in downs)
+    held_end = min(e["start_s"] for e in ups)
+    overlap = held_start <= sample_start <= sample_end <= held_end
+    if look != (0, 0):
+        overlap &= any(held_start <= e["start_s"] <= e["confirmed_s"] <= sample_start
+                       for e in edges if e["edge"] == "look")
+    return {"balanced": True, "overlap": overlap,
+            "lateness_ms": max(0, max((e["confirmed_s"] - deadline) * 1000 for e in ups))}
