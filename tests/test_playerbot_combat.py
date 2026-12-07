@@ -301,7 +301,8 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["reload_completions"], 1)
         self.assertEqual(result["knife_attempts"], 1)
         self.assertEqual(result["matched_shot_count"], 1)
-        self.assertEqual(result["reaction_ms"], [350])
+        self.assertEqual(result["reaction_ms"], [])  # no observed dispatch timestamp
+        self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [350])
         self.assertEqual(result["angular_error_deg"], [2])
         # A real engine shot can have the same 50ms server timestamp as
         # its following observation. Log ordering, not host clock inference,
@@ -313,6 +314,30 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 1)
         events[0]["source_offset"] = 25
         self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
+    def test_sustained_acquisition_reports_first_response_separately_from_shot_age(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        def tick(at, action, age, engine_ms, edges=()):
+            return {"sample": {"epoch": 1, "generation": 1, "engine_ms": engine_ms,
+                               "weapon": "zombie_colt", "clip": 4, "stock": 20,
+                               "started": at-.05, "ended": at-.01},
+                    "decision": {"action": action, "entity": 4, "reaction_ms": age,
+                                 "angular_error_deg": 1},
+                    "dispatched": bool(edges), "decision_at": at, "input": edges}
+        track = [tick(1.3, "look", 300, 100, [(1.31, "move_relative", "4,0")]),
+                 tick(2, "fire", 1000, 200, [(2.01, "button_down", "1")]),
+                 tick(11, "fire", 10000, 300, [(11.01, "button_down", "1")]),
+                 tick(11.2, "wait", None, 400)]
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "t": str(t), "weapon": "zombie_colt"}
+                  for t in (250, 350)]
+        result = summarize_combat(track, events)
+        self.assertAlmostEqual(result["median_first_response_ms"], 310)
+        self.assertAlmostEqual(result["median_reaction_ms"], 310)
+        self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [1000, 10000])
+        self.assertAlmostEqual(result["median_fire_sample_age_ms"], 10)
+        self.assertEqual(result["reaction_denominator"], 1)
+        self.assertEqual(result["matched_shot_count"], 2)
 
     def test_frame_permutations_do_not_change_game_combat_or_route_cue(self):
         import time

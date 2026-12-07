@@ -476,7 +476,7 @@ def summarize_combat(track, events):
     scores = [e for e in events if e["event_type"] == "COMBAT_SCORE"]
     actions = [r["decision"] for r in track if r.get("dispatched")]
     samples = [r["sample"] for r in track if r.get("sample")]
-    reaction, error, shot_brackets = [], [], []
+    shot_age, sample_age, error, shot_brackets = [], [], [], []
     first_responses = {}
     completed_reloads = 0
     pending = None
@@ -520,7 +520,9 @@ def summarize_combat(track, events):
             matches = [event for event in shots if in_bracket(event)]
             for event in matches:
                 if decision["reaction_ms"] is not None:
-                    reaction.append(decision["reaction_ms"])
+                    shot_age.append(decision["reaction_ms"])
+                if sample.get("ended") is not None and entry.get("decision_at") is not None:
+                    sample_age.append((entry["decision_at"] - sample["ended"]) * 1000)
                 if decision["angular_error_deg"] is not None:
                     error.append(decision["angular_error_deg"])
                 shot_brackets.append({"shot_engine_ms": int(event["t"]),
@@ -536,17 +538,23 @@ def summarize_combat(track, events):
         "reload_completions": completed_reloads,
         "remaining_clip": samples[-1]["clip"] if samples else None,
         "remaining_stock": samples[-1]["stock"] if samples else None,
-        "reaction_clock": "host monotonic, acquisition to matched fire decision",
+        "reaction_clock": "host monotonic, per acquisition to first actual look/fire/knife edge",
+        "acquisition_to_fire_decision_age_ms": shot_age,
+        "median_acquisition_to_fire_decision_age_ms": median(shot_age) if shot_age else None,
+        "fire_sample_age_ms": sample_age,
+        "median_fire_sample_age_ms": median(sample_age) if sample_age else None,
+        "fire_sample_age_denominator": len(sample_age),
         "angular_error_clock": "engine sample preceding matched shot; not exact shot-time pose",
-        "reaction_ms": reaction,
+        "reaction_ms": list(first_responses.values()),
         "angular_error_deg": error,
-        "median_reaction_ms": median(reaction) if reaction else None,
+        "median_reaction_ms": median(first_responses.values()) if first_responses else None,
         "median_angular_error_deg": median(error) if error else None,
         "matched_shot_count": len(shot_brackets),
         "first_response_ms": list(first_responses.values()),
         "median_first_response_ms": median(first_responses.values()) if first_responses else None,
         "first_response_denominator": len(first_responses),
-        "reaction_denominator": len(reaction),
+        "reaction_denominator": len(first_responses),
+        "acquisition_to_fire_decision_age_denominator": len(shot_age),
         "angular_error_denominator": len(error),
         "shot_brackets": shot_brackets,
         "sample_count": len(samples),
