@@ -4452,6 +4452,13 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         "nazi_zombie_factory", "maps/_zombiemode_score.gsc", steam_game, tools_root
     )
     score_patched = inject_zombiemode_score_hooks(score_stock)
+    if profile == PROFILE_TEST:
+        # Disposable engine-aim experiment: observe real stock awards after scoring.
+        score_patched = score_patched.replace(
+            b"self.score += points;",
+            b"self.score += points;\n\tmaps\\_bzt_agent::bzt_agent_proto_score( self, event, mod, points );",
+            1,
+        )
     score_dst = stage_dir / "maps" / "_zombiemode_score.gsc"
     score_dst.parent.mkdir(parents=True, exist_ok=True)
     score_dst.write_bytes(score_patched)

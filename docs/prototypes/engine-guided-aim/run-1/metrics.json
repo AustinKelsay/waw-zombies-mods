@@ -1,0 +1,5920 @@
+{
+  "outcome": "death",
+  "points_over_time": [
+    {
+      "engine_ms": 1800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 1900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 2900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 3950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 4950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 5950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 6950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 7900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 8900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 9950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 10950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 11900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 12950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 13900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 14900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 15950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 16900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 17950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 18900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19500,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19600,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19700,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19800,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 19900,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20200,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20400,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 20950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21250,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21350,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21450,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21550,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21650,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21750,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21850,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 21950,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22000,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22050,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22100,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22150,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22300,
+      "score": 500,
+      "round": 1
+    },
+    {
+      "engine_ms": 22400,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22550,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22650,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22700,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22800,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22850,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 22950,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23000,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23050,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23150,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23200,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23250,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23300,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23350,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23400,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23450,
+      "score": 510,
+      "round": 1
+    },
+    {
+      "engine_ms": 23600,
+      "score": 520,
+      "round": 1
+    },
+    {
+      "engine_ms": 23700,
+      "score": 520,
+      "round": 1
+    },
+    {
+      "engine_ms": 23800,
+      "score": 520,
+      "round": 1
+    },
+    {
+      "engine_ms": 23900,
+      "score": 530,
+      "round": 1
+    },
+    {
+      "engine_ms": 23950,
+      "score": 530,
+      "round": 1
+    },
+    {
+      "engine_ms": 24000,
+      "score": 530,
+      "round": 1
+    },
+    {
+      "engine_ms": 24100,
+      "score": 540,
+      "round": 1
+    },
+    {
+      "engine_ms": 24200,
+      "score": 540,
+      "round": 1
+    },
+    {
+      "engine_ms": 24300,
+      "score": 540,
+      "round": 1
+    },
+    {
+      "engine_ms": 24400,
+      "score": 540,
+      "round": 1
+    },
+    {
+      "engine_ms": 24500,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24600,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24650,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24700,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24750,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24800,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24900,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 24950,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25000,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25050,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25150,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25250,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25300,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25350,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25400,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25450,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25500,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25550,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25600,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25650,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25700,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25750,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25800,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 25900,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26000,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26100,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26200,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26300,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26400,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26500,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26550,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26650,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26700,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26800,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26850,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26900,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 26950,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 27000,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 27100,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 27200,
+      "score": 550,
+      "round": 1
+    },
+    {
+      "engine_ms": 27300,
+      "score": 560,
+      "round": 1
+    },
+    {
+      "engine_ms": 27400,
+      "score": 560,
+      "round": 1
+    },
+    {
+      "engine_ms": 27450,
+      "score": 560,
+      "round": 1
+    },
+    {
+      "engine_ms": 27500,
+      "score": 560,
+      "round": 1
+    },
+    {
+      "engine_ms": 27600,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 27700,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 27800,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 27850,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 27900,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28000,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28050,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28100,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28150,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28200,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28250,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28350,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28400,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28500,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28550,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28650,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28750,
+      "score": 570,
+      "round": 1
+    },
+    {
+      "engine_ms": 28900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 28950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 29950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 30900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 31950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 32900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 33950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 34950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 35950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 36950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 37900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38100,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 38900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 39900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40200,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40300,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40850,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 40950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41050,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41400,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41450,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41550,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41600,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41650,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41700,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41750,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41800,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41900,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 41950,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42000,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42150,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42250,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42350,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42500,
+      "score": 630,
+      "round": 1
+    },
+    {
+      "engine_ms": 42650,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 42700,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 42800,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 42900,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43000,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43150,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43300,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43400,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43550,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43700,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43850,
+      "score": 640,
+      "round": 1
+    },
+    {
+      "engine_ms": 43950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 44900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 45950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 46950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 47950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 48950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 49900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 50900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 51900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 52900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 53950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 54950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 55950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 56900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 57950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 58950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 59950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 60950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 61950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 62950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 63950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 64900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 65950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 66900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 67950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 68950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 69950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 70950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 71900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 72950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 73950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 74900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 75900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 76900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 77900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 78950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 79950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 80950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 81950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82650,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 82900,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83550,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83600,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83700,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83800,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83850,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 83950,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84000,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84050,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84100,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84150,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84200,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84250,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84300,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84350,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84400,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84450,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84500,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84750,
+      "score": 690,
+      "round": 1
+    },
+    {
+      "engine_ms": 84800,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 84900,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 84950,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85000,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85050,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85150,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85250,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85350,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85400,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85500,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85550,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85600,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 85700,
+      "score": 820,
+      "round": 1
+    },
+    {
+      "engine_ms": 86000,
+      "score": 770,
+      "round": 1
+    },
+    {
+      "engine_ms": 86100,
+      "score": 770,
+      "round": 1
+    },
+    {
+      "engine_ms": 86150,
+      "score": 770,
+      "round": 1
+    },
+    {
+      "engine_ms": 86250,
+      "score": 770,
+      "round": 1
+    },
+    {
+      "engine_ms": 86300,
+      "score": 770,
+      "round": 1
+    },
+    {
+      "engine_ms": 86650,
+      "score": 770,
+      "round": 1
+    }
+  ],
+  "shots": [
+    {
+      "t": 22400,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "175",
+      "yaw_cdeg": "-16064",
+      "target_id": "274",
+      "aim_error_deg": 0.8938135036329503,
+      "reaction_ms": 450
+    },
+    {
+      "t": 22550,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "175",
+      "yaw_cdeg": "-16064",
+      "target_id": "274",
+      "aim_error_deg": 1.0548134714379305,
+      "reaction_ms": null
+    },
+    {
+      "t": 23550,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "329",
+      "yaw_cdeg": "-16284",
+      "target_id": "274",
+      "aim_error_deg": 0.6216030616784947,
+      "reaction_ms": 400
+    },
+    {
+      "t": 23700,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "329",
+      "yaw_cdeg": "-16284",
+      "target_id": "274",
+      "aim_error_deg": 0.5844243751737683,
+      "reaction_ms": null
+    },
+    {
+      "t": 23900,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "329",
+      "yaw_cdeg": "-16284",
+      "target_id": "274",
+      "aim_error_deg": 0.9768061912152916,
+      "reaction_ms": null
+    },
+    {
+      "t": 24100,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "285",
+      "yaw_cdeg": "-16537",
+      "target_id": "274",
+      "aim_error_deg": 1.0606146748459726,
+      "reaction_ms": null
+    },
+    {
+      "t": 24300,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "285",
+      "yaw_cdeg": "-16537",
+      "target_id": "274",
+      "aim_error_deg": 0.7138446440619091,
+      "reaction_ms": null
+    },
+    {
+      "t": 24500,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "285",
+      "yaw_cdeg": "-16537",
+      "target_id": "274",
+      "aim_error_deg": 0.7367601403662875,
+      "reaction_ms": null
+    },
+    {
+      "t": 27300,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "472",
+      "yaw_cdeg": "-17109",
+      "target_id": "274",
+      "aim_error_deg": 0.7984750155640711,
+      "reaction_ms": 500
+    },
+    {
+      "t": 27600,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "340",
+      "yaw_cdeg": "-17340",
+      "target_id": "274",
+      "aim_error_deg": 1.330519792354555,
+      "reaction_ms": null
+    },
+    {
+      "t": 27800,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "340",
+      "yaw_cdeg": "-17340",
+      "target_id": "274",
+      "aim_error_deg": 1.2969109591193393,
+      "reaction_ms": null
+    },
+    {
+      "t": 28850,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "637",
+      "yaw_cdeg": "-17626",
+      "target_id": "274",
+      "aim_error_deg": 1.22702031328778,
+      "reaction_ms": 850
+    },
+    {
+      "t": 38300,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "0",
+      "yaw_cdeg": "-8221",
+      "target_id": "278",
+      "aim_error_deg": 0.5721644886857649,
+      "reaction_ms": 300
+    },
+    {
+      "t": 38500,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "0",
+      "yaw_cdeg": "-8221",
+      "target_id": "278",
+      "aim_error_deg": 0.5687470189294065,
+      "reaction_ms": null
+    },
+    {
+      "t": 38700,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "0",
+      "yaw_cdeg": "-8221",
+      "target_id": "278",
+      "aim_error_deg": 0.6496905952552076,
+      "reaction_ms": null
+    },
+    {
+      "t": 38900,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "0",
+      "yaw_cdeg": "-8221",
+      "target_id": "278",
+      "aim_error_deg": 0.5976570099657976,
+      "reaction_ms": null
+    },
+    {
+      "t": 42100,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "230",
+      "yaw_cdeg": "-16680",
+      "target_id": "280",
+      "aim_error_deg": 6.242271293479237,
+      "reaction_ms": 750
+    },
+    {
+      "t": 42450,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "175",
+      "yaw_cdeg": "-16020",
+      "target_id": "280",
+      "aim_error_deg": 0.8161789855429232,
+      "reaction_ms": null
+    },
+    {
+      "t": 42600,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "175",
+      "yaw_cdeg": "-16020",
+      "target_id": "280",
+      "aim_error_deg": 0.7846047296108302,
+      "reaction_ms": null
+    },
+    {
+      "t": 43000,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.416650477199795,
+      "reaction_ms": null
+    },
+    {
+      "t": 43250,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.35910728248661683,
+      "reaction_ms": null
+    },
+    {
+      "t": 43400,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.39493779182959426,
+      "reaction_ms": null
+    },
+    {
+      "t": 43650,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4268170028514972,
+      "reaction_ms": null
+    },
+    {
+      "t": 43800,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.36620418523673964,
+      "reaction_ms": null
+    },
+    {
+      "t": 46550,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.40864706168272397,
+      "reaction_ms": null
+    },
+    {
+      "t": 46800,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.45467822562550597,
+      "reaction_ms": null
+    },
+    {
+      "t": 46950,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4541023727964633,
+      "reaction_ms": null
+    },
+    {
+      "t": 47150,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.41592414154406193,
+      "reaction_ms": null
+    },
+    {
+      "t": 47350,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4544198504446384,
+      "reaction_ms": null
+    },
+    {
+      "t": 47550,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4554877463882889,
+      "reaction_ms": null
+    },
+    {
+      "t": 47750,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.49633350424926115,
+      "reaction_ms": null
+    },
+    {
+      "t": 47850,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.49633350424926115,
+      "reaction_ms": null
+    },
+    {
+      "t": 50700,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4985650948976216,
+      "reaction_ms": null
+    },
+    {
+      "t": 50900,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.4973404373502577,
+      "reaction_ms": null
+    },
+    {
+      "t": 51100,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.6266308080494138,
+      "reaction_ms": null
+    },
+    {
+      "t": 51300,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.5942027290911844,
+      "reaction_ms": null
+    },
+    {
+      "t": 51500,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.7398757896776508,
+      "reaction_ms": null
+    },
+    {
+      "t": 51700,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.9240530865581595,
+      "reaction_ms": null
+    },
+    {
+      "t": 51900,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 0.9840169799741326,
+      "reaction_ms": null
+    },
+    {
+      "t": 52000,
+      "weapon": "zombie_colt",
+      "eye": "0,424,61",
+      "pitch_cdeg": "87",
+      "yaw_cdeg": "-8254",
+      "target_id": "278",
+      "aim_error_deg": 1.07547209831323,
+      "reaction_ms": null
+    }
+  ],
+  "hits": [
+    {
+      "t": 22400,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 510,
+      "knife": false
+    },
+    {
+      "t": 23550,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 520,
+      "knife": false
+    },
+    {
+      "t": 23900,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 530,
+      "knife": false
+    },
+    {
+      "t": 24100,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 540,
+      "knife": false
+    },
+    {
+      "t": 24500,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 550,
+      "knife": false
+    },
+    {
+      "t": 27300,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 560,
+      "knife": false
+    },
+    {
+      "t": 27600,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 570,
+      "knife": false
+    },
+    {
+      "t": 28850,
+      "event": "death",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "60",
+      "score": 630,
+      "knife": false
+    },
+    {
+      "t": 42600,
+      "event": "damage",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "10",
+      "score": 640,
+      "knife": false
+    }
+  ],
+  "kills": [
+    {
+      "t": 28850,
+      "event": "death",
+      "mod": "MOD_PISTOL_BULLET",
+      "weapon": "zombie_colt",
+      "points": "60",
+      "score": 630,
+      "knife": false
+    },
+    {
+      "t": 43850,
+      "event": "death",
+      "mod": "MOD_EXPLOSIVE",
+      "weapon": "zombie_colt",
+      "points": "50",
+      "score": 690,
+      "knife": false
+    },
+    {
+      "t": 84750,
+      "event": "death",
+      "mod": "MOD_MELEE",
+      "weapon": "zombie_colt",
+      "points": "130",
+      "score": 820,
+      "knife": true
+    }
+  ],
+  "reloads": [
+    {
+      "engine_ms": 24500,
+      "clip": 0,
+      "completed_engine_ms": 26000,
+      "new_clip": 8
+    },
+    {
+      "engine_ms": 38900,
+      "clip": 0,
+      "completed_engine_ms": 40450,
+      "new_clip": 8
+    },
+    {
+      "engine_ms": 43850,
+      "clip": 0,
+      "completed_engine_ms": 45250,
+      "new_clip": 8
+    },
+    {
+      "engine_ms": 47850,
+      "clip": 0,
+      "completed_engine_ms": 49400,
+      "new_clip": 8
+    }
+  ],
+  "round_reached": 1,
+  "survival_time_s": 84.85,
+  "points_gained": 270,
+  "calibration": "/home/plebdev/Games/waw-zombies-dev/playerbot-recordings/calibration-20261207T140259Z/playerbot_look_calibration/20261207T140446Z-914477-5710a783760b/calibration.json",
+  "reaction_delay_ms": 200,
+  "aim_error_sd_deg": 0.65,
+  "errors": [],
+  "metric_notes": [
+    "Hits are stock player scoring events for bullet damage/death; a piercing shot may cause multiple hits.",
+    "Aim error uses shot-time engine eye/view angles and the selected target's last engine probe position.",
+    "Reaction time is first sampled engine-visible to first observed shot while targeting that ID; visibility is sampled, not continuous.",
+    "Reloads count observed post-R clip increases. Kills use scoring-event current weapon and MOD_MELEE."
+  ],
+  "effective_settings": {
+    "build_id": "834508ac89596f612020f714a313c919a413a031dd46b2e211f97f75f7ef7169",
+    "capture_backend": "import",
+    "input_backend": "xlib",
+    "client_size": [
+      1280,
+      720
+    ],
+    "dvars": {
+      "cg_fov": "90",
+      "sensitivity": "5",
+      "m_yaw": "0.022",
+      "m_pitch": "0.022",
+      "m_filter": "0",
+      "m_invert": "0"
+    }
+  },
+  "shots_fired": 40,
+  "hit_count": 9,
+  "kill_count": 3,
+  "median_reaction_ms": 475.0,
+  "median_aim_error_deg": 0.6096300358221461
+}

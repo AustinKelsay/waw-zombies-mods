@@ -920,6 +920,11 @@ bzt_agent_probe( seq, toks, p )
 	{
 		return bzt_agent_result( false, "no_player", "kind=" + kind );
 	}
+	if ( kind == "proto_aim" )
+	{
+		bzt_agent_proto_aim( seq, p );
+		return bzt_agent_result( true, "", "kind=proto_aim" );
+	}
 	if ( kind == "hud" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_hud( p ) );
@@ -1983,4 +1988,61 @@ bzt_agent_nearest_live_zombie( origin )
 		}
 	}
 	return best;
+}
+
+// Disposable engine-aim QA prototype. Read-only, test profile only.
+bzt_agent_proto_aim( seq, p )
+{
+	if ( !IsDefined( p.bzt_proto_watch ) )
+	{
+		p.bzt_proto_watch = true;
+		p thread bzt_agent_proto_shots();
+	}
+	weapon = p GetCurrentWeapon();
+	clip = -1;
+	if ( weapon != "none" && weapon != "" )
+	{
+		clip = p GetWeaponAmmoClip( weapon );
+	}
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=proto_aim;" + bzt_agent_probe_player( p ) +
+		";round=" + bzt_agent_int_field( level.round_number ) + ";weapon=" + weapon + ";clip=" + clip );
+	ai = GetAiSpeciesArray( "axis", "all" );
+	eye = p GetEye();
+	for ( i = 0; i < ai.size; i++ )
+	{
+		z = ai[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) )
+		{
+			continue;
+		}
+		target = z GetTagOrigin( "j_spine4" );
+		visible = SightTracePassed( eye, target, false, p );
+		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=proto_target;id=" + ( z GetEntityNumber() ) +
+			";target=" + bzt_agent_vec( target ) + ";visible=" + bzt_agent_bool( visible ) + ";health=" + z.health );
+	}
+}
+
+bzt_agent_proto_shots()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	for ( ;; )
+	{
+		self waittill( "weapon_fired" );
+		view = self GetPlayerAngles();
+		bzt_agent_emit( "PROTO_SHOT", "t=" + GetTime() + ";weapon=" + ( self GetCurrentWeapon() ) +
+			";eye=" + bzt_agent_vec( self GetEye() ) + ";pitch_cdeg=" + Int( view[0] * 100 ) +
+			";yaw_cdeg=" + Int( view[1] * 100 ) );
+	}
+}
+
+// Called only by test-profile staged stock scoring. No score mutation.
+bzt_agent_proto_score( player, event, mod, points )
+{
+	if ( !IsDefined( player.bzt_proto_watch ) )
+	{
+		return;
+	}
+	bzt_agent_emit( "PROTO_SCORE", "t=" + GetTime() + ";event=" + event + ";mod=" + mod +
+		";weapon=" + ( player GetCurrentWeapon() ) + ";points=" + points + ";score=" + player.score );
 }

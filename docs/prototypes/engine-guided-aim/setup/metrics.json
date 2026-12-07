@@ -1,0 +1,45 @@
+{
+  "outcome": "blocked",
+  "points_over_time": [],
+  "shots": [],
+  "hits": [],
+  "kills": [],
+  "reloads": [],
+  "round_reached": null,
+  "survival_time_s": null,
+  "points_gained": null,
+  "calibration": "/home/plebdev/Games/waw-zombies-dev/playerbot-recordings/calibration-20261207T140259Z/playerbot_look_calibration/20261207T140446Z-914477-5710a783760b/calibration.json",
+  "reaction_delay_ms": 200,
+  "aim_error_sd_deg": 0.65,
+  "errors": [
+    "RuntimeError: Measured calibration settings differ: {'build_id': '834508ac89596f612020f714a313c919a413a031dd46b2e211f97f75f7ef7169', 'capture_backend': 'import', 'input_backend': 'xlib', 'client_size': [1280, 720], 'dvars': {'cg_fov': '65', 'sensitivity': '5', 'm_yaw': '0.022', 'm_pitch': '0.022', 'm_filter': '0', 'm_invert': '0'}}"
+  ],
+  "metric_notes": [
+    "Hits are stock player scoring events for bullet damage/death; a piercing shot may cause multiple hits.",
+    "Aim error uses shot-time engine eye/view angles and the selected target's last engine probe position.",
+    "Reaction time is first sampled engine-visible to first observed shot while targeting that ID; visibility is sampled, not continuous.",
+    "Reloads count observed post-R clip increases. Kills use scoring-event current weapon and MOD_MELEE."
+  ],
+  "effective_settings": {
+    "build_id": "834508ac89596f612020f714a313c919a413a031dd46b2e211f97f75f7ef7169",
+    "capture_backend": "import",
+    "input_backend": "xlib",
+    "client_size": [
+      1280,
+      720
+    ],
+    "dvars": {
+      "cg_fov": "65",
+      "sensitivity": "5",
+      "m_yaw": "0.022",
+      "m_pitch": "0.022",
+      "m_filter": "0",
+      "m_invert": "0"
+    }
+  },
+  "shots_fired": 0,
+  "hit_count": 0,
+  "kill_count": 0,
+  "median_reaction_ms": null,
+  "median_aim_error_deg": null
+}
