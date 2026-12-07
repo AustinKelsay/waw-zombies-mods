@@ -480,10 +480,17 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
 
     def frame():
         nonlocal frames, last_visible
+        from waw_harness.playerbot_motion import look_clock_pace
+
         with lock:
             ensure_active()
             last_visible = None
             frames += 1
+            # The arc's look clock paces the loop, not the camera: a frame that arrives
+            # late would push the next look packet a whole frame period late (#252 gaps).
+            pace = look_clock_pace(maneuver_cursor, time.monotonic())
+            if pace > 0:
+                time.sleep(pace)
             if frame_source is None:
                 grabbed = ctx.capture(f"player_pixels_{frames:06d}")
                 image = capture.read_png(grabbed.path)

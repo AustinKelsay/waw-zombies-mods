@@ -332,3 +332,55 @@ class ActiveLookCertificationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LookClockPaceTests(unittest.TestCase):
+    def test_a_due_slot_within_a_bin_is_waited_for_before_the_frame(self):
+        from waw_harness.playerbot_motion import ManeuverCursor, look_clock_pace
+        cursor = ManeuverCursor("reacquire", started=10.0)
+        self.assertEqual(look_clock_pace(cursor, 10.0), 0.0)  # slot 0 is due now
+        cursor.tick(10.0)
+        self.assertAlmostEqual(look_clock_pace(cursor, 10.03), 0.07, places=6)
+
+    def test_after_the_last_slot_the_arc_is_held_until_its_end(self):
+        from waw_harness.playerbot_motion import ManeuverCursor, look_clock_pace
+        cursor = ManeuverCursor("reacquire", started=10.0)
+        for offset in range(0, 800, 50):
+            cursor.tick(10.0 + offset / 1000)
+        self.assertAlmostEqual(look_clock_pace(cursor, 10.71), 0.09, places=6)
+        self.assertEqual(look_clock_pace(cursor, 10.8), 0.0)
+
+    def test_a_cancelled_or_missing_arc_paces_nothing(self):
+        from waw_harness.playerbot_motion import ManeuverCursor, look_clock_pace
+        self.assertEqual(look_clock_pace(None, 1.0), 0.0)
+        cursor = ManeuverCursor("reacquire", started=10.0)
+        cursor.tick(10.0, safe=False)
+        self.assertEqual(look_clock_pace(cursor, 10.01), 0.0)
+
+
+def simulate_route_looks(*, periods=12, frame_period=.05, arcs=6):
+    """Packet times of consecutive reacquire arcs when the loop waits per the look clock."""
+    from waw_harness.playerbot_motion import ManeuverCursor, look_clock_pace
+    now, cursor, packets = 0.0, ManeuverCursor("reacquire", started=0.0), []
+    for _ in range(periods * arcs * 20):
+        now += look_clock_pace(cursor, now)   # the loop holds for the look clock first
+        if cursor.cancelled or cursor.next_look_delay(now) is None and now >= cursor.started + cursor.duration:
+            cursor = ManeuverCursor("reacquire", started=now)  # the next arc starts on its own
+        chord = cursor.tick(now)
+        if chord.look != (0, 0):
+            packets.append(now)
+        now += frame_period  # the camera then delivers a frame
+        if len(packets) >= periods * arcs:
+            break
+    return packets
+
+
+class RouteLookGapTests(unittest.TestCase):
+    def test_consecutive_arcs_keep_every_route_look_inside_the_gap_limit(self):
+        packets = simulate_route_looks(arcs=6)
+        gaps = [b - a for a, b in zip(packets, packets[1:])]
+        self.assertGreater(len(packets), 40)
+        self.assertLessEqual(max(gaps), .15 + 1e-9)
+
+
+if __name__ == '__main__':
+    unittest.main()
