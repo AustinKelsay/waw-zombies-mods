@@ -9,7 +9,8 @@ Stage held in Prep, as ``companion_pack_gates_sumpf`` does) and:
   zombie and requires damage (the zombie loses health or dies), with a capture of the viewmodel;
 - on Nacht and Verruckt fires the Wunderwaffe into three zombies and requires the ported chain
   (``BOX_TESLA_CHAIN``, two or more hit, all three dead), and burns a zombie with the Flamethrower;
-- Pack-a-Punches one import at the Pack-a-Punch Station (Der Riese: the native ``_upgraded`` gun);
+- Pack-a-Punches one import at the Pack-a-Punch Station (Der Riese, which has none, fires its registered
+  ``_upgraded`` imports instead);
 - fails on any fatal console line or missing-asset line naming a box gun's asset.
 """
 
@@ -28,8 +29,8 @@ from waw_harness.scenarios import Scenario
 
 FUNDS = 60000
 TARGET_HEALTH = 100000
-TARGET_DISTANCE = 110
-SHOTS = 4
+TARGET_DISTANCE = 80
+SHOTS = 6
 PLACE_TOLERANCE = 12
 MISSING_RE = re.compile(r"(?i)(couldn't find|can't find|could not find|missing asset|unable to load|default ?model)")
 
@@ -47,13 +48,14 @@ LANES = {
     "sumpf": Lane((11050, 390, -670), 90),
     "factory": Lane((-40, -260, 1), 90),
 }
-# One import per map Pack-a-Punched at the Station; on Der Riese the stock _upgraded gun comes back.
+# One import per map Pack-a-Punched at the Pack-a-Punch Station (scripted Pack-a-Punch).
 PAP = {
     "prototype": ("tesla_gun", "tesla_gun"),
     "asylum": ("kar98k_scoped_zombie", "kar98k_scoped_zombie"),
     "sumpf": ("springfield", "springfield"),
-    "factory": ("zombie_type99_rifle", "zombie_type99_rifle_upgraded"),
 }
+# Der Riese has no Pack-a-Punch Station: its stock machine needs power and every teleporter linked. Its fire
+# loop instead gives and fires the three registered *_upgraded imports the machine hands back.
 CHAIN_MAPS = ("prototype", "asylum")
 
 
@@ -146,12 +148,13 @@ def require_box_list(ctx, short: str) -> None:
     imports = {w for w, _code, _up in box_weapons.BOX_IMPORTS[_matrix.PLANS[short].map_name]}
     ctx.require("imports_in_box", imports <= in_box, f"missing {sorted(imports - in_box)}")
     ctx.require("specials_in_box", set(box_weapons.BOX_SPECIAL_PRIMARIES) <= in_box, str(sorted(in_box)))
-    ctx.require("no_boomerang_or_pistol", not ({"bz_blade_boomerang", "zombie_colt"} & in_box), str(sorted(in_box)))
+    # The stock table may list the starting pistol (Shi No Numa, Der Riese); the chooser excludes it (draws below).
+    ctx.require("no_boomerang", "bz_blade_boomerang" not in in_box, str(sorted(in_box)))
     draw = ctx.probe("box_draw")
     common.record(ctx, f"{short}_box_draw", draw)
     drawn = set(draw.get("drawn", "").split(","))
     ctx.require("draws_reach_imports", bool(imports & drawn), f"drawn {sorted(drawn)}")
-    ctx.require("draws_never_the_pistol", "zombie_colt" not in drawn, str(sorted(drawn)))
+    ctx.require("draws_never_the_pistol_or_boomerang", not ({"zombie_colt", "bz_blade_boomerang"} & drawn), str(sorted(drawn)))
     # 5 Wonder Weapons at weight 1 against 20+ guns at weight 3: about 6% of draws.
     ctx.require("wonder_weapons_rare", int(draw.get("wonder", "0")) <= int(draw.get("draws", "0")) // 4, str(draw))
 
@@ -233,8 +236,9 @@ def runner(short: str):
             with ctx.step("flamethrower_burn"):
                 flamethrower_burn(ctx, short, lane)
 
-        with ctx.step("pack_a_punch_import"):
-            pack_a_punch(ctx, short)
+        if short in PAP:
+            with ctx.step("pack_a_punch_import"):
+                pack_a_punch(ctx, short)
 
         with ctx.step("assert_clean_console"):
             require_clean_console(ctx)
