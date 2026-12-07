@@ -84,6 +84,8 @@ class TestStockWeaponCarryover(unittest.TestCase):
     """The stand-in fallback: the Stage's Mystery Box imports are withheld, so only its stock guns exist."""
 
     BOX_UNION = False
+    # What a Wunderwaffe carried from Shi No Numa is played as on Nacht.
+    NACHT_WUNDERWAFFE = "ray_gun"
 
     def make_stage(self, dvars: FakeDvarStore, map_name: str) -> PapGscRuntime:
         runtime = PapGscRuntime(MOD_ROOT, dvars)
@@ -257,11 +259,11 @@ class TestStockWeaponCarryover(unittest.TestCase):
     def test_a_carried_gun_is_drawn_again_after_the_stock_spawn(self) -> None:
         _dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun"])
         draws = [(who, args[1]) for who, name, args in runtime.thread_intents if "bz_draw_after_spawn_in" in name]
-        self.assertEqual(draws, [(player, "ray_gun")])
+        self.assertEqual(draws, [(player, self.NACHT_WUNDERWAFFE)])
 
     def test_only_the_issued_pistol_is_put_away_after_the_stock_spawn(self) -> None:
         for in_hand, expected in (
-            ("zombie_colt", "ray_gun"),
+            ("zombie_colt", self.NACHT_WUNDERWAFFE),
             ("thompson", "thompson"),  # bought while the Stage fades in
             ("zombie_colt_upgraded", "zombie_colt_upgraded"),
             ("ray_gun", "ray_gun"),
@@ -358,6 +360,7 @@ class TestCarryoverWithBoxUnion(TestStockWeaponCarryover):
     """Every Stage registers every gun family, so a carried gun is never a stand-in (Base Zombies ADR-0012)."""
 
     BOX_UNION = True
+    NACHT_WUNDERWAFFE = "tesla_gun"
 
     def test_every_gun_reaches_every_map_as_that_maps_own_weapon(self) -> None:
         nobody = PapFakeEntity("nobody")
@@ -373,7 +376,10 @@ class TestCarryoverWithBoxUnion(TestStockWeaponCarryover):
                         self.assertEqual(record.get_field("stand_in_for"), "")
                         self.assertEqual(gun_core(record.get_field("base_weapon")), gun_core(gun.removesuffix("_upgraded")))
 
-    def test_wunderwaffe_is_a_ray_gun_on_nacht_and_itself_again_on_der_riese(self) -> None:
+    # The stand-in version of this test belongs to the fallback class.
+    test_wunderwaffe_is_a_ray_gun_on_nacht_and_itself_again_on_der_riese = None
+
+    def test_wunderwaffe_is_itself_on_nacht_and_on_der_riese(self) -> None:
         dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun", "zombie_mp40"])
         self.assertEqual(player.weapons, {"tesla_gun", "mp40"})
         self.assertEqual(runtime.call(BRIDGE_MOD, "encode_weapons_record", player), "tg:0,mp:0")
@@ -404,9 +410,6 @@ class TestCarryoverWithBoxUnion(TestStockWeaponCarryover):
     test_pap_on_a_stand_in_survives_to_the_real_gun = None
     test_the_player_is_told_about_a_stand_in_once_they_can_see_it = None
     test_last_stand_without_an_inventory_keeps_the_stand_in = None
-    # These two assert on the Wunderwaffe's Nacht stand-in; the draw logic they cover is mode-independent.
-    test_a_carried_gun_is_drawn_again_after_the_stock_spawn = None
-    test_only_the_issued_pistol_is_put_away_after_the_stock_spawn = None
 
 
 if __name__ == "__main__":

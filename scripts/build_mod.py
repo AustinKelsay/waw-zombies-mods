@@ -4410,7 +4410,17 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             for mat in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)
             if (raw_mat_dir / mat).is_file()
         ]
-        box_entries = stage_box_union_assets(tools_root, stage_dir) if staged_weapons else []
+        if staged_weapons:
+            box_entries = stage_box_union_assets(tools_root, stage_dir)
+        elif (tools_root / "raw" / "weapons" / "sp").is_dir():
+            # maps\_bz_box precaches the Mystery Box imports in Enhanced Mode and Gauntlet; without them in
+            # mod.ff every such boot dies on "unknown item" (Base Zombies ADR-0012).
+            raise RuntimeError(
+                "No bz_* weapons were staged from the Mod Tools raw/, so the Mystery Box imports would not be "
+                "linked into mod.ff while maps\\_bz_box still precaches them"
+            )
+        else:
+            box_entries = []  # no Mod Tools raw/ (offline staging fixtures): nothing is linked
         updated_csv = generate_staged_mod_csv(
             staged_mod_csv.read_text(encoding="latin1"),
             staged_gscs,

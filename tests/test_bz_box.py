@@ -437,9 +437,16 @@ class TestBoxBuildAndAudit(unittest.TestCase):
     def test_mod_csv_lines_link_every_import_and_one_sound_file_and_no_fx(self) -> None:
         lines = box_weapons.mod_csv_lines()
         # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
+        # Independent of the implementation's lists: every gun some map imports, except kar98k (Shi No
+        # Numa's own zone carries it), plus the BAR bipod's three mounted weapdefs.
         self.assertEqual(
-            [line for line in lines if line.startswith("weapon,")],
-            [f"weapon,sp/{w}" for w in box_weapons.linked_weapons()],
+            sorted(line for line in lines if line.startswith("weapon,")),
+            sorted(f"weapon,sp/{w}" for w in (
+                "zombie_type99_rifle", "zombie_type99_rifle_upgraded", "zombie_type100_smg", "zombie_ppsh",
+                "bar_bipod", "bar_bipod_stand", "bar_bipod_crouch", "bar_bipod_prone", "tesla_gun",
+                "kar98k_scoped_zombie", "kar98k_scoped_zombie_upgraded", "springfield",
+                "zombie_doublebarrel_sawed", "zombie_doublebarrel_sawed_upgraded",
+            )),
         )
         self.assertNotIn("weapon,sp/kar98k", lines)  # Shi No Numa's own zone carries it
         # The BAR bipod is refused without its mounted weapdefs.
@@ -492,7 +499,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertIn("viewmodel_rus_ppsh_smg", cleaned)
         self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= build_mod.VERIFIED_ALL_4_MAP_FX)
 
-    def test_every_import_resolves_on_its_map_with_the_shipped_assets(self) -> None:
+    def test_closure_audit_checks_in_zone_imports_and_trusts_the_linker_for_linked_ones(self) -> None:
         inventory = build_audit.load_stock_inventory()
         refs = inventory["box_weapon_refs"]
         self.assertEqual(set(refs), set(box_weapons.all_import_weapons()))
@@ -684,6 +691,46 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
             wav.parent.mkdir(parents=True, exist_ok=True)
             wav.write_bytes(b"RIFF")
 
+    def _stage(self, root: Path, element_weapons: list[str]) -> Path:
+        from contextlib import ExitStack
+        from unittest.mock import patch
+
+        with ExitStack() as stack:
+            for target, kwargs in (
+                ("STOCK_MAPS", {"new": ()}),
+                ("extract_stock_script", {"return_value": b""}),
+                ("try_extract_stock_script", {"return_value": None}),
+                ("inject_zombiemode_score_hooks", {"return_value": b""}),
+                ("inject_laststand_hooks", {"return_value": b""}),
+                ("apply_bz_menu_patches", {}),
+                ("resolve_git_short_sha", {"return_value": "abc1234"}),
+                ("stage_bz_element_weapons", {"return_value": list(element_weapons)}),
+                ("stage_bz_pap_variant_weapons", {"return_value": []}),
+                ("stage_bz_special_item_weapons", {"return_value": []}),
+                ("stage_bz_offhand_weapons", {"return_value": []}),
+            ):
+                stack.enter_context(patch.object(build_mod, target, **kwargs))
+
+            def stage_stock_menus(tools_root, stage_dir):
+                for filename, menus in build_mod.FRONTEND_BEACON_MENUS.items():
+                    if filename == "pc_gamesetup_coop.menu":
+                        continue
+                    body = "\n".join(f'menuDef {{ name {name} onOpen {{ exec "stock"; }} }}' for name in menus)
+                    (stage_dir / "ui" / filename).write_text("{\n" + body + "\n}", encoding="ascii")
+
+            stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_menus))
+            return build_mod.stage_mod_files(root / "tools", root / "steam", profile=build_mod.PROFILE_RELEASE)
+
+    def test_no_staged_bz_weapons_with_real_mod_tools_fails_the_build(self) -> None:
+        # Review N5: the GSC precaches the imports whatever happened at staging.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fake_tools(root / "tools")
+            with self.assertRaisesRegex(RuntimeError, "Mystery Box imports"):
+                self._stage(root, [])
+
     def test_iwd_weapons_keep_3x_ammo_and_fx_while_link_copies_are_zero_fx(self) -> None:
         import shutil
         import tempfile
@@ -694,31 +741,8 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._fake_tools(root / "tools")
-            with ExitStack() as stack:
-                for target, kwargs in (
-                    ("STOCK_MAPS", {"new": ()}),
-                    ("extract_stock_script", {"return_value": b""}),
-                    ("try_extract_stock_script", {"return_value": None}),
-                    ("inject_zombiemode_score_hooks", {"return_value": b""}),
-                    ("inject_laststand_hooks", {"return_value": b""}),
-                    ("apply_bz_menu_patches", {}),
-                    ("resolve_git_short_sha", {"return_value": "abc1234"}),
-                    ("stage_bz_element_weapons", {"return_value": ["weapons/sp/bz_acid_sprayer"]}),
-                    ("stage_bz_pap_variant_weapons", {"return_value": []}),
-                    ("stage_bz_special_item_weapons", {"return_value": []}),
-                    ("stage_bz_offhand_weapons", {"return_value": []}),
-                ):
-                    stack.enter_context(patch.object(build_mod, target, **kwargs))
-                def stage_stock_menus(tools_root, stage_dir):
-                    for filename, menus in build_mod.FRONTEND_BEACON_MENUS.items():
-                        if filename == "pc_gamesetup_coop.menu":
-                            continue
-                        body = "\n".join(f'menuDef {{ name {name} onOpen {{ exec "stock"; }} }}' for name in menus)
-                        (stage_dir / "ui" / filename).write_text("{\n" + body + "\n}", encoding="ascii")
-
-                stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_menus))
-                stage = build_mod.stage_mod_files(root / "tools", root / "steam", profile=build_mod.PROFILE_RELEASE)
-                iwd = build_mod.build_iwd(stage, out_dir=root / "dist")
+            stage = self._stage(root, ["weapons/sp/bz_acid_sprayer"])
+            iwd = build_mod.build_iwd(stage, out_dir=root / "dist")
 
             def fields(text: str) -> dict[str, str]:
                 return dict(build_mod.parse_weapon_file(text))
