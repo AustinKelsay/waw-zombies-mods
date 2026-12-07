@@ -11,7 +11,7 @@ from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_navigation import recovery_reposition, station_scene, station_visible
+from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
 
@@ -52,6 +52,7 @@ def run(ctx):
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
     interaction = None
     last_walk = None
+    station_attempted = False
 
     def record_scene(visible, phase):
         recognized = station_visible(visible)
@@ -119,13 +120,25 @@ def run(ctx):
         """Follow the visible facade, then demonstrate a blocked combat tick."""
         nonlocal interaction
         player.set_phase("recovery")
-        until = time.monotonic() + 14
+        until = time.monotonic() + 22
+        attempted_uses = 0
         while time.monotonic() < until:
             visible = player.frame()
             wide = station_scene(visible, wide=True)
             record_scene(visible, "station_approach")
-            if not wide["recognized"]:
-                player.maneuver_tick("reacquire")
+            scene[-1]["wide_facade"] = wide
+            if not station_approach_cue(wide):
+                # A vanished facade after Use may mean a newly opened panel.
+                # Never resume combat until that UI transition is resolved.
+                if attempted_uses:
+                    interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
+                                   "use_attempts": attempted_uses}
+                    player.set_phase("station")
+                    visible = player.frame()
+                    screenshot(visible, "station-after.png")
+                    player.combat_tick()
+                    return
+                player.maneuver_tick("reacquire_right")
                 continue
             x0, _, x1, _ = wide["facade_bounds"]
             center = (x0+x1)/2 / width
@@ -134,19 +147,42 @@ def run(ctx):
                 continue
             player.set_phase("station")
             visible = player.frame()
-            if wide["relative_height"] < .24:
+            if wide["relative_height"] < .42 or attempted_uses:
+                # Keep forward movement bounded and guided by the actual
+                # static facade, never by a private station coordinate.
                 player.act(GameplayAction("forward", .18))
-                player.set_phase("recovery")
-                continue
-            screenshot(visible, "station-before.png")
-            player.combat_tick()  # Deliberate arbitration check while using ordinary controls.
-            player.frame()
-            player.act(GameplayAction("use", .15))
-            time.sleep(.35)
-            visible = player.frame()
-            screenshot(visible, "station-after.png")
+                visible = player.frame()
+                wide = station_scene(visible, wide=True)
+                record_scene(visible, "station_approach")
+                if not station_approach_cue(wide) or wide["relative_height"] < .42:
+                    player.set_phase("recovery")
+                    continue
+            if attempted_uses >= 4:
+                break
+            screenshot(visible, f"station-before-{attempted_uses+1}.png")
             player.combat_tick()
-            interaction = {"at": visible.t_mono, "phase": "station", "attempted": True}
+            player.frame()
+            player.act(GameplayAction("use", .3))
+            attempted_uses += 1
+            # Retain live rendered scene cadence while waiting for the UI.
+            opened = False
+            for _ in range(4):
+                visible = player.frame()
+                record_scene(visible, "station")
+                if not station_approach_cue(station_scene(visible, wide=True)):
+                    opened = True
+                    break
+            screenshot(visible, f"station-after-{attempted_uses}.png")
+            player.combat_tick()
+            if opened:
+                interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
+                               "use_attempts": attempted_uses}
+                return
+            player.set_phase("recovery")
+        if attempted_uses:
+            interaction = {"at": time.monotonic(), "phase": "station", "attempted": True,
+                           "use_attempts": attempted_uses}
+            player.set_phase("station")
             return
         player.set_phase("navigation")
 
@@ -184,7 +220,8 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if recovered is not None and now >= start + 145 and recognized:
+                if recovered is not None and now >= start + 145 and not station_attempted:
+                    station_attempted = True
                     station_interaction()
                     if interaction:
                         break

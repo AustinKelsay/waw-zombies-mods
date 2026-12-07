@@ -45,6 +45,20 @@ def station_scene(frame: VisibleFrame, *, wide=False):
     return recognize_station_landmark(image, region=(.04, .16, .96, .85) if wide else None)
 
 
+def station_approach_cue(scene):
+    """Static facade alignment cue, including a close or partly occluded face.
+
+    Unlike the calibrated recovery predicate, an approach cue may be cropped
+    by the close camera. It cannot establish a successful reacquisition.
+    """
+    if scene.get("recognized"):
+        return True
+    return (scene.get("vertical_bars") in {2, 3}
+            and .08 <= scene.get("relative_height", 0) <= .70
+            and .18 <= scene.get("aspect", 0) <= .85
+            and .10 <= scene.get("fill", 0) <= .65)
+
+
 def recovery_reposition(scene, previous_maneuver):
     """A partially occluded static facade permits one bounded return arc.
 
