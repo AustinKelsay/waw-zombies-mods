@@ -499,13 +499,20 @@ def shot_notification_error(shot, targets, entity):
         return None, None
 
 
-def summarize_combat(track, events):
+def summarize_combat(track, events, *, console_text=""):
     """Summarize private game observations, never infer hits from input requests.
 
     A shot is matched only inside the next witnessed engine-time bracket for
     the same map epoch and weapon. Native notification pose and preceding probe error are distinct metrics.
     """
     from statistics import median
+
+    # The engine console's effective dvar dump is evidence of the server clock
+    # resolution, not the host probe interval or the shot correlation window.
+    rates = {int(value) for value in re.findall(
+        r'^[ \t]*(?:dvar set )?sv_fps "?([0-9]{1,5})"?[ \t\r]*$', console_text, re.MULTILINE)}
+    rate = next(iter(rates)) if len(rates) == 1 else 0
+    tick_period = 1000 / rate if rate > 0 else None
 
     shots = [e for e in events if e["event_type"] == "COMBAT_SHOT"]
     scores = [e for e in events if e["event_type"] == "COMBAT_SCORE"]
@@ -621,7 +628,9 @@ def summarize_combat(track, events):
         "median_fire_observation_age_upper_ms": median(sample_age_upper) if sample_age_upper else None,
         "max_fire_observation_age_upper_ms": max(sample_age_upper, default=None),
         "fire_observation_age_upper_denominator": len(sample_age_upper),
-        "angular_error_clock": "native weapon_fired notification server tick; centidegree and centi-unit precision",
+        "angular_error_clock": "native weapon_fired notification server tick; centidegree and centi-unit precision; within-tick order unknown",
+        "server_tick_period_ms": tick_period,
+        "server_tick_period_source": "console sv_fps" if tick_period is not None else None,
         "pre_shot_angular_error_deg": pre_shot_error,
         "median_pre_shot_angular_error_deg": median(pre_shot_error) if pre_shot_error else None,
         "pre_shot_angular_error_denominator": len(pre_shot_error),

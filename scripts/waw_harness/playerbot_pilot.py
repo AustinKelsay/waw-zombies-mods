@@ -144,6 +144,10 @@ class PilotView:
         self.guided = guided
         self.combat_until = 0.0
         self.spawned = False
+        # Private recorder-side watermark: a UI-changing edge consumes the
+        # prior opening beacon. Never reuse it as authority for another click.
+        self.menu_input_cursor = 0
+        self.menu_input_generation = None
         self.paused = False
         self.probing = False
         self.lock = threading.Lock()
@@ -297,6 +301,19 @@ class PilotView:
             if op.startswith("button_"):
                 point = (self.active["action"]["x"], self.active["action"]["y"])
             return [ViewEvent(op, control, 0, point)]
+
+    def menu_frame_path(self):
+        """The rendered frame explicitly selected by an active menu click."""
+        with self.lock:
+            if self.spawned or self.relative or not self.active or self.active["action"]["kind"] != "click":
+                return None
+            index = self.active["frame"]
+            if index is None or not 0 <= index < len(self.frames):
+                return None
+            frame = self.frames[index]
+            if frame["sha256"] != self.active["sha256"]:
+                return None
+            return self.directory / frame["path"]
 
     def confirm(self, sequence):
         with self.lock:

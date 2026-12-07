@@ -287,7 +287,7 @@ def run(ctx):
                            source_offset=event.offset)
                       for event in ctx.tail.events_since(cursor, family="BZT")
                       if event.event_type in COMBAT_EVIDENCE_EVENTS]
-            report = summarize_combat(combat.track, events)
+            report = summarize_combat(combat.track, events, console_text=ctx.tail.text)
             samples = [r["sample"] for r in combat.track if r.get("sample")]
             # Pose is evaluated only after the visual route has ended.
             excursion = max((math.dist(samples[0]["eye"][:2], s["eye"][:2])

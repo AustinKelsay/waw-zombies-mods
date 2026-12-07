@@ -15,6 +15,76 @@ class RecorderTests(unittest.TestCase):
         with self.assertRaises(RecordingError):
             client_point((800, 450), (1280, 720), (800, 450), (3, 58))
 
+    def test_pilot_menu_transition_during_pointer_move_neutralizes_click(self):
+        import tempfile
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from waw_harness import capture, logtail
+        from waw_harness.playerbot_pilot import PilotView
+        from waw_harness.playerbot_record_session import dispatch
+        from waw_harness.playerbot_recorder import digest
+        from waw_harness.playerbot_view import ViewEvent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "menu.png"
+            capture.write_png(capture.Image(1, 1, 3, [b"abc"]), image)
+            frames = [{"index": 0, "path": image.name, "sha256": digest(image),
+                       "end_ms": 0}]
+            view = PilotView(root, SimpleNamespace(frames=frames), "model", (1, 1), guided=True)
+            view.started = time.monotonic()
+            view.active = {"action": {"kind": "click", "x": 0, "y": 0},
+                           "frame": 0, "sha256": digest(image)}
+            owner = Mock()
+            owner.is_focused.return_value = True
+            owner.client_pixels.return_value = b"cba\x00"
+            tail = logtail.LogTail(None)
+            tail.feed("dvar set bzt_menu main_solo\n")
+            ctx = SimpleNamespace(input=owner, tail=tail,
+                                  session=SimpleNamespace(owns_prefix=True),
+                                  window=SimpleNamespace(client_size=(1, 1), client_origin=(2, 3)))
+            event = ViewEvent("button_down", 1, 0, (0, 0))
+            # Unchanged rendered menu allows the intended edge.
+            self.assertEqual(dispatch(ctx, view, event), [2, 3])
+            owner.button_down.assert_called_once_with(1)
+            owner.reset_mock()
+            tail.feed("dvar set bzt_menu main_solo\n")
+
+            def close_menu(*_):
+                owner.client_pixels.return_value = b"xyz\x00"
+
+            owner.move.side_effect = close_menu
+            with self.assertRaisesRegex(RecordingError, "menu"):
+                dispatch(ctx, view, event)
+            owner.move.assert_called_once_with(2, 3)
+            owner.button_down.assert_not_called()
+            owner.release_all.assert_called_once()
+
+            # A prior navigation edge may have closed the menu before the
+            # console reports the transition. The old beacon is not reusable
+            # authority, even if the pilot selects an unchanged loading frame.
+            owner.reset_mock()
+            tail.feed("dvar set bzt_menu main_solo\n")
+            owner.move.side_effect = None
+            dispatch(ctx, view, ViewEvent("key_down", "Return", 0))
+            owner.client_pixels.return_value = b"cba\x00"
+            with self.assertRaisesRegex(RecordingError, "menu"):
+                dispatch(ctx, view, event)
+            owner.button_down.assert_not_called()
+            owner.release_all.assert_called_once()
+
+            # A new map load is also disqualifying while a delayed render
+            # still shows the old menu.
+            owner.reset_mock()
+            tail.feed("dvar set bzt_menu main_solo\n")
+            owner.client_pixels.return_value = b"cba\x00"
+            owner.move.side_effect = lambda *_: tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n")
+            with self.assertRaisesRegex(RecordingError, "menu"):
+                dispatch(ctx, view, event)
+            owner.button_down.assert_not_called()
+            owner.release_all.assert_called_once()
+
     def test_physical_press_and_release_are_preserved_before_dispatch(self):
         journal = InputJournal(100.0)
         journal.observe(100.1, "key_down", "f")
