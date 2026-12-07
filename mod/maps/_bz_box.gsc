@@ -293,23 +293,21 @@ bz_box_register_imports()
 	{
 		return true;
 	}
+	// No stock box on this level (its _zombiemode_weapons never ran): nothing to extend.
+	if ( !IsDefined( level.zombie_weapons ) )
+	{
+		return false;
+	}
 	level.bz_box_imports_registered = true;
 	// The build-patched stock box calls these; Classic never sets them, so it runs the stock code.
 	level.bz_box_choose_fn = ::bz_box_choose_weapon;
 	level.bz_box_on_give_fn = ::bz_box_on_give;
 
-	if ( !IsDefined( level.zombie_weapons ) )
-	{
-		level.zombie_weapons = [];
-	}
-	if ( !IsDefined( level.zombie_include_weapons ) )
-	{
-		level.zombie_include_weapons = [];
-	}
-	if ( !IsDefined( level.weapon_weighting_funcs ) )
-	{
-		level.weapon_weighting_funcs = [];
-	}
+	// Only fill tables the map's stock scripts built (every map's include_weapon() builds
+	// zombie_include_weapons; only Der Riese has weapon_weighting_funcs). Creating one the stock code
+	// never did would flip its IsDefined() branches (the Pack-a-Punch console checks them).
+	has_include = IsDefined( level.zombie_include_weapons );
+	has_weighting = IsDefined( level.weapon_weighting_funcs );
 
 	map_name = bz_box_map_name();
 	rows = bz_box_import_rows( map_name );
@@ -322,8 +320,14 @@ bz_box_register_imports()
 			level.zombie_weapons[rec.weapon] = bz_box_make_entry( rec.weapon, true );
 			added = bz_box_csv_add( added, rec.weapon );
 		}
-		level.zombie_include_weapons[rec.weapon] = true;
-		level.weapon_weighting_funcs[rec.weapon] = ::bz_box_stock_weighting;
+		if ( has_include )
+		{
+			level.zombie_include_weapons[rec.weapon] = true;
+		}
+		if ( has_weighting )
+		{
+			level.weapon_weighting_funcs[rec.weapon] = ::bz_box_stock_weighting;
+		}
 		if ( rec.upgraded != "" )
 		{
 			if ( !IsDefined( level.zombie_weapons[rec.upgraded] ) )
@@ -332,7 +336,10 @@ bz_box_register_imports()
 				added = bz_box_csv_add( added, rec.upgraded );
 			}
 			// in_box false, as Der Riese's own include_weapon( "<gun>_upgraded", false ).
-			level.zombie_include_weapons[rec.upgraded] = false;
+			if ( has_include )
+			{
+				level.zombie_include_weapons[rec.upgraded] = false;
+			}
 		}
 	}
 

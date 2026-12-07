@@ -1,4 +1,9 @@
-"""Offline contracts for stock gun carryover between Gauntlet Stages (per-map weapon names, PaP, stand-ins)."""
+"""Offline contracts for stock gun carryover between Gauntlet Stages (per-map weapon names, PaP, stand-ins).
+
+Since Base Zombies ADR-0012 every Stage registers every gun family (its Mystery Box imports), so a carried
+gun arrives as that map's copy of the same gun (TestCarryoverWithBoxUnion). Stand-ins remain the fallback
+for a family a map cannot register; TestStockWeaponCarryover withholds the imports to keep that path covered.
+"""
 
 from __future__ import annotations
 
@@ -76,6 +81,10 @@ def gun_core(weapon: str) -> str:
 
 
 class TestStockWeaponCarryover(unittest.TestCase):
+    """The stand-in fallback: the Stage's Mystery Box imports are withheld, so only its stock guns exist."""
+
+    BOX_UNION = False
+
     def make_stage(self, dvars: FakeDvarStore, map_name: str) -> PapGscRuntime:
         runtime = PapGscRuntime(MOD_ROOT, dvars)
         runtime.level.set_field("script", map_name)
@@ -85,6 +94,9 @@ class TestStockWeaponCarryover(unittest.TestCase):
             entry.set_field("weapon_name", gun)
             guns.set_item(gun, entry)
         runtime.level.set_field("zombie_weapons", guns)
+        if not getattr(self, "BOX_UNION", False):
+            # maps\_bz_box treats the imports as already registered and adds none.
+            runtime.level.set_field("bz_box_imports_registered", True)
         runtime.call(BZ_HOOKS_MOD, "bz_init")
         return runtime
 
@@ -340,6 +352,61 @@ class TestStockWeaponCarryover(unittest.TestCase):
                 dvars.set(LEDGER, "g_1=th:0")
                 _runtime, player = self.arrive(dvars, SHI_NO)
                 self.assertEqual(player.weapon_stock["zombie_thompson"], stock)
+
+
+class TestCarryoverWithBoxUnion(TestStockWeaponCarryover):
+    """Every Stage registers every gun family, so a carried gun is never a stand-in (Base Zombies ADR-0012)."""
+
+    BOX_UNION = True
+
+    def test_every_gun_reaches_every_map_as_that_maps_own_weapon(self) -> None:
+        nobody = PapFakeEntity("nobody")
+        for dest_map in MAP_GUNS:
+            runtime = self.make_stage(_make_enhanced_dvars(), dest_map)
+            for source_map, guns in MAP_GUNS.items():
+                for gun in guns:
+                    with self.subTest(source=source_map, dest=dest_map, gun=gun):
+                        code = runtime.call(BRIDGE_MOD, "bz_gauntlet_stock_weapon_to_code", nobody, gun)
+                        records = runtime.call(BRIDGE_MOD, "parse_weapons_record", f"{code}:0")
+                        runtime.call(BRIDGE_MOD, "bz_gauntlet_resolve_weapon_records", records)
+                        (record,) = records.to_list()
+                        self.assertEqual(record.get_field("stand_in_for"), "")
+                        self.assertEqual(gun_core(record.get_field("base_weapon")), gun_core(gun.removesuffix("_upgraded")))
+
+    def test_wunderwaffe_is_a_ray_gun_on_nacht_and_itself_again_on_der_riese(self) -> None:
+        dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun", "zombie_mp40"])
+        self.assertEqual(player.weapons, {"tesla_gun", "mp40"})
+        self.assertEqual(runtime.call(BRIDGE_MOD, "encode_weapons_record", player), "tg:0,mp:0")
+        self.save(runtime)
+        runtime, player = self.arrive(dvars, DER_RIESE)
+        self.assertEqual(player.weapons, {"tesla_gun", "zombie_mp40"})
+
+    def test_pap_tiers_become_native_on_der_riese_and_scripted_elsewhere(self) -> None:
+        pap_mod = r"maps\_bz_pap"
+        for source_map, gun, tier, dest_map, expected in (
+            (DER_RIESE, "tesla_gun_upgraded", 2, VERRUCKT, "tesla_gun"),
+            (NACHT, "kar98k_scoped_zombie", 1, DER_RIESE, "kar98k_scoped_zombie_upgraded"),
+            (SHI_NO, "zombie_type99_rifle", 1, DER_RIESE, "zombie_type99_rifle_upgraded"),
+            (DER_RIESE, "zombie_type99_rifle_upgraded", 1, NACHT, "zombie_type99_rifle"),
+            (VERRUCKT, "bar_bipod", 2, SHI_NO, "bar_bipod"),
+        ):
+            with self.subTest(gun=gun, tier=tier, dest=dest_map):
+                kwargs = {"pap": [gun]} if tier == 1 else {"dpap": [gun]}
+                _dvars, runtime, player = self.carry(source_map, dest_map, [gun], **kwargs)
+                self.assertEqual(player.weapons - {"zombie_colt"}, {expected})
+                self.assertTrue(runtime.call(pap_mod, "bz_pap_is_weapon_papped", player, expected))
+                self.assertEqual(bool(runtime.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", player, expected)), tier == 2)
+
+    # Stand-in behaviour is the fallback class's subject; with the union no gun is a stand-in.
+    test_stand_in_never_takes_a_gun_the_player_really_carries = None
+    test_traded_stand_in_is_forgotten = None
+    test_a_stand_in_inside_the_pap_machine_is_not_forgotten = None
+    test_pap_on_a_stand_in_survives_to_the_real_gun = None
+    test_the_player_is_told_about_a_stand_in_once_they_can_see_it = None
+    test_last_stand_without_an_inventory_keeps_the_stand_in = None
+    # These two assert on the Wunderwaffe's Nacht stand-in; the draw logic they cover is mode-independent.
+    test_a_carried_gun_is_drawn_again_after_the_stock_spawn = None
+    test_only_the_issued_pistol_is_put_away_after_the_stock_spawn = None
 
 
 if __name__ == "__main__":

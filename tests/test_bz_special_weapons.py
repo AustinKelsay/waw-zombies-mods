@@ -35,6 +35,11 @@ MOD_ROOT = REPO_ROOT / "mod"
 
 from tests.waw_sim.domains.special_weapons import SpecialWeaponsGscRuntime, SpecialFakeEntity
 from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, tokenize  # noqa: E402
+
+import sys  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from box_weapons import BOX_STOCK_FX  # noqa: E402
 from tests.test_bz_hooks_and_build import (  # noqa: E402
     BZ_HOOKS_MOD,
     _ast_contains_method_call,
@@ -1476,6 +1481,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
                     "misc/fx_zombie_bloodsplat",
                     "misc/fx_trail_raygun_geotrail",
                     "weapon/grenade/fx_trail_rifle_grenade",
+                    *BOX_STOCK_FX,  # Mystery Box union stock FX (Base Zombies ADR-0012)
                 )
                 for fx in gsc_n.load_fx_calls
             ),

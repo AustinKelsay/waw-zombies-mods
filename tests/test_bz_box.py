@@ -199,6 +199,15 @@ class TestBoxRegistration(unittest.TestCase):
             has_port_fx = effects is not UNDEFINED and effects.get_item("bz_box_tesla_bolt") is not UNDEFINED
             self.assertEqual(has_port_fx, map_name in (NACHT, VERRUCKT), map_name)
 
+    def test_registration_never_creates_a_table_the_stock_map_lacks(self) -> None:
+        # Elements off: the special primaries' registration (maps\_bz_hooks) creates its own tables.
+        runtime = make_map(NACHT, enhanced_dvars(elements=False), init=False)
+        runtime.level.set_field("zombie_include_weapons", UNDEFINED)
+        runtime.call(BZ_HOOKS_MOD, "bz_init")
+        self.assertIs(runtime.level.get_field("zombie_include_weapons"), UNDEFINED)
+        self.assertIs(runtime.level.get_field("weapon_weighting_funcs"), UNDEFINED)
+        self.assertIsNot(runtime.level.get_field("zombie_weapons").get_item("tesla_gun"), UNDEFINED)
+
     def test_special_primaries_are_in_the_box_without_the_boomerang(self) -> None:
         runtime = make_map(VERRUCKT, enhanced_dvars())
         guns = runtime.level.get_field("zombie_weapons")
