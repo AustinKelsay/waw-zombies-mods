@@ -1984,7 +1984,7 @@ def inject_spawner_drop_killer(text: str, map_name: str) -> str:
     return text
 
 
-def inject_zombiemode_score_hooks(script_bytes: bytes) -> bytes:
+def inject_zombiemode_score_hooks(script_bytes: bytes, *, observe_combat: bool = False) -> bytes:
     """Patch stock _zombiemode_score.gsc with guarded bz_points_modify on all point awards."""
     text = script_bytes.decode("latin1")
     newline = "\r\n" if "\r\n" in text else "\n"
@@ -2026,7 +2026,15 @@ def inject_zombiemode_score_hooks(script_bytes: bytes) -> bytes:
             f"{orig}"
         )
 
-    text = PLAYER_ADD_POINTS_SCORE_RE.sub(_inject_player_add_points, text, count=1)
+    text, count = PLAYER_ADD_POINTS_SCORE_RE.subn(_inject_player_add_points, text, count=1)
+    if observe_combat:
+        if count != 1:
+            raise ValueError("Missing stock score observation hook point")
+        text = PLAYER_ADD_POINTS_SCORE_RE.sub(
+            lambda m: m.group(0).rstrip("\r") + newline + m.group("indent") +
+            r"maps\_bzt_agent::bzt_agent_combat_score( self, event, mod, points );",
+            text, count=1,
+        )
     return text.encode("latin1")
 
 
@@ -4452,7 +4460,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     score_stock = extract_stock_script(
         "nazi_zombie_factory", "maps/_zombiemode_score.gsc", steam_game, tools_root
     )
-    score_patched = inject_zombiemode_score_hooks(score_stock)
+    score_patched = inject_zombiemode_score_hooks(score_stock, observe_combat=profile == PROFILE_TEST)
     score_dst = stage_dir / "maps" / "_zombiemode_score.gsc"
     score_dst.parent.mkdir(parents=True, exist_ok=True)
     score_dst.write_bytes(score_patched)
@@ -5235,7 +5243,7 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
     blob = read_fastfile_payload(mod_ff)
     hits = {m.group(0).decode("latin1") for m in re.finditer(
-        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bcombat_(?:sample|shot|score)\b", blob, re.IGNORECASE
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bcombat_(?:sample|target|shot|score|solo_only|player_unavailable)\b", blob, re.IGNORECASE
     )}
     hits |= {
         m.group(1).decode("latin1")

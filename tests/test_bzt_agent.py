@@ -102,7 +102,7 @@ class TestAgentLint(unittest.TestCase):
         kinds = set(re.findall(r'(?<![a-z_])kind == "([a-z_]+)"', code))
         trace_kinds = set(re.findall(r'trace_kind == "([a-z_]+)"', code))
         self.assertEqual(verbs, set(bridge.ARRANGE_VERBS) | {"probe"})
-        self.assertEqual(kinds, set(bridge.PROBE_KINDS))
+        self.assertEqual(kinds, set(bridge.PROBE_KINDS) | {bridge.COMBAT_COMMAND.split()[1]})
         self.assertEqual(trace_kinds, set(bridge.TRACE_KINDS))
 
     def test_seam_starts_the_agent_only_in_the_test_profile(self) -> None:
