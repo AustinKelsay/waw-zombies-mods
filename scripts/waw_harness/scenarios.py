@@ -17,6 +17,7 @@ import os
 import sys
 import time
 import traceback
+import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
@@ -434,13 +435,13 @@ def wait_rendered(display: str, window, probe_path: Path, timeout_s: float, min_
 
 def _boot(session, spec: Scenario, config: RunnerConfig, audit=None):
     from waw_harness import bridge as bridge_mod
-
-    from waw_harness import frontend
+    from waw_harness import frontend, playerbot
 
     appdata = session.appdata
     dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *spec.dvars)
     if spec.frontend_boot:
-        dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS, *spec.dvars)
+        dvars = tuple(dict((*bridge_mod.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS,
+                            *playerbot.EFFECTIVE_DEFAULTS.items(), *spec.dvars)).items())
         audit.boot(spec, dvars, bridge_mod.launch_args())
 
     def install() -> None:
@@ -486,10 +487,18 @@ def _attach(session, config: RunnerConfig):
     return xin, window, bridge_mod.Bridge(session.appdata, session.tail, press)
 
 
-def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: Exception, out) -> ScenarioOutcome:
-    from waw_harness import evidence as evidence_mod
+def _attempt_bundle(spec: Scenario, config: RunnerConfig):
+    from waw_harness import evidence
 
-    bundle = evidence_mod.EvidenceBundle(loaded.spec.id, config.log_root)
+    if spec.frontend_boot:
+        # A setup failure and its retry can occur in the same wall-clock second.
+        run_id = f"{evidence.default_run_id()}-{uuid.uuid4().hex[:12]}"
+        return evidence.EvidenceBundle(spec.id, config.log_root, run_id=run_id)
+    return evidence.EvidenceBundle(spec.id, config.log_root)
+
+
+def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: Exception, out) -> ScenarioOutcome:
+    bundle = _attempt_bundle(loaded.spec, config)
     if loaded.spec.frontend_boot:
         from waw_harness.playerbot import AttemptAudit
 
@@ -510,7 +519,6 @@ def run_selected(
     out=print,
     coop_settings: dict | None = None,
 ) -> list[ScenarioOutcome]:
-    from waw_harness import evidence as evidence_mod
     from waw_harness import session as session_mod
     from waw_harness import bridge as bridge_mod
     from waw_harness import playerbot
@@ -533,7 +541,7 @@ def run_selected(
                 continue
             for loaded in group:
                 spec = loaded.spec
-                bundle = evidence_mod.EvidenceBundle(spec.id, config.log_root)
+                bundle = _attempt_bundle(spec, config)
                 bundle.meta = {
                     "title": spec.title, "map": spec.map_name, "tiers": list(spec.tiers),
                     "dvars": [list(d) for d in spec.dvars], "source": str(loaded.path.relative_to(REPO_ROOT))
@@ -597,24 +605,31 @@ def run_selected(
                     bundle.meta["traceback"] = traceback.format_exc()
                 if audit is not None:
                     try:
-                        if revoke_ports is not None:
-                            revoke_ports()
-                        if attached is not None:
-                            input_owner, attached = attached[0], None
-                            input_owner.close()
-                        session.stop_game()
+                        try:
+                            if revoke_ports is not None:
+                                revoke_ports()
+                            if attached is not None:
+                                input_owner, attached = attached[0], None
+                                input_owner.close()
+                        finally:
+                            session.stop_game()
                     except Exception as exc:
-                        audit.incomplete = True
-                        audit.record("missing", source="teardown", reason=str(exc))
+                        audit.missing("teardown", str(exc))
                         bundle.errors.append(f"Restricted attempt teardown: {exc}")
                 if session.build_redeploy is not None:
                     bundle.meta["test_build_redeploy"] = session.build_redeploy
                 session.tail.poll()
                 if audit is not None:
+                    if frontend_ready:
+                        try:
+                            audit.config(session.appdata, session.appdata / "main" / bridge_mod.BINDS_CFG_NAME, final=True)
+                        except playerbot.IntegrityError:
+                            pass
                     audit.effective(session.tail, frontend_ready=frontend_ready, generation=audit_generation)
-                    bundle.meta["integrity"] = audit.report()
-                    if audit.report()["eligibility"] != "eligible":
-                        bundle.errors.append("Restricted attempt integrity: " + audit.report()["eligibility"])
+                    integrity = audit.report()
+                    bundle.meta["integrity"] = integrity
+                    if integrity["eligibility"] != "eligible":
+                        bundle.errors.append("Restricted attempt integrity: " + integrity["eligibility"])
                 passed = bundle.passed
                 bundle.finalize(log_text=session.tail.slice(start_cursor), dvars=session.tail.dvar_snapshot())
                 outcomes.append(ScenarioOutcome(spec.id, passed, time.monotonic() - t0, bundle.dir, list(bundle.errors)))

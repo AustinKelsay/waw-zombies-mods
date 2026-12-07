@@ -884,6 +884,7 @@ class EngineSession:
                     raise SessionError(f"Timed out after {timeout_s:.0f}s booting {map_name}")
                 time.sleep(0.1)
             if launch_audit is not None:
+                self.stop_game()  # include final log writes before resetting for a retry
                 launch_audit.startup_retry(self.tail, attempt, last_error)
         self.stop_game()
         raise SessionError(f"Could not boot {map_name}: {last_error}")

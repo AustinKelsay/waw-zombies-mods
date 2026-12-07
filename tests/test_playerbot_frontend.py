@@ -40,9 +40,17 @@ class RunnerTests(unittest.TestCase):
         (profiles / "Player").mkdir(parents=True)
         (profiles / "active.txt").write_text("Player")
         self.profile = profiles / "Player" / "config.cfg"
-        self.profile.write_text('unbindall\nbind W "+forward"\nbind MOUSE1 "+attack"\n')
+        self.clean_config = (
+            'unbindall\n'
+            'bind W "+forward"\nbind S "+back"\nbind A "+moveleft"\nbind D "+moveright"\n'
+            'bind F "+activate"\nbind R "+reload"\nbind V "+melee"\nbind SHIFT "+breath_sprint"\n'
+            'bind SPACE "+gostand"\nbind C "gocrouch"\nbind ESCAPE "togglemenu"\n'
+            'bind MOUSE1 "+attack"\n'
+        )
+        self.profile.write_text(self.clean_config)
         self.menu_ready = True
         self.preexisting = False
+        self.missing_effective = False
 
     def session_factory(self):
         test = self
@@ -82,6 +90,10 @@ class RunnerTests(unittest.TestCase):
                 assert not ready(self.tail)
                 if not test.menu_ready:
                     raise RuntimeError("frontend timeout")
+                if not test.missing_effective:
+                    self.tail.feed("execing profiles/Player/config.cfg from disk\n"
+                                   "execing bzt_binds.cfg from disk\n")
+                    self.tail.feed("".join(f"dvar set {name} {value}\n" for name, value in dvars))
                 self.tail.feed("dvar set bzt_menu main\n")
                 assert ready(self.tail)
 
@@ -204,7 +216,7 @@ class RunnerTests(unittest.TestCase):
         outcome, integrity = self.run_attempt()
         self.assertFalse(outcome.passed)
         self.assertEqual(integrity["eligibility"], "unauditable")
-        self.profile.write_text("unbindall\n")
+        self.profile.write_text(self.clean_config)
         self.menu_ready = False
         outcome, integrity = self.run_attempt()
         self.assertFalse(outcome.passed)
@@ -224,6 +236,106 @@ class RunnerTests(unittest.TestCase):
         outcome, integrity = self.run_attempt(run)
         self.assertFalse(outcome.passed)
         self.assertEqual(integrity["eligibility"], "contaminated")
+
+
+    def test_frontend_beacon_without_effective_settings_is_unauditable(self):
+        self.missing_effective = True
+        outcome, integrity = self.run_attempt()
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "unauditable")
+        absent, = [r for r in integrity["records"] if r.get("reason") == "effective settings absent"]
+        self.assertIn("sv_cheats", absent["dvars"])
+        self.assertIn("gauntlet_test_autoclear", absent["dvars"])
+
+    def test_persisted_cheat_and_unknown_privileged_setting_are_rejected(self):
+        for line in ('seta cheat_points "1"', 'seta player_health "1000"'):
+            with self.subTest(line=line):
+                self.profile.write_text(line + "\n")
+                outcome, integrity = self.run_attempt()
+                self.assertFalse(outcome.passed)
+                self.assertEqual(integrity["eligibility"], "contaminated")
+        self.profile.write_text(self.clean_config)
+        outcome, integrity = self.run_attempt(
+            lambda *_: self.profile.write_text('bind W "god"\n'))
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+
+    def test_retry_retains_first_attempt_and_uses_fresh_session(self):
+        def run(player, observer):
+            if len(self.sessions) == 1:
+                observer.request("p0 invuln 1")
+        spec = scenarios.Scenario("diagnostic", "Diagnostic", "nazi_zombie_prototype",
+                                  frontend_boot=True, explicit_only=True)
+        loaded = scenarios.LoadedScenario(spec, run, Path("diagnostic.py"))
+        with patch.object(scenarios, "_attach", self.attach):
+            outcome, = scenarios.run_with_retries(
+                [loaded], lambda selected: scenarios.run_selected(
+                    selected, self.config, session_factory=self.session_factory, out=lambda _: None),
+                retries=1, out=lambda _: None)
+        self.assertEqual(outcome.status, "FLAKY")
+        self.assertEqual(len(self.sessions), 2)
+        self.assertTrue(all(not item.owns_prefix for item in self.sessions))
+        first = json.loads((outcome.earlier[0].bundle_dir / "report.json").read_text())
+        self.assertEqual(first["meta"]["integrity"]["eligibility"], "contaminated")
+
+    def test_actual_engine_launch_retry_preserves_late_failed_boot_mutation(self):
+        from waw_harness import session
+        test = self
+
+        class FakeEngine(session.EngineSession):
+            @property
+            def appdata(self):
+                return test.appdata
+
+            @property
+            def owns_prefix(self):
+                return self.opened
+
+            def open(self):
+                self.opened = True
+                return self
+
+            def close(self):
+                self.stop_game()
+                self.opened = False
+
+            def stop_game(self):
+                if self.proc is not None and self.launch_count == 1:
+                    # A final line arrives only during teardown, after the initial failure.
+                    self.tail.feed("dvar set bz_test_p2_selftest 1\n")
+                self.proc = None
+
+        engine = FakeEngine(prefix=self.root, proton=Path("proton"), steam_root=Path("steam"),
+                            steam_game=Path("game"), display=SimpleNamespace(number=150,
+                            xdg_config_home=str(self.root), name=":fake"))
+        engine.opened = False
+        engine.tail = logtail.LogTail(None)
+
+        def fake_popen(argv, **kwargs):
+            if engine.launch_count == 1:
+                return SimpleNamespace(poll=lambda: 1)
+            for i, arg in enumerate(argv):
+                if arg == "+set":
+                    engine.tail.feed(f"dvar set {argv[i+1]} {argv[i+2]}\n")
+            engine.tail.feed("execing profiles/Player/config.cfg from disk\n"
+                             "execing bzt_binds.cfg from disk\n"
+                             "dvar set bzt_menu main\n")
+            return SimpleNamespace(poll=lambda: None)
+
+        spec = scenarios.Scenario("diagnostic", "Diagnostic", "nazi_zombie_prototype",
+                                  frontend_boot=True, explicit_only=True)
+        loaded = scenarios.LoadedScenario(spec, lambda *_: None, Path("diagnostic.py"))
+        with (patch.object(session, "ensure_expected_build", return_value=None),
+              patch.object(session, "popen_game", side_effect=fake_popen),
+              patch.object(scenarios, "_attach", self.attach)):
+            outcome, = scenarios.run_selected([loaded], self.config,
+                                              session_factory=lambda: engine, out=lambda _: None)
+        integrity = json.loads((outcome.bundle_dir / "report.json").read_text())["meta"]["integrity"]
+        self.assertEqual(engine.launch_count, 2)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+        self.assertEqual([r["attempt"] for r in integrity["records"] if r["kind"] == "launch_executed"], [1, 2])
+        self.assertTrue(any(r.get("reason") == "non-default test override" for r in integrity["records"]))
+        self.assertFalse(engine.owns_prefix)
 
 
 if __name__ == "__main__":

@@ -71,11 +71,16 @@ def launch_args() -> tuple[str, ...]:
     return ("+exec", BINDS_CFG_NAME)
 
 
+def command_action(cmd: str) -> str:
+    """Remove the optional agent target prefix from a normalized command."""
+    return cmd[3:] if cmd.startswith(("p0 ", "p1 ")) else cmd
+
+
 def validate_command(cmd: str) -> str:
     cmd = " ".join(cmd.split())
     if not SAFE_CMD_RE.match(cmd):
         raise BridgeError(f"Bridge command must be 1-200 safe ASCII chars (no quotes/semicolons): {cmd!r}")
-    action = cmd[3:] if cmd.startswith(("p0 ", "p1 ")) else cmd
+    action = command_action(cmd)
     verb = action.split(" ", 1)[0].lower()
     if verb == "probe":
         parts = action.split()
@@ -205,8 +210,7 @@ class Bridge:
                 self.sleep(0.02)
         if ack is None:
             if self.audit:
-                self.audit.incomplete = True
-                self.audit.record("missing", source="bridge", cmd=cmd, seq=seq, reason="missing ACK")
+                self.audit.missing("bridge", "missing ACK", cmd=cmd, seq=seq)
             raise BridgeError(f"No BZT|ACK for seq={seq} cmd={cmd!r} after {presses} F11 presses (menu open?)")
         if seq in self.acked:
             raise BridgeError(f"Duplicate ACK for seq={seq}")
