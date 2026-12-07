@@ -14,20 +14,20 @@ get_stage_count()
 
 get_min_stage_span()
 {
-	return 4;
+	return 5;
 }
 
 get_max_stage_span()
 {
-	return 6;
+	return 8;
 }
 
 get_default_stage_span()
 {
-	return 5;
+	return 6;
 }
 
-// Rolls a Hellhound-style randomized Stage Span in [4, 6] (average 5 rounds).
+// Rolls a randomized Stage Span in [5, 8] (average 6.5 rounds).
 roll_stage_span()
 {
 	return RandomIntRange( get_min_stage_span(), get_max_stage_span() + 1 );

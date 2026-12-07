@@ -642,6 +642,58 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertEqual(int(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_count_player_puddles", p2)), 4)
 
 
+class TestAcidSprayerReach(unittest.TestCase):
+    def test_acid_reaches_87_percent_of_the_flamethrower(self) -> None:
+        """Playtest 3: puddles landed up to 1024u away; the M2 flamethrower reaches 340u."""
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        gsc.sim_time_ms = 5000
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_get_flamethrower_reach"), 340)
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_get_acid_range"), 295)
+        ends = []
+
+        def trace(s, e):
+            ends.append(([float(s[i]) for i in range(3)], [float(e[i]) for i in range(3)]))
+            if len(ends) == 1:
+                return {"fraction": 1.0, "position": e}
+            return {"fraction": 0.2, "position": GscArray([float(e[0]), float(e[1]), 0.0])}
+
+        gsc.bullet_trace_fn = trace
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_acid_sprayer", player, "bz_acid_sprayer")
+        start, end = ends[0]
+        reach = sum((float(a) - float(b)) ** 2 for a, b in zip(start, end)) ** 0.5
+        self.assertAlmostEqual(reach, 295.0, delta=1.0)
+
+    def test_acid_stream_visual_is_87_percent_of_the_stock_flame(self) -> None:
+        from scripts import build_mod
+
+        o = build_mod.ACID_FLAMETABLE_OVERRIDES
+        self.assertEqual(o["flameVar_streamChunkSpeed"], "870")  # 1000.71 * 0.87
+        self.assertEqual(o["flameVar_streamFuelLength"], "261")  # 300 * 0.87
+        self.assertEqual(o["flameVar_streamFlameLength"], "215")  # 246.744 * 0.87
+
+
+class TestElementEmptyClipSafetyNet(unittest.TestCase):
+    def test_force_reload_loads_the_clip_from_reserve_only_when_stuck_empty(self) -> None:
+        """Playtest 3: an empty Cryo Cannon clip that never reloads gets loaded by script."""
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        player.give_weapon("bz_cryo_cannon", make_current=True)
+        player.weapon_clips = {"bz_cryo_cannon": 0}
+        player.weapon_stocks = {"bz_cryo_cannon": 20}
+        # Sim WeaponClipSize() is 30, so the whole 20-round reserve goes into the clip.
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 20)
+        self.assertEqual((player.weapon_clips["bz_cryo_cannon"], player.weapon_stocks["bz_cryo_cannon"]), (20, 0))
+        self.assertTrue(any("ELEM_FORCED_RELOAD" in e for e in gsc.emitted_events))
+
+        # Clip not empty, or nothing in reserve: untouched.
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 0)
+        player.weapon_clips["bz_cryo_cannon"] = 0
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 0)
+
+    def test_grace_period_is_short(self) -> None:
+        _, gsc, _player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_get_empty_clip_grace"), 1.5)
+
+
 class TestCryoCannonWeapon(unittest.TestCase):
     """Seam 3: Cryo Cannon beam/cone freeze, 5.0s thaw, 2.50x shatter & PaP cone scaling."""
 
@@ -839,20 +891,48 @@ class TestCryoCannonWeapon(unittest.TestCase):
         gsc.sim_time_ms = 4000
         gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.25, "position": GscArray([300.0, 0.0, 0.0])}
 
-        # Zombie at 135 units from impact -> outside base 110, inside PaP 150
-        z_outer = ElemNewFakeEntity("ZOuter", ent_num=30, is_player=False, origin=(300.0, 135.0, 0.0))
+        # Zombie torso ~164u from the impact -> outside the base 140u impact burst (and 110u cone),
+        # inside the PaP 170u burst (Playtest 3 consistent AoE).
+        z_outer = ElemNewFakeEntity("ZOuter", ent_num=30, is_player=False, origin=(300.0, 160.0, 0.0))
         z_outer.set_field("health", 1200)
         gsc.ai_enemies.append(z_outer)
 
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
         self.assertFalse(bool(z_outer.get_field("bz_is_frozen")))
 
-        # Single PaP expands cone radius to 150 and freezes outer zombie while dealing real blast damage!
+        # Single PaP widens the burst to 170 and freezes the outer zombie while dealing real blast damage!
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_cryo_cannon")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
         self.assertTrue(z_outer.get_field("bz_is_frozen"))
         self.assertAlmostEqual(float(z_outer.get_field("moveplaybackrate")), 0.01)
         self.assertEqual(z_outer.damage_events[0]["damage"], 980)
+
+    def test_cryo_impact_burst_freezes_a_group_next_to_a_wall_hit(self) -> None:
+        """Playtest 3: a shot landing beside a crowd froze nobody when no zombie sat in the beam."""
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        gsc.sim_time_ms = 2000
+        # Aim along +X; the trace stops on a wall at (400, 0, 60) with no zombie in the 110u cone.
+        gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.4, "position": GscArray([400.0, 0.0, 60.0])}
+        near = []
+        for k, (x, y) in enumerate(((380.0, 120.0), (420.0, -120.0), (400.0, 125.0))):
+            z = ElemNewFakeEntity(f"ZGroup{k}", ent_num=40 + k, is_player=False, origin=(x, y, 0.0))
+            z.set_field("health", 5000)
+            z.set_field("moveplaybackrate", 1.0)
+            near.append(z)
+        far = ElemNewFakeEntity("ZFar", ent_num=49, is_player=False, origin=(400.0, 900.0, 0.0))
+        far.set_field("health", 5000)
+        far.set_field("moveplaybackrate", 1.0)
+        gsc.ai_enemies.extend(near + [far])
+
+        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
+        for z in near:
+            self.assertTrue(z.get_field("bz_is_frozen"), z.name)
+        self.assertFalse(bool(far.get_field("bz_is_frozen")))
+
+        # No water spray between the shooter and the impact (the opaque cloud in front of the camera).
+        spray = [pos for fx, pos in gsc.played_fx if fx == "fx_handle:bio/player/fx_footstep_water"]
+        for pos in spray:
+            self.assertGreater(float(pos[0]), 300.0, pos)
 
     def test_cryo_cannon_deals_real_blast_damage_and_follow_up_shot_shatters_with_ice_splash(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
@@ -1133,6 +1213,8 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
             "bz_elem_new_watch_acid_slow_expiry",
             "bz_elem_new_watch_acid_stream",
             "bz_elem_new_watch_cryo_thaw",
+            "bz_elem_new_watch_empty_clip",
+            "bz_elem_new_note_reload_start",
         }
         for fn_name, fn_def in mod.items():
             if fn_name in allowed_threaded_funcs:

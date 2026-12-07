@@ -28,7 +28,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.9.12"
+BZ_BUILD_VERSION = "0.9.13"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -1956,6 +1956,30 @@ def inject_powerup_drop_hooks(script_bytes: bytes, map_name: str) -> bytes:
     return (text[: definition.start()] + body + text[close_idx:]).encode("latin1")
 
 
+SPAWNER_STOCK_GUARDS = (
+    # Shi No Numa / Der Riese: zombie_follow_enemy() reads self.favoriteenemy.on_zipline while the
+    # zombie has no enemy yet (145 runtime errors in the Playtest 3 host log).
+    (
+        "isDefined(self.favoriteenemy.on_zipline)",
+        "isDefined(self.favoriteenemy) && isDefined(self.favoriteenemy.on_zipline)",
+    ),
+    # zombie_death_event(): a zombie deleted on death has no origin (Verruckt, 11 errors).
+    (
+        'playsoundatposition ("death_vocals", zombie.origin);',
+        'if ( IsDefined( zombie ) && IsDefined( zombie.origin ) ) playsoundatposition ("death_vocals", zombie.origin);',
+    ),
+)
+
+
+def guard_spawner_stock_bugs(text: str) -> str:
+    """Guard stock _zombiemode_spawner.gsc lines that raise script runtime errors (Playtest 3)."""
+    for old, new in SPAWNER_STOCK_GUARDS:
+        if text.count(old) > 1:
+            raise ValueError(f"Expected at most 1 {old!r} in _zombiemode_spawner.gsc")
+        text = text.replace(old, new)
+    return text
+
+
 def inject_spawner_drop_killer(text: str, map_name: str) -> str:
     """Pass zombie_death_points()'s player to powerup_drop() so drops know whose kill it was (#132)."""
     text, hits = SPAWNER_DROP_RE.subn(r"\g<call>, player );", text)
@@ -2693,9 +2717,11 @@ ACID_FLAMETABLE_OVERRIDES: dict[str, str] = {
     "streamFlames": "mtl_bz_acid_billow",
     "streamFuel2": "mtl_bz_acid_stream",
     "streamFlames2": "mtl_bz_acid_billow",
-    "flameVar_streamChunkSpeed": "1050",
-    "flameVar_streamFuelLength": "320",
-    "flameVar_streamFlameLength": "280",
+    # Playtest 3: 87% of the stock quinn_flame stream (1000.71 / 300 / 246.744) so the visible
+    # spray matches the scripted 87% reach in _bz_elem_new.gsc.
+    "flameVar_streamChunkSpeed": "870",
+    "flameVar_streamFuelLength": "261",
+    "flameVar_streamFlameLength": "215",
     "flameVar_streamPrimaryLightR": "0.10",
     "flameVar_streamPrimaryLightG": "0.95",
     "flameVar_streamPrimaryLightB": "0.15",
@@ -4072,6 +4098,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_spawner_module=spawner_mod,
             )
             spawner_text = inject_spawner_drop_killer(spawner_text, map_name)
+            spawner_text = guard_spawner_stock_bugs(spawner_text)
             # Prevent stock orange flame ignition when sprayed by bz_acid_sprayer (or _pap1/_pap2) (ADR-0004/ADR-0007).
             spawner_text = re.sub(
                 r"(zombie_flame_damage\s*\(\s*mod\s*,\s*player\s*\)\s*\{)",

@@ -144,14 +144,15 @@ class TestGauntletRulesStages(unittest.TestCase):
             UNDEFINED,
         )
 
-    def test_stage_span_rolls_in_four_to_six_and_averages_five(self) -> None:
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_min_stage_span"), 4)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_max_stage_span"), 6)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_default_stage_span"), 5)
-        rolls = [self.gsc.call(RULES_MOD, "roll_stage_span") for _ in range(180)]
-        self.assertEqual(set(rolls), {4, 5, 6})
+    def test_stage_span_rolls_in_five_to_eight(self) -> None:
+        # Playtest 3: Stages switch every 5-8 rounds, rolled per Stage.
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_min_stage_span"), 5)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_max_stage_span"), 8)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_default_stage_span"), 6)
+        rolls = [self.gsc.call(RULES_MOD, "roll_stage_span") for _ in range(240)]
+        self.assertEqual(set(rolls), {5, 6, 7, 8})
         mean = sum(rolls) / len(rolls)
-        self.assertAlmostEqual(mean, 5.0, delta=0.35)
+        self.assertAlmostEqual(mean, 6.5, delta=0.4)
         self.assertEqual(self.gsc.call(RULES_MOD, "compute_stage_target_round", 1, 4), 4)
         self.assertEqual(self.gsc.call(RULES_MOD, "compute_stage_target_round", 1, 5), 5)
         self.assertEqual(self.gsc.call(RULES_MOD, "compute_stage_target_round", 1, 6), 6)
@@ -189,20 +190,20 @@ class TestGauntletRulesRoundBandsAndPrep(unittest.TestCase):
         self.gsc = GscRuntime(MOD_ROOT)
 
     def test_default_continuous_round_bands_across_cycles(self) -> None:
-        # Default 5-round continuous progression: C1 S1=R1..5, C2 S1=R21..25, C3 S1=R41..45
+        # Default 6-round continuous progression: C1 S1=R1..6, C2 S1=R25..30, C3 S1=R49..54
         expected_cycle_starts = [
-            (1, 1, 5),
-            (2, 21, 25),
-            (3, 41, 45),
-            (4, 61, 65),
+            (1, 1, 6),
+            (2, 25, 30),
+            (3, 49, 54),
+            (4, 73, 78),
         ]
         for cycle, exp_start, exp_target in expected_cycle_starts:
             self.assertEqual(self.gsc.call(RULES_MOD, "get_cycle_start_round", cycle), exp_start)
             self.assertEqual(self.gsc.call(RULES_MOD, "get_cycle_target_round", cycle), exp_target)
 
-        # Stage 3 of Cycle 1 defaults to R11..R15 (Prep Phase active since start_round > 1)
+        # Stage 3 of Cycle 1 defaults to R13..R18 (Prep Phase active since start_round > 1)
         info = self.gsc.call(RULES_MOD, "get_stage_info", 1, 3)
-        self.assertEqual((info.cycle, info.stage, info.start_round, info.target_round, info.prep_duration), (1, 3, 11, 15, 45))
+        self.assertEqual((info.cycle, info.stage, info.start_round, info.target_round, info.prep_duration), (1, 3, 13, 18, 45))
 
     def test_target_round_reached_boundaries(self) -> None:
         self.assertFalse(self.gsc.call(RULES_MOD, "is_target_round_reached", 4, 5))
@@ -228,10 +229,12 @@ class TestGauntletRulesPointsFloor(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 1), 500)
         self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 0), 500)
         self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", -5), 500)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 10), 5000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 15), 7500)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 20), 10000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 50), 25000)
+        # v0.9.12: 100 per starting round, clamped to 500-2000.
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 5), 500)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 10), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 15), 1500)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 20), 2000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_points_floor", 50), 2000)
 
     def test_apply_points_floor_preserves_surplus_and_tops_up_deficits(self) -> None:
         # Cycle 1 (starting round 1, floor 500)
@@ -240,13 +243,13 @@ class TestGauntletRulesPointsFloor(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 500, 1), 500)
         self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 4320, 1), 4320)
 
-        # Cycle 2 (starting round 10, floor 5000)
+        # Starting round 10, floor 1000
         self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 12450, 10), 12450)
-        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 5000, 10), 5000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 4990, 10), 5000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 0, 10), 5000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", -200, 10), 5000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", UNDEFINED, 10), 5000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 1000, 10), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 990, 10), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", 0, 10), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", -200, 10), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "apply_points_floor", UNDEFINED, 10), 1000)
 
 
 class TestGauntletRulesStockZombieScaling(unittest.TestCase):
