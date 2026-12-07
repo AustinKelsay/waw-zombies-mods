@@ -29,7 +29,9 @@ SCENARIO = Scenario(
 REPETITIONS = 2
 RELEASE_BUDGET_MS = 100
 FRAME_TIMEOUT_S = 1.5
-HOLD_S = 0.60
+HOLD_S = 0.75
+OVERLAP_SAMPLE_DELAY_S = 0.25
+RELEASE_SETTLE_S = 0.45
 SETTLE_S = 0.55
 LANDMARK_TIMEOUT_S = 2.5
 
@@ -192,8 +194,14 @@ def control_trial(ctx, kind, chord, *, interruption=None):
             snapshot(ctx)  # producer waits for a read-only probe; watchdog must already have released
             controller.observe(observation, chord)  # late decision must not restart movement
             late_rejected = controller.goal is None
+        if interruption is None:
+            # A probe on the same dispatch frame can precede the game's input
+            # processing. Keep the keys held while sampling after a bounded delay.
+            time.sleep(OVERLAP_SAMPLE_DELAY_S)
         during = snapshot(ctx)
-        time.sleep(max(0, deadline - time.monotonic()) + .12)
+        # Release confirmation above is still measured against the original
+        # local deadline. Allow ordinary engine inertia to settle separately.
+        time.sleep(max(0, deadline - time.monotonic()) + RELEASE_SETTLE_S)
         neutral = not ctx.input.held and not ctx.input.held_buttons and controller.rig_error is None
         after = snapshot(ctx)
         time.sleep(.12)
@@ -204,7 +212,8 @@ def control_trial(ctx, kind, chord, *, interruption=None):
                            during.request_s, during.reply_s)
     motion = math.dist(before.origin, during.origin)
     return {"kind": kind, "edges": display.edges, "deadline_s": deadline, **verdict,
-            "neutral": neutral and math.dist(after.origin, settled.origin) <= 1,
+            "neutral": neutral and math.dist(after.origin, settled.origin) <= 1
+            and pose_delta(after, settled) == (0, 0),
             "late_rejected": late_rejected, "motion_u": motion, "delta": pose_delta(before, during),
             "before": sampled(before), "during": sampled(during),
             "after": sampled(after), "settled": sampled(settled)}
@@ -213,7 +222,8 @@ def control_trial(ctx, kind, chord, *, interruption=None):
 def controls(ctx, measurements):
     weapons = ctx.probe("weapons")
     trials = []
-    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "trials": trials,
+    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "settle_s": RELEASE_SETTLE_S,
+                               "overlap_sample_delay_s": OVERLAP_SAMPLE_DELAY_S, "trials": trials,
                                "weapons_before_reload": weapons}
     plan = (
         ("strafe_turn", Chord(("a",), (64, 0), HOLD_S), None),
@@ -228,8 +238,7 @@ def controls(ctx, measurements):
         trials.append(control_trial(ctx, name, chord, interruption=interruption))
     confirmed = [t["lateness_ms"] for t in trials if t["lateness_ms"] is not None]
     worst = max(confirmed) if confirmed else None
-    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "worst_ms": worst,
-                               "trials": trials, "weapons_before_reload": weapons}
+    measurements["release"]["worst_ms"] = worst
     release_ok = all(t["balanced"] and t["neutral"] and t["late_rejected"] and t["lateness_ms"] <= RELEASE_BUDGET_MS for t in trials)
     # Fresh Nacht's unmodified, full Colt magazine holds eight.
     full_magazine = weapons.get("current") == "zombie_colt" and "zombie_colt:8" in weapons.get("clips", "").split(",")
