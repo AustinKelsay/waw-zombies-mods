@@ -23,7 +23,7 @@ python3 scripts/grade_playerbot.py tests/fixtures/playerbot_grader/paid_solid/at
 The v1 manifest contains `schema_version: 1`, nonempty strings `attempt_id`,
 `build_id`, `route_version`, `controller_version`, `calibration_id`, a
 `settings` object, `events` relative JSONL path, and `clip` (relative path
-or null with nonempty `clip_reason`). Artifact paths remain inside the manifest
+or null with nonempty `clip_reason` or `clip_missing_reason`). Artifact paths remain inside the manifest
 directory. The grader does not decode video or require the actual clip: the
 frame observations are the independently assessed inputs, and the clip is
 for human diagnosis.
@@ -40,10 +40,11 @@ but is never an unassisted pass or successful CLI pass.
 
 ## Evidence contract
 
-Each JSONL row is an object with nonnegative integer `t_ms` (attempt-relative
+Each JSONL row is an object with nonnegative finite numeric `t_ms` (attempt-relative
 monotonic milliseconds, not engine time), string `kind`, object `fields`,
 and nonempty `source` identifying the originating frame, log, input dispatch,
-probe or audit record (the fixture references are illustrative). Capture order
+probe or audit record (the fixture references are illustrative). A writer frame
+with a null artifact source is treated as unknown. Capture order
 breaks ties; the reader does not sort the input. Unknown kinds may be retained
 losslessly. Unknown observations are represented explicitly with null, not a
 fabricated negative. A missing/unusable manifest or timeline yields
@@ -180,7 +181,8 @@ observer, raw probes, labels, or doorway coordinates.
   character-excluding chest-height rays through the center stripe.
   Unanimous hits within the doorway slab or clear rays supply obstruction
   observations; mixed/out-of-slab results remain unknown. Trigger removal
-  alone is never non-solidity or crossing proof. The actual near, threshold,
+  alone is never non-solidity or crossing proof. Only the independently ray-witnessed center stripe (±16 lateral units)
+  is accepted for an open-door crossing from these probes. The actual near, threshold,
   and sustained far-side player samples remain mandatory. The Station
   position is from the Nacht Squad Station spec in `_bz_stations.gsc`
   (the historical engine identifier remains `arsenal`).

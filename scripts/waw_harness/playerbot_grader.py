@@ -177,7 +177,8 @@ def _near_help(event: Event) -> bool:
 
 
 def _in_doorway(event: Event) -> bool:
-    return (_within(event.fields, "across", -32, 32)
+    return (event.fields.get("corridor_verified") is not False
+            and _within(event.fields, "across", -32, 32)
             and _within(event.fields, "floor_delta", -16, 16)
             and _within(event.fields, "along", -96, 96))
 

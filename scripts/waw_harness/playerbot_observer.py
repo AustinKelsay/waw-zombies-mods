@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from waw_harness import capture, logtail, oracles
-from waw_harness.playerbot import ObserverPort, VisibleFrame
+from waw_harness.playerbot import ObserverPort, VisibleFrame, KEY_ACTIONS, REQUIRED_EFFECTIVE
 from waw_harness.playerbot_grader import ARSENAL, HELP
 
 MAP = "nazi_zombie_prototype"
@@ -273,15 +273,21 @@ class NachtObserver:
         if action == "use" and edge == "down":
             self.last_use = (t, self.last_snapshot, self.last_frame)
 
-    def input_log(self, records):
+    def input_log(self, records, *, dispatch_ok: bool):
         """Translate the sole XInput owner's actual dispatched edge journal.
 
         Poll only after successful dispatch; backend errors are rig failures.
         F11 is observation traffic, not gameplay. A Return selection must be
         preceded by a fresh independent picture of the selected map.
         """
-        actions = {"f": "use", "w": "move_forward", "s": "move_back",
-                   "a": "move_left", "d": "move_right", "r": "reload"}
+        if len(records) < self.input_cursor or not dispatch_ok:
+            self._event(self.writer.started_mono if not records else records[-1][0],
+                        "rig", {"state": "failed", "reason": "input_dispatch_unconfirmed"}, "input-log")
+            self.input_cursor = len(records)
+            return
+        actions = {key.lower(): {"forward": "move_forward", "back": "move_back",
+                                  "left": "move_left", "right": "move_right"}.get(name, name)
+                   for name, (key, _) in KEY_ACTIONS.items() if not name.startswith("menu_")}
         for index, (t, operation, control) in enumerate(records[self.input_cursor:], self.input_cursor):
             if t < self.writer.started_mono:
                 continue
@@ -373,6 +379,10 @@ class NachtObserver:
         self.last_probe_end = t
         self.seen_closed |= closed
         help_pos, station_pos = _positions(players.fields)
+        # A clear three-ray sweep witnesses only the center stripe. Samples
+        # outside it cannot establish a doorway crossing from this metadata.
+        if door["solid"] is False and help_pos.get("across") is not None:
+            help_pos["corridor_verified"] = abs(help_pos["across"]) <= 16
         balance = _integer(players.fields.get("score"))
         # A fresh HUD reply corroborates the player score; disagreement is
         # uncertain, not an exact independent debit.
@@ -402,7 +412,8 @@ class NachtObserver:
         transition = bool(previous and previous[1]["state"] == "closed" and door["state"] == "open")
         removed = previous[2] - others if previous else set()
         fields = {"balance": balance, "amount": abs(delta), "change": "income" if delta > 0 else "spend"}
-        purchases = [event for when, event in self.purchase_log if previous and previous[0] <= when <= t
+        purchases = [(low, high, event) for low, high, event in self.purchase_log
+                     if previous and low <= t and high >= previous[0]
                      and _integer(event.get("cost")) is not None and _integer(event.get("cost")) > 0]
         if (not removed and not purchases and delta == -1000
                 and door["state"] in {"closed", "open"} and self._help_use(started, t)):
@@ -418,7 +429,9 @@ class NachtObserver:
             else:
                 fields["change"] = None
         elif delta < 0:
-            matches = [event for event in purchases if _integer(event.get("cost")) == -delta
+            matches = [event for low, high, event in purchases
+                       if previous[0] <= low <= high <= t and high-low <= FRESH_S
+                       and _integer(event.get("cost")) == -delta
                        and _integer(event.get("score")) == balance]
             fields["target"] = matches[0].get("item") if len(matches) == len(purchases) == 1 else None
         elif purchases or previous is None:
@@ -451,19 +464,23 @@ class NachtObserver:
         # it is not sufficient for a positive Grader event.
         if event is not None and event.matches("BZ_EVENT", "STATION_OPEN"):
             self.menu_pending = True
-        if not 0 <= t-observed_since <= FRESH_S:
-            return
+        fresh = 0 <= t-observed_since <= FRESH_S
         fatal = logtail.fatal_errors(line)
         if fatal:
-            self._event(t, "script_error", {"message": fatal[0]}, source)
+            if fresh:
+                self._event(t, "script_error", {"message": fatal[0]}, source)
+            else:
+                self._event(t, "rig", {"state": "failed", "reason": "script_error_time_uncertain",
+                                        "message": fatal[0]}, source)
         if event is None:
             return
         if event.matches("BZ_EVENT", "STATION_OPEN"):
-            if self.last_use and observed_since >= self.last_use[0]:
+            if fresh and self.last_use and observed_since >= self.last_use[0]:
                 self.station_event_at = t
                 self._event(t, "station", {**event.fields, "event": "STATION_OPEN"}, source)
-        elif event.family == "BZ_EVENT" and event.event_type in {"WALLBUY_PURCHASE", "STATION_PURCHASE"}:
-            self.purchase_log.append((t, event.fields))
+        elif (event.family == "BZ_EVENT" and event.event_type in {"WALLBUY_PURCHASE", "STATION_PURCHASE"}
+              and event.fields.get("status") == "ok"):
+            self.purchase_log.append((observed_since, t, event.fields))
 
     def logs(self, t, tail):
         """Consume an incremental LogTail, refusing reset/stale epochs."""
@@ -496,8 +513,21 @@ class NachtObserver:
     def finish(self, t, audit, *, complete):
         records = audit.get("records", [])
         status = {"eligible": "normal", "contaminated": "mutation"}.get(audit.get("eligibility"), "unknown")
-        kinds = {record.get("kind") for record in records}
-        if status == "normal" and not {"launch_executed", "effective_dvars", "config", "bridge_binds"} <= kinds:
+        def has(kind, predicate):
+            return any(r.get("kind") == kind and predicate(r) for r in records)
+
+        def effective(r):
+            values = r.get("values", {})
+            return (r.get("frontend_ready") is True and r.get("generation") is not None
+                    and all(str(values.get(key, "missing")).strip('"') == value
+                            for key, value in REQUIRED_EFFECTIVE.items()))
+
+        if status == "normal" and not (
+                has("launch_executed", lambda r: bool(r.get("argv")))
+                and has("effective_dvars", effective)
+                and has("config", lambda r: bool(r.get("source")) and bool(r.get("text")))
+                and has("bridge_binds", lambda r: bool(r.get("text")))
+                and self.last_input):
             status = "unknown"
         # Preserve the actual bridge commands/replies as explicit Grader audit
         # records, rather than allowing a clean summary to conceal them.

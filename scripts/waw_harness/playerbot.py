@@ -12,7 +12,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping
+
+if TYPE_CHECKING:
+    from waw_harness.playerbot_observer import ProbeSample
 
 from waw_harness import bridge, frontend
 
@@ -340,7 +343,8 @@ class AttemptAudit:
                 self.missing("console.log", "active profile load not witnessed")
             if f"execing {bridge.BINDS_CFG_NAME} " not in log:
                 self.missing("console.log", "observer binds load not witnessed")
-        self.record("effective_dvars", values=tail.dvar_snapshot())
+        self.record("effective_dvars", values=tail.dvar_snapshot(),
+                    frontend_ready=frontend_ready, generation=generation)
 
     def startup_retry(self, tail, attempt: int, reason: str):
         self.record("startup_retry", attempt=attempt, reason=reason, dvars=tail.dvar_snapshot())
@@ -377,7 +381,7 @@ class ObserverPort:
     request: Callable[[str], Mapping[str, str]]
     # Bounded one-probe measurement, called only by the sole harness input
     # owner between dispatches. None means busy, unfocused or unobserved.
-    measure: Callable[[str], object | None] | None = None
+    measure: Callable[[str], ProbeSample | None] | None = None
 
 
 def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
