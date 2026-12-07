@@ -1721,6 +1721,7 @@ bzt_agent_probe_player( p )
 	view = p GetPlayerAngles();
 	return "player=" + bzt_agent_label( p ) + ";origin=" + bzt_agent_vec( p.origin ) + ";yaw=" + Int( p.angles[1] ) +
 		";eye=" + bzt_agent_vec( p GetEye() ) + ";pitch=" + Int( view[0] ) +
+		";pose_t_ms=" + GetTime() + ";view_pitch_cdeg=" + Int( view[0] * 100 ) + ";view_yaw_cdeg=" + Int( view[1] * 100 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
 		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );

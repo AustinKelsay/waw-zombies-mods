@@ -285,6 +285,26 @@ class XInput:
             self._xdotool("windowfocus", str(window.window_id))
         self._record("focus", str(window.window_id))
 
+    def focus_root(self) -> None:
+        """Move focus to the leased display root for a controlled focus-loss test."""
+        if self.backend == "xlib":
+            from Xlib import X
+
+            errors_before = len(self._x_errors)
+            self._conn.screen().root.set_input_focus(X.RevertToParent, X.CurrentTime)
+            self._sync(errors_before)
+        else:
+            # xdotool accepts the root window ID returned by xwininfo.
+            import re
+
+            info = subprocess.check_output(["xwininfo", "-root"],
+                                           env=dict(os.environ, DISPLAY=self.display_name), text=True)
+            match = re.search(r"Window id: (0x[0-9a-fA-F]+)", info)
+            if match is None:
+                raise InputError("Cannot identify display root window")
+            self._xdotool("windowfocus", match.group(1))
+        self._record("focus_root", "")
+
     def is_focused(self, window: GameWindow) -> bool:
         """Read, never steal, focus. Suitable for a separate Player Bot monitor."""
         if self.backend != "xlib":
