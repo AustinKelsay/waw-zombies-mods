@@ -869,7 +869,7 @@ def grade_attempt(manifest_path: str | Path) -> Verdict:
                 or type(guidance["aim_error_sd_deg"]) not in (int, float)
                 or not math.isfinite(guidance["aim_error_sd_deg"]) or not 0 <= guidance["aim_error_sd_deg"] <= 20
                 or guidance["error_distribution"] != "independent_normal_per_acquisition"
-                or guidance["combat_controller_version"] != 1 or guidance["combat_probe_version"] != 1
+                or (guidance["combat_controller_version"], guidance["combat_probe_version"]) not in {(1, 1), (2, 2)}
                 or type(guidance["seed"]) is not int):
             eligibility = Eligibility(False, "missing_guided_provenance", ("attempt.json#guidance",))
     terminal = next((event for event in events if event.kind in ("death", "script_error")

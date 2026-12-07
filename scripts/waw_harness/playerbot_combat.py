@@ -12,7 +12,7 @@ import time
 
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
-PROBE_VERSION = 1
+PROBE_VERSION = 2
 FRESH_S = .5
 MAX_TARGETS = 8
 
@@ -55,6 +55,7 @@ class CombatSample:
     clip: int
     stock: int
     targets: tuple[ZombieTarget, ...]
+    weapon_busy: bool = False
 
     @classmethod
     def from_reply(cls, reply, *, started, ended, epoch, generation, cursor):
@@ -100,7 +101,7 @@ class CombatSample:
                        _int(fields, "yaw_cdeg", -36000, 36000)/100,
                        _int(fields, "pitch_cdeg", -18000, 18000)/100, weapon,
                        _int(fields, "clip", -1, 1000), _int(fields, "stock", -1, 10000),
-                       tuple(targets))
+                       tuple(targets), bool(_int(fields, "combat_busy", 0, 1)))
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError("Malformed combat reply") from exc
 
@@ -145,7 +146,7 @@ class AimSettings:
     def provenance(self, calibration_digest):
         return {"aim_source": "engine_guided", "reaction_delay_ms": self.reaction_delay_ms,
                 "aim_error_sd_deg": self.aim_error_sd_deg, "error_distribution": "independent_normal_per_acquisition",
-                "seed": self.seed, "combat_controller_version": 1, "combat_probe_version": PROBE_VERSION,
+                "seed": self.seed, "combat_controller_version": 2, "combat_probe_version": PROBE_VERSION,
                 "calibration_digest": calibration_digest}
 
 
@@ -240,6 +241,8 @@ class CombatPolicy:
                                round(error*scale/axis["small_step_median"])))
                            for axis, error in zip(self.axes, errors))
             return CombatDecision("look", counts, target.entity, age, angular_error)
+        if sample.weapon_busy:
+            return CombatDecision(entity=target.entity)
         if math.dist(target.position, sample.eye) <= 64:
             action, cooldown = "knife", .75
         elif sample.clip > 0:
@@ -335,3 +338,67 @@ def replay_decisions(track, settings, axes):
         expected = controller.decide(sample, now=record["decision_at"], enabled=record["enabled"])
         if json.dumps(asdict(expected), sort_keys=True) != json.dumps(record["decision"], sort_keys=True):
             raise ValueError("Private combat policy replay mismatch")
+
+
+class GuidedGameCombat:
+    """Private PlayerPort adapter for the leased test game and calibrated input.
+
+    This is deliberately not a background actor. Each bounded tick is called
+    under the port's serialization lock, with the existing dispatch watchdog.
+    Neither the decision nor the private trace is returned to the visual route.
+    """
+
+    def __init__(self, ctx, policy, *, clock=time.monotonic):
+        if ctx.input.motion is None:
+            raise ValueError("Guided gameplay requires the shared calibrated motion owner")
+        self.ctx = ctx
+        self.policy = policy
+        self.clock = clock
+        self.track = []
+
+    @classmethod
+    def calibrated(cls, ctx, settings, root, *, expected_digest):
+        from waw_harness.playerbot_calibration import effective_settings, load_latest
+        from waw_harness.playerbot_motion import MotionEnvelope
+        from waw_harness.playerbot_recorder import digest
+
+        path, record = load_latest(root, effective_settings(ctx))
+        if digest(path) != expected_digest:
+            raise ValueError("In-game calibration differs from launch selection")
+        policy = CombatPolicy(settings, record["measurements"]["axes"])
+        ctx.input.motion = MotionEnvelope.from_calibration(record)
+        return cls(ctx, policy)
+
+    def reset(self):
+        self.policy.reset()
+        if self.track and not self.track[-1].get("reset"):
+            self.track.append({"reset": True, "decision_at": self.clock()})
+
+    def tick(self, allowed):
+        from dataclasses import asdict
+
+        if not allowed() or self.ctx.input.motion is None:
+            self.reset()
+            return
+        sample = sample_game(self.ctx, clock=self.clock)
+        now = self.clock()
+        enabled = allowed()
+        decision = self.policy.decide(sample, now=now, enabled=enabled)
+        entry = {"sample": asdict(sample) if sample else None,
+                 "decision": asdict(decision), "decision_at": now,
+                 "enabled": enabled, "owner": "engine_guided"}
+        self.track.append(entry)
+        first = len(self.ctx.input.log)
+
+        def fresh():
+            return (allowed() and sample is not None
+                    and sample.ended <= self.clock() <= sample.started + FRESH_S)
+
+        try:
+            entry["dispatched"] = dispatch_combat(self.ctx.input, decision, allowed=fresh)
+        except Exception as exc:
+            entry["dispatch_error"] = str(exc)
+            self.reset()
+            raise
+        finally:
+            entry["input"] = self.ctx.input.log[first:]

@@ -2072,10 +2072,10 @@ bzt_agent_combat_sample( seq, p )
 			";id=" + ( z GetEntityNumber() ) + ";target=" + bzt_agent_vec( target ) + ";visible=1" );
 		count++;
 	}
-	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=1;t=" + t +
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=2;t=" + t +
 		";solo=1;alive=1;eye=" + bzt_agent_vec( eye ) + ";yaw_cdeg=" + Int( view[1] * 100 ) +
 		";pitch_cdeg=" + Int( view[0] * 100 ) + ";weapon=" + weapon + ";clip=" + clip +
-		";stock=" + stock + ";count=" + count );
+		";stock=" + stock + ";count=" + count + ";combat_busy=" + Int( p IsSwitchingWeapons() || p IsMeleeing() || p IsFiring() ) );
 	return bzt_agent_result( true, "", "kind=combat_sample" );
 }
 
