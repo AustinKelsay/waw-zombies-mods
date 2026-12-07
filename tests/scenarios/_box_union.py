@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import _common as common
 import _matrix
 import box_weapons
+from build_mod import STOCK_3X_AMMO_WEAPONS as STOCK_MAX
 from waw_harness import oracles
 from waw_harness.scenarios import Scenario
 
@@ -129,6 +130,11 @@ def fire_and_require_damage(ctx, short: str, lane: Lane, weapon: str, seconds: f
     place(ctx, "target0", pos, TARGET_HEALTH)
     hold_weapon(ctx, weapon)
     ctx.capture(f"{short}_{weapon}_viewmodel")
+    # Review B1: whichever copy runs, a gun with an ADR-0005 file keeps its 3x maxAmmo.
+    if weapon in STOCK_MAX:
+        max_ammo = int(ctx.probe("weapons").get("max", "-1"))
+        common.record(ctx, f"{short}_{weapon}_max_ammo", max_ammo)
+        ctx.require(f"{short}_{weapon}_3x_max_ammo", max_ammo == 3 * STOCK_MAX[weapon], f"maxAmmo {max_ammo}")
     health = TARGET_HEALTH
     for shot in range(SHOTS):
         fire(ctx, lane, seconds)

@@ -1152,8 +1152,15 @@ bzt_agent_probe_weapons( p )
 		}
 	}
 	current = p GetCurrentWeapon();
+	// The held gun's maxAmmo as the engine loaded it: tells which copy of a weapon file a map runs
+	// (zone 1x vs .iwd / mod.ff 3x; Base Zombies ADR-0012 live check).
+	max_ammo = -1;
+	if ( IsDefined( current ) && current != "" && current != "none" )
+	{
+		max_ammo = WeaponMaxAmmo( current );
+	}
 	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
-		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve );
+		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve ) + ";max=" + max_ammo;
 }
 
 bzt_agent_probe_world()

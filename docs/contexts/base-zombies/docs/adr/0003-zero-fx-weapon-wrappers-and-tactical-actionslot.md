@@ -5,7 +5,7 @@ date: 2026-11-23
 
 # ADR-0003: Zero-FX Cloned Primary Weapons, Melee-Slot State & ActionSlot 2 Portal Key
 
-_Amended by [ADR-0012](0012-mystery-box-weapon-union.md): `mod.ff` now carries the stock FX of the Mystery Box union's imported guns (`scripts/box_weapons.py` `BOX_STOCK_FX`), each one a stock FX some Stock Map already loads. It still adds no custom FX._
+_Extended by [ADR-0012](0012-mystery-box-weapon-union.md): the Mystery Box union links stock guns into `mod.ff` under their stock names, as zero-FX copies made with this ADR's `clone_zero_fx_weapon_file`. `mod.ff` still carries no FX, and the build now refuses one that carries any FX beyond a recorded baseline: every FX in `mod.ff` takes a slot on every map, even one the map already loads._
 
 ## Context
 

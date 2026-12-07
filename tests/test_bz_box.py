@@ -362,6 +362,14 @@ class TestHarnessBoxProbes(unittest.TestCase):
         draw = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box_draw", add_player(runtime)))
         self.assertEqual((draw["union"], draw["draws"]), ("0", "0"))
 
+    def test_weapons_probe_reports_the_held_guns_max_ammo(self) -> None:
+        # Live check for which copy of a weapon file a map runs (ADR-0012): zone 1x vs .iwd / mod.ff 3x.
+        runtime = make_map(DER_RIESE, classic_dvars(), init=False)
+        runtime.weapon_max_ammo["zombie_ppsh"] = 1065
+        player = add_player(runtime, guns=("zombie_ppsh",))
+        got = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_weapons", player))
+        self.assertEqual((got["current"], got["max"]), ("zombie_ppsh", "1065"))
+
     def test_enhanced_draws_imports_and_rarely_wonder_weapons(self) -> None:
         runtime = make_map(NACHT, enhanced_dvars())
         got = self.fields(runtime.call(self.AGENT, "bzt_agent_probe_box"))
