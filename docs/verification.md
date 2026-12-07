@@ -1064,6 +1064,14 @@ observation age bound) have their own denominators; none are the configured
 reaction delay. Report native reload starts and observed ammo transfers
 separately from readiness, which is unresolved on retail WaW 1.7.
 
+Allow a bounded initial natural combat interval before departing rather
+than exhausting recovery attempts before fighting. Each loss gets at most
+two retries in the ongoing route. An uncut clip is not by itself a single
+match: native `END_GAME`, an engine clock regression (including
+`map_restart` without a new log-tail epoch), or a sample identity transition
+disqualifies the integrated take. The terminal evidence does not steer the
+rendered route.
+
 The bounded route can reverse a recent displacement when a wide or partly
 occluded fixed facade is visible: a two-bar cue is not a successful
 recovery. The original calibrated narrow three-bar recognizer must produce

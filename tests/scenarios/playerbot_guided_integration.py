@@ -11,7 +11,7 @@ from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_integration_evidence import measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
@@ -204,7 +204,12 @@ def run(ctx):
             start = time.monotonic()
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
-            next_walk = start + 40
+            # Allow a bounded natural engagement before the first route
+            # displacement. Early walking/search can exhaust recovery attempts
+            # before the first shot even occurs; elapsed time is a public cue.
+            departure_at = start + 85
+            next_walk = departure_at
+            loss_retries = 0
             walking_until = start
             walk_names = ("strafe_left", "retreat", "reposition", "reload_walk")
             walk_index = 0
@@ -221,10 +226,13 @@ def run(ctx):
                     last_scene_at = visible.t_mono
                     if recognized:
                         loss = None
+                        loss_retries = 0
                     elif last_recognized or loss is None:
                         loss = visible.t_mono
-                    if (not recognized and now >= start + 40 and recovery_attempts < 4
-                            and (last_recognized or now >= next_walk)):
+                        loss_retries = 0
+                    if (not recognized and now >= departure_at and recovery_attempts < 6
+                            and loss_retries < 2 and (last_recognized or now >= next_walk)):
+                        loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
                         search()
                         last_recognized = scene[-1]["recognized"]
@@ -234,7 +242,8 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if recovered is not None and now >= start + 195 and recognized and not station_attempted:
+                if (recovered is not None and now >= start + 110 and walk_index >= len(walk_names)
+                        and recognized and not station_attempted):
                     station_attempted = True
                     station_interaction()
                     if interaction:
@@ -263,6 +272,8 @@ def run(ctx):
             raise
         finally:
             end = time.monotonic()
+            ctx.tail.poll()
+            terminal_end = ctx.tail.cursor()
             try:
                 revoke()
             finally:
@@ -282,11 +293,16 @@ def run(ctx):
             excursion = max((math.dist(samples[0]["eye"][:2], s["eye"][:2])
                              for s in samples), default=0) if samples else 0
             recoveries = recovery_verdict(combat.track, report["shot_brackets"], recoveries, scene, audit.records)
+            terminal_events = [dict(event.fields, source_offset=event.offset)
+                               for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="END_GAME")
+                               if event.offset < terminal_end]
+            continuity = match_continuity(combat.track, terminal_events)
             station_opens = [dict(event.fields, source_offset=event.offset)
                              for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
             arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
+                          match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
                           recovery_evidence=recoveries, diagnostic_only=True, error=error)
             motion = (measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
@@ -319,6 +335,7 @@ def run(ctx):
     ctx.check("real_reload", report["reload_completions"] > 0)
     ctx.check("close_knife_attempt", report["knife_attempts"] > 0)
     ctx.check("combat_displacement_and_recovery", any(row["passed"] for row in recoveries))
+    ctx.check("single_match_continuity", continuity["passed"])
     ctx.check("motion_envelope", motion["passed"])
     ctx.check("walk_reload_overlap", motion["maneuver_dwell"].get("reload_walk", {}).get("reload_overlap_s", 0) > 0)
     ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)

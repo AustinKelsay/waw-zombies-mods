@@ -23,6 +23,19 @@ class IntegratedEvidenceTests(unittest.TestCase):
         track[-1]["decision_at"] = 11
         self.assertFalse(recovery_verdict(track, shot, attempts, scene, audit)[0]["passed"])
 
+    def test_match_continuity_rejects_map_restart_without_new_epoch(self):
+        from waw_harness.playerbot_integration_evidence import match_continuity
+
+        track = [{"decision_at": i, "sample": {"epoch": 1, "generation": 1, "engine_ms": t}}
+                 for i,t in enumerate((100, 150, 200))]
+        self.assertTrue(match_continuity(track, [])["passed"])
+        # Native map_restart may preserve the log-tail epoch.
+        track.append({"decision_at": 3, "sample": {"epoch": 1, "generation": 1, "engine_ms": 50}})
+        result = match_continuity(track, [])
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["clock_regressions"]), 1)
+        self.assertFalse(match_continuity(track[:3], [{"source_offset": 123}])["passed"])
+
     def test_maneuver_dwell_measures_actual_walk_reload_overlap(self):
         records = [{"kind": "maneuver_dispatched", "maneuver": "reload_walk",
                     "input": [(1, "key_down", "w"), (1.01, "key_down", "r"),

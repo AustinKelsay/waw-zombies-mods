@@ -7,6 +7,26 @@ from __future__ import annotations
 import math
 
 
+def match_continuity(track, terminal_events):
+    """A native restart can reset game time without a fresh log epoch.
+
+    An uncut clip alone is not proof that combat, recovery, and interaction
+    occurred in the same Solo match. Never certify across terminal events.
+    """
+    samples = [r for r in track if r.get("sample")]
+    regressions, transitions = [], []
+    for a, b in zip(samples, samples[1:]):
+        before, after = a["sample"], b["sample"]
+        if (before["epoch"], before.get("generation")) != (after["epoch"], after.get("generation")):
+            transitions.append({"at": b["decision_at"], "before": before["epoch"], "after": after["epoch"]})
+        elif after["engine_ms"] < before["engine_ms"]:
+            regressions.append({"at": b["decision_at"], "before_ms": before["engine_ms"],
+                                "after_ms": after["engine_ms"]})
+    return {"sample_count": len(samples), "terminal_events": terminal_events,
+            "clock_regressions": regressions, "identity_transitions": transitions,
+            "passed": bool(len(samples) >= 2 and not terminal_events and not regressions and not transitions)}
+
+
 def recovery_verdict(track, shot_brackets, attempts, scene, audit_records):
     """Require a witnessed shot, recent displacement, loss, search and recovery."""
     witnessed = [b["observed_by_host"] for b in shot_brackets if b.get("observed_by_host") is not None]
