@@ -77,6 +77,14 @@ class GscArray:
     def __getitem__(self, key: Any) -> Any:
         return self.get_item(key)
 
+    def __iter__(self):
+        # Without this, list(arr) and `x in arr` fall back to __getitem__(0, 1, ...), which never
+        # raises IndexError, and loop forever growing memory. Yields the values in insertion order.
+        return iter(list(self._data.values()))
+
+    def keys(self) -> list[Any]:
+        return list(self._data.keys())
+
     def __repr__(self) -> str:
         return f"GscArray({self._data!r})"
 
