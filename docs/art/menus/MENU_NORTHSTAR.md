@@ -6,7 +6,7 @@ The stations should read like an extension of the equipment in the room. Use the
 | --- | --- | --- | --- |
 | Specialty Perk Station | [PNG](mockups/perks.png) | [HTML](mockups/perks.html) | Owned Standard and Tier II perks, a ready upgrade, a prerequisite, and prices above the current balance |
 | Class Altar | [PNG](mockups/classes.png) | [HTML](mockups/classes.html) | Titan active and Assassin focused for a paid swap |
-| Arsenal & Squad Station | [PNG](mockups/arsenal.png) | [HTML](mockups/arsenal.html) | Ammo refill, equipped melee, locked Bowie upgrade, full shared squad and two owned Companions with different tiers |
+| Squad Station (was Arsenal & Squad Station; Companion shelf only since ADR-0010) | [PNG](mockups/arsenal.png) | [HTML](mockups/arsenal.html) | Ammo refill, equipped melee, locked Bowie upgrade, full shared squad and two owned Companions with different tiers |
 | Pack-a-Punch Station | [PNG](mockups/pap.png) | [HTML](mockups/pap.html) | Held Thompson eligible for Pack-a-Punch, second operation locked |
 | Co-op Server Setup | [PNG](mockups/mode-select.png) | [HTML](mockups/mode-select.html) | Fresh Gauntlet selected, Nacht fixed, server settings visible |
 
@@ -77,7 +77,9 @@ Show Field Medic and Titan on top, Assassin and Broker below. Each gets the matc
 
 Keep the current class in the header and emphasize the active dossier. Use only the action lane for the 7000-point Select/Swap price. Explain that the class survives being downed and carries into the next Gauntlet Stage. The footer says a new class replaces the current choice.
 
-### Arsenal & Squad Station
+### Squad Station (was Arsenal & Squad Station)
+
+> Since ADR-0010 the Squad Station keeps only the Companion shelf (olive `BZ_ST_SQUAD_*` enamel, compact 604x200 frame); the melee, primary and gear trays below are retired.
 
 Use four visually distinct trays in a single view. Give each tray its own rule, repeat the same label/effect/action positions, and keep the shared squad count in the tray that consumes it. This keeps every live action directly reachable during a round.
 

@@ -2116,7 +2116,7 @@ bz_get_portal_max_charges( has_grenadier )
 // Companion Weapon Tiers (Rifle -> SMG -> LMG -> Wonder)
 // ---------------------------------------------------------------------------
 
-// Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
+// Tier 0 is the weapon every hired Companion starts with; each later tier is one Squad Station purchase.
 // Weapon names come from each Stock Map's own zone inventory; bullet damage is whatever the stock weapon file says.
 // Nacht and Verruckt ship no zombie_* variants. weapon is the one in hand, fire_weapon the one given to
 // MagicBullet(), which refuses projectile-class weapons (Ray Gun). impact_damage (the target) and

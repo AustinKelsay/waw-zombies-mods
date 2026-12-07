@@ -21,7 +21,7 @@ PLAYER_HEALTH = 100000
 HEALTH_FLOOR = 4000000
 # Inside the Wonder impact's 128u splash of the target, out of a zombie's 64u reach of the Companion.
 TARGET_DISTANCE = 115
-# Keep the live DPS fixtures on their calibrated flat lanes when the Arsenal moves.
+# Keep the live DPS fixtures on their calibrated flat lanes when the Squad Station moves.
 FIRING_LANES = {
     "prototype": ((66, 514, 1), 90),
     "asylum": ((1118, 329, 65), 0),  # east-to-west across the north spawn floor

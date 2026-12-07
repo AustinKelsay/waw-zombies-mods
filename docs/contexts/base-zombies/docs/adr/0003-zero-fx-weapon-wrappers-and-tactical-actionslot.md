@@ -1,9 +1,11 @@
 ---
-status: accepted (partially evolved by ADR-0004 and ADR-0006)
+status: accepted (partially evolved by ADR-0004, ADR-0006 and ADR-0010)
 date: 2026-11-23
 ---
 
 # ADR-0003: Zero-FX Cloned Primary Weapons, Melee-Slot State & ActionSlot 2 Portal Key
+
+> **Amended by [ADR-0010](0010-melee-wall-buys-brawler-perk-and-squad-station.md):** the Blade Boomerang is a Melee Slot item, not a primary or box weapon; the PaP War Club is retired; no Station sells the special primaries.
 
 ## Context
 

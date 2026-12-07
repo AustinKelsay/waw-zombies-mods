@@ -1,9 +1,11 @@
 ---
-status: accepted
+status: accepted (Melee Slot and Blade Boomerang superseded by ADR-0010)
 date: 2026-11-26
 ---
 
 # ADR-0006: Melee-Slot Viewmodel Swap for War Club & ActionSlot 2 Weapon for Portal Grenade
+
+> **Amended by [ADR-0010](0010-melee-wall-buys-brawler-perk-and-squad-station.md):** the Melee Slot holds one weapon bought from a wall (Bowie, War Club or Blade Boomerang, each replacing the last); the Blade Boomerang is thrown by the melee input from the Melee Slot; the PaP War Club is replaced by Brawler II's heavy smash.
 
 ## Context
 
