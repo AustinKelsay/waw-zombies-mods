@@ -87,7 +87,7 @@ The one melee weapon a player carries, beside the primary weapons and never usin
 _Avoid_: Knife perk, Secondary melee, Melee weapon slot
 
 **Wall Buy**:
-A weapon or item bought from a wall: its model hangs on the wall, a hint shows its name and price, and holding Use buys it. Besides the stock wall weapons, the mod adds wall buys for the Bowie Knife (except on Der Riese, which already has one), the War Club, the Blade Boomerang and the Portal Grenade on every Stock Map, plus the PaP Cluster Grenade beside Der Riese's Pack-a-Punch machine (ADR-0010).
+A weapon or item bought from a wall: its model hangs on the wall, a hint shows its name and price, and holding Use buys it. Besides the stock wall weapons, the mod adds wall buys for the Bowie Knife (except on Der Riese, which already has one), the War Club, the Blade Boomerang and the Portal Grenade on every Stock Map, plus the PaP Cluster Grenade in Der Riese's spawn courtyard below its Pack-a-Punch room, sold once Pack-a-Punch is linked (ADR-0010).
 _Avoid_: Chalk buy, Wall weapon station
 
 **Companion**:
