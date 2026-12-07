@@ -660,12 +660,12 @@ def run_selected(
                     bundle.meta["test_build_redeploy"] = session.build_redeploy
                 session.tail.poll()
                 if guided is not None:
-                    from waw_harness.playerbot_combat import summarize_combat
+                    from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, summarize_combat
                     from waw_harness.playerbot_recorder import save_json
 
                     events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
                               for e in session.tail.events_since(start_cursor, family="BZT")
-                              if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                              if e.event_type in COMBAT_EVIDENCE_EVENTS]
                     try:
                         report = summarize_combat(guided.track, events)
                     except (ValueError, TypeError, KeyError) as exc:

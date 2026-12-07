@@ -252,7 +252,7 @@ class ArchiveTests(unittest.TestCase):
         self.make_agent_archive()
         path = self.route / "combat-private.json"
         save_json(path, {"samples": []})
-        for controller, probe in ((1, 1), (2, 2), (3, 2)):
+        for controller, probe in ((1, 1), (2, 2), (3, 2), (3, 3)):
             with self.subTest(controller=controller):
                 def guide(doc):
                     doc["files"]["combat-private.json"] = digest(path)

@@ -41,6 +41,10 @@ class MotionEnvelope:
                               axes[axis]["max_deg_per_count"]), key=abs)
                          for axis in ("yaw", "pitch")), **kwargs)
 
+    def next_slot_delay(self):
+        """Wait for one real packet slot, without accumulated credit."""
+        return max(0., self.last_packet + BIN_S + .001 - self.clock())
+
     def look(self, dx, dy):
         now = self.clock()
         magnitude = math.hypot(dx * self.scales[0], dy * self.scales[1])
@@ -72,6 +76,24 @@ class MotionEnvelope:
                     return False
                 self.direction[axis] = key, now
         return True
+
+
+def paced_look(owner, counts, *, allowed, sleep=time.sleep):
+    """Use the next single shared camera slot without accumulating turn credit.
+
+    A request arriving just before the slot would otherwise be discarded,
+    often creating a gap of two probe/capture cycles. Wait at most one slot,
+    with no buttons held by this action, and recheck the caller's authority.
+    """
+    if not allowed():
+        return (0, 0)
+    envelope = owner.motion
+    delay = envelope.next_slot_delay()
+    if delay:
+        sleep(delay)
+    if not allowed():
+        return (0, 0)
+    return owner.move_relative(*counts)
 
 
 def _p95(values):
@@ -156,6 +178,7 @@ MANEUVERS = {
     "reacquire": (None, -1, 800),
     "reacquire_right": (None, 1, 800),
     "reload_walk": ("w", 0, 650),
+    "approach": ("w", 0, 650),
 }
 
 
@@ -263,6 +286,15 @@ class ManeuverCursor:
         self.missed_look_slots = []
         self.cancelled = False
 
+    def next_look_delay(self, now):
+        """Time to the next unconsumed look slot, with no catch-up credit."""
+        if self.cancelled:
+            return None
+        for offset, operation, _ in self.plan:
+            if operation == "move_relative" and offset > self.last_look:
+                return max(0., self.started + offset / 1000 - now)
+        return None
+
     def tick(self, now, *, safe=True):
         from waw_harness.playerbot_controls import Chord
 
@@ -337,8 +369,26 @@ def certify_active_look(track, audit_records):
     route_missed = [r for r in audit_records if r["kind"] == "maneuver_missed_slots"]
     route_looks = [r for r in audit_records if r["kind"] == "maneuver_look"]
     route_suppressed = sum(not any(r["effective"]) for r in route_looks)
+    route_gaps = []
+    last_packet = None
+    for record in audit_records:
+        kind = record["kind"]
+        if (kind == "route_phase" or kind == "gameplay_requested"
+                or kind == "bridge_dispatch" and record.get("owner") == "combat"
+                or kind == "maneuver_requested" and record.get("maneuver") in MANEUVERS
+                   and not MANEUVERS[record["maneuver"]][1]):
+            # These explicitly relinquish route look or request no-look
+            # movement. A cursor restart alone is *not* an idle boundary.
+            last_packet = None
+        elif kind == "maneuver_look":
+            at = record.get("packet_at")
+            if at is not None:
+                if last_packet is not None and at-last_packet > .15 + 1e-9:
+                    route_gaps.append((last_packet, at))
+                last_packet = at
     return {"active_look_requests": requests, "combat_suppressed_requests": suppressed,
             "missing_active_look_packets": missing, "active_look_gaps": gaps,
             "route_look_requests": len(route_looks), "route_missed_look_slots": route_missed,
             "route_suppressed_requests": route_suppressed,
-            "passed": bool(requests and not missing and not gaps and not route_missed and not route_suppressed)}
+            "route_active_look_gaps": route_gaps,
+            "passed": bool(requests and not missing and not gaps and not route_missed and not route_suppressed and not route_gaps)}

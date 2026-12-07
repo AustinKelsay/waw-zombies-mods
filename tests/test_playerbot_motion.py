@@ -51,6 +51,28 @@ class MotionTest(unittest.TestCase):
         self.assertFalse(report["passed"])  # dropped active interval is not green
         self.assertLessEqual(math.hypot(*map(int, self.commands[-1][-2:])) * .11, 3)
 
+    def test_paced_look_dispatches_next_slot_without_a_two_tick_gap(self):
+        from waw_harness.playerbot_motion import paced_look
+
+        def sleep(seconds):
+            self.clock.now += seconds
+
+        with patch("waw_harness.input.time.monotonic", self.clock):
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            self.clock.now = .08
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            self.clock.now += .08
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            times = [edge[0] for edge in self.owner.log]
+            self.assertEqual(len(times), 3)
+            self.assertTrue(all(.1 <= b-a <= .15 for a,b in zip(times, times[1:])))
+            # If frame authority expires while waiting, no look is dispatched.
+            self.clock.now += .01
+            deadline = self.clock.now + .01
+            self.assertEqual(paced_look(self.owner, (10, 0),
+                                        allowed=lambda: self.clock.now < deadline, sleep=sleep), (0, 0))
+            self.assertEqual(len(self.owner.log), 3)
+
     def test_reversal_dwell_does_not_delay_safety_release(self):
         with patch("waw_harness.input.time.monotonic", self.clock):
             self.owner.key_down("a")
@@ -110,6 +132,16 @@ class ManeuverTest(unittest.TestCase):
         self.assertEqual(walk.tick(clock(), safe=False).controls, ())
         clock.now = .65
         self.assertEqual(walk.tick(clock()).controls, ())
+
+    def test_cursor_exposes_next_deadline_without_replaying_past_slots(self):
+        from waw_harness.playerbot_motion import ManeuverCursor
+
+        cursor = ManeuverCursor("reacquire", started=10)
+        self.assertEqual(cursor.tick(10).look, (-4, 0))
+        self.assertAlmostEqual(cursor.next_look_delay(10.045), .055)
+        self.assertEqual(cursor.next_look_delay(10.2), 0)
+        cursor.tick(10.201)
+        self.assertEqual(cursor.missed_look_slots, [100])
 
     def test_recovery_requires_a_new_visible_frame_after_invalidation(self):
         from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
@@ -180,6 +212,27 @@ class VisibleNavigationTest(unittest.TestCase):
                                        and 25 <= x <= 30 and (y == 30 or x in (25, 27, 30))
                                        else (50, 50, 50)))
         return VisibleFrame(at, w, h, pixels, 3, (("shop_prompt", prompt),))
+
+    def test_partial_facade_prompts_bounded_displacement_reversal_not_false_recovery(self):
+        from waw_harness.playerbot_navigation import recovery_reposition
+
+        # Archived failure at 46s: two visible bars, one occluded by view
+        # angle after a left strafe. A turn cannot restore the missing bar.
+        partial = {"recognized": False, "vertical_bars": 2, "relative_height": .1583,
+                   "aspect": .2807, "fill": .1864, "lit_pixels": 680}
+        self.assertEqual(recovery_reposition(partial, "strafe_left"), "strafe_right")
+        self.assertIsNone(recovery_reposition({**partial, "vertical_bars": 1}, "strafe_left"))
+        self.assertEqual(recovery_reposition({**partial, "recognized": True}, "strafe_left"), "strafe_right")
+        self.assertIsNone(recovery_reposition(partial, None))
+
+    def test_close_facade_cue_does_not_certify_recovery(self):
+        from waw_harness.playerbot_navigation import station_approach_cue, recovery_reposition
+
+        close = {"recognized": False, "vertical_bars": 3, "relative_height": .55,
+                 "aspect": .4, "fill": .2}
+        self.assertTrue(station_approach_cue(close))
+        self.assertIsNone(recovery_reposition(close, "strafe_left"))
+        self.assertFalse(station_approach_cue({**close, "vertical_bars": 1}))
 
     def test_fixed_landmark_observation_stops_reacquisition(self):
         from waw_harness.playerbot_navigation import VisibleNavigation
@@ -269,6 +322,12 @@ class ActiveLookCertificationTests(unittest.TestCase):
         self.assertFalse(certify_active_look(track, [])["passed"])
         route = [{"kind": "maneuver_look", "effective": [0, 0]}]
         self.assertFalse(certify_active_look(track[:-1], route)["passed"])
+        uninterrupted = [{"kind": "maneuver_look", "episode": 1, "packet_at": at,
+                          "effective": [4, 0]} for at in (0, .1, .2)]
+        self.assertTrue(certify_active_look(track[:-1], uninterrupted)["passed"])
+        uninterrupted[-1]["packet_at"] = .26
+        uninterrupted[-1]["episode"] = 2  # automatic cursor restart is not deliberate idle
+        self.assertFalse(certify_active_look(track[:-1], uninterrupted)["passed"])
 
 
 if __name__ == "__main__":

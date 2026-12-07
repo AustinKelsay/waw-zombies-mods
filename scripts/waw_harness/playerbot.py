@@ -522,6 +522,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 return navigation_allowed(visible)
 
             if not allowed() or ctx.input.held or ctx.input.held_buttons:
+                if phase != "navigation":
+                    audit.record("combat_arbitration", owner="engine_guided", phase=phase, blocked=True, at=time.monotonic())
                 combat.reset()
                 ctx.input.release_all()
                 return
@@ -529,7 +531,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
 
     def maneuver_tick(name):
         """Named visual-route movement through the same shared camera owner."""
-        from waw_harness.playerbot_motion import MANEUVERS, ManeuverCursor
+        from waw_harness.playerbot_motion import MANEUVERS, ManeuverCursor, paced_look
 
         nonlocal last_visible, maneuver_cursor, maneuver_name
         with lock:
@@ -549,26 +551,45 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 return
             now = time.monotonic()
             if maneuver_cursor is None or maneuver_name != name:
+                if combat is not None:
+                    combat.reset()
                 maneuver_name = name
                 maneuver_cursor = ManeuverCursor(name, started=now)
+            delay = maneuver_cursor.next_look_delay(now)
+            if delay is not None and 0 < delay <= .075:
+                time.sleep(delay)
+                now = time.monotonic()
+                if not navigation_allowed(visible, recovery=True):
+                    maneuver_cursor.tick(now, safe=False)
+                    maneuver_cursor = None
+                    ctx.input.release_all()
+                    return
             missed_before = len(maneuver_cursor.missed_look_slots)
             chord = maneuver_cursor.tick(now)
             missed = maneuver_cursor.missed_look_slots[missed_before:]
             if missed:
                 audit.record("maneuver_missed_slots", owner="navigation", maneuver=name, slots_ms=missed)
             if maneuver_cursor.cancelled:
-                maneuver_cursor = None
-                return
+                # This is a new explicit fresh-frame request for the same
+                # named arc, not credit carried over from the old one.
+                maneuver_cursor = ManeuverCursor(name, started=now)
+                chord = maneuver_cursor.tick(now)
             first_edge = len(ctx.input.log)
             audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look, controls=chord.controls)
             if chord.look != (0, 0):
-                effective = ctx.input.move_relative(*chord.look)
-                audit.record("maneuver_look", owner="navigation", maneuver=name, effective=effective)
-            for control in chord.controls:
-                if navigation_allowed(visible, recovery=True):
-                    ctx.input.press(control, min(.08, chord.hold_s))
+                effective = paced_look(ctx.input, chord.look,
+                                        allowed=lambda: navigation_allowed(visible, recovery=True))
+                packet_times = [edge[0] for edge in ctx.input.log[first_edge:]
+                                if edge[1] == "move_relative"]
+                audit.record("maneuver_look", owner="navigation", maneuver=name,
+                             episode=maneuver_cursor.started, effective=effective,
+                             packet_at=packet_times[-1] if packet_times else None)
+            if chord.controls:
+                duration = min(.08 if name == "reload_walk" else .035, chord.hold_s)
+                ctx.input.press_chord(chord.controls, duration,
+                                     allowed=lambda: navigation_allowed(visible, recovery=True))
             audit.record("maneuver_dispatched", owner="navigation", maneuver=name, input=ctx.input.log[first_edge:])
-            recent.append((time.monotonic(), GameplayAction(name, min(.08, chord.hold_s))))
+            recent.append((time.monotonic(), GameplayAction(name, min(.035, chord.hold_s))))
 
     def act(action: GameplayAction):
         nonlocal last_visible, maneuver_cursor

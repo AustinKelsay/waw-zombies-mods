@@ -28,6 +28,10 @@ class CombatBoundaryTests(unittest.TestCase):
         findings = build_audit.audit_forbidden_symbols({"maps/stock.gsc": leak}, owned=set())
         self.assertEqual({f["match"].lower() for f in findings},
                          {"combat_sample", "combat_shot", "combat_score"})
+        new_leaks = build_audit.audit_forbidden_symbols(
+            {"maps/stock.gsc": 'x() { y = "COMBAT_SHOT_TARGET"; z = "COMBAT_RELOAD_START"; }'}, owned=set())
+        self.assertEqual({f["match"].lower() for f in new_leaks},
+                         {"combat_shot_target", "combat_reload_start"})
 
 class SampleTests(unittest.TestCase):
     def test_only_correlated_visible_sample_is_accepted(self):
@@ -35,7 +39,7 @@ class SampleTests(unittest.TestCase):
         from waw_harness.logtail import parse_event_line
         def event(payload, offset):
             return parse_event_line("BZT|" + payload, offset=offset, epoch=3)
-        header = "PROBE|seq=7;kind=combat_sample;version=2;t=200;solo=1;alive=1;eye=1,2,3;yaw_cdeg=17900;pitch_cdeg=0;weapon=zombie_colt;clip=4;stock=20;count=1;combat_busy=0"
+        header = "PROBE|seq=7;kind=combat_sample;version=3;t=200;solo=1;alive=1;eye=1,2,3;yaw_cdeg=17900;pitch_cdeg=0;weapon=zombie_colt;clip=4;stock=20;count=1;combat_busy=0"
         target = "PROBE|seq=7;kind=combat_target;t=200;id=5;target=-100,0,3;visible=1"
         ack = event("ACK|seq=7;nonce=abc;cmd=probe;t=200;ok=1;kind=combat_sample", 13)
         reply = bridge.BridgeReply(7, bridge.COMBAT_COMMAND, "abc", ack,
@@ -167,6 +171,115 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(owner.held_buttons, [])
                 self.assertEqual(edges, [["mousedown", "1"], ["mouseup", "1"], ["mouseup", "1"]])
 
+    def test_all_actual_action_edges_and_ambiguous_backend_failures(self):
+        import subprocess
+        from unittest.mock import patch
+        from waw_harness.input import InputError, XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, down, up, control in (("fire", "mousedown", "mouseup", "1"),
+                                         ("reload", "keydown", "keyup", "r"),
+                                         ("knife", "keydown", "keyup", "v")):
+            for failure in ("none", "gate", "down", "up"):
+                with self.subTest(action=action, failure=failure):
+                    commands = []
+                    def command(args, **_):
+                        commands.append(args[1:])
+                        op = args[1]
+                        fails = ((failure == "down" and op == down)
+                                 or (failure == "up" and op == up
+                                     and commands.count([up, control]) == 1))
+                        return subprocess.CompletedProcess(args, int(fails), "", "test fault" if fails else "")
+                    gate = iter([True, failure != "gate"])
+                    with patch("waw_harness.input.subprocess.run", side_effect=command):
+                        with XInput(":fake", backend="xdotool") as owner:
+                            if failure in ("down", "up"):
+                                with self.assertRaises(InputError):
+                                    dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: next(gate), sleep=lambda _: None)
+                                owner.release_all()
+                            else:
+                                self.assertEqual(dispatch_combat(owner, CombatDecision(action),
+                                                 allowed=lambda: next(gate), sleep=lambda _: None), failure == "none")
+                            self.assertEqual(commands[:2], [[down, control], [up, control]])
+                            self.assertEqual(commands[2:], [[up, control]] if failure == "up" else [])
+                            self.assertFalse(owner.held)
+                            self.assertFalse(owner.held_buttons)
+
+    def test_keyboard_actions_release_on_independent_deadline(self):
+        import subprocess
+        import threading
+        from unittest.mock import patch
+        from waw_harness.input import XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, key in (("reload", "r"), ("knife", "v")):
+            with self.subTest(action=action):
+                released, resume = threading.Event(), threading.Event()
+                commands, errors = [], []
+                def command(args, **_):
+                    commands.append(args[1:])
+                    if args[1] == "keyup":
+                        released.set()
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                def drive(owner):
+                    try:
+                        dispatch_combat(owner, CombatDecision(action), allowed=lambda: True,
+                                        sleep=lambda _: resume.wait(2))
+                    except Exception as exc:
+                        errors.append(exc)
+                with patch("waw_harness.input.subprocess.run", side_effect=command):
+                    with XInput(":fake", backend="xdotool") as owner:
+                        thread = threading.Thread(target=drive, args=(owner,))
+                        thread.start()
+                        try:
+                            self.assertTrue(released.wait(.5), "release depended on stalled driver")
+                        finally:
+                            resume.set()
+                            thread.join(2)
+                        self.assertFalse(thread.is_alive())
+                        self.assertFalse(errors)
+                        self.assertFalse(owner.held)
+                self.assertEqual(commands, [["keydown", key], ["keyup", key]])
+
+    def test_preferred_xlib_action_faults_neutralize_real_owner(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from waw_harness.input import InputError, XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, down, up, control in (("fire", 4, 5, 1), ("reload", 2, 3, 114),
+                                         ("knife", 2, 3, 118)):
+            for fault in (None, down, up):
+                with self.subTest(action=action, fault=fault):
+                    events = []
+                    connection = SimpleNamespace(has_extension=lambda _: True, close=lambda: None,
+                        set_error_handler=lambda fn: setattr(connection, "on_error", fn),
+                        keysym_to_keycode=lambda key: key)
+                    def sync():
+                        if fault is not None and events[-1][0] == fault and sum(x[0] == fault for x in events) == 1:
+                            connection.on_error(OSError("protocol fault"), None)
+                    connection.sync = sync
+                    xtest = SimpleNamespace(fake_input=lambda conn, event, detail: events.append((event, detail)))
+                    xlib = SimpleNamespace(display=SimpleNamespace(Display=lambda _: connection),
+                        X=SimpleNamespace(KeyPress=2, KeyRelease=3, ButtonPress=4, ButtonRelease=5),
+                        XK=SimpleNamespace(string_to_keysym=ord))
+                    with patch.dict(sys.modules, {"Xlib": xlib, "Xlib.ext": SimpleNamespace(xtest=xtest)}):
+                        with XInput(":fake", backend="xlib") as owner:
+                            if fault is None:
+                                self.assertTrue(dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: True, sleep=lambda _: None))
+                            else:
+                                with self.assertRaises(InputError):
+                                    dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: True, sleep=lambda _: None)
+                                owner.release_all()
+                            self.assertFalse(owner.held)
+                            self.assertFalse(owner.held_buttons)
+                            self.assertEqual(len(owner.attempt_log)-len(owner.log), int(fault is not None))
+                    self.assertEqual(events[:2], [(down, control), (up, control)])
+                    self.assertEqual(events[2:], [(up, control)] if fault == up else [])
+
     def test_policy_has_no_frame_or_route_input_and_signed_clamp(self):
         from dataclasses import replace
         from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings
@@ -243,9 +356,9 @@ class ReleaseArtifactTests(unittest.TestCase):
         import build_mod
         with tempfile.TemporaryDirectory() as tmp:
             ff = Path(tmp) / "mod.ff"
-            ff.write_bytes(b"IWff" + b"\0" * 8 + zlib.compress(b"combat_sample\0COMBAT_SHOT\0bzt_combat_watch\0"))
+            ff.write_bytes(b"IWff" + b"\0" * 8 + zlib.compress(b"combat_sample\0COMBAT_SHOT\0COMBAT_SHOT_TARGET\0COMBAT_RELOAD_START\0bzt_combat_watch\0"))
             self.assertEqual(set(build_mod.fastfile_test_symbol_hits(ff)),
-                             {"combat_sample", "COMBAT_SHOT", "bzt_combat_watch"})
+                             {"combat_sample", "COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_RELOAD_START", "bzt_combat_watch"})
 
 
 
@@ -301,8 +414,10 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["reload_completions"], 1)
         self.assertEqual(result["knife_attempts"], 1)
         self.assertEqual(result["matched_shot_count"], 1)
-        self.assertEqual(result["reaction_ms"], [350])
-        self.assertEqual(result["angular_error_deg"], [2])
+        self.assertEqual(result["reaction_ms"], [])  # no observed dispatch timestamp
+        self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [350])
+        self.assertEqual(result["angular_error_deg"], [])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [2])
         # A real engine shot can have the same 50ms server timestamp as
         # its following observation. Log ordering, not host clock inference,
         # distinguishes which action produced it.
@@ -313,6 +428,91 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 1)
         events[0]["source_offset"] = 25
         self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
+    def test_native_shot_can_arrive_after_an_intervening_probe(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        def tick(t, offset, action, dispatched=False):
+            return {"sample": {"epoch": 1, "engine_ms": t, "ack_offset": offset,
+                               "weapon": "zombie_colt", "clip": 5, "stock": 10},
+                    "decision": {"action": action, "entity": 5, "reaction_ms": 250,
+                                 "angular_error_deg": 1}, "dispatched": dispatched}
+        track = [tick(100, 10, "fire", True), tick(150, 20, "wait"),
+                 tick(200, 30, "wait"), tick(250, 40, "fire", True),
+                 tick(350, 50, "wait")]
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "200", "source_offset": 25},
+                  {"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "350", "source_offset": 45}]
+        result = summarize_combat(track, events)
+        self.assertEqual(result["matched_shot_count"], 2)
+        self.assertEqual([b["probe_engine_ms"] for b in result["shot_brackets"]], [100, 250])
+
+    def test_recovery_phase_reset_does_not_discard_prior_actual_shot(self):
+        from waw_harness.playerbot_combat import summarize_combat
+        before = {"sample": {"epoch": 1, "generation": 2, "engine_ms": 100, "ack_offset": 10,
+                             "weapon": "zombie_colt", "clip": 4, "stock": 20},
+                  "decision": {"action": "fire", "entity": 5, "reaction_ms": 250,
+                               "angular_error_deg": 1}, "dispatched": True}
+        after = {"sample": {**before["sample"], "engine_ms": 600, "ack_offset": 40},
+                 "decision": {"action": "wait"}}
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "200", "source_offset": 20}]
+        track = [before, {"reset": True}, after]
+        self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 1)
+        events[0]["t"] = "300"  # still bounded, even during a long recovery
+        self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
+    def test_shot_error_uses_native_notification_pose_not_preceding_probe(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        shot = {"sample": {"epoch": 1, "engine_ms": 100, "weapon": "zombie_colt",
+                           "clip": 2, "stock": 10}, "decision_at": 10,
+                "decision": {"action": "fire", "entity": 5, "reaction_ms": 250,
+                             "angular_error_deg": 1}, "dispatched": True}
+        after = {"sample": {**shot["sample"], "engine_ms": 200},
+                 "decision": {"action": "wait"}, "dispatched": False}
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "t": "150", "weapon": "zombie_colt",
+                   "shot": "3", "eye_cu": "0,0,0", "yaw_cdeg": "9000", "pitch_cdeg": "0"},
+                  {"event_type": "COMBAT_SHOT_TARGET", "epoch": 1, "t": "150", "shot": "3",
+                   "id": "5", "target_cu": "10000,0,0"},
+                  {"event_type": "COMBAT_SHOT_TARGET", "epoch": 1, "t": "150", "shot": "3",
+                   "id": "6", "target_cu": "0,10000,0"}]
+        result = summarize_combat([shot, after], events)
+        self.assertEqual(result["angular_error_deg"], [90])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [1])
+        self.assertEqual(result["angular_error_denominator"], 1)
+        # A different entity's pose, stale time or absent shot observation
+        # cannot silently become a precise measurement.
+        events[1]["t"] = "151"
+        result = summarize_combat([shot, after], events)
+        self.assertEqual(result["angular_error_deg"], [])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [1])
+
+    def test_sustained_acquisition_reports_first_response_separately_from_shot_age(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        def tick(at, action, age, engine_ms, edges=()):
+            return {"sample": {"epoch": 1, "generation": 1, "engine_ms": engine_ms,
+                               "weapon": "zombie_colt", "clip": 4, "stock": 20,
+                               "started": at-.05, "ended": at-.01},
+                    "decision": {"action": action, "entity": 4, "reaction_ms": age,
+                                 "angular_error_deg": 1},
+                    "dispatched": bool(edges), "decision_at": at, "input": edges}
+        track = [tick(1.3, "look", 300, 100, [(1.31, "move_relative", "4,0")]),
+                 tick(2, "fire", 1000, 200, [(2.01, "button_down", "1")]),
+                 tick(11, "fire", 10000, 300, [(11.01, "button_down", "1")]),
+                 tick(11.2, "wait", None, 400)]
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "t": str(t), "weapon": "zombie_colt"}
+                  for t in (250, 350)]
+        result = summarize_combat(track, events)
+        self.assertAlmostEqual(result["median_first_response_ms"], 310)
+        self.assertAlmostEqual(result["median_reaction_ms"], 310)
+        self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [1000, 10000])
+        self.assertAlmostEqual(result["median_fire_sample_age_ms"], 10)
+        self.assertAlmostEqual(result["median_fire_observation_age_upper_ms"], 50)
+        self.assertEqual(result["reaction_denominator"], 1)
+        self.assertEqual(result["matched_shot_count"], 2)
 
     def test_frame_permutations_do_not_change_game_combat_or_route_cue(self):
         import time

@@ -28,11 +28,52 @@ def valid_frame(frame: VisibleFrame) -> bool:
 
 def station_visible(frame: VisibleFrame) -> bool:
     """Conservative fixed facade recognition; no screen coordinate output."""
+    return station_scene(frame)["recognized"]
+
+
+def station_scene(frame: VisibleFrame, *, wide=False):
+    """Recognize the fixed facade using the same calibrated shape thresholds.
+
+    The wider search is only a navigation cue. Recovery certification still
+    requires the calibrated narrow facade to be recognized in a fresh frame.
+    """
     if not valid_frame(frame):
-        return False
+        return {"recognized": False, "lit_pixels": 0}
     stride = frame.width * frame.channels
     rows = [frame.pixels[i:i + stride] for i in range(0, len(frame.pixels), stride)]
-    return recognize_station_landmark(Image(frame.width, frame.height, frame.channels, rows))["recognized"]
+    image = Image(frame.width, frame.height, frame.channels, rows)
+    return recognize_station_landmark(image, region=(.04, .16, .96, .85) if wide else None)
+
+
+def station_approach_cue(scene):
+    """Static facade alignment cue, including a close or partly occluded face.
+
+    Unlike the calibrated recovery predicate, an approach cue may be cropped
+    by the close camera. It cannot establish a successful reacquisition.
+    """
+    if scene.get("recognized"):
+        return True
+    return (scene.get("vertical_bars") in {2, 3}
+            and .08 <= scene.get("relative_height", 0) <= .70
+            and .18 <= scene.get("aspect", 0) <= .85
+            and .10 <= scene.get("fill", 0) <= .65)
+
+
+def recovery_reposition(scene, previous_maneuver):
+    """A partially occluded static facade permits one bounded return arc.
+
+    Two bars never certify recovery. They only support reversing the most
+    recent known displacement instead of endlessly turning at the same spot.
+    """
+    partial = (scene.get("vertical_bars") == 2
+               and .08 <= scene.get("relative_height", 0) <= .32
+               and .20 <= scene.get("aspect", 0) <= .70
+               and .12 <= scene.get("fill", 0) <= .55)
+    if not (scene.get("recognized") or partial):
+        return None
+    return {"strafe_left": "strafe_right", "strafe_right": "strafe_left",
+            "retreat": "approach", "reposition": "retreat",
+            "reload_walk": "retreat", "approach": "retreat"}.get(previous_maneuver)
 
 
 class VisibleNavigation:

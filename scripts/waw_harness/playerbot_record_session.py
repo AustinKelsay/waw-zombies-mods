@@ -18,7 +18,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
-from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game, summarize_combat
+from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, FRESH_S, CombatPolicy, dispatch_combat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 
 FRAME_INTERVAL_S = .20
@@ -121,6 +121,10 @@ class CombatJournalOwner:
     def __init__(self, ctx, journal, physical, observer, started):
         self.ctx, self.journal, self.physical, self.observer, self.started = ctx, journal, physical, observer, started
 
+    @property
+    def motion(self):
+        return self.ctx.input.motion
+
     def send(self, operation, control):
         now = time.monotonic()
         record = self.journal.observe(now, operation, control)
@@ -139,9 +143,10 @@ class CombatJournalOwner:
         if effective is not None:
             self.physical.append((now, operation, effective))
         self.observer.input_log(self.physical, dispatch_ok=True)
+        return effective
 
     def move_relative(self, dx, dy):
-        self.send("move_relative", [dx, dy])
+        return self.send("move_relative", [dx, dy]) or (0, 0)
 
     def key_down(self, control):
         self.send("key_down", control)
@@ -452,8 +457,14 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                             current = time.monotonic()
                             return (phase_allowed(current) and sample is not None
                                     and sample.ended <= current <= sample.started + FRESH_S)
-                        entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate)
-                        entry["input_end_seq"] = len(journal.records)
+                        first_edge = len(ctx.input.log)
+                        motion_first = len(ctx.input.motion.events)
+                        try:
+                            entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate, pace_look=True)
+                        finally:
+                            entry["input"] = ctx.input.log[first_edge:]
+                            entry["motion_events"] = ctx.input.motion.events[motion_first:]
+                            entry["input_end_seq"] = len(journal.records)
                         next_combat = time.monotonic()+.02
                 if not pilot and now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))
@@ -523,7 +534,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
         if guidance is not None:
             ctx.tail.poll()
             observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
-                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                            if e.event_type in COMBAT_EVIDENCE_EVENTS]
             events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
                       for e in observations]
             report = summarize_combat(combat_track, events)

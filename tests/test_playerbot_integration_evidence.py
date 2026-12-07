@@ -1,0 +1,58 @@
+"""Private integrated diagnostic verdicts on independent worked traces."""
+import sys
+import unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from waw_harness.playerbot_integration_evidence import measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+
+
+class IntegratedEvidenceTests(unittest.TestCase):
+    def test_recovery_needs_recent_displacement_and_actual_deliberate_search(self):
+        shot = [{"observed_by_host": 10.}]
+        track = [{"decision_at": t, "sample": {"eye": eye}} for t, eye in
+                 ((10.2, [0,0,0]), (11.9, [20,0,0]))]
+        attempts = [{"loss_at": 12., "search_started": 12.1, "reacquired_at": 12.5}]
+        scene = [{"at": 11.8, "recognized": True, "phase": "engagement"},
+                 {"at": 12., "recognized": False, "phase": "engagement"},
+                 {"at": 12.5, "recognized": True, "phase": "recovery"}]
+        audit = [{"kind": "maneuver_dispatched", "input": [(12.2, "move_relative", "4,0")]}]
+        self.assertTrue(recovery_verdict(track, shot, attempts, scene, audit)[0]["passed"])
+        self.assertFalse(recovery_verdict(track, shot, attempts, scene, [])[0]["passed"])
+        self.assertFalse(recovery_verdict(track, shot, attempts, scene[1:], audit)[0]["passed"])
+        track[-1]["decision_at"] = 11
+        self.assertFalse(recovery_verdict(track, shot, attempts, scene, audit)[0]["passed"])
+
+    def test_match_continuity_rejects_map_restart_without_new_epoch(self):
+        from waw_harness.playerbot_integration_evidence import match_continuity
+
+        track = [{"decision_at": i, "sample": {"epoch": 1, "generation": 1, "engine_ms": t}}
+                 for i,t in enumerate((100, 150, 200))]
+        self.assertTrue(match_continuity(track, [])["passed"])
+        # Native map_restart may preserve the log-tail epoch.
+        track.append({"decision_at": 3, "sample": {"epoch": 1, "generation": 1, "engine_ms": 50}})
+        result = match_continuity(track, [])
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["clock_regressions"]), 1)
+        self.assertFalse(match_continuity(track[:3], [{"source_offset": 123}])["passed"])
+
+    def test_maneuver_dwell_measures_actual_walk_reload_overlap(self):
+        records = [{"kind": "maneuver_dispatched", "maneuver": "reload_walk",
+                    "input": [(1, "key_down", "w"), (1.01, "key_down", "r"),
+                              (1.09, "key_up", "r"), (1.1, "key_up", "w")]}]
+        report = measure_maneuver_dwell(records)["reload_walk"]
+        self.assertAlmostEqual(report["moving_s"], .1)
+        self.assertAlmostEqual(report["reload_overlap_s"], .08)
+        self.assertEqual(report["look_packets"], 0)
+
+    def test_station_native_event_and_actual_arbitration_must_share_use_window(self):
+        windows = [{"started": 10., "ended": 11., "before_offset": 20, "after_offset": 40,
+                    "input": [[10.2, "key_down", "f"], [10.4, "key_up", "f"]]}]
+        opens = [{"source_offset": 30, "station": "perks"}]
+        audit = [{"kind": "combat_arbitration", "phase": "station", "blocked": True, "at": at}
+                 for at in (10.1, 10.5)]
+        self.assertTrue(station_arbitration_verdict(windows, opens, audit, [])[0]["passed"])
+        self.assertFalse(station_arbitration_verdict(windows, [{"source_offset": 45}], audit, [])[0]["passed"])
+        self.assertFalse(station_arbitration_verdict(windows, opens, audit[:1], [])[0]["passed"])
+        self.assertFalse(station_arbitration_verdict(windows, opens, audit,
+                         [{"input": [[10.3, "move_relative", "2,0"]]}])[0]["passed"])

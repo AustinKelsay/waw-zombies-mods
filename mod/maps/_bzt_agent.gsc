@@ -2037,7 +2037,9 @@ bzt_agent_combat_sample( seq, p )
 	if ( !IsDefined( p.bzt_combat_watch ) )
 	{
 		p.bzt_combat_watch = true;
+		p.bzt_combat_shot_number = 0;
 		p thread bzt_agent_combat_shots();
+		p thread bzt_agent_combat_reloads();
 	}
 	weapon = p GetCurrentWeapon();
 	clip = -1;
@@ -2056,6 +2058,13 @@ bzt_agent_combat_sample( seq, p )
 	view = p GetPlayerAngles();
 	ai = GetAiSpeciesArray( "axis", "all" );
 	count = 0;
+	if ( IsDefined( p.bzt_combat_last_targets ) )
+	{
+		p.bzt_combat_prior_targets = p.bzt_combat_last_targets;
+		p.bzt_combat_prior_t = p.bzt_combat_last_t;
+	}
+	p.bzt_combat_last_targets = [];
+	p.bzt_combat_last_t = t;
 	for ( i = 0; i < ai.size && count < 8; i++ )
 	{
 		z = ai[i];
@@ -2070,9 +2079,10 @@ bzt_agent_combat_sample( seq, p )
 		}
 		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_target;t=" + t +
 			";id=" + ( z GetEntityNumber() ) + ";target=" + bzt_agent_vec( target ) + ";visible=1" );
+		p.bzt_combat_last_targets[count] = z;
 		count++;
 	}
-	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=2;t=" + t +
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=3;t=" + t +
 		";solo=1;alive=1;eye=" + bzt_agent_vec( eye ) + ";yaw_cdeg=" + Int( view[1] * 100 ) +
 		";pitch_cdeg=" + Int( view[0] * 100 ) + ";weapon=" + weapon + ";clip=" + clip +
 		";stock=" + stock + ";count=" + count + ";combat_busy=" + Int( p IsSwitchingWeapons() || p IsMeleeing() || p IsFiring() ) );
@@ -2086,7 +2096,77 @@ bzt_agent_combat_shots()
 	for ( ;; )
 	{
 		self waittill( "weapon_fired" );
-		bzt_agent_emit( "COMBAT_SHOT", "t=" + GetTime() + ";weapon=" + ( self GetCurrentWeapon() ) );
+		// Capture the native notification tick, never the earlier polling
+		// sample. Quantize positions to hundredths of a game unit.
+		t = GetTime();
+		self.bzt_combat_shot_number++;
+		shot = self.bzt_combat_shot_number;
+		eye = self GetEye();
+		view = self GetPlayerAngles();
+		bzt_agent_emit( "COMBAT_SHOT", "t=" + t + ";shot=" + shot +
+			";weapon=" + ( self GetCurrentWeapon() ) + ";eye_cu=" + bzt_agent_combat_vec_cu( eye ) +
+			";yaw_cdeg=" + Int( view[1] * 100 ) + ";pitch_cdeg=" + Int( view[0] * 100 ) );
+		// At most the entities from the most recent accepted sample.
+		// This is private post-hoc evidence and never a combat input.
+		// A notification can follow an intervening poll. Preserve the last
+		// two bounded, recent lists only for this offline evidence hook.
+		seen = [];
+		if ( IsDefined( self.bzt_combat_last_targets ) && t - self.bzt_combat_last_t <= 150 )
+		{
+			seen = self bzt_agent_combat_shot_targets( self.bzt_combat_last_targets, seen, shot, t );
+		}
+		if ( IsDefined( self.bzt_combat_prior_targets ) && t - self.bzt_combat_prior_t <= 150 )
+		{
+			self bzt_agent_combat_shot_targets( self.bzt_combat_prior_targets, seen, shot, t );
+		}
+	}
+}
+
+bzt_agent_combat_shot_targets( targets, seen, shot, t )
+{
+	for ( i = 0; i < targets.size && i < 8; i++ )
+	{
+		z = targets[i];
+		if ( !IsDefined( z ) )
+		{
+			continue;
+		}
+		id = z GetEntityNumber();
+		duplicate = false;
+		for ( j = 0; j < seen.size; j++ )
+		{
+			if ( seen[j] == id )
+			{
+				duplicate = true;
+			}
+		}
+		if ( duplicate )
+		{
+			continue;
+		}
+		seen[seen.size] = id;
+		target = z GetTagOrigin( "j_spine4" );
+		bzt_agent_emit( "COMBAT_SHOT_TARGET", "t=" + t + ";shot=" + shot +
+			";id=" + id + ";target_cu=" + bzt_agent_combat_vec_cu( target ) + ";alive=" + Int( IsAlive( z ) ) );
+	}
+	return seen;
+}
+
+bzt_agent_combat_vec_cu( value )
+{
+	return Int( value[0] * 100 ) + "," + Int( value[1] * 100 ) + "," + Int( value[2] * 100 );
+}
+
+// The retail engine exposes reload_start, not a reload-complete/ready
+// query. Do not label an ammo transfer as the end of the animation.
+bzt_agent_combat_reloads()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	for ( ;; )
+	{
+		self waittill( "reload_start" );
+		bzt_agent_emit( "COMBAT_RELOAD_START", "t=" + GetTime() + ";weapon=" + ( self GetCurrentWeapon() ) );
 	}
 }
 
