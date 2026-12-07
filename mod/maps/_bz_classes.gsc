@@ -1,7 +1,9 @@
 // Base Zombies 4-Class System (Call of Duty: WaW 1.7, ADR-0008).
 // Implements Field Medic, Titan, Assassin, and Broker:
 //   - 7,000 pts at the Class Altar, 1 active at a time, swappable
-//   - Permanent per match (never lost on player down or bleedout)
+//   - Permanent per match (never lost on player down or bleedout), kept through
+//     every death-like event by hooks at each engine reset point plus a narrow
+//     0.5 s watchdog (ADR-0010)
 //   - Clean teardown of prior Class modifiers and child threads on swap
 //   - Compact ASCII Class HUD badge on the top-right lane with zero leaks
 //
@@ -30,6 +32,7 @@ bz_classes_register()
 	bz_register_hook( "player_spawned", ::bz_classes_on_player_spawned, "classes" );
 	bz_register_hook( "player_downed", ::bz_classes_on_player_downed, "classes" );
 	bz_register_hook( "player_revived", ::bz_classes_on_player_revived, "classes" );
+	bz_register_hook( "player_revive_settled", ::bz_classes_on_revive_settled, "classes" );
 	bz_register_hook( "end_game", ::bz_classes_on_end_game, "classes" );
 	bz_register_hook( "item_purchased", ::bz_classes_on_item_purchased, "classes" );
 	bz_register_hook( "actor_damage", ::bz_classes_on_actor_damage, "classes" );
@@ -106,6 +109,14 @@ bz_class_ensure_player_fields( player )
 	if ( !IsDefined( player.bz_is_downed ) )
 	{
 		player.bz_is_downed = false;
+	}
+	if ( !IsDefined( player.bz_class_beats ) )
+	{
+		player.bz_class_beats = [];
+	}
+	if ( !IsDefined( player.bz_class_applied_ms ) )
+	{
+		player.bz_class_applied_ms = 0;
 	}
 	return true;
 }
@@ -383,6 +394,12 @@ bz_classes_on_player_connect( player )
 		player.bz_class_disconnect_watched = true;
 		player thread bz_class_watch_disconnect();
 	}
+	if ( !IsDefined( player.bz_class_watchdog_started ) || !player.bz_class_watchdog_started )
+	{
+		player.bz_class_watchdog_started = true;
+		player thread bz_class_watchdog_loop();
+	}
+	bz_class_ledger_restore( player );
 }
 
 bz_class_watch_disconnect()
@@ -447,6 +464,10 @@ bz_classes_on_player_downed( player )
 	player.bz_titan_is_stationary = false;
 	bz_titan_clear_aggro_bias( player );
 	bz_assassin_restore_contents( player );
+	if ( bz_state_get_class( player ) != "" )
+	{
+		bz_class_update_hud( player );
+	}
 }
 
 bz_classes_on_player_revived( player, reviver )
@@ -550,6 +571,7 @@ bz_classes_on_item_purchased( ctx )
 
 	bz_class_apply( player, new_class );
 	bz_class_update_hud( player );
+	bz_class_ledger_record( player, new_class );
 
 	swapped = ( previous_class != "" );
 	fields = [];
@@ -612,6 +634,8 @@ bz_class_apply( player, class_id )
 	// Terminate any prior loop threads from same-class respawn re-application
 	player notify( "bz_class_changed" );
 	player.bz_active_class_applied = id;
+	player.bz_class_beats = [];
+	player.bz_class_applied_ms = GetTime();
 
 	if ( id == "medic" )
 	{
@@ -625,8 +649,7 @@ bz_class_apply( player, class_id )
 		player.threatbias = 500;
 		player.bz_titan_stationary_time = 0.0;
 		player.bz_titan_is_stationary = false;
-		maps\_bz_hooks::bz_set_max_health_mult( player, "bz_class_titan", 2.0 );
-		maps\_bz_hooks::bz_recompute_player_max_health( player );
+		bz_titan_apply_max_health( player );
 		player thread bz_titan_stationary_loop();
 		player thread bz_titan_aggro_loop();
 	}
@@ -640,6 +663,328 @@ bz_class_apply( player, class_id )
 	}
 
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Persistence Through Death-Like Events (ADR-0010)
+// ---------------------------------------------------------------------------
+// The Class itself lives in player.bz_class and nothing but a purchase changes it. Its abilities
+// are either read from the Class at use time (revive speed, damage multipliers, Broker points and
+// Box price, Backstab and Ghost gating) or held as player state that an engine reset can lose
+// (Titan 2x max health and threat bias, the per-Class loop threads, the downed flag, the HUD
+// badge). The spawn and revive hooks re-apply that state; bz_class_reassert() puts back only what
+// is missing, so running it again never stacks a multiplier or restarts a timer.
+
+// Each Class loop stamps its name every pass. A loop that a script runtime error ended (WaW ends
+// only that thread) stops stamping, so the watchdog can tell it from one that is just waiting.
+// Titan 2x max health is a keyed multiplier in the shared composition, so applying it again is 2x, never 4x.
+bz_titan_apply_max_health( player )
+{
+	maps\_bz_hooks::bz_set_max_health_mult( player, "bz_class_titan", 2.0 );
+	maps\_bz_hooks::bz_recompute_player_max_health( player );
+}
+
+// A Class loop with no heartbeat for this long is gone. Every loop beats at least every 0.5 s.
+bz_class_loop_stale_ms()
+{
+	return 3000;
+}
+
+bz_class_beat( player, loop_name )
+{
+	if ( !IsDefined( player.bz_class_beats ) )
+	{
+		player.bz_class_beats = [];
+	}
+	player.bz_class_beats[loop_name] = GetTime();
+}
+
+bz_class_loop_names( class_id )
+{
+	names = [];
+	id = bz_normalize_id( class_id );
+	if ( id == "medic" )
+	{
+		names[0] = "medic_regen";
+		names[1] = "medic_revive";
+	}
+	else if ( id == "titan" )
+	{
+		names[0] = "titan_stationary";
+		names[1] = "titan_aggro";
+	}
+	else if ( id == "assassin" )
+	{
+		names[0] = "assassin_ghost";
+		names[1] = "assassin_backstab";
+	}
+	return names;
+}
+
+// The first of the Class's loops with no heartbeat for bz_class_loop_stale_ms(), else "".
+// A loop gets the same grace after bz_class_apply() before a missing first beat counts.
+bz_class_find_stale_loop( player, class_id, now )
+{
+	stale_ms = bz_class_loop_stale_ms();
+	names = bz_class_loop_names( class_id );
+	for ( i = 0; i < names.size; i++ )
+	{
+		last = undefined;
+		if ( IsDefined( player.bz_class_beats ) )
+		{
+			last = player.bz_class_beats[names[i]];
+		}
+		if ( !IsDefined( last ) )
+		{
+			last = 0;
+			if ( IsDefined( player.bz_class_applied_ms ) )
+			{
+				last = player.bz_class_applied_ms;
+			}
+		}
+		if ( now - last > stale_ms )
+		{
+			return names[i];
+		}
+	}
+	return "";
+}
+
+// Up and playing: not downed, not a spectator, not between games. Ignores bz_is_downed on purpose,
+// so a stale downed flag can be seen and cleared.
+bz_class_player_is_up( player )
+{
+	if ( !IsDefined( player ) || !IsAlive( player ) )
+	{
+		return false;
+	}
+	if ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" )
+	{
+		return false;
+	}
+	if ( IsDefined( player.revivetrigger ) || ( IsDefined( player.laststand ) && player.laststand ) )
+	{
+		return false;
+	}
+	if ( IsDefined( player.is_zombie ) && player.is_zombie )
+	{
+		return false;
+	}
+	if ( IsDefined( level.intermission ) && level.intermission )
+	{
+		return false;
+	}
+	return true;
+}
+
+// Puts back any part of the owned Class that is missing and returns why ("" when all of it was
+// there). Idempotent: Titan health is a keyed multiplier (2x, never 4x), and loops restart only
+// when they are gone, so a Field Medic's 23 s regen timer is not reset by a healthy check.
+bz_class_reassert( player )
+{
+	if ( !bz_classes_enabled() || !IsDefined( player ) )
+	{
+		return "";
+	}
+	bz_class_ensure_player_fields( player );
+	cls = bz_state_get_class( player );
+	if ( cls == "" )
+	{
+		return "";
+	}
+
+	reason = "";
+	if ( player.bz_active_class_applied != cls )
+	{
+		reason = "not_applied";
+	}
+	else
+	{
+		stale = bz_class_find_stale_loop( player, cls, GetTime() );
+		if ( stale != "" )
+		{
+			reason = "loop_" + stale;
+		}
+	}
+
+	if ( reason != "" )
+	{
+		prev = player.bz_active_class_applied;
+		if ( prev != "" && prev != cls )
+		{
+			bz_class_teardown( player, prev );
+		}
+		bz_class_apply( player, cls );
+		bz_class_update_hud( player );
+	}
+	else if ( cls == "titan" )
+	{
+		mult = undefined;
+		if ( IsDefined( player.bz_hp_mult_mods ) )
+		{
+			mult = player.bz_hp_mult_mods["bz_class_titan"];
+		}
+		if ( !IsDefined( mult ) || mult != 2.0 )
+		{
+			bz_titan_apply_max_health( player );
+			reason = "titan_health";
+		}
+		if ( !IsDefined( player.bz_aggro_weight ) || player.bz_aggro_weight != 2.0 )
+		{
+			player.bz_aggro_weight = 2.0;
+			reason = "titan_aggro";
+		}
+		if ( !IsDefined( player.threatbias ) || player.threatbias != 500 )
+		{
+			player.threatbias = 500;
+			reason = "titan_threat";
+		}
+	}
+
+	if ( reason != "" )
+	{
+		fields = [];
+		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+		fields[1] = bz_log_kv( "class", cls );
+		fields[2] = bz_log_kv( "reason", reason );
+		bz_log_emit( "CLASS_REASSERTED", bz_log_join( fields ) );
+	}
+	return reason;
+}
+
+// Patched stock revive_success(), after reviveplayer(), the weapon giveback and the revive
+// trigger's deletion: the player is really up again, so nothing below can be undone by stock.
+bz_classes_on_revive_settled( player )
+{
+	if ( !bz_classes_enabled() || !IsDefined( player ) )
+	{
+		return "";
+	}
+	bz_class_ensure_player_fields( player );
+	player.bz_is_downed = false;
+	return bz_class_reassert( player );
+}
+
+bz_class_watchdog_loop()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.5 );
+		bz_class_watchdog_tick( self );
+	}
+}
+
+// One watchdog pass (0.5 s, like the v0.9.13 max-health watchdog): only while the player is up.
+bz_class_watchdog_tick( player )
+{
+	if ( !bz_classes_enabled() || !bz_class_player_is_up( player ) )
+	{
+		return "";
+	}
+	bz_class_ensure_player_fields( player );
+	if ( bz_state_get_class( player ) == "" )
+	{
+		return "";
+	}
+
+	// Every way out of Last Stand clears this through a revive or spawn hook; if one is ever
+	// skipped, a stale flag would switch off every Class passive that skips downed players.
+	unstuck = false;
+	if ( player.bz_is_downed )
+	{
+		player.bz_is_downed = false;
+		unstuck = true;
+	}
+	reason = bz_class_reassert( player );
+	if ( unstuck && reason == "" )
+	{
+		reason = "stale_downed";
+		fields = [];
+		fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+		fields[1] = bz_log_kv( "class", bz_state_get_class( player ) );
+		fields[2] = bz_log_kv( "reason", reason );
+		bz_log_emit( "CLASS_REASSERTED", bz_log_join( fields ) );
+	}
+	return reason;
+}
+
+// Enhanced Mode: a Class is bought once per game. A player who drops and rejoins the same game
+// gets it back from this level ledger (the level outlives the player's entity, and a new game is
+// a new level). Zombie Gauntlet carries Classes in its own per-Run ledger instead.
+bz_class_ledger_active()
+{
+	return bz_classes_enabled() && GetDvarInt( "gauntlet_enabled" ) != 1;
+}
+
+// GUID when the engine gives one, else the player name (the same order as the Gauntlet ledger key).
+bz_class_ledger_key( player )
+{
+	if ( IsDefined( player.guid ) && ( "" + player.guid ) != "" && ( "" + player.guid ) != "0" )
+	{
+		return "g_" + player.guid;
+	}
+	if ( IsDefined( player.playername ) && player.playername != "" )
+	{
+		return "n_" + player.playername;
+	}
+	if ( IsDefined( player.name ) && player.name != "" )
+	{
+		return "n_" + player.name;
+	}
+	return "";
+}
+
+bz_class_ledger_record( player, class_id )
+{
+	if ( !bz_class_ledger_active() || !IsDefined( player ) )
+	{
+		return false;
+	}
+	key = bz_class_ledger_key( player );
+	if ( key == "" )
+	{
+		return false;
+	}
+	if ( !IsDefined( level.bz_class_ledger ) )
+	{
+		level.bz_class_ledger = [];
+	}
+	level.bz_class_ledger[key] = bz_normalize_id( class_id );
+	return true;
+}
+
+bz_class_ledger_restore( player )
+{
+	if ( !bz_class_ledger_active() || !IsDefined( player ) || !IsDefined( level.bz_class_ledger ) )
+	{
+		return "";
+	}
+	if ( bz_state_get_class( player ) != "" )
+	{
+		return "";
+	}
+	key = bz_class_ledger_key( player );
+	if ( key == "" || !IsDefined( level.bz_class_ledger[key] ) )
+	{
+		return "";
+	}
+	cls = level.bz_class_ledger[key];
+	if ( !bz_is_valid_class( cls ) )
+	{
+		return "";
+	}
+
+	// The spawn hook (or the watchdog) applies it once the player is in.
+	player.bz_class = cls;
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "class", cls );
+	fields[2] = bz_log_kv( "source", "rejoin" );
+	bz_log_emit( "CLASS_RESTORED", bz_log_join( fields ) );
+	return cls;
 }
 
 // ---------------------------------------------------------------------------
@@ -937,15 +1282,23 @@ bz_medic_ammo_regen_loop()
 	self endon( "bz_class_changed" );
 	level endon( "end_game" );
 
+	// Half-second slices (one tick every interval, as before) keep the watchdog heartbeat fresh.
 	interval = maps\_bz_rules::bz_get_medic_ammo_regen_interval();
+	elapsed = 0.0;
 	for ( ;; )
 	{
-		wait( interval );
+		bz_class_beat( self, "medic_regen" );
+		wait( 0.5 );
 		if ( bz_state_get_class( self ) != "medic" )
 		{
 			return;
 		}
-		bz_medic_ammo_regen_tick( self );
+		elapsed = elapsed + 0.5;
+		if ( elapsed >= interval )
+		{
+			elapsed = 0.0;
+			bz_medic_ammo_regen_tick( self );
+		}
 	}
 }
 
@@ -957,6 +1310,7 @@ bz_medic_revive_watch()
 
 	for ( ;; )
 	{
+		bz_class_beat( self, "medic_revive" );
 		wait( 0.1 );
 		if ( bz_state_get_class( self ) != "medic" )
 		{
@@ -980,8 +1334,14 @@ bz_titan_update_stationary_state( player, dt )
 
 	if ( bz_state_get_class( player ) != "titan" || !IsAlive( player ) || bz_class_player_is_downed( player ) )
 	{
+		was_lit = ( IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary );
 		player.bz_titan_stationary_time = 0.0;
 		player.bz_titan_is_stationary = false;
+		if ( was_lit )
+		{
+			// Do not leave the 2X DMG readout lit on a downed or dead Titan.
+			bz_class_update_hud( player );
+		}
 		return false;
 	}
 
@@ -1153,6 +1513,7 @@ bz_titan_stationary_loop()
 
 	for ( ;; )
 	{
+		bz_class_beat( self, "titan_stationary" );
 		wait( 0.05 );
 		if ( bz_state_get_class( self ) != "titan" )
 		{
@@ -1170,6 +1531,7 @@ bz_titan_aggro_loop()
 
 	for ( ;; )
 	{
+		bz_class_beat( self, "titan_aggro" );
 		wait( 0.5 );
 		if ( bz_state_get_class( self ) != "titan" )
 		{
@@ -1239,6 +1601,7 @@ bz_assassin_backstab_loop()
 	was_meleeing = self IsMeleeing();
 	for ( ;; )
 	{
+		bz_class_beat( self, "assassin_backstab" );
 		wait( 0.05 );
 		if ( bz_state_get_class( self ) != "assassin" )
 		{
@@ -1683,6 +2046,7 @@ bz_assassin_ghost_loop()
 
 	for ( ;; )
 	{
+		bz_class_beat( self, "assassin_ghost" );
 		wait( 0.05 );
 		if ( bz_state_get_class( self ) != "assassin" )
 		{
