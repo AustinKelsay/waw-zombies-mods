@@ -26,14 +26,18 @@
 // bz_drop_bonus_points(); capped first fills the round's drop count to the stock cap),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
-// zombie_health n (#115: health and maxhealth of every live zombie),
+// zombie_health n (#115: health and maxhealth of every live zombie and Hellhound; Zombie Variants keep theirs),
+// dog_round n (#267: the next round is Hellhound Round n; round_number becomes n-1 and Der Riese's stock
+// level.next_dog_round n), drop_powerup name x y z (#267: one stock Power-up by name through the patched
+// stock powerup_drop(), as the stock last hound drops its Max Ammo),
+// move_variant x y z [health] (#267: moves the live Pack Leader, optionally setting its health and maxhealth),
 // show_model name x y z yaw [pitch roll] (a mod bz_ model already precached by the map, as a plain
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
 // they turn again the next time they move or shoot),
 // stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
 // show_tracers (slows and brightens engine tracers for a firing capture).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -255,6 +259,18 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "zombie_health" )
 	{
 		return bzt_agent_zombie_health( toks );
+	}
+	if ( verb == "dog_round" )
+	{
+		return bzt_agent_dog_round( toks );
+	}
+	if ( verb == "drop_powerup" )
+	{
+		return bzt_agent_drop_powerup( p, toks );
+	}
+	if ( verb == "move_variant" )
+	{
+		return bzt_agent_move_variant( toks );
 	}
 	if ( verb == "show_model" )
 	{
@@ -788,7 +804,7 @@ bzt_agent_zombie_health( toks )
 	count = 0;
 	for ( i = 0; i < ai.size; i++ )
 	{
-		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && !IsDefined( ai[i].bz_variant_id ) )
 		{
 			ai[i].maxhealth = n;
 			ai[i].health = n;
@@ -812,6 +828,106 @@ bzt_agent_set_round( toks )
 	}
 	level.round_number = n;
 	return bzt_agent_result( true, "", "round=" + level.round_number );
+}
+
+// The round after this one is Hellhound Round n (Der Riese's stock dog_round_tracker reads
+// level.next_dog_round at "between_round_over", after round_think() raises round_number).
+bzt_agent_dog_round( toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_dog_round_n", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 2 )
+	{
+		return bzt_agent_result( false, "round_below_2", "" );
+	}
+	if ( !IsDefined( level.next_dog_round ) )
+	{
+		return bzt_agent_result( false, "no_dog_round_tracker", "" );
+	}
+	level.round_number = n - 1;
+	level.next_dog_round = n;
+	return bzt_agent_result( true, "", "round=" + level.round_number + ";next_dog_round=" + level.next_dog_round );
+}
+
+// One stock Power-up by name, dropped the way stock dog_round_aftermath() drops its Max Ammo: the drop
+// index set to that Power-up, the drop flag set, the per-round count cleared. The player grabs it by
+// walking into it.
+bzt_agent_drop_powerup( p, toks )
+{
+	if ( toks.size < 5 )
+	{
+		return bzt_agent_result( false, "usage_drop_powerup_name_x_y_z", "" );
+	}
+	if ( !IsDefined( level.bz_powerup_drop_fn ) || !IsDefined( level.zombie_powerup_array ) )
+	{
+		return bzt_agent_result( false, "no_drop_fn", "" );
+	}
+	name = ToLower( toks[1] );
+	index = -1;
+	for ( i = 0; i < level.zombie_powerup_array.size; i++ )
+	{
+		if ( level.zombie_powerup_array[i] == name )
+		{
+			index = i;
+		}
+	}
+	if ( index < 0 )
+	{
+		return bzt_agent_result( false, "unknown_powerup", "name=" + name );
+	}
+	spot = ( Int( toks[2] ), Int( toks[3] ), Int( toks[4] ) );
+	level.zombie_powerup_index = index;
+	level.zombie_vars["zombie_drop_item"] = 1;
+	level.powerup_drop_count = 0;
+	level thread [[ level.bz_powerup_drop_fn ]]( spot, p );
+	return bzt_agent_result( true, "", "name=" + name + ";origin=" + bzt_agent_vec( spot ) );
+}
+
+bzt_agent_live_variant()
+{
+	ai = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && IsDefined( ai[i].bz_variant_id ) )
+		{
+			return ai[i];
+		}
+	}
+	return undefined;
+}
+
+// Moves the live Pack Leader (freeze_ai pins it there like any AI); a health also sets maxhealth.
+bzt_agent_move_variant( toks )
+{
+	if ( toks.size < 4 )
+	{
+		return bzt_agent_result( false, "usage_move_variant_x_y_z_health", "" );
+	}
+	z = bzt_agent_live_variant();
+	if ( !IsDefined( z ) )
+	{
+		return bzt_agent_result( false, "no_variant", "" );
+	}
+	if ( toks.size >= 5 )
+	{
+		health = Int( toks[4] );
+		if ( health < 1 )
+		{
+			return bzt_agent_result( false, "health_below_1", "" );
+		}
+		z.maxhealth = health;
+		z.health = health;
+	}
+	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
+	z ForceTeleport( pos, z.angles );
+	if ( IsDefined( z.bzt_frozen_origin ) )
+	{
+		z.bzt_frozen_origin = pos;
+	}
+	return bzt_agent_result( true, "", "origin=" + bzt_agent_vec( z.origin ) + ";health=" + z.health );
 }
 
 // Real engine damage with a live zombie as the attacker (exercises damage callbacks).
@@ -936,6 +1052,11 @@ bzt_agent_probe( seq, toks, p )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_world() );
 		return bzt_agent_result( true, "", "kind=world" );
+	}
+	if ( kind == "variant" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_variant() );
+		return bzt_agent_result( true, "", "kind=variant" );
 	}
 	if ( kind == "ai" )
 	{
@@ -1883,6 +2004,75 @@ bzt_agent_probe_ai()
 				out = out + ";" + slot + "=-";
 			}
 		}
+	}
+	return out;
+}
+
+// count=<live Zombie Variants>;id;animname;health;maxhealth;move;run;origin, plus the round state the
+// Pack Leader holds (round, zombie_total, dog_round, dogs, ai_meleeRange) and live Power-up drops.
+bzt_agent_probe_variant()
+{
+	ai = GetAiSpeciesArray( "axis", "all" );
+	count = 0;
+	z = undefined;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && IsDefined( ai[i].bz_variant_id ) )
+		{
+			count++;
+			if ( !IsDefined( z ) )
+			{
+				z = ai[i];
+			}
+		}
+	}
+	total = -1;
+	if ( IsDefined( level.zombie_total ) )
+	{
+		total = level.zombie_total;
+	}
+	dog_round = IsDefined( level.flag ) && IsDefined( level.flag["dog_round"] ) && level.flag["dog_round"];
+	out = "count=" + count + ";round=" + bzt_agent_int_field( level.round_number ) + ";zombie_total=" + total +
+		";dog_round=" + bzt_agent_bool( dog_round ) + ";dogs=" + GetAiSpeciesArray( "axis", "dog" ).size +
+		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops();
+	if ( !IsDefined( z ) )
+	{
+		return out;
+	}
+	run = "-";
+	if ( IsDefined( z.bz_variant_run_n ) )
+	{
+		run = "run" + z.bz_variant_run_n;
+	}
+	move = "-";
+	if ( IsDefined( z.zombie_move_speed ) )
+	{
+		move = z.zombie_move_speed;
+	}
+	return out + ";id=" + z.bz_variant_id + ";animname=" + z.animname + ";health=" + z.health + ";maxhealth=" + z.maxhealth +
+		";move=" + move + ";run=" + run + ";legs=" + bzt_agent_bool( !IsDefined( z.has_legs ) || z.has_legs ) +
+		";origin=" + bzt_agent_vec( z.origin );
+}
+
+// Comma list of live stock Power-up drops by name ("-" for none).
+bzt_agent_probe_powerup_drops()
+{
+	ents = GetEntArray( "script_model", "classname" );
+	out = "";
+	for ( i = 0; i < ents.size; i++ )
+	{
+		if ( IsDefined( ents[i] ) && IsDefined( ents[i].powerup_name ) )
+		{
+			if ( out != "" )
+			{
+				out = out + ",";
+			}
+			out = out + ents[i].powerup_name;
+		}
+	}
+	if ( out == "" )
+	{
+		return "-";
 	}
 	return out;
 }
