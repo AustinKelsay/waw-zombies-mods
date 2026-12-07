@@ -1,10 +1,10 @@
 """Real input on one Xvfb display: bounded XTest key presses/holds and calibrated clicks.
 
 Backends: python-xlib's XTEST extension (preferred, already a rig tool for the startup
-dialog responder) or the ``xdotool`` CLI. Every key that goes down is released in a
-``finally`` block (``hold`` / ``press``), and ``close`` releases anything still held, so
-a failing scenario never leaves ``+activate`` or ``+forward`` stuck in the next one.
-Holds are capped at ``MAX_HOLD_S``.
+dialog responder) or the ``xdotool`` CLI. The existing context-managed helpers release controls in a
+``finally`` block. ``close`` attempts all outstanding key/button releases and reports
+unconfirmed releases. Player Bot deadlines belong to its exclusive local controller
+(``playerbot_controls``); legacy timed press/hold_until helpers retain their API.
 
 Menu clicks use absolute pointer motion + Button1 (S2: 20/20). In menus the game cursor
 tracks the X pointer absolutely; ``click_menu_item`` maps a ``menu_rects.json`` rect with
@@ -58,8 +58,10 @@ class XInput:
     display_name: str
     backend: str | None = None
     held: list[str] = field(default_factory=list)
+    held_buttons: list[int] = field(default_factory=list, init=False)
     log: list[tuple[float, str, str]] = field(default_factory=list)  # (monotonic, action, detail)
     _conn: object = None
+    _x_errors: list[object] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.backend = self.backend or available_backend()
@@ -69,6 +71,7 @@ class XInput:
             from Xlib import display
 
             self._conn = display.Display(self.display_name)
+            self._conn.set_error_handler(lambda error, _request: self._x_errors.append(error))
             if not self._conn.has_extension("XTEST"):
                 raise InputError(f"{self.display_name} has no XTEST extension")
 
@@ -84,6 +87,15 @@ class XInput:
             raise InputError(f"xdotool {' '.join(args)} failed: {res.stderr.strip()}")
         return res.stdout
 
+    def _sync(self, errors_before: int) -> None:
+        self._conn.sync()
+        # An emergency release can overlap an in-flight X request. Do not
+        # consume another request's errors: overlapping requests conservatively
+        # fail confirmation if either produces an asynchronous X error.
+        errors = self._x_errors[errors_before:]
+        if errors:
+            raise InputError(f"XTest request failed on {self.display_name}: {errors!r}")
+
     def _keycode(self, key: str) -> int:
         from Xlib import XK
 
@@ -95,47 +107,58 @@ class XInput:
             raise InputError(f"Unknown key {key!r}")
         return code
 
-    def key_down(self, key: str) -> None:
+    def _edge(self, control: str | int, down: bool) -> None:
+        is_key = isinstance(control, str)
+        held = self.held if is_key else self.held_buttons
+        # A backend can fail after dispatch; retain ambiguous acquisitions until
+        # a release succeeds, rather than assuming the failed request did nothing.
+        if down and control not in held:
+            held.append(control)
+        action = ("key" if is_key else "button") + ("_down" if down else "_up")
+        self._record(action, str(control))
         if self.backend == "xlib":
             from Xlib import X
             from Xlib.ext import xtest
 
-            xtest.fake_input(self._conn, X.KeyPress, self._keycode(key))
-            self._conn.sync()
+            event = (X.KeyPress if down else X.KeyRelease) if is_key else (X.ButtonPress if down else X.ButtonRelease)
+            errors_before = len(self._x_errors)
+            xtest.fake_input(self._conn, event, self._keycode(control) if is_key else control)
+            self._sync(errors_before)
         else:
-            self._xdotool("keydown", key)
-        self.held.append(key)
-        self._record("key_down", key)
+            command = ("key" if is_key else "mouse") + ("down" if down else "up")
+            self._xdotool(command, str(control))
+        if not down and control in held:
+            held.remove(control)
+
+    def key_down(self, key: str) -> None:
+        self._edge(key, True)
 
     def key_up(self, key: str) -> None:
-        try:
-            if self.backend == "xlib":
-                from Xlib import X
-                from Xlib.ext import xtest
+        self._edge(key, False)
 
-                xtest.fake_input(self._conn, X.KeyRelease, self._keycode(key))
-                self._conn.sync()
-            else:
-                self._xdotool("keyup", key)
-        finally:
-            if key in self.held:
-                self.held.remove(key)
-            self._record("key_up", key)
+    def button_down(self, button: int) -> None:
+        self._edge(button, True)
+
+    def button_up(self, button: int) -> None:
+        self._edge(button, False)
 
     def release_all(self) -> None:
-        for key in list(reversed(self.held)):
+        failures = []
+        for control in list(reversed(self.held_buttons)) + list(reversed(self.held)):
             try:
-                self.key_up(key)
-            except Exception:  # noqa: BLE001 - best-effort cleanup
-                self.held = [k for k in self.held if k != key]
+                self.button_up(control) if isinstance(control, int) else self.key_up(control)
+            except Exception as exc:
+                failures.append(f"{control}: {exc}")
+        if failures:
+            raise InputError("Cannot confirm input release: " + "; ".join(failures))
 
     # -- bounded actions -------------------------------------------------------------
 
     @contextmanager
     def hold(self, key: str) -> Iterator[None]:
         """Hold ``key`` for the ``with`` body; always released."""
-        self.key_down(key)
         try:
+            self.key_down(key)
             yield
         finally:
             self.key_up(key)
@@ -163,33 +186,36 @@ class XInput:
             from Xlib import X
             from Xlib.ext import xtest
 
+            errors_before = len(self._x_errors)
             xtest.fake_input(self._conn, X.MotionNotify, x=int(x), y=int(y))
-            self._conn.sync()
+            self._sync(errors_before)
         else:
             self._xdotool("mousemove", str(int(x)), str(int(y)))
         self._record("move", f"{int(x)},{int(y)}")
 
-    @contextmanager
-    def hold_button(self, button: int) -> Iterator[None]:
-        """Hold a real mouse button without moving the pointer."""
+    def move_relative(self, dx: int, dy: int) -> None:
+        """Relative XTest motion for in-game mouse look, never menu positioning."""
+        dx, dy = int(dx), int(dy)
+        self._record("move_relative", f"{dx},{dy}")
         if self.backend == "xlib":
             from Xlib import X
             from Xlib.ext import xtest
 
-            def send(down: bool) -> None:
-                xtest.fake_input(self._conn, X.ButtonPress if down else X.ButtonRelease, button)
-                self._conn.sync()
+            # XTEST FakeInput uses detail=True for relative MotionNotify.
+            errors_before = len(self._x_errors)
+            xtest.fake_input(self._conn, X.MotionNotify, detail=1, x=dx, y=dy)
+            self._sync(errors_before)
         else:
-            def send(down: bool) -> None:
-                self._xdotool("mousedown" if down else "mouseup", str(button))
+            self._xdotool("mousemove_relative", "--", str(dx), str(dy))
 
-        send(True)
-        self._record("button_down", str(button))
+    @contextmanager
+    def hold_button(self, button: int) -> Iterator[None]:
+        """Hold a real mouse button without moving the pointer."""
         try:
+            self.button_down(button)
             yield
         finally:
-            send(False)
-            self._record("button_up", str(button))
+            self.button_up(button)
 
     def click(self, x: int, y: int, button: int = 1, settle_s: float = 0.12) -> None:
         # Approach from a few pixels away first: right after a menu opens, WaW (via Wine's
@@ -252,11 +278,28 @@ class XInput:
             from Xlib import X
 
             win = self._conn.create_resource_object("window", window.window_id)
+            errors_before = len(self._x_errors)
             win.set_input_focus(X.RevertToParent, X.CurrentTime)
-            self._conn.sync()
+            self._sync(errors_before)
         else:
             self._xdotool("windowfocus", str(window.window_id))
         self._record("focus", str(window.window_id))
+
+    def is_focused(self, window: GameWindow) -> bool:
+        """Read, never steal, focus. Suitable for a separate Player Bot monitor."""
+        if self.backend != "xlib":
+            return int(self._xdotool("getwindowfocus").strip()) == window.window_id
+        from Xlib import X
+
+        focused = self._conn.get_input_focus().focus
+        while hasattr(focused, "id"):
+            if focused.id == window.window_id:
+                return True
+            parent = focused.query_tree().parent
+            if parent == X.NONE or parent.id == focused.id:
+                break
+            focused = parent
+        return False
 
     # -- menus ---------------------------------------------------------------------------
 
