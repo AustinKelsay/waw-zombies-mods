@@ -90,6 +90,22 @@ class CalibrationRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(CalibrationError, "pose trial"):
             load_latest(self.root, self.settings)
 
+    def test_supported_range_does_not_hide_stress_misses(self):
+        from waw_harness.playerbot_calibration import summarize_pose_trials
+
+        trials = self.measurements["pose_trials"]
+        for trial in trials:
+            if trial["counts"][1] == 512:
+                trial["delta"][1] = 0
+                trial["transition_ms"] = None
+        axes, latency, axis_ok, latency_ok = summarize_pose_trials(trials)
+        self.assertTrue(axis_ok)
+        self.assertTrue(latency_ok)
+        self.assertEqual(axes["yaw"]["max_count_supported"], 512)
+        self.assertEqual(axes["pitch"]["max_count_supported"], 256)
+        self.assertEqual(latency["misses"], 2)
+        self.assertEqual(latency["supported_trials"], 28)
+
     def test_failed_required_check_cannot_certify(self):
         path = self.save_success("failed-check")
         record = json.loads(path.read_text())
@@ -218,7 +234,7 @@ class PoseMeasurementTests(unittest.TestCase):
                 row = bytearray()
                 for x in range(w):
                     inside = 25 <= x <= 30 and 30 <= y <= 41
-                    lit = inside and (mode == "patch" or y == 30 or x in (25, 30))
+                    lit = inside and (mode == "patch" or (x in (25, 30) if mode == "two" else y == 30 or x in (25, 27, 30)))
                     row.extend((70, 150, 90) if lit and mode != "blank" else (50, 50, 50))
                 rows.append(bytes(row))
             return Image(w, h, 3, rows)
@@ -226,6 +242,7 @@ class PoseMeasurementTests(unittest.TestCase):
         self.assertTrue(recognize_station_landmark(scene("facade"))["recognized"])
         self.assertFalse(recognize_station_landmark(scene("patch"))["recognized"])
         self.assertFalse(recognize_station_landmark(scene("blank"))["recognized"])
+        self.assertFalse(recognize_station_landmark(scene("two"))["recognized"])
 
     def test_duplicate_release_edge_cannot_confirm_neutral(self):
         from waw_harness.playerbot_calibration import edge_verdict

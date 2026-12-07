@@ -2,17 +2,14 @@
 
 import json
 import math
-import os
 import re
-import subprocess
-import statistics
 import time
 from dataclasses import asdict
 
 import _common as common
 from waw_harness import capture
-from waw_harness.playerbot_calibration import (MAX_CLOCK_BRACKET_S, STATION_REGION, STATION_TOLERANCE, Pose, edge_verdict, pose_delta,
-                                               recognize_station_landmark, save_record, transition_bounds)
+from waw_harness.playerbot_calibration import (LOOK_MAGNITUDES, STATION_REGION, STATION_TOLERANCE, Pose, edge_verdict, pose_delta,
+                                               recognize_station_landmark, save_record, summarize_pose_trials, transition_bounds)
 from waw_harness.playerbot_controls import Chord, Observation, PlayerController
 from waw_harness.scenarios import Scenario
 
@@ -29,7 +26,6 @@ SCENARIO = Scenario(
 )
 
 # Fixed signed relative count steps. No scene or actor coordinates enter these trials.
-MAGNITUDES = (16, 64, 256, 512)
 REPETITIONS = 2
 RELEASE_BUDGET_MS = 100
 FRAME_TIMEOUT_S = 1.5
@@ -54,17 +50,6 @@ def snapshot(ctx):
 def sampled(pose):
     return {**asdict(pose), "clock_offset_ms": pose.clock_offset_ms,
             "uncertainty_ms": (pose.reply_s - pose.request_s) * 1000}
-
-
-def percentile(values, p):
-    return sorted(values)[math.ceil(p * len(values)) - 1]
-
-
-def distribution(values):
-    if not values:
-        return {"count": 0}
-    return {"count": len(values), "median": statistics.median(values),
-            "p95": percentile(values, .95), "max": max(values)}
 
 
 def look_trial(ctx, label, counts):
@@ -103,68 +88,18 @@ def axes_and_latency(ctx, measurements):
     for repeat in range(REPETITIONS):
         for axis in range(2):
             trials.append(look_trial(ctx, f"zero_{repeat}_{axis}", (0, 0)))
-            for magnitude in MAGNITUDES:
+            for magnitude in LOOK_MAGNITUDES:
                 for sign in (1, -1):
                     counts = [0, 0]
                     counts[axis] = sign * magnitude
                     trials.append(look_trial(ctx, f"axis_{repeat}_{axis}_{sign}_{magnitude}", tuple(counts)))
-    axes = {}
-    axis_ok = True
-    supported = {}
-    for axis, name in enumerate(("yaw", "pitch")):
-        selected = [t for t in trials if t["counts"][axis]]
-        rates = [t["delta"][axis] / t["counts"][axis] for t in selected]
-        groups = {}
-        for t, rate in zip(selected, rates):
-            groups.setdefault(t["counts"][axis], []).append(rate)
-        by_count = {str(key): {"values": values, "spread": max(values) - min(values)}
-                    for key, values in groups.items()}
-        # Stress every magnitude, but certify only a contiguous repeatable range.
-        # A missed stress transition is retained as unresolved, never extrapolated.
-        small = [v for key, values in groups.items() if abs(key) <= 64 for v in values]
-        failures = [t["label"] for t in selected if abs(t["delta"][axis]) < .01]
-        same_sign = all(v > 0 for v in small) or all(v < 0 for v in small)
-        supported_max = 0
-        for magnitude in MAGNITUDES:
-            pair = [groups[magnitude], groups[-magnitude]]
-            if not all(all(v * statistics.median(small) > 0 for v in values)
-                       and max(values) - min(values) <= max(.02, abs(statistics.median(values)) * .25)
-                       and all(abs(v) >= .75 * abs(statistics.median(small)) for v in values)
-                       for values in pair):
-                break
-            supported_max = magnitude
-        supported[axis] = supported_max
-        repeatable = supported_max >= 64
-        certified_rates = [r for t, r in zip(selected, rates)
-                           if abs(t["counts"][axis]) <= supported_max]
-        axes[name] = {"min_deg_per_count": min(certified_rates) if certified_rates else None,
-                      "max_deg_per_count": max(certified_rates) if certified_rates else None,
-                      "by_signed_count": by_count, "max_count_tested": max(MAGNITUDES), "max_count_supported": supported_max,
-                      "small_step_median": statistics.median(small),
-                      "failures": failures, "repeatable": repeatable,
-                      "saturation_ratio": abs(statistics.median(groups[512]) / statistics.median(small))
-                      if statistics.median(small) else None}
-        axis_ok &= same_sign and repeatable
-    zero_ok = all(t["delta"] == (0, 0) for t in trials if not any(t["counts"]))
-    rest_ok = all(t["at_rest"] and t["settled"] for t in trials)
+    axes, latency, axis_ok, latency_ok = summarize_pose_trials(trials)
     measurements["axes"] = axes
-    measurements["checks"]["axis_response"] = ctx.check("signed_axis_response", axis_ok and zero_ok and rest_ok,
-                                                         json.dumps(axes))
-    active = [t for t in trials if any(t["counts"])]
-    resolved = [t["transition_ms"] for t in active if t["transition_ms"] is not None]
-    required = [t for t in active if all(abs(count) <= supported[axis]
-                                         for axis, count in enumerate(t["counts"]))]
-    unresolved_required = [t["label"] for t in required if t["transition_ms"] is None]
-    latency = {"max_clock_bracket_s": MAX_CLOCK_BRACKET_S, "supported_trials": len(required),
-               "missed_supported_trials": unresolved_required, "capture_to_dispatch_ms": distribution([t["capture_to_dispatch_ms"] for t in active]),
-               "lower_ms": distribution([b[0] for b in resolved]),
-               "upper_ms": distribution([b[1] for b in resolved]),
-               "count": len(active), "misses": len(active) - len(resolved),
-               "missed_trials": [t["label"] for t in active if t["transition_ms"] is None]}
     measurements["latency"] = latency
-    measurements["checks"]["latency"] = ctx.check("pose_latency_resolved", bool(required) and not unresolved_required,
-                                                  json.dumps(latency))
-
+    measurements["checks"]["axis_response"] = ctx.check("signed_axis_response", axis_ok,
+                                                         json.dumps(axes))
+    measurements["checks"]["latency"] = ctx.check("pose_latency_resolved", latency_ok,
+                                                   json.dumps(latency))
 
 def pitch_clamp(ctx, measurements):
     limits = []
@@ -234,11 +169,8 @@ def control_trial(ctx, kind, chord, *, interruption=None):
             deadline = min(deadline, time.monotonic())
             controller.cancel()
         elif interruption == "focus_loss":
-            env = dict(os.environ, DISPLAY=ctx.display)
-            root_info = subprocess.check_output(["xwininfo", "-root"], env=env, text=True)
-            root = re.search(r"Window id: (0x[0-9a-fA-F]+)", root_info).group(1)
             deadline = min(deadline, time.monotonic())
-            subprocess.run(["xdotool", "windowfocus", root], env=env, check=True, timeout=2)
+            ctx.input.focus_root()
             ctx.require("actual_focus_loss", not ctx.input.is_focused(ctx.window))
             # The watchdog must observe real focus loss, not a manual release.
             until = deadline + RELEASE_BUDGET_MS / 1000
@@ -280,15 +212,20 @@ def control_trial(ctx, kind, chord, *, interruption=None):
 
 def controls(ctx, measurements):
     weapons = ctx.probe("weapons")
-    trials = [
-        control_trial(ctx, "strafe_turn", Chord(("a",), (64, 0), HOLD_S)),
-        control_trial(ctx, "move_reload", Chord(("s", "r"), hold_s=HOLD_S)),
-        control_trial(ctx, "stop", Chord(("s",), hold_s=HOLD_S), interruption="stop"),
-        control_trial(ctx, "stale", Chord(("d",), hold_s=2.5), interruption="stale"),
-        control_trial(ctx, "focus_loss", Chord(("a",), hold_s=HOLD_S), interruption="focus_loss"),
-        control_trial(ctx, "delayed_probe", Chord(("s",), hold_s=2.5), interruption="delayed_probe"),
-        control_trial(ctx, "delayed_planner", Chord(("d",), hold_s=2.5), interruption="delayed_planner"),
-    ]
+    trials = []
+    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "trials": trials,
+                               "weapons_before_reload": weapons}
+    plan = (
+        ("strafe_turn", Chord(("a",), (64, 0), HOLD_S), None),
+        ("move_reload", Chord(("s", "r"), hold_s=HOLD_S), None),
+        ("stop", Chord(("s",), hold_s=HOLD_S), "stop"),
+        ("stale", Chord(("d",), hold_s=2.5), "stale"),
+        ("focus_loss", Chord(("a",), hold_s=HOLD_S), "focus_loss"),
+        ("delayed_probe", Chord(("s",), hold_s=2.5), "delayed_probe"),
+        ("delayed_planner", Chord(("d",), hold_s=2.5), "delayed_planner"),
+    )
+    for name, chord, interruption in plan:
+        trials.append(control_trial(ctx, name, chord, interruption=interruption))
     confirmed = [t["lateness_ms"] for t in trials if t["lateness_ms"] is not None]
     worst = max(confirmed) if confirmed else None
     measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "worst_ms": worst,
@@ -328,14 +265,15 @@ def scenery(ctx, measurements):
             before = snapshot(ctx)
             start = ctx.capture(label + "_initial", region)
             start_score = recognize(start)
+            outbound, inbound = ("a", "d") if index % 2 == 0 else ("d", "a")
             try:
                 if moving:
-                    ctx.input.key_down("a")
+                    ctx.input.key_down(outbound)
                 ctx.input.move_relative(384, 0)
-                time.sleep(.12)
+                time.sleep(.23 if moving else .12)
             finally:
                 if moving:
-                    ctx.input.key_up("a")
+                    ctx.input.key_up(outbound)
             time.sleep(SETTLE_S)
             lost = ctx.capture(label + "_lost", region)
             lost_pose = snapshot(ctx)
@@ -343,12 +281,12 @@ def scenery(ctx, measurements):
             returned_at = time.monotonic()
             try:
                 if moving:
-                    ctx.input.key_down("d")
+                    ctx.input.key_down(inbound)
                 ctx.input.move_relative(-384, 0)
-                time.sleep(.12)
+                time.sleep(.23 if moving else .12)
             finally:
                 if moving:
-                    ctx.input.key_up("d")
+                    ctx.input.key_up(inbound)
             time.sleep(SETTLE_S)
             returned = ctx.capture(label + "_return", region)
             return_pose = snapshot(ctx)
