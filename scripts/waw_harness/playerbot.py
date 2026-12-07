@@ -573,9 +573,10 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 audit.record("maneuver_look", owner="navigation", maneuver=name,
                              episode=maneuver_cursor.started, effective=effective,
                              packet_at=packet_times[-1] if packet_times else None)
-            for control in chord.controls:
-                if navigation_allowed(visible, recovery=True):
-                    ctx.input.press(control, min(.035, chord.hold_s))
+            if chord.controls:
+                duration = min(.08 if name == "reload_walk" else .035, chord.hold_s)
+                ctx.input.press_chord(chord.controls, duration,
+                                     allowed=lambda: navigation_allowed(visible, recovery=True))
             audit.record("maneuver_dispatched", owner="navigation", maneuver=name, input=ctx.input.log[first_edge:])
             recent.append((time.monotonic(), GameplayAction(name, min(.035, chord.hold_s))))
 

@@ -20,7 +20,7 @@ import re
 import shutil
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
@@ -176,6 +176,20 @@ class XInput:
             raise InputError(f"press duration must be within [0, {MAX_HOLD_S}]s")
         with self.hold(key):
             time.sleep(duration_s)
+
+    def press_chord(self, keys, duration_s, *, allowed=lambda: True):
+        """Bounded concurrent keyboard chord at the existing input owner."""
+        if not 0 <= duration_s <= MAX_HOLD_S:
+            raise InputError(f"press duration must be within [0, {MAX_HOLD_S}]s")
+        if len(set(keys)) != len(keys):
+            raise InputError("Chord contains duplicate keys")
+        with ExitStack() as releases:
+            for key in keys:
+                if not allowed():
+                    return
+                releases.enter_context(self.hold(key))
+            if allowed():
+                time.sleep(duration_s)
 
     def hold_until(self, key: str, predicate, max_s: float, poll_s: float = 0.05):
         """Hold ``key`` until ``predicate()`` is truthy or ``max_s`` passes; returns its last value."""

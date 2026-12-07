@@ -121,6 +121,10 @@ class CombatJournalOwner:
     def __init__(self, ctx, journal, physical, observer, started):
         self.ctx, self.journal, self.physical, self.observer, self.started = ctx, journal, physical, observer, started
 
+    @property
+    def motion(self):
+        return self.ctx.input.motion
+
     def send(self, operation, control):
         now = time.monotonic()
         record = self.journal.observe(now, operation, control)
@@ -139,9 +143,10 @@ class CombatJournalOwner:
         if effective is not None:
             self.physical.append((now, operation, effective))
         self.observer.input_log(self.physical, dispatch_ok=True)
+        return effective
 
     def move_relative(self, dx, dy):
-        self.send("move_relative", [dx, dy])
+        return self.send("move_relative", [dx, dy]) or (0, 0)
 
     def key_down(self, control):
         self.send("key_down", control)
@@ -452,8 +457,14 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                             current = time.monotonic()
                             return (phase_allowed(current) and sample is not None
                                     and sample.ended <= current <= sample.started + FRESH_S)
-                        entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate)
-                        entry["input_end_seq"] = len(journal.records)
+                        first_edge = len(ctx.input.log)
+                        motion_first = len(ctx.input.motion.events)
+                        try:
+                            entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate, pace_look=True)
+                        finally:
+                            entry["input"] = ctx.input.log[first_edge:]
+                            entry["motion_events"] = ctx.input.motion.events[motion_first:]
+                            entry["input_end_seq"] = len(journal.records)
                         next_combat = time.monotonic()+.02
                 if not pilot and now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))

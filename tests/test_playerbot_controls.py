@@ -42,6 +42,20 @@ class TestXInput(unittest.TestCase):
         ])
 
 
+    def test_walk_reload_chord_overlaps_and_releases_on_denied_second_edge(self):
+        commands = []
+        def run(args, **kwargs):
+            commands.append(args[1:])
+            return subprocess.CompletedProcess(args, 0, "", "")
+        with patch("waw_harness.input.subprocess.run", side_effect=run):
+            with XInput(":fake", backend="xdotool") as display:
+                display.press_chord(("w", "r"), 0)
+                gate = iter([True, False])
+                display.press_chord(("w", "r"), 0, allowed=lambda: next(gate))
+                self.assertFalse(display.held)
+        self.assertEqual(commands, [["keydown", "w"], ["keydown", "r"],
+                                    ["keyup", "r"], ["keyup", "w"], ["keydown", "w"], ["keyup", "w"]])
+
     def test_menu_guard_cancels_button_after_pointer_positioning(self):
         commands = []
 
