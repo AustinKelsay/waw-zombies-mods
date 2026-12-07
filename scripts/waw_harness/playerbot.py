@@ -441,6 +441,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
     frames = 0
     active = True
     phase = "menu"
+    last_visible = None
 
     def ensure_active():
         if not active:
@@ -454,7 +455,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
     def set_phase(next_phase: str):
         # A navigation/interaction phase is declared by the trusted visual
         # route reader. Never infer it from target samples or private probes.
-        nonlocal phase
+        nonlocal phase, last_visible
         with lock:
             ensure_active()
             if next_phase not in {"menu", "navigation", "price", "crossing", "station", "paused"}:
@@ -463,18 +464,22 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
                 ctx.input.release_all()
                 audit.record("route_phase", previous=phase, phase=next_phase)
                 phase = next_phase
+                last_visible = None
 
     def frame():
-        nonlocal frames
-        ensure_active()
-        frames += 1
-        grabbed = ctx.capture(f"player_pixels_{frames:06d}")
-        image = capture.read_png(grabbed.path)
-        visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
-        return VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels, visible.channels,
-                            tuple(hud_reader(visible)))
+        nonlocal frames, last_visible
+        with lock:
+            ensure_active()
+            frames += 1
+            grabbed = ctx.capture(f"player_pixels_{frames:06d}")
+            image = capture.read_png(grabbed.path)
+            visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
+            last_visible = VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels,
+                                       visible.channels, tuple(hud_reader(visible)))
+            return last_visible
 
     def act(action: GameplayAction):
+        nonlocal last_visible
         audit.record("gameplay_requested", action=action.name, duration=action.duration_s,
                      point=action.point)
         if not math.isfinite(action.duration_s) or not 0 < action.duration_s <= 0.5:
@@ -486,8 +491,15 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
             # click: it is permitted only in the declared rendered-menu phase.
             if action.name in {"fire", "melee"}:
                 audit.reject("gameplay", action.name, "direct combat is outside the visual route port")
-            if action.name == "menu_click" and phase != "menu":
-                audit.reject("gameplay", action.name, "menu click outside declared menu phase")
+            if action.name == "menu_click":
+                if phase != "menu":
+                    audit.reject("gameplay", action.name, "menu click outside declared menu phase")
+                if (last_visible is None or not 0 <= time.monotonic()-last_visible.t_mono < .5
+                        or dict(last_visible.hud).get("menu_open") != "true"
+                        or not ctx.input.is_focused(ctx.window)):
+                    audit.reject("gameplay", action.name, "menu click lacks fresh focused rendered menu confirmation")
+            # Consume the frame before any input, which may change the UI.
+            last_visible = None
             ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
                 ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)

@@ -139,6 +139,12 @@ class RunnerTests(unittest.TestCase):
                 engine.tail.feed(f"dvar set bzt_event BZT|PROBE|seq={seq};nonce={nonce};score=500\n")
                 engine.tail.feed(f"dvar set bzt_event BZT|ACK|seq={seq};nonce={nonce};ok=1\n")
 
+            def click(self, x, y):
+                test.events.append(("click", x, y))
+
+            def is_focused(self, window):
+                return True
+
             def release_all(self):
                 test.events.append("release_all")
 
@@ -211,6 +217,33 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(any(isinstance(e, tuple) and e[:1] == ("key",) for e in self.events))
         refused = [r for r in integrity["records"] if r["kind"] == "rejected"]
         self.assertEqual(len(refused), 3)
+
+    def test_menu_click_requires_new_rendered_menu_confirmation(self):
+        import time
+        from dataclasses import replace
+        previous_capture = self.capture
+
+        def fresh_capture(*args, **kwargs):
+            frame = previous_capture(*args, **kwargs)
+            now = time.monotonic()
+            return replace(frame, t_mono_start=now, t_mono_end=now)
+
+        self.capture = fresh_capture
+        self.config = replace(self.config, player_hud_reader=lambda frame: (("menu_open", "true"),))
+
+        def run(player, observer):
+            action = playerbot.GameplayAction("menu_click", point=(0, 0))
+            player.frame()
+            player.act(action)
+            # A dispatched click could have left the menu.
+            with self.assertRaises(playerbot.IntegrityError):
+                player.act(action)
+
+        outcome, integrity = self.run_attempt(run)
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+        self.assertEqual([e for e in self.events if isinstance(e, tuple) and e[0] == "click"],
+                         [("click", 4, 8)])
 
     def test_frontend_defaults_file_mutation_is_not_eligible(self):
         def run(player, observer):
