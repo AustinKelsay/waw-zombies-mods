@@ -637,7 +637,9 @@ class TestForgedPerkRows(RogueliteCase):
                 self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, menu, resp)
         self.assertEqual(self.player.get_field("score"), 20000)
         statuses = [line.split("status=")[1].split(";")[0] for line in self.gsc.emitted_events if "STATION_PURCHASE" in line]
-        self.assertEqual(statuses, ["station_closed"] * 4)
+        # Another station's menu refuses perk rows as a menu mismatch (ADR-0011's per-menu rows); the
+        # Perk Station's own menu refuses them because the station is closed in Roguelite.
+        self.assertEqual(statuses, ["menu_mismatch"] * 3 + ["station_closed"])
         # Control: in plain Zombie Gauntlet the Perk Station's own row still sells.
         self.dvars.set("gauntlet_roguelite", "0")
         self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, "bz_station_perks", "buy_perk:lucky")

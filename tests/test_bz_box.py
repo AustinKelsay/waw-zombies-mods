@@ -688,6 +688,12 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
             )
         for name in (*box_weapons.BOX_XMODELS, *bz_models.ALL_CUSTOM_XMODELS):
             (raw / "xmodel" / name).write_bytes(b"x")
+        # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
+        for name in build_mod.bz_vending_reskin.VENDING_XMODELS:
+            (raw / "xmodel" / name).write_bytes(b"x")
+        (raw / "images").mkdir(parents=True, exist_ok=True)
+        for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
+            (raw / "images" / f"{img}.iwi").write_bytes(b"IWi")
         for name in box_weapons.BOX_XANIMS:
             (raw / "xanim" / name).write_bytes(b"x")
         for name in box_weapons.BOX_MATERIALS:
