@@ -114,6 +114,20 @@ class ShopLabelTests(unittest.TestCase):
         self.assertIsNone(hud.read_weapon(frame, ()))
 
 
+def shift_band(frame, band, dx):
+    """The same band content moved dx pixels right on a copy of the client frame."""
+    x0, y0, x1, y1 = band
+    channels = len(frame.pixels) // (frame.width * frame.height)
+    rows = [bytearray(frame.pixels[y * frame.width * channels:(y + 1) * frame.width * channels])
+            for y in range(frame.height)]
+    for y in range(y0, y1):
+        original = bytes(rows[y][x0 * channels:x1 * channels])
+        rows[y][x0 * channels:x1 * channels] = b"\0" * len(original)
+        rows[y][(x0 + dx) * channels:(x1 + dx) * channels] = original
+    return SimpleNamespace(width=frame.width, height=frame.height, channels=channels,
+                           pixels=bytes(b"".join(rows)))
+
+
 def prompt_frame(name):
     """A committed prompt-band crop placed at its HUD origin on a blank client frame."""
     return compose({"prompt": read_png(FIXTURES / name)})
@@ -137,6 +151,28 @@ class PromptExemplarTests(unittest.TestCase):
     def test_a_band_without_prompt_text_reads_none_only_from_its_own_label(self):
         _, prompts = hud.load_exemplars()
         self.assertEqual(hud.read_prompt(prompt_frame("prompt-none-cap3-f071.png"), prompts), "none")
+
+    def test_the_video_kar98k_render_on_another_wall_background_reads_by_its_text_edge(self):
+        # Fitted on f069 only; the render from the capture video (f_0157) is held out.
+        _, prompts = hud.load_exemplars()
+        self.assertEqual(hud.read_prompt(prompt_frame("prompt-kar98k-gun-cap3-vid0157.png"), prompts), "kar98k:gun")
+
+    def test_a_faded_kar98k_render_is_unknown_never_none(self):
+        _, prompts = hud.load_exemplars()
+        self.assertIsNone(hud.read_prompt(prompt_frame("prompt-kar98k-faded-cap3-vid0158.png"), prompts))
+
+    def test_the_station_and_other_wall_prompts_are_unknown_not_a_purchase(self):
+        _, prompts = hud.load_exemplars()
+        for name in ("prompt-station-cap3-vid0154.png", "prompt-bowie-cap3-vid0164.png"):
+            with self.subTest(name=name):
+                self.assertIsNone(hud.read_prompt(prompt_frame(name), prompts))
+
+    def test_a_text_edge_outside_the_labelled_tolerance_is_unknown(self):
+        _, prompts = hud.load_exemplars()
+        frame = prompt_frame("prompt-kar98k-gun-cap3-f069.png")
+        # Shifting the same rendered run by four pixels is a different string position.
+        shifted = shift_band(frame, hud.PROMPT_BAND, 4)
+        self.assertIsNone(hud.read_prompt(shifted, prompts))
 
 
 class ExemplarTests(unittest.TestCase):

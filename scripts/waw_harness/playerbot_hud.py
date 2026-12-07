@@ -40,6 +40,20 @@ SIGNATURE_COLUMNS = 24
 SIGNATURE_ROWS = 8
 SIGNATURE_MAX_DISTANCE = 26
 SIGNATURE_MIN_MARGIN = 8
+# Prompt text is white on a varying background. Glyph-sized white runs in the
+# band (lit, nearly neutral, small boxes) form the text; chalk outlines and
+# bright scenery are larger components and are not glyphs.
+PROMPT_LUMA = 200
+PROMPT_SATURATION = 40
+PROMPT_GLYPH_MIN_PIXELS = 3
+PROMPT_GLYPH_MIN_HEIGHT = 4
+PROMPT_GLYPH_MAX_HEIGHT = 18
+PROMPT_GLYPH_MAX_WIDTH = 14
+PROMPT_MIN_GLYPHS = 25
+PROMPT_MIN_RIGHT = 480
+# Fitted on the labelled f069 render (left edge 143); the video render f_0157
+# (143) is held out. Stations and other wall prompts start at 150 and 156.
+PROMPT_EDGE_TOLERANCE = 2
 
 
 def _luminance(r, g, b):
@@ -129,10 +143,15 @@ RESERVE_TEMPLATES = {
 
 @dataclass(frozen=True)
 class HudExemplar:
-    """One independently labelled rendered region of an exact captured frame."""
+    """One independently labelled rendered region of an exact captured frame.
+
+    ``left`` is the prompt-text left edge (prompts only): the rendered run is
+    centred on the client, so the edge fixes the string's rendered width.
+    """
 
     signature: tuple[int, ...]
     label: str
+    left: int | None = None
 
 
 def _rows(frame):
@@ -342,7 +361,7 @@ def load_exemplars():
     """Labelled (name, prompt) exemplars from the committed visual labels."""
     data = json.loads(EXEMPLAR_FILE.read_text(encoding="utf-8"))
     names = tuple(HudExemplar(tuple(item["signature"]), item["label"]) for item in data["name"])
-    prompts = tuple(HudExemplar(tuple(item["signature"]), item["label"]) for item in data["prompt"])
+    prompts = tuple(HudExemplar(tuple(item["signature"]), item["label"], item.get("left")) for item in data["prompt"])
     return names, prompts
 
 
@@ -350,9 +369,79 @@ def read_weapon(frame, exemplars):
     return match_signature(signature(frame, NAME_BAND), exemplars)
 
 
+@dataclass(frozen=True)
+class PromptRun:
+    ink: int
+    glyphs: int
+    left: int | None  # band-relative, so the fixed prompt origin is not part of the fingerprint
+    right: int | None
+
+
+def prompt_run(frame) -> PromptRun | None:
+    """White ink and glyph-sized components in the prompt band; None for a bad frame."""
+    rows = _rows(frame)
+    if rows is None:
+        return None
+    channels = len(rows[0]) // CLIENT_WIDTH
+    x0, y0, x1, y1 = PROMPT_BAND
+    width, height = x1 - x0, y1 - y0
+    lit = bytearray(width * height)
+    ink = 0
+    for y in range(height):
+        row = rows[y0 + y]
+        for x in range(width):
+            r, g, b = row[(x0 + x) * channels:(x0 + x) * channels + 3]
+            if (r * 299 + g * 587 + b * 114) // 1000 >= PROMPT_LUMA and max(r, g, b) - min(r, g, b) <= PROMPT_SATURATION:
+                lit[y * width + x] = 1
+                ink += 1
+    seen = bytearray(width * height)
+    glyphs, lefts, rights = 0, [], []
+    for start in range(width * height):
+        if not lit[start] or seen[start]:
+            continue
+        seen[start] = 1
+        stack, pixels, xs, ys = [start], 0, [], []
+        while stack:
+            cell = stack.pop()
+            pixels += 1
+            cx, cy = cell % width, cell // width
+            xs.append(cx)
+            ys.append(cy)
+            for ny in (cy - 1, cy, cy + 1):
+                for nx in (cx - 1, cx, cx + 1):
+                    if 0 <= nx < width and 0 <= ny < height:
+                        other = ny * width + nx
+                        if lit[other] and not seen[other]:
+                            seen[other] = 1
+                            stack.append(other)
+        box_w, box_h = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        if (pixels >= PROMPT_GLYPH_MIN_PIXELS and PROMPT_GLYPH_MIN_HEIGHT <= box_h <= PROMPT_GLYPH_MAX_HEIGHT
+                and box_w <= PROMPT_GLYPH_MAX_WIDTH):
+            glyphs += 1
+            lefts.append(min(xs))
+            rights.append(max(xs))
+    return PromptRun(ink, glyphs, min(lefts) if lefts else None, max(rights) if rights else None)
+
+
 def read_prompt(frame, exemplars):
-    """Rendered interaction prompt; ``None`` means unknown, never "no prompt"."""
-    return match_signature(signature(frame, PROMPT_BAND), exemplars)
+    """Rendered interaction prompt label, or ``None`` when unknown.
+
+    ``None`` is never "no prompt": a band with white text that matches no
+    labelled prompt edge is unknown, and so is a faded render. Only a band with no
+    white ink at all reads ``"none"``, and only when a labelled ``none`` exists.
+    """
+    if not exemplars:
+        return None
+    run = prompt_run(frame)
+    if run is None:
+        return None
+    if run.ink == 0:
+        return "none" if any(item.label == "none" for item in exemplars) else None
+    if run.glyphs < PROMPT_MIN_GLYPHS or run.right is None or run.right < PROMPT_MIN_RIGHT:
+        return None
+    labels = {item.label for item in exemplars
+              if item.left is not None and abs(run.left - item.left) <= PROMPT_EDGE_TOLERANCE}
+    return labels.pop() if len(labels) == 1 else None
 
 
 def shop_labels(frame, *, weapon_exemplars=(), prompt_exemplars=(), room=None, crossed=False):

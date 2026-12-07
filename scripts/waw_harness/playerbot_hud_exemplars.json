@@ -1191,7 +1191,9 @@
     0,
     0,
     0
-   ]
+   ],
+   "left": 143,
+   "note": "Left edge of the rendered glyph run on the labelled f069 frame; tolerance is PROMPT_EDGE_TOLERANCE."
   },
   {
    "label": "none",
