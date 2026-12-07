@@ -48,7 +48,8 @@ def run(ctx):
             ctx.tail.poll()
             shots = ctx.tail.events_since(cursor, family="BZT", event_type="COMBAT_SHOT")
             awards = ctx.tail.events_since(cursor, family="BZT", event_type="COMBAT_SCORE")
-            if shots and shot_clip is not None and sample.clip < shot_clip and sample.stock > 0:
+            if (shots and shot_clip is not None and sample.clip < shot_clip and sample.stock > 0
+                    and (awards or len(shots) >= 8 or sample.clip == 0)):
                 pending_reload = True
             if pending_reload and not reload_sent:
                 decision = CombatDecision("reload")
