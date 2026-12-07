@@ -107,7 +107,9 @@ def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
             # The writer records missed/evicted frames with null artifact
             # references. Without pixels, none of the assessments is proof.
             fields = {**fields, "healthy": None, "selection": None,
-                      "help_prompt": None, "station_prompt": None, "panel": None}
+                      "help_prompt": None, "station_prompt": None, "panel": None,
+                      "shop_prompt": None, "visible_score": None, "equipped": None,
+                      "clip": None, "reserve": None, "primaries": None, "offer": None}
             source = "missing-frame:" + str(timestamp)
         if not isinstance(source, str) or not source.strip():
             raise ValueError("invalid or unordered event")
@@ -247,6 +249,7 @@ class _Route:
         self.accounts = None
         self.shop_uses = set()
         self.box_spend = None
+        self.shop_receipts = {}
         self.strict_hud = False
 
     def after(self, anchor: Event, kind: str, **fields) -> list[Event]:
@@ -278,6 +281,21 @@ class _Route:
             return matches[-1]
         return None
 
+    def _visual_before(self, action: Event) -> Event | None:
+        frame = self.fresh(action, "frame")
+        if frame is None:
+            return None
+        capture = frame.fields.get("capture")
+        if capture is not None:
+            if not isinstance(capture, dict):
+                return None
+            lo, mid, hi = (capture.get(k) for k in ("t_mono_start", "t_mono", "t_mono_end"))
+            if (not all(_number(v) for v in (lo, mid, hi)) or not lo <= mid <= hi
+                    or frame.t_ms + 1000*(hi-mid) > action.t_ms
+                    or action.t_ms - (frame.t_ms + 1000*(lo-mid)) > FRESH_MS):
+                return None
+        return frame
+
     def frontend(self) -> Event | None:
         frontend = next((event for event in self.events if _match(event, "start", phase="frontend", fresh=True)), None)
         if frontend is None:
@@ -298,14 +316,20 @@ class _Route:
         """Bind one accepted native interaction and resulting HUD to a new Use."""
         target = debit.fields["target"]
         uses = self.before(debit, "input", action="use")
+        while uses and uses[-1].fields.get("edge") == "up":
+            uses.pop()
         if not uses or not _new_down(uses[-1], uses[:-1]):
             return False
         use = uses[-1]
-        if id(use) in self.shop_uses or debit.t_ms - use.t_ms > USE_MS:
+        release = self.first(use, "input", action="use")
+        if (release is None or release.fields.get("edge") != "up"
+                or release.t_ms - use.t_ms > USE_MS
+                or id(use) in self.shop_uses or debit.t_ms - use.t_ms > USE_MS):
             return False
-        frame = self.fresh(use, "frame")
+        frame = self._visual_before(use)
         if (frame is None or frame.fields.get("healthy") is not True
                 or frame.fields.get("shop_prompt") != target
+                or type(frame.fields.get("visible_score")) is not int
                 or frame.fields.get("visible_score") != initial_balance
                 or initial_balance < PURCHASE_PRICES[target]
                 or not isinstance(frame.fields.get("equipped"), str)
@@ -319,13 +343,14 @@ class _Route:
         next_use = next((e for e in self.after(use, "input", action="use", edge="down")), None)
         after = [e for e in self.after(debit, "frame")
                  if e.t_ms - debit.t_ms <= USE_MS and e.fields.get("healthy") is True
+                 and type(e.fields.get("visible_score")) is int
                  and e.fields.get("visible_score") == debit.fields["balance"]
                  and (next_use is None or self.index[id(e)] < self.index[id(next_use)])]
         if target == "box:spin":
             # Charge and receipt are distinct; receipt is assessed later,
             # after the actual crossing has been independently established.
             after = [e for e in after if e.fields.get("shop_prompt") in
-                     {"box:spinning", "box:trade"}]
+                     ("box:spinning", "box:trade")]
         else:
             weapon, kind = target.split(":")
             after = [e for e in after if e.fields.get("equipped") == weapon
@@ -341,7 +366,15 @@ class _Route:
         if not after:
             return False
         self.shop_uses.add(id(use))
-        self.proof.extend((frame, use, accepted[0], debit, after[0]))
+        self.shop_receipts[id(debit)] = {
+            "before": frame.source, "use": use.source, "release": release.source, "accepted": accepted[0].source,
+            "after": after[0].source, "visible_balance": frame.fields["visible_score"],
+            "preselected": frame.fields["equipped"], "before_ammo": [frame.fields["clip"], frame.fields["reserve"]],
+            "after_balance": after[0].fields["visible_score"],
+            "after_equipped": after[0].fields.get("equipped"),
+            "after_ammo": [after[0].fields.get("clip"), after[0].fields.get("reserve")],
+        }
+        self.proof.extend((frame, use, release, accepted[0], debit, after[0]))
         return True
 
     def economy(self, spawn: Event) -> tuple[Event, Event | None] | Verdict:
@@ -355,10 +388,17 @@ class _Route:
         self.strict_hud = (scores[0].fields.get("economy_version") == 2
                            or any(isinstance(e.fields.get("target"), str) and e.fields["target"] in PURCHASE_PRICES
                                   for e in scores))
+        if scores[0].fields.get("economy_version") == 2 and not any(
+                e.fields.get("healthy") is True and type(e.fields.get("visible_score")) is int
+                and e.fields["visible_score"] == initial and abs(e.t_ms - scores[0].t_ms) <= FRESH_MS
+                for e in self.after(spawn, "frame")):
+            return self.missing("spawn_hud_evidence_incomplete", scores[0])
         self.accounts = {"spawn": initial, "gross_income": 0, "wall_spend": 0,
                          "ammo_spend": 0, "box_spend": 0, "help_spend": 0,
                          "net_gain": 0, "balance": initial, "first_funded": None,
-                         "purchases": []}
+                         "purchases": [], "box": None,
+                         "shop_notes": [{"t_ms": e.t_ms, "source": e.source, **e.fields}
+                                        for e in self.after(spawn, "shop_note")]}
         balance = initial
         funded = None
         debit = None
@@ -411,7 +451,8 @@ class _Route:
                         break
                     self.accounts["ammo_spend" if target.endswith(":ammo") else "wall_spend"] += amount
                 self.accounts["purchases"].append({"target": target, "amount": amount, "t_ms": event.t_ms,
-                                                    "balance": balance, "source": event.source})
+                                                    "balance": balance, "source": event.source,
+                                                    **self.shop_receipts[id(event)]})
             else:
                 self.score_fault = _ScoreFault("rig_failed", "spend_target_unknown", event)
                 break
@@ -501,7 +542,7 @@ class _Route:
             return self.missing("help_use_missing", debit)
         use = uses[-1]
         position = self.fresh(use, "position", target=HELP)
-        frame = self.fresh(use, "frame")
+        frame = self._visual_before(use)
         scores = self.before(use, "score")
         if (self.index[id(use)] <= self.index[id(funded)] or debit.t_ms - use.t_ms > USE_MS
                 or not scores or type(scores[-1].fields.get("balance")) is not int
@@ -599,6 +640,123 @@ class _Route:
                                         opened, *trail, *states, *observed)
         return self.missing("help_crossing_evidence_incomplete", anchor)
 
+    @staticmethod
+    def _weapon_label(native):
+        aliases = {"zombie_m1carbine": "carbine", "zombie_m1garand": "garand",
+                   "zombie_shotgun": "trenchgun", "zombie_doublebarrel_sawed": "sawedoff",
+                   "m2_flamethrower_zombie": "flamethrower", "ray_gun": "raygun"}
+        return aliases.get(native, native.removeprefix("zombie_").removesuffix("_zombie"))
+
+    @staticmethod
+    def _inventory_list(event, key):
+        values = event.fields.get(key)
+        if isinstance(values, list) and all(isinstance(v, str) and v for v in values):
+            return set(values)
+        return None
+
+    def box_receipt(self, crossed: Event) -> Verdict | None:
+        debit = self.box_spend
+        if debit is None:
+            # Unknown is not a claim that a box opportunity was presented.
+            return None
+        if self.index[id(debit)] <= self.index[id(crossed)]:
+            return self.verdict("controller_stuck", "box_before_help_crossing", debit)
+        box = {"outcome": "unknown", "granted": None, "replaced": None, "retained": None,
+               "offhand": None, "offer": None, "trade_use": None,
+               **self.shop_receipts[id(debit)]}
+        self.accounts["box"] = box
+        offers = [frame for frame in self.after(debit, "frame")
+                  if frame.t_ms - debit.t_ms <= 20000 and frame.fields.get("healthy") is True
+                  and frame.fields.get("shop_prompt") == "box:trade"]
+        if offers:
+            box.update(offer=offers[-1].fields.get("offer"), offer_frame=offers[-1].source)
+        trade_uses = []
+        for use in self.after(debit, "input", action="use", edge="down"):
+            if use.t_ms - debit.t_ms > 20000:
+                break
+            before = self._visual_before(use)
+            if (before is not None and before.fields.get("healthy") is True
+                    and before.fields.get("shop_prompt") == "box:trade"
+                    and _new_down(use, self.before(use, "input", action="use"), requires_release=True)):
+                trade_uses.append((use, before))
+        gives = self.after(debit, "box_give")
+        if not gives and not trade_uses:
+            box["outcome"] = "not_taken"
+            return None
+        if len(gives) != 1 or len(trade_uses) != 1:
+            return self.missing("box_trade_evidence_incomplete", debit, *gives,
+                                *(use for use, _ in trade_uses))
+        use, before = trade_uses[0]
+        give = gives[0]
+        native = give.fields.get("weapon")
+        if (give.fields.get("fresh") is not True or give.fields.get("map") != "nazi_zombie_prototype"
+                or not isinstance(native, str) or not native
+                or self.index[id(give)] <= self.index[id(use)]
+                or give.t_ms - use.t_ms > USE_MS
+                or before.fields.get("equipped") != box["preselected"]
+                or type(before.fields.get("visible_score")) is not int):
+            return self.missing("box_trade_evidence_incomplete", before, use, give)
+        box.update(trade_use=use.source, offer_frame=before.source, offer=before.fields.get("offer"))
+        if (before.fields.get("offer") == "unrecognized"
+                or before.fields.get("offer") is None
+                and (before.fields.get("clip") != 0 or before.fields.get("reserve") != 0)):
+            return self.verdict("controller_stuck", "box_unsuitable_trade", use, before)
+        release = self.first(use, "input", action="use")
+        if release is None or release.fields.get("edge") != "up":
+            return self.missing("box_trade_release_missing", use)
+        old = self.fresh(use, "inventory")
+        if old is None:
+            return self.missing("box_inventory_evidence_incomplete", give)
+        old_primaries = self._inventory_list(old, "primaries")
+        old_weapons = self._inventory_list(old, "weapons")
+        if old_primaries is None or old_weapons is None:
+            return self.missing("box_inventory_evidence_incomplete", old)
+        for inventory in self.after(give, "inventory"):
+            if inventory.t_ms - give.t_ms > USE_MS:
+                break
+            new_primaries = self._inventory_list(inventory, "primaries")
+            new_weapons = self._inventory_list(inventory, "weapons")
+            if new_primaries is None or new_weapons is None or native not in new_weapons:
+                continue
+            offhand = native not in new_primaries
+            if offhand:
+                # A repeated offhand can be an ammo grant rather than a new item.
+                # In that case require an independent count increase.
+                prior_counts = old.fields.get("ammo")
+                new_counts = inventory.fields.get("ammo")
+                prior_ammo = prior_counts.get(native) if isinstance(prior_counts, dict) else None
+                new_ammo = new_counts.get(native) if isinstance(new_counts, dict) else None
+                if old_primaries != new_primaries or (native in old_weapons and (
+                        type(prior_ammo) is not int or type(new_ammo) is not int or new_ammo <= prior_ammo)):
+                    continue
+            elif native in old_primaries:
+                continue
+            elif len(old_primaries) >= 2 and (old_primaries - new_primaries
+                    != {w for w in old_primaries if box["preselected"] in (w, self._weapon_label(w))}):
+                continue
+            for frame in self.after(use, "frame"):
+                if (frame.t_ms < give.t_ms or frame.t_ms - give.t_ms > USE_MS
+                        or frame.fields.get("healthy") is not True
+                        or frame.fields.get("shop_prompt") != "none"
+                        or type(frame.fields.get("visible_score")) is not int):
+                    continue
+                if offhand:
+                    if frame.fields.get("equipped") != before.fields.get("equipped"):
+                        continue
+                elif (frame.fields.get("equipped") not in (native, self._weapon_label(native))
+                      or not all(type(frame.fields.get(k)) is int and frame.fields[k] >= 0
+                                 for k in ("clip", "reserve"))):
+                    continue
+                box.update(outcome="received", granted=native, offhand=offhand,
+                           replaced=sorted(old_primaries - new_primaries),
+                           retained=sorted(old_primaries & new_primaries),
+                           trade_frame=before.source, result_frame=frame.source,
+                           grant_source=give.source, inventory_before=old.source,
+                           inventory_after=inventory.source)
+                self.proof.extend((before, use, release, give, old, inventory, frame))
+                return None
+        return self.missing("box_receipt_evidence_incomplete", before, use, give, old)
+
     def station(self, crossed: Event) -> Verdict:
         uses = self.after(crossed, "input", action="use", edge="down")
         for use in uses:
@@ -666,10 +824,8 @@ class _Route:
             crossed = self.crossing(*purchase)
             if isinstance(crossed, Verdict):
                 verdict = crossed
-            elif self.box_spend is not None and self.index[id(self.box_spend)] <= self.index[id(crossed)]:
-                verdict = self.verdict("controller_stuck", "box_before_help_crossing", self.box_spend)
             else:
-                verdict = self.station(crossed)
+                verdict = self.box_receipt(crossed) or self.station(crossed)
         if self.score_fault is not None and (not isinstance(purchase, Verdict)
                                              or self.score_fault.outcome != "game_assertion_failed"):
             fault_event = self.score_fault.event

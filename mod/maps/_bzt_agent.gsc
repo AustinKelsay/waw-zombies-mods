@@ -1409,9 +1409,12 @@ bzt_agent_probe_shop( p )
 	}
 	list = p GetWeaponsList();
 	names = "";
+	ammo = "";
 	for ( i = 0; i < list.size; i++ )
 	{
 		names = bzt_agent_csv_add( names, list[i] );
+		total_ammo = p GetWeaponAmmoClip( list[i] ) + p GetWeaponAmmoStock( list[i] );
+		ammo = bzt_agent_csv_add( ammo, list[i] + ":" + total_ammo );
 	}
 	primaries = p GetWeaponsListPrimaries();
 	primary_names = "";
@@ -1421,7 +1424,7 @@ bzt_agent_probe_shop( p )
 	}
 	return ";solo_shop_serial=" + serial + ";solo_shop_target=" + target + ";solo_shop_cost=" + cost +
 		";solo_weapons=" + bzt_agent_dash( names ) + ";solo_primaries=" + bzt_agent_dash( primary_names ) +
-		";solo_equipped=" + p GetCurrentWeapon();
+		";solo_equipped=" + p GetCurrentWeapon() + ";solo_ammo=" + bzt_agent_dash( ammo );
 }
 
 // Stock blocker + power state (read-only). A bought zombie_door is trigger_off'd (trigger_off = true,

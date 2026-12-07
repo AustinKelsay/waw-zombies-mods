@@ -9,8 +9,9 @@ from waw_harness.playerbot_shop import ShopPolicy, ShopView
 
 
 def view(t, **kwargs):
-    return ShopView(t, **dict(room="spawn", balance=500, prompt="kar98k:gun",
-                              weapon="colt", clip=0, reserve=0, **kwargs))
+    defaults = dict(room="spawn", balance=500, prompt="kar98k:gun",
+                    weapon="colt", clip=0, reserve=0)
+    return ShopView(t, **(defaults | kwargs))
 
 
 class ShoppingTests(unittest.TestCase):
@@ -37,6 +38,35 @@ class ShoppingTests(unittest.TestCase):
         for balance, expected in ((599, "skip"), (600, "use"), (1500, "help")):
             frame = ShopView(1, "spawn", balance, "carbine:gun", "colt", 0, 0)
             self.assertEqual(ShopPolicy(500).decide(frame, 1).action, expected)
+
+    def test_landmark_goal_prefers_kar98k_and_matching_refill(self):
+        decision = ShopPolicy(500).decide(view(1, prompt="none"), 1)
+        self.assertEqual((decision.action, decision.target), ("seek", "kar98k"))
+        decision = ShopPolicy(500).decide(view(1, prompt="none", weapon="carbine"), 1)
+        self.assertEqual((decision.action, decision.target), ("seek", "carbine"))
+
+    def test_wall_requires_confirming_hud_without_duplicate_use(self):
+        shop = ShopPolicy(500)
+        first = shop.decide(view(1), 1)
+        self.assertEqual(first.action, "use")
+        self.assertEqual(first.gameplay_action().name, "use")
+        self.assertEqual(first.chord().controls, ("f",))
+        self.assertEqual(shop.decide(view(1.2), 1.2).action, "wait")
+        self.assertEqual(shop.decide(view(2, weapon="kar98k", clip=5, reserve=25,
+                                          balance=300, prompt="kar98k:ammo"), 2).reason,
+                         "wall_hud_confirmed")
+
+    def test_offhand_offer_does_not_replace_primary(self):
+        shop = ShopPolicy(500, collect_box=True)
+        base = dict(room="help", weapon="colt", clip=0, reserve=0, crossed=True,
+                    primaries=("colt", "kar98k"))
+        shop.decide(ShopView(1, balance=950, prompt="box:spin", **base), 1)
+        offer = ShopView(3, balance=0, prompt="box:trade", offer="molotov", **base)
+        self.assertEqual(shop.decide(offer, 3).action, "use")
+        after = ShopView(4, balance=0, prompt="none", offhands=(("molotov", 2),), **base)
+        self.assertEqual(shop.decide(after, 4).reason, "trade_hud_observed")
+        self.assertEqual(shop.journal[-1]["offhand"], "molotov")
+        self.assertEqual(shop.journal[-1]["replaced"], [])
 
     def test_box_requires_crossing_and_new_trade_prompt(self):
         shop = ShopPolicy(500, collect_box=True)

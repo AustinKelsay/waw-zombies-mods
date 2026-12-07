@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
@@ -169,6 +170,7 @@ def parser():
     annotation.add_argument("--kind", choices=LANDMARKS, required=True)
     annotation.add_argument("--text", required=True)
     annotation.add_argument("--value", type=int, help="Exact visible HUD balance (required for kind=score)")
+    annotation.add_argument("--view", type=json.loads, help="Visible shopping fields JSON (kind=shop)")
     validation = commands.add_parser("validate", help="Verify selected provenance, calibration, streams and labels (default human)")
     validation.add_argument("recording", type=Path)
     modes = validation.add_mutually_exclusive_group()
@@ -194,7 +196,7 @@ def main(argv=None):
                 raise RecordingError("Recording limit must be between 1 and 3600 seconds")
             record(args)
         elif args.command == "annotate":
-            annotate(args.recording, args.frame, args.kind, args.text, value=args.value)
+            annotate(args.recording, args.frame, args.kind, args.text, value=args.value, view=args.view)
             print(f"Annotated frame {args.frame} ({args.kind})")
         elif args.command == "validate":
             document = checked_manifest(args.recording, diagnostic=args.diagnostic, agent_reference=args.agent_reference)

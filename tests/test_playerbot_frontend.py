@@ -43,7 +43,7 @@ class RunnerTests(unittest.TestCase):
         self.clean_config = (
             'unbindall\n'
             'bind W "+forward"\nbind S "+back"\nbind A "+moveleft"\nbind D "+moveright"\n'
-            'bind F "+activate"\nbind R "+reload"\nbind V "+melee"\nbind SHIFT "+breath_sprint"\n'
+            'bind 1 "weapnext"\nbind F "+activate"\nbind R "+reload"\nbind V "+melee"\nbind SHIFT "+breath_sprint"\n'
             'bind SPACE "+gostand"\nbind C "gocrouch"\nbind ESCAPE "togglemenu"\n'
             'bind MOUSE1 "+attack"\n'
         )

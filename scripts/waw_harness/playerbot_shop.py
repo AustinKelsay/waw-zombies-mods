@@ -17,10 +17,19 @@ SHOP_PRICES = {
     "carbine:gun": 600, "carbine:ammo": 300, "box:spin": 950,
 }
 WALL_GUNS = {"kar98k", "carbine"}
+# Rendered offer identities, not a query of an in-progress random draw.
+PRIMARY_OFFERS = frozenset(("357", "kar98k", "kar98k_scoped", "springfield", "ptrs41",
+    "carbine", "garand", "garand_launcher", "gewehr43", "stg44", "thompson", "mp40",
+    "doublebarrel", "sawedoff", "trenchgun", "fg42", "mg42", "30cal", "bar",
+    "panzerschreck", "flamethrower", "raygun", "arisaka", "type100", "ppsh41",
+    "deployable_bar", "wunderwaffe", "acid_sprayer", "cryo_cannon", "multi_crossbow"))
+OFFHAND_OFFERS = frozenset(("molotov", "stick_grenade"))
+VISUAL_PROMPTS = frozenset((*SHOP_PRICES, "box:trade", "box:spinning", "none"))
 FRESH_S = .5
 WALL_WAIT_S = 2
 BOX_WAIT_S = 20  # animation plus bounded offer wait; not engine-time measurement
 USE_MS = 80
+LOW_AMMO = 8
 
 
 @dataclass(frozen=True)
@@ -37,10 +46,21 @@ class ShopView:
     crossed: bool = False  # visually witnessed crossing, never observer geometry
     offer: str | None = None  # None = generic; "unrecognized" = unreadable
     healthy: bool = True
+    offhands: tuple[tuple[str, int], ...] = ()
+
+    @classmethod
+    def from_labels(cls, t, fields, *, room, crossed=False, healthy=True):
+        """Attach only scene-recognized room/crossing and visible HUD labels."""
+        labels = validate_visual_labels(fields)
+        return cls(t, room, labels.get("visible_score"), labels.get("shop_prompt"),
+                   labels.get("equipped"), labels.get("clip"), labels.get("reserve"),
+                   ammo_full=labels.get("ammo_full"), primaries=tuple(labels.get("primaries") or ()),
+                   crossed=crossed, offer=labels.get("offer"), healthy=healthy,
+                   offhands=tuple((labels.get("offhands") or {}).items()))
 
     @property
     def depleted(self):
-        return self.clip == self.reserve == 0
+        return type(self.clip) is int and type(self.reserve) is int and self.clip == self.reserve == 0
 
 
 @dataclass(frozen=True)
@@ -48,6 +68,16 @@ class ShopDecision:
     action: str
     reason: str
     hold_ms: int = 0
+    target: str | None = None
+
+    def gameplay_action(self):
+        from waw_harness.playerbot import GameplayAction
+        return GameplayAction(self.action, self.hold_ms / 1000) if self.hold_ms else None
+
+    def chord(self):
+        from waw_harness.playerbot import KEY_ACTIONS
+        from waw_harness.playerbot_controls import Chord
+        return Chord((KEY_ACTIONS[self.action][0],), hold_s=self.hold_ms / 1000) if self.hold_ms else None
 
 
 class ShopPolicy:
@@ -65,13 +95,14 @@ class ShopPolicy:
         self.journal = []
         self.pending = None
         self.box_done = False
-        self.box_offer_seen = None
+        self.switch_requested = False
         self.last_t = -math.inf
         self.blocked_prompt = None
 
     def _decision(self, view, action, reason, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
-        return ShopDecision(action, reason, USE_MS if action in {"use", "reload", "switch"} else 0)
+        return ShopDecision(action, reason, USE_MS if action in {"use", "reload", "switch"} else 0,
+                            fields.get("target"))
 
     def _start(self, view, phase):
         self.pending = (phase, view)
@@ -102,9 +133,8 @@ class ShopPolicy:
         elif phase == "box_spin":
             # An animation is not receipt. Record the debit evidence separately.
             if view.prompt == "box:trade":
-                if self.box_offer_seen is None:
-                    self.box_offer_seen = view.t
-                if view.offer == "unrecognized" or (view.offer is None and not before.depleted):
+                if (view.offer is not None and view.offer not in PRIMARY_OFFERS | OFFHAND_OFFERS
+                        or view.offer is None and not before.depleted):
                     return self._finish(view, "decline", offer=view.offer)
                 if (view.offer is not None and view.offer in before.primaries
                         or view.weapon != before.weapon):
@@ -122,8 +152,12 @@ class ShopPolicy:
                 granted = sorted(set(view.primaries) - set(before.primaries))
                 # Offhands do not occupy a primary slot. The private observer
                 # must corroborate their receipt; the HUD cannot invent it.
-                return self._finish(view, "trade_hud_observed" if granted else "trade_unresolved",
-                                    granted=granted, replaced=replaced, retained=retained)
+                offhand = before.offer if before.offer in OFFHAND_OFFERS else None
+                received_offhand = (offhand is not None and dict(view.offhands).get(offhand, 0)
+                                     > dict(before.offhands).get(offhand, 0))
+                return self._finish(view, "trade_hud_observed" if granted or received_offhand else "trade_unresolved",
+                                    granted=granted, replaced=replaced, retained=retained,
+                                    offhand=offhand if received_offhand else None)
             if elapsed >= WALL_WAIT_S:
                 return self._finish(view, "trade_unresolved")
         return ShopDecision("wait", "await_fresh_result")
@@ -147,9 +181,11 @@ class ShopPolicy:
                 return self._decision(view, "skip", "unknown_ammo")
             if view.clip == 0 and view.reserve > 0:
                 return self._decision(view, "reload", "reserve_available")
-            if kind == "ammo" and (view.weapon != gun or view.ammo_full is not False and not view.depleted):
+            if kind == "ammo" and (view.weapon != gun or view.ammo_full is True
+                                   or view.clip + view.reserve > LOW_AMMO
+                                   or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
-            if kind == "gun" and (gun in view.primaries or view.weapon != "colt" or view.clip + view.reserve > 8):
+            if kind == "gun" and (gun in view.primaries or view.weapon != "colt" or view.clip + view.reserve > LOW_AMMO):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")
@@ -159,13 +195,59 @@ class ShopPolicy:
                 return self._decision(view, "skip", "help_not_crossed")
             if self.box_done:
                 return self._decision(view, "skip", "box_already_attempted")
+            if (not view.weapon or type(view.clip) is not int or type(view.reserve) is not int
+                    or min(view.clip, view.reserve) < 0):
+                return self._decision(view, "skip", "unknown_loadout")
+            if view.clip == 0 and view.reserve > 0 and not self.collect_box:
+                return self._decision(view, "reload", "reserve_available")
             if view.balance < SHOP_PRICES["box:spin"]:
                 return self._decision(view, "skip", "short_funds")
             if len(view.primaries) >= 2 and view.weapon in WALL_GUNS and not view.depleted:
-                if self.collect_box or any(gun not in WALL_GUNS for gun in view.primaries):
+                if any(gun not in WALL_GUNS for gun in view.primaries) and not self.switch_requested:
+                    self.switch_requested = True
                     return self._decision(view, "switch", "protect_stock_wall_gun")
                 return self._decision(view, "skip", "usable_loadout")
             if not view.depleted and not self.collect_box:
                 return self._decision(view, "skip", "usable_loadout")
             return self._start(view, "box_spin")
+        if view.prompt == "none":
+            # These are landmark goals, not motion commands or engine coordinates.
+            if view.room == "spawn" and type(view.clip) is int and type(view.reserve) is int:
+                if view.clip == 0 and view.reserve > 0:
+                    return self._decision(view, "reload", "reserve_available")
+                if view.weapon == "colt" and view.clip + view.reserve <= LOW_AMMO and view.balance >= 200:
+                    return self._decision(view, "seek", "prefer_kar98k", target="kar98k")
+                if view.weapon in WALL_GUNS and view.depleted and view.balance >= SHOP_PRICES[view.weapon + ":ammo"]:
+                    return self._decision(view, "seek", "matching_wall_refill", target=view.weapon)
+            if view.room == "help" and view.crossed:
+                if not self.box_done and view.balance >= 950 and (view.depleted or self.collect_box):
+                    return self._decision(view, "seek", "box_opportunity", target="box")
+                return self._decision(view, "continue", "box_skipped")
         return self._decision(view, "skip", "unknown_or_absent_prompt")
+
+
+def validate_visual_labels(fields):
+    """Validated JSON labels for exact captured frames, with unknowns preserved."""
+    allowed = {"shop_prompt", "visible_score", "equipped", "clip", "reserve",
+               "ammo_full", "primaries", "offer", "offhands"}
+    if not isinstance(fields, dict) or not fields or not fields.keys() <= allowed:
+        raise ValueError("Unknown shopping frame labels")
+    for key, value in fields.items():
+        if value is None:
+            continue
+        if key in {"visible_score", "clip", "reserve"}:
+            valid = type(value) is int and value >= 0
+        elif key == "ammo_full":
+            valid = type(value) is bool
+        elif key == "shop_prompt":
+            valid = isinstance(value, str) and value in VISUAL_PROMPTS
+        elif key in {"equipped", "offer"}:
+            valid = isinstance(value, str) and bool(value.strip())
+        elif key == "primaries":
+            valid = isinstance(value, list) and all(isinstance(x, str) and x for x in value)
+        else:
+            valid = (isinstance(value, dict) and all(isinstance(k, str) and type(v) is int and v >= 0
+                                                     for k, v in value.items()))
+        if not valid:
+            raise ValueError("Invalid shopping frame label: " + key)
+    return dict(fields)

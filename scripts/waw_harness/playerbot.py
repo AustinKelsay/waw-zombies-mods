@@ -41,6 +41,7 @@ KEY_ACTIONS = {
     "forward": ("w", "+forward"), "back": ("s", "+back"),
     "left": ("a", "+moveleft"), "right": ("d", "+moveright"),
     "use": ("f", "+activate"), "reload": ("r", "+reload"),
+    "switch": ("1", "weapnext"),
     "melee": ("v", "+melee"), "sprint": ("Shift_L", "+breath_sprint"),
     "jump": ("space", "+gostand"), "crouch": ("c", "gocrouch"),
     "menu_accept": ("Return", None), "menu_back": ("Escape", "togglemenu"),

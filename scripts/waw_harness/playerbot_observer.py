@@ -32,7 +32,7 @@ MAX_CAPTURE_S = 0.25
 TERMINAL_WINDOW_S = 2
 COVERAGE = ["launch", "settings", "bindings", "bridge", "inputs"]
 SHOP_VISUAL_FIELDS = ("shop_prompt", "visible_score", "equipped", "clip", "reserve",
-                      "ammo_full", "primaries", "offer")
+                      "ammo_full", "primaries", "offer", "offhands")
 NATIVE_SHOP_NAMES = {"zombie_kar98k": "kar98k", "zombie_m1carbine": "carbine"}
 
 
@@ -532,7 +532,19 @@ class NachtObserver:
             for label in ("weapons", "primaries"):
                 raw = world.fields.get("solo_" + label)
                 inventory[label] = (None if raw is None else [] if raw == "-" else raw.split(","))
+            raw_ammo = world.fields.get("solo_ammo")
+            ammo = None
+            if raw_ammo is not None:
+                ammo = {}
+                for entry in [] if raw_ammo == "-" else raw_ammo.split(","):
+                    name, _, count = entry.partition(":")
+                    amount = _integer(count)
+                    if amount is None or amount < 0 or not name or name in ammo:
+                        ammo = None
+                        break
+                    ammo[name] = amount
             inventory["equipped"] = world.fields.get("solo_equipped")
+            inventory["ammo"] = ammo
             self._event(t, "inventory", inventory, source)
         self._event(t, "door", door, source)
         self._event(t, "position", help_pos, source)

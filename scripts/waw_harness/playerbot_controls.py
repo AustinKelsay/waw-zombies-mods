@@ -20,7 +20,7 @@ from waw_harness.capture import Frame
 from waw_harness.input import MAX_HOLD_S, InputError
 
 Control = str | int
-GAMEPLAY_CONTROLS = frozenset(("w", "a", "s", "d", "r", "f", "space", "Shift_L", "Control_L", 1, 3))
+GAMEPLAY_CONTROLS = frozenset(("w", "a", "s", "d", "r", "f", "1", "space", "Shift_L", "Control_L", 1, 3))
 MAX_LOOK_DELTA = 512
 
 
