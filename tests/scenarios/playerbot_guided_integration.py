@@ -233,6 +233,14 @@ def run(ctx):
                     break
                 visible = player.frame()
                 now = time.monotonic()
+                # The Station approach is the sequence terminus and finds the
+                # facade itself with bounded reacquire turns, so it does not
+                # wait for a currently recognized scene. Once its preconditions
+                # hold it outranks further landmark searches, which otherwise
+                # consume the remaining sequence in declared recovery phases.
+                station_ready = (recovered is not None and now >= start + 110
+                                 and walked >= set(walk_names) and station_attempts < 3
+                                 and now >= (station_after or 0))
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     last_scene_at = visible.t_mono
@@ -247,8 +255,9 @@ def run(ctx):
                     # shove. A failed search is still a declared recovery phase
                     # with no combat, so the per-episode retries stay bounded
                     # and a reacquisition holds the landmark before leaving it.
-                    if (not recognized and now >= departure_at and recovery_attempts < 8
-                            and loss_retries < 2 and now >= (hold_until or 0)
+                    if (not station_ready and not recognized and now >= departure_at
+                            and recovery_attempts < 8 and loss_retries < 2
+                            and now >= (hold_until or 0)
                             and (last_recognized or now >= next_walk)):
                         loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
@@ -264,18 +273,17 @@ def run(ctx):
                 # reacquire turns, so it does not wait for a currently
                 # recognized scene; a bounded retry keeps a failed approach
                 # from consuming the rest of the sequence.
-                if (recovered is not None and now >= start + 110 and walked >= set(walk_names)
-                        and station_attempts < 3 and now >= (station_after or 0)):
+                if station_ready:
                     station_attempts += 1
                     station_interaction()
                     if interaction:
                         break
-                    station_after = time.monotonic() + 15
+                    station_after = time.monotonic() + 8
                     next_walk = time.monotonic() + 5
                     continue
                 if recognized and now >= next_walk:
                     walking_until = now + .8
-                    next_walk = now + 5
+                    next_walk = now + 3
                     walking_name = walk_names[walk_index % len(walk_names)]
                     walk_index += 1
                     walked.add(walking_name)
