@@ -143,22 +143,33 @@ The scenario context (`ctx`) offers:
 
 **Game-rig diagnostic record metadata (#222, partial).**
 
-The stdlib-only `waw_harness.playerbot_calibration` storage boundary can save a
-versioned `calibration.json` alongside the evidence files of a game-rig diagnostic.
-The caller supplies the test build ID, capture and input backend names, client
-size, and effective game dvars (including FOV, sensitivity, signed pitch, yaw and
-mouse filtering). Include any other relevant effective settings in the dvar map;
-matching compares the entire settings object. Evidence paths must be nonempty
-files relative to the diagnostic directory. Failed diagnostics retain an explicit
-reason and cannot be selected by the reader.
+Run the explicit-only fresh Enhanced Nacht diagnostic through the ordinary
+leased test-profile harness:
 
-A recorder can call `load_latest(root, settings)` on a directory of run
-subdirectories to find the newest metadata record for its exact setup and require it
-to have passed. Missing evidence, incompatible settings, unsupported schemas and failed
-diagnostics require a new diagnostic instead of silently falling back to another
-setup. This is metadata discovery, not a certification of measured gameplay
-control bounds. No live control calibration or scene reacquisition is implemented
-by this storage module.
+```sh
+python3 scripts/verify_e2e.py --scenario playerbot_look_calibration --scenario-retries 0
+```
+
+This diagnostic measures fixed relative look steps with read-only
+`probe players` poses. The additive `pose_t_ms`, `view_pitch_cdeg` and
+`view_yaw_cdeg` fields are test-only; signed angles have 0.01 degree
+quantization. Request/reply monotonic times bound each engine sample rather
+than treating an ACK as a motion observation. No firing or pixel-based aiming
+is performed. Static scenery recognition is a separate verdict on fixed
+navigation turns. The diagnostic is not included in the PR/nightly cohorts.
+
+The stdlib-only `waw_harness.playerbot_calibration` storage boundary writes
+schema-v2 `calibration.json` alongside measured results, input logs and frames
+in the diagnostic run directory. The caller supplies the test build ID,
+capture and input backend names, client size and effective game dvars including
+FOV, sensitivity, signed pitch, yaw and mouse filtering. Evidence paths must
+be nonempty files relative to that directory. Failed diagnostics retain an
+explicit reason and cannot be selected by the reader.
+
+The recorder calls `load_latest(root, settings)` on the directory of run
+subdirectories. Matching compares the entire settings object; schema-v1
+metadata-only passes and incomplete or failed measured checks require a new
+diagnostic. A newer failed matching run invalidates any older pass.
 
 **F11 bridge and the test-only agent.** `mod/maps/_bzt_agent.gsc` ships only in the test profile, and `--profile release` drops every `_bzt_*` file. It starts from the test seam when `bzt_agent=1`, which the scenario runner sets. It polls every 0.05 s.
 

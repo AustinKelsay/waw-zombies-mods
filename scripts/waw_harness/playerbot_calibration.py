@@ -11,11 +11,13 @@ import json
 import os
 import tempfile
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 RECORD_NAME = "calibration.json"
+MAX_CLOCK_BRACKET_S = 0.5
 
 
 class CalibrationError(RuntimeError):
@@ -54,8 +56,23 @@ def _validate_evidence(directory: Path, evidence: list[str]) -> None:
             raise CalibrationError(f"Missing or invalid evidence file: {entry}")
 
 
+REQUIRED_CHECKS = ("axis_response", "pitch_clamp", "latency", "overlap", "release", "landmarks")
+REQUIRED_MEASUREMENTS = ("axes", "pitch_clamp", "pose_trials", "latency", "release", "landmarks")
+
+
+def _validate_measurements(measurements: dict) -> None:
+    if not isinstance(measurements, dict) or any(not measurements.get(key) for key in REQUIRED_MEASUREMENTS):
+        raise CalibrationError("Missing measured calibration results")
+    checks = measurements.get("checks")
+    if not isinstance(checks, dict):
+        raise CalibrationError("Missing measured calibration checks")
+    for key in REQUIRED_CHECKS:
+        if checks.get(key) is not True:
+            raise CalibrationError(f"Required measured check did not pass: {key}")
+
+
 def save_record(directory: Path, *, settings: dict, evidence: list[str],
-                diagnostic: str | None = None) -> Path:
+                diagnostic: str | None = None, measurements: dict | None = None) -> Path:
     """Write one atomic, portable record alongside a game diagnostic's artifacts."""
     directory = Path(directory)
     _validate_settings(settings)
@@ -64,6 +81,8 @@ def save_record(directory: Path, *, settings: dict, evidence: list[str],
         raise CalibrationError("Failed diagnostic requires a reason")
     if diagnostic is None and not evidence:
         raise CalibrationError("Blank diagnostic cannot be marked successful")
+    if diagnostic is None:
+        _validate_measurements(measurements)
     record = {
         "schema_version": SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -71,6 +90,7 @@ def save_record(directory: Path, *, settings: dict, evidence: list[str],
         "status": "failed" if diagnostic else "passed",
         "diagnostic": diagnostic,
         "evidence": evidence,
+        "measurements": measurements,
     }
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / RECORD_NAME
@@ -95,7 +115,7 @@ def load_latest(root: Path, settings: dict) -> tuple[Path, dict]:
     for path in sorted(Path(root).glob(f"*/{RECORD_NAME}")):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
+            if not isinstance(record, dict) or "schema_version" not in record:
                 raise CalibrationError("Unsupported record schema")
             _validate_settings(record.get("settings"))
             if record["settings"] != settings:
@@ -111,11 +131,87 @@ def load_latest(root: Path, settings: dict) -> tuple[Path, dict]:
         raise CalibrationError(f"Recalibration required: {detail}")
     _, path, record = max(matches, key=lambda match: (match[0], str(match[1])))
     try:
+        if record.get("schema_version") != SCHEMA_VERSION:
+            raise CalibrationError("Unsupported record schema")
         if record.get("status") != "passed" or record.get("diagnostic") is not None:
             raise CalibrationError(str(record.get("diagnostic") or "Diagnostic did not pass"))
         _validate_evidence(path.parent, record.get("evidence"))
         if not record["evidence"]:
             raise CalibrationError("Blank diagnostic evidence")
+        _validate_measurements(record.get("measurements"))
     except (CalibrationError, OSError) as exc:
         raise CalibrationError(f"Recalibration required: {path}: {exc}") from exc
     return path, record
+
+
+@dataclass(frozen=True)
+class Pose:
+    seq: int
+    engine_ms: int
+    pitch: float
+    yaw: float
+    origin: tuple[int, int, int]
+    request_s: float
+    reply_s: float
+
+    @property
+    def clock_offset_ms(self) -> tuple[float, float]:
+        """Local host-minus-engine offset bracket, not a global clock fit."""
+        return (self.request_s * 1000 - self.engine_ms,
+                self.reply_s * 1000 - self.engine_ms)
+
+
+def pose_delta(before: Pose, after: Pose) -> tuple[float, float]:
+    """Signed horizontal/vertical camera delta; yaw crosses the circular seam."""
+    return (round((after.yaw - before.yaw + 180) % 360 - 180, 4),
+            round(after.pitch - before.pitch, 4))
+
+
+def transition_bounds(before: Pose, samples: list[Pose], dispatch_s: float) -> tuple[float, float] | None:
+    """Bound the first observed pose change using sample request/reply brackets.
+
+    An unchanged sample only strengthens the lower bound if its request began
+    after dispatch. Do not infer an earlier change from an ACK, or interpolate
+    between different clocks. Non-increasing engine times are unresolved.
+    """
+    last = before
+    if before.reply_s > dispatch_s or not 0 <= before.reply_s - before.request_s <= MAX_CLOCK_BRACKET_S:
+        return None
+    for sample in samples:
+        if (sample.seq <= last.seq or sample.engine_ms <= last.engine_ms
+                or sample.request_s < last.reply_s
+                or not 0 <= sample.reply_s - sample.request_s <= MAX_CLOCK_BRACKET_S):
+            return None
+        if pose_delta(before, sample) != (0.0, 0.0):
+            return (round(max(0, last.request_s - dispatch_s) * 1000, 3),
+                    round((sample.reply_s - dispatch_s) * 1000, 3))
+        last = sample
+    return None
+
+
+# Static green-lit Station facade in the Nacht start room. The search region
+# excludes the HUD and the held gun; the classifier returns no pixel position.
+STATION_REGION = (.07, .35, .42, .85)
+
+
+def recognize_station_landmark(image) -> dict:
+    """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
+    x0, y0, x1, y1 = STATION_REGION
+    points = []
+    for y in range(int(image.height * y0), int(image.height * y1)):
+        for x in range(int(image.width * x0), int(image.width * x1)):
+            pixel = image.pixel(x, y)
+            if len(pixel) >= 3:
+                r, g, b = pixel[:3]
+                if g >= 75 and g - r >= 25 and g - b >= 10:
+                    points.append((x, y))
+    if not points:
+        return {"recognized": False, "lit_pixels": 0}
+    xs, ys = zip(*points)
+    width, height = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    aspect, fill = width / height, len(points) / (width * height)
+    relative_height = height / image.height
+    recognized = (.25 <= aspect <= .70 and .08 <= relative_height <= .32
+                  and .12 <= fill <= .55)
+    return {"recognized": recognized, "lit_pixels": len(points),
+            "aspect": aspect, "fill": fill, "relative_height": relative_height}
