@@ -390,6 +390,7 @@ def draw_text(
     box: tuple[float, float, float, float],
     fill: tuple[int, int, int],
     outline: tuple[int, int, int],
+    edge_scale: float = 0.06,
 ) -> None:
     """Letter ``lines`` centred in ``box`` (u0, v0, u1, v1) with an outline, scaled to fit."""
     for line in lines:
@@ -401,7 +402,7 @@ def draw_text(
     line_gap = 0.22
     h = min(bh / (len(lines) + line_gap * (len(lines) - 1)), bw / (longest * GLYPH_ADVANCE - (GLYPH_ADVANCE - GLYPH_WIDTH)))
     stroke = 0.15 * h
-    edge = 0.06 * h + 1.0
+    edge = edge_scale * h + 1.0
     total_h = h * len(lines) + h * line_gap * (len(lines) - 1)
     top = y0 + (bh - total_h) / 2
     segments: list[tuple[float, float, float, float]] = []
@@ -460,6 +461,10 @@ def erase_lettering(px: bytearray, size: int, box: tuple[float, float, float, fl
             px[o + c] = max(0, min(255, avg[c] + grain))
 
 
+def _lighten(rgb: tuple[int, int, int], f: float) -> tuple[int, int, int]:
+    return tuple(int(c + (255 - c) * f) for c in rgb)
+
+
 def _darken(rgb: tuple[int, int, int], f: float) -> tuple[int, int, int]:
     return (int(rgb[0] * f), int(rgb[1] * f), int(rgb[2] * f))
 
@@ -470,7 +475,8 @@ def compose_body(
     px = bytearray(base)
     recolor_paint(px, spec.rgb, mask)
     erase_lettering(px, size, NAME_FILL)
-    draw_text(px, size, spec.lines, NAME_REGION, _darken(spec.rgb, 0.9), (24, 20, 18))
+    # Light lettering in a thick near-black outline stays legible on a dimly lit machine.
+    draw_text(px, size, spec.lines, NAME_REGION, _lighten(spec.rgb, 0.45), (16, 14, 12), edge_scale=0.11)
     return px
 
 

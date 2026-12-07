@@ -387,6 +387,13 @@ roguelite_forced_spots( spots, forced_csv )
 	out = [];
 	for ( w = 0; w < want.size; w++ )
 	{
+		// "id:x:y:z:yaw" surveys a new candidate spot (its own zone) without a code change.
+		parts = StrTok( want[w], ":" );
+		if ( parts.size == 5 )
+		{
+			out[out.size] = make_spot( parts[0], parts[0], ( Int( parts[1] ), Int( parts[2] ), Int( parts[3] ) ), Int( parts[4] ) );
+			continue;
+		}
 		for ( i = 0; i < spots.size; i++ )
 		{
 			if ( spots[i].id == want[w] )
@@ -467,8 +474,9 @@ roguelite_on_pre_init()
 	level.gauntlet_rl_pool = pool;
 	level.gauntlet_rl_previous = previous;
 	level.gauntlet_rl_roll = roll;
-	// A survey spawns every candidate spot, cycling through the whole pool.
-	level.gauntlet_rl_survey = ( maps\_bz_test_seam::gauntlet_test_roguelite_spots() == "all" );
+	// A survey spawns every candidate spot (or every "id:x:y:z:yaw" spot given), cycling through the pool.
+	forced_spots = maps\_bz_test_seam::gauntlet_test_roguelite_spots();
+	level.gauntlet_rl_survey = ( forced_spots == "all" || IsSubStr( forced_spots, ":" ) );
 
 	models = roll;
 	if ( level.gauntlet_rl_survey )

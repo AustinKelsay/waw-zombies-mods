@@ -287,6 +287,14 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertEqual(rolled["perks"], "lucky,grenadier,ap")
         self.assertEqual(rolled["spots"], "n_help_north,n_spawn_west,n_upstairs_help")
 
+    def test_survey_knob_spawns_every_given_spot_including_new_coordinates(self) -> None:
+        self.roguelite_on("nazi_zombie_prototype")
+        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_north,c1:-100:860:234:270,c2:5:-6:7:90")
+        self.boot()
+        machines = _events(self.gsc, "ROGUELITE_MACHINE")
+        self.assertEqual([m["spot"] for m in machines], ["n_help_north", "c1", "c2"])
+        self.assertEqual((machines[1]["zone"], machines[1]["x"], machines[1]["y"]), ("c1", "-100", "860"))
+
     def _machine(self, perk: str):
         for m in self.gsc.level.get_field("gauntlet_rl_machines").to_list():
             if m.get_field("perk_id") == perk:
