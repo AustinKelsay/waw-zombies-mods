@@ -930,3 +930,59 @@ combat can start. Combat samples and decisions are sealed in
 `combat-private.json`, not exported in the visible route fixture. The
 release profile audits staged files, IWD text and linked fastfile for these
 test-only symbols.
+
+### Player Bot cinematic movement diagnostic (#252)
+
+Motion envelope version `movement-v1` is enabled at the leased XTest input
+owner for calibrated agent recordings and the explicit movement diagnostic;
+unfiltered human recording and the raw camera calibration remain unchanged.
+Both the socket pilot (`{"kind":"maneuver","name":"strafe_left"}`) and the
+local visible controller (`NavigationPolicy` + `ManeuverCursor`) use the same
+named plans: `strafe_left`, `strafe_right`, `retreat`, `reposition`,
+`reacquire`, `reload_walk`. These are walk-speed ordinary controls with
+bounded duration. A prompt stops the policy; an absent landmark permits one
+stationary search, then waits for a fresh recognized scene. Invalidate the
+cue and cancel the active cursor on pause, lost focus, stale capture or
+interaction; reacquire after the transition. The cue port accepts only
+static scene labels (window, room, recovery, wall) and HUD labels, not raw
+actor data or engine geometry. Full scene recognition/route integration is
+separate from the scripted movement check.
+
+```sh
+python3 -m unittest discover -s tests -p test_playerbot_motion.py
+python3 scripts/verify_e2e.py --offline-only
+python3 scripts/verify_e2e.py --scenario playerbot_look_calibration --scenario-retries 0
+python3 scripts/verify_e2e.py --skip-build --scenario playerbot_movement --scenario-retries 0
+```
+
+Use the matching test build and the same log root for both live commands;
+the existing linker and prefix leases serialize them. The movement scenario
+does not deploy Steam, inject game state or use engine geometry to choose
+movement. It captures the uncut leased game client in `movement.mp4` and
+writes `motion.json`, `input_log.json` and initial/final scenery images in the
+scenario directory. The scripted sequence is not a human or integrated route
+attempt, and is not a combat timing result.
+
+The input owner uses the largest absolute measured signed yaw/pitch response
+from #222 for each axis. It truncates relative counts toward zero. Each shared
+camera slot is at least 100 ms apart, with conservatively at most 1.5 degrees
+per packet (15 degrees/s). Even two opposite adjacent single-packet velocities
+then differ by at most 30 degrees/s, including a transition to zero; the
+named plans ramp counts up and down. There is no accumulated turn credit.
+The 100 degrees/s rolling combined cap is measured independently of this more
+conservative dispatch setting. Direction reversal down requests within 400 ms
+are suppressed, never delaying a key-up or watchdog release.
+
+Measurements use host monotonic dispatch timestamps, half-open 100 ms bins
+anchored at the gameplay segment start, and signed count-to-angle calibration.
+The rolling cap uses summed magnitudes (conservative even if commands cancel);
+adjacent-bin angular velocity change uses the norm of the signed vector
+difference. Report sample counts, p95, peaks, reversal intervals, moving
+fraction and dwell per maneuver. A missing planned look sample or an active
+look gap exceeding 150 ms fails the diagnostic; intentional no-look walking
+or idle is distinct. Video PTS gaps are reported separately; the capture
+launch timestamp provides a host-clock bracket and repeated rendered frames
+are possible on this rig. These measurements are command-induced motion,
+not recoil, shove or an estimate of engine motion from pixels. Agent archives
+retain both requested and effective controls, including suppressed requests,
+and seal motion metrics and exception records alongside the input stream.

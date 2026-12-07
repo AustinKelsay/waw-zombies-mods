@@ -92,7 +92,9 @@ def assemble_review(directory, manifest, *, destination=None):
         elif kind in {"start", "audit", "rig", "script_error", "raw_probe", "raw_log"}:
             timeline.append((t, kind, event, None))
     for entry in inputs:
-        timeline.append((confirmed[entry["seq"]]/1000, "dispatch", entry, None))
+        if entry["seq"] in confirmed:
+            timeline.append((confirmed[entry["seq"]]/1000, "dispatch",
+                             {**entry, "control": entry.get("effective_control", entry["control"])}, None))
     for entry in cleanup:
         timeline.append((entry["t_ms"]/1000, "cleanup", entry, None))
     timeline.sort(key=lambda row: row[0])

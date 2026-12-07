@@ -1,0 +1,171 @@
+"""Watchability measured at the actual dispatch boundary (#252)."""
+
+import math
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from waw_harness.input import XInput
+from waw_harness.playerbot_motion import MotionEnvelope, measure_motion
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class MotionTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.envelope = MotionEnvelope((-0.11, 0.11), clock=self.clock)
+        self.commands = []
+        self.patch = patch("waw_harness.input.subprocess.run", side_effect=self.run_command)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.owner = XInput(":fake", backend="xdotool")
+        self.owner.motion = self.envelope
+        self.addCleanup(self.owner.close)
+
+    def run_command(self, args, **kwargs):
+        self.commands.append(args[1:])
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def test_combined_look_and_stale_ticks_do_not_burst(self):
+        with patch("waw_harness.input.time.monotonic", self.clock):
+            for i in range(10):
+                self.clock.now = i / 10
+                self.owner.move_relative(512, 512)
+                self.owner.move_relative(-512, -512)
+            self.clock.now = 2
+            self.owner.move_relative(512, 512)
+            report = measure_motion(self.owner.log, (-0.11, 0.11), start=0, end=2.1)
+        self.assertLessEqual(report["peak_turn_deg_s"], 100)
+        self.assertLessEqual(report["p95_velocity_change_deg_s"], 30)
+        self.assertEqual(report["look_samples"], 11)
+        self.assertFalse(report["passed"])  # dropped active interval is not green
+        self.assertLessEqual(math.hypot(*map(int, self.commands[-1][-2:])) * .11, 3)
+
+    def test_reversal_dwell_does_not_delay_safety_release(self):
+        with patch("waw_harness.input.time.monotonic", self.clock):
+            self.owner.key_down("a")
+            self.clock.now = .1
+            self.owner.release_all()
+            self.owner.key_down("d")
+            self.assertEqual(self.owner.held, [])
+            self.clock.now = .41
+            self.owner.key_down("d")
+            self.assertEqual(self.owner.held, ["d"])
+        self.assertEqual(self.commands, [["keydown", "a"], ["keyup", "a"], ["keydown", "d"]])
+
+class ManeuverTest(unittest.TestCase):
+    def test_named_maneuvers_are_shared_and_bounded(self):
+        from waw_harness.playerbot_motion import maneuver_plan
+        from waw_harness.playerbot_pilot import action_plan
+
+        for name in ("strafe_left", "strafe_right", "retreat", "reposition", "reacquire", "reload_walk"):
+            plan = maneuver_plan(name)
+            self.assertEqual(plan, action_plan({"kind": "maneuver", "name": name}))
+            self.assertLessEqual(plan[-1][0], 1500)
+            held = set()
+            for _, operation, value in plan:
+                if operation == "key_down":
+                    self.assertNotIn(value, held)
+                    held.add(value)
+                elif operation == "key_up":
+                    held.remove(value)
+                else:
+                    self.assertEqual(operation, "move_relative")
+            self.assertFalse(held)
+
+    def test_navigation_uses_only_accepted_cue_and_leaves_window(self):
+        from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
+        policy = NavigationPolicy()
+        self.assertEqual(policy.choose(NavigationCue("window", 0)), "wait")
+        self.assertEqual(policy.choose(NavigationCue("window", 3)), "strafe_left")
+        self.assertEqual(policy.choose(NavigationCue("room", 4)), "retreat")
+        self.assertEqual(policy.choose(NavigationCue(None, 5)), "reacquire")
+        self.assertEqual(policy.choose(NavigationCue(None, 6)), "wait")
+        self.assertEqual(policy.choose(NavigationCue("recovery", 7)), "reposition")
+        self.assertEqual(policy.choose(NavigationCue("wall", 8, prompt=True)), "wait")
+
+    def test_delayed_maneuver_tick_never_catches_up_and_pause_is_neutral(self):
+        from waw_harness.playerbot_motion import ManeuverCursor
+        clock = Clock()
+        walk = ManeuverCursor("strafe_left", started=clock())
+        first = walk.tick(clock())
+        self.assertEqual(first.controls, ("a",))
+        self.assertEqual(first.look, (-4, 0))
+        clock.now = .55
+        delayed = walk.tick(clock())
+        self.assertEqual(delayed.controls, ("a",))
+        self.assertEqual(delayed.look, (-8, 0))
+        self.assertEqual(walk.tick(clock()).look, (0, 0))
+        self.assertEqual(walk.tick(clock(), safe=False).controls, ())
+        clock.now = .65
+        self.assertEqual(walk.tick(clock()).controls, ())
+
+    def test_recovery_requires_a_new_visible_frame_after_invalidation(self):
+        from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
+        policy = NavigationPolicy()
+        policy.invalidate(3)
+        self.assertEqual(policy.choose(NavigationCue("recovery", 3), now=3.1), "wait")
+        self.assertEqual(policy.choose(NavigationCue("recovery", 3.2), now=3.21), "reposition")
+        policy.invalidate(4)
+        self.assertEqual(policy.choose(NavigationCue("recovery", 3.9), now=4.01), "wait")
+
+    def test_accepted_static_cues_ignore_incidental_actor_and_private_geometry(self):
+        from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
+
+        samples = [
+            {"landmark": "window", "captured_at": 0},
+            {"landmark": "window", "captured_at": 3},
+            {"landmark": "room", "captured_at": 4, "low_ammo": True},
+            {"landmark": "recovery", "captured_at": 5},
+            {"landmark": "wall", "captured_at": 6, "prompt": True},
+        ]
+        first, second = NavigationPolicy(), NavigationPolicy()
+        for index, accepted in enumerate(samples):
+            # The observation adapter has accepted only scenery/HUD cues.
+            # Incidental pixels or private geometry remain outside that port.
+            mixed_a = {**accepted, "actor_pixels": b"a", "engine_origin": (0, index, 0)}
+            mixed_b = {**accepted, "actor_pixels": b"b", "engine_origin": (99, 99, 99)}
+            allowed = ("landmark", "captured_at", "prompt", "low_ammo")
+            cue_a = NavigationCue(**{k: mixed_a[k] for k in allowed if k in mixed_a})
+            cue_b = NavigationCue(**{k: mixed_b[k] for k in allowed if k in mixed_b})
+            self.assertEqual(first.choose(cue_a), second.choose(cue_b))
+
+    def test_intentional_stillness_is_not_a_dropped_look_sample(self):
+        report = measure_motion([(0, "key_down", "s"), (.4, "key_up", "s")],
+                                (-.11, .11), start=0, end=.5,
+                                expect_look=False, expected_look_samples=0)
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["moving_fraction"], .8)
+        report = measure_motion([(0, "move_relative", "4,0")], (-.11, .11),
+                                start=0, end=.2, expected_look_samples=2)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["missing_look_samples"], 1)
+
+    def test_filtered_input_journal_matches_effective_dispatch_not_request(self):
+        from waw_harness.playerbot_recorder import RecordingError, verify_dispatch
+        requested = [
+            {"seq": 0, "operation": "move_relative", "control": [64, 0],
+             "effective_control": [13, 0], "source": "agent_reference",
+             "t_ms": 0, "dispatch_ms": 2, "mode": "relative"},
+            {"seq": 1, "operation": "move_relative", "control": [64, 0],
+             "effective_control": None, "source": "agent_reference",
+             "t_ms": 40, "dispatch_ms": 41, "mode": "relative"},
+        ]
+        actual = [{"operation": "move_relative", "control": "13,0", "t_ms": 1}]
+        self.assertEqual(verify_dispatch(requested, actual), {0: 1})
+        with self.assertRaises(RecordingError):
+            verify_dispatch(requested, [{**actual[0], "control": "64,0"}])
+        guided = [{**event, "source": "engine_guided"} for event in requested]
+        self.assertEqual(verify_dispatch(guided, actual), {0: 1})
+        with self.assertRaises(RecordingError):
+            verify_dispatch(guided, [{**actual[0], "control": "64,0"}])

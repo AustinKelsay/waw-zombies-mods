@@ -19,6 +19,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
 from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game
+from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -125,11 +126,18 @@ class CombatJournalOwner:
         record = self.journal.observe(now, operation, control)
         record.update(mode="relative", queue_age_ms=0, source="engine_guided")
         if operation == "move_relative":
+            before_dispatch = len(self.ctx.input.log)
             self.ctx.input.move_relative(*control)
+            if self.ctx.input.motion is not None:
+                actual = self.ctx.input.log[before_dispatch:]
+                record["effective_control"] = (list(map(int, actual[-1][2].split(",")))
+                                               if actual else None)
         else:
             getattr(self.ctx.input, operation)(control)
         record["dispatch_ms"] = relative_ms(time.monotonic(), self.started)
-        self.physical.append((now, operation, control))
+        effective = record.get("effective_control", control)
+        if effective is not None:
+            self.physical.append((now, operation, effective))
         self.observer.input_log(self.physical, dispatch_ok=True)
 
     def move_relative(self, dx, dy):
@@ -220,6 +228,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     guidance = aim_settings.provenance(expected_calibration_digest) if aim_settings else None
     if guidance is not None:
         writer.metadata["guidance"] = guidance
+    motion_started = None
     settings = None
     capture_started = False
     ctx.refocus()
@@ -286,7 +295,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                 if frame_stream.errors:
                     raise RecordingError(frame_stream.errors[0])
                 last_frame_ms = frame_stream.frames[-1]["end_ms"] if frame_stream.frames else 0
-                if relative_ms(now, started) - last_frame_ms > 2000:
+                capture_timeout = 500 if pilot and pilot.spawned else 2000
+                if relative_ms(now, started) - last_frame_ms > capture_timeout:
                     raise RecordingError("Game capture stalled; releasing controls")
                 if not view.focused or not ctx.input.is_focused(ctx.window):
                     raise RecordingError("Game view or leased client lost focus")
@@ -326,7 +336,18 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         record["point"] = list(event.point)
                     if observer.spawned and event.operation.startswith("button_") and event.control == 1:
                         raise RecordingError("No firearm button during the reference match")
+                    before_dispatch = len(ctx.input.log)
                     mapped = dispatch(ctx, view, event)
+                    if pilot and ctx.input.motion is not None and (
+                            event.operation == "move_relative" or
+                            event.operation == "key_down" and event.control in {"w", "a", "s", "d"}):
+                        actual = ctx.input.log[before_dispatch:]
+                        if not actual:
+                            record["effective_control"] = None
+                        elif event.operation == "move_relative":
+                            record["effective_control"] = list(map(int, actual[-1][2].split(",")))
+                        else:
+                            record["effective_control"] = actual[-1][2]
                     if mapped is not None:
                         record["mapped_client_point"] = mapped
                         record["view_size"] = list(view.size)
@@ -336,7 +357,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         pilot.confirm(record["seq"])
                     if event.operation.startswith("key_") and event.control in {"f", "Escape", "Return"}:
                         probe_pause_until = time.monotonic()+(0 if pilot and event.control == "f" else .6)
-                    physical.append((timestamp, event.operation, event.control))
+                    effective = record.get("effective_control", event.control)
+                    if effective is not None:
+                        physical.append((timestamp, event.operation, effective))
                     observer.input_log(physical, dispatch_ok=True)
                 if stopped:
                     observer.logs(time.monotonic(), ctx.tail, reference=not scripted)
@@ -354,7 +377,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                 next_probe = time.monotonic()+.05
                         settings = effective_settings(ctx)
                         try:
-                            path, _ = load_latest(calibration_root, settings)
+                            path, measured = load_latest(calibration_root, settings)
                         except CalibrationError:
                             if not pilot or time.monotonic() >= calibration_deadline:
                                 raise
@@ -368,6 +391,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                 guidance = matched
                                 writer.metadata["guidance"] = guidance
                             if pilot:
+                                ctx.input.motion = MotionEnvelope.from_calibration(measured)
+                                motion_started = time.monotonic()
                                 pilot.spawned = True
                                 pilot.relative = True
                             print("Measured game calibration matched." if pilot else
@@ -515,6 +540,37 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             writer.metadata["combat_report"] = report
             combat_track = {"samples": combat_track, "events": [dict(e.fields, event_type=e.event_type, source_offset=e.offset,
                                                                      epoch=e.epoch) for e in observations], "report": report}
+        if ctx.input.motion is not None:
+            # Human and legacy diagnostic recordings remain unfiltered.
+            from waw_harness.playerbot_recorder import save_json
+            save_json(directory / "motion_exceptions.json", [
+                {"t_ms": relative_ms(t, started), "kind": kind, "detail": detail}
+                for t, kind, detail in ctx.input.motion.events])
+            if motion_started is not None and cutoff > motion_started:
+                metrics = measure_motion(ctx.input.log, ctx.input.motion.scales,
+                                         start=motion_started, end=cutoff, expect_look=False)
+                segments = []
+                for decision in pilot.decisions:
+                    if decision["status"] != "dispatched" or decision["action"].get("kind") != "maneuver":
+                        continue
+                    name = decision["action"]["name"]
+                    expected = sum(op == "move_relative" for _, op, _ in maneuver_plan(name))
+                    first = journal.records[decision["first_seq"]]
+                    last = journal.records[decision["last_seq"]]
+                    begin = started + first["t_ms"] / 1000
+                    finish = started + (last["dispatch_ms"] + .001) / 1000
+                    segment = measure_motion(ctx.input.log, ctx.input.motion.scales,
+                                             start=begin, end=finish, expect_look=bool(expected),
+                                             expected_look_samples=expected)
+                    segments.append({"name": name, **segment})
+                metrics["maneuvers"] = segments
+                metrics["passed"] = metrics["passed"] and all(s["passed"] for s in segments)
+                if not metrics["passed"]:
+                    errors.append("Player Bot motion limits or supported maneuver continuity not met")
+                metrics["exceptions"] = ctx.input.motion.events
+                metrics["calibration_digest"] = digest(directory / calibration)
+                save_json(directory / "motion.json", metrics)
+            ctx.input.motion = None
         observer.finish(cutoff, integrity, complete=not errors)
         writer.finalize(status="FAIL" if errors else "PASS", errors=errors, blocked_reason="",
                         ended_mono=cutoff)
