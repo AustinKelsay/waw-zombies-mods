@@ -1,7 +1,7 @@
 """SDL2 game-only viewer on the operator desktop.
 
 Only events delivered to this explicit window are considered; no desktop input
-hooks, evdev, global shortcuts, screen capture or polling of host key state.
+hooks, evdev, global shortcuts, screen capture or polling of global host key state.
 SDL handles native relative mouse capture; no host pointer warps are generated.
 The leased Xvfb game still receives its ordinary XTest controls.
 """
@@ -11,7 +11,7 @@ import ctypes as C
 import ctypes.util
 from dataclasses import dataclass
 
-from waw_harness.playerbot_recorder import RecordingError, KEYS
+from waw_harness.playerbot_recorder import RecordingError, KEYS, game_button
 
 U32, S32, U8, U16, Ptr = C.c_uint32, C.c_int32, C.c_uint8, C.c_uint16, C.c_void_p
 WINDOW, KEY_DOWN, KEY_UP = 0x200, 0x300, 0x301
@@ -25,8 +25,8 @@ KEY_NAMES.update({13: "Return", 27: "Escape", 32: "space", SCANCODE | 79: "Right
                   SCANCODE | 80: "Left", SCANCODE | 81: "Down", SCANCODE | 82: "Up",
                   SCANCODE | 225: "Shift_L", SCANCODE | 229: "Shift_L"})
 KEY_CODES = {name: code for code, name in KEY_NAMES.items()}
-# A diagnostic injects events into *its own* SDL queue, not into the host
-# desktop or kernel. A marker distinguishes them from operator inputs.
+# A diagnostic injects events into *its own* isolated SDL queue, not into
+# the host desktop or kernel. Pointer events have a synthetic device ID.
 SCRIPT_MARKER = 0xA5
 
 
@@ -36,7 +36,7 @@ class KeySym(C.Structure):
 
 class Keyboard(C.Structure):
     _fields_ = [("type", U32), ("timestamp", U32), ("window", U32), ("state", U8),
-                ("repeat", U8), ("marker", U8), ("pad", U8), ("keysym", KeySym)]
+                ("repeat", U8), ("pad", U8 * 2), ("keysym", KeySym)]
 
 
 class Motion(C.Structure):
@@ -70,6 +70,48 @@ class ViewEvent:
     point: tuple[int, int] | None = None
 
 
+def decode_event(event, window_id, *, scripted, relative, ticks):
+    """Pure window-scoped event decoding; no desktop/device polling."""
+    kind = event.type
+    age = lambda stamp: (ticks-stamp) % (1 << 32)
+    if kind == 0x100:
+        return ViewEvent("stop", None, 0)
+    if kind == WINDOW and event.window.window == window_id:
+        if event.window.event == FOCUS_LOST:
+            return ViewEvent("focus_lost", None, 0)
+        if event.window.event == WINDOW_CLOSE:
+            return ViewEvent("stop", None, 0)
+    if kind in (KEY_DOWN, KEY_UP):
+        key = event.key
+        # SDL clears keyboard padding. The diagnostic is already isolated
+        # from physical input; its synthetic events have no physical scancode.
+        if key.window != window_id or key.repeat or (scripted and key.keysym.scancode != 0):
+            return None
+        if key.keysym.sym in (MODE_KEY, STOP_KEY):
+            if kind == KEY_DOWN:
+                return ViewEvent("toggle" if key.keysym.sym == MODE_KEY else "stop", None, age(key.timestamp))
+        elif key.keysym.sym in KEY_NAMES:
+            return ViewEvent("key_down" if kind == KEY_DOWN else "key_up",
+                             KEY_NAMES[key.keysym.sym], age(key.timestamp))
+    if kind == MOTION:
+        motion = event.motion
+        if motion.window != window_id or scripted != (motion.which == SCRIPT_MARKER):
+            return None
+        if relative:
+            if motion.dx or motion.dy:
+                return ViewEvent("move_relative", [motion.dx, motion.dy], age(motion.timestamp))
+        else:
+            return ViewEvent("move_absolute", [motion.x, motion.y], age(motion.timestamp))
+    if kind in (BUTTON_DOWN, BUTTON_UP):
+        button = event.button
+        if button.window != window_id or scripted != (button.which == SCRIPT_MARKER):
+            return None
+        if 1 <= button.button <= 5:
+            return ViewEvent("button_down" if kind == BUTTON_DOWN else "button_up",
+                             button.button, age(button.timestamp), (button.x, button.y))
+    return None
+
+
 class GameView:
     def __init__(self, client_size, *, scripted=False):
         self.client_size = client_size
@@ -97,6 +139,8 @@ class GameView:
             "SDL_RenderPresent": (None, Ptr), "SDL_PollEvent": (S32, Ptr),
             "SDL_PushEvent": (S32, Ptr), "SDL_GetTicks": (U32,),
             "SDL_SetRelativeMouseMode": (S32, S32), "SDL_StopTextInput": (None,),
+            "SDL_GetKeyboardState": (C.POINTER(U8), Ptr),
+            "SDL_GetScancodeFromKey": (S32, S32), "SDL_GetMouseState": (U32, Ptr, Ptr),
             "SDL_SetHint": (S32, C.c_char_p, C.c_char_p),
         }
         for name, (result, *args) in signatures.items():
@@ -179,44 +223,35 @@ class GameView:
     def poll(self):
         event = Event()
         while self.sdl.SDL_PollEvent(C.byref(event)):
-            kind = event.type
-            if kind == 0x100:
-                yield ViewEvent("stop", None, 0)
-            elif kind == WINDOW and event.window.window == self.window_id:
-                if event.window.event == FOCUS_LOST:
-                    yield ViewEvent("focus_lost", None, 0)
-                elif event.window.event == WINDOW_CLOSE:
-                    yield ViewEvent("stop", None, 0)
-            elif kind in (KEY_DOWN, KEY_UP):
-                key = event.key
-                if key.window != self.window_id or self.scripted != (key.marker == SCRIPT_MARKER) or key.repeat:
-                    continue
-                age = (self.sdl.SDL_GetTicks() - key.timestamp) % (1 << 32)
-                if key.keysym.sym in (MODE_KEY, STOP_KEY):
-                    if kind == KEY_DOWN:
-                        yield ViewEvent("toggle" if key.keysym.sym == MODE_KEY else "stop", None, age)
-                elif key.keysym.sym in KEY_NAMES:
-                    yield ViewEvent("key_down" if kind == KEY_DOWN else "key_up",
-                                    KEY_NAMES[key.keysym.sym], age)
-            elif kind == MOTION:
-                motion = event.motion
-                if motion.window != self.window_id or self.scripted != (motion.which == SCRIPT_MARKER):
-                    continue
-                age = (self.sdl.SDL_GetTicks() - motion.timestamp) % (1 << 32)
-                if self.relative:
-                    if motion.dx or motion.dy:
-                        yield ViewEvent("move_relative", [motion.dx, motion.dy], age)
-                else:
-                    yield ViewEvent("move_absolute", [motion.x, motion.y], age)
-            elif kind in (BUTTON_DOWN, BUTTON_UP):
-                button = event.button
-                if button.window != self.window_id or self.scripted != (button.which == SCRIPT_MARKER):
-                    continue
-                if 1 <= button.button <= 5:
-                    age = (self.sdl.SDL_GetTicks() - button.timestamp) % (1 << 32)
-                    # SDL numbering (middle=2/right=3) matches X11.
-                    yield ViewEvent("button_down" if kind == BUTTON_DOWN else "button_up",
-                                    button.button, age, (button.x, button.y))
+            decoded = decode_event(event, self.window_id, scripted=self.scripted,
+                                   relative=self.relative, ticks=self.sdl.SDL_GetTicks())
+            if decoded is not None:
+                yield decoded
+
+    def check_held(self, held_keys, held_buttons):
+        """Compare only allowed controls in this focused SDL window.
+
+        SDL state is updated independently of queue delivery; a missed edge
+        that reaches SDL state but not the journal fails closed. Never inspect
+        host-global device state. Scripted SDL_PushEvent does not update state.
+        """
+        if self.scripted:
+            return
+        if not self.focused:
+            raise RecordingError("Game view focus lost")
+        count = S32()
+        state = self.sdl.SDL_GetKeyboardState(C.byref(count))
+        for key in KEYS:
+            codes = ((SCANCODE | 225, SCANCODE | 229) if key == "Shift_L" else (KEY_CODES[key],))
+            scans = [self.sdl.SDL_GetScancodeFromKey(code) for code in codes]
+            pressed = any(0 < scan < count.value and state[scan] for scan in scans)
+            if bool(pressed) != (key in held_keys):
+                raise RecordingError("Game-view key edge missing or held before recording")
+        buttons = self.sdl.SDL_GetMouseState(None, None)
+        for button in range(1, 6):
+            pressed = bool(buttons & (1 << (button - 1)))
+            if pressed != (game_button(button) in held_buttons):
+                raise RecordingError("Game-view mouse edge missing or held before recording")
 
     def push(self, operation, control):
         """Only the explicit scripted diagnostic can inject local queue events."""
@@ -226,7 +261,7 @@ class GameView:
         if operation in ("key_down", "key_up", "toggle", "stop"):
             event.key.type = KEY_UP if operation == "key_up" else KEY_DOWN
             event.key.window = self.window_id
-            event.key.marker = SCRIPT_MARKER
+            event.key.state = 0 if operation == "key_up" else 1
             event.key.keysym.sym = (MODE_KEY if operation == "toggle" else STOP_KEY if operation == "stop"
                                     else KEY_CODES[control])
         elif operation == "move_relative":

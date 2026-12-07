@@ -232,7 +232,8 @@ harness before restoring the backup to the exact path printed in
    no arranged state, no screen-pixel aiming or pixel-driven aim/fire
    calibration. Keep the game view focused. F8 returns to MENU for menu
    navigation, without sending F8 to the game.
-3. At the final rendered Station panel, release all controls and press
+3. At the final rendered Station panel, release all controls, leave it visible
+   for at least two seconds of captures, then press
    **F10** (local stop; not an in-game key). Do not switch away from the view
    mid-recording. A close/focus loss, game death/exit, unpaired input edge,
    capture interruption, backed-up input queue or calibration mismatch
@@ -245,15 +246,20 @@ the physical game-view `inputs.json`, the separately confirmed game owner
 observer journal at `observer/events.jsonl`. The input clock is a host
 monotonic timestamp reconstructed from SDL queue age and confirmed at
 dispatch; engine probe times remain separate. Key repeats are not new
-physical edges. Unexpected edge pairing, dispatch disagreement, queue stalls,
-missing frame coverage or focus loss invalidate the recording. OS-level
+physical edges. The focused SDL window's allowed-control state is cross-checked
+against the dispatched holds (not global device state). A stale frame,
+missing control edge, queue stall or focus loss stops the recorder and
+releases the game controls before capture cleanup. Unexpected edge pairing,
+dispatch disagreement or missing frame coverage invalidate the recording. OS-level
 motion coalescing before SDL delivery is not measurable; retain the raw
 delivered deltas rather than claiming hardware-event completeness.
 
 After the game has closed, open the local review file and scrub to the
 representative frames. Use the displayed frame number, not an assumed time,
 for labels. Labels are tied to the exact SHA-256 and timestamp and never
-send gameplay input. Use the numeric visible HUD balance for score labels.
+send gameplay input. Menu, price, Station prompt and panel categories also
+carry explicit #223 HumanLabel-compatible fields for later replay; unlabelled
+frames remain unknown, never inferred positive/negative proof. Use the numeric visible HUD balance for score labels.
 
 ```sh
 xdg-open "$RUN/review.html"
@@ -281,8 +287,7 @@ digest detects accidental modification; it is not an authentication signature.
 
 The explicit-only scripted check uses the same viewer, event decoder, dispatch
 and evidence capture but on a second isolated X11 viewer display to avoid
-taking the user's real desktop focus. It injects only its own marked SDL queue
-events and labels their provenance `scripted_diagnostic`. It measures #222 on
+taking the user's real desktop focus. It injects only its own synthetic SDL queue events and labels their provenance `scripted_diagnostic`. It measures #222 on
 the freshly built artifacts first in a distinct boot, since #222's exact
 calibration cannot be substituted across builds. The check never needs a
 second human and never counts toward a human reference. To run:
@@ -292,7 +297,7 @@ python3 scripts/verify_e2e.py --scenario playerbot_recorder_check --scenario-ret
 ```
 
 The archive is under `$ROOT/diagnostic-<run-id>`; inspect its digest and
-labelled fixture with `record_playerbot.py validate <archive> --diagnostic`.
+labelled fixture with `python3 scripts/record_playerbot.py validate <archive> --diagnostic`.
 Do not pass `--diagnostic` for #225. The unattended diagnostic exercises
 the SDL/X11 view, while the native desktop compositor must grant a person's
 Wayland window focus and pointer capture during the human recording.

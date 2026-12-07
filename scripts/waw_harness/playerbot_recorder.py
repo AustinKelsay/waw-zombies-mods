@@ -18,7 +18,7 @@ ARTIFACT_ROOT = Path.home() / "Games/waw-zombies-dev/playerbot-recordings"
 KEYS = frozenset(key for key, _ in KEY_ACTIONS.values())
 BUTTONS = frozenset(range(1, 6))
 LANDMARKS = ("menu", "spawn", "window", "repair_prompt", "score", "help_lettering",
-             "price_prompt", "doorway", "station", "panel", "negative", "diagnostic")
+             "price_prompt", "doorway", "station", "panel", "negative", "diagnostic", "station_prompt")
 HUMAN_LANDMARKS = frozenset(LANDMARKS[:10])
 
 
@@ -88,6 +88,11 @@ def verify_inputs(records, duration_ms=None):
         raise RecordingError("Missing relative motion or complete input edges")
 
 
+def game_button(button):
+    """Map SDL's X1/X2 to X11 button numbers; 4/5 are X11 wheel events."""
+    return {4: 8, 5: 9}.get(button, button)
+
+
 def verify_dispatch(records, dispatch_records):
     """Match the local game owner's actual dispatches to the pre-dispatch journal."""
     expected = []
@@ -103,7 +108,7 @@ def verify_dispatch(records, dispatch_records):
         if operation == "move_relative":
             expected.append((operation, ",".join(map(str, control))))
         elif operation.startswith("button_"):
-            expected.append((operation, str({4: 8, 5: 9}.get(control, control))))
+            expected.append((operation, str(game_button(control))))
         else:
             expected.append((operation, control))
     actual = [(e["operation"], e["control"]) for e in dispatch_records
@@ -271,6 +276,14 @@ def annotations_for(directory, frames):
     return annotations
 
 
+def annotation_fields(kind):
+    """User-selected visual facts for later replay through #223's HumanLabel."""
+    return {"menu": {"selection": "ENHANCED: NACHT"},
+            "price_prompt": {"help_prompt": "1000", "panel": "none"},
+            "station_prompt": {"station_prompt": "arsenal", "panel": "none"},
+            "panel": {"panel": "bz_station_arsenal"}}.get(kind, {})
+
+
 def annotate(directory, index, kind, text, *, value=None):
     directory = Path(directory)
     frames = read_json(directory / "frames.json")
@@ -285,7 +298,8 @@ def annotate(directory, index, kind, text, *, value=None):
     if digest(_safe_path(directory, frame["path"])) != frame["sha256"]:
         raise RecordingError("Frame changed since capture")
     annotations.append({"frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
-                        "kind": kind, "text": text.strip(), "value": value})
+                        "kind": kind, "text": text.strip(), "value": value,
+                        "observer_fields": annotation_fields(kind)})
     save_json(directory / "annotations.json", annotations)
 
 

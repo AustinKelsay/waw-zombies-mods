@@ -162,3 +162,43 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("sv_cheats", clean)
         self.assertIn('seta sensitivity "5"', clean)
         self.assertEqual(AttemptAudit().inspect_config_text(clean, "synthetic")["w"], "+forward")
+
+
+class WindowDecoderTests(unittest.TestCase):
+    def test_only_the_recording_window_delivers_game_keys(self):
+        from waw_harness.playerbot_view import Event, KEY_DOWN, decode_event
+        event = Event()
+        event.key.type = KEY_DOWN
+        event.key.window = 7
+        event.key.keysym.sym = ord("f")
+        event.key.timestamp = 42
+        self.assertIsNone(decode_event(event, 9, scripted=False, relative=True, ticks=51))
+        decoded = decode_event(event, 7, scripted=False, relative=True, ticks=51)
+        self.assertEqual((decoded.operation, decoded.control, decoded.queue_age_ms), ("key_down", "f", 9))
+        event.key.repeat = 1
+        self.assertIsNone(decode_event(event, 7, scripted=False, relative=True, ticks=51))
+
+    def test_relative_counts_not_absolute_coordinates_and_timestamp_wrap(self):
+        from waw_harness.playerbot_view import Event, MOTION, decode_event
+        event = Event()
+        event.motion.type = MOTION
+        event.motion.window = 7
+        event.motion.x, event.motion.y = (400, 500)
+        event.motion.dx, event.motion.dy = (-12, 8)
+        event.motion.timestamp = (1 << 32)-2
+        decoded = decode_event(event, 7, scripted=False, relative=True, ticks=3)
+        self.assertEqual((decoded.control, decoded.queue_age_ms), ([-12, 8], 5))
+        menu = decode_event(event, 7, scripted=False, relative=False, ticks=3)
+        self.assertEqual(menu.control, [400, 500])
+
+    def test_scripted_local_mode_and_stop_are_not_game_inputs(self):
+        from waw_harness.playerbot_view import Event, KEY_DOWN, MODE_KEY, STOP_KEY, decode_event
+        event = Event()
+        event.key.type = KEY_DOWN
+        event.key.window = 7
+        event.key.keysym.sym = MODE_KEY
+        self.assertEqual(decode_event(event, 7, scripted=True, relative=False, ticks=0).operation, "toggle")
+        event.key.keysym.sym = STOP_KEY
+        self.assertEqual(decode_event(event, 7, scripted=True, relative=True, ticks=0).operation, "stop")
+        event.key.keysym.scancode = 67
+        self.assertIsNone(decode_event(event, 7, scripted=True, relative=True, ticks=0))

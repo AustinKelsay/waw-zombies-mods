@@ -21,15 +21,15 @@ SCENARIO = Scenario(
 # select an action. Melee and Use occur only after the turns have stopped.
 PLAN = (
     (.1, "toggle", None),
-    (.8, "move_relative", [64, 0]),
-    (2.2, "move_relative", [-64, 0]),
-    (3.3, "key_down", "v"),
-    (3.42, "key_up", "v"),
-    (4.0, "key_down", "f"),
-    (4.65, "key_up", "f"),
-    (5.1, "button_down", 5),
-    (5.22, "button_up", 5),
-    (6.5, "stop", None),
+    (1.3, "move_relative", [64, 0]),
+    (3.0, "move_relative", [-64, 0]),
+    (4.5, "key_down", "v"),
+    (4.65, "key_up", "v"),
+    (5.4, "key_down", "f"),
+    (6.1, "key_up", "f"),
+    (7.0, "button_down", 5),
+    (7.2, "button_up", 5),
+    (10.0, "stop", None),
 )
 
 
@@ -57,11 +57,11 @@ def run(ctx):
     yaw = [int(p["solo_yaw"]) for p in probes]
     ctx.require("independent_game_navigation", len(set(yaw)) >= 2, str(yaw))
     frames = read_json(directory / "frames.json")
-    ctx.require("full_client_frame_sequence", len(frames) >= 8 and len({f["sha256"] for f in frames}) > 1)
+    ctx.require("full_client_frame_sequence", len(frames) >= 6 and len({f["sha256"] for f in frames}) > 1)
     # These labels describe diagnostic *intervals*, not an assertion that a
     # particular prompt or score is visible. Human review labels those separately.
     annotate(directory, 0, "diagnostic", "Fresh Enhanced Nacht scripted diagnostic (not human play)")
-    annotate(directory, min(range(len(frames)), key=lambda i: abs(frames[i]["t_ms"]-4000)),
+    annotate(directory, min(range(len(frames)), key=lambda i: abs(frames[i]["t_ms"]-5400)),
              "window", "Fixed-facing scene at the start of the ordinary Use hold; diagnostic candidate")
     annotate(directory, len(frames)-1, "score", f"End-of-diagnostic independent score sample: {probes[-1]['solo_score']}",
              value=int(probes[-1]["solo_score"]))

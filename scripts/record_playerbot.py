@@ -54,7 +54,7 @@ def clean_playtest_profile(engine, recovery):
     if path.is_symlink() or not path.resolve().is_relative_to(engine.appdata.resolve()):
         raise RecordingError("Unsafe playtest profile path")
     original = path.read_bytes()
-    recovery.mkdir(parents=True, exist_ok=False)
+    recovery.mkdir(mode=0o700, parents=True, exist_ok=False)
     backup = recovery / "config.cfg.original"
     backup.write_bytes(original)
     (recovery / "restore-path.txt").write_text(str(path) + "\n")

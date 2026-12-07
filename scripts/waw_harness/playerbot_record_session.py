@@ -13,7 +13,7 @@ from waw_harness.input import XInput
 from waw_harness.playerbot_calibration import effective_settings, load_latest
 from waw_harness.playerbot_evidence import PlayerBotEvidence
 from waw_harness.playerbot_observer import NachtObserver, PixelRecognizer, ProbeSample
-from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client_point, digest,
+from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client_point, digest, game_button,
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 
@@ -30,8 +30,9 @@ def relative_ms(t, started):
 class FrameStream:
     """Capture the entire dedicated game client independently of the input loop."""
 
-    def __init__(self, ctx, directory, writer):
-        self.ctx, self.directory, self.writer = ctx, directory, writer
+    def __init__(self, ctx, directory, observer):
+        self.ctx, self.directory, self.observer = ctx, directory, observer
+        self.writer = observer.writer
         self.frames, self.errors = [], []
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._capture, name="playerbot-record-frames")
@@ -40,9 +41,12 @@ class FrameStream:
     def start(self):
         self.thread.start()
 
-    def close(self, cutoff):
+    def stop_at(self, cutoff):
         self.cutoff = cutoff
         self.stop.set()
+
+    def close(self, cutoff):
+        self.stop_at(cutoff)
         self.thread.join(timeout=8)
         if self.thread.is_alive():
             raise RecordingError("Capture worker did not stop")
@@ -59,17 +63,13 @@ class FrameStream:
                         raise RecordingError("Game client lost focus during capture")
                     frame = capture.capture_frame(self.ctx.display, scratch,
                                                   label=f"reference_{len(self.frames):06d}",
-                                                  region=self.ctx.client_region(), timeout_s=3)
+                                                  region=self.ctx.client_region(), timeout_s=3, fast_png=True)
                     if frame.t_mono_end > self.cutoff:
                         break
                     if not monitor.is_focused(self.ctx.window):
                         raise RecordingError("Game client lost focus during capture")
                     png = scratch.read_bytes()
-                    healthy = frame.t_mono_end-frame.t_mono_start <= .25
-                    path = self.writer.record_frame(frame, png, proof=True, fields={
-                        "healthy": healthy, "selection": None, "help_prompt": None,
-                        "station_prompt": None, "panel": None,
-                    })
+                    path = self.observer.reference_frame(frame, png, focused=True)
                     if path is None:
                         raise RecordingError("Game frame archive failed")
                     self.frames.append({"index": len(self.frames), "path": f"observer/{path}",
@@ -104,7 +104,7 @@ def dispatch(ctx, view, event):
             point = client_point(event.point, ctx.window.client_size, view.size, ctx.window.client_origin)
             ctx.input.move(*point)
         # SDL X1/X2 are X11 buttons 8/9, not scroll-wheel buttons 4/5.
-        getattr(ctx.input, operation)({4: 8, 5: 9}.get(control, control))
+        getattr(ctx.input, operation)(game_button(control))
         return list(point) if point is not None else None
     else:
         raise RecordingError(f"Unsupported viewer event: {operation}")
@@ -126,20 +126,6 @@ def probe_world(ctx, observer):
     player = ProbeSample(started, ended, {**player_fields, "kind": "players", "index": "0"}, sample.raw)
     observer.snapshot(sample, player)
     return dict(fields)
-
-
-def observe_spawn(ctx, observer, t):
-    if observer.spawned:
-        return True
-    ctx.tail.poll()
-    ready = next((e for e in reversed(ctx.tail.events)
-                  if e.epoch == ctx.tail.epoch and e.matches("BZT", "READY", map=MAP)), None)
-    settings = ctx.tail.dvar_snapshot()
-    if (ready is not None and ctx.tail.current_map == MAP and settings.get("bz_enabled", "").strip('"') == "1"
-            and settings.get("gauntlet_enabled", "").strip('"') == "0"):
-        observer.spawn(t, MAP, "enhanced", f"console.log:{ready.offset}")
-        return True
-    return False
 
 
 @contextmanager
@@ -174,7 +160,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     """
     scripted = bool(scripted_plan)
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=False)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     errors, probes, physical = [], [], []
     started = time.monotonic()
     journal = InputJournal(started)
@@ -182,7 +168,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                build_id=None, build_digest=None, settings=None, route_version="1",
                                controller_version="local-view-v1", calibration_id=None)
     observer = NachtObserver(writer, PixelRecognizer())
-    frame_stream = FrameStream(ctx, directory, writer)
+    frame_stream = FrameStream(ctx, directory, observer)
     calibration = None
     settings = None
     capture_started = False
@@ -218,7 +204,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                     "leased-game-view:start")
             else:
                 observer.begin(started, "leased-game-view:start")
-            observer.logs(started, ctx.tail)
+            observer.logs(started, ctx.tail, reference=not scripted, diagnostic_map=scripted)
             writer.record_event(started, "view", {"backend": view.backend, "size": list(view.size),
                                                   "client_size": list(ctx.window.client_size),
                                                   "client_origin": list(ctx.window.client_origin),
@@ -227,6 +213,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             frame_stream.start()
             capture_started = True
             next_probe = started
+            probe_pause_until = started
             next_log = started
             next_render = started
             script_index = 0
@@ -239,6 +226,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     raise RecordingError("Game exited during active recording")
                 if frame_stream.errors:
                     raise RecordingError(frame_stream.errors[0])
+                last_frame_ms = frame_stream.frames[-1]["end_ms"] if frame_stream.frames else 0
+                if relative_ms(now, started) - last_frame_ms > 2000:
+                    raise RecordingError("Game capture stalled; releasing controls")
                 if not view.focused or not ctx.input.is_focused(ctx.window):
                     raise RecordingError("Game view or leased client lost focus")
                 if scripted and script_index < len(scripted_plan):
@@ -282,13 +272,17 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         record["mapped_client_point"] = mapped
                         record["view_size"] = list(view.size)
                     record["dispatch_ms"] = relative_ms(time.monotonic(), started)
+                    if event.operation.startswith("key_") and event.control in {"f", "Escape", "Return"}:
+                        probe_pause_until = time.monotonic()+.6
                     physical.append((timestamp, event.operation, event.control))
                     observer.input_log(physical, dispatch_ok=True)
                 if stopped:
+                    observer.logs(time.monotonic(), ctx.tail, reference=not scripted)
                     break
+                view.check_held(ctx.input.held, ctx.input.held_buttons)
                 if now >= next_log:
-                    observer.logs(time.monotonic(), ctx.tail)
-                    if observe_spawn(ctx, observer, time.monotonic()) and calibration is None:
+                    observer.logs(time.monotonic(), ctx.tail, reference=not scripted)
+                    if observer.spawned and calibration is None:
                         settings = effective_settings(ctx)
                         path, _ = load_latest(calibration_root, settings)
                         calibration = save_calibration(directory, path, settings)
@@ -296,13 +290,13 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         writer.metadata.update(build_id=settings["build_id"], build_digest=settings["build_id"], settings=settings,
                                                calibration_id=digest(directory / calibration))
                     next_log = now + .1
-                if (now >= next_probe and observer.spawned and calibration and view.relative
+                if (now >= max(next_probe, probe_pause_until) and observer.spawned and calibration and view.relative
                         and not observer.menu_pending and not ctx.input.held and not ctx.input.held_buttons):
                     probes.append(probe_world(ctx, observer))
                     next_probe = time.monotonic()+PROBE_INTERVAL_S
                 if now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))
-                    next_render = now + 1/30
+                    next_render = now + 1/15
                 time.sleep(.004)
             cutoff = time.monotonic()
     except (Exception, KeyboardInterrupt) as exc:
@@ -310,11 +304,21 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
         errors.append(f"{type(exc).__name__}: {exc}")
     finally:
         if capture_started:
-            frame_stream.close(cutoff)
-        errors.extend(frame_stream.errors)
+            frame_stream.stop_at(cutoff)
         if ctx.input.held or ctx.input.held_buttons:
             errors.append("Recording ended with held gameplay controls")
-        ctx.input.release_all()
+        # Revoke held controls immediately; never delay a release on capture
+        # subprocess teardown, calibration I/O or audit publication.
+        try:
+            ctx.input.release_all()
+        except Exception as exc:
+            errors.append(f"Input cleanup: {exc}")
+        if capture_started:
+            try:
+                frame_stream.close(cutoff)
+            except Exception as exc:
+                errors.append(f"Capture cleanup: {exc}")
+        errors.extend(frame_stream.errors)
         if calibration is not None:
             try:
                 if effective_settings(ctx) != settings:
