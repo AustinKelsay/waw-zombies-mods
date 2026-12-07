@@ -54,6 +54,7 @@ def run(ctx):
     interaction = None
     last_walk = None
     station_attempted = False
+    station_attempts = 0
     hold_until = start = None
     snapshots = []
     use_windows = []
@@ -209,15 +210,21 @@ def run(ctx):
             start = time.monotonic()
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
-            # Allow a bounded natural engagement before the first route
-            # displacement. Early walking/search can exhaust recovery attempts
+            # Allow a bounded natural engagement before the first landmark
+            # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
             departure_at = start + 85
-            next_walk = departure_at
+            # The named arcs themselves need no engagement gate: they are the
+            # bounded kite loop #252 asks for, and they must run while the
+            # spawn-room landmark is still in view or the route never leaves
+            # its first stance.
+            next_walk = start + 20
             loss_retries = 0
             walking_until = start
             walk_names = ("strafe_left", "retreat", "reposition", "reload_walk")
             walk_index = 0
+            walked = set()
+            station_after = None
             walking_name = walk_names[walk_index]
             last_recognized = initial
             last_scene_at = first.t_mono
@@ -253,12 +260,17 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if (recovered is not None and now >= start + 110 and walk_index >= len(walk_names)
-                        and recognized and not station_attempted):
-                    station_attempted = True
+                # The Station approach finds the facade itself with bounded
+                # reacquire turns, so it does not wait for a currently
+                # recognized scene; a bounded retry keeps a failed approach
+                # from consuming the rest of the sequence.
+                if (recovered is not None and now >= start + 110 and walked >= set(walk_names)
+                        and station_attempts < 3 and now >= (station_after or 0)):
+                    station_attempts += 1
                     station_interaction()
                     if interaction:
                         break
+                    station_after = time.monotonic() + 15
                     next_walk = time.monotonic() + 5
                     continue
                 if recognized and now >= next_walk:
@@ -266,6 +278,7 @@ def run(ctx):
                     next_walk = now + 5
                     walking_name = walk_names[walk_index % len(walk_names)]
                     walk_index += 1
+                    walked.add(walking_name)
                 if now < walking_until and recognized:
                     player.maneuver_tick(walking_name)
                     last_walk = walking_name
