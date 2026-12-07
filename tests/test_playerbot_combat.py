@@ -28,6 +28,10 @@ class CombatBoundaryTests(unittest.TestCase):
         findings = build_audit.audit_forbidden_symbols({"maps/stock.gsc": leak}, owned=set())
         self.assertEqual({f["match"].lower() for f in findings},
                          {"combat_sample", "combat_shot", "combat_score"})
+        new_leaks = build_audit.audit_forbidden_symbols(
+            {"maps/stock.gsc": 'x() { y = "COMBAT_SHOT_TARGET"; z = "COMBAT_RELOAD_START"; }'}, owned=set())
+        self.assertEqual({f["match"].lower() for f in new_leaks},
+                         {"combat_shot_target", "combat_reload_start"})
 
 class SampleTests(unittest.TestCase):
     def test_only_correlated_visible_sample_is_accepted(self):
@@ -166,6 +170,41 @@ class DispatchTests(unittest.TestCase):
                 self.assertIsInstance(errors[0], InputError)
                 self.assertEqual(owner.held_buttons, [])
                 self.assertEqual(edges, [["mousedown", "1"], ["mouseup", "1"], ["mouseup", "1"]])
+
+    def test_all_actual_action_edges_and_ambiguous_backend_failures(self):
+        import subprocess
+        from unittest.mock import patch
+        from waw_harness.input import InputError, XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, down, up, control in (("fire", "mousedown", "mouseup", "1"),
+                                         ("reload", "keydown", "keyup", "r"),
+                                         ("knife", "keydown", "keyup", "v")):
+            for failure in ("none", "gate", "down", "up"):
+                with self.subTest(action=action, failure=failure):
+                    commands = []
+                    def command(args, **_):
+                        commands.append(args[1:])
+                        op = args[1]
+                        fails = ((failure == "down" and op == down)
+                                 or (failure == "up" and op == up
+                                     and commands.count([up, control]) == 1))
+                        return subprocess.CompletedProcess(args, int(fails), "", "test fault" if fails else "")
+                    gate = iter([True, failure != "gate"])
+                    with patch("waw_harness.input.subprocess.run", side_effect=command):
+                        with XInput(":fake", backend="xdotool") as owner:
+                            if failure in ("down", "up"):
+                                with self.assertRaises(InputError):
+                                    dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: next(gate), sleep=lambda _: None)
+                                owner.release_all()
+                            else:
+                                self.assertEqual(dispatch_combat(owner, CombatDecision(action),
+                                                 allowed=lambda: next(gate), sleep=lambda _: None), failure == "none")
+                            self.assertEqual(commands[:2], [[down, control], [up, control]])
+                            self.assertEqual(commands[2:], [[up, control]] if failure == "up" else [])
+                            self.assertFalse(owner.held)
+                            self.assertFalse(owner.held_buttons)
 
     def test_policy_has_no_frame_or_route_input_and_signed_clamp(self):
         from dataclasses import replace
@@ -363,6 +402,7 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertAlmostEqual(result["median_reaction_ms"], 310)
         self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [1000, 10000])
         self.assertAlmostEqual(result["median_fire_sample_age_ms"], 10)
+        self.assertAlmostEqual(result["median_fire_observation_age_upper_ms"], 50)
         self.assertEqual(result["reaction_denominator"], 1)
         self.assertEqual(result["matched_shot_count"], 2)
 

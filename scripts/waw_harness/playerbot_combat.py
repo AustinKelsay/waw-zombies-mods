@@ -511,7 +511,7 @@ def summarize_combat(track, events):
     native_reloads = [e for e in events if e["event_type"] == "COMBAT_RELOAD_START"]
     actions = [r["decision"] for r in track if r.get("dispatched")]
     samples = [r["sample"] for r in track if r.get("sample")]
-    shot_age, sample_age, error, pre_shot_error, shot_brackets = [], [], [], [], []
+    shot_age, sample_age, sample_age_upper, error, pre_shot_error, shot_brackets = [], [], [], [], [], []
     first_responses = {}
     completed_reloads = 0
     pending = None
@@ -558,6 +558,8 @@ def summarize_combat(track, events):
                     shot_age.append(decision["reaction_ms"])
                 if sample.get("ended") is not None and entry.get("decision_at") is not None:
                     sample_age.append((entry["decision_at"] - sample["ended"]) * 1000)
+                if sample.get("started") is not None and entry.get("decision_at") is not None:
+                    sample_age_upper.append((entry["decision_at"] - sample["started"]) * 1000)
                 if decision["angular_error_deg"] is not None:
                     pre_shot_error.append(decision["angular_error_deg"])
                 measured = shot_notification_error(event, targets, decision.get("entity"))
@@ -586,6 +588,10 @@ def summarize_combat(track, events):
         "fire_sample_age_ms": sample_age,
         "median_fire_sample_age_ms": median(sample_age) if sample_age else None,
         "fire_sample_age_denominator": len(sample_age),
+        "fire_observation_age_upper_ms": sample_age_upper,
+        "median_fire_observation_age_upper_ms": median(sample_age_upper) if sample_age_upper else None,
+        "max_fire_observation_age_upper_ms": max(sample_age_upper, default=None),
+        "fire_observation_age_upper_denominator": len(sample_age_upper),
         "angular_error_clock": "native weapon_fired notification server tick; centidegree and centi-unit precision",
         "pre_shot_angular_error_deg": pre_shot_error,
         "median_pre_shot_angular_error_deg": median(pre_shot_error) if pre_shot_error else None,

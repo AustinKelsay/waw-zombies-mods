@@ -291,6 +291,11 @@ class ActiveLookCertificationTests(unittest.TestCase):
         self.assertFalse(certify_active_look(track, [])["passed"])
         route = [{"kind": "maneuver_look", "effective": [0, 0]}]
         self.assertFalse(certify_active_look(track[:-1], route)["passed"])
+        uninterrupted = [{"kind": "maneuver_look", "episode": 1, "packet_at": at,
+                          "effective": [4, 0]} for at in (0, .1, .2)]
+        self.assertTrue(certify_active_look(track[:-1], uninterrupted)["passed"])
+        uninterrupted[-1]["packet_at"] = .26
+        self.assertFalse(certify_active_look(track[:-1], uninterrupted)["passed"])
 
 
 if __name__ == "__main__":
