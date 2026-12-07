@@ -61,6 +61,16 @@ class ShoppingTests(unittest.TestCase):
         unknown_ammo = ShopView(1, "spawn", 500, "kar98k:ammo", "kar98k", None, None)
         self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "unknown_ammo")
 
+    def test_a_purchase_the_newest_frame_no_longer_supports_is_abandoned_not_pressed(self):
+        shop = ShopPolicy(500)
+        first = shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+        self.assertEqual(first.reason, "wall")
+        abandoned = shop.abandon(view(1.01, clip=8, reserve=32, balance=500, prompt="none"), "prompt_gone_before_press")
+        self.assertEqual((abandoned.action, abandoned.reason), ("skip", "prompt_gone_before_press"))
+        self.assertIsNone(shop.pending)
+        # With no pending purchase, a fresh recognized offer may start again.
+        self.assertEqual(shop.decide(view(1.1, clip=8, reserve=32, balance=500), 1.1).reason, "wall")
+
     def test_the_wall_hold_is_bounded_by_the_held_use_port(self):
         from waw_harness.playerbot import HOLD_USE_MAX_S
         self.assertGreater(WALL_HOLD_MS, USE_MS)

@@ -171,6 +171,15 @@ class ShopPolicy:
                 return self._finish(view, "trade_unresolved")
         return ShopDecision("wait", "await_fresh_result")
 
+    def abandon(self, view, reason):
+        """Cancel a pending purchase that the newest frame no longer supports; nothing is dispatched."""
+        if self.pending is None:
+            return self._decision(view, "skip", reason)
+        phase, before = self.pending
+        self.pending = None
+        self.blocked_prompt = None
+        return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
+
     def decide(self, view: ShopView, now: float) -> ShopDecision:
         if (not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t
                 or type(view.balance) is not int or view.balance < 0):

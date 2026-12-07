@@ -13,7 +13,7 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_hud import load_exemplars
+from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
@@ -162,6 +162,15 @@ def _run(ctx):
                      "max_hold_s": decision.hold_ms / 1000, "press_at": press_at}
             shop_dispatches.append(entry)
             if decision.reason == "wall":
+                # The offer must still be rendered on the newest frame at the press: a
+                # turn that is already under way can carry the prompt out of view.
+                fresh = player.frame()
+                reader.offer(fresh)
+                if read_prompt(fresh, prompt_exemplars) != view.prompt:
+                    shop.abandon(view, "prompt_gone_before_press")
+                    entry.update(abandoned=True, reason="prompt_gone_before_press")
+                    entry["input"] = []
+                    return
                 # Held until the rendered debit (-price) on a fresh frame, or the bound.
                 before, price, since = view.balance, SHOP_PRICES[view.prompt], press_at
 
