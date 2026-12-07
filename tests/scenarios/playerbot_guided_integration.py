@@ -12,7 +12,10 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_hud import load_exemplars, read_score
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
+from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
+from waw_harness.playerbot_wall import wall_scene
 from waw_harness.scenarios import Scenario
 
 
@@ -51,6 +54,13 @@ def run(ctx):
     clip = directory / "integration.mp4"
     video = RenderedClip(ctx.display, (x, y, width, height), clip, directory / "capture.log")
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
+    # #253 shopping from rendered frames only. Labels are the committed visual
+    # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
+    weapon_exemplars, prompt_exemplars = load_exemplars()
+    shop = None
+    shop_log = []
+    shop_wall_cues = []
+    shop_dispatches = []
     interaction = None
     last_walk = None
     station_attempted = False
@@ -68,6 +78,33 @@ def run(ctx):
         # Keep actual capture bytes, defer PNG compression until input and
         # capture have stopped; evidence writing must not delay camera slots.
         snapshots.append((visible, name))
+
+    def shop_step(visible):
+        """One rendered-frame shopping decision (#253); journaled, never invented.
+
+        Only ``use`` is dispatched, and only when the policy has an exact,
+        recognized prompt. ``reload`` and ``switch`` stay advisory: the combat
+        controller owns reloads and weapon selection, so they are not sent twice.
+        """
+        if shop is None:
+            return
+        wall = wall_scene(visible)
+        if wall.recognized and len(shop_wall_cues) < 6:
+            shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
+                                   "fill": round(wall.fill, 3), "aspect": round(wall.aspect, 2)})
+            screenshot(visible, f"wall-cue-{len(shop_wall_cues)}.png")
+        view = view_from_frame(visible.t_mono, visible, room="spawn" if wall.recognized else None,
+                               weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars)
+        decision = shop.decide(view, time.monotonic())
+        if decision.action == "wait":
+            return
+        if not shop_log or shop_log[-1].get("reason") != decision.reason:
+            shop_log.append({"at": visible.t_mono, "action": decision.action, "reason": decision.reason,
+                             "balance": view.balance, "weapon": view.weapon, "clip": view.clip,
+                             "reserve": view.reserve, "prompt": view.prompt, "room": view.room})
+        if decision.action == "use":
+            shop_dispatches.append({"at": visible.t_mono, "reason": decision.reason})
+            player.act(decision.gameplay_action())
 
     def search():
         nonlocal recovered, recovery_attempts, last_walk, hold_until
@@ -210,6 +247,12 @@ def run(ctx):
             start = time.monotonic()
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
+            # The spawn HUD balance is the observed funds baseline. An unreadable
+            # score disables shopping for the take rather than assuming 500.
+            spawn_balance = read_score(first)
+            if spawn_balance is not None:
+                shop = ShopPolicy(spawn_balance)
+            shop_log.append({"at": first.t_mono, "event": "spawn_balance", "balance": spawn_balance})
             # Allow a bounded natural engagement before the first landmark
             # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
@@ -243,6 +286,7 @@ def run(ctx):
                                  and now >= (station_after or 0))
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
+                    shop_step(visible)
                     last_scene_at = visible.t_mono
                     if recognized:
                         loss = None
@@ -333,6 +377,19 @@ def run(ctx):
             station_opens = [dict(event.fields, source_offset=event.offset)
                              for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
             arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
+            journal = shop.journal if shop is not None else []
+            shop_evidence = {
+                "enabled": shop is not None,
+                "spawn_balance": shop.spawn_balance if shop is not None else None,
+                "exemplar_labels": {"name": sorted({item.label for item in weapon_exemplars}),
+                                    "prompt": sorted({item.label for item in prompt_exemplars})},
+                "wall_cues": shop_wall_cues,
+                "ticks": shop_log,
+                "dispatched_use": shop_dispatches,
+                "purchases": [entry for entry in journal if entry.get("reason") == "wall_hud_confirmed"],
+                "journal": journal,
+            }
+            (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,

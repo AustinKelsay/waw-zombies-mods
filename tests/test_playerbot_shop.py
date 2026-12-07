@@ -4,8 +4,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from waw_harness.playerbot_shop import ShopPolicy, ShopView
+from test_playerbot_hud import FIXTURES, compose, manifest  # noqa: E402
+from waw_harness.capture import read_png  # noqa: E402
+from waw_harness.playerbot_shop import ShopPolicy, ShopView  # noqa: E402
 
 
 def view(t, **kwargs):
@@ -107,3 +110,35 @@ class ShoppingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenderedFrameViewTests(unittest.TestCase):
+    """The shopping view is built only from one exact rendered frame (#253)."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        self.SimpleNamespace = SimpleNamespace
+
+    def fixture(self, index=0):
+        entry = manifest()["frames"][index]
+        return compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
+
+    def test_fixture_frame_builds_a_view_of_only_the_rendered_numbers(self):
+        from waw_harness.playerbot_hud import load_exemplars
+        from waw_harness.playerbot_shop import view_from_frame
+        weapons, prompts = load_exemplars()
+        view = view_from_frame(4.0, self.fixture(), room="spawn", weapon_exemplars=weapons, prompt_exemplars=prompts)
+        self.assertEqual((view.room, view.balance, view.weapon, view.clip, view.reserve, view.prompt),
+                         ("spawn", 500, "colt", 8, 32, None))
+
+    def test_unknown_frame_gives_a_view_that_does_not_act(self):
+        from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
+        blank = self.SimpleNamespace(width=1280, height=720, channels=3, pixels=bytes(1280 * 720 * 3))
+        view = view_from_frame(4.0, blank, room="spawn")
+        self.assertIsNone(view.balance)
+        self.assertEqual(ShopPolicy(500).decide(view, 4.0).action, "wait")
+
+    def test_the_unknown_prompt_never_looks_like_no_prompt(self):
+        from waw_harness.playerbot_shop import view_from_frame
+        view = view_from_frame(4.0, self.fixture(), room="spawn")
+        self.assertIsNone(view.prompt)  # absent prompt stays unknown, not "none"

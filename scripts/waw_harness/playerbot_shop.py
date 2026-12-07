@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import math
 
+from waw_harness.playerbot_hud import shop_labels
+
 
 HELP_COST = 1000
 SHOP_PRICES = {
@@ -226,6 +228,17 @@ class ShopPolicy:
                     return self._decision(view, "seek", "box_opportunity", target="box")
                 return self._decision(view, "continue", "box_skipped")
         return self._decision(view, "skip", "unknown_or_absent_prompt")
+
+
+def view_from_frame(t, frame, *, room, crossed=False, weapon_exemplars=(), prompt_exemplars=()):
+    """One ShopView from one exact rendered frame; every unreadable field stays None.
+
+    ``room`` and ``crossed`` are scene-recognition results from the caller. The
+    HUD readers never invent a prompt, so an unread prompt is not "none".
+    """
+    labels = shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars,
+                         room=room, crossed=crossed)
+    return ShopView.from_labels(t, labels or {"clip": None}, room=room, crossed=crossed)
 
 
 def validate_visual_labels(fields):

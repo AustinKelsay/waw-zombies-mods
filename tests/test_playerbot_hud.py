@@ -114,5 +114,39 @@ class ShopLabelTests(unittest.TestCase):
         self.assertIsNone(hud.read_weapon(frame, ()))
 
 
+class ExemplarTests(unittest.TestCase):
+    def test_committed_name_exemplars_reproduce_from_the_fixture_crops(self):
+        weapons, prompts = hud.load_exemplars()
+        self.assertEqual(prompts, ())  # no prompt has been labelled from a rendered frame yet
+        stored = json.loads(Path(hud.__file__).with_name("playerbot_hud_exemplars.json").read_text())
+        by_frame = {item["frame"]: item for item in stored["name"]}
+        for entry in manifest()["frames"]:
+            with self.subTest(frame=entry["tag"]):
+                frame = compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
+                self.assertEqual(tuple(hud.signature(frame, hud.NAME_BAND)),
+                                 tuple(by_frame[entry["tag"]]["signature"]))
+
+    def test_every_labelled_fixture_reads_as_colt_and_blank_stays_unknown(self):
+        weapons, _ = hud.load_exemplars()
+        self.assertTrue(weapons and all(item.label == "colt" for item in weapons))
+        for entry in manifest()["frames"]:
+            with self.subTest(frame=entry["tag"]):
+                frame = compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
+                self.assertEqual(hud.read_weapon(frame, weapons), "colt")
+        self.assertIsNone(hud.read_weapon(blank_frame(), weapons))
+
+    def test_repeated_exemplars_of_one_label_are_not_ambiguous(self):
+        base = (0,) * 192
+        near = (3,) + (0,) * 191
+        exemplars = (hud.HudExemplar(base, "colt"), hud.HudExemplar(near, "colt"))
+        # Two colt exemplars 3 apart are the same label, so the read must not be ambiguous.
+        self.assertEqual(hud.match_signature(base, exemplars), "colt")
+
+    def test_a_close_other_label_is_ambiguous(self):
+        base = (0,) * 192
+        exemplars = (hud.HudExemplar(base, "colt"), hud.HudExemplar((4,) + (0,) * 191, "kar98k"))
+        self.assertIsNone(hud.match_signature(base, exemplars))
+
+
 if __name__ == "__main__":
     unittest.main()

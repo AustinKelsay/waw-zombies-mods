@@ -12,6 +12,8 @@ unknown. ``tests/test_playerbot_hud.py`` replays committed crops of those bands.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 CLIENT_WIDTH = 1280
 CLIENT_HEIGHT = 720
@@ -314,16 +316,34 @@ def signature(frame, band):
 
 
 def match_signature(value, exemplars, *, band_signature=signature):
-    """Nearest labelled exemplar, or None when unknown or ambiguous."""
+    """Nearest labelled exemplar, or None when unknown or ambiguous.
+
+    Several exemplars may share a label (one rendered string on different
+    backgrounds), so the margin is measured against the nearest exemplar of a
+    *different* label. Same-label neighbours never make a read ambiguous.
+    """
     if value is None or not exemplars:
         return None
     ranked = sorted((sum(abs(a - b) for a, b in zip(value, item.signature)), item.label)
                     for item in exemplars if len(item.signature) == len(value))
     if not ranked or ranked[0][0] > SIGNATURE_MAX_DISTANCE:
         return None
-    if len(ranked) > 1 and ranked[1][0] - ranked[0][0] < SIGNATURE_MIN_MARGIN:
+    best_distance, best_label = ranked[0]
+    other = next((distance for distance, label in ranked if label != best_label), None)
+    if other is not None and other - best_distance < SIGNATURE_MIN_MARGIN:
         return None
-    return ranked[0][1]
+    return best_label
+
+
+EXEMPLAR_FILE = Path(__file__).with_name("playerbot_hud_exemplars.json")
+
+
+def load_exemplars():
+    """Labelled (name, prompt) exemplars from the committed visual labels."""
+    data = json.loads(EXEMPLAR_FILE.read_text(encoding="utf-8"))
+    names = tuple(HudExemplar(tuple(item["signature"]), item["label"]) for item in data["name"])
+    prompts = tuple(HudExemplar(tuple(item["signature"]), item["label"]) for item in data["prompt"])
+    return names, prompts
 
 
 def read_weapon(frame, exemplars):
