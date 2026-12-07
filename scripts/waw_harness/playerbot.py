@@ -48,6 +48,8 @@ KEY_ACTIONS = {
     "menu_up": ("Up", None), "menu_down": ("Down", None),
     "menu_left": ("Left", None), "menu_right": ("Right", None),
 }
+ROUTE_PHASES = frozenset({"menu", "navigation", "price", "crossing", "station", "paused"})
+FRESH_FRAME_S = .5
 KEY_BINDINGS = {key.lower(): value for key, value in KEY_ACTIONS.values()}
 KEY_BINDINGS.update({"shift": "+breath_sprint", "escape": "togglemenu",
                      "mouse1": "+attack"})
@@ -420,6 +422,7 @@ class PlayerPort:
     frame: Callable[[], VisibleFrame]
     recent_actions: Callable[[], tuple[tuple[float, GameplayAction], ...]]
     act: Callable[[GameplayAction], None]
+    set_phase: Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -439,6 +442,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
     recent = []
     frames = 0
     active = True
+    phase = "menu"
+    last_visible = None
 
     def ensure_active():
         if not active:
@@ -449,36 +454,73 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         with lock:
             active = False
 
+    def set_phase(next_phase: str):
+        # A navigation/interaction phase is declared by the trusted visual
+        # route reader. Never infer it from target samples or private probes.
+        nonlocal phase, last_visible
+        with lock:
+            ensure_active()
+            if next_phase not in ROUTE_PHASES:
+                audit.reject("gameplay", next_phase, "unknown route phase")
+            if next_phase != phase or next_phase == "paused":
+                ctx.input.release_all()
+                audit.record("route_phase", previous=phase, phase=next_phase)
+                phase = next_phase
+                last_visible = None
+
     def frame():
-        nonlocal frames
-        ensure_active()
-        frames += 1
-        grabbed = ctx.capture(f"player_pixels_{frames:06d}")
-        image = capture.read_png(grabbed.path)
-        visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
-        return VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels, visible.channels,
-                            tuple(hud_reader(visible)))
+        nonlocal frames, last_visible
+        with lock:
+            ensure_active()
+            last_visible = None
+            frames += 1
+            grabbed = ctx.capture(f"player_pixels_{frames:06d}")
+            image = capture.read_png(grabbed.path)
+            visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
+            last_visible = VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels,
+                                       visible.channels, tuple(hud_reader(visible)))
+            return last_visible
 
     def act(action: GameplayAction):
+        nonlocal last_visible
         audit.record("gameplay_requested", action=action.name, duration=action.duration_s,
                      point=action.point)
         if not math.isfinite(action.duration_s) or not 0 < action.duration_s <= 0.5:
             audit.reject("gameplay", action.name, "invalid action duration")
         with lock:
             ensure_active()
-            ctx.input.focus(ctx.window)
+            # The public visual route must not send attack edges directly.
+            # In particular a client-relative menu click is not a gameplay
+            # click: it is permitted only in the declared rendered-menu phase.
+            if action.name in {"fire", "melee"}:
+                audit.reject("gameplay", action.name, "direct combat is outside the visual route port")
+            if phase == "paused" and not action.name.startswith("menu_"):
+                audit.reject("gameplay", action.name, "gameplay input while paused")
+            menu_frame = last_visible
+
+            def check_menu_frame():
+                if (menu_frame is None or not 0 <= time.monotonic()-menu_frame.t_mono < FRESH_FRAME_S
+                        or dict(menu_frame.hud).get("menu_open") != "true"
+                        or not ctx.input.is_focused(ctx.window)):
+                    audit.reject("gameplay", action.name, "menu click lacks fresh focused rendered menu confirmation")
+
+            if action.name == "menu_click":
+                if phase != "menu":
+                    audit.reject("gameplay", action.name, "menu click outside declared menu phase")
+                check_menu_frame()
+            # Consume the frame before any input, which may change the UI.
+            last_visible = None
+            if action.name != "menu_click":
+                ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
                 ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
-            elif action.name == "fire" and action.point is None:
-                with ctx.input.hold_button(1):
-                    time.sleep(action.duration_s)
             elif action.name == "menu_click" and action.point is not None:
                 x, y = action.point
                 ox, oy = ctx.window.client_origin
                 w, h = ctx.window.client_size
                 if not (0 <= x < w and 0 <= y < h):
                     audit.reject("gameplay", action.point, "click outside client")
-                ctx.input.click(ox + x, oy + y)
+                ctx.input.click(ox + x, oy + y, before_press=check_menu_frame)
             else:
                 audit.reject("gameplay", action.name, "unknown gameplay action")
             recent.append((time.monotonic(), action))
@@ -522,4 +564,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         finally:
             lock.release()
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act), ObserverPort(request, measure), revoke
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase), ObserverPort(request, measure), revoke

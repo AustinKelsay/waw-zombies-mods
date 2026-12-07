@@ -42,6 +42,22 @@ class TestXInput(unittest.TestCase):
         ])
 
 
+    def test_menu_guard_cancels_button_after_pointer_positioning(self):
+        commands = []
+
+        def run(args, **kwargs):
+            commands.append(args[1:])
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        def invalidated():
+            raise InputError("menu observation expired during positioning")
+
+        with patch("waw_harness.input.subprocess.run", side_effect=run):
+            with XInput(":fake", backend="xdotool") as display:
+                with self.assertRaisesRegex(InputError, "menu observation expired"):
+                    display.click(180, 240, settle_s=0, before_press=invalidated)
+        self.assertEqual(commands, [["mousemove", "184", "244"], ["mousemove", "180", "240"]])
+
     def test_focus_probe_reads_expected_window_without_changing_focus(self):
         window = GameWindow(42, "CoDWaW", (0, 0), (800, 600))
         results = iter(("42\n", "43\n"))

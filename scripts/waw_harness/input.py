@@ -22,7 +22,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Iterator
+from typing import Callable, Iterator
 
 from waw_harness.playerbot_motion import MotionEnvelope
 
@@ -230,7 +230,8 @@ class XInput:
         finally:
             self.button_up(button)
 
-    def click(self, x: int, y: int, button: int = 1, settle_s: float = 0.12) -> None:
+    def click(self, x: int, y: int, button: int = 1, settle_s: float = 0.12,
+              *, before_press: Callable[[], None] | None = None) -> None:
         # Approach from a few pixels away first: right after a menu opens, WaW (via Wine's
         # mouse-look pointer warp) can drop the first motion event, and the press then lands on
         # the item under the stale centre cursor (TH-T4: a Quick Revive click bought Tier 2).
@@ -238,6 +239,8 @@ class XInput:
         time.sleep(0.06)
         self.move(x, y)
         time.sleep(settle_s)
+        if before_press is not None:
+            before_press()
         if self.backend == "xlib":
             with self.hold_button(button):
                 time.sleep(0.05)

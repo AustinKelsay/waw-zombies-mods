@@ -186,13 +186,16 @@ class NavigationCue:
 class NavigationPolicy:
     """Bounded scene loop; an unknown landmark never authorizes blind walking."""
 
-    def __init__(self):
+    def __init__(self, *, max_searches=1):
+        if type(max_searches) is not int or not 1 <= max_searches <= 3:
+            raise ValueError("Stationary search allows at most three bounded arcs")
+        self.max_searches = max_searches
         self.last_frame = -math.inf
         self.window_since = None
         self.window_left = False
         self.last_action = "wait"
         self.next_at = -math.inf
-        self.searched = False
+        self.searches = 0
 
     def invalidate(self, now):
         """A pause, shove, focus loss, or interaction requires a newer cue."""
@@ -200,7 +203,7 @@ class NavigationPolicy:
         self.window_since = None
         self.window_left = False
         self.next_at = now
-        self.searched = False
+        self.searches = 0
 
     def choose(self, cue: NavigationCue, *, now=None):
         now = cue.captured_at if now is None else now
@@ -213,7 +216,7 @@ class NavigationPolicy:
         if now < self.next_at:
             return "wait"
         if cue.landmark is not None:
-            self.searched = False
+            self.searches = 0
         if cue.landmark == "window":
             if self.window_since is None:
                 self.window_since = now
@@ -226,8 +229,9 @@ class NavigationPolicy:
         else:
             self.window_since = None
             if cue.landmark is None:
-                action = "wait" if self.searched else "reacquire"
-                self.searched = True
+                action = "wait" if self.searches >= self.max_searches else "reacquire"
+                if action == "reacquire":
+                    self.searches += 1
             elif cue.landmark == "recovery":
                 action = "reposition"
             elif cue.landmark == "room":

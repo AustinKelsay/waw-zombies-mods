@@ -169,3 +169,83 @@ class ManeuverTest(unittest.TestCase):
         self.assertEqual(verify_dispatch(guided, actual), {0: 1})
         with self.assertRaises(RecordingError):
             verify_dispatch(guided, [{**actual[0], "control": "64,0"}])
+
+class VisibleNavigationTest(unittest.TestCase):
+    def frame(self, at, *, facade=False, prompt="none"):
+        from waw_harness.playerbot import VisibleFrame
+        w, h = 128, 72
+        pixels = bytes(channel for y in range(h) for x in range(w)
+                       for channel in ((70, 150, 90) if facade and 30 <= y <= 41
+                                       and 25 <= x <= 30 and (y == 30 or x in (25, 27, 30))
+                                       else (50, 50, 50)))
+        return VisibleFrame(at, w, h, pixels, 3, (("shop_prompt", prompt),))
+
+    def test_fixed_landmark_observation_stops_reacquisition(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        lost = navigator.step(self.frame(1), now=1)
+        self.assertEqual(lost.landmark, None)
+        self.assertEqual(lost.maneuver, "reacquire")
+        self.assertNotEqual(lost.chord.look, (0, 0))
+        recovered = navigator.step(self.frame(1.2, facade=True), now=1.2)
+        self.assertEqual(recovered.landmark, "recovery")
+        self.assertEqual(recovered.maneuver, "wait")
+        self.assertEqual(recovered.chord.look, (0, 0))
+        self.assertEqual(recovered.chord.controls, ())
+
+    def test_interaction_and_stale_frames_cancel_active_maneuver(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        first = navigator.step(self.frame(1, facade=True), now=1)
+        self.assertEqual(first.chord.controls, ("w",))
+        stopped = navigator.step(self.frame(1.1, facade=True, prompt="kar98k:gun"), now=1.1)
+        self.assertEqual(stopped.chord.controls, ())
+        for phase in ("price", "crossing", "station", "menu", "paused"):
+            stopped = navigator.step(self.frame(1.2, facade=True), now=1.2, phase=phase)
+            self.assertEqual(stopped.chord.controls, ())
+            self.assertEqual(stopped.chord.look, (0, 0))
+        stale = navigator.step(self.frame(1.2, facade=True), now=1.3)
+        self.assertEqual(stale.chord.controls, ())
+        self.assertEqual(navigator.step(self.frame(1.4, facade=True), now=1.4).chord.controls, ("w",))
+
+    def test_unknown_scene_arrests_active_walk_before_search(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        self.assertEqual(navigator.step(self.frame(1, facade=True), now=1).chord.controls, ("w",))
+        self.assertEqual(navigator.step(self.frame(1.1), now=1.1).chord.controls, ())
+        search = navigator.step(self.frame(1.2), now=1.2)
+        self.assertEqual(search.maneuver, "reacquire")
+        self.assertEqual(search.chord.controls, ())
+
+    def test_search_is_bounded_even_without_reacquisition(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        for at in (1, 1.85, 2.7):
+            tick = navigator.step(self.frame(at), now=at)
+            self.assertEqual(tick.maneuver, "reacquire")
+            self.assertEqual(tick.chord.controls, ())
+        self.assertEqual(navigator.step(self.frame(3.55), now=3.55).maneuver, "wait")
+        self.assertEqual(navigator.step(self.frame(4.4), now=4.4).maneuver, "wait")
+
+    def test_incidental_pixels_outside_the_static_scene_are_irrelevant(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        original = self.frame(1, facade=True)
+        altered = bytearray(original.pixels)
+        # A moving actor or a gun animation outside the fixed scenery reader's
+        # region must not change the accepted static landmark or route chord.
+        for y in range(original.height):
+            for x in range(original.width // 2, original.width):
+                at = (y * original.width + x) * original.channels
+                altered[at:at+3] = bytes((0, 200, 0))
+        self.assertEqual(VisibleNavigation().step(original, now=1),
+                         VisibleNavigation().step(replace(original, pixels=bytes(altered)), now=1))
+
+    def test_malformed_frame_is_neutral_not_a_search_cue(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        result = navigator.step(replace(self.frame(1.2), pixels=b""), now=1.2)
+        self.assertEqual(result.maneuver, "wait")
+        self.assertEqual(result.chord.controls, ())
+        self.assertEqual(result.chord.look, (0, 0))

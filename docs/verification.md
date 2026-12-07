@@ -963,6 +963,28 @@ writes `motion.json`, `input_log.json` and initial/final scenery images in the
 scenario directory. The scripted sequence is not a human or integrated route
 attempt, and is not a combat timing result.
 
+The separate explicit static-landmark check uses the same calibrated input
+owner and captures the fixed green-lit Station facade region while a bounded
+departure moves. A fresh lost-landmark cue stops walking; the local
+scene adapter runs up to three bounded stationary search arcs and stops when
+the facade is recognized. It records full-client `landmark.mp4`, recognition crops and
+`motion.json` with capture timestamps, moving/recognized labels, actual
+dispatch and envelope measurements. This is a noncombat diagnostic, not a
+reference route, full active-look continuity certification or cohort result.
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --scenario playerbot_landmark_reacquire --retries 0 --log-root "$CAL"
+```
+
+The same log root must contain the passing matching `playerbot_look_calibration`
+record. Restore the original playtest profile after each diagnostic before
+releasing the prefix lease. The public PlayerPort route declares navigation,
+price, crossing, station, paused or menu phases and never dispatches direct
+fire/melee. For a menu click supply a fresh rendered HUD label
+`menu_open=true`; each input consumes the observation. Recheck freshness and
+focus immediately before the button edge. Without a calibrated menu reader,
+use the keyboard-only frontend controls rather than treating unknown as menu.
+
 The input owner uses the largest absolute measured signed yaw/pitch response
 from #222 for each axis. It truncates relative counts toward zero. Each shared
 camera slot is at least 100 ms apart, with conservatively at most 1.5 degrees
