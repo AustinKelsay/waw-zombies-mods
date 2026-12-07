@@ -1328,7 +1328,62 @@ bzt_agent_probe_world()
 	}
 	return "map=" + bzt_agent_map_name() + ";round=" + bzt_agent_int_field( level.round_number ) + ";ai=" + ai.size +
 		";zombie_total=" + total + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
-		";t=" + GetTime() + bzt_agent_probe_blockers();
+		";t=" + GetTime() + bzt_agent_probe_blockers() + bzt_agent_probe_help_corridor( players ) + bzt_agent_probe_nacht_solo( players );
+}
+
+// Test-only independent obstruction witness for the stock Nacht HELP opening.
+// The two opposing trigger origins (178,574,51) and (176,607,51) are in
+// tests/fixtures/stock_map_entities.json. The verified floor/stand is z=1.
+// Rays deliberately exclude characters; a hit outside the doorway slab or
+// disagreement between rays is ambiguous. A clear ray is NOT a crossing.
+bzt_agent_probe_help_corridor( players )
+{
+	if ( bzt_agent_map_name() != "nazi_zombie_prototype" || players.size != 1 )
+	{
+		return "";
+	}
+	solid = 0;
+	clear = 0;
+	for ( i = -1; i <= 1; i++ )
+	{
+		x = 177 + i * 16;
+		tr = BulletTrace( ( x, 540, 45 ), ( x, 650, 45 ), false, players[0] );
+		if ( !IsDefined( tr ) || !IsDefined( tr["fraction"] ) )
+		{
+			continue;
+		}
+		if ( tr["fraction"] == 1 )
+		{
+			clear++;
+		}
+		else if ( IsDefined( tr["position"] ) && tr["position"][1] >= 566 && tr["position"][1] <= 615 )
+		{
+			solid++;
+		}
+	}
+	if ( solid == 3 )
+	{
+		return ";help_trace=solid";
+	}
+	if ( clear == 3 )
+	{
+		return ";help_trace=clear";
+	}
+	return ";help_trace=unknown";
+}
+
+// One server-tick sample for the observer. Reuse player/HUD fields here
+// so separate F11 round trips cannot misalign the doorway and score.
+bzt_agent_probe_nacht_solo( players )
+{
+	if ( bzt_agent_map_name() != "nazi_zombie_prototype" || players.size != 1 )
+	{
+		return "";
+	}
+	p = players[0];
+	return ";solo_origin=" + bzt_agent_vec( p.origin ) + ";solo_yaw=" + Int( p.angles[1] ) +
+		";solo_score=" + bzt_agent_int_field( p.score ) + ";solo_alive=" + bzt_agent_bool( IsAlive( p ) ) +
+		";solo_player=" + bzt_agent_label( p );
 }
 
 // Stock blocker + power state (read-only). A bought zombie_door is trigger_off'd (trigger_off = true,

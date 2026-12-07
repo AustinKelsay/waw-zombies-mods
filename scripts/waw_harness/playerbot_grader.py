@@ -32,7 +32,7 @@ NORMAL_SETTINGS = {
 
 @dataclass(frozen=True)
 class Event:
-    t_ms: int
+    t_ms: float
     kind: str
     fields: dict
     source: str
@@ -57,7 +57,7 @@ class Verdict:
     outcome: str
     reason: str
     last_objective: str | None
-    t_ms: int | None
+    t_ms: float | None
     proof: tuple[str, ...]
     eligibility: Eligibility
 
@@ -83,7 +83,8 @@ def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
     if "clip" not in manifest:
         raise ValueError("missing clip")
     if manifest["clip"] is None:
-        if not isinstance(manifest.get("clip_reason"), str) or not manifest["clip_reason"]:
+        reason = manifest.get("clip_reason", manifest.get("clip_missing_reason"))
+        if not isinstance(reason, str) or not reason:
             raise ValueError("missing clip reason")
     else:
         _relative_path(path.parent.resolve(), manifest["clip"])
@@ -93,10 +94,18 @@ def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
         if not isinstance(record, dict):
             raise ValueError("invalid event")
         timestamp, kind, fields, source = (record.get(key) for key in ("t_ms", "kind", "fields", "source"))
-        if (type(timestamp) is not int or timestamp < 0
+        if (not _number(timestamp) or timestamp < 0
                 or (events and timestamp < events[-1].t_ms)
                 or not isinstance(kind, str) or not kind
-                or not isinstance(fields, dict) or not isinstance(source, str) or not source.strip()):
+                or not isinstance(fields, dict)):
+            raise ValueError("invalid or unordered event")
+        if source is None and kind == "frame" and "capture" in fields:
+            # The writer records missed/evicted frames with null artifact
+            # references. Without pixels, none of the assessments is proof.
+            fields = {**fields, "healthy": None, "selection": None,
+                      "help_prompt": None, "station_prompt": None, "panel": None}
+            source = "missing-frame:" + str(timestamp)
+        if not isinstance(source, str) or not source.strip():
             raise ValueError("invalid or unordered event")
         events.append(Event(timestamp, kind, fields, source))
     if not events:
@@ -168,7 +177,8 @@ def _near_help(event: Event) -> bool:
 
 
 def _in_doorway(event: Event) -> bool:
-    return (_within(event.fields, "across", -32, 32)
+    return (event.fields.get("corridor_verified") is not False
+            and _within(event.fields, "across", -32, 32)
             and _within(event.fields, "floor_delta", -16, 16)
             and _within(event.fields, "along", -96, 96))
 

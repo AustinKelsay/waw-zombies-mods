@@ -12,7 +12,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping
+
+if TYPE_CHECKING:
+    from waw_harness.playerbot_observer import ProbeSample
 
 from waw_harness import bridge, frontend
 
@@ -340,7 +343,8 @@ class AttemptAudit:
                 self.missing("console.log", "active profile load not witnessed")
             if f"execing {bridge.BINDS_CFG_NAME} " not in log:
                 self.missing("console.log", "observer binds load not witnessed")
-        self.record("effective_dvars", values=tail.dvar_snapshot())
+        self.record("effective_dvars", values=tail.dvar_snapshot(),
+                    frontend_ready=frontend_ready, generation=generation)
 
     def startup_retry(self, tail, attempt: int, reason: str):
         self.record("startup_retry", attempt=attempt, reason=reason, dvars=tail.dvar_snapshot())
@@ -375,6 +379,9 @@ class PlayerPort:
 class ObserverPort:
     # Private telemetry remains on the harness side, not the Player port.
     request: Callable[[str], Mapping[str, str]]
+    # Bounded one-probe measurement, called only by the sole harness input
+    # owner between dispatches. None means busy, unfocused or unobserved.
+    measure: Callable[[str], ProbeSample | None] | None = None
 
 
 def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
@@ -438,4 +445,34 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
                 audit.reject("observer", command, "probe returned no evidence", missing=True)
             return fields
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act), ObserverPort(request), revoke
+    def measure(kind: str):
+        from waw_harness.playerbot_observer import ProbeSample
+
+        if kind not in {"world", "players", "hud"}:
+            audit.reject("observer", kind, "unsupported measurement")
+        if not lock.acquire(blocking=False):
+            return None
+        try:
+            ensure_active()
+            if not ctx.input.is_focused(ctx.window):
+                return None
+            started = time.monotonic()
+            generation, epoch, cursor = ctx.tail.generation, ctx.tail.epoch, ctx.tail.cursor()
+            try:
+                reply = ctx.bridge.send(f"probe {kind}", timeout_s=0.26, max_presses=1,
+                                        press_key=ctx.input.press)
+            except bridge.BridgeError:
+                return None
+            ended = time.monotonic()
+            if (not ctx.input.is_focused(ctx.window) or ctx.tail.generation != generation
+                    or ctx.tail.epoch != epoch or not reply.ok):
+                return None
+            probes = [p for p in reply.probes if p.offset >= cursor and p.epoch == epoch
+                      and p.fields.get("kind") == kind]
+            if len(probes) != 1:
+                return None
+            return ProbeSample(started, ended, probes[0].fields, probes[0].raw)
+        finally:
+            lock.release()
+
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act), ObserverPort(request, measure), revoke
