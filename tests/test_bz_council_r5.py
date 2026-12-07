@@ -314,7 +314,7 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertIn(f"{ACID}_pap2", player.weapons)
         self.assertTrue(runtime.call(BZ_STATE_MOD, "bz_state_has_perk", player, "staminup"))
 
-    def test_a3_a4_g2_equipment_rejected_by_pap_and_preserved_by_arsenal(self) -> None:
+    def test_a3_a4_g2_equipment_rejected_by_pap_and_untouched_by_the_squad_station(self) -> None:
         betty = "mine_bouncing_betty"
 
         class EquipmentRuntime(PapGscRuntime):
@@ -336,11 +336,13 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertEqual(p.get_field("score"), before)
         self.assertEqual(p.client_dvars["ui_bz_pap_single_pap"], "HOLD A PRIMARY")
 
+        # No Station sells the special primaries any more (ADR-0010): a forged Squad Station token sells
+        # nothing and leaves the equipment alone.
         r.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", p, "arsenal")
         r.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_arsenal", "buy_element:acid_sprayer")
         self.assertIn(betty, p.weapons)
-        self.assertIn(ACID, p.weapons)
-        self.assertEqual(len(p.weapons - {betty}), 2)
+        self.assertNotIn(ACID, p.weapons)
+        self.assertEqual(p.get_field("score"), before)
 
     def test_a5_o2_g3_s4_downed_and_stage_clear_block_station_and_native_pap(self) -> None:
         r = StationHudRuntime(MOD_ROOT, _make_enhanced_dvars())
