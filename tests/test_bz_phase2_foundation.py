@@ -441,7 +441,7 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
         gl_pairs = dict(self.bm.parse_weapon_file(cloned_gl))
         self.assertEqual(gl_pairs["altWeapon"], "")
 
-    def test_stage_bz_element_weapons_generates_all_four_distinct_zero_fx_primaries_and_mod_csv(self) -> None:
+    def test_stage_bz_element_weapons_generates_all_three_distinct_zero_fx_primaries_and_mod_csv(self) -> None:
         # Verify canonical primary template specs are distinct per weapon
         spec_templates = {
             weap_name: templates
@@ -459,13 +459,11 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             spec_templates["bz_multi_crossbow"],
             ("fg42_scoped",),
         )
-        self.assertEqual(
-            spec_templates["bz_blade_boomerang"],
-            ("zombie_colt", "colt"),
-        )
+        # The Blade Boomerang is a Melee Slot item now (ADR-0010), staged with the item-slot weapons.
+        self.assertNotIn("bz_blade_boomerang", spec_templates)
         self.assertEqual(
             len({templates[0] for templates in spec_templates.values()}),
-            4,
+            3,
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -497,7 +495,6 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
                     "weapons/sp/bz_acid_sprayer",
                     "weapons/sp/bz_cryo_cannon",
                     "weapons/sp/bz_multi_crossbow",
-                    "weapons/sp/bz_blade_boomerang",
                 ],
             )
 
@@ -531,16 +528,6 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
                     "viewmodel_bz_multi_crossbow",
                     "world_bz_multi_crossbow",
                     "0.52",
-                ),
-                "bz_blade_boomerang": (
-                    "bz_blade",
-                    "Blade Boomerang",
-                    "1",
-                    "0",
-                    "0",
-                    "viewmodel_bz_blade_boomerang",
-                    "world_bz_blade_boomerang",
-                    "1.15",
                 ),
             }
             seen_ammo: set[str] = set()
@@ -597,9 +584,9 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
                             f"{weap_name} field {k}={v!r} is not in VERIFIED_ALL_4_MAP_FX",
                         )
 
-            self.assertEqual(len(seen_ammo), 4)
-            self.assertEqual(len(seen_gun_models), 4)
-            self.assertEqual(len(seen_world_models), 4)
+            self.assertEqual(len(seen_ammo), 3)
+            self.assertEqual(len(seen_gun_models), 3)
+            self.assertEqual(len(seen_world_models), 3)
 
             # Weapon-specific feel, ADS, and audio overrides
             acid = staged_pairs["bz_acid_sprayer"]
@@ -631,14 +618,25 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             self.assertEqual(xbow["fireSound"], "gr_kar98_bolt_front_plr")
             self.assertEqual(xbow["fireSoundPlayer"], "gr_kar98_bolt_front_plr")
 
-            # The PaP and Double PaP blades inherit the whoosh overrides, so no tier plays a pistol sound.
-            pap_blades = {name: ov for name, _tpl, ov in self.bm.BZ_PAP_VARIANT_WEAPON_SPECS if "blade_boomerang" in name}
-            self.assertEqual(sorted(pap_blades), ["bz_blade_boomerang_pap1", "bz_blade_boomerang_pap2"])
-            for pap_name, pap_overrides in pap_blades.items():
-                for sound_key in ("fireSound", "fireSoundPlayer", "lastShotSound", "lastShotSoundPlayer"):
-                    self.assertEqual(pap_overrides[sound_key], "attack_whoosh", f"{pap_name} {sound_key}")
+            # The Melee Slot Blade Boomerang has no Pack-a-Punch tiers (ADR-0010).
+            self.assertEqual(
+                [name for name, _tpl, _ov in self.bm.BZ_PAP_VARIANT_WEAPON_SPECS if "blade_boomerang" in name], []
+            )
 
-            blade = staged_pairs["bz_blade_boomerang"]
+            # It stages as an item-slot weapon: its viewmodel is borrowed for the throw, never a primary.
+            item_relpaths = self.bm.stage_bz_special_item_weapons(root / "tools", stage_dir)
+            self.assertIn("weapons/sp/bz_blade_boomerang", item_relpaths)
+            blade = dict(
+                self.bm.parse_weapon_file(
+                    (stage_dir / "weapons" / "sp" / "bz_blade_boomerang").read_text(encoding="latin1")
+                )
+            )
+            self.assertEqual(blade["inventoryType"], "item")
+            self.assertEqual(blade["displayName"], "Blade Boomerang")
+            self.assertEqual(blade["clipSize"], "1")
+            self.assertEqual(blade["maxAmmo"], "0")
+            self.assertEqual(blade["gunModel"], "viewmodel_bz_blade_boomerang")
+            self.assertEqual(blade["worldModel"], "world_bz_blade_boomerang")
             self.assertEqual(blade["weaponClass"], "rifle")
             self.assertEqual(blade["shotCount"], "1")
             self.assertEqual(blade["fireType"], "Single Shot")
@@ -656,14 +654,11 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             for sound_key, sound_value in blade.items():
                 if sound_key.lower().endswith("sound") or sound_key.lower().endswith("soundplayer"):
                     self.assertNotIn("colt", sound_value.lower(), sound_key)
-            self.assertEqual(blade["idleAnim"], "viewmodel_ray_gun_idle")
-            self.assertEqual(blade["emptyIdleAnim"], "viewmodel_ray_gun_drop")
             self.assertEqual(blade["fireAnim"], "viewmodel_germangrenade_throw")
             self.assertEqual(blade["lastShotAnim"], "viewmodel_germangrenade_throw")
-            self.assertEqual(blade["cancelAutoHolsterWhenEmpty"], "1")
-            self.assertEqual(blade["raiseAnim"], "viewmodel_ray_gun_raise")
-            self.assertEqual(blade["reloadAnim"], "viewmodel_ray_gun_raise")
-            self.assertEqual(blade["reloadEmptyAnim"], "viewmodel_ray_gun_raise")
+            # The raise IS the throw (the ADR-0006 War Club pattern): switching to it shows the throw.
+            for raise_key in ("raiseAnim", "firstRaiseAnim", "quickRaiseAnim"):
+                self.assertEqual(blade[raise_key], "viewmodel_germangrenade_throw", raise_key)
 
             # generate_staged_mod_csv appends weapon,sp/bz_* entries cleanly without duplicates
             base_csv = (MOD_ROOT / "mod.csv").read_text(encoding="latin1")
@@ -824,18 +819,6 @@ class TestZeroFxWeaponClonerAndBuildStaging(unittest.TestCase):
             self.assertEqual(xbow["adsUpAnim"], "viewmodel_fg42_ads_up")
             self.assertEqual(xbow["adsFireAnim"], "viewmodel_fg42_ads_fire")
 
-            blade = dict(
-                self.bm.parse_weapon_file(
-                    (stage_dir / "weapons" / "sp" / "bz_blade_boomerang").read_text(encoding="latin1")
-                )
-            )
-            self.assertEqual(blade["idleAnim"], "viewmodel_ray_gun_idle")
-            self.assertEqual(blade["fireAnim"], "viewmodel_germangrenade_throw")
-            self.assertEqual(blade["lastShotAnim"], "viewmodel_germangrenade_throw")
-            self.assertEqual(blade["emptyIdleAnim"], "viewmodel_ray_gun_drop")
-            self.assertEqual(blade["reloadAnim"], "viewmodel_ray_gun_raise")
-            # Missing optional adsUpAnim cleared to ""
-            self.assertEqual(blade["adsUpAnim"], "")
 
 
 class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
@@ -858,7 +841,7 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
         self.assertEqual(self.gsc.precached_items, [])
         self.assertIs(self.gsc.level.get_field("zombie_weapons"), UNDEFINED)
 
-    def test_box_registration_and_precache_add_all_four_primaries_when_elements_enabled(self) -> None:
+    def test_box_registration_and_precache_add_all_three_primaries_when_elements_enabled(self) -> None:
         self.dvars.set("bz_enabled", "1")
         self.dvars.set("bz_elements_enabled", "1")
 
@@ -872,10 +855,10 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
                 "bz_acid_sprayer",
                 "bz_cryo_cannon",
                 "bz_multi_crossbow",
-                "bz_blade_boomerang",
                 "bz_portal_grenade",
                 "bz_war_club",
-                "bz_war_club_pap",
+                # The Melee Slot throw viewmodel (ADR-0010); never a box weapon.
+                "bz_blade_boomerang",
             ],
         )
 
@@ -886,7 +869,6 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
             "bz_acid_sprayer": "Press &&1 for Acid Sprayer",
             "bz_cryo_cannon": "Press &&1 for Cryo Cannon",
             "bz_multi_crossbow": "Press &&1 for Multi-Crossbow",
-            "bz_blade_boomerang": "Press &&1 for Blade Boomerang",
         }
         for weap, expected_hint in expected_hints.items():
             entry = zw[weap]
@@ -897,6 +879,8 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
             # upgrade_name MUST stay undefined so stock Der Riese can_upgrade_weapon() never eats the weapon
             self.assertIs(entry.get_field("upgrade_name"), UNDEFINED, f"{weap} must leave upgrade_name undefined")
             self.assertTrue(inc[weap], f"{weap} missing from level.zombie_include_weapons")
+        # The Blade Boomerang lives in the Melee Slot and is sold from wall buys, never from the box.
+        self.assertIs(zw["bz_blade_boomerang"], UNDEFINED)
 
         # Calling again is idempotent
         ev_count = len(self.gsc.emitted_events)
@@ -948,14 +932,13 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         elem_ids = self.gsc.call(RULES_MOD, "bz_get_element_weapon_ids").to_list()
         self.assertEqual(
             elem_ids,
-            ["acid_sprayer", "cryo_cannon", "multi_crossbow", "blade_boomerang"],
+            ["acid_sprayer", "cryo_cannon", "multi_crossbow"],
         )
 
         expected_elems = [
             ("acid_sprayer", "bz_acid_sprayer", 5000, "Acid Sprayer"),
             ("cryo_cannon", "bz_cryo_cannon", 5000, "Cryo Cannon"),
             ("multi_crossbow", "bz_multi_crossbow", 5000, "Multi-Crossbow"),
-            ("blade_boomerang", "bz_blade_boomerang", 5000, "Blade Boomerang"),
         ]
         for item_id, weap_name, price, display_name in expected_elems:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_element_weapon", item_id))
@@ -974,17 +957,20 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
             self.assertEqual(info.display_name, display_name)
             self.assertEqual(info.weapon_name, weap_name)
 
+        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_element_weapon", "blade_boomerang"))
         self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_element_weapon", "ray_gun"))
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_element_weapon_price", "ray_gun"), UNDEFINED)
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_element_weapon_name", "ray_gun"), UNDEFINED)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_element_weapon_id_from_weapon", "ray_gun"), "")
 
         gear_ids = self.gsc.call(RULES_MOD, "bz_get_special_gear_ids").to_list()
-        self.assertEqual(gear_ids, ["war_club", "pap_war_club", "portal_grenade"])
+        # The wall-buy gear (ADR-0010): the three Melee Slot weapons and the Portal Grenade.
+        self.assertEqual(gear_ids, ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"])
 
         expected_gear = [
+            ("equip_bowie", 3000, "", "Bowie Knife"),
             ("war_club", 5000, "", "War Club"),
-            ("pap_war_club", 5000, "war_club", "PaP War Club"),
+            ("blade_boomerang", 5000, "", "Blade Boomerang"),
             ("portal_grenade", 5000, "", "Portal Grenade"),
         ]
         for gear_id, price, prereq, display_name in expected_gear:
@@ -1001,7 +987,10 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
             self.assertEqual(info.price, price)
             self.assertEqual(info.prereq, prereq)
 
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_item_display_name", "special_gear", "equip_bowie"), "Bowie Knife")
+        for slot_gear, slot in (("equip_bowie", "bowie"), ("war_club", "war_club"), ("blade_boomerang", "boomerang"),
+                                ("portal_grenade", ""), ("pap_war_club", "")):
+            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_melee_slot_for_gear", slot_gear), slot)
+        self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_special_gear", "pap_war_club"))
         self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_special_gear", "chainsaw"))
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_special_gear_price", "chainsaw"), UNDEFINED)
 
@@ -1035,11 +1024,10 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertGreater(r10_close_up, r10_close_base)
         self.assertGreater(r30_long_up, r10_long_up)
 
-        # War Club melee damage & AOE radius (base cleave vs PaP frontal smash)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 150, False), 600)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 2000, False), 1000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 150, True), 1500)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 4000, True), 4000)
+        # War Club melee damage & AOE radius (ordinary vs the Brawler II heavy smash, ADR-0010)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 150), 600)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 2000), 1000)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_war_club_damage", 150, 4000), 2000)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_aoe_radius", False), 112)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_war_club_aoe_radius", True), 168)
         # Landing smash: 1.25x radius, 250 ms window, 100 ms min air, 2 s air wait
@@ -1065,12 +1053,10 @@ class TestPhase2RulesAndStatusMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_crossbow_bolt_damage", 20, 3000, False), 2400)
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_crossbow_bolt_damage", 20, 3000, True), 4200)
 
-        # Blade Boomerang: max 6 pierces, round-scaled damage, +75% Double PaP
+        # Blade Boomerang (Melee Slot, no PaP tiers): max 6 pierces, round-scaled damage before Brawler
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_boomerang_max_pierce"), 6)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 1, 150, False), 800)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 1, 150, True), 1400)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 20, 4000, False), 3000)
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 20, 4000, True), 5250)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 1, 150), 800)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_boomerang_damage", 20, 4000), 3000)
 
         # Portal Grenade constants
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_portal_duration"), 8.0, places=6)
@@ -1090,7 +1076,7 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
     def test_init_defaults_and_element_weapon_purchases(self) -> None:
         self.assertEqual(self.player.get_field("bz_melee_slot"), "knife")
         self.assertFalse(self.player.get_field("bz_owns_war_club"))
-        self.assertFalse(self.player.get_field("bz_pap_war_club"))
+        self.assertFalse(self.player.get_field("bz_owns_boomerang"))
         self.assertFalse(self.player.get_field("bz_owns_bowie"))
         self.assertFalse(self.player.get_field("bz_owns_portal_grenade"))
         self.assertEqual(self.player.get_field("bz_portal_charges"), 0)
@@ -1116,94 +1102,80 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
 
         # Insufficient points rejection
         self.player.set_field("score", 4999)
-        poor = self.gsc.call(STATE_MOD, "bz_try_buy_element_weapon", self.player, "blade_boomerang", False)
+        poor = self.gsc.call(STATE_MOD, "bz_try_buy_element_weapon", self.player, "cryo_cannon", False)
         self.assertFalse(poor.ok)
         self.assertEqual(poor.status, "insufficient_points")
         self.assertEqual(self.player.get_field("score"), 4999)
 
-    def test_melee_slot_war_club_purchase_pap_prereq_and_free_bowie_swap(self) -> None:
-        # PaP War Club requires War Club first
-        no_club = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "pap_war_club", False)
-        self.assertFalse(no_club.ok)
-        self.assertEqual(no_club.status, "missing_prereq")
+    def test_melee_slot_holds_one_weapon_and_each_purchase_replaces_it(self) -> None:
+        """ADR-0010: Bowie Knife (3000), War Club (5000) and Blade Boomerang (5000) share the one Melee Slot."""
+        # The retired PaP War Club is no longer for sale.
+        gone = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "pap_war_club", False)
+        self.assertFalse(gone.ok)
+        self.assertEqual(gone.status, "invalid_item")
 
-        # Buying Bowie Knife when unowned succeeds for 3000 pts (cross-map Arsenal support)
-        # Reject cleanly if player has insufficient points first
         self.player.set_field("score", 2999)
         poor_bowie = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "equip_bowie", False)
         self.assertFalse(poor_bowie.ok)
         self.assertEqual(poor_bowie.status, "insufficient_points")
         self.assertEqual(poor_bowie.cost, 3000)
+        self.assertEqual(self.player.get_field("bz_melee_slot"), "knife")
         self.player.set_field("score", 40000)
 
-        # Acquire War Club (5000 pts) -> equips war_club
-        buy_wc = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", False)
-        self.assertTrue(buy_wc.ok)
-        self.assertEqual(buy_wc.cost, 5000)
-        self.assertFalse(buy_wc.swapped)
-        self.assertTrue(self.player.get_field("bz_owns_war_club"))
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
-        self.assertEqual(self.player.get_field("score"), 35000)
+        steps = (
+            ("equip_bowie", 3000, "bowie", "knife", 37000),
+            ("war_club", 5000, "war_club", "bowie", 32000),
+            ("blade_boomerang", 5000, "boomerang", "war_club", 27000),
+            ("equip_bowie", 3000, "bowie", "boomerang", 24000),
+        )
+        for item, cost, slot, previous, score in steps:
+            with self.subTest(item=item, previous=previous):
+                res = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, item, False)
+                self.assertTrue(res.ok)
+                self.assertEqual(res.cost, cost)
+                self.assertEqual(res.previous_slot, previous)
+                self.assertEqual(bool(res.swapped), previous != "knife")
+                self.assertEqual(self.player.get_field("bz_melee_slot"), slot)
+                self.assertEqual(self.player.get_field("score"), score)
+                # Only the weapon in the slot is owned: the one it replaced is gone.
+                self.assertEqual(self.player.get_field("bz_owns_bowie"), slot == "bowie")
+                self.assertEqual(self.player.get_field("bz_owns_war_club"), slot == "war_club")
+                self.assertEqual(self.player.get_field("bz_owns_boomerang"), slot == "boomerang")
 
-        # Clicking War Club while already equipped returns already_owned at 0 charge
-        dup_wc = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", False)
-        self.assertFalse(dup_wc.ok)
-        self.assertEqual(dup_wc.status, "already_owned")
-        self.assertEqual(self.player.get_field("score"), 35000)
+        # Buying the weapon already in the slot is refused at no charge.
+        dup = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "equip_bowie", False)
+        self.assertFalse(dup.ok)
+        self.assertEqual(dup.status, "already_owned")
+        self.assertEqual(self.player.get_field("score"), 24000)
 
-        # Upgrade PaP War Club (5000 pts)
-        buy_pap_wc = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "pap_war_club", False)
-        self.assertTrue(buy_pap_wc.ok)
-        self.assertEqual(buy_pap_wc.cost, 5000)
-        self.assertTrue(self.player.get_field("bz_pap_war_club"))
-        self.assertEqual(self.player.get_field("score"), 30000)
+    def test_stock_wall_bowie_replaces_the_war_club_or_boomerang(self) -> None:
+        for item in ("war_club", "blade_boomerang"):
+            with self.subTest(item=item):
+                self.gsc.call(STATE_MOD, "bz_state_init_player", self.player)
+                self.player.set_field("score", 40000)
+                self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, item, False).ok)
+                self.assertFalse(self.player.get_field("bz_owns_bowie"))
 
-        # Player also owns Bowie Knife -> free swap to Bowie (0 pts)
-        swap_bowie = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "equip_bowie", True)
-        self.assertTrue(swap_bowie.ok)
-        self.assertEqual(swap_bowie.cost, 0)
-        self.assertTrue(swap_bowie.swapped)
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "bowie")
-        self.assertTrue(self.player.get_field("bz_owns_bowie"))
-        self.assertEqual(self.player.get_field("score"), 30000)
+                # Der Riese's stock Bowie wall buy grants specialty_altmelee outside our purchase path:
+                # it fills the Melee Slot like any other melee purchase.
+                self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_sync_bowie_ownership", self.player, True))
+                self.assertTrue(self.player.get_field("bz_owns_bowie"))
+                self.assertEqual(self.player.get_field("bz_melee_slot"), "bowie")
+                self.assertFalse(self.player.get_field("bz_owns_war_club"))
+                self.assertFalse(self.player.get_field("bz_owns_boomerang"))
 
-        # Free swap back to owned War Club (0 pts)
-        swap_wc = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", True)
-        self.assertTrue(swap_wc.ok)
-        self.assertEqual(swap_wc.cost, 0)
-        self.assertTrue(swap_wc.swapped)
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
-        self.assertEqual(self.player.get_field("score"), 30000)
-
-    def test_sync_bowie_ownership_switches_war_club_to_bowie_only_on_first_wall_buy_acquisition(self) -> None:
-        # Player acquires War Club FIRST without owning Bowie
-        buy_wc = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", False)
-        self.assertTrue(buy_wc.ok)
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
-        self.assertFalse(self.player.get_field("bz_owns_bowie"))
-
-        # Newly acquiring stock Bowie Knife off the wall transitions bz_owns_bowie false -> true
-        # and switches bz_melee_slot to "bowie" so Bowie + War Club never stack.
-        self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_sync_bowie_ownership", self.player, True))
-        self.assertTrue(self.player.get_field("bz_owns_bowie"))
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "bowie")
-
-        # After player explicitly free-swaps back to War Club, subsequent sync calls preserve "war_club"
-        swap_back = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", True)
-        self.assertTrue(swap_back.ok)
-        self.assertTrue(swap_back.swapped)
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
-        self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_sync_bowie_ownership", self.player, True))
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
+                # A repeated sync while the Bowie is in the slot changes nothing.
+                self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_sync_bowie_ownership", self.player, True))
+                self.assertEqual(self.player.get_field("bz_melee_slot"), "bowie")
 
     def test_portal_grenade_purchase_consumption_round_recharge_and_down_persistence(self) -> None:
-        # Buy perks + War Club + PaP War Club + Portal Grenade
+        # Buy perks + Blade Boomerang + Portal Grenade
         self.gsc.call(STATE_MOD, "bz_try_buy_perk", self.player, "juggernog")
         self.gsc.call(STATE_MOD, "bz_try_buy_perk", self.player, "mule_kick")
-        self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "war_club", True)
-        self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "pap_war_club", True)
+        self.gsc.call(STATE_MOD, "bz_try_buy_perk", self.player, "brawler")
+        self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "blade_boomerang", False)
 
-        portal = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "portal_grenade", True)
+        portal = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", self.player, "portal_grenade", False)
         self.assertTrue(portal.ok)
         self.assertEqual(portal.cost, 5000)
         self.assertTrue(self.player.get_field("bz_owns_portal_grenade"))
@@ -1216,17 +1188,17 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
         self.assertEqual(self.player.get_field("bz_portal_charges"), 0)
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_try_consume_portal_charge", self.player))
 
-        # Down clears perks but strictly preserves War Club, PaP War Club, melee slot, and Portal Grenade
+        # Down clears perks (Brawler included) but strictly preserves the Melee Slot weapon and Portal Grenade
         down_summary = self.gsc.call(STATE_MOD, "bz_state_on_player_downed", self.player, 3)
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", self.player, "juggernog"))
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", self.player, "mule_kick"))
-        self.assertEqual(self.player.get_field("bz_melee_slot"), "war_club")
-        self.assertTrue(self.player.get_field("bz_owns_war_club"))
-        self.assertTrue(self.player.get_field("bz_pap_war_club"))
+        self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", self.player, "brawler"))
+        self.assertEqual(self.player.get_field("bz_melee_slot"), "boomerang")
+        self.assertTrue(self.player.get_field("bz_owns_boomerang"))
         self.assertTrue(self.player.get_field("bz_owns_portal_grenade"))
-        self.assertEqual(down_summary.preserved_melee_slot, "war_club")
-        self.assertTrue(down_summary.preserved_war_club)
-        self.assertTrue(down_summary.preserved_pap_war_club)
+        self.assertEqual(down_summary.preserved_melee_slot, "boomerang")
+        self.assertTrue(down_summary.preserved_boomerang)
+        self.assertFalse(down_summary.preserved_war_club)
         self.assertTrue(down_summary.preserved_portal_grenade)
 
         # Round start refills portal charges to max (2)
@@ -1237,7 +1209,7 @@ class TestPhase2PlayerStateAndTransitions(unittest.TestCase):
 
 
 class TestArsenalStationPhase2AndMenus(unittest.TestCase):
-    """Slice 3: Arsenal Station buy_element/buy_gear end-to-end, bz_menus.inc, & WaW 1.7 compliance."""
+    """Slice 3: wall buys end-to-end (ADR-0010), the Companion-only Squad Station, bz_menus.inc, WaW 1.7 compliance."""
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
@@ -1249,403 +1221,129 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.p1.set_field("has_altmelee", True)
         self.gsc.players.append(self.p1)
 
-    def test_arsenal_phase2_purchases_respect_elements_gate_and_classic_mode_noop(self) -> None:
-        # Classic Mode (bz_enabled=0) -> strict noop
+    def wall_buy(self, item: str) -> bool:
+        return bool(self.gsc.call(STATIONS_MOD, "bz_wallbuy_purchase", self.p1, item, ""))
+
+    def test_squad_station_refuses_retired_weapon_tokens_and_wall_buys_respect_gates(self) -> None:
+        self.p1.clear_perks()
+        self.p1.set_field("has_altmelee", False)
+        # Classic Mode (bz_enabled=0) -> strict noop for both the old Arsenal tokens and the wall buys
         self.dvars.set("bz_enabled", "0")
         self.dvars.set("bz_elements_enabled", "1")
         self.assertFalse(
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
         )
+        self.assertFalse(self.wall_buy("war_club"))
         self.assertEqual(self.p1.get_field("score"), 80000)
         self.assertEqual(self.gsc.emitted_events, [])
 
-        # bz_enabled=1 but bz_elements_enabled=0 -> gate_disabled rejection, zero score loss
+        # Enhanced Mode: a forged Arsenal weapon token sells nothing at the Squad Station (ADR-0010).
         self.dvars.set("bz_enabled", "1")
         self.dvars.set("bz_pap_enabled", "1")
-        self.dvars.set("bz_elements_enabled", "0")
+        self.dvars.set("bz_companions_enabled", "1")
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
-
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
-        )
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_gear:war_club")
-        )
-        self.assertEqual(self.p1.get_field("score"), 80000)
+        for token in ("buy_element:acid_sprayer", "buy_gear:war_club", "buy_gear:pap_war_club", "buy_pap:pap_knife",
+                      "buy_pap:pap_bowie"):
+            with self.subTest(token=token):
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", token)
+                self.assertEqual(self.p1.get_field("score"), 80000)
         self.assertNotIn("bz_acid_sprayer", self.p1.weapons)
-        self.assertEqual(self.p1.client_dvars.get("ui_bz_elem_acid_sprayer"), "DISABLED")
-        self.assertIn(
-            "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_arsenal;category=element_weapon;item=acid_sprayer;status=gate_disabled;cost=0;score=80000",
-            self.gsc.emitted_events,
-        )
-        self.assertIn(
-            "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_arsenal;category=special_gear;item=war_club;status=gate_disabled;cost=0;score=80000",
-            self.gsc.emitted_events,
-        )
+        self.assertEqual(self.p1.get_field("bz_melee_slot"), "knife")
 
-    def test_elemental_ammo_purchase_refreshes_all_four_arsenal_pills(self) -> None:
-        self.dvars.set("bz_enabled", "1")
-        self.dvars.set("bz_elements_enabled", "1")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
-        menu = "bz_station_arsenal"
-        for item_id, display_name, base_stock in (
-            ("acid_sprayer", "Acid Sprayer", 120),
-            ("cryo_cannon", "Cryo Cannon", 96),
-            ("multi_crossbow", "Multi-Crossbow", 36),
-        ):
-            with self.subTest(item_id=item_id):
-                weapon = "bz_" + item_id
-                pill = "ui_bz_elem_" + item_id
-                action = "buy_element:" + item_id
-                self.gsc.call(STATIONS_MOD, "bz_stations_sync_player_ui", self.p1)
-                self.assertEqual(self.p1.client_dvars[pill], "BUY 5000")
-                self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-                self.assertEqual(self.p1.client_dvars[pill], "AMMO FULL")
+        # bz_elements_enabled=0: the War Club, Boomerang and Portal Grenade walls do not sell; the Bowie
+        # wall still does with Pack-a-Punch on, as the old Arsenal row did.
+        self.dvars.set("bz_elements_enabled", "0")
+        for item in ("war_club", "blade_boomerang", "portal_grenade"):
+            with self.subTest(item=item):
+                self.assertFalse(self.wall_buy(item))
+        self.assertEqual(self.p1.get_field("score"), 80000)
+        self.assertTrue(self.wall_buy("equip_bowie"))
+        self.assertEqual(self.p1.get_field("score"), 77000)
+        self.assertTrue(self.p1.has_perk("specialty_altmelee"))
 
-                self.p1.weapon_clips[weapon] = 29
-                self.gsc.call(STATIONS_MOD, "bz_stations_sync_player_ui", self.p1)
-                self.assertEqual(self.p1.client_dvars[pill], "AMMO 2500")
-                self.p1.weapon_stocks[weapon] = base_stock - 1
-                score = self.p1.get_field("score")
-                self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-                self.assertEqual(self.p1.get_field("score"), score - 2500)
-                self.assertEqual(self.p1.weapon_clips[weapon], 30)
-                self.assertEqual(self.p1.weapon_stocks[weapon], base_stock)
-                self.assertEqual(self.p1.client_dvars[pill], "AMMO FULL")
-                self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], f"Refilled {display_name} ammo (-2500)")
-                self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "cha_ching")] * 2)
-                self.gsc.played_local_sounds.clear()
-                self.assertIn(
-                    f"BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu={menu};category=element_ammo;"
-                    f"item={item_id};status=ok;cost=2500;score={score - 2500}",
-                    self.gsc.emitted_events,
-                )
-
-        # Blade Boomerang is a single infinite-use throwable (1/0): displays OWNED and never charges ammo refills.
-        self.gsc.call(STATIONS_MOD, "bz_stations_sync_player_ui", self.p1)
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_blade_boomerang"], "BUY 5000")
-        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, "buy_element:blade_boomerang"))
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_blade_boomerang"], "OWNED")
-        self.assertEqual(self.p1.weapon_stocks["bz_blade_boomerang"], 0)
-        score_before_boom = self.p1.get_field("score")
-        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, "buy_element:blade_boomerang"))
-        self.assertEqual(self.p1.get_field("score"), score_before_boom)
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_blade_boomerang"], "OWNED")
-
-    def test_elemental_ammo_purchase_rejects_full_and_insufficient_points(self) -> None:
-        self.dvars.set("bz_enabled", "1")
-        self.dvars.set("bz_elements_enabled", "1")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
-        menu = "bz_station_arsenal"
-        action = "buy_element:acid_sprayer"
-        weapon = "bz_acid_sprayer"
-        self.gsc.call(STATIONS_MOD, "bz_stations_on_player_connect", self.p1)
-        self.assertNotIn("ui_bz_elem_acid_sprayer", self.p1.client_dvars)
-        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-        self.assertNotIn("ui_bz_elem_acid_sprayer_state", self.p1.client_dvars)
-        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.p1, "arsenal"))
-        self.p1.set_field("score", 2499)
-
-        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-        self.assertEqual(self.p1.get_field("score"), 2499)
-        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "Acid Sprayer ammo already full")
-        event = f"BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu={menu};category=element_ammo;item=acid_sprayer"
-        self.assertIn(event + ";status=already_full;cost=0;score=2499", self.gsc.emitted_events)
-
-        self.p1.weapon_stocks[weapon] = 119
-        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, menu, action))
-        self.assertEqual(self.p1.get_field("score"), 2499)
-        self.assertEqual(self.p1.weapon_stocks[weapon], 119)
-        self.assertEqual(self.p1.weapon_clips[weapon], 30)
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO: NEED 2500")
-        self.assertEqual(int(self.p1.client_dvars["ui_bz_elem_acid_sprayer_state"]), 2)
-        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "Need 2500 pts for Acid Sprayer Ammo")
-        self.assertIn(event + ";status=insufficient_points;cost=2500;score=2499", self.gsc.emitted_events)
-        self.assertEqual(
-            self.gsc.played_local_sounds,
-            [(self.p1, "cha_ching"), (self.p1, "lid_open"), (self.p1, "no_cha_ching"), (self.p1, "no_cha_ching")],
-        )
-
-    def test_elemental_ammo_refills_scale_reserve_and_update_existing_pap_cache(self) -> None:
-        self.dvars.set("bz_enabled", "1")
-        self.dvars.set("bz_elements_enabled", "1")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
-        self.gsc.call(STATE_MOD, "bz_state_ensure_init", self.p1)
-        weapon = "bz_multi_crossbow"
-        self.p1.give_weapon(weapon)
-        cache = GscArray()
-        self.p1.set_field("bz_pap_target_stock", cache)
-
-        for double_ammo, double_pap, expected in (
-            (False, False, 36),
-            (False, True, 54),
-            (True, False, 72),
-            (True, True, 108),
-        ):
-            with self.subTest(double_ammo=double_ammo, double_pap=double_pap):
-                self.p1.get_field("bz_apex_perks").set_item("double_ammo", double_ammo)
-                self.p1.get_field("bz_double_pap_weapons").set_item(weapon, double_pap)
-                self.assertEqual(
-                    self.gsc.call(STATIONS_MOD, "bz_stations_get_element_target_stock", self.p1, weapon),
-                    expected,
-                )
-                self.p1.weapon_clips = {weapon: 30}
-                self.p1.weapon_stocks = {weapon: expected - 1}
-                self.p1.set_field("score", 2500)
-                cache.set_item(weapon, expected - 1)
-                self.assertTrue(
-                    self.gsc.call(
-                        BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:multi_crossbow"
-                    )
-                )
-                self.assertEqual(self.p1.get_field("score"), 0)
-                self.assertEqual(self.p1.weapon_stocks[weapon], expected)
-                self.assertEqual(cache[weapon], expected)
-                self.assertEqual(self.p1.client_dvars["ui_bz_elem_multi_crossbow"], "AMMO FULL")
-                self.assertEqual(self.p1.current_weapon, "thompson")
-
-    def test_elemental_ammo_falls_back_to_120_reserve_and_supports_clipless_weapons(self) -> None:
-        weapon = "bz_custom_clipless"
-        self.p1.give_weapon(weapon)
-        original_builtin = self.gsc._call_builtin
-        for max_ammo in (UNDEFINED, 0, -1):
-            def weapon_builtin(name, args, line):
-                if name == "weaponmaxammo":
-                    return True, max_ammo
-                if name == "weaponclipsize":
-                    return True, 0
-                return original_builtin(name, args, line)
-
-            with self.subTest(max_ammo=max_ammo), patch.object(self.gsc, "_call_builtin", side_effect=weapon_builtin):
-                self.p1.weapon_stocks = {weapon: 7}
-                self.assertFalse(self.gsc.call(STATIONS_MOD, "bz_stations_is_element_ammo_full", self.p1, weapon))
-                self.gsc.call(STATIONS_MOD, "bz_stations_refill_element_ammo", self.p1, weapon)
-                self.assertEqual(self.p1.weapon_stocks[weapon], 120)
-                self.assertIs(self.p1.weapon_clips, UNDEFINED)
-                self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_element_ammo_full", self.p1, weapon))
-
-    def test_arsenal_element_ammo_refill_handles_waw17_engine_stock_clamp(self) -> None:
+    def test_wall_buys_fill_the_melee_slot_and_refuse_what_is_already_owned(self) -> None:
         self.dvars.set("bz_enabled", "1")
         self.dvars.set("bz_perks_enabled", "1")
         self.dvars.set("bz_pap_enabled", "1")
         self.dvars.set("bz_elements_enabled", "1")
+        self.p1.clear_perks()
+        self.p1.set_field("has_altmelee", False)
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
-        weapon = "bz_acid_sprayer"
-        self.p1.set_field("score", 30000)
-        self.p1.weapons = {weapon}
-        self.p1.weapon_stocks = {weapon: 0}
-        self.p1.weapon_clips = {weapon: 0}
-        self.gsc.call(STATE_MOD, "bz_state_mark_weapon_double_pap", self.p1, weapon)
-        self.gsc.call(STATE_MOD, "bz_try_buy_apex", self.p1, "double_ammo")
-
-        orig_exec = self.gsc._exec_method
-        orig_builtin = self.gsc._call_builtin
-
-        # 1. Under the built weaponfile maxAmmo=360 (3x base 120), Arsenal refill delivers the full 360 reserve.
-        def real_acid_builtin(name, args, line):
-            if name == "weaponmaxammo" and args and args[0] == weapon:
-                return True, 360
-            if name == "weaponclipsize" and args and args[0] == weapon:
-                return True, 20
-            return orig_builtin(name, args, line)
-
-        def real_acid_exec(receiver, method, args, line):
-            if method == "setweaponammostock" and len(args) >= 2:
-                return orig_exec(receiver, method, [args[0], min(int(args[1]), 360)], line)
-            return orig_exec(receiver, method, args, line)
-
-        with patch.object(self.gsc, "_call_builtin", side_effect=real_acid_builtin), patch.object(
-            self.gsc, "_exec_method", side_effect=real_acid_exec
-        ):
-            score_before = int(self.p1.get_field("score"))
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
-            self.assertEqual(int(self.p1.get_field("score")), score_before - 2500)
-            self.assertEqual(self.p1.weapon_stocks[weapon], 360)
-            self.assertEqual(self.p1.weapon_clips[weapon], 20)
-            self.assertEqual(self.p1.get_field("bz_pap_target_stock")[weapon], 360)
-            self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_element_ammo_full", self.p1, weapon))
-            self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO FULL")
-
-            # Clicking again while full at 360 must reject already_full with 0 pts spent.
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
-            self.assertEqual(int(self.p1.get_field("score")), score_before - 2500)
-            self.assertIn("already full", self.p1.client_dvars["ui_bz_feedback"].lower())
-
-        # 2. If a weapon's engine WeaponMaxAmmo is lower than target_stock, fullness still prevents repeat charges.
-        self.p1.weapon_stocks = {weapon: 160}
-        self.p1.weapon_clips = {weapon: 30}
-        score_before_clamp = int(self.p1.get_field("score"))
-        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_element_ammo_full", self.p1, weapon))
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
-        self.assertEqual(int(self.p1.get_field("score")), score_before_clamp)
-        self.assertIn("already full", self.p1.client_dvars["ui_bz_feedback"].lower())
-
-    def test_arsenal_phase2_buy_element_and_buy_gear_end_to_end_with_melee_swaps_and_ui_dvars(self) -> None:
-        self.dvars.set("bz_enabled", "1")
-        self.dvars.set("bz_perks_enabled", "1")
-        self.dvars.set("bz_pap_enabled", "1")
-        self.dvars.set("bz_elements_enabled", "1")
-
-        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
-        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
-
-        dispatched: list[tuple[str, str, int, str]] = []
+        dispatched: list[tuple[str, str, int]] = []
         self.gsc.call(
             BZ_HOOKS_MOD,
             "bz_register_hook",
             "item_purchased",
             self.gsc.register_py_callback(
-                "p2_purchase_cb",
+                "p2_wallbuy_cb",
                 lambda _s, ctx: dispatched.append(
-                    (
-                        ctx.get_field("category"),
-                        ctx.get_field("item_id"),
-                        int(ctx.get_field("result").get_field("cost")),
-                        ctx.get_field("weapon_name"),
-                    )
+                    (ctx.get_field("category"), ctx.get_field("item_id"), int(ctx.get_field("result").get_field("cost")))
                 ),
             ),
             "elements",
         )
+        primaries_before = sorted(self.p1.weapons)
 
-        # Grant Mule Kick I (3 slots) so player can hold thompson + acid_sprayer + cryo_cannon
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_perk:mule_kick")
-        self.assertEqual(self.p1.get_field("score"), 76000)
+        # 1. Bowie Knife (3000): the engine alt melee.
+        self.assertTrue(self.wall_buy("equip_bowie"))
+        self.assertEqual(self.p1.get_field("score"), 77000)
+        self.assertTrue(self.p1.has_perk("specialty_altmelee"))
+        self.assertEqual(self.p1.client_dvars["ui_bz_melee_slot"], "MELEE: BOWIE")
+        # Owned: a held Use at the same wall neither charges nor buzzes.
+        self.assertFalse(self.wall_buy("equip_bowie"))
+        self.assertEqual(self.p1.get_field("score"), 77000)
 
-        # 1. Buy Acid Sprayer (5000 test cap)
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:acid_sprayer")
-        )
-        self.assertEqual(self.p1.get_field("score"), 71000)
-        self.assertIn("bz_acid_sprayer", self.p1.weapons)
-        self.assertEqual(self.p1.current_weapon, "bz_acid_sprayer")
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_acid_sprayer"], "AMMO FULL")
-        self.assertEqual(self.p1.client_dvars["ui_bz_elem_cryo_cannon"], "BUY 5000")
-
-        # 2. Buy Cryo Cannon (5000 test cap) -> fills 3rd Mule Kick slot without dropping thompson
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:cryo_cannon")
-        )
-        self.assertEqual(self.p1.get_field("score"), 66000)
-        self.assertIn("thompson", self.p1.weapons)
-        self.assertIn("bz_acid_sprayer", self.p1.weapons)
-        self.assertIn("bz_cryo_cannon", self.p1.weapons)
-
-        # 3. Buy Multi-Crossbow (5000 test cap) -> at 3-slot cap, replaces current weapon (bz_cryo_cannon)
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:multi_crossbow")
-        )
-        self.assertEqual(self.p1.get_field("score"), 61000)
-        self.assertIn("bz_multi_crossbow", self.p1.weapons)
-        self.assertEqual(len(self.p1.weapons), 3)
-
-        # 4. Buy Blade Boomerang (5000 test cap)
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_element:blade_boomerang")
-        )
-        self.assertEqual(self.p1.get_field("score"), 56000)
-        self.assertIn("bz_blade_boomerang", self.p1.weapons)
-
-        # 5. Buy War Club (5000) -> unsets specialty_altmelee per ADR-0003 while preserving bz_owns_bowie
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_gear:war_club")
-        )
-        self.assertEqual(self.p1.get_field("score"), 51000)
+        # 2. War Club (5000) replaces the Bowie and takes the melee input over.
+        self.assertTrue(self.wall_buy("war_club"))
+        self.assertEqual(self.p1.get_field("score"), 72000)
         self.assertFalse(self.p1.has_perk("specialty_altmelee"))
         self.assertFalse(self.p1.get_field("has_altmelee"))
+        self.assertFalse(self.p1.get_field("bz_owns_bowie"))
         self.assertEqual(self.p1.get_field("bz_melee_slot"), "war_club")
-        self.assertTrue(self.p1.get_field("bz_owns_bowie"))
         self.assertEqual(self.p1.client_dvars["ui_bz_melee_slot"], "MELEE: WAR CLUB")
-        self.assertEqual(self.p1.client_dvars["ui_bz_gear_war_club"], "EQUIPPED")
-        self.assertEqual(self.p1.client_dvars["ui_bz_gear_equip_bowie"], "EQUIP FREE")
+        self.assertEqual(self.p1.client_dvars["ui_bz_feedback"], "Purchased War Club (-5000 pts)")
 
-        # 6. Upgrade PaP War Club (5000)
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_gear:pap_war_club")
-        )
-        self.assertEqual(self.p1.get_field("score"), 46000)
-        self.assertEqual(self.p1.client_dvars["ui_bz_melee_slot"], "MELEE: PAP WAR CLUB")
-        self.assertEqual(self.p1.client_dvars["ui_bz_gear_pap_war_club"], "OWNED")
+        # 3. Blade Boomerang (5000) replaces the War Club, in the Melee Slot: no primary weapon is added.
+        self.assertTrue(self.wall_buy("blade_boomerang"))
+        self.assertEqual(self.p1.get_field("score"), 67000)
+        self.assertEqual(self.p1.get_field("bz_melee_slot"), "boomerang")
+        self.assertFalse(self.p1.get_field("bz_owns_war_club"))
+        self.assertEqual(sorted(self.p1.weapons), primaries_before)
+        self.assertEqual(self.p1.client_dvars["ui_bz_melee_slot"], "MELEE: BOOMERANG")
+        self.assertFalse(self.wall_buy("blade_boomerang"))
+        self.assertEqual(self.p1.get_field("score"), 67000)
 
-        # PaP Bowie does not interfere while War Club is the active melee slot
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_bowie")
-        z_dummy = FakeEntity("zombie_0", ent_num=20, is_player=False)
-        z_dummy.set_field("health", 5000)
-        z_dummy.set_field("maxhealth", 5000)
-        wc_melee_dmg = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_dummy,
-            self.p1,
-            self.p1,
-            150,
-            0,
-            "MOD_MELEE",
-            "none",
-            GscArray([0, 0, 0]),
-            GscArray([0, 0, 0]),
-            "torso_upper",
-            0,
-        )
-        # PaP Bowie defers while War Club is equipped; PaP War Club applies its heavy smash (5000 vs 20000 HP zombie, NOT 1-hit kill)
-        self.assertEqual(wc_melee_dmg, 5000)
+        # 4. Portal Grenade (5000), then owned.
+        self.assertTrue(self.wall_buy("portal_grenade"))
+        self.assertEqual(self.p1.get_field("score"), 62000)
+        self.assertTrue(self.p1.get_field("bz_owns_portal_grenade"))
+        self.assertFalse(self.wall_buy("portal_grenade"))
 
-        # 7. Free swap back to owned Bowie Knife (0 pts) -> restores specialty_altmelee & PaP Bowie 1-hit kill
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_gear:equip_bowie")
-        )
-        self.assertEqual(self.p1.get_field("score"), 41000)
-        self.assertTrue(self.p1.has_perk("specialty_altmelee"))
-        self.assertTrue(self.p1.get_field("has_altmelee"))
-        self.assertEqual(self.p1.get_field("bz_melee_slot"), "bowie")
-        self.assertEqual(self.p1.client_dvars["ui_bz_melee_slot"], "MELEE: PAP BOWIE")
-        self.assertEqual(self.p1.client_dvars["ui_bz_gear_war_club"], "EQUIP FREE")
-        self.assertIn("Free swap", self.p1.client_dvars["ui_bz_feedback"])
-        bowie_melee_dmg = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_dummy,
-            self.p1,
-            self.p1,
-            1000,
-            0,
-            "MOD_MELEE",
-            "none",
-            GscArray([0, 0, 0]),
-            GscArray([0, 0, 0]),
-            "torso_upper",
-            0,
-        )
-        self.assertGreaterEqual(bowie_melee_dmg, 5000)
-
-        # 8. Buy Portal Grenade (5000 test cap)
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_gear:portal_grenade")
-        )
-        self.assertEqual(self.p1.get_field("score"), 36000)
-        self.assertEqual(self.p1.client_dvars["ui_bz_portal"], "READY (2)")
+        # 5. Too few points: refused, nothing changes.
+        self.p1.set_field("score", 2999)
+        self.assertFalse(self.wall_buy("equip_bowie"))
+        self.assertEqual(self.p1.get_field("score"), 2999)
+        self.assertEqual(self.p1.get_field("bz_melee_slot"), "boomerang")
 
         self.assertEqual(
             dispatched,
             [
-                ("perk", "mule_kick", 4000, "thompson"),
-                ("element_weapon", "acid_sprayer", 5000, "bz_acid_sprayer"),
-                ("element_weapon", "cryo_cannon", 5000, "bz_cryo_cannon"),
-                ("element_weapon", "multi_crossbow", 5000, "bz_multi_crossbow"),
-                ("element_weapon", "blade_boomerang", 5000, "bz_blade_boomerang"),
-                ("special_gear", "war_club", 5000, "bz_blade_boomerang"),
-                ("special_gear", "pap_war_club", 5000, "bz_blade_boomerang"),
-                ("pap", "pap_bowie", 5000, "bz_blade_boomerang"),
-                ("special_gear", "equip_bowie", 0, "bz_blade_boomerang"),
-                ("special_gear", "portal_grenade", 5000, "bz_blade_boomerang"),
+                ("special_gear", "equip_bowie", 3000),
+                ("special_gear", "war_club", 5000),
+                ("special_gear", "blade_boomerang", 5000),
+                ("special_gear", "portal_grenade", 5000),
             ],
         )
+        purchases = [e for e in self.gsc.emitted_events if e.startswith("BZ_EVENT|WALLBUY_PURCHASE|")]
+        self.assertIn(
+            "BZ_EVENT|WALLBUY_PURCHASE|player=PlayerOne;wallbuy=wb_war_club;category=special_gear;item=war_club;"
+            "status=ok;cost=5000;score=72000",
+            purchases,
+        )
+        self.assertTrue(any("item=equip_bowie;status=insufficient_points" in e for e in purchases))
 
     def test_arsenal_menu_bz_menus_inc_and_waw17_gsc_compliance(self) -> None:
         import verify_hud_menus
@@ -1661,20 +1359,10 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
             non_ascii = [ch for ch in content if ord(ch) > 126 or (ord(ch) < 32 and ch not in "\t\r\n")]
             self.assertEqual(non_ascii, [], f"Non-ASCII chars in {fname}: {non_ascii!r}")
 
-        # All Phase 2 clickable buttons present in bz_station_arsenal.menu
+        # The Squad Station's clickable buttons in bz_station_arsenal.menu
         found_tokens = set(re.findall(r'scriptMenuResponse\s+"([^"]+)"\s*;', arsenal_text))
+        # The Squad Station sells Companions only (ADR-0010).
         expected_tokens = {
-            "buy_pap:pap_knife",
-            "buy_pap:pap_bowie",
-            "buy_pap:pap_cluster",
-            "buy_element:acid_sprayer",
-            "buy_element:cryo_cannon",
-            "buy_element:multi_crossbow",
-            "buy_element:blade_boomerang",
-            "buy_gear:war_club",
-            "buy_gear:pap_war_club",
-            "buy_gear:equip_bowie",
-            "buy_gear:portal_grenade",
             "buy_companion:hire",
             "buy_companion:upgrade_1",
             "buy_companion:upgrade_2",

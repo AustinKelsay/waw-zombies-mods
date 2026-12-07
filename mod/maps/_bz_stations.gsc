@@ -1820,10 +1820,6 @@ bz_stations_format_feedback( category, item_id, res )
 
 	if ( res.status == "ok" )
 	{
-		if ( category == "element_ammo" )
-		{
-			return "Refilled " + disp + " ammo (-" + res.cost + ")";
-		}
 		if ( category == "class" && IsDefined( res.swapped ) && res.swapped )
 		{
 			return "Swapped to " + disp + " (-" + res.cost + " pts)";
