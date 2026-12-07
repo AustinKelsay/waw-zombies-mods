@@ -574,6 +574,16 @@ def vending_material_entries(perk_id: str, files: dict[str, str]) -> dict[str, t
     }
 
 
+def render_named_hud_icon(material_name: str, size: int) -> bytearray:
+    """Render one of the mod's 2D HUD icon materials (by name) at ``size`` px for a machine badge."""
+    import generate_bz_weapon_models as gen
+
+    for spec in gen.MATERIAL_SPECS:
+        if spec.name == material_name and spec.material_type == "2d":
+            return gen._render_hud_icon_64(spec, size=size)
+    raise KeyError(f"No 2D HUD icon material named {material_name!r}")
+
+
 def generate_vending_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) -> dict:
     """Write every machine's textures and ``source_data/bz_vending.gdt`` under ``tools_root``.
 
@@ -590,7 +600,7 @@ def generate_vending_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) 
         body_size=tex_size * 2,
         logo_size=tex_size,
         write_tga=gen.write_tga_rgba,
-        render_icon=gen.render_named_hud_icon,
+        render_icon=render_named_hud_icon,
     )
     entries: dict[str, tuple[object, dict[str, str]]] = {}
     for spec in VENDING_MACHINE_SPECS:

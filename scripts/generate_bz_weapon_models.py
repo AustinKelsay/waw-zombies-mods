@@ -4652,14 +4652,6 @@ def generate_all_assets(tools_root: Path, tex_size: int = DEFAULT_TEX_SIZE) -> d
     }
 
 
-def render_named_hud_icon(material_name: str, size: int) -> bytearray:
-    """Render one of the 2D HUD icon materials (by name) at ``size`` px (Perk Machine badges)."""
-    for spec in MATERIAL_SPECS:
-        if spec.name == material_name and spec.material_type == "2d":
-            return _render_hud_icon_64(spec, size=size)
-    raise KeyError(f"No 2D HUD icon material named {material_name!r}")
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

@@ -3332,7 +3332,6 @@ def _vending_manifest_path(tools_root: Path) -> Path:
 def _vending_source_digest(stock: bytes) -> str:
     hasher = hashlib.sha256()
     hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
-    hasher.update(Path(bz_models.__file__).read_bytes())
     hasher.update(stock)
     return hasher.hexdigest()
 
