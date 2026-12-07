@@ -356,6 +356,48 @@ class PilotEndpointTests(unittest.TestCase):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_fresh_frontend_uses_single_sample_offline_profile_and_restores_both_files(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from record_playerbot import clean_playtest_profile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "playtest"
+            profiles = prefix / "appdata" / "players" / "profiles"
+            named = profiles / "WaveTest" / "config.cfg"
+            offline = profiles / "$$$" / "config.cfg"
+            named.parent.mkdir(parents=True)
+            offline.parent.mkdir()
+            active = profiles / "active.txt"
+            named_original = b'seta sensitivity "5"\r\nseta r_aaSamples "4"\r\nseta R_AASAMPLES "2"\r\n'
+            offline_original = b'seta sensitivity "3"\r\nseta r_aaSamples "4"\r\n'
+            named.write_bytes(named_original)
+            offline.write_bytes(offline_original)
+            active.write_bytes(b"WaveTest\r\n")
+            recovery = Path(tmp) / "recovery"
+            stopped = []
+            engine = SimpleNamespace(prefix=prefix, appdata=prefix / "appdata", owns_prefix=True,
+                                     stop_game=lambda: stopped.append(active.read_text().strip()))
+            with patch("record_playerbot.session.DEFAULT_PLAYTEST_PREFIX", prefix):
+                with self.assertRaisesRegex(RuntimeError, "simulated recording failure"):
+                    with clean_playtest_profile(engine, recovery):
+                        self.assertEqual(active.read_text().strip(), "$$$")
+                        self.assertEqual(named.read_bytes(), named_original)
+                        staged = offline.read_text()
+                        self.assertIn('seta sensitivity "5"', staged)
+                        aa = [line for line in staged.splitlines() if "r_aasamples" in line.lower()]
+                        self.assertEqual(aa, ['seta r_aaSamples "1"'])
+                        self.assertEqual((recovery / "config.cfg.original").read_bytes(), offline_original)
+                        self.assertEqual((recovery / "active.txt.original").read_bytes(), b"WaveTest\r\n")
+                        self.assertEqual((recovery / "restore-path.txt").read_text().strip(), str(offline))
+                        offline.write_text("engine wrote config")
+                        raise RuntimeError("simulated recording failure")
+            self.assertEqual(stopped, ["$$$"])
+            self.assertEqual(active.read_bytes(), b"WaveTest\r\n")
+            self.assertEqual(offline.read_bytes(), offline_original)
+            self.assertEqual(named.read_bytes(), named_original)
+
     def test_temporary_game_profile_keeps_calibrated_sensitivity_but_no_arrange_bindings(self):
         from record_playerbot import clean_config
         from waw_harness.playerbot import AttemptAudit

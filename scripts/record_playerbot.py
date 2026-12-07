@@ -34,38 +34,62 @@ def clean_config(raw):
             parts = shlex.split(line, comments=False, posix=True)
             if not parts or parts[0].lower() not in {"set", "seta", "setu", "sets"}:
                 continue
+            if len(parts) == 3 and parts[1].lower() == "r_aasamples":
+                continue
             playerbot.AttemptAudit().inspect_config_text(line, "temporary-config")
         except (ValueError, playerbot.IntegrityError):
             continue
         lines.append(line)
+    # WineD3D on the leased Xvfb renders the frontend with MSAA but the
+    # same session's Nacht client remains black at 4 samples. This affects
+    # rendering only; preserve the calibrated input settings above.
+    lines.append('seta r_aaSamples "1"')
     return "\n".join(lines) + "\n"
 
 
 @contextmanager
 def clean_playtest_profile(engine, recovery):
-    """Temporarily replace only the active playtest profile while holding its lease."""
+    """Stage the existing offline profile and restore the leased playtest files."""
     if not engine.owns_prefix or engine.prefix.resolve() != session.DEFAULT_PLAYTEST_PREFIX.resolve():
         raise RecordingError("Recorder can only clean the leased dedicated playtest prefix")
     profiles = engine.appdata / "players" / "profiles"
     active_path = profiles / "active.txt"
+    if active_path.is_symlink():
+        raise RecordingError("Unsafe active playtest profile path")
     original_active = active_path.read_bytes()
     active = original_active.decode().strip()
     if not active or active in {".", ".."} or Path(active).name != active:
         raise RecordingError("Invalid playtest profile")
-    path = profiles / active / "config.cfg"
-    if path.is_symlink() or not path.resolve().is_relative_to(engine.appdata.resolve()):
-        raise RecordingError("Unsafe playtest profile path")
+    # Cancelling the online profile dialog switches WaW to its special
+    # offline profile ($$$), recreating the client and loading its own cfg.
+    # Select it before the fresh frontend so the audited profile, client
+    # window and calibrated settings remain the same through launch.
+    source = profiles / active / "config.cfg"
+    path = profiles / "$$$" / "config.cfg"
+    for candidate in (source, path):
+        if candidate.is_symlink() or not candidate.resolve().is_relative_to(engine.appdata.resolve()):
+            raise RecordingError("Unsafe playtest profile path")
+    if not path.is_file():
+        raise RecordingError("Offline playtest profile $$$ is missing; initialize it once through the native frontend")
+    source_original = source.read_bytes()
     original = path.read_bytes()
     recovery.mkdir(mode=0o700, parents=True, exist_ok=False)
     backup = recovery / "config.cfg.original"
     backup.write_bytes(original)
     (recovery / "active.txt.original").write_bytes(original_active)
     (recovery / "restore-path.txt").write_text(str(path) + "\n")
+    if source != path:
+        (recovery / "source-config.cfg.original").write_bytes(source_original)
+        (recovery / "source-restore-path.txt").write_text(str(source) + "\n")
     print(f"Playtest profile backup (restored automatically): {backup}", flush=True)
     stage = path.with_suffix(".recorder-new")
+    active_stage = active_path.with_suffix(".recorder-new")
     try:
-        stage.write_text(clean_config(original.decode("utf-8")), encoding="utf-8")
+        stage.write_text(clean_config(source_original.decode("utf-8")), encoding="utf-8")
         stage.replace(path)
+        if active != "$$$":
+            active_stage.write_text("$$$", encoding="utf-8")
+            active_stage.replace(active_path)
         yield
     finally:
         try:
@@ -73,8 +97,11 @@ def clean_playtest_profile(engine, recovery):
         finally:
             stage.write_bytes(original)
             stage.replace(path)
-            if active_path.read_bytes() != original_active:
-                active_stage = active_path.with_suffix(".recorder-new")
+            if source != path and (not source.is_file() or source.read_bytes() != source_original):
+                source_stage = source.with_suffix(".recorder-new")
+                source_stage.write_bytes(source_original)
+                source_stage.replace(source)
+            if not active_path.is_file() or active_path.read_bytes() != original_active:
                 active_stage.write_bytes(original_active)
                 active_stage.replace(active_path)
 

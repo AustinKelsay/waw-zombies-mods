@@ -214,12 +214,25 @@ with the safe defaults and their logged repeated sets. The audit checks exact
 contents before and after, exec witness, effective values and other
 mutations. These harness files are removed with the F11 bridge under the lease. It
 temporarily removes inherited arranged-test bindings from the **playtest**
-profile and retains calibrated settings and a recovery copy in
-`$RUN.recovery/config.cfg.original`. Original config bytes are restored
-after the engine shuts down, while still holding the lease. If the
-recorder is killed without cleanup, stop the leased engine through the
-harness before restoring the backup to the exact path printed in
-`$RUN.recovery/restore-path.txt`. Do not manually steal a live lease.
+profile and retains the active profile's calibrated input settings. It stages
+that clean config in the existing native offline profile (`$$$`) and selects
+it before boot: cancelling the online-profile prompt must not recreate the
+client window or switch to an unsanitized profile during recording. If the
+offline profile is missing, initialize it once through the native playtest
+frontend before recording. The temporary config pins `r_aaSamples 1` because
+WineD3D on the rig's Xvfb draws the frontend at 4 samples but leaves the
+Nacht client black after map launch; the otherwise identical single-sample
+launch renders the HUD and maintains read-only bridge ACKs. No gameplay
+setting is changed by this rendering workaround.
+
+Original config and active-profile bytes are restored after the engine shuts
+down, while still holding the lease. If the recorder is killed without cleanup,
+stop the leased engine through the harness before restoring
+`$RUN.recovery/config.cfg.original` to the exact path in
+`$RUN.recovery/restore-path.txt` and `active.txt.original` to the playtest
+`players/profiles/active.txt`. If present, also restore
+`source-config.cfg.original` using `source-restore-path.txt`.
+Do not manually steal a live lease.
 
 1. Click the **Player Bot recording – MENU** window to focus it (within 30
    seconds). If the compositor cannot grant relative capture after you have
