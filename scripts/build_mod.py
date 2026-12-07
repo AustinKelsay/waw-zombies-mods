@@ -1952,6 +1952,130 @@ def inject_powerup_drop_hooks(script_bytes: bytes, map_name: str) -> bytes:
     return (text[: definition.start()] + body + text[close_idx:]).encode("latin1")
 
 
+EXTRA_POWERUPS_INIT_RE = re.compile(r"^init_powerups\s*\(\s*\)\s*\{", re.MULTILINE)
+EXTRA_POWERUPS_RANDOMIZE_RE = re.compile(r"^(?P<indent>[ \t]*)randomize_powerups\s*\(\s*\)\s*;", re.MULTILINE)
+EXTRA_POWERUPS_GRAB_RE = re.compile(r"^powerup_grab\s*\(\s*\)\s*\{", re.MULTILINE)
+EXTRA_POWERUPS_DEFAULT_RE = re.compile(r"^(?P<indent>[ \t]*)default\s*:", re.MULTILINE)
+EXTRA_POWERUPS_SPECIAL_RE = re.compile(r"^special_drop_setup\s*\(\s*\)\s*\{", re.MULTILINE)
+EXTRA_POWERUPS_SPECIAL_NUKE_RE = re.compile(r"^(?P<indent>[ \t]*)case\s+\"nuke\"\s*:", re.MULTILINE)
+EXTRA_POWERUPS_FUNCS = (
+    "// Base Zombies ADR-0014 (#266): extra Power-ups listed by maps\\_bz_powerups' pre_init hook in",
+    "// Enhanced Mode, Zombie Gauntlet and Roguelite. Classic Mode never sets level.bz_extra_powerups, so",
+    "// the stock pool is untouched. Each joins through stock add_zombie_powerup(): equal weight, the stock",
+    "// per-round cap and the stock powerup_on glow. The hint is a placeholder (stock Carpenter reuses the",
+    "// same string); maps\\_bz_powerups draws its own text.",
+    "bz_register_extra_powerups()",
+    "{",
+    "\tif ( !IsDefined( level.bz_extra_powerups ) )",
+    "\t{",
+    "\t\treturn;",
+    "\t}",
+    "\tfor ( bz_i = 0; bz_i < level.bz_extra_powerups.size; bz_i++ )",
+    "\t{",
+    "\t\tbz_spec = level.bz_extra_powerups[bz_i];",
+    "\t\tif ( IsDefined( level.zombie_include_powerups ) )",
+    "\t\t{",
+    "\t\t\tlevel.zombie_include_powerups[bz_spec.name] = true;",
+    "\t\t}",
+    "\t\tadd_zombie_powerup( bz_spec.name, bz_spec.model, &\"ZOMBIE_POWERUP_MAX_AMMO\" );",
+    "\t}",
+    "\tlevel.bz_powerup_force_drop_fn = ::bz_force_powerup_drop;",
+    "\tlevel.bz_powerup_score_hud_fn = maps\\_zombiemode_score::set_player_score_hud;",
+    "}",
+    "",
+    "// One drop of a registered Power-up outside the per-round cap (maps\\_bz_powerups::bz_drop_bonus_points).",
+    "bz_force_powerup_drop( drop_point, powerup_name )",
+    "{",
+    "\tif ( !IsDefined( level.zombie_powerups ) || !IsDefined( level.zombie_powerups[powerup_name] ) )",
+    "\t{",
+    "\t\treturn undefined;",
+    "\t}",
+    "\tstruct = level.zombie_powerups[powerup_name];",
+    "\tpowerup = Spawn( \"script_model\", drop_point + ( 0, 0, 40 ) );",
+    "\tpowerup SetModel( struct.model_name );",
+    "\tplaysoundatposition( \"spawn_powerup\", powerup.origin );",
+    "\tpowerup.powerup_name = struct.powerup_name;",
+    "\tpowerup.hint = struct.hint;",
+    "\tif ( IsDefined( struct.fx ) )",
+    "\t{",
+    "\t\tpowerup.fx = struct.fx;",
+    "\t}",
+    "\tpowerup PlayLoopSound( \"spawn_powerup_loop\" );",
+    "\tpowerup thread powerup_timeout();",
+    "\tpowerup thread powerup_wobble();",
+    "\tpowerup thread powerup_grab();",
+    "\treturn powerup;",
+    "}",
+)
+
+
+def _function_span(text: str, definition_re: re.Pattern[str]) -> tuple[int, int] | None:
+    """(start, index of the closing brace) of the one top-level function the pattern names."""
+    found = list(definition_re.finditer(text))
+    if len(found) != 1:
+        return None
+    close_idx = _find_matching_close_brace(text, found[0].end() - 1)
+    if close_idx == -1:
+        return None
+    return found[0].start(), close_idx
+
+
+def inject_extra_powerup_hooks(script_bytes: bytes, map_name: str) -> bytes:
+    """Let Base Zombies add Power-ups to a map's stock pool (Bonus Points, ADR-0014, #266).
+
+    init_powerups() registers level.bz_extra_powerups through the stock add_zombie_powerup() before the
+    pool is first shuffled; powerup_grab() hands those names to level.bz_powerup_grab_fn; Der Riese's
+    teleporter special_drop_setup() treats them like a plain Power-up instead of its "nothing" default.
+    """
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+
+    span = _function_span(text, EXTRA_POWERUPS_INIT_RE)
+    if span is None:
+        raise ValueError(f"Could not locate init_powerups() in {map_name} _zombiemode_powerups.gsc")
+    body = text[span[0] : span[1]]
+    first = EXTRA_POWERUPS_RANDOMIZE_RE.search(body)
+    if first is None:
+        raise ValueError(f"Could not locate randomize_powerups() in {map_name} init_powerups()")
+    body = body[: first.start()] + f"{first.group('indent')}bz_register_extra_powerups();{newline}" + body[first.start() :]
+    text = text[: span[0]] + body + text[span[1] :]
+
+    span = _function_span(text, EXTRA_POWERUPS_GRAB_RE)
+    if span is None:
+        raise ValueError(f"Could not locate powerup_grab() in {map_name} _zombiemode_powerups.gsc")
+    body = text[span[0] : span[1]]
+    defaults = list(EXTRA_POWERUPS_DEFAULT_RE.finditer(body))
+    if len(defaults) != 1:
+        raise ValueError(f"Expected exactly 1 default: in {map_name} powerup_grab(), found {len(defaults)}")
+    indent = defaults[0].group("indent")
+    case = newline.join(
+        (
+            f'{indent}case "bonus_points":',
+            f"{indent}\tif ( IsDefined( level.bz_powerup_grab_fn ) )",
+            f"{indent}\t{{",
+            f"{indent}\t\tlevel thread [[ level.bz_powerup_grab_fn ]]( self.powerup_name, self.origin, players[i] );",
+            f"{indent}\t}}",
+            f"{indent}\tbreak;",
+            "",
+        )
+    )
+    body = body[: defaults[0].start()] + case + body[defaults[0].start() :]
+    text = text[: span[0]] + body + text[span[1] :]
+
+    span = _function_span(text, EXTRA_POWERUPS_SPECIAL_RE)
+    if span is not None:
+        body = text[span[0] : span[1]]
+        nukes = list(EXTRA_POWERUPS_SPECIAL_NUKE_RE.finditer(body))
+        if len(nukes) != 1:
+            raise ValueError(f'Expected exactly 1 case "nuke": in {map_name} special_drop_setup(), found {len(nukes)}')
+        insert = f'{nukes[0].group(0)}{newline}{nukes[0].group("indent")}case "bonus_points":'
+        body = body[: nukes[0].start()] + insert + body[nukes[0].end() :]
+        text = text[: span[0]] + body + text[span[1] :]
+
+    text = text.rstrip("\r\n") + newline + newline + newline.join(EXTRA_POWERUPS_FUNCS) + newline
+    return text.encode("latin1")
+
+
 SPAWNER_STOCK_GUARDS = (
     # Shi No Numa / Der Riese: zombie_follow_enemy() reads self.favoriteenemy.on_zipline while the
     # zombie has no enemy yet (145 runtime errors in the Playtest 3 host log).
@@ -4382,6 +4506,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_powerups_module=powerups_mod,
             )
             powerups_patched = inject_powerup_drop_hooks(powerups_patched, map_name)
+            powerups_patched = inject_extra_powerup_hooks(powerups_patched, map_name)
             if spawner_mod is not None:
                 powerups_patched = _rewire_stock_module_refs(
                     powerups_patched.decode("latin1"),

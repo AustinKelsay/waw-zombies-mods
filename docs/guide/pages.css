@@ -171,6 +171,10 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .pp-it .pr { font-family: var(--din); font-weight: 800; font-size: 24px; color: var(--gold); line-height: 1; }
 .pp-it h3 { font-size: 18px; }
 .pp-it p { font-size: 13px; margin-top: 3px; }
+/* Bonus Points (Power-up) */
+.bp-shot { left: 48px; top: 186px; width: 610px; height: 420px; }
+.bp-right { position: absolute; left: 690px; top: 186px; width: 542px; }
+.bp-right .frame { position: relative; height: 200px; }
 
 /* ---------- 12 arsenal ---------- */
 .ar-row { position: absolute; left: 48px; right: 48px; top: 190px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }

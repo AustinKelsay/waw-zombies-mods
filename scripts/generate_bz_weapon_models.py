@@ -95,6 +95,10 @@ CUSTOM_OFFHAND_WEAPON_WORLDMODELS: dict[str, str] = {
 # Sheet 10 Phase 3 companion pack, attached to each Companion's j_spine4.
 COMPANION_RIG_XMODEL = "bz_companion_rig"
 
+# Base Zombies ADR-0014 Bonus Points Power-up: a banded stack of field scrip, dropped as a stock
+# powerup script_model (stock powerup_on glow on tag_origin, 0 FX).
+BONUS_POINTS_POWERUP_XMODEL = "bz_powerup_bonus_points"
+
 CUSTOM_STATION_XMODELS: tuple[str, ...] = (
     "bz_station_perks_kiosk",
     "bz_station_class_kiosk",
@@ -143,6 +147,8 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "world_bz_multi_crossbow_pap2",
     # Sheet 10 Phase 3 — Companion field-relay pack (+1 XMODEL, 0 FX)
     "bz_companion_rig",
+    # ADR-0014 Bonus Points Power-up — banded stack of field scrip (+1 XMODEL, 0 FX)
+    "bz_powerup_bonus_points",
 )
 
 ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
@@ -200,6 +206,8 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     # Sheet 10 Phase 3 — Companion field-relay pack
     "mtl_bz_companion_steel",
     "mtl_bz_companion_iff",
+    # ADR-0014 Bonus Points Power-up — field scrip paper atlas (note face | page edges)
+    "mtl_bz_scrip_paper",
     # Wave 4 (NSV-W4, Sheets 11-12 — 24 linked 2D HUD icon materials, 0 FX)
     "bz_icon_class_medic",
     "bz_icon_class_titan",
@@ -2863,6 +2871,64 @@ def build_bowie_knife(name: str, is_world: bool = False) -> MeshBuilder:
 
 
 # ---------------------------------------------------------------------------
+# 9. BONUS POINTS POWER-UP (Base Zombies ADR-0014 — banded stack of field scrip, 0 FX)
+# ---------------------------------------------------------------------------
+
+# Atlas regions of mtl_bz_scrip_paper (see the "field_scrip" texture style).
+SCRIP_FACE_U = (0.0, 0.5)
+SCRIP_EDGE_U = (0.5, 1.0)
+
+
+def _add_scrip_bundle(m: MeshBuilder, center: Vec3, size: Vec3, yaw: float, paper: str) -> None:
+    """One bundle of notes: the note face on the top and bottom, page edges on the four sides."""
+    hx, hy, hz = size[0] * 0.5, size[1] * 0.5, size[2] * 0.5
+    corners = [
+        (-hx, -hy, -hz), (+hx, -hy, -hz), (+hx, +hy, -hz), (-hx, +hy, -hz),
+        (-hx, -hy, +hz), (+hx, -hy, +hz), (+hx, +hy, +hz), (-hx, +hy, +hz),
+    ]
+    pts = [v_add(rot_z(c, yaw) if yaw else c, center) for c in corners]
+    fu0, fu1 = SCRIP_FACE_U
+    eu0, eu1 = SCRIP_EDGE_U
+    # Note faces: the long side runs along U, so the medallion and its "935" read along the bundle.
+    m.add_quad_uv(paper, pts[4], pts[5], pts[6], pts[7], (fu0, 1.0), (fu1, 1.0), (fu1, 0.0), (fu0, 0.0))
+    m.add_quad_uv(paper, pts[0], pts[3], pts[2], pts[1], (fu0, 0.0), (fu0, 1.0), (fu1, 1.0), (fu1, 0.0))
+    # Page edges: V runs bottom to top so the sheet lines stack along Z.
+    for a, b, c, d in ((0, 1, 5, 4), (2, 3, 7, 6), (3, 0, 4, 7), (1, 2, 6, 5)):
+        m.add_quad_uv(paper, pts[a], pts[b], pts[c], pts[d], (eu0, 1.0), (eu1, 1.0), (eu1, 0.0), (eu0, 0.0))
+
+
+def build_bonus_points_powerup() -> MeshBuilder:
+    """ADR-0014 Bonus Points: three slightly fanned 13u x 6.2u bundles of field scrip (~5.3u tall) bound by
+    one stitched leather strap with a small brass buckle on top. Rigid tag_origin at the stack's centre,
+    so the stock powerup_wobble() spin and the stock powerup_on glow (PlayFXOnTag tag_origin) work as
+    for any stock Power-up. 3 material slots, opaque model phong only, brass <= 10% of the surface."""
+    m = MeshBuilder(BONUS_POINTS_POWERUP_XMODEL, BONES_RIGID, model_type="rigid")
+    paper = "mtl_bz_scrip_paper"
+    leather = "mtl_bz_blade_leather"
+    brass = "mtl_bz_kiosk_brass"
+
+    bundle = (13.0, 6.2, 1.7)
+    for cz, rz, dx, dy in ((-1.8, -6.0, -0.4, 0.3), (0.0, 4.0, 0.3, -0.2), (1.8, -1.5, 0.0, 0.0)):
+        _add_scrip_bundle(m, (dx, dy, cz), bundle, rz, paper)
+
+    # Strap: one closed band around the stack (it clears the fanned bundles' corners), 1.8u wide.
+    strap_y, strap_z, strap_w, t = 3.75, 2.75, 1.8, 0.22
+    m.add_box(leather, (0.0, 0.0, strap_z + t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
+    m.add_box(leather, (0.0, 0.0, -strap_z - t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
+    for side in (-1.0, 1.0):
+        m.add_box(leather, (0.0, side * (strap_y + t * 0.5), 0.0), (strap_w, t, 2.0 * strap_z), uv_scale=0.12)
+
+    # Brass buckle frame and tongue on top of the strap.
+    top = strap_z + t
+    m.add_box(brass, (0.0, -1.0, top + 0.15), (2.3, 0.28, 0.3))
+    m.add_box(brass, (0.0, 1.0, top + 0.15), (2.3, 0.28, 0.3))
+    for side in (-1.0, 1.0):
+        m.add_box(brass, (side * 1.01, 0.0, top + 0.15), (0.28, 1.72, 0.3))
+    m.add_box(brass, (0.0, 0.0, top + 0.12), (0.22, 1.72, 0.24))
+    return m
+
+
+# ---------------------------------------------------------------------------
 # Procedural 32-bit Uncompressed TGA Texture Generator (Diffuse, Normal, Spec)
 # ---------------------------------------------------------------------------
 
@@ -2991,6 +3057,9 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "panel_metal", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
     # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
     MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "iff_atlas", (255, 176, 32), (255, 192, 64), fogable=False),
+    # ADR-0014 Bonus Points: pale Olivgruen field-scrip paper with dark green intaglio ink. One atlas:
+    # u < 0.5 is the note face (border, guilloche bands, "935" medallion), u >= 0.5 the stacked page edges.
+    MaterialSpec("mtl_bz_scrip_paper", "model phong", "cloth", "field_scrip", (170, 172, 134), (46, 66, 44), (30, 30, 26), 70),
     # Wave 4: 19 Linked 64x64 2D HUD Icons (Sheet 11 — Shield / Square / Gold-T2 / Bronze-Circle / Steel-Diamond)
     MaterialSpec("bz_icon_class_medic", "2d", "<none>", "hud_class_medic", (42, 48, 54), (224, 52, 64), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_class_titan", "2d", "<none>", "hud_class_titan", (42, 48, 54), (176, 186, 196), blend_func="Blend", fogable=False),
@@ -3801,6 +3870,55 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.84 + 0.28 * (1.0 - fiber_lo) - pore * 0.14
                 h = 0.52 + (fiber_lo - 0.5) * 0.18 - pore * 0.14 + n_fine * 0.03
                 spec_mult = 0.84 + (1.0 - fiber_lo) * 0.24 - pore * 0.22
+            elif style == "field_scrip":
+                # ADR-0014 field scrip atlas. u < 0.5: one note face (bu, v in [0, 1]) with a double ink
+                # border, wavy guilloche bands, a ringed oval medallion around a stencilled "935", and
+                # corner rosettes. u >= 0.5: stacked page edges, a dark line between every sheet.
+                if u < 0.5:
+                    bu = u * 2.0
+                    ink = 0.0
+                    edge_d = min(bu, 1.0 - bu, v, 1.0 - v)
+                    if 0.035 < edge_d < 0.06 or 0.085 < edge_d < 0.10:
+                        ink = 0.9
+                    elif 0.06 <= edge_d <= 0.085:
+                        # Guilloche band between the two border lines.
+                        wave = math.sin((bu + v) * 90.0) * math.sin((bu - v) * 70.0)
+                        ink = 0.55 if wave > 0.35 else 0.12
+                    else:
+                        ex = (bu - 0.5) / 0.22
+                        ey = (v - 0.5) / 0.36
+                        r = math.hypot(ex, ey)
+                        if 0.92 < r < 1.0 or 1.06 < r < 1.10:
+                            ink = 0.9
+                        elif r <= 0.92:
+                            # "935" inside the medallion, scaled into its box.
+                            mu = 0.5 + (bu - 0.5) / 0.40
+                            mv = 0.5 + (v - 0.5) / 0.62
+                            ink = 0.85 * _sample_935_stencil_alpha(mu, mv, inv_size * 2.5)
+                            if ink < 0.05:
+                                ink = 0.10 + 0.08 * (math.sin(r * 60.0) > 0.6)
+                        else:
+                            # Fine diagonal intaglio hatching across the field, heavier toward the ends.
+                            hatch = math.sin((bu * 1.6 - v) * 140.0) > 0.55
+                            end_w = max(0.0, abs(bu - 0.5) - 0.28) * 2.6
+                            ink = (0.22 + end_w * 0.5) if hatch else 0.04
+                            for cu in (0.17, 0.83):
+                                for cv in (0.22, 0.78):
+                                    d = math.hypot((bu - cu) * 1.9, v - cv)
+                                    if d < 0.085 and math.sin(d * 150.0) > 0.0:
+                                        ink = 0.75
+                    mix = clamp01(ink * (0.86 + 0.14 * na))
+                    shade = 0.90 + 0.16 * na - 0.05 * nc
+                    h = 0.50 + ink * 0.10 + n_fine * 0.03
+                    spec_mult = 0.95 - ink * 0.25
+                else:
+                    sheets = 22.0
+                    f = (v * sheets) % 1.0
+                    gap = f < 0.18
+                    mix = 0.62 if gap else clamp01(0.04 + (nb - 0.5) * 0.10)
+                    shade = (0.70 if gap else 1.0) * (0.92 + 0.12 * na)
+                    h = 0.30 if gap else 0.56 + n_fine * 0.03
+                    spec_mult = 0.6 if gap else 0.9
             elif style == "leather":
                 # Diagonal wrapped stitched leather strips w/ pebbled hide grain & dark stitch seams
                 diag = (u * 5.0 + v * 5.0) % 1.0
@@ -4551,6 +4669,8 @@ def build_all_meshes() -> list[MeshBuilder]:
         *pap_variants,
         # Sheet 10 Phase 3 (1 XMODEL)
         build_companion_rig(),
+        # ADR-0014 Bonus Points Power-up (1 XMODEL)
+        build_bonus_points_powerup(),
     ]
 
 

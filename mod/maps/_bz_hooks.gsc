@@ -343,10 +343,12 @@ bz_ensure_default_modules_registered()
 	maps\_bz_special_weapons::bz_special_weapons_register();
 	maps\_bz_companions::bz_companions_register();
 	maps\_bz_box::bz_box_register( bz_box_api() );
+	maps\_bz_powerups::bz_powerups_register( bz_box_api() );
 }
 
-// The maps\_bz_hooks functions maps\_bz_box calls back through, as pointers, so the Mystery Box union
-// adds no cross-file references (WaW 1.7 MAX_PRECACHE_ENTRIES; Base Zombies ADR-0012).
+// The maps\_bz_hooks functions maps\_bz_box and maps\_bz_powerups call back through, as pointers, so the
+// Mystery Box union and the extra Power-ups add no cross-file references (WaW 1.7 MAX_PRECACHE_ENTRIES;
+// Base Zombies ADR-0012, ADR-0014).
 bz_box_api()
 {
 	api = SpawnStruct();

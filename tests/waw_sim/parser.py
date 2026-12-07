@@ -114,11 +114,12 @@ def tokenize(source: str, filename: str = "<gsc>") -> list[Token]:
             tokens.append(Token("STRING", source[start:i], line))
             continue
 
-        # String literal
-        if ch == '"':
+        # String literal; a localized string (&"REFERENCE", e.g. a stock Power-up hint) keeps its "&" prefix.
+        localized = ch == "&" and i + 1 < n and source[i + 1] == '"'
+        if ch == '"' or localized:
             start_line = line
-            i += 1
-            chars: list[str] = []
+            i += 2 if localized else 1
+            chars: list[str] = ["&"] if localized else []
             while i < n and source[i] != '"':
                 if source[i] == "\\":
                     i += 1
