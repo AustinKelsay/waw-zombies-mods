@@ -343,6 +343,8 @@ def run(ctx):
             player.set_phase("navigation")
             first = player.frame()
             start = time.monotonic()
+            # One bounded wait for the first frame's own reading, before any look packet.
+            reader.read_through(first)
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
             spawn_approach()

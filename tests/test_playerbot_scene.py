@@ -86,6 +86,27 @@ class ControlLoopStallTests(unittest.TestCase):
             reader.close(timeout=3)
 
 
+class ReadThroughTests(unittest.TestCase):
+    def test_the_first_frame_is_read_before_the_loop_starts(self):
+        # The initial landmark check runs once before any look packet, so it may wait.
+        reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {"recognized": True}, {}, None, {}))
+        try:
+            frame = frame_at(time.monotonic())
+            reading = reader.read_through(frame, timeout=2)
+            self.assertIsNotNone(reading)
+            self.assertTrue(reading.station["recognized"])
+            self.assertEqual(reading.t_mono, frame.t_mono)
+        finally:
+            reader.close()
+
+    def test_a_read_through_that_times_out_is_unknown(self):
+        reader = scene.SceneReader(lambda frame: (busy(1.0), scene.SceneReading(frame.t_mono, {}, {}, None, {}))[1])
+        try:
+            self.assertIsNone(reader.read_through(frame_at(time.monotonic()), timeout=.05))
+        finally:
+            reader.close(timeout=3)
+
+
 class FreshnessTests(unittest.TestCase):
     def test_a_reading_older_than_the_age_limit_is_unknown_not_reused(self):
         reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {}, {}, None, {}))

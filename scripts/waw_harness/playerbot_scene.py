@@ -65,6 +65,20 @@ class SceneReader:
             return None
         return reading
 
+    def read_through(self, frame, timeout=1.5):
+        """Bounded wait for this frame's own reading; for the one-time scenario start only.
+
+        The look loop never waits here: after the start it uses ``latest``.
+        """
+        self.offer(frame)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            reading = self.latest()
+            if reading is not None and reading.t_mono >= frame.t_mono:
+                return reading
+            time.sleep(.005)
+        return None
+
     def close(self, timeout=2.0):
         with self._condition:
             self._closed = True
