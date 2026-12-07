@@ -29,6 +29,28 @@ bz_stations_get_menu_names()
 	return menus;
 }
 
+// The purchase categories each station menu sells (ADR-0010: the Squad Station sells Companions only).
+bz_stations_menu_sells_category( norm_menu, category )
+{
+	if ( norm_menu == "bz_station_perks" )
+	{
+		return category == "perk" || category == "perk_t2" || category == "apex";
+	}
+	if ( norm_menu == "bz_station_class" )
+	{
+		return category == "class";
+	}
+	if ( norm_menu == "bz_station_pap" )
+	{
+		return category == "pap";
+	}
+	if ( norm_menu == "bz_station_arsenal" )
+	{
+		return category == "companion";
+	}
+	return false;
+}
+
 bz_stations_is_station_menu( menu_name )
 {
 	norm = bz_normalize_id( menu_name );
@@ -567,6 +589,34 @@ bz_stations_is_player_downed( player )
 	if ( IsDefined( player.in_last_stand ) && player.in_last_stand )
 	{
 		return true;
+	}
+	return false;
+}
+
+// True while player is reviving a teammate: stock gives the reviver a progress bar for the revive,
+// and a held Use inside a downed teammate's revive trigger is (about to be) a revive.
+bz_stations_is_player_reviving( player )
+{
+	if ( !IsDefined( player ) )
+	{
+		return false;
+	}
+	if ( IsDefined( player.reviveProgressBar ) )
+	{
+		return true;
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		other = players[i];
+		if ( !IsDefined( other ) || other == player || !IsDefined( other.revivetrigger ) )
+		{
+			continue;
+		}
+		if ( player IsTouching( other.revivetrigger ) )
+		{
+			return true;
+		}
 	}
 	return false;
 }
@@ -1675,7 +1725,12 @@ bz_stations_open_for_player( player, station_id, source )
 	}
 	if ( bz_wallbuy_is_id( sid ) )
 	{
-		// A wall buy has no menu: a held Use buys straight from the wall.
+		// A wall buy has no menu: a held Use buys straight from the wall. Its trigger is not part of
+		// the engine's Use arbitration, so a held Use meant for a revive must not buy from it.
+		if ( bz_stations_is_player_reviving( player ) )
+		{
+			return false;
+		}
 		return bz_wallbuy_try_buy( player, sid, source );
 	}
 
@@ -2086,6 +2141,17 @@ bz_stations_on_menu_response( player, menu, response )
 		bz_stations_emit_purchase_event( player, norm_menu, "unknown", item_id, "invalid_action", 0, score_now, source );
 		bz_stations_play_sound( player, "no_cha_ching" );
 		bz_stations_sync_player_ui( player, "Unknown station command." );
+		return true;
+	}
+
+	if ( !bz_stations_menu_sells_category( norm_menu, category ) )
+	{
+		// Each station sells only its own rows: a forged buy_pap from the Squad Station must not
+		// reach Pack-a-Punch (the Arsenal used to sell PaP rows; the Squad Station does not).
+		score_now = bz_state_get_score_safe( player );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "menu_mismatch", 0, score_now, source );
+		bz_stations_play_sound( player, "no_cha_ching" );
+		bz_stations_sync_player_ui( player, "Not sold at this station." );
 		return true;
 	}
 

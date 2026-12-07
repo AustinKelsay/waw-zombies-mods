@@ -409,7 +409,7 @@ class TestBzPapMeleeUpgrades(unittest.TestCase):
         _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
 
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_cluster")
+            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:pap_cluster")
         )
         self.assertTrue(player.get_field("bz_pap_cluster"))
         self.assertTrue(gsc.call(BZ_PAP_MOD, "bz_pap_is_frag_grenade", "stielhandgranate"))

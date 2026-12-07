@@ -223,7 +223,7 @@ class TestGrenadierCapacity(GrenadierCase):
     def test_cluster_upgrade_converts_the_frag_pool(self) -> None:
         self.boot()
         self.buy("buy_apex:grenadier")
-        self.buy("buy_pap:pap_cluster", menu="bz_station_arsenal")
+        self.buy("buy_pap:pap_cluster", menu="bz_station_pap")
         self.owner.weapon_clips.pop("stielhandgranate")
         self.tick()
         self.assertEqual(self.total(weapon="bz_pap_cluster_grenade", pool="cluster"), 8)

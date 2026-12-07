@@ -1244,10 +1244,13 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         for token in ("buy_element:acid_sprayer", "buy_gear:war_club", "buy_gear:pap_war_club", "buy_pap:pap_knife",
-                      "buy_pap:pap_bowie"):
+                      "buy_pap:pap_bowie", "buy_pap:pap_cluster", "buy_pap:single_pap", "buy_class:titan"):
             with self.subTest(token=token):
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", token)
                 self.assertEqual(self.p1.get_field("score"), 80000)
+        # A valid PaP row sent from the Squad Station is refused as a menu mismatch, not sold.
+        self.assertTrue(any("item=pap_cluster;status=menu_mismatch" in e for e in self.gsc.emitted_events))
+        self.assertFalse(any("item=pap_cluster;status=ok" in e for e in self.gsc.emitted_events))
         self.assertNotIn("bz_acid_sprayer", self.p1.weapons)
         self.assertEqual(self.p1.get_field("bz_melee_slot"), "knife")
 
@@ -1261,6 +1264,41 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
         self.assertTrue(self.wall_buy("equip_bowie"))
         self.assertEqual(self.p1.get_field("score"), 77000)
         self.assertTrue(self.p1.has_perk("specialty_altmelee"))
+
+    def test_a_held_use_meant_for_a_revive_buys_nothing_from_a_wall(self) -> None:
+        """Wall-buy triggers are not in the engine's Use arbitration, so a revive must block them."""
+        self.dvars.set("bz_enabled", "1")
+        self.dvars.set("bz_pap_enabled", "1")
+        self.dvars.set("bz_elements_enabled", "1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        p2 = FakeEntity("PlayerTwo", ent_num=1)
+        self.gsc.players.append(p2)
+        self.assertFalse(self.gsc.call(STATIONS_MOD, "bz_stations_is_player_reviving", self.p1))
+
+        # Stock gives the reviver a progress bar for the length of the revive.
+        self.p1.set_field("reviveProgressBar", GscStruct())
+        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_player_reviving", self.p1))
+        self.p1.set_field("reviveProgressBar", UNDEFINED)
+
+        # Inside a downed teammate's revive trigger, before the bar appears.
+        trigger = GscStruct()
+        p2.set_field("revivetrigger", trigger)
+        original = self.gsc._exec_method
+
+        def touching(receiver, method, args, line):
+            if method == "istouching":
+                return receiver is self.p1 and args == [trigger]
+            return original(receiver, method, args, line)
+
+        self.gsc._exec_method = touching
+        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_player_reviving", self.p1))
+        wall_ids = [sid for sid in ("wb_war_club", "wb_equip_bowie", "wb_blade_boomerang", "wb_portal_grenade")
+                    if self.gsc.call(STATIONS_MOD, "bz_wallbuy_find", sid) is not UNDEFINED]
+        self.assertTrue(wall_ids, "this map spawns at least one wall buy")
+        self.assertFalse(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.p1, wall_ids[0], "ui"))
+        self.assertEqual(self.p1.get_field("score"), 80000)
+        self.assertEqual([e for e in self.gsc.emitted_events if "WALLBUY_PURCHASE" in e], [])
 
     def test_wall_buys_fill_the_melee_slot_and_refuse_what_is_already_owned(self) -> None:
         self.dvars.set("bz_enabled", "1")
