@@ -1,6 +1,6 @@
 # Base Zombies
 
-Modular gameplay enhancements layered onto the vanilla four-map Nazi Zombies experience, designed to stand on their own and eventually compose into Zombie Gauntlet.
+Modular gameplay enhancements layered onto the vanilla four-map Nazi Zombies experience, designed to stand on their own. Zombie Gauntlet always runs with Enhanced Mode on, so every enhancement also plays inside the Gauntlet.
 
 ## Language
 
@@ -111,7 +111,7 @@ One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought i
 _Avoid_: Companion level, Loadout, Companion gun
 
 **Squad Order**:
-A command shared by one player's Companions: Fire at Will, Spare Crawlers, or Hold Fire. The owner cycles orders by looking at their own Companion and holding then releasing Use; orders reset when the owner is downed or has no Companions, and otherwise persist through Gauntlet Stages.
+A command shared by one player's Companions: Fire at Will, Spare Crawlers, or Hold Fire. The owner cycles orders by looking at their own Companion and holding then releasing Use; orders reset when the owner is downed or has no Companions, and at the start of every Gauntlet Stage (back to Fire at Will).
 _Avoid_: Companion command, Bot order
 
 **Companion Down**:

@@ -8,7 +8,7 @@ Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package an
 
 Players: the **official player guide** (`WaW_Zombies_v<version>_Guide.pdf`, attached to every [release](https://github.com/AustinKelsay/waw-zombies-mods/releases)) explains every mode and feature in plain language; its source is [docs/guide/](docs/guide/README.md). The [playtest guide](docs/playtest-guide.md) covers what to test in the current batch and what is not verified live yet.
 
-See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–11 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
+See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–13 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
 
 ## Prerequisites (`plebdev-ultra`)
 

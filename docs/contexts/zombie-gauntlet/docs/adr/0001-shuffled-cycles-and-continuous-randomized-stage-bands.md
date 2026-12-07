@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: accepted, amended in v0.9.13
 ---
+
+> **Amended (v0.9.13, commit 237f25d):** Stage Span is now **5–8 rounds** (uniform, average 6.5), not 4–6. Everything else here stands. See `get_min_stage_span` / `get_max_stage_span` in `mod/maps/_gauntlet_rules.gsc`.
 
 # Shuffled Cycles and Continuous Randomized Stage Spans
 
