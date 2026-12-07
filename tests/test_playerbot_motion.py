@@ -133,6 +133,16 @@ class ManeuverTest(unittest.TestCase):
         clock.now = .65
         self.assertEqual(walk.tick(clock()).controls, ())
 
+    def test_cursor_exposes_next_deadline_without_replaying_past_slots(self):
+        from waw_harness.playerbot_motion import ManeuverCursor
+
+        cursor = ManeuverCursor("reacquire", started=10)
+        self.assertEqual(cursor.tick(10).look, (-4, 0))
+        self.assertAlmostEqual(cursor.next_look_delay(10.045), .055)
+        self.assertEqual(cursor.next_look_delay(10.2), 0)
+        cursor.tick(10.201)
+        self.assertEqual(cursor.missed_look_slots, [100])
+
     def test_recovery_requires_a_new_visible_frame_after_invalidation(self):
         from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
         policy = NavigationPolicy()
@@ -202,6 +212,18 @@ class VisibleNavigationTest(unittest.TestCase):
                                        and 25 <= x <= 30 and (y == 30 or x in (25, 27, 30))
                                        else (50, 50, 50)))
         return VisibleFrame(at, w, h, pixels, 3, (("shop_prompt", prompt),))
+
+    def test_partial_facade_prompts_bounded_displacement_reversal_not_false_recovery(self):
+        from waw_harness.playerbot_navigation import recovery_reposition
+
+        # Archived failure at 46s: two visible bars, one occluded by view
+        # angle after a left strafe. A turn cannot restore the missing bar.
+        partial = {"recognized": False, "vertical_bars": 2, "relative_height": .1583,
+                   "aspect": .2807, "fill": .1864, "lit_pixels": 680}
+        self.assertEqual(recovery_reposition(partial, "strafe_left"), "strafe_right")
+        self.assertIsNone(recovery_reposition({**partial, "vertical_bars": 1}, "strafe_left"))
+        self.assertEqual(recovery_reposition({**partial, "recognized": True}, "strafe_left"), "strafe_right")
+        self.assertIsNone(recovery_reposition(partial, None))
 
     def test_fixed_landmark_observation_stops_reacquisition(self):
         from waw_harness.playerbot_navigation import VisibleNavigation

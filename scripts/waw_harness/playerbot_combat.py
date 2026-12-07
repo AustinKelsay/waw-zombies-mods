@@ -537,13 +537,28 @@ def summarize_combat(track, events):
         if decision["action"] == "reload":
             pending = sample
         elif decision["action"] == "fire" and index + 1 < len(track):
-            after = track[index + 1].get("sample")
-            if after is None or after["epoch"] != sample["epoch"]:
+            # The native shot notification can be one engine tick later
+            # than the next poll. Close the observation bracket at the next
+            # action, reset, identity change, or bounded 150ms shot window.
+            after = None
+            for later in track[index + 1:]:
+                following = later.get("sample")
+                if (following is None or following["epoch"] != sample["epoch"]
+                        or following["weapon"] != sample["weapon"]
+                        or (sample.get("ack_offset") is not None and following.get("ack_offset") is None)):
+                    break
+                after = following
+                if (later.get("decision", {}).get("action") in {"fire", "knife", "reload"}
+                        or following["engine_ms"] >= sample["engine_ms"] + 150):
+                    break
+            if after is None:
                 continue
             def in_bracket(event):
                 if event["epoch"] != sample["epoch"] or event.get("weapon") != sample["weapon"]:
                     return False
                 shot_at = int(event["t"])
+                if not 0 <= shot_at - sample["engine_ms"] <= 150:
+                    return False
                 # WaW timestamps advance in server ticks: a shot can share the
                 # following observation's time. Use log offsets to disambiguate.
                 if (sample.get("ack_offset") is not None and after.get("ack_offset") is not None

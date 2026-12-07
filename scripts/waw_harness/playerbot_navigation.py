@@ -45,6 +45,23 @@ def station_scene(frame: VisibleFrame, *, wide=False):
     return recognize_station_landmark(image, region=(.04, .16, .96, .85) if wide else None)
 
 
+def recovery_reposition(scene, previous_maneuver):
+    """A partially occluded static facade permits one bounded return arc.
+
+    Two bars never certify recovery. They only support reversing the most
+    recent known displacement instead of endlessly turning at the same spot.
+    """
+    partial = (scene.get("vertical_bars") == 2
+               and .08 <= scene.get("relative_height", 0) <= .32
+               and .20 <= scene.get("aspect", 0) <= .70
+               and .12 <= scene.get("fill", 0) <= .55)
+    if not (scene.get("recognized") or partial):
+        return None
+    return {"strafe_left": "strafe_right", "strafe_right": "strafe_left",
+            "retreat": "approach", "reposition": "retreat",
+            "reload_walk": "retreat", "approach": "retreat"}.get(previous_maneuver)
+
+
 class VisibleNavigation:
     """Consume a fresh frame for every tick; cancel rather than resume old plans.
 

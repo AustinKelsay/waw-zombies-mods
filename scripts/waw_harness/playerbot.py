@@ -555,6 +555,15 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                     combat.reset()
                 maneuver_name = name
                 maneuver_cursor = ManeuverCursor(name, started=now)
+            delay = maneuver_cursor.next_look_delay(now)
+            if delay is not None and 0 < delay <= .075:
+                time.sleep(delay)
+                now = time.monotonic()
+                if not navigation_allowed(visible, recovery=True):
+                    maneuver_cursor.tick(now, safe=False)
+                    maneuver_cursor = None
+                    ctx.input.release_all()
+                    return
             missed_before = len(maneuver_cursor.missed_look_slots)
             chord = maneuver_cursor.tick(now)
             missed = maneuver_cursor.missed_look_slots[missed_before:]

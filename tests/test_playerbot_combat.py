@@ -355,6 +355,25 @@ class GuidedGameTickTests(unittest.TestCase):
         events[0]["source_offset"] = 25
         self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
 
+    def test_native_shot_can_arrive_after_an_intervening_probe(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        def tick(t, offset, action, dispatched=False):
+            return {"sample": {"epoch": 1, "engine_ms": t, "ack_offset": offset,
+                               "weapon": "zombie_colt", "clip": 5, "stock": 10},
+                    "decision": {"action": action, "entity": 5, "reaction_ms": 250,
+                                 "angular_error_deg": 1}, "dispatched": dispatched}
+        track = [tick(100, 10, "fire", True), tick(150, 20, "wait"),
+                 tick(200, 30, "wait"), tick(250, 40, "fire", True),
+                 tick(350, 50, "wait")]
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "200", "source_offset": 25},
+                  {"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "350", "source_offset": 45}]
+        result = summarize_combat(track, events)
+        self.assertEqual(result["matched_shot_count"], 2)
+        self.assertEqual([b["probe_engine_ms"] for b in result["shot_brackets"]], [100, 250])
+
     def test_shot_error_uses_native_notification_pose_not_preceding_probe(self):
         from waw_harness.playerbot_combat import summarize_combat
 

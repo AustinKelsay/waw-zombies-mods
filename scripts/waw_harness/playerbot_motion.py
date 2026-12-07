@@ -174,6 +174,7 @@ MANEUVERS = {
     "reacquire": (None, -1, 800),
     "reacquire_right": (None, 1, 800),
     "reload_walk": ("w", 0, 650),
+    "approach": ("w", 0, 650),
 }
 
 
@@ -280,6 +281,15 @@ class ManeuverCursor:
         self.last_look = -1
         self.missed_look_slots = []
         self.cancelled = False
+
+    def next_look_delay(self, now):
+        """Time to the next unconsumed look slot, with no catch-up credit."""
+        if self.cancelled:
+            return None
+        for offset, operation, _ in self.plan:
+            if operation == "move_relative" and offset > self.last_look:
+                return max(0., self.started + offset / 1000 - now)
+        return None
 
     def tick(self, now, *, safe=True):
         from waw_harness.playerbot_controls import Chord

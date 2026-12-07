@@ -2058,7 +2058,13 @@ bzt_agent_combat_sample( seq, p )
 	view = p GetPlayerAngles();
 	ai = GetAiSpeciesArray( "axis", "all" );
 	count = 0;
+	if ( IsDefined( p.bzt_combat_last_targets ) )
+	{
+		p.bzt_combat_prior_targets = p.bzt_combat_last_targets;
+		p.bzt_combat_prior_t = p.bzt_combat_last_t;
+	}
 	p.bzt_combat_last_targets = [];
+	p.bzt_combat_last_t = t;
 	for ( i = 0; i < ai.size && count < 8; i++ )
 	{
 		z = ai[i];
@@ -2102,22 +2108,48 @@ bzt_agent_combat_shots()
 			";yaw_cdeg=" + Int( view[1] * 100 ) + ";pitch_cdeg=" + Int( view[0] * 100 ) );
 		// At most the entities from the most recent accepted sample.
 		// This is private post-hoc evidence and never a combat input.
-		if ( IsDefined( self.bzt_combat_last_targets ) )
+		// A notification can follow an intervening poll. Preserve the last
+		// two bounded, recent lists only for this offline evidence hook.
+		seen = [];
+		if ( IsDefined( self.bzt_combat_last_targets ) && t - self.bzt_combat_last_t <= 150 )
 		{
-			targets = self.bzt_combat_last_targets;
-			for ( i = 0; i < targets.size && i < 8; i++ )
-			{
-				z = targets[i];
-				if ( !IsDefined( z ) || !IsAlive( z ) )
-				{
-					continue;
-				}
-				target = z GetTagOrigin( "j_spine4" );
-				bzt_agent_emit( "COMBAT_SHOT_TARGET", "t=" + t + ";shot=" + shot +
-					";id=" + ( z GetEntityNumber() ) + ";target_cu=" + bzt_agent_combat_vec_cu( target ) );
-			}
+			seen = self bzt_agent_combat_shot_targets( self.bzt_combat_last_targets, seen, shot, t );
+		}
+		if ( IsDefined( self.bzt_combat_prior_targets ) && t - self.bzt_combat_prior_t <= 150 )
+		{
+			self bzt_agent_combat_shot_targets( self.bzt_combat_prior_targets, seen, shot, t );
 		}
 	}
+}
+
+bzt_agent_combat_shot_targets( targets, seen, shot, t )
+{
+	for ( i = 0; i < targets.size && i < 8; i++ )
+	{
+		z = targets[i];
+		if ( !IsDefined( z ) )
+		{
+			continue;
+		}
+		id = z GetEntityNumber();
+		duplicate = false;
+		for ( j = 0; j < seen.size; j++ )
+		{
+			if ( seen[j] == id )
+			{
+				duplicate = true;
+			}
+		}
+		if ( duplicate )
+		{
+			continue;
+		}
+		seen[seen.size] = id;
+		target = z GetTagOrigin( "j_spine4" );
+		bzt_agent_emit( "COMBAT_SHOT_TARGET", "t=" + t + ";shot=" + shot +
+			";id=" + id + ";target_cu=" + bzt_agent_combat_vec_cu( target ) + ";alive=" + Int( IsAlive( z ) ) );
+	}
+	return seen;
 }
 
 bzt_agent_combat_vec_cu( value )

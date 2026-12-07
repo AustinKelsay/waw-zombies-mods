@@ -11,7 +11,7 @@ from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_navigation import station_scene, station_visible
+from waw_harness.playerbot_navigation import recovery_reposition, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
 
@@ -51,6 +51,7 @@ def run(ctx):
     video = RenderedClip(ctx.display, (x, y, width, height), clip, directory / "capture.log")
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
     interaction = None
+    last_walk = None
 
     def record_scene(visible, phase):
         recognized = station_visible(visible)
@@ -63,30 +64,55 @@ def run(ctx):
         write_png(Image(visible.width, visible.height, visible.channels, rows), directory / name)
 
     def search():
-        nonlocal recovered, recovery_attempts
+        nonlocal recovered, recovery_attempts, last_walk
         player.set_phase("recovery")
         recovery_attempts += 1
         search_start = time.monotonic()
         attempt = {"loss_at": loss, "search_started": search_start, "reacquired_at": None}
         recoveries.append(attempt)
-        # The old 2.4s alternating search reversed before scanning even a
-        # fraction of the room. Turn in bounded named arcs; use only static
-        # facade recognition to select the direction of the next arc.
+        # If the preceding route arc changes the facade's physical viewing
+        # angle, stationary yaw cannot restore an occluded vertical bar.
+        # The wide or partial static cue authorizes one bounded inverse arc.
+        # The strict narrow calibrated recognizer alone certifies reacquisition.
+        return_until = None
+        returning = None
+        returned = False
+        wide_at = -math.inf
+        wide = {}
+        direction = "reacquire_right"
         while time.monotonic() < search_start + 14:
             visible = player.frame()
             if record_scene(visible, "recovery"):
                 recovered = visible.t_mono
                 attempt["reacquired_at"] = recovered
                 screenshot(visible, f"recovery-{recovery_attempts}.png")
+                last_walk = None
                 break
-            wide = station_scene(visible, wide=True)
+            now = time.monotonic()
+            if now - wide_at >= .15:
+                wide = station_scene(visible, wide=True)
+                wide_at = now
+                scene[-1]["wide_facade"] = wide
+            if not returned and (reverse := recovery_reposition(wide, last_walk)):
+                returning = reverse
+                return_until = now + .8
+                returned = True
+                attempt["displacement_recovery_maneuver"] = returning
+                player.set_phase("navigation")
+                visible = player.frame()
+            if returning is not None:
+                if now < return_until and recovery_reposition(wide, last_walk):
+                    player.maneuver_tick(returning)
+                    continue
+                returning = None
+                player.set_phase("recovery")
+                visible = player.frame()
             if wide["recognized"]:
                 x0, _, x1, _ = wide["facade_bounds"]
-                name = "reacquire_right" if (x0+x1)/2 > width*.245 else "reacquire"
-            else:
-                elapsed = time.monotonic() - search_start
-                name = "reacquire_right" if elapsed < 5 else "reacquire"
-            player.maneuver_tick(name)
+                direction = "reacquire_right" if (x0+x1)/2 > width*.245 else "reacquire"
+            elif not wide.get("facade_bounds"):
+                direction = "reacquire_right" if now - search_start < 7 else "reacquire"
+            player.maneuver_tick(direction)
         player.set_phase("navigation")
 
     def station_interaction():
@@ -158,7 +184,7 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if recovered is not None and now >= start + 155 and recognized:
+                if recovered is not None and now >= start + 145 and recognized:
                     station_interaction()
                     if interaction:
                         break
@@ -171,6 +197,7 @@ def run(ctx):
                     walk_index += 1
                 if now < walking_until and recognized:
                     player.maneuver_tick(walking_name)
+                    last_walk = walking_name
                 else:
                     player.combat_tick()
                 time.sleep(.005)
