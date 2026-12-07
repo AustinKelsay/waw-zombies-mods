@@ -299,18 +299,28 @@ bz_variants_pick_spawner( spawners )
 bz_variants_spawn( id, round_num )
 {
 	v = bz_variants_get( id );
-	spawner = bz_variants_pick_spawner( level.enemy_spawns );
-	if ( !IsDefined( spawner ) )
+	ai = undefined;
+	// A spawner can refuse (one already used this frame, the AI cap): try open spawners for about 5 s.
+	for ( attempt = 0; attempt < 20; attempt++ )
 	{
-		bz_variants_emit_fail( id, round_num, "no_spawner" );
-		return undefined;
+		spawner = bz_variants_pick_spawner( level.enemy_spawns );
+		if ( !IsDefined( spawner ) )
+		{
+			bz_variants_emit_fail( id, round_num, "no_spawner" );
+			return undefined;
+		}
+		// As stock spawn_zombie(), but forced: a Boss must not be refused because a player can see the spot.
+		spawner.script_moveoverride = true;
+		ai = spawner StalingradSpawn();
+		spawner.count = 666;
+		if ( IsDefined( ai ) && IsAlive( ai ) )
+		{
+			break;
+		}
+		ai = undefined;
+		wait( 0.25 );
 	}
-
-	// As stock spawn_zombie(), but forced: a Boss must not be refused because a player can see the spot.
-	spawner.script_moveoverride = true;
-	ai = spawner StalingradSpawn();
-	spawner.count = 666;
-	if ( !IsDefined( ai ) || !IsAlive( ai ) )
+	if ( !IsDefined( ai ) )
 	{
 		bz_variants_emit_fail( id, round_num, "spawn_failed" );
 		return undefined;

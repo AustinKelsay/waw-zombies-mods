@@ -316,6 +316,18 @@ class TestPackLeaderSpawn(VariantCase):
         self.assertEqual(self.events("spawn_failed"),
                          [{"id": "pack_leader", "event": "spawn_failed", "round": "10", "reason": "no_hounds"}])
 
+    def test_a_refused_spawn_retries_then_reports(self) -> None:
+        self.init()
+        self.dog_round(19, 8)
+        spawner = entity("spawner", (0, 0, 0))
+        self.level.set_field("enemy_spawns", GscArray([spawner]))
+        self.world.next_spawn = None
+        self.gsc.async_driver = lambda receiver, name, args: None
+        self.assertIs(self.gsc.call(VARIANTS, "bz_variants_spawn", "pack_leader", 19), UNDEFINED)
+        self.assertEqual(len(self.world.spawned_from), 20)
+        self.assertEqual(self.level.get_field("zombie_total"), 8)
+        self.assertEqual(self.events("spawn_failed")[0]["reason"], "spawn_failed")
+
     def test_no_spawner_spawns_nothing_and_holds_nothing(self) -> None:
         self.init()
         self.dog_round(10, 6)
