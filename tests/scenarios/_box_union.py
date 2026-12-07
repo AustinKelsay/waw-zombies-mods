@@ -83,15 +83,12 @@ def ahead(lane: Lane, forward: int, side: int = 0) -> tuple[int, int, int]:
     return round(x + dx * forward - dy * side), round(y + dy * forward + dx * side), z
 
 
-def near(sample, pos) -> bool:
-    return abs(sample.x - pos[0]) <= PLACE_TOLERANCE and abs(sample.y - pos[1]) <= PLACE_TOLERANCE
-
-
-def target_at(ctx, pos) -> oracles.ZombieSample | None:
-    for sample in oracles.parse_ai(ctx.probe("ai")):
-        if near(sample, pos):
-            return sample
-    return None
+def target_health(ctx, name: str) -> int | None:
+    """A named target's health from ``probe ai`` (``targetN=x,y,z/health/...``), or None once it is dead."""
+    raw = ctx.probe("ai").get(name, "-")
+    if raw in ("", "-"):
+        return None
+    return int(raw.split("/")[1])
 
 
 def place(ctx, name: str, pos, health: int | None) -> None:
@@ -99,7 +96,7 @@ def place(ctx, name: str, pos, health: int | None) -> None:
         ctx.send("spawn_zombie_at {} {} {} {}".format(*pos, name) + (f" {health}" if health else ""))
         ctx.send("freeze_ai 1")
         time.sleep(1.0)
-        if target_at(ctx, pos) is not None:
+        if target_health(ctx, name) is not None:
             return
     ctx.require(f"{name}_placed", False, str(ctx.probe("ai")))
 
@@ -130,15 +127,15 @@ def fire_and_require_damage(ctx, short: str, lane: Lane, weapon: str, seconds: f
     place(ctx, "target0", pos, TARGET_HEALTH)
     hold_weapon(ctx, weapon)
     ctx.capture(f"{short}_{weapon}_viewmodel")
-    sample = None
+    health = TARGET_HEALTH
     for shot in range(SHOTS):
         fire(ctx, lane, seconds)
         time.sleep(1.2)  # bolt rechamber / projectile flight
-        sample = target_at(ctx, pos)
-        if sample is None or sample.health < TARGET_HEALTH:
-            common.record(ctx, f"{short}_{weapon}_hit", {"shots": shot + 1, "health": sample.health if sample else "dead"})
+        health = target_health(ctx, "target0")
+        if health is None or health < TARGET_HEALTH:
+            common.record(ctx, f"{short}_{weapon}_hit", {"shots": shot + 1, "health": health if health is not None else "dead"})
             return
-    ctx.require(f"{short}_{weapon}_damages", False, f"target still at {sample.health if sample else '?'} after {SHOTS} shots")
+    ctx.require(f"{short}_{weapon}_damages", False, f"target still at {health} after {SHOTS} shots")
 
 
 def require_box_list(ctx, short: str) -> None:
@@ -161,19 +158,27 @@ def require_box_list(ctx, short: str) -> None:
 
 def wunderwaffe_chain(ctx, short: str, lane: Lane) -> None:
     common.stand_at(ctx, lane.stand, lane.yaw)
-    spots = [ahead(lane, 150, side) for side in (0, -40, 40)]
-    for i, pos in enumerate(spots):
-        place(ctx, f"target{i + 1}", pos, None)
+    names = ("target1", "target2", "target3")
+    for name, side in zip(names, (0, -40, 40)):
+        place(ctx, name, ahead(lane, 130, side), None)
     hold_weapon(ctx, "tesla_gun")
-    cursor = ctx.tail.cursor()
-    fire(ctx, lane, 0.2)
-    chain = ctx.wait_event("BZ_EVENT", "BOX_TESLA_CHAIN", since=cursor, timeout_s=10.0, map=_matrix.PLANS[short].map_name)
+    chain = None
+    for _shot in range(3):  # a clip of 3; a projectile can pass between the pinned targets
+        cursor = ctx.tail.cursor()
+        fire(ctx, lane, 0.2)
+        try:
+            chain = ctx.wait_event("BZ_EVENT", "BOX_TESLA_CHAIN", since=cursor, timeout_s=6.0, map=_matrix.PLANS[short].map_name)
+            break
+        except Exception:  # noqa: BLE001 - ScenarioFailure: fire again
+            time.sleep(1.0)
+    ctx.require("chain_event", chain is not None, "no BOX_TESLA_CHAIN after 3 shots")
     common.record(ctx, f"{short}_tesla_chain", chain.fields)
     ctx.capture(f"{short}_tesla_chain")
     ctx.require("chain_hit_two_or_more", int(chain.fields.get("hit", "0")) >= 2, chain.raw)
-    time.sleep(1.0)
-    alive = [pos for pos in spots if target_at(ctx, pos) is not None]
-    ctx.require("chain_killed_all_three", not alive, f"alive at {alive}")
+    # Stock arc timing: each arc's kill waits 0.2-0.6 s x arc number plus 0.5 s of bolt travel.
+    time.sleep(3.5)
+    alive = [name for name in names if target_health(ctx, name) is not None]
+    ctx.require("chain_killed_all_three", not alive, f"alive: {alive}")
 
 
 def flamethrower_burn(ctx, short: str, lane: Lane) -> None:
