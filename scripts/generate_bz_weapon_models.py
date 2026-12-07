@@ -30,14 +30,12 @@ CUSTOM_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_acid_sprayer": "viewmodel_bz_acid_sprayer",
     "bz_cryo_cannon": "viewmodel_bz_cryo_cannon",
     "bz_multi_crossbow": "viewmodel_bz_multi_crossbow",
-    "bz_blade_boomerang": "viewmodel_bz_blade_boomerang",
 }
 
 CUSTOM_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_acid_sprayer": "world_bz_acid_sprayer",
     "bz_cryo_cannon": "world_bz_cryo_cannon",
     "bz_multi_crossbow": "world_bz_multi_crossbow",
-    "bz_blade_boomerang": "world_bz_blade_boomerang",
 }
 
 # Wave 3 (NSV-W3, Sheet 10 — PaP variant weapons for the 3 PaP-eligible special primaries; the Blade
@@ -67,14 +65,17 @@ CUSTOM_PROJECTILE_XMODELS: tuple[str, ...] = (
     "bz_pap_cluster_sub",
 )
 
+# Item-slot weapons (ADR-0006, ADR-0010): the Blade Boomerang's viewmodel is borrowed for its Melee Slot throw.
 CUSTOM_SPECIAL_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_portal_grenade": "viewmodel_bz_portal_grenade",
     "bz_war_club": "viewmodel_bz_war_club",
+    "bz_blade_boomerang": "viewmodel_bz_blade_boomerang",
 }
 
 CUSTOM_SPECIAL_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_portal_grenade": "world_bz_portal_grenade",
     "bz_war_club": "world_bz_war_club",
+    "bz_blade_boomerang": "world_bz_blade_boomerang",
 }
 
 # Wall-buy display models (ADR-0010) with no weapon of their own: the Bowie Knife hangs on the

@@ -610,10 +610,11 @@ class TestAgentTh4Probes(unittest.TestCase):
             return False, None
 
         self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
-        self.player.set_field("bz_pap_melee_swinging", True)
+        # The Melee Slot Boomerang's borrowed throw viewmodel (ADR-0010) counts as a scripted swing.
+        self.player.set_field("bz_boomerang_throwing", True)
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_melee", self.player, 8, 4)
         self.assertEqual(self.dvars.get("bzt_event"),
-                         "BZT|TRACE|seq=8;kind=melee;ticks=4;pressed=2;native=1;pap=4;club=0")
+                         "BZT|TRACE|seq=8;kind=melee;ticks=4;pressed=2;native=1;boom=4;club=0")
 
     def test_trace_origin_reports_apex_and_airborne_window(self) -> None:
         from tests.waw_sim import GscArray
@@ -665,10 +666,13 @@ class TestSelftestFrozen(unittest.TestCase):
             "perk_jugg_t2_220", "apex_double_ammo", "apex_lightweight_heavy", "apex_blast_shield",
             "apex_second_chance_trigger", "apex_second_chance_recharge", "class_medic",
             "class_daredevil_slam_burst", "down_reset_boundary",
+            # ADR-0010 retired the PaP Bowie, PaP War Club and the Arsenal weapon rows.
+            "pap_bowie", "pap_war_club_aoe_smash", "war_club_bowie_swap_and_pap", "arsenal_all_4_bz_primaries",
+            "arsenal_acid_ammo_refill", "boomerang_single_item_zero_reserve", "box_weapons_4_registered",
         ):
             self.assertNotIn(label, labels)
         for label in ("class_titan_440hp", "class_assassin_ghost", "class_broker_2x_475",
-                      "pap_double_native_console", "pap_bowie", "pap_cluster", "hud_station_cleanup"):
+                      "pap_double_native_console", "pap_cluster", "hud_station_cleanup"):
             self.assertIn(label, labels)  # engine-facing: no offline or real-input replacement yet
 
 

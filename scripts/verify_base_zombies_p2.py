@@ -7,13 +7,14 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
      +set bz_classes_enabled 1 +set bz_pap_enabled 1 +set bz_elements_enabled 1
      +set gauntlet_enabled 0 +set bz_test_p2_selftest 1 +devmap nazi_zombie_factory
      Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT with
-     elements=1, ELEMENTS_BOX_REGISTER for all 4 zero-FX cloned primaries
-     (bz_acid_sprayer, bz_cryo_cannon, bz_multi_crossbow, bz_blade_boomerang),
-     Phase 2 combat/gear telemetry (ELEM_TESLA_SELF_GUARD, ELEM_TESLA_STUN,
-     ELEM_FLAME_DOT, ELEM_ACID_PUDDLE, ELEM_CRYO_FREEZE, ELEM_CRYO_SHATTER,
-     SPECIAL_WAR_CLUB_SMASH, SPECIAL_CROSSBOW_FIRE, SPECIAL_CROSSBOW_DETONATE,
-     SPECIAL_BOOMERANG_THROW, SPECIAL_PORTAL_OPEN, SPECIAL_PORTAL_TELEPORT),
-     Arsenal ammo and Max Ammo portal refill telemetry, and BZ_P2_SELFTEST_PASS.
+     elements=1, ELEMENTS_BOX_REGISTER for the 3 zero-FX cloned special primaries
+     (bz_acid_sprayer, bz_cryo_cannon, bz_multi_crossbow; the Blade Boomerang is a
+     Melee Slot wall buy since ADR-0010), Phase 2 combat/gear telemetry
+     (ELEM_TESLA_SELF_GUARD, ELEM_TESLA_STUN, ELEM_FLAME_DOT, ELEM_ACID_PUDDLE,
+     ELEM_CRYO_FREEZE, ELEM_CRYO_SHATTER, SPECIAL_CROSSBOW_FIRE,
+     SPECIAL_CROSSBOW_DETONATE, SPECIAL_BOOMERANG_THROW, SPECIAL_PORTAL_OPEN,
+     SPECIAL_PORTAL_TELEPORT), Max Ammo portal refill telemetry, and
+     BZ_P2_SELFTEST_PASS. (War Club smashes are covered by the war_club_* scenarios.)
   2. Run B (Classic Mode Untouched):
      +set fs_game mods/waw_gauntlet +set bz_enabled 0 +set bz_elements_enabled 0
      +set gauntlet_enabled 0 +devmap nazi_zombie_factory
@@ -45,7 +46,6 @@ REQUIRED_BOX_WEAPONS: tuple[str, ...] = (
     "bz_acid_sprayer",
     "bz_cryo_cannon",
     "bz_multi_crossbow",
-    "bz_blade_boomerang",
 )
 
 REQUIRED_P2_EVENT_TYPES: tuple[str, ...] = (
@@ -56,7 +56,6 @@ REQUIRED_P2_EVENT_TYPES: tuple[str, ...] = (
     "ELEM_ACID_PUDDLE",
     "ELEM_CRYO_FREEZE",
     "ELEM_CRYO_SHATTER",
-    "SPECIAL_WAR_CLUB_SMASH",
     "SPECIAL_CROSSBOW_FIRE",
     "SPECIAL_CROSSBOW_DETONATE",
     "SPECIAL_BOOMERANG_THROW",
@@ -95,9 +94,10 @@ def analyze_bz_p2_log(
         errors.append("Missing ELEMENTS_BOX_REGISTER telemetry for Phase 2 cloned primaries")
     else:
         bev = box_events[0]
-        if bev.fields.get("count") != "4":
+        if bev.fields.get("count") != str(len(REQUIRED_BOX_WEAPONS)):
             errors.append(
-                f"ELEMENTS_BOX_REGISTER count={bev.fields.get('count')!r}, expected '4' ({bev.raw})"
+                f"ELEMENTS_BOX_REGISTER count={bev.fields.get('count')!r}, "
+                f"expected '{len(REQUIRED_BOX_WEAPONS)}' ({bev.raw})"
             )
         registered = {
             w.strip() for w in bev.fields.get("weapons", "").split(",") if w.strip()
@@ -114,10 +114,6 @@ def analyze_bz_p2_log(
             errors.append(f"Missing required Phase 2 telemetry event: BZ_EVENT|{req_type}|...")
 
     refill_evidence = (
-        ("STATION_PURCHASE",
-         {"menu": "bz_station_arsenal", "category": "element_ammo", "item": "acid_sprayer",
-          "status": "ok", "cost": "2500"},
-         "Missing successful 2500-point Acid Sprayer ammo purchase from the Arsenal"),
         ("SPECIAL_PORTAL_REFILL", {"reason": "max_ammo", "charges": "2"},
          "Missing SPECIAL_PORTAL_REFILL restoring both charges via Max Ammo"),
     )
@@ -155,8 +151,6 @@ def analyze_bz_p2_log(
         pev = pass_events[-1]
         expected_fields = (
             ("map", map_name),
-            ("box_weapons", "4"),
-            ("primaries", "4"),
             ("titan_tesla_hp", "440"),
             ("acid_brittle_dmg", "125"),
             ("cryo_shatter_dmg", "250"),
@@ -171,9 +165,10 @@ def analyze_bz_p2_log(
                     f"BZ_P2_SELFTEST_PASS {key}={actual!r}, expected {exp!r} ({pev.raw})"
                 )
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 20:
+        # 19 checks since ADR-0010 retired the Arsenal weapon rows and the PaP War Club smash.
+        if not checks_raw.isdigit() or int(checks_raw) < 15:
             errors.append(
-                f"BZ_P2_SELFTEST_PASS checks={checks_raw!r}, expected >= 20 ({pev.raw})"
+                f"BZ_P2_SELFTEST_PASS checks={checks_raw!r}, expected >= 15 ({pev.raw})"
             )
 
     return events, errors

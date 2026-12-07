@@ -105,10 +105,10 @@ bz_run_p1_selftest()
 
 	// Stations, perks, Tier 2, Apex, Medic, Assassin and the down-reset boundary are covered by
 	// the offline contracts (tests/test_bz_*.py) and the real-input scenarios (tests/scenarios/).
-	expected_stations = 4;
+	expected_stations = 3; // Companions are off here: no Squad Station (ADR-0010).
 	if ( map_name == "nazi_zombie_factory" )
 	{
-		expected_stations = 3;
+		expected_stations = 2;
 	}
 
 	// 1. Actor damage hook wired onto stock level.global_damage_func & _ads

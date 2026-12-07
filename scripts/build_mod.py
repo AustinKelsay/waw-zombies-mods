@@ -559,8 +559,8 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
         {
             **BZ_ELEMENT_LOC_MULTIPLIERS,
             "displayName": "Blade Boomerang",
-            "gunModel": bz_models.CUSTOM_WEAPON_VIEWMODELS["bz_blade_boomerang"],
-            "worldModel": bz_models.CUSTOM_WEAPON_WORLDMODELS["bz_blade_boomerang"],
+            "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_blade_boomerang"],
+            "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_blade_boomerang"],
             # ADR-0010: a Melee Slot item, never a primary. Its viewmodel is borrowed for the throw,
             # so the raise animation IS the throw (the ADR-0006 War Club pattern) and the clip stays 0.
             "inventoryType": "item",
