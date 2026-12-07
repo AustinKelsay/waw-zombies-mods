@@ -2160,7 +2160,7 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         r"(?P=indent)self\.lastActiveWeapon\s*=\s*self\s+GetCurrentWeapon\(\s*\);",
         re.MULTILINE | re.IGNORECASE,
     )
-    text = snapshot_re.sub(
+    text, snapshot_hits = snapshot_re.subn(
         lambda m: (
             f"{m['indent']}self.lastActiveWeapon = self GetCurrentWeapon();{newline}"
             f"{m['indent']}if ( IsDefined( level.bz_laststand_fn ) ){newline}"
@@ -2171,8 +2171,11 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
             f"{m['indent']}self.weaponInventory = self GetWeaponsList();"
         ), text,
     )
+    # Synthetic test fixtures may omit the function; real stock must match exactly once.
+    if re.search(r"(?im)^laststand_take_player_weapons\(\s*\)\s*$", text) and snapshot_hits != 1:
+        raise ValueError(f"#237 laststand weapon snapshot hook: expected 1 site, found {snapshot_hits}")
     # The reviver can also be mid-swing when stock hands them the syrette.
-    text = re.sub(
+    text, reviver_hits = re.subn(
         r"^(?P<indent>[ \t]*)gun\s*=\s*reviver\s+GetCurrentWeapon\(\s*\);",
         lambda m: (
             f"{m[0]}{newline}"
@@ -2182,6 +2185,8 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
             f"{m['indent']}}}"
         ), text, flags=re.MULTILINE | re.IGNORECASE,
     )
+    if re.search(r'(?i)reviver\s+GiveWeapon\(\s*"syrette"\s*\)', text) and reviver_hits != 1:
+        raise ValueError(f"#237 reviver syrette hook: expected 1 site, found {reviver_hits}")
 
     # 6. Strip excess Mule Kick weapons AFTER stock revive_success() gives back saved weapons.
     giveback_re = re.compile(
