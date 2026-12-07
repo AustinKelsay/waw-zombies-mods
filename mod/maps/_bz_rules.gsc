@@ -2,11 +2,13 @@
 //
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
-//   - 9 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky, lightweight)
-//   - 8 Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
-//   - 4 Apex Perks (10,000 pts each)
+//   - 10 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky,
+//     lightweight, brawler)
+//   - Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
+//   - 5 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
-//   - Pack-a-Punch Expansion (5,000 pts each for double_pap, pap_knife, pap_bowie, pap_cluster)
+//   - Pack-a-Punch Expansion (5,000 pts each for double_pap and pap_cluster)
+//   - Melee Slot wall buys (Bowie Knife, War Club, Blade Boomerang) and the Portal Grenade (ADR-0010)
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no endon;
 // zero level or player runtime state side effects).
@@ -62,6 +64,7 @@ bz_get_standard_perk_ids()
 	ids[6] = "ap";
 	ids[7] = "lucky";
 	ids[8] = "lightweight";
+	ids[9] = "brawler";
 	return ids;
 }
 
@@ -95,9 +98,7 @@ bz_get_pap_upgrade_ids()
 {
 	ids = [];
 	ids[0] = "double_pap";
-	ids[1] = "pap_knife";
-	ids[2] = "pap_bowie";
-	ids[3] = "pap_cluster";
+	ids[1] = "pap_cluster";
 	return ids;
 }
 
@@ -107,17 +108,38 @@ bz_get_element_weapon_ids()
 	ids[0] = "acid_sprayer";
 	ids[1] = "cryo_cannon";
 	ids[2] = "multi_crossbow";
-	ids[3] = "blade_boomerang";
 	return ids;
 }
 
+// Melee Slot weapons and the Portal Grenade, all sold from wall buys (ADR-0010).
 bz_get_special_gear_ids()
 {
 	ids = [];
-	ids[0] = "war_club";
-	ids[1] = "pap_war_club";
-	ids[2] = "portal_grenade";
+	ids[0] = "equip_bowie";
+	ids[1] = "war_club";
+	ids[2] = "blade_boomerang";
+	ids[3] = "portal_grenade";
 	return ids;
+}
+
+// The Melee Slot holds one weapon at a time: knife (default), bowie, war_club or boomerang.
+// Each gear id that fills the slot maps to the slot it fills ("" for gear outside the slot).
+bz_get_melee_slot_for_gear( item_id )
+{
+	id = bz_normalize_id( item_id );
+	if ( id == "equip_bowie" )
+	{
+		return "bowie";
+	}
+	if ( id == "war_club" )
+	{
+		return "war_club";
+	}
+	if ( id == "blade_boomerang" )
+	{
+		return "boomerang";
+	}
+	return "";
 }
 
 // ---------------------------------------------------------------------------
@@ -219,6 +241,10 @@ bz_get_standard_perk_price( perk_id )
 	{
 		return 2500;
 	}
+	if ( id == "brawler" )
+	{
+		return 2500;
+	}
 
 	return undefined;
 }
@@ -271,7 +297,7 @@ bz_get_pap_upgrade_price( upgrade_id )
 		// Double Pack-a-Punch uses the tuned 5,000-point cap.
 		return 5000;
 	}
-	if ( id == "pap_knife" || id == "pap_bowie" || id == "pap_cluster" )
+	if ( id == "pap_cluster" )
 	{
 		return 5000;
 	}
@@ -293,10 +319,6 @@ bz_get_element_weapon_name( item_id )
 	if ( id == "multi_crossbow" )
 	{
 		return "bz_multi_crossbow";
-	}
-	if ( id == "blade_boomerang" )
-	{
-		return "bz_blade_boomerang";
 	}
 
 	return undefined;
@@ -337,7 +359,7 @@ bz_get_custom_pap_tier_from_weapon( weapon_name )
 bz_get_custom_pap_variant( weapon_name, tier )
 {
 	base = bz_strip_pap_suffix( weapon_name );
-	if ( base != "bz_acid_sprayer" && base != "bz_cryo_cannon" && base != "bz_multi_crossbow" && base != "bz_blade_boomerang" )
+	if ( base != "bz_acid_sprayer" && base != "bz_cryo_cannon" && base != "bz_multi_crossbow" )
 	{
 		return "";
 	}
@@ -367,10 +389,6 @@ bz_get_element_weapon_id_from_weapon( weapon_name )
 	{
 		return "multi_crossbow";
 	}
-	if ( weap == "bz_blade_boomerang" )
-	{
-		return "blade_boomerang";
-	}
 
 	return "";
 }
@@ -396,27 +414,21 @@ bz_get_element_weapon_cost( item_id )
 	{
 		return 5000;
 	}
-	if ( id == "blade_boomerang" )
-	{
-		return 5000;
-	}
 
 	return undefined;
 }
 
+// Item-slot weapons that never hold reserve ammo: the Melee Slot swing/throw viewmodels and the
+// Portal Grenade.
 bz_is_infinite_single_item_weapon( weapon_name )
 {
 	weap = bz_strip_pap_suffix( weapon_name );
-	return weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" || weap == "bz_war_club" || weap == "bz_war_club_pap" || weap == "bz_pap_knife" || weap == "bz_pap_bowie";
+	return weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" || weap == "bz_war_club";
 }
 
 bz_get_element_ammo_cost( item_id )
 {
 	id = bz_strip_pap_suffix( item_id );
-	if ( id == "blade_boomerang" || id == "bz_blade_boomerang" )
-	{
-		return 0;
-	}
 	cost = bz_get_element_weapon_cost( id );
 	if ( !IsDefined( cost ) )
 	{
@@ -425,10 +437,9 @@ bz_get_element_ammo_cost( item_id )
 	return Int( cost / 2 );
 }
 
-// Canonical 1x base reserve stock for the 4 cloned Elemental Weapons.
+// Canonical 1x base reserve stock for the 3 cloned special primaries.
 // Their weaponfiles set maxAmmo = 3 * base (360/288/108) so WaW 1.7's
 // SetWeaponAmmoStock clamp allows full Double PaP (1.5x) + Double Ammo (2.0x) = 3.0x.
-// Blade Boomerang is a single infinite-use throwable item (clipSize=1, maxAmmo=0).
 bz_get_element_base_reserve( weapon_name )
 {
 	weap = bz_strip_pap_suffix( weapon_name );
@@ -443,10 +454,6 @@ bz_get_element_base_reserve( weapon_name )
 	if ( weap == "bz_multi_crossbow" )
 	{
 		return 36;
-	}
-	if ( weap == "bz_blade_boomerang" )
-	{
-		return 0;
 	}
 	return 0;
 }
@@ -606,7 +613,7 @@ bz_get_special_gear_price( item_id )
 	{
 		return 5000;
 	}
-	if ( id == "pap_war_club" )
+	if ( id == "blade_boomerang" )
 	{
 		return 5000;
 	}
@@ -626,11 +633,7 @@ bz_get_special_gear_price( item_id )
 bz_get_special_gear_prereq( item_id )
 {
 	id = bz_normalize_id( item_id );
-	if ( id == "pap_war_club" )
-	{
-		return "war_club";
-	}
-	if ( id == "war_club" || id == "portal_grenade" )
+	if ( id == "war_club" || id == "blade_boomerang" || id == "portal_grenade" || id == "equip_bowie" )
 	{
 		return "";
 	}
@@ -684,6 +687,10 @@ bz_get_item_display_name( category, item_id )
 		if ( id == "lightweight" )
 		{
 			return "Lightweight";
+		}
+		if ( id == "brawler" )
+		{
+			return "Brawler";
 		}
 		return undefined;
 	}
@@ -750,14 +757,6 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Double Pack-a-Punch";
 		}
-		if ( id == "pap_knife" )
-		{
-			return "PaP Knife";
-		}
-		if ( id == "pap_bowie" )
-		{
-			return "PaP Bowie Knife";
-		}
 		if ( id == "pap_cluster" )
 		{
 			return "PaP Cluster Grenade";
@@ -779,10 +778,6 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Multi-Crossbow";
 		}
-		if ( id == "blade_boomerang" )
-		{
-			return "Blade Boomerang";
-		}
 		return undefined;
 	}
 
@@ -792,9 +787,9 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "War Club";
 		}
-		if ( id == "pap_war_club" )
+		if ( id == "blade_boomerang" )
 		{
-			return "PaP War Club";
+			return "Blade Boomerang";
 		}
 		if ( id == "portal_grenade" )
 		{
@@ -844,10 +839,6 @@ bz_get_item_info( category, item_id )
 		if ( id == "double_pap" )
 		{
 			prereq = "pap_weapon";
-		}
-		else if ( id == "pap_bowie" )
-		{
-			prereq = "bowie_knife";
 		}
 	}
 	else if ( cat == "element_weapon" )
@@ -1223,7 +1214,38 @@ bz_calc_limb_damage_mult( has_ap, has_ap_t2, hitloc )
 	return 1.0;
 }
 
-bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, is_bowie_equipped, is_regular_zombie )
+// Brawler (ADR-0010): the Standard Perk for melee. Tier 0 = no Brawler, 1 = Brawler, 2 = Brawler II.
+bz_calc_brawler_tier( has_brawler, has_brawler_t2 )
+{
+	if ( !bz_is_true( has_brawler ) )
+	{
+		return 0;
+	}
+	if ( bz_is_true( has_brawler_t2 ) )
+	{
+		return 2;
+	}
+	return 1;
+}
+
+// Every melee hit (knife, Bowie, War Club smash and cleave, Assassin Backstab, Blade Boomerang)
+// is multiplied by this. Brawler 1.5x, Brawler II 2.5x. Brawler II also gives the War Club the
+// heavy smash (wider cone and radius, harder knockback) the retired PaP War Club had.
+bz_get_brawler_melee_mult( tier )
+{
+	if ( IsDefined( tier ) && Int( tier ) >= 2 )
+	{
+		return 2.5;
+	}
+	if ( IsDefined( tier ) && Int( tier ) == 1 )
+	{
+		return 1.5;
+	}
+	return 1.0;
+}
+
+// One melee hit: the stock (or computed) damage times the Brawler multiplier, rounded down.
+bz_calc_melee_damage( base_dmg, melee_mult )
 {
 	dmg = 150;
 	if ( IsDefined( base_dmg ) )
@@ -1234,38 +1256,12 @@ bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, is_
 			dmg = 0;
 		}
 	}
-
-	zhp = 0;
-	if ( IsDefined( zombie_health ) )
+	mult = 1.0;
+	if ( IsDefined( melee_mult ) && melee_mult > 0 )
 	{
-		zhp = Int( zombie_health );
-		if ( zhp < 0 )
-		{
-			zhp = 0;
-		}
+		mult = melee_mult;
 	}
-
-	if ( bz_is_true( is_bowie_equipped ) )
-	{
-		if ( bz_is_true( has_pap_bowie ) )
-		{
-			upgraded = dmg * 3;
-			if ( bz_is_true( is_regular_zombie ) && zhp > upgraded )
-			{
-				return zhp;
-			}
-			return upgraded;
-		}
-
-		return dmg;
-	}
-
-	if ( bz_is_true( has_pap_knife ) )
-	{
-		return dmg * 3;
-	}
-
-	return dmg;
+	return Int( dmg * mult );
 }
 
 bz_calc_points_mult( class_id, near_broker_ally )
@@ -1482,11 +1478,11 @@ bz_calc_lightweight_launch_vz( rise, gravity )
 }
 
 // Damage a knife or Bowie backstab deals to one zombie: exactly what the forward swing of the same melee
-// deals (knife: base, PaP Knife 3x; Bowie: base, PaP Bowie 3x or a kill on a regular zombie). base_dmg is
-// the stock hit (150 knife, 1000 Bowie). The War Club backstab deals the smash's own direct-hit damage.
-bz_calc_backstab_damage( melee_kind, base_dmg, zombie_health, has_pap_knife, has_pap_bowie, is_regular_zombie )
+// deals, the stock hit (150 knife, 1000 Bowie) times the Brawler multiplier. The War Club backstab deals
+// the smash's own direct-hit damage.
+bz_calc_backstab_damage( melee_kind, base_dmg, melee_mult )
 {
-	return bz_calc_melee_damage( base_dmg, zombie_health, has_pap_knife, has_pap_bowie, bz_normalize_id( melee_kind ) == "bowie", is_regular_zombie );
+	return bz_calc_melee_damage( base_dmg, melee_mult );
 }
 
 // True when the zombie is inside the rear cone and the reach. Distances are horizontal, from the
@@ -1863,7 +1859,8 @@ bz_calc_flame_dot_damage( round_num, zombie_health, is_close_range, is_upgraded 
 	return dmg;
 }
 
-bz_calc_war_club_damage( base_dmg, zombie_health, is_pap_war_club )
+// The War Club's direct hit before Brawler: 4x the stock hit, at least 600, or half the zombie's health.
+bz_calc_war_club_damage( base_dmg, zombie_health )
 {
 	dmg = 150;
 	if ( IsDefined( base_dmg ) )
@@ -1885,20 +1882,6 @@ bz_calc_war_club_damage( base_dmg, zombie_health, is_pap_war_club )
 		}
 	}
 
-	if ( bz_is_true( is_pap_war_club ) )
-	{
-		out = dmg * 8;
-		if ( out < 1500 )
-		{
-			out = 1500;
-		}
-		if ( zhp > out )
-		{
-			out = zhp;
-		}
-		return out;
-	}
-
 	out = dmg * 4;
 	if ( out < 600 )
 	{
@@ -1912,9 +1895,10 @@ bz_calc_war_club_damage( base_dmg, zombie_health, is_pap_war_club )
 	return out;
 }
 
-bz_get_war_club_aoe_radius( is_pap_war_club )
+// is_heavy: the Brawler II heavy smash.
+bz_get_war_club_aoe_radius( is_heavy )
 {
-	if ( bz_is_true( is_pap_war_club ) )
+	if ( bz_is_true( is_heavy ) )
 	{
 		return 168;
 	}
@@ -1922,19 +1906,19 @@ bz_get_war_club_aoe_radius( is_pap_war_club )
 }
 
 // The ordinary smash's cone and cleave damage are shared with the Assassin's rear smash.
-bz_get_war_club_min_dot( is_pap_war_club )
+bz_get_war_club_min_dot( is_heavy )
 {
-	if ( bz_is_true( is_pap_war_club ) )
+	if ( bz_is_true( is_heavy ) )
 	{
 		return -0.35;
 	}
 	return 0.25;
 }
 
-bz_calc_war_club_cleave_damage( smash_damage, is_pap_war_club )
+bz_calc_war_club_cleave_damage( smash_damage, is_heavy )
 {
 	mult = 0.75;
-	if ( bz_is_true( is_pap_war_club ) )
+	if ( bz_is_true( is_heavy ) )
 	{
 		mult = 0.85;
 	}
@@ -1947,30 +1931,30 @@ bz_calc_war_club_cleave_damage( smash_damage, is_pap_war_club )
 }
 
 // Resolve the shared smash values together to stay below WaW's cross-file reference ceiling.
-bz_calc_war_club_smash_profile( is_pap_war_club, full_circle, smash_damage )
+bz_calc_war_club_smash_profile( is_heavy, full_circle, smash_damage )
 {
 	profile = SpawnStruct();
 	profile.landing = bz_is_true( full_circle );
-	profile.radius = bz_get_war_club_aoe_radius( is_pap_war_club );
+	profile.radius = bz_get_war_club_aoe_radius( is_heavy );
 	if ( profile.landing )
 	{
-		profile.radius = bz_get_war_club_landing_radius( is_pap_war_club );
+		profile.radius = bz_get_war_club_landing_radius( is_heavy );
 	}
-	profile.min_dot = bz_get_war_club_min_dot( is_pap_war_club );
-	profile.cleave_damage = bz_calc_war_club_cleave_damage( smash_damage, is_pap_war_club );
+	profile.min_dot = bz_get_war_club_min_dot( is_heavy );
+	profile.cleave_damage = bz_calc_war_club_cleave_damage( smash_damage, is_heavy );
 	return profile;
 }
 
 // Assassin rear zone within the SAME three-dimensional smash radius. Preserve the 80u/120-degree
 // direct-hit Backstab (#185); beyond it, mirror the normal cleave cone. Only classify zombies in
-// the part of the rear hemisphere outside the normal cone: the wider PaP front
+// the part of the rear hemisphere outside the normal cone: the wider heavy-smash front
 // cone already covers dot >= -0.35, so those hits must not count as Backstabs.
-bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
+bz_calc_war_club_rear_zone( is_heavy, landing, fwd_x, fwd_y, dx, dy, dz )
 {
-	radius = bz_get_war_club_aoe_radius( is_pap_war_club );
+	radius = bz_get_war_club_aoe_radius( is_heavy );
 	if ( bz_is_true( landing ) )
 	{
-		radius = bz_get_war_club_landing_radius( is_pap_war_club );
+		radius = bz_get_war_club_landing_radius( is_heavy );
 	}
 	if ( ( dx * dx + dy * dy + dz * dz ) > radius * radius )
 	{
@@ -1983,7 +1967,7 @@ bz_calc_war_club_rear_zone( is_pap_war_club, landing, fwd_x, fwd_y, dx, dy, dz )
 		return "";
 	}
 	dot = ( dx * fwd_x + dy * fwd_y ) / ( hdist * fl );
-	min_dot = bz_get_war_club_min_dot( is_pap_war_club );
+	min_dot = bz_get_war_club_min_dot( is_heavy );
 	if ( dot >= 0.0 || dot >= min_dot )
 	{
 		return "";
@@ -2005,9 +1989,9 @@ bz_get_war_club_landing_radius_scale()
 	return 1.25;
 }
 
-bz_get_war_club_landing_radius( is_pap_war_club )
+bz_get_war_club_landing_radius( is_heavy )
 {
-	return Int( bz_get_war_club_aoe_radius( is_pap_war_club ) * bz_get_war_club_landing_radius_scale() );
+	return Int( bz_get_war_club_aoe_radius( is_heavy ) * bz_get_war_club_landing_radius_scale() );
 }
 
 // A swing pressed this long after touchdown (ms) still counts as the landing swing.
@@ -2090,34 +2074,21 @@ bz_calc_crossbow_bolt_damage( round_num, zombie_health, is_double_pap, is_pap )
 	return dmg;
 }
 
-bz_get_boomerang_max_pierce( is_pap, is_double_pap )
+// The Blade Boomerang lives in the Melee Slot (ADR-0010): it cannot be Pack-a-Punched, and Brawler
+// scales its hits instead.
+bz_get_boomerang_max_pierce()
 {
-	if ( bz_is_true( is_double_pap ) )
-	{
-		return 12;
-	}
-	if ( bz_is_true( is_pap ) )
-	{
-		return 9;
-	}
 	return 6;
 }
 
-bz_calc_boomerang_damage( round_num, zombie_health, is_double_pap, is_pap )
+// One Blade Boomerang hit before Brawler: three quarters of the round's zombie health, at least 800.
+bz_calc_boomerang_damage( round_num, zombie_health )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
 	dmg = Int( zhp * 0.75 );
 	if ( dmg < 800 )
 	{
 		dmg = 800;
-	}
-	if ( bz_is_true( is_pap ) )
-	{
-		dmg = Int( dmg * 1.50 );
-	}
-	if ( bz_is_true( is_double_pap ) )
-	{
-		dmg = Int( dmg * 1.75 );
 	}
 	return dmg;
 }
@@ -2145,7 +2116,7 @@ bz_get_portal_max_charges( has_grenadier )
 // Companion Weapon Tiers (Rifle -> SMG -> LMG -> Wonder)
 // ---------------------------------------------------------------------------
 
-// Tier 0 is the weapon every hired Companion starts with; each later tier is one Arsenal purchase.
+// Tier 0 is the weapon every hired Companion starts with; each later tier is one Squad Station purchase.
 // Weapon names come from each Stock Map's own zone inventory; bullet damage is whatever the stock weapon file says.
 // Nacht and Verruckt ship no zombie_* variants. weapon is the one in hand, fire_weapon the one given to
 // MagicBullet(), which refuses projectile-class weapons (Ray Gun). impact_damage (the target) and

@@ -1,9 +1,10 @@
 """Blade Boomerang real throw: no green effect and no missing sound alias (playtest bug).
 
 Arrange: invulnerable host, AI pinned, a frozen zombie ahead in an open Nacht lane.
-Act: buy the Blade Boomerang at the Arsenal Station with real F + click, then throw it with a real
-left click, once per tier (base, Pack-a-Punch, Double Pack-a-Punch) while ffmpeg records the game window at 30 fps (the throw, hit and catch take about a
-second, too fast for the one-frame-a-second ``import`` grabs).
+Act: buy the Blade Boomerang from its Nacht wall buy with real F (it fills the Melee Slot, ADR-0010),
+then throw it with the real melee key (V), without Brawler and again with Brawler II, while ffmpeg
+records the game window at 30 fps (the throw, hit and catch take about a second, too fast for the
+one-frame-a-second ``import`` grabs). The clip also shows the borrowed throw viewmodel.
 Assert (hard): the throw and the catch events fire, the blade hits the zombie, no recorded frame grows
 a green-dominant patch over the pre-throw baseline (the Raygun impact and the powerup grab were the
 green fallbacks of the blade's hit and trail, the latter on every map without ``wire_sparks_oneshot``,
@@ -24,7 +25,7 @@ from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
     id="boomerang_throw_fx",
-    title="Blade Boomerang: a real throw shows no green effect and no missing sound alias",
+    title="Blade Boomerang (Melee Slot): a real melee throw shows no green effect and no missing sound alias",
     map_name="nazi_zombie_prototype",
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
@@ -98,12 +99,13 @@ def place_target(ctx, tier: str) -> None:
     ctx.require(f"{tier}_target_placed", False, str([z.__dict__ for z in seen]))
 
 
-def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | None) -> None:
+def throw_and_check(ctx, tier: str, brawler: str, primaries: str) -> None:
     """One real throw at a fresh frozen zombie: events, hit, and no green frame in the recorded clip."""
     with ctx.step(f"arrange_{tier}"):
         common.stand_at(ctx, STAND, FACE_YAW)
         weapons = ctx.probe("weapons")
-        ctx.require(f"{tier}_in_hand", weapons.get("current") == weapon, str(weapons))
+        ctx.require(f"{tier}_in_melee_slot", weapons.get("melee") == "boomerang"
+                    and weapons.get("boomerang_out") == "0", str(weapons))
         common.settle(ctx)
         place_target(ctx, tier)
         ctx.capture(f"{tier}_before_throw_full")
@@ -119,16 +121,16 @@ def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | N
         cursor = ctx.tail.cursor()
         recorder = start_clip(ctx, f"clip_{tier}")
         time.sleep(0.6)  # ffmpeg start-up: the first frames are the pre-throw baseline
-        with ctx.input.hold_button(1):
-            time.sleep(0.15)
+        ctx.input.press("v", 0.1)
         thrown = ctx.wait_event("BZ_EVENT", "SPECIAL_BOOMERANG_THROW", since=cursor, timeout_s=4.0)
         caught = ctx.wait_event("BZ_EVENT", "SPECIAL_BOOMERANG_RETURN", since=cursor, timeout_s=8.0)
         recorder.wait(timeout=CLIP_SECONDS + 15.0)
         common.record(ctx, f"{tier}_throw", thrown.fields)
         common.record(ctx, f"{tier}_return", caught.fields)
         hits = int(caught.fields.get("outbound_hits", "0")) + int(caught.fields.get("return_hits", "0"))
-        if tier_flags is not None:
-            ctx.require(f"{tier}_tier", (thrown.fields.get("pap"), thrown.fields.get("double_pap")) == tier_flags, thrown.raw)
+        ctx.require(f"{tier}_brawler_tier", thrown.fields.get("brawler") == brawler, thrown.raw)
+        weapons = ctx.probe("weapons")
+        ctx.require(f"{tier}_primaries_unchanged", weapons.get("primaries") == primaries, str(weapons))
         ctx.require(f"{tier}_recorder_finished", recorder.returncode == 0, f"ffmpeg exit {recorder.returncode}")
         ctx.require(f"{tier}_blade_hit_the_zombie", hits >= 1, caught.raw)
 
@@ -145,60 +147,26 @@ def throw_and_check(ctx, tier: str, weapon: str, tier_flags: tuple[str, str] | N
                     f"peak green {peak:.4f} vs baseline {baseline:.4f} (allowed +{GREEN_EXTRA_FRACTION}) in {worst}")
 
 
-def pack_a_punch(ctx, button: str, item: str, tier: str, double_status: str) -> None:
-    common.open_station(ctx, "pap", spots=PLAN)
-    cursor = ctx.tail.cursor()
-    event = common.click_item(ctx, "pap", button, item, spots=PLAN)
-    ctx.require(f"{item}_bought", event.fields.get("status") == "ok", event.raw)
-    expected = {
-        "ui_bz_pap_weapon": "Blade Boomerang",
-        "ui_bz_pap_tier": tier,
-        "ui_bz_pap_single_pap": "UPGRADED",
-        "ui_bz_pap_double_pap": double_status,
-        "ui_bz_score": f"POINTS: {event.fields['score']}",
-    }
-
-    def refreshed(tail):
-        current = tail.dvar_snapshot()
-        return all(current.get(name) == value for name, value in expected.items())
-
-    updated = ctx.tail.wait_until(refreshed, 8.0, alive=ctx.session.alive)
-    dvars = ctx.tail.dvar_snapshot()
-    actual = {name: dvars.get(name) for name in expected}
-    ctx.require(f"{item}_rows_refreshed_in_place", bool(updated), f"expected {expected}, got {actual}")
-    # The server logs the row update before the client draws it.
-    time.sleep(1.0)
-    closed = ctx.tail.first_since(cursor, "BZ_EVENT", "STATION_CLOSE", menu="bz_station_pap")
-    ctx.require(f"{item}_menu_still_open", closed is None)
-    ctx.capture(f"{item}_station_updated")
-
-    if item == "double_pap":
-        repeated = common.click_item(ctx, "pap", button, item, spots=PLAN)
-        ctx.require("maxed_pap_purchase_denied", repeated.fields["status"] == "already_owned", repeated.raw)
-        ctx.require("maxed_pap_score_unchanged", repeated.fields["score"] == event.fields["score"], repeated.raw)
-    common.close_station(ctx)
-
-
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
 
+        primaries = ctx.probe("weapons").get("primaries", "")
+
     with ctx.step("act_buy_boomerang"):
-        common.buy_from_station(ctx, "arsenal", "btn_elem_blade_boomerang", "blade_boomerang",
-                                cost=BOOMERANG_COST, score_before=FUNDS, spots=PLAN)
+        event = common.buy_from_wall(ctx, "blade_boomerang")
+        ctx.require("boomerang_cost", int(event.fields["cost"]) == BOOMERANG_COST, event.raw)
         weapons = ctx.probe("weapons")
         common.record(ctx, "weapons_after_buy", weapons)
-        ctx.require("boomerang_owned", "bz_blade_boomerang" in weapons.get("weapons", ""), str(weapons))
+        ctx.require("boomerang_in_melee_slot", weapons.get("melee") == "boomerang", str(weapons))
+        ctx.require("boomerang_uses_no_primary_slot", weapons.get("primaries") == primaries, str(weapons))
 
-    throw_and_check(ctx, "base", "bz_blade_boomerang", ("0", "0"))
+    throw_and_check(ctx, "base", "0", primaries)
 
-    with ctx.step("act_pack_a_punch"):
-        pack_a_punch(ctx, "btn_pap_single", "single_pap", "PACK-A-PUNCH I", "UPGRADE 5000")
-    throw_and_check(ctx, "pap", "bz_blade_boomerang_pap1", ("1", "0"))
-
-    with ctx.step("act_double_pack_a_punch"):
-        pack_a_punch(ctx, "btn_pap_double", "double_pap", "PACK-A-PUNCH II", "MAXED (II)")
-    throw_and_check(ctx, "double_pap", "bz_blade_boomerang_pap2", ("1", "1"))
+    with ctx.step("act_buy_brawler_ii"):
+        common.buy_from_station(ctx, "perks", "btn_perk_brawler", "brawler", cost=common.BRAWLER_COST, spots=PLAN)
+        common.buy_from_station(ctx, "perks", "btn_t2_brawler", "brawler", cost=common.BRAWLER_T2_COST, spots=PLAN)
+    throw_and_check(ctx, "brawler_ii", "2", primaries)
 
     with ctx.step("assert_no_sound_alias_error"):
         ctx.tail.poll()

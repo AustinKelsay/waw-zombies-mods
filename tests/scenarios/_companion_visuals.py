@@ -1,7 +1,7 @@
 """Companion visual capture on one stock map (#117): a full squad hired by real click, then looked at.
 
 Frames are for a human: each Companion's body and hand weapon up close, the squad together, the SQUAD
-HUD line and the Arsenal panel. The checks only prove that the frames show what they are named after.
+HUD line and the Squad Station panel. The checks only prove that the frames show what they are named after.
 """
 
 from __future__ import annotations

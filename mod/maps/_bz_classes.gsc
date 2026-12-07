@@ -1274,7 +1274,7 @@ bz_medic_is_primary_ammo_weapon( weapon_name )
 	w = maps\_bz_rules::bz_strip_pap_suffix( weapon_name );
 	if ( w == "" || w == "none" || w == "fraggrenade" || w == "stielhandgranate" ||
 		w == "zombie_knuckles" || w == "knife" || w == "bowie_knife" || w == "syrette" ||
-		w == "bz_blade_boomerang" || w == "bz_portal_grenade" || w == "bz_war_club" || w == "bz_war_club_pap" || w == "bz_pap_knife" || w == "bz_pap_bowie" ||
+		w == "bz_blade_boomerang" || w == "bz_portal_grenade" || w == "bz_war_club" ||
 		w == "mine_bouncing_betty" || w == "zombie_bowie_flourish" ||
 		w == "molotov" || w == "monkey_bomb" || w == "zombie_cymbal_monkey" ||
 		IsSubStr( w, "perk_bottle" ) )
@@ -1762,15 +1762,13 @@ bz_classes_on_box_cost_modify( player, ctx )
 // ---------------------------------------------------------------------------
 
 // "knife", "bowie" or "war_club": the melee the player swings, which sets reach, base damage and cooldown.
+// A Boomerang in the Melee Slot is thrown, not swung; while it is out the swing is the knife's.
 bz_assassin_melee_kind( player )
 {
-	if ( maps\_bz_state::bz_state_get_melee_slot( player ) == "war_club" )
+	slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	if ( slot == "war_club" || slot == "bowie" )
 	{
-		return "war_club";
-	}
-	if ( maps\_bz_pap::bz_pap_is_bowie_melee( player, "" ) )
-	{
-		return "bowie";
+		return slot;
 	}
 	if ( player HasPerk( "specialty_altmelee" ) || ( IsDefined( player.has_altmelee ) && player.has_altmelee ) )
 	{
@@ -1878,13 +1876,13 @@ bz_assassin_backstab_begin( player, press_ms )
 }
 
 // A War Club's rear hit joins the smash itself, including status effects, stagger and knockback.
-bz_assassin_club_rear_zone( player, z, fwd, has_pap_wc, landing )
+bz_assassin_club_rear_zone( player, z, fwd, is_heavy, landing )
 {
 	if ( !bz_classes_enabled() || !IsDefined( player ) || bz_state_get_class( player ) != "assassin" || bz_class_player_is_downed( player ) )
 	{
 		return "";
 	}
-	return maps\_bz_rules::bz_calc_war_club_rear_zone( has_pap_wc, landing, fwd[0], fwd[1],
+	return maps\_bz_rules::bz_calc_war_club_rear_zone( is_heavy, landing, fwd[0], fwd[1],
 		z.origin[0] - player.origin[0], z.origin[1] - player.origin[1], z.origin[2] - player.origin[2] );
 }
 
@@ -1913,8 +1911,7 @@ bz_assassin_backstab_resolve( kind, fwd, victims, press_ms )
 		return;
 	}
 
-	has_pap_knife = maps\_bz_state::bz_state_has_pap_upgrade( self, "pap_knife", "" );
-	has_pap_bowie = maps\_bz_state::bz_state_has_pap_upgrade( self, "pap_bowie", "" );
+	melee_mult = maps\_bz_state::bz_state_get_melee_damage_mult( self );
 	base = maps\_bz_rules::bz_get_backstab_base_damage( kind );
 	weapon = "knife";
 	if ( kind == "bowie" )
@@ -1935,7 +1932,7 @@ bz_assassin_backstab_resolve( kind, fwd, victims, press_ms )
 		{
 			continue;
 		}
-		dmg = maps\_bz_rules::bz_calc_backstab_damage( kind, base, Int( z.health ), has_pap_knife, has_pap_bowie, maps\_bz_pap::bz_pap_is_regular_zombie( z ) );
+		dmg = maps\_bz_rules::bz_calc_backstab_damage( kind, base, melee_mult );
 		dealt = bz_assassin_backstab_strike( self, z, dmg, weapon );
 		if ( dealt > 0 )
 		{

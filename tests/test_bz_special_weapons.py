@@ -47,6 +47,19 @@ BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_PAP_MOD = "maps\\_bz_pap"
 
 
+
+def _wall_buy(gsc: SpecialWeaponsGscRuntime, player: Any, item: str) -> bool:
+    """Buy item from its wall buy (ADR-0010); the wall it hangs on only names the item."""
+    return bool(gsc.call(BZ_STATIONS_MOD, "bz_wallbuy_purchase", player, item, ""))
+
+
+def _buy_brawler(gsc: SpecialWeaponsGscRuntime, player: Any, tier: int) -> bool:
+    """Brawler (and Brawler II for tier 2) from the Perk Station (ADR-0010)."""
+    ok = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_perk:brawler")
+    if tier >= 2:
+        ok = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_t2:brawler")
+    return bool(ok)
+
 def _seed_stock_effects(gsc: SpecialWeaponsGscRuntime, map_name: str) -> None:
     fx = GscArray()
     fx.set_item("large_ceiling_dust", "stock_fx:large_ceiling_dust")
@@ -173,7 +186,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         p1.give_perk("specialty_altmelee")
         p1.set_field("has_altmelee", True)
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:war_club")
+            _wall_buy(gsc, p1, "war_club")
         )
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", p1), "war_club")
         self.assertFalse(p1.has_perk("specialty_altmelee"))
@@ -257,11 +270,12 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.played_fx.clear()
         z_primary.set_pos(48.0, 0.0, 0.0)
         z_primary.set_field("health", 2500)
+        # The heavy cleave (85% of 3125 = 2656) would kill a 2500-health zombie before its knockback shows.
         z_cone.set_pos(90.0, 30.0, 0.0)
-        z_cone.set_field("health", 2500)
+        z_cone.set_field("health", 5000)
         z_cone.damage_events.clear()
         z_walled.set_pos(110.0, -25.0, 0.0)
-        z_walled.set_field("health", 2500)
+        z_walled.set_field("health", 5000)
         z_behind.set_pos(-120.0, 0.0, 0.0)
         z_behind.set_field("health", 2500)
         z_walled.origin_history.clear()
@@ -269,7 +283,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         z_behind.origin_history.clear()
 
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:pap_war_club")
+            _buy_brawler(gsc, p1, 2)
         )
         gsc.sim_time_ms = 5000
         pap_wc_dmg = gsc.call(
@@ -287,8 +301,8 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
             "torso_upper",
             0,
         )
-        # PaP War Club: max(150*8=1200, 1500, zhp=2500) = 2500
-        self.assertEqual(pap_wc_dmg, 2500)
+        # Brawler II War Club: max(150*4=600, 2500/2=1250) = 1250, x2.5 = 3125, with the heavy smash
+        self.assertEqual(pap_wc_dmg, 3125)
         self.assertEqual(gsc.played_sounds_at_pos, [{"alias": "couch_slam", "pos": (48.0, 0.0, 0.0)}])
         self.assertEqual(len(gsc.earthquakes), 1)
         self.assertAlmostEqual(gsc.earthquakes[0]["scale"], 0.34)
@@ -319,7 +333,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         # Emits SPECIAL_WAR_CLUB_SMASH telemetry
         self.assertTrue(
             any(
-                e.startswith("BZ_EVENT|SPECIAL_WAR_CLUB_SMASH|") and "pap=1" in e and "radius=168" in e
+                e.startswith("BZ_EVENT|SPECIAL_WAR_CLUB_SMASH|") and "heavy=1" in e and "radius=168" in e
                 for e in gsc.emitted_events
             ),
             f"Missing SPECIAL_WAR_CLUB_SMASH telemetry: {gsc.emitted_events}",
@@ -361,26 +375,26 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         p1.current_weapon = "thompson"
         swing_res = gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         self.assertIsNot(swing_res, UNDEFINED)
-        # p1 owns the War Club upgrade, so the swing shows the Pack-a-Punched copy (Sheet 13).
-        self.assertEqual(p1.current_weapon, "bz_war_club_pap")
-        self.assertIn("bz_war_club_pap", p1.weapons)
-        self.assertNotIn("bz_war_club", p1.weapons)
+        # One War Club model for every tier: the PaP War Club finish retired with ADR-0010.
+        self.assertEqual(p1.current_weapon, "bz_war_club")
+        self.assertIn("bz_war_club", p1.weapons)
         self.assertEqual(len(z_primary.damage_events), 1)
-        self.assertEqual(z_primary.damage_events[0]["damage"], 2500)  # 100% direct_primary PaP War Club smash_damage
+        self.assertEqual(z_primary.damage_events[0]["damage"], 3125)  # 100% direct_primary Brawler II smash_damage
         self.assertEqual(len(z_cone.damage_events), 1)
-        self.assertEqual(z_cone.damage_events[0]["damage"], int(2500 * 0.85))  # 85% PaP cleave damage
-        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson", "bz_war_club_pap")
+        self.assertEqual(z_cone.damage_events[0]["damage"], int(3125 * 0.85))  # 85% heavy-smash cleave damage
+        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson", "bz_war_club")
         self.assertEqual(p1.current_weapon, "thompson")
-        self.assertNotIn("bz_war_club_pap", p1.weapons)
+        self.assertNotIn("bz_war_club", p1.weapons)
 
-        # Free swap back to Bowie restores specialty_altmelee AND re-enables stock AllowMelee(true); War Club hook stops firing for p1
+        # Buying the Bowie from its wall replaces the War Club, restores specialty_altmelee AND re-enables stock AllowMelee(true); War Club hook stops firing for p1
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:equip_bowie")
+            _wall_buy(gsc, p1, "equip_bowie")
         )
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", p1), "bowie")
         self.assertTrue(p1.has_perk("specialty_altmelee"))
         self.assertTrue(p1.get_field("allow_melee"))
-        self.assertEqual(gsc.played_local_sounds, [(p1, "cha_ching")] * 3)
+        # War Club wall buy, Brawler, Brawler II, Bowie wall buy.
+        self.assertEqual(gsc.played_local_sounds, [(p1, "cha_ching")] * 4)
         bowie_dmg = gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",
@@ -396,15 +410,16 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(bowie_dmg, 1000)
+        # The stock 1000 Bowie hit times Brawler II's 2.5x (the perk outlives the melee swap).
+        self.assertEqual(bowie_dmg, 2500)
 
     def test_war_club_lethal_primary_hit_still_cleaves_and_wall_buy_bowie_prevents_stacking(self) -> None:
         _dvars, gsc, p1 = _setup_special_env(map_name="nazi_zombie_factory")
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:war_club")
+            _wall_buy(gsc, p1, "war_club")
         )
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:pap_war_club")
+            _buy_brawler(gsc, p1, 2)
         )
 
         # Primary zombie is ALREADY dead (health == 0) from initial lethal melee hit,
@@ -482,14 +497,16 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
             "torso_upper",
             0,
         )
-        # Switched cleanly to "bowie": NO War Club damage stacking and NO smash!
+        # Switched cleanly to "bowie": NO War Club damage stacking and NO smash, only Brawler II's 2.5x.
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", p1), "bowie")
-        self.assertEqual(dmg_after_bowie_wallbuy, 1000)
+        self.assertEqual(dmg_after_bowie_wallbuy, 2500)
         self.assertEqual(gsc.earthquakes, [])
 
     def _equip_war_club(self, gsc, player, pap=False):
-        for item in ("war_club", "pap_war_club") if pap else ("war_club",):
-            self.assertTrue(gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", f"buy_gear:{item}"))
+        # pap: Brawler II, which gives the War Club the heavy smash the retired PaP War Club had (ADR-0010).
+        self.assertTrue(_wall_buy(gsc, player, "war_club"))
+        if pap:
+            self.assertTrue(_buy_brawler(gsc, player, 2))
 
     def test_war_club_button_swing_primary_hit_ignores_zombie_behind_player(self) -> None:
         _, gsc, p1 = _setup_special_env()
@@ -497,10 +514,10 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.level.set_field("zombie_health", 2500)
         rear = SpecialFakeEntity("Rear", ent_num=20, is_player=False)
         rear.set_pos(-30, 0, 0)
-        rear.set_field("health", 2500)
+        rear.set_field("health", 10000)
         front = SpecialFakeEntity("Front", ent_num=21, is_player=False)
         front.set_pos(48, 0, 0)
-        front.set_field("health", 2500)
+        front.set_field("health", 10000)
         gsc.ai_enemies.extend((rear, front))
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
         # Full primary damage goes to the zombie in the crosshairs, cleave damage to the one behind.
@@ -988,7 +1005,11 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
 
         player.set_pos(0.0, 0.0, 0.0)
         player.set_angles(0.0, 0.0, 0.0)
-        player.give_weapon("bz_blade_boomerang", make_current=True)
+        primaries_before = list(player.weapons)
+        self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
+        # The Melee Slot holds it: no primary weapon slot is used (ADR-0010).
+        self.assertEqual(list(player.weapons), primaries_before)
+        self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", player), "boomerang")
 
         # Place 8 zombies: 4 along outbound line (+X), 4 along curved return arc (y ~ -60..-40)
         outbound_positions = [
@@ -1023,8 +1044,16 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
 
         gsc.trace_handler = wall_stop_trace
 
-        # Fire Blade Boomerang via weapon_fired
-        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_blade_boomerang")
+        # The melee input throws it: the release thread fires the blade once the throw shows.
+        self.assertTrue(gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_boomerang_throw", player))
+        release = [t for t in gsc._threads if t[0] is player and t[1] == "bz_special_boomerang_throw_release"]
+        self.assertEqual(len(release), 1)
+        player.current_weapon = "bz_blade_boomerang"
+        gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_boomerang_throw_release", *release[0][2])
+        # The borrowed throw viewmodel is handed back: the player holds the Thompson again.
+        self.assertEqual(player.current_weapon, "thompson")
+        self.assertNotIn("bz_blade_boomerang", player.weapons)
+        self.assertFalse(bool(player.get_field("bz_boomerang_throwing")))
 
         tracked = gsc.level.get_field("bz_special_entities")
         blades = [tracked[i] for i in range(tracked.size) if tracked[i] is not UNDEFINED]
@@ -1095,19 +1124,22 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
                 self.assertEqual(ev["damage"], 1500)
                 self.assertIs(ev["attacker"], player)
 
-        # Double PaP boomerang damage = 1500 * 1.75 = 2625, and disconnect/end_game clean up mid-flight blades
-        gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", player, "bz_blade_boomerang")
+        # Brawler II boomerang damage = 1500 * 2.5 = 3750 (ADR-0010), and disconnect/end_game clean up
+        # mid-flight blades
+        self.assertTrue(_buy_brawler(gsc, player, 2))
         p2 = SpecialFakeEntity("PlayerTwo", ent_num=1, is_player=True)
         p2.set_pos(0.0, 200.0, 0.0)
-        p2.give_weapon("bz_blade_boomerang", make_current=True)
+        p2.set_field("score", 50000)
+        p2.give_weapon("thompson", make_current=True)
         gsc.players.append(p2)
         gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", p2)
+        self.assertTrue(_wall_buy(gsc, p2, "blade_boomerang"))
 
-        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_blade_boomerang")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", p2, "bz_blade_boomerang")
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang")
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", p2, "bz_blade_boomerang")
         dpap_threads = [t for t in gsc._threads if t[1] == "bz_special_boomerang_flight_thread"]
-        self.assertEqual(dpap_threads[-2][2][3], 2625)  # player Double PaP
-        self.assertEqual(dpap_threads[-1][2][3], 1500)  # p2 non-Double-PaP
+        self.assertEqual(dpap_threads[-2][2][3], 3750)  # player with Brawler II
+        self.assertEqual(dpap_threads[-1][2][3], 1500)  # p2 without Brawler
 
         p1_blade = dpap_threads[-2][2][0]
         p2_blade = dpap_threads[-1][2][0]
@@ -1123,7 +1155,7 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         self.assertEqual(p1_blade.delete_count, 1)
         self.assertEqual(p2_blade.delete_count, 1)
 
-    def test_tier1_pap_scales_crossbow_and_boomerang_and_boomerang_is_infinite_single_item(self) -> None:
+    def test_tier1_pap_scales_crossbow_and_brawler_scales_the_melee_slot_boomerang(self) -> None:
         _dvars, gsc, player = _setup_special_env(map_name="nazi_zombie_prototype")
         gsc.level.set_field("round_number", 16)
         gsc.level.set_field("zombie_health", 2000)
@@ -1133,9 +1165,6 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         player.set_pos(0.0, 0.0, 0.0)
         player.set_angles(0.0, 0.0, 0.0)
         player.give_weapon("bz_multi_crossbow", make_current=True)
-        player.give_weapon("bz_blade_boomerang")
-        player.weapon_clips = {"bz_blade_boomerang": 0}
-        player.weapon_stocks = {"bz_blade_boomerang": 0}
 
         # 1. Tier 1 PaP boosts Multi-Crossbow impact/blast damage (1.50x) & blast radius (112 -> 144)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_multi_crossbow")
@@ -1163,16 +1192,19 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         self.assertEqual(res_t2.get_field("damage"), 4200)
         self.assertEqual(res_t2.get_field("radius"), 176)
 
-        # 2. Tier 1 PaP swaps to bz_blade_boomerang_pap1, boosts damage (1.50x -> 2250), pierce (6 -> 9), and keeps infinite catch/refill
-        upgraded_boom = gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_blade_boomerang")
-        self.assertEqual(upgraded_boom, "bz_blade_boomerang_pap1")
-        player.weapon_clips["bz_blade_boomerang_pap1"] = 0  # engine consumes the single boomerang from clip on throw
-        throw_res = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang_pap1")
-        self.assertEqual(throw_res.get_field("damage"), 2250)  # 1500 * 1.50
-        self.assertEqual(throw_res.get_field("max_pierce"), 9)
+        # 2. The Blade Boomerang lives in the Melee Slot (ADR-0010): Pack-a-Punch refuses it, Brawler scales it
+        # (1500 * 1.5 = 2250), it still pierces six, and it always comes back.
+        self.assertEqual(gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_blade_boomerang"), "")
+        self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
+        self.assertTrue(_buy_brawler(gsc, player, 1))
+        self.assertFalse(player.get_field("allow_melee"))  # the melee input throws it
+        throw_res = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang")
+        self.assertEqual(throw_res.get_field("damage"), 2250)
+        self.assertEqual(throw_res.get_field("max_pierce"), 6)
         self.assertTrue(player.get_field("bz_boomerang_in_flight"))
+        self.assertTrue(player.get_field("allow_melee"))  # in flight, melee is the basic knife
 
-        # Even if player sprints 300u away behind a wall during return, infinite boomerang returns to hand (clip 0 -> 1, stock 0)!
+        # Even if player sprints 300u away behind a wall during return, the boomerang returns to hand.
         player.set_pos(300.0, 250.0, 0.0)
         gsc.trace_handler = lambda s, e, hc, ig: {"fraction": 0.4, "position": s}
         ret = gsc.call(
@@ -1187,20 +1219,19 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
         )
         self.assertTrue(ret.get_field("caught"))
         self.assertTrue(ret.get_field("refilled_clip"))
-        self.assertEqual(player.weapon_clips["bz_blade_boomerang_pap1"], 1)
-        self.assertEqual(player.weapon_stocks["bz_blade_boomerang_pap1"], 0)
         self.assertFalse(bool(player.get_field("bz_boomerang_in_flight")))
+        self.assertFalse(player.get_field("allow_melee"))
+        self.assertNotIn("bz_blade_boomerang", player.weapons)
 
-        # Failsafe recovery restores clip 0 -> 1 if flight ever aborted or exceeded 1350ms
-        player.weapon_clips["bz_blade_boomerang_pap1"] = 0
+        # Failsafe recovery hands it back if a flight never finishes within 2.5 s
         player.set_field("bz_boomerang_in_flight", True)
         player.set_field("bz_boomerang_throw_time", 5000)
         gsc.sim_time_ms = 5800
         self.assertFalse(gsc.call(BZ_SPECIAL_MOD, "bz_special_ensure_boomerang_recovered", player, False))
-        gsc.sim_time_ms = 6500
+        gsc.sim_time_ms = 7600
         self.assertTrue(gsc.call(BZ_SPECIAL_MOD, "bz_special_ensure_boomerang_recovered", player, False))
-        self.assertEqual(player.weapon_clips["bz_blade_boomerang_pap1"], 1)
-        self.assertEqual(player.weapon_stocks["bz_blade_boomerang"], 0)
+        self.assertFalse(bool(player.get_field("bz_boomerang_in_flight")))
+        self.assertFalse(player.get_field("allow_melee"))
 
 
 class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
@@ -1214,7 +1245,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         self.assertEqual(gsc._threads.count((player, watcher, [])), 1)
         self.assertTrue(player.bz_special_max_ammo_watch_started)
 
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_gear:portal_grenade")
+        _wall_buy(gsc, player, "portal_grenade")
         gsc.sim_time_ms = 5000
         self.assertIsNot(gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player), UNDEFINED)
         self.assertEqual(player.bz_portal_charges, 1)
@@ -1277,7 +1308,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         self.assertEqual(gsc.hud_elems, [])
         self.assertEqual(gsc.emitted_events, events)
 
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_gear:portal_grenade")
+        _wall_buy(gsc, player, "portal_grenade")
         player.set_field("bz_portal_charges", 0)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_update_hud", player)
         hud = player.bz_special_hud
@@ -1296,7 +1327,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
 
     def test_special_weapon_audio_is_silent_in_classic_mode(self) -> None:
         dvars, gsc, player = _setup_special_env()
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_gear:portal_grenade")
+        _wall_buy(gsc, player, "portal_grenade")
         portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
         self.assertIsNot(portal, UNDEFINED)
         player.set_pos(*portal.get_pos())
@@ -1349,7 +1380,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         # Buy Portal Grenade (6000 pts) -> binds ActionSlot 2 item weapon without consuming primary weapon slot
         primaries_before = set(p1.weapons)
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:portal_grenade")
+            _wall_buy(gsc, p1, "portal_grenade")
         )
         self.assertIn("bz_portal_grenade", p1.weapons)
         self.assertEqual(p1.action_slots.get(2), ("weapon", "bz_portal_grenade"))
@@ -1457,7 +1488,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
 
         # Cross-map fallback FX (Nacht der Untoten without transporter_ambient -> uses deletable powerup_on SpawnFx)
         _dvars_n, gsc_n, pn = _setup_special_env(map_name="nazi_zombie_prototype")
-        gsc_n.call(BZ_HOOKS_MOD, "bz_on_menu_response", pn, "bz_station_arsenal", "buy_gear:portal_grenade")
+        _wall_buy(gsc_n, pn, "portal_grenade")
         gsc_n.sim_time_ms = 5000
         portal_n = gsc_n.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", pn)
         self.assertEqual(portal_n.get_field("bz_fx_name"), "misc/fx_zombie_powerup_wave")
@@ -1534,7 +1565,7 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(gsc.hud_elems, [])
 
         # Purchase War Club -> creates top-right SPECIAL badge at x=-12, y=32 (Wave 4 Sheet 11 lane shift)
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:war_club")
+        _wall_buy(gsc, p1, "war_club")
         self.assertEqual(len(gsc.hud_elems), 1)
         hud1 = gsc.hud_elems[0]
         self.assertIs(hud1.owner, p1)
@@ -1544,10 +1575,10 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(hud1.get_field("y"), 32)
         self.assertEqual(hud1.current_text, "MELEE: WAR CLUB")
 
-        # Upgrade to PaP War Club + buy Portal Grenade -> "MELEE: WAR CLUB+ | PORTAL: 2"
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:pap_war_club")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:portal_grenade")
-        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB+ | PORTAL: 2")
+        # Brawler II (a perk icon, not a badge) + buy Portal Grenade -> "MELEE: WAR CLUB | PORTAL: 2"
+        _buy_brawler(gsc, p1, 2)
+        _wall_buy(gsc, p1, "portal_grenade")
+        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB | PORTAL: 2")
         self.assertTrue(all(32 <= ord(ch) <= 126 for ch in hud1.current_text))
 
         # Tracked in level.bz_special_hud_elems
@@ -1563,23 +1594,24 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         # once cooldown expires, HUD clears (CD Ns) back to PORTAL: 2
         gsc.sim_time_ms = 5000
         gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", p1)
-        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB+ | PORTAL: 1 (CD 25s)")
+        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB | PORTAL: 1 (CD 25s)")
         gsc.call(BZ_HOOKS_MOD, "bz_on_round_start", 2)
-        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB+ | PORTAL: 2 (CD 25s)")
+        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB | PORTAL: 2 (CD 25s)")
         gsc.sim_time_ms = 31000
         gsc.call(BZ_SPECIAL_MOD, "bz_special_update_hud", p1)
-        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB+ | PORTAL: 2")
+        self.assertEqual(hud1.current_text, "MELEE: WAR CLUB | PORTAL: 2")
 
-        # Swapping back to Bowie drops War Club badge while preserving PORTAL: 2
-        p1.give_perk("specialty_altmelee")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_gear:equip_bowie")
+        # Buying the Bowie replaces the War Club and drops its badge while preserving PORTAL: 2
+        self.assertTrue(_wall_buy(gsc, p1, "equip_bowie"))
         self.assertEqual(hud1.current_text, "PORTAL: 2")
 
         # Player 2 gets independent HUD element; Gauntlet HUD active shifts y from 32 -> 50
         gsc.dvars.set("gauntlet_enabled", "1")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p2, "bz_station_arsenal", "buy_gear:war_club")
-        self.assertEqual(len(gsc.hud_elems), 2)
-        hud2 = gsc.hud_elems[1]
+        _wall_buy(gsc, p2, "war_club")
+        # p1's Brawler perk icon is a separate HUD element; the Special Weapons badges are tracked apart.
+        special_huds = gsc.level.get_field("bz_special_hud_elems")
+        self.assertEqual(special_huds.size, 2)
+        hud2 = special_huds[1]
         self.assertIs(hud2.owner, p2)
         self.assertEqual(hud2.get_field("y"), 50)
         self.assertEqual(hud2.current_text, "MELEE: WAR CLUB")
@@ -1849,8 +1881,8 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         _dvars, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
         player.set_pos(0.0, 0.0, 0.0)
         player.set_angles(-24.0, 0.0, 0.0)
-        player.give_weapon("bz_blade_boomerang", make_current=True)
-        player.weapon_clips = {"bz_blade_boomerang": 0}
+        # The Blade Boomerang fills the Melee Slot (ADR-0010): no primary weapon to give.
+        self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
 
         res = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang")
         blade = res.get_field("blade")
@@ -1883,7 +1915,7 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         )
         self.assertTrue(flight_res.get_field("caught"))
         self.assertTrue(flight_res.get_field("refilled_clip"))
-        self.assertEqual(player.weapon_clips["bz_blade_boomerang"], 1)
+        self.assertFalse(bool(player.get_field("bz_boomerang_in_flight")))
         self.assertIn((player, "knife_pull_plr"), gsc.played_local_sounds)
 
         # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and no trail effect (O18/F19/F20)
@@ -1901,7 +1933,6 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         # Downed player (Last Stand) must NOT receive boomerang catch refill, catch sound, or caught=1 telemetry (A9/O13)
         gsc.played_local_sounds.clear()
         gsc.emitted_events.clear()
-        player.weapon_clips["bz_blade_boomerang"] = 0
         player.set_field("is_in_laststand", True)
         res2 = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", player, "bz_blade_boomerang")
         flight_downed = gsc.call(
@@ -1916,7 +1947,6 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         )
         self.assertFalse(flight_downed.get_field("caught"))
         self.assertFalse(flight_downed.get_field("refilled_clip"))
-        self.assertEqual(player.weapon_clips["bz_blade_boomerang"], 0)
         self.assertEqual(gsc.played_local_sounds, [])
         self.assertTrue(any("caught=0;refilled=0" in ev for ev in gsc.emitted_events))
         player.set_field("is_in_laststand", False)

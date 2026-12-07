@@ -726,7 +726,7 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
     def test_down_reset_strips_3rd_and_4th_mule_weapons_clears_perks_and_preserves_class_and_pap(self) -> None:
-        # Equip full loadout: Titan class (2x HP), PaP Knife, Double PaP thompson_upgraded,
+        # Equip full loadout: Titan class (2x HP), PaP Cluster, Brawler II, Double PaP thompson_upgraded,
         # Juggernog II (440 HP), Stamin-Up II, Mule Kick II (4 primaries), AP II, Speed Cola II,
         # Quick Revive II, Double Ammo, Lightweight Heavy, Second Chance, Blast Shield.
         self.p1.give_perk("specialty_armorvest")
@@ -737,13 +737,15 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
 
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         self.gsc.call(BZ_HOOKS_MOD, "bz_set_max_health_mult", self.p1, "bz_class_titan", 2.0)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_knife")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:pap_cluster")
         self.gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", self.p1, "thompson_upgraded")
 
         for tok in (
             "buy_perk:staminup",
             "buy_perk:mule_kick",
             "buy_perk:ap",
+            "buy_perk:brawler",
+            "buy_t2:brawler",
             "buy_t2:juggernog",
             "buy_t2:speed_cola",
             "buy_t2:double_tap",
@@ -792,7 +794,11 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_perk_t2", self.p1, "juggernog"))
         self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_apex", self.p1, "second_chance"))
         self.assertEqual(self.gsc.call(BZ_STATE_MOD, "bz_state_get_class", self.p1), "titan")
-        self.assertTrue(self.gsc.call(BZ_STATE_MOD, "bz_state_has_pap_upgrade", self.p1, "pap_knife", ""))
+        self.assertTrue(self.gsc.call(BZ_STATE_MOD, "bz_state_has_pap_upgrade", self.p1, "pap_cluster", ""))
+        # Brawler is a Standard Perk: a down takes both tiers and the melee multiplier goes back to 1x (ADR-0010).
+        self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_perk", self.p1, "brawler"))
+        self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_perk_t2", self.p1, "brawler"))
+        self.assertEqual(self.gsc.call(BZ_STATE_MOD, "bz_state_get_melee_damage_mult", self.p1), 1.0)
         self.assertTrue(self.gsc.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", self.p1, "thompson_upgraded"))
 
         # Station UI refreshed to reflect lost perks

@@ -30,17 +30,16 @@ CUSTOM_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_acid_sprayer": "viewmodel_bz_acid_sprayer",
     "bz_cryo_cannon": "viewmodel_bz_cryo_cannon",
     "bz_multi_crossbow": "viewmodel_bz_multi_crossbow",
-    "bz_blade_boomerang": "viewmodel_bz_blade_boomerang",
 }
 
 CUSTOM_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_acid_sprayer": "world_bz_acid_sprayer",
     "bz_cryo_cannon": "world_bz_cryo_cannon",
     "bz_multi_crossbow": "world_bz_multi_crossbow",
-    "bz_blade_boomerang": "world_bz_blade_boomerang",
 }
 
-# Wave 3 (NSV-W3, Sheet 10 — +8 PaP variant weapons / +16 XMODELs, strictly 4 PaP-eligible primaries)
+# Wave 3 (NSV-W3, Sheet 10 — PaP variant weapons for the 3 PaP-eligible special primaries; the Blade
+# Boomerang moved to the Melee Slot and lost its PaP tiers, ADR-0010)
 CUSTOM_PAP_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_acid_sprayer_pap1": "viewmodel_bz_acid_sprayer_pap1",
     "bz_acid_sprayer_pap2": "viewmodel_bz_acid_sprayer_pap2",
@@ -48,8 +47,6 @@ CUSTOM_PAP_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_cryo_cannon_pap2": "viewmodel_bz_cryo_cannon_pap2",
     "bz_multi_crossbow_pap1": "viewmodel_bz_multi_crossbow_pap1",
     "bz_multi_crossbow_pap2": "viewmodel_bz_multi_crossbow_pap2",
-    "bz_blade_boomerang_pap1": "viewmodel_bz_blade_boomerang_pap1",
-    "bz_blade_boomerang_pap2": "viewmodel_bz_blade_boomerang_pap2",
 }
 
 CUSTOM_PAP_WEAPON_WORLDMODELS: dict[str, str] = {
@@ -59,8 +56,6 @@ CUSTOM_PAP_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_cryo_cannon_pap2": "world_bz_cryo_cannon_pap2",
     "bz_multi_crossbow_pap1": "world_bz_multi_crossbow_pap1",
     "bz_multi_crossbow_pap2": "world_bz_multi_crossbow_pap2",
-    "bz_blade_boomerang_pap1": "world_bz_blade_boomerang_pap1",
-    "bz_blade_boomerang_pap2": "world_bz_blade_boomerang_pap2",
 }
 
 CUSTOM_PROJECTILE_XMODELS: tuple[str, ...] = (
@@ -70,21 +65,24 @@ CUSTOM_PROJECTILE_XMODELS: tuple[str, ...] = (
     "bz_pap_cluster_sub",
 )
 
+# Item-slot weapons (ADR-0006, ADR-0010): the Blade Boomerang's viewmodel is borrowed for its Melee Slot throw.
 CUSTOM_SPECIAL_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_portal_grenade": "viewmodel_bz_portal_grenade",
     "bz_war_club": "viewmodel_bz_war_club",
-    "bz_war_club_pap": "viewmodel_bz_war_club_pap",
-    "bz_pap_knife": "viewmodel_bz_pap_knife",
-    "bz_pap_bowie": "viewmodel_bz_pap_bowie",
+    "bz_blade_boomerang": "viewmodel_bz_blade_boomerang",
 }
 
 CUSTOM_SPECIAL_WEAPON_WORLDMODELS: dict[str, str] = {
     "bz_portal_grenade": "world_bz_portal_grenade",
     "bz_war_club": "world_bz_war_club",
-    "bz_war_club_pap": "world_bz_war_club_pap",
-    "bz_pap_knife": "world_bz_pap_knife",
-    "bz_pap_bowie": "world_bz_pap_bowie",
+    "bz_blade_boomerang": "world_bz_blade_boomerang",
 }
+
+# Wall-buy display models (ADR-0010) with no weapon of their own: the Bowie Knife hangs on the
+# Nacht, Verrueckt and Shi No Numa walls (Der Riese keeps its stock Bowie wall buy).
+CUSTOM_WALLBUY_XMODELS: tuple[str, ...] = (
+    "world_bz_bowie_knife",
+)
 
 CUSTOM_OFFHAND_WEAPON_VIEWMODELS: dict[str, str] = {
     "bz_pap_cluster_grenade": "viewmodel_bz_pap_cluster",
@@ -128,11 +126,9 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "viewmodel_bz_pap_cluster",
     "world_bz_pap_cluster",
     "bz_pap_cluster_sub",
-    "viewmodel_bz_pap_knife",
-    "world_bz_pap_knife",
-    "viewmodel_bz_pap_bowie",
-    "world_bz_pap_bowie",
-    # Wave 3 (NSV-W3, Sheet 10 — 16 XMODELs, +8 weapons, 0 FX)
+    # ADR-0010 wall-buy Bowie Knife (the retired PaP Bowie's blade without its coil windows)
+    "world_bz_bowie_knife",
+    # Wave 3 (NSV-W3, Sheet 10 — 12 XMODELs, +6 weapons, 0 FX)
     "viewmodel_bz_acid_sprayer_pap1",
     "world_bz_acid_sprayer_pap1",
     "viewmodel_bz_acid_sprayer_pap2",
@@ -145,13 +141,6 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "world_bz_multi_crossbow_pap1",
     "viewmodel_bz_multi_crossbow_pap2",
     "world_bz_multi_crossbow_pap2",
-    "viewmodel_bz_blade_boomerang_pap1",
-    "world_bz_blade_boomerang_pap1",
-    "viewmodel_bz_blade_boomerang_pap2",
-    "world_bz_blade_boomerang_pap2",
-    # Sheet 13 — War Club Pack-a-Punch finish (+2 XMODELs, +1 weapon, 0 FX)
-    "viewmodel_bz_war_club_pap",
-    "world_bz_war_club_pap",
     # Sheet 10 Phase 3 — Companion field-relay pack (+1 XMODEL, 0 FX)
     "bz_companion_rig",
 )
@@ -195,8 +184,6 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_pap_cluster_wood",
     "mtl_bz_pap_cluster_glow",
     "mtl_bz_pap_melee_steel",
-    "mtl_bz_pap_knife_glow",
-    "mtl_bz_pap_bowie_glow",
     # Wave 3 (NSV-W3, Sheet 10 — Stage 1 & Stage 2 PaP weapon finishes, zero violet bleed)
     "mtl_bz_pap1_steel",
     "mtl_bz_pap1_brass",
@@ -208,11 +195,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_cryo_glow_pap2",
     "mtl_bz_xbow_glow_pap1",
     "mtl_bz_xbow_glow_pap2",
-    "mtl_bz_blade_glow_pap1",
-    "mtl_bz_blade_glow_pap2",
-    # Sheet 13 — War Club PaP coil, steel and trim atlas
-    "mtl_bz_club_glow_pap",
-    "mtl_bz_club_pap_steel",
+    # Sheet 13 — War Club leather trim atlas (the PaP club finish retired with ADR-0010)
     "mtl_bz_club_pap_trim",
     # Sheet 10 Phase 3 — Companion field-relay pack
     "mtl_bz_companion_steel",
@@ -236,6 +219,8 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_armorpiercing_t2",
     "bz_icon_perk_lightweight_t2",
     "bz_icon_perk_lucky_t2",
+    "bz_icon_perk_brawler",
+    "bz_icon_perk_brawler_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -270,6 +255,8 @@ HUD_ICON_MATERIALS: tuple[str, ...] = (
     "bz_icon_perk_armorpiercing_t2",
     "bz_icon_perk_lightweight_t2",
     "bz_icon_perk_lucky_t2",
+    "bz_icon_perk_brawler",
+    "bz_icon_perk_brawler_t2",
     "bz_icon_apex_dblammo",
     "bz_icon_apex_lightheavy",
     "bz_icon_apex_secondchance",
@@ -2201,25 +2188,20 @@ def _drop_unused_materials(m: MeshBuilder) -> None:
     ]
 
 
-WAR_CLUB_PAP_MATERIALS: dict[str, str] = {
-    "mtl_bz_club_iron": "mtl_bz_club_pap_steel",
-    "mtl_bz_club_glow": "mtl_bz_club_glow_pap",
-}
-
-
-def build_war_club_held(name: str, is_world: bool, pap: bool = False) -> MeshBuilder:
+def build_war_club_held(name: str, is_world: bool) -> MeshBuilder:
     """Sheet 07 War Club: flared octagonal iron head with 4 framed solenoid windows, 8-lug collar + crown lug,
-    charred ash shaft, stitched leather grip inside a WWI D-guard, domed pommel. ``pap`` swaps in the
-    Sheet 13 finish (blued steel, brass inlay, #ff3008 coil) on the same club."""
+    charred ash shaft, stitched leather grip inside a WWI D-guard, domed pommel. (The Sheet 13 PaP finish
+    retired with the PaP War Club, ADR-0010.)"""
     bones = world_weapon_bones((12.0, 0.0, 2.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
     b_gun = 0
     s = 1.85 if is_world else 1.0
 
-    remap = WAR_CLUB_PAP_MATERIALS if pap else {}
+    # The PaP finish branches below stay off: the base club geometry is unchanged by its retirement.
+    pap = False
     wood = "mtl_bz_club_wood"
-    iron = remap.get("mtl_bz_club_iron", "mtl_bz_club_iron")
-    glow = remap.get("mtl_bz_club_glow", "mtl_bz_club_glow")
+    iron = "mtl_bz_club_iron"
+    glow = "mtl_bz_club_glow"
     leather = "mtl_bz_blade_leather"
     trim = "mtl_bz_club_pap_trim"
 
@@ -2861,36 +2843,14 @@ def build_pap_cluster_submunition() -> MeshBuilder:
     return m
 
 
-def build_pap_knife(name: str, is_world: bool = False) -> MeshBuilder:
-    """PaP Combat Knife: walnut handle, cold matte steel edge, recessed #ff6a1a fuller on BOTH blade faces (VM <=850v, WM <=500v)."""
-    bones = world_weapon_bones((6.0, 0.0, 1.2)) if is_world else BONES_COLT45
-    m = MeshBuilder(name, bones, model_type="animated")
-    b_gun = 0
-    steel = "mtl_bz_pap_melee_steel"
-    wood = "mtl_bz_pap_cluster_wood"
-    glow = "mtl_bz_pap_knife_glow"
-    s = 1.35 if is_world else 1.0
-    sides = 6 if is_world else 8
-
-    m.add_tapered_prism(steel, (-0.4 * s, 0.0, -2.8 * s), (-0.2 * s, 0.0, -2.2 * s), 0.42 * s, 0.48 * s, sides=sides, bone_idx=b_gun)
-    m.add_tapered_prism(wood, (-0.2 * s, 0.0, -2.2 * s), (0.3 * s, 0.0, 1.2 * s), 0.44 * s, 0.46 * s, sides=sides, bone_idx=b_gun)
-    m.add_box(steel, (0.45 * s, 0.0, 1.35 * s), (1.75 * s, 0.62 * s, 0.34 * s), bone_idx=b_gun)
-    m.add_box(steel, (1.55 * s, 0.0, 4.4 * s), (1.10 * s, 0.20 * s, 5.8 * s), bone_idx=b_gun, rot_xyz=(0.0, 14.0, 0.0))
-    m.add_tapered_prism(steel, (2.25 * s, 0.0, 7.1 * s), (2.95 * s, 0.0, 9.6 * s), 0.56 * s, 0.04 * s, sides=4, bone_idx=b_gun, scale_y=0.22)
-    # Recessed #ff6a1a thermal fuller slot visible on BOTH +Y and -Y blade faces (cold steel edge!)
-    for side in (-1.0, +1.0):
-        m.add_box(glow, (1.42 * s, side * 0.11 * s, 4.45 * s), (0.28 * s, 0.05 * s, 4.1 * s), bone_idx=b_gun, rot_xyz=(0.0, 14.0, 0.0))
-    return m
-
-
-def build_pap_bowie(name: str, is_world: bool = False) -> MeshBuilder:
-    """PaP Bowie Knife: clipped-point heavy blade, stacked leather grip, 3 oblong #ff4a12 coil windows (VM <=1,100v, WM <=620v)."""
+def build_bowie_knife(name: str, is_world: bool = False) -> MeshBuilder:
+    """Bowie Knife wall-buy model (ADR-0010): clipped-point heavy blade and stacked leather grip, plain
+    brushed steel (the retired Sheet 09 PaP Bowie without its coil windows; WM <=520v)."""
     bones = world_weapon_bones((8.0, 0.0, 1.5)) if is_world else BONES_COLT45
     m = MeshBuilder(name, bones, model_type="animated")
     b_gun = 0
     steel = "mtl_bz_pap_melee_steel"
     leather = "mtl_bz_blade_leather"
-    glow = "mtl_bz_pap_bowie_glow"
     s = 1.40 if is_world else 1.0
     sides = 6 if is_world else 8
 
@@ -2899,11 +2859,6 @@ def build_pap_bowie(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_box(steel, (0.45 * s, 0.0, 1.45 * s), (2.45 * s, 0.72 * s, 0.38 * s), bone_idx=b_gun)
     m.add_box(steel, (1.95 * s, 0.0, 5.2 * s), (1.72 * s, 0.26 * s, 7.2 * s), bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
     m.add_tapered_prism(steel, (2.95 * s, 0.0, 8.6 * s), (4.15 * s, 0.0, 11.8 * s), 0.86 * s, 0.05 * s, sides=4, bone_idx=b_gun, scale_y=0.22)
-    # 3 oblong recessed #ff4a12 copper coil windows along upper spine on BOTH faces!
-    for w_idx, wz in enumerate((3.1, 4.9, 6.7)):
-        wx = 1.08 + w_idx * 0.52
-        for side in (-1.0, +1.0):
-            m.add_box(glow, (wx * s, side * 0.14 * s, wz * s), (0.34 * s, 0.06 * s, 1.35 * s), bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
     return m
 
 
@@ -3018,8 +2973,6 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_pap_cluster_wood", "model phong", "wood", "wood_grain", (88, 53, 32), (48, 26, 12), (20, 16, 12), 78),
     MaterialSpec("mtl_bz_pap_cluster_glow", "model unlit", "glass", "amber_glow", (255, 196, 72), (255, 232, 152)),
     MaterialSpec("mtl_bz_pap_melee_steel", "model phong", "metal", "brushed_metal", (42, 46, 51), (78, 84, 92), (56, 60, 64), 195),
-    MaterialSpec("mtl_bz_pap_knife_glow", "model unlit", "glass", "amber_glow", (255, 106, 26), (255, 196, 110)),
-    MaterialSpec("mtl_bz_pap_bowie_glow", "model unlit", "glass", "solenoid_coil", (255, 74, 18), (255, 178, 92)),
     # Wave 3: Custom Primary Pack-a-Punch Stage 1 & Stage 2 Finishes (Sheet 10 — 0 violet bleed, +/-8 deg hue lock)
     MaterialSpec("mtl_bz_pap1_steel", "model phong", "metal", "pap1_etched", (37, 42, 50), (155, 123, 60), (54, 56, 58), 185),
     MaterialSpec("mtl_bz_pap1_brass", "model phong", "metal", "brushed_metal", (155, 123, 60), (108, 82, 36), (64, 52, 26), 205),
@@ -3031,11 +2984,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_cryo_glow_pap2", "model unlit", "glass", "cryo_glow", (138, 226, 255), (228, 250, 255)),
     MaterialSpec("mtl_bz_xbow_glow_pap1", "model unlit", "glass", "amber_glow", (255, 196, 72), (255, 234, 160)),
     MaterialSpec("mtl_bz_xbow_glow_pap2", "model unlit", "glass", "amber_glow", (255, 220, 130), (255, 246, 206)),
-    MaterialSpec("mtl_bz_blade_glow_pap1", "model unlit", "glass", "crimson_glow", (242, 66, 112), (255, 164, 190)),
-    MaterialSpec("mtl_bz_blade_glow_pap2", "model unlit", "glass", "crimson_glow", (255, 122, 158), (255, 208, 222)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
-    MaterialSpec("mtl_bz_club_glow_pap", "model unlit", "glass", "club_pap_hot_winding", (255, 48, 8), (255, 70, 22)),
-    MaterialSpec("mtl_bz_club_pap_steel", "model phong", "metal", "club_pap_satin_steel", (42, 49, 60), (167, 126, 66), (50, 54, 61), 175),
     # Sheet 13 — PaP War Club trim atlas: oxblood stitched grip (left half) + brass shaft ring (right half)
     MaterialSpec("mtl_bz_club_pap_trim", "model phong", "cloth", "club_pap_stitched_trim", (98, 30, 26), (48, 12, 10), (36, 30, 22), 110),
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
@@ -3061,6 +3010,9 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_perk_armorpiercing_t2", "2d", "<none>", "hud_t2_armorpiercing", (34, 84, 136), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lightweight_t2", "2d", "<none>", "hud_t2_lightweight", (34, 104, 112), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_perk_lucky_t2", "2d", "<none>", "hud_t2_lucky", (22, 70, 72), (255, 220, 130), blend_func="Blend", fogable=False),
+    # ADR-0010 Brawler: Beveled Steel Square, oxblood field, ember clenched fist (Tier II gold bezel + "II")
+    MaterialSpec("bz_icon_perk_brawler", "2d", "<none>", "hud_perk_brawler", (66, 26, 22), (255, 132, 74), blend_func="Blend", fogable=False),
+    MaterialSpec("bz_icon_perk_brawler_t2", "2d", "<none>", "hud_t2_brawler", (122, 40, 30), (255, 220, 130), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_dblammo", "2d", "<none>", "hud_apex_dblammo", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_lightheavy", "2d", "<none>", "hud_apex_lightheavy", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_secondchance", "2d", "<none>", "hud_apex_secondchance", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
@@ -3162,6 +3114,13 @@ def _render_hud_icon_64(spec: MaterialSpec, size: int = 64) -> bytearray:
                 barb_a = abs(sy + sx * 0.9 - 0.30) < 0.05 and -0.10 < sx < 0.32
                 barb_b = abs(sy + sx * 0.9 + 0.30) < 0.05 and -0.32 < sx < 0.10
                 sym = quill or barb_a or barb_b
+            elif "brawler" in style:
+                # Clenched fist: four knuckles over a square palm, thumb folded across the front
+                knuckle = any(abs(sx - kx) < 0.082 and -0.40 < sy < -0.19 for kx in (-0.27, -0.09, 0.09, 0.27))
+                palm = abs(sx) < 0.36 and -0.15 < sy < 0.32
+                thumb = abs(sy - 0.02 + (sx + 0.10) * 0.45) < 0.055 and -0.36 < sx < 0.16
+                cuff = abs(sx) < 0.26 and 0.38 < sy < 0.54
+                sym = (knuckle or palm or cuff) and not thumb
             elif "jugg" in style:
                 sym = (abs(sx) < 0.15 and -0.44 < sy < 0.40) or (abs(sx) < 0.42 and -0.15 < sy < 0.15)
             elif "speed" in style:
@@ -4547,22 +4506,6 @@ def build_all_meshes() -> list[MeshBuilder]:
                 "mtl_bz_xbow_glow": "mtl_bz_xbow_glow_pap2",
             },
         ),
-        (
-            "blade",
-            "bz_blade_boomerang",
-            blade_vm,
-            blade_wm,
-            {
-                "mtl_bz_blade_steel": "mtl_bz_pap1_steel",
-                "mtl_bz_blade_brass": "mtl_bz_pap1_brass",
-                "mtl_bz_blade_glow": "mtl_bz_blade_glow_pap1",
-            },
-            {
-                "mtl_bz_blade_steel": "mtl_bz_pap2_steel",
-                "mtl_bz_blade_brass": "mtl_bz_pap2_trim",
-                "mtl_bz_blade_glow": "mtl_bz_blade_glow_pap2",
-            },
-        ),
     )
     for wkey, base_weap, vm, wm, remap1, remap2 in pap_specs:
         pap_variants.append(
@@ -4602,15 +4545,10 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),
         build_pap_cluster_grenade("world_bz_pap_cluster", is_world=True),
         build_pap_cluster_submunition(),
-        build_pap_knife("viewmodel_bz_pap_knife", is_world=False),
-        build_pap_knife("world_bz_pap_knife", is_world=True),
-        build_pap_bowie("viewmodel_bz_pap_bowie", is_world=False),
-        build_pap_bowie("world_bz_pap_bowie", is_world=True),
-        # Wave 3 (NSV-W3, Sheet 10 — 16 XMODELs)
+        # ADR-0010 wall-buy Bowie Knife (1 XMODEL)
+        build_bowie_knife("world_bz_bowie_knife", is_world=True),
+        # Wave 3 (NSV-W3, Sheet 10 — 12 XMODELs)
         *pap_variants,
-        # Sheet 13 (2 XMODELs)
-        build_war_club_held("viewmodel_bz_war_club_pap", is_world=False, pap=True),
-        build_war_club_held("world_bz_war_club_pap", is_world=True, pap=True),
         # Sheet 10 Phase 3 (1 XMODEL)
         build_companion_rig(),
     ]

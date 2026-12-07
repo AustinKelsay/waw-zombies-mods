@@ -184,6 +184,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_trace( seq, toks, p );
 	}
+	if ( verb == "wallscan" )
+	{
+		return bzt_agent_wallscan( seq, toks, p );
+	}
 
 	if ( !IsDefined( p ) )
 	{
@@ -931,6 +935,16 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_weapons( p ) );
 		return bzt_agent_result( true, "", "kind=weapons" );
 	}
+	if ( kind == "walls" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_walls( p.origin, p ) );
+		return bzt_agent_result( true, "", "kind=walls" );
+	}
+	if ( kind == "wallbuys" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wallbuys( p ) );
+		return bzt_agent_result( true, "", "kind=wallbuys" );
+	}
 	if ( kind == "wall_use" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wall_use( p ) );
@@ -1141,8 +1155,88 @@ bzt_agent_probe_weapons( p )
 		}
 	}
 	current = p GetCurrentWeapon();
+	primaries = p GetWeaponsListPrimaries();
+	melee = "knife";
+	if ( IsDefined( p.bz_melee_slot ) && p.bz_melee_slot != "" )
+	{
+		melee = p.bz_melee_slot;
+	}
 	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
-		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve );
+		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve ) +
+		";primaries=" + primaries.size + ";melee=" + melee + ";boomerang_out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) +
+		";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) );
+}
+
+// Wall finder for wall-buy placement (read-only): the floor under the player and the distance to the
+// first solid hit at chest height (z+50) in 16 directions, 0 = east, counter-clockwise, capped at 400.
+bzt_agent_probe_walls( org, p )
+{
+	down = BulletTrace( org + ( 0, 0, 16 ), org - ( 0, 0, 256 ), false, p );
+	floor_z = Int( org[2] );
+	if ( IsDefined( down ) && IsDefined( down["position"] ) )
+	{
+		pos = down["position"];
+		floor_z = Int( pos[2] );
+	}
+	eye = ( org[0], org[1], floor_z + 50 );
+	dists = "";
+	for ( i = 0; i < 16; i++ )
+	{
+		dir = AnglesToForward( ( 0, i * 22.5, 0 ) );
+		tr = BulletTrace( eye, eye + ( dir[0] * 400, dir[1] * 400, 0 ), false, p );
+		d = 400;
+		if ( IsDefined( tr ) && IsDefined( tr["fraction"] ) )
+		{
+			d = Int( tr["fraction"] * 400 );
+		}
+		dists = bzt_agent_csv_add( dists, "" + d );
+	}
+	return "x=" + Int( org[0] ) + ";y=" + Int( org[1] ) + ";floor=" + floor_z + ";walls=" + dists;
+}
+
+// The wall finder at any point, without moving the player: wallscan x y z (read-only).
+bzt_agent_wallscan( seq, toks, p )
+{
+	if ( toks.size < 4 )
+	{
+		return bzt_agent_result( false, "usage_wallscan_x_y_z", "" );
+	}
+	org = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=walls;" + bzt_agent_probe_walls( org, p ) );
+	return bzt_agent_result( true, "", "kind=walls" );
+}
+
+// ADR-0010 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
+// on, the model, and the prompt this player sees. list=<id>/<x,y,z>/<wall x,y,z>/<model>,...
+bzt_agent_probe_wallbuys( p )
+{
+	list = "";
+	count = 0;
+	if ( IsDefined( level.bz_station_list ) )
+	{
+		for ( i = 0; i < level.bz_station_list.size; i++ )
+		{
+			st = level.bz_station_list[i];
+			if ( !IsDefined( st ) || !IsDefined( st.wall_item ) )
+			{
+				continue;
+			}
+			count++;
+			list = bzt_agent_csv_add( list, st.id + "/" + Int( st.origin[0] ) + " " + Int( st.origin[1] ) + " " + Int( st.origin[2] ) +
+				"/" + Int( st.face_origin[0] ) + " " + Int( st.face_origin[1] ) + " " + Int( st.face_origin[2] ) + "/" + st.model_name );
+		}
+	}
+	prompt = "none";
+	if ( IsDefined( p.bz_station_prompt_id ) && p.bz_station_prompt_id != "" )
+	{
+		prompt = p.bz_station_prompt_id;
+	}
+	text = "none";
+	if ( IsDefined( p.bz_station_prompt_text ) && p.bz_station_prompt_text != "" )
+	{
+		text = p.bz_station_prompt_text;
+	}
+	return "count=" + count + ";list=" + bzt_agent_dash( list ) + ";prompt=" + prompt + ";prompt_text=" + text;
 }
 
 bzt_agent_probe_world()
@@ -1299,7 +1393,7 @@ bzt_agent_trace_melee( p, seq, ticks )
 	level endon( "end_game" );
 	pressed = 0;
 	native = 0;
-	pap = 0;
+	boom = 0;
 	club = 0;
 	for ( i = 0; i < ticks; i++ )
 	{
@@ -1315,9 +1409,9 @@ bzt_agent_trace_melee( p, seq, ticks )
 		{
 			native++;
 		}
-		if ( IsDefined( p.bz_pap_melee_swinging ) && p.bz_pap_melee_swinging )
+		if ( IsDefined( p.bz_boomerang_throwing ) && p.bz_boomerang_throwing )
 		{
-			pap++;
+			boom++;
 		}
 		if ( IsDefined( p.bz_war_club_swinging ) && p.bz_war_club_swinging )
 		{
@@ -1326,7 +1420,7 @@ bzt_agent_trace_melee( p, seq, ticks )
 		wait( 0.05 );
 	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=melee;ticks=" + ticks + ";pressed=" + pressed +
-		";native=" + native + ";pap=" + pap + ";club=" + club );
+		";native=" + native + ";boom=" + boom + ";club=" + club );
 }
 
 // Run-length weapon timeline: runs=<weapon>@<first tick>+<ticks>,...; swaps = run count - 1.

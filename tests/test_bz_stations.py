@@ -91,6 +91,22 @@ EXPECTED_MENUS = (
 )
 
 
+def _station_entities(entities: list[Any]) -> list[Any]:
+    """Station entities only: wall buys (ids "wb_*", ADR-0010) spawn alongside and are tested apart."""
+    out = []
+    for ent in entities:
+        sid = ent.__dict__.get("fields", {}).get("bz_station_id") if hasattr(ent, "__dict__") else None
+        if sid is None:
+            try:
+                sid = ent.get_field("bz_station_id")
+            except Exception:  # noqa: BLE001
+                sid = None
+        if isinstance(sid, str) and sid.startswith("wb_"):
+            continue
+        out.append(ent)
+    return out
+
+
 def _vec_dist(a: GscArray, b: GscArray) -> float:
     dx = float(a[0]) - float(b[0])
     dy = float(a[1]) - float(b[1])
@@ -113,7 +129,8 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.dvars.set("bz_classes_enabled", "1")
         self.dvars.set("bz_pap_enabled", "1")
         self.dvars.set("bz_elements_enabled", "0")
-        self.dvars.set("bz_companions_enabled", "0")
+        # The Squad Station spawns only with Companions on (ADR-0010).
+        self.dvars.set("bz_companions_enabled", "1")
 
     def test_all_four_stock_maps_have_distinct_non_overlapping_ascii_station_specs(self) -> None:
         for map_name in STOCK_MAPS:
@@ -331,9 +348,10 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["pap"], UNDEFINED, "Der Riese must NOT spawn duplicate standalone PaP station")
 
         # Der Riese: 3 stations x (script_origin + trigger_radius + visible script_model) = 9 entities, zero FX
-        self.assertEqual(len(self.gsc.spawned_entities), 9)
-        triggers = [e for e in self.gsc.spawned_entities if e.classname == "trigger_radius"]
-        models = [e for e in self.gsc.spawned_entities if e.classname == "script_model"]
+        station_ents = _station_entities(self.gsc.spawned_entities)
+        self.assertEqual(len(station_ents), 9)
+        triggers = [e for e in station_ents if e.classname == "trigger_radius"]
+        models = [e for e in station_ents if e.classname == "script_model"]
         self.assertEqual(len(triggers), 3)
         self.assertEqual(len(models), 3)
         for mdl in models:
@@ -358,6 +376,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             dvars2.set("bz_perks_enabled", "1")
             dvars2.set("bz_classes_enabled", "1")
             dvars2.set("bz_pap_enabled", "1")
+            dvars2.set("bz_companions_enabled", "1")
             gsc2.level.set_field("script", non_factory)
 
             gsc2.call(BZ_HOOKS_MOD, "bz_pre_init")
@@ -366,19 +385,20 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             for sid in EXPECTED_STATION_IDS:
                 self.assertIsNot(stations2[sid], UNDEFINED, f"Station {sid} did not spawn on {non_factory}")
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
-            self.assertEqual(len(gsc2.spawned_entities), len(expected_ids) * 3, non_factory)
+            self.assertEqual(len(_station_entities(gsc2.spawned_entities)), len(expected_ids) * 3, non_factory)
 
     def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
         self._enable_all_phase1()
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         primaries = self.gsc.level.get_field("bz_stations")
-        instances = self.gsc.level.get_field("bz_station_list").to_list()
+        instances = [st for st in self.gsc.level.get_field("bz_station_list").to_list()
+                     if not st.get_field("id").startswith("wb_")]
         self.assertEqual(tuple(st.get_field("id") for st in instances), EXPECTED_STATION_IDS)
         for station in instances:
             self.assertIs(primaries[station.get_field("id")], station)
 
-        tracked = self.gsc.level.get_field("bz_station_entities").to_list()
+        tracked = _station_entities(self.gsc.level.get_field("bz_station_entities").to_list())
         expected = [st.get_field(part) for st in instances for part in ("anchor", "trigger", "model")]
         self.assertEqual(tracked, expected)
         self.assertEqual(len({id(ent) for ent in tracked}), 12)
@@ -396,12 +416,13 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             dvars.set("bz_perks_enabled", "1")
             dvars.set("bz_classes_enabled", "1")
             dvars.set("bz_pap_enabled", "1")
+            dvars.set("bz_companions_enabled", "1")
             gsc.level.set_field("script", map_name)
 
             gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
             gsc.call(BZ_HOOKS_MOD, "bz_init")
 
-            models = [e for e in gsc.spawned_entities if e.classname == "script_model"]
+            models = [e for e in _station_entities(gsc.spawned_entities) if e.classname == "script_model"]
             expected_count = len(EXPECTED_STATION_IDS_BY_MAP.get(map_name, EXPECTED_STATION_IDS))
             self.assertEqual(
                 len(models),
@@ -444,24 +465,79 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["pap"], UNDEFINED)
         self.assertEqual(len(self.gsc.spawned_entities), 3)
 
-        # Arsenal opens if reserved elements or companions gate is enabled even with pap=0
-        dvars2 = FakeDvarStore()
-        gsc2 = BzGscRuntime(MOD_ROOT, dvars2)
-        dvars2.set("bz_enabled", "1")
-        dvars2.set("bz_perks_enabled", "0")
-        dvars2.set("bz_classes_enabled", "0")
-        dvars2.set("bz_pap_enabled", "0")
-        dvars2.set("bz_elements_enabled", "1")
-        gsc2.call(BZ_HOOKS_MOD, "bz_init")
-        stations2 = gsc2.level.get_field("bz_stations")
-        self.assertIsNot(stations2["arsenal"], UNDEFINED)
-        self.assertIs(stations2["pap"], UNDEFINED)
+        # The Squad Station follows the Companions gate alone (ADR-0010): Special Weapons on without
+        # Companions leaves it unspawned, Companions on spawns it even with every other gate off.
+        for companions, expect_squad in (("0", False), ("1", True)):
+            dvars2 = FakeDvarStore()
+            gsc2 = BzGscRuntime(MOD_ROOT, dvars2)
+            dvars2.set("bz_enabled", "1")
+            dvars2.set("bz_perks_enabled", "0")
+            dvars2.set("bz_classes_enabled", "0")
+            dvars2.set("bz_pap_enabled", "0")
+            dvars2.set("bz_elements_enabled", "1")
+            dvars2.set("bz_companions_enabled", companions)
+            gsc2.call(BZ_HOOKS_MOD, "bz_init")
+            stations2 = gsc2.level.get_field("bz_stations")
+            with self.subTest(companions=companions):
+                self.assertEqual(stations2["arsenal"] is not UNDEFINED, expect_squad)
+                self.assertIs(stations2["pap"], UNDEFINED)
+
+
+
+class TestBzWallBuyPlacement(unittest.TestCase):
+    """ADR-0010 wall buys: one of each per Stock Map, spread out, clear of stock triggers and Stations."""
+
+    ITEMS = {
+        "nazi_zombie_prototype": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        "nazi_zombie_asylum": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        "nazi_zombie_sumpf": ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"],
+        # Der Riese keeps its stock Bowie wall buy and adds the PaP Cluster Grenade.
+        "nazi_zombie_factory": ["war_club", "blade_boomerang", "portal_grenade", "pap_cluster"],
+    }
+
+    def setUp(self) -> None:
+        self.gsc = BzGscRuntime(MOD_ROOT, FakeDvarStore())
+        self.entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
+
+    def specs(self, map_name: str) -> list[tuple[str, tuple[float, float, float], float]]:
+        arr = self.gsc.call(BZ_STATIONS_MOD, "bz_wallbuy_get_map_specs", map_name)
+        return [
+            (arr[i].get_field("item"), tuple(float(v) for v in arr[i].get_field("origin").to_list()),
+             float(arr[i].get_field("yaw")))
+            for i in range(arr.size)
+        ]
+
+    def test_each_map_has_one_of_each_item_and_custom_maps_get_none(self) -> None:
+        for map_name, items in self.ITEMS.items():
+            with self.subTest(map=map_name):
+                self.assertEqual([item for item, _, _ in self.specs(map_name)], items)
+        self.assertEqual(self.specs("nazi_zombie_custom"), [])
+
+    def test_wall_buys_clear_stock_triggers_stations_and_each_other(self) -> None:
+        for map_name in self.ITEMS:
+            specs = self.specs(map_name)
+            stations = self.gsc.call(BZ_STATIONS_MOD, "bz_stations_get_map_specs", map_name)
+            station_spots = [tuple(float(v) for v in stations[i].get_field("origin").to_list()) for i in range(stations.size)]
+            triggers = [e for e in self.entities[map_name] if e["classname"] == "trigger_use"]
+            for item, (x, y, z), yaw in specs:
+                with self.subTest(map=map_name, item=item):
+                    self.assertIn(int(yaw) % 360, set(range(360)))
+                    for e in triggers:
+                        ex, ey, ez = e["origin"]
+                        if abs(ez - z) < 150:
+                            self.assertGreaterEqual(math.hypot(ex - x, ey - y), 150.0, f"too close to {e['targetname']}")
+                    for sx, sy, sz in station_spots:
+                        if abs(sz - z) < 100:  # same floor (Nacht's upstairs is 144u up)
+                            self.assertGreaterEqual(math.hypot(sx - x, sy - y), 200.0, "too close to a Station")
+                    for other, (ox, oy, oz), _ in specs:
+                        if other != item and abs(oz - z) < 150:
+                            self.assertGreaterEqual(math.hypot(ox - x, oy - y), 400.0, f"clustered with {other}")
 
 
 class TestBzStationProximityPrompt(unittest.TestCase):
     def setUp(self) -> None:
         dvars = FakeDvarStore()
-        for gate in ("bz_enabled", "bz_perks_enabled", "bz_classes_enabled", "bz_pap_enabled"):
+        for gate in ("bz_enabled", "bz_perks_enabled", "bz_classes_enabled", "bz_pap_enabled", "bz_companions_enabled"):
             dvars.set(gate, "1")
 
         self.gsc = StationHudRuntime(MOD_ROOT, dvars)
@@ -479,7 +555,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         cases = (
             ("perks", "Hold [{+activate}] to open the Specialty Perk Station"),
             ("class", "Hold [{+activate}] to open the Class Altar"),
-            ("arsenal", "Hold [{+activate}] to open the Arsenal & Squad Station"),
+            ("arsenal", "Hold [{+activate}] to open the Squad Station"),
             ("pap", "Hold [{+activate}] to open the Pack-a-Punch Station"),
         )
         self.assertEqual(self.gsc.hud_elems, [])
@@ -511,7 +587,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", self.player, ""), "")
 
-        for sid, name in (("pap", "Pack-a-Punch Station"), ("arsenal", "Arsenal & Squad Station")):
+        for sid, name in (("pap", "Pack-a-Punch Station"), ("arsenal", "Squad Station")):
             st = self.gsc.level.get_field("bz_stations")[sid]
             x, y, z = st.get_field("origin").to_list()
             yaw = st.get_field("angles")[1]
@@ -527,7 +603,7 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(hud.get_field("alpha"), 0)
         self.update_at((-188, 330, -9))  # -33u vertically (below trigger floor tolerance)
         self.assertEqual(hud.get_field("alpha"), 0)
-        triggers = [e for e in self.gsc.spawned_entities if e.classname == "trigger_radius"]
+        triggers = [e for e in _station_entities(self.gsc.spawned_entities) if e.classname == "trigger_radius"]
         self.assertTrue(triggers)
         self.assertTrue(all(trig.get_field("radius") == 64 for trig in triggers))
 
@@ -908,7 +984,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_class_assassin_state"], "1")
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "close")
 
-        # 6. Top up score and buy Single PaP (5000) -> Double PaP (5000 test cap) -> PaP Knife / Bowie / Cluster
+        # 6. Top up score and buy Single PaP (5000) -> Double PaP (5000 test cap) -> PaP Cluster Grenade
         self.p1.set_field("score", 35000)
         self.p1.give_perk("specialty_altmelee")
         self.assertTrue(
@@ -927,16 +1003,13 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
         self.assertEqual(self.p1.client_dvars["ui_bz_pap_double_pap_state"], "5")
 
+        # The PaP Cluster Grenade moved to the Pack-a-Punch Station (ADR-0010).
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_pap_cluster"], "UPGRADE 5000")
         self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_knife")
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_pap", "buy_pap:pap_cluster")
         )
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_bowie")
-        )
-        self.assertTrue(
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_arsenal", "buy_pap:pap_cluster")
-        )
-        self.assertEqual(self.p1.get_field("score"), 10000)
+        self.assertEqual(self.p1.get_field("score"), 20000)
+        self.assertEqual(self.p1.client_dvars["ui_bz_pap_pap_cluster"], "OWNED")
 
         self.assertEqual(
             purchased_log,
@@ -948,12 +1021,10 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
                 ("PlayerOne", "class", "titan", 7000, "thompson"),
                 ("PlayerOne", "pap", "single_pap", 5000, "thompson"),
                 ("PlayerOne", "pap", "double_pap", 5000, "thompson"),
-                ("PlayerOne", "pap", "pap_knife", 5000, "thompson"),
-                ("PlayerOne", "pap", "pap_bowie", 5000, "thompson"),
                 ("PlayerOne", "pap", "pap_cluster", 5000, "thompson"),
             ],
         )
-        sounds = ["cha_ching"] * 4 + ["lid_open", "cha_ching", "lid_close"] + ["cha_ching"] * 5
+        sounds = ["cha_ching"] * 4 + ["lid_open", "cha_ching", "lid_close"] + ["cha_ching"] * 3
         self.assertEqual(self.gsc.played_local_sounds, [(self.p1, sound) for sound in sounds])
         self.assertIn(
             "BZ_EVENT|STATION_PURCHASE|player=PlayerOne;menu=bz_station_perks;category=perk;item=staminup;status=ok;cost=2000;score=48000",
@@ -965,7 +1036,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         tier_2 = {
             "juggernog": (2500, 5000), "speed_cola": (3000, 6000), "double_tap": (2000, 4000),
             "quick_revive": (1500, 3000), "staminup": (2000, 4000), "mule_kick": (4000, 8000), "ap": (3000, 6000),
-            "lightweight": (2500, 5000),
+            "lightweight": (2500, 5000), "brawler": (2500, 5000),
         }
         cases = [("bz_station_perks", f"buy_t2:{p}", f"ui_bz_t2_{p}", "UPGRADE", t2, f"buy_perk:{p}", t1)
                  for p, (t1, t2) in tier_2.items()]
@@ -1008,14 +1079,20 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertIn('"APEX PERKS"', perks_menu)
         for stale in ("5000", "8000", "10000"):
             self.assertNotIn(stale, perks_menu)
-        arsenal = (ui / "bz_station_arsenal.menu").read_text(encoding="ascii")
-        self.assertIn("6s acid puddles: 40% slow + 25% brittle.", arsenal)
-        self.assertIn("5s solid freeze + 2.5x shatter damage.", arsenal)
+        arsenal = "\n".join(
+            line for line in (ui / "bz_station_arsenal.menu").read_text(encoding="ascii").splitlines()
+            if not line.lstrip().startswith("//")
+        )
+        for stale in ("buy_element:", "buy_gear:", "buy_pap:", "Acid Sprayer", "War Club", "Portal Grenade"):
+            self.assertNotIn(stale, arsenal)
+        self.assertIn("buy_pap:pap_cluster", (ui / "bz_station_pap.menu").read_text(encoding="ascii"))
         readme = (MOD_ROOT.parent / "README.md").read_text(encoding="utf-8")
         for row in (
-            "| Class (any) | 7,000 |", "| Apex Perk (any) | 10,000 |", "| Juggernog | 2,500 | 5,000 |",
+            "| Class (any) | Class Altar | 7,000 |", "| Apex Perk (any) | Specialty Perk Station | 10,000 |",
+            "| Bowie Knife | Wall buy (Der Riese: its stock wall buy) | 3,000 |", "| Juggernog | 2,500 | 5,000 |",
             "| Speed Cola | 3,000 | 6,000 |", "| Double Tap | 2,000 | 4,000 |", "| Quick Revive | 1,500 | 3,000 |",
             "| Stamin-Up | 2,000 | 4,000 |", "| Mule Kick | 4,000 | 8,000 |", "| Armor Piercing | 3,000 | 6,000 |",
+            "| Brawler | 2,500 | 5,000 |",
         ):
             self.assertIn(row, readme)
 
@@ -1092,6 +1169,8 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_t2:lucky",
         "buy_perk:lightweight",
         "buy_t2:lightweight",
+        "buy_perk:brawler",
+        "buy_t2:brawler",
         "buy_apex:double_ammo",
         "buy_apex:lightweight_heavy",
         "buy_apex:second_chance",
@@ -1106,18 +1185,8 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_class:broker",
         "close",
     },
+    # The Squad Station sells Companions only (ADR-0010).
     "bz_station_arsenal": {
-        "buy_pap:pap_knife",
-        "buy_pap:pap_bowie",
-        "buy_pap:pap_cluster",
-        "buy_element:acid_sprayer",
-        "buy_element:cryo_cannon",
-        "buy_element:multi_crossbow",
-        "buy_element:blade_boomerang",
-        "buy_gear:war_club",
-        "buy_gear:pap_war_club",
-        "buy_gear:equip_bowie",
-        "buy_gear:portal_grenade",
         "buy_companion:hire",
         "buy_companion:upgrade_1",
         "buy_companion:upgrade_2",
@@ -1127,6 +1196,7 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
     "bz_station_pap": {
         "buy_pap:single_pap",
         "buy_pap:double_pap",
+        "buy_pap:pap_cluster",
         "close",
     },
 }
@@ -1140,8 +1210,6 @@ class TestBzStationPrerequisiteFeedback(unittest.TestCase):
             ("perk_t2", "mule_kick", "Buy Mule Kick first"),
             ("pap", "single_pap", "Hold a gun to Pack-a-Punch it"),
             ("pap", "double_pap", "Hold a Pack-a-Punched gun for Double Pack-a-Punch"),
-            ("pap", "pap_bowie", "Buy the Bowie Knife first"),
-            ("special_gear", "pap_war_club", "Buy the War Club first"),
         ):
             with self.subTest(item=item):
                 res = gsc.call(BZ_STATIONS_MOD, "bz_make_purchase_result", "missing_prereq", item, 5000, 50000)
@@ -1191,10 +1259,12 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 f"scriptMenuResponse token set mismatch in {menu_path.name}",
             )
 
-        # The weapon and Companion purchases have separate sections.
+        # The Squad Station has only the Companion section and the new name (ADR-0010).
         arsenal_text = (ui_dir / "bz_station_arsenal.menu").read_text(encoding="latin1")
-        for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "SQUAD COMPANIONS"):
-            self.assertIn(f'"{heading}"', arsenal_text)
+        self.assertIn('"SQUAD COMPANIONS"', arsenal_text)
+        self.assertIn('"SQUAD STATION"', arsenal_text)
+        for heading in ("MELEE & ORDNANCE UPGRADES", "SPECIAL PRIMARIES", "MELEE SLOT & GEAR", "ARSENAL"):
+            self.assertNotIn(f'"{heading}', arsenal_text)
 
         # Verify the Mule Kick II row names the upgrade and its fourth primary slot.
         perks_text = (ui_dir / "bz_station_perks.menu").read_text(encoding="latin1")
@@ -1338,7 +1408,6 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             "bz_acid_sprayer": "Acid Sprayer",
             "bz_cryo_cannon": "Cryo Cannon",
             "bz_multi_crossbow": "Multi-Crossbow",
-            "bz_blade_boomerang": "Blade Boomerang",
             "zombie_thompson": "Thompson",
             "zombie_thompson_upgraded": "Thompson (PaP)",
             "ray_gun_upgraded": "Ray Gun (PaP)",
@@ -1356,7 +1425,12 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
             (MOD_ROOT / "ui" / "bz_station_pap.menu").read_text(encoding="latin1"),
             "0.9.0-test",
         )
-        self.assertIn("rect\t\t\t76 413 488 14", pap_stamped)
+        self.assertIn("rect\t\t\t76 462 488 14", pap_stamped)
+        squad_stamped = bm.stamp_bz_station_menu_build_parity(
+            (MOD_ROOT / "ui" / "bz_station_arsenal.menu").read_text(encoding="latin1"),
+            "0.9.0-test",
+        )
+        self.assertIn("rect\t\t\t34 302 572 14", squad_stamped)
         perks_stamped = bm.stamp_bz_station_menu_build_parity(
             (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="latin1"),
             "0.9.0-test",

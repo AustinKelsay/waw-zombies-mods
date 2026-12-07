@@ -39,6 +39,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "ap",
                 "lucky",
                 "lightweight",
+                "brawler",
             ],
         )
 
@@ -52,6 +53,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             ("ap", 3000, "Armor Piercing"),
             ("lucky", 2500, "Lucky"),
             ("lightweight", 2500, "Lightweight"),
+            ("brawler", 2500, "Brawler"),
         ]
         for perk_id, price, display_name in expected:
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_valid_standard_perk", perk_id))
@@ -87,6 +89,7 @@ class TestBzRulesCatalog(unittest.TestCase):
                 "ap",
                 "lucky",
                 "lightweight",
+                "brawler",
             ],
         )
 
@@ -100,6 +103,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "ap": "Armor Piercing II",
             "lucky": "Lucky II",
             "lightweight": "Lightweight II",
+            "brawler": "Brawler II",
         }
         # 2x the matching Standard Perk price (#125), as independent literals.
         expected_prices = {
@@ -112,6 +116,7 @@ class TestBzRulesCatalog(unittest.TestCase):
             "ap": 6000,
             "lucky": 5000,
             "lightweight": 5000,
+            "brawler": 5000,
         }
         for perk_id, display_name in expected_names.items():
             price = expected_prices[perk_id]
@@ -187,12 +192,11 @@ class TestBzRulesCatalog(unittest.TestCase):
 
     def test_pap_expansion_catalog_and_prices(self) -> None:
         ids = self.gsc.call(RULES_MOD, "bz_get_pap_upgrade_ids").to_list()
-        self.assertEqual(ids, ["double_pap", "pap_knife", "pap_bowie", "pap_cluster"])
+        # ADR-0010 retired the PaP Knife and PaP Bowie (Brawler replaces them).
+        self.assertEqual(ids, ["double_pap", "pap_cluster"])
 
         expected = [
             ("double_pap", 5000, "Double Pack-a-Punch"),
-            ("pap_knife", 5000, "PaP Knife"),
-            ("pap_bowie", 5000, "PaP Bowie Knife"),
             ("pap_cluster", 5000, "PaP Cluster Grenade"),
         ]
         for upgrade_id, price, display_name in expected:
@@ -202,6 +206,10 @@ class TestBzRulesCatalog(unittest.TestCase):
             self.assertEqual(name, display_name)
             self.assertTrue(name.isascii())
 
+        for retired in ("pap_knife", "pap_bowie"):
+            self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_pap_upgrade", retired))
+            self.assertIs(self.gsc.call(RULES_MOD, "bz_get_pap_upgrade_price", retired), UNDEFINED)
+            self.assertIs(self.gsc.call(RULES_MOD, "bz_get_item_display_name", "pap", retired), UNDEFINED)
         self.assertFalse(self.gsc.call(RULES_MOD, "bz_is_valid_pap_upgrade", "triple_pap"))
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_pap_upgrade_price", "triple_pap"), UNDEFINED)
         self.assertIs(self.gsc.call(RULES_MOD, "bz_get_item_info", "unknown_cat", "juggernog"), UNDEFINED)
@@ -432,45 +440,37 @@ class TestBzRulesMath(unittest.TestCase):
             places=6,
         )
 
-    def test_melee_damage_pap_knife_and_pap_bowie_true_one_hit_kill(self) -> None:
-        # Unupgraded standard knife and Bowie knife
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 150, 150, False, False, False, True),
-            150,
-        )
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 1045, False, False, True, True),
-            1000,
-        )
-        # PaP Knife = 3x melee damage on standard knife
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 150, 1045, True, False, False, True),
-            450,
-        )
-        # PaP Knife does not automatically upgrade Bowie without PaP Bowie
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 2701, True, False, True, True),
-            1000,
-        )
-        # PaP Bowie = true 1-hit kill on regular zombies at ANY round health
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 150, False, True, True, True),
-            3000,
-        )
-        r50_dmg = self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 47228, False, True, True, True)
-        self.assertGreaterEqual(r50_dmg, 47228)
-        r100_dmg = self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 5500000, False, True, True, True)
-        self.assertGreaterEqual(r100_dmg, 5500000)
-        # Non-regular enemy (e.g., boss/hellhound) gets 3x Bowie (3000) rather than infinite 1-shot
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 1000, 50000, False, True, True, False),
-            3000,
-        )
-        # Owning PaP Bowie without Bowie equipped does not buff standard knife
-        self.assertEqual(
-            self.gsc.call(RULES_MOD, "bz_calc_melee_damage", 150, 1045, False, True, False, True),
-            150,
-        )
+    def test_brawler_tiers_and_melee_multipliers(self) -> None:
+        # ADR-0010: Brawler 1.5x, Brawler II 2.5x on every melee hit; a Tier II flag without Tier I is no Brawler.
+        tier = lambda t1, t2: self.gsc.call(RULES_MOD, "bz_calc_brawler_tier", t1, t2)  # noqa: E731
+        self.assertEqual(tier(False, False), 0)
+        self.assertEqual(tier(True, False), 1)
+        self.assertEqual(tier(True, True), 2)
+        self.assertEqual(tier(False, True), 0)
+        self.assertEqual(tier(UNDEFINED, UNDEFINED), 0)
+        mult = lambda t: self.gsc.call(RULES_MOD, "bz_get_brawler_melee_mult", t)  # noqa: E731
+        self.assertAlmostEqual(mult(0), 1.0, places=6)
+        self.assertAlmostEqual(mult(1), 1.5, places=6)
+        self.assertAlmostEqual(mult(2), 2.5, places=6)
+        self.assertAlmostEqual(mult(UNDEFINED), 1.0, places=6)
+
+    def test_melee_damage_is_the_stock_hit_times_brawler(self) -> None:
+        dmg = lambda base, m: self.gsc.call(RULES_MOD, "bz_calc_melee_damage", base, m)  # noqa: E731
+        # Knife 150: 150 / 225 / 375. Bowie 1000: 1000 / 1500 / 2500.
+        self.assertEqual(dmg(150, 1.0), 150)
+        self.assertEqual(dmg(150, 1.5), 225)
+        self.assertEqual(dmg(150, 2.5), 375)
+        self.assertEqual(dmg(1000, 1.0), 1000)
+        self.assertEqual(dmg(1000, 1.5), 1500)
+        self.assertEqual(dmg(1000, 2.5), 2500)
+        # Rounded down, never negative, and a missing multiplier is 1x.
+        self.assertEqual(dmg(101, 1.5), 151)
+        self.assertEqual(dmg(-5, 2.5), 0)
+        self.assertEqual(dmg(150, UNDEFINED), 150)
+        self.assertEqual(dmg(UNDEFINED, 1.0), 150)
+        # The Backstab deals exactly the forward hit's damage.
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_backstab_damage", "knife", 150, 2.5), 375)
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_backstab_damage", "bowie", 1000, 1.5), 1500)
 
     def test_broker_points_aura_never_double_stacks_and_mystery_box_discount(self) -> None:
         # Points multiplier
@@ -596,9 +596,11 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_primary_weapons", p), 2)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 100)
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_grenades", p), 4)
-        self.assertFalse(p.bz_pap_knife)
-        self.assertFalse(p.bz_pap_bowie)
         self.assertFalse(p.bz_pap_cluster)
+        self.assertEqual(p.bz_melee_slot, "knife")
+        self.assertFalse(p.bz_owns_boomerang)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_brawler_tier", p), 0)
+        self.assertAlmostEqual(self.gsc.call(STATE_MOD, "bz_state_get_melee_damage_mult", p), 1.0, places=6)
         self.assertFalse(p.bz_second_chance_ready)
 
         # Undefined score initializes cleanly to 0
@@ -813,29 +815,19 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_is_weapon_double_pap", p, "zombie_mg42_upgraded"))
         self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_mark_weapon_double_pap", p, ""))
 
-        # PaP Knife (5,000 pts) - no prereq required
-        pk = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_knife")
-        self.assertTrue(pk.ok)
-        self.assertEqual(pk.cost, 5000)
-        self.assertEqual(p.score, 12500)
-        self.assertTrue(p.bz_pap_knife)
-        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_knife").status, "already_owned")
-
-        # PaP Bowie (5,000 pts) - requires owning Bowie Knife
-        pb_no = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_bowie", "", False)
-        self.assertEqual(pb_no.status, "missing_prereq")
-        pb_yes = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_bowie", "", True)
-        self.assertTrue(pb_yes.ok)
-        self.assertEqual(pb_yes.cost, 5000)
-        self.assertEqual(p.score, 7500)
-        self.assertTrue(p.bz_pap_bowie)
+        # The retired PaP Knife and PaP Bowie (ADR-0010) are no longer sold and charge nothing.
+        for retired in ("pap_knife", "pap_bowie"):
+            res = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, retired, "", True)
+            self.assertEqual(res.status, "invalid_item")
+            self.assertEqual(p.score, 17500)
 
         # PaP Cluster Grenade (5,000 pts)
         pc = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_cluster")
         self.assertTrue(pc.ok)
         self.assertEqual(pc.cost, 5000)
-        self.assertEqual(p.score, 2500)
+        self.assertEqual(p.score, 12500)
         self.assertTrue(p.bz_pap_cluster)
+        p.set_field("score", 2500)
 
         # Insufficient points for another Double PaP (need 5,000, have 2,500)
         insuff = self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "double_pap", "ray_gun_upgraded", True)
@@ -847,6 +839,59 @@ class TestBzStatePurchases(unittest.TestCase):
         self.assertEqual(inv.status, "invalid_item")
 
 
+    def test_melee_slot_holds_one_wall_buy_weapon_and_brawler_scales_it(self) -> None:
+        """ADR-0010: buying a melee weapon replaces the one in the slot; the same one is already owned."""
+        p = _make_player(30000)
+        self.gsc.call(STATE_MOD, "bz_state_init_player", p)
+        slot_for = lambda gear: self.gsc.call(RULES_MOD, "bz_get_melee_slot_for_gear", gear)  # noqa: E731
+        self.assertEqual(slot_for("equip_bowie"), "bowie")
+        self.assertEqual(slot_for("war_club"), "war_club")
+        self.assertEqual(slot_for("blade_boomerang"), "boomerang")
+        self.assertEqual(slot_for("portal_grenade"), "")
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_special_gear_ids").to_list(),
+                         ["equip_bowie", "war_club", "blade_boomerang", "portal_grenade"])
+        for gear, price in (("equip_bowie", 3000), ("war_club", 5000), ("blade_boomerang", 5000), ("portal_grenade", 5000)):
+            self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_special_gear_price", gear), price)
+        self.assertIs(self.gsc.call(RULES_MOD, "bz_get_special_gear_price", "pap_war_club"), UNDEFINED)
+
+        bowie = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "equip_bowie")
+        self.assertTrue(bowie.ok)
+        self.assertEqual((bowie.cost, p.score, p.bz_melee_slot), (3000, 27000, "bowie"))
+        self.assertTrue(p.bz_owns_bowie)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "equip_bowie").status, "already_owned")
+        self.assertEqual(p.score, 27000)
+
+        club = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "war_club")
+        self.assertTrue(club.ok)
+        self.assertTrue(club.swapped)
+        self.assertEqual(club.previous_slot, "bowie")
+        self.assertEqual((p.score, p.bz_melee_slot), (22000, "war_club"))
+        self.assertFalse(p.bz_owns_bowie)
+        self.assertTrue(p.bz_owns_war_club)
+
+        boom = self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "blade_boomerang")
+        self.assertTrue(boom.ok)
+        self.assertEqual((p.score, p.bz_melee_slot), (17000, "boomerang"))
+        self.assertFalse(p.bz_owns_war_club)
+        self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_owns_boomerang", p))
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "blade_boomerang").status, "already_owned")
+
+        # Rebuying the War Club costs full price again: the slot no longer holds it.
+        p.set_field("score", 4999)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "war_club").status, "insufficient_points")
+        self.assertEqual(p.bz_melee_slot, "boomerang")
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "pap_war_club").status, "invalid_item")
+
+        # Brawler: 2,500 then Brawler II 5,000; the multiplier follows the tier.
+        p.set_field("score", 7500)
+        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, "brawler").ok)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_brawler_tier", p), 1)
+        self.assertAlmostEqual(self.gsc.call(STATE_MOD, "bz_state_get_melee_damage_mult", p), 1.5, places=6)
+        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, "brawler").ok)
+        self.assertEqual(p.score, 0)
+        self.assertAlmostEqual(self.gsc.call(STATE_MOD, "bz_state_get_melee_damage_mult", p), 2.5, places=6)
+
+
 class TestBzStateLifecycle(unittest.TestCase):
     def setUp(self) -> None:
         self.gsc = GscRuntime(MOD_ROOT)
@@ -855,8 +900,9 @@ class TestBzStateLifecycle(unittest.TestCase):
         p = _make_player(250000)
         self.gsc.call(STATE_MOD, "bz_state_init_player", p)
 
-        # Equip full endgame build: all 8 perks, all 8 T2, all 5 Apex, Titan class, Double PaP x2, PaP Knife/Bowie/Cluster
-        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
+        # Equip full endgame build: 9 perks with Tier II (Brawler included), all 5 Apex, Titan class,
+        # Double PaP x2, PaP Cluster, and a War Club in the Melee Slot.
+        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky", "brawler"):
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk", p, perk_id).ok)
             self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_perk_t2", p, perk_id).ok)
         for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
@@ -869,9 +915,9 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertTrue(
             self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "double_pap", "zombie_mg42_upgraded", True).ok
         )
-        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_knife").ok)
-        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_bowie", "", True).ok)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_pap_upgrade", p, "pap_cluster").ok)
+        self.assertTrue(self.gsc.call(STATE_MOD, "bz_try_buy_special_gear", p, "war_club").ok)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_brawler_tier", p), 2)
 
         score_before_down = p.score
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 440)
@@ -884,12 +930,12 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertEqual(summary.prev_max_weapons, 4)
         self.assertEqual(summary.new_max_weapons, 2)
         self.assertEqual(summary.excess_weapon_slots, 2)
-        self.assertEqual(summary.cleared_perks.size, 8)
-        self.assertEqual(summary.cleared_perks_t2.size, 8)
+        self.assertEqual(summary.cleared_perks.size, 9)
+        self.assertEqual(summary.cleared_perks_t2.size, 9)
         self.assertEqual(summary.cleared_apex.size, 5)
 
         # All Standard Perks, Perk Tier 2, Apex Perks, and Second Chance cleared
-        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
+        for perk_id in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky", "brawler"):
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk", p, perk_id))
             self.assertFalse(self.gsc.call(STATE_MOD, "bz_state_has_perk_t2", p, perk_id))
         for apex_id in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
@@ -903,12 +949,14 @@ class TestBzStateLifecycle(unittest.TestCase):
         self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_max_health", p), 200)
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_is_weapon_double_pap", p, "zombie_ppsh_upgraded"))
         self.assertTrue(self.gsc.call(STATE_MOD, "bz_state_is_weapon_double_pap", p, "zombie_mg42_upgraded"))
-        self.assertTrue(p.bz_pap_knife)
-        self.assertTrue(p.bz_pap_bowie)
         self.assertTrue(p.bz_pap_cluster)
-        self.assertTrue(summary.preserved_pap_knife)
-        self.assertTrue(summary.preserved_pap_bowie)
         self.assertTrue(summary.preserved_pap_cluster)
+        # Brawler is a Standard Perk: lost on a down. The Melee Slot weapon is kept.
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_brawler_tier", p), 0)
+        self.assertAlmostEqual(self.gsc.call(STATE_MOD, "bz_state_get_melee_damage_mult", p), 1.0, places=6)
+        self.assertEqual(summary.preserved_melee_slot, "war_club")
+        self.assertTrue(summary.preserved_war_club)
+        self.assertEqual(self.gsc.call(STATE_MOD, "bz_state_get_melee_slot", p), "war_club")
         self.assertEqual(p.score, score_before_down)
 
         # Trying to buy Juggernog II right after down is blocked by missing_prereq until Jugg I is re-bought

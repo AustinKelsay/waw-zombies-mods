@@ -29,15 +29,13 @@ bz_state_init_player( player )
 	player.bz_apex_perks = [];
 	player.bz_class = "";
 	player.bz_double_pap_weapons = [];
-	player.bz_pap_knife = false;
-	player.bz_pap_bowie = false;
 	player.bz_pap_cluster = false;
 	player.bz_second_chance_ready = false;
 
-	// Phase 2 Elemental Arsenal & Special Weapons per-player state
+	// Special Weapons per-player state. The Melee Slot holds one weapon (ADR-0010).
 	player.bz_melee_slot = "knife";
 	player.bz_owns_war_club = false;
-	player.bz_pap_war_club = false;
+	player.bz_owns_boomerang = false;
 	player.bz_owns_bowie = false;
 	player.bz_owns_portal_grenade = false;
 	player.bz_portal_charges = 0;
@@ -242,14 +240,6 @@ bz_state_has_pap_upgrade( player, upgrade_id, weapon_name )
 	{
 		return bz_state_is_weapon_double_pap( player, weapon_name );
 	}
-	if ( id == "pap_knife" )
-	{
-		return IsDefined( player.bz_pap_knife ) && player.bz_pap_knife;
-	}
-	if ( id == "pap_bowie" )
-	{
-		return IsDefined( player.bz_pap_bowie ) && player.bz_pap_bowie;
-	}
 	if ( id == "pap_cluster" )
 	{
 		return IsDefined( player.bz_pap_cluster ) && player.bz_pap_cluster;
@@ -315,13 +305,46 @@ bz_state_owns_war_club( player )
 	return IsDefined( player.bz_owns_war_club ) && player.bz_owns_war_club;
 }
 
-bz_state_has_pap_war_club( player )
+bz_state_owns_boomerang( player )
 {
 	if ( !bz_state_ensure_init( player ) )
 	{
 		return false;
 	}
-	return IsDefined( player.bz_pap_war_club ) && player.bz_pap_war_club;
+	return IsDefined( player.bz_owns_boomerang ) && player.bz_owns_boomerang;
+}
+
+// Brawler tier (0, 1 or 2) and the melee damage multiplier it gives (ADR-0010). Brawler is a Standard
+// Perk, so a down clears it with the other perks.
+bz_state_get_brawler_tier( player )
+{
+	return maps\_bz_rules::bz_calc_brawler_tier( bz_state_has_perk( player, "brawler" ), bz_state_has_perk_t2( player, "brawler" ) );
+}
+
+bz_state_get_melee_damage_mult( player )
+{
+	return maps\_bz_rules::bz_get_brawler_melee_mult( bz_state_get_brawler_tier( player ) );
+}
+
+// Fill the Melee Slot with one weapon and drop whatever it held: the slot holds one weapon at a time,
+// so buying a melee weapon replaces the previous one (ADR-0010). "knife" empties it.
+bz_state_set_melee_weapon( player, slot )
+{
+	if ( !bz_state_ensure_init( player ) )
+	{
+		return "knife";
+	}
+	s = bz_state_norm( slot );
+	if ( s != "bowie" && s != "war_club" && s != "boomerang" )
+	{
+		s = "knife";
+	}
+	player.bz_owns_bowie = ( s == "bowie" );
+	player.bz_has_bowie = ( s == "bowie" );
+	player.bz_owns_war_club = ( s == "war_club" );
+	player.bz_owns_boomerang = ( s == "boomerang" );
+	player.bz_melee_slot = s;
+	return s;
 }
 
 bz_state_owns_bowie( player )
@@ -354,11 +377,13 @@ bz_state_sync_bowie_ownership( player, has_bowie )
 	if ( IsDefined( has_bowie ) && has_bowie )
 	{
 		was_owned = IsDefined( player.bz_owns_bowie ) && player.bz_owns_bowie;
-		player.bz_owns_bowie = true;
 		if ( !was_owned || bz_state_get_melee_slot( player ) == "knife" )
 		{
-			player.bz_melee_slot = "bowie";
+			// A Bowie that arrived outside our purchase path (Der Riese's stock wall buy) replaces the
+			// Melee Slot weapon like any other melee purchase.
+			bz_state_set_melee_weapon( player, "bowie" );
 		}
+		player.bz_owns_bowie = true;
 		return true;
 	}
 	return bz_state_owns_bowie( player );
@@ -588,40 +613,6 @@ bz_try_buy_pap_upgrade( player, upgrade_id, weapon_name, has_prereq )
 		return bz_make_purchase_result( "ok", id, cost, player.score );
 	}
 
-	if ( id == "pap_knife" )
-	{
-		if ( IsDefined( player.bz_pap_knife ) && player.bz_pap_knife )
-		{
-			return bz_make_purchase_result( "already_owned", id, cost, score );
-		}
-		if ( score < cost )
-		{
-			return bz_make_purchase_result( "insufficient_points", id, cost, score );
-		}
-		player.score = score - cost;
-		player.bz_pap_knife = true;
-		return bz_make_purchase_result( "ok", id, cost, player.score );
-	}
-
-	if ( id == "pap_bowie" )
-	{
-		if ( IsDefined( player.bz_pap_bowie ) && player.bz_pap_bowie )
-		{
-			return bz_make_purchase_result( "already_owned", id, cost, score );
-		}
-		if ( !IsDefined( has_prereq ) || !has_prereq )
-		{
-			return bz_make_purchase_result( "missing_prereq", id, cost, score );
-		}
-		if ( score < cost )
-		{
-			return bz_make_purchase_result( "insufficient_points", id, cost, score );
-		}
-		player.score = score - cost;
-		player.bz_pap_bowie = true;
-		return bz_make_purchase_result( "ok", id, cost, player.score );
-	}
-
 	if ( id == "pap_cluster" )
 	{
 		if ( IsDefined( player.bz_pap_cluster ) && player.bz_pap_cluster )
@@ -689,7 +680,6 @@ bz_try_buy_special_gear( player, item_id, owns_bowie_override )
 		return bz_make_purchase_result( "invalid_item", "", 0, 0 );
 	}
 
-	prev_slot = bz_state_get_melee_slot( player );
 	if ( IsDefined( owns_bowie_override ) && owns_bowie_override )
 	{
 		bz_state_sync_bowie_ownership( player, true );
@@ -698,77 +688,28 @@ bz_try_buy_special_gear( player, item_id, owns_bowie_override )
 	id = bz_state_norm( item_id );
 	score = bz_state_get_score_safe( player );
 
-	if ( id == "war_club" )
-	{
-		if ( bz_state_owns_war_club( player ) )
-		{
-			if ( bz_state_get_melee_slot( player ) == "war_club" )
-			{
-				return bz_make_purchase_result( "already_owned", id, 0, score );
-			}
-			player.bz_melee_slot = "war_club";
-			swap_res = bz_make_purchase_result( "ok", id, 0, score );
-			swap_res.swapped = true;
-			return swap_res;
-		}
-
-		cost = bz_state_gear_price( id );
-		if ( score < cost )
-		{
-			return bz_make_purchase_result( "insufficient_points", id, cost, score );
-		}
-
-		player.score = score - cost;
-		player.bz_owns_war_club = true;
-		player.bz_melee_slot = "war_club";
-		return bz_make_purchase_result( "ok", id, cost, player.score );
-	}
-
-	if ( id == "equip_bowie" )
-	{
-		if ( !bz_state_owns_bowie( player ) )
-		{
-			cost = bz_state_gear_price( id );
-			if ( score < cost )
-			{
-				return bz_make_purchase_result( "insufficient_points", id, cost, score );
-			}
-			player.score = score - cost;
-			player.bz_owns_bowie = true;
-			player.bz_has_bowie = true;
-			player.bz_melee_slot = "bowie";
-			return bz_make_purchase_result( "ok", id, cost, player.score );
-		}
-		if ( prev_slot == "bowie" )
-		{
-			return bz_make_purchase_result( "already_owned", id, 0, score );
-		}
-		player.bz_melee_slot = "bowie";
-		bowie_res = bz_make_purchase_result( "ok", id, 0, score );
-		bowie_res.swapped = true;
-		return bowie_res;
-	}
-
-	if ( id == "pap_war_club" )
+	// Melee Slot weapons (ADR-0010): one at a time. Buying one replaces the weapon in the slot;
+	// buying the one already there is refused as already owned.
+	slot = maps\_bz_rules::bz_get_melee_slot_for_gear( id );
+	if ( slot != "" )
 	{
 		cost = bz_state_gear_price( id );
-		if ( bz_state_has_pap_war_club( player ) )
+		if ( bz_state_get_melee_slot( player ) == slot )
 		{
 			return bz_make_purchase_result( "already_owned", id, cost, score );
 		}
-		if ( !bz_state_owns_war_club( player ) )
-		{
-			return bz_make_purchase_result( "missing_prereq", id, cost, score );
-		}
 		if ( score < cost )
 		{
 			return bz_make_purchase_result( "insufficient_points", id, cost, score );
 		}
 
+		prev_slot = bz_state_get_melee_slot( player );
 		player.score = score - cost;
-		player.bz_pap_war_club = true;
-		player.bz_melee_slot = "war_club";
-		return bz_make_purchase_result( "ok", id, cost, player.score );
+		bz_state_set_melee_weapon( player, slot );
+		res = bz_make_purchase_result( "ok", id, cost, player.score );
+		res.swapped = ( prev_slot != "knife" );
+		res.previous_slot = prev_slot;
+		return res;
 	}
 
 	if ( id == "portal_grenade" )
@@ -798,8 +739,8 @@ bz_try_buy_special_gear( player, item_id, owns_bowie_override )
 
 // Clears Standard Perks, Perk Tier 2 upgrades, Apex Perks, and Second Chance
 // charge on player down/bleedout, and reports excess Mule Kick weapon slots to
-// drop. Strictly preserves active Class, Double PaP weapon flags, and PaP
-// Knife / PaP Bowie / PaP Cluster upgrades.
+// drop. Strictly preserves active Class, Double PaP weapon flags, the PaP
+// Cluster upgrade, the Melee Slot weapon and the Portal Grenade.
 bz_state_on_player_downed( player, current_primary_count )
 {
 	summary = SpawnStruct();
@@ -810,12 +751,10 @@ bz_state_on_player_downed( player, current_primary_count )
 	summary.cleared_perks_t2 = [];
 	summary.cleared_apex = [];
 	summary.preserved_class = "";
-	summary.preserved_pap_knife = false;
-	summary.preserved_pap_bowie = false;
 	summary.preserved_pap_cluster = false;
 	summary.preserved_melee_slot = "knife";
 	summary.preserved_war_club = false;
-	summary.preserved_pap_war_club = false;
+	summary.preserved_boomerang = false;
 	summary.preserved_portal_grenade = false;
 
 	if ( !bz_state_ensure_init( player ) )
@@ -876,12 +815,10 @@ bz_state_on_player_downed( player, current_primary_count )
 
 	// Permanent-per-match state strictly preserved across downs
 	summary.preserved_class = bz_state_get_class( player );
-	summary.preserved_pap_knife = ( IsDefined( player.bz_pap_knife ) && player.bz_pap_knife );
-	summary.preserved_pap_bowie = ( IsDefined( player.bz_pap_bowie ) && player.bz_pap_bowie );
 	summary.preserved_pap_cluster = ( IsDefined( player.bz_pap_cluster ) && player.bz_pap_cluster );
 	summary.preserved_melee_slot = bz_state_get_melee_slot( player );
 	summary.preserved_war_club = bz_state_owns_war_club( player );
-	summary.preserved_pap_war_club = bz_state_has_pap_war_club( player );
+	summary.preserved_boomerang = bz_state_owns_boomerang( player );
 	summary.preserved_portal_grenade = bz_state_owns_portal_grenade( player );
 
 	return summary;
@@ -974,7 +911,9 @@ bz_state_get_stations_api()
 	api.bz_state_get_score_safe = ::bz_state_get_score_safe;
 	api.bz_state_has_apex = ::bz_state_has_apex;
 	api.bz_state_has_pap_upgrade = ::bz_state_has_pap_upgrade;
-	api.bz_state_has_pap_war_club = ::bz_state_has_pap_war_club;
+	api.bz_state_owns_boomerang = ::bz_state_owns_boomerang;
+	api.bz_state_get_brawler_tier = ::bz_state_get_brawler_tier;
+	api.bz_state_set_melee_weapon = ::bz_state_set_melee_weapon;
 	api.bz_state_has_perk = ::bz_state_has_perk;
 	api.bz_state_has_perk_t2 = ::bz_state_has_perk_t2;
 	api.bz_state_owns_portal_grenade = ::bz_state_owns_portal_grenade;

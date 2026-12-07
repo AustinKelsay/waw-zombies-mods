@@ -39,10 +39,7 @@ bzt_menu_lab_open( player, preset )
 		}
 		if ( preset == "arsenal_mixed" )
 		{
-			player GiveWeapon( "bz_blade_boomerang" );
-			player.bz_owns_war_club = true;
-			player.bz_owns_portal_grenade = true;
-			player.bz_portal_charges = 2;
+			maps\_bz_state::bz_state_set_melee_weapon( player, "war_club" );
 			rifle = maps\_bz_companions::bz_companions_spawn( player, 0, 1 );
 			lmg = maps\_bz_companions::bz_companions_spawn( player, 2, 2 );
 			if ( !IsDefined( rifle ) || !IsDefined( lmg ) )
@@ -129,9 +126,9 @@ bzt_menu_lab_dvars( player )
 	}
 	else if ( station == "arsenal" )
 	{
-		keys[1] = "ui_bz_gear_war_club";
-		keys[2] = "ui_bz_portal";
-		keys[3] = "ui_bz_elem_blade_boomerang";
+		keys[1] = "ui_bz_melee_slot";
+		keys[2] = "ui_bz_companion_hire";
+		keys[3] = "ui_bz_companion_capacity";
 	}
 	else if ( station == "pap" )
 	{
@@ -139,6 +136,7 @@ bzt_menu_lab_dvars( player )
 		keys[2] = "ui_bz_pap_single_pap";
 		keys[3] = "ui_bz_pap_double_pap";
 		keys[4] = "ui_bz_pap_tier";
+		keys[5] = "ui_bz_pap_pap_cluster";
 	}
 	detail = "";
 	for ( i = 0; i < keys.size; i++ )

@@ -127,27 +127,22 @@ class TestGauntletBzIntegration(unittest.TestCase):
         p1 = _make_player(gsc1, "1001", "Austin", score=250000)
         gsc1.call(BZ_HOOKS_MOD, "bz_on_player_connect", p1)
 
-        # Equip Titan class + Standard/T2/Apex perks + PaP melee/cluster + War Club/Portal
+        # Equip Titan class + Standard/T2/Apex perks (Brawler II included) + PaP Cluster + Melee Slot Boomerang/Portal
         gsc1.call(BZ_STATE_MOD, "bz_try_buy_class", p1, "titan")
         gsc1.call(BZ_CLASSES_MOD, "bz_class_apply", p1, "titan")
-        for pid in ("juggernog", "speed_cola", "staminup", "mule_kick", "ap"):
+        for pid in ("juggernog", "speed_cola", "staminup", "mule_kick", "ap", "brawler"):
             gsc1.call(BZ_STATE_MOD, "bz_try_buy_perk", p1, pid)
             gsc1.call(BZ_PERKS_MOD, "bz_perks_apply_standard_perk", p1, pid)
-        for pid in ("juggernog", "mule_kick", "staminup"):
+        for pid in ("juggernog", "mule_kick", "staminup", "brawler"):
             gsc1.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", p1, pid)
             gsc1.call(BZ_PERKS_MOD, "bz_perks_apply_perk_t2", p1, pid)
         for aid in ("double_ammo", "second_chance", "blast_shield"):
             gsc1.call(BZ_STATE_MOD, "bz_try_buy_apex", p1, aid)
             gsc1.call(BZ_PERKS_MOD, "bz_perks_apply_apex_perk", p1, aid)
 
-        p1.set_field("bz_pap_knife", True)
-        p1.set_field("bz_pap_bowie", True)
         p1.set_field("bz_pap_cluster", True)
-        p1.set_field("bz_owns_bowie", True)
-        p1.set_field("bz_owns_war_club", True)
-        p1.set_field("bz_pap_war_club", True)
+        gsc1.call(BZ_STATE_MOD, "bz_state_set_melee_weapon", p1, "boomerang")
         p1.set_field("bz_owns_portal_grenade", True)
-        p1.set_field("bz_melee_slot", "war_club")
 
         # Snapshot at Stage 1 Clear
         saved = gsc1.call(BRIDGE_MOD, "snapshot_player_bz_state", p1, "nazi_zombie_prototype")
@@ -155,8 +150,9 @@ class TestGauntletBzIntegration(unittest.TestCase):
         perm_dvar = dvars.get("gauntlet_bz_perm")
         perks_dvar = dvars.get("gauntlet_bz_perks")
         self.assertIn("g_1001=titan|", perm_dvar)
-        self.assertIn("war_club", perm_dvar)
+        self.assertIn("|boomerang", perm_dvar)
         self.assertIn("g_1001=", perks_dvar)
+        self.assertIn("br", perks_dvar.split("=", 1)[1].split("|")[0].split(","))  # Brawler (ADR-0010)
 
         # Stage 2 (Verruckt): fresh runtime sharing host dvars
         gsc2 = GauntletBzRuntime(MOD_ROOT, dvars)
@@ -171,20 +167,19 @@ class TestGauntletBzIntegration(unittest.TestCase):
 
         # Verify Class, PaP, Special Gear
         self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_class", p2), "titan")
-        self.assertTrue(p2.get_field("bz_pap_knife"))
-        self.assertTrue(p2.get_field("bz_pap_bowie"))
         self.assertTrue(p2.get_field("bz_pap_cluster"))
-        self.assertTrue(p2.get_field("bz_owns_bowie"))
-        self.assertTrue(p2.get_field("bz_owns_war_club"))
-        self.assertTrue(p2.get_field("bz_pap_war_club"))
+        self.assertTrue(p2.get_field("bz_owns_boomerang"))
+        self.assertFalse(p2.get_field("bz_owns_war_club"))
+        self.assertFalse(p2.get_field("bz_owns_bowie"))
         self.assertTrue(p2.get_field("bz_owns_portal_grenade"))
-        self.assertEqual(p2.get_field("bz_melee_slot"), "war_club")
+        self.assertEqual(p2.get_field("bz_melee_slot"), "boomerang")
+        self.assertEqual(gsc2.call(BZ_STATE_MOD, "bz_state_get_brawler_tier", p2), 2)
         self.assertEqual(p2.get_field("bz_portal_charges"), 2)
 
         # Verify Perks + T2 + Apex + composed runtime stats
-        for pid in ("juggernog", "speed_cola", "staminup", "mule_kick", "ap"):
+        for pid in ("juggernog", "speed_cola", "staminup", "mule_kick", "ap", "brawler"):
             self.assertTrue(gsc2.call(BZ_STATE_MOD, "bz_state_has_perk", p2, pid), f"Missing T1 {pid}")
-        for pid in ("juggernog", "mule_kick", "staminup"):
+        for pid in ("juggernog", "mule_kick", "staminup", "brawler"):
             self.assertTrue(gsc2.call(BZ_STATE_MOD, "bz_state_has_perk_t2", p2, pid), f"Missing T2 {pid}")
         for aid in ("double_ammo", "second_chance", "blast_shield"):
             self.assertTrue(gsc2.call(BZ_STATE_MOD, "bz_state_has_apex", p2, aid), f"Missing Apex {aid}")
@@ -200,6 +195,29 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertEqual(p2.client_dvars.get("ui_bz_score"), "POINTS: 14500")
         self.assertEqual(p2.client_dvars.get("ui_bz_class"), "CLASS: Titan")
 
+
+    def test_legacy_pap_melee_flags_and_boomerang_primary_restore_harmlessly(self) -> None:
+        """A save from before ADR-0010: pk / pb / pwc flags and a "bm" weapon token are ignored."""
+        dvars = _make_enhanced_dvars()
+        dvars.set("gauntlet_bz_perm", "g_1001=titan|pk,pb,pc,wc,pwc,bw|war_club")
+        dvars.set("gauntlet_bz_weapons", "g_1001=bm:2,ac:0")
+        gsc = GauntletBzRuntime(MOD_ROOT, dvars)
+        gsc.level.set_field("script", "nazi_zombie_asylum")
+        gsc.call(BZ_HOOKS_MOD, "bz_init")
+        p = _make_player(gsc, "1001", "Austin", score=5000)
+        self.assertTrue(gsc.call(BRIDGE_MOD, "restore_player_bz_state", p, "nazi_zombie_asylum"))
+
+        # The slot named in the record comes back alone; the older Bowie flag no longer stacks with it.
+        self.assertEqual(p.get_field("bz_melee_slot"), "war_club")
+        self.assertTrue(p.get_field("bz_owns_war_club"))
+        self.assertFalse(p.get_field("bz_owns_bowie"))
+        self.assertTrue(p.get_field("bz_pap_cluster"))
+        for retired in ("bz_pap_knife", "bz_pap_bowie", "bz_pap_war_club"):
+            self.assertIn(p.get_field(retired), (UNDEFINED, False), retired)
+        self.assertNotIn("bz_blade_boomerang", p.weapons)
+        self.assertNotIn("bz_blade_boomerang_pap2", p.weapons)
+        # The next save writes the current format only.
+        self.assertEqual(gsc.call(BRIDGE_MOD, "encode_perm_record", p), "titan|pc,wc|war_club")
     def test_dead_spectator_loses_perks_but_keeps_permanent_class_and_gear(self) -> None:
         dvars = _make_enhanced_dvars()
         gsc1 = GauntletBzRuntime(MOD_ROOT, dvars)

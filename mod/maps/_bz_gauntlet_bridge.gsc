@@ -5,8 +5,9 @@
 // transitions using compact, Co-op-safe host dvars (keyed identically to
 // maps\_gauntlet_state::make_player_key):
 //   - gauntlet_bz_perm  : Permanent-per-Run gear (survives downs & stage clears):
-//                         Class, PaP Knife/Bowie/Cluster, War Club / PaP War Club,
-//                         Bowie ownership, active melee slot, Portal Grenade.
+//                         Class, PaP Cluster, the Melee Slot weapon (Bowie, War Club or
+//                         Blade Boomerang), Portal Grenade. Legacy PaP Knife/Bowie/War Club
+//                         flags (pk, pb, pwc) from older builds are read and ignored (ADR-0010).
 //   - gauntlet_bz_perks : Alive-only perks (carried across Stage clears when alive;
 //                         cleared on death/spectator just like _gauntlet_perks):
 //                         Standard Perks (stock + custom), Perk Tier 2, Apex Perks.
@@ -72,6 +73,10 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "lw";
 	}
+	if ( id == "brawler" )
+	{
+		return "br";
+	}
 	return "";
 }
 
@@ -113,6 +118,10 @@ bz_gauntlet_code_to_perk( code )
 	if ( c == "lw" )
 	{
 		return "lightweight";
+	}
+	if ( c == "br" )
+	{
+		return "brawler";
 	}
 	return "";
 }
@@ -184,10 +193,6 @@ bz_gauntlet_weapon_to_code( weapon )
 	{
 		return "xb";
 	}
-	if ( base == "bz_blade_boomerang" )
-	{
-		return "bm";
-	}
 	return "";
 }
 
@@ -205,10 +210,7 @@ bz_gauntlet_code_to_weapon( code )
 	{
 		return "bz_multi_crossbow";
 	}
-	if ( code == "bm" )
-	{
-		return "bz_blade_boomerang";
-	}
+	// "bm" (the Blade Boomerang as a primary, before ADR-0010) is no longer a weapon: it is skipped.
 	return "";
 }
 
@@ -523,40 +525,33 @@ encode_perm_record( player )
 		cls_tok = cls;
 	}
 
+	// The Melee Slot holds one weapon (ADR-0010), so its slot names the one melee weapon carried.
+	melee_slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	if ( melee_slot != "bowie" && melee_slot != "war_club" && melee_slot != "boomerang" )
+	{
+		melee_slot = "knife";
+	}
+
 	flags = [];
-	if ( maps\_bz_state::bz_state_has_pap_upgrade( player, "pap_knife", "" ) )
-	{
-		flags[flags.size] = "pk";
-	}
-	if ( maps\_bz_state::bz_state_has_pap_upgrade( player, "pap_bowie", "" ) )
-	{
-		flags[flags.size] = "pb";
-	}
 	if ( maps\_bz_state::bz_state_has_pap_upgrade( player, "pap_cluster", "" ) )
 	{
 		flags[flags.size] = "pc";
 	}
-	if ( maps\_bz_state::bz_state_owns_war_club( player ) )
+	if ( melee_slot == "war_club" )
 	{
 		flags[flags.size] = "wc";
 	}
-	if ( maps\_bz_state::bz_state_has_pap_war_club( player ) )
-	{
-		flags[flags.size] = "pwc";
-	}
-	if ( maps\_bz_state::bz_state_owns_bowie( player ) )
+	if ( melee_slot == "bowie" )
 	{
 		flags[flags.size] = "bw";
+	}
+	if ( melee_slot == "boomerang" )
+	{
+		flags[flags.size] = "bm";
 	}
 	if ( maps\_bz_state::bz_state_owns_portal_grenade( player ) )
 	{
 		flags[flags.size] = "pg";
-	}
-
-	melee_slot = maps\_bz_state::bz_state_get_melee_slot( player );
-	if ( melee_slot != "bowie" && melee_slot != "war_club" )
-	{
-		melee_slot = "knife";
 	}
 
 	if ( cls_tok == "-" && flags.size == 0 && melee_slot == "knife" )
@@ -571,11 +566,9 @@ parse_perm_record( raw )
 {
 	rec = SpawnStruct();
 	rec.class_id = "";
-	rec.pap_knife = false;
-	rec.pap_bowie = false;
 	rec.pap_cluster = false;
 	rec.owns_war_club = false;
-	rec.pap_war_club = false;
+	rec.owns_boomerang = false;
 	rec.owns_bowie = false;
 	rec.owns_portal_grenade = false;
 	rec.melee_slot = "knife";
@@ -599,15 +592,8 @@ parse_perm_record( raw )
 		for ( i = 0; i < ftoks.size; i++ )
 		{
 			tok = bz_normalize_id( ftoks[i] );
-			if ( tok == "pk" )
-			{
-				rec.pap_knife = true;
-			}
-			else if ( tok == "pb" )
-			{
-				rec.pap_bowie = true;
-			}
-			else if ( tok == "pc" )
+			// Legacy pk / pb / pwc (retired PaP Knife, PaP Bowie, PaP War Club) fall through unread.
+			if ( tok == "pc" )
 			{
 				rec.pap_cluster = true;
 			}
@@ -615,9 +601,9 @@ parse_perm_record( raw )
 			{
 				rec.owns_war_club = true;
 			}
-			else if ( tok == "pwc" )
+			else if ( tok == "bm" )
 			{
-				rec.pap_war_club = true;
+				rec.owns_boomerang = true;
 			}
 			else if ( tok == "bw" )
 			{
@@ -631,7 +617,7 @@ parse_perm_record( raw )
 	}
 
 	slot = bz_normalize_id( parts[2] );
-	if ( slot == "bowie" || slot == "war_club" || slot == "knife" )
+	if ( slot == "bowie" || slot == "war_club" || slot == "boomerang" || slot == "knife" )
 	{
 		rec.melee_slot = slot;
 	}
@@ -1630,67 +1616,43 @@ restore_player_bz_state( player, current_map )
 			maps\_bz_classes::bz_class_update_hud( player );
 		}
 
-		if ( bz_pap_enabled() )
+		if ( bz_pap_enabled() && perm.pap_cluster )
 		{
-			if ( perm.pap_knife )
-			{
-				player.bz_pap_knife = true;
-			}
-			if ( perm.pap_bowie )
-			{
-				player.bz_pap_bowie = true;
-			}
-			if ( perm.pap_cluster )
-			{
-				player.bz_pap_cluster = true;
-				maps\_bz_pap::bz_pap_ensure_player_watchers( player );
-			}
-			if ( perm.pap_knife || perm.pap_bowie || perm.pap_cluster )
-			{
-				bz_pap_update_hud( player );
-			}
+			player.bz_pap_cluster = true;
+			maps\_bz_pap::bz_pap_ensure_player_watchers( player );
+			bz_pap_update_hud( player );
 		}
 
-		if ( perm.owns_bowie )
+		// The carried Melee Slot weapon (ADR-0010). An older record may own several melee weapons:
+		// only the one in the slot comes back, and the slot empties to the knife if it is not owned.
+		melee = "knife";
+		if ( perm.melee_slot == "bowie" && perm.owns_bowie )
 		{
-			player.bz_owns_bowie = true;
-			player.bz_has_bowie = true;
+			melee = "bowie";
 		}
+		else if ( bz_elements_enabled() && perm.melee_slot == "war_club" && perm.owns_war_club )
+		{
+			melee = "war_club";
+		}
+		else if ( bz_elements_enabled() && perm.melee_slot == "boomerang" && perm.owns_boomerang )
+		{
+			melee = "boomerang";
+		}
+		maps\_bz_state::bz_state_set_melee_weapon( player, melee );
 
 		if ( bz_elements_enabled() )
 		{
-			if ( perm.owns_war_club )
-			{
-				player.bz_owns_war_club = true;
-			}
-			if ( perm.pap_war_club )
-			{
-				player.bz_pap_war_club = true;
-			}
 			if ( perm.owns_portal_grenade )
 			{
 				player.bz_owns_portal_grenade = true;
 				maps\_bz_state::bz_state_fill_portal_charges( player );
 			}
-			if ( perm.melee_slot == "war_club" && perm.owns_war_club )
-			{
-				player.bz_melee_slot = "war_club";
-			}
-			else if ( perm.melee_slot == "bowie" && perm.owns_bowie )
-			{
-				player.bz_melee_slot = "bowie";
-			}
-			else
-			{
-				player.bz_melee_slot = "knife";
-			}
 			maps\_bz_special_weapons::bz_special_sync_melee_slot_perk( player );
 			maps\_bz_special_weapons::bz_special_ensure_player_watchers( player );
 			maps\_bz_special_weapons::bz_special_update_hud( player );
 		}
-		else if ( perm.owns_bowie )
+		else if ( melee == "bowie" )
 		{
-			player.bz_melee_slot = "bowie";
 			player SetPerk( "specialty_altmelee" );
 			player.has_altmelee = true;
 		}
@@ -1781,7 +1743,6 @@ restore_player_bz_state( player, current_map )
 		cls_label = applied_cls;
 	}
 	applied_wc = maps\_bz_state::bz_state_owns_war_club( player );
-	applied_pwc = maps\_bz_state::bz_state_has_pap_war_club( player );
 	applied_melee = maps\_bz_state::bz_state_get_melee_slot( player );
 	if ( !IsDefined( applied_melee ) || applied_melee == "" )
 	{
@@ -1803,7 +1764,7 @@ restore_player_bz_state( player, current_map )
 	fields[5] = bz_log_kv( "t2", t2_restored );
 	fields[6] = bz_log_kv( "apex", apex_restored );
 	fields[7] = bz_log_kv( "war_club", maps\_bz_hooks::bz_bool_int( applied_wc ) );
-	fields[8] = bz_log_kv( "pap_war_club", maps\_bz_hooks::bz_bool_int( applied_pwc ) );
+	fields[8] = bz_log_kv( "brawler", maps\_bz_state::bz_state_get_brawler_tier( player ) );
 	fields[9] = bz_log_kv( "melee_slot", applied_melee );
 	applied_gear_log = "none";
 	applied_gear_str = encode_gear_record( player );

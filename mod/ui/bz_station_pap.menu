@@ -52,20 +52,20 @@
 			close self;
 		}
 
-		BZ_ST_FRAME(64 68 512 344)
-		BZ_ST_HEADER_RAIL(65 71 510 44)
-		BZ_ST_HEADER_TITLE(76 78 318 30, "PACK-A-PUNCH STATION", BZ_ST_PAP_ENAMEL, BZ_ST_PAP_TINT)
+		BZ_ST_FRAME(64 28 512 432)
+		BZ_ST_HEADER_RAIL(65 31 510 44)
+		BZ_ST_HEADER_TITLE(76 38 318 30, "PACK-A-PUNCH STATION", BZ_ST_PAP_ENAMEL, BZ_ST_PAP_TINT)
 		itemDef
 		{
 			name			"bz_pap_score_readout"
-			rect			444 80 120 26
+			rect			444 40 120 26
 			BZ_ST_LIVE("ui_bz_score")
 			BZ_ST_POINTS
 		}
 
 		itemDef
 		{
-			rect			76 127 488 38
+			rect			76 87 488 38
 			type			ITEM_TYPE_TEXT
 			style			WINDOW_STYLE_FILLED
 			backcolor		BZ_ST_PAP_TINT
@@ -81,7 +81,7 @@
 		{
 			name			"bz_pap_weapon_readout"
 			type			ITEM_TYPE_TEXT
-			rect			194 127 226 38
+			rect			194 87 226 38
 			BZ_ST_LIVE("ui_bz_pap_weapon")
 			BZ_ST_TEXT(BZ_ST_NAME_FONT, 0.45, ITEM_ALIGN_MIDDLE_LEFT, 0, 0, BZ_ST_INK)
 			visible 1
@@ -91,19 +91,19 @@
 		{
 			name			"bz_pap_tier_readout"
 			type			ITEM_TYPE_TEXT
-			rect			410 127 154 38
+			rect			410 87 154 38
 			BZ_ST_LIVE("ui_bz_pap_tier")
 			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_STATUS_SCALE, ITEM_ALIGN_MIDDLE_RIGHT, -9, 0, BZ_ST_BRASS)
 			visible 1
 			decoration
 		}
 
-		PAP_STATES("stat_pap_single", 76 176 488 78, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
-		BZ_ST_ROW_OWNED(76 176 488 78, -9, 70, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
-		PAP_ACTION_TITLE(76 176 488 78, 76 176 3 78, "Pack-a-Punch", "pap_single_title", "pap_single_rail", "ui_bz_pap_single_pap_state")
+		PAP_STATES("stat_pap_single", 76 136 488 78, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
+		BZ_ST_ROW_OWNED(76 136 488 78, -9, 70, "ui_bz_pap_single_pap", "ui_bz_pap_single_pap_state")
+		PAP_ACTION_TITLE(76 136 488 78, 76 136 3 78, "Pack-a-Punch", "pap_single_title", "pap_single_rail", "ui_bz_pap_single_pap_state")
 		itemDef
 		{
-			rect			84 187 38 38
+			rect			84 147 38 38
 			style			WINDOW_STYLE_FILLED
 			backcolor		BZ_ST_PLATE
 			border			WINDOW_BORDER_FULL
@@ -114,12 +114,12 @@
 			visible 1
 			decoration
 		}
-		BZ_ST_EFFECT(133 207 410 24, "Upgrade and refill your held primary weapon.", 12)
+		BZ_ST_EFFECT(133 167 410 24, "Upgrade and refill your held primary weapon.", 12)
 		itemDef
 		{
 			name			"btn_pap_single"
 			type			ITEM_TYPE_BUTTON
-			rect			76 176 488 78
+			rect			76 136 488 78
 			PAP_ACTION("stat_pap_single", "pap_single_title", "pap_single_rail")
 			action
 			{
@@ -128,16 +128,16 @@
 			}
 		}
 
-		PAP_STATES("stat_pap_double", 76 262 488 78, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
-		BZ_ST_ROW_MAXED(76 262 488 78, -9, 70, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
-		PAP_ACTION_TITLE(76 262 488 78, 76 262 3 78, "Double Pack-a-Punch", "pap_double_title", "pap_double_rail", "ui_bz_pap_double_pap_state")
-		BZ_ST_ICON(84 273 38 38, "bz_icon_pap2_badge")
-		BZ_ST_EFFECT(133 293 410 24, "+75% bullet damage and +50% reserve ammo.", 12)
+		PAP_STATES("stat_pap_double", 76 222 488 78, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
+		BZ_ST_ROW_MAXED(76 222 488 78, -9, 70, "ui_bz_pap_double_pap", "ui_bz_pap_double_pap_state")
+		PAP_ACTION_TITLE(76 222 488 78, 76 222 3 78, "Double Pack-a-Punch", "pap_double_title", "pap_double_rail", "ui_bz_pap_double_pap_state")
+		BZ_ST_ICON(84 233 38 38, "bz_icon_pap2_badge")
+		BZ_ST_EFFECT(133 253 410 24, "+75% bullet damage and +50% reserve ammo.", 12)
 		itemDef
 		{
 			name			"btn_pap_double"
 			type			ITEM_TYPE_BUTTON
-			rect			76 262 488 78
+			rect			76 222 488 78
 			PAP_ACTION("stat_pap_double", "pap_double_title", "pap_double_rail")
 			action
 			{
@@ -146,10 +146,41 @@
 			}
 		}
 
+		// PaP Cluster Grenade (ADR-0010, moved here from the old Arsenal): not tied to the held weapon.
+		PAP_STATES("stat_pap_cluster", 76 308 488 78, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
+		BZ_ST_ROW_OWNED(76 308 488 78, -9, 70, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
+		PAP_ACTION_TITLE(76 308 488 78, 76 308 3 78, "PaP Cluster Grenade", "pap_cluster_title", "pap_cluster_rail", "ui_bz_pap_pap_cluster_state")
+		itemDef
+		{
+			rect			84 319 38 38
+			style			WINDOW_STYLE_FILLED
+			backcolor		BZ_ST_PLATE
+			border			WINDOW_BORDER_FULL
+			bordersize		1
+			bordercolor		BZ_ST_RIM
+			text			"+4"
+			BZ_ST_TEXT(BZ_ST_TITLE_FONT, BZ_ST_TITLE_SCALE, ITEM_ALIGN_MIDDLE_CENTER, 0, 0, BZ_ST_BRASS)
+			visible 1
+			decoration
+		}
+		BZ_ST_EFFECT(133 339 410 24, "Frags burst into four extra blasts. Kept on a down.", 12)
+		itemDef
+		{
+			name			"btn_pap_cluster"
+			type			ITEM_TYPE_BUTTON
+			rect			76 308 488 78
+			PAP_ACTION("stat_pap_cluster", "pap_cluster_title", "pap_cluster_rail")
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_pap:pap_cluster";
+			}
+		}
+
 		itemDef
 		{
 			name			"bz_pap_feedback"
-			rect			76 369 376 34
+			rect			76 413 376 34
 			BZ_ST_LIVE("ui_bz_feedback")
 			BZ_ST_FOOTER
 		}
@@ -157,7 +188,7 @@
 		{
 			name			"btn_pap_close"
 			type			ITEM_TYPE_BUTTON
-			rect			464 374 100 27
+			rect			464 418 100 27
 			BZ_ST_CLOSE_BUTTON
 			action
 			{

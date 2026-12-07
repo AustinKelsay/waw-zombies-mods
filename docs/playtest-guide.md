@@ -28,7 +28,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
 | Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
-| Arsenal & Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
+| Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
 | Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
 
 ### Verrückt
@@ -37,7 +37,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | North spawn wing, near the north door | 0 from north spawn |
 | Class Altar | South spawn wing, on the west wall north of the Kar98k | 0 from south spawn |
-| Arsenal & Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
+| Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
 | Pack-a-Punch Station | South wall inside the upstairs power room | 2,500 from south spawn or 4,250 through the north wing |
 
 ### Shi No Numa
@@ -46,7 +46,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | Upstairs in the starting hut, against the northwest wall | 0 |
 | Class Altar | Against the east wall past the upstairs attic door | 1,000 |
-| Arsenal & Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
+| Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
 | Pack-a-Punch Station | Inside the Comm Room, against the diagonal plank wall | 2,750 (stair debris, outer door, and hut door) |
 
 ### Der Riese
@@ -55,12 +55,35 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | At the west wall of the starting courtyard | 0 |
 | Class Altar | Against the parapet outside the east courtyard gate | 750 |
-| Arsenal & Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
+| Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
 | Stock Pack-a-Punch | Starting courtyard, behind the mainframe door | Varies by route to the three teleporters |
 
 Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
 
+The Squad Station hires and upgrades Companions only (ADR-0010). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
+
+## Wall buys
+
+Hold Use at the wall, like a stock wall buy. The prompt names the item, its price, and the melee weapon it replaces. Each Stock Map has one of each, in separate areas; positions were checked in-engine with screenshots (`wallbuy_buy_<map>` scenarios).
+
+| Map | Bowie Knife (3,000) | War Club (5,000) | Blade Boomerang (5,000) | Portal Grenade (5,000) |
+|---|---|---|---|---|
+| Nacht der Untoten | Spawn room west wall, between the Kar98k and the M1 Carbine | South-west nook of the HELP room | Upstairs, on the landing by the Mystery Box | HELP room north wall, west of the timber bracing |
+| Verrückt | South spawn room, east wall above the radiator | North ground-floor hallway by the Mystery Box | North upstairs wing, past the sawed-off shotgun | South upstairs corridor by the washroom |
+| Shi No Numa | Starting hut, ground floor | Northwest (Juggernog) hut | Northeast (Quick Revive) hut | Southeast (Speed Cola) hut |
+| Der Riese | Stock wall buy (unchanged) | Animal-testing lab, east of the Shotgun | Warehouse upper floor | Alley beside the power room |
+
+Der Riese also has the PaP Cluster Grenade wall buy (5,000) in the spawn courtyard below the Pack-a-Punch room.
+
 The earliest possible Stage 2 starts at Round 5. The Points Floor gives each player at least 2,500 points then, enough for both Nacht routes or Verrückt's south route to power. A solo player starting with exactly 2,500 points needs another 250 for Shi No Numa's Comm Room. The Points Floor covers Verrückt's full north route from Round 9. Door and debris purchases carry over when a later Cycle revisits the map.
+
+## Melee rework (ADR-0010)
+
+- **Melee weapons come from walls.** The Bowie Knife, War Club and Blade Boomerang are wall buys on every Stock Map, and so is the Portal Grenade. You carry one melee weapon (the Melee Slot); buying another replaces it. It never takes a gun slot and stays through downs and Gauntlet Stages.
+- **Blade Boomerang:** press melee to throw it. It pierces up to six zombies, comes back, and never runs out. While it is in the air, melee is the plain knife. The HUD shows `MELEE: BOOMERANG (OUT)` while it flies.
+- **Brawler** (Standard Perk, 2,500; Brawler II, 5,000): 1.5x damage on every melee hit, 2.5x with Brawler II, which also makes the War Club swing the heavy smash (wider cone, 168-unit radius, harder knockback). Measured live: a knife hit goes 150 -> 225 -> 375. Lost on a down and carried across Stages like the other perks.
+- **Retired:** the PaP Knife, PaP Bowie and PaP War Club. A Gauntlet save that still has them loads without them. The special primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow) are no longer sold at a Station, and their half-price Station ammo refill is gone: Max Ammo refills them.
+- **Please judge:** whether Brawler II's 2.5x feels like a fair replacement for the PaP Bowie's one-hit kill (a Brawler II Bowie hit is 2,500, which one-hits a regular zombie through round 19), and whether the wall-buy spots are easy to find.
 
 ## New prices
 
@@ -89,7 +112,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 - Press **melee** with the knife, Bowie or War Club: zombies behind you are hit too, with no need to turn.
 - Reach: 64 units behind you (knife and Bowie), 80 (War Club), in a 120 degree cone straight back, and within 48 units up or down.
-- Damage is exactly what the forward swing deals (PaP Knife, PaP Bowie and War Club included). A zombie your forward swing already hit is not hit again.
+- Damage is exactly what the forward swing deals (Brawler and the War Club included). A zombie your forward swing already hit is not hit again. A Blade Boomerang throw is not a swing, so it never backstabs.
 - The rear hit lands about a quarter second after the press; there is a 0.5 s gap between knife and Bowie backstabs (the War Club's own 0.75 s swing limit covers it, and its backstab lands with the smash).
 - Falls and drops hurt you again unless you own Lightweight.
 
@@ -113,7 +136,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 ## Companions (Enhanced Mode and Zombie Gauntlet)
 
-Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
+Hire Companions at the Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
 
 - **Weapons:** each Companion starts with a Rifle. Buy SMG (3,000), LMG (5,000) and Wonder (10,000) in order, per Companion (23,000 in all). Each tier out-damages the one before it on every map. Wonder holds a Ray Gun but fires the MG42 plus impact damage.
 - **Points:** their kills pay their owner.
@@ -151,7 +174,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 
 ## Known issues
 
-- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, PaP 210) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
+- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, 210 with Brawler II) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
 - **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).
 - **Difficulty is unmeasured:** the longest automated Run could not die, fought weak zombies, and started with 60,000 points. It cleared six Stages to round 31, kept its guns and Companions at every Stage Transition, and showed no script errors.
 
