@@ -130,13 +130,12 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
                 self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", receiver, args[1])
                 return UNDEFINED
             if method == "reviveplayer":
-                # Model an engine reset that the early hook cannot see: health, maxhealth and the
-                # threat bias go back to stock and the Class health multiplier is lost.
+                # Model the engine reset the early hook cannot see: health, maxhealth and the
+                # threat bias go back to stock. It cannot touch the script-side multiplier table.
                 order.append("reviveplayer")
                 receiver.set_field("health", 100)
                 receiver.set_field("maxhealth", 100)
                 receiver.set_field("threatbias", 0)
-                receiver.get_field("bz_hp_mult_mods").set_item("bz_class_titan", UNDEFINED)
                 return UNDEFINED
             return engine(receiver, method, args, line)
 
@@ -151,7 +150,21 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.assertEqual(self.p1.get_field("bz_hp_mult_mods").get_item("bz_class_titan"), 2.0)
         self.assertEqual(self.p1.get_field("maxhealth"), 200)
         self.assertFalse(self.p1.get_field("bz_is_downed"))
-        self.assertIn("BZ_EVENT|CLASS_REASSERTED|player=PlayerOne;class=titan;reason=titan_health", self.gsc.emitted_events)
+        # The patched stock max_health write already recomposed 2x before the settle ran, so the
+        # settle had only the threat bias left to pin (silently): no CLASS_REASSERTED line.
+        self.assertEqual(self.events("CLASS_REASSERTED"), [])
+
+    def test_reassert_repairs_a_live_maxhealth_drop_the_multiplier_table_cannot_see(self) -> None:
+        """A raw engine health write drops maxhealth while bz_hp_mult_mods still says 2x."""
+        self.enable()
+        self.buy(self.p1, "titan")
+        self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
+        self.p1.set_field("health", 100)
+        self.p1.set_field("maxhealth", 100)
+        self.assertEqual(self.p1.get_field("bz_hp_mult_mods").get_item("bz_class_titan"), 2.0)
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "titan_health")
+        self.assertEqual(self.p1.get_field("maxhealth"), 200)
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "")
 
     def test_revive_settle_on_a_healthy_class_changes_nothing(self) -> None:
         self.enable()
@@ -189,8 +202,10 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.enable()
         self.buy(self.p1, "titan")
         self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
+        # reviveplayer() reset: health and maxhealth back to stock, threat bias cleared.
         self.p1.set_field("threatbias", 0)
-        self.p1.get_field("bz_hp_mult_mods").set_item("bz_class_titan", UNDEFINED)
+        self.p1.set_field("health", 100)
+        self.p1.set_field("maxhealth", 100)
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.p1, self.p1)
         self.assertEqual(self.p1.get_field("threatbias"), 500)
         self.assertEqual(self.p1.get_field("bz_hp_mult_mods").get_item("bz_class_titan"), 2.0)
@@ -203,7 +218,8 @@ class TestReviveSettlesAfterTheEngineReset(ClassPersistenceCase):
         self.enable()
         self.buy(self.p1, "titan")
         self.beat_all(self.p1, "titan", self.gsc.sim_time_ms)
-        self.p1.get_field("bz_hp_mult_mods").set_item("bz_class_titan", UNDEFINED)
+        self.p1.set_field("health", 100)
+        self.p1.set_field("maxhealth", 100)
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.p2, self.p1)
         self.assertEqual(self.events("CLASS_REASSERTED"), [])
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", self.p1, self.p2)
@@ -302,6 +318,37 @@ class TestLoopHeartbeats(ClassPersistenceCase):
                 # Re-applied: fresh grace, no immediate second restart.
                 self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "")
 
+    def test_a_loop_that_keeps_dying_is_restarted_at_most_three_times_a_minute(self) -> None:
+        """A loop that errors on every pass must not reset the Titan timer every 3.5 s forever."""
+        self.enable()
+        self.buy(self.p1, "titan")
+        restarts = 0
+        for _ in range(6):
+            # Only the stationary loop beats; the aggro loop dies right after each restart.
+            self.gsc.sim_time_ms += 3500
+            self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+            if self.gsc.call(CLASSES, "bz_class_reassert", self.p1) == "loop_titan_aggro":
+                restarts += 1
+        self.assertEqual(restarts, 3)
+        self.assertEqual(self.events("CLASS_LOOP_GIVEUP"),
+                         ["BZ_EVENT|CLASS_LOOP_GIVEUP|player=PlayerOne;class=titan;loop=titan_aggro;restarts=3"])
+
+        # A minute after the first restart the budget is back.
+        self.gsc.sim_time_ms += 60000
+        self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "loop_titan_aggro")
+
+    def test_a_given_up_loop_does_not_hide_another_dead_loop(self) -> None:
+        self.enable()
+        self.buy(self.p1, "titan")
+        for _ in range(4):
+            self.gsc.sim_time_ms += 3500
+            self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+            self.gsc.call(CLASSES, "bz_class_reassert", self.p1)
+        # Now the stationary loop dies too: it still gets its own restarts.
+        self.gsc.sim_time_ms += 3500
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "loop_titan_stationary")
+
     def test_broker_has_no_loop_to_watch(self) -> None:
         self.enable()
         self.buy(self.p1, "broker")
@@ -387,7 +434,9 @@ class TestWatchdog(ClassPersistenceCase):
         self.dvars.set("bz_classes_enabled", "1")
         self.gsc.call(CLASSES, "bz_classes_register")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", self.p1)
         self.assertEqual(self.started(self.p1), [])
+        self.assertIs(self.gsc.level.get_field("bz_laststand_fn"), UNDEFINED)
         self.assertEqual(self.gsc.call(CLASSES, "bz_class_watchdog_tick", self.p1), "")
         self.assertFalse(self.gsc.call(CLASSES, "bz_class_ledger_record", self.p1, "titan"))
         self.assertEqual(self.gsc.emitted_events, [])
@@ -486,6 +535,48 @@ class TestEnhancedRejoinLedger(ClassPersistenceCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", stranger)
         self.assertEqual(self.gsc.call(STATE, "bz_state_get_class", stranger), "")
         self.assertEqual(self.events("CLASS_RESTORED"), [])
+
+    def test_a_namesake_joining_while_the_owner_is_still_in_gets_no_class(self) -> None:
+        """No GUID (System Link): a second client named like the host must not inherit his Class."""
+        self.enable()
+        self.p1.set_field("playername", "Player")
+        self.buy(self.p1, "titan")
+        namesake = ClassFakeEntity("Player", ent_num=2)
+        namesake.set_field("playername", "Player")
+        self.gsc.players.append(namesake)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", namesake)
+        self.assertEqual(self.gsc.call(STATE, "bz_state_get_class", namesake), "")
+        self.assertEqual(self.events("CLASS_RESTORED"), [])
+
+    def test_a_shared_bad_guid_is_not_an_identity(self) -> None:
+        """Clients that all report guid -1 fall back to their names, so nobody inherits by guid."""
+        self.enable()
+        self.p1.set_field("playername", "PlayerOne")
+        self.p1.set_field("guid", "-1")
+        self.buy(self.p1, "titan")
+        self.gsc.call(CLASSES, "bz_class_on_disconnect", self.p1)
+        self.gsc.players.remove(self.p1)
+        other = ClassFakeEntity("Latecomer", ent_num=2)
+        other.set_field("playername", "Latecomer")
+        other.set_field("guid", "-1")
+        self.gsc.players.append(other)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", other)
+        self.assertEqual(self.gsc.call(STATE, "bz_state_get_class", other), "")
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_ledger_key", other), "n_latecomer")
+
+    def test_the_rejoin_grant_is_used_once(self) -> None:
+        self.enable()
+        self.p1.set_field("playername", "PlayerOne")
+        self.buy(self.p1, "titan")
+        back = self.rejoin("PlayerOne")
+        self.assertEqual(self.gsc.call(STATE, "bz_state_get_class", back), "titan")
+        # A second entity under the same name, while the first rejoiner is still in, gets nothing.
+        twin = ClassFakeEntity("PlayerOne", ent_num=3)
+        twin.set_field("playername", "PlayerOne")
+        self.gsc.players.append(twin)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", twin)
+        self.assertEqual(self.gsc.call(STATE, "bz_state_get_class", twin), "")
+        self.assertEqual(len(self.events("CLASS_RESTORED")), 1)
 
     def test_gauntlet_leaves_rejoin_to_its_run_ledger(self) -> None:
         self.enable(gauntlet=True)

@@ -426,6 +426,7 @@ bz_class_on_disconnect( player )
 		bz_class_teardown( player, prev_class );
 	}
 	bz_class_destroy_hud( player );
+	bz_class_ledger_mark_away( player );
 	player.bz_class_disconnect_watched = false;
 }
 
@@ -606,7 +607,7 @@ bz_class_teardown( player, previous_class )
 		player.bz_titan_stationary_time = 0.0;
 		player.bz_titan_is_stationary = false;
 		bz_titan_clear_aggro_bias( player );
-		maps\_bz_hooks::bz_recompute_player_max_health( player );
+		bz_class_recompute_max_health( player );
 	}
 	else if ( prev == "assassin" )
 	{
@@ -681,7 +682,87 @@ bz_class_apply( player, class_id )
 bz_titan_apply_max_health( player )
 {
 	maps\_bz_hooks::bz_set_max_health_mult( player, "bz_class_titan", 2.0 );
-	maps\_bz_hooks::bz_recompute_player_max_health( player );
+	bz_class_recompute_max_health( player );
+}
+
+// The one call into the shared max-health composition (WaW 1.7's cross-file reference table is
+// nearly full, so Class code routes through this instead of naming it at each call site).
+bz_class_recompute_max_health( player )
+{
+	return maps\_bz_hooks::bz_recompute_player_max_health( player );
+}
+
+// A Class loop that dies again right after every restart (a script error on each pass) would make
+// the watchdog re-apply the whole Class every few seconds, resetting the Titan stand-still timer
+// and the Medic regen counter each time. Each loop gets this many restarts per window.
+bz_class_loop_restart_limit()
+{
+	return 3;
+}
+
+bz_class_loop_restart_window_ms()
+{
+	return 60000;
+}
+
+bz_class_loop_budget_init( player )
+{
+	if ( !IsDefined( player.bz_class_loop_restarts ) )
+	{
+		player.bz_class_loop_restarts = [];
+	}
+	if ( !IsDefined( player.bz_class_loop_window_ms ) )
+	{
+		player.bz_class_loop_window_ms = [];
+	}
+	if ( !IsDefined( player.bz_class_loop_gaveup ) )
+	{
+		player.bz_class_loop_gaveup = [];
+	}
+}
+
+// True while this loop has used up its restarts in the current window.
+bz_class_loop_given_up( player, loop_name, now )
+{
+	bz_class_loop_budget_init( player );
+	start = player.bz_class_loop_window_ms[loop_name];
+	if ( !IsDefined( start ) || now - start > bz_class_loop_restart_window_ms() )
+	{
+		return false;
+	}
+	gave_up = player.bz_class_loop_gaveup[loop_name];
+	return IsDefined( gave_up ) && gave_up;
+}
+
+// Spends one restart for this loop. Returns false (and logs CLASS_LOOP_GIVEUP once per window)
+// once the loop has used its restarts in the current window.
+bz_class_loop_take_restart( player, loop_name, now )
+{
+	bz_class_loop_budget_init( player );
+	start = player.bz_class_loop_window_ms[loop_name];
+	if ( !IsDefined( start ) || now - start > bz_class_loop_restart_window_ms() )
+	{
+		player.bz_class_loop_window_ms[loop_name] = now;
+		player.bz_class_loop_restarts[loop_name] = 0;
+		player.bz_class_loop_gaveup[loop_name] = false;
+	}
+	count = player.bz_class_loop_restarts[loop_name];
+	if ( count >= bz_class_loop_restart_limit() )
+	{
+		if ( !player.bz_class_loop_gaveup[loop_name] )
+		{
+			player.bz_class_loop_gaveup[loop_name] = true;
+			fields = [];
+			fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+			fields[1] = bz_log_kv( "class", bz_state_get_class( player ) );
+			fields[2] = bz_log_kv( "loop", loop_name );
+			fields[3] = bz_log_kv( "restarts", count );
+			bz_log_emit( "CLASS_LOOP_GIVEUP", bz_log_join( fields ) );
+		}
+		return false;
+	}
+	player.bz_class_loop_restarts[loop_name] = count + 1;
+	return true;
 }
 
 // A Class loop with no heartbeat for this long is gone. Every loop beats at least every 0.5 s.
@@ -729,6 +810,10 @@ bz_class_find_stale_loop( player, class_id, now )
 	names = bz_class_loop_names( class_id );
 	for ( i = 0; i < names.size; i++ )
 	{
+		if ( bz_class_loop_given_up( player, names[i], now ) )
+		{
+			continue;
+		}
 		last = undefined;
 		if ( IsDefined( player.bz_class_beats ) )
 		{
@@ -801,8 +886,9 @@ bz_class_reassert( player )
 	}
 	else
 	{
-		stale = bz_class_find_stale_loop( player, cls, GetTime() );
-		if ( stale != "" )
+		now = GetTime();
+		stale = bz_class_find_stale_loop( player, cls, now );
+		if ( stale != "" && bz_class_loop_take_restart( player, stale, now ) )
 		{
 			reason = "loop_" + stale;
 		}
@@ -828,6 +914,12 @@ bz_class_reassert( player )
 		if ( !IsDefined( mult ) || mult != 2.0 )
 		{
 			bz_titan_apply_max_health( player );
+			reason = "titan_health";
+		}
+		else if ( maps\_bz_hooks::bz_enforce_player_max_health( player ) )
+		{
+			// An engine reset (reviveplayer(), any health write) drops maxhealth without touching
+			// the multiplier table, so check the live value against the composed one too.
 			reason = "titan_health";
 		}
 		if ( !IsDefined( player.bz_aggro_weight ) || player.bz_aggro_weight != 2.0 )
@@ -921,22 +1013,105 @@ bz_class_ledger_active()
 	return bz_classes_enabled() && GetDvarInt( "gauntlet_enabled" ) != 1;
 }
 
-// GUID when the engine gives one, else the player name (the same order as the Gauntlet ledger key).
+// Same rules as the Gauntlet ledger key (_gauntlet_mode::get_player_guid, then
+// _gauntlet_state::make_player_key), kept local because the cross-file reference table is nearly
+// full: guid, else xuid; a guid of "", "0" or "-1" is not an identity, so fall back to the name.
 bz_class_ledger_key( player )
 {
-	if ( IsDefined( player.guid ) && ( "" + player.guid ) != "" && ( "" + player.guid ) != "0" )
+	raw_guid = undefined;
+	if ( IsDefined( player.guid ) )
 	{
-		return "g_" + player.guid;
+		raw_guid = player.guid;
 	}
+	else if ( IsDefined( player.xuid ) )
+	{
+		raw_guid = player.xuid;
+	}
+	guid = bz_class_ledger_token( raw_guid );
+	if ( guid != "" && guid != "0" && guid != "-1" )
+	{
+		return "g_" + guid;
+	}
+
+	name = "";
 	if ( IsDefined( player.playername ) && player.playername != "" )
 	{
-		return "n_" + player.playername;
+		name = bz_class_ledger_token( player.playername );
 	}
-	if ( IsDefined( player.name ) && player.name != "" )
+	else if ( IsDefined( player.name ) )
 	{
-		return "n_" + player.name;
+		name = bz_class_ledger_token( player.name );
+	}
+	if ( name != "" )
+	{
+		return "n_" + name;
 	}
 	return "";
+}
+
+// _gauntlet_state::sanitize_token: drop separators, join the pieces with "_", lower case.
+bz_class_ledger_token( raw )
+{
+	if ( !IsDefined( raw ) )
+	{
+		return "";
+	}
+	str = "" + raw;
+	if ( str == "" )
+	{
+		return "";
+	}
+	parts = StrTok( str, ";=|: \t\r\n" );
+	if ( parts.size == 0 )
+	{
+		return "";
+	}
+	clean = parts[0];
+	for ( i = 1; i < parts.size; i++ )
+	{
+		clean = clean + "_" + parts[i];
+	}
+	return tolower( clean );
+}
+
+// The owner of this ledger key left the game (set on disconnect, cleared by the restore).
+bz_class_ledger_mark_away( player )
+{
+	if ( !bz_class_ledger_active() || !IsDefined( player ) || !IsDefined( level.bz_class_ledger ) )
+	{
+		return false;
+	}
+	key = bz_class_ledger_key( player );
+	if ( key == "" || !IsDefined( level.bz_class_ledger[key] ) )
+	{
+		return false;
+	}
+	if ( !IsDefined( level.bz_class_ledger_away ) )
+	{
+		level.bz_class_ledger_away = [];
+	}
+	level.bz_class_ledger_away[key] = true;
+	return true;
+}
+
+// True when another connected player shares this ledger key (two clients with one name, or a
+// shared bad guid): then neither can prove they are the one who left.
+bz_class_ledger_key_shared( player, key )
+{
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		other = players[i];
+		if ( !IsDefined( other ) || other == player )
+		{
+			continue;
+		}
+		if ( bz_class_ledger_key( other ) == key )
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bz_class_ledger_record( player, class_id )
@@ -973,11 +1148,23 @@ bz_class_ledger_restore( player )
 	{
 		return "";
 	}
+	// Only the owner coming back: the key's owner must have disconnected, and nobody still in the
+	// game may share the key.
+	if ( !IsDefined( level.bz_class_ledger_away ) || !IsDefined( level.bz_class_ledger_away[key] )
+		|| !level.bz_class_ledger_away[key] )
+	{
+		return "";
+	}
+	if ( bz_class_ledger_key_shared( player, key ) )
+	{
+		return "";
+	}
 	cls = level.bz_class_ledger[key];
 	if ( !bz_is_valid_class( cls ) )
 	{
 		return "";
 	}
+	level.bz_class_ledger_away[key] = false;
 
 	// The spawn hook (or the watchdog) applies it once the player is in.
 	player.bz_class = cls;

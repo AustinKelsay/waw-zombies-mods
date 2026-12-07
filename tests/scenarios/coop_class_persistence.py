@@ -8,6 +8,9 @@ the Class applied, not flagged downed, every loop beating, and (Titan) 2x health
 Gauntlet, Nacht -> Verruckt: the guest Titan goes down and bleeds out (a short bleed-out time). The
 Stage clears with the guest spectating, the lobby hands the party to Verruckt, and the guest arrives
 with the Class restored and applied.
+
+Not covered here, even with a peer: an Enhanced bleed-out followed by the round-end respawn, and a
+drop and rejoin (the rejoin ledger). Both stay offline-only (tests/test_bz_class_persistence.py).
 """
 
 from __future__ import annotations
