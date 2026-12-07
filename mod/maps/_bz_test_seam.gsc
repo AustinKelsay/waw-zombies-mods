@@ -176,3 +176,20 @@ bz_test_sync_client_stage( player )
 		player SetClientDvar( "bzt_stage_init", level.bzt_client_stage_payload );
 	}
 }
+
+// Observe accepted stock purchases only. No draw, grant, debit or RNG here.
+// The test-profile world probe returns the serial with the independent score.
+bz_test_observe_shop( player, target, cost )
+{
+	if ( !IsDefined( player ) || GetDvarInt( "bz_enabled" ) != 1 || GetDvarInt( "gauntlet_enabled" ) == 1 )
+	{
+		return;
+	}
+	if ( !IsDefined( player.bz_shop_serial ) )
+	{
+		player.bz_shop_serial = 0;
+	}
+	player.bz_shop_serial++;
+	player.bz_shop_target = target;
+	player.bz_shop_cost = cost;
+}

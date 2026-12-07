@@ -156,6 +156,16 @@ def assemble_review(directory, manifest, *, destination=None):
             # console line; preserve standalone faults without doubling them.
             if kind != "script_error" or event not in writer.events:
                 writer.events.append(event)
+    # The sealed pilot's opportunity/skip/decline notes are useful provenance,
+    # never a source of proof for an actual debit or grant.
+    if manifest.get("provenance") == "agent_reference" and (directory / "pilot.json").is_file():
+        pilot = read_json(directory / "pilot.json")
+        for index, decision in enumerate(pilot["decisions"]):
+            if decision.get("status") == "dispatched" and decision["action"].get("kind") == "shop_note":
+                writer.record_event(decision["requested_ms"]/1000, "shop_note",
+                                    {"reason": decision["action"]["reason"], "view": decision["action"]["view"],
+                                     "frame": decision["frame"], "sha256": decision["sha256"]},
+                                    f"pilot.json:decision:{index}")
     # The independent observer's audit must have witnessed a normal attempt;
     # do not infer normal settings from the written goal or labels.
     normal = any(e["kind"] == "audit" and e["fields"].get("phase") == "end"

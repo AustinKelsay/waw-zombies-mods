@@ -13,13 +13,14 @@ from pathlib import Path
 from waw_harness.playerbot import KEY_ACTIONS
 from waw_harness.playerbot_calibration import CalibrationError, load_latest
 from waw_harness.playerbot_evidence import _complete_png
+from waw_harness.playerbot_shop import validate_visual_labels
 
 SCHEMA = 1
 ARTIFACT_ROOT = Path.home() / "Games/waw-zombies-dev/playerbot-recordings"
 KEYS = frozenset(key for key, _ in KEY_ACTIONS.values())
 BUTTONS = frozenset(range(1, 6))
 LANDMARKS = ("menu", "spawn", "window", "repair_prompt", "score", "help_lettering",
-             "price_prompt", "doorway", "station", "panel", "negative", "diagnostic", "station_prompt")
+             "price_prompt", "doorway", "station", "panel", "negative", "diagnostic", "station_prompt", "shop")
 HUMAN_LANDMARKS = frozenset(LANDMARKS[:10])
 
 
@@ -346,21 +347,28 @@ def annotations_for(directory, frames):
         if (type(i) is not int or not 0 <= i < len(frames) or entry["kind"] not in LANDMARKS
                 or entry["sha256"] != frames[i]["sha256"] or entry["t_ms"] != frames[i]["t_ms"]
                 or not entry["text"].strip()
-                or entry.get("observer_fields") != annotation_fields(entry["kind"])
+                or entry.get("observer_fields") != annotation_fields(entry["kind"], entry.get("view"))
                 or (entry["kind"] == "score" and (type(entry.get("value")) is not int or entry["value"] < 0))):
             raise RecordingError("Invalid or stale landmark annotation")
     return annotations
 
 
-def annotation_fields(kind):
+def annotation_fields(kind, view=None):
     """User-selected visual facts for later replay through #223's HumanLabel."""
+    if kind == "shop":
+        try:
+            return validate_visual_labels(view)
+        except ValueError as exc:
+            raise RecordingError(str(exc)) from exc
+    if view is not None:
+        raise RecordingError("Only shop annotations accept visible shopping labels")
     return {"menu": {"selection": "ENHANCED: NACHT"},
             "price_prompt": {"help_prompt": "1000", "panel": "none"},
             "station_prompt": {"station_prompt": "arsenal", "panel": "none"},
             "panel": {"panel": "bz_station_arsenal"}}.get(kind, {})
 
 
-def annotate(directory, index, kind, text, *, value=None):
+def annotate(directory, index, kind, text, *, value=None, view=None):
     directory = Path(directory)
     frames = read_json(directory / "frames.json")
     if not 0 <= index < len(frames) or kind not in LANDMARKS or not text.strip():
@@ -384,7 +392,8 @@ def annotate(directory, index, kind, text, *, value=None):
                       "annotator_session": annotator_session}
     annotations.append({**authorship, "frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
                         "kind": kind, "text": text.strip(), "value": value,
-                        "observer_fields": annotation_fields(kind)})
+                        **({"view": view} if kind == "shop" else {}),
+                        "observer_fields": annotation_fields(kind, view)})
     save_json(directory / "annotations.json", annotations)
 
 
@@ -491,7 +500,9 @@ def verify_pilot(pilot, owners, records, frames, duration):
             raise RecordingError("Malformed pilot action journal")
         plan = action_plan(decision["action"])
         if not plan:
-            stopped = True
+            if decision.get("first_seq") is not None or decision.get("last_seq") is not None:
+                raise RecordingError("Shopping note or stop cannot dispatch input")
+            stopped = decision["action"]["kind"] == "stop"
             continue
         if decision["first_seq"] != cursor or decision["last_seq"] != cursor+len(plan)-1:
             raise RecordingError("Missing or mixed pilot input edges")

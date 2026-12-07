@@ -2040,6 +2040,14 @@ bz_on_wall_buy( player, weapon_name, origin, is_ammo )
 	}
 
 	ammo_flag = ( IsDefined( is_ammo ) && is_ammo );
+	// The existing stock hook runs only for an actual gun grant or a
+	// successful ammo_give. The observer independently checks the debit.
+	shop_target = weapon_name + ":gun";
+	if ( ammo_flag )
+	{
+		shop_target = weapon_name + ":ammo";
+	}
+	maps\_bz_test_seam::bz_test_observe_shop( player, shop_target, -1 );
 	entries = get_hook_entries( "wall_buy" );
 	if ( IsDefined( entries ) )
 	{

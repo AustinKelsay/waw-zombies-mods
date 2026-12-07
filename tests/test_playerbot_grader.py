@@ -339,11 +339,195 @@ class TestPlayerbotGrader(unittest.TestCase):
         events.append(self.event(7300, "score", "unknown:score", change=None, balance=None))
         self.assertEqual(self.replay(self.finish(events, 7400)).reason, "help_prompt_missing")
 
-    def test_other_normal_spend_after_earning_does_not_invalidate_route(self):
+    def test_unknown_spend_after_earning_is_not_allowed(self):
         debit = next(i for i, event in enumerate(self.events) if event["source"] == "log:debit1")
         self.events.insert(debit, self.event(6400, "score", "log:ammo", change="spend",
                                             target="ammo", amount=200, balance=1300))
         self.events[debit + 1]["fields"]["balance"] = 300
+        self.assertEqual(self.replay().reason, "spend_target_unknown")
+
+    def wall_buy(self, *, target="kar98k:gun", amount=200, earned=1200):
+        index = next(i for i, event in enumerate(self.events) if event["source"] == "objective:1")
+        self.events[index:index] = [
+            self.event(610, "frame", "wall:before", healthy=True, shop_prompt=target,
+                       visible_score=500, equipped="colt", clip=0, reserve=0),
+            self.event(620, "input", "wall:use", action="use", edge="down"),
+            self.event(630, "purchase", "wall:accepted", target=target),
+            self.event(640, "score", "wall:debit", change="spend", target=target,
+                       amount=amount, balance=500-amount),
+            self.event(650, "input", "wall:release", action="use", edge="up"),
+            self.event(660, "frame", "wall:after", healthy=True, shop_prompt=None,
+                       visible_score=500-amount, equipped="kar98k", clip=5, reserve=25),
+        ]
+        next(e for e in self.events if e["source"] == "log:earned1")["fields"].update(
+            balance=500-amount+earned, amount=earned, round=2)
+        next(e for e in self.events if e["source"] == "frame:2")["fields"]["visible_score"] = 500-amount+earned
+        next(e for e in self.events if e["source"] == "log:debit1")["fields"]["balance"] = 500-amount+earned-1000
+
+    def test_wall_debit_requires_gross_1200_to_fund_help(self):
+        self.wall_buy()
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["gross_income"], 1200)
+        self.assertEqual(verdict.economy["wall_spend"], 200)
+        self.assertEqual(verdict.economy["first_funded"], {"balance": 1500, "round": 2, "t_ms": 6000})
+        self.assertEqual(verdict.economy["help_spend"], 1000)
+        self.assertIn("wall:accepted", verdict.proof)
+
+    def test_carbine_purchase_with_separately_reconciled_income(self):
+        self.wall_buy(target="carbine:gun", amount=600, earned=1500)
+        self.events.append(self.event(605, "score", "income:before_carbine",
+                                      change="income", amount=100, balance=600))
+        for event in self.events:
+            if event["source"] == "wall:before":
+                event["fields"]["visible_score"] = 600
+            if event["source"] == "wall:debit":
+                event["fields"]["balance"] = 0
+            if event["source"] == "wall:after":
+                event["fields"].update(visible_score=0, equipped="carbine")
+            if event["source"] == "log:earned1":
+                event["fields"]["balance"] = 1500
+            if event["source"] == "frame:2":
+                event["fields"]["visible_score"] = 1500
+            if event["source"] == "log:debit1":
+                event["fields"]["balance"] = 500
+        self.events.sort(key=lambda e: e["t_ms"])
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["gross_income"], 1600)
+        self.assertEqual(verdict.economy["wall_spend"], 600)
+
+    def test_matching_ammo_refill_debit_requires_hud_ammo_increase(self):
+        self.wall_buy(earned=1300)
+        self.events += [
+            self.event(800, "frame", "ammo:before", healthy=True, shop_prompt="kar98k:ammo",
+                       visible_score=300, equipped="kar98k", clip=0, reserve=0),
+            self.event(850, "input", "ammo:use", action="use", edge="down"),
+            self.event(870, "purchase", "ammo:accepted", target="kar98k:ammo"),
+            self.event(890, "score", "ammo:debit", change="spend", target="kar98k:ammo",
+                       amount=100, balance=200),
+            self.event(930, "input", "ammo:release", action="use", edge="up"),
+            self.event(970, "frame", "ammo:after", healthy=True, visible_score=200,
+                       equipped="kar98k", clip=0, reserve=25),
+        ]
+        next(e for e in self.events if e["source"] == "log:earned1")["fields"]["balance"] = 1500
+        next(e for e in self.events if e["source"] == "frame:2")["fields"]["visible_score"] = 1500
+        next(e for e in self.events if e["source"] == "log:debit1")["fields"]["balance"] = 500
+        self.events.sort(key=lambda e: e["t_ms"])
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["ammo_spend"], 100)
+        next(e for e in self.events if e["source"] == "ammo:after")["fields"]["reserve"] = 0
+        self.assertEqual(self.replay().outcome, "rig_failed")
+
+    def test_early_help_after_wall_purchase_is_red(self):
+        self.wall_buy(earned=1000)
+        self.assertEqual(self.replay().reason, "help_spent_before_earning")
+
+    def test_wall_debit_needs_actual_purchase_and_fresh_hud(self):
+        self.wall_buy()
+        for source in ("wall:accepted", "wall:before", "wall:after"):
+            with self.subTest(source=source):
+                events = [e for e in self.events if e["source"] != source]
+                self.assertEqual(self.replay(events).outcome, "rig_failed")
+
+    def test_wall_wrong_price_is_rejected(self):
+        self.wall_buy(amount=100)
+        self.assertNotEqual(self.replay().outcome, "pass")
+
+    def box_trade(self, *, take=True):
+        for event in self.events:
+            if event["source"] == "log:earned1":
+                event["fields"].update(amount=1450, balance=1950)
+            if event["source"] == "frame:2":
+                event["fields"]["visible_score"] = 1950
+            if event["source"] == "log:debit1":
+                event["fields"]["balance"] = 950
+            if event["t_ms"] >= 7500:
+                event["t_ms"] += 4000
+        i = next(i for i, event in enumerate(self.events) if event["source"] == "objective:4")
+        rows = [
+            self.event(7500, "frame", "box:before", healthy=True, shop_prompt="box:spin",
+                       visible_score=950, equipped="colt", clip=0, reserve=0,
+                       primaries=["colt", "kar98k"]),
+            self.event(7550, "input", "box:spin_use", action="use", edge="down"),
+            self.event(7600, "purchase", "box:accepted", target="box:spin"),
+            self.event(7601, "score", "box:debit", change="spend", target="box:spin", amount=950, balance=0),
+            self.event(7630, "input", "box:spin_release", action="use", edge="up"),
+            self.event(7700, "frame", "box:spinning", healthy=True, shop_prompt="box:spinning", visible_score=0),
+            self.event(9000, "frame", "box:offer", healthy=True, shop_prompt="box:trade",
+                       visible_score=0, equipped="colt", clip=0, reserve=0, offer=None,
+                       primaries=["colt", "kar98k"]),
+        ]
+        if take:
+            rows += [
+                self.event(9020, "inventory", "box:old_inventory",
+                           primaries=["zombie_colt", "zombie_kar98k"],
+                           weapons=["zombie_colt", "zombie_kar98k"]),
+                self.event(9050, "input", "box:trade_use", action="use", edge="down"),
+                self.event(9080, "box_give", "box:native_give", weapon="zombie_thompson",
+                           fresh=True, map="nazi_zombie_prototype"),
+                self.event(9130, "input", "box:trade_release", action="use", edge="up"),
+                self.event(9250, "inventory", "box:new_inventory",
+                           primaries=["zombie_thompson", "zombie_kar98k"],
+                           weapons=["zombie_thompson", "zombie_kar98k"]),
+                self.event(9300, "frame", "box:after_trade", healthy=True, shop_prompt="none",
+                           visible_score=0, equipped="thompson", clip=20, reserve=100,
+                           primaries=["thompson", "kar98k"]),
+            ]
+        self.events[i:i] = rows
+
+    def test_box_grant_requires_second_use_and_inventory(self):
+        self.box_trade()
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass", verdict)
+        self.assertEqual(verdict.economy["box_spend"], 950)
+        self.assertEqual(verdict.economy["box"]["granted"], "zombie_thompson")
+        self.assertEqual(verdict.economy["box"]["retained"], ["zombie_kar98k"])
+        self.assertEqual(verdict.economy["box"]["replaced"], ["zombie_colt"])
+        for source in ("box:trade_use", "box:native_give", "box:new_inventory", "box:after_trade"):
+            with self.subTest(source=source):
+                self.assertEqual(self.replay([e for e in self.events if e["source"] != source]).outcome,
+                                 "rig_failed")
+
+    def test_box_spin_alone_does_not_prove_receipt(self):
+        self.box_trade(take=False)
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["box"]["outcome"], "not_taken")
+        self.assertIsNone(verdict.economy["box"]["granted"])
+
+    def test_box_charge_before_physical_crossing_is_red(self):
+        self.box_trade(take=False)
+        rows = [e for e in self.events if e["source"].startswith("box:")]
+        self.events = [e for e in self.events if not e["source"].startswith("box:")]
+        for i, event in enumerate(rows):
+            event["t_ms"] = 6610 + 5*i
+        self.events.extend(rows)
+        self.events.sort(key=lambda e: e["t_ms"])
+        self.assertEqual(self.replay().reason, "box_before_help_crossing")
+
+    def test_box_offhand_grant_retains_both_primary_slots(self):
+        self.box_trade()
+        for e in self.events:
+            if e["source"] == "box:native_give":
+                e["fields"]["weapon"] = "stielhandgranate"
+            if e["source"] == "box:new_inventory":
+                e["fields"].update(primaries=["zombie_colt", "zombie_kar98k"],
+                                   weapons=["zombie_colt", "zombie_kar98k", "stielhandgranate"])
+            if e["source"] == "box:after_trade":
+                e["fields"].update(equipped="colt", clip=0, reserve=0,
+                                   primaries=["colt", "kar98k"], offhands={"stick_grenade": 2})
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertTrue(verdict.economy["box"]["offhand"])
+        self.assertEqual(verdict.economy["box"]["replaced"], [])
+        self.assertEqual(verdict.economy["box"]["retained"], ["zombie_colt", "zombie_kar98k"])
+
+    def test_shop_debit_can_be_observed_after_bounded_release(self):
+        self.wall_buy()
+        next(e for e in self.events if e["source"] == "wall:release")["t_ms"] = 625
+        self.events.sort(key=lambda e: e["t_ms"])
         self.assertEqual(self.replay().outcome, "pass")
 
     def test_unknown_spend_identity_is_evidence_failure(self):

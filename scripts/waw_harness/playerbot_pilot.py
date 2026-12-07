@@ -14,13 +14,26 @@ from pathlib import Path
 
 from waw_harness.playerbot_recorder import RecordingError
 from waw_harness.playerbot_view import ViewEvent
+from waw_harness.playerbot_shop import SHOP_PRICES, validate_visual_labels
 
 INTERFACE = "reference-socket-v1"
 ROUTE_BRIEF = ("Fresh Solo > Mission Select > ENHANCED: NACHT. Record spawn balance. "
                "Face a static window; fixed-cadence plain knife and optional visible repair. "
                "Earn +1000, buy HELP once, cross opening, approach far-wall Arsenal Station "
                "before Thompson, hold Use, observe panel for two seconds, stop. "
-               "Use scenery/menu/HUD only; never use enemy positions or movement.")
+               "Use scenery/menu/HUD only; never use enemy positions or movement. "
+               "At low starter ammo prefer the 200 Kar98k in spawn (100 refill); "
+               "600 Carbine (300 refill) is the alternative. Reload with reserve. "
+               "Use each exact visible prompt once, release, and check fresh balance and weapon/ammo. "
+               "Earn net +1000 over the observed spawn HUD, after spending, then stop discretionary buys. "
+               "Only after the visible HELP crossing, consider the fixed 950 Mystery Box if depleted "
+               "or explicitly collecting a box example; otherwise record skip. "
+               "Select an expendable active slot before spinning; never replace a usable wall gun "
+               "if another slot is expendable. One spin, wait for distinct trade prompt, then a separate Use "
+               "for a suitable offer (generic label: accept-any only for depleted slot). "
+               "Decline or wait out an unrecognized offer, no reroll. Record actual before/after HUD, "
+               "offer or unknown, retained/replaced gun or offhand. Use shop_use and shop_note "
+               "to journal observed shopping frames; reload and switch are bounded taps.")
 TOKEN_SECONDS = 20
 MELEE_PERIOD_MS = 750
 MELEE_TAP_MS = 80
@@ -59,6 +72,27 @@ def action_plan(action):
     kind = action.get("kind")
     if kind == "stop" and set(action) == {"kind"}:
         return []
+    if kind in {"reload", "switch"} and set(action) == {"kind"}:
+        key = "r" if kind == "reload" else "1"
+        return [(0, "key_down", key), (80, "key_up", key)]
+    if kind in {"shop_use", "shop_note"}:
+        expected = {"kind", "view"} if kind == "shop_use" else {"kind", "view", "reason"}
+        if set(action) != expected:
+            raise RecordingError("Shopping action requires visible frame labels")
+        try:
+            view = validate_visual_labels(action["view"])
+        except ValueError as exc:
+            raise RecordingError(str(exc)) from exc
+        if kind == "shop_note":
+            if not isinstance(action["reason"], str) or not action["reason"].strip() or len(action["reason"]) > 300:
+                raise RecordingError("Shopping note requires a bounded reason")
+            return []
+        prompt, balance = view.get("shop_prompt"), view.get("visible_score")
+        if (prompt not in (*SHOP_PRICES, "box:trade") or type(balance) is not int
+                or balance < SHOP_PRICES.get(prompt, 0)
+                or not view.get("equipped") or any(type(view.get(key)) is not int for key in ("clip", "reserve"))):
+            raise RecordingError("No exact affordable shop prompt and loadout")
+        return [(0, "key_down", "f"), (80, "key_up", "f")]
     if kind in {"pause", "resume"} and set(action) == {"kind"}:
         return [(0, "key_down", "Escape"), (80, "key_up", "Escape")]
     if kind == "buy_then_forward" and set(action) == {"kind", "ms"}:
@@ -189,7 +223,8 @@ class PilotView:
                     if action["kind"] == "click":
                         if self.spawned or not (0 <= action["x"] < self.size[0] and 0 <= action["y"] < self.size[1]):
                             raise RecordingError("Menu click outside frontend client")
-                    elif action["kind"] in {"melee", "look", "buy_then_forward"} and not self.spawned:
+                    elif action["kind"] in {"melee", "look", "buy_then_forward", "shop_use", "shop_note",
+                                             "switch", "reload"} and not self.spawned:
                         raise RecordingError("Gameplay action before spawn")
                     if action["kind"] in {"pause", "resume"}:
                         if not self.spawned or self.paused == (action["kind"] == "pause"):
@@ -203,8 +238,8 @@ class PilotView:
                     decision.update(status="accepted", first_seq=None, last_seq=None)
                     self.active = decision
                     self.plan = [(now+offset/1000, op, control) for offset, op, control in plan]
-                    if action["kind"] == "stop":
-                        self.stopped = True
+                    if not plan:
+                        self.stopped = action["kind"] == "stop"
                         decision["status"] = "dispatched"
                         self.active = None
                     return {"accepted": True, "decision": len(self.decisions)-1}

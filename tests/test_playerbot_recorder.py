@@ -292,6 +292,26 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(RecordingError, "Expected"):
                 checked_manifest(self.route, **options)
 
+    def test_shopping_annotations_and_pilot_actions_share_audited_keys(self):
+        from waw_harness.playerbot_pilot import action_plan
+        from waw_harness.playerbot_recorder import annotate, annotations_for, read_json
+        observed = {"shop_prompt": "carbine:gun", "visible_score": 600,
+                    "equipped": "colt", "clip": 0, "reserve": 0}
+        self.assertEqual(action_plan({"kind": "shop_use", "view": observed}),
+                         [(0, "key_down", "f"), (80, "key_up", "f")])
+        self.assertEqual(action_plan({"kind": "switch"}),
+                         [(0, "key_down", "1"), (80, "key_up", "1")])
+        self.assertEqual(action_plan({"kind": "reload"}),
+                         [(0, "key_down", "r"), (80, "key_up", "r")])
+        self.assertEqual(action_plan({"kind": "shop_note", "view": observed, "reason": "skip"}), [])
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "shop_use", "view": dict(observed, visible_score=599)})
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "shop_use", "view": dict(observed, origin=[1, 2, 3])})
+        annotate(self.route, 1, "shop", "Exact visible prompt", view=observed)
+        annotations = annotations_for(self.route, read_json(self.route / "frames.json"))
+        self.assertEqual(annotations[-1]["observer_fields"], observed)
+
     def test_agent_bounds_exclude_firearms_and_unbounded_melee(self):
         from waw_harness.playerbot_pilot import action_plan
         with self.assertRaises(RecordingError):

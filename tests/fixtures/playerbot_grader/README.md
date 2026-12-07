@@ -82,8 +82,8 @@ interpretation of the event fields, not Player inputs or writer logic.
 - Fresh observations: at most **500 ms** old; spawn balance must follow fresh
   spawn within 500 ms. The fresh menu observation precedes actual select-map input, then fresh
   spawn. The audited score ledger must reconcile exactly; spawn funds cannot
-  satisfy the 1,000 newly earned requirement before any spend. After earning,
-  ordinary separately attributed spending can occur, but HELP must debit
+  satisfy the 1,000 newly earned net requirement. Named independently
+  attributed wall purchases can occur before funding (#253 below); HELP must debit
   exactly once for 1,000 points and the player must be able to afford it.
 - A valid HELP approach is on the near side (`along` -96 to -12), within
   ±32 lateral and ±16 vertical units and ±25° facing. A visible price prompt
@@ -202,3 +202,60 @@ doorway trace/corridor **have not been calibrated live**. Held-out human
 reference frames, the real stock collision aperture, actual bridge/capture
 cost and menu recognition must be checked during integration; the synthetic
 controls are not a measured completion rate or a live recognizer validation.
+
+## Shopping and economic evidence (#253)
+
+Economy-v2 extends the same timeline format; the existing sealed v1 controls
+remain readable. New test-profile world samples carry a native shop serial,
+last accepted target, last cost (actual box charge; -1 for native wall hooks),
+and an independent inventory. The test seam is a no-op in shipping builds.
+Stock wall gun grants and successful ammo refills advance the serial through
+the existing wall hook; the actual chest debit advances it after score
+deduction. The Player and pilot endpoint never receive this serial,
+inventories, logs, score probes, positions or draw information.
+
+* The fresh score baseline carries `economy_version: 2` and observed round.
+  The Grader also needs the rendered spawn balance, a fresh rendered HELP
+  price prompt and a rendered balance at commitment with
+  `balance - spawn >= 1000`. The first reconciled qualifying balance, round
+  and attempt-relative time are reported; gross income, wall gun, ammo, box,
+  HELP spend, current balance and net gain remain separate. A 500 spawn,
+  200 Kar98k debit, then +1200 income reaches 1500; +1000 after the purchase
+  does not. A prior qualifying balance is not permission to spend below the
+  threshold. A normal HELP debit must still satisfy the existing independent
+  crossing and Arsenal panel criteria.
+* A `purchase` event witnesses a native accepted interaction, with
+  `target: kar98k:gun | kar98k:ammo | carbine:gun | carbine:ammo | box:spin`,
+  and raw serial/target/cost. A matching single serial increment, exact
+  separately observed debit (200/100/600/300/950), and no competing
+  blocker or purchase evidence allow attribution. A changed serial with
+  a missing, offset, zero or positive net delta, unknown item, jump or
+  reset remains unresolved, never invented income or a fabricated debit.
+  Separately witnessed ordered income and spend rows can reconcile.
+* Before each shop debit, a healthy frame must independently show the
+  named exact prompt, visible score, equipped weapon and clip/reserve.
+  A single new bounded Use and release, native acceptance and a subsequent
+  confirming HUD must be witnessed. A refill must match the owned gun and
+  increase its observed ammunition; unrelated purchases and repeat charges
+  cannot be excused by a later clear doorway. Capture brackets must not
+  overlap the Use they purport to authorize. Missing/evicted pixels remain
+  unknown. V1 sealed controls predate the new HUD labels and do not use
+  named wall/box purchases; they are still replayable.
+* The box debit is one spin, and must follow the independently verified HELP
+  crossing. `box_give` rows preserve the actual `BZ_EVENT|BOX_GIVE` weapon
+  identifier, freshness and map. Receipt needs a distinct fresh trade prompt,
+  another Use/release, this log witness, before/after independent inventory
+  and post-trade HUD. Primaries lost and retained are separately reported;
+  offhand grants preserve primary slots, and a repeat offhand requires
+  increased ammo. A charge/animation with no proven second Use or grant
+  reports `not_taken`, not receipt. Agent-declared skip/decline/timeout
+  notes remain provenance, never independent evidence of game state.
+* `inventory` is private: raw native `weapons`, `primaries`, `equipped`,
+  and total `ammo` per weapon, null if unavailable. Unknown fields are not
+  silently interpreted as empty. `shop_note` is the pilot's own journal,
+  linked to the original frame token and retained separately from proof.
+
+The focused scripted tests exercise actual policy inputs and native observer
+fields, plus worked-example Grader timelines. They are not a measured live
+playthrough or trained HUD recognizer. #225 supplies actual labelled frames,
+and #226/#227 consume the same frame-only policy and route landmarks.

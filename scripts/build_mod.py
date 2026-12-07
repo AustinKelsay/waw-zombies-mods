@@ -1408,7 +1408,8 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
         chest_body = CHEST_SCORE_DEDUCT_RE.sub(
             lambda m: (
                 f"{m.group('ent')}.bz_last_box_cost = maps\\_bz_hooks::bz_box_cost_modify( {m.group('ent')}, {m.group('cost')} ); "
-                f"{m.group('ent')} maps\\_zombiemode_score::minus_to_player_score( {m.group('ent')}.bz_last_box_cost )"
+                f"{m.group('ent')} maps\\_zombiemode_score::minus_to_player_score( {m.group('ent')}.bz_last_box_cost ); "
+                f"maps\\_bz_test_seam::bz_test_observe_shop( {m.group('ent')}, \"box:spin\", {m.group('ent')}.bz_last_box_cost )"
             ),
             chest_body,
         )

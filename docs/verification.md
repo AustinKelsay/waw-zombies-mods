@@ -296,6 +296,64 @@ python3 scripts/record_playerbot.py validate "$RUN"
 python3 scripts/record_playerbot.py export "$RUN" "$RUN-compact"
 ```
 
+For #253 shopping, the pilot and Player use ordinary bounded `Use` (F),
+`reload` (R), and `switch` (1, audited as `weapnext`) taps. The shared
+frame-only `waw_harness.playerbot_shop.ShopPolicy` accepts `ShopView` labels
+derived from fixed scenery, rendered HUD, and prior visible loadout history.
+Its `seek` decisions are landmark goals, not private geometry. A consuming
+route must neutralize combat, dispatch one indicated bounded action using the
+sole owner, release it, then submit a fresh frame. Save its journal with the
+attempt; unknown labels are not confirmed transactions. Default: prefer the
+200-point Kar98k (100 ammo), alternative 600-point Carbine (300 ammo) in spawn;
+reload normally with reserve, seek the matching wall when needed, and stop
+discretionary buys at visible net +1000. The 950-point Mystery Box is in the
+HELP room, never before crossing. Skip if usable loadout, unless the take was
+predeclared a box example. Select the expendable slot first, spin once, wait
+for the separate visible trade prompt, and take once only if suitable. A
+generic offer uses accept-any only for a depleted slot; do not reroll.
+Offhand offers are distinct from primary replacements. Melee and fire
+remain the combat controller's responsibility.
+
+The agent reference socket accepts these bounded requests through
+`scripts/playerbot_pilot.py action TOKEN JSON` (use its existing socket and
+session options; example label values must come from the actual image):
+
+```json
+{"kind":"shop_use","view":{"shop_prompt":"kar98k:gun","visible_score":500,"equipped":"colt","clip":0,"reserve":0}}
+{"kind":"reload"}
+{"kind":"switch"}
+{"kind":"shop_note","view":{"shop_prompt":"box:spin","visible_score":600},"reason":"short funds; continue to Arsenal"}
+```
+
+A note dispatches no input. The raw sealed decision journal preserves the
+frame token/digest, actual requested/sent inputs and the note. The route
+author—not the private observer—must declare whether a box-only funded take
+is intended and record opportunities, skips, preselected slot, visible
+offers or unknowns, post-Use results and reasons for decline/timeout. Do not
+use `buy_then_forward` for a shop purchase. Replay authors attach exact
+captured image labels, including the spawn score and the fresh HELP balance
+before commitment, and both shop frames around each Use:
+
+```sh
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 100 --kind shop --text 'Kar98k price and empty starter' --view '{"shop_prompt":"kar98k:gun","visible_score":500,"equipped":"colt","clip":0,"reserve":0}'
+python3 scripts/record_playerbot.py annotate "$RUN" --frame 111 --kind shop --text 'New equipped gun and HUD debit' --view '{"visible_score":300,"equipped":"kar98k","clip":5,"reserve":25}'
+```
+
+Substitute actual observed values. Prompt labels encode exact interaction and
+price: `kar98k:gun`, `kar98k:ammo`, `carbine:gun`, `carbine:ammo`,
+`box:spin` (950), `box:spinning`, `box:trade`, `none` (explicit absence);
+null is unknown. Other optional labels: `ammo_full` (boolean), `primaries`
+(observed identities), `offer` (visible identity, null generic, or
+`unrecognized`), `offhands` (observed item/count map). The actual offer can
+be unknown. For box review, bind the freshly rendered spin and trade prompts,
+post-spin balance and post-trade equipped weapon/ammo or offhand HUD. Use
+stable short labels (`colt`, `kar98k`, `carbine`, e.g. `thompson`); native
+IDs are preserved only on the private Grader path. Source-backed purchase
+serials, score, inventory and actual BOX_GIVE corroboration are described in
+[the Grader contract](../tests/fixtures/playerbot_grader/README.md#shopping-and-economic-evidence-253).
+No game state, box RNG, unrendered offer, or target observation is passed
+to the shopping policy.
+
 A human reference requires menu, spawn, fixed window, repair prompt, two
 distinct visible HUD score values, HELP lettering and price prompt, doorway,
 Station and panel labels. Use labels that actually appear in the image;

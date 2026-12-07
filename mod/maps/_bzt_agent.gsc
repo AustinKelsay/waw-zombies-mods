@@ -1392,7 +1392,39 @@ bzt_agent_probe_nacht_solo( players )
 	p = players[0];
 	return ";solo_origin=" + bzt_agent_vec( p.origin ) + ";solo_yaw=" + Int( p.angles[1] ) +
 		";solo_score=" + bzt_agent_int_field( p.score ) + ";solo_alive=" + bzt_agent_bool( IsAlive( p ) ) +
-		";solo_player=" + bzt_agent_label( p );
+		";solo_player=" + bzt_agent_label( p ) + bzt_agent_probe_shop( p );
+}
+
+// Private transaction witnesses; never passed to the visual route policy.
+bzt_agent_probe_shop( p )
+{
+	serial = 0;
+	target = "-";
+	cost = -1;
+	if ( IsDefined( p.bz_shop_serial ) )
+	{
+		serial = p.bz_shop_serial;
+		target = p.bz_shop_target;
+		cost = p.bz_shop_cost;
+	}
+	list = p GetWeaponsList();
+	names = "";
+	ammo = "";
+	for ( i = 0; i < list.size; i++ )
+	{
+		names = bzt_agent_csv_add( names, list[i] );
+		total_ammo = p GetWeaponAmmoClip( list[i] ) + p GetWeaponAmmoStock( list[i] );
+		ammo = bzt_agent_csv_add( ammo, list[i] + ":" + total_ammo );
+	}
+	primaries = p GetWeaponsListPrimaries();
+	primary_names = "";
+	for ( i = 0; i < primaries.size; i++ )
+	{
+		primary_names = bzt_agent_csv_add( primary_names, primaries[i] );
+	}
+	return ";solo_shop_serial=" + serial + ";solo_shop_target=" + target + ";solo_shop_cost=" + cost +
+		";solo_weapons=" + bzt_agent_dash( names ) + ";solo_primaries=" + bzt_agent_dash( primary_names ) +
+		";solo_equipped=" + p GetCurrentWeapon() + ";solo_ammo=" + bzt_agent_dash( ammo );
 }
 
 // Stock blocker + power state (read-only). A bought zombie_door is trigger_off'd (trigger_off = true,

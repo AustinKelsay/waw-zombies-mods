@@ -157,6 +157,23 @@ class TestTestSeam(unittest.TestCase):
         self.assertEqual(gsc.call(SEAM_MODULE, "gauntlet_test_take_grant_perks"), "specialty_armorvest")
         self.assertEqual(gsc.call(SEAM_MODULE, "gauntlet_test_take_grant_perks"), "")
 
+    def test_shop_observation_is_private_test_profile_only(self):
+        # Same real purchase seam called by stock wall/refill and box debit.
+        with TemporaryDirectory() as tmp:
+            dvars = _dvars({"bz_enabled": 1})
+            test = GscRuntime(_seam_mod_root(Path(tmp), TEST_SEAM), dvars)
+            player = GscStruct()
+            test.call(SEAM_MODULE, "bz_test_observe_shop", player, "zombie_kar98k:gun", -1)
+            test.call(SEAM_MODULE, "bz_test_observe_shop", player, "box:spin", 950)
+            self.assertEqual(player.get_field("bz_shop_serial"), 2)
+            self.assertEqual(player.get_field("bz_shop_target"), "box:spin")
+            self.assertEqual(player.get_field("bz_shop_cost"), 950)
+        with TemporaryDirectory() as tmp:
+            release = GscRuntime(_seam_mod_root(Path(tmp), RELEASE_SEAM), dvars)
+            player = GscStruct()
+            release.call(SEAM_MODULE, "bz_test_observe_shop", player, "box:spin", 950)
+            self.assertIs(player.get_field("bz_shop_serial"), UNDEFINED)
+
     def test_release_seam_keeps_production_defaults_with_every_knob_set(self) -> None:
         stage_info = GscStruct()
         stage_info.set_field("target_round", 6)

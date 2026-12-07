@@ -323,6 +323,34 @@ class ObserverTests(unittest.TestCase):
             self.assertEqual(frames[1]["human_label"]["author"], "reviewer")
             self.assertTrue(any(row["kind"] == "rig" and row["fields"].get("reason") == "focus_lost" for row in rows))
 
+    def test_native_shop_serial_attributes_exact_debit_but_not_mixed_delta(self):
+        from waw_harness.playerbot_review import ReplayWriter
+
+        for next_balance, expected in ((300, "spend"), (360, None), (500, None)):
+            with self.subTest(balance=next_balance):
+                writer = ReplayWriter()
+                observer = NachtObserver(writer, PixelRecognizer())
+                observer.spawn(0, "nazi_zombie_prototype", "enhanced", "spawn")
+                def snapshot(t, balance, serial, target="-"):
+                    fields = ("map=nazi_zombie_prototype;players=1;doors=2;"
+                              "door_list=178/574/door/0/1000,176/607/door/0/1000;"
+                              "debris_list=-;debris_left=0;ddoor_list=-;ddoors_left=0;"
+                              "help_trace=solid;round=1;solo_weapons=zombie_colt;"
+                              f"solo_shop_serial={serial};solo_shop_target={target};solo_shop_cost=-1")
+                    observer.snapshot(
+                        ProbeSample.from_line(t, t, "BZT|PROBE|kind=world;" + fields),
+                        ProbeSample.from_line(t, t, "BZT|PROBE|kind=players;index=0;"
+                                              f"origin=178,540,1;yaw=90;score={balance};alive=1"))
+                snapshot(.1, 500, 0)
+                snapshot(.2, next_balance, 1, "zombie_kar98k:gun")
+                scores = [e for e in writer.events if e["kind"] == "score"]
+                self.assertEqual(scores[-1]["fields"]["change"], expected)
+                if expected:
+                    self.assertEqual(scores[-1]["fields"]["target"], "kar98k:gun")
+                    self.assertEqual(scores[-1]["fields"]["amount"], 200)
+                    self.assertEqual([e["fields"]["target"] for e in writer.events
+                                      if e["kind"] == "purchase"], ["kar98k:gun"])
+
     def test_unrelated_charge_and_unproven_trigger_deletion_are_not_help_purchase(self):
         import json
         with tempfile.TemporaryDirectory() as temp:
