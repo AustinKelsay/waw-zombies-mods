@@ -294,6 +294,32 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.assertEqual(order, ["hook", "reviveplayer"])
         self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
 
+    def test_max_health_watchdog_puts_titan_2x_back_after_a_stray_health_write(self) -> None:
+        """Playtest 3: a revived Titan died in two hits. Any unhooked health write drops maxhealth."""
+        self._enable_classes()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
+        self.assertEqual(self.p1.get_field("maxhealth"), 200)
+        self.p1.set_field("sessionstate", "playing")
+
+        # In sync: nothing to do.
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+
+        # Downed (revive trigger up) or spectating: left alone.
+        self.p1.set_field("health", 1)
+        self.p1.set_field("maxhealth", 1)
+        self.p1.set_field("revivetrigger", self.p2)
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+        self.p1.set_field("revivetrigger", UNDEFINED)
+        self.p1.set_field("sessionstate", "spectator")
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+
+        # Up again after a write that dropped maxhealth to 100: 2x comes back.
+        self.p1.set_field("sessionstate", "playing")
+        self.p1.set_field("health", 100)
+        self.p1.set_field("maxhealth", 100)
+        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
+
     def test_stock_jugg_heal_clamp_is_a_noop_in_classic_mode(self) -> None:
         self.dvars.set("bz_enabled", "0")
         self.p1.set_field("health", 160)
@@ -497,9 +523,9 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
         )
         self.assertEqual(dmg_moving, 100)
 
-        # 2. Standing still for 0.20s (< 0.25s threshold) -> still 1.0x
+        # 2. Standing still for 2.5s (< 3s threshold, v0.9.12) -> still 1.0x
         self.p1.set_velocity(0, 0, 0)
-        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.20))
+        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 2.5))
         dmg_short = self.gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",
@@ -517,8 +543,8 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
         )
         self.assertEqual(dmg_short, 100)
 
-        # 3. Additional 0.05s (total 0.25s >= threshold) -> 2.0x weapon damage!
-        self.assertTrue(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.05))
+        # 3. Additional 0.5s (total 3s >= threshold) -> 2.0x weapon damage!
+        self.assertTrue(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.5))
         dmg_still = self.gsc.call(
             BZ_HOOKS_MOD,
             "bz_actor_damage_dispatch",

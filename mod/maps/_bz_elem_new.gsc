@@ -744,8 +744,20 @@ bz_elem_new_fire_acid_sprayer( player, weapon_name )
 		return undefined;
 	}
 
-	trace_info = bz_elem_new_trace_forward_impact( player, 1024 );
+	trace_info = bz_elem_new_trace_forward_impact( player, bz_elem_new_get_acid_range() );
 	return bz_elem_new_fire_acid_sprayer_at( player, weapon_name, trace_info.impact, trace_info.hit_ent );
+}
+
+// Stock M2 flamethrower reach (its weapon file's maxDist, which matches its fuel stream length).
+bz_elem_new_get_flamethrower_reach()
+{
+	return 340;
+}
+
+// Playtest 3: the Acid Sprayer reaches 87% as far as the flamethrower (was a 1024u aim trace).
+bz_elem_new_get_acid_range()
+{
+	return Int( bz_elem_new_get_flamethrower_reach() * 0.87 );
 }
 
 bz_elem_new_maybe_spawn_acid_stream_puddle( player, weapon_name, impact_pos, hit_ent, cooldown_ms )
@@ -1097,15 +1109,114 @@ bz_elem_new_play_cryo_arc_segment( p_from, p_to, cryo_fx )
 		p_from[1] + ( ( p_to[1] - p_from[1] ) * 0.70 ),
 		p_from[2] + ( ( p_to[2] - p_from[2] ) * 0.70 )
 	);
-	if ( IsDefined( cryo_fx.spray_fx ) )
-	{
-		PlayFX( cryo_fx.spray_fx, mid1 );
-		PlayFX( cryo_fx.spray_fx, mid2 );
-	}
 	if ( IsDefined( cryo_fx.freeze_fx ) )
 	{
+		PlayFX( cryo_fx.freeze_fx, mid1 );
 		PlayFX( cryo_fx.freeze_fx, mid2 );
 	}
+}
+
+// Shooter's beam: frost arcs from 96u out (never in the shooter's face) to the impact.
+bz_elem_new_play_cryo_beam( p_from, p_to, cryo_fx )
+{
+	if ( !IsDefined( p_from ) || !IsDefined( p_to ) || !IsDefined( cryo_fx ) || !IsDefined( cryo_fx.freeze_fx ) )
+	{
+		return;
+	}
+	beam_len = Distance( p_from, p_to );
+	if ( beam_len < 160.0 )
+	{
+		return;
+	}
+	frac = 96.0 / beam_len;
+	start = (
+		p_from[0] + ( ( p_to[0] - p_from[0] ) * frac ),
+		p_from[1] + ( ( p_to[1] - p_from[1] ) * frac ),
+		p_from[2] + ( ( p_to[2] - p_from[2] ) * frac )
+	);
+	bz_elem_new_play_cryo_arc_segment( start, p_to, cryo_fx );
+}
+
+// Every shot freezes what is around its impact, so the same shot into the same group always does
+// the same thing (Playtest 3: shots into a crowd froze anywhere from 0 to 9 zombies).
+bz_elem_new_get_cryo_burst_radius( is_pap, is_dpap )
+{
+	if ( IsDefined( is_dpap ) && is_dpap )
+	{
+		return 200;
+	}
+	if ( IsDefined( is_pap ) && is_pap )
+	{
+		return 170;
+	}
+	return 140;
+}
+
+// Targets in order: the beam's seed, every zombie within burst_radius of the impact (nearest
+// first), then the Wunderwaffe-style chain hops from the seed, up to max_chain in all.
+bz_elem_new_build_cryo_targets( zombies, seed, impact, burst_radius, max_chain, chain_radius, chain_decay )
+{
+	targets = [];
+	if ( IsDefined( seed ) && IsAlive( seed ) && IsDefined( seed.origin ) )
+	{
+		targets[0] = seed;
+	}
+
+	if ( IsDefined( impact ) )
+	{
+		burst = [];
+		dists = [];
+		for ( i = 0; i < zombies.size; i++ )
+		{
+			z = zombies[i];
+			if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || bz_elem_new_is_hidden_spawning_dog( z ) )
+			{
+				continue;
+			}
+			if ( bz_elem_new_array_contains( targets, z ) )
+			{
+				continue;
+			}
+			d = Distance( ( z.origin[0], z.origin[1], z.origin[2] + 36.0 ), impact );
+			if ( d > burst_radius )
+			{
+				continue;
+			}
+			// Insertion sort by distance (WaW 1.7: indexed loops only).
+			j = burst.size;
+			while ( j > 0 )
+			{
+				if ( dists[j - 1] <= d )
+				{
+					break;
+				}
+				burst[j] = burst[j - 1];
+				dists[j] = dists[j - 1];
+				j--;
+			}
+			burst[j] = z;
+			dists[j] = d;
+		}
+		for ( i = 0; i < burst.size && targets.size < max_chain; i++ )
+		{
+			targets[targets.size] = burst[i];
+		}
+	}
+
+	if ( targets.size == 0 )
+	{
+		return targets;
+	}
+
+	chain = bz_elem_new_build_cryo_chain( zombies, targets[0], max_chain, chain_radius, chain_decay );
+	for ( i = 0; i < chain.size && targets.size < max_chain; i++ )
+	{
+		if ( !bz_elem_new_array_contains( targets, chain[i] ) )
+		{
+			targets[targets.size] = chain[i];
+		}
+	}
+	return targets;
 }
 
 bz_elem_new_fire_cryo_cannon( player, weapon_name )
@@ -1140,11 +1251,9 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 
 	if ( IsDefined( trace_info.impact ) )
 	{
-		beam_len = Distance( trace_info.start, trace_info.impact );
-		if ( beam_len >= 120.0 && IsDefined( cryo_fx.spray_fx ) )
-		{
-			bz_elem_new_play_cryo_arc_segment( trace_info.start, trace_info.impact, cryo_fx );
-		}
+		// Playtest 3: water spray played along the beam filled the shooter's view with an opaque
+		// cloud. The beam now only shows the thin frost arc, starting well clear of the camera.
+		bz_elem_new_play_cryo_beam( trace_info.start, trace_info.impact, cryo_fx );
 		if ( IsDefined( cryo_fx.freeze_fx ) )
 		{
 			PlayFX( cryo_fx.freeze_fx, trace_info.impact );
@@ -1163,7 +1272,8 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 	if ( IsDefined( zombies ) && zombies.size > 0 )
 	{
 		seed = bz_elem_new_find_cryo_seed_target( zombies, trace_info, radius );
-		chain = bz_elem_new_build_cryo_chain( zombies, seed, max_chain, chain_radius, chain_decay );
+		chain = bz_elem_new_build_cryo_targets( zombies, seed, trace_info.impact,
+			bz_elem_new_get_cryo_burst_radius( is_pap, is_dpap ), max_chain, chain_radius, chain_decay );
 
 		for ( i = 0; i < chain.size; i++ )
 		{
@@ -1175,12 +1285,6 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 
 			z_mid = ( z.origin[0], z.origin[1], z.origin[2] + 36.0 );
 			chain_points[chain_points.size] = z_mid;
-
-			if ( i > 0 )
-			{
-				prev_pt = chain_points[chain_points.size - 2];
-				bz_elem_new_play_cryo_arc_segment( prev_pt, z_mid, cryo_fx );
-			}
 
 			brittle_mult = 1.0;
 			if ( bz_elem_new_is_acid_brittle_active( z ) )

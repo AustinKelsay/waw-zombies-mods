@@ -666,6 +666,7 @@ bz_on_player_connect( player )
 	player thread bz_watch_player_spawned();
 	player thread bz_watch_player_downed();
 	player thread bz_watch_player_revived();
+	player thread bz_watch_player_max_health();
 	player thread bz_watch_player_menu_response();
 	player thread bz_slide_loop();
 	if ( bz_elements_enabled() )
@@ -745,6 +746,50 @@ bz_watch_player_revived()
 		self waittill( "player_revived", reviver );
 		bz_on_player_revived( self, reviver );
 	}
+}
+
+// Playtest 3: a Titan was down to stock health after a revive. Any health write (revive, respawn,
+// stock map scripts) drops player.maxhealth to the written value, and not every such write has a
+// hook after it. This watchdog puts the composed max health (Titan 2x, Juggernog I/II) back
+// whenever it drifts while the player is up and playing.
+bz_watch_player_max_health()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	for ( ;; )
+	{
+		wait( 0.5 );
+		bz_enforce_player_max_health( self );
+	}
+}
+
+bz_enforce_player_max_health( player )
+{
+	if ( !bz_enabled() || !IsDefined( player ) || !IsAlive( player ) )
+	{
+		return false;
+	}
+	if ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" )
+	{
+		return false;
+	}
+	if ( IsDefined( player.revivetrigger ) || ( IsDefined( player.is_zombie ) && player.is_zombie ) )
+	{
+		return false;
+	}
+	if ( IsDefined( level.intermission ) && level.intermission )
+	{
+		return false;
+	}
+
+	want = bz_compute_player_max_health( player );
+	if ( IsDefined( player.maxhealth ) && Int( player.maxhealth ) == want )
+	{
+		return false;
+	}
+	bz_recompute_player_max_health( player );
+	return true;
 }
 
 bz_notify_all_players_max_ammo()

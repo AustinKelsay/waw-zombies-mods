@@ -37,13 +37,13 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertEqual(loaded.total_rounds, 0)
         self.assertFalse(loaded.pending_transition)
 
-        # Verify exact dvar values written (including shuffled Cycle 1 order & [4, 6] span)
+        # Verify exact dvar values written (including shuffled Cycle 1 order & [5, 8] span)
         self.assertEqual(self.dvars.get("gauntlet_active"), "1")
         self.assertEqual(self.dvars.get("gauntlet_run_id"), "run_42")
         self.assertEqual(self.dvars.get("gauntlet_cycle"), "1")
         self.assertEqual(self.dvars.get("gauntlet_stage"), "1")
         self.assertEqual(self.dvars.get("gauntlet_start_round"), "1")
-        self.assertIn(created.target_round, (4, 5, 6))
+        self.assertIn(created.target_round, (5, 6, 7, 8))
         self.assertEqual(self.dvars.get("gauntlet_target_round"), str(created.target_round))
         self.assertTrue(created.cycle_order.startswith("nazi_zombie_prototype,"))
         self.assertEqual(len(created.cycle_order.split(",")), 4)
@@ -90,10 +90,10 @@ class TestGauntletStatePersistence(unittest.TestCase):
     def test_per_player_ledger_returning_reconnecting_spectator_and_late_joiner(self) -> None:
         self.gsc.call(STATE_MOD, "init_fresh_run", "squad_run")
 
-        # 1. Returning player with surplus above Cycle 2 Points Floor (5000)
+        # 1. Returning player with surplus above Round 10 Points Floor (1000)
         self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 10001, "Dempsey", 14250))
         # 2. Returning player below floor
-        self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 10002, "Nikolai", 1800))
+        self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 10002, "Nikolai", 800))
         # 3. Dead/spectating player snapshotted at 0 points
         self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 10003, "Takeo", 0))
         # 4. Offline/LAN player with guid=0 -> keyed by sanitized player name fallback
@@ -109,15 +109,15 @@ class TestGauntletStatePersistence(unittest.TestCase):
             self.gsc.call(STATE_MOD, "resolve_player_starting_points", 10001, "TankDempsey_New", 10),
             14250,
         )
-        # Returning player below floor -> topped up to 5000
+        # Returning player below floor -> topped up to 1000
         self.assertEqual(
             self.gsc.call(STATE_MOD, "resolve_player_starting_points", 10002, "Nikolai", 10),
-            5000,
+            1000,
         )
-        # Dead/spectating player with 0 recorded points -> topped up to 5000
+        # Dead/spectating player with 0 recorded points -> topped up to 1000
         self.assertEqual(
             self.gsc.call(STATE_MOD, "resolve_player_starting_points", 10003, "Takeo", 10),
-            5000,
+            1000,
         )
         # Name-fallback player (guid=0) with delimiter characters in name
         self.assertEqual(
@@ -126,10 +126,10 @@ class TestGauntletStatePersistence(unittest.TestCase):
             ),
             9300,
         )
-        # Late joiner not in ledger -> receives Points Floor (Round 15 -> 7500)
+        # Late joiner not in ledger -> receives Points Floor (Round 15 -> 1500)
         self.assertEqual(
             self.gsc.call(STATE_MOD, "resolve_player_starting_points", 99999, "LateFriend", 15),
-            7500,
+            1500,
         )
 
         # Updating an existing player's points replaces rather than duplicating the entry
@@ -172,13 +172,13 @@ class TestGauntletStatePersistence(unittest.TestCase):
             ";;broken_entry;=500;g_111=notanint;g_222=-300;g_333=8400;g_444=12abc;",
         )
         self.assertEqual(
-            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 111, "BadInt", 10), 5000
+            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 111, "BadInt", 10), 1000
         )
         self.assertEqual(
-            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 222, "NegPts", 10), 5000
+            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 222, "NegPts", 10), 1000
         )
         self.assertEqual(
-            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 444, "Mixed", 10), 5000
+            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 444, "Mixed", 10), 1000
         )
         self.assertEqual(
             self.gsc.call(STATE_MOD, "resolve_player_starting_points", 333, "Valid", 10), 8400
@@ -260,7 +260,7 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 8888, "Broke", -250))
         self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 8888, "Broke"), 0)
         self.assertEqual(
-            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 8888, "Broke", 10), 5000
+            self.gsc.call(STATE_MOD, "resolve_player_starting_points", 8888, "Broke", 10), 1000
         )
 
         # Duplicate keys in a corrupt ledger deduplicate on next update
@@ -313,11 +313,11 @@ class TestGauntletStatePersistence(unittest.TestCase):
     def test_four_player_roster_resolution_roles_and_recovery(self) -> None:
         self.gsc.call(STATE_MOD, "init_fresh_run", "coop_4p")
 
-        # 4-player squad snapshot on Stage Clear before Cycle 2 Stage 2 (start_round=10, floor=5000):
+        # 4-player squad snapshot on Stage Clear before Cycle 2 Stage 2 (start_round=10, floor=1000):
         # P1: returning with surplus (12400)
         self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 30001, "Dempsey", 12400))
-        # P2: returning below floor (1650)
-        self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 30002, "Nikolai", 1650))
+        # P2: returning below floor (650)
+        self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 30002, "Nikolai", 650))
         # P3: dead/spectating at Stage Clear with 0 points
         self.assertTrue(self.gsc.call(STATE_MOD, "record_player_points", 30003, "Takeo", 0))
         self.assertTrue(self.gsc.call(STATE_MOD, "mark_player_spectator", 30003, "Takeo"))
@@ -331,27 +331,27 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertEqual(e1.role, "returning")
         self.assertEqual(e1.points, 12400)
         self.assertEqual(e1.carried, 12400)
-        self.assertEqual(e1.floor, 5000)
+        self.assertEqual(e1.floor, 1000)
 
-        # 2. Returning player below Points Floor -> topped up to 5000
+        # 2. Returning player below Points Floor -> topped up to 1000
         e2 = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 30002, "Nikolai", 10, False)
         self.assertEqual(e2.role, "returning")
-        self.assertEqual(e2.points, 5000)
-        self.assertEqual(e2.carried, 1650)
-        self.assertEqual(e2.floor, 5000)
+        self.assertEqual(e2.points, 1000)
+        self.assertEqual(e2.carried, 650)
+        self.assertEqual(e2.floor, 1000)
 
         # 3a. Spectator resolved via persisted spectator flag (spawning alive on next map: was_spectator=False)
         e3 = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 30003, "Takeo", 10, False)
         self.assertEqual(e3.role, "spectator")
-        self.assertEqual(e3.points, 5000)
+        self.assertEqual(e3.points, 1000)
         self.assertEqual(e3.carried, 0)
-        self.assertEqual(e3.floor, 5000)
+        self.assertEqual(e3.floor, 1000)
 
         # 3b. Spectator resolved via explicit was_spectator=True parameter even without marker
         self.gsc.call(STATE_MOD, "clear_player_spectator", 30003, "Takeo")
         e3_explicit = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 30003, "Takeo", 10, True)
         self.assertEqual(e3_explicit.role, "spectator")
-        self.assertEqual(e3_explicit.points, 5000)
+        self.assertEqual(e3_explicit.points, 1000)
         # And once cleared + alive on next Stage, classifies as returning
         e3_after = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 30003, "Takeo", 10, False)
         self.assertEqual(e3_after.role, "returning")
@@ -362,7 +362,7 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertEqual(e4.role, "reconnecting")
         self.assertEqual(e4.points, 8750)
         self.assertEqual(e4.carried, 8750)
-        self.assertEqual(e4.floor, 5000)
+        self.assertEqual(e4.floor, 1000)
 
         # Clearing disconnect flag restores normal returning classification on next Stage
         self.gsc.call(STATE_MOD, "clear_player_disconnected", 0, "Richtofen")
@@ -381,14 +381,14 @@ class TestGauntletStatePersistence(unittest.TestCase):
         e5 = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 99999, "NewSquadmate", 10, False)
         self.assertEqual(e5.player_key, "g_99999")
         self.assertEqual(e5.role, "late_joiner")
-        self.assertEqual(e5.points, 5000)
+        self.assertEqual(e5.points, 1000)
         self.assertIs(e5.carried, UNDEFINED)
-        self.assertEqual(e5.floor, 5000)
+        self.assertEqual(e5.floor, 1000)
 
-        # Late joiner on Cycle 3 (Round 15) receives 7500 floor
+        # Late joiner on Cycle 3 (Round 15) receives 1500 floor
         e5_c3 = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 99999, "NewSquadmate", 15, False, True)
         self.assertEqual(e5_c3.role, "late_joiner")
-        self.assertEqual(e5_c3.points, 7500)
+        self.assertEqual(e5_c3.points, 1500)
 
     def test_stale_run_reset_detection(self) -> None:
         # Inactive Run without force_fresh_run -> not a stale reset
