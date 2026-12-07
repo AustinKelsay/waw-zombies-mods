@@ -206,6 +206,80 @@ class DispatchTests(unittest.TestCase):
                             self.assertFalse(owner.held)
                             self.assertFalse(owner.held_buttons)
 
+    def test_keyboard_actions_release_on_independent_deadline(self):
+        import subprocess
+        import threading
+        from unittest.mock import patch
+        from waw_harness.input import XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, key in (("reload", "r"), ("knife", "v")):
+            with self.subTest(action=action):
+                released, resume = threading.Event(), threading.Event()
+                commands, errors = [], []
+                def command(args, **_):
+                    commands.append(args[1:])
+                    if args[1] == "keyup":
+                        released.set()
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                def drive(owner):
+                    try:
+                        dispatch_combat(owner, CombatDecision(action), allowed=lambda: True,
+                                        sleep=lambda _: resume.wait(2))
+                    except Exception as exc:
+                        errors.append(exc)
+                with patch("waw_harness.input.subprocess.run", side_effect=command):
+                    with XInput(":fake", backend="xdotool") as owner:
+                        thread = threading.Thread(target=drive, args=(owner,))
+                        thread.start()
+                        try:
+                            self.assertTrue(released.wait(.5), "release depended on stalled driver")
+                        finally:
+                            resume.set()
+                            thread.join(2)
+                        self.assertFalse(thread.is_alive())
+                        self.assertFalse(errors)
+                        self.assertFalse(owner.held)
+                self.assertEqual(commands, [["keydown", key], ["keyup", key]])
+
+    def test_preferred_xlib_action_faults_neutralize_real_owner(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from waw_harness.input import InputError, XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        for action, down, up, control in (("fire", 4, 5, 1), ("reload", 2, 3, 114),
+                                         ("knife", 2, 3, 118)):
+            for fault in (None, down, up):
+                with self.subTest(action=action, fault=fault):
+                    events = []
+                    connection = SimpleNamespace(has_extension=lambda _: True, close=lambda: None,
+                        set_error_handler=lambda fn: setattr(connection, "on_error", fn),
+                        keysym_to_keycode=lambda key: key)
+                    def sync():
+                        if fault is not None and events[-1][0] == fault and sum(x[0] == fault for x in events) == 1:
+                            connection.on_error(OSError("protocol fault"), None)
+                    connection.sync = sync
+                    xtest = SimpleNamespace(fake_input=lambda conn, event, detail: events.append((event, detail)))
+                    xlib = SimpleNamespace(display=SimpleNamespace(Display=lambda _: connection),
+                        X=SimpleNamespace(KeyPress=2, KeyRelease=3, ButtonPress=4, ButtonRelease=5),
+                        XK=SimpleNamespace(string_to_keysym=ord))
+                    with patch.dict(sys.modules, {"Xlib": xlib, "Xlib.ext": SimpleNamespace(xtest=xtest)}):
+                        with XInput(":fake", backend="xlib") as owner:
+                            if fault is None:
+                                self.assertTrue(dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: True, sleep=lambda _: None))
+                            else:
+                                with self.assertRaises(InputError):
+                                    dispatch_combat(owner, CombatDecision(action),
+                                                    allowed=lambda: True, sleep=lambda _: None)
+                                owner.release_all()
+                            self.assertFalse(owner.held)
+                            self.assertFalse(owner.held_buttons)
+                            self.assertEqual(len(owner.attempt_log)-len(owner.log), int(fault is not None))
+                    self.assertEqual(events[:2], [(down, control), (up, control)])
+                    self.assertEqual(events[2:], [(up, control)] if fault == up else [])
+
     def test_policy_has_no_frame_or_route_input_and_signed_clamp(self):
         from dataclasses import replace
         from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings

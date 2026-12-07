@@ -1017,8 +1017,12 @@ route receives no samples or decision results. A combat tick consumes a
 fresh focused rendered navigation frame, and a declared recovery, price, crossing,
 Station, menu or pause phase resets engagement. A route maneuver consumes
 the same frame authority, so combat and route cannot dispatch on the same
-frame. The v2 test probe also reports native switching, melee and firing
-activity; this does not imply a native reload-completion signal.
+frame. The v3 test probe also reports native switching, melee and firing
+activity and the native `reload_start` notification. Retail SP exposes
+`IsSwitchingWeapons`, `IsMeleeing`, and `IsFiring`; no supported
+`IsReloading` or `IsWeaponReady` query was found. Clip restoration plus
+reserve consumption remains an observed ammo transfer, **not** an exact
+native reload-readiness signal.
 
 ```sh
 python3 scripts/run_playerbot_guided.py --calibration-root "$CAL/playerbot_look_calibration" --log-root "$RUN"
@@ -1030,11 +1034,50 @@ releasing it. Restricted frontend attempts can explicitly opt in through
 `RunnerConfig.player_guidance` with a `GuidedCombatConfig`; the calibration
 is checked before boot and bound to the actual game on the first authorized
 navigation tick. The uncut `integration.mp4`, `motion.json`, `combat-private.json`,
-`combat-metrics.json`, `audit.json` and `input_log.json` are diagnostic
-evidence outside the route cohort. Actual engine shot and stock award
-events are counted independently of requested inputs. Reload completion
-requires observed clip restoration and reserve consumption. Reaction and
-angular error denominators are matched shots bracketed by successive
-same-epoch engine samples; measured angular error is from the pre-shot
-sample, not a claim of exact shot-time pose. Missing continuous active-look
-packets and delayed consecutive look decisions remain explicit failures.
+`combat-metrics.json`, `audit.json`, `input_log.json` and
+`input_attempt_log.json` are diagnostic evidence outside the route cohort.
+The same x11grab capture supplies the clip and the latest fresh rendered
+route frames; its wall-clock microsecond PTS is converted to host monotonic
+time at clip start, never restamped at pipe delivery. A consumed frame cannot
+be reused. The capture reports PTS gaps and frame-delivery gaps independently
+of the slower static-scene-label cadence. PNG evidence compression runs after
+input and capture stop.
+
+Actual engine shot and stock award events are counted independently of
+requested inputs. The native shot notification can arrive after an
+intervening probe or a route phase reset; its sequence, epoch, weapon, log
+offset and bounded 150 ms engine-time window correlate it to the preceding
+real fire decision. The notification records eye/view and recent entity poses
+at the native `weapon_fired` server tick (centidegree and centi-unit
+quantization). This is **not** sub-tick ballistic or pre-impact pose;
+dead-target and unknown-liveness notification poses are counted separately.
+Pre-shot-probe angular error stays a separate metric. Missing or ambiguous
+notification measurements are not filled with preceding probe data.
+
+Measured reaction is host monotonic time from acquisition to the first
+actual look/fire/knife edge, once per acquisition. The per-shot
+acquisition-to-fire decision age is a different sustained-engagement metric.
+Receipt-to-decision age and request-start-to-decision age (conservative
+observation age bound) have their own denominators; none are the configured
+reaction delay. Report native reload starts and observed ammo transfers
+separately from readiness, which is unresolved on retail WaW 1.7.
+
+The bounded route can reverse a recent displacement when a wide or partly
+occluded fixed facade is visible: a two-bar cue is not a successful
+recovery. The original calibrated narrow three-bar recognizer must produce
+a fresh frame after actual deliberate search input. Preserve the first
+lost-frame timestamp across unsuccessful search retries and adjudicate
+recent displacement only in the private post-run evidence. Interaction
+arbitration correlates actual Use edges, native Station open log offset and
+blocked combat requests within one interval; neither geometry nor station
+events inform the route. Concurrent walk/reload chord dwell is measured from
+confirmed dispatch.
+
+A look request just before the next shared slot may wait for that one slot
+with fresh authority rechecked; there is no accumulated turn credit or
+catch-up burst. The active-look certification includes adjacent actual
+packets across repeated named arcs, and missing/suppressed slots, capture
+PTS gaps and stale frame-delivery gaps remain explicit failures. A phase
+change or intentional no-look action is a deliberate boundary, not a
+missing packet. Backend failures are retained in attempted edges, not
+counted as confirmed motion.
