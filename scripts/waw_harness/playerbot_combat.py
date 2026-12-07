@@ -402,3 +402,69 @@ class GuidedGameCombat:
             raise
         finally:
             entry["input"] = self.ctx.input.log[first:]
+
+
+def summarize_combat(track, events):
+    """Summarize private game observations, never infer hits from input requests.
+
+    A shot is matched only inside the next witnessed engine-time bracket for
+    the same map epoch and weapon. The angular error is the *pre-shot probe*
+    measurement, not an assertion of exact pose when the engine fired.
+    """
+    from statistics import median
+
+    shots = [e for e in events if e["event_type"] == "COMBAT_SHOT"]
+    scores = [e for e in events if e["event_type"] == "COMBAT_SCORE"]
+    actions = [r["decision"] for r in track if r.get("dispatched")]
+    samples = [r["sample"] for r in track if r.get("sample")]
+    reaction, error, shot_brackets = [], [], []
+    completed_reloads = 0
+    pending = None
+    for index, entry in enumerate(track):
+        sample = entry.get("sample")
+        if sample is None:
+            pending = None
+            continue
+        if pending:
+            if (sample["epoch"], sample["weapon"]) != (pending["epoch"], pending["weapon"]):
+                pending = None
+            elif sample["clip"] > pending["clip"] and sample["stock"] < pending["stock"]:
+                completed_reloads += 1
+                pending = None
+        if not entry.get("dispatched"):
+            continue
+        decision = entry["decision"]
+        if decision["action"] == "reload":
+            pending = sample
+        elif decision["action"] == "fire" and index + 1 < len(track):
+            after = track[index + 1].get("sample")
+            if after is None or after["epoch"] != sample["epoch"]:
+                continue
+            matches = [event for event in shots if event["epoch"] == sample["epoch"]
+                       and event.get("weapon") == sample["weapon"]
+                       and sample["engine_ms"] <= int(event["t"]) < after["engine_ms"]]
+            for event in matches:
+                reaction.append(decision["reaction_ms"])
+                error.append(decision["angular_error_deg"])
+                shot_brackets.append({"shot_engine_ms": int(event["t"]),
+                                      "probe_engine_ms": sample["engine_ms"],
+                                      "next_probe_engine_ms": after["engine_ms"]})
+    return {
+        "shots": len(shots),
+        "hit_awards": sum(e.get("event") == "damage" for e in scores),
+        "kills": sum(e.get("event") == "death" for e in scores),
+        "knife_attempts": sum(a["action"] == "knife" for a in actions),
+        "reload_attempts": sum(a["action"] == "reload" for a in actions),
+        "reload_completions": completed_reloads,
+        "remaining_clip": samples[-1]["clip"] if samples else None,
+        "remaining_stock": samples[-1]["stock"] if samples else None,
+        "reaction_clock": "host monotonic, acquisition to matched fire decision",
+        "angular_error_clock": "engine sample preceding matched shot; not exact shot-time pose",
+        "reaction_ms": reaction,
+        "angular_error_deg": error,
+        "median_reaction_ms": median(reaction) if reaction else None,
+        "median_angular_error_deg": median(error) if error else None,
+        "matched_shot_count": len(shot_brackets),
+        "shot_brackets": shot_brackets,
+        "sample_count": len(samples),
+    }

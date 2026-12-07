@@ -54,6 +54,13 @@ class GuidedPortTests(unittest.TestCase):
             combat.tick.assert_called_once()
             port.combat_tick()
             self.assertEqual(combat.tick.call_count, 1)
+            # A navigation maneuver consumes the same rendered-frame authority.
+            owner.move_relative.return_value = (4, 0)
+            port.frame()
+            port.maneuver_tick("strafe_right")
+            owner.move_relative.assert_called_once_with(4, 0)
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
             for phase in ("price", "crossing", "station", "paused", "menu"):
                 port.set_phase(phase)
                 port.frame()
@@ -66,6 +73,10 @@ class GuidedPortTests(unittest.TestCase):
             self.assertEqual(combat.tick.call_count, 1)
             hud[:] = []
             owner.is_focused.return_value = False
+            port.frame()
+            with self.assertRaises(playerbot.IntegrityError):
+                port.act(playerbot.GameplayAction("forward"))
+            owner.focus.assert_not_called()
             port.frame()
             port.combat_tick()
             self.assertEqual(combat.tick.call_count, 1)

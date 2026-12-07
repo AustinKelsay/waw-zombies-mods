@@ -265,3 +265,29 @@ class GuidedGameTickTests(unittest.TestCase):
                 self.assertEqual(combat.track[0]["input"], owner.log)
                 self.assertTrue(combat.track[0]["dispatched"])
                 self.assertFalse(owner.held_buttons)
+
+    def test_game_outcomes_use_engine_events_not_requested_actions(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        def tick(engine_ms, clip, stock, action, dispatched=True):
+            return {"sample": {"epoch": 1, "engine_ms": engine_ms,
+                               "weapon": "zombie_colt", "clip": clip, "stock": stock},
+                    "decision": {"action": action, "reaction_ms": 350, "angular_error_deg": 2},
+                    "dispatched": dispatched}
+        track = [tick(100, 2, 10, "fire"), tick(200, 1, 10, "fire", False),
+                 tick(300, 1, 10, "reload"), tick(400, 8, 3, "wait"),
+                 tick(500, 8, 3, "knife")]
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "t": "150", "weapon": "zombie_colt"},
+                  {"event_type": "COMBAT_SHOT", "epoch": 1, "t": "250", "weapon": "zombie_colt"},
+                  {"event_type": "COMBAT_SCORE", "epoch": 1, "t": "151", "event": "damage"},
+                  {"event_type": "COMBAT_SCORE", "epoch": 1, "t": "152", "event": "death"}]
+        result = summarize_combat(track, events)
+        self.assertEqual(result["shots"], 2)
+        self.assertEqual(result["hit_awards"], 1)
+        self.assertEqual(result["kills"], 1)
+        self.assertEqual(result["reload_attempts"], 1)
+        self.assertEqual(result["reload_completions"], 1)
+        self.assertEqual(result["knife_attempts"], 1)
+        self.assertEqual(result["matched_shot_count"], 1)
+        self.assertEqual(result["reaction_ms"], [350])
+        self.assertEqual(result["angular_error_deg"], [2])

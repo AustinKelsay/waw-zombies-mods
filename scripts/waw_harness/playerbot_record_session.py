@@ -18,7 +18,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
-from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game
+from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 
 FRAME_INTERVAL_S = .20
@@ -524,22 +524,11 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             ctx.tail.poll()
             observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
                             if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
-            actions = [r["decision"] for r in combat_track if r.get("dispatched")]
-            samples = [r["sample"] for r in combat_track if r.get("sample")]
-            report = {"shots": sum(e.event_type == "COMBAT_SHOT" for e in observations),
-                      "hit_awards": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "damage" for e in observations),
-                      "kills": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "death" for e in observations),
-                      "knife_attempts": sum(a["action"] == "knife" for a in actions),
-                      "reload_attempts": sum(a["action"] == "reload" for a in actions),
-                      "remaining_clip": samples[-1]["clip"] if samples else None,
-                      "remaining_stock": samples[-1]["stock"] if samples else None,
-                      "reaction_clock": "host monotonic since first received sample",
-                      "reaction_ms": [a["reaction_ms"] for a in actions if a["reaction_ms"] is not None],
-                      "angular_error_deg": [a["angular_error_deg"] for a in actions if a["angular_error_deg"] is not None],
-                      "sample_count": len(samples)}
+            events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
+                      for e in observations]
+            report = summarize_combat(combat_track, events)
             writer.metadata["combat_report"] = report
-            combat_track = {"samples": combat_track, "events": [dict(e.fields, event_type=e.event_type, source_offset=e.offset,
-                                                                     epoch=e.epoch) for e in observations], "report": report}
+            combat_track = {"samples": combat_track, "events": events, "report": report}
         if ctx.input.motion is not None:
             # Human and legacy diagnostic recordings remain unfiltered.
             from waw_harness.playerbot_recorder import save_json

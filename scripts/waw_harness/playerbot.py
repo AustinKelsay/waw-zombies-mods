@@ -424,6 +424,7 @@ class PlayerPort:
     act: Callable[[GameplayAction], None]
     set_phase: Callable[[str], None]
     combat_tick: Callable[[], None]
+    maneuver_tick: Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -435,7 +436,7 @@ class ObserverPort:
     measure: Callable[[str], ProbeSample | None] | None = None
 
 
-def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
+def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None, frame_source=None) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
     """Adapt the one attached input owner without exposing it to the Player."""
     from waw_harness import capture
 
@@ -445,6 +446,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
     active = True
     phase = "menu"
     last_visible = None
+    maneuver_cursor = None
+    maneuver_name = None
 
     def ensure_active():
         if not active:
@@ -461,7 +464,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
     def set_phase(next_phase: str):
         # A navigation/interaction phase is declared by the trusted visual
         # route reader. Never infer it from target samples or private probes.
-        nonlocal phase, last_visible
+        nonlocal phase, last_visible, maneuver_cursor
         with lock:
             ensure_active()
             if next_phase not in ROUTE_PHASES:
@@ -472,6 +475,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
                 ctx.input.release_all()
                 audit.record("route_phase", previous=phase, phase=next_phase)
                 phase = next_phase
+                maneuver_cursor = None
                 last_visible = None
 
     def frame():
@@ -480,12 +484,29 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
             ensure_active()
             last_visible = None
             frames += 1
-            grabbed = ctx.capture(f"player_pixels_{frames:06d}")
-            image = capture.read_png(grabbed.path)
-            visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
+            if frame_source is None:
+                grabbed = ctx.capture(f"player_pixels_{frames:06d}")
+                image = capture.read_png(grabbed.path)
+                visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
+            else:
+                visible = frame_source()
             last_visible = VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels,
                                        visible.channels, tuple(hud_reader(visible)))
             return last_visible
+
+    def fresh_and_focused(visible):
+        return (active and visible is not None
+                and 0 <= time.monotonic() - visible.t_mono < FRESH_FRAME_S
+                and visible.channels in (3, 4) and visible.width > 0 and visible.height > 0
+                and len(visible.pixels) == visible.width * visible.height * visible.channels
+                and ctx.session.owns_prefix
+                and ctx.input.is_focused(ctx.window))
+
+    def navigation_allowed(visible):
+        labels = dict(visible.hud) if visible else {}
+        return (phase == "navigation" and fresh_and_focused(visible)
+                and labels.get("menu_open") != "true"
+                and labels.get("shop_prompt", "none") == "none")
 
     def combat_tick():
         """One bounded private gameplay QA tick; no state or target data returned."""
@@ -496,21 +517,47 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
             last_visible = None
             if combat is None:
                 return
-            labels = dict(visible.hud) if visible else {}
-
             def allowed():
-                return (active and phase == "navigation" and visible is not None
-                        and 0 <= time.monotonic() - visible.t_mono < FRESH_FRAME_S
-                        and labels.get("menu_open") != "true"
-                        and labels.get("shop_prompt", "none") == "none"
-                        and ctx.session.owns_prefix
-                        and ctx.input.is_focused(ctx.window))
+                return navigation_allowed(visible)
 
             if not allowed() or ctx.input.held or ctx.input.held_buttons:
                 combat.reset()
                 ctx.input.release_all()
                 return
             combat.tick(allowed)
+
+    def maneuver_tick(name):
+        """Named visual-route movement through the same shared camera owner."""
+        from waw_harness.playerbot_motion import MANEUVERS, ManeuverCursor
+
+        nonlocal last_visible, maneuver_cursor, maneuver_name
+        with lock:
+            ensure_active()
+            if name not in MANEUVERS:
+                audit.reject("gameplay", name, "unknown named maneuver")
+            visible, last_visible = last_visible, None
+            if not navigation_allowed(visible) or ctx.input.motion is None:
+                maneuver_cursor = None
+                ctx.input.release_all()
+                if combat is not None:
+                    combat.reset()
+                return
+            now = time.monotonic()
+            if maneuver_cursor is None or maneuver_name != name:
+                maneuver_name = name
+                maneuver_cursor = ManeuverCursor(name, started=now)
+            chord = maneuver_cursor.tick(now)
+            if maneuver_cursor.cancelled:
+                maneuver_cursor = None
+                return
+            audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look)
+            if chord.look != (0, 0):
+                effective = ctx.input.move_relative(*chord.look)
+                audit.record("maneuver_look", owner="navigation", maneuver=name, effective=effective)
+            for control in chord.controls:
+                if navigation_allowed(visible):
+                    ctx.input.press(control, min(.08, chord.hold_s))
+            recent.append((time.monotonic(), GameplayAction(name, min(.08, chord.hold_s))))
 
     def act(action: GameplayAction):
         nonlocal last_visible
@@ -527,6 +574,16 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
                 audit.reject("gameplay", action.name, "direct combat is outside the visual route port")
             if phase == "paused" and not action.name.startswith("menu_"):
                 audit.reject("gameplay", action.name, "gameplay input while paused")
+            if combat is not None:
+                if not fresh_and_focused(last_visible):
+                    combat.reset()
+                    ctx.input.release_all()
+                    last_visible = None
+                    audit.reject("gameplay", action.name, "guided route lacks fresh focused frame")
+                if (action.name == "sprint"
+                        or (action.name.startswith("menu_") and phase not in {"menu", "paused"})
+                        or (not action.name.startswith("menu_") and phase == "menu")):
+                    audit.reject("gameplay", action.name, "guided route action outside declared phase")
             menu_frame = last_visible
 
             def check_menu_frame():
@@ -541,7 +598,9 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
                 check_menu_frame()
             # Consume the frame before any input, which may change the UI.
             last_visible = None
-            if action.name != "menu_click":
+            if combat is not None and (action.name.startswith("menu_") or action.name == "use"):
+                combat.reset()
+            if action.name != "menu_click" and combat is None:
                 ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
                 ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
@@ -595,4 +654,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None)
         finally:
             lock.release()
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick), ObserverPort(request, measure), revoke
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick), ObserverPort(request, measure), revoke
