@@ -7,7 +7,7 @@ forces the Hellhound Round number in Enhanced Mode and keeps every kill a real k
 Arrange: ``dog_round <n>`` makes the round after round 1 Hellhound Round n (round_number n-1, Der
 Riese's stock next_dog_round n). Round 1 then ends through real knife kills of its own zombies, as in
 ``grenadier_capacity``. Hellhounds are given 1 health with ``zombie_health 1`` (Zombie Variants keep
-theirs) and knifed; the Pack Leader is moved with ``move_variant``; Power-ups are dropped by name
+theirs), parked and shot; the Pack Leader is moved with ``move_variant``; Power-ups are dropped by name
 through the patched stock ``powerup_drop()`` and grabbed by standing in them.
 """
 
@@ -25,6 +25,8 @@ FUNDS = 20000
 FLOOR = common.FACTORY_OPEN_FLOOR  # open courtyard floor, away from every kiosk trigger
 KNIFE_TARGET = (FLOOR[0], FLOOR[1] + 48, FLOOR[2])
 SHOT_RANGE = 160
+DOG_TARGET = (FLOOR[0], FLOOR[1] + 120, FLOOR[2])
+DOG_PITCH = 18  # eye 60 above the floor, a hound's body about 20: atan(40 / 120)
 ROUND_ONE_TIMEOUT_S = 240.0
 
 
@@ -50,7 +52,7 @@ def arrange_hellhound_round(ctx, dog_round: int) -> int:
     """Invulnerable host on the open floor, AI pinned; the round after round 1 is Hellhound Round n."""
     common.arrange_solo(ctx, points=FUNDS)
     ctx.send(f"dog_round {dog_round}")
-    common.stand_at(ctx, FLOOR, 90)
+    stand(ctx, FLOOR, 90)
     return ctx.tail.cursor()
 
 
@@ -72,8 +74,29 @@ def clear_round_one(ctx, dog_round: int, since: int) -> None:
     ctx.require("stock_dog_round_started", bool(melee), "dog_round_start() never set ai_meleeRange 100")
 
 
+def stand(ctx, spot, yaw: int) -> None:
+    """Teleport the host; a nearby zombie may push it a few units, so accept 16u."""
+    x, y, z = (int(v) for v in spot)
+    ctx.send(f"teleport {x} {y} {z} {yaw} 0")
+    got = ctx.probe("players").get("origin", "")
+    px, py = (float(v) for v in got.split(",")[:2])
+    ctx.require("arranged_origin", abs(px - x) <= 16 and abs(py - y) <= 16, got)
+
+
 def variant(ctx) -> dict[str, str]:
     return ctx.probe("variant")
+
+
+def wait_game_ms(ctx, ms: int, wall_timeout_s: float = 180.0) -> dict[str, str]:
+    """Let ms of game time pass (the rig's game clock can run well behind the wall clock)."""
+    start = int(variant(ctx)["t"])
+    deadline = time.monotonic() + wall_timeout_s
+    state = variant(ctx)
+    while int(state["t"]) - start < ms and time.monotonic() < deadline:
+        time.sleep(1.0)
+        state = variant(ctx)
+    ctx.require(f"game_time_{ms}ms_passed", int(state["t"]) - start >= ms, f"{start} -> {state['t']}")
+    return state
 
 
 def vec(raw: str) -> tuple[float, float, float]:
@@ -83,7 +106,9 @@ def vec(raw: str) -> tuple[float, float, float]:
 
 def knife_dogs_until_only_the_pack_leader(ctx, timeout_s: float = 180.0) -> dict[str, str]:
     """Every Hellhound of the round dead and none left to come, with the Pack Leader alive."""
-    common.stand_at(ctx, FLOOR, 90)
+    stand(ctx, FLOOR, 90)
+    reload(ctx)
+    shots = 0
     deadline = time.monotonic() + timeout_s
     settled = 0
     state = variant(ctx)
@@ -96,18 +121,26 @@ def knife_dogs_until_only_the_pack_leader(ctx, timeout_s: float = 180.0) -> dict
             time.sleep(1.0)
             continue
         settled = 0
-        if int(state.get("dogs", "0")) > 0:
+        if int(state.get("dogs_ready", "0")) > 0:
             ctx.send("zombie_health 1")
-            ctx.send("spawn_dog_at {} {} {} 270".format(*KNIFE_TARGET))
+            # Parked with a goal on its own spot (ignoreall) and shot, never knifed: a melee press near a
+            # hound mid-attack takes the stock neck-snap save, whose delete races stock
+            # stop_dog_sound_on_death() into a script runtime error.
+            ctx.send("spawn_dog_at {0} {1} {2} 270 {0} {1} {2}".format(*DOG_TARGET))
             ctx.send("freeze_ai 1")
+            ctx.send("face 90 {}".format(DOG_PITCH))
             ctx.refocus()
-            ctx.input.press("v", 0.15)
+            with ctx.input.hold_button(1):
+                time.sleep(0.08)
+            shots += 1
+            if shots % 6 == 0:
+                reload(ctx)
         time.sleep(0.6)
     ctx.require("hounds_cleared", False, str(state))
     return state
 
 
-def wait_drops(ctx, name: str, present: bool, timeout_s: float = 10.0) -> bool:
+def wait_drops(ctx, name: str, present: bool, timeout_s: float = 30.0) -> bool:
     return bool(ctx.tail.wait_until(lambda t: (name in variant(ctx).get("drops", "").split(",")) == present,
                                     timeout_s, alive=ctx.session.alive))
 
@@ -117,9 +150,16 @@ def grab_powerup(ctx, name: str) -> None:
     spot = (FLOOR[0], FLOOR[1] - 120, FLOOR[2])
     ctx.send("drop_powerup {} {} {} {}".format(name, *spot))
     ctx.require(f"{name}_dropped", wait_drops(ctx, name, True), str(variant(ctx)))
-    common.stand_at(ctx, spot, 90)
+    stand(ctx, spot, 90)
     ctx.require(f"{name}_grabbed", wait_drops(ctx, name, False), str(variant(ctx)))
-    common.stand_at(ctx, FLOOR, 90)
+    stand(ctx, FLOOR, 90)
+
+
+def reload(ctx) -> None:
+    """A real reload (R), so the hounds' and earlier shots never leave the pistol clip empty."""
+    ctx.refocus()
+    ctx.input.press("r", 0.1)
+    wait_game_ms(ctx, 3000)
 
 
 def shoot_pack_leader(ctx, hp_before: int, health: int | None = None) -> dict[str, str]:
@@ -129,10 +169,11 @@ def shoot_pack_leader(ctx, hp_before: int, health: int | None = None) -> dict[st
     extra = f" {health}" if health is not None else ""
     ctx.send("move_variant {} {} {}{}".format(*target, extra))
     ctx.send("freeze_ai 1")
+    reload(ctx)
     state = variant(ctx)
     # Eye height 60, torso about 40 up: aim slightly down.
-    for pitch in (round(math.degrees(math.atan2(20, SHOT_RANGE))), 4, 11):
-        common.stand_at(ctx, FLOOR, 0)
+    for pitch in (round(math.degrees(math.atan2(20, SHOT_RANGE))), 4, 11, 7, 2, 14):
+        stand(ctx, FLOOR, 0)
         ctx.send(f"face 0 {pitch}")
         ctx.refocus()
         with ctx.input.hold_button(1):
@@ -146,5 +187,6 @@ def shoot_pack_leader(ctx, hp_before: int, health: int | None = None) -> dict[st
 
 def no_missing_assets(ctx) -> None:
     ctx.require("no_script_or_asset_errors", not ctx.tail.fatal_errors(), str(ctx.tail.fatal_errors()))
-    missing = re.findall(r'Could not load xanim "([^"]+)"', ctx.tail.text, re.IGNORECASE)
+    # Retail logs campaign xanims as missing on every boot; only the zombie and Hellhound sets matter here.
+    missing = re.findall(r'Could not load xanim "((?:ai_)?zombie_[^"]+)"', ctx.tail.text, re.IGNORECASE)
     ctx.require("no_missing_xanims", not missing, str(missing))

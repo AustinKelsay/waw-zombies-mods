@@ -469,7 +469,8 @@ class TestPackLeaderAntiStall(VariantCase):
         self.assertEqual(z.get_field("origin").to_list(), [1200, 0, 0])
         unstuck = self.events("unstuck")
         self.assertEqual(len(unstuck), 1)
-        self.assertEqual((unstuck[0]["from"], unstuck[0]["to"], unstuck[0]["round"]), ("0,0,0", "1200,0,0", "10"))
+        self.assertEqual((unstuck[0]["from"], unstuck[0]["to"], unstuck[0]["round"], unstuck[0]["stall_ms"]),
+                         ("0,0,0", "1200,0,0", "10", "20000"))
         # The clock restarts from the move.
         self.assertFalse(self.tick(rec, 40000))
 
@@ -500,6 +501,28 @@ class TestPackLeaderAntiStall(VariantCase):
         self.p1.set_field("health", 0)
         self.assertFalse(self.tick(rec, 60000))
         self.assertEqual(z.__dict__.get("teleports"), None)
+
+
+class TestPackLeaderAntiStallSpots(VariantCase):
+    def test_a_hunting_pack_leader_goes_to_an_inside_hound_spot_and_an_outside_one_to_a_window(self) -> None:
+        self.init()
+        window = entity("spawner", (0, 900, 0))
+        hound = GscStruct()
+        hound.set_field("origin", vec(100, 0, 0))
+        rise = GscStruct()
+        rise.set_field("origin", vec(200, 0, 0))
+        self.level.set_field("enemy_spawns", GscArray([window]))
+        self.level.set_field("enemy_dog_locations", GscArray([hound]))
+        self.level.set_field("zombie_rise_spawners", GscArray([rise]))
+        z = stock_zombie()
+        z.set_field("ignoreall", True)  # stock zombie_spawn_init(): still outside the barriers
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [window])
+        z.set_field("ignoreall", False)  # stock find_flesh(): past a window
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [hound, rise])
+        # A map without inside spots falls back to its window spawners.
+        self.level.set_field("enemy_dog_locations", UNDEFINED)
+        self.level.set_field("zombie_rise_spawners", GscArray([]))
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [window])
 
 
 class TestVariantModuleBudget(unittest.TestCase):

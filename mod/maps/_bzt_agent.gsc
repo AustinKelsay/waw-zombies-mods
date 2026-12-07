@@ -13,7 +13,8 @@
 //   BZT|PROBE|seq=<n>;kind=<kind>;...      (probe commands, before the ACK)
 //   BZT|ACK|seq=<n>;cmd=<verb>;nonce=<nonce>;t=<ms>;ok=1|0[;err=...][;...]
 //
-// Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]],
+// Closed Arrange vocabulary (host player): ping, teleport x y z [yaw [pitch]], invuln 0|1|2 (2: the mod's own
+// post-revive shield instead of engine god mode, so damage hooks still see each hit),
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
 // spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target|target0..target4] [health],
@@ -391,7 +392,8 @@ bzt_agent_invuln( p, toks )
 	{
 		return bzt_agent_result( false, "usage_invuln_0_1", "" );
 	}
-	on = Int( toks[1] ) == 1;
+	mode = Int( toks[1] );
+	on = mode == 1;
 	if ( on )
 	{
 		p EnableInvulnerability();
@@ -400,8 +402,15 @@ bzt_agent_invuln( p, toks )
 	{
 		p DisableInvulnerability();
 	}
+	// 2: hits still reach the damage callbacks (logged by their hooks), then the Perks hook cancels
+	// them through the same post-revive shield Second Chance grants (bz_invuln_until, 10 minutes).
+	p.bz_invuln_until = 0;
+	if ( mode == 2 )
+	{
+		p.bz_invuln_until = GetTime() + 600000;
+	}
 	level.bzt_invuln = on;
-	return bzt_agent_result( true, "", "invuln=" + bzt_agent_bool( on ) );
+	return bzt_agent_result( true, "", "invuln=" + mode );
 }
 
 bzt_agent_give_weapon( p, toks )
@@ -849,6 +858,13 @@ bzt_agent_dog_round( toks )
 	}
 	level.round_number = n - 1;
 	level.next_dog_round = n;
+	// Ash-trail hounds only, as spawn_dog_at arranges its own: a fire-trail hound's stock dog_death()
+	// deletes it while stock stop_dog_sound_on_death() still wakes on the same "death" (a stock script
+	// runtime error on knifed fire hounds).
+	if ( IsDefined( level.zombie_vars ) )
+	{
+		level.zombie_vars["dog_fire_trail_percent"] = -1;
+	}
 	return bzt_agent_result( true, "", "round=" + level.round_number + ";next_dog_round=" + level.next_dog_round );
 }
 
@@ -2008,7 +2024,8 @@ bzt_agent_probe_ai()
 	return out;
 }
 
-// count=<live Zombie Variants>;id;animname;health;maxhealth;move;run;origin, plus the round state the
+// count=<live Zombie Variants>;id;animname;health;maxhealth;move;run;legs;hunting (inside, past the
+// stock entrance: ignoreall cleared);origin, plus the round state the
 // Pack Leader holds (round, zombie_total, dog_round, dogs, ai_meleeRange) and live Power-up drops.
 bzt_agent_probe_variant()
 {
@@ -2034,7 +2051,8 @@ bzt_agent_probe_variant()
 	dog_round = IsDefined( level.flag ) && IsDefined( level.flag["dog_round"] ) && level.flag["dog_round"];
 	out = "count=" + count + ";round=" + bzt_agent_int_field( level.round_number ) + ";zombie_total=" + total +
 		";dog_round=" + bzt_agent_bool( dog_round ) + ";dogs=" + GetAiSpeciesArray( "axis", "dog" ).size +
-		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops();
+		";dogs_ready=" + bzt_agent_ready_dogs() +
+		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops() + ";t=" + GetTime();
 	if ( !IsDefined( z ) )
 	{
 		return out;
@@ -2051,10 +2069,21 @@ bzt_agent_probe_variant()
 	}
 	return out + ";id=" + z.bz_variant_id + ";animname=" + z.animname + ";health=" + z.health + ";maxhealth=" + z.maxhealth +
 		";move=" + move + ";run=" + run + ";legs=" + bzt_agent_bool( !IsDefined( z.has_legs ) || z.has_legs ) +
+		";hunting=" + bzt_agent_bool( IsDefined( z.ignoreall ) && !z.ignoreall ) +
+		";stall_ms=" + bzt_agent_age_ms( z.bz_variant_progress_ms ) + ";tick_ms=" + bzt_agent_age_ms( z.bz_variant_ticks ) +
 		";origin=" + bzt_agent_vec( z.origin );
 }
 
 // Comma list of live stock Power-up drops by name ("-" for none).
+bzt_agent_age_ms( t )
+{
+	if ( !IsDefined( t ) )
+	{
+		return -1;
+	}
+	return GetTime() - t;
+}
+
 bzt_agent_probe_powerup_drops()
 {
 	ents = GetEntArray( "script_model", "classname" );
@@ -2248,17 +2277,46 @@ bzt_agent_first_live_zombie()
 	return undefined;
 }
 
+// Prefers a Hellhound past its stock spawn: stock dog_spawn_fx() keeps running after the dog dies and
+// sets up a removed corpse (a stock script runtime error) if one is killed inside that window.
 bzt_agent_first_live_dog()
 {
 	dogs = GetAiSpeciesArray( "axis", "dog" );
+	first = undefined;
 	for ( i = 0; i < dogs.size; i++ )
 	{
 		if ( IsDefined( dogs[i] ) && IsAlive( dogs[i] ) )
 		{
-			return dogs[i];
+			if ( !bzt_agent_dog_spawning( dogs[i] ) )
+			{
+				return dogs[i];
+			}
+			if ( !IsDefined( first ) )
+			{
+				first = dogs[i];
+			}
 		}
 	}
-	return undefined;
+	return first;
+}
+
+bzt_agent_dog_spawning( dog )
+{
+	return IsDefined( dog.bz_spawning_dog ) && dog.bz_spawning_dog;
+}
+
+bzt_agent_ready_dogs()
+{
+	dogs = GetAiSpeciesArray( "axis", "dog" );
+	count = 0;
+	for ( i = 0; i < dogs.size; i++ )
+	{
+		if ( IsDefined( dogs[i] ) && IsAlive( dogs[i] ) && !bzt_agent_dog_spawning( dogs[i] ) )
+		{
+			count++;
+		}
+	}
+	return count;
 }
 
 bzt_agent_nearest_live_zombie( origin )

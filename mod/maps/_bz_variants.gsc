@@ -15,7 +15,8 @@
 //     If it outlives the hounds, its death fires the stock "last_dog_down" itself, so the stock Max Ammo
 //     drops where it died and the stock round end follows. dog_round_spawning() is not patched.
 //   - Movement and hits: the stock run cycle, never sprint; 2x damage on every hit it lands.
-//   - Anti-stall: no progress for 20 s moves it to the active zombie spawn point nearest the players.
+//   - Anti-stall: no progress for 20 s moves it to the active spawn point nearest the players (inside the
+//     barriers once it is past a window: see bz_variants_spawn_points).
 //   - Kill: 500 points to the killer, through the same points multipliers as any kill.
 //   - Telemetry: BZ_EVENT|VARIANT|id=pack_leader;event=spawn|hit|death|unstuck|skip|spawn_failed|removed;...
 //
@@ -727,32 +728,42 @@ bz_variants_think( rec )
 	{
 		wait( 1 );
 		bz_variants_keep_run( self );
-		bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points() );
+		bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points( self ) );
 	}
 }
 
-// Active zombie spawn points: the open zones' spawners and, on maps with them, their rise spots.
-bz_variants_spawn_points()
+// Where a stalled variant goes back into play. One that is past a window (hunting: stock cleared
+// ignoreall) goes to an active Hellhound spawn point (Der Riese's zone-managed level.enemy_dog_locations,
+// inside the open zones where stock hounds arrive), else an open zone's rise spot: a window spawner is
+// outside the barriers, and a hunting zombie cannot path back in from there. One still outside goes to
+// an open zone's window spawner.
+bz_variants_spawn_points( ai )
 {
+	hunting = IsDefined( ai ) && IsDefined( ai.ignoreall ) && !ai.ignoreall;
 	points = [];
-	if ( IsDefined( level.enemy_spawns ) )
+	if ( hunting )
 	{
-		for ( i = 0; i < level.enemy_spawns.size; i++ )
+		points = bz_variants_add_points( points, level.enemy_dog_locations );
+		points = bz_variants_add_points( points, level.zombie_rise_spawners );
+		if ( points.size > 0 )
 		{
-			if ( IsDefined( level.enemy_spawns[i] ) )
-			{
-				points[points.size] = level.enemy_spawns[i];
-			}
+			return points;
 		}
 	}
-	if ( IsDefined( level.zombie_rise_spawners ) )
+	return bz_variants_add_points( points, level.enemy_spawns );
+}
+
+bz_variants_add_points( points, list )
+{
+	if ( !IsDefined( list ) )
 	{
-		for ( i = 0; i < level.zombie_rise_spawners.size; i++ )
+		return points;
+	}
+	for ( i = 0; i < list.size; i++ )
+	{
+		if ( IsDefined( list[i] ) && IsDefined( list[i].origin ) )
 		{
-			if ( IsDefined( level.zombie_rise_spawners[i] ) )
-			{
-				points[points.size] = level.zombie_rise_spawners[i];
-			}
+			points[points.size] = list[i];
 		}
 	}
 	return points;
@@ -769,7 +780,7 @@ bz_variants_player_alive( p )
 
 // Progress means moving 64 units from where it last made progress, fighting within 128 units of a
 // player, or tearing a board in the last 5 s. After rec.v.stall_ms without any, it is moved to the
-// active spawn point nearest the closest player. Returns true when it moved it.
+// spawn point (bz_variants_spawn_points) nearest the closest player. Returns true when it moved it.
 bz_variants_stall_tick( rec, now, players, spawn_points )
 {
 	ai = rec.ai;
@@ -802,10 +813,12 @@ bz_variants_stall_tick( rec, now, players, spawn_points )
 			best = d;
 		}
 	}
+	ai.bz_variant_ticks = now;
 	if ( progress || !IsDefined( target ) )
 	{
 		rec.anchor = ai.origin;
 		rec.progress_ms = now;
+		ai.bz_variant_progress_ms = now;
 		return false;
 	}
 	if ( now - rec.progress_ms < rec.v.stall_ms )
@@ -824,7 +837,9 @@ bz_variants_stall_tick( rec, now, players, spawn_points )
 			best = d;
 		}
 	}
+	stalled_ms = now - rec.progress_ms;
 	rec.progress_ms = now;
+	ai.bz_variant_progress_ms = now;
 	if ( !IsDefined( spot ) )
 	{
 		return false;
@@ -840,6 +855,7 @@ bz_variants_stall_tick( rec, now, players, spawn_points )
 	fields[2] = bz_variants_kv( "round", rec.round );
 	fields[3] = bz_variants_kv( "from", bz_variants_vec( from ) );
 	fields[4] = bz_variants_kv( "to", bz_variants_vec( spot.origin ) );
+	fields[5] = bz_variants_kv( "stall_ms", stalled_ms );
 	bz_variants_emit( fields );
 	return true;
 }
