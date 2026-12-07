@@ -4,7 +4,7 @@
 Verifies real Steam/Proton CoD:WaW 1.7 execution across three live runs:
   1. Run A (Der Riese, Ultimis Heroes): Enhanced Mode with every Base Zombies gate on,
      bz_companions_enabled=1 and bz_test_p3_selftest=1. The self-test hires through the
-     Arsenal & Squad Station menu response, buys the SMG weapon tier there, checks the
+     Squad Station menu response, buys the SMG weapon tier there, checks the
      squad HUD line, the upgraded weapon firing, the per-map stock character model, the 4-member squad cap,
      teleport catch-up, owner-attributed MagicBullet points, a forced down, a round-start respawn with the
      SMG tier intact, and release cleanup, then emits BZ_P3_SELFTEST_PASS.
@@ -53,7 +53,7 @@ REQUIRED_P3_EVENT_TYPES: tuple[str, ...] = (
     "COMPANION_RESPAWN",
 )
 
-# SMG tier (#115) the self-test buys at the Arsenal and must then see fired, per Stock Map.
+# SMG tier (#115) the self-test buys at the Squad Station and must then see fired, per Stock Map.
 EXPECTED_SMG_WEAPON: dict[str, str] = {
     "nazi_zombie_factory": "zombie_thompson",
     "nazi_zombie_sumpf": "zombie_thompson",
@@ -117,7 +117,7 @@ def analyze_bz_p3_log(
         and e.fields.get("cost") == "5000"
         for e in events
     ):
-        errors.append("Missing successful 5000-point Companion hire from the Arsenal & Squad Station")
+        errors.append("Missing successful 5000-point Companion hire from the Squad Station")
 
     if not any(
         e.event_type == "STATION_PURCHASE"
@@ -128,7 +128,7 @@ def analyze_bz_p3_log(
         and e.fields.get("cost") == "3000"
         for e in events
     ):
-        errors.append("Missing successful 3000-point upgrade_1 (SMG tier) from the Arsenal & Squad Station")
+        errors.append("Missing successful 3000-point upgrade_1 (SMG tier) from the Squad Station")
     smg = EXPECTED_SMG_WEAPON.get(map_name, "")
     if not any(
         e.event_type == "COMPANION_UPGRADE"

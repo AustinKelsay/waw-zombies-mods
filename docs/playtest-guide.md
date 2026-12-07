@@ -9,6 +9,9 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 
 ## What to try
 
+New this batch: start a **Gauntlet Roguelite** Run (see [Gauntlet Roguelite](#gauntlet-roguelite-new)) and hunt its Perk Machines on each map.
+
+
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
 2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
 3. Carry frags, Bouncing Betties and Monkey Bombs. Check the counts after each Stage Transition, and use them.
@@ -28,7 +31,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
 | Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
-| Arsenal & Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
+| Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
 | Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
 
 ### Verrückt
@@ -37,7 +40,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | North spawn wing, near the north door | 0 from north spawn |
 | Class Altar | South spawn wing, on the west wall north of the Kar98k | 0 from south spawn |
-| Arsenal & Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
+| Squad Station | Ground-floor north corridor, on the courtyard side past the first door | 750 from north spawn |
 | Pack-a-Punch Station | South wall inside the upstairs power room | 2,500 from south spawn or 4,250 through the north wing |
 
 ### Shi No Numa
@@ -46,7 +49,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | Upstairs in the starting hut, against the northwest wall | 0 |
 | Class Altar | Against the east wall past the upstairs attic door | 1,000 |
-| Arsenal & Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
+| Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
 | Pack-a-Punch Station | Inside the Comm Room, against the diagonal plank wall | 2,750 (stair debris, outer door, and hut door) |
 
 ### Der Riese
@@ -55,12 +58,35 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 |---|---|---:|
 | Specialty Perk Station | At the west wall of the starting courtyard | 0 |
 | Class Altar | Against the parapet outside the east courtyard gate | 750 |
-| Arsenal & Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
+| Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
 | Stock Pack-a-Punch | Starting courtyard, behind the mainframe door | Varies by route to the three teleporters |
 
 Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
 
+The Squad Station hires and upgrades Companions only (ADR-0011). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
+
+## Wall buys
+
+Hold Use at the wall, like a stock wall buy. The prompt names the item, its price, and the melee weapon it replaces. Each Stock Map has one of each, in separate areas; positions were checked in-engine with screenshots (`wallbuy_buy_<map>` scenarios).
+
+| Map | Bowie Knife (3,000) | War Club (5,000) | Blade Boomerang (5,000) | Portal Grenade (5,000) |
+|---|---|---|---|---|
+| Nacht der Untoten | Spawn room west wall, between the Kar98k and the M1 Carbine | South-west nook of the HELP room | Upstairs, on the landing by the Mystery Box | HELP room north wall, west of the timber bracing |
+| Verrückt | South spawn room, east wall above the radiator | North ground-floor hallway by the Mystery Box | North upstairs wing, past the sawed-off shotgun | South upstairs corridor by the washroom |
+| Shi No Numa | Starting hut, ground floor | Northwest (Juggernog) hut | Northeast (Quick Revive) hut | Southeast (Speed Cola) hut |
+| Der Riese | Stock wall buy (unchanged) | Animal-testing lab, east of the Shotgun | Warehouse upper floor | Alley beside the power room |
+
+Der Riese also has the PaP Cluster Grenade wall buy (5,000) in the spawn courtyard below the Pack-a-Punch room.
+
 The earliest possible Stage 2 starts at Round 5. The Points Floor gives each player at least 2,500 points then, enough for both Nacht routes or Verrückt's south route to power. A solo player starting with exactly 2,500 points needs another 250 for Shi No Numa's Comm Room. The Points Floor covers Verrückt's full north route from Round 9. Door and debris purchases carry over when a later Cycle revisits the map.
+
+## Melee rework (ADR-0011)
+
+- **Melee weapons come from walls.** The Bowie Knife, War Club and Blade Boomerang are wall buys on every Stock Map, and so is the Portal Grenade. You carry one melee weapon (the Melee Slot); buying another replaces it. It never takes a gun slot and stays through downs and Gauntlet Stages.
+- **Blade Boomerang:** press melee to throw it. It pierces up to six zombies, comes back, and never runs out. While it is in the air, melee is the plain knife. The HUD shows `MELEE: BOOMERANG (OUT)` while it flies.
+- **Brawler** (Standard Perk, 2,500; Brawler II, 5,000): 1.5x damage on every melee hit, 2.5x with Brawler II, which also makes the War Club swing the heavy smash (wider cone, 168-unit radius, harder knockback). Measured live: a knife hit goes 150 -> 225 -> 375. Lost on a down and carried across Stages like the other perks.
+- **Retired:** the PaP Knife, PaP Bowie and PaP War Club. A Gauntlet save that still has them loads without them. The special primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow) are no longer sold at a Station, and their half-price Station ammo refill is gone: Max Ammo refills them.
+- **Please judge:** whether Brawler II's 2.5x feels like a fair replacement for the PaP Bowie's one-hit kill (a Brawler II Bowie hit is 2,500, which one-hits a regular zombie through round 19), and whether the wall-buy spots are easy to find.
 
 ## New prices
 
@@ -73,6 +99,8 @@ The earliest possible Stage 2 starts at Round 5. The Points Floor gives each pla
 ## Classes
 
 Four Classes. Each costs 7,000 points, swapping costs 7,000 again, and a down never removes it.
+
+Every ability of your Class stays with you through going down, being revived by a teammate, a Solo Quick Revive save, bleeding out and respawning at the next round, every Stage Transition, and dropping and rejoining. You buy a Class once per game in Enhanced Mode and once per Run in the Gauntlet. Your perks are still lost on a down, as before, and a Titan still has to stand still for 3 s again after getting up before the 2x damage comes back.
 
 | Class | What it does |
 |---|---|
@@ -87,7 +115,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 - Press **melee** with the knife, Bowie or War Club: zombies behind you are hit too, with no need to turn.
 - Reach: 64 units behind you (knife and Bowie), 80 (War Club), in a 120 degree cone straight back, and within 48 units up or down.
-- Damage is exactly what the forward swing deals (PaP Knife, PaP Bowie and War Club included). A zombie your forward swing already hit is not hit again.
+- Damage is exactly what the forward swing deals (Brawler and the War Club included). A zombie your forward swing already hit is not hit again. A Blade Boomerang throw is not a swing, so it never backstabs.
 - The rear hit lands about a quarter second after the press; there is a 0.5 s gap between knife and Bowie backstabs (the War Club's own 0.75 s swing limit covers it, and its backstab lands with the smash).
 - Falls and drops hurt you again unless you own Lightweight.
 
@@ -111,7 +139,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 ## Companions (Enhanced Mode and Zombie Gauntlet)
 
-Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
+Hire Companions at the Squad Station for 5,000 each; players and Companions together never exceed four. They are off in Classic Mode.
 
 - **Weapons:** each Companion starts with a Rifle. Buy SMG (3,000), LMG (5,000) and Wonder (10,000) in order, per Companion (23,000 in all). Each tier out-damages the one before it on every map. Wonder holds a Ray Gun but fires the MG42 plus impact damage.
 - **Points:** their kills pay their owner.
@@ -120,12 +148,32 @@ Hire Companions at the Arsenal & Squad Station for 5,000 each; players and Compa
 - **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
 - **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the newest hires stay behind, whoever owns them; that also applies when a player drops and rejoins, or spawns late, with older Companions. A Team Wipe or a new Run clears them.
 
+## Mystery Box (Enhanced Mode and Zombie Gauntlet)
+
+Every Stock Map's Mystery Box now offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. With the Station rework in this batch the box is the only place to get those three. Classic Mode keeps each map's stock box.
+
+- **On every map:** .357 Magnum, Kar98k, Springfield, Arisaka, Scoped Kar98k, M1 Carbine, M1 Garand, M1 Garand with launcher, Gewehr 43, STG-44, Thompson, MP40, Type 100, PPSh-41, PTRS-41, Flamethrower, Double-Barrel, Sawed-Off, Trench Gun, FG42, MG42, .30 cal, BAR, Deployable BAR, Panzerschreck, and the Wonder Weapons: Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon, Multi-Crossbow. Molotovs stay where the map's stock box had them, and Monkey Bombs stay on Der Riese only.
+- **New on each map:**
+
+| Map | Guns its stock box and walls lacked |
+|---|---|
+| Nacht der Untoten | Arisaka, Type 100, PPSh-41, Deployable BAR, Wunderwaffe DG-2 |
+| Verrückt | Arisaka, Type 100, Scoped Kar98k, Wunderwaffe DG-2 |
+| Shi No Numa | Kar98k, Springfield, Scoped Kar98k, Deployable BAR |
+| Der Riese | Springfield, Scoped Kar98k, Arisaka, Sawed-Off, Deployable BAR |
+
+- **Odds:** a Wonder Weapon is a third as likely as any other gun. With nothing held, each regular gun is about 3.6% per spin and each Wonder Weapon about 1.2%, so any Wonder Weapon about 6% (Der Riese, with Monkey Bombs: 3.5%, 1.2% and 6%). Guns you already hold, at any Pack-a-Punch tier, are skipped.
+- **Limits:** one Wunderwaffe and one Flamethrower per squad at a time, counting downed players' guns and a gun inside Der Riese's Pack-a-Punch machine. The starting pistol and the Blade Boomerang never come from the box. Shi No Numa's and Der Riese's stock rule that kept the Gewehr 43, M1 Garand and Arisaka out of the box is lifted.
+- **Pack-a-Punch:** every new gun can be upgraded at the Pack-a-Punch Station. On Der Riese the stock machine gives the real upgraded Scoped Kar98k, Arisaka and Sawed-Off.
+- **What looks different:** a gun new to a map has no muzzle flash or shell ejects there (the 400-FX limit leaves no room). On Nacht and Verrückt the Wunderwaffe arcs with electrical sparks instead of the blue bolt, its kills use the ordinary death animation, and it cannot shock you. Its sounds are streamed from disk; tell us if it is silent or late.
+
 ## Weapon Carryover (Zombie Gauntlet)
 
 Your guns, their Pack-a-Punch, equipment and grenades come with you at every Stage Transition. Before this batch your stock guns and equipment did not. Classic Mode and Enhanced Mode are unchanged, and a Team Wipe or a new Run clears it.
 
 - **Guns:** each one becomes the new Stock Map's own copy, with a full reserve and its Pack-a-Punch or Double Pack-a-Punch. Mule Kick's third gun and the order you got your guns in travel too. A plain starting pistol is not carried; a Pack-a-Punched one is.
-- **Stand-in:** if the map does not have your gun, you hold a similar one and a message says so. A Wunderwaffe becomes a Ray Gun on Nacht and Verrückt; a PPSh becomes a Thompson on Nacht. The real gun returns on the next map that has it, with any Pack-a-Punch you bought on the Stand-in. Trading the Stand-in away gives up the gun.
+- **Every gun exists on every map now** (Mystery Box, above), so your gun arrives as that map's copy of itself, Wunderwaffe and PPSh included, with its Pack-a-Punch. On Der Riese a Pack-a-Punched gun becomes the real upgraded gun where one exists.
+- **Stand-in:** only a fallback now, if a map cannot register your gun: you hold a similar one and a message says so. The real gun returns on the next map that has it.
 - **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
 - **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them, and a message says so. Picking up Molotovs trades parked Monkey Bombs away.
 - **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.
@@ -147,9 +195,64 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Points Floor:** you start each Stage with at least 500 points x its first round (round 7: 3,500; round 13: 6,500; round 22: 11,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
+## Gauntlet Roguelite (new)
+
+Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
+
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
+- **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
+- **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
+- **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
+
+### Where the machines can be
+
+Each map picks 3 of these spots, in different areas.
+
+#### Nacht der Untoten (one machine in each of the three areas)
+
+| Area | Spots | Door and debris cost |
+|---|---|---:|
+| Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall at the south end by the sandbagged window | 0 |
+| HELP room | West wall past the Mystery Box | 1,000 through the HELP door |
+| Room upstairs over HELP | South wall east of the Pack-a-Punch Station, or the north wall | 1,000 via the spawn stairs |
+
+#### Verrückt
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| North spawn | North wall by the north door (the old Perk Station spot) | 0 from north spawn |
+| North corridor | Ground-floor corridor past the first door, west of the Squad Station | 750 from north spawn |
+| Upstairs north | West wall of the room at the top of the north stairs | 1,750 from north spawn |
+| Upstairs south | North wall of the upstairs south hall, on the rubble | 1,000 from south spawn (stair debris) |
+| West corridor | The upstairs corridor on the west side, past the 1,000 west hall door | 3,500 from north spawn |
+
+#### Shi No Numa
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| Starting hut | Upstairs, northwest wall (the old Perk Station spot) | 0 |
+| Attic | Past the upstairs attic door, north of the Class Altar | 1,000 |
+| Storage porch | The porch outside the Storage route exit, north of the Squad Station | 2,000 |
+| Doctor's Quarters, Fishing Hut, Storage Hut | Inside each outer hut, clear of its random stock perk machine | 2,750 each (stair debris, an outer door and the hut door) |
+
+#### Der Riese
+
+| Spot | Where |
+|---|---|
+| Courtyard | West wall of the starting courtyard (the old Perk Station spot), free |
+| Garage | Furnace-side garage, west wall, next to the Squad Station (1,500) |
+| Thompson room | The room with the Thompson wall buy, west side |
+| Upstairs west | Upstairs by Double Tap, past the 1,000 debris |
+| East hall | Past the east 1,000 debris, against the brick wall |
+| North upstairs | The upstairs room on the north side |
+| East lab | The east building, by the window wall near the shotgun |
+
+Der Riese door costs depend on the route; the spots were checked by photo, not walked from spawn.
+
 ## Known issues
 
-- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, PaP 210) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
+- **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, 210 with Brawler II) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
 - **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).
 - **Difficulty is unmeasured:** the longest automated Run could not die, fought weak zombies, and started with 60,000 points. It cleared six Stages to round 31, kept its guns and Companions at every Stage Transition, and showed no script errors.
 
@@ -157,7 +260,10 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 
 Treat these as the things most worth trying, and report what you see:
 
+- Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
+
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
+- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 2x.
 - Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.

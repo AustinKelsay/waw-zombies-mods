@@ -1,6 +1,6 @@
 // Base Zombies Phase 3 Scripted Squad Companions (Call of Duty: WaW 1.7).
 // Implements Base Zombies ADR-0002 under Feature Gate "companions" (Enhanced Mode and Zombie Gauntlet):
-//   - Hire a Companion at the Arsenal & Squad Station (buy_companion:hire).
+//   - Hire a Companion at the Squad Station (buy_companion:hire).
 //   - Non-solid script_model built from per-map precached stock character models
 //     (Ultimis Heroes on Der Riese / Shi No Numa, US Marine player bodies on Nacht / Verrueckt):
 //     SetModel() and Attach() first, then SetContents( 0 ) + NotSolid().
@@ -74,7 +74,7 @@ bz_companions_get_squad_cap()
 	return 4;
 }
 
-// Companions an owner can field (solo: cap minus the player), and the Arsenal upgrade rows.
+// Companions an owner can field (solo: cap minus the player), and the Squad Station upgrade rows.
 bz_companions_get_max_rows()
 {
 	return 3;
@@ -451,7 +451,7 @@ bz_companions_count_for_owner( owner )
 	return count;
 }
 
-// The owner's Companion shown on Arsenal upgrade row 1..3 (hire order), or undefined.
+// The owner's Companion shown on Squad Station upgrade row 1..3 (hire order), or undefined.
 bz_companions_get_owned( owner, row )
 {
 	bz_companions_ensure_level_tables();
@@ -545,7 +545,7 @@ bz_companions_is_listed_player( player )
 }
 
 // ---------------------------------------------------------------------------
-// Hiring (Arsenal & Squad Station)
+// Hiring (Squad Station)
 // ---------------------------------------------------------------------------
 
 bz_companions_make_result( status, cost, remaining_score, feedback )
@@ -559,7 +559,7 @@ bz_companions_make_result( status, cost, remaining_score, feedback )
 	return res;
 }
 
-// Arsenal dispatch: buy_companion:hire and buy_companion:upgrade_1..3 (one tier per purchase).
+// Squad Station dispatch: buy_companion:hire and buy_companion:upgrade_1..3 (one tier per purchase).
 bz_companions_try_buy( player, item_id )
 {
 	if ( IsDefined( item_id ) )
@@ -2954,7 +2954,7 @@ bz_companions_sync_arsenal_ui( player )
 	owned_count = bz_companions_count_for_owner( player );
 	price = bz_companions_get_hire_price();
 	count = "Squad " + squad_count + "/" + cap;
-	// Only send the split menu fields when the client has Arsenal open. Spawn and
+	// Only send the split menu fields when the client has the Squad Station open. Spawn and
 	// Gauntlet restore already use most of the reliable server command queue.
 	arsenal_open = IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal";
 	legacy = count + " - Your Companions: " + owned_count;
@@ -3355,7 +3355,7 @@ bz_companions_run_selftest()
 	poor = bz_companions_try_hire( p, "hire" );
 	bz_companions_selftest_check( st, poor.status == "insufficient_points" && bz_companions_count_active() == 0, "hire_insufficient_refused" );
 
-	// 2. Hire through the real Arsenal & Squad Station menu response path.
+	// 2. Hire through the real Squad Station menu response path.
 	p.score = 50000;
 	bz_stations_on_menu_response( p, "bz_station_arsenal", "buy_companion:hire" );
 	comp = level.bz_companions[0];
@@ -3376,7 +3376,7 @@ bz_companions_run_selftest()
 	}
 	bz_companions_selftest_check( st, shoot_through_ok, "shoot_through_non_solid" );
 
-	// 2b. Weapon tiers (#115): the Arsenal charges for one tier, swaps the weapon and updates the squad HUD.
+	// 2b. Weapon tiers (#115): the Squad Station charges for one tier, swaps the weapon and updates the squad HUD.
 	smg = bz_companions_get_tier( 1 );
 	p.score = smg.price - 1;
 	poor_up = bz_companions_try_buy( p, "upgrade_1" );

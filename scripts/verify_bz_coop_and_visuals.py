@@ -91,7 +91,8 @@ def _has_seeded_perm_and_perks(perm: str, perks: str) -> bool:
     flags = {tok for tok in flags_csv.split(",") if tok and tok != "-"}
     perks_parts = perks.split("|")
     t1 = {tok for tok in perks_parts[0].split(",") if tok and tok != "-"} if perks_parts else set()
-    return cls == "titan" and {"wc", "pwc"} <= flags and melee_slot == "war_club" and {"su", "mk"} <= t1
+    # The seed carries the War Club in the Melee Slot (ADR-0011 retired the PaP War Club "pwc" flag).
+    return cls == "titan" and "wc" in flags and melee_slot == "war_club" and {"su", "mk"} <= t1
 
 
 GAUNTLET_STAGES = (
@@ -114,7 +115,7 @@ def _has_restored_seed(event: bz.BzEvent) -> bool:
     fields = event.fields
     return (
         fields.get("class") == "titan"
-        and fields.get("war_club") == fields.get("pap_war_club") == "1"
+        and fields.get("war_club") == "1"
         and fields.get("melee_slot") == "war_club"
         and fields.get("t1", "").isdecimal()
         and int(fields["t1"]) >= 2

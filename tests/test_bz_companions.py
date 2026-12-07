@@ -1,9 +1,9 @@
 """Offline contract suite for P3C-T1 (#113): Scripted Squad Companions tracer bullet.
 
 Executes the real WaW 1.7 `mod/maps/_bz_companions.gsc` (plus the Base Zombies hooks
-and Arsenal & Squad Station menu dispatch) through the shared BzGscRuntime harness:
+and Squad Station menu dispatch) through the shared BzGscRuntime harness:
   1. Feature Gate isolation (Classic Mode, bz_companions_enabled=0); open in Zombie Gauntlet.
-  2. Hiring through the Arsenal menu response: points charged, non-solid per-map
+  2. Hiring through the Squad Station menu response: points charged, non-solid per-map
      stock character model, SetModel/Attach before SetContents(0) + NotSolid().
   3. Squad cap: active players + active Companions <= 4.
   4. Breadcrumb follow and teleport / stranded warp catch-up.

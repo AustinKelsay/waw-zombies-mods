@@ -357,10 +357,12 @@ class TestRetirementIsComplete(unittest.TestCase):
     def test_custom_asset_counts_drop_by_the_retired_assets(self) -> None:
         """Before (six Classes): 44 xmodels, 76 materials, 21 HUD icons. Lucky (#132) and Grenadier (#133) add one icon material each, Lightweight (ADR-0009) two, Lucky II one.
         The art-gap pass adds the War Club PaP pair and the companion pack (+3 xmodels) with their 4 materials.
-        Sheet 13's blued steel adds one club-only material."""
-        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 45)
-        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 80)
-        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 24)
+        Sheet 13's blued steel adds one club-only material.
+        ADR-0011 retires the PaP Knife, PaP Bowie and PaP War Club models (6) and the Boomerang's PaP tiers (4),
+        with their 6 glow/steel materials, adds the Bowie wall-buy model and the two Brawler icons."""
+        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 36)
+        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 76)
+        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
         self.assertEqual([m.name for m in bz_models.build_all_meshes()].count("bz_sapper_trap_fire"), 0)
         self.assertEqual({s.name for s in bz_models.MATERIAL_SPECS}, set(bz_models.ALL_CUSTOM_MATERIALS))
         names = (*bz_models.ALL_CUSTOM_XMODELS, *bz_models.ALL_CUSTOM_MATERIALS)

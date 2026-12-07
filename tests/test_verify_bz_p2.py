@@ -16,14 +16,13 @@ import verify_base_zombies_p2 as vb2  # noqa: E402
 
 VALID_P2_RUN_A_LOG = """
 Loading fastfile 'mod'
-      dvar set bz_event BZ_EVENT|ELEMENTS_BOX_REGISTER|count=4;weapons=bz_acid_sprayer,bz_cryo_cannon,bz_multi_crossbow,bz_blade_boomerang
+      dvar set bz_event BZ_EVENT|ELEMENTS_BOX_REGISTER|count=3;weapons=bz_acid_sprayer,bz_cryo_cannon,bz_multi_crossbow
       dvar set bz_event BZ_EVENT|BZ_INIT|map=nazi_zombie_factory;perks=1;classes=1;pap=1;elements=1;companions=0
       dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_factory;gauntlet_enabled=0
       dvar set bz_event BZ_EVENT|ELEM_ACID_PUDDLE|player=Player0;radius=128;duration=6;tick_dmg=25;pap=0;dpap=0;hits=1;active=1;fx=maps/zombie/fx_zombie_light_glow_green
       dvar set bz_event BZ_EVENT|ELEM_CRYO_FREEZE|player=Player0;radius=110;duration=4;pap=0;dpap=0;frozen=1;fx=maps/zombie/fx_zombie_mainframe_steam
       dvar set bz_event BZ_EVENT|ELEM_CRYO_SHATTER|player=Player0;weapon=stielhandgranate;mod=mod_explosive;mult=2.5;fx=maps/zombie/fx_zombie_tesla_shock_secondary
       dvar set bz_event BZ_EVENT|ELEM_FLAME_DOT|player=Player0;damage=4000;close=0;upgraded=0;tick=1;map=nazi_zombie_factory
-      dvar set bz_event BZ_EVENT|SPECIAL_WAR_CLUB_SMASH|player=Player0;pap=1;damage=1200;radius=160;cleave_hits=1;knockbacks=1
       dvar set bz_event BZ_EVENT|ELEM_TESLA_STUN|player=Player0;stunned=1;duration=3.5;radius=300;map=nazi_zombie_factory
       dvar set bz_event BZ_EVENT|ELEM_TESLA_SELF_GUARD|player=Player0;damage=110;blocked=0;maxhealth=440;health=330;source=pvp_thread
       dvar set bz_event BZ_EVENT|ELEM_TESLA_SELF_GUARD|player=Player0;damage=110;blocked=1;maxhealth=440;health=440;source=pvp_thread
@@ -33,8 +32,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|SPECIAL_PORTAL_OPEN|player=Player0;map=nazi_zombie_factory;x=10;y=20;z=0;duration=12;charges_left=0;fx=transporter_ambient
       dvar set bz_event BZ_EVENT|SPECIAL_PORTAL_TELEPORT|owner=Player0;target=Player0;x=-50;y=0;z=64
       dvar set bz_event BZ_EVENT|SPECIAL_PORTAL_REFILL|player=Player0;reason=max_ammo;charges=2
-      dvar set bz_event BZ_EVENT|STATION_PURCHASE|player=Player0;menu=bz_station_arsenal;category=element_ammo;item=acid_sprayer;status=ok;cost=2500;score=300000
-      dvar set bz_event BZ_EVENT|BZ_P2_SELFTEST_PASS|map=nazi_zombie_factory;checks=20;box_weapons=4;primaries=4;titan_tesla_hp=440;acid_brittle_dmg=125;cryo_shatter_dmg=250;xbow_bolts=3;portal_warped=1;cleanup=1
+      dvar set bz_event BZ_EVENT|BZ_P2_SELFTEST_PASS|map=nazi_zombie_factory;checks=20;titan_tesla_hp=440;acid_brittle_dmg=125;cryo_shatter_dmg=250;xbow_bolts=3;portal_warped=1;cleanup=1
 """
 
 VALID_P2_RUN_B_CLASSIC_LOG = """
@@ -54,9 +52,9 @@ class TestVerifyBaseZombiesP2LogAnalyzers(unittest.TestCase):
         _, errs_gate = vb2.analyze_bz_p2_log(broken_gate)
         self.assertTrue(any("elements" in err for err in errs_gate))
 
-        missing_weap = VALID_P2_RUN_A_LOG.replace(",bz_blade_boomerang", "")
+        missing_weap = VALID_P2_RUN_A_LOG.replace(",bz_multi_crossbow", "")
         _, errs_weap = vb2.analyze_bz_p2_log(missing_weap)
-        self.assertTrue(any("bz_blade_boomerang" in err for err in errs_weap))
+        self.assertTrue(any("bz_multi_crossbow" in err for err in errs_weap))
 
     def test_analyze_bz_p2_log_rejects_clobbered_tesla_hp(self) -> None:
         clobbered = VALID_P2_RUN_A_LOG.replace("titan_tesla_hp=440", "titan_tesla_hp=100")
@@ -99,12 +97,9 @@ class TestVerifyBaseZombiesP2LogAnalyzers(unittest.TestCase):
 
     def test_analyze_bz_p2_log_requires_successful_refills(self) -> None:
         for original, replacement, expected in (
-            ("category=element_ammo", "category=element_weapon", "Arsenal"),
-            ("status=ok", "status=already_full", "Arsenal"),
-            ("cost=2500", "cost=5000", "Arsenal"),
             ("reason=max_ammo", "reason=round", "SPECIAL_PORTAL_REFILL"),
             ("charges=2", "charges=1", "SPECIAL_PORTAL_REFILL"),
-            ("checks=20", "checks=18", "checks"),
+            ("checks=20", "checks=14", "checks"),
         ):
             with self.subTest(original=original):
                 _, errors = vb2.analyze_bz_p2_log(VALID_P2_RUN_A_LOG.replace(original, replacement))

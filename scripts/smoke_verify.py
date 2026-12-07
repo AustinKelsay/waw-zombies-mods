@@ -67,6 +67,21 @@ class MapSmokeResult:
     saved_log: Path | None = None
 
 
+# Smoke modes: 0 Classic Mode, 1 Zombie Gauntlet, 2 Gauntlet Roguelite (gauntlet_roguelite 1
+# rides on gauntlet_enabled 1, so MOD_LOADED still reports gauntlet_enabled=1).
+MODE_ROGUELITE = 2
+
+
+def mode_dvars(mode: int) -> list[tuple[str, str]]:
+    if mode == MODE_ROGUELITE:
+        return [("gauntlet_enabled", "1"), ("gauntlet_roguelite", "1")]
+    return [("gauntlet_enabled", str(mode)), ("gauntlet_roguelite", "0")]
+
+
+def mod_loaded_event(map_name: str, mode: int) -> str:
+    return f"GAUNTLET_EVENT|MOD_LOADED|map={map_name};gauntlet_enabled={min(mode, 1)}"
+
+
 def analyze_log(
     log_text: str,
     map_name: str,
@@ -86,16 +101,21 @@ def analyze_log(
                 errors.append(f"{label}: {line.strip()}")
                 break
 
-    expected_mod_loaded = (
-        f"GAUNTLET_EVENT|MOD_LOADED|map={map_name};gauntlet_enabled={gauntlet_enabled}"
-    )
+    expected_mod_loaded = mod_loaded_event(map_name, gauntlet_enabled)
     if expected_mod_loaded not in events:
         errors.append(f"Missing expected event: {expected_mod_loaded}")
 
-    if gauntlet_enabled == 1:
+    if gauntlet_enabled >= 1:
         expected_ready = f"GAUNTLET_EVENT|GAUNTLET_READY|map={map_name}"
         if expected_ready not in events:
             errors.append(f"Missing expected event: {expected_ready}")
+
+    roll_prefix = f"GAUNTLET_EVENT|ROGUELITE_PERKS|map={map_name};"
+    rolls = [e for e in events if e.startswith(roll_prefix)]
+    if gauntlet_enabled == MODE_ROGUELITE and not rolls:
+        errors.append(f"Missing expected event: {roll_prefix}perks=...")
+    if gauntlet_enabled != MODE_ROGUELITE and rolls:
+        errors.append(f"Gauntlet Roguelite rolled outside its mode: {rolls[0]}")
 
     if not mod_loaded_ff:
         errors.append("mod.ff was not reported as loaded in console.log")
@@ -123,11 +143,9 @@ def smoke_map(
     )
     cmd = harness.launch_command(
         proton=proton, steam_game=steam_game, map_name=map_name,
-        dvars=[("gauntlet_enabled", str(gauntlet_enabled))],
+        dvars=mode_dvars(gauntlet_enabled),
     )
-    expected_mod_loaded = (
-        f"GAUNTLET_EVENT|MOD_LOADED|map={map_name};gauntlet_enabled={gauntlet_enabled}"
-    )
+    expected_mod_loaded = mod_loaded_event(map_name, gauntlet_enabled)
     # Wine's pre-map $init / sys_configSum stall is intermittent on plebdev-ultra; retry it twice.
     run = harness.run_engine(
         cmd, env=env, steam_game=steam_game, appdata=appdata, proton=proton, prefix=playtest_prefix,
@@ -335,8 +353,8 @@ def main(argv: list[str] | None = None) -> int:
         nargs="+",
         type=int,
         default=[0],
-        choices=[0, 1],
-        help="gauntlet_enabled values to verify (default: 0 for Classic Mode).",
+        choices=[0, 1, MODE_ROGUELITE],
+        help="Modes to verify: 0 Classic Mode, 1 Zombie Gauntlet, 2 Gauntlet Roguelite (default: 0).",
     )
     parser.add_argument("--skip-build", action="store_true", help="Skip building mod.ff before launching.")
     parser.add_argument("--timeout", type=float, default=75.0, help="Per-map timeout in seconds.")

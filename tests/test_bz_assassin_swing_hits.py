@@ -33,6 +33,16 @@ class SwingHitCase(unittest.TestCase):
     def buy(self, player, menu, action) -> None:
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu, action))
 
+    def wall_buy(self, player, item) -> None:
+        """Melee Slot weapons come from wall buys (ADR-0011)."""
+        self.assertTrue(self.gsc.call("maps\\_bz_stations", "bz_wallbuy_purchase", player, item, ""))
+
+    def brawler(self, player, tier) -> None:
+        """Brawler, and Brawler II for tier 2: the melee perk that replaced the PaP melee upgrades."""
+        self.buy(player, "bz_station_perks", "buy_perk:brawler")
+        if tier >= 2:
+            self.buy(player, "bz_station_perks", "buy_t2:brawler")
+
     def zombie(self, name, x, health, ent_num):
         z = SpecialFakeEntity(name, ent_num=ent_num, is_player=False)
         z.set_pos(x, 0, 0)
@@ -58,7 +68,7 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
     def setUp(self) -> None:
         super().setUp()
         self.buy(self.player, "bz_station_class", "buy_class:assassin")
-        self.buy(self.player, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(self.player, "war_club")
         self.gsc.level.set_field("zombie_health", 2500)
 
     def airborne_press(self, touchdown_after_ms: int) -> None:
@@ -103,12 +113,13 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
     def test_rear_direct_and_cleave_share_smash_knockback_and_telemetry(self) -> None:
         for pap, reach, wide, direct, cleave in (
             (False, -100, (-40, 85), 1250, 937),
-            (True, -140, (-70, 120), 2500, 2125),
+            # Brawler II: the heavy smash at 2.5x (1250 * 2.5 = 3125, cleave 85% = 2656), ADR-0011.
+            (True, -140, (-70, 120), 3125, 2656),
         ):
             with self.subTest(pap=pap):
                 self.setUp()
                 if pap:
-                    self.buy(self.player, "bz_station_arsenal", "buy_gear:pap_war_club")
+                    self.brawler(self.player, 2)
                 front = self.zombie("front", 50, 10000, 10)
                 rear = self.zombie("rear", -50, 10000, 11)
                 far = self.zombie("far", reach, 10000, 12)
@@ -146,7 +157,7 @@ class TestWarClubBackstabIsOneSwing(SwingHitCase):
         guest.give_weapon("thompson", make_current=True)
         self.gsc.players.append(guest)
         self.buy(guest, "bz_station_class", "buy_class:assassin")
-        self.buy(guest, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(guest, "war_club")
         front = self.zombie("front", 0, 10000, 10)
         front.set_pos(0, 50, 0)
         rear = self.zombie("rear", 0, 10000, 11)
@@ -246,14 +257,15 @@ class TestBackstabKnifeAndBowie(SwingHitCase):
         self.assertEqual([e["damage"] for e in z.damage_events], [375, 150])
         self.assertFalse(z.get_field("bz_is_frozen"))
 
-    def test_a_pap_bowie_backstab_kills_while_holding_a_weapon_that_zeroes_scripted_damage(self) -> None:
+    def test_a_brawler_ii_bowie_backstab_kills_while_holding_a_weapon_that_zeroes_scripted_damage(self) -> None:
+        # Brawler II Bowie: 1000 x 2.5 = 2500 a hit, forward and rear alike (ADR-0011).
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:equip_bowie")
-        self.buy(p, "bz_station_arsenal", "buy_pap:pap_bowie")
+        self.wall_buy(p, "equip_bowie")
+        self.brawler(p, 2)
         p.give_weapon("m2_flamethrower_zombie", make_current=True)
-        rear = self.zombie("rear", -55, 3500, 10)
-        forward = self.zombie("forward", 55, 2500, 11)
-        forward.set_field("maxhealth", 3500)
+        rear = self.zombie("rear", -55, 2500, 10)
+        forward = self.zombie("forward", 55, 1500, 11)
+        forward.set_field("maxhealth", 2500)
         forward.set_field("damagetaken", 1000)
 
         def damage(runtime, receiver, method, args, line):
@@ -396,26 +408,26 @@ class TestV092FollowUps(SwingHitCase):
         self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
         self.assertEqual(self.player.get_field("bz_assassin_last_backstab_ms"), 10050)
 
-    def test_an_engine_confirmed_pap_knife_swing_needs_no_sampled_button_edge(self) -> None:
+    def test_an_engine_confirmed_brawler_knife_swing_needs_no_sampled_button_edge(self) -> None:
         self.buy(self.player, "bz_station_class", "buy_class:assassin")
-        self.buy(self.player, "bz_station_arsenal", "buy_pap:pap_knife")
+        self.brawler(self.player, 2)
         self.zombie("rear", -55, 1000, 10)
         # A real engine swing is authoritative even if a press was not sampled
         # by this thread (e.g. asynchronous input on a joining player).
         self.drive_backstab_loop(10100, press_window=None)
         self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
 
-    def test_delayed_engine_confirmed_pap_bowie_swing_is_not_lost_with_expired_press(self) -> None:
+    def test_delayed_engine_confirmed_brawler_bowie_swing_is_not_lost_with_expired_press(self) -> None:
         self.buy(self.player, "bz_station_class", "buy_class:assassin")
-        self.buy(self.player, "bz_station_arsenal", "buy_gear:equip_bowie")
-        self.buy(self.player, "bz_station_arsenal", "buy_pap:pap_bowie")
+        self.wall_buy(self.player, "equip_bowie")
+        self.brawler(self.player, 2)
         self.zombie("rear", -55, 10000, 10)
         self.drive_backstab_loop(10400, press_window=(10050, 10100))
         self.assertTrue(self.queued("bz_assassin_backstab_resolve"))
 
     def jump_swing_landing(self, touchdown_after_ms: int) -> str:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         p.on_ground = False
         p.set_pos(0, 0, 32)
         self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
@@ -443,7 +455,7 @@ class TestV092FollowUps(SwingHitCase):
 
     def test_an_assassins_club_hits_a_rear_zombie_at_40u_as_hard_as_one_at_60u(self) -> None:
         self.buy(self.player, "bz_station_class", "buy_class:assassin")
-        self.buy(self.player, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(self.player, "war_club")
         self.gsc.level.set_field("zombie_health", 2500)
         near = self.zombie("near", -40, 9000, 10)
         far = SpecialFakeEntity("far", ent_num=11, is_player=False)
@@ -456,7 +468,7 @@ class TestV092FollowUps(SwingHitCase):
         self.assertEqual(near.damage_events[0]["damage"], far.damage_events[0]["damage"])
 
     def test_without_the_assassin_class_a_rear_zombie_at_40u_keeps_the_cleave_hit(self) -> None:
-        self.buy(self.player, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(self.player, "war_club")
         self.gsc.level.set_field("zombie_health", 2500)
         front = self.zombie("front", 60, 9000, 10)
         near = self.zombie("near", -40, 9000, 11)
@@ -501,7 +513,7 @@ class TestV092CouncilRound1(SwingHitCase):
 
     def test_a_press_50_ms_into_a_jump_waits_and_smashes_on_landing(self) -> None:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         p.on_ground = False
         p.set_pos(0, 0, 32)
         self.gsc.sim_time_ms = 10100
@@ -514,7 +526,7 @@ class TestV092CouncilRound1(SwingHitCase):
 
     def test_a_ground_flicker_shorter_than_the_minimum_air_is_a_frontal_swing(self) -> None:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         p.on_ground = False
         self.gsc.sim_time_ms = 10100
         self.gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", p)
@@ -525,7 +537,7 @@ class TestV092CouncilRound1(SwingHitCase):
 
     def test_a_second_air_press_joins_the_waiting_swing(self) -> None:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         z = self.zombie("rear", -55, 9000, 10)
         p.on_ground = False
         p.set_pos(0, 0, 32)
@@ -569,7 +581,7 @@ class TestV092CouncilRound1(SwingHitCase):
     def test_a_near_rear_zombie_takes_the_smash_while_a_held_weapon_zeroes_scripted_damage(self) -> None:
         p = self.player
         self.buy(p, "bz_station_class", "buy_class:assassin")
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         self.gsc.level.set_field("zombie_health", 2500)
         near = self.zombie("near", -40, 9000, 10)
 
@@ -601,7 +613,7 @@ class TestV092CouncilRound1(SwingHitCase):
 class TestHeldMeleeLanding(SwingHitCase):
     def test_holding_melee_through_touchdown_gives_one_landing_swing(self) -> None:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         self.zombie("rear", -55, 4000, 10)
         p.on_ground = False
 
@@ -635,7 +647,7 @@ class TestHeldMeleeLanding(SwingHitCase):
 
     def test_a_held_press_through_a_jump_does_not_invent_a_landing(self) -> None:
         p = self.player
-        self.buy(p, "bz_station_arsenal", "buy_gear:war_club")
+        self.wall_buy(p, "war_club")
         p.on_ground = True
 
         def melee(runtime, receiver, method, args, line):

@@ -37,7 +37,7 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for response, expected, reason in (
-            ("build:0.9.13-dev", "0.9.13-dev", ""),
+            ("build:0.10.0-dev", "0.10.0-dev", ""),
             ("build:older", "older", "different_build"),
             ("", "none", "timeout"),
         ):
@@ -55,7 +55,7 @@ class ParityHandshakeTests(unittest.TestCase):
                     runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", response)
                 runtime.call(BZ_HOOKS_MOD, "bz_expire_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", "build:late")
-                fields = f"player=Guest;client_build={expected};host_build=0.9.13-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.10.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -68,8 +68,8 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for menu_arg, response, expected, reason in (
-            ("ui/scriptmenus/bz_parity.menu", "build:0.9.13-dev", "0.9.13-dev", ""),
-            ("-1", "build:0.9.13-dev", "0.9.13-dev", ""),
+            ("ui/scriptmenus/bz_parity.menu", "build:0.10.0-dev", "0.10.0-dev", ""),
+            ("-1", "build:0.10.0-dev", "0.10.0-dev", ""),
             ("bz_parity", "unexpected", "invalid", "invalid_response"),
         ):
             with self.subTest(menu_arg=menu_arg, response=response):
@@ -82,7 +82,7 @@ class ParityHandshakeTests(unittest.TestCase):
                 runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
-                fields = f"player=Guest;client_build={expected};host_build=0.9.13-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.10.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -195,7 +195,7 @@ class PairedSessionTests(unittest.TestCase):
         from waw_harness import scenarios
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
-        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals"})
+        self.assertEqual({s.spec.id for s in selected}, {"coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals", "coop_class_persistence"})
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))
         host_factory = Mock(side_effect=AssertionError("Cannot launch without a second peer"))
         with TemporaryDirectory() as tmp:

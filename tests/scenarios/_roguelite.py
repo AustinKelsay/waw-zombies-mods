@@ -1,0 +1,184 @@
+"""Gauntlet Roguelite live checks (Gauntlet ADR-0004). RUN ON THE RIG.
+
+Each ``roguelite_machines_<map>`` boots one Stock Map as a Cycle 1 Stage in Gauntlet Roguelite
+(Nacht as a fresh Run, the others as the matching Stage of a Run in progress, as ``_matrix.py``)
+and checks:
+
+- no Specialty Perk Station spawns, and the other Stations do;
+- the roll (``ROGUELITE_PERKS``) names exactly 3 perks, at most one Apex Perk, and matches the
+  3 ``ROGUELITE_MACHINE`` spawns, each on a known candidate spot in its own zone;
+- real Use (held F) in front of a Standard Perk's machine buys Tier 1, then Perk Tier 2, at the
+  catalog prices, and the perk shows in ``probe perks``;
+- a screenshot of every machine.
+
+Each ``roguelite_spot_survey_<map>`` spawns a machine on every candidate spot
+(``gauntlet_test_roguelite_spots all``) and photographs each one, for placement review.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import _common as common
+import _matrix
+from waw_harness.scenarios import Scenario
+
+FUNDS = 40000
+# Worked-example Standard Perk prices from the README economy table; Perk Tier 2 is 2x.
+STANDARD_PRICE = {"staminup": 2000, "mule_kick": 4000, "ap": 3000, "lucky": 2500, "lightweight": 2500}
+APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier")
+SPOTS = {
+    "prototype": ("n_spawn_west", "n_spawn_south", "n_help_west", "n_upstairs_south", "n_upstairs_north"),
+    "asylum": ("a_north_spawn", "a_north_corridor", "a_upstairs_north", "a_upstairs_south", "a_west_hall"),
+    "sumpf": ("s_hut_upstairs", "s_attic", "s_porch", "s_doctor_hut", "s_fishing_hut", "s_storage_hut"),
+    "factory": ("f_courtyard", "f_garage", "f_thompson_room", "f_upstairs_west", "f_east_hall", "f_north_upstairs", "f_east_lab"),
+}
+OTHER_STATIONS = {
+    "prototype": ["arsenal", "class", "pap"],
+    "asylum": ["arsenal", "class", "pap"],
+    "sumpf": ["arsenal", "class", "pap"],
+    "factory": ["arsenal", "class"],
+}
+BUY_STAND_U = 44  # Use reaches 64 units from the machine origin
+PHOTO_STAND_U = 90
+
+
+def roguelite_dvars(short: str, *extra: tuple[str, str]) -> tuple[tuple[str, str], ...]:
+    return _matrix.gauntlet_dvars(short) + (("gauntlet_roguelite", "1"),) + tuple(extra)
+
+
+def scenario(kind: str, short: str, *extra: tuple[str, str], tiers: tuple[str, ...] = ("nightly",)) -> Scenario:
+    plan = _matrix.PLANS[short]
+    return Scenario(
+        id=f"roguelite_{kind}_{short}",
+        title=f"Gauntlet Roguelite {kind.replace('_', ' ')} on {plan.map_name}",
+        map_name=plan.map_name,
+        tiers=tiers,
+        dvars=roguelite_dvars(short, *extra),
+        launch_cmd="+map",
+        fresh_boot=True,
+        timeout_s=300.0,
+        render_timeout_s=0.0 if short == "sumpf" else None,
+    )
+
+
+def machines(ctx, map_name: str, cursor: int = 0) -> tuple[dict[str, str], list[dict[str, str]]]:
+    roll = ctx.wait_event("GAUNTLET_EVENT", "ROGUELITE_PERKS", since=cursor, timeout_s=30.0, map=map_name)
+    ctx.tail.poll()
+    spawned = [dict(e.fields) for e in ctx.tail.events_since(cursor, "GAUNTLET_EVENT", "ROGUELITE_MACHINE", map=map_name)]
+    common.record(ctx, "roll", dict(roll.fields))
+    common.record(ctx, "machines", spawned)
+    return dict(roll.fields), spawned
+
+
+def stand(machine: dict[str, str], dist: float) -> tuple[int, int, int, int]:
+    """A floor point ``dist`` units in front of the machine, facing it."""
+    yaw = int(machine["yaw"])
+    rad = math.radians(yaw)
+    x = int(machine["x"]) + round(math.cos(rad) * dist)
+    y = int(machine["y"]) + round(math.sin(rad) * dist)
+    return x, y, int(machine["z"]) + 2, (yaw + 180) % 360
+
+
+def photograph(ctx, machine: dict[str, str], label: str) -> None:
+    x, y, z, yaw = stand(machine, PHOTO_STAND_U)
+    ctx.send(f"teleport {x} {y} {z} {yaw} 0")
+    time.sleep(0.6)
+    common.settle(ctx)
+    ctx.capture(label)
+
+
+def use_machine(ctx, machine: dict[str, str]):
+    """Stand in front of the machine, press real F once, return its ``ROGUELITE_BUY`` event."""
+    x, y, z, yaw = stand(machine, BUY_STAND_U)
+    ctx.send(f"teleport {x} {y} {z} {yaw} 0")
+    time.sleep(0.5)
+    cursor = ctx.tail.cursor()
+    ctx.refocus()
+    ctx.input.press("f", 0.3)
+    return ctx.wait_event("GAUNTLET_EVENT", "ROGUELITE_BUY", since=cursor, timeout_s=6.0, perk=machine["perk"])
+
+
+def require_no_perk_station(ctx, short: str) -> None:
+    spawns = sorted(e.fields.get("station") for e in ctx.tail.events_since(0, "BZ_EVENT", "STATION_SPAWN"))
+    ctx.require("no_perk_station", "perks" not in spawns, str(spawns))
+    ctx.require("other_stations_spawned", spawns == OTHER_STATIONS[short], f"expected {OTHER_STATIONS[short]}, got {spawns}")
+
+
+def require_roll(ctx, short: str, roll: dict[str, str], spawned: list[dict[str, str]]) -> list[str]:
+    perks = roll.get("perks", "").split(",")
+    ctx.require("three_perks", len(perks) == 3 and len(set(perks)) == 3, roll.get("perks", ""))
+    ctx.require("at_most_one_apex", sum(p in APEX for p in perks) <= 1, roll.get("perks", ""))
+    ctx.require("roll_matches_machines", [m["perk"] for m in spawned] == perks, str([m["perk"] for m in spawned]))
+    spots = [m["spot"] for m in spawned]
+    ctx.require("roll_names_the_spots", roll.get("spots", "").split(",") == spots, roll.get("spots", ""))
+    ctx.require("known_spots", all(s in SPOTS[short] for s in spots), str(spots))
+    ctx.require("distinct_zones", len({m["zone"] for m in spawned}) == 3, str([m["zone"] for m in spawned]))
+    ctx.require("models", all(m["model"] in (f"bz_vending_{m['perk']}", "bz_vending_generic") for m in spawned), str(spawned))
+    return perks
+
+
+def buy_tiers(ctx, machine: dict[str, str]) -> None:
+    perk = machine["perk"]
+    score = int(ctx.probe("hud")["score"])
+    first = use_machine(ctx, machine)
+    ctx.capture(f"{perk}_after_tier1")
+    ctx.require("tier1_ok", (first.fields.get("category"), first.fields.get("status")) == ("perk", "ok"), first.raw)
+    price = STANDARD_PRICE[perk]
+    ctx.require("tier1_price", first.fields.get("cost") == str(price), first.raw)
+    after = int(ctx.probe("hud")["score"])
+    ctx.require("tier1_debit", after == score - price, f"{score} -> {after}")
+    perks = ctx.probe("perks")
+    ctx.require("tier1_owned", perk in perks.get("t1", "").split(","), str(perks))
+    time.sleep(0.6)
+    second = use_machine(ctx, machine)
+    ctx.require("tier2_ok", (second.fields.get("category"), second.fields.get("status")) == ("perk_t2", "ok"), second.raw)
+    ctx.require("tier2_price", second.fields.get("cost") == str(2 * price), second.raw)
+    perks = ctx.probe("perks")
+    ctx.require("tier2_owned", perk in perks.get("t2", "").split(","), str(perks))
+    ctx.require("tier2_debit", int(ctx.probe("hud")["score"]) == after - 2 * price, "")
+    ctx.capture(f"{perk}_after_tier2")
+
+
+def run_machines(ctx, short: str) -> None:
+    plan = _matrix.PLANS[short]
+    with ctx.step("arrange_roguelite_stage"):
+        stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=plan.map_name)
+        common.record(ctx, "stage_init", dict(stage.fields))
+        roll, spawned = machines(ctx, plan.map_name)
+        common.arrange_solo(ctx, points=FUNDS)
+    with ctx.step("assert_no_perk_station_and_three_machines"):
+        require_no_perk_station(ctx, short)
+        require_roll(ctx, short, roll, spawned)
+        ctx.capture("roguelite_hud")
+    with ctx.step("photograph_machines"):
+        for m in spawned:
+            photograph(ctx, m, f"machine_{m['spot']}_{m['perk']}")
+    with ctx.step("buy_tier1_then_tier2"):
+        standard = [m for m in spawned if m["perk"] in STANDARD_PRICE]
+        ctx.require("a_standard_perk_machine", bool(standard), str(spawned))
+        buy_tiers(ctx, standard[0])
+    with ctx.step("no_script_errors"):
+        errors = ctx.tail.fatal_errors(0)
+        ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))
+
+
+def run_survey(ctx, short: str) -> None:
+    plan = _matrix.PLANS[short]
+    with ctx.step("arrange_survey"):
+        ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=plan.map_name)
+        roll, spawned = machines(ctx, plan.map_name)
+        common.arrange_solo(ctx, points=FUNDS)
+        rejected = [dict(e.fields) for e in ctx.tail.events_since(0, "GAUNTLET_EVENT", "ROGUELITE_SPOT_REJECTED")]
+        common.record(ctx, "rejected", rejected)
+    with ctx.step("photograph_every_spot"):
+        for m in spawned:
+            photograph(ctx, m, f"spot_{m['spot']}")
+    with ctx.step("assert_every_spot_usable"):
+        ctx.require("every_spot_spawned", sorted(m["spot"] for m in spawned) == sorted(SPOTS[short]),
+                    f"spawned {[m['spot'] for m in spawned]}, rejected {rejected}")
+        # A spot with no wall in reach (wall=-1) stands free; its photo is the check.
+        common.record(ctx, "walls", [(m["spot"], m["wall"], m["yaw"]) for m in spawned])
+        errors = ctx.tail.fatal_errors(0)
+        ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))

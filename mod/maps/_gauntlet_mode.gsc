@@ -216,6 +216,8 @@ on_pre_zombiemode_init()
 	maps\_bz_hooks::ensure_bz_dvars();
 	maps\_gauntlet_hud::on_pre_zombiemode_init();
 	maps\_gauntlet_perks::precache_perk_shaders();
+	// Gauntlet Roguelite registers its Perk Machine hooks before bz_pre_init() runs them.
+	maps\_gauntlet_roguelite::roguelite_pre_init();
 }
 
 // Seam called inside round_start() immediately before level thread round_think().

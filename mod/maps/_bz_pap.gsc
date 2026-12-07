@@ -7,9 +7,8 @@
 //   - Double Pack-a-Punch (5,000 pts): +75% bullet damage, +50% reserve ammo
 //     (composing with Double Ammo to 3.0x), strictly independent of Elemental
 //     Weapons.
-//   - PaP Knife (5,000 pts, 3x melee) & PaP Bowie Knife (5,000 pts, 1-hit kill
-//     regular zombies on any round, 3x on boss/special).
-//   - PaP Cluster Grenade (5,000 pts): round-scaled lethal primary blast +
+//   - PaP Cluster Grenade (5,000 pts, Pack-a-Punch Station; a wall buy beside the native machine on
+//     Der Riese, ADR-0011): round-scaled lethal primary blast +
 //     4 staggered secondary mini-clusters, with Blast Shield
 //     self-damage immunity.
 //   - Compact top-right ASCII PaP HUD badge with zero leaks on disconnect /
@@ -65,8 +64,6 @@ bz_pap_on_pre_init()
 	}
 	level.bz_pap_precached = true;
 	PrecacheItem( "bz_pap_cluster_grenade" );
-	PrecacheItem( "bz_pap_knife" );
-	PrecacheItem( "bz_pap_bowie" );
 	PrecacheModel( "bz_pap_cluster_sub" );
 	PrecacheShader( "bz_icon_pap2_badge" );
 }
@@ -98,7 +95,7 @@ bz_pap_ensure_player_tables( player )
 bz_pap_get_weapon_safe( player, weapon_name )
 {
 	norm = bz_normalize_id( weapon_name );
-	if ( norm == "bz_portal_grenade" || norm == "bz_war_club" || norm == "bz_war_club_pap" || norm == "bz_pap_knife" || norm == "bz_pap_bowie" )
+	if ( norm == "bz_portal_grenade" || norm == "bz_war_club" || norm == "bz_blade_boomerang" )
 	{
 		return "";
 	}
@@ -109,7 +106,7 @@ bz_pap_get_weapon_safe( player, weapon_name )
 	if ( IsDefined( player ) )
 	{
 		cur = bz_normalize_id( player GetCurrentWeapon() );
-		if ( cur != "" && cur != "none" && cur != "bz_portal_grenade" && cur != "bz_war_club" && cur != "bz_war_club_pap" && cur != "bz_pap_knife" && cur != "bz_pap_bowie" )
+		if ( cur != "" && cur != "none" && cur != "bz_portal_grenade" && cur != "bz_war_club" && cur != "bz_blade_boomerang" )
 		{
 			return cur;
 		}
@@ -880,116 +877,6 @@ bz_pap_on_native_weapon_taken( player, weapon_name )
 }
 
 // ---------------------------------------------------------------------------
-// PaP Melee Helpers (PaP Knife 3x & PaP Bowie Knife 1-Hit Kill Regular)
-// ---------------------------------------------------------------------------
-
-bz_pap_is_regular_zombie( zombie )
-{
-	if ( !IsDefined( zombie ) )
-	{
-		return false;
-	}
-	if ( IsDefined( zombie.isdog ) && zombie.isdog )
-	{
-		return false;
-	}
-	if ( IsDefined( zombie.is_boss ) && zombie.is_boss )
-	{
-		return false;
-	}
-	if ( IsDefined( zombie.bz_is_boss ) && zombie.bz_is_boss )
-	{
-		return false;
-	}
-	if ( IsDefined( zombie.bz_is_special ) && zombie.bz_is_special )
-	{
-		return false;
-	}
-	if ( IsDefined( zombie.animname ) )
-	{
-		an = bz_normalize_id( zombie.animname );
-		if ( an == "zombie_dog" || an == "dog" || IsSubStr( an, "boss" ) || IsSubStr( an, "dog" ) )
-		{
-			return false;
-		}
-	}
-	if ( IsDefined( zombie.classname ) )
-	{
-		cn = bz_normalize_id( zombie.classname );
-		if ( IsSubStr( cn, "boss" ) || IsSubStr( cn, "dog" ) )
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-bz_pap_is_bowie_melee( player, weapon_name )
-{
-	if ( !IsDefined( player ) )
-	{
-		return false;
-	}
-	weap = bz_normalize_id( weapon_name );
-	if ( weap != "" && IsSubStr( weap, "bowie" ) )
-	{
-		return true;
-	}
-	if ( maps\_bz_stations::bz_stations_player_has_bowie( player ) )
-	{
-		return true;
-	}
-	if ( bz_state_has_pap_upgrade( player, "pap_bowie", "" ) )
-	{
-		return true;
-	}
-	return false;
-}
-
-bz_pap_apply_melee_upgrade( player, upgrade_id )
-{
-	if ( !bz_pap_enabled() || !bz_pap_ensure_player_tables( player ) )
-	{
-		return false;
-	}
-
-	id = bz_normalize_id( upgrade_id );
-	effect = "";
-	if ( id == "pap_knife" )
-	{
-		player.bz_pap_knife = true;
-		effect = "3x_melee";
-	}
-	else if ( id == "pap_bowie" )
-	{
-		player.bz_pap_bowie = true;
-		player.bz_owns_bowie = true;
-		player.bz_has_bowie = true;
-		SetDvar( "perk_altMeleeDamage", 1000 );
-		if ( bz_state_get_melee_slot( player ) != "war_club" )
-		{
-			player.bz_melee_slot = "bowie";
-			player SetPerk( "specialty_altmelee" );
-			player.has_altmelee = true;
-		}
-		effect = "bowie_instant_kill";
-	}
-	else
-	{
-		return false;
-	}
-
-	fields = [];
-	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
-	fields[1] = bz_log_kv( "upgrade", id );
-	fields[2] = bz_log_kv( "effect", effect );
-	bz_log_emit( "PAP_MELEE_UPGRADE", bz_log_join( fields ) );
-
-	bz_pap_update_hud( player );
-	return true;
-}
-
-// ---------------------------------------------------------------------------
 // PaP Cluster Grenade (Round-Scaled Primary + 4 Staggered Mini-Clusters)
 // ---------------------------------------------------------------------------
 
@@ -1700,14 +1587,6 @@ bz_pap_format_hud_text( player, weapon_name )
 		}
 	}
 
-	if ( bz_state_has_pap_upgrade( player, "pap_knife", "" ) )
-	{
-		parts[parts.size] = "KNIFE+";
-	}
-	if ( bz_state_has_pap_upgrade( player, "pap_bowie", "" ) )
-	{
-		parts[parts.size] = "BOWIE+";
-	}
 	if ( bz_state_has_pap_upgrade( player, "pap_cluster", "" ) )
 	{
 		parts[parts.size] = "CLUSTER";
@@ -2129,7 +2008,6 @@ bz_pap_ensure_player_watchers( player )
 	player.bz_pap_watchers_started = true;
 
 	player thread bz_pap_watch_grenade_throws();
-	player thread bz_pap_watch_melee_visuals();
 	player thread bz_pap_watch_weapon_switch();
 	player thread bz_pap_watch_max_ammo();
 	player thread bz_pap_watch_overflow_reserve();
@@ -2236,110 +2114,6 @@ bz_pap_watch_native_console_prompt()
 			continue;
 		}
 		bz_pap_update_native_prompt_hud( self );
-	}
-}
-
-bz_pap_resolve_melee_viewmodel( player )
-{
-	if ( !bz_pap_enabled() || !IsDefined( player ) )
-	{
-		return "";
-	}
-	slot = bz_state_get_melee_slot( player );
-	if ( slot == "war_club" )
-	{
-		return "";
-	}
-	if ( ( slot == "bowie" || player HasPerk( "specialty_altmelee" ) ) && bz_state_has_pap_upgrade( player, "pap_bowie", "" ) )
-	{
-		return "bz_pap_bowie";
-	}
-	if ( slot != "bowie" && !player HasPerk( "specialty_altmelee" ) && bz_state_has_pap_upgrade( player, "pap_knife", "" ) )
-	{
-		return "bz_pap_knife";
-	}
-	return "";
-}
-
-bz_pap_restore_melee_viewmodel( swap_weap, prev_weap )
-{
-	self endon( "disconnect" );
-	level endon( "end_game" );
-
-	wait( 0.38 );
-	if ( !IsDefined( self ) )
-	{
-		return;
-	}
-	if ( self HasWeapon( swap_weap ) )
-	{
-		cur = self GetCurrentWeapon();
-		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && prev_weap != swap_weap && prev_weap != "bz_war_club" && prev_weap != "bz_war_club_pap" && prev_weap != "bz_portal_grenade" && self HasWeapon( prev_weap ) )
-		{
-			if ( !IsDefined( cur ) || cur == swap_weap )
-			{
-				self SwitchToWeapon( prev_weap );
-			}
-		}
-		self TakeWeapon( swap_weap );
-	}
-	self.bz_pap_melee_swinging = false;
-}
-
-bz_pap_trigger_melee_viewmodel( player )
-{
-	if ( !bz_pap_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_pap_player_is_downed( player ) )
-	{
-		return "";
-	}
-	swap_weap = bz_pap_resolve_melee_viewmodel( player );
-	if ( swap_weap == "" )
-	{
-		return "";
-	}
-	now = GetTime();
-	if ( IsDefined( player.bz_pap_melee_last_ms ) && ( now - Int( player.bz_pap_melee_last_ms ) ) < 600 )
-	{
-		return "";
-	}
-	if ( IsDefined( player.bz_pap_melee_swinging ) && player.bz_pap_melee_swinging )
-	{
-		return "";
-	}
-	player.bz_pap_melee_last_ms = now;
-	player.bz_pap_melee_swinging = true;
-	prev_weap = player GetCurrentWeapon();
-	if ( !player HasWeapon( swap_weap ) )
-	{
-		player GiveWeapon( swap_weap );
-	}
-	player SetWeaponAmmoClip( swap_weap, 1 );
-	player SetWeaponAmmoStock( swap_weap, 0 );
-	player SwitchToWeapon( swap_weap );
-	player thread bz_pap_restore_melee_viewmodel( swap_weap, prev_weap );
-	return swap_weap;
-}
-
-bz_pap_watch_melee_visuals()
-{
-	self endon( "disconnect" );
-	level endon( "end_game" );
-
-	was_pressed = false;
-	for ( ;; )
-	{
-		wait( 0.05 );
-		if ( !bz_pap_enabled() || !IsAlive( self ) || bz_pap_player_is_downed( self ) )
-		{
-			was_pressed = false;
-			continue;
-		}
-		pressed = self MeleeButtonPressed();
-		if ( pressed && !was_pressed )
-		{
-			bz_pap_trigger_melee_viewmodel( self );
-		}
-		was_pressed = pressed;
 	}
 }
 
@@ -2639,11 +2413,6 @@ bz_pap_on_item_purchased( ctx )
 			bz_pap_apply_double_pap( player, weap );
 			return;
 		}
-		if ( item_id == "pap_knife" || item_id == "pap_bowie" )
-		{
-			bz_pap_apply_melee_upgrade( player, item_id );
-			return;
-		}
 		if ( item_id == "pap_cluster" )
 		{
 			bz_pap_apply_cluster_upgrade( player );
@@ -2672,77 +2441,9 @@ bz_pap_on_actor_damage( zombie, ctx )
 
 	mod = bz_normalize_id( ctx.mod );
 
-	// Melee path: PaP Knife (3x) and PaP Bowie Knife (1-hit kill regular zombies any round, 3x boss/dogs)
-	// Defers cleanly when the player currently has the Phase 2 War Club equipped in their melee slot.
+	// Melee damage belongs to the Brawler perk now (ADR-0011); Pack-a-Punch only scales guns.
 	if ( mod == "mod_melee" )
 	{
-		if ( attacker HasPerk( "specialty_altmelee" ) || ( IsDefined( attacker.has_altmelee ) && attacker.has_altmelee ) )
-		{
-			maps\_bz_state::bz_state_sync_bowie_ownership( attacker, true );
-			if ( bz_state_get_melee_slot( attacker ) == "war_club" )
-			{
-				attacker.bz_melee_slot = "bowie";
-			}
-		}
-
-		if ( bz_state_get_melee_slot( attacker ) == "war_club" )
-		{
-			return;
-		}
-
-		has_pap_knife = bz_state_has_pap_upgrade( attacker, "pap_knife", "" );
-		has_pap_bowie = bz_state_has_pap_upgrade( attacker, "pap_bowie", "" );
-		if ( !has_pap_knife && !has_pap_bowie )
-		{
-			return;
-		}
-
-		is_bowie = bz_pap_is_bowie_melee( attacker, ctx.weapon );
-		is_regular = bz_pap_is_regular_zombie( zombie );
-
-		zhp = 0;
-		if ( IsDefined( zombie ) && IsDefined( zombie.health ) && Int( zombie.health ) > 0 )
-		{
-			zhp = Int( zombie.health );
-		}
-
-		if ( is_bowie && has_pap_bowie )
-		{
-			if ( is_regular )
-			{
-				ctx.instant_kill = true;
-				if ( zhp > 0 )
-				{
-					ctx.bonus_damage = ctx.bonus_damage + zhp;
-				}
-				return;
-			}
-			// Boss or special (e.g. Hellhound): 3x melee damage via rules engine
-			calc_boss = bz_calc_melee_damage( ctx.base_damage, zhp, has_pap_knife, has_pap_bowie, true, false );
-			if ( IsDefined( ctx.base_damage ) && Int( ctx.base_damage ) > 0 )
-			{
-				ctx.damage_mult = ctx.damage_mult * ( ( calc_boss * 1.0 ) / Int( ctx.base_damage ) );
-			}
-			else
-			{
-				ctx.damage_mult = ctx.damage_mult * 3.0;
-			}
-			return;
-		}
-
-		// Standard knife with PaP Knife (3x melee damage; Bowie without pap_bowie stays unupgraded)
-		if ( !is_bowie && has_pap_knife )
-		{
-			calc_knife = bz_calc_melee_damage( ctx.base_damage, zhp, true, false, false, is_regular );
-			if ( IsDefined( ctx.base_damage ) && Int( ctx.base_damage ) > 0 )
-			{
-				ctx.damage_mult = ctx.damage_mult * ( ( calc_knife * 1.0 ) / Int( ctx.base_damage ) );
-			}
-			else
-			{
-				ctx.damage_mult = ctx.damage_mult * 3.0;
-			}
-		}
 		return;
 	}
 
@@ -2835,11 +2536,6 @@ bz_get_player_label( player )
 	return maps\_bz_hooks::bz_get_player_label( player );
 }
 
-bz_state_get_melee_slot( player )
-{
-	return maps\_bz_state::bz_state_get_melee_slot( player );
-}
-
 bz_stations_sync_player_ui( player, feedback )
 {
 	maps\_bz_stations::bz_stations_sync_player_ui( player, feedback );
@@ -2873,11 +2569,6 @@ bz_get_custom_pap_variant( weapon_name, tier )
 bz_get_hud_lane_y( base_y )
 {
 	return maps\_bz_hooks::bz_get_hud_lane_y( base_y );
-}
-
-bz_calc_melee_damage( base_damage, zombie_health, has_pap_knife, has_pap_bowie, is_bowie, is_regular )
-{
-	return maps\_bz_rules::bz_calc_melee_damage( base_damage, zombie_health, has_pap_knife, has_pap_bowie, is_bowie, is_regular );
 }
 
 bz_pap_double_damage_mult()

@@ -77,6 +77,18 @@ class GscArray:
     def __getitem__(self, key: Any) -> Any:
         return self.get_item(key)
 
+    def __iter__(self):
+        # Without this, list(arr) falls back to __getitem__(0, 1, ...), which never raises IndexError,
+        # and loops forever growing memory. Yields the values in insertion order.
+        return iter(list(self._data.values()))
+
+    def __contains__(self, item: Any) -> bool:
+        # A GSC array is keyed: `x in arr` would be ambiguous (keys or values) and silently wrong one way.
+        raise TypeError("ambiguous `in` on GscArray: use `in arr.keys()` or `in arr.to_list()`")
+
+    def keys(self) -> list[Any]:
+        return list(self._data.keys())
+
     def __repr__(self) -> str:
         return f"GscArray({self._data!r})"
 

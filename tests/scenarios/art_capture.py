@@ -26,18 +26,16 @@ SCENARIO = Scenario(
 WEAPON_SPOT = ((-40, 250, 1), 0)
 SHOW_SPOT = (-40, 250, 1)  # camera; models sit SHOW_DIST ahead along +x at roughly eye height
 SHOW_DIST = 30
-PRIMARIES = ("bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow", "bz_blade_boomerang")
+PRIMARIES = ("bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow")
 WORLD_MODELS = (
     "world_bz_war_club",
-    "world_bz_war_club_pap",
+    "world_bz_bowie_knife",
     "world_bz_acid_sprayer",
     "world_bz_cryo_cannon",
     "world_bz_multi_crossbow",
     "world_bz_blade_boomerang",
     "world_bz_portal_grenade",
     "world_bz_pap_cluster",
-    "world_bz_pap_knife",
-    "world_bz_pap_bowie",
     "world_bz_multi_crossbow_pap2",
 )
 
@@ -55,7 +53,7 @@ def run(ctx) -> None:
             ctx.refocus()
             ctx.capture(f"vm_{weapon}")
 
-    for weapon in ("bz_war_club", "bz_war_club_pap"):
+    for weapon in ("bz_war_club",):
         with ctx.step(f"held_{weapon}"):
             common.stand_at(ctx, *WEAPON_SPOT)
             ctx.send(f"give_weapon {weapon}")
@@ -68,7 +66,7 @@ def run(ctx) -> None:
 
     with ctx.step("world_models"):
         x, y, z = SHOW_SPOT
-        ctx.send("give_weapon bz_pap_knife")  # a small knife, so the held club does not cover the models
+        ctx.send("give_weapon zombie_colt")  # a small pistol, so the held club does not cover the models
         ctx.send(f"teleport {x} {y} {z} 0 18")
         time.sleep(1.0)
         for name in WORLD_MODELS:

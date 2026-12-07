@@ -72,17 +72,20 @@ class TestBackstabRules(unittest.TestCase):
         self.assertFalse(self.in_range("knife", 0, 0, 0))
 
     def test_damage_matches_the_forward_swing_for_every_melee(self) -> None:
+        # Brawler multiplies the stock hit (ADR-0011): 1.5x at Tier 1, 2.5x at Brawler II.
         calls = {
-            "knife": ("knife", 150, 1000, False, False, True, 150),
-            "pap_knife": ("knife", 150, 1000, True, False, True, 450),
-            "bowie": ("bowie", 1000, 1000, False, False, True, 1000),
-            "pap_bowie": ("bowie", 1000, 10000, False, True, True, 10000),
-            "pap_bowie_special": ("bowie", 1000, 10000, False, True, False, 3000),
+            "knife": ("knife", 150, 0, 150),
+            "knife_brawler": ("knife", 150, 1, 225),
+            "knife_brawler_ii": ("knife", 150, 2, 375),
+            "bowie": ("bowie", 1000, 0, 1000),
+            "bowie_brawler": ("bowie", 1000, 1, 1500),
+            "bowie_brawler_ii": ("bowie", 1000, 2, 2500),
         }
-        for label, (kind, base, hp, pk, pb, regular, expected) in calls.items():
+        for label, (kind, base, tier, expected) in calls.items():
             with self.subTest(label):
-                backstab = self.gsc.call(RULES, "bz_calc_backstab_damage", kind, base, hp, pk, pb, regular)
-                forward = self.gsc.call(RULES, "bz_calc_melee_damage", base, hp, pk, pb, kind == "bowie", regular)
+                mult = self.gsc.call(RULES, "bz_get_brawler_melee_mult", tier)
+                backstab = self.gsc.call(RULES, "bz_calc_backstab_damage", kind, base, mult)
+                forward = self.gsc.call(RULES, "bz_calc_melee_damage", base, mult)
                 self.assertEqual(backstab, forward)
                 self.assertEqual(backstab, expected)
 

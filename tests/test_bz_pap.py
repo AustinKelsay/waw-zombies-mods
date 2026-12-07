@@ -345,7 +345,7 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
         zombie = PapFakeEntity("Z1", ent_num=20, is_player=False)
         zombie.set_field("health", 5000)
 
-        # Single PaP (5000) + Double PaP (10000) + PaP Knife (5000) + PaP Bowie (5000) + PaP Cluster (5000)
+        # Single PaP (5000) + Double PaP (10000) + PaP Cluster (5000, Pack-a-Punch Station since ADR-0011)
         self.assertTrue(
             gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:single_pap")
         )
@@ -353,13 +353,7 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
             gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:double_pap")
         )
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_knife")
-        )
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_bowie")
-        )
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_cluster")
+            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:pap_cluster")
         )
 
         # Scripted Tier 1 (2.0x) * Double PaP (1.75x) = 3.5x -> 100 * 3.5 = 350; stock 200 * 1.5 = 300
@@ -388,8 +382,6 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
 
         self.assertTrue(gsc.call(BZ_PAP_MOD, "bz_pap_is_weapon_papped", player, "thompson"))
         self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", player, "thompson"))
-        self.assertTrue(player.get_field("bz_pap_knife"))
-        self.assertTrue(player.get_field("bz_pap_bowie"))
         self.assertTrue(player.get_field("bz_pap_cluster"))
 
         dmg_after = gsc.call(
@@ -411,240 +403,13 @@ class TestBzDoublePapAndPersistence(unittest.TestCase):
 
 
 class TestBzPapMeleeUpgrades(unittest.TestCase):
-    """Seam 3: PaP Knife (3x melee) & PaP Bowie Knife (1-hit kill regular zombies any round)."""
-
-    def test_pap_knife_deals_3x_melee_damage_and_emits_telemetry(self) -> None:
-        _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
-        zombie = PapFakeEntity("Z1", ent_num=20, is_player=False)
-        zombie.set_field("health", 1000)
-
-        # Unupgraded knife: 150 dmg
-        base_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            zombie,
-            player,
-            player,
-            150,
-            0,
-            "MOD_MELEE",
-            "knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(base_dmg, 150)
-
-        # Buy PaP Knife (5,000 pts) -> 3x melee = 450 dmg
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_knife")
-        )
-        upgraded_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            zombie,
-            player,
-            player,
-            150,
-            0,
-            "MOD_MELEE",
-            "knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(upgraded_dmg, 450)
-        self.assertTrue(
-            any(
-                e.startswith("BZ_EVENT|PAP_MELEE_UPGRADE|") and "upgrade=pap_knife" in e
-                for e in gsc.emitted_events
-            )
-        )
-
-        # Owning Bowie Knife without pap_bowie does NOT get PaP Knife 3x multiplier
-        player.give_perk("specialty_altmelee")
-        bowie_unupgraded = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            zombie,
-            player,
-            player,
-            1000,
-            0,
-            "MOD_MELEE",
-            "bowie_knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(bowie_unupgraded, 1000)
-
-    def test_pap_bowie_one_hit_kills_regular_zombies_on_any_round_and_deals_3x_to_boss_or_dogs(self) -> None:
-        _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
-        player.give_perk("specialty_altmelee")
-
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_bowie")
-        )
-        self.assertTrue(
-            any(
-                e.startswith("BZ_EVENT|PAP_MELEE_UPGRADE|") and "upgrade=pap_bowie" in e
-                for e in gsc.emitted_events
-            )
-        )
-
-        # Round 50 regular zombie with 500,000 HP -> instant kill (> 500,000)
-        round50_zombie = PapFakeEntity("Z50", ent_num=21, is_player=False)
-        round50_zombie.set_field("health", 500000)
-        round50_zombie.set_field("maxhealth", 500000)
-        kill_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            round50_zombie,
-            player,
-            player,
-            1000,
-            0,
-            "MOD_MELEE",
-            "thompson",  # WaW often passes held gun as sWeapon on MOD_MELEE
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertGreaterEqual(kill_dmg, 500000)
-
-        # Hellhound (special enemy) -> 3x melee (3000), NOT instant kill
-        dog = PapFakeEntity("Hellhound", ent_num=22, is_player=False)
-        dog.set_field("health", 50000)
-        dog.set_field("isdog", True)
-        dog_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            dog,
-            player,
-            player,
-            1000,
-            0,
-            "MOD_MELEE",
-            "bowie_knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(dog_dmg, 3000)
-
-        # Boss enemy -> 3x melee (3000), NOT instant kill
-        boss = PapFakeEntity("BossZombie", ent_num=23, is_player=False)
-        boss.set_field("health", 50000)
-        boss.set_field("is_boss", True)
-        boss_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            boss,
-            player,
-            player,
-            1000,
-            0,
-            "MOD_MELEE",
-            "bowie_knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(boss_dmg, 3000)
-
-        # Persists through down even when specialty_altmelee perk is cleared
-        player.clear_perks()
-        gsc.call(BZ_STATE_MOD, "bz_state_on_player_downed", player, 2)
-        gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", player)
-        post_down_dmg = gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            round50_zombie,
-            player,
-            player,
-            1000,
-            0,
-            "MOD_MELEE",
-            "knife",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertGreaterEqual(post_down_dmg, 500000)
-
-    def test_pap_bowie_post_hit_global_wrapper_kills_with_high_base_dmg_and_locnone_fallback(self) -> None:
-        _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_prototype")
-        # Cross-map Arsenal Bowie purchase (3000 pts) on Nacht der Untoten + PaP Bowie (5000 pts)
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_gear:equip_bowie")
-        )
-        self.assertTrue(player.has_perk("specialty_altmelee"))
-        self.assertEqual(_dvars.get_int("perk_altMeleeDamage"), 1000)
-        self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_bowie")
-        )
-
-        # Case 1: Round 18 zombie with 2500 HP remaining after 1000-dmg Bowie melee hit (damagetaken=1000)
-        z1 = PapFakeEntity("ZHighHP1", ent_num=30, is_player=False)
-        z1.set_field("health", 2500)
-        z1.set_field("maxhealth", 3500)
-        z1.set_field("damagetaken", 1000)
-        z1.set_field("damageweapon", "thompson")
-        gsc.call_on(z1, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "torso_upper", GscArray([0, 0, 0]), player)
-        self.assertEqual(len(z1.damage_events), 1)
-        self.assertGreaterEqual(z1.damage_events[0]["damage"], 3500)
-        self.assertLessEqual(z1.get_field("health"), 0)
-
-        # Case 2: Hitloc multiplier > 1.0 (damagetaken=1500) must STILL deal >= zombie.health + 1000 extra
-        z2 = PapFakeEntity("ZHighHP2", ent_num=31, is_player=False)
-        z2.set_field("health", 2500)
-        z2.set_field("maxhealth", 4000)
-        z2.set_field("damagetaken", 1500)
-        z2.set_field("damageweapon", "bowie_knife")
-        gsc.call_on(z2, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "head", GscArray([0, 0, 0]), player)
-        self.assertEqual(len(z2.damage_events), 1)
-        self.assertGreaterEqual(z2.damage_events[0]["damage"], 3500)
-        self.assertLessEqual(z2.get_field("health"), 0)
-
-    def test_pap_bowie_first_swing_works_after_wall_buy_over_war_club(self) -> None:
-        _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
-        # Own Bowie & PaP Bowie, then switch to War Club (unsets specialty_altmelee)
-        player.give_perk("specialty_altmelee")
-        player.set_field("has_altmelee", True)
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_bowie")
-        player.set_field("bz_melee_slot", "war_club")
-        player.clear_perks()
-        player.set_field("has_altmelee", False)
-
-        # Simulate buying Bowie off the Der Riese wall while War Club was equipped
-        player.give_perk("specialty_altmelee")
-        player.set_field("has_altmelee", True)
-        z = PapFakeEntity("ZWallBowie", ent_num=32, is_player=False)
-        z.set_field("health", 4000)
-        z.set_field("maxhealth", 5000)
-        z.set_field("damagetaken", 1000)
-        gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "torso_upper", GscArray([0, 0, 0]), player)
-        self.assertEqual(player.get_field("bz_melee_slot"), "bowie")
-        self.assertGreaterEqual(z.damage_events[0]["damage"], 5000)
-        self.assertLessEqual(z.get_field("health"), 0)
-
-
-class TestBzPapClusterGrenade(unittest.TestCase):
-    """Seam 4: PaP Cluster Grenade round-scaled primary + mini-clusters & Blast Shield immunity."""
+    """Seam 3: the PaP Cluster Grenade. (The PaP Knife and PaP Bowie retired for Brawler, ADR-0011.)"""
 
     def test_cluster_grenade_scales_lethally_spawns_mini_clusters_and_respects_blast_shield(self) -> None:
         _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
 
         self.assertTrue(
-            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_arsenal", "buy_pap:pap_cluster")
+            gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:pap_cluster")
         )
         self.assertTrue(player.get_field("bz_pap_cluster"))
         self.assertTrue(gsc.call(BZ_PAP_MOD, "bz_pap_is_frag_grenade", "stielhandgranate"))
@@ -750,15 +515,12 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(hud1.get_field("y"), 14)
         self.assertEqual(hud1.current_text, "PAP I")
 
-        # Double PaP + PaP Knife + PaP Bowie + PaP Cluster -> Double-PaP shows 28x28u "II" Diamond at y=68
-        # (mutually exclusive with "PAP I" text!) while UPGRADES lane shows concise melee/cluster flags
-        p1.give_perk("specialty_altmelee")
+        # Double PaP + PaP Cluster -> Double-PaP shows 28x28u "II" Diamond at y=68
+        # (mutually exclusive with "PAP I" text!) while UPGRADES lane shows the cluster flag
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_pap", "buy_pap:double_pap")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_pap:pap_knife")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_pap:pap_bowie")
-        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_arsenal", "buy_pap:pap_cluster")
+        gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_pap", "buy_pap:pap_cluster")
 
-        self.assertEqual(hud1.current_text, "KNIFE+ | BOWIE+ | CLUSTER")
+        self.assertEqual(hud1.current_text, "CLUSTER")
         self.assertTrue(all(32 <= ord(ch) <= 126 for ch in hud1.current_text))
         pap2_icon = p1.get_field("bz_pap2_icon_hud")
         self.assertIsInstance(pap2_icon, FakeHudElem)
@@ -772,10 +534,10 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         gsc.call(BZ_PAP_MOD, "bz_pap_update_hud", p1)
         self.assertEqual(len(hud1.set_text_calls), prev_writes)
 
-        # Switching to un-upgraded secondary weapon hides "II" diamond while keeping melee/cluster flags
+        # Switching to un-upgraded secondary weapon hides "II" diamond while keeping the cluster flag
         p1.give_weapon("colt", make_current=True)
         gsc.call(BZ_PAP_MOD, "bz_pap_update_hud", p1)
-        self.assertEqual(hud1.current_text, "KNIFE+ | BOWIE+ | CLUSTER")
+        self.assertEqual(hud1.current_text, "CLUSTER")
         self.assertEqual(pap2_icon.get_field("alpha"), 0)
 
         # Player 2 gets their own independent HUD element
@@ -1290,27 +1052,14 @@ class TestBzNativePapConsoleIntegration(unittest.TestCase):
 
         # Phase 1 mode (bz_elements_enabled=0, bz_pap_enabled=1): station sync + boomerang lookup must be clean
         gsc.call("maps/_bz_stations.gsc", "bz_stations_sync_player_ui", player, "test")
-        self.assertEqual(
-            gsc.call("maps/_bz_stations.gsc", "bz_stations_find_owned_element_weapon", player, "bz_acid_sprayer"),
-            "",
-        )
-        self.assertEqual(
-            gsc.call("maps/_bz_special_weapons.gsc", "bz_special_get_owned_boomerang_weapon", player),
-            "",
-        )
-        self.assertEqual(player.client_dvars.get("ui_bz_elem_acid_sprayer"), "DISABLED")
+        self.assertFalse(gsc.call("maps/_bz_special_weapons.gsc", "bz_special_owns_boomerang", player))
+        # The Squad Station has no special-primary rows to sync (ADR-0011).
+        self.assertNotIn("ui_bz_elem_acid_sprayer", player.client_dvars)
 
         # Elements enabled, PaP disabled (bz_elements_enabled=1, bz_pap_enabled=0): must skip _pap1/_pap2 & cluster
         dvars.set("bz_elements_enabled", "1")
         dvars.set("bz_pap_enabled", "0")
-        self.assertEqual(
-            gsc.call("maps/_bz_stations.gsc", "bz_stations_find_owned_element_weapon", player, "bz_acid_sprayer"),
-            "",
-        )
-        self.assertEqual(
-            gsc.call("maps/_bz_special_weapons.gsc", "bz_special_get_owned_boomerang_weapon", player),
-            "",
-        )
+        self.assertFalse(gsc.call("maps/_bz_special_weapons.gsc", "bz_special_owns_boomerang", player))
         player.set_field("bz_class", "assassin")
         tokens = gsc.call("maps/_bz_perks.gsc", "bz_perks_collect_hud_tokens", player)
         self.assertEqual([str(tokens[i]) for i in range(tokens.size)], [])

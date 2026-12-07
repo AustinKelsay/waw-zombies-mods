@@ -175,20 +175,19 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             finally:
                 build_mod.DIST_DIR = orig_dist
 
-    def test_pap_war_club_keeps_four_slots_with_the_sheet_13_trim_atlas(self) -> None:
-        """Sheet 13: oxblood grip + brass shaft ring share one atlas material, so the PaP club stays at 4 slots."""
+    def test_war_club_keeps_four_slots_and_the_pap_finish_is_retired(self) -> None:
+        """Sheet 13's PaP War Club finish retired with ADR-0011: one club, four material slots, no unused slot."""
         for is_world in (False, True):
-            name = "world_bz_war_club_pap" if is_world else "viewmodel_bz_war_club_pap"
-            mesh = bz_models.build_war_club_held(name, is_world=is_world, pap=True)
+            name = "world_bz_war_club" if is_world else "viewmodel_bz_war_club"
+            mesh = bz_models.build_war_club_held(name, is_world=is_world)
             self.assertEqual(
                 sorted(mesh.materials),
-                ["mtl_bz_club_glow_pap", "mtl_bz_club_pap_steel", "mtl_bz_club_pap_trim", "mtl_bz_club_wood"],
+                ["mtl_bz_blade_leather", "mtl_bz_club_glow", "mtl_bz_club_iron", "mtl_bz_club_wood"],
             )
-            trim = mesh.materials.index("mtl_bz_club_pap_trim")
-            us = [uv[0] for f in mesh.faces if f.mat_idx == trim for uv in (f.uv0, f.uv1, f.uv2)]
-            self.assertTrue(any(u < 0.5 for u in us) and any(u > 0.5 for u in us), "grip and ring use both halves")
-            self.assertTrue(all(0.0 <= u <= 1.0 for u in us))
             self.assertEqual({f.mat_idx for f in mesh.faces}, set(range(len(mesh.materials))), "no unused slots")
+        names = {m.name for m in bz_models.build_all_meshes()}
+        self.assertNotIn("viewmodel_bz_war_club_pap", names)
+        self.assertNotIn("world_bz_war_club_pap", names)
 
     def test_all_exported_faces_have_consistent_clockwise_waw_winding_and_planar_caps(self) -> None:
         # 1. Every shipped mesh must have 100% consistent exported CW winding vs declared normals (O1)
@@ -322,7 +321,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
 
         # Boomerang fireTime must exceed full GSC flight duration by 0.05s (2 * steps * step_dt + 0.05 = 1.15s)
         # so catch clip refill lands cleanly before the engine exits fireTime (F17/F21).
-        boom_spec = next(ov for name, _c, ov in build_mod.BZ_ELEMENT_WEAPON_SPECS if name == "bz_blade_boomerang")
+        boom_spec = next(ov for name, _c, ov in build_mod.BZ_SPECIAL_ITEM_WEAPON_SPECS if name == "bz_blade_boomerang")
         gsc_src = (REPO_ROOT / "mod" / "maps" / "_bz_special_weapons.gsc").read_text(encoding="utf-8")
         m_steps = re.search(r"\bsteps\s*=\s*(\d+)\s*;", gsc_src)
         m_dt = re.search(r"\bstep_dt\s*=\s*([0-9.]+)\s*;", gsc_src)
@@ -402,10 +401,11 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         self.assertLessEqual(len(by_name["viewmodel_bz_pap_cluster"].verts), 1650)
         self.assertLessEqual(len(by_name["world_bz_pap_cluster"].verts), 950)
         self.assertLessEqual(len(by_name["bz_pap_cluster_sub"].verts), 340)
-        self.assertLessEqual(len(by_name["viewmodel_bz_pap_knife"].verts), 850)
-        self.assertLessEqual(len(by_name["world_bz_pap_knife"].verts), 500)
-        self.assertLessEqual(len(by_name["viewmodel_bz_pap_bowie"].verts), 1100)
-        self.assertLessEqual(len(by_name["world_bz_pap_bowie"].verts), 620)
+        # The PaP Knife and PaP Bowie retired (ADR-0011); the Bowie wall-buy model reuses the blade.
+        for retired in ("viewmodel_bz_pap_knife", "world_bz_pap_knife", "viewmodel_bz_pap_bowie", "world_bz_pap_bowie"):
+            self.assertNotIn(retired, by_name)
+        self.assertLessEqual(len(by_name["world_bz_bowie_knife"].verts), 520)
+        self.assertLessEqual(len(by_name["world_bz_bowie_knife"].materials), 4)
 
         # 2. Offhand PaP Cluster weapon spec & melee-swap PaP Knife/Bowie item specs
         offhand_specs = {name: ov for name, _c, ov in build_mod.BZ_OFFHAND_WEAPON_SPECS}
@@ -635,11 +635,14 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             )
 
     def test_northstar_wave3_pap_finishes_and_weapon_staging(self) -> None:
-        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 3: +8 PaP variants / +16 XMODELs, <=4 slots, zero violet."""
+        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 3: 6 PaP variants / 12 XMODELs, <=4 slots, zero violet.
+
+        The Blade Boomerang's two PaP tiers retired when it moved to the Melee Slot (ADR-0011)."""
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
-        self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS), 8)
-        self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS), 8)
-        self.assertEqual(len(build_mod.BZ_PAP_VARIANT_WEAPON_SPECS), 8)
+        self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS), 6)
+        self.assertEqual(len(bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS), 6)
+        self.assertEqual(len(build_mod.BZ_PAP_VARIANT_WEAPON_SPECS), 6)
+        self.assertNotIn("bz_blade_boomerang_pap1", bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS)
 
         # Verify all 16 PaP variant XMODELs stay strictly inside ADR-0007 vert & material slot caps
         for weap_name, vm_name in bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS.items():
@@ -659,7 +662,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             for s in bz_models.MATERIAL_SPECS
             if ("_pap1" in s.name or "_pap2" in s.name) and s.material_type != "2d"
         ]
-        self.assertEqual(len(w3_specs), 12)
+        self.assertEqual(len(w3_specs), 10)
         for spec in w3_specs:
             r, g, b = spec.base_rgb
             # Violet has B > R > G with high blue; forbid B > 140 when G < 60 and R > 90
@@ -675,15 +678,18 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             for tmpl in ("m2_flamethrower_zombie", "tesla_gun", "fg42_scoped", "zombie_colt"):
                 (raw_sp / tmpl).write_text("WEAPONFILE\\displayName\\Stock\\gunModel\\stock_vm\\worldModel\\stock_wm", encoding="latin1")
             staged = build_mod.stage_bz_pap_variant_weapons(root, root / "stage")
-            self.assertEqual(len(staged), 8)
+            self.assertEqual(len(staged), 6)
             for weap_name, vm_name in bz_models.CUSTOM_PAP_WEAPON_VIEWMODELS.items():
                 text = (root / "stage" / "weapons" / "sp" / weap_name).read_text(encoding="latin1")
                 self.assertIn(f"\\gunModel\\{vm_name}", text)
                 self.assertIn(f"\\worldModel\\{bz_models.CUSTOM_PAP_WEAPON_WORLDMODELS[weap_name]}", text)
 
     def test_northstar_wave4_23_hud_icon_materials_gdt_and_mod_csv(self) -> None:
-        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 24 linked 64x64 2D HUD icons, valid GDT, 0 violet on PaP II."""
-        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 24)
+        """Verify ADR-0007 / NORTHSTAR_EXPANSION_SPEC.md Wave 4: 26 linked 64x64 2D HUD icons (Brawler and Brawler II
+        joined with ADR-0011), valid GDT, 0 violet on PaP II."""
+        self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
+        self.assertIn("bz_icon_perk_brawler", bz_models.HUD_ICON_MATERIALS)
+        self.assertIn("bz_icon_perk_brawler_t2", bz_models.HUD_ICON_MATERIALS)
         for mat in bz_models.HUD_ICON_MATERIALS:
             self.assertIn(mat, bz_models.ALL_CUSTOM_MATERIALS)
 
@@ -709,7 +715,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertIn('"depthWrite" "Off"', gdt_text)
             self.assertIn('"nopicmipColor" "1"', gdt_text)
 
-            # Verify mod.csv links all 24 2D HUD materials
+            # Verify mod.csv links all 26 2D HUD materials
             csv = build_mod.generate_staged_mod_csv(
                 "rawfile,maps/_bz_hooks.gsc\n",
                 [],

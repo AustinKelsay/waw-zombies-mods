@@ -4,14 +4,15 @@ Keep the test zombie on one playable, pinned floor point, then move the player
 to the required offset, give every zombie 100000 health so none dies, make
 one real swing, then read ``SPECIAL_WAR_CLUB_SMASH`` and the zombie's health.
 
-Arrange: invulnerable host, AI pinned, 20000 points, War Club bought at the Arsenal with a real click.
+Arrange: invulnerable host, AI pinned, 20000 points, War Club bought from its wall buy with real F.
 Grounded control (real melee press): the zombie in front is hit, the one 60u directly behind is not,
 and the smash logs ``landing=0`` at the normal 112u radius.
 Landing (real Space, then a real melee press while still in the air; the swing resolves on
 touchdown): ``landing=1`` at 140u, and zombies 130u behind and beside are hit while those at 165u
 are not.
-PaP War Club (bought by real click): the same at 210u, with zombies 200u away hit and 230u away not.
-Stock jump only: no class or perk is involved.
+Brawler II (bought by real click; its heavy smash replaced the PaP War Club, ADR-0011): the same at
+210u, with zombies 200u away hit and 230u away not.
+Stock jump only: no class is involved.
 """
 
 import math
@@ -125,7 +126,8 @@ def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
     with ctx.step("act_buy_war_club"):
-        common.buy_from_station(ctx, "arsenal", "btn_gear_war_club", "war_club", cost=common.WAR_CLUB_COST, score_before=FUNDS)
+        event = common.buy_from_wall(ctx, "war_club")
+        ctx.require("war_club_cost", int(event.fields["cost"]) == common.WAR_CLUB_COST, event.raw)
 
     # Normal grounded swing: frontal only, normal radius.
     trial(ctx, "plain_grounded_front", "front", 50, jump=False, expect_hit=True, radius=112, landing=False)
@@ -136,9 +138,9 @@ def run(ctx) -> None:
     trial(ctx, "plain_landing_behind_165", "behind", 165, jump=True, expect_hit=False, radius=140, landing=True)
     trial(ctx, "plain_landing_right_165", "right", 165, jump=True, expect_hit=False, radius=140, landing=True)
 
-    with ctx.step("act_buy_pap_war_club"):
-        common.buy_from_station(ctx, "arsenal", "btn_gear_pap_war_club", "pap_war_club",
-                                cost=common.WAR_CLUB_COST, score_before=FUNDS - common.WAR_CLUB_COST)
+    with ctx.step("act_buy_brawler_ii"):
+        common.buy_from_station(ctx, "perks", "btn_perk_brawler", "brawler", cost=common.BRAWLER_COST)
+        common.buy_from_station(ctx, "perks", "btn_t2_brawler", "brawler", cost=common.BRAWLER_T2_COST)
     time.sleep(SWING_GAP_S)
     trial(ctx, "pap_grounded_behind", "behind", 60, jump=False, expect_hit=False, radius=168, landing=False)
     trial(ctx, "pap_landing_behind_200", "behind", 200, jump=True, expect_hit=True, radius=210, landing=True)

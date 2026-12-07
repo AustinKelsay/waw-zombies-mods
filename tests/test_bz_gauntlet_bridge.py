@@ -22,7 +22,9 @@ ACID = "bz_acid_sprayer"
 CRYO = "bz_cryo_cannon"
 CROSSBOW = "bz_multi_crossbow"
 BOOMERANG = "bz_blade_boomerang"
-ELEMENTAL_LOADOUT = (ACID, BOOMERANG, CRYO, CROSSBOW)
+# The three special primaries. The Blade Boomerang moved to the Melee Slot (ADR-0011), so an older
+# ledger's "bm" token is skipped and its Melee Slot carries in gauntlet_bz_perm instead.
+ELEMENTAL_LOADOUT = (ACID, CRYO, CROSSBOW)
 
 
 class TestGauntletWeaponCarryover(unittest.TestCase):
@@ -51,10 +53,10 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
             self.assertIn(f";weapons={weapons_record};", events[0])
         self.assertTrue(events[0].endswith(f";bz_weapons={weapons};bz_dpap={dpap}"), events[0])
 
-    def test_encode_and_parse_all_four_primaries_with_all_tiers(self) -> None:
+    def test_encode_and_parse_all_three_primaries_with_all_tiers(self) -> None:
         runtime = self.make_stage(_make_enhanced_dvars(), NACHT)
         player = self.add_player(runtime)
-        for weapon in (*ELEMENTAL_LOADOUT, "colt", "bz_unknown"):
+        for weapon in (*ELEMENTAL_LOADOUT, BOOMERANG, "colt", "bz_unknown"):
             player.give_weapon(weapon)
         runtime.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", player, ACID)
 
@@ -62,15 +64,21 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
         scripted.set_item(CROSSBOW, True)
         player.set_field("bz_single_pap_weapons", scripted)
         station = GscArray()
-        station.set_item(BOOMERANG, True)
+        station.set_item(CRYO, True)
         player.set_field("bz_pap_weapons", station)
 
         raw = runtime.call(BRIDGE_MOD, "encode_weapons_record", player)
-        self.assertEqual(raw, "ac:2,bm:1,cr:0,xb:1")
+        self.assertEqual(raw, "ac:2,cr:1,xb:1")
         records = runtime.call(BRIDGE_MOD, "parse_weapons_record", raw).to_list()
         self.assertEqual(
             [(record.get_field("weapon_name"), record.get_field("pap_tier")) for record in records],
-            [(ACID, 2), (BOOMERANG, 1), (CRYO, 0), (CROSSBOW, 1)],
+            [(ACID, 2), (CRYO, 1), (CROSSBOW, 1)],
+        )
+        # A ledger written before ADR-0011 still names the Boomerang as a primary: it is skipped.
+        legacy = runtime.call(BRIDGE_MOD, "parse_weapons_record", "ac:1,bm:2,cr:0").to_list()
+        self.assertEqual(
+            [(record.get_field("weapon_name"), record.get_field("pap_tier")) for record in legacy],
+            [(ACID, 1), (CRYO, 0)],
         )
 
     def test_parser_ignores_malformed_tokens_and_keeps_first_valid_tier(self) -> None:
@@ -113,7 +121,7 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
         raw = dvars.get(LEDGER)
         self.assertEqual(len(raw.split(";")), 4)
         self.assertLess(len(raw.encode("ascii")), 200)
-        self.assertIn("g_76561198263855103=ac:0,bm:0,cr:0,xb:0", raw)
+        self.assertIn("g_76561198263855103=ac:0,cr:0,xb:0", raw)
         runtime.call(BRIDGE_MOD, "clear_bz_gauntlet_dvars")
         self.assertEqual(dvars.get(LEDGER), "")
 
@@ -156,27 +164,27 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
 
     def test_mule_kick_tiers_set_restore_cap_and_telemetry_counts_applied_weapons(self) -> None:
         acid_pap2 = f"{ACID}_pap2"
-        boom_pap1 = f"{BOOMERANG}_pap1"
         xbow_pap2 = f"{CROSSBOW}_pap2"
-        for perks, expected in (
-            ("", {acid_pap2, boom_pap1}),
-            ("g_1=mk|-|-", {acid_pap2, boom_pap1, CRYO}),
-            ("g_1=mk|mk|-", {acid_pap2, boom_pap1, CRYO, xbow_pap2}),
+        for perks, cap, expected in (
+            ("", 2, {acid_pap2, CRYO}),
+            ("g_1=mk|-|-", 3, {acid_pap2, CRYO, xbow_pap2}),
+            # Three restored weapons under a 4-slot cap leave the starting Colt in place.
+            ("g_1=mk|mk|-", 4, {acid_pap2, CRYO, xbow_pap2, "colt"}),
         ):
             with self.subTest(perks=perks):
                 dvars = _make_enhanced_dvars()
                 dvars.set("gauntlet_bz_perks", perks)
+                # The legacy "bm:1" (Boomerang as a primary, before ADR-0011) takes no slot.
                 dvars.set(LEDGER, "g_1=ac:2,bm:1,cr:0,xb:2")
                 runtime = self.make_stage(dvars, VERRUCKT)
                 player = self.add_player(runtime)
                 player.give_weapon("colt", make_current=True)
                 runtime.call(BRIDGE_MOD, "restore_player_bz_state", player, VERRUCKT)
-                self.assertEqual(runtime.call(BZ_HOOKS_MOD, "bz_get_max_primary_weapons", player), len(expected))
+                self.assertEqual(runtime.call(BZ_HOOKS_MOD, "bz_get_max_primary_weapons", player), cap)
                 self.assertEqual(player.weapons, expected)
-                self.assertTrue(player.get_field("bz_single_pap_weapons")[BOOMERANG])
-                self.assertTrue(player.get_field("bz_pap_weapons")[BOOMERANG])
-                self.assertFalse(runtime.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", player, BOOMERANG))
-                self.assert_restored_counts(runtime, len(expected), 2 if xbow_pap2 in expected else 1)
+                self.assertNotIn(f"{BOOMERANG}_pap1", player.weapons)
+                restored = len(expected - {"colt"})
+                self.assert_restored_counts(runtime, restored, 2 if xbow_pap2 in expected else 1)
 
     def test_restore_refreshes_pap_hud_and_station_for_held_weapon(self) -> None:
         dvars = _make_enhanced_dvars()
@@ -312,13 +320,12 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
         runtime.call_on(guest, GAUNTLET_MODE_MOD, "watch_player_disconnect")
         self.assertEqual(dvars.get(LEDGER), "g_7=ac:2")
 
-    def test_wave3_all_four_primaries_two_tiers_carryover_round_trip_and_arsenal_ownership(self) -> None:
-        """Verify ADR-0007 / NSV-W3: all 4 primaries x Tier 1 & Tier 2 round-trip across Gauntlet maps and stay owned in Arsenal."""
+    def test_wave3_all_three_primaries_two_tiers_carryover_round_trip(self) -> None:
+        """Verify ADR-0007 / NSV-W3: the 3 special primaries x Tier 1 & Tier 2 round-trip across Gauntlet maps."""
         for base_weap, code in (
             (ACID, "ac"),
             (CRYO, "cr"),
             (CROSSBOW, "xb"),
-            (BOOMERANG, "bm"),
         ):
             for tier in (1, 2):
                 with self.subTest(weapon=base_weap, tier=tier):
@@ -356,12 +363,3 @@ class TestGauntletWeaponCarryover(unittest.TestCase):
                     )
                     self.assertEqual(dest.call(BRIDGE_MOD, "encode_weapons_record", p_dst), f"{code}:{tier}")
 
-                    # Arsenal MUST recognize the upgraded variant as already owned (never offering duplicate 5000-pt purchase!)
-                    dest.call(r"maps\_bz_stations", "bz_stations_sync_player_ui", p_dst, "")
-                    elem_id = dest.call(r"maps\_bz_rules", "bz_get_element_weapon_id_from_weapon", expected_variant)
-                    ui_pill = p_dst.client_dvars.get(f"ui_bz_elem_{elem_id}", "")
-                    self.assertIn(
-                        ui_pill,
-                        ("OWNED", "AMMO FULL", "AMMO 2500"),
-                        f"Arsenal failed to recognize {expected_variant}: {ui_pill}",
-                    )

@@ -34,6 +34,7 @@ Template notes for the upcoming tickets:
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 
@@ -245,3 +246,54 @@ def record(ctx, key: str, value) -> None:
     """Attach a measurement to the current step's evidence."""
     if ctx.evidence.steps:
         ctx.evidence.steps[-1].data.setdefault("measurements", {})[key] = value
+
+
+# ADR-0011 wall buys: prices (independent literals from the rules table) and the real-input buy.
+WALLBUY_COSTS = {"equip_bowie": 3000, "war_club": 5000, "blade_boomerang": 5000, "portal_grenade": 5000,
+                 "pap_cluster": 5000}
+BRAWLER_COST = 2500
+BRAWLER_T2_COST = 5000
+
+
+def wallbuys(ctx) -> dict[str, dict]:
+    """Every spawned wall buy from ``probe wallbuys``: item -> stand spot, wall point and model."""
+    probe = ctx.probe("wallbuys")
+    found = {}
+    for rec in probe.get("list", "").split(","):
+        if not rec or rec == "-":
+            continue
+        sid, stand, wall, model = rec.split("/")
+        found[sid.removeprefix("wb_")] = {
+            "stand": tuple(int(v) for v in stand.split()),
+            "wall": tuple(int(v) for v in wall.split()),
+            "model": model,
+        }
+    return found
+
+
+def stand_at_wall(ctx, item: str, *, pitch: int = 8) -> dict:
+    """Teleport onto a wall buy's floor spot, facing its model on the wall."""
+    spot = wallbuys(ctx)[item]
+    (sx, sy, sz), (wx, wy, _wz) = spot["stand"], spot["wall"]
+    yaw = round(math.degrees(math.atan2(wy - sy, wx - sx))) % 360
+    ctx.send(f"teleport {sx} {sy} {sz} {yaw} {pitch}")
+    spot["yaw"] = yaw
+    return spot
+
+
+def buy_from_wall(ctx, item: str, *, expect: str = "ok", max_hold_s: float = 3.0):
+    """Stand at the wall buy and hold real F until its ``WALLBUY_PURCHASE``; returns the event."""
+    stand_at_wall(ctx, item)
+    settle(ctx)
+    cursor = ctx.tail.cursor()
+    ctx.refocus()
+    event = ctx.input.hold_until(
+        "f",
+        lambda: (ctx.tail.poll(), ctx.tail.first_since(cursor, "BZ_EVENT", "WALLBUY_PURCHASE", item=item))[1],
+        max_s=max_hold_s,
+    )
+    if event is None:
+        event = ctx.wait_event("BZ_EVENT", "WALLBUY_PURCHASE", since=cursor, timeout_s=1.5, item=item)
+    ctx.require(f"wallbuy_{item}_{expect}", event.fields.get("status") == expect, event.raw)
+    ctx.require(f"wallbuy_{item}_source_ui", event.fields.get("source") == "ui", event.raw)
+    return event

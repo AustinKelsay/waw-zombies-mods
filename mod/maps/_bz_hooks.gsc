@@ -342,6 +342,24 @@ bz_ensure_default_modules_registered()
 	maps\_bz_elem_new::bz_elem_new_register();
 	maps\_bz_special_weapons::bz_special_weapons_register();
 	maps\_bz_companions::bz_companions_register();
+	maps\_bz_box::bz_box_register( bz_box_api() );
+}
+
+// The maps\_bz_hooks functions maps\_bz_box calls back through, as pointers, so the Mystery Box union
+// adds no cross-file references (WaW 1.7 MAX_PRECACHE_ENTRIES; Base Zombies ADR-0012).
+bz_box_api()
+{
+	api = SpawnStruct();
+	api.register_hook = ::bz_register_hook;
+	api.enabled = ::bz_enabled;
+	api.elements_enabled = ::bz_elements_enabled;
+	api.pap_enabled = ::bz_pap_enabled;
+	api.map_name = ::bz_get_map_name;
+	api.player_label = ::bz_get_player_label;
+	api.kv = ::bz_log_kv;
+	api.join = ::bz_log_join;
+	api.emit = ::bz_log_emit;
+	return api;
 }
 
 // Canonical Phase 2 zero-FX cloned primary weapon names (ADR-0003).
@@ -382,14 +400,15 @@ bz_precache_element_weapons()
 	}
 }
 
-// Default Mystery Box weight for Phase 2 cloned primaries (mirrors stock default_weighting_func).
+// Mystery Box weight for the special primaries: they are Wonder Weapons (Base Zombies ADR-0012).
 bz_default_box_weight()
 {
 	return 1;
 }
 
-// Registers the 4 zero-FX cloned Phase 2 primaries in level.zombie_weapons with is_in_box = true
-// so the Mystery Box pool includes them whenever bz_elements_enabled == 1. Idempotent.
+// Registers the special primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow) in level.zombie_weapons
+// with is_in_box = true whenever bz_elements_enabled == 1. The Blade Boomerang is a melee wall buy,
+// never a box gun. maps\_bz_box weighs them as Wonder Weapons. Idempotent.
 bz_register_box_weapons()
 {
 	if ( !bz_elements_enabled() )
@@ -411,21 +430,15 @@ bz_register_box_weapons()
 		level.weapon_weighting_funcs = [];
 	}
 
-	ids = maps\_bz_rules::bz_get_element_weapon_ids();
+	weaps = maps\_bz_box::bz_box_special_primaries();
 	weap_csv = "";
-	for ( i = 0; i < ids.size; i++ )
+	for ( i = 0; i < weaps.size; i++ )
 	{
-		id = ids[i];
-		weap = maps\_bz_rules::bz_get_element_weapon_name( id );
-		disp = maps\_bz_rules::bz_get_item_display_name( "element_weapon", id );
-		if ( !IsDefined( disp ) || disp == "" )
-		{
-			disp = weap;
-		}
+		weap = weaps[i];
 		entry = SpawnStruct();
 		entry.weapon_name = weap;
 		entry.weapon_classname = "weapon_" + weap;
-		entry.hint = "Press &&1 for " + disp;
+		entry.hint = "Press &&1 for " + maps\_bz_stations::bz_stations_get_weapon_display_name( weap );
 		entry.cost = 950;
 		entry.ammo_cost = 480;
 		entry.sound = "";
@@ -454,7 +467,7 @@ bz_register_box_weapons()
 	}
 
 	fields = [];
-	fields[0] = bz_log_kv( "count", ids.size );
+	fields[0] = bz_log_kv( "count", weaps.size );
 	fields[1] = bz_log_kv( "weapons", weap_csv );
 	bz_log_emit( "ELEMENTS_BOX_REGISTER", bz_log_join( fields ) );
 	return true;
@@ -480,11 +493,18 @@ bz_laststand_event( event, a, b )
 	if ( event == "revive_completed" )
 	{
 		maps\_bz_perks::bz_perks_apply_revive_completed( a, b );
+		// Reviver and revived are the same player only on the patched Solo Quick Revive save, which
+		// returns from PlayerLastStand() right after reviveplayer() and never reaches "revived".
+		if ( IsDefined( a ) && IsDefined( b ) && a == b )
+		{
+			bz_on_player_revive_settled( b );
+		}
 		return undefined;
 	}
 	if ( event == "revived" )
 	{
 		maps\_bz_perks::bz_perks_on_player_revived( a, b );
+		bz_on_player_revive_settled( a );
 		return undefined;
 	}
 	return undefined;
@@ -1115,6 +1135,30 @@ bz_on_player_revived( player, reviver )
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
 	player thread bz_apply_player_fov();
+}
+
+// Patched stock revive_success() after reviveplayer(), the weapon giveback and the revive
+// trigger's deletion. Stock notifies player_revived BEFORE reviveplayer(), so player_revived
+// hooks run before the engine resets the player; this is the first point after that reset.
+bz_on_player_revive_settled( player )
+{
+	if ( !bz_enabled() || !IsDefined( player ) )
+	{
+		return;
+	}
+
+	entries = get_hook_entries( "player_revive_settled" );
+	if ( IsDefined( entries ) )
+	{
+		for ( i = 0; i < entries.size; i++ )
+		{
+			entry = entries[i];
+			if ( bz_is_gate_open( entry.gate ) )
+			{
+				[[ entry.fn ]]( player );
+			}
+		}
+	}
 }
 
 // Enhanced + Gauntlet: stock _zombiemode writes cg_fov at connect and spawn (65 in Co-op).

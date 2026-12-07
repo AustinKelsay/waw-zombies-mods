@@ -10,6 +10,14 @@ Endless multi-map Nazi Zombies progression mode built on Enhanced Mode, in which
 The unified endless Nazi Zombies progression mode combining Enhanced Mode with shuffled four-map Stage transitions and continuously escalating rounds until team wipe.
 _Avoid_: Classic Gauntlet, Enhanced Gauntlet, Roguelike mode, Campaign mode, World Tour, Circuit
 
+**Gauntlet Roguelite** (short: **Roguelite**):
+Zombie Gauntlet without the Specialty Perk Station: each Stage's map keeps its stock perk machines and adds 3 Perk Machines rolled at random from the perks this mod added, so the squad collects perks by moving through the maps (Gauntlet ADR-0004). On when `gauntlet_roguelite 1` rides on `gauntlet_enabled 1`.
+_Avoid_: Roguelike mode, Perk hunt, Random perks mode
+
+**Perk Machine**:
+A reskinned stock perk vending machine that Gauntlet Roguelite spawns for one rolled perk at one of the map's candidate spots. Use buys that perk's Tier 1, then its Perk Tier 2 (an Apex Perk has one tier), at the Perk Station's prices.
+_Avoid_: Vending machine (for the mod's machines), Perk kiosk, Perk vendor
+
 ### Progression Structure
 
 **Run**:
@@ -59,7 +67,7 @@ A living player's guns, their Pack-a-Punch, equipment and grenades arriving on t
 _Avoid_: Loadout save, Inventory transfer
 
 **Stand-in**:
-The gun a player holds in place of a carried gun the current Stock Map does not have. The carried gun returns on the next map that has it.
+The gun a player holds in place of a carried gun the current Stock Map cannot register. The carried gun returns on the next map that has it. Since the Mystery Box Union registers every gun family on every map, this is only a fallback (Base Zombies ADR-0012).
 _Avoid_: Replacement, Substitute, Fallback gun
 
 **Parked Equipment**:

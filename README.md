@@ -1,9 +1,10 @@
 # WaW Zombies Mods (`waw_gauntlet`)
 
-Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
+Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)), plus the Gauntlet Roguelite variant of Zombie Gauntlet:
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
-- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Assassin, Broker), Pack-a-Punch Expansion, Elemental & Special Arsenal, Squad Companions) on any individual Stock Map.
+- **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Assassin, Broker), Pack-a-Punch Expansion, Elemental and Special Weapons with melee wall buys, Squad Companions) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)). Doors, debris, and power stay as the squad left them when a later Cycle revisits a map ([Gauntlet ADR-0002](docs/contexts/zombie-gauntlet/docs/adr/0002-map-world-state-carryover-on-cycle-revisits.md)). Guns, their Pack-a-Punch, equipment and grenades carry over to the next Stage ([Gauntlet ADR-0003](docs/contexts/zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md)), and so do hired Companions with their weapon tiers.
+- **Gauntlet Roguelite** (`gauntlet_enabled 1` + `gauntlet_roguelite 1`): Zombie Gauntlet with no Specialty Perk Station. Each map keeps its stock perk machines and rolls 3 random Perk Machines from the mod's perks (at most one Apex Perk, none from the previous Stage), each a reskinned perk machine at its own spot, so the squad walks the map to collect perks ([Gauntlet ADR-0004](docs/contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Pick it from Solo (main menu or map list) or as mode 4 in Co-op setup.
 
 Players: see the [playtest guide](docs/playtest-guide.md) for Classes, perks, weapon balance, and what is not verified live yet.
 
@@ -44,10 +45,10 @@ Builds `mod.ff`, deploys it to the isolated playtest prefix (add `--deploy-steam
 python3 scripts/smoke_verify.py
 ```
 
-Verify both Classic Mode (`0`) and Gauntlet Mode (`1`) boot cleanly:
+Verify Classic Mode (`0`), Zombie Gauntlet (`1`) and Gauntlet Roguelite (`2`) boot cleanly:
 
 ```sh
-python3 scripts/smoke_verify.py --modes 0 1
+python3 scripts/smoke_verify.py --modes 0 1 2
 ```
 
 Per-map engine console logs are saved under `.smoke_logs/` (gitignored). The command exits `0` only if every assertion passes on every requested map.
@@ -100,19 +101,26 @@ Or open **Mods** in the main menu, load `waw_gauntlet`, and start any stock Nazi
 
 ## Enhanced Mode economy
 
-Prices live in `mod/maps/_bz_rules.gsc`. Station price readouts use that catalog. The Class Altar also shows its fixed price in the header.
+Prices live in `mod/maps/_bz_rules.gsc`. Station price readouts and wall-buy prompts use that catalog. The Class Altar also shows its fixed price in the header.
 
-| Item | Price |
-|---|---|
-| Class (any) | 7,000 |
-| Apex Perk (any) | 10,000 |
-| Perk Tier 2 | 2x that perk's Standard price |
-| Pack-a-Punch, Double Pack-a-Punch, PaP Knife, PaP Bowie Knife, PaP Cluster Grenade (each) | 5,000 |
-| Acid Sprayer, Cryo Cannon, Multi-Crossbow, Blade Boomerang (each) | 5,000 |
-| War Club, PaP War Club, Portal Grenade (each) | 5,000 |
-| Bowie Knife (Arsenal) | 3,000 |
+| Item | Where | Price |
+|---|---|---|
+| Class (any) | Class Altar | 7,000 |
+| Apex Perk (any) | Specialty Perk Station | 10,000 |
+| Perk Tier 2 | Specialty Perk Station | 2x that perk's Standard price |
+| Pack-a-Punch, Double Pack-a-Punch | Pack-a-Punch Station (Der Riese: its machine) | 5,000 each |
+| PaP Cluster Grenade | Pack-a-Punch Station (Der Riese: a wall buy, once Pack-a-Punch is linked) | 5,000 |
+| Bowie Knife | Wall buy (Der Riese: its stock wall buy) | 3,000 |
+| War Club, Blade Boomerang | Wall buy | 5,000 each |
+| Portal Grenade | Wall buy | 5,000 |
+| Acid Sprayer, Cryo Cannon, Multi-Crossbow | Mystery Box (no Station sells them) | box price |
+| Companions | Squad Station | see below |
 
-**War Club landing smash.** Swing the War Club or PaP War Club as you land a jump, or press it in the air and let it land, and the swing hits all the way around you (not just in front) at 1.25x the normal radius: 140 units for the War Club, 210 for the PaP War Club. Damage and knockback are the same as a normal swing. A swing pressed up to 250 ms after touching down counts. Standing on flat ground never triggers it, and a swing in the air that does not land within 2 s is a normal frontal swing.
+**Melee Slot.** You carry one melee weapon beside your guns, never in a primary weapon slot: the knife, the Bowie Knife, the War Club or the Blade Boomerang. Buying one from its wall replaces the one you had, and it stays with you through downs and Gauntlet Stages. The melee button swings the War Club, and throws the Blade Boomerang: it pierces up to six zombies, comes back, and never runs out; while it is in the air your melee is the knife. Every Stock Map has a wall buy for each melee weapon and the Portal Grenade, in separate areas along its doors ([ADR-0011](docs/contexts/base-zombies/docs/adr/0011-melee-wall-buys-brawler-perk-and-squad-station.md)).
+
+**Brawler.** A Standard Perk for melee: every melee hit (knife, Bowie, War Club smash and cleave, the landing smash, Assassin Backstab, Blade Boomerang) does 1.5x damage; Brawler II does 2.5x and turns the War Club swing into the heavy smash (wider cone, 168u radius, harder knockback). It replaced the PaP Knife, PaP Bowie and PaP War Club.
+
+**War Club landing smash.** Swing the War Club as you land a jump, or press it in the air and let it land, and the swing hits all the way around you (not just in front) at 1.25x the normal radius: 140 units, or 210 with Brawler II. Damage and knockback are the same as a normal swing. A swing pressed up to 250 ms after touching down counts. Standing on flat ground never triggers it, and a swing in the air that does not land within 2 s is a normal frontal swing.
 
 Companions (Enhanced Mode and Zombie Gauntlet; off in Classic Mode) cost 5,000 to hire with a Rifle, 23,000 in all for a maxed one. Each weapon tier is bought per Companion, in order, and lasts while that Companion is in the squad:
 
@@ -142,17 +150,22 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 | Armor Piercing | 3,000 | 6,000 |
 | Lucky | 2,500 | 5,000 |
 | Lightweight | 2,500 | 5,000 |
+| Brawler | 2,500 | 5,000 |
 
 ## Enhanced Mode gameplay
 
 Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-guide.md) has the details.
 
 - **Station placement** follows map progression on all four Stock Maps. Verrückt shares one set across both wings, and Der Riese uses its stock Pack-a-Punch machine. See the [Station locations and door costs](docs/playtest-guide.md#station-locations).
-- **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)).
+- **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)). A Class and all of its abilities survive downs, revives, Solo Quick Revive saves, bleed-outs, Stage Transitions, and a drop and rejoin ([ADR-0010](docs/contexts/base-zombies/docs/adr/0010-class-abilities-persist-through-death-like-events.md)).
 - **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.
+- **Brawler:** a Standard Perk for 1.5x melee damage (Brawler II: 2.5x and the heavy War Club smash).
+- **Wall buys:** the Bowie Knife, War Club, Blade Boomerang and Portal Grenade hang on walls on every Stock Map (Der Riese keeps its stock Bowie wall). Hold Use at the wall to buy.
+- **Squad Station:** hires and upgrades Companions only. It is not spawned when Companions are off.
 - **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
+- **Mystery Box:** on every Stock Map the box offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. Wonder Weapons (Ray Gun, Wunderwaffe DG-2 and those three) are a third as likely as any other gun. The squad holds at most one Wunderwaffe and one Flamethrower at a time. Classic Mode keeps each map's stock box ([ADR-0012](docs/contexts/base-zombies/docs/adr/0012-mystery-box-weapon-union.md); per-map lists and odds in the [playtest guide](docs/playtest-guide.md#mystery-box-enhanced-mode-and-zombie-gauntlet)).
 - **Slide:** crouch while sprinting on the ground to slide about 5 metres, fast at first and slowing to a crouch. Every player and Class gets it. `set bz_slide_enabled 0` turns it off.
 - **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.
 

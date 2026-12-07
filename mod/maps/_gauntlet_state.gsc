@@ -18,6 +18,7 @@
 //   - gauntlet_disconnected_players (semicolon-delimited keys of mid-Run disconnectors)
 //   - gauntlet_spectators           (semicolon-delimited keys of Stage Clear spectators)
 //   - gauntlet_world_state          (per-map opened doors, debris, power; see _gauntlet_world.gsc)
+//   - gauntlet_roguelite_last       (previous Stage's Gauntlet Roguelite roll; see _gauntlet_roguelite.gsc)
 //
 // Player ledger keys use GUID ("g_<guid>") when a valid non-zero GUID is present,
 // falling back to a delimiter-sanitized lowercase player name ("n_<name>").
@@ -419,6 +420,7 @@ clear_run_state()
 	SetDvar( "gauntlet_bz_gear", "" );
 	SetDvar( "gauntlet_bz_companions", "" );
 	SetDvar( "gauntlet_world_state", "" );
+	SetDvar( "gauntlet_roguelite_last", "" );
 }
 
 sanitize_token( raw )

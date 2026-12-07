@@ -1,11 +1,9 @@
 #include "ui/menudef.h"
 #include "ui/bz_station_theme.inc"
 
-#define ARSENAL_STATES(itemName, bounds, valueDvar, stateDvar) \
-    BZ_ST_ROW_AVAILABLE(itemName, bounds, -8, 16, valueDvar, stateDvar) \
-    BZ_ST_ROW_SHORT(bounds, -8, 16, valueDvar, stateDvar) \
-    BZ_ST_ROW_LOCKED(bounds, -8, 16, BZ_ST_LIVE(valueDvar), stateDvar) \
-    BZ_ST_ROW_OWNED(bounds, -8, 16, valueDvar, stateDvar)
+// Squad Station (ADR-0011): Companion hire and upgrades only. Melee weapons and the Portal Grenade
+// are wall buys, the special primaries come from the Mystery Box and the PaP Cluster Grenade from
+// the Pack-a-Punch Station. The menu name keeps its old "arsenal" id.
 
 #define ARSENAL_SQUAD_ENABLED dvarInt( "ui_bz_companions_enabled" ) == 1
 
@@ -39,13 +37,13 @@
 			close self;
 		}
 
-		BZ_ST_FRAME(18 20 604 440)
-		BZ_ST_HEADER_RAIL(19 23 602 43)
-		BZ_ST_HEADER_TITLE(30 29 330 31, "ARSENAL & SQUAD STATION", BZ_ST_ARSENAL_ENAMEL, BZ_ST_ARSENAL_TINT)
+		BZ_ST_FRAME(18 100 604 200)
+		BZ_ST_HEADER_RAIL(19 103 602 43)
+		BZ_ST_HEADER_TITLE(30 109 330 31, "SQUAD STATION", BZ_ST_SQUAD_ENAMEL, BZ_ST_SQUAD_TINT)
 		itemDef
 		{
 			name			"bz_arsenal_melee_readout"
-			rect			367 32 111 25
+			rect			367 112 111 25
 			BZ_ST_LIVE("ui_bz_melee_slot")
 			type			ITEM_TYPE_TEXT
 			visible			1
@@ -55,188 +53,16 @@
 		itemDef
 		{
 			name			"bz_arsenal_score_readout"
-			rect			490 32 120 25
+			rect			490 112 120 25
 			exp				text( dvarString( "ui_bz_score" ) );
 			BZ_ST_POINTS
 		}
 
-		BZ_ST_SECTION(30 70 580 13, "MELEE & ORDNANCE UPGRADES", BZ_ST_ARSENAL_ENAMEL)
-		ARSENAL_STATES("stat_pap_knife", 30 88 188 32, "ui_bz_pap_pap_knife", "ui_bz_pap_pap_knife_state")
-		BZ_ST_EFFECT(37 104 174 15, "Triple knife damage", 13)
-		itemDef
-		{
-			name			"btn_pap_knife"
-			type			ITEM_TYPE_BUTTON
-			rect			30 88 188 32
-			BZ_ST_ROW_BUTTON("stat_pap_knife", "PaP Knife", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_pap:pap_knife";
-			}
-		}
-
-		ARSENAL_STATES("stat_pap_bowie", 226 88 188 32, "ui_bz_pap_pap_bowie", "ui_bz_pap_pap_bowie_state")
-		BZ_ST_EFFECT(233 104 174 15, "One hit on regular zombies", 13)
-		itemDef
-		{
-			name			"btn_pap_bowie"
-			type			ITEM_TYPE_BUTTON
-			rect			226 88 188 32
-			BZ_ST_ROW_BUTTON("stat_pap_bowie", "PaP Bowie", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_pap:pap_bowie";
-			}
-		}
-
-		ARSENAL_STATES("stat_pap_cluster", 422 88 188 32, "ui_bz_pap_pap_cluster", "ui_bz_pap_pap_cluster_state")
-		BZ_ST_EFFECT(429 104 174 15, "Four extra frag blasts", 13)
-		itemDef
-		{
-			name			"btn_pap_cluster"
-			type			ITEM_TYPE_BUTTON
-			rect			422 88 188 32
-			BZ_ST_ROW_BUTTON("stat_pap_cluster", "PaP Cluster", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_pap:pap_cluster";
-			}
-		}
-
-
-		BZ_ST_SECTION(30 126 580 13, "SPECIAL PRIMARIES", BZ_ST_ARSENAL_ENAMEL)
-		ARSENAL_STATES("stat_elem_acid_sprayer", 30 144 286 32, "ui_bz_elem_acid_sprayer", "ui_bz_elem_acid_sprayer_state")
-		BZ_ST_EFFECT(37 160 272 15, "6s acid puddles: 40% slow + 25% brittle.", 13)
-		itemDef
-		{
-			name			"btn_elem_acid_sprayer"
-			type			ITEM_TYPE_BUTTON
-			rect			30 144 286 32
-			BZ_ST_ROW_BUTTON("stat_elem_acid_sprayer", "Acid Sprayer", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_element:acid_sprayer";
-			}
-		}
-
-		ARSENAL_STATES("stat_elem_cryo_cannon", 324 144 286 32, "ui_bz_elem_cryo_cannon", "ui_bz_elem_cryo_cannon_state")
-		BZ_ST_EFFECT(331 160 272 15, "5s solid freeze + 2.5x shatter damage.", 13)
-		itemDef
-		{
-			name			"btn_elem_cryo_cannon"
-			type			ITEM_TYPE_BUTTON
-			rect			324 144 286 32
-			BZ_ST_ROW_BUTTON("stat_elem_cryo_cannon", "Cryo Cannon", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_element:cryo_cannon";
-			}
-		}
-
-		ARSENAL_STATES("stat_elem_multi_crossbow", 30 182 286 32, "ui_bz_elem_multi_crossbow", "ui_bz_elem_multi_crossbow_state")
-		BZ_ST_EFFECT(37 198 272 15, "Three sticky explosive bolts", 13)
-		itemDef
-		{
-			name			"btn_elem_multi_crossbow"
-			type			ITEM_TYPE_BUTTON
-			rect			30 182 286 32
-			BZ_ST_ROW_BUTTON("stat_elem_multi_crossbow", "Multi-Crossbow", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_element:multi_crossbow";
-			}
-		}
-
-		ARSENAL_STATES("stat_elem_blade_boomerang", 324 182 286 32, "ui_bz_elem_blade_boomerang", "ui_bz_elem_blade_boomerang_state")
-		BZ_ST_EFFECT(331 198 272 15, "Returns after piercing up to six zombies", 13)
-		itemDef
-		{
-			name			"btn_elem_blade_boomerang"
-			type			ITEM_TYPE_BUTTON
-			rect			324 182 286 32
-			BZ_ST_ROW_BUTTON("stat_elem_blade_boomerang", "Blade Boomerang", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_element:blade_boomerang";
-			}
-		}
-
-
-		BZ_ST_SECTION(30 220 580 13, "MELEE SLOT & GEAR", BZ_ST_ARSENAL_ENAMEL)
-		ARSENAL_STATES("stat_gear_war_club", 30 238 286 32, "ui_bz_gear_war_club", "ui_bz_gear_war_club_state")
-		BZ_ST_ROW_EQUIPPED(30 238 286 32, -8, 16, "ui_bz_gear_war_club", "ui_bz_gear_war_club_state")
-		BZ_ST_EFFECT(37 254 272 15, "Heavy swing cleaves multiple targets", 13)
-		itemDef
-		{
-			name			"btn_gear_war_club"
-			type			ITEM_TYPE_BUTTON
-			rect			30 238 286 32
-			BZ_ST_ROW_BUTTON("stat_gear_war_club", "War Club", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_gear:war_club";
-			}
-		}
-
-		ARSENAL_STATES("stat_gear_pap_war_club", 324 238 286 32, "ui_bz_gear_pap_war_club", "ui_bz_gear_pap_war_club_state")
-		BZ_ST_EFFECT(331 254 272 15, "Smash knocks back nearby zombies", 13)
-		itemDef
-		{
-			name			"btn_gear_pap_war_club"
-			type			ITEM_TYPE_BUTTON
-			rect			324 238 286 32
-			BZ_ST_ROW_BUTTON("stat_gear_pap_war_club", "PaP War Club", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_gear:pap_war_club";
-			}
-		}
-
-		ARSENAL_STATES("stat_gear_equip_bowie", 30 276 286 32, "ui_bz_gear_equip_bowie", "ui_bz_gear_equip_bowie_state")
-		BZ_ST_ROW_EQUIPPED(30 276 286 32, -8, 16, "ui_bz_gear_equip_bowie", "ui_bz_gear_equip_bowie_state")
-		BZ_ST_EFFECT(37 292 272 15, "Free melee swap after purchase", 13)
-		itemDef
-		{
-			name			"btn_gear_equip_bowie"
-			type			ITEM_TYPE_BUTTON
-			rect			30 276 286 32
-			BZ_ST_ROW_BUTTON("stat_gear_equip_bowie", "Bowie Knife", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_gear:equip_bowie";
-			}
-		}
-
-		ARSENAL_STATES("stat_gear_portal_grenade", 324 276 286 32, "ui_bz_portal", "ui_bz_portal_state")
-		BZ_ST_EFFECT(331 292 272 15, "Opens a squad escape portal", 13)
-		itemDef
-		{
-			name			"btn_gear_portal_grenade"
-			type			ITEM_TYPE_BUTTON
-			rect			324 276 286 32
-			BZ_ST_ROW_BUTTON("stat_gear_portal_grenade", "Portal Grenade", 7, 16)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_gear:portal_grenade";
-			}
-		}
-
-		// Phase 3: the shared cap and three owner rows live in the same shelf.
+		// The shared cap and three owner rows live in the same shelf.
 		itemDef
 		{
 			name			"bz_arsenal_p3_panel"
-			rect			30 314 580 13
+			rect			30 154 580 13
 			style			WINDOW_STYLE_FILLED
 			backcolor		BZ_ST_RAIL
 			border			WINDOW_BORDER_HORZ
@@ -249,9 +75,9 @@
 		{
 			name			"bz_arsenal_p3_title"
 			type			ITEM_TYPE_TEXT
-			rect			30 314 580 13
+			rect			30 154 580 13
 			text			"SQUAD COMPANIONS"
-			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 6, 0, BZ_ST_ARSENAL_ENAMEL)
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 6, 0, BZ_ST_SQUAD_ENAMEL)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			decoration
 		}
@@ -259,22 +85,22 @@
 		{
 			name			"bz_arsenal_p3_desc"
 			type			ITEM_TYPE_TEXT
-			rect			36 330 568 19
+			rect			36 170 568 19
 			BZ_ST_LIVE("ui_bz_companion_capacity")
 			BZ_ST_TEXT(BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 0, 0, BZ_ST_SECONDARY)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			decoration
 		}
 
-		ARSENAL_SQUAD_STATES("stat_companion_upgrade_1", 30 351 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state")
-		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 30 351 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
-		ARSENAL_SQUAD_TEXT(37 351 174 19, "ui_bz_companion_up1_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
-		ARSENAL_SQUAD_TEXT(37 366 174 17, "ui_bz_companion_up1_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_1", 30 191 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 30 191 188 47, 42, "ui_bz_companion_up1_action", "ui_bz_companion_up1_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(37 191 174 19, "ui_bz_companion_up1_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(37 206 174 17, "ui_bz_companion_up1_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
 		itemDef
 		{
 			name			"btn_companion_upgrade_1"
 			type			ITEM_TYPE_BUTTON
-			rect			30 351 188 47
+			rect			30 191 188 47
 			BZ_ST_ROW_BUTTON("stat_companion_upgrade_1", " ", 7, 15)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
@@ -284,15 +110,15 @@
 			}
 		}
 
-		ARSENAL_SQUAD_STATES("stat_companion_upgrade_2", 226 351 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state")
-		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 226 351 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
-		ARSENAL_SQUAD_TEXT(233 351 174 19, "ui_bz_companion_up2_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
-		ARSENAL_SQUAD_TEXT(233 366 174 17, "ui_bz_companion_up2_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_2", 226 191 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 226 191 188 47, 42, "ui_bz_companion_up2_action", "ui_bz_companion_up2_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(233 191 174 19, "ui_bz_companion_up2_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(233 206 174 17, "ui_bz_companion_up2_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
 		itemDef
 		{
 			name			"btn_companion_upgrade_2"
 			type			ITEM_TYPE_BUTTON
-			rect			226 351 188 47
+			rect			226 191 188 47
 			BZ_ST_ROW_BUTTON("stat_companion_upgrade_2", " ", 7, 15)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
@@ -302,15 +128,15 @@
 			}
 		}
 
-		ARSENAL_SQUAD_STATES("stat_companion_upgrade_3", 422 351 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state")
-		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 422 351 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
-		ARSENAL_SQUAD_TEXT(429 351 174 19, "ui_bz_companion_up3_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
-		ARSENAL_SQUAD_TEXT(429 366 174 17, "ui_bz_companion_up3_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
+		ARSENAL_SQUAD_STATES("stat_companion_upgrade_3", 422 191 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state")
+		ARSENAL_SQUAD_ROW("", group "bz_station_inactive", 422 191 188 47, 42, "ui_bz_companion_up3_action", "ui_bz_companion_up3_action_state", BZ_ST_MAXED, BZ_ST_SET_FILL, BZ_ST_SET_EDGE, BZ_ST_SET_INK)
+		ARSENAL_SQUAD_TEXT(429 191 174 19, "ui_bz_companion_up3_title", BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, 16, BZ_ST_INK)
+		ARSENAL_SQUAD_TEXT(429 206 174 17, "ui_bz_companion_up3_next", BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, 14, BZ_ST_SECONDARY)
 		itemDef
 		{
 			name			"btn_companion_upgrade_3"
 			type			ITEM_TYPE_BUTTON
-			rect			422 351 188 47
+			rect			422 191 188 47
 			BZ_ST_ROW_BUTTON("stat_companion_upgrade_3", " ", 7, 15)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
@@ -320,12 +146,12 @@
 			}
 		}
 
-		ARSENAL_SQUAD_STATES("stat_companion_hire", 30 402 580 20, 15, "ui_bz_companion_hire", "ui_bz_companion_hire_state")
+		ARSENAL_SQUAD_STATES("stat_companion_hire", 30 242 580 20, 15, "ui_bz_companion_hire", "ui_bz_companion_hire_state")
 		itemDef
 		{
 			name			"bz_arsenal_hire_effect"
 			type			ITEM_TYPE_TEXT
-			rect			37 402 280 20
+			rect			37 242 280 20
 			text			"Hire Rifle Companion"
 			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 15, BZ_ST_INK)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
@@ -335,7 +161,7 @@
 		{
 			name			"btn_companion_hire"
 			type			ITEM_TYPE_BUTTON
-			rect			30 402 580 20
+			rect			30 242 580 20
 			BZ_ST_ROW_BUTTON("stat_companion_hire", " ", 7, 15)
 			visible when( dvarInt( "ui_bz_companions_enabled" ) == 1 );
 			action
@@ -348,7 +174,7 @@
 		itemDef
 		{
 			name			"bz_arsenal_feedback"
-			rect			30 426 470 27
+			rect			30 266 470 27
 			exp				text( dvarString( "ui_bz_feedback" ) );
 			BZ_ST_FOOTER
 		}
@@ -356,7 +182,7 @@
 		{
 			name			"btn_arsenal_close"
 			type			ITEM_TYPE_BUTTON
-			rect			510 426 100 27
+			rect			510 266 100 27
 			BZ_ST_CLOSE_BUTTON
 			action
 			{

@@ -1,6 +1,6 @@
 """Offline contract suite for P3C-T3 (#115): Companion weapon tiers and squad HUD.
 
-Executes the real `mod/maps/_bz_companions.gsc`, `_bz_rules.gsc` and Arsenal & Squad Station
+Executes the real `mod/maps/_bz_companions.gsc`, `_bz_rules.gsc` and Squad Station
 dispatch through the shared runtime:
   1. Tier prices and order (Rifle -> SMG -> LMG -> Wonder), refusals, max tier.
   2. Per-map stock weapons, each listed in the committed stock zone inventory (names only: nothing
@@ -9,7 +9,7 @@ dispatch through the shared runtime:
      weapons, as the engine does), confirmed-hit telemetry, and the Wonder tier's scripted impact
      damage on zombies.
   4. Persistence across rounds and the owner's down.
-  5. Arsenal menu rows, station feedback.
+  5. Squad Station menu rows, station feedback.
   6. Squad and order HUDs: ASCII elements, zero leaks.
 """
 

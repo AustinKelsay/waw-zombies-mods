@@ -183,10 +183,14 @@ def audit_zero_fx(
     entries: list[tuple[str, str]],
     weapon_texts: dict[str, str],
     allowed_fx: set[str] | frozenset[str],
+    allowed_fx_entries: tuple[str, ...] | frozenset[str] = (),
 ) -> dict:
-    """mod.ff must add zero FX: no fx entries and no linked weapon pulling an FX outside the stock set."""
+    """mod.ff adds no FX but the ADR-approved stock list: fx entries outside it fail, as does a linked
+    weapon pulling an FX outside the stock set (Base Zombies ADR-0003, amended by ADR-0012)."""
     allowed = {fx.strip().replace("\\", "/").lower() for fx in allowed_fx if fx and fx.strip()}
-    fx_entries = sorted(name for kind, name in entries if kind == "fx")
+    approved = {fx.strip().replace("\\", "/").lower() for fx in allowed_fx_entries}
+    approved_entries = sorted(name for kind, name in entries if kind == "fx" and name.lower() in approved)
+    fx_entries = sorted(name for kind, name in entries if kind == "fx" and name.lower() not in approved)
     added_weapon_fx: list[dict] = []
     for kind, name in entries:
         if kind != "weapon":
@@ -197,12 +201,14 @@ def audit_zero_fx(
         for key, value in parse_weapon_fields(text):
             key_low = key.lower()
             norm = value.strip().replace("\\", "/").lower()
-            if (key_low.endswith("effect") or key_low.endswith("fx")) and norm and norm not in allowed:
+            # A linked weapon may name an FX every map loads, or one on the ADR-approved stock list.
+            if (key_low.endswith("effect") or key_low.endswith("fx")) and norm and norm not in allowed | approved:
                 added_weapon_fx.append({"weapon": name, "field": key, "fx": norm})
     ok = not fx_entries and not added_weapon_fx
     return {
         "status": "pass" if ok else "fail",
         "fx_entries": fx_entries,
+        "approved_stock_fx": approved_entries,
         "weapon_fx_outside_stock_set": added_weapon_fx,
         "linked_weapons": sum(1 for kind, _ in entries if kind == "weapon"),
     }
@@ -618,6 +624,84 @@ def audit_asset_closure(
 
 
 # --------------------------------------------------------------------------------------
+# Mystery Box union: every import's references on its map (Base Zombies ADR-0012)
+# --------------------------------------------------------------------------------------
+
+BOX_REF_KINDS = ("xmodel", "xanim", "material", "fx")
+
+
+def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[str]]]:
+    """Each box import's xmodel, xanim, material and fx references, from its weapon file text."""
+    import box_weapons
+
+    out: dict[str, dict[str, list[str]]] = {}
+    for weapon in box_weapons.all_import_weapons():
+        text = weapon_texts.get(weapon)
+        if text is None:
+            continue
+        refs = box_weapons.weapon_file_refs(text)
+        # The linked copy is zero-FX: only FX every Stock Map loads survive (build_mod.clone_zero_fx_weapon_file).
+        refs["fx"] = {fx for fx in refs["fx"] if fx in _all_maps_fx()}
+        out[weapon] = {kind: sorted(refs[kind]) for kind in BOX_REF_KINDS}
+    return out
+
+
+def _all_maps_fx() -> frozenset[str]:
+    import build_mod
+
+    return frozenset(fx.lower() for fx in build_mod.VERIFIED_ALL_4_MAP_FX)
+
+
+def add_box_candidates(candidates: dict[str, set[str]], box_refs: dict[str, dict[str, list[str]]]) -> dict[str, set[str]]:
+    """Adds every import's references, and the approved stock FX, to the names the inventory probes."""
+    import box_weapons
+
+    candidates.setdefault("fx", set()).update(box_weapons.BOX_STOCK_FX)
+    for refs in box_refs.values():
+        for kind in BOX_REF_KINDS:
+            candidates.setdefault(kind, set()).update(refs.get(kind, []))
+    return candidates
+
+
+def audit_box_weapon_closure(
+    box_refs: dict[str, dict[str, list[str]]],
+    mod_assets: dict[str, set[str]],
+    stock_inventory: dict,
+    maps: tuple[str, ...] = STOCK_MAPS,
+) -> dict:
+    """Every import resolves on the map that imports it.
+
+    A linked import (``box_weapons.linked_weapons()``) carries its references into mod.ff: the linker
+    pulls them in and fails the build on a missing one, so only its weapon file is required here. An
+    import precached from the map's own zone (``BOX_IN_ZONE``) must find each reference in mod.ff or
+    that map's stock zones. A missing one fails: the gun would show a default model, a frozen viewmodel
+    or an invisible effect. Sound aliases are not resolved here (a missing one is a silent shot).
+    """
+    import box_weapons
+
+    stock_maps = stock_inventory.get("maps", {})
+    missing: list[dict] = []
+    checked = 0
+    for map_name in maps:
+        stock = stock_maps.get(map_name, {})
+        for weapon in box_weapons.import_weapons(map_name):
+            refs = box_refs.get(weapon)
+            if refs is None:
+                missing.append({"map": map_name, "weapon": weapon, "kind": "weapon", "name": weapon})
+                continue
+            if weapon in box_weapons.linked_weapons():
+                checked += 1
+                continue
+            for kind in BOX_REF_KINDS:
+                for name in refs.get(kind, []):
+                    checked += 1
+                    if name in mod_assets.get(kind, set()) or name in set(stock.get(kind, [])):
+                        continue
+                    missing.append({"map": map_name, "weapon": weapon, "kind": kind, "name": name})
+    return {"status": "pass" if not missing else "fail", "checked": checked, "missing": missing}
+
+
+# --------------------------------------------------------------------------------------
 # Staged-directory helpers and the dist manifest
 # --------------------------------------------------------------------------------------
 
@@ -704,7 +788,14 @@ def run_staged_audits(
     forbidden_status = "pass" if not forbidden else "fail"
     if profile != "release":
         forbidden_status = "not_applicable"
-    zero_fx = audit_zero_fx(entries, staged_weapon_texts(stage_dir), allowed_fx)
+    import box_weapons
+
+    # Linked weapons as the linker reads them: the box imports' link-only zero-FX copies win over the
+    # .iwd copies of the same name in weapons/sp (Base Zombies ADR-0012).
+    weapon_texts = {**staged_weapon_texts(stage_dir), **staged_weapon_texts(stage_dir / box_weapons.BOX_LINK_DIR)}
+    zero_fx = audit_zero_fx(entries, weapon_texts, allowed_fx, box_weapons.BOX_STOCK_FX)
+    box_refs = box_weapon_refs(weapon_texts) or stock_inventory.get("box_weapon_refs", {})
+    box_closure = audit_box_weapon_closure(box_refs, mod_csv_assets(entries), stock_inventory)
     closure = audit_asset_closure(
         {rel: text for rel, text in files.items() if rel.lower().endswith((".gsc", ".csc", ".menu"))},
         mod_csv_assets(entries),
@@ -713,12 +804,13 @@ def run_staged_audits(
         mod_animtrees=staged_mod_animtrees(stage_dir),
         owned=owned,
     )
-    statuses = (forbidden_status, zero_fx["status"], closure["status"])
+    statuses = (forbidden_status, zero_fx["status"], closure["status"], box_closure["status"])
     return {
         "status": "fail" if "fail" in statuses else "pass",
         "forbidden_symbols": {"status": forbidden_status, "findings": forbidden},
         "zero_fx": zero_fx,
         "asset_closure": closure,
+        "box_weapon_closure": box_closure,
         "stock_inventory_source": stock_inventory.get("source", "fixture"),
     }
 
@@ -734,6 +826,8 @@ def audit_failure_summary(audits: dict, limit: int = 12) -> str:
         lines.append(f"  weapon {item['weapon']} {item['field']} adds fx {item['fx']}")
     for item in audits["asset_closure"]["missing"][:limit]:
         lines.append(f"  missing {item['kind']} {item['name']!r} ({item['file']}) on {', '.join(item['maps'])}")
+    for item in audits.get("box_weapon_closure", {}).get("missing", [])[:limit]:
+        lines.append(f"  box weapon {item['weapon']} on {item['map']}: missing {item['kind']} {item['name']!r}")
     return "\n".join(lines)
 
 
@@ -776,6 +870,26 @@ def write_json(path: Path, data: dict) -> Path:
     return path
 
 
+def box_weapon_texts(stage_dir: Path, steam_game: Path, tools_root: Path) -> dict[str, str]:
+    """Weapon files as the game resolves them under fs_game: staged .iwd copies, then main/iw_*.iwd, then raw/."""
+    texts: dict[str, str] = {}
+    raw = tools_root / "raw" / "weapons" / "sp"
+    if raw.is_dir():
+        for path in raw.iterdir():
+            if path.is_file():
+                texts[path.name.lower()] = path.read_text(encoding="latin1")
+    main_dir = steam_game / "main"
+    if main_dir.is_dir():
+        for iwd in sorted(main_dir.glob("iw_*.iwd")):
+            with ZipFile(iwd) as archive:
+                for name in archive.namelist():
+                    norm = name.replace("\\", "/")
+                    if norm.startswith("weapons/sp/") and not norm.endswith("/"):
+                        texts[norm[len("weapons/sp/"):].lower()] = archive.read(name).decode("latin1")
+    texts.update(staged_weapon_texts(stage_dir))
+    return texts
+
+
 def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_mod
@@ -802,7 +916,10 @@ def main(argv: list[str] | None = None) -> int:
         if path.is_file() and path.suffix.lower() in (".gsc", ".csc", ".menu"):
             files.setdefault(path.relative_to(REPO_ROOT / "mod").as_posix(), path.read_text(encoding="latin1"))
     candidates = union_candidates(collect_refs(files))
+    box_refs = box_weapon_refs(box_weapon_texts(args.stage_dir, args.steam_game, build_mod.DEFAULT_TOOLS_ROOT))
+    add_box_candidates(candidates, box_refs)
     inventory = build_stock_inventory(zone_dir, candidates)
+    inventory["box_weapon_refs"] = box_refs
     write_json(args.fixture, inventory)
     print(f"Wrote {args.fixture} ({sum(len(v) for v in candidates.values())} candidate names)")
     return 0

@@ -2,7 +2,10 @@
 // Implements Base Zombies ADR-0001 across all four Stock Maps:
 //   - Specialty Perk Station (`perks` -> `bz_station_perks`)
 //   - Class Altar (`class` -> `bz_station_class`)
-//   - Arsenal & Squad Station (`arsenal` -> `bz_station_arsenal`)
+//   - Squad Station (`arsenal` -> `bz_station_arsenal`; the id, menu and kiosk keep their old names,
+//     ADR-0011): Companion hire and upgrades only. Hidden when Companions are off.
+//   - Wall buys (`wb_<item>`, ADR-0011): Melee Slot weapons, the Portal Grenade and, on Der Riese,
+//     the PaP Cluster Grenade. They share the Stations' prompt, range, facing and lifecycle.
 //   - Pack-a-Punch Station (`pap` -> `bz_station_pap` on Nacht, Verruckt, and Shi No Numa;
 //     Der Riese integrates Double PaP + scripted bz_* Tier 1 directly into native PaP)
 //
@@ -24,6 +27,28 @@ bz_stations_get_menu_names()
 	menus[2] = "bz_station_arsenal";
 	menus[3] = "bz_station_pap";
 	return menus;
+}
+
+// The purchase categories each station menu sells (ADR-0011: the Squad Station sells Companions only).
+bz_stations_menu_sells_category( norm_menu, category )
+{
+	if ( norm_menu == "bz_station_perks" )
+	{
+		return category == "perk" || category == "perk_t2" || category == "apex";
+	}
+	if ( norm_menu == "bz_station_class" )
+	{
+		return category == "class";
+	}
+	if ( norm_menu == "bz_station_pap" )
+	{
+		return category == "pap";
+	}
+	if ( norm_menu == "bz_station_arsenal" )
+	{
+		return category == "companion";
+	}
+	return false;
 }
 
 bz_stations_is_station_menu( menu_name )
@@ -77,6 +102,12 @@ bz_stations_is_station_enabled( station_id )
 	sid = bz_normalize_id( station_id );
 	if ( sid == "perks" )
 	{
+		// Gauntlet Roguelite replaces the unified Perk Station with per-map Perk Machines
+		// (maps\_gauntlet_roguelite::roguelite_enabled, read inline to add no cross-file call).
+		if ( GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1 )
+		{
+			return false;
+		}
 		return maps\_bz_hooks::bz_perks_enabled();
 	}
 	if ( sid == "class" )
@@ -85,13 +116,16 @@ bz_stations_is_station_enabled( station_id )
 	}
 	if ( sid == "arsenal" )
 	{
-		return bz_pap_enabled() ||
-			bz_elements_enabled() ||
-			maps\_bz_hooks::bz_companions_enabled();
+		// Squad Station: Companions only. With Companions off it is not spawned at all.
+		return maps\_bz_hooks::bz_companions_enabled();
 	}
 	if ( sid == "pap" )
 	{
 		return bz_pap_enabled();
+	}
+	if ( bz_wallbuy_is_id( sid ) )
+	{
+		return bz_wallbuy_is_item_enabled( GetSubStr( sid, 3, sid.size ) );
 	}
 	return false;
 }
@@ -141,7 +175,7 @@ bz_stations_get_map_specs( map_name )
 		// Der Riese: Perks stay at the courtyard west wall (x=-306, floor z=-2).
 		// Class is on the outer face of the east parapet (x=350, floor z=61), through the 750-point
 		// courtyard gate, before the trap and side door, away from the mainframe and the Carbine.
-		// Arsenal is in the Furnace-side garage's west steel bay (x=-1116, floor z=67), past
+		// Squad Station is in the Furnace-side garage's west steel bay (x=-1116, floor z=67), past
 		// two 750-point doors. It clears the trap, garage barricades, stairs and teleporter route.
 		// Double PaP and scripted bz_* Tier 1 still use the native machine (vending_pack_a_punch).
 		specs[0] = bz_make_station_spec(
@@ -164,8 +198,8 @@ bz_stations_get_map_specs( map_name )
 		);
 		specs[2] = bz_make_station_spec(
 			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
+			"Squad Station",
+			"Press &&1 to open Squad Station",
 			( -1100, -625, 75 ),
 			( 0, 0, 0 ),
 			false,
@@ -199,8 +233,8 @@ bz_stations_get_map_specs( map_name )
 		// HELP room: floor z=1, north wall y=1009. Clear of the Thompson (943,1008), box and climb-in bays.
 		specs[2] = bz_make_station_spec(
 			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
+			"Squad Station",
+			"Press &&1 to open Squad Station",
 			( 860, 993, 9 ),
 			( 0, 270, 0 ),
 			false,
@@ -244,8 +278,8 @@ bz_stations_get_map_specs( map_name )
 		// North ground-floor corridor past the 750-point door: floor z=64, south wall y=496. Clear of breach and Box.
 		specs[2] = bz_make_station_spec(
 			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
+			"Squad Station",
+			"Press &&1 to open Squad Station",
 			( 681, 512, 72 ),
 			( 0, 90, 0 ),
 			false,
@@ -270,7 +304,7 @@ bz_stations_get_map_specs( map_name )
 		// Perks stay upstairs at the NW plank (y=768, floor z=-529), clear of the spawn points and Gewehr.
 		// Class sits along the attic's east wall (x=10662, floor z=-529), beyond the 1000-point attic door
 		// and south of the balcony opening. It clears the attic Box, the zipline, and the nearest window route.
-		// Arsenal uses the sheltered side of the Storage exit porch (x=10740, floor z=-661).
+		// Squad Station uses the sheltered side of the Storage exit porch (x=10740, floor z=-661).
 		// It takes 1000 for the stair debris and 1000 for the outer door. The boardwalk stays clear.
 		// PaP sits against the diagonal Comm Room wall (floor z=-680), past the 1000-point stair
 		// debris, 1000-point outer door and 750-point hut door, clear of the trap, random perk and Box.
@@ -294,8 +328,8 @@ bz_stations_get_map_specs( map_name )
 		);
 		specs[2] = bz_make_station_spec(
 			"arsenal",
-			"Arsenal & Squad Station",
-			"Press &&1 to open Arsenal & Squad Station",
+			"Squad Station",
+			"Press &&1 to open Squad Station",
 			( 10756, 407, -653 ),
 			( 0, 0, 0 ),
 			false,
@@ -339,8 +373,8 @@ bz_stations_get_map_specs( map_name )
 	);
 	specs[2] = bz_make_station_spec(
 		"arsenal",
-		"Arsenal & Squad Station",
-		"Press &&1 to open Arsenal & Squad Station",
+		"Squad Station",
+		"Press &&1 to open Squad Station",
 		( bx + 120, by - 120, bz ),
 		( 0, 135, 0 ),
 		false,
@@ -413,6 +447,7 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_class_kiosk" );
 	PrecacheModel( "bz_station_arsenal_kiosk" );
 	PrecacheModel( "bz_station_pap_kiosk" );
+	bz_wallbuy_pre_init();
 }
 
 bz_stations_init()
@@ -443,6 +478,7 @@ bz_stations_init()
 			bz_stations_spawn_one( map_name, spec );
 		}
 	}
+	bz_wallbuy_spawn_all( map_name );
 }
 
 bz_stations_get_model_for_station( map_name, station_id )
@@ -563,6 +599,34 @@ bz_stations_is_player_downed( player )
 	return false;
 }
 
+// True while player is reviving a teammate: stock gives the reviver a progress bar for the revive,
+// and a held Use inside a downed teammate's revive trigger is (about to be) a revive.
+bz_stations_is_player_reviving( player )
+{
+	if ( !IsDefined( player ) )
+	{
+		return false;
+	}
+	if ( IsDefined( player.reviveProgressBar ) )
+	{
+		return true;
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		other = players[i];
+		if ( !IsDefined( other ) || other == player || !IsDefined( other.revivetrigger ) )
+		{
+			continue;
+		}
+		if ( player IsTouching( other.revivetrigger ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bz_stations_is_match_locked()
 {
 	if ( IsDefined( level.intermission ) && level.intermission )
@@ -645,9 +709,15 @@ bz_stations_player_facing_station( player, station )
 	{
 		return true;
 	}
-	dx = station.origin[0] - player.origin[0];
-	dy = station.origin[1] - player.origin[1];
-	dist_xy = Distance( ( player.origin[0], player.origin[1], 0 ), ( station.origin[0], station.origin[1], 0 ) );
+	// A wall buy is faced at its model on the wall, not at the floor spot in front of it.
+	target = station.origin;
+	if ( IsDefined( station.face_origin ) )
+	{
+		target = station.face_origin;
+	}
+	dx = target[0] - player.origin[0];
+	dy = target[1] - player.origin[1];
+	dist_xy = Distance( ( player.origin[0], player.origin[1], 0 ), ( target[0], target[1], 0 ) );
 	// Touching the kiosk face directly always interacts cleanly.
 	if ( dist_xy <= 24 )
 	{
@@ -959,6 +1029,10 @@ bz_stations_update_prompt_hud( player )
 	}
 
 	label = bz_stations_format_prompt_text( best.id, best.display_name );
+	if ( IsDefined( best.wall_item ) )
+	{
+		label = bz_wallbuy_prompt_text( player, best );
+	}
 	player.bz_station_prompt_id = best.id;
 	if ( bz_stations_is_match_locked() )
 	{
@@ -1129,35 +1203,6 @@ bz_stations_is_weapon_pap( player, weapon_name )
 	return false;
 }
 
-bz_stations_find_owned_element_weapon( player, base_weap )
-{
-	if ( !IsDefined( player ) || !IsDefined( base_weap ) || base_weap == "" )
-	{
-		return "";
-	}
-	if ( !bz_elements_enabled() )
-	{
-		return "";
-	}
-	base = bz_strip_pap_suffix( base_weap );
-	if ( bz_pap_enabled() )
-	{
-		if ( player HasWeapon( base + "_pap2" ) )
-		{
-			return base + "_pap2";
-		}
-		if ( player HasWeapon( base + "_pap1" ) )
-		{
-			return base + "_pap1";
-		}
-	}
-	if ( player HasWeapon( base ) )
-	{
-		return base;
-	}
-	return "";
-}
-
 bz_stations_player_has_bowie( player )
 {
 	if ( !IsDefined( player ) )
@@ -1212,36 +1257,6 @@ bz_stations_get_element_target_stock( player, weap_name )
 	return Int( Int( base_max ) * ammo_mult );
 }
 
-bz_stations_get_element_effective_max_stock( player, weap_name )
-{
-	if ( bz_stations_is_infinite_item( weap_name ) )
-	{
-		return 0;
-	}
-	target_stock = bz_stations_get_element_target_stock( player, weap_name );
-	base_max = WeaponMaxAmmo( weap_name );
-	if ( IsDefined( base_max ) && Int( base_max ) > 0 && Int( base_max ) < target_stock )
-	{
-		return Int( base_max );
-	}
-	return target_stock;
-}
-
-bz_stations_is_element_ammo_full( player, weap_name )
-{
-	if ( bz_stations_is_infinite_item( weap_name ) )
-	{
-		return true;
-	}
-	if ( player GetWeaponAmmoStock( weap_name ) < bz_stations_get_element_effective_max_stock( player, weap_name ) )
-	{
-		return false;
-	}
-
-	clip_size = WeaponClipSize( weap_name );
-	return !IsDefined( clip_size ) || clip_size <= 0 || player GetWeaponAmmoClip( weap_name ) >= clip_size;
-}
-
 bz_stations_get_weapon_display_name( weapon_name, omit_pap_suffix )
 {
 	w = bz_normalize_id( weapon_name );
@@ -1272,10 +1287,6 @@ bz_stations_get_weapon_display_name( weapon_name, omit_pap_suffix )
 	if ( base_custom == "bz_multi_crossbow" )
 	{
 		return "Multi-Crossbow" + pap_suffix;
-	}
-	if ( base_custom == "bz_blade_boomerang" )
-	{
-		return "Blade Boomerang" + pap_suffix;
 	}
 
 	is_upg = IsSubStr( w, "_upgraded" );
@@ -1353,7 +1364,7 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 
 	bz_stations_set_client_dvar_cached( player, "ui_bz_score", "POINTS: " + score );
-	// Mirror the host's companions gate per client so co-op guests see the Arsenal hire panel.
+	// Mirror the host's companions gate per client so co-op guests see the Squad Station hire panel.
 	companions_ui = 0;
 	if ( maps\_bz_hooks::bz_is_gate_open( "companions" ) )
 	{
@@ -1448,7 +1459,7 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 		[[ level.bz_companions_sync_arsenal_ui_fn ]]( player );
 	}
 	// Connect, spawn and Gauntlet restore can share a single reliable-command burst.
-	// The Arsenal opener can populate its rows when the client needs them.
+	// The Squad Station opener can populate its rows when the client needs them.
 	if ( arsenal_open || !IsDefined( defer_arsenal ) || !defer_arsenal )
 	{
 		bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state );
@@ -1460,196 +1471,25 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	}
 }
 
+// The Squad Station sells Companions only (ADR-0011); _bz_companions fills those rows. This keeps the
+// Melee Slot readout in its header current.
 bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state )
 {
-	pap_on = bz_pap_enabled();
-	elements_on = bz_elements_enabled();
-	owns_bowie = bz_stations_player_has_bowie( player );
-	upgrades = [];
-	upgrades[0] = "pap_knife";
-	upgrades[1] = "pap_bowie";
-	upgrades[2] = "pap_cluster";
-	for ( i = 0; i < upgrades.size; i++ )
-	{
-		id = upgrades[i];
-		dvar_name = "ui_bz_pap_" + id;
-		if ( !pap_on )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "DISABLED", 0, "arsenal" );
-		}
-		else if ( bz_state_has_pap_upgrade( player, id, weapon_name ) )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "OWNED", 3, "arsenal" );
-		}
-		else if ( id == "pap_bowie" && !owns_bowie )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "GET BOWIE", 0, "arsenal" );
-		}
-		else
-		{
-			bz_stations_set_arsenal_price( player, dvar_name, score, bz_get_pap_upgrade_price( id ) );
-		}
-	}
-
-	elem_ids = [[ rules.bz_get_element_weapon_ids ]]();
-	for ( i = 0; i < elem_ids.size; i++ )
-	{
-		eid = elem_ids[i];
-		dvar_name = "ui_bz_elem_" + eid;
-		if ( !elements_on )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "DISABLED", 0, "arsenal" );
-			continue;
-		}
-		owned_weap = bz_stations_find_owned_element_weapon( player, bz_get_element_weapon_name( eid ) );
-		if ( owned_weap == "" )
-		{
-			bz_stations_set_arsenal_price( player, dvar_name, score, [[ rules.bz_get_element_weapon_price ]]( eid ) );
-		}
-		else if ( bz_stations_is_infinite_item( owned_weap ) )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "OWNED", 3, "arsenal" );
-		}
-		else if ( bz_stations_is_element_ammo_full( player, owned_weap ) )
-		{
-			bz_stations_set_row_ui( player, dvar_name, "AMMO FULL", 3, "arsenal" );
-		}
-		else
-		{
-			ammo_cost = bz_get_element_ammo_cost( eid );
-			if ( score < ammo_cost )
-			{
-				bz_stations_set_row_ui( player, dvar_name, "AMMO: NEED " + ammo_cost, 2, "arsenal" );
-			}
-			else
-			{
-				bz_stations_set_row_ui( player, dvar_name, "AMMO " + ammo_cost, 1, "arsenal" );
-			}
-		}
-	}
-
 	melee_slot = [[ state.bz_state_get_melee_slot ]]( player );
-	owns_wc = [[ state.bz_state_owns_war_club ]]( player );
-	has_pap_wc = [[ state.bz_state_has_pap_war_club ]]( player );
-	owns_portal = [[ state.bz_state_owns_portal_grenade ]]( player );
-	portal_charges = [[ state.bz_state_get_portal_charges ]]( player );
-
+	label = "MELEE: KNIFE";
 	if ( melee_slot == "war_club" )
 	{
-		if ( has_pap_wc )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: PAP WAR CLUB" );
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: WAR CLUB" );
-		}
+		label = "MELEE: WAR CLUB";
 	}
 	else if ( melee_slot == "bowie" )
 	{
-		if ( bz_state_has_pap_upgrade( player, "pap_bowie", weapon_name ) )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: PAP BOWIE" );
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: BOWIE" );
-		}
+		label = "MELEE: BOWIE";
 	}
-	else
+	else if ( melee_slot == "boomerang" )
 	{
-		if ( bz_state_has_pap_upgrade( player, "pap_knife", weapon_name ) )
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: PAP KNIFE" );
-		}
-		else
-		{
-			bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", "MELEE: KNIFE" );
-		}
+		label = "MELEE: BOOMERANG";
 	}
-
-	wc_cost = bz_get_special_gear_price( "war_club" );
-	if ( !elements_on )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "DISABLED", 0, "arsenal" );
-	}
-	else if ( owns_wc )
-	{
-		if ( melee_slot == "war_club" )
-		{
-			bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "EQUIPPED", 4, "arsenal" );
-		}
-		else
-		{
-			bz_stations_set_row_ui( player, "ui_bz_gear_war_club", "EQUIP FREE", 1, "arsenal" );
-		}
-	}
-	else
-	{
-		bz_stations_set_arsenal_price( player, "ui_bz_gear_war_club", score, wc_cost );
-	}
-
-	pap_wc_cost = bz_get_special_gear_price( "pap_war_club" );
-	if ( !elements_on )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "DISABLED", 0, "arsenal" );
-	}
-	else if ( has_pap_wc )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "OWNED", 3, "arsenal" );
-	}
-	else if ( !owns_wc )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_pap_war_club", "GET WAR CLUB", 0, "arsenal" );
-	}
-	else
-	{
-		bz_stations_set_arsenal_price( player, "ui_bz_gear_pap_war_club", score, pap_wc_cost );
-	}
-
-	bowie_buy_cost = bz_get_special_gear_price( "equip_bowie" );
-	if ( !pap_on && !elements_on )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "DISABLED", 0, "arsenal" );
-	}
-	else if ( !owns_bowie )
-	{
-		bz_stations_set_arsenal_price( player, "ui_bz_gear_equip_bowie", score, bowie_buy_cost );
-	}
-	else if ( melee_slot == "bowie" )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIPPED", 4, "arsenal" );
-	}
-	else
-	{
-		bz_stations_set_row_ui( player, "ui_bz_gear_equip_bowie", "EQUIP FREE", 1, "arsenal" );
-	}
-
-	portal_cost = bz_get_special_gear_price( "portal_grenade" );
-	if ( !elements_on )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_portal", "DISABLED", 0, "arsenal" );
-	}
-	else if ( owns_portal )
-	{
-		bz_stations_set_row_ui( player, "ui_bz_portal", "READY (" + portal_charges + ")", 3, "arsenal" );
-	}
-	else
-	{
-		bz_stations_set_arsenal_price( player, "ui_bz_portal", score, portal_cost );
-	}
-}
-
-bz_stations_set_arsenal_price( player, dvar_name, score, cost )
-{
-	if ( score < cost )
-	{
-		bz_stations_set_row_ui( player, dvar_name, "NEED " + cost, 2, "arsenal" );
-	}
-	else
-	{
-		bz_stations_set_row_ui( player, dvar_name, "BUY " + cost, 1, "arsenal" );
-	}
+	bz_stations_set_client_dvar_cached( player, "ui_bz_melee_slot", label );
 }
 
 bz_stations_sync_class_rows( player, rules, score, active_class )
@@ -1682,6 +1522,22 @@ bz_stations_sync_class_rows( player, rules, score, active_class )
 bz_stations_sync_pap_ui( player, weapon_name, score )
 {
 	player.bz_pap_ui_weapon = weapon_name;
+
+	// PaP Cluster Grenade (moved here from the old Arsenal, ADR-0011): not tied to the held weapon.
+	cluster = "ui_bz_pap_pap_cluster";
+	if ( !bz_pap_enabled() )
+	{
+		bz_stations_set_row_ui( player, cluster, "DISABLED", 0 );
+	}
+	else if ( bz_state_has_pap_upgrade( player, "pap_cluster", weapon_name ) )
+	{
+		bz_stations_set_row_ui( player, cluster, "OWNED", 3 );
+	}
+	else
+	{
+		bz_stations_set_pap_action_ui( player, cluster, bz_get_pap_upgrade_price( "pap_cluster" ), score );
+	}
+
 	valid_primary = bz_stations_is_held_primary( player, weapon_name );
 	is_pap = valid_primary && bz_stations_is_weapon_pap( player, weapon_name );
 	is_dpap = valid_primary && bz_state_has_pap_upgrade( player, "double_pap", weapon_name );
@@ -1755,7 +1611,7 @@ bz_stations_set_pap_action_ui( player, dvar_name, cost, score )
 bz_stations_set_row_ui( player, dvar_name, label, state, state_station )
 {
 	bz_stations_set_client_dvar_cached( player, dvar_name, label );
-	// Arsenal keeps the legacy labels current but sends presentation state only on open.
+	// The Squad Station keeps its labels current but sends presentation state only on open.
 	if ( !IsDefined( state_station ) || ( IsDefined( player.bz_active_station_id ) &&
 	     player.bz_active_station_id == state_station ) )
 	{
@@ -1873,6 +1729,16 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		return false;
 	}
+	if ( bz_wallbuy_is_id( sid ) )
+	{
+		// A wall buy has no menu: a held Use buys straight from the wall. Its trigger is not part of
+		// the engine's Use arbitration, so a held Use meant for a revive must not buy from it.
+		if ( bz_stations_is_player_reviving( player ) )
+		{
+			return false;
+		}
+		return bz_wallbuy_try_buy( player, sid, source );
+	}
 
 	menu_name = bz_stations_get_menu_for_station( sid );
 	if ( menu_name == "" )
@@ -1891,7 +1757,7 @@ bz_stations_open_for_player( player, station_id, source )
 	}
 	else if ( sid == "arsenal" )
 	{
-		help = "Select a weapon showing AMMO and a price to refill it.";
+		help = "Hire Companions and upgrade their weapons.";
 	}
 	else if ( sid == "pap" )
 	{
@@ -1994,89 +1860,6 @@ bz_stations_normalize_box_element_ammo( player, weap_name )
 	}
 }
 
-bz_stations_try_buy_element_ammo( player, item_id, weap_name )
-{
-	score = bz_state_get_score_safe( player );
-	if ( bz_stations_is_element_ammo_full( player, weap_name ) )
-	{
-		return bz_make_purchase_result( "already_full", item_id, 0, score );
-	}
-
-	ammo_cost = bz_get_element_ammo_cost( item_id );
-	if ( score < ammo_cost )
-	{
-		return bz_make_purchase_result( "insufficient_points", item_id, ammo_cost, score );
-	}
-
-	player.score = score - ammo_cost;
-	bz_stations_refill_element_ammo( player, weap_name );
-	res = bz_make_purchase_result( "ok", item_id, ammo_cost, player.score );
-	res.category = "element_ammo";
-	res.weapon_name = weap_name;
-	return res;
-}
-
-bz_stations_give_element_primary( player, weap_name )
-{
-	if ( !IsDefined( player ) || !IsDefined( weap_name ) || weap_name == "" )
-	{
-		return;
-	}
-
-	max_primaries = maps\_bz_hooks::bz_get_max_primary_weapons( player );
-	primaries = player GetWeaponsListPrimaries();
-	if ( IsDefined( primaries ) && primaries.size >= max_primaries )
-	{
-		cur = bz_stations_get_player_weapon_safe( player );
-		cur_is_primary = false;
-		if ( cur != "" )
-		{
-			for ( pi = 0; pi < primaries.size; pi++ )
-			{
-				if ( bz_normalize_id( primaries[pi] ) == cur )
-				{
-					cur_is_primary = true;
-					break;
-				}
-			}
-		}
-		removed_weap = "";
-		if ( cur_is_primary && player HasWeapon( cur ) )
-		{
-			removed_weap = cur;
-			player TakeWeapon( cur );
-		}
-		else if ( primaries.size > 0 )
-		{
-			removed_weap = bz_normalize_id( primaries[primaries.size - 1] );
-			player TakeWeapon( primaries[primaries.size - 1] );
-		}
-		if ( removed_weap != "" )
-		{
-			if ( IsDefined( player.bz_pap_weapons ) )
-			{
-				player.bz_pap_weapons[removed_weap] = false;
-			}
-			if ( IsDefined( player.bz_single_pap_weapons ) )
-			{
-				player.bz_single_pap_weapons[removed_weap] = false;
-			}
-			if ( IsDefined( player.bz_double_pap_weapons ) )
-			{
-				player.bz_double_pap_weapons[removed_weap] = false;
-			}
-			if ( IsDefined( player.bz_overflow_reserve ) )
-			{
-				player.bz_overflow_reserve[removed_weap] = 0;
-			}
-		}
-	}
-
-	player GiveWeapon( weap_name );
-	bz_stations_refill_element_ammo( player, weap_name );
-	player SwitchToWeapon( weap_name );
-}
-
 bz_stations_format_feedback( category, item_id, res )
 {
 	if ( IsDefined( res.feedback ) )
@@ -2098,17 +1881,9 @@ bz_stations_format_feedback( category, item_id, res )
 
 	if ( res.status == "ok" )
 	{
-		if ( category == "element_ammo" )
-		{
-			return "Refilled " + disp + " ammo (-" + res.cost + ")";
-		}
 		if ( category == "class" && IsDefined( res.swapped ) && res.swapped )
 		{
 			return "Swapped to " + disp + " (-" + res.cost + " pts)";
-		}
-		if ( category == "special_gear" && IsDefined( res.swapped ) && res.swapped )
-		{
-			return "Equipped " + disp + " (Free swap)";
 		}
 		return "Purchased " + disp + " (-" + res.cost + " pts)";
 	}
@@ -2161,14 +1936,6 @@ bz_stations_prereq_feedback( category, item_id, disp )
 	if ( id == "double_pap" )
 	{
 		return "Hold a Pack-a-Punched gun for " + disp;
-	}
-	if ( id == "pap_bowie" )
-	{
-		return "Buy the Bowie Knife first";
-	}
-	if ( id == "pap_war_club" )
-	{
-		return "Buy the War Club first";
 	}
 	return "Missing prerequisite for " + disp;
 }
@@ -2369,20 +2136,6 @@ bz_stations_on_menu_response( player, menu, response )
 		category = "pap";
 		gate = "pap";
 	}
-	else if ( action == "buy_element" )
-	{
-		category = "element_weapon";
-		gate = "elements";
-	}
-	else if ( action == "buy_gear" )
-	{
-		category = "special_gear";
-		gate = "elements";
-		if ( item_id == "equip_bowie" && maps\_bz_hooks::bz_is_gate_open( "pap" ) )
-		{
-			gate = "pap";
-		}
-	}
 	else if ( action == "buy_companion" )
 	{
 		category = "companion";
@@ -2397,12 +2150,33 @@ bz_stations_on_menu_response( player, menu, response )
 		return true;
 	}
 
+	if ( !bz_stations_menu_sells_category( norm_menu, category ) )
+	{
+		// Each station sells only its own rows: a forged buy_pap from the Squad Station must not
+		// reach Pack-a-Punch (the Arsenal used to sell PaP rows; the Squad Station does not).
+		score_now = bz_state_get_score_safe( player );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "menu_mismatch", 0, score_now, source );
+		bz_stations_play_sound( player, "no_cha_ching" );
+		bz_stations_sync_player_ui( player, "Not sold at this station." );
+		return true;
+	}
+
 	if ( !maps\_bz_hooks::bz_is_gate_open( gate ) )
 	{
 		score_now = bz_state_get_score_safe( player );
 		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "gate_disabled", 0, score_now, source );
 		bz_stations_play_sound( player, "no_cha_ching" );
 		bz_stations_sync_player_ui( player, "Feature disabled in this match." );
+		return true;
+	}
+
+	// No Perk Station (Gauntlet Roguelite): perks sell only at Perk Machines, so a forged perk
+	// row from another Station's menu is refused.
+	if ( ( category == "perk" || category == "perk_t2" || category == "apex" ) && !bz_stations_is_station_enabled( "perks" ) )
+	{
+		score_now = bz_state_get_score_safe( player );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "station_closed", 0, score_now, source );
+		bz_stations_play_sound( player, "no_cha_ching" );
 		return true;
 	}
 
@@ -2447,56 +2221,9 @@ bz_stations_on_menu_response( player, menu, response )
 			{
 				has_prereq = bz_stations_is_held_primary( player, weapon_name ) && bz_stations_is_weapon_pap( player, weapon_name );
 			}
-			else if ( item_id == "pap_bowie" )
-			{
-				has_prereq = bz_stations_player_has_bowie( player );
-			}
 			res = [[ state.bz_try_buy_pap_upgrade ]]( player, item_id, weapon_name, has_prereq );
 		}
 	}
-	else if ( category == "element_weapon" )
-	{
-		target_weap = bz_get_element_weapon_name( item_id );
-		owned_weap = bz_stations_find_owned_element_weapon( player, target_weap );
-		already_has = ( owned_weap != "" );
-		if ( already_has && norm_menu == "bz_station_arsenal" )
-		{
-			category = "element_ammo";
-			res = bz_stations_try_buy_element_ammo( player, item_id, owned_weap );
-			weapon_name = owned_weap;
-		}
-		else
-		{
-			res = [[ state.bz_try_buy_element_weapon ]]( player, item_id, already_has );
-			if ( res.ok && IsDefined( res.weapon_name ) && res.weapon_name != "" )
-			{
-				bz_stations_give_element_primary( player, res.weapon_name );
-				weapon_name = res.weapon_name;
-			}
-		}
-	}
-	else if ( category == "special_gear" )
-	{
-		owns_bowie = bz_stations_player_has_bowie( player );
-		res = [[ state.bz_try_buy_special_gear ]]( player, item_id, owns_bowie );
-		if ( res.ok )
-		{
-			if ( item_id == "war_club" || item_id == "pap_war_club" )
-			{
-				player UnsetPerk( "specialty_altmelee" );
-				player.has_altmelee = false;
-			}
-			else if ( item_id == "equip_bowie" )
-			{
-				SetDvar( "perk_altMeleeDamage", 1000 );
-				player SetPerk( "specialty_altmelee" );
-				player.has_altmelee = true;
-				player.bz_has_bowie = true;
-				player.bz_owns_bowie = true;
-			}
-		}
-	}
-
 	else if ( category == "companion" )
 	{
 		// Companions module installs this pointer at registration (zero cross-file refs).
@@ -2529,6 +2256,463 @@ bz_stations_on_menu_response( player, menu, response )
 
 	bz_stations_sync_player_ui( player, feedback );
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Wall Buys (ADR-0011): Melee Slot weapons, the Portal Grenade, and Der Riese's PaP Cluster Grenade
+// ---------------------------------------------------------------------------
+// Each wall buy is a Station without a menu: the same trigger_radius(64, 72), facing + line of sight
+// gated custom prompt and end_game teardown, so a Gauntlet Stage (a fresh map load) rebuilds them all
+// at init. The item's world model hangs on the wall the spec faces; a held Use buys it.
+
+bz_wallbuy_is_id( station_id )
+{
+	return IsDefined( station_id ) && station_id.size > 3 && GetSubStr( station_id, 0, 3 ) == "wb_";
+}
+
+bz_wallbuy_item_category( item )
+{
+	if ( item == "pap_cluster" )
+	{
+		return "pap";
+	}
+	return "special_gear";
+}
+
+// Feature Gates: the Bowie wall sells with either Pack-a-Punch or Special Weapons on (as the old
+// Arsenal row did), the PaP Cluster Grenade with Pack-a-Punch, the rest with Special Weapons.
+bz_wallbuy_is_item_enabled( item )
+{
+	if ( !bz_enabled() )
+	{
+		return false;
+	}
+	if ( item == "pap_cluster" )
+	{
+		return bz_pap_enabled();
+	}
+	if ( item == "equip_bowie" )
+	{
+		return bz_pap_enabled() || bz_elements_enabled();
+	}
+	if ( item == "war_club" || item == "blade_boomerang" || item == "portal_grenade" )
+	{
+		return bz_elements_enabled();
+	}
+	return false;
+}
+
+bz_wallbuy_get_model( item )
+{
+	if ( item == "equip_bowie" )
+	{
+		return "world_bz_bowie_knife";
+	}
+	if ( item == "war_club" )
+	{
+		return "world_bz_war_club";
+	}
+	if ( item == "blade_boomerang" )
+	{
+		return "world_bz_blade_boomerang";
+	}
+	if ( item == "portal_grenade" )
+	{
+		return "world_bz_portal_grenade";
+	}
+	if ( item == "pap_cluster" )
+	{
+		return "world_bz_pap_cluster";
+	}
+	return "";
+}
+
+bz_wallbuy_pre_init()
+{
+	items = [];
+	items[0] = "equip_bowie";
+	items[1] = "war_club";
+	items[2] = "blade_boomerang";
+	items[3] = "portal_grenade";
+	items[4] = "pap_cluster";
+	for ( i = 0; i < items.size; i++ )
+	{
+		if ( bz_wallbuy_is_item_enabled( items[i] ) )
+		{
+			PrecacheModel( bz_wallbuy_get_model( items[i] ) );
+		}
+	}
+}
+
+// origin: the floor spot a player stands on to buy; yaw: the direction from that spot to the wall.
+bz_make_wallbuy_spec( item, origin, yaw )
+{
+	spec = SpawnStruct();
+	spec.id = "wb_" + item;
+	spec.item = item;
+	spec.origin = origin;
+	spec.yaw = yaw;
+	return spec;
+}
+
+// Curated wall-buy spots, one of each item per Stock Map, in separate areas along each map's door
+// progression, away from the Stations, stock wall buys, doors, debris and perk machines. Der Riese
+// keeps its stock Bowie wall buy (no duplicate) and adds the PaP Cluster Grenade beside its native
+// Pack-a-Punch machine. Every spot was checked in-engine (WALLBUY_SPAWN wall=1, screenshots).
+bz_wallbuy_get_map_specs( map_name )
+{
+	norm = bz_normalize_id( map_name );
+	specs = [];
+	if ( norm == "nazi_zombie_prototype" )
+	{
+		// Start room west wall (between the Kar98k and the M1 Carbine), the Help room's south-west nook
+		// past the 1000-point door, the upstairs box landing past the debris, and the Help room's north
+		// wall west of the timber bracing (the Squad Station sits at its east end).
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( -171, -20, 8 ), 180 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 300, 452, 9 ), 0 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -189, 828, 152 ), 180 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 520, 974, 9 ), 90 );
+		return specs;
+	}
+	if ( norm == "nazi_zombie_asylum" )
+	{
+		// The south spawn room's east wall (above the radiator), the north ground-floor box hallway, the
+		// north upstairs wing past the sawed-off, and the south upstairs washroom corridor.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 813, -451, 72 ), 0 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 798, 935, 76 ), 270 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -646, 1203, 234 ), 0 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( -439, -965, 234 ), 90 );
+		return specs;
+	}
+	if ( norm == "nazi_zombie_sumpf" )
+	{
+		// The centre hut's ground floor, then one hut each: north-west (Juggernog), north-east
+		// (Quick Revive) and south-east (Speed Cola). The south-west hut holds the Pack-a-Punch Station.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 9981, 1080, -652 ), 0 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 8887, 3228, -699 ), 135 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( 11048, 3302, -661 ), 45 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 12270, -1575, -638 ), 202.5 );
+		return specs;
+	}
+	if ( norm == "nazi_zombie_factory" )
+	{
+		// The stock Bowie wall buy stays (no duplicate). The animal-testing lab east of the Shotgun, the
+		// warehouse upper floor, the alley by the power room, and the mainframe's west base wall in the
+		// spawn courtyard (below the Pack-a-Punch room) for the PaP Cluster Grenade.
+		specs[0] = bz_make_wallbuy_spec( "war_club", ( 1211, -424, 72 ), 0 );
+		specs[1] = bz_make_wallbuy_spec( "blade_boomerang", ( -1239, -59, 207 ), 90 );
+		specs[2] = bz_make_wallbuy_spec( "portal_grenade", ( 597, -2032, 96 ), 0 );
+		specs[3] = bz_make_wallbuy_spec( "pap_cluster", ( -209, 504, 6 ), 0 );
+		return specs;
+	}
+	// Custom or unknown maps get no wall buys: there is no curated wall to hang them on.
+	return specs;
+}
+
+bz_wallbuy_spawn_all( map_name )
+{
+	specs = bz_wallbuy_get_map_specs( map_name );
+	for ( i = 0; i < specs.size; i++ )
+	{
+		if ( bz_wallbuy_is_item_enabled( specs[i].item ) )
+		{
+			bz_wallbuy_spawn_one( map_name, specs[i] );
+		}
+	}
+}
+
+// The model lies flat against the wall like a stock chalk weapon: its length runs along the wall and
+// its side faces the room.
+bz_wallbuy_model_angles( item, yaw )
+{
+	if ( item == "portal_grenade" || item == "pap_cluster" )
+	{
+		return ( 0, yaw + 180, 0 );
+	}
+	return ( 0, yaw + 90, 0 );
+}
+
+bz_wallbuy_spawn_one( map_name, spec )
+{
+	pos = bz_stations_snap_to_floor( spec.origin );
+	dir = AnglesToForward( ( 0, spec.yaw, 0 ) );
+	// Hang the model at chest height on the wall the spot faces (a stock wall buy's height).
+	eye = ( pos[0], pos[1], pos[2] + 50 );
+	far = ( eye[0] + dir[0] * 96, eye[1] + dir[1] * 96, eye[2] );
+	wall_found = false;
+	wall_pos = ( eye[0] + dir[0] * 28, eye[1] + dir[1] * 28, eye[2] );
+	trace = BulletTrace( eye, far, false, undefined );
+	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 && IsDefined( trace["position"] ) )
+	{
+		hit = trace["position"];
+		wall_pos = ( hit[0] - dir[0] * 1.5, hit[1] - dir[1] * 1.5, hit[2] );
+		wall_found = true;
+	}
+	gap = Int( Distance( ( pos[0], pos[1], 0 ), ( wall_pos[0], wall_pos[1], 0 ) ) );
+
+	trig = Spawn( "trigger_radius", pos, 0, 64, 72 );
+	trig SetCursorHint( "HINT_NOICON" );
+	trig.bz_station_id = spec.id;
+
+	model_name = bz_wallbuy_get_model( spec.item );
+	vis = Spawn( "script_model", wall_pos );
+	vis.angles = bz_wallbuy_model_angles( spec.item, spec.yaw );
+	vis SetModel( model_name );
+	vis SetContents( 0 );
+	vis NotSolid();
+	vis.bz_station_id = spec.id;
+
+	station = SpawnStruct();
+	station.id = spec.id;
+	station.menu_name = "";
+	station.wall_item = spec.item;
+	station.wall_category = bz_wallbuy_item_category( spec.item );
+	station.display_name = bz_wallbuy_display_name( spec.item );
+	station.hint_string = "";
+	station.origin = pos;
+	station.face_origin = wall_pos;
+	station.angles = ( 0, spec.yaw, 0 );
+	station.paired_with_native_pap = false;
+	station.anchor = trig;
+	station.trigger = trig;
+	station.model = vis;
+	station.model_name = model_name;
+
+	if ( !IsDefined( level.bz_stations[spec.id] ) )
+	{
+		level.bz_stations[spec.id] = station;
+	}
+	level.bz_station_list[level.bz_station_list.size] = station;
+	level.bz_station_entities[level.bz_station_entities.size] = trig;
+	level.bz_station_entities[level.bz_station_entities.size] = vis;
+
+	fields = [];
+	fields[0] = bz_log_kv( "map", map_name );
+	fields[1] = bz_log_kv( "item", spec.item );
+	fields[2] = bz_log_kv( "x", Int( pos[0] ) );
+	fields[3] = bz_log_kv( "y", Int( pos[1] ) );
+	fields[4] = bz_log_kv( "z", Int( pos[2] ) );
+	fields[5] = bz_log_kv( "yaw", Int( spec.yaw ) );
+	fields[6] = bz_log_kv( "wall", maps\_bz_hooks::bz_bool_int( wall_found ) );
+	fields[7] = bz_log_kv( "gap", gap );
+	fields[8] = bz_log_kv( "model", model_name );
+	bz_log_emit( "WALLBUY_SPAWN", bz_log_join( fields ) );
+
+	station thread bz_station_trigger_think();
+	return station;
+}
+
+bz_wallbuy_display_name( item )
+{
+	disp = bz_get_item_display_name( bz_wallbuy_item_category( item ), item );
+	if ( !IsDefined( disp ) )
+	{
+		return item;
+	}
+	return disp;
+}
+
+// Der Riese sells the PaP Cluster Grenade only once its Pack-a-Punch machine is linked, like the
+// machine itself. The other maps have no such wall buy.
+bz_wallbuy_native_pap_ready()
+{
+	if ( IsDefined( level.bz_native_pap_unlocked ) && level.bz_native_pap_unlocked )
+	{
+		return true;
+	}
+	return IsDefined( level.flag ) && IsDefined( level.flag["Pack_A_Punch_on"] ) && level.flag["Pack_A_Punch_on"];
+}
+
+bz_wallbuy_owns_item( player, item )
+{
+	state = bz_stations_get_state_api();
+	if ( item == "pap_cluster" )
+	{
+		return bz_state_has_pap_upgrade( player, "pap_cluster", "" );
+	}
+	if ( item == "portal_grenade" )
+	{
+		return [[ state.bz_state_owns_portal_grenade ]]( player );
+	}
+	slot = [[ state.bz_state_get_melee_slot ]]( player );
+	if ( item == "equip_bowie" )
+	{
+		return slot == "bowie" || bz_stations_player_has_bowie_perk( player );
+	}
+	if ( item == "war_club" )
+	{
+		return slot == "war_club";
+	}
+	if ( item == "blade_boomerang" )
+	{
+		return slot == "boomerang";
+	}
+	return false;
+}
+
+bz_stations_player_has_bowie_perk( player )
+{
+	return player HasPerk( "specialty_altmelee" ) || ( IsDefined( player.has_altmelee ) && player.has_altmelee );
+}
+
+bz_wallbuy_melee_slot_name( slot )
+{
+	if ( slot == "bowie" )
+	{
+		return "Bowie Knife";
+	}
+	if ( slot == "war_club" )
+	{
+		return "War Club";
+	}
+	if ( slot == "boomerang" )
+	{
+		return "Blade Boomerang";
+	}
+	return "";
+}
+
+// Stock wall-buy wording: "Hold [Use] to buy <item> [Cost: <price>]", with the melee weapon it replaces.
+bz_wallbuy_prompt_text( player, st )
+{
+	item = st.wall_item;
+	if ( item == "pap_cluster" && !bz_wallbuy_native_pap_ready() )
+	{
+		return "Link Pack-a-Punch to buy the " + st.display_name;
+	}
+	if ( bz_wallbuy_owns_item( player, item ) )
+	{
+		return st.display_name + " owned";
+	}
+	cost = bz_wallbuy_price( item );
+	label = "Hold [{+activate}] to buy " + st.display_name + " [Cost: " + cost + "]";
+	if ( st.wall_category == "special_gear" && item != "portal_grenade" )
+	{
+		state = bz_stations_get_state_api();
+		held = bz_wallbuy_melee_slot_name( [[ state.bz_state_get_melee_slot ]]( player ) );
+		if ( held != "" )
+		{
+			label = label + " - replaces " + held;
+		}
+	}
+	return label;
+}
+
+bz_wallbuy_price( item )
+{
+	if ( item == "pap_cluster" )
+	{
+		return bz_get_pap_upgrade_price( "pap_cluster" );
+	}
+	return bz_get_special_gear_price( item );
+}
+
+bz_wallbuy_find( station_id )
+{
+	stations = bz_stations_get_instances();
+	for ( i = 0; i < stations.size; i++ )
+	{
+		if ( IsDefined( stations[i] ) && stations[i].id == station_id && IsDefined( stations[i].wall_item ) )
+		{
+			return stations[i];
+		}
+	}
+	return undefined;
+}
+
+// A held Use at a wall buy. Returns true when the purchase went through.
+bz_wallbuy_try_buy( player, station_id, source )
+{
+	st = bz_wallbuy_find( station_id );
+	if ( !IsDefined( st ) )
+	{
+		return false;
+	}
+	return bz_wallbuy_purchase( player, st.wall_item, source );
+}
+
+// One wall-buy purchase of item for player (the wall it hangs on only names the item).
+bz_wallbuy_purchase( player, item, source )
+{
+	if ( !IsDefined( player ) || !bz_wallbuy_is_item_enabled( item ) )
+	{
+		return false;
+	}
+	category = bz_wallbuy_item_category( item );
+	if ( bz_wallbuy_owns_item( player, item ) )
+	{
+		// Owned: the prompt already says so, and a held Use must not buzz every 450 ms.
+		return false;
+	}
+	state = bz_stations_get_state_api();
+	weapon_name = bz_stations_get_player_weapon_safe( player );
+
+	if ( item == "pap_cluster" && !bz_wallbuy_native_pap_ready() )
+	{
+		res = bz_make_purchase_result( "unavailable", item, bz_wallbuy_price( item ), bz_state_get_score_safe( player ) );
+	}
+	else if ( category == "pap" )
+	{
+		res = [[ state.bz_try_buy_pap_upgrade ]]( player, item, weapon_name, true );
+	}
+	else
+	{
+		res = [[ state.bz_try_buy_special_gear ]]( player, item, false );
+		if ( res.ok )
+		{
+			bz_wallbuy_apply_melee_perk( player, item );
+		}
+	}
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "wallbuy", "wb_" + item );
+	fields[2] = bz_log_kv( "category", category );
+	fields[3] = bz_log_kv( "item", item );
+	fields[4] = bz_log_kv( "status", res.status );
+	fields[5] = bz_log_kv( "cost", res.cost );
+	fields[6] = bz_log_kv( "score", res.remaining_score );
+	if ( IsDefined( source ) && source == "ui" )
+	{
+		fields[7] = bz_log_kv( "source", source );
+	}
+	bz_log_emit( "WALLBUY_PURCHASE", bz_log_join( fields ) );
+
+	if ( !res.ok )
+	{
+		bz_stations_play_sound( player, "no_purchase" );
+		return false;
+	}
+	bz_stations_play_sound( player, "cha_ching" );
+	if ( IsDefined( res.cost ) && Int( res.cost ) > 0 && IsDefined( player.old_score ) )
+	{
+		player maps\_zombiemode_score::set_player_score_hud();
+	}
+	maps\_bz_hooks::bz_on_item_purchased( player, category, item, res, weapon_name );
+	bz_stations_sync_player_ui( player, bz_stations_format_feedback( category, item, res ) );
+	return true;
+}
+
+// The Bowie is the engine's alt melee (specialty_altmelee, 1000 damage); the War Club and Boomerang
+// take the melee input over themselves, so they drop it. Special Weapons re-syncs the same on purchase.
+bz_wallbuy_apply_melee_perk( player, item )
+{
+	if ( item == "equip_bowie" )
+	{
+		SetDvar( "perk_altMeleeDamage", 1000 );
+		player SetPerk( "specialty_altmelee" );
+		player.has_altmelee = true;
+		player.bz_boomerang_in_flight = false;
+	}
+	else if ( item == "war_club" || item == "blade_boomerang" )
+	{
+		player UnsetPerk( "specialty_altmelee" );
+		player.has_altmelee = false;
+		if ( item == "war_club" )
+		{
+			player.bz_boomerang_in_flight = false;
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2640,18 +2824,6 @@ bz_state_has_apex( player, perk_id )
 {
 	api = bz_stations_get_state_api();
 	return [[ api.bz_state_has_apex ]]( player, perk_id );
-}
-
-bz_get_element_weapon_name( item_id )
-{
-	api = bz_stations_get_rules_api();
-	return [[ api.bz_get_element_weapon_name ]]( item_id );
-}
-
-bz_get_element_ammo_cost( item_id )
-{
-	api = bz_stations_get_rules_api();
-	return [[ api.bz_get_element_ammo_cost ]]( item_id );
 }
 
 bz_get_special_gear_price( item_id )

@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0011)
 ---
 
 # In-World Physical Stations with Clickable Menu Popups
+
+> **Amended by [ADR-0011](0011-melee-wall-buys-brawler-perk-and-squad-station.md):** the Arsenal & Squad Station is now the Companion-only Squad Station (not spawned with Companions off), and melee weapons and the Portal Grenade are sold from wall buys.
 
 Players purchase new Standard Perks, Perk Tier 2 upgrades, Apex Perks, Classes, Companions, and Special/Elemental Weapons at three physical in-world Stations spawned at curated landmarks on each Stock Map (plus native/spawned Pack-a-Punch), where pressing `Use` opens a clean clickable WaW `.menu` shop popup.
 

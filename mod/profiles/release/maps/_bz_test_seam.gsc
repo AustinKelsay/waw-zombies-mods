@@ -76,6 +76,18 @@ gauntlet_test_wipe_round()
 	return 0;
 }
 
+// --- Gauntlet Roguelite knobs ---
+
+gauntlet_test_roguelite_perks()
+{
+	return "";
+}
+
+gauntlet_test_roguelite_spots()
+{
+	return "";
+}
+
 // --- Base Zombies live self-test switches ---
 
 bz_test_p2_selftest()
@@ -106,6 +118,12 @@ bz_test_companion_silent( comp )
 bz_test_companion_fire_log()
 {
 	return false;
+}
+
+// The weapon every Mystery Box pull lands on in Enhanced Mode, or "" for a normal draw (Base Zombies ADR-0012).
+bz_test_box_forced_weapon()
+{
+	return "";
 }
 
 bz_test_start_selftests()

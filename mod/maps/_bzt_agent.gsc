@@ -31,7 +31,7 @@
 // they turn again the next time they move or shoot),
 // stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
 // show_tracers (slows and brightens engine tracers for a firing capture).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -183,6 +183,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "trace" )
 	{
 		return bzt_agent_trace( seq, toks, p );
+	}
+	if ( verb == "wallscan" )
+	{
+		return bzt_agent_wallscan( seq, toks, p );
 	}
 
 	if ( !IsDefined( p ) )
@@ -931,12 +935,153 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_weapons( p ) );
 		return bzt_agent_result( true, "", "kind=weapons" );
 	}
+	if ( kind == "walls" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_walls( p.origin, p ) );
+		return bzt_agent_result( true, "", "kind=walls" );
+	}
+	if ( kind == "wallbuys" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wallbuys( p ) );
+		return bzt_agent_result( true, "", "kind=wallbuys" );
+	}
 	if ( kind == "wall_use" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wall_use( p ) );
 		return bzt_agent_result( true, "", "kind=wall_use" );
 	}
+	if ( kind == "class" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_class( p ) );
+		return bzt_agent_result( true, "", "kind=class" );
+	}
+	if ( kind == "box" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box() );
+		return bzt_agent_result( true, "", "kind=box" );
+	}
+	if ( kind == "box_draw" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box_draw( p ) );
+		return bzt_agent_result( true, "", "kind=box_draw" );
+	}
 	return bzt_agent_result( false, "unknown_probe", "kind=" + kind );
+}
+
+// ADR-0010: the Class and every piece of ability state an engine reset could take away.
+// beats lists each Class loop's heartbeat age in ms (a live loop stays under 600).
+bzt_agent_probe_class( p )
+{
+	cls = "none";
+	if ( IsDefined( p.bz_class ) && p.bz_class != "" )
+	{
+		cls = p.bz_class;
+	}
+	applied = "none";
+	if ( IsDefined( p.bz_active_class_applied ) && p.bz_active_class_applied != "" )
+	{
+		applied = p.bz_active_class_applied;
+	}
+	mult = "-";
+	if ( IsDefined( p.bz_hp_mult_mods ) && IsDefined( p.bz_hp_mult_mods["bz_class_titan"] ) )
+	{
+		mult = "" + Int( p.bz_hp_mult_mods["bz_class_titan"] * 100 );
+	}
+	now = GetTime();
+	beats = "";
+	if ( IsDefined( p.bz_class_beats ) )
+	{
+		keys = GetArrayKeys( p.bz_class_beats );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			beats = bzt_agent_csv_add( beats, keys[i] + ":" + ( now - p.bz_class_beats[keys[i]] ) );
+		}
+	}
+	biased = 0;
+	ai = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsDefined( ai[i].bz_aggro_biased_by ) && ai[i].bz_aggro_biased_by == p )
+		{
+			biased++;
+		}
+	}
+	still_ms = 0;
+	if ( IsDefined( p.bz_titan_stationary_time ) )
+	{
+		still_ms = Int( p.bz_titan_stationary_time * 1000 );
+	}
+	aggro = 100;
+	if ( IsDefined( p.bz_aggro_weight ) )
+	{
+		aggro = Int( p.bz_aggro_weight * 100 );
+	}
+	return "class=" + cls + ";applied=" + applied + ";downed_flag=" + bzt_agent_bool( p.bz_is_downed ) +
+		";titan_mult_pct=" + mult + ";threatbias=" + bzt_agent_int_field( p.threatbias ) + ";aggro_pct=" + aggro +
+		";aggro_biased=" + biased + ";stationary=" + bzt_agent_bool( p.bz_titan_is_stationary ) + ";still_ms=" + still_ms +
+		";ghosting=" + bzt_agent_bool( p.bz_assassin_ghosting ) + ";revive_time_ms=" + Int( maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) * 1000 ) +
+		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";beats=" + bzt_agent_dash( beats );
+}
+
+// The level's Mystery Box list (Base Zombies ADR-0012): every level.zombie_weapons entry whose stock
+// box could offer it (no is_in_box, as on Nacht, or is_in_box true), and whether the union chooser
+// is live (maps\_bz_box sets level.bz_box_choose_fn only in Enhanced Mode and Gauntlet).
+bzt_agent_probe_box()
+{
+	names = "";
+	count = 0;
+	total = 0;
+	if ( IsDefined( level.zombie_weapons ) )
+	{
+		keys = GetArrayKeys( level.zombie_weapons );
+		total = keys.size;
+		for ( i = 0; i < keys.size; i++ )
+		{
+			entry = level.zombie_weapons[keys[i]];
+			if ( IsDefined( entry ) && IsDefined( entry.is_in_box ) && !entry.is_in_box )
+			{
+				continue;
+			}
+			names = bzt_agent_csv_add( names, keys[i] );
+			count++;
+		}
+	}
+	return "union=" + bzt_agent_bool( IsDefined( level.bz_box_choose_fn ) ) + ";registered=" + total + ";count=" + count +
+		";in_box=" + bzt_agent_dash( names );
+}
+
+// 120 draws from the live union chooser for p (read-only: it only picks names), the distinct guns
+// drawn and how many were Wonder Weapons.
+bzt_agent_probe_box_draw( p )
+{
+	if ( !IsDefined( level.bz_box_choose_fn ) )
+	{
+		return "union=0;draws=0;wonder=0;distinct=0;drawn=-";
+	}
+	seen = [];
+	names = "";
+	distinct = 0;
+	wonder = 0;
+	draws = 120;
+	for ( i = 0; i < draws; i++ )
+	{
+		w = [[ level.bz_box_choose_fn ]]( p, true );
+		if ( !IsDefined( w ) )
+		{
+			continue;
+		}
+		if ( w == "ray_gun" || w == "tesla_gun" || w == "bz_acid_sprayer" || w == "bz_cryo_cannon" || w == "bz_multi_crossbow" )
+		{
+			wonder++;
+		}
+		if ( !IsDefined( seen[w] ) )
+		{
+			seen[w] = true;
+			names = bzt_agent_csv_add( names, w );
+			distinct++;
+		}
+	}
+	return "union=1;draws=" + draws + ";wonder=" + wonder + ";distinct=" + distinct + ";drawn=" + bzt_agent_dash( names );
 }
 
 bzt_agent_probe_wall_use( p )
@@ -1081,8 +1226,95 @@ bzt_agent_probe_weapons( p )
 		}
 	}
 	current = p GetCurrentWeapon();
+	primaries = p GetWeaponsListPrimaries();
+	melee = "knife";
+	if ( IsDefined( p.bz_melee_slot ) && p.bz_melee_slot != "" )
+	{
+		melee = p.bz_melee_slot;
+	}
+	// The held gun's maxAmmo as the engine loaded it: tells which copy of a weapon file a map runs
+	// (zone 1x vs .iwd / mod.ff 3x; Base Zombies ADR-0012 live check).
+	max_ammo = -1;
+	if ( IsDefined( current ) && current != "" && current != "none" )
+	{
+		max_ammo = WeaponMaxAmmo( current );
+	}
 	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
-		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve );
+		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve ) +
+		";primaries=" + primaries.size + ";melee=" + melee + ";boomerang_out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) +
+		";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) + ";max=" + max_ammo;
+}
+
+// Wall finder for wall-buy placement (read-only): the floor under the player and the distance to the
+// first solid hit at chest height (z+50) in 16 directions, 0 = east, counter-clockwise, capped at 400.
+bzt_agent_probe_walls( org, p )
+{
+	down = BulletTrace( org + ( 0, 0, 16 ), org - ( 0, 0, 256 ), false, p );
+	floor_z = Int( org[2] );
+	if ( IsDefined( down ) && IsDefined( down["position"] ) )
+	{
+		pos = down["position"];
+		floor_z = Int( pos[2] );
+	}
+	eye = ( org[0], org[1], floor_z + 50 );
+	dists = "";
+	for ( i = 0; i < 16; i++ )
+	{
+		dir = AnglesToForward( ( 0, i * 22.5, 0 ) );
+		tr = BulletTrace( eye, eye + ( dir[0] * 400, dir[1] * 400, 0 ), false, p );
+		d = 400;
+		if ( IsDefined( tr ) && IsDefined( tr["fraction"] ) )
+		{
+			d = Int( tr["fraction"] * 400 );
+		}
+		dists = bzt_agent_csv_add( dists, "" + d );
+	}
+	return "x=" + Int( org[0] ) + ";y=" + Int( org[1] ) + ";floor=" + floor_z + ";walls=" + dists;
+}
+
+// The wall finder at any point, without moving the player: wallscan x y z (read-only).
+bzt_agent_wallscan( seq, toks, p )
+{
+	if ( toks.size < 4 )
+	{
+		return bzt_agent_result( false, "usage_wallscan_x_y_z", "" );
+	}
+	org = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=walls;" + bzt_agent_probe_walls( org, p ) );
+	return bzt_agent_result( true, "", "kind=walls" );
+}
+
+// ADR-0011 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
+// on, the model, and the prompt this player sees. list=<id>/<x,y,z>/<wall x,y,z>/<model>,...
+bzt_agent_probe_wallbuys( p )
+{
+	list = "";
+	count = 0;
+	if ( IsDefined( level.bz_station_list ) )
+	{
+		for ( i = 0; i < level.bz_station_list.size; i++ )
+		{
+			st = level.bz_station_list[i];
+			if ( !IsDefined( st ) || !IsDefined( st.wall_item ) )
+			{
+				continue;
+			}
+			count++;
+			list = bzt_agent_csv_add( list, st.id + "/" + Int( st.origin[0] ) + " " + Int( st.origin[1] ) + " " + Int( st.origin[2] ) +
+				"/" + Int( st.face_origin[0] ) + " " + Int( st.face_origin[1] ) + " " + Int( st.face_origin[2] ) + "/" + st.model_name );
+		}
+	}
+	prompt = "none";
+	if ( IsDefined( p.bz_station_prompt_id ) && p.bz_station_prompt_id != "" )
+	{
+		prompt = p.bz_station_prompt_id;
+	}
+	text = "none";
+	if ( IsDefined( p.bz_station_prompt_text ) && p.bz_station_prompt_text != "" )
+	{
+		text = p.bz_station_prompt_text;
+	}
+	return "count=" + count + ";list=" + bzt_agent_dash( list ) + ";prompt=" + prompt + ";prompt_text=" + text;
 }
 
 bzt_agent_probe_world()
@@ -1239,7 +1471,7 @@ bzt_agent_trace_melee( p, seq, ticks )
 	level endon( "end_game" );
 	pressed = 0;
 	native = 0;
-	pap = 0;
+	boom = 0;
 	club = 0;
 	for ( i = 0; i < ticks; i++ )
 	{
@@ -1255,9 +1487,9 @@ bzt_agent_trace_melee( p, seq, ticks )
 		{
 			native++;
 		}
-		if ( IsDefined( p.bz_pap_melee_swinging ) && p.bz_pap_melee_swinging )
+		if ( IsDefined( p.bz_boomerang_throwing ) && p.bz_boomerang_throwing )
 		{
-			pap++;
+			boom++;
 		}
 		if ( IsDefined( p.bz_war_club_swinging ) && p.bz_war_club_swinging )
 		{
@@ -1266,7 +1498,7 @@ bzt_agent_trace_melee( p, seq, ticks )
 		wait( 0.05 );
 	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=melee;ticks=" + ticks + ";pressed=" + pressed +
-		";native=" + native + ";pap=" + pap + ";club=" + club );
+		";native=" + native + ";boom=" + boom + ";club=" + club );
 }
 
 // Run-length weapon timeline: runs=<weapon>@<first tick>+<ticks>,...; swaps = run count - 1.

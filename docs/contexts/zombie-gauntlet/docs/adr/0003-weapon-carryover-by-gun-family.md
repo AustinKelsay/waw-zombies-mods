@@ -6,6 +6,8 @@ status: accepted
 
 _Amends system-wide [ADR-0002](../../../../adr/0002-points-only-cross-map-carryover.md) and [ADR-0004](../../../../adr/0004-perk-carryover-across-stages.md). Both say stock weapons and their Pack-a-Punch reset on every Stage._
 
+_Amended by Base Zombies [ADR-0012](../../../base-zombies/docs/adr/0012-mystery-box-weapon-union.md): every Stage now registers every gun family (its Mystery Box imports), so a carried gun arrives as that map's copy of itself. Stand-ins remain only the fallback for a family a map cannot register._
+
 In the operator's playtest of 2026-11-30 the missing guns were the main complaint. Elemental Weapons, perks, Class and Companions already carried over, so a fresh pistol on every Stage read as a bug.
 
 Every living player keeps their primaries and Pack-a-Punch tiers across a Stage Transition, with a full reserve. The rule is alive-only, like perks: a bled-out or spectating player starts with the pistol. A plain starting pistol is not recorded, a Pack-a-Punched one is.

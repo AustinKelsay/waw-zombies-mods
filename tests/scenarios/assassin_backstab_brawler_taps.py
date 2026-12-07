@@ -1,4 +1,4 @@
-"""Short taps of equipped PaP Knife: every engine-confirmed native swing backstabs exactly once.
+"""Short taps of the knife with Brawler II: every engine-confirmed native swing backstabs exactly once.
 
 The XTest tap is shorter than a 50 ms GSC polling tick. Some taps may be
 ignored by the engine; those must not trigger Backstab either (#183).
@@ -6,12 +6,12 @@ ignored by the engine; those must not trigger Backstab either (#183).
 import time
 
 import _common as common
-from _assassin_melee import FACE_YAW, STAND, HIT_SPREAD, arrange_target, buy_assassin, spots, samples
+from _assassin_melee import FACE_YAW, STAND, HIT_SPREAD, arrange_target, buy_assassin, buy_brawler_ii, spots, samples
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
-    id="assassin_backstab_pap_taps",
-    title="Assassin: short PaP Knife input taps, confirmed swings vs ignored presses",
+    id="assassin_backstab_brawler_taps",
+    title="Assassin: short Brawler II knife input taps, confirmed swings vs ignored presses",
     map_name="nazi_zombie_factory",
     tiers=("nightly",),
     dvars=common.ENHANCED_DVARS,
@@ -23,10 +23,10 @@ SCENARIO = Scenario(
 
 
 def run(ctx):
-    locations = spots("pap_knife")
+    locations = spots("brawler_knife")
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=20000)
-        common.buy_from_station(ctx, "arsenal", "btn_pap_knife", "pap_knife", cost=5000)
+        buy_brawler_ii(ctx)
         buy_assassin(ctx)
         common.stand_at(ctx, STAND, FACE_YAW)
         for slot, spot in enumerate(locations.values()):
@@ -51,8 +51,8 @@ def run(ctx):
             real_swing = int(timing["native"]) > 0
             if real_swing:
                 confirmed += 1
-                ctx.check("confirmed_tap_hits_forward_once", abs(lost["ahead"] - 450) <= HIT_SPREAD, str(lost))
-                ctx.check("confirmed_tap_hits_behind_once", abs(lost["behind"] - 450) <= HIT_SPREAD, str(lost))
+                ctx.check("confirmed_tap_hits_forward_once", abs(lost["ahead"] - 375) <= HIT_SPREAD, str(lost))
+                ctx.check("confirmed_tap_hits_behind_once", abs(lost["behind"] - 375) <= HIT_SPREAD, str(lost))
                 ctx.check("confirmed_tap_logs_once", len(events) == 1 and events[0].fields.get("hits") == "1")
             else:
                 ctx.check("ignored_tap_does_not_damage", not any(lost.values()) and not events, str(lost))

@@ -93,7 +93,7 @@ def make_gauntlet_log() -> str:
         else:
             lines.append(
                 f"BZ_EVENT|GAUNTLET_BZ_RESTORED|player=host;map={map_name};class=titan;"
-                f"t1=2;t2=0;apex=0;war_club=1;pap_war_club=1;melee_slot=war_club;{SEEDED_LOADOUT};label=host"
+                f"t1=2;t2=0;apex=0;war_club=1;brawler=0;melee_slot=war_club;{SEEDED_LOADOUT};label=host"
             )
             if slug == "factory":
                 lines.append(
@@ -104,7 +104,7 @@ def make_gauntlet_log() -> str:
             next_fields = f"next_map=nazi_zombie_{next_slug};next_cycle={next_cycle};next_stage={next_stage}"
             lines.extend((
                 f"BZ_EVENT|GAUNTLET_BZ_SAVED|player=host;map={map_name};"
-                f"perm=titan|wc,pwc|war_club;perks=su,mk|-|-;{SEEDED_LOADOUT}",
+                f"perm=titan|wc|war_club;perks=su,mk|-|-;{SEEDED_LOADOUT}",
                 f"GAUNTLET_EVENT|STAGE_CLEAR|{stage_fields};{next_fields}",
                 f"GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;{next_fields}",
             ))
@@ -127,15 +127,15 @@ class TestEnhancedGauntletAnalyzer(unittest.TestCase):
         reseed = next(line for line in GAUNTLET_LOG.splitlines() if "GAUNTLET_BZ_SEEDED" in line)
         cases = (
             ("GAUNTLET_BZ_SEEDED", "IGNORED", "GAUNTLET_BZ_SEEDED"),
-            ("perm=titan|wc,pwc|war_club", "perm=none", "GAUNTLET_BZ_SAVED"),
-            ("perm=titan|wc,pwc|war_club", "perm=titan|wc|war_club", "GAUNTLET_BZ_SAVED"),
+            ("perm=titan|wc|war_club", "perm=none", "GAUNTLET_BZ_SAVED"),
+            ("perm=titan|wc|war_club", "perm=titan|bw|war_club", "GAUNTLET_BZ_SAVED"),
             ("perks=su,mk|-|-", "perks=su|-|-", "GAUNTLET_BZ_SAVED"),
             ("weapons=ac:2,cr:0;bz_weapons=2", "weapons=ac:20,cr:0;bz_weapons=2", "GAUNTLET_BZ_SAVED"),
             ("melee_slot=war_club;weapons=ac:2,cr:0", "melee_slot=war_club;weapons=ac:2,cr:1", "GAUNTLET_BZ_RESTORED"),
             ("melee_slot=war_club;" + SEEDED_LOADOUT, "melee_slot=war_club;weapons=ac:2,cr:0;bz_weapons=0;bz_dpap=1", "GAUNTLET_BZ_RESTORED"),
             ("melee_slot=war_club;" + SEEDED_LOADOUT, "melee_slot=war_club;weapons=ac:2,cr:0;bz_weapons=2;bz_dpap=0", "GAUNTLET_BZ_RESTORED"),
             ("t1=2", "t1=0", "GAUNTLET_BZ_RESTORED"),
-            ("pap_war_club=1", "pap_war_club=0", "GAUNTLET_BZ_RESTORED"),
+            ("war_club=1;brawler", "war_club=0;brawler", "GAUNTLET_BZ_RESTORED"),
             ("melee_slot=war_club", "melee_slot=knife", "GAUNTLET_BZ_RESTORED"),
             ("STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_asylum",
              "STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_sumpf", "STAGE_TRANSITION"),
@@ -224,6 +224,7 @@ class TestEnhancedGauntletAnalyzer(unittest.TestCase):
         dvars.set("bz_classes_enabled", "0")
         dvars.set("bz_pap_enabled", "1")
         dvars.set("bz_elements_enabled", "0")
+        # A pre-ADR-0011 record: the legacy pwc (PaP War Club) flag is read and ignored.
         dvars.set("gauntlet_bz_perm", "n_host=titan|wc,pwc|war_club")
         dvars.set("gauntlet_bz_perks", "n_host=su,mk|-|-")
         runtime = BzGscRuntime(REPO_ROOT / "mod", dvars)
@@ -237,7 +238,8 @@ class TestEnhancedGauntletAnalyzer(unittest.TestCase):
         self.assertEqual(len(restored), 1)
         self.assertIn("class=none;", restored[0])
         self.assertIn("war_club=0;", restored[0])
-        self.assertIn("pap_war_club=0;", restored[0])
+        self.assertIn("brawler=0;", restored[0])
+        self.assertNotIn("pap_war_club", restored[0])
         self.assertIn("melee_slot=knife", restored[0])
 
 
@@ -531,10 +533,10 @@ class TestLiveHookGates(unittest.TestCase):
         runtime.call(BZ_SELFTEST_MOD, "bz_run_gauntlet_seed")
 
         bridge = r"maps\_bz_gauntlet_bridge"
-        self.assertEqual(runtime.call(bridge, "encode_perm_record", host), "titan|wc,pwc|war_club")
+        self.assertEqual(runtime.call(bridge, "encode_perm_record", host), "titan|wc|war_club")
         self.assertEqual(runtime.call(bridge, "encode_perks_record", host), "su,mk|-|-")
         self.assertEqual(runtime.call(bridge, "encode_weapons_record", host), "ac:2,cr:0")
-        self.assertTrue(runtime.call(r"maps\_bz_state", "bz_state_has_pap_war_club", host))
+        self.assertTrue(runtime.call(r"maps\_bz_state", "bz_state_owns_war_club", host))
         self.assertTrue({"bz_acid_sprayer_pap2", "bz_cryo_cannon"}.issubset(host.weapons))
         self.assertTrue(runtime.call(r"maps\_bz_state", "bz_state_is_weapon_double_pap", host, "bz_acid_sprayer_pap2"))
         self.assertIn("BZ_EVENT|GAUNTLET_BZ_SEEDED|map=nazi_zombie_prototype;class=titan;weapons=2",

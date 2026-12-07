@@ -213,6 +213,13 @@ class TestReleaseStaging(unittest.TestCase):
                 stack.enter_context(patch.object(build_mod, target, **kwargs))
             stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_fixture))
             stack.enter_context(patch.object(build_mod, "DIST_DIR", root / "dist" / build_mod.MOD_NAME))
+            # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
+            (xm_dir := root / "tools" / "raw" / "xmodel").mkdir(parents=True, exist_ok=True)
+            for xm in build_mod.bz_vending_reskin.VENDING_XMODELS:
+                (xm_dir / xm).write_bytes(b"xmodel")
+            (img_dir := xm_dir.parent / "images").mkdir(exist_ok=True)
+            for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
+                (img_dir / f"{img}.iwi").write_bytes(b"IWi")
             stage = build_mod.stage_mod_files(root / "tools", root / "steam", profile=profile)
             snapshot = root / f"stage_{profile}"
             shutil.copytree(stage, snapshot)
@@ -484,6 +491,11 @@ class TestAssetClosure(unittest.TestCase):
         assets["weapon"] |= weapons_from_staging | {f"{w}_pap{n}" for w in weapons_from_staging for n in (1, 2)}
         assets["xmodel"] |= {x.lower() for x in (*bz_models.ALL_CUSTOM_XMODELS, *build_mod.DER_RIESE_COMPAT_XMODELS)}
         assets["material"] |= {m.lower() for m in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)}
+        # The Mystery Box union's stock assets are appended at staging too (Base Zombies ADR-0012).
+        import box_weapons
+
+        for kind, names in build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines()))).items():
+            assets.setdefault(kind, set()).update(names)
         result = build_audit.audit_asset_closure(
             files,
             assets,
