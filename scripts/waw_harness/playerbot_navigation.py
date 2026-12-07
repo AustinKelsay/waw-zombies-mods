@@ -58,22 +58,26 @@ class VisibleNavigation:
             self.policy.invalidate(self.last_frame)
 
     def step(self, frame: VisibleFrame, *, now: float, phase="navigation") -> NavigationTick:
-        if phase != "navigation" and phase not in INTERACTION_PHASES:
-            raise ValueError("Unknown navigation phase")
-        accepted = (math.isfinite(now) and math.isfinite(frame.t_mono)
-                    and self.last_frame < frame.t_mono <= now < frame.t_mono + .5)
-        if not accepted or phase != "navigation":
-            self.invalidate(now)
-            return NavigationTick(None, "wait", Chord())
-        self.last_frame = frame.t_mono
         labels = dict(frame.hud)
-        if labels.get("shop_prompt", "none") != "none":
-            self.invalidate(now)
-            return NavigationTick(None, "wait", Chord())
-
-        landmark = "recovery" if station_visible(frame) else None
+        landmark = "recovery" if phase == "navigation" and station_visible(frame) else None
         if landmark is None and labels.get("landmark") in {"window", "room", "wall"}:
             landmark = labels["landmark"]
+        cue = NavigationCue(landmark, frame.t_mono,
+                            prompt=labels.get("shop_prompt", "none") != "none",
+                            low_ammo=labels.get("low_ammo") == "true")
+        return self.step_cue(cue, now=now, phase=phase)
+
+    def step_cue(self, cue: NavigationCue, *, now: float, phase="navigation") -> NavigationTick:
+        """Accept only the static-scene/HUD cue from the rendered frame reader."""
+        if phase != "navigation" and phase not in INTERACTION_PHASES:
+            raise ValueError("Unknown navigation phase")
+        accepted = (math.isfinite(now) and math.isfinite(cue.captured_at)
+                    and self.last_frame < cue.captured_at <= now < cue.captured_at + .5)
+        if not accepted or phase != "navigation" or cue.prompt:
+            self.invalidate(now)
+            return NavigationTick(None, "wait", Chord())
+        self.last_frame = cue.captured_at
+        landmark = cue.landmark
         if self.cursor is not None:
             if landmark is None and self.maneuver != "reacquire":
                 self.invalidate(now)
@@ -87,8 +91,7 @@ class VisibleNavigation:
                 return NavigationTick(landmark, self.maneuver, chord)
             self.cursor = None
 
-        low_ammo = labels.get("low_ammo") == "true"
-        self.maneuver = self.policy.choose(NavigationCue(landmark, frame.t_mono, low_ammo=low_ammo), now=now)
+        self.maneuver = self.policy.choose(cue, now=now)
         if self.maneuver == "wait":
             return NavigationTick(landmark, "wait", Chord())
         self.cursor = ManeuverCursor(self.maneuver, started=now)
