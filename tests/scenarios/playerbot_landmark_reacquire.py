@@ -77,6 +77,8 @@ def run(ctx):
                 time.sleep(.01)
             ctx.require("capture_ready", bool(frames) and not errors and video.poll() is None)
             initial = frames[-1][1]
+            ctx.require("initial_fresh_focused", 0 <= time.monotonic()-frames[-1][0].t_mono < .5
+                        and ctx.input.is_focused(ctx.window))
             ctx.require("initial_static_facade", initial)
             start = time.monotonic()
 
@@ -130,25 +132,32 @@ def run(ctx):
             ctx.check("landmark_reacquired", completed)
             time.sleep(.25)
         finally:
-            ctx.input.release_all()
+            try:
+                ctx.input.release_all()
+            except Exception as exc:
+                errors.append(f"Input release: {exc}")
             ctx.input.motion = None
             quit_capture.set()
             worker.join(timeout=6)
-            if video.poll() is None:
-                video.stdin.write(b"q\n")
-                video.stdin.flush()
-                try:
+            if worker.is_alive():
+                errors.append("Frame capture worker did not stop")
+            try:
+                if video.poll() is None:
+                    video.stdin.write(b"q\n")
+                    video.stdin.flush()
                     video.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    video.kill()
-                    video.wait()
-            if video.stdin:
-                video.stdin.close()
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                errors.append(f"Video capture cleanup: {exc}")
+                video.kill()
+                video.wait()
+            finally:
+                if video.stdin:
+                    video.stdin.close()
             end = end or time.monotonic()
             if start is not None and end > start:
                 report = measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
             rows = []
-            for grabbed, recognized in frames:
+            for grabbed, recognized in list(frames):
                 held = set()
                 for at, op, key in ctx.input.log:
                     if at > grabbed.t_mono:
@@ -159,8 +168,11 @@ def run(ctx):
                         held.discard(key)
                 rows.append({"path": str(grabbed.path.relative_to(directory)), "at": grabbed.t_mono,
                              "recognized": recognized, "moving": bool(held), "sha256": grabbed.sha256})
+            frame_gaps = [b["at"]-a["at"] for a, b in zip(rows, rows[1:])]
+            report["frame_gap_over_500ms"] = sum(gap >= .5 for gap in frame_gaps)
             report["envelope_passed"] = report.get("passed", False)
-            report["passed"] = bool(report["envelope_passed"] and completed and not errors)
+            report["passed"] = bool(report["envelope_passed"] and completed and not errors
+                                    and not report["frame_gap_over_500ms"])
             report.update(initial_recognized=initial, loss_at=lost, reacquired_at=recovered,
                           recognition_samples=rows, recognized_while_moving=sum(
                               row["moving"] and row["recognized"] for row in rows),
