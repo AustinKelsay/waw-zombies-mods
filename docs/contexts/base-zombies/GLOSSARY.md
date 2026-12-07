@@ -15,13 +15,17 @@ A scoped, modular gameplay improvement added to the Base Experience that can be 
 _Avoid_: Tweak, Mini-mod, Addon, Patch
 
 **Station**:
-A physical in-world interactive terminal or kiosk spawned at curated coordinates on a Stock Map where players purchase perks, Classes, upgrades, or Companions.
+A physical in-world interactive terminal or kiosk spawned at curated coordinates on a Stock Map where players purchase perks, Classes, upgrades, or Companions: the Specialty Perk Station, the Class Altar, the Pack-a-Punch Station and the Squad Station.
 _Avoid_: Vendor, Menu shop, Console command
+
+**Squad Station**:
+The Station that hires and upgrades Companions, and nothing else. It is not spawned when Companions are off. It replaced the Arsenal & Squad Station (ADR-0010).
+_Avoid_: Arsenal, Arsenal & Squad Station
 
 ### Perks & Classes
 
 **Standard Perk**:
-A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, Lucky, and Lightweight).
+A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight, and Brawler). The mod's perk catalog (`bz_get_standard_perk_ids`) lists them; a perk added there joins every list built from it.
 _Avoid_: Normal perk, Basic perk
 
 **Perk Tier 2**:
@@ -44,6 +48,10 @@ _Avoid_: Luck perk, Drop perk
 A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 adds a 4x jump (the jump the Daredevil Class used to have).
 _Avoid_: Jump perk, Feather perk
 
+**Brawler**:
+A Standard Perk (2,500) for melee: every melee hit (knife, Bowie, War Club smash and cleave, landing smash, Assassin Backstab, Blade Boomerang) deals 1.5x damage, and 2.5x at Perk Tier 2 (Brawler II, 5,000), which also turns the War Club swing into the heavy smash. It replaced the PaP Knife, PaP Bowie and PaP War Club (ADR-0010).
+_Avoid_: Melee perk, PaP melee, Knife upgrade
+
 **Slide**:
 A Base Zombies Enhancement for every player in Enhanced Mode and Zombie Gauntlet: crouching during a grounded sprint carries the sprint's speed into a short crouched slide that slows to an ordinary crouch. The `bz_slide_enabled 0` Feature Gate turns it off.
 _Avoid_: Dive, Dolphin dive, Knee slide
@@ -53,7 +61,7 @@ The Class with 5x headshot damage, Ghost Slip-Through past zombies, and Backstab
 _Avoid_: Daredevil (the old name; a carried-over `daredevil` loads as Assassin)
 
 **Backstab**:
-The Assassin passive: a melee swing (knife, Bowie, War Club) also hits zombies right behind the player, for the same damage as the forward swing, and never a zombie the forward swing already hit.
+The Assassin passive: a melee swing (knife, Bowie, War Club) also hits zombies right behind the player, for the same damage as the forward swing (Brawler included), and never a zombie the forward swing already hit. A Blade Boomerang throw is not a swing.
 _Avoid_: Rear attack, Back hit
 
 **Grenadier**:
@@ -71,19 +79,23 @@ A wonder-tier weapon embodying one of the four elements—Fire (Enhanced Flameth
 _Avoid_: Element attachment, Elemental ammo
 
 **Special Weapon**:
-A non-elemental bespoke weapon or tactical gear item expanding combat roles beyond standard firearms (War Club, Multi-Crossbow, Blade Boomerang, Portal Grenade).
+A non-elemental bespoke weapon or tactical gear item expanding combat roles beyond standard firearms (War Club, Multi-Crossbow, Blade Boomerang, Portal Grenade). The Acid Sprayer, Cryo Cannon and Multi-Crossbow are the special primaries; no Station sells them.
 _Avoid_: Wonder weapon, Gadget, Bonus gun
 
 **Melee Slot**:
-The single active close-quarters melee loadout carried by a player (Combat Knife, Bowie Knife, or War Club), swappable without consuming a primary weapon slot.
+The one melee weapon a player carries, beside the primary weapons and never using a primary weapon slot: the Combat Knife (the default), the Bowie Knife, the War Club, or the Blade Boomerang. Buying another melee weapon replaces the one in the slot; it is kept through downs and Gauntlet Stages (ADR-0006, ADR-0010). The melee input throws a Blade Boomerang, and while it is in flight the melee is the Combat Knife.
 _Avoid_: Knife perk, Secondary melee, Melee weapon slot
+
+**Wall Buy**:
+A weapon or item bought from a wall: its model hangs on the wall, a hint shows its name and price, and holding Use buys it. Besides the stock wall weapons, the mod adds wall buys for the Bowie Knife (except on Der Riese, which already has one), the War Club, the Blade Boomerang and the Portal Grenade on every Stock Map, plus the PaP Cluster Grenade beside Der Riese's Pack-a-Punch machine (ADR-0010).
+_Avoid_: Chalk buy, Wall weapon station
 
 **Companion**:
 A hireable AI squad ally, available in Enhanced Mode and Zombie Gauntlet (never in Classic Mode), that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
 _Avoid_: Bot, Mercenary, Turret
 
 **Companion Weapon Tier**:
-One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought in order per Companion at the Arsenal & Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
+One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought in order per Companion at the Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies.
 _Avoid_: Companion level, Loadout, Companion gun
 
 **Squad Order**:

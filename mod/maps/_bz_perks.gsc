@@ -806,6 +806,21 @@ bz_perks_on_actor_damage( zombie, ctx )
 		return;
 	}
 
+	// Brawler (ADR-0010) multiplies every knife and Bowie hit. The War Club scales its own smash
+	// (Special Weapons), so its forward hit is left to that hook and never counted twice.
+	if ( IsDefined( ctx.mod ) && bz_normalize_id( ctx.mod ) == "mod_melee" )
+	{
+		if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) != "war_club" )
+		{
+			melee_mult = maps\_bz_state::bz_state_get_melee_damage_mult( attacker );
+			if ( melee_mult != 1.0 )
+			{
+				ctx.damage_mult = ctx.damage_mult * melee_mult;
+			}
+		}
+		return;
+	}
+
 	if ( !bz_perks_is_bullet_mod( ctx.mod ) )
 	{
 		return;
@@ -1936,6 +1951,8 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_perk_lucky" );
 	PrecacheShader( "bz_icon_perk_lucky_t2" );
 	PrecacheShader( "bz_icon_perk_lightweight" );
+	PrecacheShader( "bz_icon_perk_brawler" );
+	PrecacheShader( "bz_icon_perk_brawler_t2" );
 	PrecacheShader( "bz_icon_perk_jugg_t2" );
 	PrecacheShader( "bz_icon_perk_speed_t2" );
 	PrecacheShader( "bz_icon_perk_dtap_t2" );
@@ -2010,6 +2027,11 @@ bz_perks_get_icon_shader( perk_id, is_t2 )
 	{
 		if ( is_t2 ) { return "bz_icon_perk_lightweight_t2"; }
 		return "bz_icon_perk_lightweight";
+	}
+	if ( perk_id == "brawler" )
+	{
+		if ( is_t2 ) { return "bz_icon_perk_brawler_t2"; }
+		return "bz_icon_perk_brawler";
 	}
 	return "";
 }
@@ -2180,16 +2202,16 @@ bz_perks_sync_perk_icons( player )
 		}
 	}
 
-	// 2. New Standard Perks (Beveled Steel Square -> Baked Gold T2 Square in-place)
-	new_ids = [];
-	new_ids[0] = "staminup";
-	new_ids[1] = "mule_kick";
-	new_ids[2] = "ap";
-	new_ids[3] = "lucky";
-	new_ids[4] = "lightweight";
+	// 2. Mod Standard Perks (Beveled Steel Square -> Baked Gold T2 Square in-place): every catalog perk
+	// that is not one of the four stock perks, in catalog order.
+	new_ids = maps\_bz_rules::bz_get_standard_perk_ids();
 	for ( i = 0; i < new_ids.size; i++ )
 	{
 		pid = new_ids[i];
+		if ( bz_perks_get_stock_perk_key( pid ) != "" )
+		{
+			continue;
+		}
 		skey = "bz_perk_" + pid;
 		if ( bz_state_has_perk( player, pid ) )
 		{

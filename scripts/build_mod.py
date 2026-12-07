@@ -416,71 +416,11 @@ BZ_ELEMENT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...]
             "fireSoundPlayer": "gr_kar98_bolt_front_plr",
         },
     ),
-    (
-        "bz_blade_boomerang",
-        ("zombie_colt", "colt"),
-        {
-            **BZ_ELEMENT_LOC_MULTIPLIERS,
-            "displayName": "Blade Boomerang",
-            "gunModel": bz_models.CUSTOM_WEAPON_VIEWMODELS["bz_blade_boomerang"],
-            "worldModel": bz_models.CUSTOM_WEAPON_WORLDMODELS["bz_blade_boomerang"],
-            "inventoryType": "primary",
-            "weaponType": "bullet",
-            "weaponClass": "rifle",
-            "shotCount": "1",
-            "fireType": "Single Shot",
-            "ammoName": "bz_blade",
-            "clipName": "bz_blade",
-            "clipSize": "1",
-            "maxAmmo": "0",
-            "startAmmo": "0",
-            "dropAmmoMin": "0",
-            "dropAmmoMax": "0",
-            "moveSpeedScale": "1",
-            "fireTime": "1.15",
-            "reloadTime": "0.25",
-            "reloadEmptyTime": "0.25",
-            "cancelAutoHolsterWhenEmpty": "1",
-            "idleAnim": "viewmodel_ray_gun_idle",
-            "fireAnim": "viewmodel_germangrenade_throw",
-            "lastShotAnim": "viewmodel_germangrenade_throw",
-            "emptyIdleAnim": "viewmodel_ray_gun_drop",
-            "raiseAnim": "viewmodel_ray_gun_raise",
-            "firstRaiseAnim": "viewmodel_ray_gun_raise",
-            "dropAnim": "viewmodel_ray_gun_drop",
-            "reloadAnim": "viewmodel_ray_gun_raise",
-            "reloadEmptyAnim": "viewmodel_ray_gun_raise",
-            "damage": "1",
-            "minDamage": "1",
-            "explosionInnerDamage": "0",
-            "explosionOuterDamage": "0",
-            "explosionRadius": "0",
-            "altWeapon": "",
-            "aimDownSight": "0",
-            "adsFire": "0",
-            "adsUpAnim": "",
-            "adsDownAnim": "",
-            "adsFireAnim": "",
-            "adsLastShotAnim": "",
-            "adsRechamberAnim": "",
-            # clipSize 1 makes every throw the "last shot", so the zombie_colt lastShot alias would
-            # play the pistol crack; the reload and dry-fire aliases are pistol mag/click sounds too.
-            "fireSound": "attack_whoosh",
-            "fireSoundPlayer": "attack_whoosh",
-            "lastShotSound": "attack_whoosh",
-            "lastShotSoundPlayer": "attack_whoosh",
-            "emptyFireSound": "",
-            "emptyFireSoundPlayer": "",
-            "reloadSound": "",
-            "reloadSoundPlayer": "",
-            "reloadEmptySound": "",
-            "reloadEmptySoundPlayer": "",
-        },
-    ),
 )
 
-# Wave 3 (NSV-W3, Sheet 10): +8 zero-FX Pack-a-Punch Stage 1 (_pap1) & Stage 2 (_pap2) weapon
-# variants strictly for the 4 PaP-eligible custom primaries (ADR-0006/ADR-0007).
+# Wave 3 (NSV-W3, Sheet 10): +6 zero-FX Pack-a-Punch Stage 1 (_pap1) & Stage 2 (_pap2) weapon
+# variants strictly for the 3 PaP-eligible special primaries (ADR-0006/ADR-0007; the Blade Boomerang
+# lives in the Melee Slot and has no PaP tiers, ADR-0010).
 BZ_PAP_VARIANT_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...] = tuple(
     (
         f"{base_name}_pap{tier}",
@@ -614,41 +554,43 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
         },
     ),
     (
-        "bz_pap_knife",
+        "bz_blade_boomerang",
         ("zombie_colt", "colt"),
         {
             **BZ_ELEMENT_LOC_MULTIPLIERS,
-            "displayName": "PaP Combat Knife",
-            "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_pap_knife"],
-            "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_pap_knife"],
+            "displayName": "Blade Boomerang",
+            "gunModel": bz_models.CUSTOM_WEAPON_VIEWMODELS["bz_blade_boomerang"],
+            "worldModel": bz_models.CUSTOM_WEAPON_WORLDMODELS["bz_blade_boomerang"],
+            # ADR-0010: a Melee Slot item, never a primary. Its viewmodel is borrowed for the throw,
+            # so the raise animation IS the throw (the ADR-0006 War Club pattern) and the clip stays 0.
             "inventoryType": "item",
             "weaponType": "bullet",
             "weaponClass": "rifle",
             "shotCount": "1",
             "fireType": "Single Shot",
-            "ammoName": "bz_pap_knife",
-            "clipName": "bz_pap_knife",
+            "ammoName": "bz_blade",
+            "clipName": "bz_blade",
             "clipSize": "1",
             "maxAmmo": "0",
             "startAmmo": "0",
             "dropAmmoMin": "0",
             "dropAmmoMax": "0",
             "moveSpeedScale": "1",
-            "fireTime": "0.42",
+            "fireTime": "1.15",
             "reloadTime": "0.25",
             "reloadEmptyTime": "0.25",
             "cancelAutoHolsterWhenEmpty": "1",
             "idleAnim": "viewmodel_ray_gun_idle",
-            "fireAnim": "viewmodel_colt45_melee2",
-            "lastShotAnim": "viewmodel_colt45_melee2",
+            "fireAnim": "viewmodel_germangrenade_throw",
+            "lastShotAnim": "viewmodel_germangrenade_throw",
             "emptyIdleAnim": "viewmodel_ray_gun_idle",
-            "raiseAnim": "viewmodel_colt45_melee1",
-            "firstRaiseAnim": "viewmodel_colt45_melee1",
-            "quickRaiseAnim": "viewmodel_colt45_melee1",
+            "raiseAnim": "viewmodel_germangrenade_throw",
+            "firstRaiseAnim": "viewmodel_germangrenade_throw",
+            "quickRaiseAnim": "viewmodel_germangrenade_throw",
+            "firstRaiseTime": "0.30",
+            "raiseTime": "0.30",
+            "quickRaiseTime": "0.30",
             "dropAnim": "viewmodel_ray_gun_drop",
-            "quickDropAnim": "viewmodel_ray_gun_drop",
-            "meleeAnim": "viewmodel_colt45_melee1",
-            "meleeChargeAnim": "viewmodel_colt45_melee2",
             "reloadAnim": "viewmodel_ray_gun_raise",
             "reloadEmptyAnim": "viewmodel_ray_gun_raise",
             "damage": "1",
@@ -664,88 +606,23 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
             "adsFireAnim": "",
             "adsLastShotAnim": "",
             "adsRechamberAnim": "",
+            # clipSize 1 makes every throw the "last shot", so the zombie_colt lastShot alias would
+            # play the pistol crack; the reload and dry-fire aliases are pistol mag/click sounds too.
             "fireSound": "attack_whoosh",
             "fireSoundPlayer": "attack_whoosh",
-        },
-    ),
-    (
-        "bz_pap_bowie",
-        ("zombie_colt", "colt"),
-        {
-            **BZ_ELEMENT_LOC_MULTIPLIERS,
-            "displayName": "PaP Bowie Knife",
-            "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_pap_bowie"],
-            "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_pap_bowie"],
-            "inventoryType": "item",
-            "weaponType": "bullet",
-            "weaponClass": "rifle",
-            "shotCount": "1",
-            "fireType": "Single Shot",
-            "ammoName": "bz_pap_bowie",
-            "clipName": "bz_pap_bowie",
-            "clipSize": "1",
-            "maxAmmo": "0",
-            "startAmmo": "0",
-            "dropAmmoMin": "0",
-            "dropAmmoMax": "0",
-            "moveSpeedScale": "1",
-            "fireTime": "0.45",
-            "reloadTime": "0.25",
-            "reloadEmptyTime": "0.25",
-            "cancelAutoHolsterWhenEmpty": "1",
-            "idleAnim": "viewmodel_ray_gun_idle",
-            "fireAnim": "viewmodel_colt45_melee2",
-            "lastShotAnim": "viewmodel_colt45_melee2",
-            "emptyIdleAnim": "viewmodel_ray_gun_idle",
-            "raiseAnim": "viewmodel_colt45_melee1",
-            "firstRaiseAnim": "viewmodel_colt45_melee1",
-            "quickRaiseAnim": "viewmodel_colt45_melee1",
-            "dropAnim": "viewmodel_ray_gun_drop",
-            "quickDropAnim": "viewmodel_ray_gun_drop",
-            "meleeAnim": "viewmodel_colt45_melee1",
-            "meleeChargeAnim": "viewmodel_colt45_melee2",
-            "reloadAnim": "viewmodel_ray_gun_raise",
-            "reloadEmptyAnim": "viewmodel_ray_gun_raise",
-            "damage": "1",
-            "minDamage": "1",
-            "explosionInnerDamage": "0",
-            "explosionOuterDamage": "0",
-            "explosionRadius": "0",
-            "altWeapon": "",
-            "aimDownSight": "0",
-            "adsFire": "0",
-            "adsUpAnim": "",
-            "adsDownAnim": "",
-            "adsFireAnim": "",
-            "adsLastShotAnim": "",
-            "adsRechamberAnim": "",
-            "fireSound": "attack_whoosh",
-            "fireSoundPlayer": "attack_whoosh",
+            "lastShotSound": "attack_whoosh",
+            "lastShotSoundPlayer": "attack_whoosh",
+            "emptyFireSound": "",
+            "emptyFireSoundPlayer": "",
+            "reloadSound": "",
+            "reloadSoundPlayer": "",
+            "reloadEmptySound": "",
+            "reloadEmptySoundPlayer": "",
         },
     ),
 )
 
-# Sheet 13: the Pack-a-Punched War Club swings this copy of bz_war_club, which differs only in its models.
-BZ_SPECIAL_ITEM_WEAPON_SPECS = BZ_SPECIAL_ITEM_WEAPON_SPECS + tuple(
-    (
-        "bz_war_club_pap",
-        templates,
-        {
-            **overrides,
-            "displayName": "War Club (PaP)",
-            "gunModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_war_club_pap"],
-            "worldModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_war_club_pap"],
-            "knifeModel": bz_models.CUSTOM_SPECIAL_WEAPON_VIEWMODELS["bz_war_club_pap"],
-            "worldKnifeModel": bz_models.CUSTOM_SPECIAL_WEAPON_WORLDMODELS["bz_war_club_pap"],
-            "ammoName": "bz_war_club_pap",
-            "clipName": "bz_war_club_pap",
-        },
-    )
-    for name, templates, overrides in BZ_SPECIAL_ITEM_WEAPON_SPECS
-    if name == "bz_war_club"
-)
-
-# Offhand Arsenal upgrade weapons (zero added FX — ADR-0007 / NSV-W2).
+# Offhand Pack-a-Punch upgrade weapons (zero added FX — ADR-0007 / NSV-W2).
 BZ_OFFHAND_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]], ...] = (
     (
         "bz_pap_cluster_grenade",
@@ -2518,11 +2395,12 @@ def stamp_bz_station_menu_build_parity(menu_text: str, build_id: str) -> str:
     if '"bz_station_perks"' in menu_text:
         footer_rect = "30 465 580 14"
     elif '"bz_station_pap"' in menu_text:
-        footer_rect = "76 413 488 14"
+        footer_rect = "76 462 488 14"
     elif '"bz_station_class"' in menu_text:
         footer_rect = "38 452 564 14"
     elif '"bz_station_arsenal"' in menu_text:
-        footer_rect = "34 465 572 14"
+        # Squad Station (ADR-0010): the compact Companion-only panel ends at y=300.
+        footer_rect = "34 302 572 14"
 
     snippet = (
         f"{newline}"
@@ -2827,7 +2705,7 @@ def stage_bz_special_item_weapons(
     stage_dir: Path,
     allowed_fx_set: set[str] | frozenset[str] | None = None,
 ) -> list[str]:
-    """Generate and stage zero-FX item-slot Special Weapons (Portal Grenade, War Club) under stage_dir/weapons/sp/."""
+    """Generate and stage zero-FX item-slot Special Weapons (Portal Grenade, War Club, Blade Boomerang) under stage_dir/weapons/sp/."""
     raw_weapons_dir = tools_root / "raw" / "weapons" / "sp"
     if not raw_weapons_dir.is_dir():
         return []
@@ -2868,7 +2746,7 @@ def stage_bz_offhand_weapons(
     stage_dir: Path,
     allowed_fx_set: set[str] | frozenset[str] | None = None,
 ) -> list[str]:
-    """Generate and stage zero-FX offhand Arsenal upgrade weapons (PaP Cluster Grenade) under stage_dir/weapons/sp/."""
+    """Generate and stage zero-FX offhand Pack-a-Punch upgrade weapons (PaP Cluster Grenade) under stage_dir/weapons/sp/."""
     raw_weapons_dir = tools_root / "raw" / "weapons" / "sp"
     if not raw_weapons_dir.is_dir():
         return []
@@ -2909,7 +2787,7 @@ def stage_bz_pap_variant_weapons(
     stage_dir: Path,
     allowed_fx_set: set[str] | frozenset[str] | None = None,
 ) -> list[str]:
-    """Generate and stage the 8 zero-FX Stage-1/Stage-2 PaP variant primaries under stage_dir/weapons/sp/."""
+    """Generate and stage the 6 zero-FX Stage-1/Stage-2 PaP variant primaries under stage_dir/weapons/sp/."""
     raw_weapons_dir = tools_root / "raw" / "weapons" / "sp"
     if not raw_weapons_dir.is_dir():
         return []
@@ -3720,16 +3598,16 @@ def patch_levels_menu_bz(source: str) -> str:
         indent = match.group("indent")
         bz_entries = (
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 6, "ENHANCED: DER RIESE", BZ_SOLO_START_ACTION, '
-            f'"bz_factory", "nazi_zombie_factory", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
+            f'"bz_factory", "nazi_zombie_factory", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
             f'18, exec "set ui_load_index 18" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 7, "ENHANCED: NACHT", BZ_SOLO_START_PROTOTYPE_ACTION, '
-            f'"bz_prototype", "nazi_zombie_prototype", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
+            f'"bz_prototype", "nazi_zombie_prototype", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
             f'15, exec "set ui_load_index 15" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 8, "ENHANCED: VERRUCKT", BZ_SOLO_START_ASYLUM_ACTION, '
-            f'"bz_asylum", "nazi_zombie_asylum", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
+            f'"bz_asylum", "nazi_zombie_asylum", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
             f'16, exec "set ui_load_index 16" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 9, "ENHANCED: SHI NO NUMA", BZ_SOLO_START_SUMPF_ACTION, '
-            f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, arsenal and Companions.", '
+            f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
             f'17, exec "set ui_load_index 17" )'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]

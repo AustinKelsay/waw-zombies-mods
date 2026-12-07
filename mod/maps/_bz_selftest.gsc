@@ -286,23 +286,6 @@ bz_run_p1_selftest()
 		bz_selftest_check( st, bz_is_double_pap_safe( p, cur_w ), "pap_double" );
 	}
 
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:equip_bowie" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_pap:pap_bowie" );
-	bowie_dummy = SpawnStruct();
-	bowie_dummy.health = 2500;
-	bowie_dummy.maxhealth = 3500;
-	bowie_dummy.isdog = false;
-	bowie_dummy.is_boss = false;
-	bowie_final = bz_actor_damage_dispatch( bowie_dummy, p, p, 1000, 0, "MOD_MELEE", "bowie_knife", p.origin, ( 0, 0, 0 ), "torso_upper", 0 );
-	bowie_extra = Int( bowie_final ) - 1000;
-	dog_dummy = SpawnStruct();
-	dog_dummy.health = 5000;
-	dog_dummy.maxhealth = 5000;
-	dog_dummy.isdog = true;
-	dog_dummy.is_boss = false;
-	bowie_dog_final = bz_actor_damage_dispatch( dog_dummy, p, p, 1000, 0, "MOD_MELEE", "bowie_knife", p.origin, ( 0, 0, 0 ), "torso_upper", 0 );
-	bz_selftest_check( st, bz_state_has_pap_upgrade( p, "pap_bowie", "" ) && p HasPerk( "specialty_altmelee" ) && bowie_extra >= 3500 && Int( bowie_dog_final ) == 3000, "pap_bowie" );
-
 	// Verify visible native Double Ammo (2x/3x) on staged stock weapon
 	dpap_stock_live = 0;
 	if ( cur_w != "" && p HasWeapon( cur_w ) )
@@ -311,7 +294,7 @@ bz_run_p1_selftest()
 	}
 	bz_selftest_check( st, cur_w != "" && dpap_stock_live > 80, "double_ammo_visible_stock" );
 
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_pap:pap_cluster" );
+	bz_on_menu_response( p, "bz_station_pap", "buy_pap:pap_cluster" );
 	cluster_res = bz_pap_detonate_cluster( p, p.origin, "stielhandgranate" );
 	bz_selftest_check( st, bz_state_has_pap_upgrade( p, "pap_cluster", "" ) && IsDefined( cluster_res ) && cluster_res.mini_count == 4 && cluster_res.self_immune, "pap_cluster" );
 
@@ -409,114 +392,28 @@ bz_run_p2_selftest()
 	map_name = bz_get_map_name();
 	p.score = 400000;
 
-	// 1. Verify all 4 zero-FX cloned Phase 2 primaries are precached & registered in Mystery Box
-	//    with is_in_box == true and upgrade_name undefined.
-	elem_weaps = bz_get_element_primary_weapons();
-	box_count = 0;
-	box_ok = IsDefined( level.bz_element_weapons_precached ) &&
-		level.bz_element_weapons_precached &&
-		IsDefined( level.zombie_weapons ) &&
-		elem_weaps.size == 4;
-	for ( i = 0; i < elem_weaps.size; i++ )
-	{
-		w = elem_weaps[i];
-		if ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[w] ) )
-		{
-			entry = level.zombie_weapons[w];
-			weight_ok = IsDefined( level.weapon_weighting_funcs ) &&
-				IsDefined( level.weapon_weighting_funcs[w] ) &&
-				( [[ level.weapon_weighting_funcs[w] ]]() >= 1 );
-			if ( IsDefined( entry.is_in_box ) && entry.is_in_box && !IsDefined( entry.upgrade_name ) && weight_ok )
-			{
-				box_count = box_count + 1;
-			}
-			else
-			{
-				box_ok = false;
-			}
-		}
-		else
-		{
-			box_ok = false;
-		}
-	}
-	bz_selftest_check( st, box_ok && box_count == 4, "box_weapons_4_registered" );
-
-	// 2. Mule Kick II (4-slot primary cap) + Arsenal Station purchase of all 4 bz_* primaries
+	// 2. Mule Kick II (4-slot primary cap) holding the three special primaries
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:mule_kick" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_t2:mule_kick" );
 	bz_selftest_check( st, bz_get_max_primary_weapons( p ) == 4, "mule_kick_t2_cap_4" );
 
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:acid_sprayer" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:cryo_cannon" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:multi_crossbow" );
+	p GiveWeapon( "bz_acid_sprayer" );
+	p GiveWeapon( "bz_cryo_cannon" );
+	p GiveWeapon( "bz_multi_crossbow" );
 	wait( 0.05 );
 
 	prims_mid = p GetWeaponsListPrimaries();
 	four_slot_with_starter = IsDefined( prims_mid ) && prims_mid.size == 4;
 	bz_selftest_check( st, four_slot_with_starter, "mule_kick_4_slot_live" );
 
-	// Drop non-bz starter primary so all 4 bz_* cloned primaries can be held simultaneously
-	if ( IsDefined( prims_mid ) )
-	{
-		for ( i = 0; i < prims_mid.size; i++ )
-		{
-			pw = maps\_bz_rules::bz_normalize_id( prims_mid[i] );
-			if ( pw != "bz_acid_sprayer" && pw != "bz_cryo_cannon" && pw != "bz_multi_crossbow" && pw != "bz_blade_boomerang" )
-			{
-				p TakeWeapon( prims_mid[i] );
-				break;
-			}
-		}
-	}
-
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:blade_boomerang" );
-	wait( 0.05 );
-
-	prims_all = p GetWeaponsListPrimaries();
-	prim_count = 0;
-	if ( IsDefined( prims_all ) )
-	{
-		prim_count = prims_all.size;
-	}
-	has_all_four = p HasWeapon( "bz_acid_sprayer" ) &&
-		p HasWeapon( "bz_cryo_cannon" ) &&
-		p HasWeapon( "bz_multi_crossbow" ) &&
-		p HasWeapon( "bz_blade_boomerang" ) &&
-		prim_count == 4;
-	bz_selftest_check( st, has_all_four, "arsenal_all_4_bz_primaries" );
-
-	// 3. Arsenal Special Gear: Bowie <-> War Club melee-slot swap + PaP War Club + Portal Grenade
-	p SetPerk( "specialty_altmelee" );
-	p.has_altmelee = true;
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:war_club" );
-	wc_cleared_bowie = bz_state_owns_war_club( p ) &&
-		bz_state_get_melee_slot( p ) == "war_club" &&
-		!p HasPerk( "specialty_altmelee" );
-
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:equip_bowie" );
-	bowie_restored = bz_state_get_melee_slot( p ) == "bowie" &&
-		p HasPerk( "specialty_altmelee" );
-
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:war_club" );
-	wc_reequipped = bz_state_get_melee_slot( p ) == "war_club" &&
-		!p HasPerk( "specialty_altmelee" );
-
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:pap_war_club" );
-	pap_wc_ok = bz_state_has_pap_war_club( p );
-	bz_selftest_check( st, wc_cleared_bowie && bowie_restored && wc_reequipped && pap_wc_ok, "war_club_bowie_swap_and_pap" );
-
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:portal_grenade" );
+	// 3. Portal Grenade, as its wall buy sells it.
+	portal_res = maps\_bz_state::bz_try_buy_special_gear( p, "portal_grenade", false );
+	bz_on_item_purchased( p, "special_gear", "portal_grenade", portal_res, "" );
 	portal_gear_ok = bz_state_owns_portal_grenade( p ) &&
 		bz_state_get_portal_charges( p ) >= 1 &&
 		p HasWeapon( "bz_portal_grenade" ) &&
 		IsDefined( p.bz_special_hud );
 	bz_selftest_check( st, portal_gear_ok, "portal_grenade_gear_and_hud" );
-
-	// 3b. Blade Boomerang single-item infinite contract (clip=1, stock=0)
-	boom_single_item_ok = Int( p GetWeaponAmmoClip( "bz_blade_boomerang" ) ) == 1 &&
-		Int( p GetWeaponAmmoStock( "bz_blade_boomerang" ) ) == 0;
-	bz_selftest_check( st, boom_single_item_ok, "boomerang_single_item_zero_reserve" );
 
 	// Wait for a real live Der Riese zombie (up to 12s) for combat & status verification
 	live_z = undefined;
@@ -549,7 +446,6 @@ bz_run_p2_selftest()
 	flame_close_ok = false;
 	flame_dot_ok = false;
 	tesla_stun_ok = false;
-	war_club_smash_ok = false;
 	portal_warped = false;
 	portal_excluded_z = false;
 
@@ -649,21 +545,6 @@ bz_run_p2_selftest()
 		}
 		bz_selftest_check( st, flame_close_ok && flame_dot_ok, "flamethrower_melt_and_dot" );
 
-		// 7. PaP War Club frontal AOE knockback smash on live zombie
-		live_z.health = 50000;
-		live_z ForceTeleport( bz_elem_new_snap_to_floor( cryo_target ), orig_z_ang );
-		smash_res = bz_test_pap_war_club_smash( p, live_z.origin );
-		war_club_smash_ok = IsDefined( smash_res ) &&
-			smash_res.pap &&
-			smash_res.cleave_hits >= 1 &&
-			smash_res.knockbacks >= 1 &&
-			IsDefined( live_z.bz_war_club_staggered ) &&
-			live_z.bz_war_club_staggered;
-		live_z.bz_war_club_stagger_until = 0;
-		live_z.bz_war_club_staggered = false;
-		bz_recompute_zombie_move_rate( live_z );
-		bz_selftest_check( st, war_club_smash_ok, "pap_war_club_aoe_smash" );
-
 		// 8. Wunderwaffe DG-2 chain-stun on live zombie
 		live_z.health = 50000;
 		live_z.bz_tesla_last_chain_ms = undefined;
@@ -685,7 +566,6 @@ bz_run_p2_selftest()
 		bz_selftest_check( st, false, "acid_puddle_slow_brittle_125" );
 		bz_selftest_check( st, false, "cryo_freeze_shatter_250" );
 		bz_selftest_check( st, false, "flamethrower_melt_and_dot" );
-		bz_selftest_check( st, false, "pap_war_club_aoe_smash" );
 		bz_selftest_check( st, false, "wunderwaffe_chain_stun" );
 	}
 
@@ -798,7 +678,6 @@ bz_run_p2_selftest()
 		portal_refilled, "portal_grenade_max_ammo_refill" );
 
 	// Apply ammo upgrades after the combat checks so their expected damage stays fixed.
-	bz_selftest_check( st, bz_test_arsenal_acid_ammo_refill( p ), "arsenal_acid_ammo_refill" );
 
 	// 13. Clean up all test entities & HUDs via end_game hook
 	bz_on_end_game();
@@ -1351,15 +1230,13 @@ bz_run_visual_tour()
 		items[0] = "acid_sprayer";
 		items[1] = "cryo_cannon";
 		items[2] = "multi_crossbow";
-		items[3] = "blade_boomerang";
 		weap_slugs = [];
 		weap_slugs[0] = "acid";
 		weap_slugs[1] = "cryo";
 		weap_slugs[2] = "crossbow";
-		weap_slugs[3] = "boomerang";
 		for ( i = 0; i < items.size; i++ )
 		{
-			bz_on_menu_response( p, "bz_station_arsenal", "buy_element:" + items[i] );
+			p GiveWeapon( maps\_bz_rules::bz_get_element_weapon_name( items[i] ) );
 		}
 		p.maxhealth = 99999;
 		p.health = 99999;
@@ -1411,7 +1288,6 @@ bz_run_visual_tour()
 		native_trig = bz_test_unlock_native_pap();
 		p SetOrigin( ( -61, 495, 118 ) );
 		p SetPlayerAngles( ( 5, 90, 0 ) );
-		p TakeWeapon( "bz_blade_boomerang" );
 		bz_test_equip_native_pap_colt( p );
 		for ( p_tries = 0; p_tries < 40 && ( p IsSwitchingWeapons() || ( p GetCurrentWeapon() ) != "zombie_colt_upgraded" ); p_tries++ )
 		{
@@ -1442,17 +1318,17 @@ bz_run_visual_tour()
 		phase_count = phase_count + 2;
 
 		p.score = 50000;
-		bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:war_club" );
-		bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:pap_war_club" );
-		if ( !bz_state_has_pap_war_club( p ) )
+		wc_res = maps\_bz_state::bz_try_buy_special_gear( p, "war_club", false );
+		bz_on_item_purchased( p, "special_gear", "war_club", wc_res, "" );
+		if ( !bz_state_owns_war_club( p ) )
 		{
-			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_pap_war_club" );
+			bz_log_emit( "VISUAL_TOUR_FAIL", "reason=missing_war_club" );
 			return;
 		}
 		bz_test_clear_nearby_zombies();
 		p SetOrigin( ( -40, -140, 10 ) );
 		p SetPlayerAngles( ( 12, 90, 0 ) );
-		// Step 1: Exercise the real gameplay War Club swing cycle (raise -> PaP smash -> timed auto-restore to zombie_colt_upgraded; A12/S12).
+		// Step 1: Exercise the real gameplay War Club swing cycle (raise -> smash -> timed auto-restore to zombie_colt_upgraded; A12/S12).
 		p.bz_war_club_last_swing_ms = undefined;
 		p.bz_war_club_last_smash_ms = undefined;
 		smash_res = maps\_bz_special_weapons::bz_special_trigger_war_club_swing( p );
@@ -1473,7 +1349,7 @@ bz_run_visual_tour()
 		{
 			wait( 0.05 );
 		}
-		smash_ok = IsDefined( smash_res ) && smash_res.pap;
+		smash_ok = IsDefined( smash_res );
 		restored_ok = !p HasWeapon( "bz_war_club" ) && ( !IsDefined( p.bz_war_club_swinging ) || !p.bz_war_club_swinging ) && ( p GetCurrentWeapon() ) == "zombie_colt_upgraded";
 		bz_log_emit( "WAR_CLUB_MELEE_CYCLE", "raised=" + bz_bool_int( raised_ok ) + ";smash_ok=" + bz_bool_int( smash_ok ) + ";restored=" + bz_bool_int( restored_ok ) );
 		// Step 2: Hold the War Club viewmodel steady for X11 screenshot capture (avoids racing the 0.38s gameplay auto-restore timer).
@@ -1500,7 +1376,8 @@ bz_run_visual_tour()
 		p TakeWeapon( "bz_war_club" );
 		wait( 0.35 );
 
-		bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:portal_grenade" );
+		pg_res = maps\_bz_state::bz_try_buy_special_gear( p, "portal_grenade", false );
+		bz_on_item_purchased( p, "special_gear", "portal_grenade", pg_res, "" );
 		if ( inspect_extra )
 		{
 			bz_test_clear_nearby_zombies();
@@ -1719,11 +1596,11 @@ bz_run_gauntlet_seed()
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:staminup" );
 	bz_on_menu_response( p, "bz_station_perks", "buy_perk:mule_kick" );
 	bz_on_menu_response( p, "bz_station_class", "buy_class:titan" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:acid_sprayer" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:cryo_cannon" );
-	// Seed permanent Phase 2 gear & PaP carried by the cross-Stage bridge (wc + pwc).
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:war_club" );
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_gear:pap_war_club" );
+	p GiveWeapon( "bz_acid_sprayer" );
+	p GiveWeapon( "bz_cryo_cannon" );
+	// Seed the Melee Slot weapon carried by the cross-Stage bridge (wc), as its wall buy sells it.
+	wc_res = maps\_bz_state::bz_try_buy_special_gear( p, "war_club", false );
+	bz_on_item_purchased( p, "special_gear", "war_club", wc_res, "" );
 
 	acid = "bz_acid_sprayer";
 	bz_test_double_pap_element( p, acid );
@@ -1736,7 +1613,6 @@ bz_run_gauntlet_seed()
 		!bz_has_perk_safe( p, "mule_kick" ) ||
 		bz_get_class_safe( p ) != "titan" ||
 		!bz_state_owns_war_club( p ) ||
-		!bz_state_has_pap_war_club( p ) ||
 		!p HasWeapon( acid_live ) || !p HasWeapon( "bz_cryo_cannon" ) ||
 		!bz_is_double_pap_safe( p, acid_live ) )
 	{
@@ -1768,45 +1644,6 @@ bz_run_gauntlet_wipe()
 	fields[3] = bz_log_kv( "perks_empty", bz_bool_int( GetDvar( "gauntlet_bz_perks" ) == "" ) );
 	fields[4] = bz_log_kv( "weapons_empty", bz_bool_int( GetDvar( "gauntlet_bz_weapons" ) == "" ) );
 	bz_log_emit( "GAUNTLET_BZ_WIPED", bz_log_join( fields ) );
-}
-
-bz_test_arsenal_acid_ammo_refill( p )
-{
-	acid = "bz_acid_sprayer";
-	if ( !p HasWeapon( acid ) && !p HasWeapon( "bz_acid_sprayer_pap1" ) && !p HasWeapon( "bz_acid_sprayer_pap2" ) )
-	{
-		return false;
-	}
-
-	bz_test_double_pap_element( p, acid );
-	acid_live = acid;
-	if ( p HasWeapon( "bz_acid_sprayer_pap2" ) )
-	{
-		acid_live = "bz_acid_sprayer_pap2";
-	}
-	else if ( p HasWeapon( "bz_acid_sprayer_pap1" ) )
-	{
-		acid_live = "bz_acid_sprayer_pap1";
-	}
-	bz_on_menu_response( p, "bz_station_perks", "buy_apex:double_ammo" );
-	p SetWeaponAmmoStock( acid_live, 0 );
-	p SetWeaponAmmoClip( acid_live, 0 );
-	score_before = p.score;
-	handled = bz_on_menu_response( p, "bz_station_arsenal", "buy_element:acid_sprayer" );
-
-	// Acid Sprayer base reserve is 120 and its weaponfile maxAmmo is 360 (3x ceiling),
-	// so Double PaP (1.5x) + Double Ammo (2.0x) = 3.0x must deliver a real 360-round
-	// reserve read back from the WaW 1.7 engine, and reject a repeat click as already_full.
-	target_ok = IsDefined( p.bz_pap_target_stock ) && IsDefined( p.bz_pap_target_stock[acid_live] ) &&
-		p.bz_pap_target_stock[acid_live] == 360;
-	stock_ok = p GetWeaponAmmoStock( acid_live ) == 360 &&
-		p GetWeaponAmmoClip( acid_live ) == WeaponClipSize( acid_live );
-	score_after_refill = p.score;
-	bz_on_menu_response( p, "bz_station_arsenal", "buy_element:acid_sprayer" );
-	repeat_blocked = ( p.score == score_after_refill );
-
-	return handled && bz_is_double_pap_safe( p, acid_live ) && bz_has_apex_safe( p, "double_ammo" ) &&
-		score_after_refill == score_before - 2500 && target_ok && stock_ok && repeat_blocked;
 }
 
 bz_test_double_pap_element( p, weapon )
@@ -1899,12 +1736,6 @@ bz_get_weapon_safe( player )
 	return [[ api.bz_get_weapon_safe ]]( player );
 }
 
-bz_has_apex_safe( player, apex_id )
-{
-	api = bz_selftest_get_hooks_api();
-	return [[ api.bz_has_apex_safe ]]( player, apex_id );
-}
-
 bz_has_perk_safe( player, perk_id )
 {
 	api = bz_selftest_get_hooks_api();
@@ -1975,12 +1806,6 @@ bz_elements_enabled()
 {
 	api = bz_selftest_get_hooks_api();
 	return [[ api.bz_elements_enabled ]]();
-}
-
-bz_get_element_primary_weapons()
-{
-	api = bz_selftest_get_hooks_api();
-	return [[ api.bz_get_element_primary_weapons ]]();
 }
 
 bz_save_zombie_base_move_rate( zombie )
@@ -2118,12 +1943,6 @@ bz_special_try_activate_portal( player )
 	return [[ api.bz_special_try_activate_portal ]]( player );
 }
 
-bz_test_pap_war_club_smash( player, hit_origin )
-{
-	api = bz_selftest_get_special_weapons_api();
-	return [[ api.bz_special_war_club_smash ]]( player, undefined, hit_origin, true, 1200 );
-}
-
 bz_special_fire_multi_crossbow( player, weapon_name )
 {
 	api = bz_selftest_get_special_weapons_api();
@@ -2169,22 +1988,10 @@ bz_selftest_get_state_api()
 	return level.bz_selftest_state_api;
 }
 
-bz_state_get_melee_slot( player )
-{
-	api = bz_selftest_get_state_api();
-	return [[ api.bz_state_get_melee_slot ]]( player );
-}
-
 bz_state_has_pap_upgrade( player, upgrade_id, weapon_name )
 {
 	api = bz_selftest_get_state_api();
 	return [[ api.bz_state_has_pap_upgrade ]]( player, upgrade_id, weapon_name );
-}
-
-bz_state_has_pap_war_club( player )
-{
-	api = bz_selftest_get_state_api();
-	return [[ api.bz_state_has_pap_war_club ]]( player );
 }
 
 bz_state_owns_war_club( player )

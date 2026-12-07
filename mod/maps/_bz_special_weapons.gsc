@@ -1,9 +1,11 @@
 // Base Zombies Phase 2 Special Weapons Runtime (Call of Duty: WaW 1.7).
 // Implements under Feature Gate "elements" per Base Zombies ADR-0003:
-//   - War Club: per-player melee-slot swap with Bowie Knife, heavy cleave,
-//     and PaP War Club frontal AOE knockback smash with BulletTrace wall safety.
+//   - Melee Slot (ADR-0006, ADR-0010): one melee weapon at a time, bought from wall buys.
+//   - War Club: Melee Slot swing viewmodel, cleave and knockback smash with BulletTrace wall
+//     safety; Brawler II turns it into the heavy smash (wider cone and radius, harder knockback).
 //   - Multi-Crossbow (bz_multi_crossbow): 3-bolt sticky explosive spread.
-//   - Blade Boomerang (bz_blade_boomerang): spinning stock blade primary slot.
+//   - Blade Boomerang (bz_blade_boomerang): Melee Slot throwable. The melee input throws it; while
+//     it is in flight melee falls back to the basic knife.
 //   - Portal Grenade: Coop-safe ActionSlot 2 weapon (ADR-0006) squad warp.
 //   - Top-right ASCII HUD badge on lane y = bz_get_hud_lane_y(68) with zero leaks.
 //
@@ -290,7 +292,7 @@ bz_special_play_stock_fx( kind, pos )
 }
 
 // ---------------------------------------------------------------------------
-// 1. War Club (Per-Player Melee Slot Swap, Cleave & PaP AOE Knockback Smash)
+// 1. War Club (Per-Player Melee Slot Swap, Cleave & Brawler II Heavy Knockback Smash)
 // ---------------------------------------------------------------------------
 
 bz_special_sync_war_club_melee_lock( player )
@@ -299,22 +301,23 @@ bz_special_sync_war_club_melee_lock( player )
 	{
 		return;
 	}
-	// Stock wall Bowie bought while the club is equipped: hand melee to Bowie here, since the
-	// suppressed native melee can no longer reach the MOD_MELEE handoff in bz_special_on_actor_damage.
-	if ( bz_elements_enabled() && maps\_bz_state::bz_state_get_melee_slot( player ) == "war_club" && player HasPerk( "specialty_altmelee" ) )
+	slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	// Der Riese's stock wall Bowie bought while the club or Boomerang fills the slot: the Bowie replaces
+	// it here, since the suppressed native melee can no longer reach the MOD_MELEE handoff.
+	if ( bz_elements_enabled() && ( slot == "war_club" || slot == "boomerang" ) && player HasPerk( "specialty_altmelee" ) )
 	{
-		maps\_bz_state::bz_state_sync_bowie_ownership( player, true );
-		player.bz_melee_slot = "bowie";
-		player.has_altmelee = true;
-		bz_special_update_hud( player );
+		bz_special_take_stock_bowie( player );
+		slot = "bowie";
 	}
+	// A Boomerang in flight leaves the basic knife on the melee input (ADR-0010).
+	boomerang_ready = ( slot == "boomerang" ) && ( !IsDefined( player.bz_boomerang_in_flight ) || !player.bz_boomerang_in_flight );
 	should_suppress = bz_elements_enabled() &&
 		IsAlive( player ) &&
 		!bz_special_player_is_downed( player ) &&
-		maps\_bz_state::bz_state_get_melee_slot( player ) == "war_club";
+		( slot == "war_club" || boomerang_ready );
 	if ( should_suppress )
 	{
-		// Suppress stock K-Bar knife slash animation so pressing Melee immediately swings the 3D War Club viewmodel.
+		// Suppress the stock knife slash so pressing Melee swings the War Club or throws the Boomerang.
 		player AllowMelee( false );
 		player.bz_war_club_melee_suppressed = true;
 	}
@@ -325,6 +328,15 @@ bz_special_sync_war_club_melee_lock( player )
 	}
 }
 
+// The stock wall Bowie (Der Riese) set specialty_altmelee while another melee weapon filled the slot.
+bz_special_take_stock_bowie( player )
+{
+	maps\_bz_state::bz_state_sync_bowie_ownership( player, true );
+	player.has_altmelee = true;
+	player.bz_boomerang_in_flight = false;
+	bz_special_update_hud( player );
+}
+
 bz_special_sync_melee_slot_perk( player )
 {
 	if ( !IsDefined( player ) )
@@ -332,7 +344,7 @@ bz_special_sync_melee_slot_perk( player )
 		return;
 	}
 	slot = maps\_bz_state::bz_state_get_melee_slot( player );
-	if ( slot == "war_club" )
+	if ( slot == "war_club" || slot == "boomerang" )
 	{
 		player UnsetPerk( "specialty_altmelee" );
 		player.has_altmelee = false;
@@ -488,7 +500,7 @@ bz_special_push_zombie_safely( zombie, attacker_org, fallback_fwd, push_dist )
 	return true;
 }
 
-bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, smash_damage, full_circle )
+bz_special_war_club_smash( attacker, primary_zombie, hit_origin, is_heavy, smash_damage, full_circle )
 {
 	if ( !bz_elements_enabled() || !IsDefined( attacker ) || !IsDefined( attacker.origin ) )
 	{
@@ -496,7 +508,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	}
 
 	// A landing swing is a full 360 degree hit with a wider radius; a grounded Assassin adds the rear cone.
-	profile = maps\_bz_rules::bz_calc_war_club_smash_profile( has_pap_wc, full_circle, smash_damage );
+	profile = maps\_bz_rules::bz_calc_war_club_smash_profile( is_heavy, full_circle, smash_damage );
 	landing = profile.landing;
 	radius = profile.radius;
 	p_org = attacker.origin;
@@ -528,7 +540,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	eq_scale = 0.14;
 	eq_dur = 0.20;
 	eq_rad = 112;
-	if ( has_pap_wc )
+	if ( is_heavy )
 	{
 		max_push_dist = 118.0;
 		min_push_dist = 54.0;
@@ -597,7 +609,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 
 			is_stock_primary = ( IsDefined( primary_zombie ) && z == primary_zombie );
 			is_direct_primary = ( IsDefined( direct_primary ) && z == direct_primary );
-			rear_zone = maps\_bz_classes::bz_assassin_club_rear_zone( attacker, z, fwd, has_pap_wc, landing );
+			rear_zone = maps\_bz_classes::bz_assassin_club_rear_zone( attacker, z, fwd, is_heavy, landing );
 			if ( !landing && !is_stock_primary && !is_direct_primary && rear_zone == "" && dist > 48.0 )
 			{
 				hdist = Distance( ( p_org[0], p_org[1], 0 ), ( z.origin[0], z.origin[1], 0 ) );
@@ -657,13 +669,13 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	attacker.bz_war_club_cleaving = false;
 
 	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
-	bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius );
+	bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", maps\_bz_hooks::bz_get_player_label( attacker ) );
-	fields[1] = bz_log_kv( "pap", maps\_bz_hooks::bz_bool_int( has_pap_wc ) );
+	fields[1] = bz_log_kv( "heavy", maps\_bz_hooks::bz_bool_int( is_heavy ) );
 	fields[2] = bz_log_kv( "damage", smash_damage );
 	fields[3] = bz_log_kv( "radius", radius );
 	fields[4] = bz_log_kv( "cleave_hits", cleave_hits );
@@ -673,7 +685,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, has_pap_wc, sma
 	maps\_bz_classes::bz_assassin_backstab_log( attacker, "war_club", rear_hits, rear_damage );
 
 	res = SpawnStruct();
-	res.pap = has_pap_wc;
+	res.heavy = is_heavy;
 	res.damage = smash_damage;
 	res.radius = radius;
 	res.cleave_hits = cleave_hits;
@@ -730,13 +742,14 @@ bz_special_war_club_landing_mode( player )
 // One smash from a swing press (or its deferred landing): damage and knockback are the same either way.
 bz_special_war_club_swing_smash( player, full_circle )
 {
-	has_pap_wc = maps\_bz_state::bz_state_has_pap_war_club( player );
+	tier = bz_special_brawler_tier( player );
+	is_heavy = ( tier >= 2 );
 	zhp = 150;
 	if ( IsDefined( level.zombie_health ) && Int( level.zombie_health ) > 0 )
 	{
 		zhp = Int( level.zombie_health );
 	}
-	target_dmg = maps\_bz_rules::bz_calc_war_club_damage( 150, zhp, has_pap_wc );
+	target_dmg = bz_special_brawler_damage( maps\_bz_rules::bz_calc_war_club_damage( 150, zhp ), tier );
 	smash_pos = ( player.origin[0], player.origin[1], player.origin[2] + 36.0 );
 	if ( !maps\_bz_rules::bz_is_true( full_circle ) )
 	{
@@ -748,7 +761,7 @@ bz_special_war_club_swing_smash( player, full_circle )
 			player.origin[2] + 36.0
 		);
 	}
-	return bz_special_war_club_smash( player, undefined, smash_pos, has_pap_wc, target_dmg, full_circle );
+	return bz_special_war_club_smash( player, undefined, smash_pos, is_heavy, target_dmg, full_circle );
 }
 
 // Swing pressed in the air: the swing resolves on touchdown as a 360 hit. If the player has not landed
@@ -796,18 +809,18 @@ bz_special_war_club_landing_resolve()
 // The War Club weapon a swing shows: the Pack-a-Punched copy (Sheet 13) once the player owns that upgrade.
 // Half-angle (degrees) of the smash cone, matching bz_get_war_club_min_dot (acos 0.25 ~ 75.5,
 // acos -0.35 ~ 110.5). Kept local: _bz_special_weapons is at the cross-file reference budget.
-bz_special_war_club_arc_half_deg( has_pap_wc )
+bz_special_war_club_arc_half_deg( is_heavy )
 {
-	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	if ( IsDefined( is_heavy ) && is_heavy )
 	{
 		return 110.0;
 	}
 	return 75.0;
 }
 
-bz_special_war_club_marker_steps( has_pap_wc )
+bz_special_war_club_marker_steps( is_heavy )
 {
-	if ( IsDefined( has_pap_wc ) && has_pap_wc )
+	if ( IsDefined( is_heavy ) && is_heavy )
 	{
 		return 9;
 	}
@@ -822,7 +835,7 @@ bz_special_war_club_impact_delay_sec()
 
 // Debris along the edge of what the swing covered, so the player can read its reach: the front cone,
 // plus the mirrored rear cone for an Assassin, or the whole ring for a landing smash.
-bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius )
+bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius )
 {
 	if ( !IsDefined( attacker ) || !IsDefined( p_org ) )
 	{
@@ -830,8 +843,8 @@ bz_special_war_club_mark_range( attacker, p_org, has_pap_wc, landing, radius )
 	}
 	view = attacker GetPlayerAngles();
 	base_yaw = view[1];
-	half = bz_special_war_club_arc_half_deg( has_pap_wc );
-	marks = bz_special_war_club_marker_steps( has_pap_wc );
+	half = bz_special_war_club_arc_half_deg( is_heavy );
+	marks = bz_special_war_club_marker_steps( is_heavy );
 	marked = 0;
 	if ( landing )
 	{
@@ -889,16 +902,29 @@ bz_special_war_club_deferred_smash( full_circle )
 
 bz_special_war_club_weapon( player )
 {
-	if ( maps\_bz_state::bz_state_has_pap_war_club( player ) )
-	{
-		return "bz_war_club_pap";
-	}
 	return "bz_war_club";
 }
 
 bz_special_is_war_club_weapon( weap )
 {
-	return IsDefined( weap ) && ( weap == "bz_war_club" || weap == "bz_war_club_pap" );
+	return IsDefined( weap ) && weap == "bz_war_club";
+}
+
+// Melee Slot swing/throw viewmodels are borrowed for a moment and never a weapon to switch back to.
+bz_special_is_melee_slot_viewmodel( weap )
+{
+	return IsDefined( weap ) && ( weap == "bz_war_club" || weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" );
+}
+
+// Brawler tier (0, 1, 2) and the damage it gives a melee hit (ADR-0010).
+bz_special_brawler_tier( player )
+{
+	return maps\_bz_state::bz_state_get_brawler_tier( player );
+}
+
+bz_special_brawler_damage( dmg, tier )
+{
+	return maps\_bz_rules::bz_calc_melee_damage( dmg, maps\_bz_rules::bz_get_brawler_melee_mult( tier ) );
 }
 
 bz_special_restore_war_club_viewmodel( prev_weap, club )
@@ -928,7 +954,7 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 	if ( self HasWeapon( club ) )
 	{
 		cur = self GetCurrentWeapon();
-		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && !bz_special_is_war_club_weapon( prev_weap ) && prev_weap != "bz_portal_grenade" && prev_weap != "bz_pap_knife" && prev_weap != "bz_pap_bowie" && self HasWeapon( prev_weap ) )
+		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && !bz_special_is_melee_slot_viewmodel( prev_weap ) && self HasWeapon( prev_weap ) )
 		{
 			if ( !IsDefined( cur ) || cur == club )
 			{
@@ -1520,7 +1546,12 @@ bz_special_detonate_crossbow_bolt( player, bolt, is_double_pap, round_num )
 }
 
 // ---------------------------------------------------------------------------
-// 3. Blade Boomerang (bz_blade_boomerang: Primary Weapon Slot Piercing Blade)
+// 3. Blade Boomerang (Melee Slot Piercing Blade, ADR-0010)
+//
+// Owning the Boomerang fills the Melee Slot (no primary weapon slot). The melee input throws it:
+// the bz_blade_boomerang item viewmodel is borrowed for its throw (its raise animation is the throw,
+// the ADR-0006 swap the War Club uses), the scripted blade flies out, pierces up to six zombies and
+// comes back. While it is in flight the stock knife is the melee. It never runs out.
 // ---------------------------------------------------------------------------
 
 bz_special_get_boomerang_model()
@@ -1708,28 +1739,15 @@ bz_special_fire_blade_boomerang( player, weapon_name )
 	model_name = bz_special_get_boomerang_model();
 	round_num = bz_special_get_current_round();
 	zombie_hp = bz_special_get_round_zombie_health( round_num );
-	owned_boom = bz_special_get_owned_boomerang_weapon( player );
-	query_boom = owned_boom;
-	if ( query_boom == "" )
-	{
-		query_boom = weapon_name;
-	}
-	if ( !IsDefined( query_boom ) || query_boom == "" )
-	{
-		query_boom = "bz_blade_boomerang";
-	}
-	is_pap = bz_special_is_weapon_single_pap( player, query_boom );
-	is_dpap = bz_state_is_weapon_double_pap( player, query_boom );
-	dmg = maps\_bz_rules::bz_calc_boomerang_damage( round_num, zombie_hp, is_dpap, is_pap );
-	max_pierce = maps\_bz_rules::bz_get_boomerang_max_pierce( is_pap, is_dpap );
+	tier = bz_special_brawler_tier( player );
+	dmg = bz_special_brawler_damage( maps\_bz_rules::bz_calc_boomerang_damage( round_num, zombie_hp ), tier );
+	max_pierce = maps\_bz_rules::bz_get_boomerang_max_pierce();
 
-	// Track active in-flight boomerang for guaranteed infinite single-item return & failsafe recovery.
+	// Track the blade in flight: the melee input falls back to the knife until it is caught, and the
+	// recovery watcher hands it back if the flight is cut short.
 	player.bz_boomerang_in_flight = true;
 	player.bz_boomerang_throw_time = GetTime();
-	if ( owned_boom != "" )
-	{
-		player SetWeaponAmmoStock( owned_boom, 0 );
-	}
+	bz_special_sync_war_club_melee_lock( player );
 
 	// YZ-plane 3-wing boomerang (axis along +X) tilted -20 deg relative to throw pitch and spun via RotateRoll
 	// around its own spin axis so the 3-wing star stays face-on (~0.94 facing) across level & angled throws (O18/F19/A18/O21/F24).
@@ -1743,8 +1761,6 @@ bz_special_fire_blade_boomerang( player, weapon_name )
 	blade NotSolid();
 	blade.bz_special_kind = "blade_boomerang";
 	blade.bz_owner = player;
-	blade.bz_is_pap = is_pap;
-	blade.bz_is_double_pap = is_dpap;
 	bz_special_track_entity( blade );
 
 	PlaySoundAtPosition( "attack_whoosh", start_pos );
@@ -1756,9 +1772,9 @@ bz_special_fire_blade_boomerang( player, weapon_name )
 	fields[2] = bz_log_kv( "range", actual_range );
 	fields[3] = bz_log_kv( "max_pierce", max_pierce );
 	fields[4] = bz_log_kv( "damage", dmg );
-	fields[5] = bz_log_kv( "pap", bz_bool_int( is_pap ) );
-	fields[6] = bz_log_kv( "double_pap", bz_bool_int( is_dpap ) );
+	fields[5] = bz_log_kv( "brawler", tier );
 	bz_log_emit( "SPECIAL_BOOMERANG_THROW", bz_log_join( fields ) );
+	bz_special_update_hud( player );
 
 	player thread bz_special_boomerang_flight_thread( blade, start_pos, apex, dmg, max_pierce );
 
@@ -1769,8 +1785,7 @@ bz_special_fire_blade_boomerang( player, weapon_name )
 	res.apex = apex;
 	res.damage = dmg;
 	res.max_pierce = max_pierce;
-	res.pap = is_pap;
-	res.double_pap = is_dpap;
+	res.brawler = tier;
 	return res;
 }
 
@@ -1796,14 +1811,6 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 	}
 
 	steps = 11;
-	if ( IsDefined( blade.bz_is_double_pap ) && blade.bz_is_double_pap )
-	{
-		steps = 8;
-	}
-	else if ( IsDefined( blade.bz_is_pap ) && blade.bz_is_pap )
-	{
-		steps = 9;
-	}
 	step_dt = 0.05;
 	// 135 deg per 0.05s tick = 2700 deg/s (7.5 rev/s), visibly spinning in WaW's 20Hz snapshot
 	// stream instead of aliasing to a stationary pose like 720 deg/tick.
@@ -1994,25 +2001,23 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 	}
 	still_live = IsDefined( blade ) && ( !IsDefined( blade.bz_special_deleted ) || !blade.bz_special_deleted );
 
-	// True infinite single-item boomerang catch: always clear in-flight flag and refill clip (0 -> 1,
-	// stock strictly 0) BEFORE deleting blade so blade Delete() firing notify("death") cannot abort
-	// catch recovery or telemetry emission in WaW 1.7.
+	// The catch: clear the in-flight flag (the melee input throws again) BEFORE deleting the blade, so the
+	// blade's Delete() firing notify("death") cannot abort the catch or its telemetry in WaW 1.7.
 	if ( IsDefined( player ) )
 	{
 		player.bz_boomerang_in_flight = false;
 	}
-	owned_boom = bz_special_get_owned_boomerang_weapon( player );
-	caught_ok = still_live && IsDefined( player ) && IsAlive( player ) && !bz_special_player_is_downed( player ) && owned_boom != "";
+	caught_ok = still_live && IsDefined( player ) && IsAlive( player ) && !bz_special_player_is_downed( player ) && bz_special_owns_boomerang( player );
 	refilled_clip = false;
 	if ( caught_ok )
 	{
 		player PlayLocalSound( "knife_pull_plr" );
-		player SetWeaponAmmoStock( owned_boom, 0 );
-		if ( player GetWeaponAmmoClip( owned_boom ) == 0 )
-		{
-			player SetWeaponAmmoClip( owned_boom, 1 );
-			refilled_clip = true;
-		}
+		refilled_clip = true;
+	}
+	if ( IsDefined( player ) )
+	{
+		bz_special_sync_war_club_melee_lock( player );
+		bz_special_update_hud( player );
 	}
 
 	ret_fields = [];
@@ -2306,7 +2311,7 @@ bz_special_switch_back_to_primary( player )
 	for ( i = 0; i < primaries.size; i++ )
 	{
 		w = primaries[i];
-		if ( IsDefined( w ) && w != "" && w != "none" && w != "bz_portal_grenade" && !bz_special_is_war_club_weapon( w ) && w != "bz_pap_knife" && w != "bz_pap_bowie" && player HasWeapon( w ) )
+		if ( IsDefined( w ) && w != "" && w != "none" && !bz_special_is_melee_slot_viewmodel( w ) && player HasWeapon( w ) )
 		{
 			player SwitchToWeapon( w );
 			return;
@@ -2649,13 +2654,17 @@ bz_special_format_hud_text( player )
 	melee_slot = maps\_bz_state::bz_state_get_melee_slot( player );
 	if ( melee_slot == "war_club" )
 	{
-		if ( maps\_bz_state::bz_state_has_pap_war_club( player ) )
+		parts[parts.size] = "MELEE: WAR CLUB";
+	}
+	else if ( melee_slot == "boomerang" )
+	{
+		if ( IsDefined( player.bz_boomerang_in_flight ) && player.bz_boomerang_in_flight )
 		{
-			parts[parts.size] = "MELEE: WAR CLUB+";
+			parts[parts.size] = "MELEE: BOOMERANG (OUT)";
 		}
 		else
 		{
-			parts[parts.size] = "MELEE: WAR CLUB";
+			parts[parts.size] = "MELEE: BOOMERANG";
 		}
 	}
 
@@ -2879,67 +2888,147 @@ bz_special_watch_portal_notify()
 	}
 }
 
-bz_special_get_owned_boomerang_weapon( player )
+bz_special_owns_boomerang( player )
 {
 	if ( !IsDefined( player ) || !bz_elements_enabled() )
 	{
-		return "";
+		return false;
 	}
-	if ( GetDvarInt( "bz_pap_enabled" ) == 1 )
-	{
-		if ( player HasWeapon( "bz_blade_boomerang_pap2" ) )
-		{
-			return "bz_blade_boomerang_pap2";
-		}
-		if ( player HasWeapon( "bz_blade_boomerang_pap1" ) )
-		{
-			return "bz_blade_boomerang_pap1";
-		}
-	}
-	if ( player HasWeapon( "bz_blade_boomerang" ) )
-	{
-		return "bz_blade_boomerang";
-	}
-	return "";
+	return maps\_bz_state::bz_state_get_melee_slot( player ) == "boomerang";
 }
 
+// Failsafe: a flight that never finished (its thread ended with the blade, a teleport, a down) hands
+// the Boomerang back after 2.5 s, longer than any full flight (22 steps of 0.05 s plus the throw).
 bz_special_ensure_boomerang_recovered( player, force_restore )
 {
-	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_special_player_is_downed( player ) )
+	if ( !bz_elements_enabled() || !IsDefined( player ) )
 	{
 		return false;
 	}
-	owned_boom = bz_special_get_owned_boomerang_weapon( player );
-	if ( owned_boom == "" )
-	{
-		player.bz_boomerang_in_flight = false;
-		return false;
-	}
-
-	if ( player GetWeaponAmmoStock( owned_boom ) > 0 )
-	{
-		player SetWeaponAmmoStock( owned_boom, 0 );
-	}
-	if ( player GetWeaponAmmoClip( owned_boom ) >= 1 )
-	{
-		return false;
-	}
-
 	in_flight = IsDefined( player.bz_boomerang_in_flight ) && player.bz_boomerang_in_flight;
+	if ( !in_flight )
+	{
+		return false;
+	}
 	elapsed_ms = 99999;
 	if ( IsDefined( player.bz_boomerang_throw_time ) )
 	{
 		elapsed_ms = GetTime() - Int( player.bz_boomerang_throw_time );
 	}
-
-	if ( ( IsDefined( force_restore ) && force_restore ) || !in_flight || elapsed_ms >= 1350 )
+	if ( ( IsDefined( force_restore ) && force_restore ) || !bz_special_owns_boomerang( player ) || elapsed_ms >= 2500 )
 	{
 		player.bz_boomerang_in_flight = false;
-		player SetWeaponAmmoClip( owned_boom, 1 );
-		player SetWeaponAmmoStock( owned_boom, 0 );
+		bz_special_sync_war_club_melee_lock( player );
+		bz_special_update_hud( player );
 		return true;
 	}
 	return false;
+}
+
+// Weapons a melee viewmodel swap must never interrupt: a perk bottle, the Bowie flourish, a syrette,
+// the knuckle crack, or any other moment stock scripts own the player's hands.
+bz_special_melee_swap_blocked( player )
+{
+	if ( IsDefined( player.is_drinking ) )
+	{
+		return true;
+	}
+	cur = player GetCurrentWeapon();
+	if ( !IsDefined( cur ) )
+	{
+		return false;
+	}
+	return IsSubStr( cur, "perk_bottle" ) || cur == "zombie_bowie_flourish" || cur == "zombie_knuckle_crack" || cur == "syrette";
+}
+
+// Melee press with the Boomerang in the Melee Slot and in hand: borrow its viewmodel for the throw.
+bz_special_trigger_boomerang_throw( player )
+{
+	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_special_player_is_downed( player ) )
+	{
+		return false;
+	}
+	if ( !bz_special_owns_boomerang( player ) )
+	{
+		return false;
+	}
+	if ( ( IsDefined( player.bz_boomerang_in_flight ) && player.bz_boomerang_in_flight ) ||
+		( IsDefined( player.bz_boomerang_throwing ) && player.bz_boomerang_throwing ) )
+	{
+		return false;
+	}
+	now = GetTime();
+	if ( IsDefined( player.bz_boomerang_last_throw_ms ) && ( now - Int( player.bz_boomerang_last_throw_ms ) ) < 600 )
+	{
+		return false;
+	}
+	if ( bz_special_melee_swap_blocked( player ) )
+	{
+		return false;
+	}
+	player.bz_boomerang_last_throw_ms = now;
+	player.bz_boomerang_throwing = true;
+	prev_weap = player GetCurrentWeapon();
+	if ( !player HasWeapon( "bz_blade_boomerang" ) )
+	{
+		player GiveWeapon( "bz_blade_boomerang" );
+	}
+	// An empty clip: the borrowed viewmodel can only show the throw, never fire a second blade.
+	player SetWeaponAmmoClip( "bz_blade_boomerang", 0 );
+	player SetWeaponAmmoStock( "bz_blade_boomerang", 0 );
+	player HideViewModel();
+	player SwitchToWeapon( "bz_blade_boomerang" );
+	player thread bz_special_boomerang_throw_release( prev_weap );
+	return true;
+}
+
+// Seconds from the throw animation starting on screen to the blade leaving the hand.
+bz_special_boomerang_release_delay_sec()
+{
+	return 0.20;
+}
+
+bz_special_boomerang_throw_release( prev_weap )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+
+	boom = "bz_blade_boomerang";
+	for ( t = 0; t < 12 && IsDefined( self ) && self HasWeapon( boom ) && ( self GetCurrentWeapon() ) != boom; t++ )
+	{
+		wait( 0.05 );
+	}
+	if ( !IsDefined( self ) )
+	{
+		return;
+	}
+	self ShowViewModel();
+	wait( bz_special_boomerang_release_delay_sec() );
+	if ( !IsDefined( self ) )
+	{
+		return;
+	}
+	if ( IsAlive( self ) && !bz_special_player_is_downed( self ) && bz_special_owns_boomerang( self ) )
+	{
+		bz_special_fire_blade_boomerang( self, boom );
+	}
+	if ( self HasWeapon( boom ) )
+	{
+		cur = self GetCurrentWeapon();
+		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && !bz_special_is_melee_slot_viewmodel( prev_weap ) && self HasWeapon( prev_weap ) )
+		{
+			if ( !IsDefined( cur ) || cur == boom )
+			{
+				self SwitchToWeapon( prev_weap );
+			}
+		}
+		else if ( !IsDefined( cur ) || cur == boom )
+		{
+			bz_special_switch_back_to_primary( self );
+		}
+		self TakeWeapon( boom );
+	}
+	self.bz_boomerang_throwing = false;
 }
 
 bz_special_watch_boomerang_recovery()
@@ -2975,6 +3064,22 @@ bz_special_watch_war_club_melee()
 			self MeleeButtonPressed() )
 		{
 			bz_special_trigger_war_club_swing( self, true );
+			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
+			{
+				bz_special_track_player_air( self );
+				wait( 0.05 );
+			}
+		}
+		else if ( bz_elements_enabled() &&
+			IsDefined( self ) &&
+			IsAlive( self ) &&
+			!bz_special_player_is_downed( self ) &&
+			( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) &&
+			bz_special_owns_boomerang( self ) &&
+			self MeleeButtonPressed() )
+		{
+			// In flight the press is the stock knife's; one press throws at most one blade.
+			bz_special_trigger_boomerang_throw( self );
 			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
 			{
 				bz_special_track_player_air( self );
@@ -3017,7 +3122,7 @@ bz_special_on_pre_init()
 	}
 	PrecacheItem( "bz_portal_grenade" );
 	PrecacheItem( "bz_war_club" );
-	PrecacheItem( "bz_war_club_pap" );
+	PrecacheItem( "bz_blade_boomerang" );
 	PrecacheModel( "bz_crossbow_bolt" );
 	PrecacheModel( bz_special_get_boomerang_model() );
 	PrecacheModel( "bz_portal_orb_air" );
@@ -3177,11 +3282,6 @@ bz_special_on_weapon_fired( player, weapon_name )
 		bz_special_fire_multi_crossbow( player, weap );
 		return;
 	}
-	if ( base_weap == "bz_blade_boomerang" )
-	{
-		bz_special_fire_blade_boomerang( player, weap );
-		return;
-	}
 	if ( weap == "bz_portal_grenade" )
 	{
 		portal = bz_special_try_activate_portal( player );
@@ -3218,16 +3318,10 @@ bz_special_on_actor_damage( zombie, ctx )
 		return;
 	}
 
-	// If the player picked up stock Bowie Knife off the wall after equipping War Club,
-	// sync ownership & switch melee slot to Bowie so Bowie + War Club never stack.
+	// Der Riese's stock wall Bowie replaces the War Club or Boomerang, so two melee weapons never stack.
 	if ( attacker HasPerk( "specialty_altmelee" ) || ( IsDefined( attacker.has_altmelee ) && attacker.has_altmelee ) )
 	{
-		maps\_bz_state::bz_state_sync_bowie_ownership( attacker, true );
-		if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) == "war_club" )
-		{
-			attacker.bz_melee_slot = "bowie";
-			bz_special_update_hud( attacker );
-		}
+		bz_special_take_stock_bowie( attacker );
 	}
 
 	if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) != "war_club" )
@@ -3256,13 +3350,14 @@ bz_special_on_actor_damage( zombie, ctx )
 		zhp = Int( zombie.maxhealth );
 	}
 
-	has_pap_wc = maps\_bz_state::bz_state_has_pap_war_club( attacker );
+	tier = bz_special_brawler_tier( attacker );
+	is_heavy = ( tier >= 2 );
 	effective_zhp = zhp;
 	if ( IsDefined( zombie ) && IsDefined( zombie.bz_in_post_hit_dispatch ) && zombie.bz_in_post_hit_dispatch && zhp > 0 )
 	{
 		effective_zhp = zhp + base_dmg;
 	}
-	target_dmg = maps\_bz_rules::bz_calc_war_club_damage( base_dmg, effective_zhp, has_pap_wc );
+	target_dmg = bz_special_brawler_damage( maps\_bz_rules::bz_calc_war_club_damage( base_dmg, effective_zhp ), tier );
 	bonus = target_dmg - base_dmg;
 	if ( bonus > 0 )
 	{
@@ -3281,7 +3376,7 @@ bz_special_on_actor_damage( zombie, ctx )
 	}
 	if ( !IsDefined( attacker.bz_war_club_last_smash_ms ) || ( now_wc - Int( attacker.bz_war_club_last_smash_ms ) ) >= 250 )
 	{
-		bz_special_war_club_smash( attacker, zombie, hit_origin, has_pap_wc, target_dmg, false );
+		bz_special_war_club_smash( attacker, zombie, hit_origin, is_heavy, target_dmg, false );
 	}
 }
 
@@ -3305,11 +3400,14 @@ bz_special_on_end_game()
 				player AllowMelee( true );
 				player.bz_war_club_melee_suppressed = false;
 			}
-			if ( IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging )
+			if ( ( IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging ) ||
+				( IsDefined( player.bz_boomerang_throwing ) && player.bz_boomerang_throwing ) )
 			{
 				player ShowViewModel();
 				player.bz_war_club_swinging = false;
+				player.bz_boomerang_throwing = false;
 			}
+			player.bz_boomerang_in_flight = false;
 			player.bz_special_watchers_started = undefined;
 			player.bz_special_max_ammo_watch_started = undefined;
 		}
