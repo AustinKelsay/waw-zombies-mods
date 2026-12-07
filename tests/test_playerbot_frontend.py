@@ -139,7 +139,9 @@ class RunnerTests(unittest.TestCase):
                 engine.tail.feed(f"dvar set bzt_event BZT|PROBE|seq={seq};nonce={nonce};score=500\n")
                 engine.tail.feed(f"dvar set bzt_event BZT|ACK|seq={seq};nonce={nonce};ok=1\n")
 
-            def click(self, x, y):
+            def click(self, x, y, *, before_press=None):
+                if before_press is not None:
+                    before_press()
                 test.events.append(("click", x, y))
 
             def is_focused(self, window):
@@ -217,6 +219,16 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(any(isinstance(e, tuple) and e[:1] == ("key",) for e in self.events))
         refused = [r for r in integrity["records"] if r["kind"] == "rejected"]
         self.assertEqual(len(refused), 3)
+
+    def test_pause_cannot_dispatch_gameplay_keys(self):
+        def run(player, observer):
+            player.set_phase("paused")
+            with self.assertRaises(playerbot.IntegrityError):
+                player.act(playerbot.GameplayAction("forward"))
+        outcome, integrity = self.run_attempt(run)
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+        self.assertNotIn(("key", "w"), self.events)
 
     def test_menu_click_requires_new_rendered_menu_confirmation(self):
         import time

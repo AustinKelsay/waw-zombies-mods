@@ -298,7 +298,9 @@ def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
     try:
         down(control)
         acquired.set()
-        if expired.is_set() or not allowed():
+        if expired.is_set():
+            return False
+        if not allowed() or expired.is_set():
             return False
         sleep(.06)
         return True

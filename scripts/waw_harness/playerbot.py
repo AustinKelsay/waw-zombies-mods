@@ -48,6 +48,8 @@ KEY_ACTIONS = {
     "menu_up": ("Up", None), "menu_down": ("Down", None),
     "menu_left": ("Left", None), "menu_right": ("Right", None),
 }
+ROUTE_PHASES = frozenset({"menu", "navigation", "price", "crossing", "station", "paused"})
+FRESH_FRAME_S = .5
 KEY_BINDINGS = {key.lower(): value for key, value in KEY_ACTIONS.values()}
 KEY_BINDINGS.update({"shift": "+breath_sprint", "escape": "togglemenu",
                      "mouse1": "+attack"})
@@ -458,9 +460,9 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         nonlocal phase, last_visible
         with lock:
             ensure_active()
-            if next_phase not in {"menu", "navigation", "price", "crossing", "station", "paused"}:
+            if next_phase not in ROUTE_PHASES:
                 audit.reject("gameplay", next_phase, "unknown route phase")
-            if next_phase != phase:
+            if next_phase != phase or next_phase == "paused":
                 ctx.input.release_all()
                 audit.record("route_phase", previous=phase, phase=next_phase)
                 phase = next_phase
@@ -470,6 +472,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         nonlocal frames, last_visible
         with lock:
             ensure_active()
+            last_visible = None
             frames += 1
             grabbed = ctx.capture(f"player_pixels_{frames:06d}")
             image = capture.read_png(grabbed.path)
@@ -491,16 +494,24 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
             # click: it is permitted only in the declared rendered-menu phase.
             if action.name in {"fire", "melee"}:
                 audit.reject("gameplay", action.name, "direct combat is outside the visual route port")
+            if phase == "paused" and not action.name.startswith("menu_"):
+                audit.reject("gameplay", action.name, "gameplay input while paused")
+            menu_frame = last_visible
+
+            def check_menu_frame():
+                if (menu_frame is None or not 0 <= time.monotonic()-menu_frame.t_mono < FRESH_FRAME_S
+                        or dict(menu_frame.hud).get("menu_open") != "true"
+                        or not ctx.input.is_focused(ctx.window)):
+                    audit.reject("gameplay", action.name, "menu click lacks fresh focused rendered menu confirmation")
+
             if action.name == "menu_click":
                 if phase != "menu":
                     audit.reject("gameplay", action.name, "menu click outside declared menu phase")
-                if (last_visible is None or not 0 <= time.monotonic()-last_visible.t_mono < .5
-                        or dict(last_visible.hud).get("menu_open") != "true"
-                        or not ctx.input.is_focused(ctx.window)):
-                    audit.reject("gameplay", action.name, "menu click lacks fresh focused rendered menu confirmation")
+                check_menu_frame()
             # Consume the frame before any input, which may change the UI.
             last_visible = None
-            ctx.input.focus(ctx.window)
+            if action.name != "menu_click":
+                ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
                 ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
             elif action.name == "menu_click" and action.point is not None:
@@ -509,7 +520,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
                 w, h = ctx.window.client_size
                 if not (0 <= x < w and 0 <= y < h):
                     audit.reject("gameplay", action.point, "click outside client")
-                ctx.input.click(ox + x, oy + y)
+                ctx.input.click(ox + x, oy + y, before_press=check_menu_frame)
             else:
                 audit.reject("gameplay", action.name, "unknown gameplay action")
             recent.append((time.monotonic(), action))

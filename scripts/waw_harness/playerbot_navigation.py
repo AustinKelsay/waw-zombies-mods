@@ -9,13 +9,10 @@ import math
 from dataclasses import dataclass
 
 from waw_harness.capture import Image
-from waw_harness.playerbot import VisibleFrame
+from waw_harness.playerbot import FRESH_FRAME_S, ROUTE_PHASES, VisibleFrame
 from waw_harness.playerbot_calibration import recognize_station_landmark
 from waw_harness.playerbot_controls import Chord
 from waw_harness.playerbot_motion import ManeuverCursor, NavigationCue, NavigationPolicy
-
-INTERACTION_PHASES = frozenset(("price", "crossing", "station", "menu", "paused"))
-
 
 @dataclass(frozen=True)
 class NavigationTick:
@@ -69,10 +66,10 @@ class VisibleNavigation:
 
     def step_cue(self, cue: NavigationCue, *, now: float, phase="navigation") -> NavigationTick:
         """Accept only the static-scene/HUD cue from the rendered frame reader."""
-        if phase != "navigation" and phase not in INTERACTION_PHASES:
+        if phase not in ROUTE_PHASES:
             raise ValueError("Unknown navigation phase")
         accepted = (math.isfinite(now) and math.isfinite(cue.captured_at)
-                    and self.last_frame < cue.captured_at <= now < cue.captured_at + .5)
+                    and self.last_frame < cue.captured_at <= now < cue.captured_at + FRESH_FRAME_S)
         if not accepted or phase != "navigation" or cue.prompt:
             self.invalidate(now)
             return NavigationTick(None, "wait", Chord())
