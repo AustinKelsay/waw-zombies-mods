@@ -215,6 +215,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     calibration = None
     combat = None
     combat_track = []
+    combat_was_active = False
     guidance = aim_settings.provenance(None) if aim_settings else None
     if guidance is not None:
         writer.metadata["guidance"] = guidance
@@ -398,12 +399,19 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     # with pilot and observer traffic. No combat acquisitions
                     # survive a request, phase boundary or subsequent poll.
                     if not allowed():
+                        if combat_was_active:
+                            combat_track.append({"reset": True, "t_ms": relative_ms(time.monotonic(), started)})
+                        combat_was_active = False
                         combat.reset()
                     elif now >= next_combat:
+                        combat_was_active = True
                         sample = sample_game(ctx)
-                        decision = combat.decide(sample, now=time.monotonic(), enabled=allowed())
+                        enabled = allowed()
+                        decision_at = time.monotonic()
+                        decision = combat.decide(sample, now=decision_at, enabled=enabled)
                         entry = {"sample": asdict(sample) if sample else None,
-                                 "decision": asdict(decision), "t_ms": relative_ms(time.monotonic(), started),
+                                 "decision": asdict(decision), "t_ms": relative_ms(decision_at, started),
+                                 "decision_at": decision_at, "enabled": enabled,
                                  "owner": "engine_guided", "input_first_seq": len(journal.records)}
                         combat_track.append(entry)
                         owner = CombatJournalOwner(ctx, journal, physical, observer, started)
@@ -489,7 +497,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
                             if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
             actions = [r["decision"] for r in combat_track if r.get("dispatched")]
-            samples = [r["sample"] for r in combat_track if r["sample"]]
+            samples = [r["sample"] for r in combat_track if r.get("sample")]
             report = {"shots": sum(e.event_type == "COMBAT_SHOT" for e in observations),
                       "hit_awards": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "damage" for e in observations),
                       "kills": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "death" for e in observations),

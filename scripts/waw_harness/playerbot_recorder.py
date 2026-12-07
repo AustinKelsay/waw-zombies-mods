@@ -265,7 +265,7 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
             if guided != expected or "combat-private.json" not in document["files"] or not agent_reference:
                 raise RecordingError("Invalid guided combat provenance")
         calibration = _safe_path(directory, document["calibration"])
-        path, _ = load_latest(calibration.parent.parent, settings)
+        path, calibration_record = load_latest(calibration.parent.parent, settings)
         if path != calibration or document["calibration"] not in document["files"]:
             raise RecordingError("Calibration mismatch or missing fingerprint")
         if not diagnostic and document["audit"].get("eligibility") != "eligible":
@@ -279,8 +279,29 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
                or not e["t_ms"] <= e["dispatch_ms"] <= duration for e in records):
             raise RecordingError("Missing confirmed game dispatch")
         verify_dispatch(records, read_json(directory / "dispatch.json"))
-        if any(e.get("source") == "engine_guided" for e in records) and guided is None:
+        guided_inputs = [e for e in records if e.get("source") == "engine_guided"]
+        if guided_inputs and guided is None:
             raise RecordingError("Missing guided input provenance")
+        if guided is not None:
+            track = read_json(directory / "combat-private.json")
+            if not isinstance(track, dict) or not isinstance(track.get("samples"), list):
+                raise RecordingError("Missing private combat replay track")
+            seen = []
+            from waw_harness.playerbot_combat import AimSettings, replay_decisions
+            replay_decisions(track["samples"], AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"], guided["seed"]),
+                             calibration_record["measurements"]["axes"])
+            for entry in track["samples"]:
+                if entry.get("reset") is True:
+                    continue
+                begin, end = entry.get("input_first_seq"), entry.get("input_end_seq")
+                if (type(begin) is not int or type(end) is not int or not 0 <= begin <= end <= len(records)
+                        or any(e.get("source") != "engine_guided" for e in records[begin:end])):
+                    raise RecordingError("Combat replay track disagrees with actual input owner")
+                seen.extend(records[begin:end])
+            if seen != guided_inputs:
+                raise RecordingError("Unattributed guided input")
+        if agent_reference and any(e.get("source") not in {"agent_reference", "engine_guided"} for e in records):
+            raise RecordingError("Unattributed agent input")
         frames = read_json(directory / "frames.json")
         if len(frames) < 2:
             raise RecordingError("Missing client frame stream")

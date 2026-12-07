@@ -277,3 +277,25 @@ def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
         return True
     finally:
         up(control)
+
+
+def replay_decisions(track, settings, axes):
+    """Recompute the private controller decisions without game or frame access."""
+    from dataclasses import asdict
+    import json
+    controller = CombatPolicy(settings, axes)
+    for record in track:
+        if record.get("reset") is True:
+            controller.reset()
+            continue
+        source = record["sample"]
+        if source is None:
+            sample = None
+        else:
+            fields = dict(source)
+            fields["eye"] = tuple(fields["eye"])
+            fields["targets"] = tuple(ZombieTarget(t["entity"], tuple(t["position"])) for t in fields["targets"])
+            sample = CombatSample(**fields)
+        expected = controller.decide(sample, now=record["decision_at"], enabled=record["enabled"])
+        if json.dumps(asdict(expected), sort_keys=True) != json.dumps(record["decision"], sort_keys=True):
+            raise ValueError("Private combat policy replay mismatch")

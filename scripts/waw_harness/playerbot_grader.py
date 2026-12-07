@@ -857,6 +857,19 @@ def grade_attempt(manifest_path: str | Path) -> Verdict:
         return Verdict("rig_failed", "invalid_attempt_evidence", None, None, (str(path),),
                        Eligibility(False, "missing_audit", (str(path),)))
     eligibility = _eligibility(manifest["settings"], events)
+    if eligibility.eligible and any(e.kind == "audit" and e.fields.get("owner") == "combat" for e in events):
+        guidance = manifest.get("guidance")
+        required = {"aim_source", "reaction_delay_ms", "aim_error_sd_deg", "error_distribution",
+                    "seed", "combat_controller_version", "combat_probe_version", "calibration_digest"}
+        if (not isinstance(guidance, dict) or not required <= guidance.keys()
+                or guidance["aim_source"] != "engine_guided"
+                or guidance["calibration_digest"] != manifest["calibration_id"]
+                or type(guidance["reaction_delay_ms"]) is not int
+                or guidance["reaction_delay_ms"] < 0
+                or type(guidance["aim_error_sd_deg"]) not in (int, float)
+                or not math.isfinite(guidance["aim_error_sd_deg"]) or guidance["aim_error_sd_deg"] < 0
+                or type(guidance["seed"]) is not int):
+            eligibility = Eligibility(False, "missing_guided_provenance", ("attempt.json#guidance",))
     terminal = next((event for event in events if event.kind in ("death", "script_error")
                      or (event.kind == "rig" and event.fields.get("state") == "failed")), None)
     if terminal is not None:

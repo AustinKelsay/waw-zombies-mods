@@ -29,10 +29,6 @@ class CombatBoundaryTests(unittest.TestCase):
         self.assertEqual({f["match"].lower() for f in findings},
                          {"combat_sample", "combat_shot", "combat_score"})
 
-
-if __name__ == "__main__":
-    unittest.main()
-
 class SampleTests(unittest.TestCase):
     def test_only_correlated_visible_sample_is_accepted(self):
         from waw_harness.playerbot_combat import CombatSample
@@ -85,3 +81,54 @@ class DispatchTests(unittest.TestCase):
         self.assertFalse(dispatch_combat(owner, CombatDecision("fire"), allowed=lambda: False,
                                          sleep=lambda _: None))
         self.assertEqual(edges, [("down", 1), ("up", 1)])
+
+    def test_policy_has_no_frame_or_route_input_and_signed_clamp(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings
+        axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+                "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+        settings = AimSettings(0, 0, 12)
+        sample = CombatSample(1, 3, 0, 100, 0, .1, (0,0,0), -170, 0, "zombie_colt", 4, 20,
+                              (ZombieTarget(5, (-200, 0, 100)),))
+        a, b = CombatPolicy(settings, axes), CombatPolicy(settings, axes)
+        # No frame argument exists; changing a route image cannot enter this seam.
+        self.assertEqual(a.decide(sample, now=.1, enabled=True),
+                         b.decide(sample, now=.1, enabled=True))
+        c = CombatPolicy(settings, axes)
+        look = c.decide(sample, now=.1, enabled=True)
+        self.assertEqual(look.action, "look")
+        self.assertGreater(look.look[0], 0)
+        self.assertLess(look.look[1], 0)
+        self.assertLessEqual(max(map(abs, look.look)), 64)
+        swapped = replace(sample, targets=(ZombieTarget(6, (200, 0, 0)),))
+        self.assertNotEqual(CombatPolicy(settings, axes).decide(swapped, now=.1, enabled=True), look)
+
+    def test_reload_knife_empty_and_phase_gate(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings
+        axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+                "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+        sample = CombatSample(1, 1, 0, 100, 0, .1, (0,0,0), 0, 0, "zombie_colt", 0, 20,
+                              (ZombieTarget(1, (200,0,0)),))
+        def action(s, enabled=True):
+            return CombatPolicy(AimSettings(0,0,1), axes).decide(s, now=.1, enabled=enabled).action
+        self.assertEqual(action(sample), "reload")
+        self.assertEqual(action(replace(sample, stock=0)), "wait")
+        self.assertEqual(action(replace(sample, targets=(ZombieTarget(1,(30,0,0)),))), "knife")
+        self.assertEqual(action(replace(sample, clip=4)), "fire")
+        self.assertEqual(action(replace(sample, clip=4), enabled=False), "wait")
+
+
+class ReleaseArtifactTests(unittest.TestCase):
+    def test_compiled_probe_event_leak_is_detected(self):
+        import tempfile
+        import zlib
+        import build_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            ff = Path(tmp) / "mod.ff"
+            ff.write_bytes(b"IWff" + b"\0" * 8 + zlib.compress(b"combat_sample\0COMBAT_SHOT\0bzt_combat_watch\0"))
+            self.assertEqual(set(build_mod.fastfile_test_symbol_hits(ff)),
+                             {"combat_sample", "COMBAT_SHOT", "bzt_combat_watch"})
+
+if __name__ == "__main__":
+    unittest.main()
