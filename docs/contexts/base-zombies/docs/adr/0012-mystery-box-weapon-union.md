@@ -11,7 +11,7 @@ From the operator's 2026-12-06 co-op playtest: "add all weapons to all levels (v
 
 ## Research
 
-All numbers come from the installed stock 1.7 zones (`zone/english/*.ff`), the Mod Tools `raw/`, the retail `main/iw_*.iwd`, and `CoDWaW.exe`. The tools are in the PR description; the asset counts are reproducible with `scripts/box_weapons.py`.
+All numbers come from the installed stock 1.7 zones (`zone/english/*.ff`), the Mod Tools `raw/`, the retail `main/iw_*.iwd`, and `CoDWaW.exe`. The tools are in the PR description; the asset counts are reproducible with `scripts/box_weapons.py --report`, and `--mod-ff-fx` lists the FX a built `mod.ff` carries (the build fails on any outside the all-maps set). The limits below were then measured live in the clean-prefix release smoke.
 
 ### How a weapon reaches a map
 
