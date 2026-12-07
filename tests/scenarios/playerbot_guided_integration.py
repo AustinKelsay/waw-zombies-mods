@@ -14,7 +14,7 @@ from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_hud import load_exemplars, read_score
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
-from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
+from waw_harness.playerbot_shop import ShopPolicy, spawn_room_for_prompt, view_from_frame
 from waw_harness.playerbot_wall import wall_scene
 from waw_harness.scenarios import Scenario
 
@@ -93,8 +93,14 @@ def run(ctx):
             shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
                                    "fill": round(wall.fill, 3), "aspect": round(wall.aspect, 2)})
             screenshot(visible, f"wall-cue-{len(shop_wall_cues)}.png")
-        view = view_from_frame(visible.t_mono, visible, room="spawn" if wall.recognized else None,
+        room = "spawn" if wall.recognized else None
+        view = view_from_frame(visible.t_mono, visible, room=room,
                                weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars)
+        # The exact rendered spawn wall prompt is itself the room evidence (#253).
+        if spawn_room_for_prompt(view) != room:
+            room = spawn_room_for_prompt(view)
+            view = view_from_frame(visible.t_mono, visible, room=room,
+                                   weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars)
         decision = shop.decide(view, time.monotonic())
         if decision.action == "wait":
             return

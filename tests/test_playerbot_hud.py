@@ -19,7 +19,7 @@ from waw_harness.capture import read_png  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "playerbot_hud"
 BANDS = {"score": hud.SCORE_BAND, "name": hud.NAME_BAND,
-         "pips": hud.PIP_BAND, "reserve": hud.RESERVE_BAND}
+         "pips": hud.PIP_BAND, "reserve": hud.RESERVE_BAND, "prompt": hud.PROMPT_BAND}
 
 
 def blank_frame(width=hud.CLIENT_WIDTH, height=hud.CLIENT_HEIGHT, channels=3):
@@ -114,10 +114,35 @@ class ShopLabelTests(unittest.TestCase):
         self.assertIsNone(hud.read_weapon(frame, ()))
 
 
+def prompt_frame(name):
+    """A committed prompt-band crop placed at its HUD origin on a blank client frame."""
+    return compose({"prompt": read_png(FIXTURES / name)})
+
+
+class PromptExemplarTests(unittest.TestCase):
+    def test_prompt_exemplars_reproduce_from_their_committed_crops(self):
+        _, prompts = hud.load_exemplars()
+        stored = json.loads(Path(hud.__file__).with_name("playerbot_hud_exemplars.json").read_text())["prompt"]
+        for item, record in zip(prompts, stored):
+            with self.subTest(label=item.label):
+                computed = hud.signature(prompt_frame(record["frame"]), hud.PROMPT_BAND)
+                self.assertEqual(tuple(computed), tuple(record["signature"]))
+
+    def test_the_labelled_buy_prompt_reads_as_kar98k_and_the_perk_prompt_stays_unknown(self):
+        _, prompts = hud.load_exemplars()
+        self.assertEqual(hud.read_prompt(prompt_frame("prompt-kar98k-gun-cap3-f069.png"), prompts), "kar98k:gun")
+        # The perk-station prompt is a different rendered string and must not read as a purchase.
+        self.assertIsNone(hud.read_prompt(prompt_frame("prompt-perk-cap3-f068.png"), prompts))
+
+    def test_a_band_without_prompt_text_reads_none_only_from_its_own_label(self):
+        _, prompts = hud.load_exemplars()
+        self.assertEqual(hud.read_prompt(prompt_frame("prompt-none-cap3-f071.png"), prompts), "none")
+
+
 class ExemplarTests(unittest.TestCase):
     def test_committed_name_exemplars_reproduce_from_the_fixture_crops(self):
         weapons, prompts = hud.load_exemplars()
-        self.assertEqual(prompts, ())  # no prompt has been labelled from a rendered frame yet
+        self.assertEqual({item.label for item in prompts}, {"kar98k:gun", "none"})
         stored = json.loads(Path(hud.__file__).with_name("playerbot_hud_exemplars.json").read_text())
         by_frame = {item["frame"]: item for item in stored["name"]}
         for entry in manifest()["frames"]:

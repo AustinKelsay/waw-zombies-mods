@@ -128,8 +128,9 @@ class RenderedFrameViewTests(unittest.TestCase):
         from waw_harness.playerbot_shop import view_from_frame
         weapons, prompts = load_exemplars()
         view = view_from_frame(4.0, self.fixture(), room="spawn", weapon_exemplars=weapons, prompt_exemplars=prompts)
+        # The composed canvas carries only the four HUD bands, so its prompt band is blank and reads "none".
         self.assertEqual((view.room, view.balance, view.weapon, view.clip, view.reserve, view.prompt),
-                         ("spawn", 500, "colt", 8, 32, None))
+                         ("spawn", 500, "colt", 8, 32, "none"))
 
     def test_unknown_frame_gives_a_view_that_does_not_act(self):
         from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
@@ -142,3 +143,16 @@ class RenderedFrameViewTests(unittest.TestCase):
         from waw_harness.playerbot_shop import view_from_frame
         view = view_from_frame(4.0, self.fixture(), room="spawn")
         self.assertIsNone(view.prompt)  # absent prompt stays unknown, not "none"
+
+
+class RoomFromPromptTests(unittest.TestCase):
+    def test_a_recognized_spawn_wall_prompt_places_the_view_in_the_spawn_room(self):
+        from waw_harness.playerbot_shop import spawn_room_for_prompt
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, None, 500, "kar98k:gun", "colt", 8, 32)), "spawn")
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, None, 500, "kar98k:ammo", "kar98k", 0, 0)), "spawn")
+
+    def test_no_prompt_or_unknown_prompt_does_not_place_the_view(self):
+        from waw_harness.playerbot_shop import spawn_room_for_prompt
+        self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, None, "colt", 8, 32)))
+        self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, "none", "colt", 8, 32)))
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, "help", 500, "box:spin", "colt", 8, 32)), "help")

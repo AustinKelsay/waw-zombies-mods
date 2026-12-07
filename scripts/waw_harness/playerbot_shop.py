@@ -230,6 +230,20 @@ class ShopPolicy:
         return self._decision(view, "skip", "unknown_or_absent_prompt")
 
 
+WALL_PROMPTS = frozenset(("kar98k:gun", "kar98k:ammo", "carbine:gun", "carbine:ammo"))
+
+
+def spawn_room_for_prompt(view):
+    """A recognized spawn wall prompt is itself the rendered evidence of the spawn room.
+
+    The Kar98k and Carbine walls are the only spawn-room prompts on this route,
+    so the exact label places the view. Anything else keeps the caller's room.
+    """
+    if view.prompt in WALL_PROMPTS:
+        return "spawn"
+    return view.room
+
+
 def view_from_frame(t, frame, *, room, crossed=False, weapon_exemplars=(), prompt_exemplars=()):
     """One ShopView from one exact rendered frame; every unreadable field stays None.
 
