@@ -169,3 +169,41 @@ class ManeuverTest(unittest.TestCase):
         self.assertEqual(verify_dispatch(guided, actual), {0: 1})
         with self.assertRaises(RecordingError):
             verify_dispatch(guided, [{**actual[0], "control": "64,0"}])
+
+class VisibleNavigationTest(unittest.TestCase):
+    def frame(self, at, *, facade=False, prompt="none"):
+        from waw_harness.playerbot import VisibleFrame
+        w, h = 128, 72
+        pixels = bytes(channel for y in range(h) for x in range(w)
+                       for channel in ((70, 150, 90) if facade and 30 <= y <= 41
+                                       and 25 <= x <= 30 and (y == 30 or x in (25, 27, 30))
+                                       else (50, 50, 50)))
+        return VisibleFrame(at, w, h, pixels, 3, (("shop_prompt", prompt),))
+
+    def test_fixed_landmark_observation_stops_reacquisition(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        lost = navigator.step(self.frame(1), now=1)
+        self.assertEqual(lost.landmark, None)
+        self.assertEqual(lost.maneuver, "reacquire")
+        self.assertNotEqual(lost.chord.look, (0, 0))
+        recovered = navigator.step(self.frame(1.2, facade=True), now=1.2)
+        self.assertEqual(recovered.landmark, "recovery")
+        self.assertEqual(recovered.maneuver, "wait")
+        self.assertEqual(recovered.chord.look, (0, 0))
+        self.assertEqual(recovered.chord.controls, ())
+
+    def test_interaction_and_stale_frames_cancel_active_maneuver(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        first = navigator.step(self.frame(1, facade=True), now=1)
+        self.assertEqual(first.chord.controls, ("w",))
+        stopped = navigator.step(self.frame(1.1, facade=True, prompt="kar98k:gun"), now=1.1)
+        self.assertEqual(stopped.chord.controls, ())
+        for phase in ("price", "crossing", "station", "menu", "paused"):
+            stopped = navigator.step(self.frame(1.2, facade=True), now=1.2, phase=phase)
+            self.assertEqual(stopped.chord.controls, ())
+            self.assertEqual(stopped.chord.look, (0, 0))
+        stale = navigator.step(self.frame(1.2, facade=True), now=1.3)
+        self.assertEqual(stale.chord.controls, ())
+        self.assertEqual(navigator.step(self.frame(1.4, facade=True), now=1.4).chord.controls, ("w",))
