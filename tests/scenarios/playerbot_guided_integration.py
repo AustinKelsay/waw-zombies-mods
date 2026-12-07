@@ -53,6 +53,7 @@ def run(ctx):
     interaction = None
     last_walk = None
     station_attempted = False
+    snapshots = []
 
     def record_scene(visible, phase):
         recognized = station_visible(visible)
@@ -60,9 +61,9 @@ def run(ctx):
         return recognized
 
     def screenshot(visible, name):
-        stride = visible.width * visible.channels
-        rows = [visible.pixels[i:i+stride] for i in range(0, len(visible.pixels), stride)]
-        write_png(Image(visible.width, visible.height, visible.channels, rows), directory / name)
+        # Keep actual capture bytes, defer PNG compression until input and
+        # capture have stopped; evidence writing must not delay camera slots.
+        snapshots.append((visible, name))
 
     def search():
         nonlocal recovered, recovery_attempts, last_walk
@@ -250,6 +251,10 @@ def run(ctx):
                 revoke()
             finally:
                 video.close()
+            for visible, name in snapshots:
+                stride = visible.width * visible.channels
+                rows = [visible.pixels[i:i+stride] for i in range(0, len(visible.pixels), stride)]
+                write_png(Image(visible.width, visible.height, visible.channels, rows), directory / name)
             ctx.tail.poll()
             events = [dict(event.fields, event_type=event.event_type, epoch=event.epoch,
                            source_offset=event.offset)

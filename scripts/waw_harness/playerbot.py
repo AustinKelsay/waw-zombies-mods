@@ -570,8 +570,10 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             if missed:
                 audit.record("maneuver_missed_slots", owner="navigation", maneuver=name, slots_ms=missed)
             if maneuver_cursor.cancelled:
-                maneuver_cursor = None
-                return
+                # This is a new explicit fresh-frame request for the same
+                # named arc, not credit carried over from the old one.
+                maneuver_cursor = ManeuverCursor(name, started=now)
+                chord = maneuver_cursor.tick(now)
             first_edge = len(ctx.input.log)
             audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look, controls=chord.controls)
             if chord.look != (0, 0):
