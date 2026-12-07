@@ -1,0 +1,101 @@
+"""Off-loop reading of the rendered scene for the guided route (#252/#253).
+
+Static-scenery recognition and HUD reads cost tens of milliseconds of pixel
+work per frame. Run on the control loop they delay the next active-look packet
+(the #252 gap check is 150 ms), so the control loop only *offers* each fresh
+frame here and reads the most recent completed reading, which is bounded by
+``SCENE_MAX_AGE_S``. A reading older than that is unknown, never reused.
+
+The worker is latest-only: while it is busy an older pending frame is replaced,
+never queued, so the reader can never fall behind the capture cadence.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+
+# A reading may be used only while its frame is recent; a stale one is unknown.
+SCENE_MAX_AGE_S = .35
+
+
+@dataclass(frozen=True)
+class SceneReading:
+    t_mono: float
+    station: dict
+    station_wide: dict
+    wall: object
+    labels: dict
+
+
+class SceneReader:
+    """Latest-only worker: ``offer`` never blocks, ``latest`` never blocks."""
+
+    def __init__(self, analyze, *, clock=time.monotonic, max_age=SCENE_MAX_AGE_S):
+        self._analyze = analyze
+        self._clock = clock
+        self._max_age = max_age
+        self._condition = threading.Condition()
+        self._pending = None
+        self._latest = None
+        self._closed = False
+        self._offered = None
+        self.errors = []
+        self.completed = 0
+        self.thread = threading.Thread(target=self._run, name="playerbot-scene-reader", daemon=True)
+        self.thread.start()
+
+    def offer(self, frame):
+        """Hand the newest frame to the worker; an older pending frame is dropped."""
+        with self._condition:
+            if self._closed or frame is None:
+                return
+            if self._offered is not None and frame.t_mono <= self._offered:
+                return
+            self._offered = frame.t_mono
+            self._pending = frame
+            self._condition.notify()
+
+    def latest(self, now=None):
+        """The newest completed reading if it is still fresh, otherwise None."""
+        now = self._clock() if now is None else now
+        with self._condition:
+            reading = self._latest
+        if reading is None or not 0 <= now - reading.t_mono <= self._max_age:
+            return None
+        return reading
+
+    def close(self, timeout=2.0):
+        with self._condition:
+            self._closed = True
+            self._pending = None
+            self._condition.notify_all()
+        self.thread.join(timeout)
+
+    def _run(self):
+        while True:
+            with self._condition:
+                while self._pending is None and not self._closed:
+                    self._condition.wait()
+                if self._closed:
+                    return
+                frame, self._pending = self._pending, None
+            try:
+                reading = self._analyze(frame)
+            except Exception as exc:  # an unreadable frame is unknown, not fatal
+                self.errors.append(str(exc))
+                continue
+            with self._condition:
+                if self._latest is None or reading.t_mono >= self._latest.t_mono:
+                    self._latest = reading
+                self.completed += 1
+
+
+def analyze_frame(frame, *, weapon_exemplars=(), prompt_exemplars=()) -> SceneReading:
+    """Every static-scenery and HUD reading for one rendered frame (worker thread only)."""
+    from waw_harness.playerbot_hud import shop_labels
+    from waw_harness.playerbot_navigation import station_scene
+    from waw_harness.playerbot_wall import wall_scene
+
+    return SceneReading(frame.t_mono, station_scene(frame), station_scene(frame, wide=True), wall_scene(frame),
+                        shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars))

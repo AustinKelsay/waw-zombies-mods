@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_playerbot_hud import FIXTURES, compose, manifest  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
-from waw_harness.playerbot_shop import ShopPolicy, ShopView  # noqa: E402
+from waw_harness.playerbot_shop import USE_MS, WALL_HOLD_MS, ShopPolicy, ShopView  # noqa: E402
 
 
 def view(t, **kwargs):
@@ -24,6 +24,27 @@ class ShoppingTests(unittest.TestCase):
             frame = ShopView(1, "spawn", balance, "kar98k:gun", "colt", 0, 0)
             self.assertEqual(shop.decide(frame, 1).action, expected)
         self.assertEqual(ShopPolicy(500).decide(view(1), 1.6).action, "wait")
+
+    def test_a_full_colt_at_spawn_buys_the_kar98k_wall_gun_without_depletion(self):
+        # #253 allows the pilot to buy at spawn; the depleted-pistol rule stays for refills.
+        decision = ShopPolicy(500).decide(view(1, clip=8, reserve=32, balance=500), 1)
+        self.assertEqual((decision.action, decision.reason), ("use", "wall"))
+        self.assertEqual(decision.gameplay_action().duration_s, WALL_HOLD_MS / 1000)
+
+    def test_an_owned_kar98k_or_a_non_starting_gun_is_not_bought_again(self):
+        owned = view(1, clip=8, reserve=32, balance=500, primaries=("colt", "kar98k"))
+        self.assertEqual(ShopPolicy(500).decide(owned, 1).reason, "loadout_not_depleted")
+        held = view(1, clip=8, reserve=32, balance=500, weapon="kar98k")
+        self.assertEqual(ShopPolicy(500).decide(held, 1).reason, "loadout_not_depleted")
+
+    def test_the_wall_gun_needs_spawn_funds_and_the_recognized_prompt(self):
+        self.assertEqual(ShopPolicy(500).decide(view(1, room=None, clip=8, reserve=32), 1).action, "skip")
+        short = ShopPolicy(500).decide(view(1, clip=8, reserve=32, balance=199), 1)
+        self.assertEqual((short.action, short.reason), ("skip", "short_funds"))
+
+    def test_the_wall_hold_is_bounded_by_the_rendered_action_limit(self):
+        self.assertGreater(WALL_HOLD_MS, USE_MS)
+        self.assertLessEqual(WALL_HOLD_MS / 1000, .5)
 
     def test_reload_wrong_wall_and_full_ammo(self):
         for prompt, clip, reserve, expected in (

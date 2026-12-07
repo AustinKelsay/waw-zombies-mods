@@ -31,6 +31,11 @@ FRESH_S = .5
 WALL_WAIT_S = 2
 BOX_WAIT_S = 20  # animation plus bounded offer wait; not engine-time measurement
 USE_MS = 80
+# A wall buy's prompt says "Press & hold". The bounded hold is the longest one the
+# visual route may dispatch (playerbot.act caps an action at 0.5 s); the debit and
+# the Kar98k name band confirm it, so a shorter hold is never assumed. Measured
+# on the live rig in the #263 takes (see the PR's hold table).
+WALL_HOLD_MS = 500
 LOW_AMMO = 8
 
 
@@ -101,14 +106,15 @@ class ShopPolicy:
         self.last_t = -math.inf
         self.blocked_prompt = None
 
-    def _decision(self, view, action, reason, **fields):
+    def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
-        return ShopDecision(action, reason, USE_MS if action in {"use", "reload", "switch"} else 0,
-                            fields.get("target"))
+        if hold_ms is None:
+            hold_ms = USE_MS if action in {"use", "reload", "switch"} else 0
+        return ShopDecision(action, reason, hold_ms, fields.get("target"))
 
-    def _start(self, view, phase):
+    def _start(self, view, phase, *, hold_ms=None):
         self.pending = (phase, view)
-        return self._decision(view, "use", phase, price=SHOP_PRICES.get(view.prompt),
+        return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),
                               selected_slot=view.weapon)
 
     def _finish(self, view, reason, **fields):
@@ -189,11 +195,13 @@ class ShopPolicy:
                                    or view.clip + view.reserve > LOW_AMMO
                                    or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
-            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt" or view.clip + view.reserve > LOW_AMMO):
+            # The first Kar98k is bought at spawn with the starting Colt (#253), whatever
+            # its clip; a pistol refill is still the depleted-ammo path below.
+            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt"):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")
-            return self._start(view, "wall")
+            return self._start(view, "wall", hold_ms=WALL_HOLD_MS if kind == "gun" else None)
         if view.prompt == "box:spin":
             if view.room != "help" or not view.crossed:
                 return self._decision(view, "skip", "help_not_crossed")
