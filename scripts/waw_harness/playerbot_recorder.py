@@ -1,0 +1,337 @@
+"""Portable route archives for the leased game client, never the host desktop."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import shutil
+import struct
+from pathlib import Path
+
+from waw_harness.playerbot import KEY_ACTIONS
+from waw_harness.playerbot_calibration import CalibrationError, load_latest
+from waw_harness.playerbot_evidence import _complete_png
+
+SCHEMA = 1
+ARTIFACT_ROOT = Path.home() / "Games/waw-zombies-dev/playerbot-recordings"
+KEYS = frozenset(key for key, _ in KEY_ACTIONS.values())
+BUTTONS = frozenset(range(1, 6))
+LANDMARKS = ("menu", "spawn", "window", "repair_prompt", "score", "help_lettering",
+             "price_prompt", "doorway", "station", "panel", "negative", "diagnostic")
+HUMAN_LANDMARKS = frozenset(LANDMARKS[:10])
+
+
+class RecordingError(RuntimeError):
+    pass
+
+
+def client_point(point, client_size, view_size, origin):
+    """Map a point in the game-only view to its leased X11 client rectangle."""
+    x, y = point
+    w, h = view_size
+    if not (w > 0 and h > 0 and 0 <= x < w and 0 <= y < h):
+        raise RecordingError("Input outside game view")
+    cw, ch = client_size
+    return origin[0] + x * cw // w, origin[1] + y * ch // h
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def save_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staging = path.with_suffix(path.suffix + ".new")
+    staging.write_text(json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n")
+    staging.replace(path)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text())
+
+
+def verify_inputs(records, duration_ms=None):
+    if not isinstance(records, list) or not records:
+        raise RecordingError("Missing physical input stream")
+    held = set()
+    motion = False
+    edges = 0
+    last = -1
+    for index, event in enumerate(records):
+        t, operation, control = event["t_ms"], event["operation"], event["control"]
+        if (type(t) not in (int, float) or not math.isfinite(t) or t < 0 or t < last
+                or event["seq"] != index or (duration_ms is not None and t > duration_ms)):
+            raise RecordingError("Discontinuous input stream or clock")
+        last = t
+        if operation in ("move_relative", "move_absolute"):
+            if not (isinstance(control, list) and len(control) == 2
+                    and all(type(n) is int for n in control)):
+                raise RecordingError("Malformed motion")
+            motion |= operation == "move_relative" and any(control)
+            continue
+        kind, _, edge = operation.partition("_")
+        if not ((kind == "key" and control in KEYS) or (kind == "button" and control in BUTTONS)):
+            raise RecordingError("Not a game-view control")
+        pair = (kind, control)
+        if edge == "down" and pair not in held:
+            held.add(pair)
+        elif edge == "up" and pair in held:
+            held.remove(pair)
+            edges += 1
+        else:
+            raise RecordingError("Dropped or duplicate input edge")
+    if held:
+        raise RecordingError("Missing physical release")
+    if not motion or not edges:
+        raise RecordingError("Missing relative motion or complete input edges")
+
+
+def verify_dispatch(records, dispatch_records):
+    """Match the local game owner's actual dispatches to the pre-dispatch journal."""
+    expected = []
+    for event in records:
+        operation, control = event["operation"], event["control"]
+        if operation == "move_absolute" or (operation.startswith("button_") and event["mode"] == "absolute"):
+            point = event.get("mapped_client_point")
+            if not isinstance(point, list) or len(point) != 2 or not all(type(n) is int for n in point):
+                raise RecordingError("Missing absolute game-client transform")
+            expected.append(("move", ",".join(map(str, point))))
+            if operation == "move_absolute":
+                continue
+        if operation == "move_relative":
+            expected.append((operation, ",".join(map(str, control))))
+        elif operation.startswith("button_"):
+            expected.append((operation, str({4: 8, 5: 9}.get(control, control))))
+        else:
+            expected.append((operation, control))
+    actual = [(e["operation"], e["control"]) for e in dispatch_records
+              if not (e["operation"] in ("key_down", "key_up") and e["control"] == "F11")]
+    if actual != expected:
+        raise RecordingError("Physical journal disagrees with game's dispatch stream")
+
+
+class InputJournal:
+    """Event journal at the dedicated viewer boundary, before game dispatch."""
+
+    def __init__(self, started):
+        self.started = started
+        self.records = []
+
+    def observe(self, timestamp, operation, control):
+        record = {"seq": len(self.records), "t_ms": round((timestamp - self.started) * 1000, 3),
+                  "operation": operation, "control": control}
+        self.records.append(record)
+        return record
+
+    def validate(self):
+        verify_inputs(self.records)
+
+
+def _safe_path(root, relative):
+    path = root / relative
+    if (Path(relative).is_absolute() or not path.resolve().is_relative_to(root.resolve())
+            or not path.is_file()):
+        raise RecordingError(f"Missing or invalid artifact: {relative}")
+    return path
+
+
+def _seal(directory, members):
+    return {name: digest(_safe_path(directory, name)) for name in sorted(set(members))}
+
+
+def manifest_digest(manifest):
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":"),
+                                    allow_nan=False).encode()).hexdigest()
+
+
+def save_calibration(directory, source, settings):
+    """Copy the validated measured diagnostic and its evidence into the archive."""
+    source = Path(source)
+    target = Path(directory) / "calibration" / source.parent.name
+    target.mkdir(parents=True, exist_ok=False)
+    record = read_json(source)
+    for relative in [source.name, *record["evidence"]]:
+        src = _safe_path(source.parent, relative)
+        dst = target / relative
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    path, _ = load_latest(target.parent, settings)
+    return str(path.relative_to(directory))
+
+
+def seal_recording(directory, *, provenance, settings, calibration, frames, inputs,
+                   duration_ms, errors, observer, audit, dispatch):
+    directory = Path(directory)
+    save_json(directory / "inputs.json", inputs)
+    save_json(directory / "frames.json", frames)
+    save_json(directory / "dispatch.json", dispatch)
+    files = ["inputs.json", "frames.json", "dispatch.json", observer, "observer/attempt.json"]
+    files.extend(frame["path"] for frame in frames)
+    if calibration:
+        record = read_json(directory / calibration)
+        base = Path(calibration).parent
+        files.extend(str(base / name) for name in record["evidence"])
+        files.append(calibration)
+    document = {"schema_version": SCHEMA, "provenance": provenance, "settings": settings,
+                "calibration": calibration, "duration_ms": duration_ms, "errors": errors,
+                "observer": observer, "audit": audit, "files": _seal(directory, files)}
+    save_json(directory / "route.json", {**document, "digest": manifest_digest(document)})
+    write_review(directory, frames)
+    return document
+
+
+def checked_manifest(directory, *, diagnostic=False, require_landmarks=True):
+    """Fail closed on provenance, absent streams, digests and calibration drift."""
+    directory = Path(directory)
+    try:
+        document = read_json(directory / "route.json")
+        archive_digest = document.pop("digest")
+        if document["schema_version"] != SCHEMA or manifest_digest(document) != archive_digest:
+            raise RecordingError("Invalid route manifest digest or schema")
+        expected = "scripted_diagnostic" if diagnostic else "human"
+        if document["provenance"] != expected:
+            raise RecordingError(f"Expected {expected} provenance")
+        if document["errors"]:
+            raise RecordingError("Recording marked incomplete: " + "; ".join(document["errors"]))
+        if _seal(directory, document["files"]) != document["files"]:
+            raise RecordingError("Artifact digest mismatch")
+        settings, duration = document["settings"], document["duration_ms"]
+        calibration = _safe_path(directory, document["calibration"])
+        path, _ = load_latest(calibration.parent.parent, settings)
+        if path != calibration or document["calibration"] not in document["files"]:
+            raise RecordingError("Calibration mismatch or missing fingerprint")
+        if not diagnostic and document["audit"].get("eligibility") != "eligible":
+            raise RecordingError("Human recording is unauditable")
+        for name in ("inputs.json", "frames.json", "dispatch.json", document["observer"]):
+            if name not in document["files"]:
+                raise RecordingError("Missing sealed stream")
+        records = read_json(directory / "inputs.json")
+        verify_inputs(records, duration)
+        if any(type(e.get("dispatch_ms")) not in (int, float)
+               or not e["t_ms"] <= e["dispatch_ms"] <= duration for e in records):
+            raise RecordingError("Missing confirmed game dispatch")
+        verify_dispatch(records, read_json(directory / "dispatch.json"))
+        frames = read_json(directory / "frames.json")
+        if len(frames) < 2:
+            raise RecordingError("Missing client frame stream")
+        previous = -1
+        previous_end = 0
+        for index, frame in enumerate(frames):
+            t = frame["t_ms"]
+            png = _safe_path(directory, frame["path"]).read_bytes()
+            if (frame["index"] != index or frame["path"] not in document["files"]
+                    or not previous < t <= duration
+                    or not 0 <= frame["start_ms"] <= t <= frame["end_ms"] <= duration
+                    or frame["start_ms"] - previous_end > 2000
+                    or not _complete_png(png, frame["sha256"])
+                    or list(struct.unpack_from(">II", png, 16)) != settings["client_size"]):
+                raise RecordingError("Invalid client frame stream")
+            previous = t
+            previous_end = frame["end_ms"]
+        if duration - previous_end > 2000:
+            raise RecordingError("Incomplete client frame coverage")
+        with (directory / document["observer"]).open() as stream:
+            events = [json.loads(line) for line in stream if line.strip()]
+        if not any(e["kind"] == "raw_probe" for e in events):
+            raise RecordingError("Missing independent probe stream")
+        if not diagnostic:
+            if not any(e["kind"] == "start" and e["fields"].get("phase") == "spawn"
+                       and e["fields"].get("map") == "nazi_zombie_prototype"
+                       and e["fields"].get("mode") == "enhanced" for e in events):
+                raise RecordingError("Missing fresh Enhanced Nacht spawn observation")
+            if not any(e["kind"] == "audit" and e["fields"].get("phase") == "end"
+                       and e["fields"].get("status") == "normal" for e in events):
+                raise RecordingError("Independent observer did not witness a normal integrity audit")
+        if require_landmarks:
+            annotations = annotations_for(directory, frames)
+            kinds = {a["kind"] for a in annotations}
+            if diagnostic and not {"diagnostic", "window", "score"} <= kinds:
+                raise RecordingError("Missing diagnostic annotations")
+            if not diagnostic and not HUMAN_LANDMARKS <= kinds:
+                raise RecordingError("Missing route landmarks: " + ", ".join(sorted(HUMAN_LANDMARKS - kinds)))
+            if not diagnostic and len({a["value"] for a in annotations if a["kind"] == "score"}) < 2:
+                raise RecordingError("Label at least two distinct visible HUD score values")
+        return {**document, "digest": archive_digest}
+    except (OSError, ValueError, KeyError, TypeError, CalibrationError, struct.error) as exc:
+        raise RecordingError(f"Invalid or missing recording evidence: {exc}") from exc
+
+
+def annotations_for(directory, frames):
+    path = Path(directory) / "annotations.json"
+    annotations = read_json(path) if path.is_file() else []
+    for entry in annotations:
+        i = entry["frame"]
+        if (type(i) is not int or not 0 <= i < len(frames) or entry["kind"] not in LANDMARKS
+                or entry["sha256"] != frames[i]["sha256"] or entry["t_ms"] != frames[i]["t_ms"]
+                or not entry["text"].strip()
+                or (entry["kind"] == "score" and (type(entry.get("value")) is not int or entry["value"] < 0))):
+            raise RecordingError("Invalid or stale landmark annotation")
+    return annotations
+
+
+def annotate(directory, index, kind, text, *, value=None):
+    directory = Path(directory)
+    frames = read_json(directory / "frames.json")
+    if not 0 <= index < len(frames) or kind not in LANDMARKS or not text.strip():
+        raise RecordingError("Invalid frame, landmark kind or label")
+    if kind == "score" and (type(value) is not int or value < 0):
+        raise RecordingError("Score annotation needs a non-negative visible HUD value")
+    if kind != "score" and value is not None:
+        raise RecordingError("Only a score annotation accepts a numeric value")
+    annotations = annotations_for(directory, frames)
+    frame = frames[index]
+    if digest(_safe_path(directory, frame["path"])) != frame["sha256"]:
+        raise RecordingError("Frame changed since capture")
+    annotations.append({"frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
+                        "kind": kind, "text": text.strip(), "value": value})
+    save_json(directory / "annotations.json", annotations)
+
+
+def export(directory, destination, *, diagnostic=False):
+    """Create a bounded visible-only subset with full archive identity and inputs."""
+    directory, destination = Path(directory), Path(destination)
+    manifest = checked_manifest(directory, diagnostic=diagnostic)
+    frames = read_json(directory / "frames.json")
+    labels = annotations_for(directory, frames)
+    selected = sorted({entry["frame"] for entry in labels})
+    if len(selected) > 32:
+        raise RecordingError("Compact fixture supports at most 32 distinct labelled frames")
+    destination.mkdir(parents=True, exist_ok=False)
+    subset = []
+    for index in selected:
+        frame = frames[index]
+        relative = f"frames/{index:06d}.png"
+        target = destination / relative
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(directory / frame["path"], target)
+        subset.append({**frame, "path": relative})
+    shutil.copyfile(directory / "inputs.json", destination / "inputs.json")
+    fixture = {
+        "schema_version": SCHEMA, "source_digest": manifest["digest"],
+        "source_directory": str(directory.resolve()), "provenance": manifest["provenance"],
+        "settings": manifest["settings"], "calibration_sha256": manifest["files"][manifest["calibration"]],
+        "annotations": labels, "frames": subset, "input_sha256": digest(destination / "inputs.json"),
+    }
+    save_json(destination / "fixture.json", {**fixture, "digest": manifest_digest(fixture)})
+    return destination
+
+
+def write_review(directory, frames):
+    # Only recorder-generated relative paths and numerical values enter the HTML.
+    payload = json.dumps([{"i": f["index"], "t": f["t_ms"], "src": f["path"]} for f in frames])
+    (Path(directory) / "review.html").write_text("""<!doctype html>
+<meta charset="utf-8"><title>Player Bot route review</title>
+<style>body{background:#181818;color:#eee;font:16px system-ui}img{display:block;max-width:100%;max-height:80vh}
+input{width:65%}</style><h1>Recorded game client</h1>
+<p>Seek to a frame, then use the annotate command with its frame number.</p>
+<button id="prev">Previous</button><input id="seek" type="range" min="0" value="0">
+<button id="next">Next</button><output id="label"></output><img id="frame" alt="Game frame">
+<script>const frames = """ + payload + """;
+const seek=document.getElementById('seek'), label=document.getElementById('label');
+seek.max=Math.max(0,frames.length-1);
+function show(){const f=frames[+seek.value];if(!f)return;
+document.getElementById('frame').src=f.src;label.textContent='Frame '+f.i+' · '+(f.t/1000).toFixed(3)+' s';}
+seek.oninput=show;document.getElementById('prev').onclick=()=>{seek.stepDown();show()};
+document.getElementById('next').onclick=()=>{seek.stepUp();show()};show();</script>""", encoding="utf-8")

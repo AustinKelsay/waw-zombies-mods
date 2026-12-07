@@ -1,0 +1,358 @@
+"""Connect the explicit local game view to the existing leased harness."""
+from __future__ import annotations
+
+import math
+import os
+from contextlib import contextmanager
+import threading
+import time
+from pathlib import Path
+
+from waw_harness import capture, bridge, session
+from waw_harness.input import XInput
+from waw_harness.playerbot_calibration import effective_settings, load_latest
+from waw_harness.playerbot_evidence import PlayerBotEvidence
+from waw_harness.playerbot_observer import NachtObserver, PixelRecognizer, ProbeSample
+from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client_point, digest,
+                                           save_calibration, seal_recording)
+from waw_harness.playerbot_view import GameView
+
+FRAME_INTERVAL_S = .20
+MAX_INPUT_AGE_MS = 500
+PROBE_INTERVAL_S = 1.0
+MAP = "nazi_zombie_prototype"
+
+
+def relative_ms(t, started):
+    return round((t-started)*1000, 3)
+
+
+class FrameStream:
+    """Capture the entire dedicated game client independently of the input loop."""
+
+    def __init__(self, ctx, directory, writer):
+        self.ctx, self.directory, self.writer = ctx, directory, writer
+        self.frames, self.errors = [], []
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._capture, name="playerbot-record-frames")
+        self.cutoff = math.inf
+
+    def start(self):
+        self.thread.start()
+
+    def close(self, cutoff):
+        self.cutoff = cutoff
+        self.stop.set()
+        self.thread.join(timeout=8)
+        if self.thread.is_alive():
+            raise RecordingError("Capture worker did not stop")
+
+    def _capture(self):
+        scratch = self.directory / ".recording.png"
+        started = self.writer.started_mono
+        try:
+            # Separate game-display connection; no input is dispatched here.
+            with XInput(self.ctx.display) as monitor:
+                while not self.stop.is_set():
+                    tick = time.monotonic()
+                    if not monitor.is_focused(self.ctx.window):
+                        raise RecordingError("Game client lost focus during capture")
+                    frame = capture.capture_frame(self.ctx.display, scratch,
+                                                  label=f"reference_{len(self.frames):06d}",
+                                                  region=self.ctx.client_region(), timeout_s=3)
+                    if frame.t_mono_end > self.cutoff:
+                        break
+                    if not monitor.is_focused(self.ctx.window):
+                        raise RecordingError("Game client lost focus during capture")
+                    png = scratch.read_bytes()
+                    healthy = frame.t_mono_end-frame.t_mono_start <= .25
+                    path = self.writer.record_frame(frame, png, proof=True, fields={
+                        "healthy": healthy, "selection": None, "help_prompt": None,
+                        "station_prompt": None, "panel": None,
+                    })
+                    if path is None:
+                        raise RecordingError("Game frame archive failed")
+                    self.frames.append({"index": len(self.frames), "path": f"observer/{path}",
+                                        "t_ms": relative_ms(frame.t_mono, started),
+                                        "start_ms": relative_ms(frame.t_mono_start, started),
+                                        "end_ms": relative_ms(frame.t_mono_end, started),
+                                        "sha256": frame.sha256})
+                    self.stop.wait(max(0, FRAME_INTERVAL_S-(time.monotonic()-tick)))
+        except Exception as exc:
+            self.errors.append(str(exc))
+            self.stop.set()
+        finally:
+            scratch.unlink(missing_ok=True)
+
+
+def dispatch(ctx, view, event):
+    """One input owner. Never target any window except ctx's leased game."""
+    operation, control = event.operation, event.control
+    if operation == "move_absolute":
+        point = client_point(control, ctx.window.client_size, view.size, ctx.window.client_origin)
+        ctx.input.move(*point)
+        return list(point)
+    elif operation == "move_relative":
+        ctx.input.move_relative(*control)
+    elif operation in {"key_down", "key_up"}:
+        getattr(ctx.input, operation)(control)
+    elif operation in {"button_down", "button_up"}:
+        if view.relative and control == 1:
+            raise RecordingError("Reference route uses menu clicks and ordinary melee/Use, not firearm inputs")
+        point = None
+        if not view.relative:
+            point = client_point(event.point, ctx.window.client_size, view.size, ctx.window.client_origin)
+            ctx.input.move(*point)
+        # SDL X1/X2 are X11 buttons 8/9, not scroll-wheel buttons 4/5.
+        getattr(ctx.input, operation)({4: 8, 5: 9}.get(control, control))
+        return list(point) if point is not None else None
+    else:
+        raise RecordingError(f"Unsupported viewer event: {operation}")
+
+
+def probe_world(ctx, observer):
+    started = time.monotonic()
+    reply = ctx.bridge.send("probe world", timeout_s=.30, max_presses=1,
+                            press_key=lambda key: ctx.input.press(key, .04))
+    ended = time.monotonic()
+    probes = [p for p in reply.probes if p.fields.get("kind") == "world"]
+    if not reply.ok or len(probes) != 1:
+        raise RecordingError("Missing independent world observation")
+    sample = ProbeSample(started, ended, probes[0].fields, probes[0].raw)
+    fields = sample.fields
+    if not all("solo_" + key in fields for key in ("origin", "yaw", "score", "alive", "player")):
+        raise RecordingError("World probe lacks atomic Solo observation")
+    player_fields = {key: fields["solo_" + key] for key in ("origin", "yaw", "score", "alive", "player")}
+    player = ProbeSample(started, ended, {**player_fields, "kind": "players", "index": "0"}, sample.raw)
+    observer.snapshot(sample, player)
+    return dict(fields)
+
+
+def observe_spawn(ctx, observer, t):
+    if observer.spawned:
+        return True
+    ctx.tail.poll()
+    ready = next((e for e in reversed(ctx.tail.events)
+                  if e.epoch == ctx.tail.epoch and e.matches("BZT", "READY", map=MAP)), None)
+    settings = ctx.tail.dvar_snapshot()
+    if (ready is not None and ctx.tail.current_map == MAP and settings.get("bz_enabled", "").strip('"') == "1"
+            and settings.get("gauntlet_enabled", "").strip('"') == "0"):
+        observer.spawn(t, MAP, "enhanced", f"console.log:{ready.offset}")
+        return True
+    return False
+
+
+@contextmanager
+def recording_view(ctx, *, scripted):
+    if not scripted:
+        with GameView(ctx.window.client_size) as view:
+            yield view
+        return
+    # The diagnostic uses the same game view/event queue on a second isolated
+    # X server so an unattended run never steals desktop focus or receives
+    # someone else's keys. The game remains on its original leased display.
+    with session.VirtualDisplay(session.WINDOWED_GEOMETRY) as display:
+        saved = {key: os.environ.get(key) for key in ("DISPLAY", "SDL_VIDEODRIVER")}
+        try:
+            os.environ.update(DISPLAY=display.name, SDL_VIDEODRIVER="x11")
+            with GameView(ctx.window.client_size, scripted=True) as view:
+                yield view
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
+                  scripted_plan=(), max_seconds=1800):
+    """Record until F10, close, time limit or fault; return complete archive and probes.
+
+    The scripted plan is accepted only from the explicit diagnostic, not CLI
+    arguments. It enters through the same SDL window event queue as the human.
+    """
+    scripted = bool(scripted_plan)
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=False)
+    errors, probes, physical = [], [], []
+    started = time.monotonic()
+    journal = InputJournal(started)
+    writer = PlayerBotEvidence(directory / "observer", attempt_id=directory.name, started_mono=started,
+                               build_id=None, build_digest=None, settings=None, route_version="1",
+                               controller_version="local-view-v1", calibration_id=None)
+    observer = NachtObserver(writer, PixelRecognizer())
+    frame_stream = FrameStream(ctx, directory, writer)
+    calibration = None
+    settings = None
+    capture_started = False
+    ctx.refocus()
+    ctx.tail.poll()
+    audit_generation = ctx.tail.generation
+    dispatch_index = len(ctx.input.log)
+    cutoff = started
+    try:
+        with recording_view(ctx, scripted=scripted) as view:
+            print(f"Game view on {'isolated diagnostic display' if scripted else 'local desktop'} ({view.backend}); F8 toggles menu/look, F10 stops.",
+                  flush=True)
+            # No input recording until the operator's game-only window has focus.
+            deadline = time.monotonic()+30
+            if scripted:
+                view.show(ctx.input.client_pixels(ctx.window))
+                time.sleep(.3)
+                view.request_script_focus()
+            while not view.focused:
+                if time.monotonic() >= deadline:
+                    raise RecordingError("Local game view never received focus")
+                view.show(ctx.input.client_pixels(ctx.window))
+                if any(e.operation == "stop" for e in view.poll()):
+                    raise RecordingError("Game view closed before recording began")
+                time.sleep(.03)
+            # Remove startup/window-placement input events before the active interval.
+            list(view.poll())
+            started = time.monotonic()
+            writer.started_mono = started
+            journal.started = started
+            if scripted:
+                writer.record_event(started, "start", {"phase": "diagnostic_map", "fresh": True},
+                                    "leased-game-view:start")
+            else:
+                observer.begin(started, "leased-game-view:start")
+            observer.logs(started, ctx.tail)
+            writer.record_event(started, "view", {"backend": view.backend, "size": list(view.size),
+                                                  "client_size": list(ctx.window.client_size),
+                                                  "client_origin": list(ctx.window.client_origin),
+                                                  "source": "scripted_diagnostic" if scripted else "human"},
+                                "SDL2:window")
+            frame_stream.start()
+            capture_started = True
+            next_probe = started
+            next_log = started
+            next_render = started
+            script_index = 0
+            stopped = False
+            while not stopped:
+                now = time.monotonic()
+                if now-started >= max_seconds:
+                    raise RecordingError("Recording time limit reached before explicit stop")
+                if not ctx.session.alive():
+                    raise RecordingError("Game exited during active recording")
+                if frame_stream.errors:
+                    raise RecordingError(frame_stream.errors[0])
+                if not view.focused or not ctx.input.is_focused(ctx.window):
+                    raise RecordingError("Game view or leased client lost focus")
+                if scripted and script_index < len(scripted_plan):
+                    due, operation, control = scripted_plan[script_index]
+                    if now-started >= due:
+                        view.push(operation, control)
+                        script_index += 1
+                for event in view.poll():
+                    if event.operation == "stop":
+                        stopped = True
+                        break
+                    if event.operation == "focus_lost":
+                        raise RecordingError("Local game view lost focus")
+                    if not view.focused:
+                        raise RecordingError("Input arrived after focus loss")
+                    if event.operation == "toggle":
+                        if ctx.input.held or ctx.input.held_buttons:
+                            raise RecordingError("Release gameplay controls before changing mouse mode")
+                        view.set_relative(not view.relative)
+                        writer.record_event(time.monotonic(), "view_mode",
+                                            {"relative": view.relative}, "SDL2:F8")
+                        continue
+                    if event.queue_age_ms > MAX_INPUT_AGE_MS:
+                        raise RecordingError("Stale or dropped viewer input")
+                    received = time.monotonic()
+                    timestamp = max(started, received-event.queue_age_ms/1000)
+                    if journal.records:
+                        last = started+journal.records[-1]["t_ms"]/1000
+                        if timestamp < last-.005:
+                            raise RecordingError("Viewer event clock moved backwards")
+                        timestamp = max(timestamp, last)
+                    record = journal.observe(timestamp, event.operation, event.control)
+                    record["mode"] = "relative" if view.relative else "absolute"
+                    record["queue_age_ms"] = event.queue_age_ms
+                    if event.point is not None:
+                        record["point"] = list(event.point)
+                    if observer.spawned and event.operation.startswith("button_") and event.control == 1:
+                        raise RecordingError("No firearm button during the reference match")
+                    mapped = dispatch(ctx, view, event)
+                    if mapped is not None:
+                        record["mapped_client_point"] = mapped
+                        record["view_size"] = list(view.size)
+                    record["dispatch_ms"] = relative_ms(time.monotonic(), started)
+                    physical.append((timestamp, event.operation, event.control))
+                    observer.input_log(physical, dispatch_ok=True)
+                if stopped:
+                    break
+                if now >= next_log:
+                    observer.logs(time.monotonic(), ctx.tail)
+                    if observe_spawn(ctx, observer, time.monotonic()) and calibration is None:
+                        settings = effective_settings(ctx)
+                        path, _ = load_latest(calibration_root, settings)
+                        calibration = save_calibration(directory, path, settings)
+                        print("Measured game calibration matched; F8 for LOOK when the HUD appears.", flush=True)
+                        writer.metadata.update(build_id=settings["build_id"], build_digest=settings["build_id"], settings=settings,
+                                               calibration_id=digest(directory / calibration))
+                    next_log = now + .1
+                if (now >= next_probe and observer.spawned and calibration and view.relative
+                        and not observer.menu_pending and not ctx.input.held and not ctx.input.held_buttons):
+                    probes.append(probe_world(ctx, observer))
+                    next_probe = time.monotonic()+PROBE_INTERVAL_S
+                if now >= next_render:
+                    view.show(ctx.input.client_pixels(ctx.window))
+                    next_render = now + 1/30
+                time.sleep(.004)
+            cutoff = time.monotonic()
+    except (Exception, KeyboardInterrupt) as exc:
+        cutoff = time.monotonic()
+        errors.append(f"{type(exc).__name__}: {exc}")
+    finally:
+        if capture_started:
+            frame_stream.close(cutoff)
+        errors.extend(frame_stream.errors)
+        if ctx.input.held or ctx.input.held_buttons:
+            errors.append("Recording ended with held gameplay controls")
+        ctx.input.release_all()
+        if calibration is not None:
+            try:
+                if effective_settings(ctx) != settings:
+                    errors.append("Effective game settings changed during recording")
+            except Exception as exc:
+                errors.append(str(exc))
+        else:
+            errors.append("No matching measured calibration for fresh match")
+        try:
+            journal.validate()
+        except RecordingError as exc:
+            errors.append(str(exc))
+        if len(frame_stream.frames) < 2:
+            errors.append("Incomplete game frame stream")
+        if not probes:
+            errors.append("Missing independent world probes")
+        if audit is not None:
+            # Audit the actual config after engine writes it on shutdown.
+            ctx.session.stop_game()
+            try:
+                audit.config(ctx.session.appdata, ctx.session.appdata / "main" / bridge.BINDS_CFG_NAME, final=True)
+            except Exception as exc:
+                errors.append(str(exc))
+            ctx.tail.poll()
+            audit.effective(ctx.tail, frontend_ready=True, generation=audit_generation)
+            integrity = audit.report()
+            if integrity["eligibility"] != "eligible":
+                errors.append("Human recording integrity is " + integrity["eligibility"])
+        else:
+            integrity = {"eligibility": "scripted_diagnostic", "records": []}
+        observer.finish(cutoff, integrity, complete=not errors)
+        writer.finalize(status="FAIL" if errors else "PASS", errors=errors, blocked_reason="",
+                        ended_mono=cutoff)
+        dispatch_records = [{"t_ms": relative_ms(t, started), "operation": op, "control": val}
+                            for t, op, val in ctx.input.log[dispatch_index:] if started <= t <= cutoff]
+        document = seal_recording(directory, provenance="scripted_diagnostic" if scripted else "human",
+                                  settings=settings, calibration=calibration, frames=frame_stream.frames,
+                                  inputs=journal.records, duration_ms=relative_ms(cutoff, started),
+                                  errors=errors, observer="observer/events.jsonl", audit=integrity,
+                                  dispatch=dispatch_records)
+    return document, probes

@@ -204,7 +204,11 @@ class AttemptAudit:
             raw = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             self.reject(str(path), str(exc), "config unavailable", missing=True)
-        self.record("config", source=str(path), text=raw)
+        return self.inspect_config_text(raw, str(path), final=final)
+
+    def inspect_config_text(self, raw: str, source: str, *, final: bool = False) -> dict[str, str]:
+        """Use the same policy for a temporary clean playtest config and its audit."""
+        self.record("config", source=source, text=raw)
         bindings = {}
         for line in raw.splitlines():
             if not line.strip() or line.lstrip().startswith("//"):
@@ -212,29 +216,29 @@ class AttemptAudit:
             try:
                 parts = shlex.split(line, comments=False, posix=True)
             except ValueError:
-                self.reject(str(path), line, "unparseable config")
+                self.reject(source, line, "unparseable config")
             command = parts[0].lower()
             if command in {"set", "seta", "setu", "sets"} and len(parts) == 3:
                 if any(c in parts[1] + parts[2] for c in ";\n\r"):
-                    self.reject(str(path), line, "compound config command")
-                self.check_dvar(parts[1], parts[2], str(path), boot=not final or parts[1].lower() in {"bzt_cmd", "bzt_nonce", "bzt_seq"})
+                    self.reject(source, line, "compound config command")
+                self.check_dvar(parts[1], parts[2], source, boot=not final or parts[1].lower() in {"bzt_cmd", "bzt_nonce", "bzt_seq"})
                 key, value = parts[1].lower(), parts[2].lower()
                 if key.startswith(("ai_debug", "ai_show")) and not same_value(value, "0"):
-                    self.reject(str(path), line, "non-default debug setting")
+                    self.reject(source, line, "non-default debug setting")
                 elif (key.startswith(PRIVILEGED_PREFIXES) and key not in PRIVILEGED_DEFAULTS
                       and key not in STOCK_PREFERENCES and not key.startswith(("ai_debug", "ai_show"))):
-                    self.reject(str(path), line, "unknown privileged setting")
+                    self.reject(source, line, "unknown privileged setting")
             elif command == "bind" and len(parts) == 3:
                 key, action = parts[1].lower(), parts[2].lower()
                 bindings[key] = action
                 if key == "f11" and action == "exec bzt_next.cfg":
                     continue
                 if action not in NORMAL_BINDINGS or (key in KEY_BINDINGS and action != KEY_BINDINGS[key]):
-                    self.reject(str(path), line, "non-gameplay or mismatched binding")
+                    self.reject(source, line, "non-gameplay or mismatched binding")
             elif command == "unbindall" and len(parts) == 1:
                 bindings.clear()
             elif command != "unbindallaxis" or len(parts) != 1:
-                self.reject(str(path), line, "unknown config command")
+                self.reject(source, line, "unknown config command")
         return bindings
 
     def config(self, appdata: Path, binds_src: Path, *, final: bool = False) -> None:

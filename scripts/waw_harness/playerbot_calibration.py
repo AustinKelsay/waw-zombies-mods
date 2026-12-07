@@ -10,6 +10,7 @@ import json
 import math
 from collections import Counter
 import os
+import re
 import statistics
 import tempfile
 from datetime import datetime, timezone
@@ -397,3 +398,23 @@ def summarize_pose_trials(trials):
                "count": len(active), "misses": len(active) - len(resolved),
                "missed_trials": [t["label"] for t in active if t["transition_ms"] is None]}
     return axes, latency, axis_ok, bool(required) and not unresolved_required
+
+
+def effective_settings(ctx):
+    """The exact calibration fingerprint from the leased game and test manifest."""
+    from waw_harness import capture
+
+    ctx.tail.poll()
+    manifest = json.loads((ctx.menu_rects_path.parent / "manifest.json").read_text())
+    if manifest["profile"] != "test":
+        raise CalibrationError("Recorder/calibration requires the test build")
+    effective = {key.lower(): value for key, value in re.findall(
+        r'^\s*([A-Za-z0-9_]+) "([^"]*)"[ \t\r]*$', ctx.tail.text, re.MULTILINE)}
+    effective.update({k.lower(): v.strip('"') for k, v in ctx.tail.dvar_snapshot().items()})
+    keys = ("cg_fov", "sensitivity", "m_yaw", "m_pitch", "m_filter")
+    settings = {"build_id": manifest["build_id"], "capture_backend": capture.available_backend(),
+                "input_backend": ctx.input.backend, "client_size": list(ctx.window.client_size),
+                "dvars": {key: effective[key] for key in keys if key in effective}}
+    if "m_pitch" in settings["dvars"]:
+        settings["dvars"]["m_invert"] = str(int(float(settings["dvars"]["m_pitch"]) < 0))
+    return settings

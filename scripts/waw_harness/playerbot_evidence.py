@@ -219,7 +219,7 @@ class PlayerBotEvidence:
     def record_frame(
         self, frame: Frame, png: bytes | None, *, proof: bool = False,
         fields: dict | None = None,
-    ) -> None:
+    ) -> str | None:
         """Record a capture and optionally permanently retain it as key proof.
 
         The capture producer supplies immutable PNG bytes (None for missing).
@@ -272,6 +272,8 @@ class PlayerBotEvidence:
                 with self._lock:
                     event["source"] = rel
                     capture["image_missing_reason"] = None
+                return rel
+        return None
 
     def _write_clip(self) -> tuple[str | None, str | None]:
         if not self._rolling:

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Record and inspect one explicitly local, leased Player Bot game route."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import shlex
+import sys
+import uuid
+
+import build_mod
+from waw_harness import bridge, playerbot, scenarios, session
+from waw_harness.evidence import EvidenceBundle
+from waw_harness.playerbot_record_session import MAP, run_recording
+from waw_harness.playerbot_recorder import (ARTIFACT_ROOT, LANDMARKS, RecordingError, annotate,
+                                           checked_manifest, export, read_json)
+
+
+def clean_config(raw):
+    """Preserve vetted setting lines, replace gameplay bindings with known controls."""
+    lines = ["// Temporary Player Bot playtest configuration", "unbindall"]
+    controls = {key: action for key, action in playerbot.KEY_BINDINGS.items()
+                if action and key != "shift_l"}
+    controls["mouse4"] = "+melee"
+    for key, action in sorted(controls.items()):
+        lines.append(f'bind {key.upper()} "{action}"')
+    lines.append("unbindallaxis")
+    for line in raw.splitlines():
+        try:
+            parts = shlex.split(line, comments=False, posix=True)
+            if not parts or parts[0].lower() not in {"set", "seta", "setu", "sets"}:
+                continue
+            playerbot.AttemptAudit().inspect_config_text(line, "temporary-config")
+        except (ValueError, playerbot.IntegrityError):
+            continue
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+@contextmanager
+def clean_playtest_profile(engine, recovery):
+    """Temporarily replace only the active playtest profile while holding its lease."""
+    if not engine.owns_prefix or engine.prefix.resolve() != session.DEFAULT_PLAYTEST_PREFIX.resolve():
+        raise RecordingError("Recorder can only clean the leased dedicated playtest prefix")
+    profiles = engine.appdata / "players" / "profiles"
+    active = (profiles / "active.txt").read_text().strip()
+    if not active or active in {".", ".."} or Path(active).name != active:
+        raise RecordingError("Invalid playtest profile")
+    path = profiles / active / "config.cfg"
+    if path.is_symlink() or not path.resolve().is_relative_to(engine.appdata.resolve()):
+        raise RecordingError("Unsafe playtest profile path")
+    original = path.read_bytes()
+    recovery.mkdir(parents=True, exist_ok=False)
+    backup = recovery / "config.cfg.original"
+    backup.write_bytes(original)
+    (recovery / "restore-path.txt").write_text(str(path) + "\n")
+    print(f"Playtest profile backup (restored automatically): {backup}", flush=True)
+    stage = path.with_suffix(".recorder-new")
+    try:
+        stage.write_text(clean_config(original.decode("utf-8")), encoding="utf-8")
+        stage.replace(path)
+        yield
+    finally:
+        try:
+            engine.stop_game()
+        finally:
+            stage.write_bytes(original)
+            stage.replace(path)
+
+
+def record(args):
+    dist = build_mod.DIST_DIR.parent / build_mod.PROFILE_TEST
+    manifest = read_json(dist / "manifest.json")
+    if manifest.get("profile") != "test":
+        raise RecordingError("Build the test profile first; no Steam deploy is supported")
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise RecordingError("Run from a terminal on the plebdev-ultra desktop (not a headless SSH session)")
+    directory = args.out or ARTIFACT_ROOT / (
+        "human-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
+    directory = directory.expanduser().resolve()
+    if directory.exists():
+        raise RecordingError("Recording directory already exists")
+    if not directory.is_relative_to(ARTIFACT_ROOT.resolve()):
+        raise RecordingError(f"Use stable rig storage under {ARTIFACT_ROOT}")
+    calibration_root = args.calibration_root.expanduser().resolve()
+    if not calibration_root.is_dir():
+        raise RecordingError("Missing measured calibration root; see docs/verification.md")
+    spec = scenarios.Scenario("playerbot_human_reference", "Human reference", MAP,
+                              frontend_boot=True, fresh_boot=True, explicit_only=True, tiers=())
+    config = scenarios.RunnerConfig(session.DEFAULT_PLAYTEST_PREFIX, session.DEFAULT_PROTON,
+                                    build_mod.DEFAULT_STEAM_ROOT, build_mod.DEFAULT_STEAM_GAME, dist)
+    audit = playerbot.AttemptAudit()
+    print(f"Recording to {directory}\nWaiting for the exclusive playtest prefix (never Steam)...", flush=True)
+    with session.EngineSession(role="playerbot-human", prefix=config.prefix) as engine:
+        try:
+            with clean_playtest_profile(engine, directory.with_name(directory.name + ".recovery")):
+                scenarios._boot(engine, spec, config, audit)
+                xin, window, game_bridge = scenarios._attach(engine, config)
+                with xin:
+                    game_bridge.audit = audit
+                    ctx = scenarios.ScenarioContext(spec, engine, game_bridge, xin, window,
+                                                    EvidenceBundle(spec.id, directory.parent),
+                                                    dist / "menu_rects.json")
+                    document, _ = run_recording(ctx, directory, calibration_root, audit=audit,
+                                                max_seconds=args.max_seconds)
+        finally:
+            if engine.owns_prefix:
+                bridge.remove_bridge_files(engine.appdata)
+    print(f"Recording: {directory}\nReview: {directory / 'review.html'}", flush=True)
+    if document["errors"]:
+        raise RecordingError("; ".join(document["errors"]))
+    checked_manifest(directory, require_landmarks=False)
+    print("Raw recording verified. Annotate the reference landmarks, then validate and export.")
+
+
+def parser():
+    root = argparse.ArgumentParser(description=__doc__)
+    commands = root.add_subparsers(dest="command", required=True)
+    recording = commands.add_parser("record", help="Start fresh interactive leased game view on this desktop")
+    recording.add_argument("--out", type=Path, help=f"New directory under {ARTIFACT_ROOT}")
+    recording.add_argument("--calibration-root", type=Path, default=ARTIFACT_ROOT / "calibration",
+                           help="Root of matching measured #222 diagnostic run directories")
+    recording.add_argument("--max-seconds", type=int, default=1800)
+    annotation = commands.add_parser("annotate", help="Bind a label to one exact recorded frame; no game inputs")
+    annotation.add_argument("recording", type=Path)
+    annotation.add_argument("--frame", type=int, required=True)
+    annotation.add_argument("--kind", choices=LANDMARKS, required=True)
+    annotation.add_argument("--text", required=True)
+    annotation.add_argument("--value", type=int, help="Exact visible HUD balance (required for kind=score)")
+    validation = commands.add_parser("validate", help="Verify human provenance, calibration, streams and labels")
+    validation.add_argument("recording", type=Path)
+    validation.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
+    fixture = commands.add_parser("export", help="Export a visible-only versioned subset plus raw inputs and digest")
+    fixture.add_argument("recording", type=Path)
+    fixture.add_argument("destination", type=Path)
+    fixture.add_argument("--diagnostic", action="store_true")
+    return root
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "record":
+            if not 1 <= args.max_seconds <= 3600:
+                raise RecordingError("Recording limit must be between 1 and 3600 seconds")
+            record(args)
+        elif args.command == "annotate":
+            annotate(args.recording, args.frame, args.kind, args.text, value=args.value)
+            print(f"Annotated frame {args.frame} ({args.kind})")
+        elif args.command == "validate":
+            document = checked_manifest(args.recording, diagnostic=args.diagnostic)
+            print(f"VALID {document['provenance']} sha256:{document['digest']}")
+        else:
+            print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic)}")
+        return 0
+    except (RecordingError, playerbot.IntegrityError, OSError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
