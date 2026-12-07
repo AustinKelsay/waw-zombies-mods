@@ -119,8 +119,12 @@ def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
     return manifest, events
 
 
-def _read_only_command(value: object) -> bool:
+def _read_only_command(value: object, owner: str = "observer") -> bool:
     if not isinstance(value, str):
+        return False
+    if owner == "combat":
+        return value == "probe combat_sample"
+    if owner != "observer":
         return False
     parts = value.lower().split()
     if parts and parts[0] == "p0":
@@ -142,8 +146,9 @@ def _eligibility(settings: dict, events: list[Event]) -> Eligibility:
                                (event.source,))
         if event.fields.get("scope") == "bridge":
             requested, sent, reply = (event.fields.get(key) for key in ("requested", "sent", "reply"))
-            if (requested is not None and not _read_only_command(requested)
-                    or sent is not None and not _read_only_command(sent)):
+            owner = event.fields.get("owner", "observer")
+            if (requested is not None and not _read_only_command(requested, owner)
+                    or sent is not None and not _read_only_command(sent, owner)):
                 return Eligibility(False, "audit_mutation", (event.source,))
             if requested is None or sent is None or not isinstance(reply, str) or not reply:
                 return Eligibility(False, "incomplete_audit", (event.source,))

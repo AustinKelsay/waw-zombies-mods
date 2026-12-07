@@ -1,0 +1,279 @@
+"""Private, versioned observations from the leased WaW test build.
+
+Neither this module nor its samples are part of the Player/pilot frame port.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+import re
+import time
+
+from waw_harness.bridge import COMBAT_COMMAND, BridgeError
+
+PROBE_VERSION = 1
+FRESH_S = .5
+MAX_TARGETS = 8
+
+
+def _int(fields, key, lo, hi):
+    value = fields[key]
+    if not re.fullmatch(r"-?[0-9]{1,10}", value):
+        raise ValueError(f"Malformed {key}")
+    number = int(value)
+    if not lo <= number <= hi:
+        raise ValueError(f"Out of range {key}")
+    return number
+
+
+def _vec(fields, key):
+    parts = fields[key].split(",")
+    if len(parts) != 3:
+        raise ValueError("Malformed vector")
+    return tuple(_int({"v": part}, "v", -100000, 100000) for part in parts)
+
+
+@dataclass(frozen=True)
+class ZombieTarget:
+    entity: int
+    position: tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class CombatSample:
+    seq: int
+    epoch: int
+    generation: int
+    engine_ms: int
+    started: float
+    ended: float
+    eye: tuple[int, int, int]
+    yaw: float
+    pitch: float
+    weapon: str
+    clip: int
+    stock: int
+    targets: tuple[ZombieTarget, ...]
+
+    @classmethod
+    def from_reply(cls, reply, *, started, ended, epoch, generation, cursor):
+        try:
+            if (not math.isfinite(started) or not math.isfinite(ended)
+                    or not 0 <= ended-started <= FRESH_S
+                    or reply.cmd != COMBAT_COMMAND or not reply.ok or reply.presses != 1
+                    or reply.ack.epoch != epoch or reply.ack.offset < cursor
+                    or not reply.ack.matches("BZT", "ACK", seq=str(reply.seq), nonce=reply.nonce,
+                                             cmd="probe", kind="combat_sample")):
+                raise ValueError("Uncorrelated combat acknowledgement")
+            probes = reply.probes
+            if not 1 <= len(probes) <= MAX_TARGETS+1:
+                raise ValueError("Unbounded combat reply")
+            for event in probes:
+                if (event.epoch != epoch or not cursor <= event.offset < reply.ack.offset
+                        or not event.matches("BZT", "PROBE", seq=str(reply.seq))):
+                    raise ValueError("Uncorrelated combat observation")
+            if len({e.offset for e in probes}) != len(probes):
+                raise ValueError("Duplicate combat observation")
+            fields = probes[-1].fields
+            if (fields.get("kind") != "combat_sample" or fields.get("version") != str(PROBE_VERSION)
+                    or fields.get("solo") != "1" or fields.get("alive") != "1"):
+                raise ValueError("Not a live Solo combat sample")
+            engine_ms = _int(fields, "t", 0, 2147483647)
+            if not 0 <= _int(reply.ack.fields, "t", 0, 2147483647)-engine_ms <= 50:
+                raise ValueError("Combat observation and ACK disagree")
+            if _int(fields, "count", 0, MAX_TARGETS) != len(probes)-1:
+                raise ValueError("Incomplete target sample")
+            targets = []
+            for event in probes[:-1]:
+                target = event.fields
+                if (target.get("kind") != "combat_target" or target.get("visible") != "1"
+                        or target.get("t") != str(engine_ms)):
+                    raise ValueError("Occluded or uncorrelated target")
+                targets.append(ZombieTarget(_int(target, "id", 0, 2047), _vec(target, "target")))
+            if len({t.entity for t in targets}) != len(targets):
+                raise ValueError("Duplicate target entity")
+            weapon = fields["weapon"]
+            if not re.fullmatch(r"[a-zA-Z0-9_]{1,80}", weapon):
+                raise ValueError("Malformed held weapon")
+            return cls(reply.seq, epoch, generation, engine_ms, started, ended, _vec(fields, "eye"),
+                       _int(fields, "yaw_cdeg", -36000, 36000)/100,
+                       _int(fields, "pitch_cdeg", -18000, 18000)/100, weapon,
+                       _int(fields, "clip", -1, 1000), _int(fields, "stock", -1, 10000),
+                       tuple(targets))
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("Malformed combat reply") from exc
+
+
+def sample_game(ctx, *, clock=time.monotonic):
+    """One bounded request, called only between gameplay dispatches.
+
+    The caller owns the prefix and input and serializes this with observer
+    traffic. No retries, Escape, refocus or acquisition of combat controls here.
+    """
+    if not ctx.session.owns_prefix or not ctx.input.is_focused(ctx.window):
+        return None
+    started = clock()
+    ctx.tail.poll()
+    generation, epoch, cursor = ctx.tail.generation, ctx.tail.epoch, ctx.tail.cursor()
+    try:
+        reply = ctx.bridge.send(COMBAT_COMMAND, owner="combat", timeout_s=.26, max_presses=1,
+                                press_key=ctx.input.press)
+        ended = clock()
+        if (not ctx.session.owns_prefix or not ctx.input.is_focused(ctx.window)
+                or ctx.tail.generation != generation or ctx.tail.epoch != epoch):
+            return None
+        return CombatSample.from_reply(reply, started=started, ended=ended,
+                                       generation=generation, epoch=epoch, cursor=cursor)
+    except (BridgeError, ValueError):
+        return None
+
+
+@dataclass(frozen=True)
+class AimSettings:
+    reaction_delay_ms: int = 250
+    aim_error_sd_deg: float = 1.25
+    seed: int = 0
+
+    def __post_init__(self):
+        if (type(self.reaction_delay_ms) is not int or not 0 <= self.reaction_delay_ms <= 3000
+                or type(self.aim_error_sd_deg) not in (int, float)
+                or not math.isfinite(self.aim_error_sd_deg) or not 0 <= self.aim_error_sd_deg <= 20
+                or type(self.seed) is not int):
+            raise ValueError("Invalid game combat settings")
+
+    def provenance(self, calibration_digest):
+        return {"aim_source": "engine_guided", "reaction_delay_ms": self.reaction_delay_ms,
+                "aim_error_sd_deg": self.aim_error_sd_deg, "error_distribution": "independent_normal_per_acquisition",
+                "seed": self.seed, "combat_controller_version": 1, "combat_probe_version": PROBE_VERSION,
+                "calibration_digest": calibration_digest}
+
+
+@dataclass(frozen=True)
+class CombatDecision:
+    action: str = "wait"
+    look: tuple[int, int] = (0, 0)
+    entity: int | None = None
+    reaction_ms: float | None = None
+    angular_error_deg: float | None = None
+
+
+class CombatPolicy:
+    """Pure local game decision; consumes no frames or route geometry."""
+
+    def __init__(self, settings, axes):
+        import random
+        self.settings = settings
+        self.random = random.Random(settings.seed)
+        self.axes = tuple(axes[name] for name in ("yaw", "pitch"))
+        for axis in self.axes:
+            rate = axis["small_step_median"]
+            if (not math.isfinite(rate) or rate == 0
+                    or axis["max_count_supported"] not in (64, 256, 512)):
+                raise ValueError("Invalid signed camera calibration")
+        self.last_identity = None
+        self.last_engine_ms = None
+        self.target = None
+        self.acquired = None
+        self.error = (0., 0.)
+        self.next_action = 0.
+
+    @classmethod
+    def calibrated(cls, settings, root, effective):
+        from waw_harness.playerbot_calibration import load_latest
+        from waw_harness.playerbot_recorder import digest
+        path, record = load_latest(root, effective)
+        return cls(settings, record["measurements"]["axes"]), settings.provenance(digest(path))
+
+    def reset(self):
+        self.target = self.acquired = None
+
+    @staticmethod
+    def wrap(angle):
+        return (angle + 180) % 360 - 180
+
+    def decide(self, sample, *, now, enabled):
+        if not enabled or sample is None or not 0 <= now - sample.started <= FRESH_S:
+            self.reset()
+            return CombatDecision()
+        identity = (sample.generation, sample.epoch, sample.seq)
+        if self.last_identity is not None:
+            if (identity[:2] != self.last_identity[:2]
+                    or identity[2] <= self.last_identity[2]
+                    or sample.engine_ms <= self.last_engine_ms):
+                self.reset()
+                if identity[:2] > self.last_identity[:2]:
+                    self.last_identity = identity
+                    self.last_engine_ms = sample.engine_ms
+                return CombatDecision()
+        self.last_identity = identity
+        self.last_engine_ms = sample.engine_ms
+        if not sample.targets:
+            self.reset()
+            return CombatDecision()
+        targets = {target.entity: target for target in sample.targets}
+        target = targets.get(self.target)
+        if target is None:
+            target = min(sample.targets, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
+            self.target = target.entity
+            self.acquired = sample.ended
+            self.error = tuple(self.random.gauss(0, self.settings.aim_error_sd_deg) for _ in range(2))
+        age = (now-self.acquired)*1000
+        if age < self.settings.reaction_delay_ms or now < self.next_action:
+            return CombatDecision(entity=target.entity)
+        x, y, z = (a-b for a,b in zip(target.position, sample.eye))
+        if x == y == z == 0:
+            self.reset()
+            return CombatDecision()
+        target_yaw = math.degrees(math.atan2(y, x))
+        target_pitch = -math.degrees(math.atan2(z, math.hypot(x, y)))
+        yaw = self.wrap(target_yaw - sample.yaw)
+        pitch = target_pitch - sample.pitch
+        errors = (self.wrap(yaw + self.error[0]), pitch + self.error[1])
+        angular_error = math.hypot(yaw, pitch)
+        if math.hypot(*errors) > 1.5:
+            # A conservative per-sample step, additionally subject to the
+            # input owner's shared navigation/combat camera budget.
+            scale = min(1, 4/max(math.hypot(*errors), .01))
+            counts = tuple(max(-axis["max_count_supported"], min(axis["max_count_supported"],
+                               round(error*scale/axis["small_step_median"])))
+                           for axis, error in zip(self.axes, errors))
+            return CombatDecision("look", counts, target.entity, age, angular_error)
+        if math.dist(target.position, sample.eye) <= 64:
+            action, cooldown = "knife", .75
+        elif sample.clip > 0:
+            action, cooldown = "fire", .16
+        elif sample.clip == 0 and sample.stock > 0:
+            action, cooldown = "reload", 2.0
+        else:
+            return CombatDecision(entity=target.entity)
+        self.next_action = now + cooldown
+        return CombatDecision(action, (0, 0), target.entity, age, angular_error)
+
+
+def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
+    """Dispatch a bounded game action using only the caller's leased input owner.
+
+    Never retain an acquisition across sample/observer/phase boundaries.
+    The gate is checked again after acquisition; every down has a finally-up.
+    """
+    if decision.action == "wait" or not allowed():
+        return False
+    if decision.action == "look":
+        owner.move_relative(*decision.look)
+        return True
+    if decision.action == "fire":
+        down, up, control = owner.button_down, owner.button_up, 1
+    elif decision.action in {"knife", "reload"}:
+        down, up = owner.key_down, owner.key_up
+        control = {"knife": "v", "reload": "r"}[decision.action]
+    else:
+        raise ValueError("Unknown game combat decision")
+    try:
+        down(control)
+        if not allowed():
+            return False
+        # Never sleep through a full probe interval with the trigger held.
+        sleep(.06)
+        return True
+    finally:
+        up(control)

@@ -32,3 +32,56 @@ class CombatBoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SampleTests(unittest.TestCase):
+    def test_only_correlated_visible_sample_is_accepted(self):
+        from waw_harness.playerbot_combat import CombatSample
+        from waw_harness.logtail import parse_event_line
+        def event(payload, offset):
+            return parse_event_line("BZT|" + payload, offset=offset, epoch=3)
+        header = "PROBE|seq=7;kind=combat_sample;version=1;t=200;solo=1;alive=1;eye=1,2,3;yaw_cdeg=17900;pitch_cdeg=0;weapon=zombie_colt;clip=4;stock=20;count=1"
+        target = "PROBE|seq=7;kind=combat_target;t=200;id=5;target=-100,0,3;visible=1"
+        ack = event("ACK|seq=7;nonce=abc;cmd=probe;t=200;ok=1;kind=combat_sample", 13)
+        reply = bridge.BridgeReply(7, bridge.COMBAT_COMMAND, "abc", ack,
+                                   [event(target, 11), event(header, 12), ack], .1, 1)
+        sample = CombatSample.from_reply(reply, started=10, ended=10.1, epoch=3, generation=0, cursor=10)
+        self.assertEqual(sample.targets[0].entity, 5)
+        for bad in (target.replace("visible=1", "visible=0"),
+                    target.replace("t=200", "t=199"), target.replace("seq=7", "seq=8"),
+                    target.replace("target=-100,0,3", "target=inf,0,3")):
+            reply.events[0] = event(bad, 11)
+            with self.assertRaises(ValueError):
+                CombatSample.from_reply(reply, started=10, ended=10.1, epoch=3, generation=0, cursor=10)
+
+class CombatPolicyTests(unittest.TestCase):
+    def test_delay_loss_and_reacquisition(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings
+        axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+                "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+        policy = CombatPolicy(AimSettings(reaction_delay_ms=150, aim_error_sd_deg=0, seed=9), axes)
+        sample = CombatSample(1, 3, 0, 100, 0, .1, (0, 0, 0), 179, 0, "zombie_colt", 3, 20,
+                              (ZombieTarget(5, (-100, 0, 0)),))
+        self.assertEqual(policy.decide(sample, now=.1, enabled=True).action, "wait")
+        fresh = replace(sample, seq=2, started=.2, ended=.3, engine_ms=300)
+        self.assertEqual(policy.decide(fresh, now=.3, enabled=True).action, "fire")
+        empty = replace(fresh, seq=3, started=.31, ended=.4, engine_ms=400, targets=())
+        self.assertEqual(policy.decide(empty, now=.4, enabled=True).action, "wait")
+        renewed = replace(fresh, seq=4, started=.41, ended=.5, engine_ms=500)
+        self.assertEqual(policy.decide(renewed, now=.5, enabled=True).action, "wait")
+        self.assertEqual(policy.decide(renewed, now=1.1, enabled=True).action, "wait")
+
+class DispatchTests(unittest.TestCase):
+    def test_phase_gate_and_balanced_real_input_boundary(self):
+        from types import SimpleNamespace
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+        edges = []
+        owner = SimpleNamespace(button_down=lambda k: edges.append(("down", k)),
+                                button_up=lambda k: edges.append(("up", k)))
+        allowed = iter([True, False])
+        self.assertFalse(dispatch_combat(owner, CombatDecision("fire"), allowed=lambda: next(allowed),
+                                         sleep=lambda _: None))
+        self.assertEqual(edges, [("down", 1), ("up", 1)])
+        self.assertFalse(dispatch_combat(owner, CombatDecision("fire"), allowed=lambda: False,
+                                         sleep=lambda _: None))
+        self.assertEqual(edges, [("down", 1), ("up", 1)])

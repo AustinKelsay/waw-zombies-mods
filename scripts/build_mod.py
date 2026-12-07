@@ -5243,7 +5243,7 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
     blob = read_fastfile_payload(mod_ff)
     hits = {m.group(0).decode("latin1") for m in re.finditer(
-        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bcombat_(?:sample|target|shot|score|solo_only|player_unavailable)\b", blob, re.IGNORECASE
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bbzt_(?:agent_)?combat_\w+|\bcombat_(?:sample|target|shot|score|solo_only|player_unavailable)\b", blob, re.IGNORECASE
     )}
     hits |= {
         m.group(1).decode("latin1")
@@ -5368,16 +5368,21 @@ def _build_profile_locked(
 
     with ZipFile(dist_iwd, "r") as archive:
         members = sorted(archive.namelist())
+        iwd_hits = build_audit.audit_forbidden_symbols({
+            name: archive.read(name).decode("latin1")
+            for name in members if Path(name).suffix.lower() in build_audit.AUDITED_TEXT_SUFFIXES
+        }, owned=owned_mod_relpaths(profile)) if profile == PROFILE_RELEASE else []
     excluded_members = [m for m in members if build_audit.is_release_excluded(m)]
     ff_hits = fastfile_test_symbol_hits(dist_ff)
     dog_assets = audit_hellhound_fastfile(dist_ff, (stage_dir / "mod.csv").read_text(encoding="latin1"))
     audits["artifacts"] = {
         "iwd_members": len(members),
         "iwd_excluded_members": excluded_members,
+        "iwd_test_symbol_findings": iwd_hits,
         "mod_ff_test_symbols": ff_hits,
         "hellhound_assets": dog_assets,
         "status": "pass" if dog_assets["status"] == "pass" and (
-            profile != PROFILE_RELEASE or not (excluded_members or ff_hits)
+            profile != PROFILE_RELEASE or not (excluded_members or ff_hits or iwd_hits)
         ) else "fail",
     }
     if audits["artifacts"]["status"] != "pass":

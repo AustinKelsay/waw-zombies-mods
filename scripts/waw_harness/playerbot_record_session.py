@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import os
 from contextlib import contextmanager
+from dataclasses import asdict
 import threading
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
+from waw_harness.playerbot_combat import CombatPolicy, dispatch_combat, sample_game
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -111,6 +113,40 @@ def dispatch(ctx, view, event):
         raise RecordingError(f"Unsupported viewer event: {operation}")
 
 
+
+class CombatJournalOwner:
+    """Attribute the local controller's requested and confirmed edges separately."""
+
+    def __init__(self, ctx, journal, physical, observer, started):
+        self.ctx, self.journal, self.physical, self.observer, self.started = ctx, journal, physical, observer, started
+
+    def send(self, operation, control):
+        now = time.monotonic()
+        record = self.journal.observe(now, operation, control)
+        record.update(mode="relative", queue_age_ms=0, source="engine_guided")
+        if operation == "move_relative":
+            self.ctx.input.move_relative(*control)
+        else:
+            getattr(self.ctx.input, operation)(control)
+        record["dispatch_ms"] = relative_ms(time.monotonic(), self.started)
+        self.physical.append((now, operation, control))
+        self.observer.input_log(self.physical, dispatch_ok=True)
+
+    def move_relative(self, dx, dy):
+        self.send("move_relative", [dx, dy])
+
+    def key_down(self, control):
+        self.send("key_down", control)
+
+    def key_up(self, control):
+        self.send("key_up", control)
+
+    def button_down(self, control):
+        self.send("button_down", control)
+
+    def button_up(self, control):
+        self.send("button_up", control)
+
 def probe_world(ctx, observer):
     started = time.monotonic()
     reply = ctx.bridge.send("probe world", timeout_s=.30, max_presses=1,
@@ -154,13 +190,15 @@ def recording_view(ctx, *, scripted):
 
 
 def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
-                  scripted_plan=(), max_seconds=1800, pilot_model=None):
+                  scripted_plan=(), max_seconds=1800, pilot_model=None, aim_settings=None):
     """Record until F10, close, time limit or fault; return complete archive and probes.
 
     The scripted plan is accepted only from the explicit diagnostic, not CLI
     arguments. It enters through the same SDL window event queue as the human.
     """
     scripted = bool(scripted_plan)
+    if aim_settings is not None and not pilot_model:
+        raise RecordingError("Guided combat is private to agent reference recordings")
     if scripted and pilot_model:
         raise RecordingError("Cannot mix scripted and agent input")
     provenance = "agent_reference" if pilot_model else "scripted_diagnostic" if scripted else "human"
@@ -175,15 +213,21 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     observer = NachtObserver(writer, PixelRecognizer())
     frame_stream = FrameStream(ctx, directory, observer)
     calibration = None
+    combat = None
+    combat_track = []
+    guidance = aim_settings.provenance(None) if aim_settings else None
+    if guidance is not None:
+        writer.metadata["guidance"] = guidance
     settings = None
     capture_started = False
     ctx.refocus()
     ctx.tail.poll()
     audit_generation = ctx.tail.generation
+    combat_cursor = ctx.tail.cursor()
     dispatch_index = len(ctx.input.log)
     cutoff = started
     bridge_fault = None
-    pilot = PilotView(directory, frame_stream, pilot_model, ctx.window.client_size) if pilot_model else None
+    pilot = PilotView(directory, frame_stream, pilot_model, ctx.window.client_size, guided=aim_settings is not None) if pilot_model else None
     try:
         with (pilot if pilot else recording_view(ctx, scripted=scripted)) as view:
             if not pilot:
@@ -226,6 +270,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             next_probe = started
             probe_pause_until = started
             next_log = started
+            next_combat = started
             calibration_deadline = None
             next_render = started
             script_index = 0
@@ -314,6 +359,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                             path = None
                         if path is not None:
                             calibration = save_calibration(directory, path, settings)
+                            if aim_settings:
+                                combat, guidance = CombatPolicy.calibrated(aim_settings, calibration_root, settings)
+                                writer.metadata["guidance"] = guidance
                             if pilot:
                                 pilot.spawned = True
                                 pilot.relative = True
@@ -337,6 +385,40 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     # do not flood the idle game with observation traffic.
                     interval = .05 if {"w", "f"} & set(ctx.input.held) else .25
                     next_probe = time.monotonic()+(interval if pilot else PROBE_INTERVAL_S)
+                if combat is not None:
+                    def allowed():
+                        current = time.monotonic()
+                        return (pilot.combat_active(current) and observer.spawned
+                                and not observer.menu_pending and pilot.relative
+                                and ctx.session.owns_prefix and ctx.input.is_focused(ctx.window)
+                                and bool(frame_stream.frames)
+                                and 0 <= relative_ms(current, started)-frame_stream.frames[-1]["end_ms"] <= 500
+                                and not ctx.input.held and not ctx.input.held_buttons)
+                    # The sole recorder input owner serializes every observation
+                    # with pilot and observer traffic. No combat acquisitions
+                    # survive a request, phase boundary or subsequent poll.
+                    if not allowed():
+                        combat.reset()
+                    elif now >= next_combat:
+                        sample = sample_game(ctx)
+                        decision = combat.decide(sample, now=time.monotonic(), enabled=allowed())
+                        entry = {"sample": asdict(sample) if sample else None,
+                                 "decision": asdict(decision), "t_ms": relative_ms(time.monotonic(), started),
+                                 "owner": "engine_guided", "input_first_seq": len(journal.records)}
+                        combat_track.append(entry)
+                        owner = CombatJournalOwner(ctx, journal, physical, observer, started)
+                        # Once the bounded attack key is down, the same gate
+                        # must not mistake that one acquisition for route input.
+                        def combat_gate():
+                            current = time.monotonic()
+                            return (pilot.combat_active(current) and observer.spawned and not observer.menu_pending
+                                    and ctx.session.owns_prefix and ctx.input.is_focused(ctx.window)
+                                    and bool(frame_stream.frames)
+                                    and 0 <= relative_ms(current, started)-frame_stream.frames[-1]["end_ms"] <= 500
+                                    and sample is not None and 0 <= current-sample.started <= .5)
+                        entry["dispatched"] = dispatch_combat(owner, decision, allowed=combat_gate)
+                        entry["input_end_seq"] = len(journal.records)
+                        next_combat = time.monotonic()+.02
                 if not pilot and now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))
                     next_render = now + 1/15
@@ -402,6 +484,26 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                 errors.append("Reference recording integrity is " + integrity["eligibility"])
         else:
             integrity = {"eligibility": "scripted_diagnostic", "records": []}
+        if guidance is not None:
+            ctx.tail.poll()
+            observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
+                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+            actions = [r["decision"] for r in combat_track if r.get("dispatched")]
+            samples = [r["sample"] for r in combat_track if r["sample"]]
+            report = {"shots": sum(e.event_type == "COMBAT_SHOT" for e in observations),
+                      "hit_awards": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "damage" for e in observations),
+                      "kills": sum(e.event_type == "COMBAT_SCORE" and e.fields.get("event") == "death" for e in observations),
+                      "knife_attempts": sum(a["action"] == "knife" for a in actions),
+                      "reload_attempts": sum(a["action"] == "reload" for a in actions),
+                      "remaining_clip": samples[-1]["clip"] if samples else None,
+                      "remaining_stock": samples[-1]["stock"] if samples else None,
+                      "reaction_clock": "host monotonic since first received sample",
+                      "reaction_ms": [a["reaction_ms"] for a in actions if a["reaction_ms"] is not None],
+                      "angular_error_deg": [a["angular_error_deg"] for a in actions if a["angular_error_deg"] is not None],
+                      "sample_count": len(samples)}
+            writer.metadata["combat_report"] = report
+            combat_track = {"samples": combat_track, "events": [dict(e.fields, event_type=e.event_type, source_offset=e.offset,
+                                                                     epoch=e.epoch) for e in observations], "report": report}
         observer.finish(cutoff, integrity, complete=not errors)
         writer.finalize(status="FAIL" if errors else "PASS", errors=errors, blocked_reason="",
                         ended_mono=cutoff)
@@ -411,5 +513,6 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                   settings=settings, calibration=calibration, frames=frame_stream.frames,
                                   inputs=journal.records, duration_ms=relative_ms(cutoff, started),
                                   errors=errors, observer="observer/events.jsonl", audit=integrity,
-                                  dispatch=dispatch_records, pilot=pilot.metadata() if pilot else None)
+                                  dispatch=dispatch_records, pilot=pilot.metadata() if pilot else None,
+                                  guidance=guidance, combat_track=combat_track if guidance is not None else None)
     return document, probes

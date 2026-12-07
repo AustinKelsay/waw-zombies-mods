@@ -17,6 +17,7 @@ import build_mod
 from waw_harness import bridge, playerbot, scenarios, session
 from waw_harness.evidence import EvidenceBundle
 from waw_harness.playerbot_record_session import MAP, run_recording
+from waw_harness.playerbot_combat import AimSettings
 from waw_harness.playerbot_recorder import (ARTIFACT_ROOT, LANDMARKS, RecordingError, annotate,
                                            checked_manifest, export, read_json)
 
@@ -131,6 +132,14 @@ def record(args):
     config = scenarios.RunnerConfig(session.DEFAULT_PLAYTEST_PREFIX, session.DEFAULT_PROTON,
                                     build_mod.DEFAULT_STEAM_ROOT, build_mod.DEFAULT_STEAM_GAME, dist)
     audit = playerbot.AttemptAudit()
+    aim_settings = AimSettings(args.reaction_delay_ms, args.aim_error_sd_deg, args.aim_seed) if args.agent_reference else None
+    if aim_settings:
+        # Sibling launch journal survives boot/lease/config failures before the
+        # game-view archive exists; the final seal carries the matched digest.
+        from waw_harness.playerbot_recorder import save_json
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        save_json(directory.with_name(directory.name + ".launch.json"), aim_settings.provenance(None))
+        audit.record("guided_launch", **aim_settings.provenance(None))
     print(f"Recording to {directory}\nWaiting for the exclusive playtest prefix (never Steam)...", flush=True)
     with session.EngineSession(role="playerbot-human", prefix=config.prefix) as engine:
         try:
@@ -143,7 +152,7 @@ def record(args):
                                                     EvidenceBundle(spec.id, directory.parent),
                                                     dist / "menu_rects.json")
                     document, _ = run_recording(ctx, directory, calibration_root, audit=audit,
-                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model)
+                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model, aim_settings=aim_settings)
         finally:
             if engine.owns_prefix:
                 bridge.remove_bridge_files(engine.appdata)
@@ -164,6 +173,9 @@ def parser():
     recording.add_argument("--max-seconds", type=int, default=1800)
     recording.add_argument("--agent-reference", action="store_true")
     recording.add_argument("--pilot-model")
+    recording.add_argument("--reaction-delay-ms", type=int, default=250)
+    recording.add_argument("--aim-error-sd-deg", type=float, default=1.25)
+    recording.add_argument("--aim-seed", type=int, default=0)
     annotation = commands.add_parser("annotate", help="Bind a label to one exact recorded frame; no game inputs")
     annotation.add_argument("recording", type=Path)
     annotation.add_argument("--frame", type=int, required=True)
