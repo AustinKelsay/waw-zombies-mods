@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from waw_harness import capture, bridge, session
+from waw_harness import capture, bridge, frontend, logtail, session
 from waw_harness.input import XInput
 from waw_harness.playerbot_calibration import CalibrationError, effective_settings, load_latest
 from waw_harness.playerbot_evidence import PlayerBotEvidence
@@ -89,6 +89,41 @@ class FrameStream:
             scratch.unlink(missing_ok=True)
 
 
+def consume_menu_evidence(ctx, view):
+    ctx.tail.poll()
+    view.menu_input_cursor = ctx.tail.cursor()
+    view.menu_input_generation = ctx.tail.generation
+
+
+def confirm_menu(ctx, view, reference):
+    """Require an unchanged rendered menu and a new frontend opening witness.
+
+    A pilot click is a visual menu confirmation bound to its one-use frame.
+    Re-read the actual client at the edge, not the asynchronous frame stream.
+    Unknown/changed pixels (including hover or animation) fail closed; the
+    frontend also supports arrows/Return without a firearm button.
+    """
+    started = time.monotonic()
+    if (reference is None or (reference.width, reference.height) != ctx.window.client_size
+            or reference.channels not in (3, 4)):
+        raise RecordingError("Menu click lacks a rendered menu image")
+    # The Xlib client view is BGRx, while the archived PNG is RGB(A).
+    pixels = ctx.input.client_pixels(ctx.window)
+    rgb = b"".join(reference.rows)
+    if (pixels[2::4], pixels[1::4], pixels[0::4]) != tuple(
+            rgb[channel::reference.channels] for channel in range(3)):
+        raise RecordingError("Rendered menu changed before click; use arrows/Return")
+    ctx.tail.poll()
+    menus = frontend.parse_menu_beacons(ctx.tail.text)
+    if (view.menu_frame_path() is None or not menus or ctx.tail.epoch
+            or view.menu_input_generation not in (None, ctx.tail.generation)
+            or menus[-1].offset < view.menu_input_cursor
+            or logtail.MAP_LOAD_RE.search(ctx.tail.text[menus[-1].offset:])
+            or not ctx.session.owns_prefix or not ctx.input.is_focused(ctx.window)
+            or not 0 <= time.monotonic()-started <= MAX_INPUT_AGE_MS/1000):
+        raise RecordingError("Menu click lacks fresh focused rendered menu confirmation; use arrows/Return")
+
+
 def dispatch(ctx, view, event):
     """One input owner. Never target any window except ctx's leased game."""
     operation, control = event.operation, event.control
@@ -99,6 +134,8 @@ def dispatch(ctx, view, event):
     elif operation == "move_relative":
         ctx.input.move_relative(*control)
     elif operation in {"key_down", "key_up"}:
+        if isinstance(view, PilotView) and not view.relative:
+            consume_menu_evidence(ctx, view)
         getattr(ctx.input, operation)(control)
     elif operation in {"button_down", "button_up"}:
         if view.relative and control == 1:
@@ -106,7 +143,24 @@ def dispatch(ctx, view, event):
         point = None
         if not view.relative:
             point = client_point(event.point, ctx.window.client_size, view.size, ctx.window.client_origin)
-            ctx.input.move(*point)
+            if isinstance(view, PilotView) and operation == "button_down":
+                try:
+                    path = view.menu_frame_path()
+                    reference = capture.read_png(path) if path is not None else None
+                    confirm_menu(ctx, view, reference)
+                    ctx.input.move(*point)
+                    confirm_menu(ctx, view, reference)
+                    # The actual press consumes this proof before any other
+                    # edge can use it, even if the next render/log is delayed.
+                    view.menu_input_cursor = ctx.tail.cursor()
+                    view.menu_input_generation = ctx.tail.generation
+                except Exception:
+                    ctx.input.release_all()
+                    raise
+            else:
+                ctx.input.move(*point)
+                if isinstance(view, PilotView):
+                    consume_menu_evidence(ctx, view)
         # SDL X1/X2 are X11 buttons 8/9, not scroll-wheel buttons 4/5.
         getattr(ctx.input, operation)(game_button(control))
         return list(point) if point is not None else None
@@ -537,7 +591,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                             if e.event_type in COMBAT_EVIDENCE_EVENTS]
             events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
                       for e in observations]
-            report = summarize_combat(combat_track, events)
+            report = summarize_combat(combat_track, events, console_text=ctx.tail.text)
             writer.metadata["combat_report"] = report
             combat_track = {"samples": combat_track, "events": events, "report": report}
         if ctx.input.motion is not None:

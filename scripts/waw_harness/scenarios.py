@@ -59,6 +59,8 @@ class Scenario:
     # Restricted Solo frontend attempts never share an arranged map boot.
     frontend_boot: bool = False
     explicit_only: bool = False
+    # Standalone diagnostic requiring exact-build launch provenance.
+    guided_diagnostic: bool = False
 
     def __post_init__(self) -> None:
         if self.launch_cmd is None:
@@ -508,19 +510,24 @@ def _attempt_bundle(spec: Scenario, config: RunnerConfig):
     return evidence.EvidenceBundle(spec.id, config.log_root)
 
 
-def _guided_launch(bundle, config, audit):
+def _guided_launch(bundle, config, audit, *, diagnostic=False):
+    from waw_harness.playerbot_combat import AimSettings, GuidedCombatConfig
     from waw_harness.playerbot_recorder import save_json
 
-    configuration = config.player_guidance
-    if configuration is None:
+    configuration = config.player_guidance if not diagnostic else None
+    if configuration is None and not diagnostic:
         return None
-    guidance = configuration.settings.provenance(None)
+    settings = AimSettings() if diagnostic else configuration.settings
+    guidance = settings.provenance(None)
     try:
+        if diagnostic:
+            configuration = GuidedCombatConfig(Path(os.environ["WAW_COMBAT_CALIBRATION_ROOT"]), settings)
         guidance = configuration.provenance(config.dist_test_dir)
     finally:
         bundle.meta["guidance"] = guidance
         save_json(bundle.ensure() / "guided-launch.json", guidance)
-        audit.record("guided_launch", **guidance)
+        if audit is not None:
+            audit.record("guided_launch", **guidance)
     return guidance
 
 
@@ -536,6 +543,11 @@ def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: E
             bundle.errors.append(f"Guided calibration: {guidance_error}")
         audit.record("missing", source="session", reason=str(exc))
         bundle.meta["integrity"] = audit.report()
+    elif loaded.spec.guided_diagnostic:
+        try:
+            _guided_launch(bundle, config, None, diagnostic=True)
+        except Exception as guidance_error:
+            bundle.errors.append(f"Guided calibration: {guidance_error}")
     bundle.errors.append(f"session could not open: {type(exc).__name__}: {exc}")
     bundle.finalize()
     out(f"    [FAIL] {loaded.spec.id}: {bundle.errors[0]}")
@@ -590,6 +602,8 @@ def run_selected(
                 try:
                     if audit is not None:
                         guidance = _guided_launch(bundle, config, audit)
+                    elif spec.guided_diagnostic:
+                        guidance = _guided_launch(bundle, config, None, diagnostic=True)
                     session.tail.poll()
                     start_cursor = session.tail.cursor()
                     if audit is not None and (attached is not None or session.alive()):
@@ -667,7 +681,7 @@ def run_selected(
                               for e in session.tail.events_since(start_cursor, family="BZT")
                               if e.event_type in COMBAT_EVIDENCE_EVENTS]
                     try:
-                        report = summarize_combat(guided.track, events)
+                        report = summarize_combat(guided.track, events, console_text=session.tail.text)
                     except (ValueError, TypeError, KeyError) as exc:
                         report = {"error": str(exc)}
                         audit.missing("combat metrics", str(exc))

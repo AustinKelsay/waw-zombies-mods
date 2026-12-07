@@ -273,6 +273,31 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse((self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME).exists())
         self.assertFalse(self.sessions[-1].owns_prefix)
 
+    def test_standalone_guided_diagnostic_keeps_launch_record_on_boot_failure(self):
+        from waw_harness.playerbot_combat import AimSettings
+        from waw_harness.playerbot_recorder import digest
+
+        loaded = scenarios.discover()["playerbot_combat_diagnostic"]
+        calibration = self.root / "calibration.json"
+        calibration.write_text("synthetic exact-build calibration")
+        self.config.dist_test_dir.mkdir()
+        (self.config.dist_test_dir / "manifest.json").write_text('{"profile":"test","build_id":"fake"}')
+        expected = AimSettings().provenance(digest(calibration))
+
+        def fail_boot(*args):
+            launch, = self.config.log_root.rglob("guided-launch.json")
+            self.assertEqual(json.loads(launch.read_text()), expected)
+            raise RuntimeError("boot failed")
+
+        with (patch.dict("os.environ", {"WAW_COMBAT_CALIBRATION_ROOT": str(self.root)}),
+              patch("waw_harness.playerbot_calibration.latest_for_test_build", return_value=calibration),
+              patch.object(scenarios, "_boot", side_effect=fail_boot)):
+            outcome, = scenarios.run_selected([loaded], self.config,
+                                              session_factory=self.session_factory, out=lambda _: None)
+        self.assertFalse(outcome.passed)
+        self.assertIn("RuntimeError: boot failed", outcome.errors)
+        self.assertEqual(json.loads((outcome.bundle_dir / "guided-launch.json").read_text()), expected)
+
     def test_opt_in_guidance_is_selected_before_boot_and_attached_privately(self):
         import time
         from dataclasses import replace

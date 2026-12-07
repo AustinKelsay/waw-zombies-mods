@@ -14,7 +14,7 @@ SCENARIO = Scenario(
     id="playerbot_combat_diagnostic",
     title="Player Bot: real engine-guided shot, award and reload (#250)",
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS,
-    launch_cmd="+map", fresh_boot=True, explicit_only=True, tiers=(), timeout_s=180,
+    launch_cmd="+map", fresh_boot=True, explicit_only=True, guided_diagnostic=True, tiers=(), timeout_s=180,
 )
 
 
@@ -22,7 +22,7 @@ def run(ctx):
     root = Path(os.environ["WAW_COMBAT_CALIBRATION_ROOT"])
     artifact = ctx.evidence.ensure() / "combat-diagnostic.json"
     settings = AimSettings()
-    report = {"guidance": settings.provenance(None), "samples": [], "events": [], "input": []}
+    report = {"guidance": ctx.evidence.meta["guidance"], "samples": [], "events": [], "input": []}
     cursor = ctx.tail.cursor()
     input_cursor = len(ctx.input.log)
     start = time.monotonic()
@@ -30,7 +30,8 @@ def run(ctx):
         # Enhanced FOV may be set after the initial spawn callback.
         time.sleep(2)
         policy, guidance = CombatPolicy.calibrated(settings, root, effective_settings(ctx))
-        report["guidance"] = guidance
+        if guidance != report["guidance"]:
+            raise ValueError("In-game calibration differs from launch selection")
         shot_clip = None
         pending_reload = False
         reload_sent = False

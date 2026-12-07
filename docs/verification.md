@@ -881,8 +881,12 @@ python3 scripts/playerbot_pilot.py "$SOCKET" --model gpt-6.2-sol action TOKEN '{
 
 Request a new frame between decisions, including after resume. Menu
 navigation uses the arrows/Return or a frontend-only rendered menu click
-(`{"kind":"click","x":300,"y":200}`, client-relative). Navigation holds use
-W/A/S/D and Use F, for 60–1500 ms; relative look is bounded to ±64 counts on
+(`{"kind":"click","x":300,"y":200}`, client-relative). The recorder re-reads
+the actual client before and after positioning the pointer and refuses a click
+if the rendered frame differs from the selected menu image, there is no
+new frontend opening beacon since the last input edge, a map load has begun,
+or focus is lost. Use arrows/Return if hover or animation changes the menu
+image, or no new opening beacon is available. Navigation holds use W/A/S/D and Use F, for 60–1500 ms; relative look is bounded to ±64 counts on
 each axis. The guided reference can request a bounded combat phase
 (`{"kind":"combat","ms":10000}`, 500–15000 ms) and stop it with
 `{"kind":"stop_combat"}`. It cannot request a target, fire, or melee directly.
@@ -925,8 +929,10 @@ The private diagnostic JSON records ordinary shots, stock award events and
 clip/reserve observations, including misses and failed runs. The reference
 route uses `--reaction-delay-ms`, `--aim-error-sd-deg` and `--aim-seed` to
 configure the local controller. The launch journal records the chosen test
-build's calibration digest; the in-game fingerprint must match it before
-combat can start. Combat samples and decisions are sealed in
+build's calibration digest before boot (including failed boots); the in-game
+fingerprint must match it before combat can start. Notification angular error
+reports include the numeric server tick period from the console's `sv_fps`
+when available (unknown when missing or inconsistent). Combat samples and decisions are sealed in
 `combat-private.json`, not exported in the visible route fixture. The
 release profile audits staged files, IWD text and linked fastfile for these
 test-only symbols.

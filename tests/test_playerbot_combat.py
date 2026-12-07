@@ -391,6 +391,18 @@ class GuidedGameTickTests(unittest.TestCase):
                 self.assertTrue(combat.track[0]["dispatched"])
                 self.assertFalse(owner.held_buttons)
 
+    def test_notification_error_reports_console_tick_resolution(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        for console, expected in [('      sv_fps "20"\r\n', 50),
+                                  ('      sv_fps "40"\n', 25),
+                                  ('', None),
+                                  ('      sv_fps "0"\n', None),
+                                  ('sv_fps "20"\nsv_fps "40"\n', None)]:
+            with self.subTest(console=console):
+                report = summarize_combat([], [], console_text=console)
+                self.assertEqual(report["server_tick_period_ms"], expected)
+
     def test_game_outcomes_use_engine_events_not_requested_actions(self):
         from waw_harness.playerbot_combat import summarize_combat
 
