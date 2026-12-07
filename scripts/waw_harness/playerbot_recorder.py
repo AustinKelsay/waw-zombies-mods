@@ -102,8 +102,9 @@ def verify_dispatch(records, dispatch_records, *, cleanup=None):
     for event in records:
         operation, control = event["operation"], event["control"]
         if "effective_control" in event:
-            if (event.get("source") != "agent_reference" or
-                    not (operation == "move_relative" or operation == "key_down" and control in {"w", "a", "s", "d"})):
+            if not ((event.get("source") in {"agent_reference", "engine_guided"} and operation == "move_relative")
+                    or (event.get("source") == "agent_reference" and operation == "key_down"
+                        and control in {"w", "a", "s", "d"})):
                 raise RecordingError("Unexpected filtered control")
             control = event["effective_control"]
             if control is None:

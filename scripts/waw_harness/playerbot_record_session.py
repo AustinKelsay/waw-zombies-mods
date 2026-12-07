@@ -19,7 +19,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
 from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game
-from waw_harness.playerbot_motion import MotionEnvelope, measure_motion
+from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -126,11 +126,18 @@ class CombatJournalOwner:
         record = self.journal.observe(now, operation, control)
         record.update(mode="relative", queue_age_ms=0, source="engine_guided")
         if operation == "move_relative":
+            before_dispatch = len(self.ctx.input.log)
             self.ctx.input.move_relative(*control)
+            if self.ctx.input.motion is not None:
+                actual = self.ctx.input.log[before_dispatch:]
+                record["effective_control"] = (list(map(int, actual[-1][2].split(",")))
+                                               if actual else None)
         else:
             getattr(self.ctx.input, operation)(control)
         record["dispatch_ms"] = relative_ms(time.monotonic(), self.started)
-        self.physical.append((now, operation, control))
+        effective = record.get("effective_control", control)
+        if effective is not None:
+            self.physical.append((now, operation, effective))
         self.observer.input_log(self.physical, dispatch_ok=True)
 
     def move_relative(self, dx, dy):
@@ -533,9 +540,6 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             writer.metadata["combat_report"] = report
             combat_track = {"samples": combat_track, "events": [dict(e.fields, event_type=e.event_type, source_offset=e.offset,
                                                                      epoch=e.epoch) for e in observations], "report": report}
-        observer.finish(cutoff, integrity, complete=not errors)
-        writer.finalize(status="FAIL" if errors else "PASS", errors=errors, blocked_reason="",
-                        ended_mono=cutoff)
         if ctx.input.motion is not None:
             # Human and legacy diagnostic recordings remain unfiltered.
             from waw_harness.playerbot_recorder import save_json
@@ -545,10 +549,31 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             if motion_started is not None and cutoff > motion_started:
                 metrics = measure_motion(ctx.input.log, ctx.input.motion.scales,
                                          start=motion_started, end=cutoff, expect_look=False)
+                segments = []
+                for decision in pilot.decisions:
+                    if decision["status"] != "dispatched" or decision["action"].get("kind") != "maneuver":
+                        continue
+                    name = decision["action"]["name"]
+                    expected = sum(op == "move_relative" for _, op, _ in maneuver_plan(name))
+                    first = journal.records[decision["first_seq"]]
+                    last = journal.records[decision["last_seq"]]
+                    begin = started + first["t_ms"] / 1000
+                    finish = started + (last["dispatch_ms"] + .001) / 1000
+                    segment = measure_motion(ctx.input.log, ctx.input.motion.scales,
+                                             start=begin, end=finish, expect_look=bool(expected),
+                                             expected_look_samples=expected)
+                    segments.append({"name": name, **segment})
+                metrics["maneuvers"] = segments
+                metrics["passed"] = metrics["passed"] and all(s["passed"] for s in segments)
+                if not metrics["passed"]:
+                    errors.append("Player Bot motion limits or supported maneuver continuity not met")
                 metrics["exceptions"] = ctx.input.motion.events
                 metrics["calibration_digest"] = digest(directory / calibration)
                 save_json(directory / "motion.json", metrics)
             ctx.input.motion = None
+        observer.finish(cutoff, integrity, complete=not errors)
+        writer.finalize(status="FAIL" if errors else "PASS", errors=errors, blocked_reason="",
+                        ended_mono=cutoff)
         dispatch_records = [{"t_ms": relative_ms(t, started), "operation": op, "control": val}
                             for t, op, val in ctx.input.log[dispatch_index:] if started <= t <= cutoff]
         document = seal_recording(directory, provenance=provenance,

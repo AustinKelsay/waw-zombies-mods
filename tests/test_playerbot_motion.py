@@ -150,3 +150,22 @@ class ManeuverTest(unittest.TestCase):
                                 start=0, end=.2, expected_look_samples=2)
         self.assertFalse(report["passed"])
         self.assertEqual(report["missing_look_samples"], 1)
+
+    def test_filtered_input_journal_matches_effective_dispatch_not_request(self):
+        from waw_harness.playerbot_recorder import RecordingError, verify_dispatch
+        requested = [
+            {"seq": 0, "operation": "move_relative", "control": [64, 0],
+             "effective_control": [13, 0], "source": "agent_reference",
+             "t_ms": 0, "dispatch_ms": 2, "mode": "relative"},
+            {"seq": 1, "operation": "move_relative", "control": [64, 0],
+             "effective_control": None, "source": "agent_reference",
+             "t_ms": 40, "dispatch_ms": 41, "mode": "relative"},
+        ]
+        actual = [{"operation": "move_relative", "control": "13,0", "t_ms": 1}]
+        self.assertEqual(verify_dispatch(requested, actual), {0: 1})
+        with self.assertRaises(RecordingError):
+            verify_dispatch(requested, [{**actual[0], "control": "64,0"}])
+        guided = [{**event, "source": "engine_guided"} for event in requested]
+        self.assertEqual(verify_dispatch(guided, actual), {0: 1})
+        with self.assertRaises(RecordingError):
+            verify_dispatch(guided, [{**actual[0], "control": "64,0"}])

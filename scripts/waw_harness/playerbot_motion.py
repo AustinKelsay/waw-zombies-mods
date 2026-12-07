@@ -52,6 +52,8 @@ class MotionEnvelope:
         counts = int(dx * factor), int(dy * factor)
         if any(counts):
             self.last_packet = now
+        if counts != (dx, dy):
+            self.events.append((now, "look_limited", {"requested": [dx, dy], "effective": list(counts)}))
         return counts
 
     def safety_release(self, held, reason="owner release"):
