@@ -21,10 +21,14 @@ class NavigationTick:
     chord: Chord
 
 
+def valid_frame(frame: VisibleFrame) -> bool:
+    return (frame.channels in (3, 4) and frame.width > 0 and frame.height > 0
+            and len(frame.pixels) == frame.width * frame.height * frame.channels)
+
+
 def station_visible(frame: VisibleFrame) -> bool:
     """Conservative fixed facade recognition; no screen coordinate output."""
-    if (frame.channels not in (3, 4) or frame.width <= 0 or frame.height <= 0
-            or len(frame.pixels) != frame.width * frame.height * frame.channels):
+    if not valid_frame(frame):
         return False
     stride = frame.width * frame.channels
     rows = [frame.pixels[i:i + stride] for i in range(0, len(frame.pixels), stride)]
@@ -55,6 +59,9 @@ class VisibleNavigation:
             self.policy.invalidate(self.last_frame)
 
     def step(self, frame: VisibleFrame, *, now: float, phase="navigation") -> NavigationTick:
+        if not valid_frame(frame):
+            self.invalidate(now)
+            return NavigationTick(None, "wait", Chord())
         labels = dict(frame.hud)
         landmark = "recovery" if phase == "navigation" and station_visible(frame) else None
         if landmark is None and labels.get("landmark") in {"window", "room", "wall"}:
@@ -67,6 +74,7 @@ class VisibleNavigation:
     def step_cue(self, cue: NavigationCue, *, now: float, phase="navigation") -> NavigationTick:
         """Accept only the static-scene/HUD cue from the rendered frame reader."""
         if phase not in ROUTE_PHASES:
+            self.invalidate(now)
             raise ValueError("Unknown navigation phase")
         accepted = (math.isfinite(now) and math.isfinite(cue.captured_at)
                     and self.last_frame < cue.captured_at <= now < cue.captured_at + FRESH_FRAME_S)

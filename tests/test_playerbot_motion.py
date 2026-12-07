@@ -226,3 +226,26 @@ class VisibleNavigationTest(unittest.TestCase):
             self.assertEqual(tick.chord.controls, ())
         self.assertEqual(navigator.step(self.frame(3.55), now=3.55).maneuver, "wait")
         self.assertEqual(navigator.step(self.frame(4.4), now=4.4).maneuver, "wait")
+
+    def test_incidental_pixels_outside_the_static_scene_are_irrelevant(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        original = self.frame(1, facade=True)
+        altered = bytearray(original.pixels)
+        # A moving actor or a gun animation outside the fixed scenery reader's
+        # region must not change the accepted static landmark or route chord.
+        for y in range(original.height):
+            for x in range(original.width // 2, original.width):
+                at = (y * original.width + x) * original.channels
+                altered[at:at+3] = bytes((0, 200, 0))
+        self.assertEqual(VisibleNavigation().step(original, now=1),
+                         VisibleNavigation().step(replace(original, pixels=bytes(altered)), now=1))
+
+    def test_malformed_frame_is_neutral_not_a_search_cue(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        result = navigator.step(replace(self.frame(1.2), pixels=b""), now=1.2)
+        self.assertEqual(result.maneuver, "wait")
+        self.assertEqual(result.chord.controls, ())
+        self.assertEqual(result.chord.look, (0, 0))
