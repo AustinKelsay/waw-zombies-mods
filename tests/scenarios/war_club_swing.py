@@ -1,7 +1,7 @@
 """War Club real melee swing: weapon-swap timeline, recovery time, and centre FX obscuration (#122).
 
 Arrange: invulnerable host, AI pinned, a known primary in hand, a frozen zombie 56u ahead.
-Act: buy the War Club at the Arsenal Station with real F + click, then press the real melee
+Act: buy the War Club from its wall buy with real F, then press the real melee
 key (V = ``+melee``) while the agent samples the held weapon every 0.05 s and the harness
 grabs a burst of centre-screen frames.
 Assert (hard): the smash registers (``SPECIAL_WAR_CLUB_SMASH`` + zombie damage), the club is
@@ -20,7 +20,7 @@ from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
     id="war_club_swing",
-    title="War Club: Arsenal buy by real click, real melee swing, swap/recovery/obscuration metrics",
+    title="War Club: wall buy by real F, real melee swing, swap/recovery/obscuration metrics",
     map_name="nazi_zombie_factory",
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
@@ -63,7 +63,8 @@ def run(ctx) -> None:
         ctx.require("known_primary_in_hand", primary == PRIMARY, str(weapons))
 
     with ctx.step("act_buy_war_club"):
-        common.buy_from_station(ctx, "arsenal", "btn_gear_war_club", "war_club", cost=common.WAR_CLUB_COST, score_before=FUNDS)
+        event = common.buy_from_wall(ctx, "war_club")
+        ctx.require("war_club_cost", int(event.fields["cost"]) == common.WAR_CLUB_COST, event.raw)
         weapons = ctx.probe("weapons")
         ctx.require("still_on_primary_after_buy", weapons.get("current") == primary, str(weapons))
 

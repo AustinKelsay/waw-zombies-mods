@@ -1,9 +1,9 @@
-"""Real-input Backstab regression for every equipped melee.
+"""Real-input Backstab regression for every equipped melee, with and without Brawler II.
 
 Targets have stable test-agent slots (even if knocked back or killed). Their
-large health reserves distinguish one strike from two, except for the PaP
-Bowie's intentional instant kill. A no-class swing is the control for each
-weapon. Both the melee gear and the Assassin Class are bought via real UI.
+large health reserves distinguish one strike from two. A no-class swing is the
+control for each weapon. The melee gear (a wall buy, or Der Riese's stock Bowie
+wall), Brawler (Perk Station) and the Assassin Class are bought via real input.
 """
 import time
 
@@ -16,13 +16,40 @@ FACE_YAW = 90
 HP = 10000
 HIT_SPREAD = 15
 
+# Der Riese's stock Bowie wall buy (its knife hangs at (224,-2368,160) on the y=-2369 wall); no mod
+# Bowie wall is added on Der Riese (ADR-0010).
+STOCK_BOWIE_STAND = (226, -2330, 96)
+STOCK_BOWIE_COST = 3000
+
+
+def buy_stock_bowie(ctx):
+    score = int(ctx.probe("hud")["score"])
+    ctx.send("teleport {} {} {} 270 -10".format(*STOCK_BOWIE_STAND))
+    common.settle(ctx)
+    ctx.refocus()
+    ctx.input.hold_until("f", lambda: int(ctx.probe("hud")["score"]) < score, max_s=4.0)
+    time.sleep(1.5)  # the stock Bowie flourish
+    ctx.require("stock_bowie_bought", int(ctx.probe("hud")["score"]) == score - STOCK_BOWIE_COST)
+    ctx.require("stock_bowie_in_melee_slot", ctx.probe("weapons").get("altmelee") == "1")
+
+
+def buy_brawler_ii(ctx):
+    common.buy_from_station(ctx, "perks", "btn_perk_brawler", "brawler", cost=common.BRAWLER_COST)
+    common.buy_from_station(ctx, "perks", "btn_t2_brawler", "brawler", cost=common.BRAWLER_T2_COST)
+
+
+def buy_war_club(ctx):
+    common.buy_from_wall(ctx, "war_club")
+
+
+# Melee gear and Brawler II (ADR-0010: the PaP Knife, PaP Bowie and PaP War Club retired).
 PURCHASES = {
     "knife": (),
-    "pap_knife": (("btn_pap_knife", "pap_knife", 5000),),
-    "bowie": (("btn_gear_equip_bowie", "equip_bowie", 3000),),
-    "pap_bowie": (("btn_gear_equip_bowie", "equip_bowie", 3000), ("btn_pap_bowie", "pap_bowie", 5000)),
-    "war_club": (("btn_gear_war_club", "war_club", 5000),),
-    "pap_war_club": (("btn_gear_war_club", "war_club", 5000), ("btn_gear_pap_war_club", "pap_war_club", 5000)),
+    "brawler_knife": (buy_brawler_ii,),
+    "bowie": (buy_stock_bowie,),
+    "brawler_bowie": (buy_stock_bowie, buy_brawler_ii),
+    "war_club": (buy_war_club,),
+    "brawler_war_club": (buy_war_club, buy_brawler_ii),
 }
 
 
@@ -46,8 +73,8 @@ def spots(variant):
     offsets = {"ahead": (0, 50), "behind": (0, -50), "side": (60, 0)}
     if variant == "war_club":
         offsets.update(rear_far=(0, -100), rear_wide=(-85, -40))
-    elif variant == "pap_war_club":
-        # PaP's existing frontal cone includes the perpendicular side. Test
+    elif variant == "brawler_war_club":
+        # Brawler II's heavy-smash frontal cone includes the perpendicular side. Test
         # a side target outside its radius, and two rear targets outside the
         # 80u direct-hit cone (both should receive the ordinary cleave).
         offsets.update(side=(180, 0), rear_far=(0, -140), rear_wide=(-120, -70))
@@ -124,12 +151,12 @@ def run_variant(ctx, variant):
     club = "war_club" in variant
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
-        for button, item, cost in PURCHASES[variant]:
-            common.buy_from_station(ctx, "arsenal", button, item, cost=cost)
+        for purchase in PURCHASES[variant]:
+            purchase(ctx)
 
     with ctx.step("control_without_class"):
         control, _, events, smashes = swing(ctx, locations)
-        # Continue to the Assassin trial even if the underlying stock/PaP
+        # Continue to the Assassin trial even if the underlying stock/Brawler
         # swing is broken; the report must distinguish a bad forward swing.
         ctx.check("control_hits_ahead", control["ahead"] > 0, str(control))
         ctx.check("control_rear_spared", all(control[name] == 0 for name in locations if name != "ahead"), str(control))
@@ -146,21 +173,22 @@ def run_variant(ctx, variant):
 
     with ctx.step("assert_backstab"):
         ctx.check("forward_hit_is_one_hit", lost["ahead"] > 0 and abs(lost["ahead"] - control["ahead"]) <= HIT_SPREAD, f"control {control} assassin {lost}")
-        expected_direct = {"knife": 150, "pap_knife": 450, "bowie": 1000, "pap_bowie": HP,
-                           "war_club": 600, "pap_war_club": 1500}[variant]
+        # Brawler II is 2.5x every melee hit (ADR-0010).
+        expected_direct = {"knife": 150, "brawler_knife": 375, "bowie": 1000, "brawler_bowie": 2500,
+                           "war_club": 600, "brawler_war_club": 1500}[variant]
         ctx.check("correct_variant_damage", abs(lost["ahead"] - expected_direct) <= HIT_SPREAD,
                   f"expected {expected_direct}, got {lost}")
         ctx.check("rear_damage_equals_forward", lost["behind"] > 0 and abs(lost["behind"] - lost["ahead"]) <= HIT_SPREAD, str(lost))
         ctx.check("side_zombie_untouched", lost["side"] == 0 and pushes["side"] == 0, str(lost))
         if club:
             ctx.check("one_grounded_smash", len(smashes) == 1 and smashes[0].fields.get("landing") == "0")
-            cleave = max(300, int(lost["ahead"] * (0.85 if variant == "pap_war_club" else 0.75)))
+            cleave = max(300, int(lost["ahead"] * (0.85 if variant == "brawler_war_club" else 0.75)))
             for name in ("rear_far", "rear_wide"):
                 ctx.check(f"{name}_cleave", abs(lost[name] - cleave) <= HIT_SPREAD, f"expected {cleave}, got {lost}")
             for name in ("behind", "rear_far", "rear_wide"):
                 ctx.check(f"{name}_knockback_once", pushes[name] == 1, str(pushes))
         expected_hits = 3 if club else 1
-        kind = "war_club" if club else variant.removeprefix("pap_")
+        kind = "war_club" if club else variant.removeprefix("brawler_")
         rear_damage = lost["behind"] + lost.get("rear_far", 0) + lost.get("rear_wide", 0)
         ctx.check("one_backstab_event", len(events) == 1 and events[0].fields.get("hits") == str(expected_hits)
                   and events[0].fields.get("melee") == kind

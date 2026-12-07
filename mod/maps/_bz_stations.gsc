@@ -2283,19 +2283,20 @@ bz_wallbuy_get_map_specs( map_name )
 	specs = [];
 	if ( norm == "nazi_zombie_prototype" )
 	{
-		// Start room west wall (between the Kar98k and the M1 Carbine), the Help room past the 1000-point
-		// door, the upstairs box landing past the debris, and the Help room balcony upstairs.
+		// Start room west wall (between the Kar98k and the M1 Carbine), the Help room's south-west nook
+		// past the 1000-point door, the upstairs box landing past the debris, and the Help room's north
+		// wall west of the timber bracing (the Squad Station sits at its east end).
 		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( -171, -20, 8 ), 180 );
 		specs[1] = bz_make_wallbuy_spec( "war_club", ( 300, 452, 9 ), 0 );
 		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -189, 828, 152 ), 180 );
-		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 946, 1202, 154 ), 0 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 520, 974, 9 ), 90 );
 		return specs;
 	}
 	if ( norm == "nazi_zombie_asylum" )
 	{
-		// South ground floor by the dentist room, the north ground-floor box hallway, the north upstairs
-		// wing past the sawed-off, and the south upstairs washroom corridor.
-		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 1408, 93, 72 ), 270 );
+		// The south spawn room's east wall (above the radiator), the north ground-floor box hallway, the
+		// north upstairs wing past the sawed-off, and the south upstairs washroom corridor.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 813, -451, 72 ), 0 );
 		specs[1] = bz_make_wallbuy_spec( "war_club", ( 798, 935, 76 ), 270 );
 		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -646, 1203, 234 ), 0 );
 		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( -439, -965, 234 ), 90 );
@@ -2314,11 +2315,12 @@ bz_wallbuy_get_map_specs( map_name )
 	if ( norm == "nazi_zombie_factory" )
 	{
 		// The stock Bowie wall buy stays (no duplicate). The animal-testing lab east of the Shotgun, the
-		// warehouse upper floor, the power room, and the mainframe base for the PaP Cluster Grenade.
+		// warehouse upper floor, the alley by the power room, and the mainframe's west base wall in the
+		// spawn courtyard (below the Pack-a-Punch room) for the PaP Cluster Grenade.
 		specs[0] = bz_make_wallbuy_spec( "war_club", ( 1211, -424, 72 ), 0 );
 		specs[1] = bz_make_wallbuy_spec( "blade_boomerang", ( -1239, -59, 207 ), 90 );
 		specs[2] = bz_make_wallbuy_spec( "portal_grenade", ( 597, -2032, 96 ), 0 );
-		specs[3] = bz_make_wallbuy_spec( "pap_cluster", ( 73, 352, 6 ), 180 );
+		specs[3] = bz_make_wallbuy_spec( "pap_cluster", ( -209, 504, 6 ), 0 );
 		return specs;
 	}
 	// Custom or unknown maps get no wall buys: there is no curated wall to hang them on.
