@@ -17,6 +17,7 @@ from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
+from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, buy_wall, debit_confirmed
 from waw_harness.scenarios import Scenario
 
 
@@ -24,6 +25,8 @@ APPROACH_S = 60
 SWEEP_TURN_S = 8
 SWEEP_STEP_S = 6
 COMBAT_WINDOW_S = 1.5
+# Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
+WALL_TRANSACTIONS = 3
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -47,6 +50,9 @@ def run(ctx):
 
 def _run(ctx):
     directory = ctx.evidence.ensure()
+    # Short live diagnostic (#253 overshoot): the take ends right after the spawn approach,
+    # so the only verdict is whether the guided purchase charged and changed the weapon.
+    spawn_only = os.environ.get("WAW_GUIDED_SPAWN_ONLY") == "1"
     settings = AimSettings()
     root = Path(os.environ["WAW_COMBAT_CALIBRATION_ROOT"])
     expected = os.environ["WAW_GUIDED_CALIBRATION_DIGEST"]
@@ -81,6 +87,7 @@ def _run(ctx):
                                                      prompt_exemplars=prompt_exemplars))
     approach = {"outline_frames": 0, "turns": 0, "steps": 0, "ended_at": None, "purchased": False}
     shop = None
+    wall_transactions = 0
     shop_log = []
     shop_wall_cues = []
     shop_dispatches = []
@@ -119,7 +126,7 @@ def _run(ctx):
         recognized prompt. ``reload`` and ``switch`` stay advisory: the combat
         controller owns reloads and weapon selection, so they are not sent twice.
         """
-        nonlocal shop
+        nonlocal shop, wall_transactions
         reading = reading_for(visible)
         if reading is None:
             return
@@ -162,29 +169,55 @@ def _run(ctx):
                      "max_hold_s": decision.hold_ms / 1000, "press_at": press_at}
             shop_dispatches.append(entry)
             if decision.reason == "wall":
-                # The offer must still be rendered on the newest frame at the press: a
-                # turn that is already under way can carry the prompt out of view.
-                fresh = player.frame()
-                reader.offer(fresh)
-                if read_prompt(fresh, prompt_exemplars) != view.prompt:
-                    shop.abandon(view, "prompt_gone_before_press")
-                    entry.update(abandoned=True, reason="prompt_gone_before_press")
+                # Stop, certify a frame captured after the last movement edge, and press only
+                # if the prompt still reads on it; an overshoot backs up (bounded) and retries.
+                # See waw_harness.playerbot_wallbuy for the rule and the attempt-6 evidence.
+                if wall_transactions >= WALL_TRANSACTIONS:
+                    shop.abandon(view, "wall_transactions_exhausted")
+                    entry.update(abandoned=True, reason="wall_transactions_exhausted")
                     entry["input"] = []
                     return
-                # Held until the rendered debit (-price) on a fresh frame, or the bound.
-                before, price, since = view.balance, SHOP_PRICES[view.prompt], press_at
+                wall_transactions += 1
+                before, price = view.balance, SHOP_PRICES[view.prompt]
+                gun = view.prompt.split(":")[0]
 
-                def debited():
-                    reader.offer(player.frame())
-                    fresh = reader.latest()
-                    if fresh is None or fresh.t_mono <= since:
-                        return False
-                    score = fresh.labels.get("visible_score")
-                    return type(score) is int and score <= before - price
+                def press(_certified):
+                    since = time.monotonic()
+                    confirmed_frame = []
 
-                held = player.hold_use(decision.hold_ms / 1000, debited)
-                entry["held_s"] = held
-                entry["debit_confirmed"] = held is not None
+                    def debited():
+                        # Held until the rendered -price debit and the new weapon band, on a
+                        # frame captured after the press began, or until the bound.
+                        frame = player.frame()
+                        reader.offer(frame)
+                        fresh = reader.latest()
+                        if fresh is None or not debit_confirmed(fresh.labels, before=before, price=price,
+                                                                gun=gun, frame_t=fresh.t_mono, since=since):
+                            return False
+                        confirmed_frame.append(frame)
+                        return True
+
+                    held = player.hold_use(decision.hold_ms / 1000, debited)
+                    entry["held_s"] = held
+                    entry["debit_confirmed"] = held is not None
+                    if held is not None:
+                        screenshot(confirmed_frame[-1], f"wall-bought-{wall_transactions}.png")
+                    return held is not None
+
+                def back_up():
+                    for _ in range(BACK_PIECES):
+                        player.frame()  # each back-up piece follows a fresh frame, as any movement does
+                        player.act(GameplayAction("back", BACK_PIECE_S))
+                    approach["backups"] = approach.get("backups", 0) + 1
+
+                outcome = buy_wall(view.prompt, next_frame=player.frame, log=ctx.input.log,
+                                   read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
+                                   press=press, back_up=back_up)
+                entry["outcome"] = outcome.outcome
+                entry["certification"] = outcome.trace
+                if outcome.outcome != "pressed":
+                    shop.abandon(view, outcome.outcome)
+                    entry.update(abandoned=True, reason=outcome.outcome)
             else:
                 player.act(decision.gameplay_action())
             entry["input"] = ctx.input.log[first_edge:]
@@ -232,7 +265,8 @@ def _run(ctx):
                     player.maneuver_tick("reacquire")
                     approach["turns"] += 1
                 else:
-                    player.act(GameplayAction("forward", .18))
+                    # A short piece, so the loop reads the rendered prompt before the next one (#253).
+                    player.act(GameplayAction("forward", FORWARD_PIECE_S))
                     approach["steps"] += 1
                 continue
             now = time.monotonic()
@@ -244,7 +278,7 @@ def _run(ctx):
                     combat_until = now + COMBAT_WINDOW_S
             name = sweep[index % len(sweep)]
             if name == "forward":
-                player.act(GameplayAction("forward", .18))
+                player.act(GameplayAction("forward", FORWARD_PIECE_S))
                 approach["steps"] += 1
             else:
                 player.maneuver_tick(name)
@@ -417,7 +451,7 @@ def _run(ctx):
             walking_name = walk_names[walk_index]
             last_recognized = initial
             last_scene_at = first.t_mono
-            while time.monotonic() < start + 245:
+            while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
                 visible = player.frame()
@@ -483,7 +517,7 @@ def _run(ctx):
                 else:
                     player.combat_tick()
                 time.sleep(.005)
-            if scene and not scene[-1]["recognized"] and interaction is None:
+            if not spawn_only and scene and not scene[-1]["recognized"] and interaction is None:
                 # The sequence-exit fallback is a fresh episode, not the stale
                 # stamp left by an earlier search that never reacquired.
                 loss = current_loss(scene) or loss
@@ -568,6 +602,14 @@ def _run(ctx):
         reader.close()
         if video.process.poll() is None:
             video.close()
+    if spawn_only:
+        # Harness-side verdict after the take: the bot never read these probes to decide anything.
+        engine = {"score": ctx.probe("hud").get("score"), "weapons": ctx.probe("weapons").get("weapons")}
+        common.record(ctx, "spawn_only_engine_after", engine)
+        ctx.check("spawn_wall_debit_200_with_kar98k",
+                  bool(approach["purchased"]) and "kar98k" in str(engine["weapons"]).split(","),
+                  str({"purchased": approach["purchased"], "engine": engine, "outcome": shop_dispatches[-1:] }))
+        return
     ctx.check("real_shots", report["shots"] > 0)
     ctx.check("real_hit_awards", report["hit_awards"] > 0)
     ctx.check("real_kills", report["kills"] > 0)
