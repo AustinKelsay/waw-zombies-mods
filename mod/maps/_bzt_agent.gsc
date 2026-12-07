@@ -31,7 +31,7 @@
 // they turn again the next time they move or shoot),
 // stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
 // show_tracers (slows and brightens engine tracers for a firing capture).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -936,7 +936,67 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wall_use( p ) );
 		return bzt_agent_result( true, "", "kind=wall_use" );
 	}
+	if ( kind == "class" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_class( p ) );
+		return bzt_agent_result( true, "", "kind=class" );
+	}
 	return bzt_agent_result( false, "unknown_probe", "kind=" + kind );
+}
+
+// ADR-0010: the Class and every piece of ability state an engine reset could take away.
+// beats lists each Class loop's heartbeat age in ms (a live loop stays under 600).
+bzt_agent_probe_class( p )
+{
+	cls = "none";
+	if ( IsDefined( p.bz_class ) && p.bz_class != "" )
+	{
+		cls = p.bz_class;
+	}
+	applied = "none";
+	if ( IsDefined( p.bz_active_class_applied ) && p.bz_active_class_applied != "" )
+	{
+		applied = p.bz_active_class_applied;
+	}
+	mult = "-";
+	if ( IsDefined( p.bz_hp_mult_mods ) && IsDefined( p.bz_hp_mult_mods["bz_class_titan"] ) )
+	{
+		mult = "" + Int( p.bz_hp_mult_mods["bz_class_titan"] * 100 );
+	}
+	now = GetTime();
+	beats = "";
+	if ( IsDefined( p.bz_class_beats ) )
+	{
+		keys = GetArrayKeys( p.bz_class_beats );
+		for ( i = 0; i < keys.size; i++ )
+		{
+			beats = bzt_agent_csv_add( beats, keys[i] + ":" + ( now - p.bz_class_beats[keys[i]] ) );
+		}
+	}
+	biased = 0;
+	ai = GetAiSpeciesArray( "axis", "all" );
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsDefined( ai[i].bz_aggro_biased_by ) && ai[i].bz_aggro_biased_by == p )
+		{
+			biased++;
+		}
+	}
+	still_ms = 0;
+	if ( IsDefined( p.bz_titan_stationary_time ) )
+	{
+		still_ms = Int( p.bz_titan_stationary_time * 1000 );
+	}
+	aggro = 100;
+	if ( IsDefined( p.bz_aggro_weight ) )
+	{
+		aggro = Int( p.bz_aggro_weight * 100 );
+	}
+	return "class=" + cls + ";applied=" + applied + ";downed_flag=" + bzt_agent_bool( p.bz_is_downed ) +
+		";titan_mult_pct=" + mult + ";threatbias=" + bzt_agent_int_field( p.threatbias ) + ";aggro_pct=" + aggro +
+		";aggro_biased=" + biased + ";stationary=" + bzt_agent_bool( p.bz_titan_is_stationary ) + ";still_ms=" + still_ms +
+		";ghosting=" + bzt_agent_bool( p.bz_assassin_ghosting ) + ";revive_time_ms=" + Int( maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) * 1000 ) +
+		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";beats=" + bzt_agent_dash( beats );
 }
 
 bzt_agent_probe_wall_use( p )
