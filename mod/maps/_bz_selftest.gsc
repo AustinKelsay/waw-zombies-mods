@@ -698,14 +698,12 @@ bz_run_p2_selftest()
 		fields = [];
 		fields[0] = bz_log_kv( "map", map_name );
 		fields[1] = bz_log_kv( "checks", st.passed );
-		fields[2] = bz_log_kv( "box_weapons", box_count );
-		fields[3] = bz_log_kv( "primaries", prim_count );
-		fields[4] = bz_log_kv( "titan_tesla_hp", titan_tesla_hp );
-		fields[5] = bz_log_kv( "acid_brittle_dmg", acid_brittle_dmg );
-		fields[6] = bz_log_kv( "cryo_shatter_dmg", cryo_shatter_dmg );
-		fields[7] = bz_log_kv( "xbow_bolts", xbow_bolts );
-		fields[8] = bz_log_kv( "portal_warped", bz_bool_int( portal_warped ) );
-		fields[9] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
+		fields[2] = bz_log_kv( "titan_tesla_hp", titan_tesla_hp );
+		fields[3] = bz_log_kv( "acid_brittle_dmg", acid_brittle_dmg );
+		fields[4] = bz_log_kv( "cryo_shatter_dmg", cryo_shatter_dmg );
+		fields[5] = bz_log_kv( "xbow_bolts", xbow_bolts );
+		fields[6] = bz_log_kv( "portal_warped", bz_bool_int( portal_warped ) );
+		fields[7] = bz_log_kv( "cleanup", bz_bool_int( cleanup_ok ) );
 		bz_log_emit( "BZ_P2_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else

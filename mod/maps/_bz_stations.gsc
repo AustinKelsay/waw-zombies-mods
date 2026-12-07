@@ -2524,8 +2524,17 @@ bz_wallbuy_try_buy( player, station_id, source )
 	{
 		return false;
 	}
-	item = st.wall_item;
-	category = st.wall_category;
+	return bz_wallbuy_purchase( player, st.wall_item, source );
+}
+
+// One wall-buy purchase of item for player (the wall it hangs on only names the item).
+bz_wallbuy_purchase( player, item, source )
+{
+	if ( !IsDefined( player ) || !bz_wallbuy_is_item_enabled( item ) )
+	{
+		return false;
+	}
+	category = bz_wallbuy_item_category( item );
 	if ( bz_wallbuy_owns_item( player, item ) )
 	{
 		// Owned: the prompt already says so, and a held Use must not buzz every 450 ms.
@@ -2553,7 +2562,7 @@ bz_wallbuy_try_buy( player, station_id, source )
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
-	fields[1] = bz_log_kv( "wallbuy", st.id );
+	fields[1] = bz_log_kv( "wallbuy", "wb_" + item );
 	fields[2] = bz_log_kv( "category", category );
 	fields[3] = bz_log_kv( "item", item );
 	fields[4] = bz_log_kv( "status", res.status );
