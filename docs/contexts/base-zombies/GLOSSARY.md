@@ -68,6 +68,10 @@ _Avoid_: Daredevil (the old name; a carried-over `daredevil` loads as Assassin)
 The Assassin passive: a melee swing (knife, Bowie, War Club) also hits zombies right behind the player, for the same damage as the forward swing (Brawler included), and never a zombie the forward swing already hit. A Blade Boomerang throw is not a swing.
 _Avoid_: Rear attack, Back hit
 
+**Broker**:
+The economy Class: 1.5x points for the Broker, 1.25x for teammates within 384 units, and Mystery Box spins at half price (475). Retuned from 2x and 1.5x after Playtest 4. Double Points still multiplies these; Bonus Points ignores them.
+_Avoid_: Banker, Points Class
+
 **Grenadier**:
 An Apex Perk that doubles grenade and special-grenade capacity, refills 50% of that capacity at each round start, and doubles grenade damage and blast radius.
 _Avoid_: Demolitions perk, Bomb perk
@@ -125,3 +129,25 @@ _Avoid_: Kick, Despawn
 **Companion Carryover**:
 Redeploying each owner's Companions, with their Companion Weapon Tiers and full health, on the next Stage of a Zombie Gauntlet Run, or in the same Stage when their owner drops and rejoins. Cleared by a Team Wipe or Run Reset; never applies in Enhanced Mode. When the squad no longer fits, the newest hires are left behind without a refund.
 _Avoid_: Companion save, Squad transfer
+
+### Enemies & Power-ups
+
+**Hellhound Round**:
+The stock special round on Shi No Numa and Der Riese where Hellhounds replace zombies and the last hound drops a Max Ammo. Nacht der Untoten and Verruckt have none. Zombie Gauntlet reschedules them for high start rounds.
+_Avoid_: Dog round (fine in speech, not in docs), Special round
+
+**Zombie Variant**:
+A stock zombie actor that the mod respawns with its own health, tag FX, HUD callout and rules, keyed by a variant id. It uses no new AI, animations or FX. The Pack Leader is the first; #106's Elites are planned as more (ADR-0013).
+_Avoid_: Custom zombie, New enemy type, Special zombie
+
+**Pack Leader**:
+The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No Numa and Der Riese, outside Classic Mode. It is a tough, hard-hitting zombie with Hellhound eye glow and fire trail. It uses the stock `boss_zombie` path, so Nuke and Insta-Kill don't kill it. It holds the round open until killed and always drops Bonus Points (ADR-0013).
+_Avoid_: Boss dog, Mini-boss, Elite (an Elite is #106's ordinary-round variant)
+
+**Power-up**:
+A glowing drop from a killed zombie that the first player to touch it grabs for the squad: the stock Max Ammo, Insta-Kill, Double Points, Nuke and Carpenter, plus the mod's Bonus Points.
+_Avoid_: Powerup (in prose), Drop item, Pickup
+
+**Bonus Points**:
+The mod's Power-up: every player gets 50 x the current round in points (500 to 2,500), and no multiplier changes that amount. It joins the stock drop pool at equal weight on all four Stock Maps outside Classic Mode, and every Pack Leader drops one (ADR-0014).
+_Avoid_: Cash drop, Points bonus, Free points
