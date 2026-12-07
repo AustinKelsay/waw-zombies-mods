@@ -127,7 +127,7 @@ class PlayerController:
         with self._lock:
             return self._goal
 
-    def _edge(self, control: Control, down: bool) -> None:
+    def _edge(self, control: Control, down: bool) -> bool | None:
         if isinstance(control, str):
             return (self._display.key_down if down else self._display.key_up)(control)
         else:
@@ -215,7 +215,7 @@ class PlayerController:
                 self._lock.notify_all()
             self._stop_focus.wait(0.02)
 
-    def _send(self, operation, *args) -> None:
+    def _send(self, operation, *args):
         # A slow acquisition/look must not monopolize the state lock. The
         # watchdog may issue an emergency up while another request is in flight.
         # Only one producer can dispatch; ambiguous in-flight downs are terminal.

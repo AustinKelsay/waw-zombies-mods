@@ -24,6 +24,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Iterator
 
+from waw_harness.playerbot_motion import MotionEnvelope
+
 from waw_harness import menu_rects
 
 MAX_HOLD_S = 10.0
@@ -60,7 +62,7 @@ class XInput:
     held: list[str] = field(default_factory=list)
     held_buttons: list[int] = field(default_factory=list, init=False)
     log: list[tuple[float, str, str]] = field(default_factory=list)  # (monotonic, action, detail)
-    motion: object = None  # Opt in only with matching measured Player Bot calibration.
+    motion: MotionEnvelope | None = None  # Opt in only with matching measured Player Bot calibration.
     _conn: object = None
     _x_errors: list[object] = field(default_factory=list, init=False, repr=False)
 
@@ -108,7 +110,7 @@ class XInput:
             raise InputError(f"Unknown key {key!r}")
         return code
 
-    def _edge(self, control: str | int, down: bool) -> None:
+    def _edge(self, control: str | int, down: bool) -> bool:
         is_key = isinstance(control, str)
         if down and is_key and self.motion is not None and not self.motion.allow_down(control, self.held):
             return False
@@ -134,10 +136,10 @@ class XInput:
             held.remove(control)
         return True
 
-    def key_down(self, key: str) -> None:
+    def key_down(self, key: str) -> bool:
         return self._edge(key, True)
 
-    def key_up(self, key: str) -> None:
+    def key_up(self, key: str) -> bool:
         return self._edge(key, False)
 
     def button_down(self, button: int) -> None:
@@ -147,6 +149,8 @@ class XInput:
         self._edge(button, False)
 
     def release_all(self) -> None:
+        if self.motion is not None:
+            self.motion.safety_release([*self.held, *self.held_buttons])
         failures = []
         for control in list(reversed(self.held_buttons)) + list(reversed(self.held)):
             try:
@@ -197,7 +201,7 @@ class XInput:
             self._xdotool("mousemove", str(int(x)), str(int(y)))
         self._record("move", f"{int(x)},{int(y)}")
 
-    def move_relative(self, dx: int, dy: int) -> None:
+    def move_relative(self, dx: int, dy: int) -> tuple[int, int]:
         """Relative XTest motion for in-game mouse look, never menu positioning."""
         dx, dy = int(dx), int(dy)
         if self.motion is not None:

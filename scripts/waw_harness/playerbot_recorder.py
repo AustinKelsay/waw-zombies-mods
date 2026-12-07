@@ -227,8 +227,8 @@ def seal_recording(directory, *, provenance, settings, calibration, frames, inpu
     save_json(directory / "frames.json", frames)
     save_json(directory / "dispatch.json", dispatch)
     files = ["inputs.json", "frames.json", "dispatch.json", observer, "observer/attempt.json"]
-    if (directory / "motion_exceptions.json").is_file():
-        files.append("motion_exceptions.json")
+    files.extend(name for name in ("motion_exceptions.json", "motion.json")
+                 if (directory / name).is_file())
     files.extend(frame["path"] for frame in frames)
     if calibration:
         record = read_json(directory / calibration)

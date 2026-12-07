@@ -38,6 +38,7 @@ def run(ctx):
     # Capture just the leased game client continuously, with original timeline.
     x, y, width, height = ctx.client_region()
     with (directory / "capture.log").open("w") as capture_log:
+        capture_launch = time.monotonic()
         video = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-f", "x11grab",
              "-framerate", "20", "-video_size", f"{width}x{height}", "-draw_mouse", "0",
@@ -55,7 +56,8 @@ def run(ctx):
                 start = time.monotonic()
                 before = len(ctx.input.log)
                 last_look = -math.inf
-                for offset, op, control in maneuver_plan(name):
+                plan = maneuver_plan(name)
+                for offset, op, control in plan:
                     # Space real look dispatches, never catch up missed slots.
                     due = max(start + offset / 1000,
                               last_look + .101 if op == "move_relative" else -math.inf)
@@ -68,7 +70,9 @@ def run(ctx):
                         getattr(ctx.input, op)(control)
                 time.sleep(max(0, start + .8-time.monotonic()))
                 finish = time.monotonic()
-                segment = measure_motion(ctx.input.log[before:], motion.scales, start=start, end=finish)
+                expected = sum(op == "move_relative" for _, op, _ in plan)
+                segment = measure_motion(ctx.input.log[before:], motion.scales, start=start, end=finish,
+                                         expect_look=bool(expected), expected_look_samples=expected)
                 intervals.append({"name": name, "start_s": start, "end_s": finish, **segment})
                 time.sleep(.15)
             end = time.monotonic()
@@ -80,18 +84,36 @@ def run(ctx):
             if video.poll() is None:
                 video.stdin.write(b"q\n")
                 video.stdin.flush()
-                video.wait(timeout=15)
+                try:
+                    video.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    video.kill()
+                    video.wait()
+                    raise
             if video.stdin:
                 video.stdin.close()
-            report = measure_motion(ctx.input.log, motion.scales, start=started, end=max(end, started+.001))
+            report = measure_motion(ctx.input.log, motion.scales, start=started,
+                                    end=max(end, started+.001), expect_look=False)
             # Deliberate no-look retreat and dwell are not dropped intervals.
             # Score look continuity per named active-look maneuver instead.
-            look_segments = [s for s in intervals if s["name"] != "retreat"]
-            report["dropped_intervals"] = [gap for s in look_segments for gap in s["dropped_intervals"]]
-            report["passed"] = bool(len(look_segments) == 4 and all(s["passed"] for s in look_segments)
-                                        and report["peak_turn_deg_s"] <= 100
-                                        and report["p95_velocity_change_deg_s"] <= 30
-                                        and all(t >= .4 for t in report["reversal_intervals_s"]))
+            report["dropped_intervals"] = [gap for s in intervals for gap in s["dropped_intervals"]]
+            report["missing_look_samples"] = sum(s["missing_look_samples"] for s in intervals)
+            report["passed"] = bool(report["passed"] and len(intervals) == 5
+                                    and all(s["passed"] for s in intervals)
+                                    and all(s["moving_fraction"] > 0 for s in intervals
+                                            if s["name"] != "reacquire"))
+            # The video PTS clock is distinct from host command timing. Report
+            # gaps; repeated game-render frames remain possible on this rig.
+            frame_pts = json.loads(subprocess.check_output(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                 "frame=best_effort_timestamp_time", "-of", "json", str(clip)], text=True))
+            pts = [float(frame["best_effort_timestamp_time"]) for frame in frame_pts["frames"]]
+            frame_gaps = [b-a for a, b in zip(pts, pts[1:])]
+            report["video"] = {"frames": len(pts), "capture_launch_mono": capture_launch,
+                               "first_pts_s": pts[0], "last_pts_s": pts[-1],
+                               "max_frame_interval_s": max(frame_gaps, default=0),
+                               "gaps_over_125ms": sum(gap > .125 for gap in frame_gaps)}
+            report["passed"] = report["passed"] and not report["video"]["gaps_over_125ms"]
             report.update(settings=settings, calibration=str(calibration_path),
                           signed_scales=motion.scales, maneuvers=intervals,
                           exceptions=motion.events, clip=str(clip))

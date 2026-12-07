@@ -54,6 +54,10 @@ class MotionEnvelope:
             self.last_packet = now
         return counts
 
+    def safety_release(self, held, reason="owner release"):
+        if held:
+            self.events.append((self.clock(), "safety_release", {"reason": reason, "held": list(held)}))
+
     def allow_down(self, key, held):
         now = self.clock()
         for axis in AXES:
@@ -73,7 +77,7 @@ def _p95(values):
     return ordered[max(0, math.ceil(.95 * len(ordered)) - 1)] if ordered else None
 
 
-def measure_motion(dispatch, signed_scales, *, start, end):
+def measure_motion(dispatch, signed_scales, *, start, end, expect_look=True, expected_look_samples=None):
     """Measure actual owner log entries on half-open host-monotonic bins.
 
     Look gaps are visible as empty bins. This API measures a continuous
@@ -125,14 +129,17 @@ def measure_motion(dispatch, signed_scales, *, start, end):
         moving_s += end - last
     changes = [math.dist(a, b) for a, b in zip(bins, bins[1:])]
     gaps = [(a, b) for a, b in zip([start, *look_times], [*look_times, end])
-            if b - a > .2 + 1e-9]
+            if b - a > .15 + 1e-9] if expect_look else []
+    missing = max(0, expected_look_samples - len(rates)) if expected_look_samples is not None else 0
     peak = max(rates, default=0.)
     p95 = _p95(changes)
     return {"version": MOTION_VERSION, "bin_s": BIN_S, "look_samples": len(rates),
             "velocity_change_samples": len(changes), "peak_turn_deg_s": peak,
             "p95_turn_deg_s": _p95(rates), "p95_velocity_change_deg_s": p95,
             "reversal_intervals_s": reversals, "moving_fraction": moving_s / (end - start),
-            "dropped_intervals": gaps, "passed": bool(rates and changes and not gaps
+            "moving_s": moving_s, "elapsed_s": end - start,
+            "dropped_intervals": gaps, "missing_look_samples": missing,
+            "passed": bool((rates or not expect_look) and changes and not gaps and not missing
                 and peak <= TURN_CAP_DEG_S and p95 <= CHANGE_CAP_DEG_S
                 and all(t >= REVERSAL_DWELL_S for t in reversals))}
 
@@ -185,6 +192,14 @@ class NavigationPolicy:
         self.next_at = -math.inf
         self.searched = False
 
+    def invalidate(self, now):
+        """A pause, shove, focus loss, or interaction requires a newer cue."""
+        self.last_frame = now
+        self.window_since = None
+        self.window_left = False
+        self.next_at = now
+        self.searched = False
+
     def choose(self, cue: NavigationCue, *, now=None):
         now = cue.captured_at if now is None else now
         if (not math.isfinite(cue.captured_at) or cue.captured_at <= self.last_frame
@@ -223,3 +238,45 @@ class NavigationPolicy:
             # Voluntary direction changes are independently gated at dispatch.
             self.next_at = now + MANEUVERS[action][2] / 1000
         return action
+
+
+class ManeuverCursor:
+    """Translate a shared named plan to a bounded local-controller chord.
+
+    Deliver only the latest due look, not an accumulated backlog. A caller
+    must pass safe=False on stale observation, pause or lost focus; that
+    cancels the plan permanently, allowing the independent watchdog to release.
+    """
+
+    def __init__(self, name, *, started):
+        self.plan = maneuver_plan(name)
+        self.started = started
+        self.duration = MANEUVERS[name][2] / 1000
+        self.last_look = -1
+        self.cancelled = False
+
+    def tick(self, now, *, safe=True):
+        from waw_harness.playerbot_controls import Chord
+
+        elapsed = now - self.started
+        if self.cancelled or not safe or not 0 <= elapsed < self.duration:
+            self.cancelled = True
+            return Chord()
+        controls = {}
+        latest = None
+        for offset, operation, value in self.plan:
+            if offset / 1000 > elapsed:
+                break
+            if operation == "key_down":
+                controls[value] = None
+            elif operation == "key_up":
+                controls.pop(value, None)
+            else:
+                latest = offset, value
+        look = (0, 0)
+        if latest is not None and latest[0] > self.last_look:
+            self.last_look, counts = latest
+            # Do not deliver a look from a slot that has already expired.
+            if elapsed - self.last_look / 1000 < BIN_S:
+                look = tuple(counts)
+        return Chord(tuple(controls), look, min(.15, self.duration - elapsed))

@@ -19,7 +19,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
 from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game
-from waw_harness.playerbot_motion import MotionEnvelope
+from waw_harness.playerbot_motion import MotionEnvelope, measure_motion
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -221,6 +221,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     guidance = aim_settings.provenance(expected_calibration_digest) if aim_settings else None
     if guidance is not None:
         writer.metadata["guidance"] = guidance
+    motion_started = None
     settings = None
     capture_started = False
     ctx.refocus()
@@ -287,7 +288,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                 if frame_stream.errors:
                     raise RecordingError(frame_stream.errors[0])
                 last_frame_ms = frame_stream.frames[-1]["end_ms"] if frame_stream.frames else 0
-                if relative_ms(now, started) - last_frame_ms > 2000:
+                capture_timeout = 500 if pilot and pilot.spawned else 2000
+                if relative_ms(now, started) - last_frame_ms > capture_timeout:
                     raise RecordingError("Game capture stalled; releasing controls")
                 if not view.focused or not ctx.input.is_focused(ctx.window):
                     raise RecordingError("Game view or leased client lost focus")
@@ -383,6 +385,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                                 writer.metadata["guidance"] = guidance
                             if pilot:
                                 ctx.input.motion = MotionEnvelope.from_calibration(measured)
+                                motion_started = time.monotonic()
                                 pilot.spawned = True
                                 pilot.relative = True
                             print("Measured game calibration matched." if pilot else
@@ -539,6 +542,12 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             save_json(directory / "motion_exceptions.json", [
                 {"t_ms": relative_ms(t, started), "kind": kind, "detail": detail}
                 for t, kind, detail in ctx.input.motion.events])
+            if motion_started is not None and cutoff > motion_started:
+                metrics = measure_motion(ctx.input.log, ctx.input.motion.scales,
+                                         start=motion_started, end=cutoff, expect_look=False)
+                metrics["exceptions"] = ctx.input.motion.events
+                metrics["calibration_digest"] = digest(directory / calibration)
+                save_json(directory / "motion.json", metrics)
             ctx.input.motion = None
         dispatch_records = [{"t_ms": relative_ms(t, started), "operation": op, "control": val}
                             for t, op, val in ctx.input.log[dispatch_index:] if started <= t <= cutoff]
