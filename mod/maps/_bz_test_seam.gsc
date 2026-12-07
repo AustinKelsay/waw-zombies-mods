@@ -113,10 +113,19 @@ bz_test_companion_fire_log()
 	return GetDvarInt( "bz_test_companion_fire_log" ) == 1;
 }
 
+// The weapon every Mystery Box pull lands on in Enhanced Mode, or "" for a normal draw (Base Zombies ADR-0012).
+// maps\_bz_box reads it through level.bz_test_box_force_fn (set below) so the box adds no cross-file
+// reference; the release seam never sets the pointer.
+bz_test_box_forced_weapon()
+{
+	return GetDvar( "bz_test_box_force" );
+}
+
 // Starts whichever live self-tests are switched on (bz_init() calls this last),
 // plus the harness Arrange/Probe agent when bzt_agent=1 (TH-T3, #140).
 bz_test_start_selftests()
 {
+	level.bz_test_box_force_fn = ::bz_test_box_forced_weapon;
 	maps\_bz_selftest::bz_selftest_start_enabled();
 	maps\_bzt_agent::bzt_agent_start_enabled();
 }

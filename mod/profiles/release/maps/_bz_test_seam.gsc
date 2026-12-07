@@ -108,6 +108,12 @@ bz_test_companion_fire_log()
 	return false;
 }
 
+// The weapon every Mystery Box pull lands on in Enhanced Mode, or "" for a normal draw (Base Zombies ADR-0012).
+bz_test_box_forced_weapon()
+{
+	return "";
+}
+
 bz_test_start_selftests()
 {
 }

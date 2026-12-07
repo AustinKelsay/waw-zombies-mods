@@ -198,6 +198,22 @@ def visit_stations(ctx, plan: MapPlan) -> None:
 # --------------------------------------------------------------------------------------
 
 
+def require_box(ctx, plan: MapPlan, *, union: bool) -> None:
+    """Classic keeps the map's stock Mystery Box list; Enhanced and Gauntlet run the union (Base Zombies ADR-0012)."""
+    import box_weapons
+
+    box = ctx.probe("box")
+    common.record(ctx, "box", box)
+    in_box = set(box.get("in_box", "").split(","))
+    imports = {w for w, _code, _up in box_weapons.BOX_IMPORTS[plan.map_name]}
+    ctx.require("box_union_flag", box.get("union") == ("1" if union else "0"), str(box))
+    if union:
+        ctx.require("box_has_every_import", imports <= in_box, f"missing {sorted(imports - in_box)}")
+    else:
+        ctx.require("classic_box_has_no_import", not (imports & in_box), f"imported {sorted(imports & in_box)}")
+        ctx.require("classic_box_has_no_bz_gun", not [w for w in in_box if w.startswith("bz_")], str(sorted(in_box)))
+
+
 def run_classic(ctx, plan: MapPlan) -> None:
     with ctx.step("arrange_stock_spawn"):
         ctx.send("ping")
@@ -207,6 +223,7 @@ def run_classic(ctx, plan: MapPlan) -> None:
         for key, want in (("score", STOCK_START_POINTS), ("prompt", "none"), ("prompt_hud", "0"), ("station_open", "0"), ("icons", "0")):
             ctx.require(f"classic_{key}", hud.get(key) == want, f"{key}={hud.get(key)}")
         stock_world(ctx, plan)
+        require_box(ctx, plan, union=False)
 
     with ctx.step("act_hold_use_at_every_station_spot"):
         for station, spot in plan.stations.items():
@@ -244,6 +261,7 @@ def run_enhanced(ctx, plan: MapPlan) -> None:
         common.arrange_solo(ctx, points=FUNDS)
         require_station_spawns(ctx, plan)
         stock_world(ctx, plan)
+        require_box(ctx, plan, union=True)
     visit_stations(ctx, plan)
     with ctx.step("act_stock_door"):
         open_door(ctx, plan)
@@ -264,6 +282,7 @@ def run_gauntlet(ctx, plan: MapPlan) -> None:
         common.arrange_solo(ctx, points=FUNDS)
         require_station_spawns(ctx, plan)
         stock_world(ctx, plan)
+        require_box(ctx, plan, union=True)
     with ctx.step("assert_gauntlet_hud"):
         ctx.capture("gauntlet_hud")
         loaded = ctx.tail.events_since(0, "GAUNTLET_EVENT", "MOD_LOADED")

@@ -19,8 +19,9 @@ import threading
 import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+import box_weapons
 import build_audit
 import generate_bz_weapon_models as bz_models
 from waw_harness import bridge as harness_bridge
@@ -1252,6 +1253,57 @@ def _replace_weapon_cap_checks(text: str) -> tuple[str, int]:
     return text, total
 
 
+BOX_CHOOSER_DEF_RE = re.compile(
+    r"^(?P<name>treasure_chest_Choose(?:Weighted)?RandomWeapon)\([ \t]*(?P<param>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\)[ \t]*\r?\n\{",
+    re.MULTILINE,
+)
+BOX_GIVE_DEF_RE = re.compile(
+    r"^treasure_chest_give_weapon\([ \t]*(?P<param>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\)[ \t]*\r?\n\{",
+    re.MULTILINE,
+)
+
+
+def inject_box_union_hooks(text: str, newline: str) -> str:
+    """Route the stock Mystery Box choosers through maps\\_bz_box when bz_enabled() (Base Zombies ADR-0012).
+
+    Each map's treasure_chest_ChooseRandomWeapon() (and Der Riese's ChooseWeightedRandomWeapon()) first
+    asks ``level.bz_box_choose_fn`` (maps\\_bz_box::bz_box_choose_weapon); an undefined pointer (Classic
+    never sets it) or an undefined answer (nothing left to draw) runs the stock body. Level pointers, not
+    calls, so the patch adds no cross-file references (MAX_PRECACHE_ENTRIES).
+    Der Riese draws its last cycle from the weighted chooser, so its plain chooser only animates the box
+    and draws uniformly. Every other map draws each cycle from the plain chooser, so that one weighs.
+    treasure_chest_give_weapon() reports the gun given (BZ_EVENT BOX_GIVE).
+
+    A text without a chooser or a give function (a test fragment) is returned without that hook;
+    staging checks every real map's patched script with require_box_union_hooks().
+    """
+    has_weighted = "treasure_chest_ChooseWeightedRandomWeapon(" in text
+    matches = list(BOX_CHOOSER_DEF_RE.finditer(text))
+    for match in reversed(matches):
+        weighted = "true" if (match["name"] == "treasure_chest_ChooseWeightedRandomWeapon" or not has_weighted) else "false"
+        param = match["param"]
+        snippet = (
+            f"{newline}\tbz_pick = undefined;"
+            f"{newline}\tif ( IsDefined( level.bz_box_choose_fn ) ) {{ bz_pick = [[ level.bz_box_choose_fn ]]( {param}, {weighted} ); }}"
+            f"{newline}\tif ( IsDefined( bz_pick ) ) {{ return bz_pick; }}"
+        )
+        text = text[: match.end()] + snippet + text[match.end():]
+    give = BOX_GIVE_DEF_RE.search(text)
+    if give is None:
+        return text
+    give_snippet = (
+        f"{newline}\tif ( IsDefined( level.bz_box_on_give_fn ) ) {{ [[ level.bz_box_on_give_fn ]]( self, {give['param']} ); }}"
+    )
+    return text[: give.end()] + give_snippet + text[give.end():]
+
+
+def require_box_union_hooks(map_name: str, patched: bytes) -> None:
+    """A real map's patched _zombiemode_weapons must route its box through maps\\_bz_box (ADR-0012)."""
+    for needle in (b"[[ level.bz_box_choose_fn ]]", b"[[ level.bz_box_on_give_fn ]]"):
+        if needle not in patched:
+            raise ValueError(f"Mystery Box union hook {needle.decode()} missing from {map_name} _zombiemode_weapons")
+
+
 def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_weapons.gsc with dynamic weapon caps, Mystery Box cost, and wall-buy hooks."""
     text = script_bytes.decode("latin1")
@@ -1465,6 +1517,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
         box_give_body = PAP_TAKE_GIVE_MAX_AMMO_RE.sub(_inject_box_element_ammo, box_give_body)
         text = text[: box_give_match.start()] + box_give_body + text[box_give_end:]
 
+    text = inject_box_union_hooks(text, newline)
     return text.encode("latin1")
 
 
@@ -3008,6 +3061,88 @@ DER_RIESE_COMPAT_XMODELS: tuple[str, ...] = (
     "weapon_usa_flamethrower",
 )
 
+def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
+    """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
+
+    Every import's weapon file as a zero-FX copy (linked into mod.ff: PrecacheItem only finds a weapon
+    a loaded zone carries, never one that exists only as an .iwd file), its missing xmodels, xanims
+    and HUD icons,
+    and the Wunderwaffe sound aliases as streamed sounds
+    (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
+    under ``sound/`` for waw_gauntlet.iwd. Raises when the Mod Tools ``raw/`` lacks one, so a build
+    never ships a box gun with a hole in it.
+    """
+    raw = tools_root / "raw"
+    xanim_case = build_xanim_case_map(raw / "xanim")
+    missing: list[str] = []
+    missing += [f"xmodel {x}" for x in box_weapons.BOX_XMODELS if not _is_nonempty_file(raw / "xmodel" / x)]
+    missing += [f"xanim {x}" for x in box_weapons.BOX_XANIMS if x.lower() not in xanim_case]
+    missing += [f"material {x}" for x in box_weapons.BOX_MATERIALS if not (raw / "materials" / x).is_file()]
+    missing += [f"fx {x}" for x in box_weapons.BOX_STOCK_FX if not (raw / "fx" / f"{x}.efx").is_file()]
+    alias_dir = raw / "soundaliases"
+    alias_texts = {
+        name: (alias_dir / name).read_text(encoding="latin1")
+        for name in box_weapons.BOX_SOUND_SOURCES
+        if (alias_dir / name).is_file()
+    }
+    missing += [f"weapon {w}" for w in box_weapons.linked_weapons() if not (raw / "weapons" / "sp" / w).is_file()]
+    alias_csv = box_weapons.build_sound_alias_csv(alias_texts)
+    wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv)}
+    missing += [f"sound {rel}" for rel, src in wavs.items() if src is None]
+    if missing:
+        raise FileNotFoundError(f"Mystery Box union assets missing from {raw}: {', '.join(missing)}")
+    out_dir = stage_dir / "soundaliases"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(alias_csv, encoding="latin1")
+    # The link copies go to a link-only folder; stage_dir/weapons/sp (packed into waw_gauntlet.iwd)
+    # keeps the ADR-0005 files stage_bz_stock_3x_ammo_weapons() staged there (3x maxAmmo, stock FX).
+    link_dir = stage_dir / box_weapons.BOX_LINK_DIR / "weapons" / "sp"
+    link_dir.mkdir(parents=True, exist_ok=True)
+    for weapon in box_weapons.linked_weapons():
+        (link_dir / weapon).write_text(box_link_weapon_text(raw, stage_dir, weapon, xanim_case), encoding="latin1")
+    for rel, src in wavs.items():
+        dst = stage_dir / "sound" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    lines = []
+    for line in box_weapons.mod_csv_lines():
+        kind, _, name = line.partition(",")
+        if kind == "xanim":
+            line = f"xanim,{xanim_case.get(name.lower(), name)}"
+        lines.append(line)
+    return lines
+
+
+def box_link_weapon_text(raw: Path, stage_dir: Path, weapon: str, xanim_case: dict[str, str]) -> str:
+    """The zero-FX copy of ``weapon`` linked into mod.ff (Base Zombies ADR-0012).
+
+    Built from the same text the .iwd ships (the ADR-0005 3x-maxAmmo file when one is staged, else the
+    Mod Tools raw/ file), with every FX field not loaded on all four maps cleared (ADR-0003). So the
+    two copies differ only in FX.
+    """
+    staged = stage_dir / "weapons" / "sp" / weapon
+    if staged.is_file() and weapon in STOCK_3X_AMMO_WEAPONS:
+        text = staged.read_text(encoding="latin1")
+    else:
+        text = (raw / "weapons" / "sp" / weapon).read_text(encoding="latin1")
+        if weapon in STOCK_3X_AMMO_WEAPONS:
+            text = build_stock_3x_ammo_weapon_file(text, STOCK_3X_AMMO_WEAPONS[weapon], xanim_case_map=xanim_case)
+    return clone_zero_fx_weapon_file(text, {}, xanim_case_map=xanim_case)
+
+
+def _find_case_insensitive(root: Path, rel: str) -> Path | None:
+    """root/rel matched one path segment at a time without case (the Mod Tools raw/ mixes cases)."""
+    current = root
+    for part in rel.replace("\\", "/").split("/"):
+        if not current.is_dir():
+            return None
+        match = next((child for child in current.iterdir() if child.name.lower() == part.lower()), None)
+        if match is None:
+            return None
+        current = match
+    return current if current.is_file() else None
+
+
 CUSTOM_WEAPON_MANIFEST_NAME = ".bz_weapons_manifest.json"
 CUSTOM_WEAPON_MANIFEST_VERSION = 1
 
@@ -3456,8 +3591,13 @@ def generate_staged_mod_csv(
     staged_weapon_relpaths: list[str] | None = None,
     extra_xmodels: list[str] | None = None,
     extra_materials: list[str] | None = None,
+    extra_entries: list[str] | None = None,
 ) -> str:
-    """Ensure mod.csv includes all staged _bz_*.gsc, BZ-patched stock scripts, cloned bz_* weapons, and compat xmodels."""
+    """Ensure mod.csv includes all staged _bz_*.gsc, BZ-patched stock scripts, cloned bz_* weapons, and compat xmodels.
+
+    ``extra_entries`` are whole ``<type>,<name>[,...]`` lines appended in order (the Mystery Box union's
+    stock assets, Base Zombies ADR-0012).
+    """
     newline = "\r\n" if "\r\n" in base_csv_text else "\n"
     existing_lines = {line.strip().lower() for line in base_csv_text.splitlines()}
     additions: list[str] = []
@@ -3508,6 +3648,11 @@ def generate_staged_mod_csv(
 
     for mat in sorted(extra_materials or []):
         entry = f"material,{mat}"
+        if entry.lower() not in existing_lines:
+            existing_lines.add(entry.lower())
+            additions.append(entry)
+
+    for entry in extra_entries or []:
         if entry.lower() not in existing_lines:
             existing_lines.add(entry.lower())
             additions.append(entry)
@@ -3929,6 +4074,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         if weapons_stock is not None:
             weapons_mod = zombiemode_weapons_module_for_map(map_name)
             weapons_patched = inject_zombiemode_weapons_hooks(weapons_stock)
+            require_box_union_hooks(map_name, weapons_patched)
             weapons_dst = stage_dir / "maps" / f"{weapons_mod}.gsc"
             weapons_dst.parent.mkdir(parents=True, exist_ok=True)
             weapons_dst.write_bytes(weapons_patched)
@@ -4142,12 +4288,24 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             for mat in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)
             if (raw_mat_dir / mat).is_file()
         ]
+        if staged_weapons:
+            box_entries = stage_box_union_assets(tools_root, stage_dir)
+        elif (tools_root / "raw" / "weapons" / "sp").is_dir():
+            # maps\_bz_box precaches the Mystery Box imports in Enhanced Mode and Gauntlet; without them in
+            # mod.ff every such boot dies on "unknown item" (Base Zombies ADR-0012).
+            raise RuntimeError(
+                "No bz_* weapons were staged from the Mod Tools raw/, so the Mystery Box imports would not be "
+                "linked into mod.ff while maps\\_bz_box still precaches them"
+            )
+        else:
+            box_entries = []  # no Mod Tools raw/ (offline staging fixtures): nothing is linked
         updated_csv = generate_staged_mod_csv(
             staged_mod_csv.read_text(encoding="latin1"),
             staged_gscs,
             staged_weapon_relpaths=staged_weapons,
             extra_xmodels=compat_xmodels,
             extra_materials=linked_materials,
+            extra_entries=box_entries,
         )
         staged_mod_csv.write_text(updated_csv, encoding="latin1")
 
@@ -4196,7 +4354,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     return stage_dir
 
 
-# Stock and overlay bytes of every raw/ui file a running build overlays; left behind only by a killed build.
+# Stock and overlay bytes of every raw/ui and raw/weapons/sp file a running build overlays; left behind
+# only by a killed build.
 RAW_UI_BACKUP_NAME = f"{MOD_NAME}_raw_ui_backup.json"
 
 
@@ -4204,16 +4363,33 @@ def _raw_ui_backup_digest(files: dict[str, dict[str, str | None]]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode("ascii")).hexdigest()
 
 
+# Staged files the linker must read instead of a raw/ file of the same name: the Mystery Box union's
+# zero-FX import weapon copies (Base Zombies ADR-0012). Overlaid and restored like raw/ui.
+def _raw_overlay_weapon_rels() -> frozenset[str]:
+    return frozenset(f"weapons/sp/{w}" for w in box_weapons.linked_weapons())
+
+
 def _raw_ui_target(tools_root: Path, rel: str) -> Path:
-    """``tools_root/raw/<rel>``, refusing any path that is not a file path inside raw/ui (symlinks resolved)."""
+    """``tools_root/raw/<rel>``, refusing any path that is not a file inside raw/ui, or a single-segment
+    weapon file in raw/weapons/sp (symlinks resolved).
+
+    Any ``weapons/sp/<name>`` is accepted, not only today's box imports, so a backup left by a killed
+    build from another branch (another import list) still restores.
+    """
     parts = rel.split("/")
     target = tools_root / "raw" / rel
-    if parts[0] != "ui" or len(parts) < 2 or "\0" in rel or any(p in ("", ".", "..") for p in parts):
-        raise ValueError(f"path outside raw/ui: {rel!r}")
-    if not target.parent.resolve().is_relative_to((tools_root / "raw" / "ui").resolve()):
-        raise ValueError(f"path outside raw/ui: {rel!r} (symlinked directory)")
+    if "\0" in rel or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r}")
+    if len(parts) == 3 and parts[:2] == ["weapons", "sp"]:
+        root = tools_root / "raw" / "weapons" / "sp"
+    elif parts[0] == "ui" and len(parts) >= 2:
+        root = tools_root / "raw" / "ui"
+    else:
+        raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r}")
+    if not target.parent.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r} (symlinked directory)")
     if target.is_symlink():
-        raise ValueError(f"path outside raw/ui: {rel!r} (symlinked file)")
+        raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r} (symlinked file)")
     return target
 
 
@@ -4228,7 +4404,7 @@ def _raw_ui_file_is_ours(path: Path, prior: bytes | None, overlay: bytes) -> boo
 
 
 def _recover_raw_ui_overlay(tools_root: Path) -> None:
-    """Undo the raw/ui overlay of a killed build from its on-disk backup, if there is one.
+    """Undo the raw/ui and raw/weapons/sp overlay of a killed build from its on-disk backup, if there is one.
 
     Call only while holding the linker lease, so the backup cannot belong to a live build.
     """
@@ -4249,21 +4425,22 @@ def _recover_raw_ui_overlay(tools_root: Path) -> None:
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise RuntimeError(
             f"raw/ui backup {backup_path} from a killed build is corrupt or unsafe ({exc}); nothing was changed. "
-            f"Restore {tools_root / 'raw' / 'ui'} from the Mod Tools install, then delete the backup."
+            f"Restore {tools_root / 'raw' / 'ui'} and {tools_root / 'raw' / 'weapons' / 'sp'} from the Mod Tools "
+            f"install, then delete the backup."
         ) from exc
     changed = [
         str(path) for (path, prior), overlay in zip(backups, overlays) if not _raw_ui_file_is_ours(path, prior, overlay)
     ]
     if changed:
         raise RuntimeError(
-            f"raw/ui files changed after the kill: {', '.join(changed)}; nothing was changed. Move them out of "
-            f"raw/ui and rebuild to restore the rest from {backup_path}."
+            f"raw/ui or raw/weapons/sp files changed after the kill: {', '.join(changed)}; nothing was changed. "
+            f"Restore those files from the Mod Tools install and rebuild to restore the rest from {backup_path}."
         )
     errors = _restore_raw_ui_overlay(backups)
     if errors:
-        raise RuntimeError(f"Failed to restore raw/ui from {backup_path} (kept): " + "; ".join(errors))
+        raise RuntimeError(f"Failed to restore raw/ui and raw/weapons/sp from {backup_path} (kept): " + "; ".join(errors))
     backup_path.unlink()
-    print(f"Restored {len(backups)} raw/ui files left overlaid by a killed build (from {backup_path})")
+    print(f"Restored {len(backups)} raw/ui and raw/weapons/sp files left overlaid by a killed build (from {backup_path})")
 
 
 @contextmanager
@@ -4303,6 +4480,7 @@ def exclusive_build(tools_root: Path, label: str):
         except harness_lease.LeaseBusy as exc:
             raise harness_lease.LeaseBusy(f"Another build is running; wait for it to finish. {exc}") from None
         _recover_raw_ui_overlay(tools_root)
+        _remove_stale_link_override_iwd(tools_root)
         yield
 
 
@@ -4311,7 +4489,8 @@ def _overlay_staged_ui_into_raw(
     tools_root: Path,
     backups: list[tuple[Path, bytes | None]] | None = None,
 ) -> list[tuple[Path, bytes | None]]:
-    """Temporarily overlay staged ui/ files onto tools_root/raw/ui/ for linker_pc.exe.
+    """Temporarily overlay staged ui/ files onto tools_root/raw/ui/, and the Mystery Box imports' link-only
+    zero-FX weapon copies onto tools_root/raw/weapons/sp/, for linker_pc.exe.
 
     In CoD:WaW 1.7, linker_pc.exe resolves menufile assets (and #include'd .inc files)
     from raw/ ahead of mods/<moddir>/ whenever a stock file of the same name exists in
@@ -4322,19 +4501,22 @@ def _overlay_staged_ui_into_raw(
     staged_ui_dir = stage_dir / "ui"
     if backups is None:
         backups = []
-    if not staged_ui_dir.is_dir():
+    # (source, path relative to raw/): staged ui/ files, plus the Mystery Box imports' link-only zero-FX
+    # copies, which replace the stock raw/weapons/sp files for the link (Base Zombies ADR-0012).
+    sources: list[tuple[Path, str]] = []
+    if staged_ui_dir.is_dir():
+        sources += [(p, p.relative_to(stage_dir).as_posix()) for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
+    link_root = stage_dir / box_weapons.BOX_LINK_DIR
+    sources += [(link_root / rel, rel) for rel in sorted(_raw_overlay_weapon_rels()) if (link_root / rel).is_file()]
+    if not sources:
         return backups
 
     backup_path = tools_root / RAW_UI_BACKUP_NAME
     if backup_path.exists():
-        raise RuntimeError(f"Refusing to overlay raw/ui: unrestored raw/ui backup {backup_path}")
-    src_paths = [p for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
-    if not src_paths:
-        return backups
+        raise RuntimeError(f"Refusing to overlay raw/ui and raw/weapons/sp: unrestored raw/ui backup {backup_path}")
     files: dict[str, dict[str, str | None]] = {}
     planned: list[tuple[Path, bytes | None]] = []
-    for src_path in src_paths:
-        rel = src_path.relative_to(stage_dir).as_posix()
+    for src_path, rel in sources:
         dst_path = _raw_ui_target(tools_root, rel)
         prior = dst_path.read_bytes() if dst_path.is_file() else None
         files[rel] = {
@@ -4345,7 +4527,7 @@ def _overlay_staged_ui_into_raw(
     build_audit.write_json(backup_path, {"files": files, "sha256": _raw_ui_backup_digest(files)})
     backups.extend(planned)
 
-    for src_path, (dst_path, _) in zip(src_paths, planned):
+    for (src_path, _rel), (dst_path, _) in zip(sources, planned):
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         # Preserve destination permissions instead of copying staged file modes
         # (a read-only staged file must not make a writable stock menu unwritable).
@@ -4354,7 +4536,7 @@ def _overlay_staged_ui_into_raw(
 
 
 def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[str]:
-    """Restore tools_root/raw/ui/ files backed up by _overlay_staged_ui_into_raw().
+    """Restore tools_root/raw/ui/ and raw/weapons/sp/ files backed up by _overlay_staged_ui_into_raw().
 
     Attempts every file even if one destination fails and returns any error strings.
     """
@@ -4375,6 +4557,76 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
         except OSError as exc:
             errors.append(f"{dst_path}: {exc}")
     return errors
+
+
+# The stock FX names the linked mod.ff may carry. Every FX mod.ff carries takes a slot in each map's
+# 400, even one the map's own zones load, and Der Riese has fewer than 14 to spare (Base Zombies
+# ADR-0012), so the count may not grow past this recorded baseline: the v0.9.13 + box union mod.ff
+# carries none (box_weapons.py --mod-ff-fx). Raising it is an ADR decision with a live Der Riese smoke.
+MOD_FF_FX_BASELINE: frozenset[str] = frozenset()
+
+
+def audit_mod_ff_fx(mod_ff: Path, tools_root: Path) -> dict:
+    """The stock FX a linked mod.ff carries against MOD_FF_FX_BASELINE (``not_applicable`` without raw/fx)."""
+    if not (tools_root / "raw" / "fx").is_dir():
+        return {"status": "not_applicable", "fx": [], "over_baseline": []}
+    fx = box_weapons.mod_ff_fx(mod_ff, tools_root)
+    over = [name for name in fx if name not in MOD_FF_FX_BASELINE]
+    return {"status": "pass" if not over else "fail", "fx": fx, "over_baseline": over}
+
+
+def require_zero_fx_mod_ff(mod_ff: Path, tools_root: Path) -> dict:
+    """Raise when the linked mod.ff carries an FX beyond MOD_FF_FX_BASELINE; returns the audit."""
+    result = audit_mod_ff_fx(mod_ff, tools_root)
+    if result["status"] == "fail":
+        raise RuntimeError(
+            f"{mod_ff} carries FX beyond the recorded baseline (each takes a slot in every map's 400-FX pool): "
+            + ", ".join(result["over_baseline"])
+        )
+    return result
+
+
+BOX_LINK_OVERRIDE_IWD = "iw_zz_bz_box_link.iwd"
+
+
+def _link_override_iwd_path(tools_root: Path) -> Path:
+    return tools_root / "main" / BOX_LINK_OVERRIDE_IWD
+
+
+def _remove_stale_link_override_iwd(tools_root: Path) -> None:
+    """Delete a main/ override .iwd a killed link left behind (under the lease, so never a live one).
+
+    A leftover one would make every later link read its zero-FX copies, so a failure to delete it stops
+    the build with the path to remove by hand.
+    """
+    path = _link_override_iwd_path(tools_root)
+    if not path.exists() and not path.is_symlink():
+        return
+    try:
+        path.unlink()
+    except OSError as exc:
+        raise RuntimeError(f"Remove the stale link-only {path} left by a killed build, then rebuild: {exc}") from exc
+    print(f"Removed {path} left by a killed build")
+
+
+def _write_link_override_iwd(stage_dir: Path, path: Path) -> Path | None:
+    """For the link only: the zero-FX copies of the retail-named box imports in an .iwd that sorts after
+    the Mod Tools' main/iw_*.iwd.
+
+    linker_pc reads springfield, bar_bipod and kar98k_scoped_zombie from the retail main/iw_*.iwd ahead
+    of raw/ and the mod folder, so neither the raw/ overlay nor a mod-folder .iwd replaces them (Base
+    Zombies ADR-0012). Removed in run_linker's ``finally`` and, after a killed build, by
+    exclusive_build(); never shipped.
+    """
+    files = [stage_dir / box_weapons.BOX_LINK_DIR / "weapons" / "sp" / w for w in box_weapons.BOX_RETAIL_WEAPONS]
+    files = [f for f in files if f.is_file()]
+    if not files:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(path, "w") as archive:
+        for f in files:
+            archive.writestr(ZipInfo(f"weapons/sp/{f.name}"), f.read_bytes(), compress_type=ZIP_DEFLATED)
+    return path
 
 
 def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path | None = None) -> Path:
@@ -4404,6 +4656,7 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
         shutil.copyfile(mod_csv_src, zone_csv)
         if not assetlist_csv.exists():
             assetlist_csv.write_bytes(b"")
+        _write_link_override_iwd(stage_dir, _link_override_iwd_path(tools_root))
         _overlay_staged_ui_into_raw(
             stage_dir=stage_dir,
             tools_root=tools_root,
@@ -4444,6 +4697,12 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
 
         out_dir.mkdir(parents=True, exist_ok=True)
         dist_ff = out_dir / "mod.ff"
+        # Before publishing: a mod.ff over the FX baseline never reaches dist/ (nor does a stale one).
+        try:
+            require_zero_fx_mod_ff(zone_out, tools_root)
+        except RuntimeError:
+            dist_ff.unlink(missing_ok=True)
+            raise
         with TemporaryDirectory(dir=out_dir) as tmp:
             staged_ff = Path(tmp) / "mod.ff"
             shutil.copy2(zone_out, staged_ff)
@@ -4461,6 +4720,10 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
                 (tools_root / RAW_UI_BACKUP_NAME).unlink(missing_ok=True)
             except OSError as exc:
                 restore_errors.append(f"{tools_root / RAW_UI_BACKUP_NAME}: {exc}")
+        try:
+            _link_override_iwd_path(tools_root).unlink(missing_ok=True)
+        except OSError as exc:
+            restore_errors.append(f"{_link_override_iwd_path(tools_root)}: {exc}")
         for target_path, prior_bytes in (
             (zone_csv, prior_zone_csv),
             (assetlist_csv, prior_assetlist_csv),
@@ -4557,6 +4820,9 @@ def build_iwd(stage_dir: Path, out_dir: Path | None = None) -> Path:
         if images_dir.is_dir()
         else []
     )
+    # Streamed sounds (the Mystery Box union's Wunderwaffe, Base Zombies ADR-0012), stored uncompressed.
+    sound_dir = stage_dir / "sound"
+    sound_files = sorted(p for p in sound_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".wav") if sound_dir.is_dir() else []
 
     with TemporaryDirectory(dir=out_dir) as tmp:
         staged_iwd = Path(tmp) / dist_iwd.name
@@ -4564,6 +4830,9 @@ def build_iwd(stage_dir: Path, out_dir: Path | None = None) -> Path:
             for file_path in (*gsc_files, *csc_files, *weapon_files, *image_files):
                 rel = file_path.relative_to(stage_dir).as_posix()
                 archive.writestr(ZipInfo(rel), file_path.read_bytes(), compress_type=ZIP_DEFLATED)
+            for file_path in sound_files:
+                rel = file_path.relative_to(stage_dir).as_posix()
+                archive.writestr(ZipInfo(rel), file_path.read_bytes(), compress_type=ZIP_STORED)
         staged_iwd.replace(dist_iwd)
     return dist_iwd
 
@@ -4691,7 +4960,9 @@ def load_stock_inventory_for_build(steam_game: Path, stage_dir: Path) -> dict:
     zone_dir = steam_game / "zone" / "english"
     if zone_dir.is_dir() and all((zone_dir / f"{m}.ff").is_file() for m in STOCK_MAPS):
         refs = build_audit.collect_refs(build_audit.read_staged_text_files(stage_dir))
-        inventory = build_audit.build_stock_inventory(zone_dir, build_audit.union_candidates(refs))
+        candidates = build_audit.union_candidates(refs)
+        build_audit.add_box_candidates(candidates, build_audit.box_weapon_refs(build_audit.staged_weapon_texts(stage_dir)))
+        inventory = build_audit.build_stock_inventory(zone_dir, candidates)
         inventory["source"] = "installed_zones"
         return inventory
     inventory = build_audit.load_stock_inventory()
@@ -4829,6 +5100,8 @@ def _build_profile_locked(
         )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
+    # run_linker() already refused a mod.ff over the FX baseline before publishing; record it.
+    audits["mod_ff_fx"] = audit_mod_ff_fx(dist_ff, tools_root)
     dist_iwd = build_iwd(stage_dir=stage_dir, out_dir=out_dir)
 
     with ZipFile(dist_iwd, "r") as archive:

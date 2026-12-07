@@ -54,7 +54,7 @@ ARRANGE_VERBS = (
     "roll_drops", "zombie_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
     "wallscan",
 )
-PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls")
+PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw")
 TRACE_KINDS = ("weapon", "origin", "spine", "melee")
 MAX_TRACE_TICKS = 80
 

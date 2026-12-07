@@ -7,6 +7,8 @@ date: 2026-11-23
 
 > **Amended by [ADR-0011](0011-melee-wall-buys-brawler-perk-and-squad-station.md):** the Blade Boomerang is a Melee Slot item, not a primary or box weapon; the PaP War Club is retired; no Station sells the special primaries.
 
+_Extended by [ADR-0012](0012-mystery-box-weapon-union.md): the Mystery Box union links stock guns into `mod.ff` under their stock names, as zero-FX copies made with this ADR's `clone_zero_fx_weapon_file`. `mod.ff` still carries no FX, and the build now refuses one that carries any FX beyond a recorded baseline: every FX in `mod.ff` takes a slot on every map, even one the map already loads._
+
 ## Context
 
 Base Zombies Phase 2 (#19) adds four Elemental Weapons (Enhanced Flamethrower, Wunderwaffe DG-2 fix/stun, Acid Sprayer, Cryo Cannon) and four Special Weapons (War Club, Multi-Crossbow, Blade Boomerang, Portal Grenade) to the unified `waw_gauntlet` mod package. Primary-source inspection of stock WaW 1.7 fastfiles and `CoDWaW.exe` (`docs/research/phase2-phase3-engine-feasibility.md`) revealed four hard engine constraints:

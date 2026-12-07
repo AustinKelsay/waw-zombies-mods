@@ -145,12 +145,32 @@ Hire Companions at the Squad Station for 5,000 each; players and Companions toge
 - **Joining:** when a player joins a full squad, the newest Companion leaves with no refund.
 - **Gauntlet:** your Companions and their tiers come with you to the next Stage, beside you and at full health, even if they or you were down. If the squad has grown past four players and Companions, the newest hires stay behind, whoever owns them; that also applies when a player drops and rejoins, or spawns late, with older Companions. A Team Wipe or a new Run clears them.
 
+## Mystery Box (Enhanced Mode and Zombie Gauntlet)
+
+Every Stock Map's Mystery Box now offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. With the Station rework in this batch the box is the only place to get those three. Classic Mode keeps each map's stock box.
+
+- **On every map:** .357 Magnum, Kar98k, Springfield, Arisaka, Scoped Kar98k, M1 Carbine, M1 Garand, M1 Garand with launcher, Gewehr 43, STG-44, Thompson, MP40, Type 100, PPSh-41, PTRS-41, Flamethrower, Double-Barrel, Sawed-Off, Trench Gun, FG42, MG42, .30 cal, BAR, Deployable BAR, Panzerschreck, and the Wonder Weapons: Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon, Multi-Crossbow. Molotovs stay where the map's stock box had them, and Monkey Bombs stay on Der Riese only.
+- **New on each map:**
+
+| Map | Guns its stock box and walls lacked |
+|---|---|
+| Nacht der Untoten | Arisaka, Type 100, PPSh-41, Deployable BAR, Wunderwaffe DG-2 |
+| Verrückt | Arisaka, Type 100, Scoped Kar98k, Wunderwaffe DG-2 |
+| Shi No Numa | Kar98k, Springfield, Scoped Kar98k, Deployable BAR |
+| Der Riese | Springfield, Scoped Kar98k, Arisaka, Sawed-Off, Deployable BAR |
+
+- **Odds:** a Wonder Weapon is a third as likely as any other gun. With nothing held, each regular gun is about 3.6% per spin and each Wonder Weapon about 1.2%, so any Wonder Weapon about 6% (Der Riese, with Monkey Bombs: 3.5%, 1.2% and 6%). Guns you already hold, at any Pack-a-Punch tier, are skipped.
+- **Limits:** one Wunderwaffe and one Flamethrower per squad at a time, counting downed players' guns and a gun inside Der Riese's Pack-a-Punch machine. The starting pistol and the Blade Boomerang never come from the box. Shi No Numa's and Der Riese's stock rule that kept the Gewehr 43, M1 Garand and Arisaka out of the box is lifted.
+- **Pack-a-Punch:** every new gun can be upgraded at the Pack-a-Punch Station. On Der Riese the stock machine gives the real upgraded Scoped Kar98k, Arisaka and Sawed-Off.
+- **What looks different:** a gun new to a map has no muzzle flash or shell ejects there (the 400-FX limit leaves no room). On Nacht and Verrückt the Wunderwaffe arcs with electrical sparks instead of the blue bolt, its kills use the ordinary death animation, and it cannot shock you. Its sounds are streamed from disk; tell us if it is silent or late.
+
 ## Weapon Carryover (Zombie Gauntlet)
 
 Your guns, their Pack-a-Punch, equipment and grenades come with you at every Stage Transition. Before this batch your stock guns and equipment did not. Classic Mode and Enhanced Mode are unchanged, and a Team Wipe or a new Run clears it.
 
 - **Guns:** each one becomes the new Stock Map's own copy, with a full reserve and its Pack-a-Punch or Double Pack-a-Punch. Mule Kick's third gun and the order you got your guns in travel too. A plain starting pistol is not carried; a Pack-a-Punched one is.
-- **Stand-in:** if the map does not have your gun, you hold a similar one and a message says so. A Wunderwaffe becomes a Ray Gun on Nacht and Verrückt; a PPSh becomes a Thompson on Nacht. The real gun returns on the next map that has it, with any Pack-a-Punch you bought on the Stand-in. Trading the Stand-in away gives up the gun.
+- **Every gun exists on every map now** (Mystery Box, above), so your gun arrives as that map's copy of itself, Wunderwaffe and PPSh included, with its Pack-a-Punch. On Der Riese a Pack-a-Punched gun becomes the real upgraded gun where one exists.
+- **Stand-in:** only a fallback now, if a map cannot register your gun: you hold a similar one and a message says so. The real gun returns on the next map that has it.
 - **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
 - **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them, and a message says so. Picking up Molotovs trades parked Monkey Bombs away.
 - **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.

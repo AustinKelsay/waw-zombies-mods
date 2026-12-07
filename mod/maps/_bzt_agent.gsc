@@ -955,6 +955,16 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_class( p ) );
 		return bzt_agent_result( true, "", "kind=class" );
 	}
+	if ( kind == "box" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box() );
+		return bzt_agent_result( true, "", "kind=box" );
+	}
+	if ( kind == "box_draw" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box_draw( p ) );
+		return bzt_agent_result( true, "", "kind=box_draw" );
+	}
 	return bzt_agent_result( false, "unknown_probe", "kind=" + kind );
 }
 
@@ -1011,6 +1021,67 @@ bzt_agent_probe_class( p )
 		";aggro_biased=" + biased + ";stationary=" + bzt_agent_bool( p.bz_titan_is_stationary ) + ";still_ms=" + still_ms +
 		";ghosting=" + bzt_agent_bool( p.bz_assassin_ghosting ) + ";revive_time_ms=" + Int( maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) * 1000 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";beats=" + bzt_agent_dash( beats );
+}
+
+// The level's Mystery Box list (Base Zombies ADR-0012): every level.zombie_weapons entry whose stock
+// box could offer it (no is_in_box, as on Nacht, or is_in_box true), and whether the union chooser
+// is live (maps\_bz_box sets level.bz_box_choose_fn only in Enhanced Mode and Gauntlet).
+bzt_agent_probe_box()
+{
+	names = "";
+	count = 0;
+	total = 0;
+	if ( IsDefined( level.zombie_weapons ) )
+	{
+		keys = GetArrayKeys( level.zombie_weapons );
+		total = keys.size;
+		for ( i = 0; i < keys.size; i++ )
+		{
+			entry = level.zombie_weapons[keys[i]];
+			if ( IsDefined( entry ) && IsDefined( entry.is_in_box ) && !entry.is_in_box )
+			{
+				continue;
+			}
+			names = bzt_agent_csv_add( names, keys[i] );
+			count++;
+		}
+	}
+	return "union=" + bzt_agent_bool( IsDefined( level.bz_box_choose_fn ) ) + ";registered=" + total + ";count=" + count +
+		";in_box=" + bzt_agent_dash( names );
+}
+
+// 120 draws from the live union chooser for p (read-only: it only picks names), the distinct guns
+// drawn and how many were Wonder Weapons.
+bzt_agent_probe_box_draw( p )
+{
+	if ( !IsDefined( level.bz_box_choose_fn ) )
+	{
+		return "union=0;draws=0;wonder=0;distinct=0;drawn=-";
+	}
+	seen = [];
+	names = "";
+	distinct = 0;
+	wonder = 0;
+	draws = 120;
+	for ( i = 0; i < draws; i++ )
+	{
+		w = [[ level.bz_box_choose_fn ]]( p, true );
+		if ( !IsDefined( w ) )
+		{
+			continue;
+		}
+		if ( w == "ray_gun" || w == "tesla_gun" || w == "bz_acid_sprayer" || w == "bz_cryo_cannon" || w == "bz_multi_crossbow" )
+		{
+			wonder++;
+		}
+		if ( !IsDefined( seen[w] ) )
+		{
+			seen[w] = true;
+			names = bzt_agent_csv_add( names, w );
+			distinct++;
+		}
+	}
+	return "union=1;draws=" + draws + ";wonder=" + wonder + ";distinct=" + distinct + ";drawn=" + bzt_agent_dash( names );
 }
 
 bzt_agent_probe_wall_use( p )
@@ -1161,10 +1232,17 @@ bzt_agent_probe_weapons( p )
 	{
 		melee = p.bz_melee_slot;
 	}
+	// The held gun's maxAmmo as the engine loaded it: tells which copy of a weapon file a map runs
+	// (zone 1x vs .iwd / mod.ff 3x; Base Zombies ADR-0012 live check).
+	max_ammo = -1;
+	if ( IsDefined( current ) && current != "" && current != "none" )
+	{
+		max_ammo = WeaponMaxAmmo( current );
+	}
 	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
 		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve ) +
 		";primaries=" + primaries.size + ";melee=" + melee + ";boomerang_out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) +
-		";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) );
+		";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) + ";max=" + max_ammo;
 }
 
 // Wall finder for wall-buy placement (read-only): the floor under the player and the distance to the

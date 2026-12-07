@@ -1,6 +1,8 @@
 // Unified Zombie Gauntlet mod fastfile manifest (compiled into mod.ff)
-// Zero custom FX: mod.ff adds no fx assets, keeping every stock map well below
-// Call of Duty: World at War's 400-FX ceiling (Der Riese sits at 329/400).
+// Zero FX: mod.ff adds no fx assets, keeping every stock map below Call of Duty:
+// World at War's 400-FX ceiling. An FX mod.ff carries takes a slot even when the
+// map's own zones load it (Der Riese overflowed with 14 such stock FX), so the Mystery
+// Box union links its imported guns as zero-FX copies (Base Zombies ADR-0012).
 // mod.ff does carry other assets: GSC/CSC scripts, menus, the bz_companion
 // animtree plus stock player-body xanims, stock HUD materials, and (appended
 // by scripts/build_mod.py at staging time) zero-FX cloned bz_* weapons, custom
@@ -39,6 +41,7 @@ rawfile,maps/_bz_elem_stock.gsc
 rawfile,maps/_bz_elem_new.gsc
 rawfile,maps/_bz_special_weapons.gsc
 rawfile,maps/_bz_companions.gsc
+rawfile,maps/_bz_box.gsc
 // Squad Companion script_model animtree + stock player-body xanims (P3C-T2, #114; 0 FX)
 rawfile,animtrees/bz_companion.atr
 xanim,pb_stand_alert

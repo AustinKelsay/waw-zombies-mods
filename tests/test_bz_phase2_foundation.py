@@ -34,6 +34,10 @@ from tests.test_bz_hooks_and_build import (  # noqa: E402
     _ast_contains_method_call,
 )
 
+import box_weapons  # noqa: E402
+
+# Every stock gun some map's Mystery Box imports (Base Zombies ADR-0012).
+BOX_IMPORTS = set(box_weapons.all_import_weapons())
 RULES_MOD = "maps\\_bz_rules"
 STATE_MOD = "maps\\_bz_state"
 STATIONS_MOD = "maps\\_bz_stations"
@@ -838,7 +842,8 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_register_box_weapons")
 
-        self.assertEqual(self.gsc.precached_items, [])
+        # The Mystery Box union's stock imports are gated by bz_enabled, not Elements (Base Zombies ADR-0012).
+        self.assertEqual([w for w in self.gsc.precached_items if w not in BOX_IMPORTS], [])
         self.assertIs(self.gsc.level.get_field("zombie_weapons"), UNDEFINED)
 
     def test_box_registration_and_precache_add_all_three_primaries_when_elements_enabled(self) -> None:
@@ -850,7 +855,7 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
 
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.assertEqual(
-            self.gsc.precached_items,
+            [w for w in self.gsc.precached_items if w not in BOX_IMPORTS],
             [
                 "bz_acid_sprayer",
                 "bz_cryo_cannon",
@@ -870,6 +875,8 @@ class TestMysteryBoxAndElementHookSeams(unittest.TestCase):
             "bz_cryo_cannon": "Press &&1 for Cryo Cannon",
             "bz_multi_crossbow": "Press &&1 for Multi-Crossbow",
         }
+        # The Blade Boomerang is a melee wall buy, never a box gun (Base Zombies ADR-0012).
+        self.assertIs(zw["bz_blade_boomerang"], UNDEFINED)
         for weap, expected_hint in expected_hints.items():
             entry = zw[weap]
             self.assertIsNot(entry, UNDEFINED, f"{weap} missing from level.zombie_weapons")

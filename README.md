@@ -164,6 +164,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 - **Squad Station:** hires and upgrades Companions only. It is not spawned when Companions are off.
 - **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
+- **Mystery Box:** on every Stock Map the box offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. Wonder Weapons (Ray Gun, Wunderwaffe DG-2 and those three) are a third as likely as any other gun. The squad holds at most one Wunderwaffe and one Flamethrower at a time. Classic Mode keeps each map's stock box ([ADR-0012](docs/contexts/base-zombies/docs/adr/0012-mystery-box-weapon-union.md); per-map lists and odds in the [playtest guide](docs/playtest-guide.md#mystery-box-enhanced-mode-and-zombie-gauntlet)).
 - **Slide:** crouch while sprinting on the ground to slide about 5 metres, fast at first and slowing to a crouch. Every player and Class gets it. `set bz_slide_enabled 0` turns it off.
 - **FOV:** 90 by default. The host can set `bz_fov` from 65 to 120.
 
