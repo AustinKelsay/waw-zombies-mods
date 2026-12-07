@@ -24,6 +24,70 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(scenarios.select(registry, ["diagnostic"], tier="offline"), [])
 
 
+class GuidedPortTests(unittest.TestCase):
+    def test_fresh_navigation_only_and_interaction_arbitration(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        owner = Mock()
+        owner.is_focused.return_value = True
+        owner.held = []
+        owner.held_buttons = []
+        owner.log = []
+        ctx = SimpleNamespace(input=owner, window=object(),
+                              session=SimpleNamespace(owns_prefix=True),
+                              capture=lambda _: SimpleNamespace(t_mono=time.monotonic(), path="frame"))
+        combat = Mock()
+        image = SimpleNamespace(width=1, height=1, channels=3, rows=[b"abc"])
+        hud = []
+        audit = playerbot.AttemptAudit()
+        with patch.object(capture, "read_png", return_value=image):
+            port, _, revoke = playerbot.ports(ctx, audit, lambda _: hud, combat=combat)
+            port.frame()
+            port.combat_tick()
+            combat.tick.assert_not_called()
+            port.set_phase("navigation")
+            port.combat_tick()
+            combat.tick.assert_not_called()
+            port.frame()
+            self.assertIsNone(port.combat_tick())
+            combat.tick.assert_called_once()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            # A navigation maneuver consumes the same rendered-frame authority.
+            owner.move_relative.return_value = (4, 0)
+            port.frame()
+            port.maneuver_tick("strafe_right")
+            owner.move_relative.assert_called_once_with(4, 0)
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            for phase in ("recovery", "price", "crossing", "station", "paused", "menu"):
+                port.set_phase(phase)
+                port.frame()
+                port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            port.set_phase("navigation")
+            hud[:] = [("shop_prompt", "wall")]
+            port.frame()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            hud[:] = []
+            owner.is_focused.return_value = False
+            port.frame()
+            with self.assertRaises(playerbot.IntegrityError):
+                port.act(playerbot.GameplayAction("forward"))
+            owner.focus.assert_not_called()
+            port.frame()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            revoke()
+            owner.release_all.assert_called()
+            combat.reset.assert_called()
+            with self.assertRaises(playerbot.IntegrityError):
+                port.combat_tick()
+
+
 class RunnerTests(unittest.TestCase):
     def setUp(self):
         root = tempfile.TemporaryDirectory()
@@ -120,6 +184,8 @@ class RunnerTests(unittest.TestCase):
 
         class FakeInput:
             f11_presses = 0
+            held = ()
+            held_buttons = ()
 
             def focus(self, window):
                 pass
@@ -204,6 +270,46 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse((self.appdata / "main" / bridge.NEXT_CFG_NAME).exists())
         self.assertFalse((self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME).exists())
         self.assertFalse(self.sessions[-1].owns_prefix)
+
+    def test_opt_in_guidance_is_selected_before_boot_and_attached_privately(self):
+        import time
+        from dataclasses import replace
+        from unittest.mock import Mock
+        from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat
+
+        settings = AimSettings()
+        guidance = settings.provenance("synthetic-digest")
+        previous_capture = self.capture
+
+        def fresh_capture(*args, **kwargs):
+            frame = previous_capture(*args, **kwargs)
+            now = time.monotonic()
+            return replace(frame, t_mono_start=now, t_mono_end=now)
+
+        self.capture = fresh_capture
+
+        def select(_):
+            self.assertFalse(any(isinstance(item, tuple) and item[0] == "launch"
+                                 for item in self.events))
+            return guidance
+
+        configuration = SimpleNamespace(settings=settings, provenance=select)
+        self.config = replace(self.config, player_guidance=configuration)
+        combat = Mock(track=[])
+
+        def run(player, _observer):
+            player.set_phase("navigation")
+            player.frame()
+            self.assertIsNone(player.combat_tick())
+
+        with patch.object(GuidedGameCombat, "deferred", return_value=combat) as attach:
+            outcome, integrity = self.run_attempt(run)
+        self.assertTrue(outcome.passed, outcome.errors)
+        attach.assert_called_once()
+        combat.tick.assert_called_once()
+        self.assertEqual(json.loads((outcome.bundle_dir / "guided-launch.json").read_text()), guidance)
+        self.assertTrue((outcome.bundle_dir / "combat-private.json").is_file())
+        self.assertTrue(any(r["kind"] == "guided_launch" for r in integrity["records"]))
 
     def test_route_port_rejects_direct_combat_and_gameplay_menu_clicks(self):
         def run(player, observer):

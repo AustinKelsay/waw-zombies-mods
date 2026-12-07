@@ -105,6 +105,7 @@ class ManeuverTest(unittest.TestCase):
         delayed = walk.tick(clock())
         self.assertEqual(delayed.controls, ("a",))
         self.assertEqual(delayed.look, (-8, 0))
+        self.assertEqual(walk.missed_look_slots, [100, 200, 300, 400])
         self.assertEqual(walk.tick(clock()).look, (0, 0))
         self.assertEqual(walk.tick(clock(), safe=False).controls, ())
         clock.now = .65
@@ -249,3 +250,26 @@ class VisibleNavigationTest(unittest.TestCase):
         self.assertEqual(result.maneuver, "wait")
         self.assertEqual(result.chord.controls, ())
         self.assertEqual(result.chord.look, (0, 0))
+
+
+class ActiveLookCertificationTests(unittest.TestCase):
+    def test_rate_limited_request_is_not_a_missing_slot_but_actual_gap_is(self):
+        from waw_harness.playerbot_motion import certify_active_look
+
+        def entry(at, actual):
+            return {"decision_at": at, "decision": {"action": "look", "look": (10, 0)},
+                    "input": [(at, "move_relative", "10,0")] if actual else [],
+                    "motion_events": [] if actual else [(at, "look_suppressed", "shared camera tick")]}
+        track = [entry(0, True), entry(.05, False), entry(.10, True)]
+        result = certify_active_look(track, [])
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["combat_suppressed_requests"], 1)
+        self.assertEqual(result["missing_active_look_packets"], 0)
+        track.append(entry(.30, True))
+        self.assertFalse(certify_active_look(track, [])["passed"])
+        route = [{"kind": "maneuver_look", "effective": [0, 0]}]
+        self.assertFalse(certify_active_look(track[:-1], route)["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

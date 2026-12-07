@@ -276,11 +276,14 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
         if guided is not None:
             from waw_harness.playerbot_combat import AimSettings
             try:
-                expected = AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"],
-                                       guided["seed"]).provenance(document["files"][document["calibration"]])
+                expected_guidance = AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"],
+                                                guided["seed"]).provenance(
+                    document["files"][document["calibration"]],
+                    controller_version=guided["combat_controller_version"],
+                    probe_version=guided["combat_probe_version"])
             except (KeyError, TypeError, ValueError) as exc:
                 raise RecordingError("Missing guided combat provenance") from exc
-            if guided != expected or "combat-private.json" not in document["files"] or not agent_reference:
+            if guided != expected_guidance or "combat-private.json" not in document["files"] or not agent_reference:
                 raise RecordingError("Invalid guided combat provenance")
         calibration = _safe_path(directory, document["calibration"])
         path, calibration_record = load_latest(calibration.parent.parent, settings)
@@ -307,7 +310,8 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
             seen = []
             from waw_harness.playerbot_combat import AimSettings, replay_decisions
             replay_decisions(track["samples"], AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"], guided["seed"]),
-                             calibration_record["measurements"]["axes"])
+                             calibration_record["measurements"]["axes"],
+                             controller_version=guided["combat_controller_version"])
             for entry in track["samples"]:
                 if entry.get("reset") is True:
                     continue
@@ -318,19 +322,19 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
                 action = entry["decision"]["action"]
                 look = entry["decision"]["look"]
                 if action == "look":
-                    expected = [("move_relative", look)]
+                    expected_edges = [("move_relative", look)]
                 elif action in {"fire", "reload", "knife"}:
                     kind, control = {"fire": ("button", 1), "reload": ("key", "r"), "knife": ("key", "v")}[action]
-                    expected = [(kind+"_down", control), (kind+"_up", control)]
+                    expected_edges = [(kind+"_down", control), (kind+"_up", control)]
                 elif action == "wait":
-                    expected = []
+                    expected_edges = []
                 else:
                     raise RecordingError("Unknown private combat action")
                 actual = [(e["operation"], e["control"]) for e in records[begin:end]]
                 dispatched = entry.get("dispatched")
-                if type(dispatched) is not bool or (dispatched and (not expected or actual != expected)):
+                if type(dispatched) is not bool or (dispatched and (not expected_edges or actual != expected_edges)):
                     raise RecordingError("Combat decision disagrees with dispatched edges")
-                if not dispatched and actual and not (action in {"knife", "reload", "fire"} and actual == expected):
+                if not dispatched and actual and not (action in {"knife", "reload", "fire"} and actual == expected_edges):
                     raise RecordingError("Aborted combat acquisition did not release")
                 seen.extend(records[begin:end])
             if seen != guided_inputs:
@@ -361,7 +365,8 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
         owners = [e["fields"] for e in events if e["kind"] == "view"]
         if owners and (len(owners) != 1 or owners[0].get("source") != expected):
             raise RecordingError("Input owner contradicts route provenance")
-        if any(e.get("source", expected) != expected for e in records):
+        allowed_sources = {expected, "engine_guided"} if guided is not None else {expected}
+        if any(e.get("source", expected) not in allowed_sources for e in records):
             raise RecordingError("Mixed input sources")
         if agent_reference:
             pilot = read_json(directory / "pilot.json")

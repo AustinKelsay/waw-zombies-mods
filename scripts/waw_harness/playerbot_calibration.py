@@ -400,6 +400,24 @@ def summarize_pose_trials(trials):
     return axes, latency, axis_ok, bool(required) and not unresolved_required
 
 
+def latest_for_test_build(root, manifest):
+    """Select a passing candidate for the artifact; exact live settings are checked later."""
+    if manifest.get("profile") != "test":
+        raise CalibrationError("Guided diagnostic requires the test build")
+    matches = []
+    for candidate in Path(root).glob("*/calibration.json"):
+        try:
+            settings = json.loads(candidate.read_text(encoding="utf-8"))["settings"]
+            if settings["build_id"] == manifest["build_id"]:
+                path, record = load_latest(root, settings)
+                matches.append((datetime.fromisoformat(record["created_at"]), str(path), path))
+        except (OSError, KeyError, ValueError, TypeError, CalibrationError):
+            continue
+    if not matches:
+        raise CalibrationError("No passing calibration for this exact test artifact")
+    return max(matches)[2]
+
+
 def effective_settings(ctx):
     """The exact calibration fingerprint from the leased game and test manifest."""
     from waw_harness import capture

@@ -21,7 +21,10 @@ import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, Sequence
+from typing import TYPE_CHECKING, Callable, Sequence
+
+if TYPE_CHECKING:
+    from waw_harness.playerbot_combat import GuidedCombatConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_DIR = REPO_ROOT / "tests" / "scenarios"
@@ -387,6 +390,8 @@ class RunnerConfig:
     strict_known_issues: frozenset = frozenset()
     # The HUD reader consumes only a VisibleFrame; default is no HUD recognition.
     player_hud_reader: Callable = lambda frame: ()
+    # Trusted explicit opt-in, never a route-provided setting or probe.
+    player_guidance: GuidedCombatConfig | None = None
 
     @property
     def test_artifacts(self) -> Path:
@@ -503,12 +508,32 @@ def _attempt_bundle(spec: Scenario, config: RunnerConfig):
     return evidence.EvidenceBundle(spec.id, config.log_root)
 
 
+def _guided_launch(bundle, config, audit):
+    from waw_harness.playerbot_recorder import save_json
+
+    configuration = config.player_guidance
+    if configuration is None:
+        return None
+    guidance = configuration.settings.provenance(None)
+    try:
+        guidance = configuration.provenance(config.dist_test_dir)
+    finally:
+        bundle.meta["guidance"] = guidance
+        save_json(bundle.ensure() / "guided-launch.json", guidance)
+        audit.record("guided_launch", **guidance)
+    return guidance
+
+
 def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: Exception, out) -> ScenarioOutcome:
     bundle = _attempt_bundle(loaded.spec, config)
     if loaded.spec.frontend_boot:
         from waw_harness.playerbot import AttemptAudit
 
         audit = AttemptAudit(incomplete=True)
+        try:
+            _guided_launch(bundle, config, audit)
+        except Exception as guidance_error:
+            bundle.errors.append(f"Guided calibration: {guidance_error}")
         audit.record("missing", source="session", reason=str(exc))
         bundle.meta["integrity"] = audit.report()
     bundle.errors.append(f"session could not open: {type(exc).__name__}: {exc}")
@@ -559,8 +584,12 @@ def run_selected(
                 frontend_ready = False
                 audit_generation = None
                 revoke_ports = None
+                guided = None
+                guidance = None
                 start_cursor = 0
                 try:
+                    if audit is not None:
+                        guidance = _guided_launch(bundle, config, audit)
                     session.tail.poll()
                     start_cursor = session.tail.cursor()
                     if audit is not None and (attached is not None or session.alive()):
@@ -596,7 +625,11 @@ def run_selected(
                         loaded.run(ctx)
                     else:
                         bridge.audit = audit
-                        player, observer, revoke_ports = playerbot.ports(ctx, audit, config.player_hud_reader)
+                        if guidance is not None:
+                            from waw_harness.playerbot_combat import GuidedGameCombat
+                            guided = GuidedGameCombat.deferred(ctx, config.player_guidance, guidance)
+                        player, observer, revoke_ports = playerbot.ports(ctx, audit, config.player_hud_reader,
+                                                                        combat=guided)
                         loaded.run(player, observer)
                     session.tail.poll()
                     fatal = session.tail.fatal_errors(start_cursor)
@@ -626,6 +659,22 @@ def run_selected(
                 if session.build_redeploy is not None:
                     bundle.meta["test_build_redeploy"] = session.build_redeploy
                 session.tail.poll()
+                if guided is not None:
+                    from waw_harness.playerbot_combat import summarize_combat
+                    from waw_harness.playerbot_recorder import save_json
+
+                    events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
+                              for e in session.tail.events_since(start_cursor, family="BZT")
+                              if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                    try:
+                        report = summarize_combat(guided.track, events)
+                    except (ValueError, TypeError, KeyError) as exc:
+                        report = {"error": str(exc)}
+                        audit.missing("combat metrics", str(exc))
+                        bundle.errors.append(f"Guided combat evidence: {exc}")
+                    bundle.meta["combat_report"] = report
+                    save_json(bundle.ensure() / "combat-private.json",
+                              {"samples": guided.track, "events": events, "report": report})
                 if audit is not None:
                     if frontend_ready:
                         try:
