@@ -8,7 +8,7 @@
 
 // Classic Mode guard: explicitly disables Base Zombies master gate and all subsystem gates.
 #define BZ_CLASSIC_MODE_ACTION \
-	exec "set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
+	exec "set gauntlet_roguelite 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
 
 // Solo Enhanced Mode entry: enables all shipped Base Zombies gates, disables Zombie Gauntlet,
 // clears all persisted Gauntlet Run state via GAUNTLET_CLEAR_RUN_STATE_EXEC, and launches
@@ -17,30 +17,30 @@
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_factory";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_factory";
 
 #define BZ_SOLO_START_PROTOTYPE_ACTION \
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
 
 #define BZ_SOLO_START_ASYLUM_ACTION \
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_asylum";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_asylum";
 
 #define BZ_SOLO_START_SUMPF_ACTION \
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_sumpf";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_sumpf";
 
 // Co-op Host Setup accept action when single-map Enhanced Mode is active.
 #define BZ_COOP_ACCEPT_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set waw_game_mode 1; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
+	exec "set waw_game_mode 1; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
 // Use stock font, shadow, and foreground for text over the front-end background.
 #define WAW_FRONTEND_TEXT( itemName, itemRect, content, size, color, visibility ) \

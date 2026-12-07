@@ -23,6 +23,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import box_weapons
 import build_audit
+import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
 from waw_harness import bridge as harness_bridge
 from waw_harness import lease as harness_lease
@@ -3332,7 +3333,99 @@ def compile_custom_weapon_assets(
 ) -> dict[str, list[str]]:
     """Leased wrapper: converter.exe outputs land in the shared ``tools_root/raw`` workspace."""
     with exclusive_build(tools_root, label="compile_custom_weapon_assets"):
-        return _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
+        summary = _compile_custom_weapon_assets_locked(tools_root, steam_root, dev_root, force)
+        _compile_vending_assets_locked(tools_root, steam_root, dev_root, force)
+        return summary
+
+
+def _vending_manifest_path(tools_root: Path) -> Path:
+    return tools_root / "raw" / "bz_vending_manifest.json"
+
+
+def _vending_source_digest(stock: bytes, tools_root: Path) -> str:
+    """Every input of the Perk Machine assets: the reskin module, the generator it borrows (badge
+    icons, TGA and GDT writers), the stock xmodel and the stock Speed Cola .iwi images."""
+    hasher = hashlib.sha256()
+    hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
+    hasher.update(Path(bz_models.__file__).read_bytes())
+    hasher.update(stock)
+    for image in (bz_vending_reskin.STOCK_BODY_IMAGE, bz_vending_reskin.STOCK_LOGO_IMAGE):
+        hasher.update(image.encode("ascii"))
+        hasher.update(bz_vending_reskin.find_stock_image([tools_root / "main"], image) or b"<missing>")
+    return hasher.hexdigest()
+
+
+def _vending_outputs(raw_dir: Path) -> list[Path]:
+    return [
+        *(raw_dir / "materials" / m for m in bz_vending_reskin.VENDING_MATERIALS),
+        *(raw_dir / "images" / f"{img}.iwi" for img in bz_vending_reskin.VENDING_IMAGES),
+        *(raw_dir / "xmodel" / xm for xm in bz_vending_reskin.VENDING_XMODELS),
+    ]
+
+
+def _compile_vending_assets_locked(tools_root: Path, steam_root: Path, dev_root: Path, force: bool = False) -> list[str]:
+    """Gauntlet Roguelite Perk Machines: reskinned copies of the stock Speed Cola machine.
+
+    Skipped (returns []) when the Mod Tools have no stock ``raw/xmodel/zombie_vending_sleight_on``;
+    ``stage_mod_files`` then refuses to stage a build without the machines. Refuses a synthetic
+    texture base: the stock Speed Cola textures must come from ``main/iw_*.iwd``.
+    """
+    raw_dir = tools_root / "raw"
+    stock = raw_dir / "xmodel" / bz_vending_reskin.STOCK_BASE_XMODEL
+    if not _is_nonempty_file(stock):
+        return []
+    digest = _vending_source_digest(stock.read_bytes(), tools_root)
+    manifest_path = _vending_manifest_path(tools_root)
+    outputs = _vending_outputs(raw_dir)
+    if not force and manifest_path.is_file():
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            cached = None
+        if isinstance(cached, dict) and cached.get("digest") == digest and all(_is_nonempty_file(p) for p in outputs):
+            return list(bz_vending_reskin.VENDING_XMODELS)
+    manifest_path.unlink(missing_ok=True)
+
+    summary = bz_vending_reskin.generate_vending_assets(tools_root)
+    if not summary["from_stock"]:
+        raise FileNotFoundError(
+            f"Perk Machine reskins need the stock Speed Cola textures from {tools_root / 'main'}/iw_*.iwd"
+        )
+    for out in outputs:
+        out.unlink(missing_ok=True)
+    env = os.environ.copy()
+    env["WAW_STEAM_ROOT"] = str(steam_root)
+    env["WAW_DEV_ROOT"] = str(dev_root)
+    for mtl in summary["materials"]:
+        cmd = [str(OPEN_TOOL_SH), "converter", "-single", "material", mtl, "-n"]
+        res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, env=env, check=False)
+        if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
+            raise RuntimeError(f"converter.exe failed for material {mtl!r} (rc={res.returncode}):\n{(res.stdout or '').strip()}")
+    bz_vending_reskin.build_vending_xmodels(stock, raw_dir / "xmodel")
+    missing = [str(p) for p in outputs if not _is_nonempty_file(p)]
+    if missing:
+        raise FileNotFoundError(f"Perk Machine assets missing after conversion: {', '.join(missing)}")
+    manifest_path.write_text(json.dumps({"digest": digest, "outputs": [p.relative_to(raw_dir).as_posix() for p in outputs]},
+                                        indent=2) + "\n", encoding="ascii")
+    return list(bz_vending_reskin.VENDING_XMODELS)
+
+
+def stage_vending_images(tools_root: Path, stage_dir: Path) -> list[str]:
+    """Copy the Perk Machine .iwi images into stage_dir/images/ for the mod .iwd (when the machines are built)."""
+    raw_dir = tools_root / "raw"
+    if not any((raw_dir / "xmodel" / xm).is_file() for xm in bz_vending_reskin.VENDING_XMODELS):
+        return []
+    out_dir = stage_dir / "images"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    staged: list[str] = []
+    for img in bz_vending_reskin.VENDING_IMAGES:
+        src = raw_dir / "images" / f"{img}.iwi"
+        if not _is_nonempty_file(src):
+            raise FileNotFoundError(f"Perk Machine image missing: {src}")
+        shutil.copyfile(src, out_dir / src.name)
+        staged.append(f"images/{src.name}")
+    return staged
 
 
 def _compile_custom_weapon_assets_locked(
@@ -3585,6 +3678,22 @@ def stage_custom_weapon_images(tools_root: Path, stage_dir: Path) -> list[str]:
     return staged_relpaths
 
 
+ROGUELITE_GSC = "maps/_gauntlet_roguelite.gsc"
+
+
+def missing_roguelite_machine_models(mod_csv_text: str, staged_gsc_relpaths: list[str]) -> list[str]:
+    """Perk Machine xmodels a staged ``_gauntlet_roguelite.gsc`` needs but ``mod.csv`` does not link.
+
+    The script builds model names at run time (``"bz_vending_" + perk``), so the asset-closure
+    audit cannot see them; without this check a build could ship machines that never precache.
+    """
+    staged = {rel.replace("\\", "/").lstrip("/").lower() for rel in staged_gsc_relpaths}
+    if ROGUELITE_GSC not in staged:
+        return []
+    linked = {line.strip().lower() for line in mod_csv_text.splitlines()}
+    return [xm for xm in bz_vending_reskin.VENDING_XMODELS if f"xmodel,{xm}".lower() not in linked]
+
+
 def generate_staged_mod_csv(
     base_csv_text: str,
     staged_gsc_relpaths: list[str],
@@ -3678,7 +3787,7 @@ def patch_main_menu_bz(source: str) -> str:
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
         new_text, count = reset_re.subn(
-            r'\1; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
+            r'\1; set gauntlet_roguelite 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0; set gauntlet_lobby_arrival idle";',
             text,
             count=1,
         )
@@ -3703,6 +3812,23 @@ def patch_main_menu_bz(source: str) -> str:
         )
         text = text[: match.end()] + f"{newline}{bz_btn}" + text[match.end() :]
 
+    # 3. Inject Solo "GAUNTLET ROGUELITE" (slot 6) right after "ENHANCED MODE" (slot 5)
+    if "GAUNTLET_ROGUELITE_SOLO_START_ACTION" not in text:
+        enhanced_btn_re = re.compile(
+            r'^(?P<indent>[ \t]*)WAW_SOLO_SUMMARY\(\s*5,[^\n]*$',
+            re.MULTILINE,
+        )
+        match = enhanced_btn_re.search(text)
+        if match is None:
+            raise ValueError("Could not locate Solo ENHANCED MODE summary in ui/main.menu")
+        indent = match.group("indent")
+        rl_btn = (
+            f'{indent}CHOICE_BUTTON_VIS( 6, "GAUNTLET ROGUELITE", '
+            f'GAUNTLET_ROGUELITE_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY( 6, "Zombie Gauntlet with 3 random Perk Machines on every map." )'
+        )
+        text = text[: match.end()] + f"{newline}{rl_btn}" + text[match.end() :]
+
     return text
 
 
@@ -3718,7 +3844,8 @@ def patch_levels_menu_bz(source: str) -> str:
             re.MULTILINE,
         )
         new_text, count = gauntlet_zero_re.subn(
-            rf'\1\tsetdvar bz_enabled "0"; \\{newline}'
+            rf'\1\tsetdvar gauntlet_roguelite "0"; \\{newline}'
+            rf'\tsetdvar bz_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_perks_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_classes_enabled "0"; \\{newline}'
             rf'\tsetdvar bz_pap_enabled "0"; \\{newline}'
@@ -3753,7 +3880,10 @@ def patch_levels_menu_bz(source: str) -> str:
             f'16, exec "set ui_load_index 16" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 9, "ENHANCED: SHI NO NUMA", BZ_SOLO_START_SUMPF_ACTION, '
             f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
-            f'17, exec "set ui_load_index 17" )'
+            f'17, exec "set ui_load_index 17" ){newline}'
+            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 10, "GAUNTLET ROGUELITE", GAUNTLET_ROGUELITE_SOLO_START_ACTION, '
+            f'"roguelite_prototype", "nazi_zombie_prototype", "Start a new Roguelite Run on Nacht. No Perk Station: each map rolls 3 Perk Machines.", '
+            f'15, exec "set ui_load_index 15" )'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]
 
@@ -4277,9 +4407,17 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 raise FileNotFoundError(
                     f"Missing compiled custom weapon xmodels in {raw_xmodel_dir}: {', '.join(missing_custom)}"
                 )
+        if staged_weapons and _is_nonempty_file(raw_xmodel_dir / bz_vending_reskin.STOCK_BASE_XMODEL):
+            missing_vending = [
+                xm for xm in bz_vending_reskin.VENDING_XMODELS if not _is_nonempty_file(raw_xmodel_dir / xm)
+            ]
+            if missing_vending:
+                raise FileNotFoundError(
+                    f"Missing Gauntlet Roguelite Perk Machine xmodels in {raw_xmodel_dir}: {', '.join(missing_vending)}"
+                )
         compat_xmodels = [
             xm
-            for xm in (*DER_RIESE_COMPAT_XMODELS, *bz_models.ALL_CUSTOM_XMODELS)
+            for xm in (*DER_RIESE_COMPAT_XMODELS, *bz_models.ALL_CUSTOM_XMODELS, *bz_vending_reskin.VENDING_XMODELS)
             if (raw_xmodel_dir / xm).is_file()
         ]
         raw_mat_dir = tools_root / "raw" / "materials"
@@ -4307,10 +4445,17 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             extra_materials=linked_materials,
             extra_entries=box_entries,
         )
+        missing_machines = missing_roguelite_machine_models(updated_csv, staged_gscs)
+        if missing_machines:
+            raise FileNotFoundError(
+                "Gauntlet Roguelite is staged but mod.csv lacks its Perk Machine xmodels "
+                f"(build them with compile_custom_weapon_assets): {', '.join(missing_machines)}"
+            )
         staged_mod_csv.write_text(updated_csv, encoding="latin1")
 
     # Stage compiled custom weapon .iwi images so build_iwd() packs them into waw_gauntlet.iwd.
     stage_custom_weapon_images(tools_root=tools_root, stage_dir=stage_dir)
+    stage_vending_images(tools_root=tools_root, stage_dir=stage_dir)
 
     # Stage stock DLC weapon definition files missing from base iw_*.iwd into stage_dir/weapons/sp/
     # so build_iwd() packs them into waw_gauntlet.iwd. Under fs_game, WaW 1.7 resolves weapons/sp/*

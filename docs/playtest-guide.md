@@ -9,6 +9,9 @@ What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [READ
 
 ## What to try
 
+New this batch: start a **Gauntlet Roguelite** Run (see [Gauntlet Roguelite](#gauntlet-roguelite-new)) and hunt its Perk Machines on each map.
+
+
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
 2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
 3. Carry frags, Bouncing Betties and Monkey Bombs. Check the counts after each Stage Transition, and use them.
@@ -192,6 +195,61 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Points Floor:** you start each Stage with at least 500 points x its first round (round 7: 3,500; round 13: 6,500; round 22: 11,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
+## Gauntlet Roguelite (new)
+
+Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
+
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
+- **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
+- **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
+- **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
+
+### Where the machines can be
+
+Each map picks 3 of these spots, in different areas.
+
+#### Nacht der Untoten (one machine in each of the three areas)
+
+| Area | Spots | Door and debris cost |
+|---|---|---:|
+| Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall at the south end by the sandbagged window | 0 |
+| HELP room | West wall past the Mystery Box | 1,000 through the HELP door |
+| Room upstairs over HELP | South wall east of the Pack-a-Punch Station, or the north wall | 1,000 via the spawn stairs |
+
+#### Verrückt
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| North spawn | North wall by the north door (the old Perk Station spot) | 0 from north spawn |
+| North corridor | Ground-floor corridor past the first door, west of the Squad Station | 750 from north spawn |
+| Upstairs north | West wall of the room at the top of the north stairs | 1,750 from north spawn |
+| Upstairs south | North wall of the upstairs south hall, on the rubble | 1,000 from south spawn (stair debris) |
+| West corridor | The upstairs corridor on the west side, past the 1,000 west hall door | 3,500 from north spawn |
+
+#### Shi No Numa
+
+| Spot | Where | Door and debris cost |
+|---|---|---:|
+| Starting hut | Upstairs, northwest wall (the old Perk Station spot) | 0 |
+| Attic | Past the upstairs attic door, north of the Class Altar | 1,000 |
+| Storage porch | The porch outside the Storage route exit, north of the Squad Station | 2,000 |
+| Doctor's Quarters, Fishing Hut, Storage Hut | Inside each outer hut, clear of its random stock perk machine | 2,750 each (stair debris, an outer door and the hut door) |
+
+#### Der Riese
+
+| Spot | Where |
+|---|---|
+| Courtyard | West wall of the starting courtyard (the old Perk Station spot), free |
+| Garage | Furnace-side garage, west wall, next to the Squad Station (1,500) |
+| Thompson room | The room with the Thompson wall buy, west side |
+| Upstairs west | Upstairs by Double Tap, past the 1,000 debris |
+| East hall | Past the east 1,000 debris, against the brick wall |
+| North upstairs | The upstairs room on the north side |
+| East lab | The east building, by the window wall near the shotgun |
+
+Der Riese door costs depend on the route; the spots were checked by photo, not walked from spawn.
+
 ## Known issues
 
 - **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, 210 with Brawler II) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
@@ -201,6 +259,8 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 ## Not verified live yet
 
 Treat these as the things most worth trying, and report what you see:
+
+- Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
 - Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 2x.

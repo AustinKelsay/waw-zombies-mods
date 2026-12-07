@@ -251,8 +251,9 @@ class TestNoActionForgetsTheGate(MenuSession):
         strings = []
         for name in ("bz_menus.inc", "gauntlet_menus.inc", "pc_gamesetup_coop.menu", "main.menu"):
             strings += re.findall(r'"([^"\n]*set bz_enabled [^"\n]*)"', (self.stage / "ui" / name).read_text(encoding="latin1"))
-        # 5 in bz_menus.inc (Classic, 4 Solo), 1 Co-op accept, 6 in gauntlet_menus.inc, 1 LOCAL_ZOMBIE_RESET.
-        self.assertEqual(len(strings), 13)
+        # 5 in bz_menus.inc (Classic, 4 Solo), 1 Co-op accept, 8 in gauntlet_menus.inc (Gauntlet
+        # Roguelite adds its Solo entry and Co-op mode 3), 1 LOCAL_ZOMBIE_RESET.
+        self.assertEqual(len(strings), 15)
         for text in strings:
             with self.subTest(text=text):
                 values = dict(re.findall(r"set (\w+) (\w+)", text))

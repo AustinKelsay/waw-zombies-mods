@@ -102,6 +102,12 @@ bz_stations_is_station_enabled( station_id )
 	sid = bz_normalize_id( station_id );
 	if ( sid == "perks" )
 	{
+		// Gauntlet Roguelite replaces the unified Perk Station with per-map Perk Machines
+		// (maps\_gauntlet_roguelite::roguelite_enabled, read inline to add no cross-file call).
+		if ( GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1 )
+		{
+			return false;
+		}
 		return maps\_bz_hooks::bz_perks_enabled();
 	}
 	if ( sid == "class" )
@@ -2161,6 +2167,16 @@ bz_stations_on_menu_response( player, menu, response )
 		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "gate_disabled", 0, score_now, source );
 		bz_stations_play_sound( player, "no_cha_ching" );
 		bz_stations_sync_player_ui( player, "Feature disabled in this match." );
+		return true;
+	}
+
+	// No Perk Station (Gauntlet Roguelite): perks sell only at Perk Machines, so a forged perk
+	// row from another Station's menu is refused.
+	if ( ( category == "perk" || category == "perk_t2" || category == "apex" ) && !bz_stations_is_station_enabled( "perks" ) )
+	{
+		score_now = bz_state_get_score_safe( player );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "station_closed", 0, score_now, source );
+		bz_stations_play_sound( player, "no_cha_ching" );
 		return true;
 	}
 

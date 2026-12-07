@@ -16,8 +16,14 @@
 // Pure helper: formats an ASCII-safe badge string for WaW 1.7 bitmap fonts.
 // Intentionally hides the rolled Target Round for Hellhound-style suspense
 // (Zombie Gauntlet ADR-0001).
-format_gauntlet_badge_text( cycle, stage, target_round )
+format_gauntlet_badge_text( cycle, stage, target_round, mode_label )
 {
+	label = "GAUNTLET";
+	if ( IsDefined( mode_label ) && mode_label != "" )
+	{
+		label = mode_label;
+	}
+
 	c = 1;
 	if ( IsDefined( cycle ) && Int( cycle ) >= 1 )
 	{
@@ -34,7 +40,17 @@ format_gauntlet_badge_text( cycle, stage, target_round )
 		}
 	}
 
-	return "GAUNTLET - C" + c + " S" + s + "/4";
+	return label + " - C" + c + " S" + s + "/4";
+}
+
+// Badge mode label: "ROGUELITE" in Gauntlet Roguelite (gauntlet_roguelite 1), else "GAUNTLET".
+gauntlet_badge_mode_label()
+{
+	if ( GetDvarInt( "gauntlet_roguelite" ) == 1 )
+	{
+		return "ROGUELITE";
+	}
+	return "GAUNTLET";
 }
 
 // Mode-gated pre-init seam (text-only HUD needs zero custom shader/FX assets).
@@ -109,7 +125,7 @@ init_gauntlet_hud( state, stage_info, effective_target_round )
 		target_round = Int( stage_info.target_round );
 	}
 
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round );
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label() );
 
 	hud = NewHudElem();
 	hud.alignX = "right";
@@ -161,7 +177,7 @@ update_gauntlet_hud( cycle, stage, target_round )
 		return false;
 	}
 
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round );
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label() );
 	if ( IsDefined( level.gauntlet_hud_text ) && level.gauntlet_hud_text == badge_text )
 	{
 		return true;

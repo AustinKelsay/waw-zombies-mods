@@ -33,7 +33,8 @@
 	setdvar gauntlet_spectators ""; \
 	setdvar gauntlet_lobby_status ""; \
 	setdvar gauntlet_lobby_arrival "idle"; \
-	setdvar gauntlet_world_state "";
+	setdvar gauntlet_world_state ""; \
+	setdvar gauntlet_roguelite_last "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped
 // Enhanced Mode (Base Zombies) gates, clears stale Run state, and launches Nacht.
@@ -41,18 +42,27 @@
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
+
+// Solo Gauntlet Roguelite entry: Zombie Gauntlet with per-map Perk Machines instead of the
+// Perk Station (gauntlet_roguelite 1 always travels with gauntlet_enabled 1).
+#define GAUNTLET_ROGUELITE_SOLO_START_ACTION \
+	setdvar credits "0"; \
+	setdvar credits_active "0"; \
+	GAUNTLET_CLEAR_RUN_STATE_EXEC \
+	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set gauntlet_roguelite 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1; map nazi_zombie_prototype";
 
 // Classic Mode guard: disables Zombie Gauntlet and Enhanced Mode, clearing all 22 Run dvars.
 #define GAUNTLET_CLASSIC_MODE_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set waw_game_mode 0; set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
+	exec "set waw_game_mode 0; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0";
 
 // Co-op fresh Run lock: forces Nazi Zombies gametype, Nacht der Untoten, and unified
 // Enhanced Mode whenever Gauntlet is launched with no pending Stage Transition.
 #define GAUNTLET_COOP_FRESH_LOCK_ACTION \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
-	exec "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
+	exec "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
+	execOnDvarIntValue gauntlet_roguelite 1 "set waw_game_mode 3";
 
 // Co-op queued Stage launch: re-asserts the queued map from gauntlet_next_map in the host's UI,
 // beside GSC SetUINextLevel(), so Start Match never falls back to a previous map (#130).
@@ -70,6 +80,7 @@
 #define GAUNTLET_COOP_LOBBY_RESTORE_ACTION \
 	execOnDvarIntValue bz_enabled 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; xupdatepartystate"; \
 	execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
+	execOnDvarIntValue gauntlet_roguelite 1 "set waw_game_mode 3"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; xupdatepartystate"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; xupdatepartystate"; \
@@ -90,16 +101,22 @@
 	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_factory "popup_summary"; \
 	uiScript closeMenuOnDvar "gauntlet_next_map" nazi_zombie_factory "popup_summary_body";
 
-// Co-op Host Setup 3-Mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet).
+// Co-op Host Setup mode selector action (waw_game_mode: 0=Classic, 1=Enhanced, 2=Gauntlet,
+// 3=Gauntlet Roguelite).
 // Each mode updates mode gates then clears all 22 persisted Run dvars via setdvar.
 #define GAUNTLET_COOP_MODE_ACTION \
-	execOnDvarIntValue waw_game_mode 0 "set gauntlet_enabled 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0"; \
-	execOnDvarIntValue waw_game_mode 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
-	execOnDvarIntValue waw_game_mode 2 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
+	execOnDvarIntValue waw_game_mode 0 "set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 0; set bz_perks_enabled 0; set bz_classes_enabled 0; set bz_pap_enabled 0; set bz_elements_enabled 0; set bz_companions_enabled 0"; \
+	execOnDvarIntValue waw_game_mode 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
+	execOnDvarIntValue waw_game_mode 2 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
+	execOnDvarIntValue waw_game_mode 3 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; set gauntlet_enabled 1; set gauntlet_roguelite 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC
 
 #define GAUNTLET_FRESH_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 );
 #define GAUNTLET_QUEUED_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 );
+#define GAUNTLET_PLAIN_FRESH_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_roguelite ) == 0 && dvarInt( gauntlet_pending_transition ) == 0 );
+#define GAUNTLET_PLAIN_QUEUED_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_roguelite ) == 0 && dvarInt( gauntlet_pending_transition ) == 1 );
+#define GAUNTLET_ROGUELITE_FRESH_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_roguelite ) == 1 && dvarInt( gauntlet_pending_transition ) == 0 );
+#define GAUNTLET_ROGUELITE_QUEUED_VISIBLE when( dvarInt( gauntlet_enabled ) == 1 && dvarInt( gauntlet_roguelite ) == 1 && dvarInt( gauntlet_pending_transition ) == 1 );
 
 // Only changing the selection resets the Run. The selected row remains visible.
 #define GAUNTLET_COOP_SETUP_CHOICE( itemName, y, mode, label, summary ) \
@@ -107,7 +124,7 @@
 	{ \
 		name            itemName \
 		type            ITEM_TYPE_BUTTON \
-		rect            46 y 307 34 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP \
+		rect            46 y 307 30 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP \
 		text            label \
 		textfont        UI_FONT_NORMAL \
 		textscale       TEXTSIZE_DEFAULT \
@@ -121,12 +138,13 @@
 	} \
 	WAW_FRONTEND_TEXT( mode_current, 52 (y - 4) 175 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text label, TEXTSIZE_DEFAULT, COLOR_TEXT, when( dvarInt( waw_game_mode ) == mode ); ) \
 	WAW_FRONTEND_TEXT( mode_selected, 240 (y - 1) 100 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "SELECTED", TEXTSIZE_SMALL, COLOR_FOCUSED, when( dvarInt( waw_game_mode ) == mode ); ) \
-	WAW_FRONTEND_TEXT( mode_summary, 52 (y + 17) 301 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text summary, TEXTSIZE_SMALL, COLOR_TEXT, 1 )
+	WAW_FRONTEND_TEXT( mode_summary, 52 (y + 15) 301 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text summary, TEXTSIZE_SMALL, COLOR_TEXT, 1 )
 
 #define GAUNTLET_COOP_SETUP_CHOICES \
-	GAUNTLET_COOP_SETUP_CHOICE( mode_classic, 82, 0, "Classic Mode", "Original Zombies rules on one map." ) \
-	GAUNTLET_COOP_SETUP_CHOICE( mode_enhanced, 120, 1, "Enhanced Mode", "One map with new perks, classes, gear and Companions." ) \
-	GAUNTLET_COOP_SETUP_CHOICE( mode_gauntlet, 158, 2, "Zombie Gauntlet", "Enhanced Mode, shuffled maps and continuous rounds." )
+	GAUNTLET_COOP_SETUP_CHOICE( mode_classic, 76, 0, "Classic Mode", "Original Zombies rules on one map." ) \
+	GAUNTLET_COOP_SETUP_CHOICE( mode_enhanced, 106, 1, "Enhanced Mode", "One map with new perks, classes, gear and Companions." ) \
+	GAUNTLET_COOP_SETUP_CHOICE( mode_gauntlet, 136, 2, "Zombie Gauntlet", "Enhanced Mode, shuffled maps and continuous rounds." ) \
+	GAUNTLET_COOP_SETUP_CHOICE( mode_roguelite, 166, 3, "Gauntlet Roguelite", "Zombie Gauntlet with random Perk Machines on each map." )
 
 // Use the same arena image lookup as the stock lobby, keyed by the actual locked map.
 #define GAUNTLET_COOP_SETUP_MAP_IMAGE( mapExpr, visibility ) \
@@ -141,13 +159,16 @@
 	WAW_FRONTEND_TEXT( gauntlet_maplock_bz_on, -260 266 200 16 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Starting map is fixed for a new Run.", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_FRESH_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_title, -260 220 200 20 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Queued Stage", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_QUEUED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_maplock_queued, -260 245 200 50 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, exp text( dvarString( "gauntlet_lobby_status" ) ); autowrapped, TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE ) \
-	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_hint, -260 289 200 16 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Applying keeps the queued Run.", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE )
+	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_hint, -260 289 200 16 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Applying keeps the queued Run.", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_warning, -260 305 200 16 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Changing modes clears it.", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE )
 
 // Co-op lobby state in the space between the stock actions and preview.
 #define GAUNTLET_COOP_LOBBY_STATUS_PANEL( px, py, pw ) \
 	WAW_FRONTEND_RULE( gauntlet_lobby_banner_bg, px (py - 5) pw 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, GAUNTLET_FRESH_VISIBLE ) \
 	WAW_FRONTEND_RULE( gauntlet_lobby_queued_bz_bg, px (py - 5) pw 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, GAUNTLET_QUEUED_VISIBLE ) \
-	WAW_FRONTEND_TEXT( gauntlet_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ZOMBIE GAUNTLET", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_FRESH_VISIBLE ) \
-	WAW_FRONTEND_TEXT( gauntlet_lobby_queued_bz_text, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ZOMBIE GAUNTLET - RUN QUEUED", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_QUEUED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( gauntlet_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ZOMBIE GAUNTLET", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_PLAIN_FRESH_VISIBLE ) \
+	WAW_FRONTEND_TEXT( gauntlet_lobby_queued_bz_text, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ZOMBIE GAUNTLET - RUN QUEUED", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_PLAIN_QUEUED_VISIBLE ) \
+	WAW_FRONTEND_TEXT( gauntlet_lobby_roguelite_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "GAUNTLET ROGUELITE", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_ROGUELITE_FRESH_VISIBLE ) \
+	WAW_FRONTEND_TEXT( gauntlet_lobby_roguelite_queued, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "GAUNTLET ROGUELITE - RUN QUEUED", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_ROGUELITE_QUEUED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_lobby_fresh_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Cycle 1 / Stage 1 of 4 - Nacht der Untoten", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_FRESH_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_lobby_queued_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, exp text( dvarString( "gauntlet_lobby_status" ) );, TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE )

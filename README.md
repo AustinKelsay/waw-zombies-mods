@@ -1,9 +1,10 @@
 # WaW Zombies Mods (`waw_gauntlet`)
 
-Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)):
+Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package and automated build/verification tooling offering **three clean modes** ([ADR-0006](docs/adr/0006-three-mode-architecture-and-unified-gauntlet.md)), plus the Gauntlet Roguelite variant of Zombie Gauntlet:
 - **Classic Mode** (`gauntlet_enabled 0`, `bz_enabled 0`): 100% untouched vanilla Nazi Zombies on any of the four Stock Maps.
 - **Enhanced Mode** (`gauntlet_enabled 0`, `bz_enabled 1`): Single-map Base Zombies enhancements (Perks Expansion, 4 Classes (Field Medic, Titan, Assassin, Broker), Pack-a-Punch Expansion, Elemental and Special Weapons with melee wall buys, Squad Companions) on any individual Stock Map.
 - **Zombie Gauntlet** (`gauntlet_enabled 1`, implicitly enables Enhanced Mode): Enhanced Mode + endless shuffled 4-map progression with continuously escalating randomized 4–6 round Stages ([Gauntlet ADR-0001](docs/contexts/zombie-gauntlet/docs/adr/0001-shuffled-cycles-and-continuous-randomized-stage-bands.md)). Doors, debris, and power stay as the squad left them when a later Cycle revisits a map ([Gauntlet ADR-0002](docs/contexts/zombie-gauntlet/docs/adr/0002-map-world-state-carryover-on-cycle-revisits.md)). Guns, their Pack-a-Punch, equipment and grenades carry over to the next Stage ([Gauntlet ADR-0003](docs/contexts/zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md)), and so do hired Companions with their weapon tiers.
+- **Gauntlet Roguelite** (`gauntlet_enabled 1` + `gauntlet_roguelite 1`): Zombie Gauntlet with no Specialty Perk Station. Each map keeps its stock perk machines and rolls 3 random Perk Machines from the mod's perks (at most one Apex Perk, none from the previous Stage), each a reskinned perk machine at its own spot, so the squad walks the map to collect perks ([Gauntlet ADR-0004](docs/contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Pick it from Solo (main menu or map list) or as mode 4 in Co-op setup.
 
 Players: see the [playtest guide](docs/playtest-guide.md) for Classes, perks, weapon balance, and what is not verified live yet.
 
@@ -44,10 +45,10 @@ Builds `mod.ff`, deploys it to the isolated playtest prefix (add `--deploy-steam
 python3 scripts/smoke_verify.py
 ```
 
-Verify both Classic Mode (`0`) and Gauntlet Mode (`1`) boot cleanly:
+Verify Classic Mode (`0`), Zombie Gauntlet (`1`) and Gauntlet Roguelite (`2`) boot cleanly:
 
 ```sh
-python3 scripts/smoke_verify.py --modes 0 1
+python3 scripts/smoke_verify.py --modes 0 1 2
 ```
 
 Per-map engine console logs are saved under `.smoke_logs/` (gitignored). The command exits `0` only if every assertion passes on every requested map.

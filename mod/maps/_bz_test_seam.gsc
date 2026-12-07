@@ -81,6 +81,21 @@ gauntlet_test_wipe_round()
 	return GetDvarInt( "gauntlet_test_wipe_round" );
 }
 
+// --- Gauntlet Roguelite knobs ---
+
+// Comma-separated perk ids that replace the random Perk Machine roll ("" = random).
+gauntlet_test_roguelite_perks()
+{
+	return GetDvar( "gauntlet_test_roguelite_perks" );
+}
+
+// Comma-separated candidate spot ids to use instead of a random pick, or "all" to spawn a
+// machine on every candidate spot of the map for placement surveys ("" = random).
+gauntlet_test_roguelite_spots()
+{
+	return GetDvar( "gauntlet_test_roguelite_spots" );
+}
+
 // --- Base Zombies live self-test switches ---
 
 bz_test_p2_selftest()
