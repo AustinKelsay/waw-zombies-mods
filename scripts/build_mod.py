@@ -4458,13 +4458,24 @@ def _raw_ui_backup_digest(files: dict[str, dict[str, str | None]]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode("ascii")).hexdigest()
 
 
+# Staged files the linker must read instead of a raw/ file of the same name: the Mystery Box union's
+# zero-FX import weapon copies (Base Zombies ADR-0012). Overlaid and restored like raw/ui.
+def _raw_overlay_weapon_rels() -> frozenset[str]:
+    return frozenset(f"weapons/sp/{w}" for w in box_weapons.all_import_weapons())
+
+
 def _raw_ui_target(tools_root: Path, rel: str) -> Path:
-    """``tools_root/raw/<rel>``, refusing any path that is not a file path inside raw/ui (symlinks resolved)."""
+    """``tools_root/raw/<rel>``, refusing any path that is not a file path inside raw/ui, or one of the
+    box import weapon files in raw/weapons/sp (symlinks resolved)."""
     parts = rel.split("/")
     target = tools_root / "raw" / rel
-    if parts[0] != "ui" or len(parts) < 2 or "\0" in rel or any(p in ("", ".", "..") for p in parts):
+    if rel in _raw_overlay_weapon_rels():
+        root = tools_root / "raw" / "weapons" / "sp"
+    elif parts[0] != "ui" or len(parts) < 2 or "\0" in rel or any(p in ("", ".", "..") for p in parts):
         raise ValueError(f"path outside raw/ui: {rel!r}")
-    if not target.parent.resolve().is_relative_to((tools_root / "raw" / "ui").resolve()):
+    else:
+        root = tools_root / "raw" / "ui"
+    if not target.parent.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"path outside raw/ui: {rel!r} (symlinked directory)")
     if target.is_symlink():
         raise ValueError(f"path outside raw/ui: {rel!r} (symlinked file)")
@@ -4576,15 +4587,15 @@ def _overlay_staged_ui_into_raw(
     staged_ui_dir = stage_dir / "ui"
     if backups is None:
         backups = []
-    if not staged_ui_dir.is_dir():
+    src_paths = [p for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()] if staged_ui_dir.is_dir() else []
+    # The box imports' zero-FX copies replace the stock raw/weapons/sp files for the link (ADR-0012).
+    src_paths += [stage_dir / rel for rel in sorted(_raw_overlay_weapon_rels()) if (stage_dir / rel).is_file()]
+    if not src_paths:
         return backups
 
     backup_path = tools_root / RAW_UI_BACKUP_NAME
     if backup_path.exists():
         raise RuntimeError(f"Refusing to overlay raw/ui: unrestored raw/ui backup {backup_path}")
-    src_paths = [p for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
-    if not src_paths:
-        return backups
     files: dict[str, dict[str, str | None]] = {}
     planned: list[tuple[Path, bytes | None]] = []
     for src_path in src_paths:

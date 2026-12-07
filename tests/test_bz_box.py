@@ -477,6 +477,29 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             {(NACHT, "tesla_gun"), (VERRUCKT, "tesla_gun")},
         )
 
+    def test_import_copies_overlay_raw_for_the_link_and_are_restored(self) -> None:
+        # linker_pc reads raw/ ahead of mods/<mod>/ for a stock file name, so the zero-FX copies must
+        # overlay raw/weapons/sp during the link, under the raw/ui backup that survives a killed build.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw" / "weapons" / "sp"
+            stage = root / "mods" / build_mod.MOD_NAME / "weapons" / "sp"
+            raw.mkdir(parents=True)
+            stage.mkdir(parents=True)
+            for name in ("kar98k", "thompson"):
+                (raw / name).write_text("stock")
+                (stage / name).write_text("zero-fx")
+            backups = build_mod._overlay_staged_ui_into_raw(root / "mods" / build_mod.MOD_NAME, root)
+            self.assertEqual((raw / "kar98k").read_text(), "zero-fx")
+            self.assertEqual((raw / "thompson").read_text(), "stock")  # not an import
+            self.assertTrue((root / build_mod.RAW_UI_BACKUP_NAME).is_file())
+            self.assertEqual(build_mod._restore_raw_ui_overlay(backups), [])
+            self.assertEqual((raw / "kar98k").read_text(), "stock")
+        with self.assertRaises(ValueError):
+            build_mod._raw_ui_target(Path("/x"), "weapons/sp/thompson")
+
     def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
         inventory = build_audit.load_stock_inventory()
         for fx in box_weapons.BOX_CHAIN_FX:
