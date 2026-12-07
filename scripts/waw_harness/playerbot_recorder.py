@@ -566,6 +566,21 @@ def verify_pilot(pilot, owners, records, frames, duration):
             cursor += 1
     if cursor != len(pilot_records) or not stopped:
         raise RecordingError("Incomplete pilot journal or missing stop")
+    phases = []
+    for decision in pilot["decisions"]:
+        if decision["status"] != "dispatched":
+            continue
+        at = decision["requested_ms"]
+        if phases:
+            phases[-1][1] = min(phases[-1][1], at)
+        if decision["action"]["kind"] == "combat":
+            phases.append([at, at + decision["action"]["ms"]])
+    for event in records:
+        if event.get("source") == "engine_guided":
+            if event["mode"] != "relative" or not any(
+                    start <= event["t_ms"] <= event["dispatch_ms"] <= end + (100 if event["operation"].endswith("_up") else 0)
+                    for start, end in phases):
+                raise RecordingError("Guided input escaped its bounded combat phase")
 
 
 def verify_agent_audit(audit, events):

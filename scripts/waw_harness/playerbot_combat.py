@@ -192,7 +192,8 @@ class CombatPolicy:
         return (angle + 180) % 360 - 180
 
     def decide(self, sample, *, now, enabled):
-        if not enabled or sample is None or not 0 <= now - sample.started <= FRESH_S:
+        if (not enabled or sample is None or not math.isfinite(now)
+                or not sample.started <= sample.ended <= now <= sample.started + FRESH_S):
             self.reset()
             return CombatDecision()
         identity = (sample.generation, sample.epoch, sample.seq)

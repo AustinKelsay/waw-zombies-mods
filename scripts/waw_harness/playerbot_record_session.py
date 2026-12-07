@@ -190,7 +190,8 @@ def recording_view(ctx, *, scripted):
 
 
 def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
-                  scripted_plan=(), max_seconds=1800, pilot_model=None, aim_settings=None):
+                  scripted_plan=(), max_seconds=1800, pilot_model=None, aim_settings=None,
+                  expected_calibration_digest=None):
     """Record until F10, close, time limit or fault; return complete archive and probes.
 
     The scripted plan is accepted only from the explicit diagnostic, not CLI
@@ -216,7 +217,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     combat = None
     combat_track = []
     combat_was_active = False
-    guidance = aim_settings.provenance(None) if aim_settings else None
+    guidance = aim_settings.provenance(expected_calibration_digest) if aim_settings else None
     if guidance is not None:
         writer.metadata["guidance"] = guidance
     settings = None
@@ -361,7 +362,10 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         if path is not None:
                             calibration = save_calibration(directory, path, settings)
                             if aim_settings:
-                                combat, guidance = CombatPolicy.calibrated(aim_settings, calibration_root, settings)
+                                combat, matched = CombatPolicy.calibrated(aim_settings, calibration_root, settings)
+                                if matched["calibration_digest"] != expected_calibration_digest:
+                                    raise RecordingError("In-game calibration differs from launch selection")
+                                guidance = matched
                                 writer.metadata["guidance"] = guidance
                             if pilot:
                                 pilot.spawned = True

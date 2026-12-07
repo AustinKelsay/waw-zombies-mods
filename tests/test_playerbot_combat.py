@@ -119,6 +119,22 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(action(replace(sample, clip=4), enabled=False), "wait")
 
 
+    def test_seeded_private_replay_rejects_changed_decision(self):
+        from dataclasses import asdict
+        from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings, replay_decisions
+        axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+                "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+        settings = AimSettings(0, 2, 123)
+        sample = CombatSample(1, 1, 0, 100, 0, .1, (0,0,0), 0, 0, "zombie_colt", 4, 20,
+                              (ZombieTarget(1, (200, 0, 0)),))
+        decision = CombatPolicy(settings, axes).decide(sample, now=.1, enabled=True)
+        track = [{"sample": asdict(sample), "decision": asdict(decision), "decision_at": .1, "enabled": True}]
+        replay_decisions(track, settings, axes)
+        track[0]["decision"]["action"] = "reload"
+        with self.assertRaises(ValueError):
+            replay_decisions(track, settings, axes)
+
+
 class ReleaseArtifactTests(unittest.TestCase):
     def test_compiled_probe_event_leak_is_detected(self):
         import tempfile

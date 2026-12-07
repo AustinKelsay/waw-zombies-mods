@@ -18,6 +18,7 @@ from waw_harness import bridge, playerbot, scenarios, session
 from waw_harness.evidence import EvidenceBundle
 from waw_harness.playerbot_record_session import MAP, run_recording
 from waw_harness.playerbot_combat import AimSettings
+from waw_harness.playerbot_calibration import load_latest, CalibrationError
 from waw_harness.playerbot_recorder import (ARTIFACT_ROOT, LANDMARKS, RecordingError, annotate,
                                            checked_manifest, export, read_json)
 
@@ -133,13 +134,33 @@ def record(args):
                                     build_mod.DEFAULT_STEAM_ROOT, build_mod.DEFAULT_STEAM_GAME, dist)
     audit = playerbot.AttemptAudit()
     aim_settings = AimSettings(args.reaction_delay_ms, args.aim_error_sd_deg, args.aim_seed) if args.agent_reference else None
+    expected_calibration_digest = None
     if aim_settings:
-        # Sibling launch journal survives boot/lease/config failures before the
-        # game-view archive exists; the final seal carries the matched digest.
-        from waw_harness.playerbot_recorder import save_json
+        # Select the latest measured candidate for this exact test build before
+        # launching. The in-game fingerprint must still match every setting.
+        from waw_harness.playerbot_recorder import save_json, digest
         directory.parent.mkdir(parents=True, exist_ok=True)
-        save_json(directory.with_name(directory.name + ".launch.json"), aim_settings.provenance(None))
-        audit.record("guided_launch", **aim_settings.provenance(None))
+        launch_record = directory.with_name(directory.name + ".launch.json")
+        try:
+            build_id = read_json(dist / "manifest.json")["build_id"]
+            candidates = []
+            for candidate in calibration_root.glob("*/calibration.json"):
+                try:
+                    settings = read_json(candidate)["settings"]
+                    if settings["build_id"] == build_id:
+                        path, record = load_latest(calibration_root, settings)
+                        candidates.append((record["created_at"], str(path), path))
+                except (OSError, ValueError, KeyError, TypeError, CalibrationError):
+                    continue
+            if not candidates:
+                raise RecordingError("No passing #222 calibration for this exact test build")
+            expected_calibration_digest = digest(max(candidates)[2])
+        except (OSError, ValueError, KeyError, RecordingError) as exc:
+            save_json(launch_record, {**aim_settings.provenance(None), "error": str(exc)})
+            raise
+        guidance = aim_settings.provenance(expected_calibration_digest)
+        save_json(launch_record, guidance)
+        audit.record("guided_launch", **guidance)
     print(f"Recording to {directory}\nWaiting for the exclusive playtest prefix (never Steam)...", flush=True)
     with session.EngineSession(role="playerbot-human", prefix=config.prefix) as engine:
         try:
@@ -152,7 +173,8 @@ def record(args):
                                                     EvidenceBundle(spec.id, directory.parent),
                                                     dist / "menu_rects.json")
                     document, _ = run_recording(ctx, directory, calibration_root, audit=audit,
-                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model, aim_settings=aim_settings)
+                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model, aim_settings=aim_settings,
+                                                expected_calibration_digest=expected_calibration_digest)
         finally:
             if engine.owns_prefix:
                 bridge.remove_bridge_files(engine.appdata)
