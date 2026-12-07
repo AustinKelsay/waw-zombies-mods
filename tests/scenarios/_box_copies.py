@@ -62,8 +62,8 @@ def scenario(short: str) -> Scenario:
         dvars=common.CLASSIC_DVARS + (("developer", "1"),),
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=420.0,
-        render_timeout_s=0.0 if short == "sumpf" else None,
+        timeout_s=720.0 if short == "sumpf" else 420.0,
+        render_timeout_s=0.0 if short == "sumpf" else None,  # Shi No Numa: wait_lit() below instead
     )
 
 
@@ -73,8 +73,11 @@ def lower_centre_luma(image: Image, step: int = 3) -> float:
     total = count = 0
     for y in range(y0, y1, step):
         for x in range(x0, x1, step):
-            r, g, b = image.pixel(x, y)[:3]
-            total += 0.299 * r + 0.587 * g + 0.114 * b
+            px = image.pixel(x, y)
+            if len(px) >= 3:
+                total += 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]
+            else:  # grey (some capture backends)
+                total += px[0]
             count += 1
     return total / count if count else 0.0
 
@@ -103,6 +106,21 @@ def flash_peak(ctx, label: str) -> float:
     return peak
 
 
+def wait_lit(ctx, max_s: float = 300.0) -> float:
+    """Shi No Numa's intro fade can keep the view black for minutes; flash peaks mean nothing until it lifts."""
+    deadline = time.time() + max_s
+    luma = 0.0
+    while time.time() < deadline:
+        frame = ctx.capture("lit_check")
+        luma = lower_centre_luma(read_png(frame.path))
+        if luma >= 8.0:
+            break
+        time.sleep(5.0)
+    common.record(ctx, "view_luma_before_firing", round(luma, 2))
+    ctx.require("view_rendered", luma >= 8.0, f"lower-centre luma {luma:.2f} after {max_s:.0f}s")
+    return luma
+
+
 def hold(ctx, weapon: str) -> dict[str, str]:
     ctx.send(f"give_weapon {weapon}")
     deadline = time.time() + 6.0
@@ -127,6 +145,7 @@ def runner(short: str):
             ctx.send("freeze_ai 1")
             common.stand_at(ctx, check.stand, check.yaw)
             ctx.send(f"face {check.yaw} -10")  # at the wall ahead, a little up: nothing in the way
+            wait_lit(ctx)
 
         with ctx.step("linked_gun_copy"):
             probe = hold(ctx, check.linked)
