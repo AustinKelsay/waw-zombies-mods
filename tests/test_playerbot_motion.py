@@ -51,6 +51,28 @@ class MotionTest(unittest.TestCase):
         self.assertFalse(report["passed"])  # dropped active interval is not green
         self.assertLessEqual(math.hypot(*map(int, self.commands[-1][-2:])) * .11, 3)
 
+    def test_paced_look_dispatches_next_slot_without_a_two_tick_gap(self):
+        from waw_harness.playerbot_motion import paced_look
+
+        def sleep(seconds):
+            self.clock.now += seconds
+
+        with patch("waw_harness.input.time.monotonic", self.clock):
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            self.clock.now = .08
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            self.clock.now += .08
+            self.assertTrue(any(paced_look(self.owner, (10, 0), allowed=lambda: True, sleep=sleep)))
+            times = [edge[0] for edge in self.owner.log]
+            self.assertEqual(len(times), 3)
+            self.assertTrue(all(.1 <= b-a <= .15 for a,b in zip(times, times[1:])))
+            # If frame authority expires while waiting, no look is dispatched.
+            self.clock.now += .01
+            deadline = self.clock.now + .01
+            self.assertEqual(paced_look(self.owner, (10, 0),
+                                        allowed=lambda: self.clock.now < deadline, sleep=sleep), (0, 0))
+            self.assertEqual(len(self.owner.log), 3)
+
     def test_reversal_dwell_does_not_delay_safety_release(self):
         with patch("waw_harness.input.time.monotonic", self.clock):
             self.owner.key_down("a")

@@ -275,7 +275,7 @@ class CombatPolicy:
         return CombatDecision(action, (0, 0), target.entity, age, angular_error)
 
 
-def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
+def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep, pace_look=False):
     """Dispatch a bounded game action using only the caller's leased input owner.
 
     Never retain an acquisition across sample/observer/phase boundaries.
@@ -284,6 +284,9 @@ def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
     if decision.action == "wait" or not allowed():
         return False
     if decision.action == "look":
+        if pace_look:
+            from waw_harness.playerbot_motion import paced_look
+            return any(paced_look(owner, decision.look, allowed=allowed, sleep=sleep))
         owner.move_relative(*decision.look)
         return True
     if decision.action == "fire":
@@ -453,7 +456,7 @@ class GuidedGameCombat:
                     and sample.ended <= self.clock() <= sample.started + FRESH_S)
 
         try:
-            entry["dispatched"] = dispatch_combat(self.ctx.input, decision, allowed=fresh)
+            entry["dispatched"] = dispatch_combat(self.ctx.input, decision, allowed=fresh, pace_look=True)
         except Exception as exc:
             entry["dispatch_error"] = str(exc)
             self.reset()

@@ -56,6 +56,8 @@ class GuidedPortTests(unittest.TestCase):
             port.combat_tick()
             self.assertEqual(combat.tick.call_count, 1)
             # A navigation maneuver consumes the same rendered-frame authority.
+            from waw_harness.playerbot_motion import MotionEnvelope
+            owner.motion = MotionEnvelope((-.1, .1))
             owner.move_relative.return_value = (4, 0)
             port.frame()
             port.maneuver_tick("strafe_right")

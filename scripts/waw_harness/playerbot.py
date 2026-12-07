@@ -529,7 +529,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
 
     def maneuver_tick(name):
         """Named visual-route movement through the same shared camera owner."""
-        from waw_harness.playerbot_motion import MANEUVERS, ManeuverCursor
+        from waw_harness.playerbot_motion import MANEUVERS, ManeuverCursor, paced_look
 
         nonlocal last_visible, maneuver_cursor, maneuver_name
         with lock:
@@ -562,13 +562,14 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             first_edge = len(ctx.input.log)
             audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look, controls=chord.controls)
             if chord.look != (0, 0):
-                effective = ctx.input.move_relative(*chord.look)
+                effective = paced_look(ctx.input, chord.look,
+                                        allowed=lambda: navigation_allowed(visible, recovery=True))
                 audit.record("maneuver_look", owner="navigation", maneuver=name, effective=effective)
             for control in chord.controls:
                 if navigation_allowed(visible, recovery=True):
-                    ctx.input.press(control, min(.08, chord.hold_s))
+                    ctx.input.press(control, min(.035, chord.hold_s))
             audit.record("maneuver_dispatched", owner="navigation", maneuver=name, input=ctx.input.log[first_edge:])
-            recent.append((time.monotonic(), GameplayAction(name, min(.08, chord.hold_s))))
+            recent.append((time.monotonic(), GameplayAction(name, min(.035, chord.hold_s))))
 
     def act(action: GameplayAction):
         nonlocal last_visible, maneuver_cursor

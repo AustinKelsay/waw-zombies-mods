@@ -227,7 +227,7 @@ class Bridge:
                     break
                 if self.tail.fatal:
                     raise BridgeError(f"Engine error while waiting for seq={seq}: {self.tail.fatal[-1][1]}")
-                self.sleep(0.02)
+                self.sleep(0.005 if owner == "combat" else 0.02)
         if ack is None:
             if self.audit:
                 self.audit.missing("bridge", "missing ACK", cmd=cmd, seq=seq)

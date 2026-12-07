@@ -74,6 +74,24 @@ class MotionEnvelope:
         return True
 
 
+def paced_look(owner, counts, *, allowed, sleep=time.sleep):
+    """Use the next single shared camera slot without accumulating turn credit.
+
+    A request arriving just before the slot would otherwise be discarded,
+    often creating a gap of two probe/capture cycles. Wait at most one slot,
+    with no buttons held by this action, and recheck the caller's authority.
+    """
+    if not allowed():
+        return (0, 0)
+    envelope = owner.motion
+    delay = max(0., envelope.last_packet + BIN_S + .001 - envelope.clock())
+    if delay:
+        sleep(delay)
+    if not allowed():
+        return (0, 0)
+    return owner.move_relative(*counts)
+
+
 def _p95(values):
     ordered = sorted(values)
     return ordered[max(0, math.ceil(.95 * len(ordered)) - 1)] if ordered else None

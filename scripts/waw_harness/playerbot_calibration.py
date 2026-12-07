@@ -285,14 +285,19 @@ def recognize_station_landmark(image, *, client_height=None) -> dict:
     """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
     x0, y0, x1, y1 = STATION_REGION if client_height is None else (0, 0, 1, 1)
     points = []
-    for y in range(int(image.height * y0), int(image.height * y1)):
-        for x in range(int(image.width * x0), int(image.width * x1)):
-            pixel = image.pixel(x, y)
-            if len(pixel) >= 3:
-                r, g, b = pixel[:3]
-                if (g >= STATION_TOLERANCE["green_min"]
-                        and g - r >= STATION_TOLERANCE["green_minus_red"]
-                        and g - b >= STATION_TOLERANCE["green_minus_blue"]):
+    lo, hi = int(image.width * x0), int(image.width * x1)
+    c = image.channels
+    if c >= 3:
+        green_min = STATION_TOLERANCE["green_min"]
+        green_minus_red = STATION_TOLERANCE["green_minus_red"]
+        green_minus_blue = STATION_TOLERANCE["green_minus_blue"]
+        # Strided byte slices avoid a Python method call, tuple allocation,
+        # and dictionary lookups per pixel on the time-critical scenery path.
+        for y in range(int(image.height * y0), int(image.height * y1)):
+            row = image.rows[y]
+            channels = (row[lo*c+i:hi*c:c] for i in range(3))
+            for x, (r, g, b) in enumerate(zip(*channels), start=lo):
+                if g >= green_min and g-r >= green_minus_red and g-b >= green_minus_blue:
                     points.append((x, y))
     if not points:
         return {"recognized": False, "lit_pixels": 0}

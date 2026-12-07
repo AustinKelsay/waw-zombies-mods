@@ -96,7 +96,7 @@ def run(ctx):
                         break
                     elapsed = time.monotonic() - search_start
                     player.maneuver_tick("reacquire_right" if elapsed < .8 else "reacquire")
-                    time.sleep(.1)
+                    time.sleep(.005)
                 player.set_phase("navigation")
 
             last_recognized = initial
@@ -129,7 +129,7 @@ def run(ctx):
                     player.maneuver_tick(walking_name)
                 else:
                     player.combat_tick()
-                time.sleep(.015)
+                time.sleep(.005)
             # Finish with a bounded visual search only if the scene is lost.
             if scene and not scene[-1]["recognized"]:
                 search()
