@@ -86,8 +86,17 @@ def run(ctx):
         recognized prompt. ``reload`` and ``switch`` stay advisory: the combat
         controller owns reloads and weapon selection, so they are not sent twice.
         """
+        nonlocal shop
         if shop is None:
-            return
+            # The spawn baseline is the first readable HUD balance in the first
+            # five seconds, before any income or spend, not one unlucky frame.
+            if visible.t_mono - start > 5:
+                return
+            balance = read_score(visible)
+            if balance is None:
+                return
+            shop = ShopPolicy(balance)
+            shop_log.append({"at": visible.t_mono, "event": "spawn_balance", "balance": balance})
         wall = wall_scene(visible)
         if wall.recognized and len(shop_wall_cues) < 6:
             shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
@@ -255,10 +264,7 @@ def run(ctx):
             ctx.require("initial_static_landmark", initial)
             # The spawn HUD balance is the observed funds baseline. An unreadable
             # score disables shopping for the take rather than assuming 500.
-            spawn_balance = read_score(first)
-            if spawn_balance is not None:
-                shop = ShopPolicy(spawn_balance)
-            shop_log.append({"at": first.t_mono, "event": "spawn_balance", "balance": spawn_balance})
+            # Shopping baseline: see shop_step (first readable spawn balance).
             # Allow a bounded natural engagement before the first landmark
             # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
