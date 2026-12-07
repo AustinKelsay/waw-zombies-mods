@@ -10,7 +10,7 @@ from pathlib import Path
 
 from waw_harness import capture, bridge, session
 from waw_harness.input import XInput
-from waw_harness.playerbot_calibration import effective_settings, load_latest
+from waw_harness.playerbot_calibration import CalibrationError, effective_settings, load_latest
 from waw_harness.playerbot_evidence import PlayerBotEvidence
 from waw_harness.playerbot_observer import NachtObserver, PixelRecognizer, ProbeSample
 from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client_point, digest, game_button,
@@ -184,8 +184,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     pilot = PilotView(directory, frame_stream, pilot_model, ctx.window.client_size) if pilot_model else None
     try:
         with (pilot if pilot else recording_view(ctx, scripted=scripted)) as view:
-            print(f"Game view on {'isolated diagnostic display' if scripted else 'local desktop'} ({view.backend}); F8 toggles menu/look, F10 stops.",
-                  flush=True)
+            if not pilot:
+                print(f"Game view on {'isolated diagnostic display' if scripted else 'local desktop'} ({view.backend}); F8 toggles menu/look, F10 stops.",
+                      flush=True)
             # No input recording until the operator's game-only window has focus.
             deadline = time.monotonic()+30
             if scripted:
@@ -223,6 +224,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             next_probe = started
             probe_pause_until = started
             next_log = started
+            calibration_deadline = None
             next_render = started
             script_index = 0
             stopped = False
@@ -293,19 +295,30 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                 view.check_held(ctx.input.held, ctx.input.held_buttons)
                 if now >= next_log:
                     observer.logs(time.monotonic(), ctx.tail, reference=not scripted)
-                    if pilot and observer.spawned:
-                        pilot.spawned = True
-                        pilot.relative = True
                     if observer.spawned and calibration is None:
+                        if pilot and calibration_deadline is None:
+                            calibration_deadline = time.monotonic()+3
+                            # Spawn score must be sampled before the delayed
+                            # stock-to-Enhanced FOV transition settles.
+                            if not observer.menu_pending:
+                                probes.append(probe_world(ctx, observer))
+                                next_probe = time.monotonic()+.05
                         settings = effective_settings(ctx)
-                        path, _ = load_latest(calibration_root, settings)
-                        if pilot and not observer.menu_pending:
-                            probes.append(probe_world(ctx, observer))
-                            next_probe = time.monotonic()+.05
-                        calibration = save_calibration(directory, path, settings)
-                        print("Measured game calibration matched; F8 for LOOK when the HUD appears.", flush=True)
-                        writer.metadata.update(build_id=settings["build_id"], build_digest=settings["build_id"], settings=settings,
-                                               calibration_id=digest(directory / calibration))
+                        try:
+                            path, _ = load_latest(calibration_root, settings)
+                        except CalibrationError:
+                            if not pilot or time.monotonic() >= calibration_deadline:
+                                raise
+                            path = None
+                        if path is not None:
+                            calibration = save_calibration(directory, path, settings)
+                            if pilot:
+                                pilot.spawned = True
+                                pilot.relative = True
+                            print("Measured game calibration matched." if pilot else
+                                  "Measured game calibration matched; F8 for LOOK when the HUD appears.", flush=True)
+                            writer.metadata.update(build_id=settings["build_id"], build_digest=settings["build_id"], settings=settings,
+                                                   calibration_id=digest(directory / calibration))
                     next_log = now + .1
                 if (now >= max(next_probe, probe_pause_until) and observer.spawned and calibration and view.relative
                         and not observer.menu_pending and not ctx.input.held_buttons
@@ -318,7 +331,10 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     probes.append(world)
                     if world["solo_alive"] != "1":
                         raise RecordingError("Independent observer witnessed the end of the live player")
-                    next_probe = time.monotonic()+(.05 if pilot else PROBE_INTERVAL_S)
+                    # Dense samples during forward movement and near Use;
+                    # do not flood the idle game with observation traffic.
+                    interval = .05 if {"w", "f"} & set(ctx.input.held) else .25
+                    next_probe = time.monotonic()+(interval if pilot else PROBE_INTERVAL_S)
                 if not pilot and now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))
                     next_render = now + 1/15
@@ -338,6 +354,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             ctx.input.release_all()
         except Exception as exc:
             errors.append(f"Input cleanup: {exc}")
+        if errors:
+            cutoff = time.monotonic()
         if capture_started:
             try:
                 frame_stream.close(cutoff)
@@ -371,7 +389,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             audit.effective(ctx.tail, frontend_ready=True, generation=audit_generation)
             integrity = audit.report()
             if integrity["eligibility"] != "eligible":
-                errors.append("Human recording integrity is " + integrity["eligibility"])
+                errors.append("Reference recording integrity is " + integrity["eligibility"])
         else:
             integrity = {"eligibility": "scripted_diagnostic", "records": []}
         observer.finish(cutoff, integrity, complete=not errors)

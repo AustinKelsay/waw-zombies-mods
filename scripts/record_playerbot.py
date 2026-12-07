@@ -47,7 +47,9 @@ def clean_playtest_profile(engine, recovery):
     if not engine.owns_prefix or engine.prefix.resolve() != session.DEFAULT_PLAYTEST_PREFIX.resolve():
         raise RecordingError("Recorder can only clean the leased dedicated playtest prefix")
     profiles = engine.appdata / "players" / "profiles"
-    active = (profiles / "active.txt").read_text().strip()
+    active_path = profiles / "active.txt"
+    original_active = active_path.read_bytes()
+    active = original_active.decode().strip()
     if not active or active in {".", ".."} or Path(active).name != active:
         raise RecordingError("Invalid playtest profile")
     path = profiles / active / "config.cfg"
@@ -57,6 +59,7 @@ def clean_playtest_profile(engine, recovery):
     recovery.mkdir(mode=0o700, parents=True, exist_ok=False)
     backup = recovery / "config.cfg.original"
     backup.write_bytes(original)
+    (recovery / "active.txt.original").write_bytes(original_active)
     (recovery / "restore-path.txt").write_text(str(path) + "\n")
     print(f"Playtest profile backup (restored automatically): {backup}", flush=True)
     stage = path.with_suffix(".recorder-new")
@@ -70,6 +73,10 @@ def clean_playtest_profile(engine, recovery):
         finally:
             stage.write_bytes(original)
             stage.replace(path)
+            if active_path.read_bytes() != original_active:
+                active_stage = active_path.with_suffix(".recorder-new")
+                active_stage.write_bytes(original_active)
+                active_stage.replace(active_path)
 
 
 def record(args):
@@ -122,7 +129,7 @@ def record(args):
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
-    recording = commands.add_parser("record", help="Start fresh interactive leased game view on this desktop")
+    recording = commands.add_parser("record", help="Start a fresh leased local or headless agent game view")
     recording.add_argument("--out", type=Path, help=f"New directory under {ARTIFACT_ROOT}")
     recording.add_argument("--calibration-root", type=Path, default=ARTIFACT_ROOT / "calibration",
                            help="Root of matching measured #222 diagnostic run directories")
@@ -135,7 +142,7 @@ def parser():
     annotation.add_argument("--kind", choices=LANDMARKS, required=True)
     annotation.add_argument("--text", required=True)
     annotation.add_argument("--value", type=int, help="Exact visible HUD balance (required for kind=score)")
-    validation = commands.add_parser("validate", help="Verify human provenance, calibration, streams and labels")
+    validation = commands.add_parser("validate", help="Verify selected provenance, calibration, streams and labels (default human)")
     validation.add_argument("recording", type=Path)
     modes = validation.add_mutually_exclusive_group()
     modes.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")

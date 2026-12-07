@@ -6,7 +6,7 @@ from pathlib import Path
 
 from waw_harness.playerbot_grader import NORMAL_SETTINGS
 from waw_harness.playerbot_observer import NachtObserver, PixelRecognizer, ProbeSample
-from waw_harness.playerbot_recorder import RecordingError, annotations_for, digest, read_json, save_json
+from waw_harness.playerbot_recorder import RecordingError, annotations_for, digest, read_json, save_json, verify_dispatch
 
 
 class ReplayWriter:
@@ -29,13 +29,17 @@ def assemble_review(directory, manifest):
     frames = read_json(directory / "frames.json")
     annotations = annotations_for(directory, frames)
     inputs = read_json(directory / "inputs.json")
+    confirmed = verify_dispatch(inputs, read_json(directory / "dispatch.json"))
     metadata = read_json(directory / "observer/attempt.json")
     writer = ReplayWriter()
     observer = NachtObserver(writer, PixelRecognizer())
     labels = {}
     for label in annotations:
         fields = labels.setdefault(label["frame"], {})
-        for key, value in label["observer_fields"].items():
+        visual = dict(label["observer_fields"])
+        if label["kind"] == "score":
+            visual["visible_score"] = label["value"]
+        for key, value in visual.items():
             if key in fields and fields[key] != value:
                 raise RecordingError("Contradictory visual labels")
             fields[key] = value
@@ -56,13 +60,16 @@ def assemble_review(directory, manifest):
         elif kind in {"start", "audit", "rig", "raw_probe", "raw_log"}:
             timeline.append((t, kind, event, None))
     for entry in inputs:
-        timeline.append((entry["dispatch_ms"]/1000, "dispatch", entry, None))
+        timeline.append((confirmed[entry["seq"]]/1000, "dispatch", entry, None))
     timeline.sort(key=lambda row: row[0])
+    dispatched = []
     for t, kind, event, frame in timeline:
         if kind == "frame":
             fields = dict(event["fields"])
             approved = labels.get(frame["index"], {})
             fields.update(approved)
+            if observer.station_event_at is not None and frame["start_ms"]/1000 < observer.station_event_at <= frame["end_ms"]/1000:
+                fields["panel"] = None
             if approved:
                 fields["agent_label"] = {"model": manifest["pilot_model"], "sha256": frame["sha256"],
                                          "frame": frame["index"], "t_ms": frame["t_ms"]}
@@ -75,10 +82,8 @@ def assemble_review(directory, manifest):
             writer.events.append(event)
         elif kind == "dispatch":
             # input_log translates the actual confirmed journal, not the objectives.
-            records = [(r["dispatch_ms"]/1000, r["operation"], str(r["control"])
-                        if r["operation"] != "move_relative" else r["control"])
-                       for r in inputs[:event["seq"]+1]]
-            observer.input_log(records, dispatch_ok=True)
+            dispatched.append((t, event["operation"], event["control"]))
+            observer.input_log(dispatched, dispatch_ok=True)
         elif kind == "raw_probe":
             samples = event["fields"]["samples"]
             world = ProbeSample.from_line(samples[0]["started"]-origin, samples[0]["ended"]-origin, samples[0]["raw"])

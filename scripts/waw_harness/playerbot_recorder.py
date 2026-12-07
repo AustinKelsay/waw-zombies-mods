@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import struct
@@ -96,6 +97,7 @@ def game_button(button):
 def verify_dispatch(records, dispatch_records):
     """Match the local game owner's actual dispatches to the pre-dispatch journal."""
     expected = []
+    matched_events = []
     for event in records:
         operation, control = event["operation"], event["control"]
         if operation == "move_absolute" or (operation.startswith("button_") and event["mode"] == "absolute"):
@@ -103,6 +105,7 @@ def verify_dispatch(records, dispatch_records):
             if not isinstance(point, list) or len(point) != 2 or not all(type(n) is int for n in point):
                 raise RecordingError("Missing absolute game-client transform")
             expected.append(("move", ",".join(map(str, point))))
+            matched_events.append(event)
             if operation == "move_absolute":
                 continue
         if operation == "move_relative":
@@ -111,10 +114,22 @@ def verify_dispatch(records, dispatch_records):
             expected.append((operation, str(game_button(control))))
         else:
             expected.append((operation, control))
-    actual = [(e["operation"], e["control"]) for e in dispatch_records
-              if not (e["operation"] in ("key_down", "key_up") and e["control"] == "F11")]
+        matched_events.append(event)
+    actual_records = [e for e in dispatch_records
+                      if not (e["operation"] in ("key_down", "key_up") and e["control"] == "F11")]
+    actual = [(e["operation"], e["control"]) for e in actual_records]
     if actual != expected:
         raise RecordingError("Physical journal disagrees with game's dispatch stream")
+    confirmed = {}
+    last = -1
+    for index, (actual_event, expected_event) in enumerate(zip(actual_records, matched_events)):
+        t = actual_event["t_ms"]
+        if (type(t) not in (float, int) or not math.isfinite(t) or t < last
+                or not expected_event["t_ms"]-2 <= t <= expected_event["dispatch_ms"]+2):
+            raise RecordingError("Physical journal disagrees with dispatch clock")
+        last = t
+        confirmed[expected_event["seq"]] = t
+    return confirmed
 
 
 class InputJournal:
@@ -215,7 +230,7 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
         if path != calibration or document["calibration"] not in document["files"]:
             raise RecordingError("Calibration mismatch or missing fingerprint")
         if not diagnostic and document["audit"].get("eligibility") != "eligible":
-            raise RecordingError("Human recording is unauditable")
+            raise RecordingError("Reference recording is unauditable")
         for name in ("inputs.json", "frames.json", "dispatch.json", document["observer"]):
             if name not in document["files"]:
                 raise RecordingError("Missing sealed stream")
@@ -255,6 +270,7 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
             pilot = read_json(directory / "pilot.json")
             verify_pilot(pilot, owners, records, frames, duration)
             document["pilot_model"] = pilot["model"]
+            verify_agent_audit(document["audit"], events)
         if not any(e["kind"] == "raw_probe" for e in events):
             raise RecordingError("Missing independent probe stream")
         if not diagnostic:
@@ -274,10 +290,26 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
                 raise RecordingError("Missing route landmarks: " + ", ".join(sorted(HUMAN_LANDMARKS - kinds)))
             if agent_reference and (not {"negative", "station_prompt"} <= kinds or "diagnostic" in kinds
                                     or any(a.get("author") != document["pilot_model"]
-                                           or a.get("source") != expected for a in annotations)):
+                                           or a.get("source") != expected
+                                           or a.get("annotator_session") != pilot["session_id"] for a in annotations)):
                 raise RecordingError("Missing agent-authored route annotations")
             if not diagnostic and len({a["value"] for a in annotations if a["kind"] == "score"}) < 2:
                 raise RecordingError("Label at least two distinct visible HUD score values")
+            if agent_reference:
+                scores = sorted((a for a in annotations if a["kind"] == "score"), key=lambda a: a["frame"])
+                if max(a["value"] for a in scores) - scores[0]["value"] < 1000:
+                    raise RecordingError("Visible score labels do not witness +1000")
+                panels = sorted({a["frame"] for a in annotations if a["kind"] == "panel"})
+                uninterrupted = 0
+                for i, index in enumerate(panels):
+                    if i and index == panels[i-1]+1:
+                        uninterrupted += frames[index]["t_ms"]-frames[panels[i-1]]["t_ms"]
+                    else:
+                        uninterrupted = 0
+                    if uninterrupted >= 2000:
+                        break
+                if uninterrupted < 2000:
+                    raise RecordingError("Missing two seconds of consecutive labelled panel frames")
         return {**document, "digest": archive_digest}
     except (OSError, ValueError, KeyError, TypeError, CalibrationError, struct.error) as exc:
         raise RecordingError(f"Invalid or missing recording evidence: {exc}") from exc
@@ -322,7 +354,11 @@ def annotate(directory, index, kind, text, *, value=None):
     authorship = {}
     if manifest["provenance"] == "agent_reference":
         pilot = read_json(directory / "pilot.json")
-        authorship = {"source": "agent_reference", "author": pilot["model"]}
+        annotator_session = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID")
+        if not annotator_session or annotator_session != pilot["session_id"]:
+            raise RecordingError("Agent annotations must come from the recorded pilot session")
+        authorship = {"source": "agent_reference", "author": pilot["model"],
+                      "annotator_session": annotator_session}
     annotations.append({**authorship, "frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
                         "kind": kind, "text": text.strip(), "value": value,
                         "observer_fields": annotation_fields(kind)})
@@ -333,11 +369,21 @@ def export(directory, destination, *, diagnostic=False, agent_reference=False):
     """Create a bounded visible-only subset with full archive identity and inputs."""
     directory, destination = Path(directory), Path(destination)
     manifest = checked_manifest(directory, diagnostic=diagnostic, agent_reference=agent_reference)
+    if agent_reference:
+        from waw_harness.playerbot_review import assemble_review
+        from waw_harness.playerbot_grader import grade_attempt
+        reviewed = assemble_review(directory, manifest)
+        verdict = grade_attempt(reviewed)
+        if verdict.outcome != "pass" or not verdict.eligibility.eligible:
+            raise RecordingError(f"Agent reference cannot export: Grader {verdict.outcome}/{verdict.reason}")
     frames = read_json(directory / "frames.json")
     labels = annotations_for(directory, frames)
     selected = sorted({entry["frame"] for entry in labels})
     if len(selected) > 32:
         raise RecordingError("Compact fixture supports at most 32 distinct labelled frames")
+    if agent_reference and not any(frames[b]["t_ms"]-frames[a]["t_ms"] > 1000
+                                       for a, b in zip(selected, selected[1:])):
+        raise RecordingError("Agent fixture needs distinct train and held-out sequences")
     destination.mkdir(parents=True, exist_ok=False)
     subset = []
     for index in selected:
@@ -360,10 +406,13 @@ def export(directory, destination, *, diagnostic=False, agent_reference=False):
             if not groups or frames[index]["t_ms"] - frames[groups[-1][-1]]["t_ms"] > 1000:
                 groups.append([])
             groups[-1].append(index)
+        if len(groups) < 2:
+            raise RecordingError("Agent fixture needs distinct train and held-out sequences")
         sequences = [{"frames": group, "split": "held_out" if len(groups) > 1 and i == len(groups)-1 else "train"}
                      for i, group in enumerate(groups)]
         fixture.update(pilot_model=manifest["pilot_model"], sequences=sequences,
-                       annotations_sha256=digest(directory / "annotations.json"))
+                       annotations_sha256=digest(directory / "annotations.json"),
+                       graded_attempt_sha256=digest(reviewed))
     save_json(destination / "fixture.json", {**fixture, "digest": manifest_digest(fixture)})
     return destination
 
@@ -391,6 +440,10 @@ def verify_pilot(pilot, owners, records, frames, duration):
     """Check the sealed decision journal against the actual input owner and stream."""
     from waw_harness.playerbot_pilot import INTERFACE, ROUTE_BRIEF, TOKEN_SECONDS, action_plan
     model = pilot.get("model")
+    identity = pilot.get("identity") or {}
+    if (identity.get("model") != model or identity.get("session_id") != pilot.get("session_id")
+            or identity.get("provider") != "openai"):
+        raise RecordingError("Missing or contradictory actual pilot model metadata")
     if (not model or not pilot.get("session_id") or pilot.get("interface") != INTERFACE or pilot.get("route_brief") != ROUTE_BRIEF
             or len(owners) != 1 or owners[0].get("pilot_model") != model
             or owners[0].get("backend") != INTERFACE):
@@ -411,6 +464,8 @@ def verify_pilot(pilot, owners, records, frames, duration):
         if (decision["sha256"] != frame["sha256"]
                 or not frame["end_ms"] <= decision["requested_ms"] <= min(duration, frame["end_ms"]+TOKEN_SECONDS*1000+1000)):
             raise RecordingError("Stale pilot frame")
+        if not isinstance(decision.get("action"), dict):
+            raise RecordingError("Malformed pilot action journal")
         plan = action_plan(decision["action"])
         if not plan:
             stopped = True
@@ -418,6 +473,8 @@ def verify_pilot(pilot, owners, records, frames, duration):
         if decision["first_seq"] != cursor or decision["last_seq"] != cursor+len(plan)-1:
             raise RecordingError("Missing or mixed pilot input edges")
         for offset, op, control in plan:
+            if cursor >= len(records):
+                raise RecordingError("Missing pilot input edges")
             event = records[cursor]
             if (event["operation"] != op or event["control"] != control
                     or event.get("source") != "agent_reference"
@@ -429,3 +486,28 @@ def verify_pilot(pilot, owners, records, frames, duration):
             cursor += 1
     if cursor != len(records) or not stopped:
         raise RecordingError("Incomplete pilot journal or missing stop")
+
+
+def verify_agent_audit(audit, events):
+    """Do not accept a provenance label or eligibility summary as audit evidence."""
+    from waw_harness.playerbot import REQUIRED_EFFECTIVE
+    from waw_harness.playerbot_observer import COVERAGE
+    records = audit.get("records")
+    ends = [e["fields"] for e in events if e["kind"] == "audit" and e["fields"].get("phase") == "end"]
+    begins = [e["fields"] for e in events if e["kind"] == "audit" and e["fields"].get("phase") == "begin"]
+    if (not isinstance(records, list) or not records or len(ends) != 1 or len(begins) != 1
+            or ends[0].get("records") != records or ends[0].get("status") != "normal"
+            or any(not set(COVERAGE) <= set(e.get("coverage", [])) or e.get("status") != "normal"
+                   for e in begins + ends)
+            or any(r.get("kind") in {"rejected", "missing"} for r in records)):
+        raise RecordingError("Incomplete independent agent audit")
+    def witnessed(kind, predicate):
+        return any(r.get("kind") == kind and predicate(r) for r in records)
+    def effective(record):
+        return (record.get("frontend_ready") is True and record.get("generation") is not None
+                and all(str(record.get("values", {}).get(k)).strip('"') == v for k, v in REQUIRED_EFFECTIVE.items()))
+    if not (witnessed("launch_executed", lambda r: bool(r.get("argv")))
+            and witnessed("effective_dvars", effective)
+            and witnessed("config", lambda r: bool(r.get("text")) and bool(r.get("source")))
+            and witnessed("bridge_binds", lambda r: bool(r.get("text")))):
+        raise RecordingError("Incomplete independent agent audit records")

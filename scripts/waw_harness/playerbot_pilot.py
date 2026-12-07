@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import re
 import secrets
 import socketserver
 import threading
@@ -24,6 +26,32 @@ MELEE_PERIOD_MS = 750
 MELEE_TAP_MS = 80
 MAX_HOLD_MS = 1500
 MAX_LOOK_COUNTS = 64
+
+
+def session_identity(session_id, root=None):
+    """Read only the actual Codex session/turn identity, never conversation text."""
+    if not isinstance(session_id, str) or not re.fullmatch(r"[0-9a-f-]{36}", session_id):
+        raise RecordingError("Invalid Codex pilot session identity")
+    root = Path(root or os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "sessions"
+    paths = list(root.rglob(f"*{session_id}.jsonl"))
+    if len(paths) != 1:
+        raise RecordingError("Cannot verify pilot session metadata")
+    meta = {}
+    model = None
+    with paths[0].open() as stream:
+        for line in stream:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue  # A concurrent append may not yet be complete.
+            if event.get("type") == "session_meta":
+                payload = event["payload"]
+                meta = {"session_id": payload.get("id"), "provider": payload.get("model_provider")}
+            elif event.get("type") == "turn_context":
+                model = event["payload"].get("model")
+    if meta.get("session_id") != session_id or meta.get("provider") != "openai" or not model:
+        raise RecordingError("Incomplete pilot session metadata")
+    return {**meta, "model": model}
 
 
 def action_plan(action):
@@ -80,6 +108,7 @@ class PilotView:
         self.last_seen = time.monotonic()
         self.connected = False
         self.session_id = None
+        self.identity = None
         self.stopped = False
         self.temp = None
 
@@ -121,6 +150,11 @@ class PilotView:
                 raise RecordingError("Pilot session identity missing")
             if self.session_id not in (None, session_id):
                 raise RecordingError("Different pilot session attempted takeover")
+            if self.identity is None:
+                identity = session_identity(session_id)
+                if identity["model"] != self.model:
+                    raise RecordingError("Actual session model does not match requested model")
+                self.identity = identity
             self.session_id = session_id
             command = request.get("command")
             if command == "frame":
@@ -231,5 +265,6 @@ class PilotView:
         pass
 
     def metadata(self):
-        return {"model": self.model, "session_id": self.session_id, "interface": INTERFACE, "route_brief": ROUTE_BRIEF,
+        return {"model": self.model, "session_id": self.session_id, "identity": self.identity,
+                "interface": INTERFACE, "route_brief": ROUTE_BRIEF,
                 "decisions": self.decisions}

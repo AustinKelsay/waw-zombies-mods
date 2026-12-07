@@ -793,7 +793,10 @@ Hand only the printed socket path, the written route, the attach command and
 the ordinary control bounds to the model pilot. Run the connection from a
 separate context without access to the observer journal, map files, engine
 state or Grader feedback. The model parameter in the example is the actual
-identity of the attached model, not a human-session alias.
+identity of the attached model, not a human-session alias. The recorder checks
+the actual Codex turn model and session ID from local session metadata (only
+identity fields, not conversation text); the attached session must also author
+the frame annotations. A model-name command-line assertion alone is insufficient.
 
 ```sh
 SOCKET=/tmp/waw-pilot-EXAMPLE/pilot.sock
@@ -812,8 +815,9 @@ when facing a static window; leave all movement released during the batch.
 Use F only for a visible repair or the route interactions. Pause and resume
 are explicit actions (`{"kind":"pause"}`, `{"kind":"resume"}`); confirm each
 visually. A fresh frame is required for every action. Requests expire after
-20 seconds; another request while a bounded action or private probe is in
-flight is rejected. Finish with `{"kind":"stop"}` while the rendered panel
+20 seconds; another request while a bounded action is in flight is rejected.
+If a serialized read-only probe is already running, the next action waits
+for that bounded probe before dispatch; no second injector is used. Finish with `{"kind":"stop"}` while the rendered panel
 is visible. The private observer samples throughout forward holds when the
 next scheduled edge leaves sufficient time for a bounded probe. It never
 informs the pilot's decisions.
