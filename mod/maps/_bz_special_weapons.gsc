@@ -770,6 +770,7 @@ bz_special_war_club_swing_smash( player, full_circle )
 bz_special_war_club_landing_resolve()
 {
 	self endon( "disconnect" );
+	self endon( "bz_borrowed_weapon_handoff" );
 	level endon( "end_game" );
 
 	full_circle = false;
@@ -885,6 +886,7 @@ bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius )
 bz_special_war_club_deferred_smash( full_circle )
 {
 	self endon( "disconnect" );
+	self endon( "bz_borrowed_weapon_handoff" );
 	level endon( "end_game" );
 
 	club = bz_special_war_club_weapon( self );
@@ -916,6 +918,89 @@ bz_special_is_melee_slot_viewmodel( weap )
 	return IsDefined( weap ) && ( weap == "bz_war_club" || weap == "bz_blade_boomerang" || weap == "bz_portal_grenade" );
 }
 
+// #237: A Melee Slot item is only a viewmodel loan, not the equipped inventory gun.
+// Portal Grenade is NOT a loan: it is owned equipment in its action slot.
+bz_special_has_borrowed_weapon( player )
+{
+	if ( !bz_elements_enabled() || !IsDefined( player ) )
+	{
+		return false;
+	}
+	// GetCurrentWeapon can briefly lag TakeWeapon as well as GiveWeapon/SwitchToWeapon.
+	cur = player GetCurrentWeapon();
+	return ( IsDefined( cur ) && ( cur == "bz_war_club" || cur == "bz_blade_boomerang" ) ) ||
+		player HasWeapon( "bz_war_club" ) || player HasWeapon( "bz_blade_boomerang" );
+}
+
+// Synchronous handoff when stock is about to replace/save the gun or take control of
+// the player's hands. SwitchToWeapon is asynchronous, so return the logical gun to
+// the caller rather than asking it to read GetCurrentWeapon again.
+bz_special_weapon_handoff( player, cur )
+{
+	if ( !bz_special_has_borrowed_weapon( player ) )
+	{
+		return cur;
+	}
+
+	primaries = player GetWeaponsListPrimaries();
+	gun = "none";
+	if ( IsDefined( primaries ) )
+	{
+		for ( i = 0; i < primaries.size; i++ )
+		{
+			w = primaries[i];
+			if ( bz_special_is_melee_slot_viewmodel( w ) || !player HasWeapon( w ) )
+			{
+				continue;
+			}
+			if ( gun == "none" || ( IsDefined( player.bz_borrowed_from_weapon ) && w == player.bz_borrowed_from_weapon ) )
+			{
+				gun = w;
+			}
+			// A player who already cycled to another primary gets that gun, not the old one.
+			if ( IsDefined( cur ) && w == cur )
+			{
+				gun = w;
+				break;
+			}
+		}
+	}
+
+	// Stop the delayed release/restore before it can overwrite the stock switch or
+	// fire a second viewmodel transaction after Last Stand. Finish cleanup first.
+	item = "bz_war_club";
+	if ( ( IsDefined( cur ) && cur == "bz_blade_boomerang" ) || player HasWeapon( "bz_blade_boomerang" ) )
+	{
+		item = "bz_blade_boomerang";
+		if ( player HasWeapon( item ) )
+		{
+			player TakeWeapon( item );
+		}
+	}
+	if ( player HasWeapon( "bz_war_club" ) )
+	{
+		player TakeWeapon( "bz_war_club" );
+	}
+	player ShowViewModel();
+	if ( gun != "none" )
+	{
+		player SwitchToWeapon( gun );
+	}
+	player.bz_borrowed_from_weapon = undefined;
+	player.bz_war_club_swinging = false;
+	player.bz_boomerang_throwing = false;
+	player.bz_war_club_landing_pending = false;
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "item", item );
+	fields[2] = bz_log_kv( "current", cur );
+	fields[3] = bz_log_kv( "primary", gun );
+	bz_log_emit( "SPECIAL_BORROWED_HANDOFF", bz_log_join( fields ) );
+	player notify( "bz_borrowed_weapon_handoff" );
+	return gun;
+}
+
 // Brawler tier (0, 1, 2) and the damage it gives a melee hit (ADR-0011).
 bz_special_brawler_tier( player )
 {
@@ -930,6 +1015,7 @@ bz_special_brawler_damage( dmg, tier )
 bz_special_restore_war_club_viewmodel( prev_weap, club )
 {
 	self endon( "disconnect" );
+	self endon( "bz_borrowed_weapon_handoff" );
 	level endon( "end_game" );
 
 	if ( !IsDefined( club ) )
@@ -976,7 +1062,7 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 	{
 		return undefined;
 	}
-	if ( maps\_bz_state::bz_state_get_melee_slot( player ) != "war_club" )
+	if ( maps\_bz_state::bz_state_get_melee_slot( player ) != "war_club" || bz_special_melee_swap_blocked( player ) || player HasWeapon( "bz_blade_boomerang" ) )
 	{
 		return undefined;
 	}
@@ -998,6 +1084,7 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 	if ( !IsDefined( player.bz_war_club_swinging ) || !player.bz_war_club_swinging )
 	{
 		prev_weap = player GetCurrentWeapon();
+		player.bz_borrowed_from_weapon = prev_weap;
 		player.bz_war_club_swinging = true;
 		club = bz_special_war_club_weapon( player );
 		if ( !player HasWeapon( club ) )
@@ -2933,6 +3020,16 @@ bz_special_melee_swap_blocked( player )
 	{
 		return true;
 	}
+	// The engine's current weapon lags the switch into a stock animation.
+	weapons = player GetWeaponsList();
+	for ( i = 0; IsDefined( weapons ) && i < weapons.size; i++ )
+	{
+		w = weapons[i];
+		if ( IsSubStr( w, "perk_bottle" ) || w == "zombie_bowie_flourish" || w == "zombie_knuckle_crack" || w == "syrette" )
+		{
+			return true;
+		}
+	}
 	cur = player GetCurrentWeapon();
 	if ( !IsDefined( cur ) )
 	{
@@ -2948,7 +3045,7 @@ bz_special_trigger_boomerang_throw( player )
 	{
 		return false;
 	}
-	if ( !bz_special_owns_boomerang( player ) )
+	if ( !bz_special_owns_boomerang( player ) || player HasWeapon( "bz_war_club" ) )
 	{
 		return false;
 	}
@@ -2969,6 +3066,7 @@ bz_special_trigger_boomerang_throw( player )
 	player.bz_boomerang_last_throw_ms = now;
 	player.bz_boomerang_throwing = true;
 	prev_weap = player GetCurrentWeapon();
+	player.bz_borrowed_from_weapon = prev_weap;
 	if ( !player HasWeapon( "bz_blade_boomerang" ) )
 	{
 		player GiveWeapon( "bz_blade_boomerang" );
@@ -2991,6 +3089,7 @@ bz_special_boomerang_release_delay_sec()
 bz_special_boomerang_throw_release( prev_weap )
 {
 	self endon( "disconnect" );
+	self endon( "bz_borrowed_weapon_handoff" );
 	level endon( "end_game" );
 
 	boom = "bz_blade_boomerang";
@@ -3406,6 +3505,7 @@ bz_special_on_end_game()
 				player ShowViewModel();
 				player.bz_war_club_swinging = false;
 				player.bz_boomerang_throwing = false;
+				player.bz_borrowed_from_weapon = undefined;
 			}
 			player.bz_boomerang_in_flight = false;
 			player.bz_special_watchers_started = undefined;
