@@ -27,18 +27,18 @@ All numbers come from the installed stock 1.7 zones (`zone/english/*.ff`), the M
 | FX assets loaded | 400 | the asset pool size table in `.data` (`fx` = 400; `Exceeded limit of %d '%s' assets.`) |
 | xmodel / xanim / material / image / techset assets | 1000 / 4096 / 2048 / 2400 / 4096 | same pool table |
 | sound alias lists / loaded sounds | 16000 / 1600 | same pool table. **Measured:** 16 more loaded sounds (the Wunderwaffe's) overflowed Verruckt and Der Riese (`Exceeded limit of 1600 'loaded_sound' assets`, Classic included), so both have fewer than 16 left |
-| weapon assets in zones | 256 | same pool table. `mod.ff` now links 30 (18 `bz_*`, 12 imports) |
+| weapon assets in zones | 256 | same pool table. `mod.ff` now links 32 (18 `bz_*`, 14 for the union) |
 
-**FX count model.** Each zone's FX are listed top-level in its asset list (the token count of FX paths equals the asset-list `fx` count in every stock zone). Stock Der Riese loads `common.ff` (132 FX) and `nazi_zombie_factory.ff` (329 FX); 91 are in both. 132 + 329 = 461 would exceed 400, yet stock Der Riese loads, so a duplicate name across zones does not take a second pool slot. The real per-map load is the union of FX names across the zones it loads.
+**FX: measured, not modelled.** A first model counted each map's load as the union of FX names across its zones (Der Riese: `common.ff` 132 + `nazi_zombie_factory.ff` 329, 91 shared, "371"), on the theory that a name two zones share takes one slot. The clean-prefix smoke refuted it for `mod.ff`: with the imports' stock FX linked in, Der Riese failed with `Exceeded limit of 400 'fx' assets`, and its overflow dump lists `weapon/muzzleflashes/fx_muz_ppsh_view` twice. An FX that `mod.ff` carries takes a slot even when the map's own zones load the same name. So the union adds **no FX at all** (decision 2), and the headroom below is bounded by what each map survived in the smoke:
 
-| Map | Stock FX (union of zones) | Added by this ADR | Total | Headroom | Worst case if duplicates did count |
-|---|---|---|---|---|---|
-| Nacht der Untoten | 306 | 12 | 318 | 82 | 318 |
-| Verruckt | 338 | 7 | 345 | 55 | 350 |
-| Shi No Numa | 336 | 0 | 336 | 64 | 348 |
-| Der Riese | 371 | 0 | 371 | 29 | 383 |
+| Map | FX `mod.ff` adds | Measured headroom over `main` | `loaded_sound` headroom over `main` |
+|---|---|---|---|
+| Nacht der Untoten | 0 | at least 39 (booted with 39 stock FX added) | at least 16 |
+| Verruckt | 0 | at least 39 | **under 16** (16 loaded Wunderwaffe sounds overflowed) |
+| Shi No Numa | 0 | at least 39 | at least 16 |
+| Der Riese | 0 | **under 14** (14 stock FX added overflowed) | **under 16** |
 
-The old "329/400 on Der Riese" figure is the map zone alone; the true stock load is 371. Even the worst case stays under 400 on every map.
+Registered weapons (the 127 cap): the union precaches 5 more on Nacht, 4 on Verruckt, 4 on Shi No Numa and 8 on Der Riese (the imports and Der Riese's three `_upgraded` guns), in Enhanced Mode and Gauntlet only; no map hit a weapon limit in the smoke or the scenarios. Weapon assets in `mod.ff`: 18 `bz_*` plus 14 linked (11 imports and the BAR bipod's three mounted weapdefs), of a 256 pool.
 
 ### Inventory: every gun family on every Stock Map
 
@@ -59,7 +59,7 @@ Box and wall guns from each map's `include_weapons()`, its wall-buy entities, an
 | `th` Thompson | `thompson` (wall) | `thompson` (wall) | `zombie_thompson` (wall) | `zombie_thompson` (wall) | `zombie_thompson_upgraded` |
 | `mp` MP40 | `mp40` | `mp40` (wall) | `zombie_mp40` (wall) | `zombie_mp40` (wall) | `zombie_mp40_upgraded` |
 | `t1` Type 100 | imp `zombie_type100_smg` | imp | `zombie_type100_smg` (wall) | `zombie_type100_smg` (wall) | `zombie_type100_smg_upgraded` |
-| `pp` PPSh-41 | imp `ppsh` | `ppsh` | `zombie_ppsh` | `zombie_ppsh` | `zombie_ppsh_upgraded` |
+| `pp` PPSh-41 | imp `zombie_ppsh` | `ppsh` | `zombie_ppsh` | `zombie_ppsh` | `zombie_ppsh_upgraded` |
 | `pt` PTRS-41 | `ptrs41_zombie` | `ptrs41_zombie` | `ptrs41_zombie` | `ptrs41_zombie` | `ptrs41_zombie_upgraded` |
 | `fl` Flamethrower | `m2_flamethrower_zombie` | same | same | same | `m2_flamethrower_zombie_upgraded` |
 | `db` Double-Barrel | `doublebarrel` (wall) | `doublebarrel` (wall) | `zombie_doublebarrel` | `zombie_doublebarrel` (wall) | `zombie_doublebarrel_upgraded` |
@@ -88,11 +88,11 @@ From each weapon file's fields against the map's stock zones (`scripts/box_weapo
 | Shi No Numa | Kar98k, Springfield, Scoped Kar98k, BAR bipod | 7 | 23 | 1 | Springfield / BAR bipod rifle flash | 0 |
 | Der Riese | Springfield, Scoped Kar98k (+PaP), Type 99 (+PaP), Sawed-Off (+PaP), BAR bipod | 17 | 38 | 2 | Type 99 flash, rifle flash | 0 |
 
-Union shipped in `mod.ff`: 12 linked weapons, 23 xmodels, 78 xanims, 4 HUD icons, 39 stock FX (every FX the 12 weapon files name, their sub-effects, and the chain FX: `BOX_STOCK_FX`), and the Wunderwaffe's 16 aliases as **streamed** sounds, whose wavs ship in `waw_gauntlet.iwd` under `sound/` (loaded sounds overflowed the 1600 pool, above). Every one is a stock asset already in the Mod Tools `raw/` (DLC assets included); nothing is custom.
+Union shipped in `mod.ff`: 14 linked **zero-FX** weapon copies (every import but `kar98k`, which Shi No Numa's own zone carries, plus the BAR bipod's `_stand`, `_crouch` and `_prone` mounted weapdefs, without which a map refuses the gun), 23 xmodels, 78 xanims, 4 HUD icons, **no FX**, and the Wunderwaffe's 16 aliases as **streamed** sounds whose wavs ship in `waw_gauntlet.iwd` under `sound/` (loaded sounds overflowed the 1600 pool, above). Every one is a stock asset already in the Mod Tools `raw/` (DLC assets included); nothing is custom. The FX table above is what each map lacks; the linked copies carry none of it.
 
 ### Per-map script dependencies
 
-- **Wunderwaffe on Nacht and Verruckt.** The chain lives in `_zombiemode_tesla.gsc`, which only Shi No Numa and Der Riese load, and their spawner calls it from `zombie_damage()`. Nacht and Verruckt have neither the script, its FX keys, nor the `ai_zombie_tesla_death_*` animations in their `generic_human` tree. `maps\_bz_box` runs a port of the stock chain on those two maps from the shared actor-damage hook: the same constants (5 arcs, 20 kills, 300u radius decaying 20u per hop, 0.5 s arc travel, the 4-per-frame death choke), the same FX (`tesla_bolt`, `tesla_shock` with its `tesla_shock_ground` sub-effect, `tesla_shock_secondary`, `tesla_shock_eyes`, loaded from `mod.ff` under the port's own `bz_box_tesla_*` keys), and a lethal `DoDamage`. Zombies die with the ordinary death animation instead of the tesla one (the animations need the map's animtree). The view-model tube glow is client script (`_zombiemode_tesla.csc`) and does not run there. Self-shock (`tesla_pvp_thread`) does not exist on those maps, so firing at your feet does not hurt.
+- **Wunderwaffe on Nacht and Verruckt.** The chain lives in `_zombiemode_tesla.gsc`, which only Shi No Numa and Der Riese load, and their spawner calls it from `zombie_damage()`. Nacht and Verruckt have neither the script, its FX keys, nor the `ai_zombie_tesla_death_*` animations in their `generic_human` tree. `maps\_bz_box` runs a port of the stock chain on those two maps from the shared actor-damage hook: the same constants (5 arcs, 20 kills, 300u radius decaying 20u per hop, 0.5 s arc travel, the 4-per-frame death choke), stock electrical FX every Stock Map loads in place of the tesla FX (`env/electrical/fx_elec_wire_spark_burst` for the travelling bolt, `env/electrical/fx_elec_short_oneshot` for the shock; `BOX_CHAIN_FX`, under the port's own `bz_box_tesla_*` keys), and a lethal `DoDamage`. Zombies die with the ordinary death animation instead of the tesla one (the animations need the map's animtree). The view-model tube glow is client script (`_zombiemode_tesla.csc`) and does not run there. Self-shock (`tesla_pvp_thread`) does not exist on those maps, so firing at your feet does not hurt.
 - **Flamethrower.** Precached by all four maps (`m2_flamethrower_zombie` is in every stock box), and each map's own spawner runs the burn (`zombie_flame_damage`). Nothing to ship.
 - **Nacht** has no `_zombiemode_perks` and no Pack-a-Punch machine. Its guns are Pack-a-Punched at the mod's Pack-a-Punch Station, as before.
 - **Cymbal Monkey.** Not shipped off Der Riese. It is equipment, not a gun, and its whole effect is Der Riese's point-of-interest zombie AI (`create_zombie_point_of_interest` in Der Riese's `_zombiemode_utility` and the matching `find_flesh()`); the other maps' spawners have no such hook. This is a script dependency, not an engine limit, so it is listed as a known gap for the operator, not an exclusion. Gauntlet keeps parking it (Zombie Gauntlet ADR-0003).
@@ -100,7 +100,7 @@ Union shipped in `mod.ff`: 12 linked weapons, 23 xmodels, 78 xanims, 4 HUD icons
 ## Decision
 
 1. **One gun per family per map.** Each map's box offers its own copy of every family it has, plus one import for each family it lacks (table above). Both names of one gun would put the same gun in the box twice and cost about 25 more registered weapons per map, close to the 127 cap; the import is the copy whose assets are cheapest on that map (for example Shi No Numa gets the base `kar98k`, whose assets it already loads).
-2. **Shipping.** `scripts/build_mod.py` links the 12 import weapons into `mod.ff` and adds the union assets (xmodel, xanim, material, the 39 FX, and a `bz_box_weapons` streamed sound alias file with its wavs in the `.iwd`) to the staged `mod.csv`. The build's asset audits also check every import's references per map (`audit_box_weapon_closure`), and the zero-FX audit accepts exactly the FX listed in `scripts/box_weapons.py` (`BOX_STOCK_FX`), for `fx` entries and for linked weapons' fields, each a stock FX some Stock Map already loads.
+2. **Shipping, zero FX.** `scripts/build_mod.py` stages each linked import as a zero-FX copy (`clone_zero_fx_weapon_file`: every FX field not loaded on all four maps is cleared, as for the `bz_*` clones) and links it into `mod.ff` with the union's xmodels, xanims, HUD icons and a `bz_box_weapons` streamed sound alias file (wavs in the `.iwd`). `linker_pc` reads a stock weapon name from `raw/` ahead of the mod folder, and the retail names (`springfield`, `bar_bipod` and its mounts, `kar98k_scoped_zombie`) from the retail `main/iw_*.iwd` ahead of both, so for the link only the copies overlay `raw/weapons/sp` (under the existing `raw/ui` backup that survives a killed build) and the retail ones also go into a `main/iw_zz_bz_box_link.iwd` that sorts last; both are removed after the link. The built `mod.ff` carries no FX token (checked after the build). On a map that has the gun natively its own zone loads after `mod.ff` and keeps its own copy, FX included. Nacht imports Der Riese's `zombie_ppsh` rather than the retail `ppsh` for the same reason. The audits check every import's references per map (`audit_box_weapon_closure`), and the zero-FX audit holds (`BOX_STOCK_FX` is empty).
 3. **Runtime, gated.** `maps\_bz_box` precaches the imports from a `pre_init` hook and registers them in `level.zombie_weapons` (and in `level.zombie_include_weapons` / `level.weapon_weighting_funcs` only where the map's stock scripts built those tables) from an `init` hook; both hooks are gated by `bz_enabled()` (Enhanced or Gauntlet). The init hook also sets `level.bz_box_choose_fn` and `level.bz_box_on_give_fn`. The build patches each map's `treasure_chest_ChooseRandomWeapon()` and `treasure_chest_ChooseWeightedRandomWeapon()` to ask `[[ level.bz_box_choose_fn ]]` first, and `treasure_chest_give_weapon()` to report through `[[ level.bz_box_on_give_fn ]]`. Classic never sets the pointers, so the stock list, stock limits and stock Ray Gun and Wunderwaffe odds stay. The teddy bear, box moves, the box cost hook and element ammo normalization are untouched: the chooser only returns a name.
 4. **Weights.** Every regular gun weighs 3. Wonder Weapons weigh 1: Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon, Multi-Crossbow. Guns a player already holds (any PaP tier) are skipped.
 5. **Limits, squad-wide.** One Wunderwaffe and one Flamethrower at a time, counting every player's hands, a downed player's stored guns, any PaP tier, and a gun inside Der Riese's Pack-a-Punch machine. Stock "wall-only" limits (Gewehr 43, M1 Garand, Type 99 at 0 on Shi No Numa and Der Riese) are lifted, because wall guns are part of the union. The starting M1911 never comes from the box.
@@ -118,6 +118,8 @@ Union shipped in `mod.ff`: 12 linked weapons, 23 xmodels, 78 xanims, 4 HUD icons
 
 ## Consequences
 
-- `mod.ff` grows by the union assets on every map, Classic included (they load but nothing uses them). FX headroom per map is in the table above; live smoke measured zero FX-cap, missing-asset and script errors on all four maps (see the PR).
+- `mod.ff` grows by the union's models, animations and weapon definitions on every map, Classic included (they load but nothing registers them). It adds no FX and no loaded sound. The clean-prefix release smoke passes 8/8 (Classic and Gauntlet on all four maps, no missing asset).
+- Imported guns have no muzzle flash or shell ejects on a map that lacks them natively (zero-FX copies). On Nacht and Verruckt the Wunderwaffe chain shows electrical sparks, not the tesla bolt, and zombies use their ordinary death animation.
+- The release `.iwd` now carries 16 streamed wav files (the Wunderwaffe's sounds).
 - Workstream A owns removing the special primaries from the Arsenal & Squad Station; this change only owns the box.
 - Gauntlet tests that expected stand-ins now expect the map's own copy; one test keeps the stand-in fallback alive.
