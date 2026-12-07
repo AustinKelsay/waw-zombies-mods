@@ -523,6 +523,29 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.player.set_field("bz_extra_solo_revives", 1)
         self.assertTrue(self._probe(2, "perks").endswith(";solo_charges=1"))
 
+    def test_probe_class_reports_ability_state_and_loop_heartbeat_ages(self) -> None:
+        from tests.waw_sim import GscArray
+
+        self.assertIn("class=none;applied=none;downed_flag=0;titan_mult_pct=-;", self._probe(1, "class"))
+        self.player.set_field("bz_class", "titan")
+        self.player.set_field("bz_active_class_applied", "titan")
+        mults = GscArray()
+        mults.set_item("bz_class_titan", 2.0)
+        self.player.set_field("bz_hp_mult_mods", mults)
+        self.player.set_field("threatbias", 500)
+        self.player.set_field("bz_aggro_weight", 2.0)
+        self.player.set_field("bz_titan_is_stationary", True)
+        self.player.set_field("bz_titan_stationary_time", 3.25)
+        beats = GscArray()
+        beats.set_item("titan_stationary", self.rt.sim_time_ms - 50)
+        beats.set_item("titan_aggro", self.rt.sim_time_ms - 400)
+        self.player.set_field("bz_class_beats", beats)
+        probe = self._probe(2, "class")
+        self.assertIn(
+            "class=titan;applied=titan;downed_flag=0;titan_mult_pct=200;threatbias=500;aggro_pct=200;"
+            "aggro_biased=0;stationary=1;still_ms=3250;ghosting=0;revive_time_ms=3000;", probe)
+        self.assertTrue(probe.endswith(";beats=titan_stationary:50,titan_aggro:400"), probe)
+
     def test_probe_world_reports_doors_debris_and_power(self) -> None:
         from tests.waw_sim import GscArray, GscStruct
         from tests.waw_sim.values import FakeEntity

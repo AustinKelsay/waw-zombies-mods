@@ -480,11 +480,18 @@ bz_laststand_event( event, a, b )
 	if ( event == "revive_completed" )
 	{
 		maps\_bz_perks::bz_perks_apply_revive_completed( a, b );
+		// Reviver and revived are the same player only on the patched Solo Quick Revive save, which
+		// returns from PlayerLastStand() right after reviveplayer() and never reaches "revived".
+		if ( IsDefined( a ) && IsDefined( b ) && a == b )
+		{
+			bz_on_player_revive_settled( b );
+		}
 		return undefined;
 	}
 	if ( event == "revived" )
 	{
 		maps\_bz_perks::bz_perks_on_player_revived( a, b );
+		bz_on_player_revive_settled( a );
 		return undefined;
 	}
 	return undefined;
@@ -1115,6 +1122,30 @@ bz_on_player_revived( player, reviver )
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
 	player thread bz_apply_player_fov();
+}
+
+// Patched stock revive_success() after reviveplayer(), the weapon giveback and the revive
+// trigger's deletion. Stock notifies player_revived BEFORE reviveplayer(), so player_revived
+// hooks run before the engine resets the player; this is the first point after that reset.
+bz_on_player_revive_settled( player )
+{
+	if ( !bz_enabled() || !IsDefined( player ) )
+	{
+		return;
+	}
+
+	entries = get_hook_entries( "player_revive_settled" );
+	if ( IsDefined( entries ) )
+	{
+		for ( i = 0; i < entries.size; i++ )
+		{
+			entry = entries[i];
+			if ( bz_is_gate_open( entry.gate ) )
+			{
+				[[ entry.fn ]]( player );
+			}
+		}
+	}
 }
 
 // Enhanced + Gauntlet: stock _zombiemode writes cg_fov at connect and spawn (65 in Co-op).
