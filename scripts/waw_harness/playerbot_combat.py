@@ -13,6 +13,7 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 2
+CONTROLLER_VERSION = 3
 FRESH_S = .5
 MAX_TARGETS = 8
 
@@ -56,6 +57,7 @@ class CombatSample:
     stock: int
     targets: tuple[ZombieTarget, ...]
     weapon_busy: bool = False
+    ack_offset: int | None = None
 
     @classmethod
     def from_reply(cls, reply, *, started, ended, epoch, generation, cursor):
@@ -101,7 +103,7 @@ class CombatSample:
                        _int(fields, "yaw_cdeg", -36000, 36000)/100,
                        _int(fields, "pitch_cdeg", -18000, 18000)/100, weapon,
                        _int(fields, "clip", -1, 1000), _int(fields, "stock", -1, 10000),
-                       tuple(targets), bool(_int(fields, "combat_busy", 0, 1)))
+                       tuple(targets), bool(_int(fields, "combat_busy", 0, 1)), reply.ack.offset)
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError("Malformed combat reply") from exc
 
@@ -119,7 +121,7 @@ def sample_game(ctx, *, clock=time.monotonic):
     generation, epoch, cursor = ctx.tail.generation, ctx.tail.epoch, ctx.tail.cursor()
     try:
         reply = ctx.bridge.send(COMBAT_COMMAND, owner="combat", timeout_s=.26, max_presses=1,
-                                press_key=ctx.input.press)
+                                press_key=lambda key: ctx.input.press(key, .04))
         ended = clock()
         if (not ctx.session.owns_prefix or not ctx.input.is_focused(ctx.window)
                 or ctx.tail.generation != generation or ctx.tail.epoch != epoch):
@@ -146,7 +148,7 @@ class AimSettings:
     def provenance(self, calibration_digest):
         return {"aim_source": "engine_guided", "reaction_delay_ms": self.reaction_delay_ms,
                 "aim_error_sd_deg": self.aim_error_sd_deg, "error_distribution": "independent_normal_per_acquisition",
-                "seed": self.seed, "combat_controller_version": 2, "combat_probe_version": PROBE_VERSION,
+                "seed": self.seed, "combat_controller_version": CONTROLLER_VERSION, "combat_probe_version": PROBE_VERSION,
                 "calibration_digest": calibration_digest}
 
 
@@ -162,8 +164,12 @@ class CombatDecision:
 class CombatPolicy:
     """Pure local game decision; consumes no frames or route geometry."""
 
-    def __init__(self, settings, axes):
+    def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
+        if controller_version not in (1, 2, 3):
+            raise ValueError("Unsupported private game controller version")
+        self.controller_version = controller_version
+        self.max_clip = {}
         self.settings = settings
         self.random = random.Random(settings.seed)
         self.axes = tuple(axes[name] for name in ("yaw", "pitch"))
@@ -205,13 +211,21 @@ class CombatPolicy:
                     or sample.engine_ms <= self.last_engine_ms):
                 self.reset()
                 if identity[:2] > self.last_identity[:2]:
+                    self.max_clip.clear()
                     self.last_identity = identity
                     self.last_engine_ms = sample.engine_ms
                 return CombatDecision()
         self.last_identity = identity
         self.last_engine_ms = sample.engine_ms
+        if self.controller_version >= 3 and sample.clip >= 0:
+            self.max_clip[sample.weapon] = max(sample.clip, self.max_clip.get(sample.weapon, 0))
         if not sample.targets:
             self.reset()
+            if (self.controller_version >= 3 and not sample.weapon_busy and sample.stock > 0
+                    and (sample.clip == 0 or 0 < sample.clip <= self.max_clip.get(sample.weapon, 0) - 2)
+                    and now >= self.next_action):
+                self.next_action = now + 2.0
+                return CombatDecision("reload")
             return CombatDecision()
         targets = {target.entity: target for target in sample.targets}
         target = targets.get(self.target)
@@ -241,7 +255,7 @@ class CombatPolicy:
                                round(error*scale/axis["small_step_median"])))
                            for axis, error in zip(self.axes, errors))
             return CombatDecision("look", counts, target.entity, age, angular_error)
-        if sample.weapon_busy:
+        if self.controller_version >= 2 and sample.weapon_busy:
             return CombatDecision(entity=target.entity)
         if math.dist(target.position, sample.eye) <= 64:
             action, cooldown = "knife", .75
@@ -318,11 +332,11 @@ def dispatch_combat(owner, decision, *, allowed, sleep=time.sleep):
             raise InputError("Independent game input release failed") from release_errors[0]
 
 
-def replay_decisions(track, settings, axes):
+def replay_decisions(track, settings, axes, *, controller_version=CONTROLLER_VERSION):
     """Recompute the private controller decisions without game or frame access."""
     from dataclasses import asdict
     import json
-    controller = CombatPolicy(settings, axes)
+    controller = CombatPolicy(settings, axes, controller_version=controller_version)
     for record in track:
         if record.get("reset") is True:
             controller.reset()
@@ -366,7 +380,11 @@ class GuidedGameCombat:
         if digest(path) != expected_digest:
             raise ValueError("In-game calibration differs from launch selection")
         policy = CombatPolicy(settings, record["measurements"]["axes"])
-        ctx.input.motion = MotionEnvelope.from_calibration(record)
+        envelope = MotionEnvelope.from_calibration(record)
+        if ctx.input.motion is None:
+            ctx.input.motion = envelope
+        elif ctx.input.motion.scales != envelope.scales:
+            raise ValueError("Shared motion owner does not match measured calibration")
         return cls(ctx, policy)
 
     def reset(self):
@@ -440,12 +458,24 @@ def summarize_combat(track, events):
             after = track[index + 1].get("sample")
             if after is None or after["epoch"] != sample["epoch"]:
                 continue
-            matches = [event for event in shots if event["epoch"] == sample["epoch"]
-                       and event.get("weapon") == sample["weapon"]
-                       and sample["engine_ms"] <= int(event["t"]) < after["engine_ms"]]
+            def in_bracket(event):
+                if event["epoch"] != sample["epoch"] or event.get("weapon") != sample["weapon"]:
+                    return False
+                shot_at = int(event["t"])
+                # WaW timestamps advance in server ticks: a shot can share the
+                # following observation's time. Use log offsets to disambiguate.
+                if (sample.get("ack_offset") is not None and after.get("ack_offset") is not None
+                        and event.get("source_offset") is not None):
+                    return (sample["engine_ms"] <= shot_at <= after["engine_ms"]
+                            and sample["ack_offset"] < event["source_offset"] < after["ack_offset"])
+                return sample["engine_ms"] <= shot_at < after["engine_ms"]
+
+            matches = [event for event in shots if in_bracket(event)]
             for event in matches:
-                reaction.append(decision["reaction_ms"])
-                error.append(decision["angular_error_deg"])
+                if decision["reaction_ms"] is not None:
+                    reaction.append(decision["reaction_ms"])
+                if decision["angular_error_deg"] is not None:
+                    error.append(decision["angular_error_deg"])
                 shot_brackets.append({"shot_engine_ms": int(event["t"]),
                                       "probe_engine_ms": sample["engine_ms"],
                                       "next_probe_engine_ms": after["engine_ms"]})
@@ -465,6 +495,8 @@ def summarize_combat(track, events):
         "median_reaction_ms": median(reaction) if reaction else None,
         "median_angular_error_deg": median(error) if error else None,
         "matched_shot_count": len(shot_brackets),
+        "reaction_denominator": len(reaction),
+        "angular_error_denominator": len(error),
         "shot_brackets": shot_brackets,
         "sample_count": len(samples),
     }

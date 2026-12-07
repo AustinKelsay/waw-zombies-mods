@@ -154,6 +154,7 @@ MANEUVERS = {
     "retreat": ("s", 0, 650),
     "reposition": ("w", 1, 800),
     "reacquire": (None, -1, 800),
+    "reacquire_right": (None, 1, 800),
     "reload_walk": ("w", 0, 650),
 }
 
@@ -259,6 +260,7 @@ class ManeuverCursor:
         self.started = started
         self.duration = MANEUVERS[name][2] / 1000
         self.last_look = -1
+        self.missed_look_slots = []
         self.cancelled = False
 
     def tick(self, now, *, safe=True):
@@ -266,6 +268,9 @@ class ManeuverCursor:
 
         elapsed = now - self.started
         if self.cancelled or not safe or not 0 <= elapsed < self.duration:
+            if not self.cancelled and safe and elapsed >= self.duration:
+                self.missed_look_slots.extend(offset for offset, op, _ in self.plan
+                                              if op == "move_relative" and offset > self.last_look)
             self.cancelled = True
             return Chord()
         controls = {}
@@ -281,8 +286,12 @@ class ManeuverCursor:
                 latest = offset, value
         look = (0, 0)
         if latest is not None and latest[0] > self.last_look:
+            self.missed_look_slots.extend(offset for offset, op, _ in self.plan
+                                          if op == "move_relative" and self.last_look < offset < latest[0])
             self.last_look, counts = latest
             # Do not deliver a look from a slot that has already expired.
             if elapsed - self.last_look / 1000 < BIN_S:
                 look = tuple(counts)
+            else:
+                self.missed_look_slots.append(self.last_look)
         return Chord(tuple(controls), look, min(.15, self.duration - elapsed))

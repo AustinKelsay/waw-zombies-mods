@@ -979,7 +979,7 @@ python3 scripts/run_scenarios.py --skip-build --scenario playerbot_landmark_reac
 The same log root must contain the passing matching `playerbot_look_calibration`
 record. Restore the original playtest profile after each diagnostic before
 releasing the prefix lease. The public PlayerPort route declares navigation,
-price, crossing, station, paused or menu phases and never dispatches direct
+recovery, price, crossing, station, paused or menu phases and never dispatches direct
 fire/melee. For a menu click supply a fresh rendered HUD label
 `menu_open=true`; each input consumes the observation. Recheck freshness and
 focus immediately before the button edge. Without a calibrated menu reader,
@@ -1008,3 +1008,33 @@ are possible on this rig. These measurements are command-induced motion,
 not recoil, shove or an estimate of engine motion from pixels. Agent archives
 retain both requested and effective controls, including suppressed requests,
 and seal motion metrics and exception records alongside the input stream.
+
+**PlayerPort guided integration diagnostic (explicit only).** Use a fresh
+passing calibration for the exact test artifact, then record the calibration
+digest in a launch record before the game boot. The harness-side adapter
+shares the existing motion envelope with named route maneuvers; the public
+route receives no samples or decision results. A combat tick consumes a
+fresh focused rendered navigation frame, and a declared recovery, price, crossing,
+Station, menu or pause phase resets engagement. A route maneuver consumes
+the same frame authority, so combat and route cannot dispatch on the same
+frame. The v2 test probe also reports native switching, melee and firing
+activity; this does not imply a native reload-completion signal.
+
+```sh
+export WAW_COMBAT_CALIBRATION_ROOT="$CAL/playerbot_look_calibration"
+export WAW_GUIDED_CALIBRATION_DIGEST="$(sha256sum "$CAL"/playerbot_look_calibration/*/calibration.json | cut -d' ' -f1)"
+# Record AimSettings().provenance(digest) in the launch evidence first.
+python3 scripts/run_scenarios.py --skip-build --scenario playerbot_guided_integration --retries 0 --log-root "$RUN"
+```
+
+Run under the existing prefix lease and restore/verify original playtest
+profile bytes before releasing it, as with the other diagnostics. The
+uncut `integration.mp4`, `motion.json`, `combat-private.json`,
+`combat-metrics.json`, `audit.json` and `input_log.json` are diagnostic
+evidence outside the route cohort. Actual engine shot and stock award
+events are counted independently of requested inputs. Reload completion
+requires observed clip restoration and reserve consumption. Reaction and
+angular error denominators are matched shots bracketed by successive
+same-epoch engine samples; measured angular error is from the pre-shot
+sample, not a claim of exact shot-time pose. Missing continuous active-look
+packets and delayed consecutive look decisions remain explicit failures.

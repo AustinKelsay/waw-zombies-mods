@@ -105,6 +105,7 @@ class ManeuverTest(unittest.TestCase):
         delayed = walk.tick(clock())
         self.assertEqual(delayed.controls, ("a",))
         self.assertEqual(delayed.look, (-8, 0))
+        self.assertEqual(walk.missed_look_slots, [100, 200, 300, 400])
         self.assertEqual(walk.tick(clock()).look, (0, 0))
         self.assertEqual(walk.tick(clock(), safe=False).controls, ())
         clock.now = .65

@@ -206,6 +206,20 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(action(replace(sample, clip=4), enabled=False), "wait")
 
 
+    def test_observed_partial_clip_reloads_in_a_lull(self):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import CombatSample, CombatPolicy, AimSettings
+        axes = {name: {"small_step_median": scale, "max_count_supported": 64}
+                for name, scale in (("yaw", -.1), ("pitch", .1))}
+        policy = CombatPolicy(AimSettings(0, 0), axes)
+        initial = CombatSample(1, 1, 0, 100, 0, .1, (0, 0, 0), 0, 0,
+                               "zombie_colt", 8, 20, ())
+        self.assertEqual(policy.decide(initial, now=.1, enabled=True).action, "wait")
+        depleted = replace(initial, seq=2, engine_ms=200, started=.2, ended=.3, clip=5)
+        self.assertEqual(policy.decide(depleted, now=.3, enabled=True).action, "reload")
+        busy = replace(depleted, seq=3, engine_ms=300, started=.4, ended=.5, weapon_busy=True)
+        self.assertEqual(policy.decide(busy, now=.5, enabled=True).action, "wait")
+
     def test_seeded_private_replay_rejects_changed_decision(self):
         from dataclasses import asdict
         from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings, replay_decisions
@@ -291,3 +305,63 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 1)
         self.assertEqual(result["reaction_ms"], [350])
         self.assertEqual(result["angular_error_deg"], [2])
+        # A real engine shot can have the same 50ms server timestamp as
+        # its following observation. Log ordering, not host clock inference,
+        # distinguishes which action produced it.
+        track[0]["sample"]["ack_offset"] = 11
+        track[1]["sample"]["ack_offset"] = 20
+        events[0].update(t="200", source_offset=15)
+        result = summarize_combat(track, events)
+        self.assertEqual(result["matched_shot_count"], 1)
+        events[0]["source_offset"] = 25
+        self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
+    def test_frame_permutations_do_not_change_game_combat_or_route_cue(self):
+        import time
+        import subprocess
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from waw_harness import playerbot
+        from waw_harness.input import XInput
+        from waw_harness.playerbot_combat import (
+            AimSettings, CombatPolicy, CombatSample, ZombieTarget, GuidedGameCombat,
+        )
+        from waw_harness.playerbot_motion import MotionEnvelope, NavigationCue, NavigationPolicy
+
+        axes = {name: {"small_step_median": scale, "max_count_supported": 64}
+                for name, scale in (("yaw", -.1), ("pitch", .1))}
+        now = time.monotonic()
+        sample = CombatSample(1, 1, 0, 100, now-.1, now, (0, 0, 0),
+                              0, 0, "zombie_colt", 4, 20,
+                              (ZombieTarget(1, (200, 0, 0)),))
+
+        def run(pixels, observation):
+            now = time.monotonic()
+            observation = replace(observation, started=now-.1, ended=now)
+            with patch("waw_harness.input.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, "", "")):
+                with XInput(":fake", backend="xdotool") as owner:
+                    owner.motion = MotionEnvelope((-.1, .1), clock=lambda: now)
+                    ctx = SimpleNamespace(input=owner, window=object(),
+                                          session=SimpleNamespace(owns_prefix=True))
+                    owner.is_focused = lambda _: True
+                    combat = GuidedGameCombat(ctx, CombatPolicy(AimSettings(0, 0), axes),
+                                              clock=lambda: now)
+                    frame = playerbot.VisibleFrame(now, 1, 1, pixels, 3)
+                    port, _, revoke = playerbot.ports(ctx, playerbot.AttemptAudit(),
+                                                       combat=combat, frame_source=lambda: frame)
+                    port.set_phase("navigation")
+                    port.frame()
+                    with patch("waw_harness.playerbot_combat.sample_game", return_value=observation):
+                        self.assertIsNone(port.combat_tick())
+                    results = ([edge[1:] for edge in owner.log], combat.track[0]["decision"],
+                               NavigationPolicy().choose(NavigationCue("room", now), now=now))
+                    revoke()
+                    return results
+
+        baseline = run(b"abc", sample)
+        self.assertEqual(run(b"xyz", sample), baseline)
+        swapped = run(b"abc", replace(sample, targets=(ZombieTarget(2, (100, 200, 0)),)))
+        self.assertNotEqual(swapped[:2], baseline[:2])
+        self.assertEqual(swapped[2], baseline[2])

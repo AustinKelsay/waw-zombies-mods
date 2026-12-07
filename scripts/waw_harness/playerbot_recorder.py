@@ -307,7 +307,8 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
             seen = []
             from waw_harness.playerbot_combat import AimSettings, replay_decisions
             replay_decisions(track["samples"], AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"], guided["seed"]),
-                             calibration_record["measurements"]["axes"])
+                             calibration_record["measurements"]["axes"],
+                             controller_version=guided["combat_controller_version"])
             for entry in track["samples"]:
                 if entry.get("reset") is True:
                     continue

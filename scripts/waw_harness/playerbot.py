@@ -48,7 +48,7 @@ KEY_ACTIONS = {
     "menu_up": ("Up", None), "menu_down": ("Down", None),
     "menu_left": ("Left", None), "menu_right": ("Right", None),
 }
-ROUTE_PHASES = frozenset({"menu", "navigation", "price", "crossing", "station", "paused"})
+ROUTE_PHASES = frozenset({"menu", "navigation", "recovery", "price", "crossing", "station", "paused"})
 FRESH_FRAME_S = .5
 KEY_BINDINGS = {key.lower(): value for key, value in KEY_ACTIONS.values()}
 KEY_BINDINGS.update({"shift": "+breath_sprint", "escape": "togglemenu",
@@ -502,19 +502,20 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 and ctx.session.owns_prefix
                 and ctx.input.is_focused(ctx.window))
 
-    def navigation_allowed(visible):
+    def navigation_allowed(visible, *, recovery=False):
         labels = dict(visible.hud) if visible else {}
-        return (phase == "navigation" and fresh_and_focused(visible)
+        return ((phase == "navigation" or (recovery and phase == "recovery")) and fresh_and_focused(visible)
                 and labels.get("menu_open") != "true"
                 and labels.get("shop_prompt", "none") == "none")
 
     def combat_tick():
         """One bounded private gameplay QA tick; no state or target data returned."""
-        nonlocal last_visible
+        nonlocal last_visible, maneuver_cursor
         with lock:
             ensure_active()
             visible = last_visible
             last_visible = None
+            maneuver_cursor = None
             if combat is None:
                 return
             def allowed():
@@ -535,8 +536,10 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             ensure_active()
             if name not in MANEUVERS:
                 audit.reject("gameplay", name, "unknown named maneuver")
+            if phase == "recovery" and name not in {"reacquire", "reacquire_right"}:
+                audit.reject("gameplay", name, "recovery permits stationary search only")
             visible, last_visible = last_visible, None
-            if not navigation_allowed(visible) or ctx.input.motion is None:
+            if not navigation_allowed(visible, recovery=True) or ctx.input.motion is None:
                 maneuver_cursor = None
                 ctx.input.release_all()
                 if combat is not None:
@@ -546,21 +549,27 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             if maneuver_cursor is None or maneuver_name != name:
                 maneuver_name = name
                 maneuver_cursor = ManeuverCursor(name, started=now)
+            missed_before = len(maneuver_cursor.missed_look_slots)
             chord = maneuver_cursor.tick(now)
+            missed = maneuver_cursor.missed_look_slots[missed_before:]
+            if missed:
+                audit.record("maneuver_missed_slots", owner="navigation", maneuver=name, slots_ms=missed)
             if maneuver_cursor.cancelled:
                 maneuver_cursor = None
                 return
-            audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look)
+            first_edge = len(ctx.input.log)
+            audit.record("maneuver_requested", owner="navigation", maneuver=name, look=chord.look, controls=chord.controls)
             if chord.look != (0, 0):
                 effective = ctx.input.move_relative(*chord.look)
                 audit.record("maneuver_look", owner="navigation", maneuver=name, effective=effective)
             for control in chord.controls:
-                if navigation_allowed(visible):
+                if navigation_allowed(visible, recovery=True):
                     ctx.input.press(control, min(.08, chord.hold_s))
+            audit.record("maneuver_dispatched", owner="navigation", maneuver=name, input=ctx.input.log[first_edge:])
             recent.append((time.monotonic(), GameplayAction(name, min(.08, chord.hold_s))))
 
     def act(action: GameplayAction):
-        nonlocal last_visible
+        nonlocal last_visible, maneuver_cursor
         audit.record("gameplay_requested", action=action.name, duration=action.duration_s,
                      point=action.point)
         if not math.isfinite(action.duration_s) or not 0 < action.duration_s <= 0.5:
@@ -580,7 +589,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                     ctx.input.release_all()
                     last_visible = None
                     audit.reject("gameplay", action.name, "guided route lacks fresh focused frame")
-                if (action.name == "sprint"
+                if (action.name == "sprint" or phase == "recovery"
                         or (action.name.startswith("menu_") and phase not in {"menu", "paused"})
                         or (not action.name.startswith("menu_") and phase == "menu")):
                     audit.reject("gameplay", action.name, "guided route action outside declared phase")
@@ -598,7 +607,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 check_menu_frame()
             # Consume the frame before any input, which may change the UI.
             last_visible = None
-            if combat is not None and (action.name.startswith("menu_") or action.name == "use"):
+            maneuver_cursor = None
+            if combat is not None and (action.name.startswith("menu_") or action.name in {"use", "reload", "switch"}):
                 combat.reset()
             if action.name != "menu_click" and combat is None:
                 ctx.input.focus(ctx.window)

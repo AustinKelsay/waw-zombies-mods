@@ -34,6 +34,7 @@ class GuidedPortTests(unittest.TestCase):
         owner.is_focused.return_value = True
         owner.held = []
         owner.held_buttons = []
+        owner.log = []
         ctx = SimpleNamespace(input=owner, window=object(),
                               session=SimpleNamespace(owns_prefix=True),
                               capture=lambda _: SimpleNamespace(t_mono=time.monotonic(), path="frame"))
@@ -61,7 +62,7 @@ class GuidedPortTests(unittest.TestCase):
             owner.move_relative.assert_called_once_with(4, 0)
             port.combat_tick()
             self.assertEqual(combat.tick.call_count, 1)
-            for phase in ("price", "crossing", "station", "paused", "menu"):
+            for phase in ("recovery", "price", "crossing", "station", "paused", "menu"):
                 port.set_phase(phase)
                 port.frame()
                 port.combat_tick()

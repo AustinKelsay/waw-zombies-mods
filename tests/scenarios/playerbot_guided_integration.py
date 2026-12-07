@@ -18,7 +18,7 @@ SCENARIO = Scenario(
     id="playerbot_guided_integration",
     title="Player Bot: integrated game QA and visual landmark recovery",
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
-    fresh_boot=True, explicit_only=True, tiers=(), timeout_s=210,
+    fresh_boot=True, explicit_only=True, tiers=(), timeout_s=330,
 )
 
 
@@ -55,6 +55,7 @@ def run(ctx):
     error = None
     recovered = None
     loss = None
+    recovery_attempts = 0
     clip = directory / "integration.mp4"
     with (directory / "capture.log").open("w") as capture_log:
         video = subprocess.Popen(
@@ -77,15 +78,45 @@ def run(ctx):
             next_walk = start + 6
             walking_until = start
             walking_name = "strafe_right"
-            while time.monotonic() < start + 78:
+            def search():
+                nonlocal recovered, recovery_attempts
+                player.set_phase("recovery")
+                recovery_attempts += 1
+                search_start = time.monotonic()
+                while time.monotonic() < search_start + 2.4:
+                    visible = player.frame()
+                    recognized = station_visible(visible)
+                    scene.append({"at": visible.t_mono, "recognized": recognized, "phase": "recovery"})
+                    if recognized:
+                        recovered = visible.t_mono
+                        break
+                    elapsed = time.monotonic() - search_start
+                    player.maneuver_tick("reacquire_right" if elapsed < .8 else "reacquire")
+                    time.sleep(.1)
+                player.set_phase("navigation")
+
+            last_recognized = initial
+            last_scene_at = first.t_mono
+            while time.monotonic() < start + 210:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
                 visible = player.frame()
-                recognized = station_visible(visible)
                 now = time.monotonic()
-                scene.append({"at": visible.t_mono, "recognized": recognized, "phase": "engagement"})
-                if not recognized and loss is None:
-                    loss = visible.t_mono
+                # Static recognition is a route decision, not a per-probe
+                # combat dependency. Keep its own bounded observation cadence.
+                if now - last_scene_at >= .20:
+                    recognized = station_visible(visible)
+                    scene.append({"at": visible.t_mono, "recognized": recognized, "phase": "engagement"})
+                    last_scene_at = visible.t_mono
+                    if last_recognized and not recognized and recovery_attempts < 3:
+                        loss = visible.t_mono
+                        search()
+                        last_recognized = scene[-1]["recognized"]
+                        last_scene_at = scene[-1]["at"]
+                        continue
+                    last_recognized = recognized
+                else:
+                    recognized = last_recognized
                 if recognized and now >= next_walk:
                     walking_until = now + .8
                     next_walk = now + 5
@@ -95,20 +126,9 @@ def run(ctx):
                 else:
                     player.combat_tick()
                 time.sleep(.015)
-            # The route explicitly revokes engagement before the landmark
-            # search. No combat look or outstanding action can enter it.
-            player.set_phase("price")
-            player.set_phase("navigation")
-            recovery_start = time.monotonic()
-            while time.monotonic() < recovery_start + 2.4:
-                visible = player.frame()
-                recognized = station_visible(visible)
-                scene.append({"at": visible.t_mono, "recognized": recognized, "phase": "recovery"})
-                if recognized:
-                    recovered = visible.t_mono
-                    break
-                player.maneuver_tick("reacquire")
-                time.sleep(.1)
+            # Finish with a bounded visual search only if the scene is lost.
+            if scene and not scene[-1]["recognized"]:
+                search()
         except Exception as exc:
             error = str(exc)
             raise
@@ -138,7 +158,7 @@ def run(ctx):
             excursion = max((math.dist(samples[0]["eye"][:2], s["eye"][:2])
                              for s in samples), default=0) if samples else 0
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
-                          eye_horizontal_excursion=excursion, diagnostic_only=True, error=error)
+                          eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts, diagnostic_only=True, error=error)
             motion = (measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
                       if start is not None and end > start else {"passed": False})
             # Consecutive requested-look decisions make a continuous active
@@ -149,13 +169,16 @@ def run(ctx):
             gaps = [(a["decision_at"], b["decision_at"]) for a, b in zip(combat.track, combat.track[1:])
                     if a.get("decision", {}).get("action") == b.get("decision", {}).get("action") == "look"
                     and b["decision_at"] - a["decision_at"] > .15]
+            route_missed = [r for r in audit.records if r["kind"] == "maneuver_missed_slots"]
+            route_looks = [r for r in audit.records if r["kind"] == "maneuver_look"]
             motion.update(envelope_passed=motion["passed"], active_look_requests=len(look_entries),
+                          route_missed_look_slots=route_missed, route_look_requests=len(route_looks),
                           missing_active_look_packets=missing, active_look_gaps=gaps,
                           frame_gaps=[(a["at"], b["at"]) for a, b in zip(scene, scene[1:])
                                       if b["at"] - a["at"] >= .5],
                           clip=str(clip), exceptions=envelope.events)
             motion["passed"] = bool(motion["envelope_passed"] and look_entries and not missing and not gaps
-                                    and not motion["frame_gaps"])
+                                    and not motion["frame_gaps"] and not route_missed)
             (directory / "combat-private.json").write_text(json.dumps(
                 {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
             (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
