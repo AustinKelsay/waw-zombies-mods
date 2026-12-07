@@ -253,12 +253,29 @@ def all_import_weapons() -> list[str]:
 BOX_IN_ZONE = ("kar98k",)
 # Imports the linker reads from the retail main/iw_*.iwd, where the raw/ overlay cannot reach them; their
 # zero-FX copies go into a temporary override .iwd in the mod folder for the link (build_mod.run_linker).
-BOX_RETAIL_WEAPONS = ("springfield", "bar_bipod", "kar98k_scoped_zombie")
+# The BAR bipod's mounted weapdefs (standMountedWeapdef / crouch / prone): a map without them refuses to
+# load the gun ("could not find standingWeapdef 'bar_bipod_stand'"), so they are linked with it.
+BOX_MOUNT_VARIANTS = {"bar_bipod": ("bar_bipod_stand", "bar_bipod_crouch", "bar_bipod_prone")}
+BOX_RETAIL_WEAPONS = (
+    "springfield",
+    "bar_bipod",
+    "bar_bipod_stand",
+    "bar_bipod_crouch",
+    "bar_bipod_prone",
+    "kar98k_scoped_zombie",
+)
 
 
 def linked_weapons() -> list[str]:
-    """The imports linked into mod.ff as zero-FX weapon assets."""
-    return [w for w in all_import_weapons() if w not in BOX_IN_ZONE]
+    """The weapons linked into mod.ff as zero-FX copies: the imports and their mounted weapdefs."""
+    out: list[str] = []
+    for weapon in all_import_weapons():
+        if weapon in BOX_IN_ZONE:
+            continue
+        for name in (weapon, *BOX_MOUNT_VARIANTS.get(weapon, ())):
+            if name not in out:
+                out.append(name)
+    return out
 
 
 def box_weight(weapon: str) -> int:

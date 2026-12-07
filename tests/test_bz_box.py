@@ -412,7 +412,12 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
         self.assertEqual(
             [line for line in lines if line.startswith("weapon,")],
-            [f"weapon,sp/{w}" for w in box_weapons.all_import_weapons() if w != "kar98k"],
+            [f"weapon,sp/{w}" for w in box_weapons.linked_weapons()],
+        )
+        self.assertNotIn("weapon,sp/kar98k", lines)  # Shi No Numa's own zone carries it
+        # The BAR bipod is refused without its mounted weapdefs.
+        self.assertTrue(
+            {"weapon,sp/bar_bipod_stand", "weapon,sp/bar_bipod_crouch", "weapon,sp/bar_bipod_prone"} <= set(lines),
         )
         # Zero added FX: Der Riese overflowed its 400 with the imports' 39 stock FX in mod.ff.
         self.assertEqual([line for line in lines if line.startswith("fx,")], [])
