@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import sys
 from pathlib import Path
 import time
 
@@ -12,9 +13,17 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
+from waw_harness.playerbot_hud import load_exemplars, read_prompt
+from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
+from waw_harness.playerbot_scene import SceneReader, analyze_frame
+from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
 from waw_harness.scenarios import Scenario
 
+
+APPROACH_S = 60
+SWEEP_TURN_S = 8
+SWEEP_STEP_S = 6
+COMBAT_WINDOW_S = 1.5
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -25,6 +34,18 @@ SCENARIO = Scenario(
 
 
 def run(ctx):
+    # The scene reader and the capture pipe share the interpreter with the look loop.
+    # A 1 ms GIL hand-off keeps the look slots on time (the default 5 ms lets a frame
+    # arrive late and push a route look past the 150 ms certificate).
+    previous_interval = sys.getswitchinterval()
+    sys.setswitchinterval(min(previous_interval, .001))
+    try:
+        return _run(ctx)
+    finally:
+        sys.setswitchinterval(previous_interval)
+
+
+def _run(ctx):
     directory = ctx.evidence.ensure()
     settings = AimSettings()
     root = Path(os.environ["WAW_COMBAT_CALIBRATION_ROOT"])
@@ -51,6 +72,18 @@ def run(ctx):
     clip = directory / "integration.mp4"
     video = RenderedClip(ctx.display, (x, y, width, height), clip, directory / "capture.log")
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
+    # #253 shopping from rendered frames only. Labels are the committed visual
+    # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
+    weapon_exemplars, prompt_exemplars = load_exemplars()
+    # Every scenery and HUD reading runs on this worker, never on the control loop:
+    # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
+    reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
+                                                     prompt_exemplars=prompt_exemplars))
+    approach = {"outline_frames": 0, "turns": 0, "steps": 0, "ended_at": None, "purchased": False}
+    shop = None
+    shop_log = []
+    shop_wall_cues = []
+    shop_dispatches = []
     interaction = None
     last_walk = None
     station_attempted = False
@@ -59,8 +92,18 @@ def run(ctx):
     snapshots = []
     use_windows = []
 
+    def reading_for(visible):
+        """The newest completed scene reading, or None while it is stale or pending."""
+        reader.offer(visible)
+        return reader.latest()
+
+    def wide_scene(visible):
+        reading = reading_for(visible)
+        return reading.station_wide if reading is not None else {"recognized": False, "lit_pixels": 0}
+
     def record_scene(visible, phase):
-        recognized = station_visible(visible)
+        reading = reading_for(visible)
+        recognized = bool(reading is not None and reading.station.get("recognized"))
         scene.append({"at": visible.t_mono, "recognized": recognized, "phase": phase})
         return recognized
 
@@ -68,6 +111,146 @@ def run(ctx):
         # Keep actual capture bytes, defer PNG compression until input and
         # capture have stopped; evidence writing must not delay camera slots.
         snapshots.append((visible, name))
+
+    def shop_step(visible):
+        """One rendered-frame shopping decision (#253); journaled, never invented.
+
+        Only ``use`` is dispatched, and only when the policy has an exact,
+        recognized prompt. ``reload`` and ``switch`` stay advisory: the combat
+        controller owns reloads and weapon selection, so they are not sent twice.
+        """
+        nonlocal shop
+        reading = reading_for(visible)
+        if reading is None:
+            return
+        if shop is None:
+            # The spawn baseline is the first readable HUD balance in the first
+            # five seconds, before any income or spend, not one unlucky frame.
+            if visible.t_mono - start > 5:
+                return
+            balance = reading.labels.get("visible_score")
+            if balance is None:
+                return
+            shop = ShopPolicy(balance)
+            shop_log.append({"at": visible.t_mono, "event": "spawn_balance", "balance": balance})
+        wall = reading.wall
+        if wall.recognized and len(shop_wall_cues) < 6:
+            shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
+                                   "fill": round(wall.fill, 3), "aspect": round(wall.aspect, 2)})
+            screenshot(visible, f"wall-cue-{len(shop_wall_cues)}.png")
+
+        def view_for(room):
+            return ShopView.from_labels(reading.t_mono, reading.labels or {"clip": None}, room=room)
+
+        room = "spawn" if wall.recognized else None
+        view = view_for(room)
+        # The exact rendered spawn wall prompt is itself the room evidence (#253).
+        if spawn_room_for_prompt(view) != room:
+            room = spawn_room_for_prompt(view)
+            view = view_for(room)
+        decision = shop.decide(view, time.monotonic())
+        if decision.action == "wait":
+            return
+        if not shop_log or shop_log[-1].get("reason") != decision.reason:
+            shop_log.append({"at": visible.t_mono, "action": decision.action, "reason": decision.reason,
+                             "balance": view.balance, "weapon": view.weapon, "clip": view.clip,
+                             "reserve": view.reserve, "prompt": view.prompt, "room": view.room})
+        if decision.action == "use":
+            first_edge = len(ctx.input.log)
+            press_at = time.monotonic()
+            entry = {"at": visible.t_mono, "reason": decision.reason,
+                     "max_hold_s": decision.hold_ms / 1000, "press_at": press_at}
+            shop_dispatches.append(entry)
+            if decision.reason == "wall":
+                # The offer must still be rendered on the newest frame at the press: a
+                # turn that is already under way can carry the prompt out of view.
+                fresh = player.frame()
+                reader.offer(fresh)
+                if read_prompt(fresh, prompt_exemplars) != view.prompt:
+                    shop.abandon(view, "prompt_gone_before_press")
+                    entry.update(abandoned=True, reason="prompt_gone_before_press")
+                    entry["input"] = []
+                    return
+                # Held until the rendered debit (-price) on a fresh frame, or the bound.
+                before, price, since = view.balance, SHOP_PRICES[view.prompt], press_at
+
+                def debited():
+                    reader.offer(player.frame())
+                    fresh = reader.latest()
+                    if fresh is None or fresh.t_mono <= since:
+                        return False
+                    score = fresh.labels.get("visible_score")
+                    return type(score) is int and score <= before - price
+
+                held = player.hold_use(decision.hold_ms / 1000, debited)
+                entry["held_s"] = held
+                entry["debit_confirmed"] = held is not None
+            else:
+                player.act(decision.gameplay_action())
+            entry["input"] = ctx.input.log[first_edge:]
+
+    def spawn_approach():
+        """Bounded frame-driven walk from spawn to the spawn-room wall (#253).
+
+        A recognized chalk outline is centred by a turn and approached with
+        forward steps. With no outline in view it sweeps right and walks forward
+        in turns. Each step is decided from the newest rendered frame only: no
+        engine coordinate, no probe and no camera aim. It stops at the purchase
+        (journaled by shop_step) or when the time bound expires.
+        """
+        player.set_phase("navigation")
+        bound = time.monotonic() + APPROACH_S
+        sweep = ("reacquire_right", "forward", "reacquire", "forward")
+        index = 0
+        sweep_until = 0.
+        combat_until = 0.
+        while time.monotonic() < bound:
+            if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
+                break
+            visible = player.frame()
+            record_scene(visible, "approach")
+            shop_step(visible)
+            if shop is not None and any(entry.get("reason") == "wall_hud_confirmed" for entry in shop.journal):
+                approach["purchased"] = True
+                break
+            if shop is not None and shop.pending:
+                time.sleep(.02)
+                continue
+            if time.monotonic() < combat_until:
+                # A short combat window between sweeps keeps the round playable while searching.
+                player.combat_tick()
+                time.sleep(.01)
+                continue
+            reading = reading_for(visible)
+            wall = reading.wall if reading is not None else None
+            if wall is not None and wall.recognized:
+                approach["outline_frames"] += 1
+                if wall.center > .58:
+                    player.maneuver_tick("reacquire_right")
+                    approach["turns"] += 1
+                elif wall.center < .42:
+                    player.maneuver_tick("reacquire")
+                    approach["turns"] += 1
+                else:
+                    player.act(GameplayAction("forward", .18))
+                    approach["steps"] += 1
+                continue
+            now = time.monotonic()
+            if now >= sweep_until:
+                index += 1
+                name = sweep[index % len(sweep)]
+                sweep_until = now + (SWEEP_TURN_S if name.startswith("reacquire") else SWEEP_STEP_S)
+                if index % (2 * len(sweep)) == 0:
+                    combat_until = now + COMBAT_WINDOW_S
+            name = sweep[index % len(sweep)]
+            if name == "forward":
+                player.act(GameplayAction("forward", .18))
+                approach["steps"] += 1
+            else:
+                player.maneuver_tick(name)
+                approach["turns"] += 1
+        approach["ended_at"] = time.monotonic()
+        player.set_phase("navigation")
 
     def search():
         nonlocal recovered, recovery_attempts, last_walk, hold_until
@@ -100,7 +283,7 @@ def run(ctx):
                 break
             now = time.monotonic()
             if now - wide_at >= .15:
-                wide = station_scene(visible, wide=True)
+                wide = wide_scene(visible)
                 wide_at = now
                 scene[-1]["wide_facade"] = wide
             if not returned and (reverse := recovery_reposition(wide, last_walk)):
@@ -133,7 +316,7 @@ def run(ctx):
         attempted_uses = 0
         while time.monotonic() < until:
             visible = player.frame()
-            wide = station_scene(visible, wide=True)
+            wide = wide_scene(visible)
             record_scene(visible, "station_approach")
             scene[-1]["wide_facade"] = wide
             if not station_approach_cue(wide):
@@ -161,7 +344,7 @@ def run(ctx):
                 # static facade, never by a private station coordinate.
                 player.act(GameplayAction("forward", .18))
                 visible = player.frame()
-                wide = station_scene(visible, wide=True)
+                wide = wide_scene(visible)
                 record_scene(visible, "station_approach")
                 if not station_approach_cue(wide) or wide["relative_height"] < .42:
                     player.set_phase("recovery")
@@ -182,7 +365,7 @@ def run(ctx):
             for _ in range(4):
                 visible = player.frame()
                 record_scene(visible, "station")
-                if not station_approach_cue(station_scene(visible, wide=True)):
+                if not station_approach_cue(wide_scene(visible)):
                     opened = True
                     break
             screenshot(visible, f"station-after-{attempted_uses}.png")
@@ -208,8 +391,14 @@ def run(ctx):
             player.set_phase("navigation")
             first = player.frame()
             start = time.monotonic()
+            # One bounded wait for the first frame's own reading, before any look packet.
+            reader.read_through(first)
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
+            spawn_approach()
+            # The spawn HUD balance is the observed funds baseline. An unreadable
+            # score disables shopping for the take rather than assuming 500.
+            # Shopping baseline: see shop_step (first readable spawn balance).
             # Allow a bounded natural engagement before the first landmark
             # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
@@ -243,6 +432,7 @@ def run(ctx):
                                  and now >= (station_after or 0))
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
+                    shop_step(visible)
                     last_scene_at = visible.t_mono
                     if recognized:
                         loss = None
@@ -333,6 +523,21 @@ def run(ctx):
             station_opens = [dict(event.fields, source_offset=event.offset)
                              for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
             arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
+            journal = shop.journal if shop is not None else []
+            shop_evidence = {
+                "enabled": shop is not None,
+                "spawn_balance": shop.spawn_balance if shop is not None else None,
+                "exemplar_labels": {"name": sorted({item.label for item in weapon_exemplars}),
+                                    "prompt": sorted({item.label for item in prompt_exemplars})},
+                "wall_cues": shop_wall_cues,
+                "ticks": shop_log,
+                "dispatched_use": shop_dispatches,
+                "purchases": [entry for entry in journal if entry.get("reason") == "wall_hud_confirmed"],
+                "journal": journal,
+            }
+            shop_evidence["spawn_approach"] = approach
+            shop_evidence["dispatched_use"] = shop_dispatches
+            (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,
@@ -360,6 +565,7 @@ def run(ctx):
             (directory / "audit.json").write_text(json.dumps(audit.report(), indent=2, allow_nan=False))
             ctx.input.motion = None
     finally:
+        reader.close()
         if video.process.poll() is None:
             video.close()
     ctx.check("real_shots", report["shots"] > 0)

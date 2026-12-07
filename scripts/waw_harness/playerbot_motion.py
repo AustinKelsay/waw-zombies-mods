@@ -329,6 +329,22 @@ class ManeuverCursor:
         return Chord(tuple(controls), look, min(.15, self.duration - elapsed))
 
 
+def look_clock_pace(cursor, now):
+    """Seconds to hold before the next camera frame so the arc's look clock is on time.
+
+    While a look slot is due within the next bin, the caller waits for that slot
+    before taking a frame; a frame that arrives late would otherwise push the
+    packet a whole frame period late. Once the last slot is out, the arc is held
+    until its end, so the next arc's first slot follows on time. Zero otherwise.
+    """
+    if cursor is None or cursor.cancelled:
+        return 0.
+    delay = cursor.next_look_delay(now)
+    if delay is None:
+        delay = max(0., cursor.started + cursor.duration - now)
+    return delay if 0 < delay <= BIN_S else 0.
+
+
 def certify_active_look(track, audit_records):
     """Check actual packets in continuous requested-look segments.
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import math
 
+from waw_harness.playerbot_hud import shop_labels
+
 
 HELP_COST = 1000
 SHOP_PRICES = {
@@ -29,6 +31,10 @@ FRESH_S = .5
 WALL_WAIT_S = 2
 BOX_WAIT_S = 20  # animation plus bounded offer wait; not engine-time measurement
 USE_MS = 80
+# A wall buy's prompt says "Press & hold". Use is held until the rendered -200 debit
+# or this bound (playerbot.HOLD_USE_MAX_S); a shorter hold is never assumed. The
+# measured requirement is the held time to the observed debit (the PR's hold table).
+WALL_HOLD_MS = 2000
 LOW_AMMO = 8
 
 
@@ -99,14 +105,15 @@ class ShopPolicy:
         self.last_t = -math.inf
         self.blocked_prompt = None
 
-    def _decision(self, view, action, reason, **fields):
+    def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
-        return ShopDecision(action, reason, USE_MS if action in {"use", "reload", "switch"} else 0,
-                            fields.get("target"))
+        if hold_ms is None:
+            hold_ms = USE_MS if action in {"use", "reload", "switch"} else 0
+        return ShopDecision(action, reason, hold_ms, fields.get("target"))
 
-    def _start(self, view, phase):
+    def _start(self, view, phase, *, hold_ms=None):
         self.pending = (phase, view)
-        return self._decision(view, "use", phase, price=SHOP_PRICES.get(view.prompt),
+        return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),
                               selected_slot=view.weapon)
 
     def _finish(self, view, reason, **fields):
@@ -164,6 +171,15 @@ class ShopPolicy:
                 return self._finish(view, "trade_unresolved")
         return ShopDecision("wait", "await_fresh_result")
 
+    def abandon(self, view, reason):
+        """Cancel a pending purchase that the newest frame no longer supports; nothing is dispatched."""
+        if self.pending is None:
+            return self._decision(view, "skip", reason)
+        phase, before = self.pending
+        self.pending = None
+        self.blocked_prompt = None
+        return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
+
     def decide(self, view: ShopView, now: float) -> ShopDecision:
         if (not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t
                 or type(view.balance) is not int or view.balance < 0):
@@ -179,19 +195,24 @@ class ShopPolicy:
             return ShopDecision("skip", "already_attempted")
         if view.prompt in SHOP_PRICES and view.prompt != "box:spin" and view.room == "spawn":
             gun, kind = view.prompt.split(":")
-            if type(view.clip) is not int or type(view.reserve) is not int or min(view.clip, view.reserve) < 0:
+            ammo_known = (type(view.clip) is int and type(view.reserve) is int
+                          and min(view.clip, view.reserve) >= 0)
+            if kind == "ammo" and not ammo_known:
                 return self._decision(view, "skip", "unknown_ammo")
-            if view.clip == 0 and view.reserve > 0:
+            if ammo_known and view.clip == 0 and view.reserve > 0:
                 return self._decision(view, "reload", "reserve_available")
             if kind == "ammo" and (view.weapon != gun or view.ammo_full is True
                                    or view.clip + view.reserve > LOW_AMMO
                                    or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
-            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt" or view.clip + view.reserve > LOW_AMMO):
+            # The first Kar98k is bought at spawn (#253) whatever the clip: the gun offer
+            # is rendered only while the gun is not owned, so a recognized offer, its
+            # funds and the spawn room are the evidence. A known owned gun is never re-bought.
+            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon == gun):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")
-            return self._start(view, "wall")
+            return self._start(view, "wall", hold_ms=WALL_HOLD_MS if kind == "gun" else None)
         if view.prompt == "box:spin":
             if view.room != "help" or not view.crossed:
                 return self._decision(view, "skip", "help_not_crossed")
@@ -226,6 +247,31 @@ class ShopPolicy:
                     return self._decision(view, "seek", "box_opportunity", target="box")
                 return self._decision(view, "continue", "box_skipped")
         return self._decision(view, "skip", "unknown_or_absent_prompt")
+
+
+WALL_PROMPTS = frozenset(("kar98k:gun", "kar98k:ammo", "carbine:gun", "carbine:ammo"))
+
+
+def spawn_room_for_prompt(view):
+    """A recognized spawn wall prompt is itself the rendered evidence of the spawn room.
+
+    The Kar98k and Carbine walls are the only spawn-room prompts on this route,
+    so the exact label places the view. Anything else keeps the caller's room.
+    """
+    if view.prompt in WALL_PROMPTS:
+        return "spawn"
+    return view.room
+
+
+def view_from_frame(t, frame, *, room, crossed=False, weapon_exemplars=(), prompt_exemplars=()):
+    """One ShopView from one exact rendered frame; every unreadable field stays None.
+
+    ``room`` and ``crossed`` are scene-recognition results from the caller. The
+    HUD readers never invent a prompt, so an unread prompt is not "none".
+    """
+    labels = shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars,
+                         room=room, crossed=crossed)
+    return ShopView.from_labels(t, labels or {"clip": None}, room=room, crossed=crossed)
 
 
 def validate_visual_labels(fields):

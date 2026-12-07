@@ -1,0 +1,115 @@
+{
+  "client": [
+    1280,
+    720
+  ],
+  "bands": {
+    "score": [
+      1120,
+      606,
+      1280,
+      620
+    ],
+    "name": [
+      1100,
+      638,
+      1280,
+      656
+    ],
+    "pips": [
+      1125,
+      706,
+      1172,
+      720
+    ],
+    "reserve": [
+      1171,
+      706,
+      1280,
+      720
+    ],
+    "prompt": [
+      300,
+      452,
+      980,
+      484
+    ]
+  },
+  "frames": [
+    {
+      "tag": "a1-f0001",
+      "source": "f_0001.png",
+      "expect": {
+        "score": 500,
+        "clip": 8,
+        "reserve": 32
+      },
+      "crops": {
+        "score": "a1-f0001-score.png",
+        "name": "a1-f0001-name.png",
+        "pips": "a1-f0001-pips.png",
+        "reserve": "a1-f0001-reserve.png"
+      }
+    },
+    {
+      "tag": "a4-f0027",
+      "source": "f_0027.png",
+      "expect": {
+        "score": 920,
+        "clip": 8,
+        "reserve": 7
+      },
+      "crops": {
+        "score": "a4-f0027-score.png",
+        "name": "a4-f0027-name.png",
+        "pips": "a4-f0027-pips.png",
+        "reserve": "a4-f0027-reserve.png"
+      }
+    },
+    {
+      "tag": "a4-f0049",
+      "source": "f_0049.png",
+      "expect": {
+        "score": 1050,
+        "clip": 8,
+        "reserve": 7
+      },
+      "crops": {
+        "score": "a4-f0049-score.png",
+        "name": "a4-f0049-name.png",
+        "pips": "a4-f0049-pips.png",
+        "reserve": "a4-f0049-reserve.png"
+      }
+    },
+    {
+      "tag": "a1-f0021",
+      "source": "f_0021.png",
+      "expect": {
+        "score": 500,
+        "clip": 7,
+        "reserve": 22
+      },
+      "crops": {
+        "score": "a1-f0021-score.png",
+        "name": "a1-f0021-name.png",
+        "pips": "a1-f0021-pips.png",
+        "reserve": "a1-f0021-reserve.png"
+      }
+    },
+    {
+      "tag": "a3-f0030",
+      "source": "f_0030.png",
+      "expect": {
+        "score": 510,
+        "clip": 8,
+        "reserve": 24
+      },
+      "crops": {
+        "score": "a3-f0030-score.png",
+        "name": "a3-f0030-name.png",
+        "pips": "a3-f0030-pips.png",
+        "reserve": "a3-f0030-reserve.png"
+      }
+    }
+  ]
+}

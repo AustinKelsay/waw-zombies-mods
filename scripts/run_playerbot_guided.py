@@ -21,7 +21,7 @@ SCENARIO = "playerbot_guided_integration"
 matching_calibration = latest_for_test_build
 
 
-def run(root, calibration_root):
+def run(root, calibration_root, scenario=SCENARIO):
     root, calibration_root = root.resolve(), calibration_root.resolve()
     if not root.is_relative_to(ARTIFACT_ROOT.resolve()):
         raise ValueError(f"Use stable rig evidence storage under {ARTIFACT_ROOT}")
@@ -39,7 +39,7 @@ def run(root, calibration_root):
         os.environ["WAW_GUIDED_CALIBRATION_DIGEST"] = guidance["calibration_digest"]
         prefix = session.DEFAULT_PLAYTEST_PREFIX
         profiles = session.appdata_for(prefix) / "players" / "profiles"
-        with session.playtest_lease(prefix, SCENARIO):
+        with session.playtest_lease(prefix, scenario):
             paths = [profiles / "active.txt", *profiles.glob("*/config.cfg")]
             if any(p.is_symlink() or not p.resolve().is_relative_to(profiles.resolve()) for p in paths):
                 raise ValueError("Unsafe playtest profile paths")
@@ -50,7 +50,7 @@ def run(root, calibration_root):
                 (backup / f"{index}.original").write_bytes(data)
             save_json(backup / "paths.json", [str(p) for p in originals])
             try:
-                result = run_scenarios.main(["--skip-build", "--scenario", SCENARIO,
+                result = run_scenarios.main(["--skip-build", "--scenario", scenario,
                                              "--retries", "0", "--log-root", str(root)])
             finally:
                 for path, original in originals.items():
@@ -75,5 +75,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log-root", type=Path, required=True)
     parser.add_argument("--calibration-root", type=Path, required=True)
+    parser.add_argument("--scenario", default=SCENARIO, choices=(SCENARIO, "playerbot_wall_capture"))
     args = parser.parse_args()
-    raise SystemExit(run(args.log_root, args.calibration_root))
+    raise SystemExit(run(args.log_root, args.calibration_root, args.scenario))

@@ -4,8 +4,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from waw_harness.playerbot_shop import ShopPolicy, ShopView
+from test_playerbot_hud import FIXTURES, compose, manifest  # noqa: E402
+from waw_harness.capture import read_png  # noqa: E402
+from waw_harness.playerbot_shop import USE_MS, WALL_HOLD_MS, ShopPolicy, ShopView  # noqa: E402
 
 
 def view(t, **kwargs):
@@ -21,6 +24,57 @@ class ShoppingTests(unittest.TestCase):
             frame = ShopView(1, "spawn", balance, "kar98k:gun", "colt", 0, 0)
             self.assertEqual(shop.decide(frame, 1).action, expected)
         self.assertEqual(ShopPolicy(500).decide(view(1), 1.6).action, "wait")
+
+    def test_a_full_colt_at_spawn_buys_the_kar98k_wall_gun_without_depletion(self):
+        # #253 allows the pilot to buy at spawn; the depleted-pistol rule stays for refills.
+        decision = ShopPolicy(500).decide(view(1, clip=8, reserve=32, balance=500), 1)
+        self.assertEqual((decision.action, decision.reason), ("use", "wall"))
+        self.assertEqual(decision.gameplay_action().duration_s, WALL_HOLD_MS / 1000)
+
+    def test_an_owned_kar98k_or_a_non_starting_gun_is_not_bought_again(self):
+        owned = view(1, clip=8, reserve=32, balance=500, primaries=("colt", "kar98k"))
+        self.assertEqual(ShopPolicy(500).decide(owned, 1).reason, "loadout_not_depleted")
+        held = view(1, clip=8, reserve=32, balance=500, weapon="kar98k")
+        self.assertEqual(ShopPolicy(500).decide(held, 1).reason, "loadout_not_depleted")
+
+    def test_the_wall_gun_needs_spawn_funds_and_the_recognized_prompt(self):
+        self.assertEqual(ShopPolicy(500).decide(view(1, room=None, clip=8, reserve=32), 1).action, "skip")
+        short = ShopPolicy(500).decide(view(1, clip=8, reserve=32, balance=199), 1)
+        self.assertEqual((short.action, short.reason), ("skip", "short_funds"))
+
+    def test_the_spawn_buy_needs_the_loadout_and_funds_not_the_ammo_readings(self):
+        # The live HUD reserve is often unreadable on a bright background; the Kar98k is still owed.
+        unknown_ammo = ShopView(1, "spawn", 500, "kar98k:gun", "colt", None, None)
+        self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "wall")
+
+    def test_the_gun_offer_prompt_is_itself_the_not_owned_evidence(self):
+        # The stock wall shows the gun offer only while the gun is not owned (the ammo
+        # offer replaces it), so an unreadable weapon-name band does not block the buy.
+        unknown_weapon = ShopView(1, "spawn", 500, "kar98k:gun", None, 8, 32)
+        self.assertEqual(ShopPolicy(500).decide(unknown_weapon, 1).reason, "wall")
+
+    def test_an_owned_kar98k_blocks_the_gun_buy_even_without_the_name_band(self):
+        owned = ShopView(1, "spawn", 500, "kar98k:gun", None, 8, 32, primaries=("colt", "kar98k"))
+        self.assertEqual(ShopPolicy(500).decide(owned, 1).reason, "loadout_not_depleted")
+
+    def test_an_unknown_ammo_wall_refill_still_does_not_act(self):
+        unknown_ammo = ShopView(1, "spawn", 500, "kar98k:ammo", "kar98k", None, None)
+        self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "unknown_ammo")
+
+    def test_a_purchase_the_newest_frame_no_longer_supports_is_abandoned_not_pressed(self):
+        shop = ShopPolicy(500)
+        first = shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+        self.assertEqual(first.reason, "wall")
+        abandoned = shop.abandon(view(1.01, clip=8, reserve=32, balance=500, prompt="none"), "prompt_gone_before_press")
+        self.assertEqual((abandoned.action, abandoned.reason), ("skip", "prompt_gone_before_press"))
+        self.assertIsNone(shop.pending)
+        # With no pending purchase, a fresh recognized offer may start again.
+        self.assertEqual(shop.decide(view(1.1, clip=8, reserve=32, balance=500), 1.1).reason, "wall")
+
+    def test_the_wall_hold_is_bounded_by_the_held_use_port(self):
+        from waw_harness.playerbot import HOLD_USE_MAX_S
+        self.assertGreater(WALL_HOLD_MS, USE_MS)
+        self.assertLessEqual(WALL_HOLD_MS / 1000, HOLD_USE_MAX_S)
 
     def test_reload_wrong_wall_and_full_ammo(self):
         for prompt, clip, reserve, expected in (
@@ -107,3 +161,49 @@ class ShoppingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenderedFrameViewTests(unittest.TestCase):
+    """The shopping view is built only from one exact rendered frame (#253)."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        self.SimpleNamespace = SimpleNamespace
+
+    def fixture(self, index=0):
+        entry = manifest()["frames"][index]
+        return compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
+
+    def test_fixture_frame_builds_a_view_of_only_the_rendered_numbers(self):
+        from waw_harness.playerbot_hud import load_exemplars
+        from waw_harness.playerbot_shop import view_from_frame
+        weapons, prompts = load_exemplars()
+        view = view_from_frame(4.0, self.fixture(), room="spawn", weapon_exemplars=weapons, prompt_exemplars=prompts)
+        # The composed canvas carries only the four HUD bands, so its prompt band is blank and reads "none".
+        self.assertEqual((view.room, view.balance, view.weapon, view.clip, view.reserve, view.prompt),
+                         ("spawn", 500, "colt", 8, 32, "none"))
+
+    def test_unknown_frame_gives_a_view_that_does_not_act(self):
+        from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
+        blank = self.SimpleNamespace(width=1280, height=720, channels=3, pixels=bytes(1280 * 720 * 3))
+        view = view_from_frame(4.0, blank, room="spawn")
+        self.assertIsNone(view.balance)
+        self.assertEqual(ShopPolicy(500).decide(view, 4.0).action, "wait")
+
+    def test_the_unknown_prompt_never_looks_like_no_prompt(self):
+        from waw_harness.playerbot_shop import view_from_frame
+        view = view_from_frame(4.0, self.fixture(), room="spawn")
+        self.assertIsNone(view.prompt)  # absent prompt stays unknown, not "none"
+
+
+class RoomFromPromptTests(unittest.TestCase):
+    def test_a_recognized_spawn_wall_prompt_places_the_view_in_the_spawn_room(self):
+        from waw_harness.playerbot_shop import spawn_room_for_prompt
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, None, 500, "kar98k:gun", "colt", 8, 32)), "spawn")
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, None, 500, "kar98k:ammo", "kar98k", 0, 0)), "spawn")
+
+    def test_no_prompt_or_unknown_prompt_does_not_place_the_view(self):
+        from waw_harness.playerbot_shop import spawn_room_for_prompt
+        self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, None, "colt", 8, 32)))
+        self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, "none", "colt", 8, 32)))
+        self.assertEqual(spawn_room_for_prompt(ShopView(1.0, "help", 500, "box:spin", "colt", 8, 32)), "help")
