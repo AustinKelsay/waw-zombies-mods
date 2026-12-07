@@ -420,6 +420,7 @@ class PlayerPort:
     frame: Callable[[], VisibleFrame]
     recent_actions: Callable[[], tuple[tuple[float, GameplayAction], ...]]
     act: Callable[[GameplayAction], None]
+    set_phase: Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -439,6 +440,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
     recent = []
     frames = 0
     active = True
+    phase = "menu"
 
     def ensure_active():
         if not active:
@@ -448,6 +450,19 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         nonlocal active
         with lock:
             active = False
+
+    def set_phase(next_phase: str):
+        # A navigation/interaction phase is declared by the trusted visual
+        # route reader. Never infer it from target samples or private probes.
+        nonlocal phase
+        with lock:
+            ensure_active()
+            if next_phase not in {"menu", "navigation", "price", "crossing", "station", "paused"}:
+                audit.reject("gameplay", next_phase, "unknown route phase")
+            if next_phase != phase:
+                ctx.input.release_all()
+                audit.record("route_phase", previous=phase, phase=next_phase)
+                phase = next_phase
 
     def frame():
         nonlocal frames
@@ -466,12 +481,16 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
             audit.reject("gameplay", action.name, "invalid action duration")
         with lock:
             ensure_active()
+            # The public visual route must not send attack edges directly.
+            # In particular a client-relative menu click is not a gameplay
+            # click: it is permitted only in the declared rendered-menu phase.
+            if action.name in {"fire", "melee"}:
+                audit.reject("gameplay", action.name, "direct combat is outside the visual route port")
+            if action.name == "menu_click" and phase != "menu":
+                audit.reject("gameplay", action.name, "menu click outside declared menu phase")
             ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
                 ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
-            elif action.name == "fire" and action.point is None:
-                with ctx.input.hold_button(1):
-                    time.sleep(action.duration_s)
             elif action.name == "menu_click" and action.point is not None:
                 x, y = action.point
                 ox, oy = ctx.window.client_origin
@@ -522,4 +541,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         finally:
             lock.release()
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act), ObserverPort(request, measure), revoke
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase), ObserverPort(request, measure), revoke

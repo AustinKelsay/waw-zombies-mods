@@ -139,6 +139,9 @@ class RunnerTests(unittest.TestCase):
                 engine.tail.feed(f"dvar set bzt_event BZT|PROBE|seq={seq};nonce={nonce};score=500\n")
                 engine.tail.feed(f"dvar set bzt_event BZT|ACK|seq={seq};nonce={nonce};ok=1\n")
 
+            def release_all(self):
+                test.events.append("release_all")
+
             def close(self):
                 test.events.append("input_close")
 
@@ -193,6 +196,21 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse((self.appdata / "main" / bridge.NEXT_CFG_NAME).exists())
         self.assertFalse((self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME).exists())
         self.assertFalse(self.sessions[-1].owns_prefix)
+
+    def test_route_port_rejects_direct_combat_and_gameplay_menu_clicks(self):
+        def run(player, observer):
+            player.set_phase("navigation")
+            for action in (playerbot.GameplayAction("fire"),
+                           playerbot.GameplayAction("melee"),
+                           playerbot.GameplayAction("menu_click", point=(0, 0))):
+                with self.assertRaises(playerbot.IntegrityError):
+                    player.act(action)
+        outcome, integrity = self.run_attempt(run)
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "contaminated")
+        self.assertFalse(any(isinstance(e, tuple) and e[:1] == ("key",) for e in self.events))
+        refused = [r for r in integrity["records"] if r["kind"] == "rejected"]
+        self.assertEqual(len(refused), 3)
 
     def test_frontend_defaults_file_mutation_is_not_eligible(self):
         def run(player, observer):
