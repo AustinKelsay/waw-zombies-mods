@@ -189,12 +189,18 @@ class ExemplarTests(unittest.TestCase):
 
     def test_every_labelled_fixture_reads_as_colt_and_blank_stays_unknown(self):
         weapons, _ = hud.load_exemplars()
-        self.assertTrue(weapons and all(item.label == "colt" for item in weapons))
+        self.assertEqual({item.label for item in weapons}, {"colt", "kar98k"})
         for entry in manifest()["frames"]:
             with self.subTest(frame=entry["tag"]):
                 frame = compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
                 self.assertEqual(hud.read_weapon(frame, weapons), "colt")
         self.assertIsNone(hud.read_weapon(blank_frame(), weapons))
+
+    def test_the_live_kar98k_band_after_the_wall_buy_reads_as_kar98k_not_colt(self):
+        # The live guided wall buy (score 300): the weapon band changes to Kar98k (#253 HUD confirmation).
+        weapons, _ = hud.load_exemplars()
+        frame = compose({"name": read_png(FIXTURES / "name-kar98k-live-wallbuy-p2.png")})
+        self.assertEqual(hud.read_weapon(frame, weapons), "kar98k")
 
     def test_the_live_spawn_name_band_on_light_scenery_reads_as_colt(self):
         # A live Nacht spawn frame (attempt 1, wall cue 1). The five stock-frame exemplars miss it.
