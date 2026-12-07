@@ -507,27 +507,68 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertEqual({(m["map"], m["weapon"]) for m in failed["missing"]}, {(SHI_NO, "kar98k")})
 
     def test_import_copies_overlay_raw_for_the_link_and_are_restored(self) -> None:
-        # linker_pc reads raw/ ahead of mods/<mod>/ for a stock file name, so the zero-FX copies must
+        # linker_pc reads raw/ ahead of mods/<mod>/ for a stock file name, so the link-only zero-FX copies
         # overlay raw/weapons/sp during the link, under the raw/ui backup that survives a killed build.
+        # The .iwd copies in weapons/sp are never the overlay source.
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             raw = root / "raw" / "weapons" / "sp"
-            stage = root / "mods" / build_mod.MOD_NAME / "weapons" / "sp"
+            stage = root / "mods" / build_mod.MOD_NAME
+            link = stage / box_weapons.BOX_LINK_DIR / "weapons" / "sp"
             raw.mkdir(parents=True)
-            stage.mkdir(parents=True)
+            link.mkdir(parents=True)
+            (stage / "weapons" / "sp").mkdir(parents=True)
             for name in ("springfield", "thompson"):
                 (raw / name).write_text("stock")
-                (stage / name).write_text("zero-fx")
-            backups = build_mod._overlay_staged_ui_into_raw(root / "mods" / build_mod.MOD_NAME, root)
+                (link / name).write_text("zero-fx")
+                (stage / "weapons" / "sp" / name).write_text("iwd-3x")
+            backups = build_mod._overlay_staged_ui_into_raw(stage, root)
             self.assertEqual((raw / "springfield").read_text(), "zero-fx")
             self.assertEqual((raw / "thompson").read_text(), "stock")  # not an import
             self.assertTrue((root / build_mod.RAW_UI_BACKUP_NAME).is_file())
             self.assertEqual(build_mod._restore_raw_ui_overlay(backups), [])
             self.assertEqual((raw / "springfield").read_text(), "stock")
         with self.assertRaises(ValueError):
-            build_mod._raw_ui_target(Path("/x"), "weapons/sp/thompson")
+            build_mod._raw_ui_target(Path("/x"), "weapons/sp/sub/thompson")
+        with self.assertRaises(ValueError):
+            build_mod._raw_ui_target(Path("/x"), "weapons/mp/thompson")
+
+    def test_a_killed_builds_backup_restores_any_weapon_name(self) -> None:
+        # Another branch's killed build may have overlaid a weapon outside today's import list; its
+        # backup must still restore, or every later build ships that zero-FX copy.
+        import base64
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw" / "weapons" / "sp"
+            raw.mkdir(parents=True)
+            (raw / "some_other_gun").write_text("zero-fx")
+            files = {"weapons/sp/some_other_gun": {
+                "stock": base64.b64encode(b"stock").decode("ascii"),
+                "overlay": base64.b64encode(b"zero-fx").decode("ascii"),
+            }}
+            (root / build_mod.RAW_UI_BACKUP_NAME).write_text(
+                json.dumps({"files": files, "sha256": build_mod._raw_ui_backup_digest(files)})
+            )
+            build_mod._recover_raw_ui_overlay(root)
+            self.assertEqual((raw / "some_other_gun").read_text(), "stock")
+            self.assertFalse((root / build_mod.RAW_UI_BACKUP_NAME).exists())
+
+    def test_a_stale_main_override_iwd_is_removed_before_the_next_build(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stale = build_mod._link_override_iwd_path(root)
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b"PK")
+            build_mod._remove_stale_link_override_iwd(root)
+            self.assertFalse(stale.exists())
+            build_mod._remove_stale_link_override_iwd(root)  # nothing left: no error
 
     def test_retail_imports_go_into_a_link_only_override_iwd(self) -> None:
         import tempfile
@@ -535,35 +576,173 @@ class TestBoxBuildAndAudit(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp)
+            link = stage / box_weapons.BOX_LINK_DIR / "weapons" / "sp"
+            link.mkdir(parents=True)
             (stage / "weapons" / "sp").mkdir(parents=True)
             for name in (*box_weapons.BOX_RETAIL_WEAPONS, "zombie_ppsh"):
-                (stage / "weapons" / "sp" / name).write_text("zero-fx")
+                (link / name).write_text("zero-fx")
+                (stage / "weapons" / "sp" / name).write_text("iwd-3x")
             path = build_mod._write_link_override_iwd(stage, build_mod._link_override_iwd_path(stage / "tools"))
             self.assertEqual(path, stage / "tools" / "main" / "iw_zz_bz_box_link.iwd")
             with ZipFile(path) as archive:
                 self.assertEqual(sorted(archive.namelist()), sorted(f"weapons/sp/{w}" for w in box_weapons.BOX_RETAIL_WEAPONS))
+                self.assertEqual({archive.read(n) for n in archive.namelist()}, {b"zero-fx"})
 
-    def test_build_fails_when_the_linked_mod_ff_carries_fx(self) -> None:
-        import tempfile
+    def _fake_ff(self, path: Path, *names: str) -> None:
         import zlib
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00" + b"\x00".join(n.encode() for n in names) + b"\x00"))
+
+    def _fake_raw_fx(self, root: Path) -> None:
+        for fx in ("weapon/muzzleflashes/fx_kar98k", "env/electrical/fx_elec_short_oneshot"):
+            (root / "raw" / "fx" / f"{fx}.efx").parent.mkdir(parents=True, exist_ok=True)
+            (root / "raw" / "fx" / f"{fx}.efx").write_text("x")
+
+    def test_build_fails_on_any_fx_over_the_recorded_mod_ff_baseline(self) -> None:
+        # Every FX mod.ff carries costs a slot on each map, all-maps FX included (ADR-0012).
+        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for fx in ("weapon/muzzleflashes/fx_kar98k", "env/electrical/fx_elec_short_oneshot"):
-                (root / "raw" / "fx" / f"{fx}.efx").parent.mkdir(parents=True, exist_ok=True)
-                (root / "raw" / "fx" / f"{fx}.efx").write_text("x")
+            self._fake_raw_fx(root)
             ff = root / "mod.ff"
-            ff.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00env/electrical/fx_elec_short_oneshot\x00"))
-            build_mod.require_zero_fx_mod_ff(ff, root)  # an all-maps FX is allowed
-            ff.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00weapon/muzzleflashes/fx_kar98k\x00"))
-            self.assertEqual(box_weapons.mod_ff_fx(ff, root), ["weapon/muzzleflashes/fx_kar98k"])
-            with self.assertRaises(RuntimeError):
-                build_mod.require_zero_fx_mod_ff(ff, root)
+            self._fake_ff(ff, "maps/_bz_box.gsc")
+            self.assertEqual(build_mod.require_zero_fx_mod_ff(ff, root)["status"], "pass")
+            for fx in ("env/electrical/fx_elec_short_oneshot", "weapon/muzzleflashes/fx_kar98k"):
+                self._fake_ff(ff, fx)
+                self.assertEqual(box_weapons.mod_ff_fx(ff, root), [fx])
+                with self.assertRaises(RuntimeError):
+                    build_mod.require_zero_fx_mod_ff(ff, root)
+            self.assertEqual(build_mod.audit_mod_ff_fx(ff, root / "no_tools")["status"], "not_applicable")
+
+    def test_a_mod_ff_over_the_fx_baseline_is_never_published(self) -> None:
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / "tools"
+            self._fake_raw_fx(tools)
+            stage = tools / "mods" / build_mod.MOD_NAME
+            stage.mkdir(parents=True)
+            (stage / "mod.csv").write_text("rawfile,maps/x.gsc\n")
+            out = root / "dist"
+            out.mkdir()
+            (out / "mod.ff").write_bytes(b"older build")
+            zone_out = tools / "zone" / "english" / "mod.ff"
+
+            def fake_linker(*_args, **_kwargs):
+                self._fake_ff(zone_out, "weapon/muzzleflashes/fx_kar98k")
+                return subprocess.CompletedProcess([], 0, stdout="")
+
+            with patch.object(build_mod.subprocess, "run", side_effect=fake_linker):
+                with self.assertRaises(RuntimeError):
+                    build_mod.run_linker(tools, root, root, out_dir=out)
+            self.assertFalse((out / "mod.ff").exists())  # neither the new one nor a stale one
+            self.assertFalse(build_mod._link_override_iwd_path(tools).exists())
 
     def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
         inventory = build_audit.load_stock_inventory()
         for fx in box_weapons.BOX_CHAIN_FX:
             self.assertTrue(all(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx)
+
+class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
+    """Review B1: the full stage_mod_files() sequence must not let the link-only zero-FX box copies replace
+    the ADR-0005 weapons/sp files (3x maxAmmo, stock FX) that waw_gauntlet.iwd ships."""
+
+    NINE = (
+        "tesla_gun", "zombie_ppsh", "zombie_type100_smg", "zombie_type99_rifle", "zombie_type99_rifle_upgraded",
+        "springfield", "bar_bipod", "kar98k_scoped_zombie", "zombie_doublebarrel_sawed",
+    )
+    FLASH = "weapon/muzzleflashes/fx_box_test_view"
+
+    def _fake_tools(self, tools: Path) -> None:
+        import generate_bz_weapon_models as bz_models
+
+        raw = tools / "raw"
+        for sub in ("weapons/sp", "xmodel", "xanim", "materials", "soundaliases", "sound"):
+            (raw / sub).mkdir(parents=True, exist_ok=True)
+        for weapon in {*box_weapons.linked_weapons(), *self.NINE}:
+            base = build_mod.STOCK_3X_AMMO_WEAPONS.get(weapon, 7)
+            (raw / "weapons" / "sp" / weapon).write_text(
+                f"WEAPONFILE\\displayName\\{weapon}\\maxAmmo\\{base}\\viewFlashEffect\\{self.FLASH}"
+                f"\\worldFlashEffect\\misc/fx_zombie_bloodsplat\\viewModel\\viewmodel_{weapon}",
+                encoding="latin1",
+            )
+        for name in (*box_weapons.BOX_XMODELS, *bz_models.ALL_CUSTOM_XMODELS):
+            (raw / "xmodel" / name).write_bytes(b"x")
+        for name in box_weapons.BOX_XANIMS:
+            (raw / "xanim" / name).write_bytes(b"x")
+        for name in box_weapons.BOX_MATERIALS:
+            (raw / "materials" / name).write_bytes(b"x")
+        rows = "".join(f"{a},SFX\\box\\{a}.wav,,all_sp\n" for a in box_weapons.BOX_SOUND_ALIASES)
+        (raw / "soundaliases" / "dlc_share.csv").write_text("name,file,type,loadspec\n" + rows, encoding="latin1")
+        for alias in box_weapons.BOX_SOUND_ALIASES:
+            wav = raw / "sound" / "SFX" / "box" / f"{alias}.wav"
+            wav.parent.mkdir(parents=True, exist_ok=True)
+            wav.write_bytes(b"RIFF")
+
+    def test_iwd_weapons_keep_3x_ammo_and_fx_while_link_copies_are_zero_fx(self) -> None:
+        import shutil
+        import tempfile
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        from zipfile import ZipFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fake_tools(root / "tools")
+            with ExitStack() as stack:
+                for target, kwargs in (
+                    ("STOCK_MAPS", {"new": ()}),
+                    ("extract_stock_script", {"return_value": b""}),
+                    ("try_extract_stock_script", {"return_value": None}),
+                    ("inject_zombiemode_score_hooks", {"return_value": b""}),
+                    ("inject_laststand_hooks", {"return_value": b""}),
+                    ("apply_bz_menu_patches", {}),
+                    ("resolve_git_short_sha", {"return_value": "abc1234"}),
+                    ("stage_bz_element_weapons", {"return_value": ["weapons/sp/bz_acid_sprayer"]}),
+                    ("stage_bz_pap_variant_weapons", {"return_value": []}),
+                    ("stage_bz_special_item_weapons", {"return_value": []}),
+                    ("stage_bz_offhand_weapons", {"return_value": []}),
+                ):
+                    stack.enter_context(patch.object(build_mod, target, **kwargs))
+                def stage_stock_menus(tools_root, stage_dir):
+                    for filename, menus in build_mod.FRONTEND_BEACON_MENUS.items():
+                        if filename == "pc_gamesetup_coop.menu":
+                            continue
+                        body = "\n".join(f'menuDef {{ name {name} onOpen {{ exec "stock"; }} }}' for name in menus)
+                        (stage_dir / "ui" / filename).write_text("{\n" + body + "\n}", encoding="ascii")
+
+                stack.enter_context(patch("verify_hud_menus.stage_patched_menus", side_effect=stage_stock_menus))
+                stage = build_mod.stage_mod_files(root / "tools", root / "steam", profile=build_mod.PROFILE_RELEASE)
+                iwd = build_mod.build_iwd(stage, out_dir=root / "dist")
+
+            def fields(text: str) -> dict[str, str]:
+                return dict(build_mod.parse_weapon_file(text))
+
+            link_dir = stage / box_weapons.BOX_LINK_DIR / "weapons" / "sp"
+            with ZipFile(iwd) as archive:
+                names = set(archive.namelist())
+                self.assertFalse([n for n in names if box_weapons.BOX_LINK_DIR in n], "link copies must not ship")
+                for weapon in self.NINE:
+                    with self.subTest(weapon=weapon):
+                        three_x = str(build_mod.STOCK_3X_AMMO_WEAPONS[weapon] * 3)
+                        shipped = fields(archive.read(f"weapons/sp/{weapon}").decode("latin1"))
+                        self.assertEqual(shipped["maxAmmo"], three_x)
+                        self.assertEqual(shipped["viewFlashEffect"], self.FLASH)
+                        if weapon in box_weapons.linked_weapons():
+                            linked = fields((link_dir / weapon).read_text(encoding="latin1"))
+                            self.assertEqual(linked["maxAmmo"], three_x)
+                            self.assertEqual(linked["viewFlashEffect"], "")
+                            self.assertEqual(linked["worldFlashEffect"], "misc/fx_zombie_bloodsplat")  # all-maps FX kept
+            staged_csv = (stage / "mod.csv").read_text(encoding="latin1")
+            for weapon in box_weapons.linked_weapons():
+                self.assertIn(f"weapon,sp/{weapon}", staged_csv)
+            shutil.rmtree(root)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -790,7 +790,9 @@ def run_staged_audits(
         forbidden_status = "not_applicable"
     import box_weapons
 
-    weapon_texts = staged_weapon_texts(stage_dir)
+    # Linked weapons as the linker reads them: the box imports' link-only zero-FX copies win over the
+    # .iwd copies of the same name in weapons/sp (Base Zombies ADR-0012).
+    weapon_texts = {**staged_weapon_texts(stage_dir), **staged_weapon_texts(stage_dir / box_weapons.BOX_LINK_DIR)}
     zero_fx = audit_zero_fx(entries, weapon_texts, allowed_fx, box_weapons.BOX_STOCK_FX)
     box_refs = box_weapon_refs(weapon_texts) or stock_inventory.get("box_weapon_refs", {})
     box_closure = audit_box_weapon_closure(box_refs, mod_csv_assets(entries), stock_inventory)

@@ -417,7 +417,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         self.assertEqual(seen, self.stock)
         self.assertFalse(self.backup.exists())
         self.assertEqual(len(output.strip().splitlines()), 1, output)
-        self.assertIn("Restored 4 raw/ui files", output)
+        self.assertIn("Restored 4 raw/ui and raw/weapons/sp files", output)
         self.assertEqual(self.next_build(), (self.stock, ""))
 
     def test_crash_between_backup_and_overlay_is_safe(self) -> None:
@@ -514,7 +514,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         outside = self.root / "outside"
         outside.mkdir()
         (self.raw_ui / "scriptmenus").symlink_to(outside)
-        with self.assertRaisesRegex(ValueError, "outside raw/ui"):
+        with self.assertRaisesRegex(ValueError, "outside raw/ui and raw/weapons/sp"):
             build_mod._overlay_staged_ui_into_raw(self.root / "mods" / build_mod.MOD_NAME, self.root)
         self.assertFalse(self.backup.exists())
         self.assertEqual(self.raw_files(), self.stock)
@@ -524,7 +524,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         (self.raw_ui / "scriptmenus").rmdir()
         (self.raw_ui / "scriptmenus").symlink_to(outside)
         (outside / "z_added.menu").write_bytes(b"added popup")
-        self.assert_recovery_refused("outside raw/ui")
+        self.assert_recovery_refused("outside raw/ui and raw/weapons/sp")
         self.assertEqual((outside / "z_added.menu").read_bytes(), b"added popup")
 
     def test_symlinked_file_out_of_raw_ui_is_refused(self) -> None:
@@ -532,7 +532,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         for target in (outside, self.root / "gone.menu"):  # live, then dangling
             outside.write_bytes(b"not ours")
             (self.raw_ui / "a_added.menu").symlink_to(target)
-            with self.assertRaisesRegex(ValueError, "outside raw/ui"):
+            with self.assertRaisesRegex(ValueError, "outside raw/ui and raw/weapons/sp"):
                 build_mod._overlay_staged_ui_into_raw(self.root / "mods" / build_mod.MOD_NAME, self.root)
             self.assertFalse(self.backup.exists())
             self.assertEqual(outside.read_bytes(), b"not ours")
@@ -543,7 +543,7 @@ class TestRawUiOverlayRecovery(unittest.TestCase):
         (self.raw_ui / "main.menu").unlink()
         outside.write_bytes(b"")  # an empty file would pass for a half-written overlay
         (self.raw_ui / "main.menu").symlink_to(outside)
-        self.assert_recovery_refused("outside raw/ui")
+        self.assert_recovery_refused("outside raw/ui and raw/weapons/sp")
         self.assertEqual(outside.read_bytes(), b"")
 
     def test_symlinked_raw_ui_itself_is_supported(self) -> None:

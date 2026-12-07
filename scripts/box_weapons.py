@@ -266,6 +266,12 @@ BOX_RETAIL_WEAPONS = (
 )
 
 
+# Link-only staging (relative to the staged mod folder): the zero-FX copies the linker reads through the
+# raw/ overlay and the main/ override .iwd. Never packed: waw_gauntlet.iwd keeps the ADR-0005 weapons/sp
+# files (3x maxAmmo, stock FX) that the maps' own copies are loaded from.
+BOX_LINK_DIR = ".bz_box_link"
+
+
 def linked_weapons() -> list[str]:
     """The weapons linked into mod.ff as zero-FX copies: the imports and their mounted weapdefs."""
     out: list[str] = []
