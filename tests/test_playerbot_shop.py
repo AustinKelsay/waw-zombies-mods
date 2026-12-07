@@ -47,9 +47,15 @@ class ShoppingTests(unittest.TestCase):
         unknown_ammo = ShopView(1, "spawn", 500, "kar98k:gun", "colt", None, None)
         self.assertEqual(ShopPolicy(500).decide(unknown_ammo, 1).reason, "wall")
 
-    def test_an_unknown_loadout_does_not_buy_the_wall_gun(self):
+    def test_the_gun_offer_prompt_is_itself_the_not_owned_evidence(self):
+        # The stock wall shows the gun offer only while the gun is not owned (the ammo
+        # offer replaces it), so an unreadable weapon-name band does not block the buy.
         unknown_weapon = ShopView(1, "spawn", 500, "kar98k:gun", None, 8, 32)
-        self.assertEqual(ShopPolicy(500).decide(unknown_weapon, 1).reason, "unknown_loadout")
+        self.assertEqual(ShopPolicy(500).decide(unknown_weapon, 1).reason, "wall")
+
+    def test_an_owned_kar98k_blocks_the_gun_buy_even_without_the_name_band(self):
+        owned = ShopView(1, "spawn", 500, "kar98k:gun", None, 8, 32, primaries=("colt", "kar98k"))
+        self.assertEqual(ShopPolicy(500).decide(owned, 1).reason, "loadout_not_depleted")
 
     def test_an_unknown_ammo_wall_refill_still_does_not_act(self):
         unknown_ammo = ShopView(1, "spawn", 500, "kar98k:ammo", "kar98k", None, None)

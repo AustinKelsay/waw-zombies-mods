@@ -197,11 +197,10 @@ class ShopPolicy:
                                    or view.clip + view.reserve > LOW_AMMO
                                    or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
-            # The first Kar98k is bought at spawn with the starting Colt (#253), whatever
-            # its clip; the wall gun needs only a readable loadout and funds.
-            if kind == "gun" and view.weapon is None:
-                return self._decision(view, "skip", "unknown_loadout")
-            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt"):
+            # The first Kar98k is bought at spawn (#253) whatever the clip: the gun offer
+            # is rendered only while the gun is not owned, so a recognized offer, its
+            # funds and the spawn room are the evidence. A known owned gun is never re-bought.
+            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon == gun):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")

@@ -23,6 +23,7 @@ from waw_harness.scenarios import Scenario
 APPROACH_S = 60
 SWEEP_TURN_S = 8
 SWEEP_STEP_S = 6
+COMBAT_WINDOW_S = 1.5
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -177,16 +178,23 @@ def _run(ctx):
         sweep = ("reacquire_right", "forward", "reacquire", "forward")
         index = 0
         sweep_until = 0.
+        combat_until = 0.
         while time.monotonic() < bound:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
             visible = player.frame()
+            record_scene(visible, "approach")
             shop_step(visible)
             if shop is not None and any(entry.get("reason") == "wall_hud_confirmed" for entry in shop.journal):
                 approach["purchased"] = True
                 break
             if shop is not None and shop.pending:
                 time.sleep(.02)
+                continue
+            if time.monotonic() < combat_until:
+                # A short combat window between sweeps keeps the round playable while searching.
+                player.combat_tick()
+                time.sleep(.01)
                 continue
             reading = reading_for(visible)
             wall = reading.wall if reading is not None else None
@@ -207,6 +215,8 @@ def _run(ctx):
                 index += 1
                 name = sweep[index % len(sweep)]
                 sweep_until = now + (SWEEP_TURN_S if name.startswith("reacquire") else SWEEP_STEP_S)
+                if index % (2 * len(sweep)) == 0:
+                    combat_until = now + COMBAT_WINDOW_S
             name = sweep[index % len(sweep)]
             if name == "forward":
                 player.act(GameplayAction("forward", .18))
