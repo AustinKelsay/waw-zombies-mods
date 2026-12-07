@@ -21,6 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+import box_weapons
 import build_audit
 import generate_bz_weapon_models as bz_models
 from waw_harness import bridge as harness_bridge
@@ -1375,6 +1376,57 @@ def _replace_weapon_cap_checks(text: str) -> tuple[str, int]:
     return text, total
 
 
+BOX_CHOOSER_DEF_RE = re.compile(
+    r"^(?P<name>treasure_chest_Choose(?:Weighted)?RandomWeapon)\([ \t]*(?P<param>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\)[ \t]*\r?\n\{",
+    re.MULTILINE,
+)
+BOX_GIVE_DEF_RE = re.compile(
+    r"^treasure_chest_give_weapon\([ \t]*(?P<param>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\)[ \t]*\r?\n\{",
+    re.MULTILINE,
+)
+
+
+def inject_box_union_hooks(text: str, newline: str) -> str:
+    """Route the stock Mystery Box choosers through maps\\_bz_box when bz_enabled() (Base Zombies ADR-0012).
+
+    Each map's treasure_chest_ChooseRandomWeapon() (and Der Riese's ChooseWeightedRandomWeapon()) first
+    asks ``level.bz_box_choose_fn`` (maps\\_bz_box::bz_box_choose_weapon); an undefined pointer (Classic
+    never sets it) or an undefined answer (nothing left to draw) runs the stock body. Level pointers, not
+    calls, so the patch adds no cross-file references (MAX_PRECACHE_ENTRIES).
+    Der Riese draws its last cycle from the weighted chooser, so its plain chooser only animates the box
+    and draws uniformly. Every other map draws each cycle from the plain chooser, so that one weighs.
+    treasure_chest_give_weapon() reports the gun given (BZ_EVENT BOX_GIVE).
+
+    A text without a chooser or a give function (a test fragment) is returned without that hook;
+    staging checks every real map's patched script with require_box_union_hooks().
+    """
+    has_weighted = "treasure_chest_ChooseWeightedRandomWeapon(" in text
+    matches = list(BOX_CHOOSER_DEF_RE.finditer(text))
+    for match in reversed(matches):
+        weighted = "true" if (match["name"] == "treasure_chest_ChooseWeightedRandomWeapon" or not has_weighted) else "false"
+        param = match["param"]
+        snippet = (
+            f"{newline}\tbz_pick = undefined;"
+            f"{newline}\tif ( IsDefined( level.bz_box_choose_fn ) ) {{ bz_pick = [[ level.bz_box_choose_fn ]]( {param}, {weighted} ); }}"
+            f"{newline}\tif ( IsDefined( bz_pick ) ) {{ return bz_pick; }}"
+        )
+        text = text[: match.end()] + snippet + text[match.end():]
+    give = BOX_GIVE_DEF_RE.search(text)
+    if give is None:
+        return text
+    give_snippet = (
+        f"{newline}\tif ( IsDefined( level.bz_box_on_give_fn ) ) {{ [[ level.bz_box_on_give_fn ]]( self, {give['param']} ); }}"
+    )
+    return text[: give.end()] + give_snippet + text[give.end():]
+
+
+def require_box_union_hooks(map_name: str, patched: bytes) -> None:
+    """A real map's patched _zombiemode_weapons must route its box through maps\\_bz_box (ADR-0012)."""
+    for needle in (b"[[ level.bz_box_choose_fn ]]", b"[[ level.bz_box_on_give_fn ]]"):
+        if needle not in patched:
+            raise ValueError(f"Mystery Box union hook {needle.decode()} missing from {map_name} _zombiemode_weapons")
+
+
 def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _zombiemode_weapons.gsc with dynamic weapon caps, Mystery Box cost, and wall-buy hooks."""
     text = script_bytes.decode("latin1")
@@ -1588,6 +1640,7 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
         box_give_body = PAP_TAKE_GIVE_MAX_AMMO_RE.sub(_inject_box_element_ammo, box_give_body)
         text = text[: box_give_match.start()] + box_give_body + text[box_give_end:]
 
+    text = inject_box_union_hooks(text, newline)
     return text.encode("latin1")
 
 
@@ -3130,6 +3183,42 @@ DER_RIESE_COMPAT_XMODELS: tuple[str, ...] = (
     "weapon_usa_flamethrower",
 )
 
+def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
+    """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
+
+    Every import's missing xmodels, xanims, HUD icons, the twelve ADR-approved stock FX, and the
+    Wunderwaffe sound aliases (``soundaliases/bz_box_weapons.csv``, built from the stock alias files).
+    Raises when the Mod Tools ``raw/`` lacks one, so a build never ships a box gun with a hole in it.
+    """
+    raw = tools_root / "raw"
+    xanim_case = build_xanim_case_map(raw / "xanim")
+    missing: list[str] = []
+    missing += [f"xmodel {x}" for x in box_weapons.BOX_XMODELS if not _is_nonempty_file(raw / "xmodel" / x)]
+    missing += [f"xanim {x}" for x in box_weapons.BOX_XANIMS if x.lower() not in xanim_case]
+    missing += [f"material {x}" for x in box_weapons.BOX_MATERIALS if not (raw / "materials" / x).is_file()]
+    missing += [f"fx {x}" for x in box_weapons.BOX_STOCK_FX if not (raw / "fx" / f"{x}.efx").is_file()]
+    alias_dir = raw / "soundaliases"
+    alias_texts = {
+        name: (alias_dir / name).read_text(encoding="latin1")
+        for name in box_weapons.BOX_SOUND_SOURCES
+        if (alias_dir / name).is_file()
+    }
+    if missing:
+        raise FileNotFoundError(f"Mystery Box union assets missing from {raw}: {', '.join(missing)}")
+    out_dir = stage_dir / "soundaliases"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(
+        box_weapons.build_sound_alias_csv(alias_texts), encoding="latin1"
+    )
+    lines = []
+    for line in box_weapons.mod_csv_lines():
+        kind, _, name = line.partition(",")
+        if kind == "xanim":
+            line = f"xanim,{xanim_case.get(name.lower(), name)}"
+        lines.append(line)
+    return lines
+
+
 CUSTOM_WEAPON_MANIFEST_NAME = ".bz_weapons_manifest.json"
 CUSTOM_WEAPON_MANIFEST_VERSION = 1
 
@@ -3578,8 +3667,13 @@ def generate_staged_mod_csv(
     staged_weapon_relpaths: list[str] | None = None,
     extra_xmodels: list[str] | None = None,
     extra_materials: list[str] | None = None,
+    extra_entries: list[str] | None = None,
 ) -> str:
-    """Ensure mod.csv includes all staged _bz_*.gsc, BZ-patched stock scripts, cloned bz_* weapons, and compat xmodels."""
+    """Ensure mod.csv includes all staged _bz_*.gsc, BZ-patched stock scripts, cloned bz_* weapons, and compat xmodels.
+
+    ``extra_entries`` are whole ``<type>,<name>[,...]`` lines appended in order (the Mystery Box union's
+    stock assets, Base Zombies ADR-0012).
+    """
     newline = "\r\n" if "\r\n" in base_csv_text else "\n"
     existing_lines = {line.strip().lower() for line in base_csv_text.splitlines()}
     additions: list[str] = []
@@ -3630,6 +3724,11 @@ def generate_staged_mod_csv(
 
     for mat in sorted(extra_materials or []):
         entry = f"material,{mat}"
+        if entry.lower() not in existing_lines:
+            existing_lines.add(entry.lower())
+            additions.append(entry)
+
+    for entry in extra_entries or []:
         if entry.lower() not in existing_lines:
             existing_lines.add(entry.lower())
             additions.append(entry)
@@ -4051,6 +4150,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         if weapons_stock is not None:
             weapons_mod = zombiemode_weapons_module_for_map(map_name)
             weapons_patched = inject_zombiemode_weapons_hooks(weapons_stock)
+            require_box_union_hooks(map_name, weapons_patched)
             weapons_dst = stage_dir / "maps" / f"{weapons_mod}.gsc"
             weapons_dst.parent.mkdir(parents=True, exist_ok=True)
             weapons_dst.write_bytes(weapons_patched)
@@ -4264,12 +4364,14 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             for mat in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)
             if (raw_mat_dir / mat).is_file()
         ]
+        box_entries = stage_box_union_assets(tools_root, stage_dir) if staged_weapons else []
         updated_csv = generate_staged_mod_csv(
             staged_mod_csv.read_text(encoding="latin1"),
             staged_gscs,
             staged_weapon_relpaths=staged_weapons,
             extra_xmodels=compat_xmodels,
             extra_materials=linked_materials,
+            extra_entries=box_entries,
         )
         staged_mod_csv.write_text(updated_csv, encoding="latin1")
 
@@ -4813,7 +4915,9 @@ def load_stock_inventory_for_build(steam_game: Path, stage_dir: Path) -> dict:
     zone_dir = steam_game / "zone" / "english"
     if zone_dir.is_dir() and all((zone_dir / f"{m}.ff").is_file() for m in STOCK_MAPS):
         refs = build_audit.collect_refs(build_audit.read_staged_text_files(stage_dir))
-        inventory = build_audit.build_stock_inventory(zone_dir, build_audit.union_candidates(refs))
+        candidates = build_audit.union_candidates(refs)
+        build_audit.add_box_candidates(candidates, build_audit.box_weapon_refs(build_audit.staged_weapon_texts(stage_dir)))
+        inventory = build_audit.build_stock_inventory(zone_dir, candidates)
         inventory["source"] = "installed_zones"
         return inventory
     inventory = build_audit.load_stock_inventory()

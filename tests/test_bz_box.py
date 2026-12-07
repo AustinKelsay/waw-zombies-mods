@@ -1,0 +1,432 @@
+"""Offline contracts for the Mystery Box weapon union (Base Zombies ADR-0012)."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+from tests.gsc_runtime import FakeDvarStore, GscArray, GscStruct, UNDEFINED
+from tests.test_bz_pap import PapFakeEntity, PapGscRuntime
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MOD_ROOT = REPO_ROOT / "mod"
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import box_weapons  # noqa: E402
+import build_audit  # noqa: E402
+import build_mod  # noqa: E402
+
+BOX_MOD = "maps\\_bz_box"
+BZ_HOOKS_MOD = "maps\\_bz_hooks"
+BRIDGE_MOD = "maps\\_bz_gauntlet_bridge"
+NACHT = "nazi_zombie_prototype"
+VERRUCKT = "nazi_zombie_asylum"
+SHI_NO = "nazi_zombie_sumpf"
+DER_RIESE = "nazi_zombie_factory"
+MAPS = (NACHT, VERRUCKT, SHI_NO, DER_RIESE)
+
+# Each map's stock box and wall guns (its include_weapons() and wall-buy entities), worked out from
+# the stock 1.7 scripts in the ADR-0012 inventory. Independent of the implementation's tables.
+STOCK_GUNS = {
+    NACHT: (
+        "sw_357 m1carbine m1garand gewehr43 stg44 thompson mp40 kar98k springfield ptrs41_zombie "
+        "kar98k_scoped_zombie m1garand_gl m2_flamethrower_zombie doublebarrel doublebarrel_sawed_grip shotgun "
+        "fg42_bipod mg42_bipod 30cal_bipod bar panzerschrek ray_gun"
+    ).split(),
+    VERRUCKT: (
+        "sw_357 m1carbine m1garand gewehr43 stg44 thompson mp40 ppsh kar98k springfield ptrs41_zombie "
+        "m1garand_gl_zombie m2_flamethrower_zombie doublebarrel doublebarrel_sawed_grip shotgun fg42_bipod "
+        "mg42_bipod 30cal_bipod bar bar_bipod panzerschrek_zombie ray_gun"
+    ).split(),
+    SHI_NO: (
+        "zombie_colt sw_357 zombie_m1carbine zombie_m1garand zombie_gewehr43 zombie_type99_rifle zombie_stg44 "
+        "zombie_thompson zombie_mp40 zombie_type100_smg ptrs41_zombie m1garand_gl_zombie m2_flamethrower_zombie "
+        "zombie_doublebarrel zombie_doublebarrel_sawed zombie_shotgun zombie_bar zombie_30cal zombie_fg42 "
+        "zombie_mg42 zombie_ppsh panzerschrek_zombie ray_gun tesla_gun"
+    ).split(),
+    DER_RIESE: (
+        "zombie_colt zombie_sw_357 zombie_kar98k zombie_m1carbine zombie_m1garand zombie_gewehr43 zombie_stg44 "
+        "zombie_thompson zombie_mp40 zombie_type100_smg ptrs41_zombie m1garand_gl_zombie m2_flamethrower_zombie "
+        "zombie_doublebarrel zombie_shotgun zombie_bar zombie_fg42 zombie_30cal zombie_mg42 zombie_ppsh "
+        "panzerschrek_zombie ray_gun tesla_gun zombie_cymbal_monkey"
+    ).split(),
+}
+# Every gun family in the Gauntlet table but the starting pistol.
+GUN_FAMILIES = set("sw k9 sp t9 ks mc mg gl gw st th mp t1 pp pt fl db ds sh fg m4 3c br bb pz rg tg".split())
+
+
+def enhanced_dvars(elements: bool = True) -> FakeDvarStore:
+    dvars = FakeDvarStore()
+    dvars.set("gauntlet_enabled", "0")
+    dvars.set("bz_enabled", "1")
+    dvars.set("bz_perks_enabled", "1")
+    dvars.set("bz_classes_enabled", "1")
+    dvars.set("bz_pap_enabled", "1")
+    dvars.set("bz_elements_enabled", "1" if elements else "0")
+    dvars.set("bz_companions_enabled", "0")
+    return dvars
+
+
+def classic_dvars() -> FakeDvarStore:
+    dvars = FakeDvarStore()
+    dvars.set("gauntlet_enabled", "0")
+    dvars.set("bz_enabled", "0")
+    return dvars
+
+
+def make_map(map_name: str, dvars: FakeDvarStore, *, init: bool = True) -> PapGscRuntime:
+    runtime = PapGscRuntime(MOD_ROOT, dvars)
+    runtime.level.set_field("script", map_name)
+    guns = GscArray()
+    include = GscArray()
+    for gun in STOCK_GUNS[map_name]:
+        entry = GscStruct()
+        entry.set_field("weapon_name", gun)
+        if map_name != NACHT:
+            entry.set_field("is_in_box", True)
+        guns.set_item(gun, entry)
+        include.set_item(gun, True)
+    runtime.level.set_field("zombie_weapons", guns)
+    runtime.level.set_field("zombie_include_weapons", include)
+    if init:
+        runtime.call(BZ_HOOKS_MOD, "bz_init")
+    return runtime
+
+
+def add_player(runtime: PapGscRuntime, guns=(), name: str = "p1") -> PapFakeEntity:
+    player = PapFakeEntity(name, ent_num=len(runtime.players))
+    player.set_field("sessionstate", "playing")
+    player.give_weapon("zombie_colt", make_current=True)
+    for gun in guns:
+        player.give_weapon(gun, make_current=True)
+    runtime.players.append(player)
+    return player
+
+
+def keys(arr: GscArray) -> list[str]:
+    return [str(k) for k in arr.keys()]
+
+
+def as_list(value: GscArray) -> list[str]:
+    return value.to_list()
+
+
+class TestBoxTablesStayInStep(unittest.TestCase):
+    def test_gsc_import_rows_match_the_build_manifest(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        for map_name in MAPS:
+            rows = as_list(runtime.call(BOX_MOD, "bz_box_import_rows", map_name))
+            expected = [f"{w}|{code}|{up or '-'}" for w, code, up in box_weapons.BOX_IMPORTS[map_name]]
+            self.assertEqual(rows, expected, map_name)
+
+    def test_every_map_offers_every_gun_family_once(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        runtime.call(BRIDGE_MOD, "bz_gauntlet_ensure_stock_families")
+        codes = runtime.level.get_field("gauntlet_stock_codes")
+        for map_name in MAPS:
+            imports = [w for w, _code, _up in box_weapons.BOX_IMPORTS[map_name]]
+            families = {}
+            for gun in [*STOCK_GUNS[map_name], *imports]:
+                code = codes.get_item(gun)
+                if code is UNDEFINED or code == "pc":
+                    continue
+                families.setdefault(code, []).append(gun)
+            self.assertEqual(set(families), GUN_FAMILIES, map_name)
+            for code, guns in families.items():
+                self.assertEqual(len(guns), 1, f"{map_name} {code} {guns}")
+
+    def test_import_family_codes_match_the_gauntlet_table(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        runtime.call(BRIDGE_MOD, "bz_gauntlet_ensure_stock_families")
+        codes = runtime.level.get_field("gauntlet_stock_codes")
+        for map_name in MAPS:
+            for weapon, code, _up in box_weapons.BOX_IMPORTS[map_name]:
+                self.assertEqual(codes.get_item(weapon), code, weapon)
+
+    def test_der_riese_imports_with_a_stock_upgrade_register_it(self) -> None:
+        upgrades = {w: up for w, _c, up in box_weapons.BOX_IMPORTS[DER_RIESE] if up}
+        self.assertEqual(
+            upgrades,
+            {
+                "kar98k_scoped_zombie": "kar98k_scoped_zombie_upgraded",
+                "zombie_type99_rifle": "zombie_type99_rifle_upgraded",
+                "zombie_doublebarrel_sawed": "zombie_doublebarrel_sawed_upgraded",
+            },
+        )
+        for map_name in (NACHT, VERRUCKT, SHI_NO):
+            self.assertFalse([up for _w, _c, up in box_weapons.BOX_IMPORTS[map_name] if up], map_name)
+
+
+class TestBoxRegistration(unittest.TestCase):
+    def test_classic_registers_nothing_and_never_chooses(self) -> None:
+        runtime = make_map(DER_RIESE, classic_dvars(), init=False)
+        self.assertFalse(runtime.call(BOX_MOD, "bz_box_register_imports"))
+        self.assertEqual(sorted(keys(runtime.level.get_field("zombie_weapons"))), sorted(STOCK_GUNS[DER_RIESE]))
+        player = add_player(runtime)
+        self.assertIs(runtime.call(BOX_MOD, "bz_box_choose_weapon", player, True), UNDEFINED)
+        runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.assertFalse(set(runtime.precached_items) & set(box_weapons.all_import_weapons()))
+        self.assertIs(runtime.level.get_field("bz_box_choose_fn"), UNDEFINED)
+
+    def test_enhanced_registers_each_maps_imports_and_der_riese_upgrades(self) -> None:
+        for map_name in MAPS:
+            runtime = make_map(map_name, enhanced_dvars())
+            guns = runtime.level.get_field("zombie_weapons")
+            include = runtime.level.get_field("zombie_include_weapons")
+            for weapon, _code, upgraded in box_weapons.BOX_IMPORTS[map_name]:
+                entry = guns.get_item(weapon)
+                self.assertIsNot(entry, UNDEFINED, f"{map_name} {weapon}")
+                self.assertTrue(entry.get_field("is_in_box"), weapon)
+                self.assertEqual(entry.get_field("sound"), "", weapon)
+                self.assertTrue(include.get_item(weapon), weapon)
+                if upgraded:
+                    self.assertIsNot(guns.get_item(upgraded), UNDEFINED, upgraded)
+                    self.assertFalse(guns.get_item(upgraded).get_field("is_in_box"), upgraded)
+                    self.assertIs(include.get_item(upgraded), False, upgraded)
+            events = [e for e in runtime.emitted_events if "BOX_UNION_REGISTER" in e]
+            self.assertEqual(len(events), 1, map_name)
+            self.assertIn(f"map={map_name}", events[0])
+            self.assertIn(f"tesla_port={1 if map_name in (NACHT, VERRUCKT) else 0}", events[0])
+
+    def test_precache_covers_imports_upgrades_and_the_chain_fx_on_nacht_and_verruckt(self) -> None:
+        for map_name in MAPS:
+            runtime = make_map(map_name, enhanced_dvars(), init=False)
+            runtime.call(BZ_HOOKS_MOD, "bz_pre_init")
+            imports = box_weapons.import_weapons(map_name)
+            self.assertEqual([w for w in runtime.precached_items if w in imports], imports, map_name)
+            effects = runtime.level.get_field("_effect")
+            has_port_fx = effects is not UNDEFINED and effects.get_item("bz_box_tesla_bolt") is not UNDEFINED
+            self.assertEqual(has_port_fx, map_name in (NACHT, VERRUCKT), map_name)
+
+    def test_special_primaries_are_in_the_box_without_the_boomerang(self) -> None:
+        runtime = make_map(VERRUCKT, enhanced_dvars())
+        guns = runtime.level.get_field("zombie_weapons")
+        for weapon in ("bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow"):
+            self.assertTrue(guns.get_item(weapon).get_field("is_in_box"), weapon)
+        self.assertIs(guns.get_item("bz_blade_boomerang"), UNDEFINED)
+        event = [e for e in runtime.emitted_events if "ELEMENTS_BOX_REGISTER" in e][0]
+        self.assertIn("count=3", event)
+        self.assertNotIn("boomerang", event)
+
+
+class TestBoxChooser(unittest.TestCase):
+    def candidates(self, runtime, player) -> list[str]:
+        return as_list(runtime.call(BOX_MOD, "bz_box_candidates", player))
+
+    def test_weights_make_wonder_weapons_rarer(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        for weapon, weight in (
+            ("ray_gun", 1), ("tesla_gun", 1), ("bz_acid_sprayer", 1), ("bz_cryo_cannon", 1), ("bz_multi_crossbow", 1),
+            ("zombie_thompson", 3), ("springfield", 3), ("m2_flamethrower_zombie", 3), ("zombie_cymbal_monkey", 3),
+        ):
+            self.assertEqual(runtime.call(BOX_MOD, "bz_box_weight", weapon), weight, weapon)
+            self.assertEqual(box_weapons.box_weight(weapon), weight, weapon)
+
+    def test_weighted_pick_walks_the_rolls(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        cands = GscArray()
+        for i, weapon in enumerate(("ray_gun", "zombie_thompson", "tesla_gun")):
+            cands.set_item(i, weapon)
+        # Weights 1, 3, 1: rolls 0 | 1-3 | 4.
+        expected = ["ray_gun", "zombie_thompson", "zombie_thompson", "zombie_thompson", "tesla_gun"]
+        for roll, weapon in enumerate(expected):
+            self.assertEqual(runtime.call(BOX_MOD, "bz_box_pick_weighted", cands, roll), weapon, roll)
+        self.assertEqual(runtime.call(BOX_MOD, "bz_box_total_weight", cands), 5)
+
+    def test_candidates_cover_the_union_and_skip_held_and_excluded_guns(self) -> None:
+        runtime = make_map(NACHT, enhanced_dvars())
+        player = add_player(runtime, guns=("thompson", "bz_cryo_cannon_pap1"))
+        cands = self.candidates(runtime, player)
+        for weapon in ("tesla_gun", "ppsh", "zombie_type100_smg", "zombie_type99_rifle", "bar_bipod", "ray_gun",
+                       "bz_acid_sprayer", "bz_multi_crossbow", "springfield", "kar98k"):
+            self.assertIn(weapon, cands)
+        for weapon in ("thompson", "bz_cryo_cannon", "zombie_colt", "bz_blade_boomerang"):
+            self.assertNotIn(weapon, cands)
+
+    def test_wall_only_guns_join_the_box_on_shi_no_numa_and_der_riese(self) -> None:
+        for map_name in (SHI_NO, DER_RIESE):
+            runtime = make_map(map_name, enhanced_dvars())
+            cands = self.candidates(runtime, add_player(runtime))
+            for weapon in ("zombie_gewehr43", "zombie_m1garand", "zombie_type99_rifle"):
+                self.assertIn(weapon, cands, map_name)
+            self.assertNotIn("zombie_colt", cands)
+
+    def test_one_wunderwaffe_squad_wide_any_tier_or_in_the_pap_machine(self) -> None:
+        runtime = make_map(DER_RIESE, enhanced_dvars())
+        p1 = add_player(runtime, guns=("tesla_gun_upgraded",), name="p1")
+        p2 = add_player(runtime, name="p2")
+        self.assertNotIn("tesla_gun", self.candidates(runtime, p2))
+        p1.weapons.discard("tesla_gun_upgraded")
+        self.assertIn("tesla_gun", self.candidates(runtime, p2))
+        machine = PapFakeEntity("pap", is_player=False)
+        machine.set_field("current_weapon", "tesla_gun")
+        runtime.world_entities[("targetname", "zombie_vending_upgrade")] = [machine]
+        self.assertNotIn("tesla_gun", self.candidates(runtime, p2))
+
+    def test_a_downed_players_stored_flamethrower_still_counts(self) -> None:
+        runtime = make_map(VERRUCKT, enhanced_dvars())
+        p1 = add_player(runtime, name="p1")
+        stored = GscArray()
+        stored.set_item(0, "m2_flamethrower_zombie")
+        p1.set_field("weaponInventory", stored)
+        p1.set_field("revivetrigger", GscStruct())
+        p2 = add_player(runtime, name="p2")
+        self.assertNotIn("m2_flamethrower_zombie", self.candidates(runtime, p2))
+        p1.set_field("revivetrigger", UNDEFINED)
+        self.assertIn("m2_flamethrower_zombie", self.candidates(runtime, p2))
+
+    def test_special_primaries_need_the_elements_gate(self) -> None:
+        runtime = make_map(SHI_NO, enhanced_dvars(elements=False))
+        cands = self.candidates(runtime, add_player(runtime))
+        self.assertFalse([w for w in cands if w.startswith("bz_")])
+        self.assertIn("springfield", cands)
+
+    def test_choose_returns_a_candidate_and_undefined_when_none_left(self) -> None:
+        runtime = make_map(SHI_NO, enhanced_dvars())
+        player = add_player(runtime)
+        cands = set(self.candidates(runtime, player))
+        for _ in range(40):
+            self.assertIn(runtime.call(BOX_MOD, "bz_box_choose_weapon", player, True), cands)
+        runtime.level.set_field("zombie_weapons", GscArray())
+        self.assertIs(runtime.call(BOX_MOD, "bz_box_choose_weapon", player, True), UNDEFINED)
+
+    def test_forced_box_weapon_through_the_test_seam(self) -> None:
+        dvars = enhanced_dvars()
+        dvars.set("bz_test_box_force", "tesla_gun")
+        runtime = make_map(NACHT, dvars)
+        player = add_player(runtime)
+        self.assertEqual(runtime.call(BOX_MOD, "bz_box_choose_weapon", player, True), "tesla_gun")
+        dvars.set("bz_test_box_force", "not_a_box_gun")
+        self.assertNotEqual(runtime.call(BOX_MOD, "bz_box_choose_weapon", player, True), "not_a_box_gun")
+
+    def test_box_give_reports_imports(self) -> None:
+        runtime = make_map(NACHT, enhanced_dvars())
+        player = add_player(runtime)
+        runtime.call(BOX_MOD, "bz_box_on_give", player, "tesla_gun")
+        runtime.call(BOX_MOD, "bz_box_on_give", player, "thompson")
+        gives = [e for e in runtime.emitted_events if "BOX_GIVE" in e]
+        self.assertIn("weapon=tesla_gun;import=1", gives[0])
+        self.assertIn("weapon=thompson;import=0", gives[1])
+
+
+class TestWunderwaffePort(unittest.TestCase):
+    def test_chain_ends_like_stock(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        cases = (((5, 1), True), ((4, 19), False), ((4, 20), True), ((2, 3), False))
+        for (arc, hit), ends in cases:
+            self.assertEqual(runtime.call(BOX_MOD, "bz_box_tesla_chain_ends", arc, hit), ends, (arc, hit))
+
+    def test_only_wunderwaffe_projectile_hits_start_the_chain(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        for weapon, mod, hit in (
+            ("tesla_gun", "MOD_PROJECTILE", True),
+            ("tesla_gun_upgraded", "MOD_PROJECTILE_SPLASH", True),
+            ("tesla_gun", "MOD_MELEE", False),
+            ("ray_gun", "MOD_PROJECTILE", False),
+        ):
+            self.assertEqual(runtime.call(BOX_MOD, "bz_box_is_tesla_hit", weapon, mod), hit, (weapon, mod))
+
+    def test_port_runs_only_on_nacht_and_verruckt(self) -> None:
+        for map_name in MAPS:
+            runtime = make_map(map_name, enhanced_dvars())
+            player = add_player(runtime, guns=("tesla_gun",))
+            zombie = PapFakeEntity("zombie", ent_num=9, is_player=False)
+            ctx = GscStruct()
+            ctx.set_field("weapon", "tesla_gun")
+            ctx.set_field("mod", "MOD_PROJECTILE_SPLASH")
+            ctx.set_field("attacker", player)
+            runtime.call(BOX_MOD, "bz_box_on_actor_damage", zombie, ctx)
+            started = player.get_field("bz_tesla_enemies_hit") == 1
+            self.assertEqual(started, map_name in (NACHT, VERRUCKT), map_name)
+
+
+class TestBoxBuildAndAudit(unittest.TestCase):
+    NACHT_LIKE = (
+        "treasure_chest_ChooseRandomWeapon( player )\r\n{\r\n\tkeys = GetArrayKeys( level.zombie_weapons );\r\n}\r\n"
+        "treasure_chest_give_weapon( weapon_string )\r\n{\r\n\tprimaryWeapons = self GetWeaponsListPrimaries();\r\n}\r\n"
+    )
+
+    def test_nacht_style_chooser_weighs_every_cycle(self) -> None:
+        out = build_mod.inject_box_union_hooks(self.NACHT_LIKE, "\r\n")
+        self.assertIn("bz_pick = [[ level.bz_box_choose_fn ]]( player, true );", out)
+        self.assertIn("if ( IsDefined( bz_pick ) ) { return bz_pick; }\r\n\tkeys = GetArrayKeys", out)
+        self.assertIn("{ [[ level.bz_box_on_give_fn ]]( self, weapon_string ); }\r\n\tprimaryWeapons", out)
+        # Level pointers, never cross-file calls: the patch adds nothing to MAX_PRECACHE_ENTRIES.
+        self.assertNotRegex(out, r"maps\\\w+::")
+
+    def test_der_riese_style_animates_uniformly_and_weighs_the_final_draw(self) -> None:
+        text = self.NACHT_LIKE + "treasure_chest_ChooseWeightedRandomWeapon( player )\r\n{\r\n\tkeys = [];\r\n}\r\n"
+        out = build_mod.inject_box_union_hooks(text, "\r\n")
+        plain = out.index("treasure_chest_ChooseRandomWeapon(")
+        weighted = out.index("treasure_chest_ChooseWeightedRandomWeapon(")
+        self.assertIn("[[ level.bz_box_choose_fn ]]( player, false )", out[plain:weighted])
+        self.assertIn("[[ level.bz_box_choose_fn ]]( player, true )", out[weighted:])
+
+    def test_a_real_map_without_the_hooks_is_a_build_error(self) -> None:
+        self.assertEqual(build_mod.inject_box_union_hooks("foo()\n{\n}\n", "\n"), "foo()\n{\n}\n")
+        chooser_only = build_mod.inject_box_union_hooks("treasure_chest_ChooseRandomWeapon( player )\n{\n}\n", "\n")
+        with self.assertRaises(ValueError):
+            build_mod.require_box_union_hooks(NACHT, chooser_only.encode("latin1"))
+        patched = build_mod.inject_box_union_hooks(self.NACHT_LIKE, "\r\n").encode("latin1")
+        build_mod.require_box_union_hooks(NACHT, patched)
+
+    def test_mod_csv_lines_add_the_sixteen_stock_fx_and_one_sound_file(self) -> None:
+        lines = box_weapons.mod_csv_lines()
+        self.assertEqual(len([line for line in lines if line.startswith("fx,")]), 16)
+        self.assertEqual([line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp"])
+        self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23)
+        self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78)
+        self.assertEqual(len(set(lines)), len(lines))
+
+    def test_sound_alias_file_forces_all_sp_and_keeps_column_order(self) -> None:
+        dlc = (
+            "name,file,platform,loadspec,secondaryaliasname\n"
+            + "".join(f"{a},SFX\\{a}.wav,,nazi_zombie_factory,\n" for a in box_weapons.BOX_SOUND_ALIASES)
+            + "unrelated,SFX\\x.wav,,,\n"
+        )
+        weapons = "name,platform,file,loadspec\nwpn_tesla_fire_plr,,SFX\\dupe.wav,\n"
+        out = box_weapons.build_sound_alias_csv({"dlc_share.csv": dlc, "weapons.csv": weapons})
+        rows = out.strip().split("\r\n")
+        self.assertEqual(rows[0], "name,file,platform,loadspec,secondaryaliasname")
+        self.assertEqual(len(rows), 1 + len(box_weapons.BOX_SOUND_ALIASES))
+        self.assertIn("wpn_tesla_fire_plr,SFX\\wpn_tesla_fire_plr.wav,,all_sp,", rows)
+        self.assertNotIn("dupe", out)
+        with self.assertRaises(ValueError):
+            box_weapons.build_sound_alias_csv({"dlc_share.csv": "name,file,loadspec\n"})
+
+    def test_zero_fx_audit_accepts_only_the_approved_stock_fx(self) -> None:
+        entries = [("fx", box_weapons.BOX_STOCK_FX[0]), ("fx", "misc/fx_custom")]
+        result = build_audit.audit_zero_fx(entries, {}, set(), box_weapons.BOX_STOCK_FX)
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["fx_entries"], ["misc/fx_custom"])
+        self.assertEqual(result["approved_stock_fx"], [box_weapons.BOX_STOCK_FX[0]])
+        self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), box_weapons.BOX_STOCK_FX)["status"], "pass")
+
+    def test_every_import_resolves_on_its_map_with_the_shipped_assets(self) -> None:
+        inventory = build_audit.load_stock_inventory()
+        refs = inventory["box_weapon_refs"]
+        self.assertEqual(set(refs), set(box_weapons.all_import_weapons()))
+        mod_assets = build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines())))
+        result = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory)
+        self.assertEqual(result["status"], "pass", result["missing"][:5])
+        self.assertGreater(result["checked"], 100)
+
+        mod_assets["xmodel"].discard("viewmodel_usa_tesla_gun")
+        broken = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory)
+        self.assertEqual(broken["status"], "fail")
+        self.assertEqual(
+            {(m["map"], m["weapon"]) for m in broken["missing"]},
+            {(NACHT, "tesla_gun"), (VERRUCKT, "tesla_gun")},
+        )
+
+    def test_box_fx_are_stock_fx_some_map_already_loads(self) -> None:
+        inventory = build_audit.load_stock_inventory()
+        for fx in box_weapons.BOX_STOCK_FX:
+            self.assertTrue(
+                any(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

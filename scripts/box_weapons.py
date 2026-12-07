@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Mystery Box weapon union (Base Zombies ADR-0012): what each Stock Map imports and what ships.
+
+Pure data plus pure helpers, stdlib only. ``scripts/build_mod.py`` stages these assets into
+``mod.csv``; ``scripts/build_audit.py`` checks every box weapon's references per map;
+``maps\\_bz_box`` carries the same import table (``bz_box_import_rows``), and
+``tests/test_bz_box.py`` keeps the two in step.
+
+CLI (``plebdev-ultra``): print each import's missing references against the installed zones, and each
+map's FX load and headroom with the union::
+
+    python3 scripts/box_weapons.py --report
+    python3 scripts/box_weapons.py --fx-headroom
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+STOCK_MAPS = (
+    "nazi_zombie_prototype",
+    "nazi_zombie_asylum",
+    "nazi_zombie_sumpf",
+    "nazi_zombie_factory",
+)
+
+# (weapon, Gauntlet family code, stock _upgraded weapon registered with it or "") per map.
+# A map imports one copy of each gun family it lacks (ADR-0012 decision 1).
+BOX_IMPORTS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "nazi_zombie_prototype": (
+        ("zombie_type99_rifle", "t9", ""),
+        ("zombie_type100_smg", "t1", ""),
+        ("ppsh", "pp", ""),
+        ("bar_bipod", "bb", ""),
+        ("tesla_gun", "tg", ""),
+    ),
+    "nazi_zombie_asylum": (
+        ("zombie_type99_rifle", "t9", ""),
+        ("zombie_type100_smg", "t1", ""),
+        ("kar98k_scoped_zombie", "ks", ""),
+        ("tesla_gun", "tg", ""),
+    ),
+    "nazi_zombie_sumpf": (
+        ("kar98k", "k9", ""),
+        ("springfield", "sp", ""),
+        ("kar98k_scoped_zombie", "ks", ""),
+        ("bar_bipod", "bb", ""),
+    ),
+    "nazi_zombie_factory": (
+        ("springfield", "sp", ""),
+        ("kar98k_scoped_zombie", "ks", "kar98k_scoped_zombie_upgraded"),
+        ("zombie_type99_rifle", "t9", "zombie_type99_rifle_upgraded"),
+        ("zombie_doublebarrel_sawed", "ds", "zombie_doublebarrel_sawed_upgraded"),
+        ("bar_bipod", "bb", ""),
+    ),
+}
+
+# Wonder Weapons weigh 1, every other box gun 3 (ADR-0012 decision 4).
+WONDER_WEAPONS = ("ray_gun", "tesla_gun", "bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow")
+WONDER_WEIGHT = 1
+REGULAR_WEIGHT = 3
+# Squad-wide holders allowed at once (decision 5). 0 = never from the box.
+BOX_LIMITS = {"tesla_gun": 1, "m2_flamethrower_zombie": 1, "zombie_colt": 0}
+# The special primaries the box offers when the Elements gate is open. The Blade Boomerang is a
+# melee wall buy (workstream A) and never a box gun.
+BOX_SPECIAL_PRIMARIES = ("bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow")
+# Never box guns in Enhanced Mode, whatever the stock list says.
+BOX_NEVER = ("zombie_colt", "mine_bouncing_betty", "bz_blade_boomerang")
+
+# Maps whose own scripts run the Wunderwaffe chain; elsewhere maps\_bz_box runs the port.
+NATIVE_TESLA_MAPS = ("nazi_zombie_sumpf", "nazi_zombie_factory")
+
+# The assets the imports need that some map lacks, measured with --report against the stock 1.7
+# zones (ADR-0012 "What each import needs"). Every one is a stock asset in the Mod Tools raw/.
+BOX_XMODELS: tuple[str, ...] = (
+    "mounted_usa_bar_bipod_lmg",
+    "viewmodel_ger_kar98_scoped_rifle",
+    "viewmodel_rus_ppsh_smg",
+    "viewmodel_usa_bar_bipod_lmg",
+    "viewmodel_usa_springfield_rifle",
+    "viewmodel_usa_tesla_gun",
+    "viewmodel_zombie_db_shotgun_sawed",
+    "viewmodel_zombie_db_shotgun_sawed_up",
+    "viewmodel_zombie_kar98_scoped_rifle_up",
+    "viewmodel_zombie_type100_smg",
+    "viewmodel_zombie_type99_rifle",
+    "viewmodel_zombie_type99_rifle_up",
+    "weapon_ger_kar98_scoped_rifle",
+    "weapon_rus_ppsh_smg",
+    "weapon_usa_bar_bipod_lmg",
+    "weapon_usa_springfield_rifle",
+    "weapon_usa_tesla",
+    "weapon_zombie_db_shotgun_sawed",
+    "weapon_zombie_db_shotgun_sawed_up",
+    "weapon_zombie_kar98_scoped_rifle_up",
+    "weapon_zombie_type100_smg",
+    "weapon_zombie_type99_rifle",
+    "weapon_zombie_type99_rifle_up",
+)
+
+BOX_XANIMS: tuple[str, ...] = (
+    "viewmodel_bar_breakdown",
+    "viewmodel_bar_deploy",
+    "viewmodel_double_barrel_shotgun_pullout_fast",
+    "viewmodel_double_barrel_shotgun_putaway_fast",
+    *(
+        f"viewmodel_kar98scoped_{a}"
+        for a in (
+            "ads_down", "ads_up", "fire", "first_raise", "idle", "pullout", "putaway", "rechamber",
+            "reload_end", "reload_loop", "reload_start",
+        )
+    ),
+    *(
+        f"viewmodel_ppsh_{a}"
+        for a in (
+            "ads_down", "ads_up", "fire", "idle", "idle_empty", "lastshot", "pullout", "pullout_empty",
+            "pullout_fast", "putaway", "putaway_empty", "putaway_fast", "reload", "reload_notempty", "switch",
+        )
+    ),
+    *(
+        f"viewmodel_springfield_{a}"
+        for a in (
+            "ads_down", "ads_up", "fire", "idle", "pullout", "pullout_fast", "putaway", "putaway_fast",
+            "rechamber", "reload",
+        )
+    ),
+    *(
+        f"viewmodel_tesla_{a}"
+        for a in (
+            "ads_down", "ads_fire", "ads_up", "fire", "first_raise", "idle", "pullout", "pullout_fast",
+            "putaway", "putaway_fast", "reload",
+        )
+    ),
+    *(
+        f"viewmodel_type100_smg_{a}"
+        for a in (
+            "ads_down", "ads_up", "fire", "idle", "idle_empty", "last_shot", "pullout", "pullout_empty",
+            "pullout_fast", "putaway", "putaway_empty", "putaway_fast", "reload", "reload_empty",
+        )
+    ),
+    *(
+        f"viewmodel_type99_rifle_{a}"
+        for a in (
+            "ads_down", "ads_rechamber", "ads_up", "fire", "fire_ads", "idle", "lastshot", "pullout",
+            "pullout_fast", "putaway", "putaway_fast", "rechamber", "reload",
+        )
+    ),
+)
+
+BOX_MATERIALS: tuple[str, ...] = (
+    "hud_icon_ppsh",
+    "hud_icon_springfield",
+    "hud_icon_type_100_smg",
+    "hud_icon_type_99_rifle",
+)
+
+# The only FX mod.ff may carry (ADR-0012 amends ADR-0003): stock FX that some importing map lacks.
+# Weapon FX of the PPSh, the Wunderwaffe, the Type 99 and the Springfield / BAR bipod rifle flash, the
+# Wunderwaffe chain FX the port loads, and the one sub-effect the linker pulls in with them. Every one
+# is a stock FX at least one Stock Map already loads; fx_headroom() measures what each map gains.
+BOX_STOCK_FX: tuple[str, ...] = (
+    "maps/zombie/fx_zombie_tesla_bolt_secondary",
+    "maps/zombie/fx_zombie_tesla_electric_bolt",
+    "maps/zombie/fx_zombie_tesla_shock",
+    "maps/zombie/fx_zombie_tesla_shock_eyes",
+    "maps/zombie/fx_zombie_tesla_shock_secondary",
+    "weapon/muzzleflashes/fx_muz_ppsh_view",
+    "weapon/muzzleflashes/fx_muz_ppsh_world",
+    "weapon/muzzleflashes/fx_tesla_view",
+    "weapon/muzzleflashes/fx_tesla_world",
+    "weapon/muzzleflashes/fx_type99_rifle",
+    "weapon/muzzleflashes/fx_type99_rifle_view",
+    "weapon/muzzleflashes/rifle_flash_view",
+    "weapon/muzzleflashes/rifleflash",
+    "weapon/shellejects/fx_ppsh",
+    "weapon/shellejects/fx_ppsh_view",
+    "weapon/shellejects/fx_ppsh_view_blurred01",
+)
+
+# The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile, reload notetracks)
+# for Nacht and Verruckt,
+# copied row for row from the stock alias files into soundaliases/bz_box_weapons.csv.
+BOX_SOUND_ALIASES: tuple[str, ...] = (
+    "tesla_clip_in",
+    "tesla_foley",
+    "tesla_handle_pullback",
+    "tesla_handle_release",
+    "tesla_switch_flip_off",
+    "tesla_switch_flip_on",
+    "tesla_to_idle",
+    "wpn_tesla_fire_npc",
+    "wpn_tesla_fire_npc_last",
+    "wpn_tesla_fire_plr",
+    "wpn_tesla_fire_plr_last",
+    "wpn_tesla_fire_rear",
+    "wpn_tesla_flux_left",
+    "wpn_tesla_flux_right",
+    "wpn_tesla_proj_impact",
+    "wpn_tesla_proj_loop",
+)
+BOX_SOUND_SOURCES = ("dlc_share.csv", "dlc2_share.csv", "weapons.csv")
+BOX_SOUND_ALIAS_FILE = "bz_box_weapons"
+# The loadspec every staged row gets, so the linker keeps it for any zone (mod.csv: sound,<file>,,all_sp).
+BOX_SOUND_LOADSPEC = "all_sp"
+
+
+def import_weapons(map_name: str) -> list[str]:
+    """Every weapon a map precaches for the box union (imports and their registered PaP guns)."""
+    out: list[str] = []
+    for weapon, _code, upgraded in BOX_IMPORTS.get(map_name, ()):
+        out.append(weapon)
+        if upgraded:
+            out.append(upgraded)
+    return out
+
+
+def all_import_weapons() -> list[str]:
+    seen: list[str] = []
+    for map_name in STOCK_MAPS:
+        for weapon in import_weapons(map_name):
+            if weapon not in seen:
+                seen.append(weapon)
+    return seen
+
+
+def box_weight(weapon: str) -> int:
+    return WONDER_WEIGHT if weapon in WONDER_WEAPONS else REGULAR_WEIGHT
+
+
+def box_odds(candidates: list[str]) -> dict[str, float]:
+    """Chance of each candidate on one pull, by weight (no gun held, no limit reached)."""
+    total = sum(box_weight(w) for w in candidates)
+    return {w: box_weight(w) / total for w in candidates} if total else {}
+
+
+def mod_csv_lines() -> list[str]:
+    """mod.csv entries the union adds (xmodel, xanim, material, fx, sound)."""
+    lines = [f"xmodel,{x}" for x in BOX_XMODELS]
+    lines += [f"xanim,{x}" for x in BOX_XANIMS]
+    lines += [f"material,{x}" for x in BOX_MATERIALS]
+    lines += [f"fx,{x}" for x in BOX_STOCK_FX]
+    lines.append(f"sound,{BOX_SOUND_ALIAS_FILE},,{BOX_SOUND_LOADSPEC}")
+    return lines
+
+
+def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
+    """The staged alias file: the header and each wanted alias's stock rows, loadspec forced to all_sp.
+
+    ``alias_files`` maps an alias file name (``dlc_share.csv``) to its text, in priority order. An alias's
+    rows come from the first file that has it, so two files never both add it.
+    """
+    header: list[str] | None = None
+    rows: list[str] = []
+    found: set[str] = set()
+    for name in BOX_SOUND_SOURCES:
+        text = alias_files.get(name)
+        if text is None:
+            continue
+        lines = text.splitlines()
+        if not lines:
+            continue
+        cols = [c.strip().lower() for c in lines[0].split(",")]
+        if header is None:
+            header = cols
+        if "loadspec" not in cols or "name" not in cols:
+            continue
+        taken: set[str] = set()
+        for line in lines[1:]:
+            fields = line.split(",")
+            alias = fields[0].strip().lower()
+            if alias not in BOX_SOUND_ALIASES or alias in found:
+                continue
+            fields += [""] * (len(cols) - len(fields))
+            by_col = {col: fields[i] for i, col in enumerate(cols) if col}
+            by_col["loadspec"] = BOX_SOUND_LOADSPEC
+            # Stock files order their columns differently; write every row in the first file's order.
+            rows.append(",".join(by_col.get(col, "") if col else "" for col in header))
+            taken.add(alias)
+        found |= taken
+    missing = sorted(set(BOX_SOUND_ALIASES) - found)
+    if missing:
+        raise ValueError(f"Box sound aliases missing from {', '.join(BOX_SOUND_SOURCES)}: {', '.join(missing)}")
+    return "\r\n".join([",".join(header or []), *rows]) + "\r\n"
+
+
+# --------------------------------------------------------------------------------------
+# Weapon file references (shared with build_audit's per-map closure audit)
+# --------------------------------------------------------------------------------------
+
+ICON_FIELDS = {
+    "hudicon", "killicon", "dpadicon", "ammocountericon", "reticlecenter", "reticleside",
+    "overlaymaterial", "overlaymateriallowres",
+}
+
+
+def weapon_file_refs(text: str) -> dict[str, set[str]]:
+    """xmodel, xanim, material and fx names a WaW weapon file references (sounds are separate)."""
+    body = text.strip()
+    if body.upper().startswith("WEAPONFILE"):
+        body = body[len("WEAPONFILE"):]
+    parts = body.strip("\\").split("\\")
+    refs: dict[str, set[str]] = {"xmodel": set(), "xanim": set(), "material": set(), "fx": set()}
+    for i in range(0, len(parts) - 1, 2):
+        key, value = parts[i].lower(), parts[i + 1].strip()
+        if not value:
+            continue
+        if key.endswith("model") or re.fullmatch(r"(gun|world)model\d+", key):
+            refs["xmodel"].add(value.lower())
+        elif key.endswith("anim"):
+            refs["xanim"].add(value.lower())
+        elif key.endswith("effect") or key.endswith("fx"):
+            refs["fx"].add(value.replace("\\", "/").lower())
+        elif key in ICON_FIELDS:
+            refs["material"].add(value.lower())
+    return refs
+
+
+def weapon_file_sounds(text: str) -> set[str]:
+    body = text.strip()
+    if body.upper().startswith("WEAPONFILE"):
+        body = body[len("WEAPONFILE"):]
+    parts = body.strip("\\").split("\\")
+    out: set[str] = set()
+    for i in range(0, len(parts) - 1, 2):
+        key, value = parts[i].lower(), parts[i + 1].strip()
+        if value and "sound" in key and key != "notetracksoundmap":
+            out.add(value.lower())
+    return out
+
+
+def report(steam_game: Path, tools_root: Path, iwd: Path | None) -> dict:
+    """Each import's references its map's stock zones lack (the ADR-0012 table)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import build_audit
+    from zipfile import ZipFile
+
+    texts: dict[str, str] = {}
+    for p in sorted((steam_game / "main").glob("iw_*.iwd")):
+        with ZipFile(p) as archive:
+            for name in archive.namelist():
+                norm = name.replace("\\", "/")
+                if norm.startswith("weapons/sp/") and not norm.endswith("/"):
+                    texts[norm[len("weapons/sp/"):].lower()] = archive.read(name).decode("latin1")
+    raw = tools_root / "raw" / "weapons" / "sp"
+    if raw.is_dir():
+        for path in raw.iterdir():
+            texts.setdefault(path.name.lower(), path.read_text(encoding="latin1"))
+    if iwd is not None and iwd.is_file():
+        with ZipFile(iwd) as archive:
+            for name in archive.namelist():
+                if name.startswith("weapons/sp/"):
+                    texts[name[len("weapons/sp/"):].lower()] = archive.read(name).decode("latin1")
+    zone_dir = steam_game / "zone" / "english"
+    reader = build_audit.ZoneReader(zone_dir)
+    out: dict = {}
+    for map_name in STOCK_MAPS:
+        tokens: set[bytes] = set()
+        for zone in build_audit.stock_zone_names(map_name, zone_dir):
+            tokens |= reader.tokens(zone)
+        per: dict = {}
+        for weapon in import_weapons(map_name):
+            refs = weapon_file_refs(texts[weapon])
+            refs["sound"] = weapon_file_sounds(texts[weapon])
+            per[weapon] = {k: sorted(n for n in v if n.encode() not in tokens) for k, v in refs.items()}
+        out[map_name] = per
+    return out
+
+
+FX_CAP = 400
+
+
+def fx_headroom(steam_game: Path, tools_root: Path) -> dict:
+    """Per map: stock FX loaded (the union of FX names across its zones), FX mod.ff adds, and headroom.
+
+    An FX name is a zone token that names a stock ``raw/fx/<name>.efx``. A name in two zones takes one
+    pool slot (stock Der Riese's common.ff + map zone would otherwise exceed 400), so the per-map load
+    is the union of names. ``worst_case`` bounds the load if mod.ff's copy of an FX the map already has
+    did take a second slot: stock union plus every FX in ``BOX_STOCK_FX``.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import build_audit
+
+    fx_root = tools_root / "raw" / "fx"
+    stock_fx = {
+        p.relative_to(fx_root).with_suffix("").as_posix().lower().encode() for p in fx_root.rglob("*.efx")
+    }
+    zone_dir = steam_game / "zone" / "english"
+    reader = build_audit.ZoneReader(zone_dir)
+    box_fx = {fx.encode() for fx in BOX_STOCK_FX}
+    out: dict = {}
+    for map_name in STOCK_MAPS:
+        per_zone = {z: reader.tokens(z) & stock_fx for z in build_audit.stock_zone_names(map_name, zone_dir)}
+        union = set().union(*per_zone.values())
+        added = sorted(fx.decode() for fx in box_fx - union)
+        worst = len(union) + len(box_fx)
+        out[map_name] = {
+            "zones": {z: len(v) for z, v in per_zone.items()},
+            "stock": len(union),
+            "added": added,
+            "total": len(union) + len(added),
+            "headroom": FX_CAP - len(union) - len(added),
+            "worst_case": worst,
+        }
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import build_mod
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--report", action="store_true", help="Print each import's missing references per map.")
+    parser.add_argument("--fx-headroom", action="store_true", help="Print each map's FX load with the union and its headroom.")
+    parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
+    parser.add_argument("--tools-root", type=Path, default=build_mod.DEFAULT_TOOLS_ROOT)
+    parser.add_argument("--iwd", type=Path, default=build_mod.profile_dist_dir("test") / f"{build_mod.MOD_NAME}.iwd")
+    args = parser.parse_args(argv)
+    if not (args.report or args.fx_headroom):
+        parser.error("nothing to do: pass --report or --fx-headroom")
+    if args.report:
+        print(json.dumps(report(args.steam_game, args.tools_root, args.iwd), indent=1, sort_keys=True))
+    if args.fx_headroom:
+        print(json.dumps(fx_headroom(args.steam_game, args.tools_root), indent=1, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

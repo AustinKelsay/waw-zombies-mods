@@ -484,6 +484,11 @@ class TestAssetClosure(unittest.TestCase):
         assets["weapon"] |= weapons_from_staging | {f"{w}_pap{n}" for w in weapons_from_staging for n in (1, 2)}
         assets["xmodel"] |= {x.lower() for x in (*bz_models.ALL_CUSTOM_XMODELS, *build_mod.DER_RIESE_COMPAT_XMODELS)}
         assets["material"] |= {m.lower() for m in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)}
+        # The Mystery Box union's stock assets are appended at staging too (Base Zombies ADR-0012).
+        import box_weapons
+
+        for kind, names in build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines()))).items():
+            assets.setdefault(kind, set()).update(names)
         result = build_audit.audit_asset_closure(
             files,
             assets,
