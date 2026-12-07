@@ -1,12 +1,7 @@
 {
   "box_weapon_refs": {
     "bar_bipod": {
-      "fx": [
-        "weapon/muzzleflashes/rifle_flash_view",
-        "weapon/muzzleflashes/rifleflash",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_bar",
         "reticle_side_small"
@@ -40,12 +35,7 @@
       ]
     },
     "kar98k": {
-      "fx": [
-        "weapon/muzzleflashes/fx_kar98k",
-        "weapon/muzzleflashes/fx_kar98k_view",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_kar98k",
         "reticle_side_small"
@@ -76,12 +66,7 @@
       ]
     },
     "kar98k_scoped_zombie": {
-      "fx": [
-        "weapon/muzzleflashes/fx_kar98k",
-        "weapon/muzzleflashes/fx_kar98k_view",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_kar98k",
         "reticle_side_small"
@@ -111,12 +96,7 @@
       ]
     },
     "kar98k_scoped_zombie_upgraded": {
-      "fx": [
-        "weapon/muzzleflashes/fx_kar98k",
-        "weapon/muzzleflashes/fx_kar98k_view",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_kar98k",
         "reticle_side_small"
@@ -146,12 +126,7 @@
       ]
     },
     "ppsh": {
-      "fx": [
-        "weapon/muzzleflashes/fx_muz_ppsh_view",
-        "weapon/muzzleflashes/fx_muz_ppsh_world",
-        "weapon/shellejects/fx_ppsh",
-        "weapon/shellejects/fx_ppsh_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_ppsh",
         "reticle_side_small"
@@ -184,12 +159,7 @@
       ]
     },
     "springfield": {
-      "fx": [
-        "weapon/muzzleflashes/rifle_flash_view",
-        "weapon/muzzleflashes/rifleflash",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_springfield",
         "reticle_side_small"
@@ -217,11 +187,7 @@
       ]
     },
     "tesla_gun": {
-      "fx": [
-        "maps/zombie/fx_zombie_tesla_electric_bolt",
-        "weapon/muzzleflashes/fx_tesla_view",
-        "weapon/muzzleflashes/fx_tesla_world"
-      ],
+      "fx": [],
       "material": [
         "hud_flamethrower_reticle",
         "hud_icon_double_barrel"
@@ -251,11 +217,7 @@
       ]
     },
     "zombie_doublebarrel_sawed": {
-      "fx": [
-        "weapon/muzzleflashes/shotgunflash",
-        "weapon/shellejects/shotgun",
-        "weapon/shellejects/shotgun_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_double_barrel",
         "reticle_side_small"
@@ -285,11 +247,7 @@
       ]
     },
     "zombie_doublebarrel_sawed_upgraded": {
-      "fx": [
-        "weapon/muzzleflashes/shotgunflash_ug",
-        "weapon/shellejects/shotgun",
-        "weapon/shellejects/shotgun_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_double_barrel",
         "reticle_side_small"
@@ -319,12 +277,7 @@
       ]
     },
     "zombie_type100_smg": {
-      "fx": [
-        "weapon/muzzleflashes/standardflashview",
-        "weapon/muzzleflashes/standardflashworld",
-        "weapon/shellejects/pistol",
-        "weapon/shellejects/pistol_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_type_100_smg",
         "reticle_side_small"
@@ -356,12 +309,7 @@
       ]
     },
     "zombie_type99_rifle": {
-      "fx": [
-        "weapon/muzzleflashes/fx_type99_rifle",
-        "weapon/muzzleflashes/fx_type99_rifle_view",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_type_99_rifle",
         "reticle_side_small"
@@ -392,11 +340,7 @@
       ]
     },
     "zombie_type99_rifle_upgraded": {
-      "fx": [
-        "weapon/muzzleflashes/standardflashworld_ug",
-        "weapon/shellejects/rifle",
-        "weapon/shellejects/rifle_view"
-      ],
+      "fx": [],
       "material": [
         "hud_icon_type_99_rifle",
         "reticle_side_small"
@@ -532,6 +476,7 @@
       "fx": [
         "bio/player/fx_footstep_water",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -661,6 +606,7 @@
         "dp28",
         "dp28_bipod",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -1268,6 +1214,7 @@
       "fx": [
         "bio/player/fx_footstep_water",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -1434,6 +1381,7 @@
         "dp28",
         "dp28_bipod",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -2070,6 +2018,7 @@
       "fx": [
         "bio/player/fx_footstep_water",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -2157,6 +2106,7 @@
         "dp28",
         "dp28_bipod",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -2632,6 +2582,7 @@
       "fx": [
         "bio/player/fx_footstep_water",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",
@@ -2788,6 +2739,7 @@
         "dp28",
         "dp28_bipod",
         "env/electrical/fx_elec_short_oneshot",
+        "env/electrical/fx_elec_wire_spark_burst",
         "env/fire/fx_fire_player_md",
         "env/fire/fx_fire_player_sm_1sec",
         "env/fire/fx_fire_player_torso",

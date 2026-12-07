@@ -3186,9 +3186,10 @@ DER_RIESE_COMPAT_XMODELS: tuple[str, ...] = (
 def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
 
-    Every import's weapon file (linked into mod.ff: PrecacheItem only finds a weapon a loaded zone
-    carries, never one that exists only as an .iwd file), its missing xmodels, xanims and HUD icons,
-    the ADR-approved stock FX, and the Wunderwaffe sound aliases as streamed sounds
+    Every import's weapon file as a zero-FX copy (linked into mod.ff: PrecacheItem only finds a weapon
+    a loaded zone carries, never one that exists only as an .iwd file), its missing xmodels, xanims
+    and HUD icons,
+    and the Wunderwaffe sound aliases as streamed sounds
     (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
     under ``sound/`` for waw_gauntlet.iwd. Raises when the Mod Tools ``raw/`` lacks one, so a build
     never ships a box gun with a hole in it.
@@ -3218,9 +3219,10 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     weapons_dir = stage_dir / "weapons" / "sp"
     weapons_dir.mkdir(parents=True, exist_ok=True)
     for weapon in box_weapons.all_import_weapons():
-        dst = weapons_dir / weapon
-        if not dst.exists():
-            shutil.copy2(raw / "weapons" / "sp" / weapon, dst)
+        # Same name, zero added FX: FX fields not loaded on all four maps are cleared (ADR-0003). This
+        # copy replaces any DLC copy stage_dlc_iwd_weapon_files() put here.
+        text = (raw / "weapons" / "sp" / weapon).read_text(encoding="latin1")
+        (weapons_dir / weapon).write_text(clone_zero_fx_weapon_file(text, {}, xanim_case_map=xanim_case), encoding="latin1")
     for rel, src in wavs.items():
         dst = stage_dir / "sound" / rel
         dst.parent.mkdir(parents=True, exist_ok=True)

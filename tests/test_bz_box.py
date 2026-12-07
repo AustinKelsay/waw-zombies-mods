@@ -407,15 +407,16 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         patched = build_mod.inject_box_union_hooks(self.NACHT_LIKE, "\r\n").encode("latin1")
         build_mod.require_box_union_hooks(NACHT, patched)
 
-    def test_mod_csv_lines_link_every_import_and_add_the_stock_fx_and_one_sound_file(self) -> None:
+    def test_mod_csv_lines_link_every_import_and_one_sound_file_and_no_fx(self) -> None:
         lines = box_weapons.mod_csv_lines()
         # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
         self.assertEqual(
             [line for line in lines if line.startswith("weapon,")],
             [f"weapon,sp/{w}" for w in box_weapons.all_import_weapons()],
         )
-        self.assertEqual(len([line for line in lines if line.startswith("fx,")]), 39)
-        self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= set(box_weapons.BOX_STOCK_FX))
+        # Zero added FX: Der Riese overflowed its 400 with the imports' 39 stock FX in mod.ff.
+        self.assertEqual([line for line in lines if line.startswith("fx,")], [])
+        self.assertEqual(box_weapons.BOX_STOCK_FX, ())
         self.assertEqual([line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp"])
         self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23)
         self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78)
@@ -440,12 +441,24 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             box_weapons.build_sound_alias_csv({"dlc_share.csv": "name,file,loadspec\n"})
 
     def test_zero_fx_audit_accepts_only_the_approved_stock_fx(self) -> None:
-        entries = [("fx", box_weapons.BOX_STOCK_FX[0]), ("fx", "misc/fx_custom")]
-        result = build_audit.audit_zero_fx(entries, {}, set(), box_weapons.BOX_STOCK_FX)
+        approved = ("weapon/muzzleflashes/fx_kar98k",)
+        entries = [("fx", approved[0]), ("fx", "misc/fx_custom")]
+        result = build_audit.audit_zero_fx(entries, {}, set(), approved)
         self.assertEqual(result["status"], "fail")
         self.assertEqual(result["fx_entries"], ["misc/fx_custom"])
-        self.assertEqual(result["approved_stock_fx"], [box_weapons.BOX_STOCK_FX[0]])
-        self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), box_weapons.BOX_STOCK_FX)["status"], "pass")
+        self.assertEqual(result["approved_stock_fx"], list(approved))
+        self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), approved)["status"], "pass")
+        # The shipped list is empty: any fx entry fails the release audit.
+        self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), box_weapons.BOX_STOCK_FX)["status"], "fail")
+
+    def test_linked_imports_are_zero_fx_copies(self) -> None:
+        raw = "WEAPONFILE\\viewFlashEffect\\weapon/muzzleflashes/fx_muz_ppsh_view\\worldFlashEffect\\misc/fx_zombie_bloodsplat\\viewModel\\viewmodel_rus_ppsh_smg"
+        cleaned = build_mod.clone_zero_fx_weapon_file(raw, {})
+        texts = {"ppsh": cleaned}
+        self.assertEqual(build_audit.audit_zero_fx([("weapon", "sp/ppsh")], texts, build_mod.VERIFIED_ALL_4_MAP_FX)["status"], "pass")
+        self.assertNotIn("fx_muz_ppsh_view", cleaned)
+        self.assertIn("viewmodel_rus_ppsh_smg", cleaned)
+        self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= build_mod.VERIFIED_ALL_4_MAP_FX)
 
     def test_every_import_resolves_on_its_map_with_the_shipped_assets(self) -> None:
         inventory = build_audit.load_stock_inventory()
@@ -464,13 +477,10 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             {(NACHT, "tesla_gun"), (VERRUCKT, "tesla_gun")},
         )
 
-    def test_box_fx_are_stock_fx_some_map_already_loads(self) -> None:
+    def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
         inventory = build_audit.load_stock_inventory()
-        for fx in box_weapons.BOX_STOCK_FX:
-            self.assertTrue(
-                any(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx
-            )
-
+        for fx in box_weapons.BOX_CHAIN_FX:
+            self.assertTrue(all(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx)
 
 if __name__ == "__main__":
     unittest.main()

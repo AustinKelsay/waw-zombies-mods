@@ -4,7 +4,7 @@
 // family from all four maps' boxes and walls, plus the special primaries (Acid Sprayer, Cryo Cannon,
 // Multi-Crossbow) when the Elements gate is open:
 //   - A pre_init hook precaches this map's imports (bz_box_import_rows) and, on Nacht and Verruckt, the
-//     Wunderwaffe chain FX that mod.ff ships.
+//     stock electrical FX the chain port plays (no FX added to mod.ff).
 //   - An init hook registers the imports in level.zombie_weapons / level.zombie_include_weapons, so
 //     wall, box, Pack-a-Punch and Gauntlet carryover code all see them, and sets the level pointers
 //     the build-patched stock treasure_chest_ChooseRandomWeapon(), ChooseWeightedRandomWeapon() and
@@ -256,11 +256,11 @@ bz_box_precache()
 		{
 			level._effect = [];
 		}
-		// Own keys: the Cryo Cannon reads level._effect["tesla_shock_secondary"] where a map defines it.
-		level._effect["bz_box_tesla_bolt"] = LoadFX( "maps/zombie/fx_zombie_tesla_bolt_secondary" );
-		level._effect["bz_box_tesla_shock"] = LoadFX( "maps/zombie/fx_zombie_tesla_shock" );
-		level._effect["bz_box_tesla_shock_secondary"] = LoadFX( "maps/zombie/fx_zombie_tesla_shock_secondary" );
-		level._effect["bz_box_tesla_shock_eyes"] = LoadFX( "maps/zombie/fx_zombie_tesla_shock_eyes" );
+		// Zero added FX (Base Zombies ADR-0003/0012): stock electrical FX every Stock Map loads stand in
+		// for the tesla bolt and shock, under the port's own keys.
+		level._effect["bz_box_tesla_bolt"] = LoadFX( "env/electrical/fx_elec_wire_spark_burst" );
+		level._effect["bz_box_tesla_shock"] = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+		level._effect["bz_box_tesla_shock_secondary"] = level._effect["bz_box_tesla_shock"];
 	}
 }
 
@@ -823,10 +823,6 @@ bz_box_tesla_do_damage( source_enemy, arc_num, player )
 	if ( IsDefined( level._effect[fx] ) )
 	{
 		PlayFxOnTag( level._effect[fx], self, "J_SpineUpper" );
-	}
-	if ( IsDefined( level._effect["bz_box_tesla_shock_eyes"] ) )
-	{
-		PlayFxOnTag( level._effect["bz_box_tesla_shock_eyes"], self, "J_Eyeball_LE" );
 	}
 
 	origin = player.origin;

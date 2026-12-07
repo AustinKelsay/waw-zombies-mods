@@ -201,7 +201,8 @@ def audit_zero_fx(
         for key, value in parse_weapon_fields(text):
             key_low = key.lower()
             norm = value.strip().replace("\\", "/").lower()
-            if (key_low.endswith("effect") or key_low.endswith("fx")) and norm and norm not in allowed:
+            # A linked weapon may name an FX every map loads, or one on the ADR-approved stock list.
+            if (key_low.endswith("effect") or key_low.endswith("fx")) and norm and norm not in allowed | approved:
                 added_weapon_fx.append({"weapon": name, "field": key, "fx": norm})
     ok = not fx_entries and not added_weapon_fx
     return {
@@ -639,8 +640,16 @@ def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[st
         if text is None:
             continue
         refs = box_weapons.weapon_file_refs(text)
+        # The linked copy is zero-FX: only FX every Stock Map loads survive (build_mod.clone_zero_fx_weapon_file).
+        refs["fx"] = {fx for fx in refs["fx"] if fx in _all_maps_fx()}
         out[weapon] = {kind: sorted(refs[kind]) for kind in BOX_REF_KINDS}
     return out
+
+
+def _all_maps_fx() -> frozenset[str]:
+    import build_mod
+
+    return frozenset(fx.lower() for fx in build_mod.VERIFIED_ALL_4_MAP_FX)
 
 
 def add_box_candidates(candidates: dict[str, set[str]], box_refs: dict[str, dict[str, list[str]]]) -> dict[str, set[str]]:

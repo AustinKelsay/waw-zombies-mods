@@ -31,7 +31,7 @@ from tests.test_bz_hooks_and_build import (  # noqa: E402
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from box_weapons import BOX_STOCK_FX  # noqa: E402
+from box_weapons import BOX_CHAIN_FX  # noqa: E402
 
 BZ_ELEM_NEW_MOD = "maps\\_bz_elem_new"
 BZ_ELEM_NEW_PATH = MOD_ROOT / "maps" / "_bz_elem_new.gsc"
@@ -53,7 +53,7 @@ VERIFIED_STOCK_FX_PATHS: frozenset[str] = frozenset(
         "misc/fx_trail_raygun_geotrail",
         "weapon/grenade/fx_trail_rifle_grenade",
         # The Mystery Box union's approved stock FX (the Wunderwaffe chain port; Base Zombies ADR-0012).
-        *BOX_STOCK_FX,
+        *BOX_CHAIN_FX,
     }
 )
 

@@ -158,18 +158,22 @@ BOX_MATERIALS: tuple[str, ...] = (
     "hud_icon_type_99_rifle",
 )
 
-# The only FX mod.ff may carry (ADR-0012 amends ADR-0003). The imports are linked into mod.ff as
-# weapon assets (PrecacheItem only finds a weapon some loaded zone carries), so the linker pulls in
-# every FX their weapon files name, plus each FX's sub-effects; the Wunderwaffe chain port loads the
-# tesla FX by name. All are stock FX that at least one Stock Map already loads. fx_headroom() measures
-# what each map gains (a name already loaded by the map's own zones takes no second slot).
-BOX_STOCK_FX: tuple[str, ...] = (
-    "maps/zombie/fx_zombie_tesla_bolt_secondary",
+# The union adds no FX to mod.ff (ADR-0003 zero-FX rule kept). The clean-prefix smoke showed that an
+# FX mod.ff carries takes a pool slot even when the map's own zones load the same name: linking the
+# imports with their 39 stock FX overflowed Der Riese's 400. So the imports are linked as zero-FX
+# copies (build_mod.clone_zero_fx_weapon_file: every *Effect / *Fx field not loaded on all four maps is
+# cleared), and the chain port plays FX every Stock Map already loads.
+BOX_STOCK_FX: tuple[str, ...] = ()
+# The FX the chain port loads by name (maps\_bz_box LoadFX): stock FX every Stock Map loads
+# (build_mod.VERIFIED_ALL_4_MAP_FX), standing in for the tesla bolt and shock FX.
+BOX_CHAIN_FX: tuple[str, ...] = (
+    "env/electrical/fx_elec_short_oneshot",
+    "env/electrical/fx_elec_wire_spark_burst",
+)
+# The stock FX the imports' own weapon files name, cleared from the linked copies on every map. The
+# map's own zone loads after mod.ff and keeps its own copy (with FX) of a gun it already has.
+BOX_CLEARED_WEAPON_FX: tuple[str, ...] = (
     "maps/zombie/fx_zombie_tesla_electric_bolt",
-    "maps/zombie/fx_zombie_tesla_shock",
-    "maps/zombie/fx_zombie_tesla_shock_eyes",
-    "maps/zombie/fx_zombie_tesla_shock_ground",
-    "maps/zombie/fx_zombie_tesla_shock_secondary",
     "weapon/muzzleflashes/fx_kar98k",
     "weapon/muzzleflashes/fx_kar98k_view",
     "weapon/muzzleflashes/fx_muz_ppsh_view",
@@ -186,30 +190,13 @@ BOX_STOCK_FX: tuple[str, ...] = (
     "weapon/muzzleflashes/standardflashworld",
     "weapon/muzzleflashes/standardflashworld_ug",
     "weapon/shellejects/fx_ppsh",
-    "weapon/shellejects/fx_ppsh_resting",
     "weapon/shellejects/fx_ppsh_view",
-    "weapon/shellejects/fx_ppsh_view_blurred01",
-    "weapon/shellejects/fx_smk_weapon_shell_eject",
-    "weapon/shellejects/fx_smk_weapon_shell_emit",
     "weapon/shellejects/pistol",
-    "weapon/shellejects/pistol_resting",
     "weapon/shellejects/pistol_view",
-    "weapon/shellejects/pistol_view_blurred01",
     "weapon/shellejects/rifle",
-    "weapon/shellejects/rifle_resting",
     "weapon/shellejects/rifle_view",
-    "weapon/shellejects/rifle_view_blurred01",
     "weapon/shellejects/shotgun",
-    "weapon/shellejects/shotgun_resting",
     "weapon/shellejects/shotgun_view",
-    "weapon/shellejects/shotgun_view_blurred01",
-)
-# The tesla FX the chain port loads by name (maps\_bz_box LoadFX).
-BOX_CHAIN_FX: tuple[str, ...] = (
-    "maps/zombie/fx_zombie_tesla_bolt_secondary",
-    "maps/zombie/fx_zombie_tesla_shock",
-    "maps/zombie/fx_zombie_tesla_shock_eyes",
-    "maps/zombie/fx_zombie_tesla_shock_secondary",
 )
 
 # The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile, reload notetracks)
@@ -272,12 +259,11 @@ def box_odds(candidates: list[str]) -> dict[str, float]:
 
 
 def mod_csv_lines() -> list[str]:
-    """mod.csv entries the union adds (weapon, xmodel, xanim, material, fx, sound)."""
+    """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound; no fx)."""
     lines = [f"weapon,sp/{w}" for w in all_import_weapons()]
     lines += [f"xmodel,{x}" for x in BOX_XMODELS]
     lines += [f"xanim,{x}" for x in BOX_XANIMS]
     lines += [f"material,{x}" for x in BOX_MATERIALS]
-    lines += [f"fx,{x}" for x in BOX_STOCK_FX]
     lines.append(f"sound,{BOX_SOUND_ALIAS_FILE},,{BOX_SOUND_LOADSPEC}")
     return lines
 

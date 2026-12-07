@@ -35,7 +35,7 @@ MOD_ROOT = REPO_ROOT / "mod"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
-from box_weapons import BOX_STOCK_FX  # noqa: E402
+from box_weapons import BOX_CHAIN_FX  # noqa: E402
 
 from tests.waw_sim.domains.stock_elements import ElemStockGscRuntime, ElemStockFakeEntity
 from tests.waw_sim.domains.new_elements import ElemNewGscRuntime, ElemNewFakeEntity
@@ -959,7 +959,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
                         "misc/fx_zombie_bloodsplat",
                         "misc/fx_trail_raygun_geotrail",
                         "weapon/grenade/fx_trail_rifle_grenade",
-                        *BOX_STOCK_FX,  # Mystery Box union stock FX (Base Zombies ADR-0012)
+                        *BOX_CHAIN_FX,  # Mystery Box union stock FX (Base Zombies ADR-0012)
                     )
                     for fx in gsc.fx_loads
                 ),
