@@ -118,7 +118,17 @@ Three copies of one name can exist: the map's own zone (native guns), `mod.ff` (
 
 If the ADR-0005 model holds, every map runs the `.iwd` copy: native guns keep their stock FX and 3x ammo in every mode (Classic unchanged), and an import on a map that lacks its FX names FX the map never loaded, so it shows no muzzle flash, as designed. If instead the `mod.ff` copy wins on a map that has the gun natively, that map loses the gun's muzzle flash and shell ejects in every mode, Classic included. Affected guns: `zombie_ppsh`, `zombie_type100_smg` and `tesla_gun` on Shi No Numa and Der Riese; `springfield` on Nacht and Verruckt; `bar_bipod` on Verruckt; `kar98k_scoped_zombie` on Nacht. One name has to serve all four maps, because there is one `mod.ff`. The trade-off then is a native gun's flash on its own map versus an import existing at all. The fallback is a per-map name (a clone) for the imports, which ADR decision 1 avoided to keep Gauntlet carryover and Pack-a-Punch tables simple.
 
-**Live checks (pending, next live phase):**
+**Measured (2026-12-07, `box_copies_classic_*`, Classic Mode): the `mod.ff` zero-FX copy does not win on a gun's native map.**
+
+| Map (Classic) | Linked native gun | `WeaponMaxAmmo` | Its flash peak | Unlinked control's peak | Wunderwaffe sound errors |
+|---|---|---|---|---|---|
+| Der Riese | `zombie_ppsh` | 1065 (3x; zone copy would be 355) | 3.73 | 3.60 (`zombie_thompson`) | none |
+| Nacht | `springfield` (retail, via the `main/` override `.iwd`) | 150 (3x) | 5.81 | 3.05 (`thompson`) | - |
+| Shi No Numa | `tesla_gun` | 45 (3x) | 26.63 | 8.56 (`zombie_thompson`) | none |
+
+3x ammo plus a stock-size flash rules out both the map's zone copy (1x) and the zero-FX `mod.ff` copy (no flash): native guns run the ADR-0005 `.iwd` copy, as the ADR-0005 model says. Classic keeps its guns' flash and ammo. The box scenarios also read 3x `maxAmmo` on every import with an ADR-0005 file. With `developer 1`, the streamed `mod.ff` tesla aliases raised no sound error on Shi No Numa or Der Riese (review S5). Audibility is still unmeasured, because the harness cannot hear.
+
+**Live checks as designed (kept for re-runs):**
 
 1. Classic Der Riese, `zombie_ppsh`: `probe weapons` reports `max` (`WeaponMaxAmmo` of the gun in hand). 1065 means the `.iwd` or the `mod.ff` copy; 355 means the zone copy. Then fire it and a control gun not linked into `mod.ff` (`zombie_thompson`) with an ffmpeg clip of the view. A muzzle flash on both means the zero-FX copy does not win (Classic intact). No flash on the PPSh only means the `mod.ff` copy wins: Classic regression, so take the per-map-name fallback.
 2. The same on Classic Nacht with `springfield`, a retail name linked through the `main/` override `.iwd`.
