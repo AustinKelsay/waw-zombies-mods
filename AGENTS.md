@@ -18,6 +18,10 @@ Multi-context layout anchored by `GLOSSARY-MAP.md` (`Shared Platform` root `GLOS
 
 Canonical visual targets, mesh/material budgets, and WaW 1.7 rendering/HUD contracts live in `docs/art/` (`README.md`, `NORTHSTAR_SPEC.md`, `NORTHSTAR_EXPANSION_SPEC.md`, Sheets `01`–`11`) and are governed by `docs/contexts/base-zombies/docs/adr/0007-northstar-art-direction-and-visual-asset-contracts.md`. Read them before authoring or updating any custom 3D model, texture, PaP finish, trap prop, companion rig, or 2D HUD icon.
 
+### Player guide
+
+The official player-facing guide is `docs/guide/guide.html`. Build it into `WaW_Zombies_v<version>_Guide.pdf` with `python3 scripts/build_guide.py` and attach it to every GitHub release. Any PR that changes something players would notice (modes, perks, prices, weapons, Stations, Companions, maps) updates the guide in the same PR. A version bump must also bump the guide's `<meta name="guide-version">`; `tests/test_guide.py` enforces this. Follow the writing rules and release checklist in `docs/guide/README.md`: plain language, numbers checked against the code, every image labelled "In game" or "Concept art".
+
 ### Coding standards & verification
 
 - Coding standards for WaW 1.7 GSC, `.menu` UI, and Python tooling: `CODING_STANDARDS.md`.

@@ -1,0 +1,165 @@
+@import url('fonts/fonts.css');
+
+@page { size: 13.333in 7.5in; margin: 0; }
+
+:root {
+  /* North Star palette (docs/art/README.md) */
+  --steel: #16191c;        /* parkerized, darkened for page ground */
+  --steel-2: #1d2125;
+  --steel-3: #2a2e33;      /* Parkerized Steel */
+  --panzer: #363c42;       /* Panzergrau */
+  --olive: #424b3a;        /* Olivgruen */
+  --olive-2: #353c2e;
+  --rot: #5c3528;          /* Rotbraun */
+  --ash: #563824;
+  --walnut: #583520;
+  --white: #9da4a8;        /* Wintertarnung */
+  --paper: #e9e2cf;
+  --paper-2: #bdb6a4;
+  --paper-3: #8a8578;
+  --brass: #c9a24a;
+  --brass-hi: #e8c879;
+  --gold: #e3c27a;         /* in-game POINTS gold */
+  --signal: #d8452b;
+  --rule: rgba(233, 226, 207, 0.15);
+  --rule-2: rgba(233, 226, 207, 0.07);
+  /* weapon identity hues (Sheet 01) */
+  --acid: #68f030; --cryo: #10a5f6; --xbow: #ffb020; --boom: #e81e50; --portal: #8e22da; --club: #ff4a12;
+  --pap: #ffc448;
+
+  --din: 'Barlow Condensed', 'Oswald', sans-serif;
+  --stencil: 'Big Shoulders Stencil Display', 'Barlow Condensed', sans-serif;
+  --sans: 'Barlow', 'IBM Plex Sans Condensed', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --type: 'Special Elite', 'IBM Plex Mono', monospace;
+  --serif: 'Newsreader', Georgia, serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--steel); }
+body {
+  color: var(--paper);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  text-rendering: geometricPrecision;
+}
+img { display: block; max-width: none; }
+
+section.page {
+  position: relative;
+  width: 1280px; height: 720px;
+  overflow: hidden;
+  break-after: page; page-break-after: always;
+  background: var(--steel);
+  isolation: isolate;
+}
+section.page:last-child { break-after: auto; page-break-after: auto; }
+section.page::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 60;
+  opacity: 0.18; background-image: url('img/grain.png'); background-size: 256px 256px;
+}
+
+/* brushed-steel ground with faint plate seams */
+.plate-bg {
+  background-color: var(--steel);
+  background-image:
+    radial-gradient(ellipse 80% 60% at 70% 30%, rgba(54,60,66,0.55), rgba(22,25,28,0) 70%),
+    linear-gradient(rgba(233,226,207,0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(233,226,207,0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+.olive-bg { background: radial-gradient(ellipse 90% 80% at 30% 20%, #3d4535, #23271f 75%); }
+
+/* rivets in the four corners */
+.rivets > i { position: absolute; width: 7px; height: 7px; border-radius: 50%; z-index: 45;
+  background: radial-gradient(circle at 35% 35%, #8d9296, #3a3f44 60%, #1a1d20); box-shadow: 0 1px 1px rgba(0,0,0,.8); }
+.rivets > i:nth-child(1) { left: 18px; top: 18px; } .rivets > i:nth-child(2) { right: 18px; top: 18px; }
+.rivets > i:nth-child(3) { left: 18px; bottom: 18px; } .rivets > i:nth-child(4) { right: 18px; bottom: 18px; }
+
+/* running furniture */
+.folio {
+  position: absolute; left: 48px; right: 48px; bottom: 22px; z-index: 40;
+  display: flex; justify-content: space-between; align-items: center;
+  font-family: var(--din); font-weight: 600; font-size: 10.5px; letter-spacing: 0.24em; text-transform: uppercase;
+  color: var(--paper-3);
+}
+.folio .num { color: var(--paper-2); }
+.folio .num b { color: var(--brass); font-weight: 700; }
+.folio.on-image { color: rgba(233,226,207,0.62); text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.folio.on-image .num { color: var(--paper); }
+
+.kicker {
+  font-family: var(--din); font-weight: 700; font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase;
+  color: var(--brass); display: flex; align-items: center; gap: 12px;
+}
+.kicker::before { content: ''; width: 5px; height: 18px; background: var(--brass); }
+.kicker .dim { color: var(--paper-3); font-weight: 600; }
+
+h1, h2, h3 { font-family: var(--din); font-weight: 800; text-transform: uppercase; line-height: 0.9; letter-spacing: 0.005em; }
+h2 { font-size: 76px; }
+h3 { font-size: 26px; font-weight: 700; letter-spacing: 0.02em; line-height: 0.95; }
+.lede { font-family: var(--sans); font-size: 18px; line-height: 1.45; color: var(--paper); font-weight: 400; }
+.lede b { font-weight: 600; color: var(--gold); }
+p { color: var(--paper-2); }
+p b, li b { color: var(--paper); font-weight: 600; }
+.mono { font-family: var(--mono); }
+.brass { color: var(--brass); } .gold { color: var(--gold); } .dim { color: var(--paper-3); } .paper { color: var(--paper); }
+
+.rule { height: 1px; background: var(--rule); }
+
+/* labelled frame, echoing the North Star sheets */
+.frame { position: absolute; border: 1.5px solid var(--hue, var(--brass)); background: #0c0e10; overflow: hidden; }
+.frame > img { width: 100%; height: 100%; object-fit: cover; }
+.frame .lbl {
+  position: absolute; left: 0; top: 0; z-index: 3;
+  font-family: var(--din); font-weight: 700; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--hue, var(--brass)); background: rgba(12,14,16,0.88); padding: 4px 10px 3px;
+  border-right: 1.5px solid var(--hue, var(--brass)); border-bottom: 1.5px solid var(--hue, var(--brass));
+}
+.frame .tagr {
+  position: absolute; right: 8px; bottom: 8px; z-index: 3;
+  font-family: var(--din); font-weight: 600; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--paper-2); background: rgba(12,14,16,0.85); border: 1px solid rgba(233,226,207,.3); padding: 3px 8px 2px;
+}
+
+/* full-bleed */
+.bleed { position: absolute; inset: 0; z-index: -2; }
+.bleed img { width: 100%; height: 100%; object-fit: cover; }
+.scrim-l { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(16,18,20,.97) 0%, rgba(16,18,20,.86) 34%, rgba(16,18,20,.2) 64%, rgba(16,18,20,0) 100%); }
+.scrim-r { position: absolute; inset: 0; z-index: -1; background: linear-gradient(270deg, rgba(16,18,20,.97) 0%, rgba(16,18,20,.86) 34%, rgba(16,18,20,.2) 64%, rgba(16,18,20,0) 100%); }
+.scrim-b { position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, rgba(16,18,20,.97) 0%, rgba(16,18,20,.65) 32%, rgba(16,18,20,0) 62%); }
+.vignette { position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.7) 100%); }
+
+/* stats */
+.stat { display: flex; flex-direction: column; gap: 5px; }
+.stat .v { font-family: var(--din); font-weight: 800; font-size: 56px; line-height: .82; color: var(--paper); }
+.stat .v small { font-size: .45em; color: var(--brass); margin-left: 2px; font-weight: 700; }
+.stat .l { font-family: var(--din); font-weight: 600; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--paper-3); }
+
+/* tables */
+table.data { width: 100%; border-collapse: collapse; font-family: var(--din); font-size: 14px; }
+table.data th { text-align: left; font-weight: 700; color: var(--brass); letter-spacing: .16em; text-transform: uppercase; font-size: 10.5px; padding: 0 10px 6px 0; border-bottom: 1.5px solid rgba(201,162,74,.5); }
+table.data td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rule-2); color: var(--paper-2); white-space: nowrap; font-weight: 500; }
+table.data td:first-child { color: var(--paper); font-weight: 600; }
+table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.data td.g { color: var(--gold); }
+
+.chip {
+  display: inline-block; font-family: var(--din); font-weight: 700; font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase;
+  padding: 3px 8px 2px; border: 1px solid var(--rule); color: var(--paper-2);
+}
+.chip.brass { border-color: rgba(201,162,74,.6); color: var(--brass-hi); }
+.chip.live { border-color: rgba(104,240,48,.5); color: #8ff36a; }
+.chip.red { border-color: rgba(216,69,43,.6); color: #ef6a50; }
+
+.cvar { font-family: var(--mono); font-size: 11px; color: var(--gold); background: rgba(201,162,74,.08); border: 1px solid rgba(201,162,74,.25); padding: 1px 6px; white-space: nowrap; }
+.typed { font-family: var(--type); color: var(--paper-2); }
+.stamp {
+  display: inline-block; font-family: var(--stencil); font-weight: 900; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--signal); border: 3px solid var(--signal); padding: 4px 14px 2px; transform: rotate(-5deg); opacity: .85;
+}
+
+.crop-top img, img.crop-top { transform: scale(1.16); transform-origin: 50% 100%; }
