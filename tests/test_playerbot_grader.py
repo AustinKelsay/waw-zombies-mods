@@ -374,6 +374,52 @@ class TestPlayerbotGrader(unittest.TestCase):
         self.assertEqual(verdict.economy["help_spend"], 1000)
         self.assertIn("wall:accepted", verdict.proof)
 
+    def test_carbine_purchase_with_separately_reconciled_income(self):
+        self.wall_buy(target="carbine:gun", amount=600, earned=1500)
+        self.events.append(self.event(605, "score", "income:before_carbine",
+                                      change="income", amount=100, balance=600))
+        for event in self.events:
+            if event["source"] == "wall:before":
+                event["fields"]["visible_score"] = 600
+            if event["source"] == "wall:debit":
+                event["fields"]["balance"] = 0
+            if event["source"] == "wall:after":
+                event["fields"].update(visible_score=0, equipped="carbine")
+            if event["source"] == "log:earned1":
+                event["fields"]["balance"] = 1500
+            if event["source"] == "frame:2":
+                event["fields"]["visible_score"] = 1500
+            if event["source"] == "log:debit1":
+                event["fields"]["balance"] = 500
+        self.events.sort(key=lambda e: e["t_ms"])
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["gross_income"], 1600)
+        self.assertEqual(verdict.economy["wall_spend"], 600)
+
+    def test_matching_ammo_refill_debit_requires_hud_ammo_increase(self):
+        self.wall_buy(earned=1300)
+        self.events += [
+            self.event(800, "frame", "ammo:before", healthy=True, shop_prompt="kar98k:ammo",
+                       visible_score=300, equipped="kar98k", clip=0, reserve=0),
+            self.event(850, "input", "ammo:use", action="use", edge="down"),
+            self.event(870, "purchase", "ammo:accepted", target="kar98k:ammo"),
+            self.event(890, "score", "ammo:debit", change="spend", target="kar98k:ammo",
+                       amount=100, balance=200),
+            self.event(930, "input", "ammo:release", action="use", edge="up"),
+            self.event(970, "frame", "ammo:after", healthy=True, visible_score=200,
+                       equipped="kar98k", clip=0, reserve=25),
+        ]
+        next(e for e in self.events if e["source"] == "log:earned1")["fields"]["balance"] = 1500
+        next(e for e in self.events if e["source"] == "frame:2")["fields"]["visible_score"] = 1500
+        next(e for e in self.events if e["source"] == "log:debit1")["fields"]["balance"] = 500
+        self.events.sort(key=lambda e: e["t_ms"])
+        verdict = self.replay()
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.economy["ammo_spend"], 100)
+        next(e for e in self.events if e["source"] == "ammo:after")["fields"]["reserve"] = 0
+        self.assertEqual(self.replay().outcome, "rig_failed")
+
     def test_early_help_after_wall_purchase_is_red(self):
         self.wall_buy(earned=1000)
         self.assertEqual(self.replay().reason, "help_spent_before_earning")

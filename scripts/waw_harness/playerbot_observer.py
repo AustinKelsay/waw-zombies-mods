@@ -69,7 +69,7 @@ class ProbeSample:
 @dataclass(frozen=True)
 class PixelExample:
     image: capture.Image
-    fields: Mapping[str, str | None]
+    fields: Mapping[str, object]
     # Normalized client-area rectangle (left, top, right, bottom).
     region: tuple[float, float, float, float] = (0, 0, 1, 1)
 
@@ -79,7 +79,7 @@ class HumanLabel:
     """Independent human reference annotation bound to one exact capture."""
     t_mono: float
     sha256: str
-    fields: Mapping[str, str | None]
+    fields: Mapping[str, object]
     author: str
 
 
@@ -515,6 +515,8 @@ class NachtObserver:
                                           **({"economy_version": 2, **extra} if self.shop_version else {})}, source)
             self.balance = balance
         elif (changed or balance != self.balance or
+              any(self.last_snapshot and self.last_snapshot[0] < high <= t
+                  for _, high, _ in self.purchase_log) or
               (self.last_snapshot and self.last_snapshot[1]["state"] == "closed" and door["state"] == "open")):
             native = None
             if changed:

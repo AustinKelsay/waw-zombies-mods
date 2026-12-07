@@ -42,11 +42,11 @@ class ShopView:
     clip: int | None
     reserve: int | None
     ammo_full: bool | None = None
-    primaries: tuple[str, ...] = ()
+    primaries: tuple[str, ...] | None = None
     crossed: bool = False  # visually witnessed crossing, never observer geometry
     offer: str | None = None  # None = generic; "unrecognized" = unreadable
     healthy: bool = True
-    offhands: tuple[tuple[str, int], ...] = ()
+    offhands: tuple[tuple[str, int], ...] | None = None
 
     @classmethod
     def from_labels(cls, t, fields, *, room, crossed=False, healthy=True):
@@ -54,9 +54,9 @@ class ShopView:
         labels = validate_visual_labels(fields)
         return cls(t, room, labels.get("visible_score"), labels.get("shop_prompt"),
                    labels.get("equipped"), labels.get("clip"), labels.get("reserve"),
-                   ammo_full=labels.get("ammo_full"), primaries=tuple(labels.get("primaries") or ()),
+                   ammo_full=labels.get("ammo_full"), primaries=tuple(labels["primaries"]) if labels.get("primaries") is not None else None,
                    crossed=crossed, offer=labels.get("offer"), healthy=healthy,
-                   offhands=tuple((labels.get("offhands") or {}).items()))
+                   offhands=tuple(labels["offhands"].items()) if labels.get("offhands") is not None else None)
 
     @property
     def depleted(self):
@@ -136,7 +136,7 @@ class ShopPolicy:
                 if (view.offer is not None and view.offer not in PRIMARY_OFFERS | OFFHAND_OFFERS
                         or view.offer is None and not before.depleted):
                     return self._finish(view, "decline", offer=view.offer)
-                if (view.offer is not None and view.offer in before.primaries
+                if (view.offer is not None and view.offer in (before.primaries or ())
                         or view.weapon != before.weapon):
                     return self._finish(view, "decline", offer=view.offer)
                 self.pending = ("box_trade", view)
@@ -147,14 +147,16 @@ class ShopPolicy:
                 return self._finish(view, "timeout")
         else:  # box_trade
             if view.prompt == "none":
-                retained = sorted(set(before.primaries) & set(view.primaries))
-                replaced = sorted(set(before.primaries) - set(view.primaries))
-                granted = sorted(set(view.primaries) - set(before.primaries))
+                retained = replaced = granted = None
+                if before.primaries is not None and view.primaries is not None:
+                    retained = sorted(set(before.primaries) & set(view.primaries))
+                    replaced = sorted(set(before.primaries) - set(view.primaries))
+                    granted = sorted(set(view.primaries) - set(before.primaries))
                 # Offhands do not occupy a primary slot. The private observer
                 # must corroborate their receipt; the HUD cannot invent it.
                 offhand = before.offer if before.offer in OFFHAND_OFFERS else None
-                received_offhand = (offhand is not None and dict(view.offhands).get(offhand, 0)
-                                     > dict(before.offhands).get(offhand, 0))
+                received_offhand = (offhand is not None and view.offhands is not None and before.offhands is not None
+                                     and dict(view.offhands).get(offhand, 0) > dict(before.offhands).get(offhand, 0))
                 return self._finish(view, "trade_hud_observed" if granted or received_offhand else "trade_unresolved",
                                     granted=granted, replaced=replaced, retained=retained,
                                     offhand=offhand if received_offhand else None)
@@ -185,7 +187,7 @@ class ShopPolicy:
                                    or view.clip + view.reserve > LOW_AMMO
                                    or view.ammo_full is not False and not view.depleted):
                 return self._decision(view, "skip", "wrong_wall_or_no_refill_needed")
-            if kind == "gun" and (gun in view.primaries or view.weapon != "colt" or view.clip + view.reserve > LOW_AMMO):
+            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon != "colt" or view.clip + view.reserve > LOW_AMMO):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")
@@ -202,8 +204,8 @@ class ShopPolicy:
                 return self._decision(view, "reload", "reserve_available")
             if view.balance < SHOP_PRICES["box:spin"]:
                 return self._decision(view, "skip", "short_funds")
-            if len(view.primaries) >= 2 and view.weapon in WALL_GUNS and not view.depleted:
-                if any(gun not in WALL_GUNS for gun in view.primaries) and not self.switch_requested:
+            if len(view.primaries or ()) >= 2 and view.weapon in WALL_GUNS and not view.depleted:
+                if any(gun not in WALL_GUNS for gun in (view.primaries or ())) and not self.switch_requested:
                     self.switch_requested = True
                     return self._decision(view, "switch", "protect_stock_wall_gun")
                 return self._decision(view, "skip", "usable_loadout")

@@ -312,6 +312,14 @@ class _Route:
             self.proof.extend((frontend, selection, choose, spawn))
         return spawn
 
+    def _score_at_frame(self, frame: Event, use: Event | None = None):
+        """Allow independently ordered score events between frame and action."""
+        score = self.before(frame, "score")
+        current = self.before(use, "score") if use is not None else []
+        balances = [events[-1].fields.get("balance") for events in (score, current) if events]
+        value = frame.fields.get("visible_score")
+        return type(value) is int and value in balances
+
     def _shop_proof(self, debit: Event, initial_balance: int):
         """Bind one accepted native interaction and resulting HUD to a new Use."""
         target = debit.fields["target"]
@@ -330,7 +338,8 @@ class _Route:
         if (frame is None or frame.fields.get("healthy") is not True
                 or frame.fields.get("shop_prompt") != target
                 or type(frame.fields.get("visible_score")) is not int
-                or frame.fields.get("visible_score") != initial_balance
+                or not self._score_at_frame(frame, use)
+                or frame.fields["visible_score"] < PURCHASE_PRICES[target]
                 or initial_balance < PURCHASE_PRICES[target]
                 or not isinstance(frame.fields.get("equipped"), str)
                 or not all(type(frame.fields.get(k)) is int and frame.fields[k] >= 0
@@ -344,7 +353,7 @@ class _Route:
         after = [e for e in self.after(debit, "frame")
                  if e.t_ms - debit.t_ms <= USE_MS and e.fields.get("healthy") is True
                  and type(e.fields.get("visible_score")) is int
-                 and e.fields.get("visible_score") == debit.fields["balance"]
+                 and self._score_at_frame(e)
                  and (next_use is None or self.index[id(e)] < self.index[id(next_use)])]
         if target == "box:spin":
             # Charge and receipt are distinct; receipt is assessed later,
@@ -552,7 +561,7 @@ class _Route:
                 or frame.fields.get("healthy") is not True
                 or (self.strict_hud and (type(frame.fields.get("visible_score")) is not int
                     or frame.fields["visible_score"] - self.accounts["spawn"] < PRICE
-                    or frame.fields["visible_score"] != scores[-1].fields["balance"]))
+                    or not self._score_at_frame(frame, use)))
                 or self.index[id(closed)] >= self.index[id(use)]):
             prompt_failure = self._prompt_failure(funded, closed)
             if prompt_failure.outcome != "rig_failed":

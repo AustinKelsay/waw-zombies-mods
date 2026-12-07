@@ -61,7 +61,7 @@ class ShoppingTests(unittest.TestCase):
         base = dict(room="help", weapon="colt", clip=0, reserve=0, crossed=True,
                     primaries=("colt", "kar98k"))
         shop.decide(ShopView(1, balance=950, prompt="box:spin", **base), 1)
-        offer = ShopView(3, balance=0, prompt="box:trade", offer="molotov", **base)
+        offer = ShopView(3, balance=0, prompt="box:trade", offer="molotov", offhands=(), **base)
         self.assertEqual(shop.decide(offer, 3).action, "use")
         after = ShopView(4, balance=0, prompt="none", offhands=(("molotov", 2),), **base)
         self.assertEqual(shop.decide(after, 4).reason, "trade_hud_observed")
