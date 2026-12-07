@@ -202,6 +202,8 @@ def _run(ctx):
                     entry["debit_confirmed"] = held is not None
                     if held is not None:
                         screenshot(confirmed_frame[-1], f"wall-bought-{wall_transactions}.png")
+                    # Evidence of the rendered result after every press, confirmed or not.
+                    screenshot(player.frame(), f"wall-after-press-{wall_transactions}.png")
                     return held is not None
 
                 def back_up():
