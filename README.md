@@ -158,6 +158,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 
 - **Station placement** follows map progression on all four Stock Maps. Verrückt shares one set across both wings, and Der Riese uses its stock Pack-a-Punch machine. See the [Station locations and door costs](docs/playtest-guide.md#station-locations).
 - **Classes:** Field Medic, Titan, Assassin, Broker. Sapper is retired and Daredevil became Assassin ([ADR-0008](docs/contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md), [ADR-0009](docs/contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)). A Class and all of its abilities survive downs, revives, Solo Quick Revive saves, bleed-outs, Stage Transitions, and a drop and rejoin ([ADR-0010](docs/contexts/base-zombies/docs/adr/0010-class-abilities-persist-through-death-like-events.md)).
+- **Broker:** 1.5x points for you, 1.25x for teammates within 384 units, and Mystery Box spins for 475 (half price).
 - **Assassin:** 5x headshot damage, you walk through zombies, and Backstab: your melee swing also hits zombies right behind you.
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 4x jump.
 - **Brawler:** a Standard Perk for 1.5x melee damage (Brawler II: 2.5x and the heavy War Club smash).

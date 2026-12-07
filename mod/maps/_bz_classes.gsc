@@ -2244,7 +2244,7 @@ bz_assassin_ghost_loop()
 }
 
 // ---------------------------------------------------------------------------
-// Class 4: Broker (2x Personal Points + 1.5x Team Aura + 50% Mystery Box)
+// Class 4: Broker (1.5x Personal Points + 1.25x Team Aura + 50% Mystery Box)
 // ---------------------------------------------------------------------------
 
 bz_broker_is_near_ally( player )

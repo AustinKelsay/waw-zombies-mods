@@ -588,7 +588,7 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
 
 
 class TestBrokerClass(unittest.TestCase):
-    """Slice 3: Broker (2x pts, 1.5x aura, 50% box)."""
+    """Slice 3: Broker (1.5x pts, 1.25x aura within 384u, 50% box). Playtest 4 retune, #265."""
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
@@ -611,7 +611,7 @@ class TestBrokerClass(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
-    def test_broker_personal_2x_team_aura_no_double_stack_and_box_discount(self) -> None:
+    def test_broker_personal_1_5x_team_aura_no_double_stack_and_box_discount(self) -> None:
         # Baseline: 1x points, 950 Mystery Box
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 130, "kill"), 130)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_box_cost_modify", self.p1, 950), 950)
@@ -619,21 +619,31 @@ class TestBrokerClass(unittest.TestCase):
         # Equip Broker on p1
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:broker")
 
-        # 2x personal points (130 -> 260) and 50% off Mystery Box (950 -> 475)
-        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 130, "kill"), 260)
+        # 1.5x personal points (130 -> 195, 10 -> 15) and 50% off Mystery Box (950 -> 475)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 130, "kill"), 195)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 10, "damage"), 15)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_box_cost_modify", self.p1, 950), 475)
 
-        # Near Co-op ally p2 (200u <= 384u) gets 1.5x Team Points Aura (100 -> 150), pays full 950 box
-        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 100, "kill"), 150)
+        # Near Co-op ally p2 (200u <= 384u) gets 1.25x Team Points Aura (100 -> 125), pays full 950 box
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 100, "kill"), 125)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_box_cost_modify", self.p2, 950), 950)
+        # Fractional results truncate like every other multiplier (10 -> 12.5 -> 12)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 10, "damage"), 12)
 
         # Far Co-op ally p3 (500u > 384u) gets 1.0x (100 -> 100)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p3, 100, "kill"), 100)
 
-        # Two Brokers standing right next to each other MUST NOT double-stack (strictly 2.0x, NEVER 3.0x!)
+        # Aura edge: an ally exactly on the 384u ring still earns 1.25x; one unit past it earns 1.0x
+        self.p3.set_origin(384, 0, 64)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p3, 100, "kill"), 125)
+        self.p3.set_origin(385, 0, 64)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p3, 100, "kill"), 100)
+        self.p3.set_origin(500, 0, 64)
+
+        # Two Brokers standing right next to each other MUST NOT stack (strictly 1.5x, never 1.875x)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:broker")
-        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 100, "kill"), 200)
-        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 100, "kill"), 200)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p1, 100, "kill"), 150)
+        self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 100, "kill"), 150)
 
         # Downed Broker stops providing Team Points Aura to non-Broker allies
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:medic")

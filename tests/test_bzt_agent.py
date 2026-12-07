@@ -717,7 +717,7 @@ class TestSelftestFrozen(unittest.TestCase):
             "arsenal_acid_ammo_refill", "boomerang_single_item_zero_reserve", "box_weapons_4_registered",
         ):
             self.assertNotIn(label, labels)
-        for label in ("class_titan_440hp", "class_assassin_ghost", "class_broker_2x_475",
+        for label in ("class_titan_440hp", "class_assassin_ghost", "class_broker_1_5x_475",
                       "pap_double_native_console", "pap_cluster", "hud_station_cleanup"):
             self.assertIn(label, labels)  # engine-facing: no offline or real-input replacement yet
 

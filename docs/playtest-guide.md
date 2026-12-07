@@ -107,7 +107,7 @@ Every ability of your Class stays with you through going down, being revived by 
 | Field Medic | Instant revives with Quick Revive (half the revive time without). Every 23 s adds one reserve magazine (was 15 s) and gives nearby allies a smaller ammo trickle. |
 | Titan | 2x max health (440 with Juggernog II), 2x weapon damage while standing still, and draws zombies within 512 units first. |
 | Assassin | 5x headshot damage, you walk through zombies that touch you, and Backstab (below). No high jump, ground pound, slam or speed burst: the jump is now the Lightweight II perk. |
-| Broker | 2x points, 1.5x points for nearby allies, and half-price Mystery Box spins (475). |
+| Broker | 1.5x points, 1.25x points for allies within 384 units, and half-price Mystery Box spins (475). Double Points still doubles these. |
 
 Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (or old Assassin) loads as Assassin; a carried-over Sapper loads as no Class, with no refund.
 
@@ -263,7 +263,7 @@ Treat these as the things most worth trying, and report what you see:
 - Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
-- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 2x.
+- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 1.5x.
 - Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.

@@ -192,7 +192,7 @@ bz_run_p1_selftest()
 	score_before_live = Int( p.score );
 	p maps\_zombiemode_score::add_to_player_score( 100 );
 	live_score_delta = Int( p.score ) - score_before_live;
-	bz_selftest_check( st, bz_get_class_safe( p ) == "broker" && broker_pts == 200 && broker_box == 475 && live_score_delta == 200, "class_broker_2x_475" );
+	bz_selftest_check( st, bz_get_class_safe( p ) == "broker" && broker_pts == 150 && broker_box == 475 && live_score_delta == 150, "class_broker_1_5x_475" );
 
 	// 3. Pack-a-Punch Expansion: Single PaP -> Double PaP (via real native vending_upgrade trigger on Der Riese) + PaP Bowie + PaP Cluster
 	cur_w = "";

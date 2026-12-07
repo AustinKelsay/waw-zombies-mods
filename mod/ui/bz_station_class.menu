@@ -148,8 +148,8 @@
 		CLASS_ACCENT("rail_class_broker", 326 260 3 140, "ui_bz_class_broker_state")
 		CLASS_TITLE("title_class_broker", 388 260 211 52, "BROKER", "ui_bz_class_broker_state")
 		BZ_ST_ICON(336 270 46 46, "bz_icon_class_broker")
-		BZ_ST_EFFECT(337 320 262 15, "Double points for you", 12)
-		BZ_ST_EFFECT(337 338 262 15, "Nearby allies earn 1.5x points", 12)
+		BZ_ST_EFFECT(337 320 262 15, "1.5x points for you", 12)
+		BZ_ST_EFFECT(337 338 262 15, "Nearby allies earn 1.25x points", 12)
 		BZ_ST_EFFECT(337 356 262 15, "Half-price Mystery Box spins (usually 475)", 12)
 		BZ_ST_HEADER_RAIL(337 376 262 1)
 		itemDef

@@ -473,15 +473,15 @@ class TestBzRulesMath(unittest.TestCase):
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_backstab_damage", "bowie", 1000, 1.5), 1500)
 
     def test_broker_points_aura_never_double_stacks_and_mystery_box_discount(self) -> None:
-        # Points multiplier
+        # Points multiplier (Playtest 4 retune, #265): Broker 1.5x, ally inside the aura 1.25x, else 1.0x.
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "", False), 1.0, places=6)
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "titan", False), 1.0, places=6)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "titan", True), 1.5, places=6)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "", True), 1.5, places=6)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "broker", False), 2.0, places=6)
-        # Broker near another Broker MUST stay 2.0 (never 3.0!)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "broker", True), 2.0, places=6)
-        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "BROKER", True), 2.0, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "titan", True), 1.25, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "", True), 1.25, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "broker", False), 1.5, places=6)
+        # Broker near another Broker MUST stay 1.5 (never 1.5 x 1.25 or 2.75)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "broker", True), 1.5, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_points_mult", "BROKER", True), 1.5, places=6)
 
         # Mystery Box 50% discount for Broker
         self.assertEqual(self.gsc.call(RULES_MOD, "bz_calc_box_cost", 950, "broker"), 475)

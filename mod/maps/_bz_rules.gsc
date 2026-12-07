@@ -1293,16 +1293,18 @@ bz_calc_melee_damage( base_dmg, melee_mult )
 	return Int( dmg * mult );
 }
 
+// Broker: 1.5x personal points, 1.25x for allies within the 384 u aura (Playtest 4 retune, #265).
+// A Broker near another Broker keeps 1.5x; the two never stack.
 bz_calc_points_mult( class_id, near_broker_ally )
 {
 	if ( bz_normalize_id( class_id ) == "broker" )
 	{
-		return 2.0;
+		return 1.5;
 	}
 
 	if ( bz_is_true( near_broker_ally ) )
 	{
-		return 1.5;
+		return 1.25;
 	}
 
 	return 1.0;
