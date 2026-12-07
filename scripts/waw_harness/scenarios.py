@@ -39,7 +39,7 @@ class Scenario:
     map_name: str
     tiers: tuple[str, ...] = ("nightly",)
     dvars: tuple[tuple[str, str], ...] = ()
-    launch_cmd: str = "+devmap"
+    launch_cmd: str | None = None
     boot_timeout_s: float = 150.0
     timeout_s: float = 120.0
     description: str = ""
@@ -52,11 +52,18 @@ class Scenario:
     # Override RunnerConfig.render_timeout_s; 0 skips the "client area is not blank" wait (Shi No
     # Numa's intro fade starts anywhere from 12 s to over 2 min after spawn on the rig).
     render_timeout_s: float | None = None
+    # Restricted Solo frontend attempts never share an arranged map boot.
+    frontend_boot: bool = False
+    explicit_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.launch_cmd is None:
+            object.__setattr__(self, "launch_cmd", "" if self.frontend_boot else "+devmap")
 
     @property
     def boot_key(self) -> tuple:
         key = (self.map_name, self.launch_cmd, tuple(sorted(self.dvars)))
-        return key + (("fresh", self.id),) if self.fresh_boot else key
+        return key + (("fresh", self.id),) if self.fresh_boot or self.frontend_boot else key
 
 
 @dataclass(frozen=True)
@@ -117,12 +124,13 @@ def select(
     if patterns:
         chosen: list[str] = []
         for pattern in patterns:
-            hits = [sid for sid in ids if fnmatch.fnmatchcase(sid, pattern)]
+            hits = [sid for sid in ids if fnmatch.fnmatchcase(sid, pattern)
+                    and (not registry[sid].spec.explicit_only or sid == pattern)]
             if not hits:
                 raise ValueError(f"No scenario matches {pattern!r}. Known scenarios: {', '.join(ids) or '(none)'}")
             chosen.extend(h for h in hits if h not in chosen)
     else:
-        chosen = ids
+        chosen = [sid for sid in ids if not registry[sid].spec.explicit_only]
     if tier == "offline":
         return []
     if tier == "pr":
@@ -376,6 +384,8 @@ class RunnerConfig:
     render_timeout_s: float = 60.0  # stock intro fades can advance slowly on a shared headless rig
     render_min_variance: float = 20.0
     strict_known_issues: frozenset = frozenset()
+    # The HUD reader consumes only a VisibleFrame; default is no HUD recognition.
+    player_hud_reader: Callable = lambda frame: ()
 
     @property
     def test_artifacts(self) -> Path:
@@ -422,24 +432,35 @@ def wait_rendered(display: str, window, probe_path: Path, timeout_s: float, min_
         probe_path.unlink(missing_ok=True)
 
 
-def _boot(session, spec: Scenario, config: RunnerConfig):
+def _boot(session, spec: Scenario, config: RunnerConfig, audit=None):
     from waw_harness import bridge as bridge_mod
+
+    from waw_harness import frontend
 
     appdata = session.appdata
     dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *spec.dvars)
+    if spec.frontend_boot:
+        dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS, *spec.dvars)
+        audit.boot(spec, dvars, bridge_mod.launch_args())
 
     def install() -> None:
-        bridge_mod.install_binds(appdata, config.dist_test_dir / bridge_mod.BINDS_CFG_NAME)
+        binds_src = config.dist_test_dir / bridge_mod.BINDS_CFG_NAME
+        if audit is not None:
+            audit.config(appdata, binds_src)
+            audit.record("launch_preflight", expected_dist=str(config.test_artifacts))
+        bridge_mod.install_binds(appdata, binds_src)
 
     session.launch(
-        spec.map_name,
+        "" if spec.frontend_boot else spec.map_name,
         dvars,
-        ready=lambda tail: tail.first_since(0, "BZT", "READY"),
+        ready=(lambda tail: bool(frontend.parse_menu_beacons(tail.text))) if spec.frontend_boot
+        else (lambda tail: tail.first_since(0, "BZT", "READY")),
         launch_cmd=spec.launch_cmd,
         extra_args=bridge_mod.launch_args(),
         timeout_s=spec.boot_timeout_s,
         before_launch=install,
         expected_dist=config.test_artifacts,
+        **({"launch_audit": audit} if audit is not None else {}),
     )
 
 
@@ -469,6 +490,12 @@ def _infrastructure_failure(loaded: LoadedScenario, config: RunnerConfig, exc: E
     from waw_harness import evidence as evidence_mod
 
     bundle = evidence_mod.EvidenceBundle(loaded.spec.id, config.log_root)
+    if loaded.spec.frontend_boot:
+        from waw_harness.playerbot import AttemptAudit
+
+        audit = AttemptAudit(incomplete=True)
+        audit.record("missing", source="session", reason=str(exc))
+        bundle.meta["integrity"] = audit.report()
     bundle.errors.append(f"session could not open: {type(exc).__name__}: {exc}")
     bundle.finalize()
     out(f"    [FAIL] {loaded.spec.id}: {bundle.errors[0]}")
@@ -486,6 +513,7 @@ def run_selected(
     from waw_harness import evidence as evidence_mod
     from waw_harness import session as session_mod
     from waw_harness import bridge as bridge_mod
+    from waw_harness import playerbot
 
     make_session = session_factory or (
         lambda: session_mod.EngineSession(
@@ -494,7 +522,7 @@ def run_selected(
         )
     )
     outcomes: list[ScenarioOutcome] = []
-    for group in group_by_boot([loaded for loaded in selected if not loaded.spec.requires_peer]):
+    for group in group_by_boot([loaded for loaded in selected if not loaded.spec.requires_peer or loaded.spec.frontend_boot]):
         session = make_session()
         attached = None
         try:
@@ -513,14 +541,25 @@ def run_selected(
                 }
                 out(f"--> Scenario {spec.id} on {spec.map_name}")
                 t0 = time.monotonic()
+                audit = playerbot.AttemptAudit() if spec.frontend_boot else None
+                frontend_ready = False
+                audit_generation = None
+                revoke_ports = None
                 start_cursor = 0
                 try:
                     session.tail.poll()
                     start_cursor = session.tail.cursor()
+                    if audit is not None and (attached is not None or session.alive()):
+                        audit.reject("launch", spec.id, "attempt would reuse an existing engine")
                     if attached is None or not session.alive():
                         start_cursor = 0  # retain the fresh log even if window setup or rendering fails
                         with bundle.step("boot") as boot_step:
-                            _boot(session, spec, config)
+                            if audit is None:
+                                _boot(session, spec, config)
+                            else:
+                                _boot(session, spec, config, audit)
+                                frontend_ready = True
+                                audit_generation = session.tail.generation
                             attached = _attach(session, config)
                             render_timeout_s = config.render_timeout_s if spec.render_timeout_s is None else spec.render_timeout_s
                             if config.render_timeout_s > 0 and render_timeout_s > 0:
@@ -538,7 +577,12 @@ def run_selected(
                         config.dist_test_dir / "menu_rects.json", start_cursor=start_cursor,
                         strict_known_issues=config.strict_known_issues,
                     )
-                    loaded.run(ctx)
+                    if audit is None:
+                        loaded.run(ctx)
+                    else:
+                        bridge.audit = audit
+                        player, observer, revoke_ports = playerbot.ports(ctx, audit, config.player_hud_reader)
+                        loaded.run(player, observer)
                     session.tail.poll()
                     fatal = session.tail.fatal_errors(start_cursor)
                     bundle.check("no_fatal_engine_errors", not fatal, "; ".join(fatal))
@@ -551,10 +595,27 @@ def run_selected(
                 except Exception as exc:  # noqa: BLE001 - record and reboot
                     bundle.errors.append(f"{type(exc).__name__}: {exc}")
                     bundle.meta["traceback"] = traceback.format_exc()
+                if audit is not None:
+                    try:
+                        if revoke_ports is not None:
+                            revoke_ports()
+                        if attached is not None:
+                            input_owner, attached = attached[0], None
+                            input_owner.close()
+                        session.stop_game()
+                    except Exception as exc:
+                        audit.incomplete = True
+                        audit.record("missing", source="teardown", reason=str(exc))
+                        bundle.errors.append(f"Restricted attempt teardown: {exc}")
                 if session.build_redeploy is not None:
                     bundle.meta["test_build_redeploy"] = session.build_redeploy
-                passed = bundle.passed
                 session.tail.poll()
+                if audit is not None:
+                    audit.effective(session.tail, frontend_ready=frontend_ready, generation=audit_generation)
+                    bundle.meta["integrity"] = audit.report()
+                    if audit.report()["eligibility"] != "eligible":
+                        bundle.errors.append("Restricted attempt integrity: " + audit.report()["eligibility"])
+                passed = bundle.passed
                 bundle.finalize(log_text=session.tail.slice(start_cursor), dvars=session.tail.dvar_snapshot())
                 outcomes.append(ScenarioOutcome(spec.id, passed, time.monotonic() - t0, bundle.dir, list(bundle.errors)))
                 out(f"    [{'PASS' if passed else 'FAIL'}] {spec.id} in {time.monotonic() - t0:.1f}s -> {bundle.dir}")
@@ -562,7 +623,7 @@ def run_selected(
                     out(f"      {err}")
                 for known in bundle.known_issues:
                     out(f"      [{known['state'].upper()}] {known['label']} ({known['known_issue']}): {known['detail']}")
-                if not passed or spec.fresh_boot:
+                if audit is None and (not passed or spec.fresh_boot):
                     if attached is not None:
                         attached[0].close()
                         attached = None
@@ -580,7 +641,7 @@ def run_selected(
     from waw_harness import coop
 
     for loaded in selected:
-        if loaded.spec.requires_peer:
+        if loaded.spec.requires_peer and not loaded.spec.frontend_boot:
             outcome = coop.run_scenario(loaded, config, coop_settings)
             outcomes.append(outcome)
             out(f"    [{outcome.status}] {outcome.scenario_id} -> {outcome.bundle_dir}")

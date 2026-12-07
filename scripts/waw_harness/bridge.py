@@ -163,6 +163,7 @@ class Bridge:
     acked: set[int] = field(default_factory=set)
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
+    audit: object | None = None  # restricted frontend attempts only
 
     @property
     def cfg_path(self) -> Path:
@@ -178,7 +179,7 @@ class Bridge:
         return None
 
     def send(self, cmd: str, *, timeout_s: float | None = None) -> BridgeReply:
-        cmd = validate_command(cmd)
+        cmd = self.audit.check_command(cmd) if self.audit else validate_command(cmd)
         self.seq += 1
         seq, nonce = self.seq, self.next_nonce(self.seq)
         self.tail.poll()
@@ -189,6 +190,8 @@ class Bridge:
         presses = 0
         ack: LogEvent | None = None
         while ack is None and presses < self.max_presses:
+            if self.audit:
+                self.audit.record("bridge_dispatch", cmd=cmd, seq=seq, nonce=nonce, press=presses + 1)
             self.press_key(BRIDGE_KEY)
             presses += 1
             deadline = self.clock() + per_press
@@ -201,6 +204,9 @@ class Bridge:
                     raise BridgeError(f"Engine error while waiting for seq={seq}: {self.tail.fatal[-1][1]}")
                 self.sleep(0.02)
         if ack is None:
+            if self.audit:
+                self.audit.incomplete = True
+                self.audit.record("missing", source="bridge", cmd=cmd, seq=seq, reason="missing ACK")
             raise BridgeError(f"No BZT|ACK for seq={seq} cmd={cmd!r} after {presses} F11 presses (menu open?)")
         if seq in self.acked:
             raise BridgeError(f"Duplicate ACK for seq={seq}")
@@ -209,10 +215,15 @@ class Bridge:
             e for e in self.tail.events_since(cursor, family="BZT")
             if e.fields.get("seq") == str(seq) and e.offset <= ack.offset
         ]
+        if self.audit:
+            self.audit.record("bridge_reply", cmd=cmd, seq=seq, ack=ack.raw,
+                              events=[event.raw for event in events], presses=presses)
         return BridgeReply(seq, cmd, nonce, ack, events, self.clock() - t0, presses)
 
     def replay_stale(self, seq: int) -> str:
         """Write a cfg reusing an old ``seq`` under a fresh nonce (the agent must answer DUP)."""
+        if self.audit:
+            self.audit.reject("bridge", seq, "stale command replay is prohibited")
         nonce = f"{self.run_tag}d{seq}x{secrets.token_hex(2)}"
         _atomic_write(self.cfg_path, format_next_cfg("ping", seq, nonce))
         return nonce

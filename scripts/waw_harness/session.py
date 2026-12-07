@@ -830,6 +830,7 @@ class EngineSession:
         extra_args: Sequence[str] = (),
         timeout_s: float = 120.0,
         before_launch: Callable[[], None] | None = None,
+        launch_audit: object | None = None,
     ) -> object:
         """Boot and wait for ``ready(tail)``. Pass no expected build to launch stock WaW."""
         self.open()
@@ -858,6 +859,8 @@ class EngineSession:
             self.launch_count += 1
             t0 = time.monotonic()
             stall_watch = StartupStallWatch(t0, init_seen_s=10.0)
+            if launch_audit is not None:
+                launch_audit.argv(cmd, attempt=attempt)
             self.proc = popen_game(cmd, steam_game=self.steam_game, env=env)
             while True:
                 now = time.monotonic()
@@ -880,6 +883,8 @@ class EngineSession:
                     self.stop_game()
                     raise SessionError(f"Timed out after {timeout_s:.0f}s booting {map_name}")
                 time.sleep(0.1)
+            if launch_audit is not None:
+                launch_audit.startup_retry(self.tail, attempt, last_error)
         self.stop_game()
         raise SessionError(f"Could not boot {map_name}: {last_error}")
 
