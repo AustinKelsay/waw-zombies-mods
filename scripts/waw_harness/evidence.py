@@ -8,6 +8,7 @@ Layout::
     frames/<label>.png   captured frames (real monotonic capture timestamps)
     steps/<nn>_<name>.log  per-step log slices
     contact_sheet.html   optional thumbnails of every frame
+    playerbot/attempt.json  optional Player Bot manifest, timeline and timed clip links
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import os
 import re
 import time
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -24,6 +26,7 @@ from pathlib import Path
 from typing import Iterator
 
 from waw_harness.capture import Frame
+from waw_harness.playerbot_evidence import PlayerBotEvidence
 
 REPORT_SCHEMA = 1
 SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -43,7 +46,7 @@ def _jsonable(value):
 
 
 def default_run_id() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}-{uuid.uuid4().hex[:12]}"
 
 
 @dataclass
@@ -82,6 +85,18 @@ class EvidenceBundle:
     blocked_reason: str = ""
     started_mono: float = field(default_factory=time.monotonic)
     started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    _playerbot: PlayerBotEvidence | None = field(default=None, init=False, repr=False)
+    _playerbot_links: dict | None = field(default=None, init=False, repr=False)
+
+    def start_playerbot_attempt(self, **metadata) -> PlayerBotEvidence:
+        """Attach one harness-only writer; legacy bundles remain unchanged."""
+        if self._playerbot is not None:
+            raise RuntimeError("scenario already has a Player Bot attempt")
+        self._playerbot = PlayerBotEvidence(
+            self.dir / "playerbot", attempt_id=self.run_id, started_mono=self.started_mono, **metadata,
+        )
+        return self._playerbot
 
     @property
     def dir(self) -> Path:
@@ -165,12 +180,16 @@ class EvidenceBundle:
     def passed(self) -> bool:
         return not self.blocked_reason and not self.errors and all(s.status == "passed" for s in self.steps)
 
+    @property
+    def status(self) -> str:
+        return "blocked" if self.blocked_reason else "passed" if self.passed else "failed"
+
     def report(self) -> dict:
         return {
             "schema_version": REPORT_SCHEMA,
             "scenario": self.scenario_id,
             "run_id": self.run_id,
-            "status": "blocked" if self.blocked_reason else "passed" if self.passed else "failed",
+            "status": self.status,
             "started_at": self.started_at,
             "duration_s": round(time.monotonic() - self.started_mono, 3),
             "meta": self.meta,
@@ -181,6 +200,7 @@ class EvidenceBundle:
             ],
             "errors": list(self.errors),
             "known_issues": self.known_issues,
+            **({"playerbot": dict(self._playerbot_links)} if self._playerbot_links is not None else {}),
         }
 
     def contact_sheet(self) -> str:
@@ -213,7 +233,11 @@ class EvidenceBundle:
             f"<h1>{html.escape(self.scenario_id)} &mdash; {status}</h1>" + table + "".join(cells)
         )
 
-    def finalize(self, *, log_text: str | None = None, dvars: dict | None = None, contact_sheet: bool = True) -> Path:
+    def finalize(self, *, log_text: str | None = None, dvars: dict | None = None, contact_sheet: bool = True,
+                 playerbot_ended_mono: float | None = None) -> Path:
+        # Sample the end before report I/O; synthetic attempts may provide their own clock.
+        if playerbot_ended_mono is None and self._playerbot is not None:
+            playerbot_ended_mono = time.monotonic()
         self.ensure()
         if log_text is not None:
             self.write_text("console.log", log_text)
@@ -221,4 +245,9 @@ class EvidenceBundle:
             self.write_json("dvars.json", dvars)
         if contact_sheet and self.frames:
             self.write_text("contact_sheet.html", self.contact_sheet())
+        if self._playerbot is not None:
+            self._playerbot_links = self._playerbot.finalize(
+                status=self.status,
+                errors=self.errors, blocked_reason=self.blocked_reason, ended_mono=playerbot_ended_mono,
+            )
         return self.write_json("report.json", self.report())
