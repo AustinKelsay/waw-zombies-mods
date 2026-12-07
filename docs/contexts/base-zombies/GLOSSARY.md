@@ -33,8 +33,12 @@ A high-cost (10,000-point) late-game perk granting a powerful passive or surviva
 _Avoid_: Expensive perk, Mega perk, Ultra perk
 
 **Class**:
-A 7,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Assassin, or Broker. Sapper was retired (ADR-0008); Daredevil was renamed Assassin and lost its jump kit (ADR-0009).
+A 7,000-point permanent-until-swapped player archetype (one active per player, never lost on down, swappable at a Station): Field Medic, Titan, Assassin, or Broker. Sapper was retired (ADR-0008); Daredevil was renamed Assassin and lost its jump kit (ADR-0009). Bought once per game in Enhanced Mode (a player who drops and rejoins gets it back) and once per Run in Zombie Gauntlet.
 _Avoid_: Class perk, Role, Loadout
+
+**Class Persistence**:
+A Class keeps every one of its abilities through each death-like event: a down, a teammate revive, a Solo Quick Revive save, a bleed-out and respawn, a Stage Transition, and a drop and rejoin (ADR-0010). The abilities are re-applied at each engine reset point, and a 0.5 s watchdog puts back only what is missing, so nothing stacks.
+_Avoid_: Class carryover (that is the Gauntlet ledger's part only), Class respawn
 
 **Lucky**:
 A Standard Perk that raises the powerup drop rate from zombies its owner kills, by 25% at Tier 1 and 50% at Perk Tier 2.
