@@ -17,7 +17,7 @@ Each Class is measured before and after the event, on top of the ``probe class``
   knife swing deals twice the control;
 - Assassin: a target 48u behind takes the Backstab, the same damage as the forward hit;
 - Field Medic: revive time is half of stock (Quick Revive owned: instant), and the ammo regen fires;
-- Broker: the knife swing pays twice the control's damage points.
+- Broker: the knife swing pays 1.5x the control's damage points.
 
 Co-op only events (teammate revive, bleed-out and respawn, rejoin) need a LAN peer; they are covered
 offline by ``tests/test_bz_class_persistence.py``.
@@ -248,7 +248,7 @@ def abilities(ctx, cls: str, label: str, base: dict[str, int], *, qr: bool = Fal
                     str([e.raw for e in stabs]))
     elif cls == "broker":
         swing = knife(ctx, f"{label}_broker")
-        ctx.require(f"{label}_broker_2x_points", swing["points"] == 2 * base["points"], f"control {base} broker {swing}")
+        ctx.require(f"{label}_broker_1_5x_points", swing["points"] == base["points"] * 3 // 2, f"control {base} broker {swing}")
         ctx.require(f"{label}_broker_damage_unchanged", abs(swing["damage0"] - base["damage0"]) <= HIT_SPREAD, str(swing))
     elif cls == "medic":
         medic_regen_fires(ctx, label)

@@ -9,7 +9,7 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across two live runs:
      Asserts mod.ff loaded, zero fatal script/asset/400-FX errors, BZ_INIT, every
      expected STATION_SPAWN, and BZ_SELFTEST_PASS. The self-test calls GSC directly
      (API selftest, not UI coverage): actor damage hook, Titan 440 HP,
-     Assassin headshot + ghosting, Broker 2x & 475, native Double PaP, PaP Bowie + Cluster, HUD
+     Assassin headshot + ghosting, Broker 1.5x & 475, native Double PaP, PaP Bowie + Cluster, HUD
      creation/cleanup. Stations, perks, Medic, the Lightweight jump, and the down reset live in
      tests/test_bz_*.py and tests/scenarios/ (TH-T6, #143).
   2. Run B (Classic Mode Untouched):
@@ -180,7 +180,7 @@ def analyze_bz_p1_log(
             ("map", map_name),
             ("stations", str(len(expected_stations))),
             ("titan_hp", "440"),
-            ("broker_pts", "200"),
+            ("broker_pts", "150"),
             ("broker_box", "475"),
             ("assassin_ghost", "1"),
         )

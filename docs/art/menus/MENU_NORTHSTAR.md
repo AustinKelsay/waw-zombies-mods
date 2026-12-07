@@ -73,7 +73,7 @@ Use the four `specialty_*_zombies` stock materials for the classic perk row (Jug
 
 ### Class Altar
 
-Show Field Medic and Titan on top, Assassin and Broker below. Each gets the matching `bz_icon_class_*` shield and three decision-relevant facts. Field Medic reads as half revive time, instant with Quick Revive, with a reserve magazine every 23 seconds and a smaller nearby ally refill. Titan doubles maximum health and stationary weapon damage, and draws nearby zombies first. Assassin gives 5x headshot damage, lets the player walk through zombies they touch, and extends melee behind them. Broker doubles personal points, gives nearby allies 1.5x points, and reduces Mystery Box spins to 475. The [playtest guide](../../playtest-guide.md) settles edge cases.
+Show Field Medic and Titan on top, Assassin and Broker below. Each gets the matching `bz_icon_class_*` shield and three decision-relevant facts. Field Medic reads as half revive time, instant with Quick Revive, with a reserve magazine every 23 seconds and a smaller nearby ally refill. Titan doubles maximum health and stationary weapon damage, and draws nearby zombies first. Assassin gives 5x headshot damage, lets the player walk through zombies they touch, and extends melee behind them. Broker gives 1.5x personal points, gives nearby allies 1.25x points, and reduces Mystery Box spins to 475. The [playtest guide](../../playtest-guide.md) settles edge cases.
 
 Keep the current class in the header and emphasize the active dossier. Use only the action lane for the 7000-point Select/Swap price. Explain that the class survives being downed and carries into the next Gauntlet Stage. The footer says a new class replaces the current choice.
 
