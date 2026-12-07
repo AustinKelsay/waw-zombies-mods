@@ -237,9 +237,11 @@ def run(ctx):
                         loss_retries = 0
                     # A facade that stays lost must not end the search after two
                     # tries: #252 requires reacquisition after combat or a
-                    # shove, and a blind bot cannot certify a later recovery.
-                    if (not recognized and now >= departure_at and recovery_attempts < 10
-                            and loss_retries < 4 and now >= (hold_until or 0)
+                    # shove. A failed search is still a declared recovery phase
+                    # with no combat, so the per-episode retries stay bounded
+                    # and a reacquisition holds the landmark before leaving it.
+                    if (not recognized and now >= departure_at and recovery_attempts < 8
+                            and loss_retries < 2 and now >= (hold_until or 0)
                             and (last_recognized or now >= next_walk)):
                         loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")

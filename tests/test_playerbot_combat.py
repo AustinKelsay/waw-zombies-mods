@@ -422,7 +422,7 @@ class ReloadEvidenceTests(unittest.TestCase):
         # v3 archives keep spending the round at any distance.
         legacy = self.policy(3)
         self.assertEqual(legacy.decide(far, now=.1, enabled=True).action, "fire")
-        self.assertEqual(FIRE_MISS_UNITS, 10.)
+        self.assertEqual(FIRE_MISS_UNITS, 20.)
 
 
 class ReleaseArtifactTests(unittest.TestCase):

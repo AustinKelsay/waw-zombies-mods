@@ -27,8 +27,11 @@ RELOAD_RETRY_S = .6
 IDLE_RELOAD_S = 2.0
 # v4: a round is only spent when the current aim solution can plausibly land.
 # The per-acquisition error is fixed, so this bounds the useful engagement
-# distance instead of emptying a clip into a zombie 800 units away.
-FIRE_MISS_UNITS = 10.0
+# distance instead of emptying a clip into a zombie 800 units away. Measured
+# on the #260 final guard take, 30 of 58 dispatched rounds were beyond 640
+# units at a 40+ unit miss; a 10 unit bound starved the take to 8 rounds, so
+# the bound sits where it removes that waste and keeps mid-range fire.
+FIRE_MISS_UNITS = 20.0
 
 
 def _int(fields, key, lo, hi):
