@@ -601,6 +601,24 @@ class TestAgentTh4Probes(unittest.TestCase):
         flags.set_item("electric_switch_used", True)
         self.assertTrue(self._probe(2, "world").endswith(";switch_used=1"))
 
+    def test_nacht_world_reports_independent_help_corridor_rays(self) -> None:
+        from tests.waw_sim import GscArray
+
+        self.rt.level.set_field("script", "nazi_zombie_prototype")
+        self.player.set_field("origin", GscArray([178, 540, 1]))
+        self.player.set_field("angles", GscArray([0, 90, 0]))
+        self.player.set_field("score", 500)
+        self.rt.bullet_trace_fn = lambda start, end: {
+            "fraction": 0.45, "position": GscArray([start[0], 590, 45]),
+        }
+        self.assertIn(";help_trace=solid;solo_origin=178,540,1;solo_yaw=90;solo_score=500", self._probe(1, "world"))
+        self.rt.bullet_trace_fn = lambda start, end: {"fraction": 1, "position": end}
+        self.assertIn(";help_trace=clear", self._probe(2, "world"))
+        self.rt.bullet_trace_fn = lambda start, end: {
+            "fraction": 0.1, "position": GscArray([start[0], 550, 45]),
+        }
+        self.assertIn(";help_trace=unknown", self._probe(3, "world"))
+
     def test_trace_acks_at_once_and_threads_the_sampler(self) -> None:
         ack = self._send(1, "trace weapon 40")
         self.assertIn(";cmd=trace;", ack)

@@ -184,7 +184,8 @@ class Bridge:
                 return event
         return None
 
-    def send(self, cmd: str, *, timeout_s: float | None = None) -> BridgeReply:
+    def send(self, cmd: str, *, timeout_s: float | None = None,
+             max_presses: int | None = None, press_key: Callable[[str], None] | None = None) -> BridgeReply:
         cmd = self.audit.check_command(cmd) if self.audit else validate_command(cmd)
         self.seq += 1
         seq, nonce = self.seq, self.next_nonce(self.seq)
@@ -195,10 +196,10 @@ class Bridge:
         t0 = self.clock()
         presses = 0
         ack: LogEvent | None = None
-        while ack is None and presses < self.max_presses:
+        while ack is None and presses < (self.max_presses if max_presses is None else max_presses):
             if self.audit:
                 self.audit.record("bridge_dispatch", cmd=cmd, seq=seq, nonce=nonce, press=presses + 1)
-            self.press_key(BRIDGE_KEY)
+            (press_key or self.press_key)(BRIDGE_KEY)
             presses += 1
             deadline = self.clock() + per_press
             while True:

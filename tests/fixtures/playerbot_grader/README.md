@@ -133,3 +133,70 @@ authored offline controls, **not** a game timing measurement. Live calibration,
 observer implementation, render recognition, and variable rig measurements
 belong to later integration tickets; do not loosen the checks to make an
 ambiguous live recording green.
+
+## Observation adapter (#223)
+
+The harness-only `waw_harness.playerbot_observer.NachtObserver` translates
+independent producers into the writer's attempt format. The Player receives
+only a `VisibleFrame` and ordinary dispatched actions; it never sees the
+observer, raw probes, labels, or doorway coordinates.
+
+* Attach a writer using `EvidenceBundle.start_playerbot_attempt` with actual
+  effective settings, build/route/controller/calibration identifiers. Begin
+  at the attempt's monotonic start and initialize the log cursor at the
+  fresh frontend. `logs(t, tail)` consumes appended console lines, recognizes
+  a fresh map epoch/agent READY and Enhanced Mode dvars, and rejects a reset
+  or unexpected later map load. An independently witnessed frontend or spawn
+  can also be recorded explicitly. Record successfully dispatched input-log
+  edges and objective history, not the Player's proposed actions. The
+  `input_edge` seam is for already identified actual edges (including a
+  visually witnessed map selection by mouse).
+* Call `frame(frame, png, focused=...)` on a capture producer. The independent
+  exemplar recognizer compares bounded normalized client-region pixel grids.
+  Supply independently labelled positive/negative exemplars; conflicts and
+  nonmatches stay unknown. Human reference annotations identify the exact
+  timestamp and SHA-256 and carry an author. A stale label, corrupt/slow grab,
+  or missing focus cannot become a positive visual observation. Graded
+  frames are retained as proof; unclassified frames use the rolling clip.
+* Call `sample(observer_port, t)` through the **same** input owner between
+  dispatches; never from a control deadline/release callback. It requests at
+  most one probe, one F11 press and a bounded ACK wait, and only on a fresh
+  game view independently classified as having no panel. When a Station
+  event is observed, pause probes until a panel and subsequently a gameplay
+  frame are witnessed. There is no Escape-to-probe path. Capture and saving
+  frames happen outside the input-owner lock. The test-only world probe
+  includes atomic Solo origin/score and independent doorway ray observations
+  to avoid joining multiple slow bridge round trips. Archived-format separate
+  world/player/HUD replies can also be joined by `snapshot` if their complete
+  measurement interval fits the freshness budget; mismatched scores or
+  uncertain net transactions are not invented as attributable debits.
+* The actual Stock Map evidence is in `stock_map_entities.json` (Nacht
+  `zombie_door` at 178,574,51 and 176,607,51; stairs are `zombie_debris`).
+  `_matrix.py` and `_world_state.py` record the checked spawn-side stand
+  178,540,1 facing +y. Use their midpoint (177,590.5) at floor z=1 for the
+  Grader's bounded doorway corridor; the v1 approach/crossing limits above
+  describe the conservative accepted player-center path, not a measured brush
+  collision hull. The test-only map-specific world probe samples three
+  character-excluding chest-height rays through the center stripe.
+  Unanimous hits within the doorway slab or clear rays supply obstruction
+  observations; mixed/out-of-slab results remain unknown. Trigger removal
+  alone is never non-solidity or crossing proof. The actual near, threshold,
+  and sustained far-side player samples remain mandatory. The Station
+  position is from the Nacht Squad Station spec in `_bz_stations.gsc`
+  (the historical engine identifier remains `arsenal`).
+* Finish after all producers stop, with the completed `AttemptAudit.report()`
+  (including effective settings and teardown checks). Finalize the scenario
+  bundle, then run `grade_playerbot.py` on its linked attempt manifest.
+  Timestamp uncertainty is retained in raw observations; fractional
+  attempt-relative milliseconds from the writer are accepted by the reader.
+  A missing/evicted frame has no positive proof. An unsuccessful or unknown
+  probe is not a negative game assertion.
+
+The focused observer tests replay synthetic game-window examples and archived
+BZT/BZ log format without an engine, model, display or lease. The opposing
+private path has identical Player-visible pixels and actions but does not
+pass the physical crossing check. The exemplar regions/tolerances and the
+doorway trace/corridor **have not been calibrated live**. Held-out human
+reference frames, the real stock collision aperture, actual bridge/capture
+cost and menu recognition must be checked during integration; the synthetic
+controls are not a measured completion rate or a live recognizer validation.
