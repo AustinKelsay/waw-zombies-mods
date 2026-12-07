@@ -126,6 +126,47 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(owner.held_buttons, [])
                 self.assertEqual(edges, [["mousedown", "1"], ["mouseup", "1"]])
 
+    def test_inflight_game_acquisition_is_neutralized_and_not_accepted(self):
+        import subprocess
+        import threading
+        from unittest.mock import patch
+        from waw_harness.input import InputError, XInput
+        from waw_harness.playerbot_combat import CombatDecision, dispatch_combat
+
+        first_release = threading.Event()
+        resume = threading.Event()
+        edges = []
+        errors = []
+
+        def command(args, **kwargs):
+            edges.append(args[1:])
+            if args[1] == "mousedown":
+                resume.wait(2)
+            elif args[1] == "mouseup":
+                first_release.set()
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        def drive():
+            try:
+                dispatch_combat(owner, CombatDecision("fire"), allowed=lambda: True)
+            except Exception as exc:
+                errors.append(exc)
+
+        with patch("waw_harness.input.subprocess.run", side_effect=command):
+            with XInput(":fake", backend="xdotool") as owner:
+                driver = threading.Thread(target=drive)
+                driver.start()
+                try:
+                    self.assertTrue(first_release.wait(.5))
+                finally:
+                    resume.set()
+                    driver.join(2)
+                self.assertFalse(driver.is_alive())
+                self.assertEqual(len(errors), 1)
+                self.assertIsInstance(errors[0], InputError)
+                self.assertEqual(owner.held_buttons, [])
+                self.assertEqual(edges, [["mousedown", "1"], ["mouseup", "1"], ["mouseup", "1"]])
+
     def test_policy_has_no_frame_or_route_input_and_signed_clamp(self):
         from dataclasses import replace
         from waw_harness.playerbot_combat import CombatSample, ZombieTarget, CombatPolicy, AimSettings
