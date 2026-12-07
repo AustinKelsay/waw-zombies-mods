@@ -94,7 +94,7 @@ def game_button(button):
     return {4: 8, 5: 9}.get(button, button)
 
 
-def verify_dispatch(records, dispatch_records):
+def verify_dispatch(records, dispatch_records, *, cleanup=None):
     """Match the local game owner's actual dispatches to the pre-dispatch journal."""
     expected = []
     matched_events = []
@@ -119,7 +119,30 @@ def verify_dispatch(records, dispatch_records):
                       if not (e["operation"] in ("key_down", "key_up") and e["control"] == "F11")]
     actual = [(e["operation"], e["control"]) for e in actual_records]
     if actual != expected:
-        raise RecordingError("Physical journal disagrees with game's dispatch stream")
+        if cleanup is None or actual[:len(expected)] != expected:
+            raise RecordingError("Physical journal disagrees with game's dispatch stream")
+        # A failed take can release held controls in finally without a
+        # corresponding viewer event. Accept only matching release edges at
+        # the tail, never unjournaled movement, presses, or other gameplay.
+        held = set()
+        for operation, control in expected:
+            kind, _, edge = operation.partition("_")
+            if kind in {"key", "button"}:
+                if edge == "down":
+                    held.add((kind, control))
+                elif edge == "up":
+                    held.discard((kind, control))
+        last = actual_records[len(expected)-1]["t_ms"] if expected else -1
+        for record in actual_records[len(expected):]:
+            kind, _, edge = record["operation"].partition("_")
+            pair = (kind, record["control"])
+            t = record["t_ms"]
+            if (edge != "up" or pair not in held or type(t) not in (int, float)
+                    or not math.isfinite(t) or t < last):
+                raise RecordingError("Invalid unjournaled cleanup dispatch")
+            held.remove(pair)
+            last = t
+            cleanup.append(record)
     confirmed = {}
     last = -1
     for index, (actual_event, expected_event) in enumerate(zip(actual_records, matched_events)):

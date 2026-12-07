@@ -9,13 +9,15 @@ from __future__ import annotations
 import hashlib
 import math
 import struct
+import threading
 import zlib
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Callable, Mapping
 
 from waw_harness import capture, logtail, oracles
 from waw_harness.playerbot import ObserverPort, VisibleFrame, KEY_ACTIONS, REQUIRED_EFFECTIVE
 from waw_harness.playerbot_grader import ARSENAL, HELP
+from waw_harness.playerbot_terminal import game_over_title
 
 MAP = "nazi_zombie_prototype"
 # Stock entity fixture: the two opposing zombie_door triggers. _matrix.py
@@ -27,6 +29,7 @@ HELP_CENTER = (177, 590.5, 1)
 STATION = (860, 993, 9)  # _bz_stations.gsc, prototype Squad Station
 FRESH_S = 0.5
 MAX_CAPTURE_S = 0.25
+TERMINAL_WINDOW_S = 2
 COVERAGE = ["launch", "settings", "bindings", "bridge", "inputs"]
 
 
@@ -192,6 +195,23 @@ def _world(fields, previously_seen):
     return {"blocker": HELP, "state": state, "solid": solid}, others, closed
 
 
+@dataclass(frozen=True)
+class EndGameWitness:
+    observed: float
+    source: str
+    player: str
+    epoch: str
+
+
+@dataclass(frozen=True)
+class TerminalFrame:
+    started: float
+    ended: float
+    sha256: str
+    png: bytes | Callable[[], bytes]
+    path: str
+
+
 class NachtObserver:
     """Translate independent producers to a PlayerBotEvidence timeline."""
 
@@ -216,6 +236,13 @@ class NachtObserver:
         self.station_event_at = None
         self.frontend_epoch = None
         self.input_cursor = 0
+        self.spawn_source = None
+        self.spawned_at = None
+        self.solo_player = None
+        self.end_game = None
+        self.death_lock = threading.Lock()
+        self.death_seen = False
+        self.recent_terminal_frame = None
 
     def _event(self, t, kind, fields, source):
         self.writer.record_event(t, kind, fields, source)
@@ -226,6 +253,9 @@ class NachtObserver:
 
     def spawn(self, t, map_name, mode, source):
         self.spawned = map_name == MAP and mode == "enhanced"
+        self.spawn_source = source if self.spawned else None
+        self.spawned_at = t if self.spawned else None
+        self.solo_player = self.end_game = self.recent_terminal_frame = None
         self._event(t, "start", {"phase": "spawn", "map": map_name, "mode": mode, "fresh": True}, source)
 
     def frame(self, frame, png, *, focused, label: HumanLabel | None = None):
@@ -253,7 +283,13 @@ class NachtObserver:
             fields["panel"] = None
         proof = image is not None and any(fields[key] is not None for key in
                                           ("selection", "help_prompt", "station_prompt", "panel"))
-        self.writer.record_frame(frame, png, proof=proof, fields=fields)
+        # Normal observer already decoded this image; retain prospective title
+        # proof even if the matching console line arrives one poll later.
+        terminal_candidate = (self.spawned and not self.death_seen and image is not None
+                              and game_over_title(image))
+        path = self.writer.record_frame(frame, png, proof=proof or terminal_candidate, fields=fields)
+        self.terminal_frame(frame.t_mono_start, frame.t_mono_end, frame.sha256, png,
+                            path, healthy=fields["healthy"])
         if self.menu_pending and fields["panel"] not in (None, "none"):
             self.panel_seen = True
         if self.panel_seen and fields["panel"] == "none":
@@ -276,7 +312,48 @@ class NachtObserver:
                   "selection": None, "help_prompt": None, "station_prompt": None, "panel": None}
         path = self.writer.record_frame(frame, png, proof=True, fields=fields)
         self.last_frame = (frame.t_mono, fields, frame.t_mono_start, frame.t_mono_end)
+        self.terminal_frame(frame.t_mono_start, frame.t_mono_end, frame.sha256, png,
+                            path, healthy=fields["healthy"])
         return path
+
+    def _death(self, t, fields, source):
+        with self.death_lock:
+            if not self.death_seen:
+                self._event(t, "death", fields, source)
+                self.death_seen = True
+
+    def terminal_frame(self, started, ended, sha256, png, path, *, healthy):
+        """Remember the latest complete capture and check overlapping log evidence."""
+        previous = self.recent_terminal_frame
+        if (healthy is True and path and png is not None
+                and 0 <= ended-started <= MAX_CAPTURE_S):
+            self.recent_terminal_frame = TerminalFrame(started, ended, sha256, png, path)
+        self._check_terminal_frame(previous)
+        self.check_recent_terminal()
+
+    def check_recent_terminal(self):
+        self._check_terminal_frame(self.recent_terminal_frame)
+
+    def _check_terminal_frame(self, frame):
+        witness = self.end_game
+        if (self.death_seen or witness is None or frame is None
+                or self.spawned_at is None or frame.started < self.spawned_at
+                or abs(frame.ended-witness.observed) > TERMINAL_WINDOW_S):
+            return
+        try:
+            png = frame.png() if callable(frame.png) else frame.png
+            if hashlib.sha256(png).hexdigest() != frame.sha256:
+                return
+            rendered = game_over_title(capture.decode_png(png))
+        except (ValueError, capture.CaptureError, OSError, IndexError, struct.error, zlib.error):
+            return
+        # A render preceding log arrival supports death only once both
+        # observations exist. Never backdate to END_GAME alone.
+        if rendered and self.end_game is witness:
+            self._death(max(frame.ended, witness.observed),
+                        {"player": witness.player, "map": MAP, "epoch": witness.epoch,
+                         "end_game_log": witness.source, "frame_sha256": frame.sha256,
+                         "witness": "rendered_game_over"}, frame.path)
 
     def input_edge(self, t, action, edge, source):
         if edge not in {"down", "up"} or self.last_input.get(action) == edge:
@@ -368,6 +445,7 @@ class NachtObserver:
         self._event(t, "position", {"target": HELP}, source)
         self._event(t, "position", {"target": "arsenal"}, source)
         self.last_snapshot = None
+        self.solo_player = None
 
     def snapshot(self, world: ProbeSample, players: ProbeSample, hud: ProbeSample | None = None):
         """A coherent read-only observation; never infer causality from stale probes."""
@@ -414,8 +492,24 @@ class NachtObserver:
         self._event(t, "door", door, source)
         self._event(t, "position", help_pos, source)
         self._event(t, "position", station_pos, source)
-        if players.fields.get("alive") == "0":
-            self._event(t, "death", {"player": players.fields.get("player")}, source)
+        player = players.fields.get("player")
+        # Only an atomic world probe can establish a terminal Solo death.
+        atomic = (world.raw == players.raw and world.started == players.started
+                  and world.ended == players.ended
+                  and all("solo_"+key in world.fields
+                          and world.fields["solo_"+key] == players.fields.get(key)
+                          for key in ("player", "alive", "origin", "yaw", "score")))
+        if atomic and player and self.spawn_source:
+            if players.fields.get("alive") == "1":
+                self.solo_player = (t, player)
+                if self.end_game and world.started > self.end_game.observed:
+                    self.end_game = None
+            elif players.fields.get("alive") == "0":
+                self.check_recent_terminal()
+                self._death(t, {"player": player, "map": MAP, "epoch": self.spawn_source,
+                                "witness": "atomic_dead_player_probe"}, source)
+        else:
+            self.solo_player = None
         self.last_snapshot = current
 
     def _score_change(self, t, balance, current, source):
@@ -485,8 +579,22 @@ class NachtObserver:
             else:
                 self._event(t, "rig", {"state": "failed", "reason": "script_error_time_uncertain",
                                         "message": fatal[0]}, source)
+        # The spawn's READY offset identifies the attempt's map epoch even in
+        # legacy archives without an explicit numeric LogTail epoch.
+        try:
+            after_spawn = (int(source.removeprefix("console.log:"))
+                           > int(self.spawn_source.removeprefix("console.log:")))
+        except (ValueError, AttributeError):
+            after_spawn = False
+        if after_spawn and logtail.SERVER_INIT_MARKER in line:
+            self.spawn_source = None
+            self.solo_player = self.end_game = self.recent_terminal_frame = None
         if event is None:
             return
+        if (event.matches("BZ_EVENT", "END_GAME") and fresh and after_spawn
+                and event.fields.get("map") == MAP and self.solo_player is not None
+                and 0 <= t-self.solo_player[0] <= TERMINAL_WINDOW_S and self.end_game is None):
+            self.end_game = EndGameWitness(t, source, self.solo_player[1], self.spawn_source)
         if event.matches("BZ_EVENT", "STATION_OPEN"):
             if fresh and self.last_use and observed_since >= self.last_use[0]:
                 self.station_event_at = t
@@ -508,6 +616,8 @@ class NachtObserver:
         generation, epoch, previous, since = self.last_log
         self.last_log = (tail.generation, tail.epoch, cursor, t)
         if generation != tail.generation or cursor < previous or (self.spawned and epoch != tail.epoch):
+            self.spawn_source = None
+            self.solo_player = self.end_game = self.recent_terminal_frame = None
             self._event(t, "rig", {"state": "failed", "reason": "log_cursor_reset"}, "console.log")
             return
         if not self.spawned and tail.epoch > self.frontend_epoch:
@@ -531,6 +641,9 @@ class NachtObserver:
             self.spawn(t, MAP, "enhanced", f"console.log:{ready.offset}")
 
     def finish(self, t, audit, *, complete):
+        # Recorder calls finish after releasing controls and stopping capture.
+        # A final probe may have observed END_GAME after the last saved image.
+        self.check_recent_terminal()
         records = audit.get("records", [])
         status = {"eligible": "normal", "contaminated": "mutation"}.get(audit.get("eligibility"), "unknown")
         def has(kind, predicate):
