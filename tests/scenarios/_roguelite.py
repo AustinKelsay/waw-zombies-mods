@@ -29,8 +29,8 @@ FUNDS = 40000
 STANDARD_PRICE = {"staminup": 2000, "mule_kick": 4000, "ap": 3000, "lucky": 2500, "lightweight": 2500}
 APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier")
 SPOTS = {
-    "prototype": ("n_spawn_west", "n_spawn_south", "n_help_east", "n_help_west", "n_upstairs_south", "n_upstairs_north"),
-    "asylum": ("a_north_spawn", "a_south_spawn", "a_north_corridor", "a_upstairs_north", "a_upstairs_south", "a_power_room"),
+    "prototype": ("n_spawn_west", "n_spawn_south", "n_help_west", "n_upstairs_south", "n_upstairs_north"),
+    "asylum": ("a_north_spawn", "a_north_corridor", "a_upstairs_north", "a_upstairs_south", "a_west_hall"),
     "sumpf": ("s_hut_upstairs", "s_attic", "s_porch", "s_doctor_hut", "s_fishing_hut", "s_storage_hut"),
     "factory": ("f_courtyard", "f_garage", "f_thompson_room", "f_upstairs_west", "f_east_hall", "f_north_upstairs", "f_east_lab"),
 }

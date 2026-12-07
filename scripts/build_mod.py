@@ -3329,10 +3329,16 @@ def _vending_manifest_path(tools_root: Path) -> Path:
     return tools_root / "raw" / "bz_vending_manifest.json"
 
 
-def _vending_source_digest(stock: bytes) -> str:
+def _vending_source_digest(stock: bytes, tools_root: Path) -> str:
+    """Every input of the Perk Machine assets: the reskin module, the generator it borrows (badge
+    icons, TGA and GDT writers), the stock xmodel and the stock Speed Cola .iwi images."""
     hasher = hashlib.sha256()
     hasher.update(Path(bz_vending_reskin.__file__).read_bytes())
+    hasher.update(Path(bz_models.__file__).read_bytes())
     hasher.update(stock)
+    for image in (bz_vending_reskin.STOCK_BODY_IMAGE, bz_vending_reskin.STOCK_LOGO_IMAGE):
+        hasher.update(image.encode("ascii"))
+        hasher.update(bz_vending_reskin.find_stock_image([tools_root / "main"], image) or b"<missing>")
     return hasher.hexdigest()
 
 
@@ -3355,7 +3361,7 @@ def _compile_vending_assets_locked(tools_root: Path, steam_root: Path, dev_root:
     stock = raw_dir / "xmodel" / bz_vending_reskin.STOCK_BASE_XMODEL
     if not _is_nonempty_file(stock):
         return []
-    digest = _vending_source_digest(stock.read_bytes())
+    digest = _vending_source_digest(stock.read_bytes(), tools_root)
     manifest_path = _vending_manifest_path(tools_root)
     outputs = _vending_outputs(raw_dir)
     if not force and manifest_path.is_file():
@@ -3657,6 +3663,22 @@ def stage_custom_weapon_images(tools_root: Path, stage_dir: Path) -> list[str]:
         shutil.copy2(src_path, dst_path)
         staged_relpaths.append(f"images/{src_path.name}")
     return staged_relpaths
+
+
+ROGUELITE_GSC = "maps/_gauntlet_roguelite.gsc"
+
+
+def missing_roguelite_machine_models(mod_csv_text: str, staged_gsc_relpaths: list[str]) -> list[str]:
+    """Perk Machine xmodels a staged ``_gauntlet_roguelite.gsc`` needs but ``mod.csv`` does not link.
+
+    The script builds model names at run time (``"bz_vending_" + perk``), so the asset-closure
+    audit cannot see them; without this check a build could ship machines that never precache.
+    """
+    staged = {rel.replace("\\", "/").lstrip("/").lower() for rel in staged_gsc_relpaths}
+    if ROGUELITE_GSC not in staged:
+        return []
+    linked = {line.strip().lower() for line in mod_csv_text.splitlines()}
+    return [xm for xm in bz_vending_reskin.VENDING_XMODELS if f"xmodel,{xm}".lower() not in linked]
 
 
 def generate_staged_mod_csv(
@@ -4387,6 +4409,12 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             extra_xmodels=compat_xmodels,
             extra_materials=linked_materials,
         )
+        missing_machines = missing_roguelite_machine_models(updated_csv, staged_gscs)
+        if missing_machines:
+            raise FileNotFoundError(
+                "Gauntlet Roguelite is staged but mod.csv lacks its Perk Machine xmodels "
+                f"(build them with compile_custom_weapon_assets): {', '.join(missing_machines)}"
+            )
         staged_mod_csv.write_text(updated_csv, encoding="latin1")
 
     # Stage compiled custom weapon .iwi images so build_iwd() packs them into waw_gauntlet.iwd.

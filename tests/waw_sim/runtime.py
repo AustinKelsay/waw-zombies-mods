@@ -1037,6 +1037,11 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 return receiver.use_pressed
             return False
+        if method == "istouching":
+            # Tests list what a player stands in: player.__dict__["touching"] = [entity, ...].
+            if isinstance(receiver, FakeEntity) and args:
+                return any(t is args[0] for t in receiver.__dict__.get("touching", []))
+            return False
         if method == "setblur":
             if isinstance(receiver, FakeEntity):
                 receiver.__dict__.setdefault("blur_calls", []).append(tuple(float(a) for a in args))

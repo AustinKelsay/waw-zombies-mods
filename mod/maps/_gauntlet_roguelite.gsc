@@ -3,8 +3,8 @@
 // Zombie Gauntlet with no unified Specialty Perk Station. Each map load the host rolls
 // 3 perks from the mod-added catalog pool (maps\_bz_rules::bz_get_roguelite_perk_pool) and
 // spawns one Perk Machine for each at a distinct candidate spot in a distinct zone of the map.
-// A machine sells Tier 1 on the first Use and Perk Tier 2 on the next (Apex Perks: one tier),
-// at the Perk Station catalog prices. Stock perk machines keep working; owning their perk turns
+// A machine sells Tier 1 on the first press of Use and Perk Tier 2 on the next (Apex Perks: one
+// tier), at the Perk Station catalog prices; presses need a release between them and 0.75 s apart. Stock perk machines keep working; owning their perk turns
 // the stock machine into a Perk Tier 2 upgrade for that perk.
 //
 // Gate: gauntlet_enabled 1 AND gauntlet_roguelite 1. Every Roguelite menu entry sets both; a
@@ -188,8 +188,9 @@ roguelite_display_name( perk_id )
 }
 
 // ---------------------------------------------------------------------------
-// Machine models (reskinned stock Speed Cola machine per perk, see
-// scripts/generate_bz_weapon_models.py VENDING_MACHINE_SPECS)
+// Machine models: the stock Speed Cola machine reskinned per perk. Keep in step with
+// VENDING_MACHINE_SPECS in scripts/bz_vending_reskin.py; an offline test ties the two and the
+// staged mod.csv together.
 // ---------------------------------------------------------------------------
 
 roguelite_model_perk_ids()
@@ -205,6 +206,7 @@ roguelite_model_perk_ids()
 	ids[7] = "second_chance";
 	ids[8] = "blast_shield";
 	ids[9] = "grenadier";
+	ids[10] = "brawler";
 	return ids;
 }
 
@@ -220,8 +222,10 @@ roguelite_machine_model( perk_id )
 }
 
 // ---------------------------------------------------------------------------
-// Candidate spots: id, zone (one machine per zone), floor origin, facing yaw (into the room).
-// Machines back onto the wall behind them (see roguelite_place_on_spot).
+// Candidate spots: id, zone (one machine per zone), machine origin on the floor, facing yaw
+// (into the room). Shipped spots are the final origins the in-engine surveys measured, so a
+// machine stands exactly where it was photographed and checked (only its height snaps to the
+// floor). Survey spots given through the test seam search for a wall instead.
 // ---------------------------------------------------------------------------
 
 make_spot( id, zone, origin, yaw )
@@ -231,6 +235,14 @@ make_spot( id, zone, origin, yaw )
 	spot.zone = zone;
 	spot.origin = origin;
 	spot.yaw = yaw;
+	spot.fixed = true;
+	return spot;
+}
+
+make_survey_spot( id, origin, yaw )
+{
+	spot = make_spot( id, id, origin, yaw );
+	spot.fixed = false;
 	return spot;
 }
 
@@ -239,43 +251,42 @@ roguelite_get_map_spots( map_name )
 	spots = [];
 	m = tolower( map_name );
 
-	// Every spot was photographed in engine (roguelite_spot_survey_<map>). A zone holds one
-	// machine at most, so a map with two spots in a zone varies where that zone's machine stands.
+	// Final origins from roguelite_spot_survey_<map> (ROGUELITE_MACHINE x/y/z/yaw), each one
+	// photographed. A zone holds one machine at most; a zone with two spots varies its spot.
+	// The offline guard keeps these clear of stock triggers, barricades, Stations and each other.
 	if ( m == "nazi_zombie_prototype" )
 	{
-		// Nacht: both ends of the start room's west wall, both side walls of the HELP room, and
-		// the south and north walls of the room upstairs over HELP.
-		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -188, 330, 24 ), 0 );
-		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( -193, -250, 24 ), 0 );
-		spots[spots.size] = make_spot( "n_help_east", "help", ( 1020, 880, 9 ), 180 );
-		spots[spots.size] = make_spot( "n_help_west", "help", ( -186, 800, 9 ), 0 );
-		spots[spots.size] = make_spot( "n_upstairs_south", "upstairs", ( 650, 643, 152 ), 90 );
-		spots[spots.size] = make_spot( "n_upstairs_north", "upstairs", ( 343, 990, 152 ), 270 );
+		// Nacht: the start room's west wall (both ends), the HELP room's west wall, and the south
+		// and north walls of the room upstairs over HELP.
+		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -187, 330, 1 ), 0 );
+		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( -193, -250, 1 ), 0 );
+		spots[spots.size] = make_spot( "n_help_west", "help", ( -190, 800, 1 ), 0 );
+		spots[spots.size] = make_spot( "n_upstairs_south", "upstairs", ( 650, 640, 155 ), 90 );
+		spots[spots.size] = make_spot( "n_upstairs_north", "upstairs", ( 343, 987, 144 ), 270 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_asylum" )
 	{
-		// Verruckt: both spawn wings, the north ground-floor corridor, the upstairs north room,
-		// the upstairs south hall and the power room.
-		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 466, 72 ), 270 );
-		spots[spots.size] = make_spot( "a_south_spawn", "south_spawn", ( 879, -420, 72 ), 0 );
-		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 512, 72 ), 90 );
-		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -235, 760, 234 ), 0 );
-		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 700, -460, 234 ), 270 );
-		spots[spots.size] = make_spot( "a_power_room", "power", ( -490, -330, 234 ), 90 );
+		// Verruckt: the north spawn wing, the north ground-floor corridor, the upstairs north room,
+		// the upstairs south hall and the west upstairs hall.
+		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 465, 64 ), 270 );
+		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 505, 64 ), 90 );
+		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -247, 760, 226 ), 0 );
+		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 700, -438, 230 ), 270 );
+		spots[spots.size] = make_spot( "a_west_hall", "west_hall", ( -700, 250, 227 ), 180 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_sumpf" )
 	{
 		// Shi No Numa: the main hut (upstairs, attic, Storage porch) and three outer huts.
-		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 754, -520 ), 270 );
-		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -521 ), 180 );
-		spots[spots.size] = make_spot( "s_porch", "porch", ( 10756, 600, -653 ), 0 );
-		spots[spots.size] = make_spot( "s_doctor_hut", "doctor", ( 12500, -1330, -600 ), 90 );
-		spots[spots.size] = make_spot( "s_fishing_hut", "fishing", ( 11560, 3540, -610 ), 90 );
-		spots[spots.size] = make_spot( "s_storage_hut", "storage", ( 8620, 3120, -620 ), 90 );
+		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 753, -528 ), 270 );
+		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -528 ), 180 );
+		spots[spots.size] = make_spot( "s_porch", "porch", ( 10760, 600, -665 ), 0 );
+		spots[spots.size] = make_spot( "s_doctor_hut", "doctor", ( 12500, -1330, -646 ), 90 );
+		spots[spots.size] = make_spot( "s_fishing_hut", "fishing", ( 11560, 3540, -655 ), 90 );
+		spots[spots.size] = make_spot( "s_storage_hut", "storage", ( 8620, 3160, -576 ), 270 );
 		return spots;
 	}
 
@@ -283,13 +294,13 @@ roguelite_get_map_spots( map_name )
 	{
 		// Der Riese: the starting courtyard, the Furnace-side garage, the Thompson room, upstairs
 		// by Double Tap, the east hall past the debris, the north upstairs and the east lab.
-		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -293, -140, 20 ), 0 );
-		spots[spots.size] = make_spot( "f_garage", "garage", ( -1100, -470, 75 ), 0 );
-		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -765, -880, 80 ), 0 );
-		spots[spots.size] = make_spot( "f_upstairs_west", "upstairs_west", ( -520, -1100, 205 ), 0 );
-		spots[spots.size] = make_spot( "f_east_hall", "east_hall", ( 1150, -1000, 155 ), 180 );
-		spots[spots.size] = make_spot( "f_north_upstairs", "north", ( 850, 1000, 235 ), 270 );
-		spots[spots.size] = make_spot( "f_east_lab", "lab", ( 980, -176, 70 ), 180 );
+		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -292, -140, -2 ), 0 );
+		spots[spots.size] = make_spot( "f_garage", "garage", ( -1101, -470, 67 ), 0 );
+		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -765, -880, 67 ), 0 );
+		spots[spots.size] = make_spot( "f_upstairs_west", "upstairs_west", ( -520, -1081, 199 ), 270 );
+		spots[spots.size] = make_spot( "f_east_hall", "east_hall", ( 1162, -1000, 125 ), 180 );
+		spots[spots.size] = make_spot( "f_north_upstairs", "north", ( 850, 1000, 168 ), 270 );
+		spots[spots.size] = make_spot( "f_east_lab", "lab", ( 980, -176, 64 ), 180 );
 		return spots;
 	}
 
@@ -395,7 +406,7 @@ roguelite_forced_spots( spots, forced_csv )
 		parts = StrTok( want[w], ":" );
 		if ( parts.size == 5 )
 		{
-			out[out.size] = make_spot( parts[0], parts[0], ( Int( parts[1] ), Int( parts[2] ), Int( parts[3] ) ), Int( parts[4] ) );
+			out[out.size] = make_survey_spot( parts[0], ( Int( parts[1] ), Int( parts[2] ), Int( parts[3] ) ), Int( parts[4] ) );
 			continue;
 		}
 		for ( i = 0; i < spots.size; i++ )
@@ -604,10 +615,11 @@ roguelite_snap_to_floor( origin )
 	return undefined;
 }
 
-// Floor-snaps the spot and slides the machine back until its back panel sits 1 unit off the wall
-// behind it (within 96 units). The spot's own facing is tried first, then a quarter turn either
-// way and the reverse, so a machine always backs onto a wall when one is in reach. Returns a
-// struct with origin, facing yaw and wall distance (-1 = freestanding at the spot's facing).
+// Floor-snaps the spot. A shipped spot keeps its surveyed origin and facing exactly; the trace
+// behind it only reports the wall distance for telemetry. A survey spot (test seam) slides back
+// until its back panel sits 1 unit off the wall behind it (within 96 units), trying its facing,
+// a quarter turn either way and the reverse. Returns origin, facing yaw and wall distance
+// (-1 = no wall within 96 units behind it).
 roguelite_place_on_spot( spot )
 {
 	floor = roguelite_snap_to_floor( spot.origin );
@@ -622,9 +634,12 @@ roguelite_place_on_spot( spot )
 
 	turns = [];
 	turns[0] = 0;
-	turns[1] = 90;
-	turns[2] = -90;
-	turns[3] = 180;
+	if ( !spot.fixed )
+	{
+		turns[1] = 90;
+		turns[2] = -90;
+		turns[3] = 180;
+	}
 	reach = 96;
 	start = ( floor[0], floor[1], floor[2] + 48 );
 	for ( t = 0; t < turns.size; t++ )
@@ -636,10 +651,13 @@ roguelite_place_on_spot( spot )
 		if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
 		{
 			dist = reach * trace["fraction"];
-			shift = dist - roguelite_model_back_depth();
-			place.origin = ( floor[0] - fwd[0] * shift, floor[1] - fwd[1] * shift, floor[2] );
-			place.yaw = yaw;
 			place.wall = Int( dist );
+			if ( !spot.fixed )
+			{
+				shift = dist - roguelite_model_back_depth();
+				place.origin = ( floor[0] - fwd[0] * shift, floor[1] - fwd[1] * shift, floor[2] );
+				place.yaw = yaw;
+			}
 			return place;
 		}
 	}
@@ -798,7 +816,54 @@ roguelite_is_player_downed( player )
 	{
 		return true;
 	}
+	if ( IsDefined( player.in_last_stand ) && player.in_last_stand )
+	{
+		return true;
+	}
 	return IsDefined( player.is_in_laststand ) && player.is_in_laststand;
+}
+
+// A Use meant for a revive never buys: the revive bar is up, or the player stands in a downed
+// teammate's revive trigger (stock machines refuse in_revive_trigger() the same way).
+roguelite_is_player_reviving( player )
+{
+	if ( IsDefined( player.reviveProgressBar ) )
+	{
+		return true;
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		other = players[i];
+		if ( !IsDefined( other ) || other == player || !IsDefined( other.revivetrigger ) )
+		{
+			continue;
+		}
+		if ( player IsTouching( other.revivetrigger ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Gap after any buy attempt, so a double tap cannot buy Tier 1 and Tier 2 together.
+roguelite_use_cooldown_ms()
+{
+	return 750;
+}
+
+roguelite_can_shop( player )
+{
+	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) || roguelite_is_player_reviving( player ) )
+	{
+		return false;
+	}
+	if ( roguelite_is_match_locked() )
+	{
+		return false;
+	}
+	return !IsDefined( player.bz_station_open ) || !player.bz_station_open;
 }
 
 roguelite_is_match_locked()
@@ -933,9 +998,9 @@ roguelite_prompt_text( category, display_name, perk_id )
 	}
 	if ( category == "perk_t2" )
 	{
-		return "Hold [{+activate}] for " + display_name + " II [" + roguelite_price( category, perk_id ) + "]";
+		return "Press [{+activate}] for " + display_name + " II [" + roguelite_price( category, perk_id ) + "]";
 	}
-	return "Hold [{+activate}] to buy " + display_name + " [" + roguelite_price( category, perk_id ) + "]";
+	return "Press [{+activate}] to buy " + display_name + " [" + roguelite_price( category, perk_id ) + "]";
 }
 
 roguelite_target_for_machine( machine )
@@ -1047,41 +1112,57 @@ roguelite_player_watch()
 	self endon( "disconnect" );
 	level endon( "end_game" );
 
-	was_pressed = false;
+	self.gauntlet_rl_was_pressed = false;
 	for ( ;; )
 	{
 		wait( 0.05 );
-		target = undefined;
-		if ( IsAlive( self ) && !roguelite_is_player_downed( self ) && !roguelite_is_match_locked() &&
-			( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) )
-		{
-			roguelite_sync_stock_perks( self );
-			target = roguelite_find_target( self );
-		}
-		category = "";
-		if ( IsDefined( target ) )
-		{
-			category = roguelite_next_purchase( self, target.perk_id, target.is_apex );
-			if ( target.stock_only_t2 && category != "perk_t2" )
-			{
-				target = undefined;
-			}
-		}
-		if ( !IsDefined( target ) )
-		{
-			roguelite_hide_prompt( self );
-			was_pressed = self UseButtonPressed();
-			continue;
-		}
-		roguelite_show_prompt( self, roguelite_prompt_text( category, target.display_name, target.perk_id ) );
-
-		pressed = self UseButtonPressed();
-		if ( pressed && !was_pressed && category != "" )
-		{
-			roguelite_try_buy( self, target, category );
-		}
-		was_pressed = pressed;
+		roguelite_watch_tick( self );
 	}
+}
+
+// One 50 ms step of a player's machine prompt. A buy needs a fresh press (release, then press)
+// and no other buy attempt in the last roguelite_use_cooldown_ms(). Returns "none" (no machine in
+// reach, prompt hidden), "idle", "cooldown", "bought" or "refused".
+roguelite_watch_tick( player )
+{
+	target = undefined;
+	if ( roguelite_can_shop( player ) )
+	{
+		roguelite_sync_stock_perks( player );
+		target = roguelite_find_target( player );
+	}
+	category = "";
+	if ( IsDefined( target ) )
+	{
+		category = roguelite_next_purchase( player, target.perk_id, target.is_apex );
+		if ( target.stock_only_t2 && category != "perk_t2" )
+		{
+			target = undefined;
+		}
+	}
+	pressed = player UseButtonPressed();
+	was_pressed = IsDefined( player.gauntlet_rl_was_pressed ) && player.gauntlet_rl_was_pressed;
+	player.gauntlet_rl_was_pressed = pressed;
+	if ( !IsDefined( target ) )
+	{
+		roguelite_hide_prompt( player );
+		return "none";
+	}
+	roguelite_show_prompt( player, roguelite_prompt_text( category, target.display_name, target.perk_id ) );
+	if ( !pressed || was_pressed || category == "" )
+	{
+		return "idle";
+	}
+	if ( IsDefined( player.gauntlet_rl_next_use ) && GetTime() < player.gauntlet_rl_next_use )
+	{
+		return "cooldown";
+	}
+	player.gauntlet_rl_next_use = GetTime() + roguelite_use_cooldown_ms();
+	if ( roguelite_try_buy( player, target, category ) )
+	{
+		return "bought";
+	}
+	return "refused";
 }
 
 roguelite_watch_disconnect()
@@ -1216,7 +1297,34 @@ roguelite_watch_hud_cleanup( event_name )
 {
 	level endon( "gauntlet_rl_list_destroyed" );
 	level waittill( event_name );
+	roguelite_destroy_prompts();
 	roguelite_destroy_list_hud();
+}
+
+// Every player's buy prompt (Stage Clear, Team Wipe, end of game). A later tick only hides an
+// undefined prompt, and the match lock keeps it from being made again.
+roguelite_destroy_prompts()
+{
+	if ( IsDefined( level.gauntlet_rl_huds ) )
+	{
+		for ( i = 0; i < level.gauntlet_rl_huds.size; i++ )
+		{
+			if ( IsDefined( level.gauntlet_rl_huds[i] ) )
+			{
+				level.gauntlet_rl_huds[i] Destroy();
+			}
+		}
+	}
+	level.gauntlet_rl_huds = [];
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( IsDefined( players[i] ) )
+		{
+			players[i].gauntlet_rl_prompt = undefined;
+			players[i].gauntlet_rl_prompt_text = "";
+		}
+	}
 }
 
 roguelite_destroy_list_hud()
@@ -1253,30 +1361,10 @@ roguelite_cleanup()
 			}
 		}
 	}
+	roguelite_destroy_prompts();
 	roguelite_destroy_list_hud();
-	if ( IsDefined( level.gauntlet_rl_huds ) )
-	{
-		for ( i = 0; i < level.gauntlet_rl_huds.size; i++ )
-		{
-			if ( IsDefined( level.gauntlet_rl_huds[i] ) )
-			{
-				level.gauntlet_rl_huds[i] Destroy();
-			}
-		}
-	}
 	level.gauntlet_rl_entities = [];
-	level.gauntlet_rl_huds = [];
 	level.gauntlet_rl_machines = [];
 	level.gauntlet_rl_stock = [];
 	level.gauntlet_rl_initialized = false;
-
-	players = GetPlayers();
-	for ( i = 0; i < players.size; i++ )
-	{
-		if ( IsDefined( players[i] ) )
-		{
-			players[i].gauntlet_rl_prompt = undefined;
-			players[i].gauntlet_rl_prompt_text = "";
-		}
-	}
 }

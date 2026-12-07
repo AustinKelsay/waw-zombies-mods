@@ -37,6 +37,16 @@ STOCK_MAPS = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"
 MOD_STANDARD = ["staminup", "mule_kick", "ap", "lucky", "lightweight"]
 APEX = ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"]
 POOL = MOD_STANDARD + APEX
+# Melee rework (PR #236) adds Brawler as the 10th Standard Perk; the pool takes it with no change here.
+FUTURE_STANDARD = ["brawler"]
+# PR #236 Melee Slot wall buys (origin/feat/melee-rework _bz_stations.gsc bz_wallbuy_get_map_specs);
+# the machines must stay clear of them after integration.
+MELEE_WALL_BUYS_236 = {
+    "nazi_zombie_prototype": [(-171, -20, 8), (300, 452, 9), (-189, 828, 152), (520, 974, 9)],
+    "nazi_zombie_asylum": [(813, -451, 72), (798, 935, 76), (-646, 1203, 234), (-439, -965, 234)],
+    "nazi_zombie_sumpf": [(9981, 1080, -652), (8887, 3228, -699), (11048, 3302, -661), (12270, -1575, -638)],
+    "nazi_zombie_factory": [(1211, -424, 72), (-1239, -59, 207), (597, -2032, 96), (-209, 504, 6)],
+}
 
 
 def _events(gsc, kind: str) -> list[dict[str, str]]:
@@ -69,7 +79,9 @@ class RogueliteCase(unittest.TestCase):
 
 class TestCatalogPool(RogueliteCase):
     def test_pool_is_every_mod_added_standard_perk_then_every_apex_perk(self) -> None:
-        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_roguelite_perk_pool").to_list(), POOL)
+        standard = self.gsc.call(RULES_MOD, "bz_get_standard_perk_ids").to_list()
+        joined = [p for p in FUTURE_STANDARD if p in standard]  # Brawler once PR #236 is in
+        self.assertEqual(self.gsc.call(RULES_MOD, "bz_get_roguelite_perk_pool").to_list(), MOD_STANDARD + joined + APEX)
         for stock in ("juggernog", "speed_cola", "double_tap", "quick_revive", "JUGGERNOG"):
             self.assertTrue(self.gsc.call(RULES_MOD, "bz_is_stock_perk", stock))
         for perk in MOD_STANDARD:
@@ -82,13 +94,41 @@ class TestCatalogPool(RogueliteCase):
         self.gsc.load_source_module(RULES_MOD, patched)
         pool = self.gsc.call(RULES_MOD, "bz_get_roguelite_perk_pool").to_list()
         self.assertEqual(pool, MOD_STANDARD + ["brawler"] + APEX)
-        # A perk without its own reskin still gets a machine (generic model).
-        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", "brawler"), "bz_vending_generic")
+        # Brawler already has its own reskin; a perk without one still gets the generic machine.
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", "brawler"), "bz_vending_brawler")
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", "new_perk"), "bz_vending_generic")
         self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", "lucky"), "bz_vending_lucky")
 
-    def test_every_pool_perk_has_its_own_machine_model(self) -> None:
+    def test_every_pool_perk_and_brawler_have_their_own_machine_model(self) -> None:
+        import bz_vending_reskin as vending
+
         models = self.gsc.call(RL_MOD, "roguelite_model_perk_ids").to_list()
-        self.assertEqual(sorted(models), sorted(POOL))
+        self.assertTrue(set(POOL + FUTURE_STANDARD) <= set(models), models)
+        # The GSC list and the reskin specs name the same machines (plus the generic fallback).
+        self.assertEqual(sorted(models + ["generic"]), sorted(s.perk_id for s in vending.VENDING_MACHINE_SPECS))
+        for perk in models:
+            self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", perk), f"bz_vending_{perk}")
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machine_model", "not_a_perk"), "bz_vending_generic")
+
+    def test_staged_mod_csv_links_every_machine_the_script_can_spawn(self) -> None:
+        import build_mod
+
+        models = self.gsc.call(RL_MOD, "roguelite_model_perk_ids").to_list()
+        wanted = [f"bz_vending_{p}" for p in models] + ["bz_vending_generic"]
+        base = (MOD_ROOT / "mod.csv").read_text(encoding="latin1")
+        staged = ["maps/_gauntlet_roguelite.gsc", "maps/_gauntlet_mode.gsc"]
+        csv = build_mod.generate_staged_mod_csv(base, staged, extra_xmodels=list(build_mod.bz_vending_reskin.VENDING_XMODELS))
+        linked = {line.strip() for line in csv.splitlines()}
+        for xm in wanted:
+            self.assertIn(f"xmodel,{xm}", linked)
+        self.assertEqual(build_mod.missing_roguelite_machine_models(csv, staged), [])
+        # The build refuses to stage the mode without them.
+        bare = build_mod.generate_staged_mod_csv(base, staged, extra_xmodels=[])
+        self.assertEqual(sorted(build_mod.missing_roguelite_machine_models(bare, staged)), sorted(wanted))
+        one_short = build_mod.generate_staged_mod_csv(base, staged, extra_xmodels=wanted[1:])
+        self.assertEqual(build_mod.missing_roguelite_machine_models(one_short, staged), [wanted[0]])
+        # A build without the Roguelite script needs none of them.
+        self.assertEqual(build_mod.missing_roguelite_machine_models(bare, ["maps/_gauntlet_mode.gsc"]), [])
 
 
 class TestRoll(RogueliteCase):
@@ -154,6 +194,8 @@ class TestSpots(RogueliteCase):
                 self.assertEqual(len(set(zones)), 3, (map_name, zones))
 
     def test_spots_clear_stock_entities_stations_and_each_other(self) -> None:
+        # Spot origins are where the machines stand (shipped spots never slide), so this checks
+        # final positions: 80u from every stock trigger, barricade goal and PR #236 wall buy.
         entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
         for map_name in STOCK_MAPS:
             spots = self.gsc.call(RL_MOD, "roguelite_get_map_spots", map_name).to_list()
@@ -178,6 +220,11 @@ class TestSpots(RogueliteCase):
                         continue
                     with self.subTest(map=map_name, spot=sid, station=st.get_field("id")):
                         self.assertGreaterEqual(math.hypot(ox - sx, oy - sy), 128.0)
+                for wx, wy, wz in MELEE_WALL_BUYS_236[map_name]:
+                    if abs(wz - sz) > 110:
+                        continue
+                    with self.subTest(map=map_name, spot=sid, melee_wall_buy=(wx, wy)):
+                        self.assertGreaterEqual(math.hypot(wx - sx, wy - sy), 80.0)
                 for other in spots:
                     if other is spot:
                         continue
@@ -187,19 +234,35 @@ class TestSpots(RogueliteCase):
                     with self.subTest(map=map_name, spot=sid, other=other.get_field("id")):
                         self.assertGreaterEqual(math.hypot(ox - sx, oy - sy), 300.0)
 
-    def test_machine_backs_onto_the_wall_behind_it(self) -> None:
-        # Wall 40 units behind a spot facing +X (yaw 0): the back panel ends 1 unit off it.
+    @staticmethod
+    def wall_behind(dist: float):
+        """A floor 16 units down and, for level traces, a wall ``dist`` units along any direction."""
         def trace(start, end):
             if abs(float(end[2]) - float(start[2])) > 1.0:
                 return {"fraction": 0.5, "position": GscArray([start[0], start[1], 10])}
-            return {"fraction": 40.0 / 96.0, "position": GscArray([float(start[0]) - 40, start[1], start[2]])}
+            return {"fraction": dist / 96.0, "position": end}
+        return trace
 
-        self.gsc.bullet_trace_fn = trace
-        spot = self.gsc.call(RL_MOD, "make_spot", "t", "z", GscArray([100, 200, 30]), 0)
+    def test_shipped_spot_stands_exactly_where_it_was_surveyed(self) -> None:
+        self.gsc.bullet_trace_fn = self.wall_behind(40)
+        spot = self.gsc.call(RL_MOD, "make_spot", "t", "z", GscArray([100, 200, 30]), 90)
+        place = self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot)
+        self.assertEqual([float(v) for v in place.get_field("origin").to_list()], [100, 200, 10])
+        self.assertEqual((place.get_field("yaw"), place.get_field("wall")), (90, 40))
+        # No wall behind: it still stands there, facing the same way.
+        self.gsc.bullet_trace_fn = self.wall_behind(96)
+        place = self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot)
+        self.assertEqual([float(v) for v in place.get_field("origin").to_list()], [100, 200, 10])
+        self.assertEqual((place.get_field("yaw"), place.get_field("wall")), (90, -1))
+
+    def test_survey_spot_backs_onto_the_wall_behind_it(self) -> None:
+        # Wall 40 units behind a survey spot facing +X (yaw 0): the back panel ends 1 unit off it.
+        self.gsc.bullet_trace_fn = self.wall_behind(40)
+        spot = self.gsc.call(RL_MOD, "make_survey_spot", "t", GscArray([100, 200, 30]), 0)
         place = self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot)
         origin = place.get_field("origin").to_list()
         self.assertAlmostEqual(float(origin[0]), 100 - 40 + 14, places=3)
-        self.assertEqual(float(origin[1]), 200)
+        self.assertAlmostEqual(float(origin[1]), 200, places=3)
         self.assertEqual(float(origin[2]), 10)
         self.assertEqual(place.get_field("wall"), 40)
 
@@ -251,7 +314,7 @@ class TestMachinesInMatch(RogueliteCase):
         perks = rolled[0]["perks"].split(",")
         self.assertEqual(len(perks), 3)
         self.assertEqual(rolled[0]["map"], "nazi_zombie_factory")
-        self.assertEqual(rolled[0]["pool"], "10")
+        self.assertEqual(rolled[0]["pool"], str(len(self.gsc.call(RULES_MOD, "bz_get_roguelite_perk_pool").to_list())))
         machines = _events(self.gsc, "ROGUELITE_MACHINE")
         self.assertEqual([m["perk"] for m in machines], perks)
         self.assertEqual([m["spot"] for m in machines], rolled[0]["spots"].split(","))
@@ -262,9 +325,8 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertEqual(len(models), 3)
         self.assertTrue(all(e.not_solid for e in models))
         # Only the rolled machines are precached.
-        precached = [m for m in self.gsc.precached_models if m.startswith("bz_vending_")] if hasattr(self.gsc, "precached_models") else None
-        if precached is not None:
-            self.assertEqual(sorted(precached), sorted(f"bz_vending_{p}" for p in perks))
+        precached = [m for m in getattr(self.gsc, "precached_models", []) if m.startswith("bz_vending_")]
+        self.assertEqual(sorted(precached), sorted(f"bz_vending_{p}" for p in perks))
         stations = [line for line in self.gsc.emitted_events if "STATION_SPAWN" in line]
         self.assertTrue(stations)
         self.assertFalse([line for line in stations if "station=perks" in line])
@@ -283,18 +345,18 @@ class TestMachinesInMatch(RogueliteCase):
     def test_forced_roll_and_spots_through_the_test_seam(self) -> None:
         self.roguelite_on("nazi_zombie_prototype")
         self.dvars.set("gauntlet_test_roguelite_perks", "lucky,grenadier,ap")
-        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_east,n_spawn_west,n_upstairs_north")
+        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_west,n_spawn_west,n_upstairs_north")
         self.boot()
         rolled = _events(self.gsc, "ROGUELITE_PERKS")[0]
         self.assertEqual(rolled["perks"], "lucky,grenadier,ap")
-        self.assertEqual(rolled["spots"], "n_help_east,n_spawn_west,n_upstairs_north")
+        self.assertEqual(rolled["spots"], "n_help_west,n_spawn_west,n_upstairs_north")
 
     def test_survey_knob_spawns_every_given_spot_including_new_coordinates(self) -> None:
         self.roguelite_on("nazi_zombie_prototype")
-        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_east,c1:-100:860:234:270,c2:5:-6:7:90")
+        self.dvars.set("gauntlet_test_roguelite_spots", "n_help_west,c1:-100:860:234:270,c2:5:-6:7:90")
         self.boot()
         machines = _events(self.gsc, "ROGUELITE_MACHINE")
-        self.assertEqual([m["spot"] for m in machines], ["n_help_east", "c1", "c2"])
+        self.assertEqual([m["spot"] for m in machines], ["n_help_west", "c1", "c2"])
         self.assertEqual((machines[1]["zone"], machines[1]["x"], machines[1]["y"]), ("c1", "-100", "860"))
 
     def _machine(self, perk: str):
@@ -350,7 +412,7 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertEqual(self.gsc.call(RL_MOD, "roguelite_price", "perk_t2", "juggernog"), 5000)
         self.assertEqual(
             self.gsc.call(RL_MOD, "roguelite_prompt_text", "perk_t2", "Juggernog", "juggernog"),
-            "Hold [{+activate}] for Juggernog II [5000]",
+            "Press [{+activate}] for Juggernog II [5000]",
         )
 
     def test_end_game_cleanup_deletes_machines_and_huds(self) -> None:
@@ -362,6 +424,224 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertTrue(all(e.deleted for e in models))
         self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text) == "PERK MACHINES"])
         self.assertEqual(self.gsc.level.get_field("gauntlet_rl_list_huds").to_list(), [])
+
+
+class TestPlayerWatch(RogueliteCase):
+    """roguelite_watch_tick: one 50 ms step of the real per-player watcher loop."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.roguelite_on("nazi_zombie_factory")
+        self.dvars.set("gauntlet_test_roguelite_perks", "lucky,grenadier,ap")
+        self.dvars.set("gauntlet_test_roguelite_spots", "f_courtyard,f_garage,f_thompson_room")
+
+    def stand_at_machine(self, player, perk: str = "lucky", dist: float = 40.0) -> None:
+        for m in self.gsc.level.get_field("gauntlet_rl_machines").to_list():
+            if m.get_field("perk_id") == perk:
+                ox, oy, oz = (float(v) for v in m.get_field("origin").to_list())
+                yaw = float(m.get_field("yaw"))
+                rad = math.radians(yaw)
+                player.set_field("origin", GscArray([ox + math.cos(rad) * dist, oy + math.sin(rad) * dist, oz]))
+                player.set_field("angles", GscArray([0.0, (yaw + 180.0) % 360.0, 0.0]))
+                return
+        raise AssertionError(perk)
+
+    def tick(self, player=None, pressed: bool | None = None) -> str:
+        player = player or self.player
+        if pressed is not None:
+            player.use_pressed = pressed
+        return self.gsc.call(RL_MOD, "roguelite_watch_tick", player)
+
+    def prompt(self, player=None):
+        hud = (player or self.player).get_field("gauntlet_rl_prompt")
+        return None if hud is UNDEFINED else (hud.text, hud.get_field("alpha"))
+
+    def test_a_fresh_press_buys_once_and_holding_or_double_tapping_buys_nothing_more(self) -> None:
+        self.boot()
+        self.player.set_field("score", 20000)
+        self.stand_at_machine(self.player)
+        self.assertEqual(self.tick(pressed=False), "idle")
+        self.assertEqual(self.prompt(), ("Press [{+activate}] to buy Lucky [2500]", 1))
+        self.assertEqual(self.tick(pressed=True), "bought")
+        self.assertEqual(self.player.get_field("score"), 17500)
+        self.assertEqual(self.tick(pressed=True), "idle")  # still held: no new press
+        self.assertEqual(self.prompt()[0], "Press [{+activate}] for Lucky II [5000]")
+        self.assertEqual(self.tick(pressed=False), "idle")
+        self.assertEqual(self.tick(pressed=True), "cooldown")  # a double tap inside 0.75 s
+        self.assertEqual(self.player.get_field("score"), 17500)
+        self.gsc.sim_time_ms += 800
+        self.assertEqual(self.tick(pressed=False), "idle")
+        self.assertEqual(self.tick(pressed=True), "bought")
+        self.assertEqual(self.player.get_field("score"), 12500)
+        self.assertEqual([b["category"] for b in _events(self.gsc, "ROGUELITE_BUY")], ["perk", "perk_t2"])
+
+    def test_out_of_reach_hides_the_prompt(self) -> None:
+        self.boot()
+        self.stand_at_machine(self.player)
+        self.tick(pressed=False)
+        self.assertEqual(self.prompt()[1], 1)
+        self.stand_at_machine(self.player, dist=200.0)
+        self.assertEqual(self.tick(pressed=True), "none")
+        self.assertEqual(self.prompt()[1], 0)
+
+    def test_downed_match_locked_or_in_a_station_menu_buys_nothing(self) -> None:
+        cases = (
+            ("revivetrigger", lambda: self.player.set_field("revivetrigger", FakeEntity("trig", ent_num=90, is_player=False))),
+            ("in_last_stand", lambda: self.player.set_field("in_last_stand", True)),
+            ("stage_cleared", lambda: self.gsc.level.set_field("gauntlet_stage_cleared", True)),
+            ("intermission", lambda: self.gsc.level.set_field("intermission", True)),
+            ("station_open", lambda: self.player.set_field("bz_station_open", True)),
+            ("dead", lambda: self.player.set_field("health", 0)),
+        )
+        for label, arrange in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.boot()
+                self.player.set_field("score", 20000)
+                self.stand_at_machine(self.player)
+                self.tick(pressed=False)
+                arrange()
+                self.assertEqual(self.tick(pressed=True), "none")
+                self.assertEqual(self.prompt()[1], 0)
+                self.assertEqual(self.player.get_field("score"), 20000)
+                self.assertEqual(_events(self.gsc, "ROGUELITE_BUY"), [])
+
+    def test_a_revive_never_buys_the_perk(self) -> None:
+        self.boot()
+        downed = FakeEntity("Downed", ent_num=1)
+        self.gsc.players.append(downed)
+        trig = FakeEntity("revive_trigger", ent_num=91, is_player=False)
+        downed.set_field("revivetrigger", trig)
+        self.player.set_field("score", 20000)
+        self.stand_at_machine(self.player)
+        self.tick(pressed=False)
+        self.player.__dict__["touching"] = [trig]
+        self.assertEqual(self.tick(pressed=True), "none")
+        self.player.__dict__["touching"] = []
+        self.player.set_field("reviveProgressBar", FakeEntity("bar", ent_num=92, is_player=False))
+        self.assertEqual(self.tick(pressed=False), "none")
+        self.assertEqual(self.tick(pressed=True), "none")
+        self.assertEqual(self.player.get_field("score"), 20000)
+        # Revive over, off the trigger: the next fresh press buys.
+        self.player.set_field("reviveProgressBar", UNDEFINED)
+        self.tick(pressed=False)
+        self.assertEqual(self.tick(pressed=True), "bought")
+
+    def test_stage_clear_destroys_the_prompts_and_the_machine_list(self) -> None:
+        self.boot()
+        self.stand_at_machine(self.player)
+        self.tick(pressed=False)
+        hud = self.player.get_field("gauntlet_rl_prompt")
+        self.assertIn(hud, self.gsc.live_hud_elems)
+        self.gsc.call(RL_MOD, "roguelite_watch_hud_cleanup", "gauntlet_stage_clear")
+        self.assertNotIn(hud, self.gsc.live_hud_elems)
+        self.assertIs(self.player.get_field("gauntlet_rl_prompt"), UNDEFINED)
+        self.assertFalse([h for h in self.gsc.live_hud_elems if h.text == "PERK MACHINES"])
+        self.gsc.level.set_field("gauntlet_stage_cleared", True)
+        self.assertEqual(self.tick(pressed=True), "none")  # locked: nothing is made again
+        self.assertIs(self.player.get_field("gauntlet_rl_prompt"), UNDEFINED)
+
+    def test_a_stock_machine_mid_drink_refuses(self) -> None:
+        self.boot()
+        self.player.set_field("score", 20000)
+        self.player.give_weapon("zombie_perk_bottle_jugg")
+        self.stand_at_machine(self.player)
+        self.tick(pressed=False)
+        self.assertEqual(self.tick(pressed=True), "refused")
+        self.assertEqual(self.player.get_field("score"), 20000)
+        self.assertEqual([b["status"] for b in _events(self.gsc, "ROGUELITE_BUY")], ["unavailable"])
+
+
+class TestStockMachines(RogueliteCase):
+    """A stock machine offers its perk's Tier 2 once the player owns the perk and it has power."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.trigger = FakeEntity("vending_jugg", ent_num=80, is_player=False)
+        self.trigger.set_field("script_noteworthy", "specialty_armorvest")
+        self.trigger.set_field("origin", GscArray([2000.0, 2000.0, 0.0]))
+        self.gsc.world_entities.setdefault(("targetname", "zombie_vending"), []).append(self.trigger)
+        self.roguelite_on("nazi_zombie_factory")
+        self.boot()
+        self.player.set_field("score", 20000)
+        self.player.set_field("origin", GscArray([2040.0, 2000.0, 0.0]))
+        self.player.set_field("angles", GscArray([0.0, 180.0, 0.0]))
+
+    def target(self):
+        return self.gsc.call(RL_MOD, "roguelite_find_target", self.player)
+
+    def stock(self):
+        (stock,) = self.gsc.level.get_field("gauntlet_rl_stock").to_list()
+        return stock
+
+    def test_unpowered_or_unowned_stock_machine_offers_nothing(self) -> None:
+        self.assertEqual(self.stock().get_field("specialty"), "specialty_armorvest")
+        self.player.give_perk("specialty_armorvest")
+        self.assertIs(self.target(), UNDEFINED)  # no power yet
+        self.stock().set_field("powered", True)
+        self.player.clear_perks()
+        self.assertIs(self.target(), UNDEFINED)  # powered, but Juggernog not owned
+
+    def test_powered_owned_stock_machine_sells_only_tier_two(self) -> None:
+        self.stock().set_field("powered", True)
+        self.player.give_perk("specialty_armorvest")
+        target = self.target()
+        self.assertEqual((target.get_field("perk_id"), target.get_field("stock_only_t2"), target.get_field("machine_id")),
+                         ("juggernog", True, "stock"))
+        self.player.use_pressed = False
+        self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player)
+        self.assertEqual(self.player.get_field("gauntlet_rl_prompt").text, "Press [{+activate}] for Juggernog II [5000]")
+        self.player.use_pressed = True
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "bought")
+        self.assertEqual(self.player.get_field("score"), 15000)
+        self.player.use_pressed = False
+        self.gsc.sim_time_ms += 800
+        # Juggernog II owned: the stock machine offers nothing more.
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "none")
+
+
+class TestStageRoundTrip(RogueliteCase):
+    def test_stage_clear_saves_the_roll_and_the_next_map_rolls_around_it(self) -> None:
+        self.roguelite_on("nazi_zombie_prototype")
+        self.boot()
+        first = self.gsc.level.get_field("gauntlet_rl_spawned_perks").to_list()
+        self.assertEqual(len(first), 3)
+        saver = [t for t in self.gsc._threads if "roguelite_save_roll_on_stage_clear" in t[1]]
+        self.assertEqual(len(saver), 1)
+        # The saver thread waits for gauntlet_stage_clear, then writes the Run ledger.
+        self.gsc.call(RL_MOD, "roguelite_save_roll_on_stage_clear", "nazi_zombie_prototype", GscArray(first))
+        self.assertEqual(self.dvars.get("gauntlet_roguelite_last"), "map=nazi_zombie_prototype;perks=" + ",".join(first))
+        for _ in range(15):
+            nxt = StationHudRuntime(MOD_ROOT, self.dvars)
+            nxt.players.append(FakeEntity("HostPlayer", ent_num=0))
+            nxt.level.set_field("script", "nazi_zombie_asylum")
+            nxt.call(RL_MOD, "roguelite_pre_init")
+            nxt.call(BZ_HOOKS_MOD, "bz_pre_init")
+            nxt.call(BZ_HOOKS_MOD, "bz_init")
+            (roll,) = _events(nxt, "ROGUELITE_PERKS")
+            self.assertEqual(roll["previous"].split(","), first)
+            self.assertFalse(set(roll["perks"].split(",")) & set(first), (roll, first))
+        # A new Run clears the ledger.
+        self.gsc.call("maps\\_gauntlet_state", "clear_run_state")
+        self.assertEqual(self.dvars.get("gauntlet_roguelite_last"), "")
+
+
+class TestForgedPerkRows(RogueliteCase):
+    def test_no_station_menu_sells_perks_in_roguelite(self) -> None:
+        self.roguelite_on("nazi_zombie_factory")
+        self.boot()
+        self.player.set_field("score", 20000)
+        for menu, resp in (("bz_station_class", "buy_perk:mule_kick"), ("bz_station_arsenal", "buy_t2:lucky"),
+                           ("bz_station_pap", "buy_apex:grenadier"), ("bz_station_perks", "buy_perk:lucky")):
+            with self.subTest(menu=menu, resp=resp):
+                self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, menu, resp)
+        self.assertEqual(self.player.get_field("score"), 20000)
+        statuses = [line.split("status=")[1].split(";")[0] for line in self.gsc.emitted_events if "STATION_PURCHASE" in line]
+        self.assertEqual(statuses, ["station_closed"] * 4)
+        # Control: in plain Zombie Gauntlet the Perk Station's own row still sells.
+        self.dvars.set("gauntlet_roguelite", "0")
+        self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, "bz_station_perks", "buy_perk:lucky")
+        self.assertEqual(self.player.get_field("score"), 17500)
 
 
 ROGUELITE_GATES = dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "1", "gauntlet_roguelite": "1"}
@@ -413,6 +693,12 @@ class TestMenus(MenuSession):
                     self.assertEqual((menus.dvars.get("gauntlet_roguelite"), menus.dvars.get("gauntlet_enabled")),
                                      (roguelite, gauntlet), mode)
 
+    def test_coop_setup_clears_a_stale_roguelite_flag_without_gauntlet(self) -> None:
+        stale = dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "0", "gauntlet_roguelite": "1"}
+        menus = self.session(**stale)
+        menus.open_coop_setup()
+        self.assertEqual((menus.dvars.get("waw_game_mode"), menus.dvars.get("gauntlet_roguelite")), ("1", "0"))
+
     def test_lobby_return_keeps_a_roguelite_run(self) -> None:
         menus = self.session(**(ROGUELITE_GATES | {"gauntlet_pending_transition": "1", "gauntlet_next_map": "nazi_zombie_sumpf"}))
         menus.run("GAUNTLET_COOP_LOBBY_RESTORE_ACTION")
@@ -448,12 +734,34 @@ class TestVendingReskin(unittest.TestCase):
         import bz_vending_reskin as vending
 
         ids = [spec.perk_id for spec in vending.VENDING_MACHINE_SPECS]
-        self.assertEqual(sorted(ids), sorted(POOL + ["generic"]))
+        self.assertEqual(sorted(ids), sorted(POOL + FUTURE_STANDARD + ["generic"]))
         self.assertEqual(len({spec.rgb for spec in vending.VENDING_MACHINE_SPECS}), len(ids))
         for spec in vending.VENDING_MACHINE_SPECS:
             self.assertTrue(all(vending.can_letter(line) for line in spec.lines), spec.lines)
-        self.assertEqual(len(vending.VENDING_XMODELS), 11)
-        self.assertEqual(len(vending.VENDING_MATERIALS), 33)
+        self.assertEqual(len(vending.VENDING_XMODELS), 12)
+        self.assertEqual(len(vending.VENDING_MATERIALS), 36)
+
+    def test_texture_cache_digest_covers_the_stock_images(self) -> None:
+        import zipfile
+
+        import build_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "main").mkdir()
+
+            def iwd(body: bytes) -> None:
+                with zipfile.ZipFile(root / "main" / "iw_00.iwd", "w") as zf:
+                    zf.writestr("images/zombie_vending_sleight_c.iwi", body)
+                    zf.writestr("images/zombie_vending_sleight_logo_c.iwi", b"logo")
+
+            iwd(b"body-1")
+            first = build_mod._vending_source_digest(b"xmodel", root)
+            self.assertEqual(first, build_mod._vending_source_digest(b"xmodel", root))
+            iwd(b"body-2")
+            second = build_mod._vending_source_digest(b"xmodel", root)
+            self.assertNotEqual(first, second)
+            self.assertNotEqual(second, build_mod._vending_source_digest(b"xmodel-2", root))
 
     def test_source_assets_write_a_gdt_with_every_material(self) -> None:
         import bz_vending_reskin as vending

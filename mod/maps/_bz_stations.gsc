@@ -2412,6 +2412,16 @@ bz_stations_on_menu_response( player, menu, response )
 		return true;
 	}
 
+	// No Perk Station (Gauntlet Roguelite): perks sell only at Perk Machines, so a forged perk
+	// row from another Station's menu is refused.
+	if ( ( category == "perk" || category == "perk_t2" || category == "apex" ) && !bz_stations_is_station_enabled( "perks" ) )
+	{
+		score_now = bz_state_get_score_safe( player );
+		bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "station_closed", 0, score_now, source );
+		bz_stations_play_sound( player, "no_cha_ching" );
+		return true;
+	}
+
 	state = bz_stations_get_state_api();
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 	res = undefined;

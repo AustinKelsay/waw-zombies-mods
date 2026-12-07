@@ -38,6 +38,8 @@
 		{
 			uiScript loadArenas;
 			exec "party_editingsettings 1";
+			// Gauntlet Roguelite rides on Zombie Gauntlet: a stale flag without it is cleared first.
+			execOnDvarIntValue gauntlet_enabled 0 "set gauntlet_roguelite 0";
 			execOnDvarIntValue bz_enabled 0 "set waw_game_mode 0";
 			execOnDvarIntValue bz_enabled 1 "set waw_game_mode 1";
 			execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2";

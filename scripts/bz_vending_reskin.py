@@ -73,6 +73,8 @@ VENDING_MACHINE_SPECS: tuple[VendingSpec, ...] = (
     VendingSpec("second_chance", ("SECOND", "CHANCE"), (208, 74, 140), "bz_icon_apex_secondchance"),
     VendingSpec("blast_shield", ("BLAST", "SHIELD"), (112, 124, 136), "bz_icon_apex_blastshield"),
     VendingSpec("grenadier", ("GRENADIER",), (139, 90, 43), "bz_icon_apex_grenadier"),
+    # Brawler (melee rework, PR #236) has no HUD icon on this branch: its badge is lettered.
+    VendingSpec("brawler", ("BRAWLER",), (150, 160, 30), None),
     VendingSpec(GENERIC_PERK_ID, ("PERK",), (220, 220, 215), None),
 )
 

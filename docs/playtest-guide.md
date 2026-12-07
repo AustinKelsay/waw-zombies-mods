@@ -155,7 +155,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
 - **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
-- **Buying:** face a machine and press Use. The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
 - **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
@@ -169,7 +169,7 @@ Each map picks 3 of these spots, in different areas.
 | Area | Spots | Door and debris cost |
 |---|---|---:|
 | Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall at the south end by the sandbagged window | 0 |
-| HELP room | East wall by the double-barrel shotgun, or the west wall past the Mystery Box | 1,000 through the HELP door |
+| HELP room | West wall past the Mystery Box | 1,000 through the HELP door |
 | Room upstairs over HELP | South wall east of the Pack-a-Punch Station, or the north wall | 1,000 via the spawn stairs |
 
 #### Verrückt
@@ -177,11 +177,10 @@ Each map picks 3 of these spots, in different areas.
 | Spot | Where | Door and debris cost |
 |---|---|---:|
 | North spawn | North wall by the north door (the old Perk Station spot) | 0 from north spawn |
-| South spawn | West wall, south of the Class Altar | 0 from south spawn |
 | North corridor | Ground-floor corridor past the first door, west of the Squad Station | 750 from north spawn |
 | Upstairs north | West wall of the room at the top of the north stairs | 1,750 from north spawn |
 | Upstairs south | North wall of the upstairs south hall, on the rubble | 1,000 from south spawn (stair debris) |
-| Power room | South wall, west of the Pack-a-Punch Station | 2,500 from south spawn |
+| West corridor | The upstairs corridor on the west side, past the 1,000 west hall door | 3,500 from north spawn |
 
 #### Shi No Numa
 
