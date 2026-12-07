@@ -1,6 +1,6 @@
-# Playtest Guide: Playtest 2 Batch
+# Playtest Guide: v0.10.0 (Playtest 3 batch)
 
-What changed since `v0.9.1-playtest.2`, and what to try. Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.10.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -78,7 +78,7 @@ Hold Use at the wall, like a stock wall buy. The prompt names the item, its pric
 
 Der Riese also has the PaP Cluster Grenade wall buy (5,000) in the spawn courtyard below the Pack-a-Punch room.
 
-The earliest possible Stage 2 starts at Round 5. The Points Floor gives each player at least 2,500 points then, enough for both Nacht routes or Verrückt's south route to power. A solo player starting with exactly 2,500 points needs another 250 for Shi No Numa's Comm Room. The Points Floor covers Verrückt's full north route from Round 9. Door and debris purchases carry over when a later Cycle revisits the map.
+The earliest possible Stage 2 starts at Round 6. The Points Floor is a small top-up (100 x the Stage's first round, between 500 and 2,000), so on an early Stage you mostly spend the points you carried in. Door and debris purchases carry over when a later Cycle revisits the map.
 
 ## Melee rework (ADR-0011)
 
@@ -192,15 +192,15 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 ## Zombie Gauntlet
 
 - **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Cycle revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
-- **Points Floor:** you start each Stage with at least 500 points x its first round (round 7: 3,500; round 13: 6,500; round 22: 11,000). If you have more, you keep it.
+- **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
 ## Gauntlet Roguelite (new)
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
-- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
-- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk (2,500 for a Standard Perk, 10,000 for an Apex Perk) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight, Brawler and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lucky, Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
 - **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.

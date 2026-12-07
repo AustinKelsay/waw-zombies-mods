@@ -1,7 +1,7 @@
 // Pure-logic Gauntlet Rules Engine for Zombie Gauntlet (Call of Duty: WaW 1.7).
 //
 // Encapsulates shuffled 4-map Cycle ordering, continuous randomized Stage Span
-// math (4-6 rounds per Stage, avg 5), Points Floor rules, Prep Phase durations,
+// math (5-8 rounds per Stage, avg 6.5), Points Floor rules, Prep Phase durations,
 // and stock-accurate vanilla WaW 1.7 zombie health/speed/spawn-delay scaling.
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no level

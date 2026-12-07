@@ -1,6 +1,8 @@
 ---
-status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003
+status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003, and the v0.9.12 Points Floor change
 ---
+
+> **Amended (v0.9.12, commit 7293564):** the Points Floor is now **100 x the Stage's starting round, clamped to 500–2,000** (`get_points_floor` in `mod/maps/_gauntlet_rules.gsc`), not `starting_round * 500`. It tops up a player who carries less; it never replaces carried points.
 
 # Points-only cross-map carryover with Points Floor and Prep Phase
 

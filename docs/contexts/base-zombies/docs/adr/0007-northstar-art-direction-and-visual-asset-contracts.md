@@ -1,7 +1,9 @@
 ---
-status: accepted
+status: accepted, amended by ADR-0008 and ADR-0011
 date: 2026-11-27
 ---
+
+> **Amended:** [ADR-0008](0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md) retired the Sapper traps and the Sapper/Assassin Class Shields, and [ADR-0011](0011-melee-wall-buys-brawler-perk-and-squad-station.md) retired the Pack-a-Punch Knife, Bowie and War Club finishes. The current shipped asset list is in `docs/art/README.md`.
 
 # ADR-0007: Canonical North Star Art Direction & WaW 1.7 Visual Asset Contracts
 

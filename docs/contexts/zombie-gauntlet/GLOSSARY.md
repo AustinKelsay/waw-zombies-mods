@@ -33,7 +33,7 @@ A single map visit within a Cycle, defined by its Stock Map, continuous starting
 _Avoid_: Leg, Map run, Level, Round set
 
 **Stage Span**:
-The randomized number of rounds a Stage lasts before triggering a Stage Transition (4–6 rounds, averaging 5), kept hidden on the HUD for suspense.
+The randomized number of rounds a Stage lasts before triggering a Stage Transition (5–8 rounds, averaging 6.5), kept hidden on the HUD for suspense.
 _Avoid_: Stage length, Round band, Stage duration
 
 **Target Round**:
@@ -43,7 +43,7 @@ _Avoid_: Goal round, Cap round, End round
 ### Stage Lifecycle & Economy
 
 **Prep Phase**:
-A timed grace window at the start of any Stage after Stage 1 during which zombies do not spawn, allowing players to open doors, acquire weapons, and buy perks before high-round combat begins.
+A 45-second grace window at the start of any Stage that begins after Round 1 (every Stage except a Run's very first) during which zombies do not spawn, allowing players to open doors, acquire weapons, and buy perks before high-round combat begins.
 _Avoid_: Grace period, Warmup, Intermission
 
 **Points Floor**:
