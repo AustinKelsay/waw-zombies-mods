@@ -129,10 +129,16 @@ class ShopPolicy:
         elapsed = view.t - before.t
         if phase == "wall":
             gun, kind = before.prompt.split(":")
-            confirmed = (view.weapon == gun and type(view.balance) is int
-                         and view.balance == before.balance - SHOP_PRICES[before.prompt]
-                         and type(view.clip) is int and type(view.reserve) is int
-                         and (kind == "gun" or view.clip + view.reserve > before.clip + before.reserve))
+            # A gun is confirmed by the rendered debit and the new weapon band; the ammo
+            # readings are not needed (and are often unreadable right after the buy).
+            if kind == "gun":
+                confirmed = (view.weapon == gun and type(view.balance) is int
+                             and view.balance == before.balance - SHOP_PRICES[before.prompt])
+            else:
+                confirmed = (view.weapon == gun and type(view.balance) is int
+                             and view.balance == before.balance - SHOP_PRICES[before.prompt]
+                             and type(view.clip) is int and type(view.reserve) is int
+                             and view.clip + view.reserve > before.clip + before.reserve)
             if confirmed:
                 return self._finish(view, "wall_hud_confirmed")
             if elapsed >= WALL_WAIT_S:
