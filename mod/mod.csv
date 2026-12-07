@@ -43,6 +43,7 @@ rawfile,maps/_bz_elem_new.gsc
 rawfile,maps/_bz_special_weapons.gsc
 rawfile,maps/_bz_companions.gsc
 rawfile,maps/_bz_box.gsc
+rawfile,maps/_bz_powerups.gsc
 // Squad Companion script_model animtree + stock player-body xanims (P3C-T2, #114; 0 FX)
 rawfile,animtrees/bz_companion.atr
 xanim,pb_stand_alert

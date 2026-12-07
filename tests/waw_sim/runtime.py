@@ -769,7 +769,7 @@ class GscRuntime:
             if method == "setvalue":
                 receiver.set_field("value", args[0])
                 return UNDEFINED
-            if method == "scaleovertime":
+            if method in ("scaleovertime", "moveovertime"):
                 return UNDEFINED
             if method == "fadeovertime":
                 receiver.fades.append(float(args[0]))

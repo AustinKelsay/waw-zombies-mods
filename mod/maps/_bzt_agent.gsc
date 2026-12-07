@@ -22,6 +22,8 @@
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
+// drop_bonus_points dist [capped] (#266: one forced Bonus Points dist units ahead through the production
+// bz_drop_bonus_points(); capped first fills the round's drop count to the stock cap),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
 // zombie_health n (#115: health and maxhealth of every live zombie),
@@ -31,7 +33,7 @@
 // they turn again the next time they move or shoot),
 // stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
 // show_tracers (slows and brightens engine tracers for a firing capture).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -245,6 +247,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "roll_drops" )
 	{
 		return bzt_agent_roll_drops( p, seq, toks );
+	}
+	if ( verb == "drop_bonus_points" )
+	{
+		return bzt_agent_drop_bonus_points( p, toks );
 	}
 	if ( verb == "zombie_health" )
 	{
@@ -880,6 +886,40 @@ bzt_agent_roll_drop( p, spot, flag )
 	return 0;
 }
 
+// #266: one Bonus Points through the production bz_drop_bonus_points() (the Pack Leader's drop),
+// dist units ahead of the player on the floor. "capped" first fills the round's drop count to the
+// stock cap, to show the forced drop ignores it.
+bzt_agent_drop_bonus_points( p, toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_drop_bonus_points_dist_capped", "" );
+	}
+	dist = Int( toks[1] );
+	if ( dist < 0 || dist > 400 )
+	{
+		return bzt_agent_result( false, "dist_0_400", "" );
+	}
+	if ( !IsDefined( level.bz_drop_bonus_points_fn ) )
+	{
+		return bzt_agent_result( false, "no_bonus_points", "" );
+	}
+	if ( toks.size > 2 && toks[2] == "capped" )
+	{
+		level.powerup_drop_count = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	}
+	angles = p GetPlayerAngles();
+	fwd = AnglesToForward( ( 0, angles[1], 0 ) );
+	spot = p.origin + ( fwd[0] * dist, fwd[1] * dist, 0 );
+	drop = [[ level.bz_drop_bonus_points_fn ]]( spot );
+	if ( !IsDefined( drop ) )
+	{
+		return bzt_agent_result( false, "not_dropped", "" );
+	}
+	return bzt_agent_result( true, "", "origin=" + Int( drop.origin[0] ) + "," + Int( drop.origin[1] ) + "," + Int( drop.origin[2] ) +
+		";round_drops=" + level.powerup_drop_count + ";cap=" + level.zombie_vars["zombie_powerup_drop_max_per_round"] );
+}
+
 // ---------------------------------------------------------------------------
 // Probe (read-only)
 // ---------------------------------------------------------------------------
@@ -969,6 +1009,11 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box() );
 		return bzt_agent_result( true, "", "kind=box" );
 	}
+	if ( kind == "powerups" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_powerups() );
+		return bzt_agent_result( true, "", "kind=powerups" );
+	}
 	if ( kind == "box_draw" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_box_draw( p ) );
@@ -1035,6 +1080,28 @@ bzt_agent_probe_class( p )
 // The level's Mystery Box list (Base Zombies ADR-0012): every level.zombie_weapons entry whose stock
 // box could offer it (no is_in_box, as on Nacht, or is_in_box true), and whether the union chooser
 // is live (maps\_bz_box sets level.bz_box_choose_fn only in Enhanced Mode and Gauntlet).
+// #266: the live random Power-up pool, the round's drop count and cap, and the points scalar.
+bzt_agent_probe_powerups()
+{
+	pool = "";
+	size = 0;
+	if ( IsDefined( level.zombie_powerup_array ) )
+	{
+		size = level.zombie_powerup_array.size;
+		for ( i = 0; i < size; i++ )
+		{
+			pool = bzt_agent_csv_add( pool, level.zombie_powerup_array[i] );
+		}
+	}
+	drops = 0;
+	if ( IsDefined( level.powerup_drop_count ) )
+	{
+		drops = level.powerup_drop_count;
+	}
+	return "pool=" + pool + ";size=" + size + ";drops=" + drops + ";cap=" + level.zombie_vars["zombie_powerup_drop_max_per_round"] +
+		";scalar=" + level.zombie_vars["zombie_point_scalar"] + ";forced=" + bzt_agent_bool( IsDefined( level.bz_drop_bonus_points_fn ) );
+}
+
 bzt_agent_probe_box()
 {
 	names = "";
