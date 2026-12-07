@@ -18,7 +18,7 @@ From a Playtest 4 player: "And maybe new drops?" The operator picked one new Pow
    - A small new static xmodel (a banded stack of field scrip) gives it a silhouette no stock Power-up uses. It follows the ADR-0007 contracts: opaque `model phong`, 4 or fewer material slots, brass at 10% or less.
    - Its glow, grab sound and pickup flow are the stock ones.
    - On grab, a `BONUS POINTS +<amount>` line shows in the stock Power-up text slot.
-6. **Telemetry:** `BZ_EVENT|powerup|id=bonus_points|amount=<n>|round=<r>` on grab.
+6. **Telemetry:** `BZ_EVENT|POWERUP|id=bonus_points;amount=<n>;round=<r>;players=<p>` on grab, and `POWERUP_DROP` for a forced drop. The harness parser accepts only an upper-case event type with `;`-separated fields.
 
 ## Considered and rejected
 
@@ -31,3 +31,4 @@ From a Playtest 4 player: "And maybe new drops?" The operator picked one new Pow
 - One more entry in the stock pool makes each stock Power-up a little rarer: 1 in 6 instead of 1 in 5 where all five stock drops exist.
 - Late Gauntlet economy gains an income source capped at 2,500. Watch it alongside the Stage Points Floor in playtests.
 - The model is one new xmodel in `mod.ff`. That is within the 1,000-xmodel pool, and xmodels are not an FX slot.
+- A forced drop (`bz_drop_bonus_points`, used by the Pack Leader) skips the stock playable-area check, so a guaranteed drop is never lost. It can land in an awkward spot if the Pack Leader dies outside a window; #269 decides whether to move it to the nearest valid ground.
