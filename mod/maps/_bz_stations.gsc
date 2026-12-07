@@ -2283,18 +2283,42 @@ bz_wallbuy_get_map_specs( map_name )
 	specs = [];
 	if ( norm == "nazi_zombie_prototype" )
 	{
+		// Start room west wall (between the Kar98k and the M1 Carbine), the Help room past the 1000-point
+		// door, the upstairs box landing past the debris, and the Help room balcony upstairs.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( -171, -20, 8 ), 180 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 300, 452, 9 ), 0 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -189, 828, 152 ), 180 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 946, 1202, 154 ), 0 );
 		return specs;
 	}
 	if ( norm == "nazi_zombie_asylum" )
 	{
+		// South ground floor by the dentist room, the north ground-floor box hallway, the north upstairs
+		// wing past the sawed-off, and the south upstairs washroom corridor.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 1408, 93, 72 ), 270 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 798, 935, 76 ), 270 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( -646, 1203, 234 ), 0 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( -439, -965, 234 ), 90 );
 		return specs;
 	}
 	if ( norm == "nazi_zombie_sumpf" )
 	{
+		// The centre hut's ground floor, then one hut each: north-west (Juggernog), north-east
+		// (Quick Revive) and south-east (Speed Cola). The south-west hut holds the Pack-a-Punch Station.
+		specs[0] = bz_make_wallbuy_spec( "equip_bowie", ( 9981, 1080, -652 ), 0 );
+		specs[1] = bz_make_wallbuy_spec( "war_club", ( 8887, 3228, -699 ), 135 );
+		specs[2] = bz_make_wallbuy_spec( "blade_boomerang", ( 11048, 3302, -661 ), 45 );
+		specs[3] = bz_make_wallbuy_spec( "portal_grenade", ( 12270, -1575, -638 ), 202.5 );
 		return specs;
 	}
 	if ( norm == "nazi_zombie_factory" )
 	{
+		// The stock Bowie wall buy stays (no duplicate). The animal-testing lab east of the Shotgun, the
+		// warehouse upper floor, the power room, and the mainframe base for the PaP Cluster Grenade.
+		specs[0] = bz_make_wallbuy_spec( "war_club", ( 1211, -424, 72 ), 0 );
+		specs[1] = bz_make_wallbuy_spec( "blade_boomerang", ( -1239, -59, 207 ), 90 );
+		specs[2] = bz_make_wallbuy_spec( "portal_grenade", ( 597, -2032, 96 ), 0 );
+		specs[3] = bz_make_wallbuy_spec( "pap_cluster", ( 73, 352, 6 ), 180 );
 		return specs;
 	}
 	// Custom or unknown maps get no wall buys: there is no curated wall to hang them on.
