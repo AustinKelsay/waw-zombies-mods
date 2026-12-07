@@ -34,35 +34,62 @@ def clean_config(raw):
             parts = shlex.split(line, comments=False, posix=True)
             if not parts or parts[0].lower() not in {"set", "seta", "setu", "sets"}:
                 continue
+            if len(parts) == 3 and parts[1].lower() == "r_aasamples":
+                continue
             playerbot.AttemptAudit().inspect_config_text(line, "temporary-config")
         except (ValueError, playerbot.IntegrityError):
             continue
         lines.append(line)
+    # WineD3D on the leased Xvfb renders the frontend with MSAA but the
+    # same session's Nacht client remains black at 4 samples. This affects
+    # rendering only; preserve the calibrated input settings above.
+    lines.append('seta r_aaSamples "1"')
     return "\n".join(lines) + "\n"
 
 
 @contextmanager
 def clean_playtest_profile(engine, recovery):
-    """Temporarily replace only the active playtest profile while holding its lease."""
+    """Stage the existing offline profile and restore the leased playtest files."""
     if not engine.owns_prefix or engine.prefix.resolve() != session.DEFAULT_PLAYTEST_PREFIX.resolve():
         raise RecordingError("Recorder can only clean the leased dedicated playtest prefix")
     profiles = engine.appdata / "players" / "profiles"
-    active = (profiles / "active.txt").read_text().strip()
+    active_path = profiles / "active.txt"
+    if active_path.is_symlink():
+        raise RecordingError("Unsafe active playtest profile path")
+    original_active = active_path.read_bytes()
+    active = original_active.decode().strip()
     if not active or active in {".", ".."} or Path(active).name != active:
         raise RecordingError("Invalid playtest profile")
-    path = profiles / active / "config.cfg"
-    if path.is_symlink() or not path.resolve().is_relative_to(engine.appdata.resolve()):
-        raise RecordingError("Unsafe playtest profile path")
+    # Cancelling the online profile dialog switches WaW to its special
+    # offline profile ($$$), recreating the client and loading its own cfg.
+    # Select it before the fresh frontend so the audited profile, client
+    # window and calibrated settings remain the same through launch.
+    source = profiles / active / "config.cfg"
+    path = profiles / "$$$" / "config.cfg"
+    for candidate in (source, path):
+        if candidate.is_symlink() or not candidate.resolve().is_relative_to(engine.appdata.resolve()):
+            raise RecordingError("Unsafe playtest profile path")
+    if not path.is_file():
+        raise RecordingError("Offline playtest profile $$$ is missing; initialize it once through the native frontend")
+    source_original = source.read_bytes()
     original = path.read_bytes()
     recovery.mkdir(mode=0o700, parents=True, exist_ok=False)
     backup = recovery / "config.cfg.original"
     backup.write_bytes(original)
+    (recovery / "active.txt.original").write_bytes(original_active)
     (recovery / "restore-path.txt").write_text(str(path) + "\n")
+    if source != path:
+        (recovery / "source-config.cfg.original").write_bytes(source_original)
+        (recovery / "source-restore-path.txt").write_text(str(source) + "\n")
     print(f"Playtest profile backup (restored automatically): {backup}", flush=True)
     stage = path.with_suffix(".recorder-new")
+    active_stage = active_path.with_suffix(".recorder-new")
     try:
-        stage.write_text(clean_config(original.decode("utf-8")), encoding="utf-8")
+        stage.write_text(clean_config(source_original.decode("utf-8")), encoding="utf-8")
         stage.replace(path)
+        if active != "$$$":
+            active_stage.write_text("$$$", encoding="utf-8")
+            active_stage.replace(active_path)
         yield
     finally:
         try:
@@ -70,6 +97,13 @@ def clean_playtest_profile(engine, recovery):
         finally:
             stage.write_bytes(original)
             stage.replace(path)
+            if source != path and (not source.is_file() or source.read_bytes() != source_original):
+                source_stage = source.with_suffix(".recorder-new")
+                source_stage.write_bytes(source_original)
+                source_stage.replace(source)
+            if not active_path.is_file() or active_path.read_bytes() != original_active:
+                active_stage.write_bytes(original_active)
+                active_stage.replace(active_path)
 
 
 def record(args):
@@ -77,10 +111,12 @@ def record(args):
     manifest = read_json(dist / "manifest.json")
     if manifest.get("profile") != "test":
         raise RecordingError("Build the test profile first; no Steam deploy is supported")
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    if args.agent_reference != bool(args.pilot_model):
+        raise RecordingError("--agent-reference and --pilot-model must be supplied together")
+    if not args.agent_reference and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         raise RecordingError("Run from a terminal on the plebdev-ultra desktop (not a headless SSH session)")
     directory = args.out or ARTIFACT_ROOT / (
-        "human-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
+        ("agent-reference-" if args.agent_reference else "human-") + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
     directory = directory.expanduser().resolve()
     if directory.exists():
         raise RecordingError("Recording directory already exists")
@@ -106,38 +142,44 @@ def record(args):
                                                     EvidenceBundle(spec.id, directory.parent),
                                                     dist / "menu_rects.json")
                     document, _ = run_recording(ctx, directory, calibration_root, audit=audit,
-                                                max_seconds=args.max_seconds)
+                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model)
         finally:
             if engine.owns_prefix:
                 bridge.remove_bridge_files(engine.appdata)
     print(f"Recording: {directory}\nReview: {directory / 'review.html'}", flush=True)
     if document["errors"]:
         raise RecordingError("; ".join(document["errors"]))
-    checked_manifest(directory, require_landmarks=False)
+    checked_manifest(directory, require_landmarks=False, agent_reference=args.agent_reference)
     print("Raw recording verified. Annotate the reference landmarks, then validate and export.")
 
 
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
-    recording = commands.add_parser("record", help="Start fresh interactive leased game view on this desktop")
+    recording = commands.add_parser("record", help="Start a fresh leased local or headless agent game view")
     recording.add_argument("--out", type=Path, help=f"New directory under {ARTIFACT_ROOT}")
     recording.add_argument("--calibration-root", type=Path, default=ARTIFACT_ROOT / "calibration",
                            help="Root of matching measured #222 diagnostic run directories")
     recording.add_argument("--max-seconds", type=int, default=1800)
+    recording.add_argument("--agent-reference", action="store_true")
+    recording.add_argument("--pilot-model")
     annotation = commands.add_parser("annotate", help="Bind a label to one exact recorded frame; no game inputs")
     annotation.add_argument("recording", type=Path)
     annotation.add_argument("--frame", type=int, required=True)
     annotation.add_argument("--kind", choices=LANDMARKS, required=True)
     annotation.add_argument("--text", required=True)
     annotation.add_argument("--value", type=int, help="Exact visible HUD balance (required for kind=score)")
-    validation = commands.add_parser("validate", help="Verify human provenance, calibration, streams and labels")
+    validation = commands.add_parser("validate", help="Verify selected provenance, calibration, streams and labels (default human)")
     validation.add_argument("recording", type=Path)
-    validation.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
+    modes = validation.add_mutually_exclusive_group()
+    modes.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
+    modes.add_argument("--agent-reference", action="store_true")
     fixture = commands.add_parser("export", help="Export a visible-only versioned subset plus raw inputs and digest")
     fixture.add_argument("recording", type=Path)
     fixture.add_argument("destination", type=Path)
-    fixture.add_argument("--diagnostic", action="store_true")
+    modes = fixture.add_mutually_exclusive_group()
+    modes.add_argument("--diagnostic", action="store_true")
+    modes.add_argument("--agent-reference", action="store_true")
     return root
 
 
@@ -152,10 +194,13 @@ def main(argv=None):
             annotate(args.recording, args.frame, args.kind, args.text, value=args.value)
             print(f"Annotated frame {args.frame} ({args.kind})")
         elif args.command == "validate":
-            document = checked_manifest(args.recording, diagnostic=args.diagnostic)
+            document = checked_manifest(args.recording, diagnostic=args.diagnostic, agent_reference=args.agent_reference)
+            if args.agent_reference:
+                from waw_harness.playerbot_review import assemble_review
+                print(f"Reviewed replay: {assemble_review(args.recording, document)}")
             print(f"VALID {document['provenance']} sha256:{document['digest']}")
         else:
-            print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic)}")
+            print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic, agent_reference=args.agent_reference)}")
         return 0
     except (RecordingError, playerbot.IntegrityError, OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

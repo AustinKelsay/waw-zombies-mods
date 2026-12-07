@@ -214,12 +214,25 @@ with the safe defaults and their logged repeated sets. The audit checks exact
 contents before and after, exec witness, effective values and other
 mutations. These harness files are removed with the F11 bridge under the lease. It
 temporarily removes inherited arranged-test bindings from the **playtest**
-profile and retains calibrated settings and a recovery copy in
-`$RUN.recovery/config.cfg.original`. Original config bytes are restored
-after the engine shuts down, while still holding the lease. If the
-recorder is killed without cleanup, stop the leased engine through the
-harness before restoring the backup to the exact path printed in
-`$RUN.recovery/restore-path.txt`. Do not manually steal a live lease.
+profile and retains the active profile's calibrated input settings. It stages
+that clean config in the existing native offline profile (`$$$`) and selects
+it before boot: cancelling the online-profile prompt must not recreate the
+client window or switch to an unsanitized profile during recording. If the
+offline profile is missing, initialize it once through the native playtest
+frontend before recording. The temporary config pins `r_aaSamples 1` because
+WineD3D on the rig's Xvfb draws the frontend at 4 samples but leaves the
+Nacht client black after map launch; the otherwise identical single-sample
+launch renders the HUD and maintains read-only bridge ACKs. No gameplay
+setting is changed by this rendering workaround.
+
+Original config and active-profile bytes are restored after the engine shuts
+down, while still holding the lease. If the recorder is killed without cleanup,
+stop the leased engine through the harness before restoring
+`$RUN.recovery/config.cfg.original` to the exact path in
+`$RUN.recovery/restore-path.txt` and `active.txt.original` to the playtest
+`players/profiles/active.txt`. If present, also restore
+`source-config.cfg.original` using `source-restore-path.txt`.
+Do not manually steal a live lease.
 
 1. Click the **Player Bot recording – MENU** window to focus it (within 30
    seconds). If the compositor cannot grant relative capture after you have
@@ -781,3 +794,61 @@ Delete the **private copy** after the run. These scenarios do not draw from a re
 zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
 explicitly linked dog asset names (not playback). The paired gait scenario
 `coop_client_visuals` still requires a second licensed peer.
+
+**Headless agent reference (#225).** The separate, local Unix socket adapter
+uses the same leased XTest owner without an SDL window or host desktop focus.
+Use the same test build and matching calibration as above, then:
+
+```sh
+python3 scripts/record_playerbot.py record --out "$RUN" \
+  --calibration-root "$CAL/playerbot_look_calibration" \
+  --max-seconds 1800 --agent-reference --pilot-model gpt-6.2-sol
+```
+
+Hand only the printed socket path, the written route, the attach command and
+the ordinary control bounds to the model pilot. Run the connection from a
+separate context without access to the observer journal, map files, engine
+state or Grader feedback. The model parameter in the example is the actual
+identity of the attached model, not a human-session alias. The recorder checks
+the actual Codex turn model and session ID from local session metadata (only
+identity fields, not conversation text); the attached session must also author
+the frame annotations. A model-name command-line assertion alone is insufficient.
+
+```sh
+SOCKET=/tmp/waw-pilot-EXAMPLE/pilot.sock
+python3 scripts/playerbot_pilot.py "$SOCKET" --model gpt-6.2-sol frame /tmp/pilot-frame.png
+# Inspect only the returned client PNG, then substitute its single-use token.
+python3 scripts/playerbot_pilot.py "$SOCKET" --model gpt-6.2-sol action TOKEN '{"kind":"hold","key":"Down","ms":80}'
+```
+
+Request a new frame between decisions, including after resume. Menu
+navigation uses the arrows/Return or a frontend-only rendered menu click
+(`{"kind":"click","x":300,"y":200}`, client-relative). Navigation holds use
+W/A/S/D and Use F, for 60–1500 ms; relative look is bounded to ±64 counts on
+each axis. `{"kind":"melee","taps":12}` sends plain V taps at a fixed 750 ms
+period, never firing a weapon or steering from an enemy. Use these taps only
+when facing a static window; leave all movement released during the batch.
+Use F only for a visible repair or the route interactions. Pause and resume
+are explicit actions (`{"kind":"pause"}`, `{"kind":"resume"}`); confirm each
+visually. A fresh frame is required for every action. Requests expire after
+20 seconds; another request while a bounded action is in flight is rejected.
+If a serialized read-only probe is already running, the next action waits
+for that bounded probe before dispatch; no second injector is used. Finish with `{"kind":"stop"}` while the rendered panel
+is visible. The private observer samples throughout forward holds when the
+next scheduled edge leaves sufficient time for a bounded probe. It never
+informs the pilot's decisions.
+
+After stopping, the pilot reviews the saved PNGs and annotates using the
+same frame-number commands described above. Agent references retain their
+model and separate annotation authorship, and are not accepted as human
+references. Validate and export with the explicit selector:
+
+```sh
+python3 scripts/record_playerbot.py validate "$RUN" --agent-reference
+python3 scripts/grade_playerbot.py "$RUN/graded/attempt.json" --expect pass
+python3 scripts/record_playerbot.py export "$RUN" tests/fixtures/playerbot/nacht_v1 --agent-reference
+```
+
+The reviewed replay is separate from the sealed `observer/attempt.json`. Keep
+failed takes, including their actual errors. A successful raw validation does
+not itself establish a Grader pass.

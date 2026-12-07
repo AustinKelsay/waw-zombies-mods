@@ -151,7 +151,253 @@ class ArchiveTests(unittest.TestCase):
             checked_manifest(self.route)
 
 
+    def test_agent_tag_without_driver_evidence_is_rejected(self):
+        from waw_harness.playerbot_recorder import checked_manifest
+        self.reseal(lambda doc: doc.update(provenance="agent_reference"))
+        with self.assertRaisesRegex(RecordingError, "Expected human"):
+            checked_manifest(self.route)
+        with self.assertRaisesRegex(RecordingError, "pilot"):
+            checked_manifest(self.route, agent_reference=True)
+
+    def make_agent_archive(self):
+        import json
+        from unittest.mock import patch
+        from waw_harness.playerbot import REQUIRED_EFFECTIVE
+        from waw_harness.playerbot_observer import COVERAGE
+        from waw_harness.playerbot_pilot import INTERFACE, ROUTE_BRIEF
+        from waw_harness.playerbot_recorder import annotate, digest, read_json, save_json
+        frames = read_json(self.route / "frames.json")
+        inputs = [
+            {"seq": i, "t_ms": t, "dispatch_ms": t, "operation": op, "control": control,
+             "mode": "relative", "source": "agent_reference"}
+            for i, (t, op, control) in enumerate([(200, "key_down", "f"), (280, "key_up", "f"),
+                                                 (400, "move_relative", [64, 0])])]
+        dispatch = [{"t_ms": r["t_ms"], "operation": r["operation"], "control": "64,0"
+                     if r["operation"] == "move_relative" else r["control"]} for r in inputs]
+        decisions = [
+            {"frame": frame, "sha256": frames[frame]["sha256"], "requested_ms": t,
+             "status": "dispatched", "action": action, "first_seq": first, "last_seq": last}
+            for frame, t, action, first, last in [
+                (0, 200, {"kind": "hold", "key": "f", "ms": 80}, 0, 1),
+                (0, 400, {"kind": "look", "dx": 64, "dy": 0}, 2, 2),
+                (1, 800, {"kind": "stop"}, None, None)]]
+        model = "gpt-6.2-sol"
+        save_json(self.route / "pilot.json", {"model": model, "session_id": "synthetic-session",
+                                              "identity": {"model": model, "session_id": "synthetic-session", "provider": "openai"},
+                                              "interface": INTERFACE,
+                                              "route_brief": ROUTE_BRIEF, "decisions": decisions})
+        save_json(self.route / "inputs.json", inputs)
+        save_json(self.route / "dispatch.json", dispatch)
+        path = self.route / "observer/events.jsonl"
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        audit_records = [
+            {"kind": "launch_executed", "argv": ["synthetic"]},
+            {"kind": "effective_dvars", "values": REQUIRED_EFFECTIVE, "generation": 1,
+             "frontend_ready": True},
+            {"kind": "config", "source": "synthetic", "text": 'bind W "+forward"'},
+            {"kind": "bridge_binds", "text": 'bind F11 "exec bzt_next.cfg"'}]
+        for event in events:
+            if event["kind"] == "audit":
+                event["fields"].update(coverage=COVERAGE, records=audit_records)
+            if event["kind"] == "raw_probe":
+                raw = ("BZT|PROBE|seq=1;kind=world;map=nazi_zombie_prototype;players=1;"
+                       "door_list=178/574/door/0/1000,176/607/door/0/1000;doors=2;doors_open=0;"
+                       "debris_list=-;debris_left=0;ddoor_list=-;ddoors_left=0;help_trace=solid;"
+                       "solo_origin=150,510,1;solo_yaw=90;solo_score=500;solo_alive=1;solo_player=Solo")
+                event["fields"] = {"samples": [{"started": 100.15, "ended": 100.2, "raw": raw}]}
+        events.extend([
+            {"kind": "audit", "t_ms": 0, "fields": {"phase": "begin", "status": "normal",
+                                                      "coverage": COVERAGE}, "source": "synthetic"},
+            {"kind": "view", "t_ms": 0, "fields": {"source": "agent_reference", "pilot_model": model,
+                                                       "backend": INTERFACE}, "source": INTERFACE},
+            {"kind": "rig", "t_ms": 900, "fields": {"state": "complete"}, "source": "synthetic"}])
+        path.write_text("".join(json.dumps(e)+"\n" for e in sorted(events, key=lambda e: e["t_ms"])))
+        self.reseal(lambda doc: (doc.update(provenance="agent_reference",
+                                             audit={"eligibility": "eligible", "records": audit_records}),
+                                  doc["files"].update({
+            name: digest(self.route / name) for name in ("pilot.json", "inputs.json", "dispatch.json",
+                                                        "observer/events.jsonl")})))
+        labels = read_json(self.route / "annotations.json")
+        for label in labels:
+            label.update(source="agent_reference", author=model, annotator_session="synthetic-session")
+            if label["kind"] == "panel":
+                label.update(frame=1, sha256=frames[1]["sha256"], t_ms=frames[1]["t_ms"])
+        save_json(self.route / "annotations.json", labels)
+        with patch.dict("os.environ", {"CODEX_THREAD_ID": "synthetic-session"}):
+            annotate(self.route, 0, "negative", "Synthetic poor angle")
+            annotate(self.route, 0, "station_prompt", "Synthetic station prompt")
+
+    def test_agent_mode_matrix_and_export(self):
+        from waw_harness.playerbot_recorder import checked_manifest, export, read_json
+        self.make_agent_archive()
+        for options in ({}, {"diagnostic": True}):
+            with self.assertRaisesRegex(RecordingError, "Expected"):
+                checked_manifest(self.route, **options)
+            with self.assertRaisesRegex(RecordingError, "Expected"):
+                export(self.route, self.root / "wrong", **options)
+        result = checked_manifest(self.route, agent_reference=True, require_landmarks=False)
+        self.assertEqual(result["pilot_model"], "gpt-6.2-sol")
+        # This deliberately incomplete route has correct driver provenance but
+        # must not be exported as a completed reference.
+        with self.assertRaisesRegex(RecordingError, "Visible score"):
+            export(self.route, self.root / "agent-fixture", agent_reference=True)
+        self.assertFalse((self.root / "agent-fixture").exists())
+        self.reseal(lambda doc: doc.update(provenance="human"))
+        with self.assertRaisesRegex(RecordingError, "pilot"):
+            checked_manifest(self.route)
+
+    def test_agent_requests_must_match_every_game_input(self):
+        from waw_harness.playerbot_recorder import checked_manifest, digest, read_json, save_json
+        self.make_agent_archive()
+        path = self.route / "pilot.json"
+        data = read_json(path)
+        data["decisions"][1]["action"]["dx"] = 63
+        save_json(path, data)
+        self.reseal(lambda doc: doc["files"].update({"pilot.json": digest(path)}))
+        with self.assertRaisesRegex(RecordingError, "disagrees"):
+            checked_manifest(self.route, agent_reference=True)
+
+    def test_review_replays_real_probe_and_does_not_invent_selection(self):
+        from waw_harness.playerbot_recorder import checked_manifest, digest
+        from waw_harness.playerbot_review import assemble_review
+        from waw_harness.playerbot_grader import grade_attempt
+        import json
+        self.make_agent_archive()
+        raw = self.route / "observer/attempt.json"
+        before = digest(raw)
+        result = checked_manifest(self.route, agent_reference=True, require_landmarks=False)
+        reviewed = assemble_review(self.route, result)
+        events = [json.loads(line) for line in (reviewed.parent / "events.jsonl").read_text().splitlines()]
+        self.assertEqual([e["fields"]["balance"] for e in events if e["kind"] == "score"], [500])
+        self.assertFalse(any(e["kind"] == "input" and e["fields"]["action"] == "select_map" for e in events))
+        self.assertEqual(digest(raw), before)
+        self.assertNotEqual(grade_attempt(reviewed).outcome, "pass")
+        reviewed_digest = digest(reviewed)
+        self.assertEqual(digest(assemble_review(self.route, result)), reviewed_digest)
+
+    def test_agent_rejects_incomplete_audit(self):
+        from waw_harness.playerbot_recorder import checked_manifest
+        self.make_agent_archive()
+        self.reseal(lambda doc: doc.update(audit={"eligibility": "eligible"}))
+        with self.assertRaisesRegex(RecordingError, "audit"):
+            checked_manifest(self.route, agent_reference=True)
+
+    def test_diagnostic_mode_accepts_only_diagnostic(self):
+        from waw_harness.playerbot_recorder import annotate, checked_manifest, export
+        self.reseal(lambda doc: doc.update(provenance="scripted_diagnostic"))
+        annotate(self.route, 1, "diagnostic", "Scripted diagnostic")
+        checked_manifest(self.route, diagnostic=True)
+        export(self.route, self.root / "diagnostic", diagnostic=True)
+        for options in ({}, {"agent_reference": True}):
+            with self.assertRaisesRegex(RecordingError, "Expected"):
+                checked_manifest(self.route, **options)
+
+    def test_agent_bounds_exclude_firearms_and_unbounded_melee(self):
+        from waw_harness.playerbot_pilot import action_plan
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "hold", "key": "mouse1", "ms": 80})
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "melee", "taps": 13})
+        self.assertEqual(action_plan({"kind": "melee", "taps": 2}),
+                         [(0, "key_down", "v"), (80, "key_up", "v"),
+                          (750, "key_down", "v"), (830, "key_up", "v")])
+
+
+class PilotEndpointTests(unittest.TestCase):
+    def test_session_metadata_and_single_use_frame_token(self):
+        import json
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from waw_harness.playerbot_pilot import PilotView
+        from waw_harness.playerbot_recorder import digest
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            session = "00000000-1111-2222-3333-444444444444"
+            sessions = root / "sessions"
+            sessions.mkdir()
+            (sessions / f"rollout-{session}.jsonl").write_text(
+                json.dumps({"type": "session_meta", "payload": {"id": session, "model_provider": "openai"}})+"\n"
+                +json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.2-sol"}})+"\n")
+            image = root / "frame.png"
+            image.write_bytes(b"synthetic client image")
+            frames = [{"index": 0, "path": image.name, "t_ms": 80, "end_ms": 100,
+                       "sha256": digest(image)}]
+            now = [100.2]
+            with patch.dict("os.environ", {"CODEX_HOME": str(root)}), \
+                 patch("waw_harness.playerbot_pilot.time.monotonic", side_effect=lambda: now[0]):
+                view = PilotView(root, SimpleNamespace(frames=frames), "gpt-6.2-sol", (1280, 720))
+                view.started = 100
+                request = {"model": "gpt-6.2-sol", "session_id": session}
+                frame = view.request({**request, "command": "frame"})
+                self.assertEqual(frame["index"], 0)
+                self.assertEqual(view.metadata()["identity"]["model"], "gpt-6.2-sol")
+                action = {**request, "command": "action", "token": frame["token"],
+                          "action": {"kind": "hold", "key": "Return", "ms": 80}}
+                self.assertTrue(view.request(action)["accepted"])
+                self.assertEqual(view.poll()[0].operation, "key_down")
+                view.confirm(0)
+                now[0] += .081
+                self.assertEqual(view.poll()[0].operation, "key_up")
+                view.confirm(1)
+                with self.assertRaisesRegex(RecordingError, "Stale"):
+                    view.request(action)
+                self.assertEqual(view.metadata()["decisions"][0]["status"], "dispatched")
+                self.assertEqual(view.metadata()["decisions"][1]["status"], "rejected")
+
+    def test_actual_model_mismatch_fails_before_frame_delivery(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from waw_harness.playerbot_pilot import PilotView
+        view = PilotView(Path("."), SimpleNamespace(frames=[]), "gpt-6.2-sol", (1280, 720))
+        with patch("waw_harness.playerbot_pilot.session_identity", return_value={"model": "different"}):
+            with self.assertRaisesRegex(RecordingError, "Actual session model"):
+                view.request({"model": "gpt-6.2-sol", "session_id": "session", "command": "frame"})
+
+
 class ProfileTests(unittest.TestCase):
+    def test_fresh_frontend_uses_single_sample_offline_profile_and_restores_both_files(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from record_playerbot import clean_playtest_profile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "playtest"
+            profiles = prefix / "appdata" / "players" / "profiles"
+            named = profiles / "WaveTest" / "config.cfg"
+            offline = profiles / "$$$" / "config.cfg"
+            named.parent.mkdir(parents=True)
+            offline.parent.mkdir()
+            active = profiles / "active.txt"
+            named_original = b'seta sensitivity "5"\r\nseta r_aaSamples "4"\r\nseta R_AASAMPLES "2"\r\n'
+            offline_original = b'seta sensitivity "3"\r\nseta r_aaSamples "4"\r\n'
+            named.write_bytes(named_original)
+            offline.write_bytes(offline_original)
+            active.write_bytes(b"WaveTest\r\n")
+            recovery = Path(tmp) / "recovery"
+            stopped = []
+            engine = SimpleNamespace(prefix=prefix, appdata=prefix / "appdata", owns_prefix=True,
+                                     stop_game=lambda: stopped.append(active.read_text().strip()))
+            with patch("record_playerbot.session.DEFAULT_PLAYTEST_PREFIX", prefix):
+                with self.assertRaisesRegex(RuntimeError, "simulated recording failure"):
+                    with clean_playtest_profile(engine, recovery):
+                        self.assertEqual(active.read_text().strip(), "$$$")
+                        self.assertEqual(named.read_bytes(), named_original)
+                        staged = offline.read_text()
+                        self.assertIn('seta sensitivity "5"', staged)
+                        aa = [line for line in staged.splitlines() if "r_aasamples" in line.lower()]
+                        self.assertEqual(aa, ['seta r_aaSamples "1"'])
+                        self.assertEqual((recovery / "config.cfg.original").read_bytes(), offline_original)
+                        self.assertEqual((recovery / "active.txt.original").read_bytes(), b"WaveTest\r\n")
+                        self.assertEqual((recovery / "restore-path.txt").read_text().strip(), str(offline))
+                        offline.write_text("engine wrote config")
+                        raise RuntimeError("simulated recording failure")
+            self.assertEqual(stopped, ["$$$"])
+            self.assertEqual(active.read_bytes(), b"WaveTest\r\n")
+            self.assertEqual(offline.read_bytes(), offline_original)
+            self.assertEqual(named.read_bytes(), named_original)
+
     def test_temporary_game_profile_keeps_calibrated_sensitivity_but_no_arrange_bindings(self):
         from record_playerbot import clean_config
         from waw_harness.playerbot import AttemptAudit
