@@ -101,6 +101,21 @@ def verify_dispatch(records, dispatch_records, *, cleanup=None):
     matched_events = []
     for event in records:
         operation, control = event["operation"], event["control"]
+        if "effective_control" in event:
+            if (event.get("source") != "agent_reference" or
+                    not (operation == "move_relative" or operation == "key_down" and control in {"w", "a", "s", "d"})):
+                raise RecordingError("Unexpected filtered control")
+            control = event["effective_control"]
+            if control is None:
+                continue
+            if operation == "move_relative":
+                requested = event["control"]
+                if (not isinstance(control, list) or len(control) != 2 or
+                        any(type(n) is not int or abs(n) > abs(r) or n*r < 0
+                            for n, r in zip(control, requested))):
+                    raise RecordingError("Invalid filtered relative look")
+            elif control != event["control"]:
+                raise RecordingError("Unexpected filtered movement key")
         if operation == "move_absolute" or (operation.startswith("button_") and event["mode"] == "absolute"):
             point = event.get("mapped_client_point")
             if not isinstance(point, list) or len(point) != 2 or not all(type(n) is int for n in point):
@@ -212,6 +227,8 @@ def seal_recording(directory, *, provenance, settings, calibration, frames, inpu
     save_json(directory / "frames.json", frames)
     save_json(directory / "dispatch.json", dispatch)
     files = ["inputs.json", "frames.json", "dispatch.json", observer, "observer/attempt.json"]
+    if (directory / "motion_exceptions.json").is_file():
+        files.append("motion_exceptions.json")
     files.extend(frame["path"] for frame in frames)
     if calibration:
         record = read_json(directory / calibration)

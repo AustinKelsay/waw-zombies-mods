@@ -129,9 +129,9 @@ class PlayerController:
 
     def _edge(self, control: Control, down: bool) -> None:
         if isinstance(control, str):
-            (self._display.key_down if down else self._display.key_up)(control)
+            return (self._display.key_down if down else self._display.key_up)(control)
         else:
-            (self._display.button_down if down else self._display.button_up)(control)
+            return (self._display.button_down if down else self._display.button_up)(control)
 
     def _release(self, controls) -> None:
         for control in reversed(tuple(controls)):
@@ -221,7 +221,7 @@ class PlayerController:
         # Only one producer can dispatch; ambiguous in-flight downs are terminal.
         self._lock.release()
         try:
-            operation(*args)
+            return operation(*args)
         finally:
             self._lock.acquire()
 
@@ -240,9 +240,11 @@ class PlayerController:
                     self._held[control] = self._clock() + chord.hold_s
                     self._acquiring = control
                     try:
-                        self._send(self._edge, control, True)
+                        acquired = self._send(self._edge, control, True)
                     finally:
                         self._acquiring = None
+                    if acquired is False:
+                        self._held.pop(control, None)
                     if self._rig_error or not self._goal or self._closed:
                         self._neutralize()
                         return

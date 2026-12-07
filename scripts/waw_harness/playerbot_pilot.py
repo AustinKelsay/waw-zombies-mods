@@ -74,6 +74,12 @@ def action_plan(action):
         return []
     if kind == "stop_combat" and set(action) == {"kind"}:
         return []
+    if kind == "maneuver" and set(action) == {"kind", "name"}:
+        from waw_harness.playerbot_motion import maneuver_plan
+        try:
+            return maneuver_plan(action["name"])
+        except (TypeError, ValueError):
+            raise RecordingError("Unknown movement maneuver") from None
     if kind == "stop" and set(action) == {"kind"}:
         return []
     if kind in {"reload", "switch"} and set(action) == {"kind"}:
@@ -242,7 +248,7 @@ class PilotView:
                         if self.spawned or not (0 <= action["x"] < self.size[0] and 0 <= action["y"] < self.size[1]):
                             raise RecordingError("Menu click outside frontend client")
                     elif action["kind"] in {"melee", "look", "buy_then_forward", "shop_use", "shop_note",
-                                             "switch", "reload"} and not self.spawned:
+                                             "switch", "reload", "maneuver"} and not self.spawned:
                         raise RecordingError("Gameplay action before spawn")
                     if action["kind"] in {"pause", "resume"}:
                         if not self.spawned or self.paused == (action["kind"] == "pause"):

@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
+from dataclasses import dataclass
 
 MOTION_VERSION = "movement-v1"
 BIN_S = .1
@@ -134,3 +135,91 @@ def measure_motion(dispatch, signed_scales, *, start, end):
             "dropped_intervals": gaps, "passed": bool(rates and changes and not gaps
                 and peak <= TURN_CAP_DEG_S and p95 <= CHANGE_CAP_DEG_S
                 and all(t >= REVERSAL_DWELL_S for t in reversals))}
+
+
+# The pilot and local visual-policy adapter share the exact same bounded
+# maneuver names and ordinary walk-speed input schedule. No sprint key.
+MANEUVERS = {
+    "strafe_left": ("a", -1, 800),
+    "strafe_right": ("d", 1, 800),
+    "retreat": ("s", 0, 650),
+    "reposition": ("w", 1, 800),
+    "reacquire": (None, -1, 800),
+    "reload_walk": ("w", 0, 650),
+}
+
+
+def maneuver_plan(name):
+    """Relative-ms edges; bounded scene-search turns ramp in and out."""
+    if name not in MANEUVERS:
+        raise ValueError("Unknown movement maneuver")
+    key, turn, duration = MANEUVERS[name]
+    plan = [(0, "key_down", key)] if key else []
+    if name == "reload_walk":
+        plan.extend([(0, "key_down", "r"), (80, "key_up", "r")])
+    if turn:
+        counts = (4, 6, 8, 10, 10, 8, 6, 4)
+        plan.extend((i * 100, "move_relative", [turn * n, 0]) for i, n in enumerate(counts))
+    if key:
+        plan.append((duration, "key_up", key))
+    return sorted(plan, key=lambda edge: edge[0])
+
+
+@dataclass(frozen=True)
+class NavigationCue:
+    """Accepted static scenery/HUD labels only, from the frame reader."""
+    landmark: str | None
+    captured_at: float
+    prompt: bool = False
+    low_ammo: bool = False
+
+
+class NavigationPolicy:
+    """Bounded scene loop; an unknown landmark never authorizes blind walking."""
+
+    def __init__(self):
+        self.last_frame = -math.inf
+        self.window_since = None
+        self.window_left = False
+        self.last_action = "wait"
+        self.next_at = -math.inf
+        self.searched = False
+
+    def choose(self, cue: NavigationCue, *, now=None):
+        now = cue.captured_at if now is None else now
+        if (not math.isfinite(cue.captured_at) or cue.captured_at <= self.last_frame
+                or not 0 <= now - cue.captured_at < .5):
+            return "wait"
+        self.last_frame = cue.captured_at
+        if cue.prompt:
+            return "wait"
+        if now < self.next_at:
+            return "wait"
+        if cue.landmark is not None:
+            self.searched = False
+        if cue.landmark == "window":
+            if self.window_since is None:
+                self.window_since = now
+                self.window_left = False
+            if not self.window_left and now - self.window_since >= 3:
+                self.window_left = True  # Do not stay at the same window indefinitely.
+                action = "strafe_left"
+            else:
+                action = "wait"
+        else:
+            self.window_since = None
+            if cue.landmark is None:
+                action = "wait" if self.searched else "reacquire"
+                self.searched = True
+            elif cue.landmark == "recovery":
+                action = "reposition"
+            elif cue.landmark == "room":
+                action = "reload_walk" if cue.low_ammo else (
+                    "strafe_right" if self.last_action == "retreat" else "retreat")
+            else:
+                action = "wait"
+        if action != "wait":
+            self.last_action = action
+            # Voluntary direction changes are independently gated at dispatch.
+            self.next_at = now + MANEUVERS[action][2] / 1000
+        return action

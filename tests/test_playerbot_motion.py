@@ -62,3 +62,34 @@ class MotionTest(unittest.TestCase):
             self.owner.key_down("d")
             self.assertEqual(self.owner.held, ["d"])
         self.assertEqual(self.commands, [["keydown", "a"], ["keyup", "a"], ["keydown", "d"]])
+
+class ManeuverTest(unittest.TestCase):
+    def test_named_maneuvers_are_shared_and_bounded(self):
+        from waw_harness.playerbot_motion import maneuver_plan
+        from waw_harness.playerbot_pilot import action_plan
+
+        for name in ("strafe_left", "strafe_right", "retreat", "reposition", "reacquire", "reload_walk"):
+            plan = maneuver_plan(name)
+            self.assertEqual(plan, action_plan({"kind": "maneuver", "name": name}))
+            self.assertLessEqual(plan[-1][0], 1500)
+            held = set()
+            for _, operation, value in plan:
+                if operation == "key_down":
+                    self.assertNotIn(value, held)
+                    held.add(value)
+                elif operation == "key_up":
+                    held.remove(value)
+                else:
+                    self.assertEqual(operation, "move_relative")
+            self.assertFalse(held)
+
+    def test_navigation_uses_only_accepted_cue_and_leaves_window(self):
+        from waw_harness.playerbot_motion import NavigationCue, NavigationPolicy
+        policy = NavigationPolicy()
+        self.assertEqual(policy.choose(NavigationCue("window", 0)), "wait")
+        self.assertEqual(policy.choose(NavigationCue("window", 3)), "strafe_left")
+        self.assertEqual(policy.choose(NavigationCue("room", 4)), "retreat")
+        self.assertEqual(policy.choose(NavigationCue(None, 5)), "reacquire")
+        self.assertEqual(policy.choose(NavigationCue(None, 6)), "wait")
+        self.assertEqual(policy.choose(NavigationCue("recovery", 7)), "reposition")
+        self.assertEqual(policy.choose(NavigationCue("wall", 8, prompt=True)), "wait")
