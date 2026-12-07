@@ -13,9 +13,9 @@ import time
 
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
-PROBE_VERSION = 2
+PROBE_VERSION = 3
 CONTROLLER_VERSION = 3
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2))
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 
@@ -463,20 +463,52 @@ class GuidedGameCombat:
             entry["motion_events"] = self.ctx.input.motion.events[motion_first:]
 
 
+def shot_notification_error(shot, targets, entity):
+    """Measured only on the native weapon_fired notification's server tick.
+
+    This is not sub-tick ballistic telemetry. Missing/dead targets and
+    ambiguous or malformed notification payloads remain unmeasured.
+    """
+    if entity is None or not shot.get("shot"):
+        return None
+    matched = [target for target in targets
+               if all(target.get(key) == shot.get(key) for key in ("epoch", "t", "shot"))
+               and target.get("id") == str(entity)]
+    if len(matched) != 1:
+        return None
+    try:
+        def position(fields, key):
+            parts = fields[key].split(",")
+            if len(parts) != 3:
+                raise ValueError("Malformed shot position")
+            return tuple(_int({"v": part}, "v", -10000000, 10000000) / 100 for part in parts)
+        eye, target = position(shot, "eye_cu"), position(matched[0], "target_cu")
+        x, y, z = (a-b for a, b in zip(target, eye))
+        if x == y == z == 0:
+            return None
+        yaw = _int(shot, "yaw_cdeg", -36000, 36000) / 100
+        pitch = _int(shot, "pitch_cdeg", -18000, 18000) / 100
+        return math.hypot(CombatPolicy.wrap(math.degrees(math.atan2(y, x)) - yaw),
+                          -math.degrees(math.atan2(z, math.hypot(x, y))) - pitch)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def summarize_combat(track, events):
     """Summarize private game observations, never infer hits from input requests.
 
     A shot is matched only inside the next witnessed engine-time bracket for
-    the same map epoch and weapon. The angular error is the *pre-shot probe*
-    measurement, not an assertion of exact pose when the engine fired.
+    the same map epoch and weapon. Native notification pose and preceding probe error are distinct metrics.
     """
     from statistics import median
 
     shots = [e for e in events if e["event_type"] == "COMBAT_SHOT"]
     scores = [e for e in events if e["event_type"] == "COMBAT_SCORE"]
+    targets = [e for e in events if e["event_type"] == "COMBAT_SHOT_TARGET"]
+    native_reloads = [e for e in events if e["event_type"] == "COMBAT_RELOAD_START"]
     actions = [r["decision"] for r in track if r.get("dispatched")]
     samples = [r["sample"] for r in track if r.get("sample")]
-    shot_age, sample_age, error, shot_brackets = [], [], [], []
+    shot_age, sample_age, error, pre_shot_error, shot_brackets = [], [], [], [], []
     first_responses = {}
     completed_reloads = 0
     pending = None
@@ -524,9 +556,14 @@ def summarize_combat(track, events):
                 if sample.get("ended") is not None and entry.get("decision_at") is not None:
                     sample_age.append((entry["decision_at"] - sample["ended"]) * 1000)
                 if decision["angular_error_deg"] is not None:
-                    error.append(decision["angular_error_deg"])
+                    pre_shot_error.append(decision["angular_error_deg"])
+                measured = shot_notification_error(event, targets, decision.get("entity"))
+                if measured is not None:
+                    error.append(measured)
                 shot_brackets.append({"shot_engine_ms": int(event["t"]),
                                       "decision_at": entry.get("decision_at"),
+                                      "notification_error_deg": measured,
+                                      "target_entity": decision.get("entity"),
                                       "probe_engine_ms": sample["engine_ms"],
                                       "next_probe_engine_ms": after["engine_ms"]})
     return {
@@ -536,6 +573,8 @@ def summarize_combat(track, events):
         "knife_attempts": sum(a["action"] == "knife" for a in actions),
         "reload_attempts": sum(a["action"] == "reload" for a in actions),
         "reload_completions": completed_reloads,
+        "reload_native_starts": len(native_reloads),
+        "reload_readiness_clock": "clip restoration and reserve consumption; no native ready observation",
         "remaining_clip": samples[-1]["clip"] if samples else None,
         "remaining_stock": samples[-1]["stock"] if samples else None,
         "reaction_clock": "host monotonic, per acquisition to first actual look/fire/knife edge",
@@ -544,7 +583,10 @@ def summarize_combat(track, events):
         "fire_sample_age_ms": sample_age,
         "median_fire_sample_age_ms": median(sample_age) if sample_age else None,
         "fire_sample_age_denominator": len(sample_age),
-        "angular_error_clock": "engine sample preceding matched shot; not exact shot-time pose",
+        "angular_error_clock": "native weapon_fired notification server tick; centidegree and centi-unit precision",
+        "pre_shot_angular_error_deg": pre_shot_error,
+        "median_pre_shot_angular_error_deg": median(pre_shot_error) if pre_shot_error else None,
+        "pre_shot_angular_error_denominator": len(pre_shot_error),
         "reaction_ms": list(first_responses.values()),
         "angular_error_deg": error,
         "median_reaction_ms": median(first_responses.values()) if first_responses else None,

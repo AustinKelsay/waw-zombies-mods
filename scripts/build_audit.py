@@ -55,7 +55,7 @@ ADVISORY_KINDS = ("fx_key",)
 # Staged paths that never ship in a release build.
 RELEASE_EXCLUDED_PATH_RE = re.compile(r"(?:^|/)(?:_bz_selftest\.gsc|_?bzt_[^/]*)$", re.IGNORECASE)
 # Symbols that must not appear in release text (after comments are stripped).
-FORBIDDEN_RELEASE_SYMBOL_RE = re.compile(r"_bz_selftest|_bzt_|\bbzt_menu\b|\bbzt_stage_init\b|\bbzt_(?:agent_)?combat_\w+|\bcombat_(?:sample|target|shot|score|busy|solo_only|player_unavailable)\b", re.IGNORECASE)
+FORBIDDEN_RELEASE_SYMBOL_RE = re.compile(r"_bz_selftest|_bzt_|\bbzt_menu\b|\bbzt_stage_init\b|\bbzt_(?:agent_)?combat_\w+|\bcombat_(?:sample|target|shot|shot_target|score|reload_start|busy|solo_only|player_unavailable)\b", re.IGNORECASE)
 # A quoted test knob: our gauntlet_test_* / bz_test_* namespaces anywhere, and any dvar-shaped
 # *_test_* string in mod-owned files. Stock-derived scripts keep their own stock dvars (e.g.
 # zombie_test_map in _zombiemode_spawner), which are not ours to strip.

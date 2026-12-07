@@ -155,7 +155,7 @@ def run(ctx):
             events = [dict(event.fields, event_type=event.event_type, epoch=event.epoch,
                            source_offset=event.offset)
                       for event in ctx.tail.events_since(cursor, family="BZT")
-                      if event.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                      if event.event_type in {"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"}]
             report = summarize_combat(combat.track, events)
             samples = [r["sample"] for r in combat.track if r.get("sample")]
             # Pose is evaluated only after the visual route has ended.

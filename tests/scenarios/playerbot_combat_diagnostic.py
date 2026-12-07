@@ -75,6 +75,6 @@ def run(ctx):
         ctx.input.release_all()
         ctx.tail.poll()
         report["events"] = [e.raw for e in ctx.tail.events_since(cursor, family="BZT")
-                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"}]
         report["input"] = ctx.input.log[input_cursor:]
         artifact.write_text(json.dumps(report, indent=2, allow_nan=False))

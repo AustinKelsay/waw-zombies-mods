@@ -35,7 +35,7 @@ class SampleTests(unittest.TestCase):
         from waw_harness.logtail import parse_event_line
         def event(payload, offset):
             return parse_event_line("BZT|" + payload, offset=offset, epoch=3)
-        header = "PROBE|seq=7;kind=combat_sample;version=2;t=200;solo=1;alive=1;eye=1,2,3;yaw_cdeg=17900;pitch_cdeg=0;weapon=zombie_colt;clip=4;stock=20;count=1;combat_busy=0"
+        header = "PROBE|seq=7;kind=combat_sample;version=3;t=200;solo=1;alive=1;eye=1,2,3;yaw_cdeg=17900;pitch_cdeg=0;weapon=zombie_colt;clip=4;stock=20;count=1;combat_busy=0"
         target = "PROBE|seq=7;kind=combat_target;t=200;id=5;target=-100,0,3;visible=1"
         ack = event("ACK|seq=7;nonce=abc;cmd=probe;t=200;ok=1;kind=combat_sample", 13)
         reply = bridge.BridgeReply(7, bridge.COMBAT_COMMAND, "abc", ack,
@@ -303,7 +303,8 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 1)
         self.assertEqual(result["reaction_ms"], [])  # no observed dispatch timestamp
         self.assertEqual(result["acquisition_to_fire_decision_age_ms"], [350])
-        self.assertEqual(result["angular_error_deg"], [2])
+        self.assertEqual(result["angular_error_deg"], [])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [2])
         # A real engine shot can have the same 50ms server timestamp as
         # its following observation. Log ordering, not host clock inference,
         # distinguishes which action produced it.
@@ -314,6 +315,32 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 1)
         events[0]["source_offset"] = 25
         self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
+    def test_shot_error_uses_native_notification_pose_not_preceding_probe(self):
+        from waw_harness.playerbot_combat import summarize_combat
+
+        shot = {"sample": {"epoch": 1, "engine_ms": 100, "weapon": "zombie_colt",
+                           "clip": 2, "stock": 10}, "decision_at": 10,
+                "decision": {"action": "fire", "entity": 5, "reaction_ms": 250,
+                             "angular_error_deg": 1}, "dispatched": True}
+        after = {"sample": {**shot["sample"], "engine_ms": 200},
+                 "decision": {"action": "wait"}, "dispatched": False}
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "t": "150", "weapon": "zombie_colt",
+                   "shot": "3", "eye_cu": "0,0,0", "yaw_cdeg": "9000", "pitch_cdeg": "0"},
+                  {"event_type": "COMBAT_SHOT_TARGET", "epoch": 1, "t": "150", "shot": "3",
+                   "id": "5", "target_cu": "10000,0,0"},
+                  {"event_type": "COMBAT_SHOT_TARGET", "epoch": 1, "t": "150", "shot": "3",
+                   "id": "6", "target_cu": "0,10000,0"}]
+        result = summarize_combat([shot, after], events)
+        self.assertEqual(result["angular_error_deg"], [90])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [1])
+        self.assertEqual(result["angular_error_denominator"], 1)
+        # A different entity's pose, stale time or absent shot observation
+        # cannot silently become a precise measurement.
+        events[1]["t"] = "151"
+        result = summarize_combat([shot, after], events)
+        self.assertEqual(result["angular_error_deg"], [])
+        self.assertEqual(result["pre_shot_angular_error_deg"], [1])
 
     def test_sustained_acquisition_reports_first_response_separately_from_shot_age(self):
         from waw_harness.playerbot_combat import summarize_combat

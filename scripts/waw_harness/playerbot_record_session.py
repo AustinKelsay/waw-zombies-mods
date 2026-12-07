@@ -523,7 +523,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
         if guidance is not None:
             ctx.tail.poll()
             observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
-                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SCORE"}]
+                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"}]
             events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
                       for e in observations]
             report = summarize_combat(combat_track, events)
