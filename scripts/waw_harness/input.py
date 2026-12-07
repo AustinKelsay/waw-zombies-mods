@@ -60,6 +60,7 @@ class XInput:
     held: list[str] = field(default_factory=list)
     held_buttons: list[int] = field(default_factory=list, init=False)
     log: list[tuple[float, str, str]] = field(default_factory=list)  # (monotonic, action, detail)
+    motion: object = None  # Opt in only with matching measured Player Bot calibration.
     _conn: object = None
     _x_errors: list[object] = field(default_factory=list, init=False, repr=False)
 
@@ -109,6 +110,8 @@ class XInput:
 
     def _edge(self, control: str | int, down: bool) -> None:
         is_key = isinstance(control, str)
+        if down and is_key and self.motion is not None and not self.motion.allow_down(control, self.held):
+            return False
         held = self.held if is_key else self.held_buttons
         # A backend can fail after dispatch; retain ambiguous acquisitions until
         # a release succeeds, rather than assuming the failed request did nothing.
@@ -129,12 +132,13 @@ class XInput:
             self._xdotool(command, str(control))
         if not down and control in held:
             held.remove(control)
+        return True
 
     def key_down(self, key: str) -> None:
-        self._edge(key, True)
+        return self._edge(key, True)
 
     def key_up(self, key: str) -> None:
-        self._edge(key, False)
+        return self._edge(key, False)
 
     def button_down(self, button: int) -> None:
         self._edge(button, True)
@@ -196,6 +200,10 @@ class XInput:
     def move_relative(self, dx: int, dy: int) -> None:
         """Relative XTest motion for in-game mouse look, never menu positioning."""
         dx, dy = int(dx), int(dy)
+        if self.motion is not None:
+            dx, dy = self.motion.look(dx, dy)
+            if not (dx or dy):
+                return (0, 0)
         self._record("move_relative", f"{dx},{dy}")
         if self.backend == "xlib":
             from Xlib import X
@@ -207,6 +215,7 @@ class XInput:
             self._sync(errors_before)
         else:
             self._xdotool("mousemove_relative", "--", str(dx), str(dy))
+        return dx, dy
 
     @contextmanager
     def hold_button(self, button: int) -> Iterator[None]:
