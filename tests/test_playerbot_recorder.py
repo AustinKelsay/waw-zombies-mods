@@ -151,6 +151,91 @@ class ArchiveTests(unittest.TestCase):
             checked_manifest(self.route)
 
 
+    def test_agent_tag_without_driver_evidence_is_rejected(self):
+        from waw_harness.playerbot_recorder import checked_manifest
+        self.reseal(lambda doc: doc.update(provenance="agent_reference"))
+        with self.assertRaisesRegex(RecordingError, "Expected human"):
+            checked_manifest(self.route)
+        with self.assertRaisesRegex(RecordingError, "pilot"):
+            checked_manifest(self.route, agent_reference=True)
+
+    def make_agent_archive(self):
+        import json
+        from waw_harness.playerbot_pilot import INTERFACE, ROUTE_BRIEF
+        from waw_harness.playerbot_recorder import annotate, digest, read_json, save_json
+        frames = read_json(self.route / "frames.json")
+        inputs = [
+            {"seq": i, "t_ms": t, "dispatch_ms": t, "operation": op, "control": control,
+             "mode": "relative", "source": "agent_reference"}
+            for i, (t, op, control) in enumerate([(200, "key_down", "f"), (280, "key_up", "f"),
+                                                 (400, "move_relative", [64, 0])])]
+        dispatch = [{"t_ms": r["t_ms"], "operation": r["operation"], "control": "64,0"
+                     if r["operation"] == "move_relative" else r["control"]} for r in inputs]
+        decisions = [
+            {"frame": frame, "sha256": frames[frame]["sha256"], "requested_ms": t,
+             "status": "dispatched", "action": action, "first_seq": first, "last_seq": last}
+            for frame, t, action, first, last in [
+                (0, 200, {"kind": "hold", "key": "f", "ms": 80}, 0, 1),
+                (0, 400, {"kind": "look", "dx": 64, "dy": 0}, 2, 2),
+                (1, 800, {"kind": "stop"}, None, None)]]
+        model = "gpt-6.2-sol"
+        save_json(self.route / "pilot.json", {"model": model, "session_id": "synthetic-session", "interface": INTERFACE,
+                                              "route_brief": ROUTE_BRIEF, "decisions": decisions})
+        save_json(self.route / "inputs.json", inputs)
+        save_json(self.route / "dispatch.json", dispatch)
+        path = self.route / "observer/events.jsonl"
+        with path.open("a") as stream:
+            stream.write(json.dumps({"kind": "view", "t_ms": 0, "fields": {
+                "source": "agent_reference", "pilot_model": model, "backend": INTERFACE},
+                "source": INTERFACE})+"\n")
+        self.reseal(lambda doc: (doc.update(provenance="agent_reference"), doc["files"].update({
+            name: digest(self.route / name) for name in ("pilot.json", "inputs.json", "dispatch.json",
+                                                        "observer/events.jsonl")})))
+        labels = read_json(self.route / "annotations.json")
+        for label in labels:
+            label.update(source="agent_reference", author=model)
+        save_json(self.route / "annotations.json", labels)
+        annotate(self.route, 0, "negative", "Synthetic poor angle")
+        annotate(self.route, 1, "station_prompt", "Synthetic station prompt")
+
+    def test_agent_mode_matrix_and_export(self):
+        from waw_harness.playerbot_recorder import checked_manifest, export, read_json
+        self.make_agent_archive()
+        for options in ({}, {"diagnostic": True}):
+            with self.assertRaisesRegex(RecordingError, "Expected"):
+                checked_manifest(self.route, **options)
+            with self.assertRaisesRegex(RecordingError, "Expected"):
+                export(self.route, self.root / "wrong", **options)
+        result = checked_manifest(self.route, agent_reference=True)
+        out = export(self.route, self.root / "agent-fixture", agent_reference=True)
+        self.assertEqual(result["pilot_model"], "gpt-6.2-sol")
+        self.assertEqual(read_json(out / "fixture.json")["pilot_model"], "gpt-6.2-sol")
+        self.reseal(lambda doc: doc.update(provenance="human"))
+        with self.assertRaisesRegex(RecordingError, "pilot"):
+            checked_manifest(self.route)
+
+    def test_agent_requests_must_match_every_game_input(self):
+        from waw_harness.playerbot_recorder import checked_manifest, digest, read_json, save_json
+        self.make_agent_archive()
+        path = self.route / "pilot.json"
+        data = read_json(path)
+        data["decisions"][1]["action"]["dx"] = 63
+        save_json(path, data)
+        self.reseal(lambda doc: doc["files"].update({"pilot.json": digest(path)}))
+        with self.assertRaisesRegex(RecordingError, "disagrees"):
+            checked_manifest(self.route, agent_reference=True)
+
+    def test_agent_bounds_exclude_firearms_and_unbounded_melee(self):
+        from waw_harness.playerbot_pilot import action_plan
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "hold", "key": "mouse1", "ms": 80})
+        with self.assertRaises(RecordingError):
+            action_plan({"kind": "melee", "taps": 13})
+        self.assertEqual(action_plan({"kind": "melee", "taps": 2}),
+                         [(0, "key_down", "v"), (80, "key_up", "v"),
+                          (750, "key_down", "v"), (830, "key_up", "v")])
+
+
 class ProfileTests(unittest.TestCase):
     def test_temporary_game_profile_keeps_calibrated_sensitivity_but_no_arrange_bindings(self):
         from record_playerbot import clean_config

@@ -167,7 +167,7 @@ def save_calibration(directory, source, settings):
 
 
 def seal_recording(directory, *, provenance, settings, calibration, frames, inputs,
-                   duration_ms, errors, observer, audit, dispatch):
+                   duration_ms, errors, observer, audit, dispatch, pilot=None):
     directory = Path(directory)
     save_json(directory / "inputs.json", inputs)
     save_json(directory / "frames.json", frames)
@@ -179,6 +179,9 @@ def seal_recording(directory, *, provenance, settings, calibration, frames, inpu
         base = Path(calibration).parent
         files.extend(str(base / name) for name in record["evidence"])
         files.append(calibration)
+    if pilot is not None:
+        save_json(directory / "pilot.json", pilot)
+        files.append("pilot.json")
     document = {"schema_version": SCHEMA, "provenance": provenance, "settings": settings,
                 "calibration": calibration, "duration_ms": duration_ms, "errors": errors,
                 "observer": observer, "audit": audit, "files": _seal(directory, files)}
@@ -187,7 +190,7 @@ def seal_recording(directory, *, provenance, settings, calibration, frames, inpu
     return document
 
 
-def checked_manifest(directory, *, diagnostic=False, require_landmarks=True):
+def checked_manifest(directory, *, diagnostic=False, agent_reference=False, require_landmarks=True):
     """Fail closed on provenance, absent streams, digests and calibration drift."""
     directory = Path(directory)
     try:
@@ -195,9 +198,13 @@ def checked_manifest(directory, *, diagnostic=False, require_landmarks=True):
         archive_digest = document.pop("digest")
         if document["schema_version"] != SCHEMA or manifest_digest(document) != archive_digest:
             raise RecordingError("Invalid route manifest digest or schema")
-        expected = "scripted_diagnostic" if diagnostic else "human"
+        if diagnostic and agent_reference:
+            raise RecordingError("Select exactly one provenance mode")
+        expected = "agent_reference" if agent_reference else "scripted_diagnostic" if diagnostic else "human"
         if document["provenance"] != expected:
             raise RecordingError(f"Expected {expected} provenance")
+        if agent_reference != ("pilot.json" in document["files"]):
+            raise RecordingError("Missing or contradictory pilot evidence")
         if document["errors"]:
             raise RecordingError("Recording marked incomplete: " + "; ".join(document["errors"]))
         if _seal(directory, document["files"]) != document["files"]:
@@ -239,6 +246,15 @@ def checked_manifest(directory, *, diagnostic=False, require_landmarks=True):
             raise RecordingError("Incomplete client frame coverage")
         with (directory / document["observer"]).open() as stream:
             events = [json.loads(line) for line in stream if line.strip()]
+        owners = [e["fields"] for e in events if e["kind"] == "view"]
+        if owners and (len(owners) != 1 or owners[0].get("source") != expected):
+            raise RecordingError("Input owner contradicts route provenance")
+        if any(e.get("source", expected) != expected for e in records):
+            raise RecordingError("Mixed input sources")
+        if agent_reference:
+            pilot = read_json(directory / "pilot.json")
+            verify_pilot(pilot, owners, records, frames, duration)
+            document["pilot_model"] = pilot["model"]
         if not any(e["kind"] == "raw_probe" for e in events):
             raise RecordingError("Missing independent probe stream")
         if not diagnostic:
@@ -256,6 +272,10 @@ def checked_manifest(directory, *, diagnostic=False, require_landmarks=True):
                 raise RecordingError("Missing diagnostic annotations")
             if not diagnostic and not HUMAN_LANDMARKS <= kinds:
                 raise RecordingError("Missing route landmarks: " + ", ".join(sorted(HUMAN_LANDMARKS - kinds)))
+            if agent_reference and (not {"negative", "station_prompt"} <= kinds or "diagnostic" in kinds
+                                    or any(a.get("author") != document["pilot_model"]
+                                           or a.get("source") != expected for a in annotations)):
+                raise RecordingError("Missing agent-authored route annotations")
             if not diagnostic and len({a["value"] for a in annotations if a["kind"] == "score"}) < 2:
                 raise RecordingError("Label at least two distinct visible HUD score values")
         return {**document, "digest": archive_digest}
@@ -271,6 +291,7 @@ def annotations_for(directory, frames):
         if (type(i) is not int or not 0 <= i < len(frames) or entry["kind"] not in LANDMARKS
                 or entry["sha256"] != frames[i]["sha256"] or entry["t_ms"] != frames[i]["t_ms"]
                 or not entry["text"].strip()
+                or entry.get("observer_fields") != annotation_fields(entry["kind"])
                 or (entry["kind"] == "score" and (type(entry.get("value")) is not int or entry["value"] < 0))):
             raise RecordingError("Invalid or stale landmark annotation")
     return annotations
@@ -297,16 +318,21 @@ def annotate(directory, index, kind, text, *, value=None):
     frame = frames[index]
     if digest(_safe_path(directory, frame["path"])) != frame["sha256"]:
         raise RecordingError("Frame changed since capture")
-    annotations.append({"frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
+    manifest = read_json(directory / "route.json")
+    authorship = {}
+    if manifest["provenance"] == "agent_reference":
+        pilot = read_json(directory / "pilot.json")
+        authorship = {"source": "agent_reference", "author": pilot["model"]}
+    annotations.append({**authorship, "frame": index, "t_ms": frame["t_ms"], "sha256": frame["sha256"],
                         "kind": kind, "text": text.strip(), "value": value,
                         "observer_fields": annotation_fields(kind)})
     save_json(directory / "annotations.json", annotations)
 
 
-def export(directory, destination, *, diagnostic=False):
+def export(directory, destination, *, diagnostic=False, agent_reference=False):
     """Create a bounded visible-only subset with full archive identity and inputs."""
     directory, destination = Path(directory), Path(destination)
-    manifest = checked_manifest(directory, diagnostic=diagnostic)
+    manifest = checked_manifest(directory, diagnostic=diagnostic, agent_reference=agent_reference)
     frames = read_json(directory / "frames.json")
     labels = annotations_for(directory, frames)
     selected = sorted({entry["frame"] for entry in labels})
@@ -328,6 +354,16 @@ def export(directory, destination, *, diagnostic=False):
         "settings": manifest["settings"], "calibration_sha256": manifest["files"][manifest["calibration"]],
         "annotations": labels, "frames": subset, "input_sha256": digest(destination / "inputs.json"),
     }
+    if agent_reference:
+        groups = []
+        for index in selected:
+            if not groups or frames[index]["t_ms"] - frames[groups[-1][-1]]["t_ms"] > 1000:
+                groups.append([])
+            groups[-1].append(index)
+        sequences = [{"frames": group, "split": "held_out" if len(groups) > 1 and i == len(groups)-1 else "train"}
+                     for i, group in enumerate(groups)]
+        fixture.update(pilot_model=manifest["pilot_model"], sequences=sequences,
+                       annotations_sha256=digest(directory / "annotations.json"))
     save_json(destination / "fixture.json", {**fixture, "digest": manifest_digest(fixture)})
     return destination
 
@@ -349,3 +385,47 @@ function show(){const f=frames[+seek.value];if(!f)return;
 document.getElementById('frame').src=f.src;label.textContent='Frame '+f.i+' · '+(f.t/1000).toFixed(3)+' s';}
 seek.oninput=show;document.getElementById('prev').onclick=()=>{seek.stepDown();show()};
 document.getElementById('next').onclick=()=>{seek.stepUp();show()};show();</script>""", encoding="utf-8")
+
+
+def verify_pilot(pilot, owners, records, frames, duration):
+    """Check the sealed decision journal against the actual input owner and stream."""
+    from waw_harness.playerbot_pilot import INTERFACE, ROUTE_BRIEF, TOKEN_SECONDS, action_plan
+    model = pilot.get("model")
+    if (not model or not pilot.get("session_id") or pilot.get("interface") != INTERFACE or pilot.get("route_brief") != ROUTE_BRIEF
+            or len(owners) != 1 or owners[0].get("pilot_model") != model
+            or owners[0].get("backend") != INTERFACE):
+        raise RecordingError("Missing or contradictory pilot identity")
+    cursor = 0
+    stopped = False
+    for decision in pilot["decisions"]:
+        if stopped:
+            raise RecordingError("Pilot decisions after stop")
+        if decision["status"] == "rejected":
+            continue
+        if decision["status"] != "dispatched":
+            raise RecordingError("Incomplete pilot dispatch")
+        index = decision["frame"]
+        if type(index) is not int or not 0 <= index < len(frames):
+            raise RecordingError("Missing pilot frame")
+        frame = frames[index]
+        if (decision["sha256"] != frame["sha256"]
+                or not frame["end_ms"] <= decision["requested_ms"] <= min(duration, frame["end_ms"]+TOKEN_SECONDS*1000+1000)):
+            raise RecordingError("Stale pilot frame")
+        plan = action_plan(decision["action"])
+        if not plan:
+            stopped = True
+            continue
+        if decision["first_seq"] != cursor or decision["last_seq"] != cursor+len(plan)-1:
+            raise RecordingError("Missing or mixed pilot input edges")
+        for offset, op, control in plan:
+            event = records[cursor]
+            if (event["operation"] != op or event["control"] != control
+                    or event.get("source") != "agent_reference"
+                    or not decision["requested_ms"]+offset-2 <= event["dispatch_ms"] <= decision["requested_ms"]+offset+400):
+                raise RecordingError("Pilot decision disagrees with dispatch")
+            if decision["action"]["kind"] == "click" and event.get("point") != [
+                    decision["action"]["x"], decision["action"]["y"]]:
+                raise RecordingError("Pilot menu point disagrees with dispatch")
+            cursor += 1
+    if cursor != len(records) or not stopped:
+        raise RecordingError("Incomplete pilot journal or missing stop")

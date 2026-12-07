@@ -77,10 +77,12 @@ def record(args):
     manifest = read_json(dist / "manifest.json")
     if manifest.get("profile") != "test":
         raise RecordingError("Build the test profile first; no Steam deploy is supported")
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    if args.agent_reference != bool(args.pilot_model):
+        raise RecordingError("--agent-reference and --pilot-model must be supplied together")
+    if not args.agent_reference and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         raise RecordingError("Run from a terminal on the plebdev-ultra desktop (not a headless SSH session)")
     directory = args.out or ARTIFACT_ROOT / (
-        "human-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
+        ("agent-reference-" if args.agent_reference else "human-") + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8])
     directory = directory.expanduser().resolve()
     if directory.exists():
         raise RecordingError("Recording directory already exists")
@@ -106,14 +108,14 @@ def record(args):
                                                     EvidenceBundle(spec.id, directory.parent),
                                                     dist / "menu_rects.json")
                     document, _ = run_recording(ctx, directory, calibration_root, audit=audit,
-                                                max_seconds=args.max_seconds)
+                                                max_seconds=args.max_seconds, pilot_model=args.pilot_model)
         finally:
             if engine.owns_prefix:
                 bridge.remove_bridge_files(engine.appdata)
     print(f"Recording: {directory}\nReview: {directory / 'review.html'}", flush=True)
     if document["errors"]:
         raise RecordingError("; ".join(document["errors"]))
-    checked_manifest(directory, require_landmarks=False)
+    checked_manifest(directory, require_landmarks=False, agent_reference=args.agent_reference)
     print("Raw recording verified. Annotate the reference landmarks, then validate and export.")
 
 
@@ -125,6 +127,8 @@ def parser():
     recording.add_argument("--calibration-root", type=Path, default=ARTIFACT_ROOT / "calibration",
                            help="Root of matching measured #222 diagnostic run directories")
     recording.add_argument("--max-seconds", type=int, default=1800)
+    recording.add_argument("--agent-reference", action="store_true")
+    recording.add_argument("--pilot-model")
     annotation = commands.add_parser("annotate", help="Bind a label to one exact recorded frame; no game inputs")
     annotation.add_argument("recording", type=Path)
     annotation.add_argument("--frame", type=int, required=True)
@@ -133,11 +137,15 @@ def parser():
     annotation.add_argument("--value", type=int, help="Exact visible HUD balance (required for kind=score)")
     validation = commands.add_parser("validate", help="Verify human provenance, calibration, streams and labels")
     validation.add_argument("recording", type=Path)
-    validation.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
+    modes = validation.add_mutually_exclusive_group()
+    modes.add_argument("--diagnostic", action="store_true", help="Validate a labelled scripted diagnostic only")
+    modes.add_argument("--agent-reference", action="store_true")
     fixture = commands.add_parser("export", help="Export a visible-only versioned subset plus raw inputs and digest")
     fixture.add_argument("recording", type=Path)
     fixture.add_argument("destination", type=Path)
-    fixture.add_argument("--diagnostic", action="store_true")
+    modes = fixture.add_mutually_exclusive_group()
+    modes.add_argument("--diagnostic", action="store_true")
+    modes.add_argument("--agent-reference", action="store_true")
     return root
 
 
@@ -152,10 +160,13 @@ def main(argv=None):
             annotate(args.recording, args.frame, args.kind, args.text, value=args.value)
             print(f"Annotated frame {args.frame} ({args.kind})")
         elif args.command == "validate":
-            document = checked_manifest(args.recording, diagnostic=args.diagnostic)
+            document = checked_manifest(args.recording, diagnostic=args.diagnostic, agent_reference=args.agent_reference)
+            if args.agent_reference:
+                from waw_harness.playerbot_review import assemble_review
+                print(f"Reviewed replay: {assemble_review(args.recording, document)}")
             print(f"VALID {document['provenance']} sha256:{document['digest']}")
         else:
-            print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic)}")
+            print(f"Exported {export(args.recording, args.destination, diagnostic=args.diagnostic, agent_reference=args.agent_reference)}")
         return 0
     except (RecordingError, playerbot.IntegrityError, OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

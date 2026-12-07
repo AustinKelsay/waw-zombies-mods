@@ -16,6 +16,7 @@ from waw_harness.playerbot_observer import NachtObserver, PixelRecognizer, Probe
 from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client_point, digest, game_button,
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
+from waw_harness.playerbot_pilot import PilotView
 
 FRAME_INTERVAL_S = .20
 MAX_INPUT_AGE_MS = 500
@@ -152,13 +153,16 @@ def recording_view(ctx, *, scripted):
 
 
 def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
-                  scripted_plan=(), max_seconds=1800):
+                  scripted_plan=(), max_seconds=1800, pilot_model=None):
     """Record until F10, close, time limit or fault; return complete archive and probes.
 
     The scripted plan is accepted only from the explicit diagnostic, not CLI
     arguments. It enters through the same SDL window event queue as the human.
     """
     scripted = bool(scripted_plan)
+    if scripted and pilot_model:
+        raise RecordingError("Cannot mix scripted and agent input")
+    provenance = "agent_reference" if pilot_model else "scripted_diagnostic" if scripted else "human"
     directory = Path(directory)
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     errors, probes, physical = [], [], []
@@ -166,7 +170,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     journal = InputJournal(started)
     writer = PlayerBotEvidence(directory / "observer", attempt_id=directory.name, started_mono=started,
                                build_id=None, build_digest=None, settings=None, route_version="1",
-                               controller_version="local-view-v1", calibration_id=None)
+                               controller_version="reference-socket-v1" if pilot_model else "local-view-v1", calibration_id=None)
     observer = NachtObserver(writer, PixelRecognizer())
     frame_stream = FrameStream(ctx, directory, observer)
     calibration = None
@@ -177,8 +181,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
     audit_generation = ctx.tail.generation
     dispatch_index = len(ctx.input.log)
     cutoff = started
+    pilot = PilotView(directory, frame_stream, pilot_model, ctx.window.client_size) if pilot_model else None
     try:
-        with recording_view(ctx, scripted=scripted) as view:
+        with (pilot if pilot else recording_view(ctx, scripted=scripted)) as view:
             print(f"Game view on {'isolated diagnostic display' if scripted else 'local desktop'} ({view.backend}); F8 toggles menu/look, F10 stops.",
                   flush=True)
             # No input recording until the operator's game-only window has focus.
@@ -197,6 +202,8 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             # Remove startup/window-placement input events before the active interval.
             list(view.poll())
             started = time.monotonic()
+            if pilot:
+                pilot.started = started
             writer.started_mono = started
             journal.started = started
             if scripted:
@@ -208,8 +215,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
             writer.record_event(started, "view", {"backend": view.backend, "size": list(view.size),
                                                   "client_size": list(ctx.window.client_size),
                                                   "client_origin": list(ctx.window.client_origin),
-                                                  "source": "scripted_diagnostic" if scripted else "human"},
-                                "SDL2:window")
+                                                  "source": provenance,
+                                                  **({"pilot_model": pilot_model} if pilot else {})},
+                                "reference-socket-v1" if pilot else "SDL2:window")
             frame_stream.start()
             capture_started = True
             next_probe = started
@@ -272,8 +280,11 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         record["mapped_client_point"] = mapped
                         record["view_size"] = list(view.size)
                     record["dispatch_ms"] = relative_ms(time.monotonic(), started)
+                    record["source"] = provenance
+                    if pilot:
+                        pilot.confirm(record["seq"])
                     if event.operation.startswith("key_") and event.control in {"f", "Escape", "Return"}:
-                        probe_pause_until = time.monotonic()+.6
+                        probe_pause_until = time.monotonic()+(0 if pilot and event.control == "f" else .6)
                     physical.append((timestamp, event.operation, event.control))
                     observer.input_log(physical, dispatch_ok=True)
                 if stopped:
@@ -282,22 +293,33 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                 view.check_held(ctx.input.held, ctx.input.held_buttons)
                 if now >= next_log:
                     observer.logs(time.monotonic(), ctx.tail, reference=not scripted)
+                    if pilot and observer.spawned:
+                        pilot.spawned = True
+                        pilot.relative = True
                     if observer.spawned and calibration is None:
                         settings = effective_settings(ctx)
                         path, _ = load_latest(calibration_root, settings)
+                        if pilot and not observer.menu_pending:
+                            probes.append(probe_world(ctx, observer))
+                            next_probe = time.monotonic()+.05
                         calibration = save_calibration(directory, path, settings)
                         print("Measured game calibration matched; F8 for LOOK when the HUD appears.", flush=True)
                         writer.metadata.update(build_id=settings["build_id"], build_digest=settings["build_id"], settings=settings,
                                                calibration_id=digest(directory / calibration))
                     next_log = now + .1
                 if (now >= max(next_probe, probe_pause_until) and observer.spawned and calibration and view.relative
-                        and not observer.menu_pending and not ctx.input.held and not ctx.input.held_buttons):
-                    world = probe_world(ctx, observer)
+                        and not observer.menu_pending and not ctx.input.held_buttons
+                        and (pilot.begin_probe(now) if pilot else not ctx.input.held)):
+                    try:
+                        world = probe_world(ctx, observer)
+                    finally:
+                        if pilot:
+                            pilot.end_probe()
                     probes.append(world)
                     if world["solo_alive"] != "1":
                         raise RecordingError("Independent observer witnessed the end of the live player")
-                    next_probe = time.monotonic()+PROBE_INTERVAL_S
-                if now >= next_render:
+                    next_probe = time.monotonic()+(.05 if pilot else PROBE_INTERVAL_S)
+                if not pilot and now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))
                     next_render = now + 1/15
                 time.sleep(.004)
@@ -357,9 +379,9 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                         ended_mono=cutoff)
         dispatch_records = [{"t_ms": relative_ms(t, started), "operation": op, "control": val}
                             for t, op, val in ctx.input.log[dispatch_index:] if started <= t <= cutoff]
-        document = seal_recording(directory, provenance="scripted_diagnostic" if scripted else "human",
+        document = seal_recording(directory, provenance=provenance,
                                   settings=settings, calibration=calibration, frames=frame_stream.frames,
                                   inputs=journal.records, duration_ms=relative_ms(cutoff, started),
                                   errors=errors, observer="observer/events.jsonl", audit=integrity,
-                                  dispatch=dispatch_records)
+                                  dispatch=dispatch_records, pilot=pilot.metadata() if pilot else None)
     return document, probes

@@ -778,3 +778,57 @@ Delete the **private copy** after the run. These scenarios do not draw from a re
 zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
 explicitly linked dog asset names (not playback). The paired gait scenario
 `coop_client_visuals` still requires a second licensed peer.
+
+**Headless agent reference (#225).** The separate, local Unix socket adapter
+uses the same leased XTest owner without an SDL window or host desktop focus.
+Use the same test build and matching calibration as above, then:
+
+```sh
+python3 scripts/record_playerbot.py record --out "$RUN" \
+  --calibration-root "$CAL/playerbot_look_calibration" \
+  --max-seconds 1800 --agent-reference --pilot-model gpt-6.2-sol
+```
+
+Hand only the printed socket path, the written route, the attach command and
+the ordinary control bounds to the model pilot. Run the connection from a
+separate context without access to the observer journal, map files, engine
+state or Grader feedback. The model parameter in the example is the actual
+identity of the attached model, not a human-session alias.
+
+```sh
+SOCKET=/tmp/waw-pilot-EXAMPLE/pilot.sock
+python3 scripts/playerbot_pilot.py "$SOCKET" --model gpt-6.2-sol frame /tmp/pilot-frame.png
+# Inspect only the returned client PNG, then substitute its single-use token.
+python3 scripts/playerbot_pilot.py "$SOCKET" --model gpt-6.2-sol action TOKEN '{"kind":"hold","key":"Down","ms":80}'
+```
+
+Request a new frame between decisions, including after resume. Menu
+navigation uses the arrows/Return or a frontend-only rendered menu click
+(`{"kind":"click","x":300,"y":200}`, client-relative). Navigation holds use
+W/A/S/D and Use F, for 60–1500 ms; relative look is bounded to ±64 counts on
+each axis. `{"kind":"melee","taps":12}` sends plain V taps at a fixed 750 ms
+period, never firing a weapon or steering from an enemy. Use these taps only
+when facing a static window; leave all movement released during the batch.
+Use F only for a visible repair or the route interactions. Pause and resume
+are explicit actions (`{"kind":"pause"}`, `{"kind":"resume"}`); confirm each
+visually. A fresh frame is required for every action. Requests expire after
+20 seconds; another request while a bounded action or private probe is in
+flight is rejected. Finish with `{"kind":"stop"}` while the rendered panel
+is visible. The private observer samples throughout forward holds when the
+next scheduled edge leaves sufficient time for a bounded probe. It never
+informs the pilot's decisions.
+
+After stopping, the pilot reviews the saved PNGs and annotates using the
+same frame-number commands described above. Agent references retain their
+model and separate annotation authorship, and are not accepted as human
+references. Validate and export with the explicit selector:
+
+```sh
+python3 scripts/record_playerbot.py validate "$RUN" --agent-reference
+python3 scripts/grade_playerbot.py "$RUN/graded/attempt.json" --expect pass
+python3 scripts/record_playerbot.py export "$RUN" tests/fixtures/playerbot/nacht_v1 --agent-reference
+```
+
+The reviewed replay is separate from the sealed `observer/attempt.json`. Keep
+failed takes, including their actual errors. A successful raw validation does
+not itself establish a Grader pass.
