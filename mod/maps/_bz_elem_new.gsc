@@ -1591,6 +1591,10 @@ bz_elem_new_on_weapon_fired( player, weapon_name )
 
 	weap = bz_normalize_id( weapon_name );
 	base_weap = bz_strip_pap_suffix( weap );
+	if ( base_weap == "bz_acid_sprayer" || base_weap == "bz_cryo_cannon" || base_weap == "bz_multi_crossbow" )
+	{
+		bz_elem_new_maybe_watch_empty_clip( player, weapon_name );
+	}
 	if ( base_weap == "bz_acid_sprayer" )
 	{
 		player.bz_acid_last_puddle_ms = GetTime();
@@ -1602,6 +1606,88 @@ bz_elem_new_on_weapon_fired( player, weapon_name )
 		bz_elem_new_fire_cryo_cannon( player, weap );
 		return;
 	}
+}
+
+// Playtest 3: the Cryo Cannon could end up on an empty clip that never reloaded after rapid fire
+// (reproduced on the two-instance rig: "Reload" shown, reserve left, no reload ever starts).
+// Safety net: when an Elemental Weapon fires its last round and no reload starts within 1.5 s,
+// load the clip from the reserve.
+bz_elem_new_get_empty_clip_grace()
+{
+	return 1.5;
+}
+
+bz_elem_new_maybe_watch_empty_clip( player, weapon_name )
+{
+	if ( !IsDefined( player ) || !IsDefined( weapon_name ) || !player HasWeapon( weapon_name ) )
+	{
+		return false;
+	}
+	if ( Int( player GetWeaponAmmoClip( weapon_name ) ) > 0 )
+	{
+		return false;
+	}
+	if ( IsDefined( player.bz_empty_clip_watch ) && player.bz_empty_clip_watch )
+	{
+		return false;
+	}
+	player.bz_empty_clip_watch = true;
+	player thread bz_elem_new_watch_empty_clip( weapon_name );
+	return true;
+}
+
+bz_elem_new_watch_empty_clip( weapon_name )
+{
+	self endon( "disconnect" );
+
+	self.bz_reload_started = false;
+	self thread bz_elem_new_note_reload_start();
+	wait( bz_elem_new_get_empty_clip_grace() );
+	self.bz_empty_clip_watch = false;
+
+	if ( !self.bz_reload_started && IsAlive( self ) && !IsDefined( self.revivetrigger ) )
+	{
+		bz_elem_new_force_clip_reload( self, weapon_name );
+	}
+	self notify( "bz_empty_clip_watch_done" );
+}
+
+bz_elem_new_note_reload_start()
+{
+	self endon( "disconnect" );
+	self endon( "bz_empty_clip_watch_done" );
+	self waittill( "reload_start" );
+	self.bz_reload_started = true;
+}
+
+bz_elem_new_force_clip_reload( player, weapon_name )
+{
+	if ( !IsDefined( player ) || !player HasWeapon( weapon_name ) || player GetCurrentWeapon() != weapon_name )
+	{
+		return 0;
+	}
+	clip = Int( player GetWeaponAmmoClip( weapon_name ) );
+	stock = Int( player GetWeaponAmmoStock( weapon_name ) );
+	clip_size = Int( WeaponClipSize( weapon_name ) );
+	if ( clip > 0 || stock <= 0 || clip_size <= 0 )
+	{
+		return 0;
+	}
+	take = clip_size;
+	if ( take > stock )
+	{
+		take = stock;
+	}
+	player SetWeaponAmmoClip( weapon_name, take );
+	player SetWeaponAmmoStock( weapon_name, stock - take );
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "weapon", weapon_name );
+	fields[2] = bz_log_kv( "loaded", take );
+	fields[3] = bz_log_kv( "stock", stock - take );
+	bz_log_emit( "ELEM_FORCED_RELOAD", bz_log_join( fields ) );
+	return take;
 }
 
 bz_elem_new_execute_cryo_shatter( zombie, attacker, weapon, mod, point )

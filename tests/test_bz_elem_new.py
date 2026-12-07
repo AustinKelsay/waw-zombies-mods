@@ -672,6 +672,28 @@ class TestAcidSprayerReach(unittest.TestCase):
         self.assertEqual(o["flameVar_streamFlameLength"], "215")  # 246.744 * 0.87
 
 
+class TestElementEmptyClipSafetyNet(unittest.TestCase):
+    def test_force_reload_loads_the_clip_from_reserve_only_when_stuck_empty(self) -> None:
+        """Playtest 3: an empty Cryo Cannon clip that never reloads gets loaded by script."""
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        player.give_weapon("bz_cryo_cannon", make_current=True)
+        player.weapon_clips = {"bz_cryo_cannon": 0}
+        player.weapon_stocks = {"bz_cryo_cannon": 20}
+        # Sim WeaponClipSize() is 30, so the whole 20-round reserve goes into the clip.
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 20)
+        self.assertEqual((player.weapon_clips["bz_cryo_cannon"], player.weapon_stocks["bz_cryo_cannon"]), (20, 0))
+        self.assertTrue(any("ELEM_FORCED_RELOAD" in e for e in gsc.emitted_events))
+
+        # Clip not empty, or nothing in reserve: untouched.
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 0)
+        player.weapon_clips["bz_cryo_cannon"] = 0
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_force_clip_reload", player, "bz_cryo_cannon"), 0)
+
+    def test_grace_period_is_short(self) -> None:
+        _, gsc, _player = _setup_elem_new_env(map_name="nazi_zombie_factory")
+        self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_get_empty_clip_grace"), 1.5)
+
+
 class TestCryoCannonWeapon(unittest.TestCase):
     """Seam 3: Cryo Cannon beam/cone freeze, 5.0s thaw, 2.50x shatter & PaP cone scaling."""
 
@@ -1191,6 +1213,8 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
             "bz_elem_new_watch_acid_slow_expiry",
             "bz_elem_new_watch_acid_stream",
             "bz_elem_new_watch_cryo_thaw",
+            "bz_elem_new_watch_empty_clip",
+            "bz_elem_new_note_reload_start",
         }
         for fn_name, fn_def in mod.items():
             if fn_name in allowed_threaded_funcs:
