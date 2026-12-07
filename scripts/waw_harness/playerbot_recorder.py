@@ -206,7 +206,7 @@ def save_calibration(directory, source, settings):
 
 
 def seal_recording(directory, *, provenance, settings, calibration, frames, inputs,
-                   duration_ms, errors, observer, audit, dispatch, pilot=None):
+                   duration_ms, errors, observer, audit, dispatch, pilot=None, guidance=None, combat_track=None):
     directory = Path(directory)
     save_json(directory / "inputs.json", inputs)
     save_json(directory / "frames.json", frames)
@@ -218,12 +218,17 @@ def seal_recording(directory, *, provenance, settings, calibration, frames, inpu
         base = Path(calibration).parent
         files.extend(str(base / name) for name in record["evidence"])
         files.append(calibration)
+    if guidance is not None:
+        save_json(directory / "combat-private.json", combat_track)
+        files.append("combat-private.json")
     if pilot is not None:
         save_json(directory / "pilot.json", pilot)
         files.append("pilot.json")
     document = {"schema_version": SCHEMA, "provenance": provenance, "settings": settings,
                 "calibration": calibration, "duration_ms": duration_ms, "errors": errors,
                 "observer": observer, "audit": audit, "files": _seal(directory, files)}
+    if guidance is not None:
+        document["guidance"] = guidance
     save_json(directory / "route.json", {**document, "digest": manifest_digest(document)})
     write_review(directory, frames)
     return document
@@ -249,8 +254,18 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
         if _seal(directory, document["files"]) != document["files"]:
             raise RecordingError("Artifact digest mismatch")
         settings, duration = document["settings"], document["duration_ms"]
+        guided = document.get("guidance")
+        if guided is not None:
+            from waw_harness.playerbot_combat import AimSettings
+            try:
+                expected = AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"],
+                                       guided["seed"]).provenance(document["files"][document["calibration"]])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RecordingError("Missing guided combat provenance") from exc
+            if guided != expected or "combat-private.json" not in document["files"] or not agent_reference:
+                raise RecordingError("Invalid guided combat provenance")
         calibration = _safe_path(directory, document["calibration"])
-        path, _ = load_latest(calibration.parent.parent, settings)
+        path, calibration_record = load_latest(calibration.parent.parent, settings)
         if path != calibration or document["calibration"] not in document["files"]:
             raise RecordingError("Calibration mismatch or missing fingerprint")
         if not diagnostic and document["audit"].get("eligibility") != "eligible":
@@ -264,6 +279,46 @@ def checked_manifest(directory, *, diagnostic=False, agent_reference=False, requ
                or not e["t_ms"] <= e["dispatch_ms"] <= duration for e in records):
             raise RecordingError("Missing confirmed game dispatch")
         verify_dispatch(records, read_json(directory / "dispatch.json"))
+        guided_inputs = [e for e in records if e.get("source") == "engine_guided"]
+        if guided_inputs and guided is None:
+            raise RecordingError("Missing guided input provenance")
+        if guided is not None:
+            track = read_json(directory / "combat-private.json")
+            if not isinstance(track, dict) or not isinstance(track.get("samples"), list):
+                raise RecordingError("Missing private combat replay track")
+            seen = []
+            from waw_harness.playerbot_combat import AimSettings, replay_decisions
+            replay_decisions(track["samples"], AimSettings(guided["reaction_delay_ms"], guided["aim_error_sd_deg"], guided["seed"]),
+                             calibration_record["measurements"]["axes"])
+            for entry in track["samples"]:
+                if entry.get("reset") is True:
+                    continue
+                begin, end = entry.get("input_first_seq"), entry.get("input_end_seq")
+                if (type(begin) is not int or type(end) is not int or not 0 <= begin <= end <= len(records)
+                        or any(e.get("source") != "engine_guided" for e in records[begin:end])):
+                    raise RecordingError("Combat replay track disagrees with actual input owner")
+                action = entry["decision"]["action"]
+                look = entry["decision"]["look"]
+                if action == "look":
+                    expected = [("move_relative", look)]
+                elif action in {"fire", "reload", "knife"}:
+                    kind, control = {"fire": ("button", 1), "reload": ("key", "r"), "knife": ("key", "v")}[action]
+                    expected = [(kind+"_down", control), (kind+"_up", control)]
+                elif action == "wait":
+                    expected = []
+                else:
+                    raise RecordingError("Unknown private combat action")
+                actual = [(e["operation"], e["control"]) for e in records[begin:end]]
+                dispatched = entry.get("dispatched")
+                if type(dispatched) is not bool or (dispatched and (not expected or actual != expected)):
+                    raise RecordingError("Combat decision disagrees with dispatched edges")
+                if not dispatched and actual and not (action in {"knife", "reload", "fire"} and actual == expected):
+                    raise RecordingError("Aborted combat acquisition did not release")
+                seen.extend(records[begin:end])
+            if seen != guided_inputs:
+                raise RecordingError("Unattributed guided input")
+        if agent_reference and any(e.get("source") not in {"agent_reference", "engine_guided"} for e in records):
+            raise RecordingError("Unattributed agent input")
         frames = read_json(directory / "frames.json")
         if len(frames) < 2:
             raise RecordingError("Missing client frame stream")
@@ -432,6 +487,8 @@ def export(directory, destination, *, diagnostic=False, agent_reference=False):
         "settings": manifest["settings"], "calibration_sha256": manifest["files"][manifest["calibration"]],
         "annotations": labels, "frames": subset, "input_sha256": digest(destination / "inputs.json"),
     }
+    if "guidance" in manifest:
+        fixture["guidance"] = manifest["guidance"]
     if agent_reference:
         groups = []
         for index in selected:
@@ -480,6 +537,7 @@ def verify_pilot(pilot, owners, records, frames, duration):
             or len(owners) != 1 or owners[0].get("pilot_model") != model
             or owners[0].get("backend") != INTERFACE):
         raise RecordingError("Missing or contradictory pilot identity")
+    pilot_records = [event for event in records if event.get("source") == "agent_reference"]
     cursor = 0
     stopped = False
     for decision in pilot["decisions"]:
@@ -501,15 +559,20 @@ def verify_pilot(pilot, owners, records, frames, duration):
         plan = action_plan(decision["action"])
         if not plan:
             if decision.get("first_seq") is not None or decision.get("last_seq") is not None:
-                raise RecordingError("Shopping note or stop cannot dispatch input")
-            stopped = decision["action"]["kind"] == "stop"
+                raise RecordingError("Zero-edge pilot action cannot dispatch input")
+            if decision["action"]["kind"] == "stop":
+                stopped = True
+            elif decision["action"]["kind"] not in {"shop_note", "combat", "stop_combat"}:
+                raise RecordingError("Unexpected zero-edge pilot action")
             continue
-        if decision["first_seq"] != cursor or decision["last_seq"] != cursor+len(plan)-1:
+        if (cursor+len(plan) > len(pilot_records)
+                or decision["first_seq"] != pilot_records[cursor]["seq"]
+                or decision["last_seq"] != pilot_records[cursor+len(plan)-1]["seq"]):
             raise RecordingError("Missing or mixed pilot input edges")
         for offset, op, control in plan:
-            if cursor >= len(records):
+            if cursor >= len(pilot_records):
                 raise RecordingError("Missing pilot input edges")
-            event = records[cursor]
+            event = pilot_records[cursor]
             if (event["operation"] != op or event["control"] != control
                     or event.get("source") != "agent_reference"
                     or not decision["requested_ms"]+offset-2 <= event["dispatch_ms"] <= decision["requested_ms"]+offset+400):
@@ -518,8 +581,23 @@ def verify_pilot(pilot, owners, records, frames, duration):
                     decision["action"]["x"], decision["action"]["y"]]:
                 raise RecordingError("Pilot menu point disagrees with dispatch")
             cursor += 1
-    if cursor != len(records) or not stopped:
+    if cursor != len(pilot_records) or not stopped:
         raise RecordingError("Incomplete pilot journal or missing stop")
+    phases = []
+    for decision in pilot["decisions"]:
+        if decision["status"] != "dispatched":
+            continue
+        at = decision["requested_ms"]
+        if phases:
+            phases[-1][1] = min(phases[-1][1], at)
+        if decision["action"]["kind"] == "combat":
+            phases.append([at, at + decision["action"]["ms"]])
+    for event in records:
+        if event.get("source") == "engine_guided":
+            if event["mode"] != "relative" or not any(
+                    start <= event["t_ms"] <= event["dispatch_ms"] <= end + (100 if event["operation"].endswith("_up") else 0)
+                    for start, end in phases):
+                raise RecordingError("Guided input escaped its bounded combat phase")
 
 
 def verify_agent_audit(audit, events):

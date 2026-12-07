@@ -18,7 +18,7 @@ from waw_harness.playerbot_shop import SHOP_PRICES, validate_visual_labels
 
 INTERFACE = "reference-socket-v1"
 ROUTE_BRIEF = ("Fresh Solo > Mission Select > ENHANCED: NACHT. Record spawn balance. "
-               "Face a static window; fixed-cadence plain knife and optional visible repair. "
+               "Use a bounded combat phase or ordinary optional visible repair. "
                "Earn +1000, buy HELP once, cross opening, approach far-wall Arsenal Station "
                "before Thompson, hold Use, observe panel for two seconds, stop. "
                "Use scenery/menu/HUD only; never use enemy positions or movement. "
@@ -70,6 +70,10 @@ def session_identity(session_id, root=None):
 def action_plan(action):
     """Validate one request and produce bounded, timestamp-relative game edges."""
     kind = action.get("kind")
+    if kind == "combat" and set(action) == {"kind", "ms"} and type(action["ms"]) is int and 500 <= action["ms"] <= 15000:
+        return []
+    if kind == "stop_combat" and set(action) == {"kind"}:
+        return []
     if kind == "stop" and set(action) == {"kind"}:
         return []
     if kind in {"reload", "switch"} and set(action) == {"kind"}:
@@ -127,10 +131,12 @@ class PilotView:
     backend = INTERFACE
     focused = True
 
-    def __init__(self, directory, frame_stream, model, size):
+    def __init__(self, directory, frame_stream, model, size, *, guided=False):
         self.directory, self.frames = directory, frame_stream.frames
         self.model, self.size = model, size
         self.relative = False
+        self.guided = guided
+        self.combat_until = 0.0
         self.spawned = False
         self.paused = False
         self.probing = False
@@ -220,6 +226,18 @@ class PilotView:
                     if not isinstance(action, dict):
                         raise RecordingError("Malformed pilot action")
                     plan = action_plan(action)
+                    if self.guided and action["kind"] == "melee":
+                        raise RecordingError("Guided melee belongs to the local combat controller")
+                    if action["kind"] in {"combat", "stop_combat"}:
+                        if not self.guided or not self.spawned or self.paused or not self.relative:
+                            raise RecordingError("Combat requires a live calibrated gameplay phase")
+                        self.combat_until = now + action["ms"]/1000 if action["kind"] == "combat" else 0
+                        self.last_seen = now
+                        decision.update(status="dispatched", first_seq=None, last_seq=None)
+                        return {"accepted": True, "decision": len(self.decisions)-1}
+                    # Every navigation, purchase, pause and stop request revokes combat
+                    # before the sole owner sees any route edges.
+                    self.combat_until = 0
                     if action["kind"] == "click":
                         if self.spawned or not (0 <= action["x"] < self.size[0] and 0 <= action["y"] < self.size[1]):
                             raise RecordingError("Menu click outside frontend client")
@@ -281,6 +299,12 @@ class PilotView:
             if not self.plan:
                 self.active["status"] = "dispatched"
                 self.active = None
+
+    def combat_active(self, now):
+        with self.lock:
+            return (self.guided and self.connected and self.spawned and self.relative
+                    and not self.paused and not self.stopped and self.active is None
+                    and now < self.combat_until and now-self.last_seen < TOKEN_SECONDS)
 
     def begin_probe(self, now):
         with self.lock:

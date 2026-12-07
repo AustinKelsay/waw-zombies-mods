@@ -119,8 +119,12 @@ def _load_attempt(path: Path) -> tuple[dict, list[Event]]:
     return manifest, events
 
 
-def _read_only_command(value: object) -> bool:
+def _read_only_command(value: object, owner: str = "observer") -> bool:
     if not isinstance(value, str):
+        return False
+    if owner == "combat":
+        return value == "probe combat_sample"
+    if owner != "observer":
         return False
     parts = value.lower().split()
     if parts and parts[0] == "p0":
@@ -142,8 +146,9 @@ def _eligibility(settings: dict, events: list[Event]) -> Eligibility:
                                (event.source,))
         if event.fields.get("scope") == "bridge":
             requested, sent, reply = (event.fields.get(key) for key in ("requested", "sent", "reply"))
-            if (requested is not None and not _read_only_command(requested)
-                    or sent is not None and not _read_only_command(sent)):
+            owner = event.fields.get("owner", "observer")
+            if (requested is not None and not _read_only_command(requested, owner)
+                    or sent is not None and not _read_only_command(sent, owner)):
                 return Eligibility(False, "audit_mutation", (event.source,))
             if requested is None or sent is None or not isinstance(reply, str) or not reply:
                 return Eligibility(False, "incomplete_audit", (event.source,))
@@ -852,6 +857,21 @@ def grade_attempt(manifest_path: str | Path) -> Verdict:
         return Verdict("rig_failed", "invalid_attempt_evidence", None, None, (str(path),),
                        Eligibility(False, "missing_audit", (str(path),)))
     eligibility = _eligibility(manifest["settings"], events)
+    if eligibility.eligible and any(e.kind == "audit" and e.fields.get("owner") == "combat" for e in events):
+        guidance = manifest.get("guidance")
+        required = {"aim_source", "reaction_delay_ms", "aim_error_sd_deg", "error_distribution",
+                    "seed", "combat_controller_version", "combat_probe_version", "calibration_digest"}
+        if (not isinstance(guidance, dict) or not required <= guidance.keys()
+                or guidance["aim_source"] != "engine_guided"
+                or guidance["calibration_digest"] != manifest["calibration_id"]
+                or type(guidance["reaction_delay_ms"]) is not int
+                or not 0 <= guidance["reaction_delay_ms"] <= 3000
+                or type(guidance["aim_error_sd_deg"]) not in (int, float)
+                or not math.isfinite(guidance["aim_error_sd_deg"]) or not 0 <= guidance["aim_error_sd_deg"] <= 20
+                or guidance["error_distribution"] != "independent_normal_per_acquisition"
+                or guidance["combat_controller_version"] != 1 or guidance["combat_probe_version"] != 1
+                or type(guidance["seed"]) is not int):
+            eligibility = Eligibility(False, "missing_guided_provenance", ("attempt.json#guidance",))
     terminal = next((event for event in events if event.kind in ("death", "script_error")
                      or (event.kind == "rig" and event.fields.get("state") == "failed")), None)
     if terminal is not None:

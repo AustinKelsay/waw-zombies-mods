@@ -742,17 +742,20 @@ class NachtObserver:
         # Preserve the actual bridge commands/replies as explicit Grader audit
         # records, rather than allowing a clean summary to conceal them.
         requested = None
+        owner = None
         sent = {}
         for index, record in enumerate(records):
             kind = record.get("kind")
             if kind == "bridge_requested":
                 requested = record.get("requested")
+                owner = record.get("owner", "observer")
             elif kind == "bridge_dispatch":
-                sent[record.get("seq")] = (requested, record.get("cmd"))
+                sent[record.get("seq")] = (requested, record.get("cmd"), owner, record.get("owner", "observer"))
             elif kind == "bridge_reply":
-                request, command = sent.pop(record.get("seq"), (None, None))
+                request, command, request_owner, dispatch_owner = sent.pop(record.get("seq"), (None, None, None, None))
                 self._event(t, "audit", {"status": "normal", "scope": "bridge",
                                          "requested": request, "sent": command,
+                                         "owner": request_owner if request_owner == dispatch_owner == record.get("owner", "observer") else "mismatch",
                                          "reply": record.get("ack")},
                             f"integrity:record:{index}")
             elif kind in {"missing", "rejected"} and status != "mutation":

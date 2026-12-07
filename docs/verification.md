@@ -883,10 +883,13 @@ Request a new frame between decisions, including after resume. Menu
 navigation uses the arrows/Return or a frontend-only rendered menu click
 (`{"kind":"click","x":300,"y":200}`, client-relative). Navigation holds use
 W/A/S/D and Use F, for 60–1500 ms; relative look is bounded to ±64 counts on
-each axis. `{"kind":"melee","taps":12}` sends plain V taps at a fixed 750 ms
-period, never firing a weapon or steering from an enemy. Use these taps only
-when facing a static window; leave all movement released during the batch.
-Use F only for a visible repair or the route interactions. Pause and resume
+each axis. The guided reference can request a bounded combat phase
+(`{"kind":"combat","ms":10000}`, 500–15000 ms) and stop it with
+`{"kind":"stop_combat"}`. It cannot request a target, fire, or melee directly.
+The private local test-profile controller samples only the engine probe and
+uses the matched #222 calibration; it does not inspect frame pixels. Any
+navigation, purchase, pause or stop request revokes the phase. Use F only
+for a visible repair or the route interactions. Pause and resume
 are explicit actions (`{"kind":"pause"}`, `{"kind":"resume"}`); confirm each
 visually. A fresh frame is required for every action. Requests expire after
 20 seconds; another request while a bounded action is in flight is rejected.
@@ -910,3 +913,20 @@ python3 scripts/record_playerbot.py export "$RUN" tests/fixtures/playerbot/nacht
 The reviewed replay is separate from the sealed `observer/attempt.json`. Keep
 failed takes, including their actual errors. A successful raw validation does
 not itself establish a Grader pass.
+
+**Explicit engine-guided combat diagnostic (#250).** Run with the exact test
+artifact used for the calibration above, and outside route cohorts:
+```sh
+WAW_COMBAT_CALIBRATION_ROOT="$CAL/playerbot_look_calibration" \
+  python3 scripts/run_scenarios.py --skip-build --scenario playerbot_combat_diagnostic \
+  --retries 0 --log-root "$RUN"
+```
+The private diagnostic JSON records ordinary shots, stock award events and
+clip/reserve observations, including misses and failed runs. The reference
+route uses `--reaction-delay-ms`, `--aim-error-sd-deg` and `--aim-seed` to
+configure the local controller. The launch journal records the chosen test
+build's calibration digest; the in-game fingerprint must match it before
+combat can start. Combat samples and decisions are sealed in
+`combat-private.json`, not exported in the visible route fixture. The
+release profile audits staged files, IWD text and linked fastfile for these
+test-only symbols.

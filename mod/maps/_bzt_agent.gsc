@@ -920,6 +920,15 @@ bzt_agent_probe( seq, toks, p )
 	{
 		return bzt_agent_result( false, "no_player", "kind=" + kind );
 	}
+	if ( kind == "combat_sample" )
+	{
+		players = GetPlayers();
+		if ( GetDvar( "bzt_cmd" ) != "probe combat_sample" || players.size != 1 )
+		{
+			return bzt_agent_result( false, "combat_solo_only", "" );
+		}
+		return bzt_agent_combat_sample( seq, p );
+	}
 	if ( kind == "hud" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_hud( p ) );
@@ -2015,4 +2024,78 @@ bzt_agent_nearest_live_zombie( origin )
 		}
 	}
 	return best;
+}
+
+
+// #250: private read-only Solo QA observation. No mutation of gameplay state.
+bzt_agent_combat_sample( seq, p )
+{
+	if ( !IsAlive( p ) || IsDefined( p.revivetrigger ) || ( IsDefined( p.is_in_laststand ) && p.is_in_laststand ) )
+	{
+		return bzt_agent_result( false, "combat_player_unavailable", "" );
+	}
+	if ( !IsDefined( p.bzt_combat_watch ) )
+	{
+		p.bzt_combat_watch = true;
+		p thread bzt_agent_combat_shots();
+	}
+	weapon = p GetCurrentWeapon();
+	clip = -1;
+	stock = -1;
+	primaries = p GetWeaponsListPrimaries();
+	for ( i = 0; i < primaries.size; i++ )
+	{
+		if ( primaries[i] == weapon )
+		{
+			clip = p GetWeaponAmmoClip( weapon );
+			stock = p GetWeaponAmmoStock( weapon );
+		}
+	}
+	t = GetTime();
+	eye = p GetEye();
+	view = p GetPlayerAngles();
+	ai = GetAiSpeciesArray( "axis", "all" );
+	count = 0;
+	for ( i = 0; i < ai.size && count < 8; i++ )
+	{
+		z = ai[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) )
+		{
+			continue;
+		}
+		target = z GetTagOrigin( "j_spine4" );
+		if ( !SightTracePassed( eye, target, false, p ) )
+		{
+			continue;
+		}
+		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_target;t=" + t +
+			";id=" + ( z GetEntityNumber() ) + ";target=" + bzt_agent_vec( target ) + ";visible=1" );
+		count++;
+	}
+	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=1;t=" + t +
+		";solo=1;alive=1;eye=" + bzt_agent_vec( eye ) + ";yaw_cdeg=" + Int( view[1] * 100 ) +
+		";pitch_cdeg=" + Int( view[0] * 100 ) + ";weapon=" + weapon + ";clip=" + clip +
+		";stock=" + stock + ";count=" + count );
+	return bzt_agent_result( true, "", "kind=combat_sample" );
+}
+
+bzt_agent_combat_shots()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	for ( ;; )
+	{
+		self waittill( "weapon_fired" );
+		bzt_agent_emit( "COMBAT_SHOT", "t=" + GetTime() + ";weapon=" + ( self GetCurrentWeapon() ) );
+	}
+}
+
+// Test-profile staged stock scoring calls this only after the ordinary award.
+bzt_agent_combat_score( player, event, mod, points )
+{
+	if ( IsDefined( player.bzt_combat_watch ) )
+	{
+		bzt_agent_emit( "COMBAT_SCORE", "t=" + GetTime() + ";event=" + event + ";mod=" + mod +
+			";points=" + points + ";score=" + player.score );
+	}
 }

@@ -56,6 +56,7 @@ ARRANGE_VERBS = (
     "wallscan",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw")
+COMBAT_COMMAND = "probe combat_sample"
 TRACE_KINDS = ("weapon", "origin", "spine", "melee")
 MAX_TRACE_TICKS = 80
 
@@ -78,10 +79,16 @@ def command_action(cmd: str) -> str:
     return cmd[3:] if cmd.startswith(("p0 ", "p1 ")) else cmd
 
 
-def validate_command(cmd: str) -> str:
+def validate_command(cmd: str, *, owner: str = "observer") -> str:
     cmd = " ".join(cmd.split())
     if not SAFE_CMD_RE.match(cmd):
         raise BridgeError(f"Bridge command must be 1-200 safe ASCII chars (no quotes/semicolons): {cmd!r}")
+    if owner == "combat":
+        if cmd != COMBAT_COMMAND:
+            raise BridgeError("Combat consumer accepts only the named Solo sample")
+        return cmd
+    if owner != "observer":
+        raise BridgeError("Unknown bridge consumer")
     action = command_action(cmd)
     verb = action.split(" ", 1)[0].lower()
     if verb == "probe":
@@ -97,8 +104,8 @@ def validate_command(cmd: str) -> str:
     return cmd
 
 
-def format_next_cfg(cmd: str, seq: int, nonce: str) -> str:
-    cmd = validate_command(cmd)
+def format_next_cfg(cmd: str, seq: int, nonce: str, *, owner: str = "observer") -> str:
+    cmd = validate_command(cmd, owner=owner)
     if seq < 1:
         raise BridgeError("seq must be >= 1")
     if not NONCE_RE.match(nonce):
@@ -192,22 +199,22 @@ class Bridge:
 
     def send(self, cmd: str, *, timeout_s: float | None = None,
              max_presses: int | None = None, press_key: Callable[[str], None] | None = None,
-             on_poll: Callable[[], None] | None = None) -> BridgeReply:
-        cmd = self.audit.check_command(cmd) if self.audit else validate_command(cmd)
+             on_poll: Callable[[], None] | None = None, owner: str = "observer") -> BridgeReply:
+        cmd = self.audit.check_command(cmd, owner=owner) if self.audit else validate_command(cmd, owner=owner)
         self.seq += 1
         seq, nonce = self.seq, self.next_nonce(self.seq)
         self.tail.poll()
         if on_poll is not None:
             on_poll()
         cursor = self.tail.cursor()
-        _atomic_write(self.cfg_path, format_next_cfg(cmd, seq, nonce))
+        _atomic_write(self.cfg_path, format_next_cfg(cmd, seq, nonce, owner=owner))
         per_press = self.ack_timeout_s if timeout_s is None else timeout_s
         t0 = self.clock()
         presses = 0
         ack: LogEvent | None = None
         while ack is None and presses < (self.max_presses if max_presses is None else max_presses):
             if self.audit:
-                self.audit.record("bridge_dispatch", cmd=cmd, seq=seq, nonce=nonce, press=presses + 1)
+                self.audit.record("bridge_dispatch", cmd=cmd, seq=seq, nonce=nonce, press=presses + 1, owner=owner)
             (press_key or self.press_key)(BRIDGE_KEY)
             presses += 1
             deadline = self.clock() + per_press
@@ -233,7 +240,7 @@ class Bridge:
             if e.fields.get("seq") == str(seq) and e.offset <= ack.offset
         ]
         if self.audit:
-            self.audit.record("bridge_reply", cmd=cmd, seq=seq, ack=ack.raw,
+            self.audit.record("bridge_reply", cmd=cmd, seq=seq, ack=ack.raw, owner=owner,
                               events=[event.raw for event in events], presses=presses)
         return BridgeReply(seq, cmd, nonce, ack, events, self.clock() - t0, presses)
 
