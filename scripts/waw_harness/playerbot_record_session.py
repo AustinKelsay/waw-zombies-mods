@@ -292,7 +292,10 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
                     next_log = now + .1
                 if (now >= max(next_probe, probe_pause_until) and observer.spawned and calibration and view.relative
                         and not observer.menu_pending and not ctx.input.held and not ctx.input.held_buttons):
-                    probes.append(probe_world(ctx, observer))
+                    world = probe_world(ctx, observer)
+                    probes.append(world)
+                    if world["solo_alive"] != "1":
+                        raise RecordingError("Independent observer witnessed the end of the live player")
                     next_probe = time.monotonic()+PROBE_INTERVAL_S
                 if now >= next_render:
                     view.show(ctx.input.client_pixels(ctx.window))

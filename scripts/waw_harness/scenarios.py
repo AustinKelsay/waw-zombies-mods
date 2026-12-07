@@ -439,17 +439,23 @@ def _boot(session, spec: Scenario, config: RunnerConfig, audit=None):
 
     appdata = session.appdata
     dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *spec.dvars)
+    extra_args = bridge_mod.launch_args()
     if spec.frontend_boot:
-        dvars = tuple(dict((*bridge_mod.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS,
-                            *playerbot.EFFECTIVE_DEFAULTS.items(), *spec.dvars)).items())
-        audit.boot(spec, dvars, bridge_mod.launch_args())
+        # WaW 1.7 truncates long native command lines. Put only the exact
+        # audited safe defaults in a separately verified boot cfg.
+        audit.defaults_cfg = True
+        dvars = (*bridge_mod.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS)
+        extra_args = playerbot.frontend_launch_args()
+        audit.boot(spec, dvars, extra_args)
 
     def install() -> None:
         binds_src = config.dist_test_dir / bridge_mod.BINDS_CFG_NAME
         if audit is not None:
+            bridge_mod.install_binds(appdata, binds_src, frontend_defaults=playerbot.frontend_defaults_text())
             audit.config(appdata, binds_src)
             audit.record("launch_preflight", expected_dist=str(config.test_artifacts))
-        bridge_mod.install_binds(appdata, binds_src)
+        else:
+            bridge_mod.install_binds(appdata, binds_src)
 
     session.launch(
         "" if spec.frontend_boot else spec.map_name,
@@ -457,7 +463,7 @@ def _boot(session, spec: Scenario, config: RunnerConfig, audit=None):
         ready=(lambda tail: bool(frontend.parse_menu_beacons(tail.text))) if spec.frontend_boot
         else (lambda tail: tail.first_since(0, "BZT", "READY")),
         launch_cmd=spec.launch_cmd,
-        extra_args=bridge_mod.launch_args(),
+        extra_args=extra_args,
         timeout_s=spec.boot_timeout_s,
         before_launch=install,
         expected_dist=config.test_artifacts,

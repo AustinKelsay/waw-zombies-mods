@@ -99,6 +99,16 @@ sv_useanimacks sv_useanimculling sv_voice
 PRIVILEGED_PREFIXES = ("cheat_", "player_", "zombie_", "jump_", "ai_", "g_", "sv_", "scr_")
 
 
+# WaW 1.7 serializes this exact stock console-channel line when it writes
+# config.cfg on shutdown. It is not a gameplay command. Do not accept
+# arbitrary channel changes or any other compound command.
+STOCK_CONSOLE_SERIALIZATION = (
+    "con_hidechannel *; con_showchannel dontfilter error gamenotify boldgame subtitle obituary "
+    "logfile_only console_only gfx sound files devgui profile ui client server system playerweap "
+    "ai anim physics fx leaderboards parserscript script coopinfo"
+)
+
+
 def same_value(value: str, default: str) -> bool:
     if value == default:
         return True
@@ -108,6 +118,17 @@ def same_value(value: str, default: str) -> bool:
         return False
 
 
+def frontend_defaults_text():
+    """Exact safe boot defaults for WaW's bounded native command line."""
+    # The first set can register a mod-owned external dvar silently; the
+    # repeated identical set must leave its actual value in console.log.
+    return "".join(f'set {name} "{value}"\n' * 2 for name, value in EFFECTIVE_DEFAULTS.items())
+
+
+def frontend_launch_args():
+    return (*bridge.launch_args(), "+exec", bridge.FRONTEND_DEFAULTS_CFG_NAME)
+
+
 @dataclass
 class AttemptAudit:
     started: float = field(default_factory=time.monotonic)
@@ -115,6 +136,7 @@ class AttemptAudit:
     contaminated: bool = False
     incomplete: bool = False
     active_profile: str | None = None
+    defaults_cfg: bool = False
 
     def record(self, kind: str, **fields) -> None:
         self.records.append({"t_ms": round((time.monotonic() - self.started) * 1000),
@@ -156,11 +178,12 @@ class AttemptAudit:
                     dvars=list(dvars), extra_args=list(extra_args))
         if spec.launch_cmd or spec.requires_peer:
             self.reject("launch", spec.launch_cmd, "restricted Solo frontend only")
-        if extra_args != bridge.launch_args():
+        if extra_args != (frontend_launch_args() if self.defaults_cfg else bridge.launch_args()):
             self.reject("launch", extra_args, "unexpected launch arguments")
         for name, value in spec.dvars:
             if name.lower() not in EFFECTIVE_DEFAULTS:
                 self.reject("launch", [name, value], "settings must be selected in the frontend")
+            self.check_dvar(name, value, "launch", boot=True)
         for name, value in dvars:
             self.check_dvar(name, value, "launch", boot=True)
 
@@ -174,7 +197,7 @@ class AttemptAudit:
         base = {"fs_homepath", "fs_game", "logfile", "r_fullscreen", "r_mode",
                 "com_introPlayed", "vid_xpos", "vid_ypos"}
         settings = {}
-        exec_count = 0
+        execs = []
         args = iter(argv[3:])
         for argument in args:
             if argument == "+set":
@@ -187,15 +210,19 @@ class AttemptAudit:
                     self.reject("argv", [name, value], "duplicate launch dvar")
                 settings[name] = value
                 self.check_dvar(name, value, "argv", boot=True)
-            elif argument == "+exec" and next(args, None) == bridge.BINDS_CFG_NAME:
-                exec_count += 1
+            elif argument == "+exec":
+                execs.append(next(args, None))
             else:
                 self.reject("argv", argv, "unexpected launch command")
+        expected_execs = [bridge.BINDS_CFG_NAME]
+        if self.defaults_cfg:
+            expected_execs.append(bridge.FRONTEND_DEFAULTS_CFG_NAME)
         if (settings.get("fs_game") != f"mods/{MOD_NAME}" or settings.get("logfile") != "2"
-                or settings.get("fs_homepath") != FS_HOMEPATH or exec_count != 1):
+                or settings.get("fs_homepath") != FS_HOMEPATH or execs != expected_execs):
             self.reject("argv", argv, "expected test mod with logging")
+        required = BOOT_DVARS if self.defaults_cfg else {**BOOT_DVARS, **EFFECTIVE_DEFAULTS}
         if any(name not in settings or not same_value(settings[name], value)
-               for name, value in {**BOOT_DVARS, **EFFECTIVE_DEFAULTS}.items()):
+               for name, value in required.items()):
             self.reject("argv", argv, "required frontend dvars missing")
         self.record("launch_executed", argv=argv, attempt=attempt)
 
@@ -212,6 +239,8 @@ class AttemptAudit:
         bindings = {}
         for line in raw.splitlines():
             if not line.strip() or line.lstrip().startswith("//"):
+                continue
+            if final and line.strip() == STOCK_CONSOLE_SERIALIZATION:
                 continue
             try:
                 parts = shlex.split(line, comments=False, posix=True)
@@ -277,6 +306,15 @@ class AttemptAudit:
         if text != bridge.binds_cfg_text():
             self.reject("bridge binds", text, "unexpected bridge bind contents")
         self.record("bridge_binds", text=text)
+        if self.defaults_cfg:
+            setup = appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
+            try:
+                text = setup.read_text(encoding="ascii")
+            except (OSError, UnicodeError) as exc:
+                self.reject(str(setup), str(exc), "frontend defaults unavailable", missing=True)
+            if text != frontend_defaults_text():
+                self.reject(str(setup), text, "unexpected frontend defaults")
+            self.record("frontend_defaults", source=str(setup), text=text)
 
     def check_command(self, requested: str) -> str:
         self.record("bridge_requested", requested=requested)
@@ -347,6 +385,8 @@ class AttemptAudit:
                 self.missing("console.log", "active profile load not witnessed")
             if f"execing {bridge.BINDS_CFG_NAME} " not in log:
                 self.missing("console.log", "observer binds load not witnessed")
+            if self.defaults_cfg and f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} " not in log:
+                self.missing("console.log", "frontend defaults load not witnessed")
         self.record("effective_dvars", values=tail.dvar_snapshot(),
                     frontend_ready=frontend_ready, generation=generation)
 

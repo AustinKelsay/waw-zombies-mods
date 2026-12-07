@@ -164,6 +164,15 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(AttemptAudit().inspect_config_text(clean, "synthetic")["w"], "+forward")
 
 
+    def test_only_exact_stock_console_serialization_is_allowed_at_game_shutdown(self):
+        from waw_harness.playerbot import AttemptAudit, IntegrityError, STOCK_CONSOLE_SERIALIZATION
+        self.assertEqual(AttemptAudit().inspect_config_text(STOCK_CONSOLE_SERIALIZATION, "fixture", final=True), {})
+        with self.assertRaises(IntegrityError):
+            AttemptAudit().inspect_config_text(STOCK_CONSOLE_SERIALIZATION, "fixture", final=False)
+        with self.assertRaises(IntegrityError):
+            AttemptAudit().inspect_config_text("con_hidechannel *; con_showchannel ui", "fixture", final=True)
+
+
 class WindowDecoderTests(unittest.TestCase):
     def test_only_the_recording_window_delivers_game_keys(self):
         from waw_harness.playerbot_view import Event, KEY_DOWN, decode_event
@@ -202,3 +211,19 @@ class WindowDecoderTests(unittest.TestCase):
         self.assertEqual(decode_event(event, 7, scripted=True, relative=True, ticks=0).operation, "stop")
         event.key.keysym.scancode = 67
         self.assertIsNone(decode_event(event, 7, scripted=True, relative=True, ticks=0))
+
+
+class CheckedInFixtureTests(unittest.TestCase):
+    def test_versioned_diagnostic_subset_is_portable_and_never_human(self):
+        from waw_harness.playerbot_recorder import read_json, digest, manifest_digest, verify_inputs
+        directory = Path(__file__).resolve().parent / "fixtures/playerbot_recorder/diagnostic-v1"
+        fixture = read_json(directory / "fixture.json")
+        fixture_digest = fixture.pop("digest")
+        self.assertEqual(manifest_digest(fixture), fixture_digest)
+        self.assertEqual(fixture["provenance"], "scripted_diagnostic")
+        self.assertEqual(digest(directory / "inputs.json"), fixture["input_sha256"])
+        verify_inputs(read_json(directory / "inputs.json"))
+        self.assertEqual(len(fixture["frames"]), 4)
+        for frame in fixture["frames"]:
+            self.assertEqual(digest(directory / frame["path"]), frame["sha256"])
+        self.assertTrue(any(label["kind"] == "negative" for label in fixture["annotations"]))

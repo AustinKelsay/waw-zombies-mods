@@ -207,7 +207,12 @@ python3 scripts/record_playerbot.py record --calibration-root "$CAL/playerbot_lo
 ```
 
 Only proceed past calibration when it passes. The recorder waits for the
-exclusive playtest prefix lease; it never uses Steam deployment. It
+exclusive playtest prefix lease; it never uses Steam deployment. WaW 1.7's
+native command line truncates the original long list of restricted defaults,
+so the frontend runner execs a canonical `main/bzt_frontend_defaults.cfg`
+with the safe defaults and their logged repeated sets. The audit checks exact
+contents before and after, exec witness, effective values and other
+mutations. These harness files are removed with the F11 bridge under the lease. It
 temporarily removes inherited arranged-test bindings from the **playtest**
 profile and retains calibrated settings and a recovery copy in
 `$RUN.recovery/config.cfg.original`. Original config bytes are restored
@@ -217,7 +222,11 @@ harness before restoring the backup to the exact path printed in
 `$RUN.recovery/restore-path.txt`. Do not manually steal a live lease.
 
 1. Click the **Player Bot recording – MENU** window to focus it (within 30
-   seconds). The live image is the fresh leased frontend; it is not a video
+   seconds). If the compositor cannot grant relative capture after you have
+   actually focused the window, stop and retry with
+   `SDL_VIDEODRIVER=x11 python3 scripts/record_playerbot.py record ...`
+   and a new output directory, using the same measured build. The live image
+   is the fresh leased frontend; it is not a video
    stream from the Steam install. In the game, select **Solo → Mission
    Select → ENHANCED: NACHT** from the list. The generic ENHANCED MODE
    shortcut starts Der Riese. Use the mouse in MENU mode, or the arrows and

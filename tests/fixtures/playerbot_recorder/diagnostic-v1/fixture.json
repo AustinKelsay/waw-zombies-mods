@@ -1,0 +1,107 @@
+{
+  "annotations": [
+    {
+      "frame": 0,
+      "kind": "diagnostic",
+      "observer_fields": {},
+      "sha256": "ad1ad331c1f59d6bb4bb8db57cf79dc275fb69ad02b616044656a9966b237b5e",
+      "t_ms": 57.177,
+      "text": "Fresh Enhanced Nacht scripted diagnostic (not human play)",
+      "value": null
+    },
+    {
+      "frame": 27,
+      "kind": "window",
+      "observer_fields": {},
+      "sha256": "ecacd7c2c9e00cb4df8aecf6a6298cb86d5e6ad38b65957286707e82244c1e9e",
+      "t_ms": 5462.827,
+      "text": "Fixed-facing scene at the start of the ordinary Use hold; diagnostic candidate",
+      "value": null
+    },
+    {
+      "frame": 49,
+      "kind": "score",
+      "observer_fields": {},
+      "sha256": "4418c2a66ef1c7ab6cd0b360f1ecedae25e85106eb2b645e08cb24e42076008c",
+      "t_ms": 9866.528,
+      "text": "End-of-diagnostic independent score sample: 500",
+      "value": 500
+    },
+    {
+      "frame": 27,
+      "kind": "negative",
+      "observer_fields": {},
+      "sha256": "ecacd7c2c9e00cb4df8aecf6a6298cb86d5e6ad38b65957286707e82244c1e9e",
+      "t_ms": 5462.827,
+      "text": "No repair prompt visible at this fixed-facing spawn-room board/window; no repair success claimed",
+      "value": null
+    },
+    {
+      "frame": 10,
+      "kind": "negative",
+      "observer_fields": {},
+      "sha256": "8d1aa08a03deaf08073d6714501fff0d2c972e8fa43b20b5bc58f177f268912e",
+      "t_ms": 2060.046,
+      "text": "Turned static scenery view at +64 relative counts; not the restored reference facing",
+      "value": null
+    }
+  ],
+  "calibration_sha256": "2c3277072475c4bc967d0bab8c63c5649cac5493d67cc2eb14dbab052fb26e53",
+  "digest": "131cdff6fac15a8cae8fd385df15663a3989cd9c6e054da3f0750461d7c48a84",
+  "frames": [
+    {
+      "end_ms": 100.518,
+      "index": 0,
+      "path": "frames/000000.png",
+      "sha256": "ad1ad331c1f59d6bb4bb8db57cf79dc275fb69ad02b616044656a9966b237b5e",
+      "start_ms": 13.835,
+      "t_ms": 57.177
+    },
+    {
+      "end_ms": 2105.226,
+      "index": 10,
+      "path": "frames/000010.png",
+      "sha256": "8d1aa08a03deaf08073d6714501fff0d2c972e8fa43b20b5bc58f177f268912e",
+      "start_ms": 2014.865,
+      "t_ms": 2060.046
+    },
+    {
+      "end_ms": 5508.769,
+      "index": 27,
+      "path": "frames/000027.png",
+      "sha256": "ecacd7c2c9e00cb4df8aecf6a6298cb86d5e6ad38b65957286707e82244c1e9e",
+      "start_ms": 5416.885,
+      "t_ms": 5462.827
+    },
+    {
+      "end_ms": 9915.408,
+      "index": 49,
+      "path": "frames/000049.png",
+      "sha256": "4418c2a66ef1c7ab6cd0b360f1ecedae25e85106eb2b645e08cb24e42076008c",
+      "start_ms": 9817.648,
+      "t_ms": 9866.528
+    }
+  ],
+  "input_sha256": "7df5cb184a68df13db0e5139370b60208cd63475fee0fdfd7844772affbfe1f8",
+  "provenance": "scripted_diagnostic",
+  "schema_version": 1,
+  "settings": {
+    "build_id": "ac9331d4d70b708f3d0329e0d17cc81eb0069bc576b2f88ed8d624b0794b9439",
+    "capture_backend": "import",
+    "client_size": [
+      1280,
+      720
+    ],
+    "dvars": {
+      "cg_fov": "90",
+      "m_filter": "0",
+      "m_invert": "0",
+      "m_pitch": "0.022",
+      "m_yaw": "0.022",
+      "sensitivity": "5"
+    },
+    "input_backend": "xlib"
+  },
+  "source_digest": "ca7fda095ba359f48081e14dbf6efbabecedf50e04fe1bd4bda45e433b61b8f2",
+  "source_directory": "/home/plebdev/Games/waw-zombies-dev/playerbot-recordings/diagnostic-20261207T123142Z-868249-5b31ccde2296"
+}

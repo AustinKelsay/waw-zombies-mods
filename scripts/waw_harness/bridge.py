@@ -38,6 +38,7 @@ BRIDGE_KEY = "F11"
 TACTICAL_KEY = "F3"  # the rig profile has no +smoke key (Monkey Bombs, Molotovs)
 BINDS_CFG_NAME = "bzt_binds.cfg"
 NEXT_CFG_NAME = "bzt_next.cfg"
+FRONTEND_DEFAULTS_CFG_NAME = "bzt_frontend_defaults.cfg"
 # Dvars the agent reads; pre-registered on the launch line so their changes are logged.
 BRIDGE_BOOT_DVARS: tuple[tuple[str, str], ...] = (
     ("bzt_agent", "1"),
@@ -112,18 +113,23 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def install_binds(appdata: Path, binds_src: Path | None = None) -> Path:
+def install_binds(appdata: Path, binds_src: Path | None = None, *, frontend_defaults: str | None = None) -> Path:
     """Write ``main/bzt_binds.cfg`` (from the test build's copy when given) and drop stale commands."""
     main_dir = Path(appdata) / "main"
     text = binds_src.read_text(encoding="ascii") if binds_src is not None and binds_src.is_file() else binds_cfg_text()
     dest = main_dir / BINDS_CFG_NAME
     _atomic_write(dest, text)
     (main_dir / NEXT_CFG_NAME).unlink(missing_ok=True)
+    setup = main_dir / FRONTEND_DEFAULTS_CFG_NAME
+    if frontend_defaults is None:
+        setup.unlink(missing_ok=True)
+    else:
+        _atomic_write(setup, frontend_defaults)
     return dest
 
 
 def remove_bridge_files(appdata: Path) -> None:
-    for name in (BINDS_CFG_NAME, NEXT_CFG_NAME):
+    for name in (BINDS_CFG_NAME, NEXT_CFG_NAME, FRONTEND_DEFAULTS_CFG_NAME):
         (Path(appdata) / "main" / name).unlink(missing_ok=True)
 
 
