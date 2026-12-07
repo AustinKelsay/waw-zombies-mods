@@ -1,0 +1,441 @@
+"""Restricted frontend attempt ports and integrity audit.
+
+The Player is trusted Python code, not a sandbox for untrusted code. Its supported
+interface has no harness handles. The observer and gameplay sink share one input
+owner; the observer can only request enumerated probes.
+"""
+from __future__ import annotations
+
+import math
+import shlex
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from threading import RLock
+from typing import Callable, Mapping
+
+from waw_harness import bridge, frontend
+
+
+class IntegrityError(RuntimeError):
+    pass
+
+
+# Ordinary bindings, not console, scripting, or menu shortcuts.
+NORMAL_BINDINGS = frozenset({
+    "+scores", "togglemenu", "+gostand", "+moveleft", "+moveright",
+    "+forward", "+back", "gocrouch", "goprone", "+leanleft", "+leanright",
+    "+activate", "+frag", "+smoke", "+speed_throw", "+attack", "+reload",
+    "+melee", "+breath_sprint", "+talk", "chatmodepublic", "chatmodeteam",
+    "weapnext", "weapprev", "+actionslot 1", "+actionslot 2", "+actionslot 3",
+    "+actionslot 4", "pause", "screenshotjpeg", "toggleads", "+toggleads",
+    "+stance", "+speed", "toggleconsole", "acceptinvitation",
+})
+# The console binding itself is not a state mutation, but the Player never
+# receives its key. Any binding reachable through the Player's keys must
+# match the intended control (checked below).
+KEY_ACTIONS = {
+    "forward": ("w", "+forward"), "back": ("s", "+back"),
+    "left": ("a", "+moveleft"), "right": ("d", "+moveright"),
+    "use": ("f", "+activate"), "reload": ("r", "+reload"),
+    "melee": ("v", "+melee"), "sprint": ("Shift_L", "+breath_sprint"),
+    "jump": ("space", "+gostand"), "crouch": ("c", "gocrouch"),
+    "menu_accept": ("Return", None), "menu_back": ("Escape", "togglemenu"),
+    "menu_up": ("Up", None), "menu_down": ("Down", None),
+    "menu_left": ("Left", None), "menu_right": ("Right", None),
+}
+KEY_BINDINGS = {key.lower(): value for key, value in KEY_ACTIONS.values()}
+KEY_BINDINGS.update({"shift": "+breath_sprint", "escape": "togglemenu",
+                     "mouse1": "+attack"})
+TEST_PREFIXES = ("bz_test_", "gauntlet_test_", "bzt_")
+PRIVILEGED_DEFAULTS = {
+    "sv_cheats": "0", "developer": "0", "developer_script": "0",
+    "timescale": "1", "g_speed": "190", "g_gravity": "800",
+    "ai_disable": "0", "notarget": "0", "god": "0",
+    "zombie_health": "0", "weak_zombies": "0",
+    "player_sustainammo": "0", "g_infiniteammo": "0", "ai_zombie_health": "0",
+    "cheat_points": "0", "cheat_items_set1": "0", "cheat_items_set2": "0",
+    "cg_thirdperson": "0", "r_fullbright": "0", "com_timescale": "1",
+}
+BOOT_DVARS = dict((*bridge.BRIDGE_BOOT_DVARS, *frontend.FRONTEND_DVARS))
+
+
+# The release seam returns these defaults when no test override is supplied.
+# Explicitly register them on the test launch so the effective values appear in
+# console.log. A missing value cannot be mistaken for proof of its default.
+TEST_DEFAULTS = dict.fromkeys((
+    "gauntlet_test_force_coop", "gauntlet_test_target_round", "gauntlet_test_banner_delay",
+    "gauntlet_test_prep_duration", "gauntlet_test_autoclear", "gauntlet_test_stage_span",
+    "gauntlet_test_summary_delay", "gauntlet_test_force_wipe", "gauntlet_test_wipe_round",
+    "bz_test_selftest", "bz_test_p2_selftest", "bz_test_p3_selftest", "bz_test_coop_selftest",
+    "bz_test_companion_fire_log", "bz_test_gauntlet_seed", "bz_test_visual_tour",
+    "bz_test_visual_inspect", "bzt_menu_lab",
+), "0")
+TEST_DEFAULTS.update(dict.fromkeys((
+    "gauntlet_test_cycle_order", "gauntlet_test_next_cycle_order", "gauntlet_test_grant_perks",
+), ""))
+EFFECTIVE_DEFAULTS = {
+    **TEST_DEFAULTS,
+    **{key: PRIVILEGED_DEFAULTS[key] for key in
+       ("sv_cheats", "developer", "developer_script", "timescale",
+        "cheat_points", "cheat_items_set1", "cheat_items_set2")},
+}
+REQUIRED_EFFECTIVE = {"bzt_agent": "1", **EFFECTIVE_DEFAULTS}
+# Recognized archived stock server/UI preferences. Other privileged-looking
+# archived dvars need an explicit policy before an attempt can be eligible.
+STOCK_PREFERENCES = frozenset("""
+ai_badpathspam ai_corpsecount g_allowvote g_antilag g_banips g_cloneplayermaxvelocity
+g_deadchat g_deathdelay g_dropforwardspeed g_drophorzspeedrand g_dropupspeedbase
+g_dropupspeedrand g_log g_logsync g_oldvoting g_playercollisionejectspeed g_redcrosshairs
+g_usegear g_useholdspawndelay g_voicechattalkingduration g_voteabstainweight
+sv_allowdownload sv_floodprotect sv_hostbandwidthminimumperplayer sv_hostname
+sv_lastsavecommitedtodevice sv_lastsavegame sv_maxclients sv_maxping sv_maxrate sv_minping
+sv_netcull_animcmdsize_threshold sv_netcull_msgsize_threshold sv_reconnectlimit
+sv_useanimacks sv_useanimculling sv_voice
+""".split())
+PRIVILEGED_PREFIXES = ("cheat_", "player_", "zombie_", "jump_", "ai_", "g_", "sv_", "scr_")
+
+
+def same_value(value: str, default: str) -> bool:
+    if value == default:
+        return True
+    try:
+        return float(value) == float(default)
+    except ValueError:
+        return False
+
+
+@dataclass
+class AttemptAudit:
+    started: float = field(default_factory=time.monotonic)
+    records: list[dict] = field(default_factory=list)
+    contaminated: bool = False
+    incomplete: bool = False
+    active_profile: str | None = None
+
+    def record(self, kind: str, **fields) -> None:
+        self.records.append({"t_ms": round((time.monotonic() - self.started) * 1000),
+                             "kind": kind, **fields})
+
+    def missing(self, source: str, reason: str, **fields):
+        self.incomplete = True
+        self.record("missing", source=source, reason=reason, **fields)
+
+    def reject(self, source: str, requested, reason: str, *, missing: bool = False):
+        self.record("rejected", source=source, requested=requested, reason=reason)
+        if missing:
+            self.incomplete = True
+        else:
+            self.contaminated = True
+        raise IntegrityError(f"{source}: {reason}: {requested!r}")
+
+    def report(self) -> dict:
+        eligibility = ("contaminated" if self.contaminated else
+                       "unauditable" if self.incomplete else "eligible")
+        return {"eligibility": eligibility, "records": self.records}
+
+    def check_dvar(self, name: str, value: str, source: str, *, boot: bool = False):
+        key, value = name.lower(), value.strip('"').lower()
+        if key in BOOT_DVARS:
+            if (boot or key == "bzt_agent") and value != BOOT_DVARS[key]:
+                self.reject(source, [name, value], "reserved boot dvar")
+        elif key in TEST_DEFAULTS:
+            if not same_value(value, TEST_DEFAULTS[key]):
+                self.reject(source, [name, value], "non-default test override")
+        elif key.startswith(TEST_PREFIXES):
+            self.reject(source, [name, value], "unknown test dvar")
+        elif key in PRIVILEGED_DEFAULTS:
+            if not same_value(value, PRIVILEGED_DEFAULTS[key]):
+                self.reject(source, [name, value], "non-default privileged setting")
+
+    def boot(self, spec, dvars, extra_args):
+        self.record("boot_requested", map=spec.map_name, launch_cmd=spec.launch_cmd,
+                    dvars=list(dvars), extra_args=list(extra_args))
+        if spec.launch_cmd or spec.requires_peer:
+            self.reject("launch", spec.launch_cmd, "restricted Solo frontend only")
+        if extra_args != bridge.launch_args():
+            self.reject("launch", extra_args, "unexpected launch arguments")
+        for name, value in spec.dvars:
+            if name.lower() not in EFFECTIVE_DEFAULTS:
+                self.reject("launch", [name, value], "settings must be selected in the frontend")
+        for name, value in dvars:
+            self.check_dvar(name, value, "launch", boot=True)
+
+    def argv(self, argv: list[str], *, attempt: int) -> None:
+        """Validate the actual engine command immediately before every process launch."""
+        from build_mod import MOD_NAME
+
+        self.record("launch_argv_requested", argv=argv, attempt=attempt)
+        from waw_harness.session import FS_HOMEPATH
+
+        base = {"fs_homepath", "fs_game", "logfile", "r_fullscreen", "r_mode",
+                "com_introPlayed", "vid_xpos", "vid_ypos"}
+        settings = {}
+        exec_count = 0
+        args = iter(argv[3:])
+        for argument in args:
+            if argument == "+set":
+                name, value = next(args, None), next(args, None)
+                if name is None or value is None:
+                    self.reject("argv", argv, "incomplete set")
+                if name not in base and name not in BOOT_DVARS and name not in EFFECTIVE_DEFAULTS:
+                    self.reject("argv", [name, value], "unexpected launch dvar")
+                if name in settings:
+                    self.reject("argv", [name, value], "duplicate launch dvar")
+                settings[name] = value
+                self.check_dvar(name, value, "argv", boot=True)
+            elif argument == "+exec" and next(args, None) == bridge.BINDS_CFG_NAME:
+                exec_count += 1
+            else:
+                self.reject("argv", argv, "unexpected launch command")
+        if (settings.get("fs_game") != f"mods/{MOD_NAME}" or settings.get("logfile") != "2"
+                or settings.get("fs_homepath") != FS_HOMEPATH or exec_count != 1):
+            self.reject("argv", argv, "expected test mod with logging")
+        if any(name not in settings or not same_value(settings[name], value)
+               for name, value in {**BOOT_DVARS, **EFFECTIVE_DEFAULTS}.items()):
+            self.reject("argv", argv, "required frontend dvars missing")
+        self.record("launch_executed", argv=argv, attempt=attempt)
+
+    def inspect_config(self, path: Path, *, final: bool = False) -> dict[str, str]:
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            self.reject(str(path), str(exc), "config unavailable", missing=True)
+        self.record("config", source=str(path), text=raw)
+        bindings = {}
+        for line in raw.splitlines():
+            if not line.strip() or line.lstrip().startswith("//"):
+                continue
+            try:
+                parts = shlex.split(line, comments=False, posix=True)
+            except ValueError:
+                self.reject(str(path), line, "unparseable config")
+            command = parts[0].lower()
+            if command in {"set", "seta", "setu", "sets"} and len(parts) == 3:
+                if any(c in parts[1] + parts[2] for c in ";\n\r"):
+                    self.reject(str(path), line, "compound config command")
+                self.check_dvar(parts[1], parts[2], str(path), boot=not final or parts[1].lower() in {"bzt_cmd", "bzt_nonce", "bzt_seq"})
+                key, value = parts[1].lower(), parts[2].lower()
+                if key.startswith(("ai_debug", "ai_show")) and not same_value(value, "0"):
+                    self.reject(str(path), line, "non-default debug setting")
+                elif (key.startswith(PRIVILEGED_PREFIXES) and key not in PRIVILEGED_DEFAULTS
+                      and key not in STOCK_PREFERENCES and not key.startswith(("ai_debug", "ai_show"))):
+                    self.reject(str(path), line, "unknown privileged setting")
+            elif command == "bind" and len(parts) == 3:
+                key, action = parts[1].lower(), parts[2].lower()
+                bindings[key] = action
+                if key == "f11" and action == "exec bzt_next.cfg":
+                    continue
+                if action not in NORMAL_BINDINGS or (key in KEY_BINDINGS and action != KEY_BINDINGS[key]):
+                    self.reject(str(path), line, "non-gameplay or mismatched binding")
+            elif command == "unbindall" and len(parts) == 1:
+                bindings.clear()
+            elif command != "unbindallaxis" or len(parts) != 1:
+                self.reject(str(path), line, "unknown config command")
+        return bindings
+
+    def config(self, appdata: Path, binds_src: Path, *, final: bool = False) -> None:
+        profiles = appdata / "players" / "profiles"
+        try:
+            active = (profiles / "active.txt").read_text().strip()
+        except OSError as exc:
+            self.reject("active profile", str(exc), "active profile unavailable", missing=True)
+        if not active or active in {".", ".."} or Path(active).name != active:
+            self.reject("active profile", active, "invalid active profile", missing=True)
+        if final and active != self.active_profile:
+            self.reject("active profile", active, "profile changed during attempt")
+        self.active_profile = active
+        profile = profiles / active
+        paths = [profile / "config.cfg"]
+        # Audit any other automatically loaded cfg, not arbitrary unused custom scripts.
+        from build_mod import MOD_NAME
+        for root in (profile, appdata / "main", appdata / "mods" / MOD_NAME):
+            for name in ("config.cfg", "config_mp.cfg", "autoexec.cfg"):
+                path = root / name
+                if path.is_file() and path not in paths:
+                    paths.append(path)
+        for path in paths:
+            bindings = self.inspect_config(path, final=final)
+            if path == profile / "config.cfg":
+                required = {key: value for key, value in KEY_BINDINGS.items()
+                            if value is not None and key != "shift_l"}
+                missing = [key for key, value in required.items()
+                           if bindings.get(key) != value]
+                if missing:
+                    self.reject(str(path), missing, "canonical gameplay bindings not witnessed", missing=True)
+        try:
+            text = binds_src.read_text(encoding="ascii") if final or binds_src.is_file() else bridge.binds_cfg_text()
+        except (OSError, UnicodeError) as exc:
+            self.reject("bridge binds", str(exc), "unreadable binds", missing=True)
+        if text != bridge.binds_cfg_text():
+            self.reject("bridge binds", text, "unexpected bridge bind contents")
+        self.record("bridge_binds", text=text)
+
+    def check_command(self, requested: str) -> str:
+        self.record("bridge_requested", requested=requested)
+        try:
+            cmd = bridge.validate_command(requested)
+        except bridge.BridgeError as exc:
+            self.reject("observer", requested, str(exc))
+        action = bridge.command_action(cmd)
+        if cmd.startswith("p1 ") or action.split()[0].lower() != "probe":
+            self.reject("observer", requested, "only Solo read-only probes are allowed")
+        return cmd
+
+    def inspect_log(self, tail):
+        dispatched = [r for r in self.records if r["kind"] == "bridge_dispatch"]
+        known_commands = {r["cmd"].lower() for r in dispatched} | {"none"}
+        known_seqs = {str(r["seq"]) for r in dispatched} | {"0"}
+        known_nonces = {r["nonce"].lower() for r in dispatched} | {"boot"}
+        for change in tail.dvars:
+            source = f"console.log:{change.offset}"
+            value = change.value.strip('"').lower()
+            try:
+                known = {"bzt_cmd": known_commands, "bzt_seq": known_seqs,
+                         "bzt_nonce": known_nonces}.get(change.name.lower())
+                if known is not None and value not in known:
+                    self.reject(source, [change.name, change.value], "unrequested bridge mutation")
+                self.check_dvar(change.name, change.value, f"console.log:{change.offset}")
+            except IntegrityError:
+                # Retain every offending change, even when later restored.
+                continue
+        sent_nonces = {(str(r["seq"]), r["nonce"]) for r in dispatched}
+        for event in tail.events:
+            if event.family == "BZT" and event.event_type == "ACK":
+                identity = (event.fields.get("seq"), event.fields.get("nonce"))
+                if identity not in sent_nonces:
+                    try:
+                        self.reject(f"console.log:{event.offset}", event.raw, "unrequested bridge ACK")
+                    except IntegrityError:
+                        continue
+
+    def effective(self, tail, *, frontend_ready: bool, generation: int | None):
+        if not frontend_ready:
+            self.missing("frontend", "no frontend readiness evidence")
+        if frontend_ready and (generation != tail.generation or not frontend.parse_menu_beacons(tail.text)):
+            self.missing("console.log", "frontend audit log lost or reset")
+        if frontend_ready and not any(r["kind"] == "launch_executed" for r in self.records):
+            self.missing("launch", "actual launch arguments missing")
+        dispatched = {r["seq"] for r in self.records if r["kind"] == "bridge_dispatch"}
+        replied = {r["seq"] for r in self.records if r["kind"] == "bridge_reply"}
+        if dispatched - replied:
+            self.missing("bridge", "unacknowledged dispatch", seqs=sorted(dispatched - replied))
+        self.inspect_log(tail)
+        snapshot = {key.lower(): value.strip('"').lower() for key, value in tail.dvar_snapshot().items()}
+        if frontend_ready:
+            from build_mod import MOD_NAME
+
+            required = {**REQUIRED_EFFECTIVE, "fs_game": f"mods/{MOD_NAME}", "logfile": "2"}
+            absent = [key for key in required if key not in snapshot]
+            if absent:
+                self.missing("console.log", "effective settings absent", dvars=absent)
+            for key, expected in required.items():
+                if key in snapshot and not same_value(snapshot[key], expected):
+                    try:
+                        self.reject("effective settings", [key, snapshot[key]], "non-default effective setting")
+                    except IntegrityError:
+                        pass
+            log = tail.text.replace("\\", "/").lower()
+            if not self.active_profile or f"execing profiles/{self.active_profile.lower()}/config.cfg " not in log:
+                self.missing("console.log", "active profile load not witnessed")
+            if f"execing {bridge.BINDS_CFG_NAME} " not in log:
+                self.missing("console.log", "observer binds load not witnessed")
+        self.record("effective_dvars", values=tail.dvar_snapshot())
+
+    def startup_retry(self, tail, attempt: int, reason: str):
+        self.record("startup_retry", attempt=attempt, reason=reason, dvars=tail.dvar_snapshot())
+        self.inspect_log(tail)
+
+
+@dataclass(frozen=True)
+class VisibleFrame:
+    t_mono: float
+    width: int
+    height: int
+    pixels: bytes
+    channels: int
+    hud: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class GameplayAction:
+    name: str
+    duration_s: float = 0.08
+    point: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True)
+class PlayerPort:
+    frame: Callable[[], VisibleFrame]
+    recent_actions: Callable[[], tuple[tuple[float, GameplayAction], ...]]
+    act: Callable[[GameplayAction], None]
+
+
+@dataclass(frozen=True)
+class ObserverPort:
+    # Private telemetry remains on the harness side, not the Player port.
+    request: Callable[[str], Mapping[str, str]]
+
+
+def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
+    """Adapt the one attached input owner without exposing it to the Player."""
+    from waw_harness import capture
+
+    lock = RLock()
+    recent = []
+    frames = 0
+    active = True
+
+    def ensure_active():
+        if not active:
+            raise IntegrityError("frontend attempt has ended")
+
+    def revoke():
+        nonlocal active
+        with lock:
+            active = False
+
+    def frame():
+        nonlocal frames
+        ensure_active()
+        frames += 1
+        grabbed = ctx.capture(f"player_pixels_{frames:06d}")
+        image = capture.read_png(grabbed.path)
+        visible = VisibleFrame(grabbed.t_mono, image.width, image.height, b"".join(image.rows), image.channels)
+        return VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels, visible.channels,
+                            tuple(hud_reader(visible)))
+
+    def act(action: GameplayAction):
+        audit.record("gameplay_requested", action=action.name, duration=action.duration_s,
+                     point=action.point)
+        if not math.isfinite(action.duration_s) or not 0 < action.duration_s <= 0.5:
+            audit.reject("gameplay", action.name, "invalid action duration")
+        with lock:
+            ensure_active()
+            ctx.input.focus(ctx.window)
+            if action.name in KEY_ACTIONS and action.point is None:
+                ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
+            elif action.name == "fire" and action.point is None:
+                with ctx.input.hold_button(1):
+                    time.sleep(action.duration_s)
+            elif action.name == "menu_click" and action.point is not None:
+                x, y = action.point
+                ox, oy = ctx.window.client_origin
+                w, h = ctx.window.client_size
+                if not (0 <= x < w and 0 <= y < h):
+                    audit.reject("gameplay", action.point, "click outside client")
+                ctx.input.click(ox + x, oy + y)
+            else:
+                audit.reject("gameplay", action.name, "unknown gameplay action")
+            recent.append((time.monotonic(), action))
+            audit.record("gameplay_executed", action=action.name, duration=action.duration_s, point=action.point)
+
+    def request(command: str):
+        with lock:
+            ensure_active()
+            fields = ctx.send(command).probe_fields()
+            if not fields:
+                audit.reject("observer", command, "probe returned no evidence", missing=True)
+            return fields
+
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act), ObserverPort(request), revoke
