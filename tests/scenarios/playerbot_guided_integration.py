@@ -11,7 +11,7 @@ from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
@@ -230,8 +230,11 @@ def run(ctx):
                     elif last_recognized or loss is None:
                         loss = visible.t_mono
                         loss_retries = 0
-                    if (not recognized and now >= departure_at and recovery_attempts < 6
-                            and loss_retries < 2 and (last_recognized or now >= next_walk)):
+                    # A facade that stays lost must not end the search after two
+                    # tries: #252 requires reacquisition after combat or a
+                    # shove, and a blind bot cannot certify a later recovery.
+                    if (not recognized and now >= departure_at and recovery_attempts < 12
+                            and loss_retries < 5 and (last_recognized or now >= next_walk)):
                         loss_retries += 1
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
                         search()
@@ -262,8 +265,9 @@ def run(ctx):
                     player.combat_tick()
                 time.sleep(.005)
             if scene and not scene[-1]["recognized"] and interaction is None:
-                if loss is None:
-                    loss = scene[-1]["at"]
+                # The sequence-exit fallback is a fresh episode, not the stale
+                # stamp left by an earlier search that never reacquired.
+                loss = current_loss(scene) or loss
                 search()
                 if scene[-1]["recognized"] and not station_attempted:
                     station_interaction()
