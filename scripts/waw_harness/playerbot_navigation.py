@@ -53,8 +53,9 @@ class VisibleNavigation:
             self.cursor.tick(now, safe=False)
         self.cursor = None
         self.maneuver = "wait"
-        self.last_frame = now
-        self.policy.invalidate(now)
+        if math.isfinite(now):
+            self.last_frame = max(self.last_frame, now)
+            self.policy.invalidate(self.last_frame)
 
     def step(self, frame: VisibleFrame, *, now: float, phase="navigation") -> NavigationTick:
         if phase != "navigation" and phase not in INTERACTION_PHASES:
@@ -74,6 +75,9 @@ class VisibleNavigation:
         if landmark is None and labels.get("landmark") in {"window", "room", "wall"}:
             landmark = labels["landmark"]
         if self.cursor is not None:
+            if landmark is None and self.maneuver != "reacquire":
+                self.invalidate(now)
+                return NavigationTick(None, "wait", Chord())
             if self.maneuver == "reacquire" and landmark is not None:
                 # No further search turn once the known scene reappears.
                 self.invalidate(now)

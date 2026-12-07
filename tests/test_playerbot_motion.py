@@ -207,3 +207,12 @@ class VisibleNavigationTest(unittest.TestCase):
         stale = navigator.step(self.frame(1.2, facade=True), now=1.3)
         self.assertEqual(stale.chord.controls, ())
         self.assertEqual(navigator.step(self.frame(1.4, facade=True), now=1.4).chord.controls, ("w",))
+
+    def test_unknown_scene_arrests_active_walk_before_search(self):
+        from waw_harness.playerbot_navigation import VisibleNavigation
+        navigator = VisibleNavigation()
+        self.assertEqual(navigator.step(self.frame(1, facade=True), now=1).chord.controls, ("w",))
+        self.assertEqual(navigator.step(self.frame(1.1), now=1.1).chord.controls, ())
+        search = navigator.step(self.frame(1.2), now=1.2)
+        self.assertEqual(search.maneuver, "reacquire")
+        self.assertEqual(search.chord.controls, ())
