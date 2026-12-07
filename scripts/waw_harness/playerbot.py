@@ -323,10 +323,13 @@ class AttemptAudit:
         self.inspect_log(tail)
         snapshot = {key.lower(): value.strip('"').lower() for key, value in tail.dvar_snapshot().items()}
         if frontend_ready:
-            absent = [key for key in REQUIRED_EFFECTIVE if key not in snapshot]
+            from build_mod import MOD_NAME
+
+            required = {**REQUIRED_EFFECTIVE, "fs_game": f"mods/{MOD_NAME}", "logfile": "2"}
+            absent = [key for key in required if key not in snapshot]
             if absent:
                 self.missing("console.log", "effective settings absent", dvars=absent)
-            for key, expected in REQUIRED_EFFECTIVE.items():
+            for key, expected in required.items():
                 if key in snapshot and not same_value(snapshot[key], expected):
                     try:
                         self.reject("effective settings", [key, snapshot[key]], "non-default effective setting")

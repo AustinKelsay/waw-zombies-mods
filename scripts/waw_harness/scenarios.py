@@ -566,7 +566,6 @@ def run_selected(
                                 _boot(session, spec, config)
                             else:
                                 _boot(session, spec, config, audit)
-                                frontend_ready = True
                                 audit_generation = session.tail.generation
                             attached = _attach(session, config)
                             render_timeout_s = config.render_timeout_s if spec.render_timeout_s is None else spec.render_timeout_s
@@ -575,6 +574,8 @@ def run_selected(
                                     session.display_name, attached[1], bundle.ensure() / ".render_probe.png",
                                     render_timeout_s, config.render_min_variance,
                                 ), 1)
+                            if audit is not None:
+                                frontend_ready = True
                         bundle.meta["launch_count"] = session.launch_count
                     else:
                         bundle.meta["reused_boot"] = True

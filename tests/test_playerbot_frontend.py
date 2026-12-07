@@ -93,7 +93,8 @@ class RunnerTests(unittest.TestCase):
                 if not test.missing_effective:
                     self.tail.feed("execing profiles/Player/config.cfg from disk\n"
                                    "execing bzt_binds.cfg from disk\n")
-                    self.tail.feed("".join(f"dvar set {name} {value}\n" for name, value in dvars))
+                    self.tail.feed("".join(f"dvar set {argv[i+1]} {argv[i+2]}\n"
+                                           for i, arg in enumerate(argv) if arg == "+set"))
                 self.tail.feed("dvar set bzt_menu main\n")
                 assert ready(self.tail)
 
@@ -246,6 +247,19 @@ class RunnerTests(unittest.TestCase):
         absent, = [r for r in integrity["records"] if r.get("reason") == "effective settings absent"]
         self.assertIn("sv_cheats", absent["dvars"])
         self.assertIn("gauntlet_test_autoclear", absent["dvars"])
+
+    def test_missing_frontend_window_cannot_be_eligible(self):
+        spec = scenarios.Scenario("diagnostic", "Diagnostic", "nazi_zombie_prototype",
+                                  frontend_boot=True, explicit_only=True)
+        loaded = scenarios.LoadedScenario(spec, lambda *_: self.fail("unexpected Player run"),
+                                          Path("diagnostic.py"))
+        with patch.object(scenarios, "_attach", side_effect=RuntimeError("missing window")):
+            outcome, = scenarios.run_selected([loaded], self.config,
+                                              session_factory=self.session_factory, out=lambda _: None)
+        integrity = json.loads((outcome.bundle_dir / "report.json").read_text())["meta"]["integrity"]
+        self.assertFalse(outcome.passed)
+        self.assertEqual(integrity["eligibility"], "unauditable")
+        self.assertFalse(self.sessions[-1].owns_prefix)
 
     def test_persisted_cheat_and_unknown_privileged_setting_are_rejected(self):
         for line in ('seta cheat_points "1"', 'seta player_health "1000"'):
