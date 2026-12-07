@@ -24,6 +24,58 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(scenarios.select(registry, ["diagnostic"], tier="offline"), [])
 
 
+class GuidedPortTests(unittest.TestCase):
+    def test_fresh_navigation_only_and_interaction_arbitration(self):
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        owner = Mock()
+        owner.is_focused.return_value = True
+        owner.held = []
+        owner.held_buttons = []
+        ctx = SimpleNamespace(input=owner, window=object(),
+                              session=SimpleNamespace(owns_prefix=True),
+                              capture=lambda _: SimpleNamespace(t_mono=time.monotonic(), path="frame"))
+        combat = Mock()
+        image = SimpleNamespace(width=1, height=1, channels=3, rows=[b"abc"])
+        hud = []
+        audit = playerbot.AttemptAudit()
+        with patch.object(capture, "read_png", return_value=image):
+            port, _, revoke = playerbot.ports(ctx, audit, lambda _: hud, combat=combat)
+            port.frame()
+            port.combat_tick()
+            combat.tick.assert_not_called()
+            port.set_phase("navigation")
+            port.combat_tick()
+            combat.tick.assert_not_called()
+            port.frame()
+            self.assertIsNone(port.combat_tick())
+            combat.tick.assert_called_once()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            for phase in ("price", "crossing", "station", "paused", "menu"):
+                port.set_phase(phase)
+                port.frame()
+                port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            port.set_phase("navigation")
+            hud[:] = [("shop_prompt", "wall")]
+            port.frame()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            hud[:] = []
+            owner.is_focused.return_value = False
+            port.frame()
+            port.combat_tick()
+            self.assertEqual(combat.tick.call_count, 1)
+            revoke()
+            owner.release_all.assert_called()
+            combat.reset.assert_called()
+            with self.assertRaises(playerbot.IntegrityError):
+                port.combat_tick()
+
+
 class RunnerTests(unittest.TestCase):
     def setUp(self):
         root = tempfile.TemporaryDirectory()

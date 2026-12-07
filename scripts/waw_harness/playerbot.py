@@ -423,6 +423,7 @@ class PlayerPort:
     recent_actions: Callable[[], tuple[tuple[float, GameplayAction], ...]]
     act: Callable[[GameplayAction], None]
     set_phase: Callable[[str], None]
+    combat_tick: Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -434,7 +435,7 @@ class ObserverPort:
     measure: Callable[[str], ProbeSample | None] | None = None
 
 
-def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
+def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
     """Adapt the one attached input owner without exposing it to the Player."""
     from waw_harness import capture
 
@@ -453,6 +454,9 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         nonlocal active
         with lock:
             active = False
+            if combat is not None:
+                combat.reset()
+                ctx.input.release_all()
 
     def set_phase(next_phase: str):
         # A navigation/interaction phase is declared by the trusted visual
@@ -463,6 +467,8 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
             if next_phase not in ROUTE_PHASES:
                 audit.reject("gameplay", next_phase, "unknown route phase")
             if next_phase != phase or next_phase == "paused":
+                if combat is not None:
+                    combat.reset()
                 ctx.input.release_all()
                 audit.record("route_phase", previous=phase, phase=next_phase)
                 phase = next_phase
@@ -480,6 +486,31 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
             last_visible = VisibleFrame(visible.t_mono, visible.width, visible.height, visible.pixels,
                                        visible.channels, tuple(hud_reader(visible)))
             return last_visible
+
+    def combat_tick():
+        """One bounded private gameplay QA tick; no state or target data returned."""
+        nonlocal last_visible
+        with lock:
+            ensure_active()
+            visible = last_visible
+            last_visible = None
+            if combat is None:
+                return
+            labels = dict(visible.hud) if visible else {}
+
+            def allowed():
+                return (active and phase == "navigation" and visible is not None
+                        and 0 <= time.monotonic() - visible.t_mono < FRESH_FRAME_S
+                        and labels.get("menu_open") != "true"
+                        and labels.get("shop_prompt", "none") == "none"
+                        and ctx.session.owns_prefix
+                        and ctx.input.is_focused(ctx.window))
+
+            if not allowed() or ctx.input.held or ctx.input.held_buttons:
+                combat.reset()
+                ctx.input.release_all()
+                return
+            combat.tick(allowed)
 
     def act(action: GameplayAction):
         nonlocal last_visible
@@ -564,4 +595,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: ()) -> tuple[Player
         finally:
             lock.release()
 
-    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase), ObserverPort(request, measure), revoke
+    return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick), ObserverPort(request, measure), revoke
