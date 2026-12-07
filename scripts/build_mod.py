@@ -5235,7 +5235,7 @@ def fastfile_test_symbol_hits(mod_ff: Path) -> list[str]:
     """Release test symbols found anywhere in the compiled (decompressed) mod.ff."""
     blob = read_fastfile_payload(mod_ff)
     hits = {m.group(0).decode("latin1") for m in re.finditer(
-        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b", blob, re.IGNORECASE
+        rb"_bz_selftest|_bzt_|\bbzt_menu(?:_lab)?\b|\bbzt_stage_init\b|\bcombat_(?:sample|shot|score)\b", blob, re.IGNORECASE
     )}
     hits |= {
         m.group(1).decode("latin1")

@@ -317,12 +317,14 @@ class AttemptAudit:
                 self.reject(str(setup), text, "unexpected frontend defaults")
             self.record("frontend_defaults", source=str(setup), text=text)
 
-    def check_command(self, requested: str) -> str:
-        self.record("bridge_requested", requested=requested)
+    def check_command(self, requested: str, *, owner: str = "observer") -> str:
+        self.record("bridge_requested", requested=requested, owner=owner)
         try:
-            cmd = bridge.validate_command(requested)
+            cmd = bridge.validate_command(requested, owner=owner)
         except bridge.BridgeError as exc:
-            self.reject("observer", requested, str(exc))
+            self.reject(owner, requested, str(exc))
+        if owner == "combat":
+            return cmd
         action = bridge.command_action(cmd)
         if cmd.startswith("p1 ") or action.split()[0].lower() != "probe":
             self.reject("observer", requested, "only Solo read-only probes are allowed")
