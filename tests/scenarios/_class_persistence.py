@@ -51,7 +51,8 @@ LOOPS = {
 }
 CLAW_TIMEOUT_S = 150.0
 APPROACH_EVERY_S = 6.0
-REGEN_WAIT_S = 26.0  # one Field Medic regen tick every 23 s
+REGEN_WAIT_S = 50.0  # one Field Medic regen tick every 23 s; the first may land before the reload
+ATTACK_KEY = "j"  # the rig profile binds it to +attack (_equipment.ATTACK_KEY)
 # The test acts inside each Prep Phase; the round (and autoclear, which kills every zombie,
 # targets included) only starts after it.
 GAUNTLET_PREP_S = 200
@@ -182,17 +183,34 @@ def control(ctx) -> dict[str, int]:
     return swing
 
 
+def held_clip(ctx) -> tuple[str, int]:
+    weapons = ctx.probe("weapons")
+    clips = dict(item.rsplit(":", 1) for item in weapons.get("clips", "-").split(",") if ":" in item)
+    current = weapons.get("current", "")
+    return current, int(clips.get(current, "0"))
+
+
 def medic_regen_fires(ctx, label: str) -> None:
-    """Spend four pistol rounds and reload, so the reserve has room; the next regen tick refills it."""
+    """Fire four rounds of the held gun (attack key) and reload, so the reserve has room; the next
+    regen tick refills it."""
     common.stand_at(ctx, STAND, 270)  # face away from the targets
+    weapon, before = held_clip(ctx)
     cursor = ctx.tail.cursor()
-    ox, oy = ctx.window.client_origin
-    w, h = ctx.window.client_size
     ctx.refocus()
     for _ in range(4):
-        ctx.input.click(ox + w // 2, oy + h // 2)
-        time.sleep(0.35)
-    ctx.input.press("r", 0.1)
+        ctx.input.press(ATTACK_KEY, 0.1)
+        time.sleep(0.4)
+    _, after = held_clip(ctx)
+    common.record(ctx, f"{label}_medic_spent", {"weapon": weapon, "clip_before": before, "clip_after": after})
+    ctx.require(f"{label}_medic_rounds_spent", after < before, f"{weapon}: {before} -> {after}")
+    for _ in range(3):
+        ctx.input.press("r", 0.1)
+        time.sleep(2.5)
+        _, reloaded = held_clip(ctx)
+        if reloaded > after:
+            break
+    common.record(ctx, f"{label}_medic_reloaded", {"clip": reloaded})
+    ctx.require(f"{label}_medic_reloaded_from_reserve", reloaded > after, f"{weapon}: {after} -> {reloaded}")
     regen = ctx.wait_event("BZ_EVENT", "MEDIC_AMMO_REGEN", since=cursor, timeout_s=REGEN_WAIT_S)
     common.record(ctx, f"{label}_medic_regen", regen.fields)
     ctx.require(f"{label}_medic_regen_added", int(regen.fields.get("added", "0")) > 0, regen.raw)
