@@ -18,7 +18,7 @@ from waw_harness.playerbot_recorder import (InputJournal, RecordingError, client
                                            save_calibration, seal_recording)
 from waw_harness.playerbot_view import GameView
 from waw_harness.playerbot_pilot import PilotView
-from waw_harness.playerbot_combat import FRESH_S, CombatPolicy, dispatch_combat, sample_game, summarize_combat
+from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, FRESH_S, CombatPolicy, dispatch_combat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 
 FRAME_INTERVAL_S = .20
@@ -534,7 +534,7 @@ def run_recording(ctx, directory: Path, calibration_root: Path, *, audit=None,
         if guidance is not None:
             ctx.tail.poll()
             observations = [e for e in ctx.tail.events_since(combat_cursor, family="BZT")
-                            if e.event_type in {"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"}]
+                            if e.event_type in COMBAT_EVIDENCE_EVENTS]
             events = [dict(e.fields, event_type=e.event_type, source_offset=e.offset, epoch=e.epoch)
                       for e in observations]
             report = summarize_combat(combat_track, events)

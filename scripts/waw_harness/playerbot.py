@@ -523,7 +523,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
 
             if not allowed() or ctx.input.held or ctx.input.held_buttons:
                 if phase != "navigation":
-                    audit.record("combat_arbitration", owner="engine_guided", phase=phase, blocked=True)
+                    audit.record("combat_arbitration", owner="engine_guided", phase=phase, blocked=True, at=time.monotonic())
                 combat.reset()
                 ctx.input.release_all()
                 return

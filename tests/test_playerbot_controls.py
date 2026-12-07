@@ -111,6 +111,16 @@ class TestXInput(unittest.TestCase):
             (6, {"detail": 1, "x": 3, "y": -4}),
         ])
 
+    def test_failed_relative_dispatch_is_retained_as_attempt_not_confirmed_motion(self):
+        def run(args, **kwargs):
+            return subprocess.CompletedProcess(args, 1, "", "test backend failure")
+        with patch("waw_harness.input.subprocess.run", side_effect=run):
+            with XInput(":fake", backend="xdotool") as display:
+                with self.assertRaises(InputError):
+                    display.move_relative(5, -2)
+                self.assertEqual(display.log, [])
+                self.assertEqual([r[1:] for r in display.attempt_log], [("move_relative", "5,-2")])
+
     def test_backend_release_failure_does_not_forget_uncertain_button_or_skip_key(self):
         commands = []
 

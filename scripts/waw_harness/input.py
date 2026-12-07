@@ -61,7 +61,8 @@ class XInput:
     backend: str | None = None
     held: list[str] = field(default_factory=list)
     held_buttons: list[int] = field(default_factory=list, init=False)
-    log: list[tuple[float, str, str]] = field(default_factory=list)  # (monotonic, action, detail)
+    log: list[tuple[float, str, str]] = field(default_factory=list)  # confirmed (dispatch start, action, detail)
+    attempt_log: list[tuple[float, str, str]] = field(default_factory=list, init=False)
     motion: MotionEnvelope | None = None  # Opt in only with matching measured Player Bot calibration.
     _conn: object = None
     _x_errors: list[object] = field(default_factory=list, init=False, repr=False)
@@ -82,6 +83,11 @@ class XInput:
 
     def _record(self, action: str, detail: str) -> None:
         self.log.append((time.monotonic(), action, detail))
+
+    def _attempt(self, action: str, detail: str):
+        record = (time.monotonic(), action, detail)
+        self.attempt_log.append(record)
+        return record
 
     def _xdotool(self, *args: str) -> str:
         env = dict(os.environ, DISPLAY=self.display_name)
@@ -120,7 +126,7 @@ class XInput:
         if down and control not in held:
             held.append(control)
         action = ("key" if is_key else "button") + ("_down" if down else "_up")
-        self._record(action, str(control))
+        attempt = self._attempt(action, str(control))
         if self.backend == "xlib":
             from Xlib import X
             from Xlib.ext import xtest
@@ -132,6 +138,7 @@ class XInput:
         else:
             command = ("key" if is_key else "mouse") + ("down" if down else "up")
             self._xdotool(command, str(control))
+        self.log.append(attempt)  # Only successfully confirmed backend requests.
         if not down and control in held:
             held.remove(control)
         return True
@@ -222,7 +229,7 @@ class XInput:
             dx, dy = self.motion.look(dx, dy)
             if not (dx or dy):
                 return (0, 0)
-        self._record("move_relative", f"{dx},{dy}")
+        attempt = self._attempt("move_relative", f"{dx},{dy}")
         if self.backend == "xlib":
             from Xlib import X
             from Xlib.ext import xtest
@@ -233,6 +240,7 @@ class XInput:
             self._sync(errors_before)
         else:
             self._xdotool("mousemove_relative", "--", str(dx), str(dy))
+        self.log.append(attempt)
         return dx, dy
 
     @contextmanager

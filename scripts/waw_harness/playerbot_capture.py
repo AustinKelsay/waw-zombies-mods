@@ -81,6 +81,8 @@ class RenderedClip:
         self.metadata = queue.Queue()
         self.frames = 0
         self.max_latency_s = 0.
+        self.capture_times = []
+        self.delivery_times = []
         self.errors = []
         self.closing = False
         # x11grab uses a 1/1,000,000 time base with Unix wall-clock PTS.
@@ -138,11 +140,14 @@ class RenderedClip:
                 self.max_latency_s = max(self.max_latency_s, time.monotonic() - captured_at)
                 self.mailbox.publish(VisibleFrame(captured_at, self.width, self.height, pixels, 3))
                 self.frames += 1
+                self.capture_times.append(captured_at)
         except Exception as exc:
             self._failed(exc)
 
     def frame(self):
-        return self.mailbox.take(timeout=4 if self.mailbox.latest is None else .3)
+        frame = self.mailbox.take(timeout=4 if self.mailbox.latest is None else .3)
+        self.delivery_times.append((frame.t_mono, time.monotonic()))
+        return frame
 
     def close(self):
         self.closing = True
@@ -163,4 +168,9 @@ class RenderedClip:
 
     def report(self):
         return {"frame_count": self.frames, "max_pipe_latency_s": self.max_latency_s,
-                "errors": self.errors, "returncode": self.process.returncode}
+                "errors": self.errors, "returncode": self.process.returncode,
+                "delivery_count": len(self.delivery_times),
+                "delivery_gaps": [(a[0], b[0]) for a,b in zip(self.delivery_times, self.delivery_times[1:])
+                                  if b[0] - a[0] >= FRESH_FRAME_S],
+                "capture_pts_gaps": [(a, b) for a,b in zip(self.capture_times, self.capture_times[1:])
+                                     if b-a > .15]}

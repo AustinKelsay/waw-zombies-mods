@@ -9,8 +9,9 @@ import _common as common
 from waw_harness.capture import Image, write_png
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_capture import RenderedClip
-from waw_harness.playerbot_combat import AimSettings, GuidedGameCombat, summarize_combat
+from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
+from waw_harness.playerbot_integration_evidence import measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue, station_scene, station_visible
 from waw_harness.scenarios import Scenario
 
@@ -54,6 +55,7 @@ def run(ctx):
     last_walk = None
     station_attempted = False
     snapshots = []
+    use_windows = []
 
     def record_scene(visible, phase):
         recognized = station_visible(visible)
@@ -161,6 +163,10 @@ def run(ctx):
             if attempted_uses >= 4:
                 break
             screenshot(visible, f"station-before-{attempted_uses+1}.png")
+            ctx.tail.poll()
+            before_offset = ctx.tail.cursor()
+            use_started = time.monotonic()
+            first_edge = len(ctx.input.log)
             player.combat_tick()
             player.frame()
             player.act(GameplayAction("use", .3))
@@ -175,6 +181,10 @@ def run(ctx):
                     break
             screenshot(visible, f"station-after-{attempted_uses}.png")
             player.combat_tick()
+            ctx.tail.poll()
+            use_windows.append({"started": use_started, "ended": time.monotonic(),
+                                "before_offset": before_offset, "after_offset": ctx.tail.cursor(),
+                                "input": ctx.input.log[first_edge:]})
             if opened:
                 interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
                                "use_attempts": attempted_uses}
@@ -201,7 +211,7 @@ def run(ctx):
             walking_name = walk_names[walk_index]
             last_recognized = initial
             last_scene_at = first.t_mono
-            while time.monotonic() < start + 210:
+            while time.monotonic() < start + 245:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
                 visible = player.frame()
@@ -209,9 +219,12 @@ def run(ctx):
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     last_scene_at = visible.t_mono
+                    if recognized:
+                        loss = None
+                    elif last_recognized or loss is None:
+                        loss = visible.t_mono
                     if (not recognized and now >= start + 40 and recovery_attempts < 4
                             and (last_recognized or now >= next_walk)):
-                        loss = visible.t_mono
                         screenshot(visible, f"loss-{recovery_attempts+1}.png")
                         search()
                         last_recognized = scene[-1]["recognized"]
@@ -221,7 +234,7 @@ def run(ctx):
                     last_recognized = recognized
                 else:
                     recognized = last_recognized
-                if recovered is not None and now >= start + 145 and not station_attempted:
+                if recovered is not None and now >= start + 195 and recognized and not station_attempted:
                     station_attempted = True
                     station_interaction()
                     if interaction:
@@ -240,8 +253,11 @@ def run(ctx):
                     player.combat_tick()
                 time.sleep(.005)
             if scene and not scene[-1]["recognized"] and interaction is None:
-                loss = scene[-1]["at"]
+                if loss is None:
+                    loss = scene[-1]["at"]
                 search()
+                if scene[-1]["recognized"] and not station_attempted:
+                    station_interaction()
         except Exception as exc:
             error = str(exc)
             raise
@@ -259,34 +275,16 @@ def run(ctx):
             events = [dict(event.fields, event_type=event.event_type, epoch=event.epoch,
                            source_offset=event.offset)
                       for event in ctx.tail.events_since(cursor, family="BZT")
-                      if event.event_type in {"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"}]
+                      if event.event_type in COMBAT_EVIDENCE_EVENTS]
             report = summarize_combat(combat.track, events)
             samples = [r["sample"] for r in combat.track if r.get("sample")]
             # Pose is evaluated only after the visual route has ended.
             excursion = max((math.dist(samples[0]["eye"][:2], s["eye"][:2])
                              for s in samples), default=0) if samples else 0
-            # The evidence checker may inspect private pose only AFTER the
-            # route finishes. A valid recovery must be one chronology:
-            # matched shot -> horizontal displacement -> landmark loss ->
-            # deliberate fresh recognition during that search.
-            shot_times = [row["decision_at"] for row in report["shot_brackets"]
-                          if row["decision_at"] is not None]
-            first_shot = min(shot_times, default=None)
-            shot_samples = [r for r in combat.track if r.get("sample") and first_shot is not None
-                            and r["decision_at"] >= first_shot]
-            for attempt in recoveries:
-                lost_at = attempt["loss_at"]
-                reacquired_at = attempt["reacquired_at"]
-                before_loss = [r["sample"] for r in shot_samples if lost_at is not None
-                               and r["decision_at"] <= lost_at]
-                displacement = max((math.dist(before_loss[0]["eye"][:2], s["eye"][:2])
-                                    for s in before_loss), default=0) if before_loss else 0
-                attempt["post_shot_horizontal_excursion"] = displacement
-                attempt["passed"] = bool(first_shot is not None and lost_at is not None
-                                         and reacquired_at is not None and first_shot <= lost_at < reacquired_at
-                                         and displacement > 5)
-            station_opens = [dict(event.fields) for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
-            arbitration = [r for r in audit.records if r["kind"] == "combat_arbitration" and r.get("phase") == "station"]
+            recoveries = recovery_verdict(combat.track, report["shot_brackets"], recoveries, scene, audit.records)
+            station_opens = [dict(event.fields, source_offset=event.offset)
+                             for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
+            arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
@@ -295,17 +293,20 @@ def run(ctx):
                       if start is not None and end > start else {"passed": False})
             certification = certify_active_look(combat.track, audit.records)
             motion.update(envelope_passed=motion["passed"],
-                          frame_gaps=[(a["at"], b["at"]) for a, b in zip(scene, scene[1:])
-                                      if b["at"] - a["at"] >= .5],
-                          clip=str(clip), exceptions=envelope.events, capture=video.report())
+                          frame_gaps=video.report()["delivery_gaps"],
+                          scene_label_gaps=[(a["at"], b["at"]) for a,b in zip(scene, scene[1:])
+                                            if b["at"] - a["at"] >= .5],
+                          clip=str(clip), exceptions=envelope.events, capture=video.report(),
+                          maneuver_dwell=measure_maneuver_dwell(audit.records))
             motion.update(certification)
             motion["passed"] = bool(motion["envelope_passed"] and certification["passed"]
-                                    and not motion["frame_gaps"])
+                                    and not motion["frame_gaps"] and not motion["capture"]["capture_pts_gaps"])
             (directory / "combat-private.json").write_text(json.dumps(
                 {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
             (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
             (directory / "motion.json").write_text(json.dumps(motion, indent=2, allow_nan=False))
             (directory / "input_log.json").write_text(json.dumps(ctx.input.log, indent=2, allow_nan=False))
+            (directory / "input_attempt_log.json").write_text(json.dumps(ctx.input.attempt_log, indent=2, allow_nan=False))
             (directory / "audit.json").write_text(json.dumps(audit.report(), indent=2, allow_nan=False))
             ctx.input.motion = None
     finally:
@@ -318,6 +319,7 @@ def run(ctx):
     ctx.check("close_knife_attempt", report["knife_attempts"] > 0)
     ctx.check("combat_displacement_and_recovery", any(row["passed"] for row in recoveries))
     ctx.check("motion_envelope", motion["passed"])
+    ctx.check("walk_reload_overlap", motion["maneuver_dwell"].get("reload_walk", {}).get("reload_overlap_s", 0) > 0)
     ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
-    ctx.check("live_interaction_arbitration", bool(interaction and station_opens and len(arbitration) >= 2))
+    ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)

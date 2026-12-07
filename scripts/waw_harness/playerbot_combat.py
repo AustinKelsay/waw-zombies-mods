@@ -18,6 +18,7 @@ CONTROLLER_VERSION = 3
 GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
+COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
 
 
 def _int(fields, key, lo, hi):
@@ -30,11 +31,11 @@ def _int(fields, key, lo, hi):
     return number
 
 
-def _vec(fields, key):
+def _vec(fields, key, *, limit=100000):
     parts = fields[key].split(",")
     if len(parts) != 3:
         raise ValueError("Malformed vector")
-    return tuple(_int({"v": part}, "v", -100000, 100000) for part in parts)
+    return tuple(_int({"v": part}, "v", -limit, limit) for part in parts)
 
 
 @dataclass(frozen=True)
@@ -243,14 +244,11 @@ class CombatPolicy:
         age = (now-self.acquired)*1000
         if age < self.settings.reaction_delay_ms or now < self.next_action:
             return CombatDecision(entity=target.entity)
-        x, y, z = (a-b for a,b in zip(target.position, sample.eye))
-        if x == y == z == 0:
+        offset = pose_error(target.position, sample.eye, sample.yaw, sample.pitch)
+        if offset is None:
             self.reset()
             return CombatDecision()
-        target_yaw = math.degrees(math.atan2(y, x))
-        target_pitch = -math.degrees(math.atan2(z, math.hypot(x, y)))
-        yaw = self.wrap(target_yaw - sample.yaw)
-        pitch = target_pitch - sample.pitch
+        yaw, pitch = offset
         errors = (self.wrap(yaw + self.error[0]), pitch + self.error[1])
         angular_error = math.hypot(yaw, pitch)
         if math.hypot(*errors) > 1.5:
@@ -466,35 +464,39 @@ class GuidedGameCombat:
             entry["motion_events"] = self.ctx.input.motion.events[motion_first:]
 
 
-def shot_notification_error(shot, targets, entity):
-    """Measured only on the native weapon_fired notification's server tick.
+def pose_error(target, eye, yaw, pitch):
+    """Signed observation-space yaw/pitch difference, not calibration counts."""
+    x, y, z = (a-b for a,b in zip(target, eye))
+    if x == y == z == 0:
+        return None
+    return (CombatPolicy.wrap(math.degrees(math.atan2(y, x)) - yaw),
+            -math.degrees(math.atan2(z, math.hypot(x, y))) - pitch)
 
-    This is not sub-tick ballistic telemetry. Missing/dead targets and
-    ambiguous or malformed notification payloads remain unmeasured.
+
+def shot_notification_error(shot, targets, entity):
+    """Measure native notification-tick pose, distinguishing dead targets.
+
+    This is not sub-tick ballistic telemetry. A defined corpse can be
+    observed at the event tick, but it is not a live pre-impact pose.
+    Missing or ambiguous notification payloads remain unmeasured.
     """
     if entity is None or not shot.get("shot"):
-        return None
+        return None, None
     matched = [target for target in targets
                if all(target.get(key) == shot.get(key) for key in ("epoch", "t", "shot"))
                and target.get("id") == str(entity)]
     if len(matched) != 1:
-        return None
+        return None, None
     try:
-        def position(fields, key):
-            parts = fields[key].split(",")
-            if len(parts) != 3:
-                raise ValueError("Malformed shot position")
-            return tuple(_int({"v": part}, "v", -10000000, 10000000) / 100 for part in parts)
-        eye, target = position(shot, "eye_cu"), position(matched[0], "target_cu")
-        x, y, z = (a-b for a, b in zip(target, eye))
-        if x == y == z == 0:
-            return None
+        eye = tuple(v/100 for v in _vec(shot, "eye_cu", limit=10000000))
+        target = tuple(v/100 for v in _vec(matched[0], "target_cu", limit=10000000))
         yaw = _int(shot, "yaw_cdeg", -36000, 36000) / 100
         pitch = _int(shot, "pitch_cdeg", -18000, 18000) / 100
-        return math.hypot(CombatPolicy.wrap(math.degrees(math.atan2(y, x)) - yaw),
-                          -math.degrees(math.atan2(z, math.hypot(x, y))) - pitch)
+        alive = bool(_int(matched[0], "alive", 0, 1)) if "alive" in matched[0] else None
+        offset = pose_error(target, eye, yaw, pitch)
+        return (math.hypot(*offset), alive) if offset is not None else (None, None)
     except (KeyError, ValueError, TypeError, AttributeError):
-        return None
+        return None, None
 
 
 def summarize_combat(track, events):
@@ -539,11 +541,19 @@ def summarize_combat(track, events):
         elif decision["action"] == "fire" and index + 1 < len(track):
             # The native shot notification can be one engine tick later
             # than the next poll. Close the observation bracket at the next
-            # action, reset, identity change, or bounded 150ms shot window.
+            # action, identity change, or bounded 150ms shot window.
             after = None
             for later in track[index + 1:]:
                 following = later.get("sample")
-                if (following is None or following["epoch"] != sample["epoch"]
+                if following is None:
+                    # A route-phase reset revokes new commands, not a shot
+                    # already dispatched. Seek the next correlated sample;
+                    # the engine-time window still bounds attribution.
+                    if later.get("reset") is True:
+                        continue
+                    break
+                if (following["epoch"] != sample["epoch"]
+                        or following.get("generation") != sample.get("generation")
                         or following["weapon"] != sample["weapon"]
                         or (sample.get("ack_offset") is not None and following.get("ack_offset") is None)):
                     break
@@ -577,12 +587,15 @@ def summarize_combat(track, events):
                     sample_age_upper.append((entry["decision_at"] - sample["started"]) * 1000)
                 if decision["angular_error_deg"] is not None:
                     pre_shot_error.append(decision["angular_error_deg"])
-                measured = shot_notification_error(event, targets, decision.get("entity"))
+                measured, alive = shot_notification_error(event, targets, decision.get("entity"))
                 if measured is not None:
                     error.append(measured)
                 shot_brackets.append({"shot_engine_ms": int(event["t"]),
                                       "decision_at": entry.get("decision_at"),
                                       "notification_error_deg": measured,
+                                      "notification_target_alive": alive,
+                                      "shot_id": event.get("shot"),
+                                      "observed_by_host": after.get("ended"),
                                       "target_entity": decision.get("entity"),
                                       "probe_engine_ms": sample["engine_ms"],
                                       "next_probe_engine_ms": after["engine_ms"]})
@@ -622,6 +635,9 @@ def summarize_combat(track, events):
         "reaction_denominator": len(first_responses),
         "acquisition_to_fire_decision_age_denominator": len(shot_age),
         "angular_error_denominator": len(error),
+        "live_target_notification_pose_count": sum(b["notification_error_deg"] is not None and b["notification_target_alive"] is True for b in shot_brackets),
+        "dead_target_notification_pose_count": sum(b["notification_error_deg"] is not None and b["notification_target_alive"] is False for b in shot_brackets),
+        "unknown_liveness_notification_pose_count": sum(b["notification_error_deg"] is not None and b["notification_target_alive"] is None for b in shot_brackets),
         "shot_brackets": shot_brackets,
         "sample_count": len(samples),
     }

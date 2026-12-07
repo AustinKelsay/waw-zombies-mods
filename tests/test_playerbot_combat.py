@@ -374,6 +374,21 @@ class GuidedGameTickTests(unittest.TestCase):
         self.assertEqual(result["matched_shot_count"], 2)
         self.assertEqual([b["probe_engine_ms"] for b in result["shot_brackets"]], [100, 250])
 
+    def test_recovery_phase_reset_does_not_discard_prior_actual_shot(self):
+        from waw_harness.playerbot_combat import summarize_combat
+        before = {"sample": {"epoch": 1, "generation": 2, "engine_ms": 100, "ack_offset": 10,
+                             "weapon": "zombie_colt", "clip": 4, "stock": 20},
+                  "decision": {"action": "fire", "entity": 5, "reaction_ms": 250,
+                               "angular_error_deg": 1}, "dispatched": True}
+        after = {"sample": {**before["sample"], "engine_ms": 600, "ack_offset": 40},
+                 "decision": {"action": "wait"}}
+        events = [{"event_type": "COMBAT_SHOT", "epoch": 1, "weapon": "zombie_colt",
+                   "t": "200", "source_offset": 20}]
+        track = [before, {"reset": True}, after]
+        self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 1)
+        events[0]["t"] = "300"  # still bounded, even during a long recovery
+        self.assertEqual(summarize_combat(track, events)["matched_shot_count"], 0)
+
     def test_shot_error_uses_native_notification_pose_not_preceding_probe(self):
         from waw_harness.playerbot_combat import summarize_combat
 

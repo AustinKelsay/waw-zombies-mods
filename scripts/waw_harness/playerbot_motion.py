@@ -41,6 +41,10 @@ class MotionEnvelope:
                               axes[axis]["max_deg_per_count"]), key=abs)
                          for axis in ("yaw", "pitch")), **kwargs)
 
+    def next_slot_delay(self):
+        """Wait for one real packet slot, without accumulated credit."""
+        return max(0., self.last_packet + BIN_S + .001 - self.clock())
+
     def look(self, dx, dy):
         now = self.clock()
         magnitude = math.hypot(dx * self.scales[0], dy * self.scales[1])
@@ -84,7 +88,7 @@ def paced_look(owner, counts, *, allowed, sleep=time.sleep):
     if not allowed():
         return (0, 0)
     envelope = owner.motion
-    delay = max(0., envelope.last_packet + BIN_S + .001 - envelope.clock())
+    delay = envelope.next_slot_delay()
     if delay:
         sleep(delay)
     if not allowed():
@@ -366,11 +370,22 @@ def certify_active_look(track, audit_records):
     route_looks = [r for r in audit_records if r["kind"] == "maneuver_look"]
     route_suppressed = sum(not any(r["effective"]) for r in route_looks)
     route_gaps = []
-    for a, b in zip(route_looks, route_looks[1:]):
-        if (a.get("episode") is not None and a["episode"] == b.get("episode")
-                and a.get("packet_at") is not None and b.get("packet_at") is not None
-                and b["packet_at"] - a["packet_at"] > .15 + 1e-9):
-            route_gaps.append((a["packet_at"], b["packet_at"]))
+    last_packet = None
+    for record in audit_records:
+        kind = record["kind"]
+        if (kind == "route_phase" or kind == "gameplay_requested"
+                or kind == "bridge_dispatch" and record.get("owner") == "combat"
+                or kind == "maneuver_requested" and record.get("maneuver") in MANEUVERS
+                   and not MANEUVERS[record["maneuver"]][1]):
+            # These explicitly relinquish route look or request no-look
+            # movement. A cursor restart alone is *not* an idle boundary.
+            last_packet = None
+        elif kind == "maneuver_look":
+            at = record.get("packet_at")
+            if at is not None:
+                if last_packet is not None and at-last_packet > .15 + 1e-9:
+                    route_gaps.append((last_packet, at))
+                last_packet = at
     return {"active_look_requests": requests, "combat_suppressed_requests": suppressed,
             "missing_active_look_packets": missing, "active_look_gaps": gaps,
             "route_look_requests": len(route_looks), "route_missed_look_slots": route_missed,

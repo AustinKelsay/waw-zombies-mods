@@ -180,6 +180,11 @@ class TestAgentRuntime(unittest.TestCase):
     def _event(self) -> str:
         return self.dvars.get("bzt_event")
 
+    def test_native_notification_centi_unit_vector_preserves_signed_fraction(self) -> None:
+        from tests.waw_sim import GscArray
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_combat_vec_cu", GscArray([1.25, -2.5, 0.125])),
+                         "125,-250,12")
+
     def test_start_is_gated_and_threads_the_poller_once(self) -> None:
         self.rt.call(AGENT_MODULE, "bzt_agent_start_enabled")
         self.assertEqual(self.rt.thread_intents, [])

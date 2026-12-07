@@ -225,6 +225,15 @@ class VisibleNavigationTest(unittest.TestCase):
         self.assertEqual(recovery_reposition({**partial, "recognized": True}, "strafe_left"), "strafe_right")
         self.assertIsNone(recovery_reposition(partial, None))
 
+    def test_close_facade_cue_does_not_certify_recovery(self):
+        from waw_harness.playerbot_navigation import station_approach_cue, recovery_reposition
+
+        close = {"recognized": False, "vertical_bars": 3, "relative_height": .55,
+                 "aspect": .4, "fill": .2}
+        self.assertTrue(station_approach_cue(close))
+        self.assertIsNone(recovery_reposition(close, "strafe_left"))
+        self.assertFalse(station_approach_cue({**close, "vertical_bars": 1}))
+
     def test_fixed_landmark_observation_stops_reacquisition(self):
         from waw_harness.playerbot_navigation import VisibleNavigation
         navigator = VisibleNavigation()
@@ -317,6 +326,7 @@ class ActiveLookCertificationTests(unittest.TestCase):
                           "effective": [4, 0]} for at in (0, .1, .2)]
         self.assertTrue(certify_active_look(track[:-1], uninterrupted)["passed"])
         uninterrupted[-1]["packet_at"] = .26
+        uninterrupted[-1]["episode"] = 2  # automatic cursor restart is not deliberate idle
         self.assertFalse(certify_active_look(track[:-1], uninterrupted)["passed"])
 
 
