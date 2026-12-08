@@ -2492,7 +2492,7 @@ bz_is_spawning_dog( ent )
 
 // ---------------------------------------------------------------------------
 // Unified Zombie Move-Rate & Stun/Freeze/Slow Composition
-// Priority: Frozen/Stunned (0.01 + ignoreall) > Acid Slow (0.60) > Flame (0.80) > Base.
+// Priority: Frozen/Stunned (0.01 + ignoreall) > Crossbow Pin (0.30) > Variant Cryo (0.50) > Acid Slow (0.60) > Flame (0.80) > Base.
 // Prevents Flamethrower 0.80 from overwriting Cryo/Acid and keeps overlapping stuns intact.
 // Hellhounds are protected: spawning dogs are skipped untouched; active dogs
 // never clamp below 0.55 moveplaybackrate and never have ignoreall flipped.
@@ -2589,6 +2589,14 @@ bz_recompute_zombie_move_rate( zombie )
 		return target_rate;
 	}
 
+	// A Zombie Variant (the Pack Leader, Base Zombies ADR-0013) is never frozen solid: the Cryo Cannon
+	// slows it instead (below), and it keeps hunting. The Cryo state stays, so chains and Shatter still work.
+	variant_cryo = frozen && IsDefined( zombie.bz_variant_id );
+	if ( variant_cryo )
+	{
+		frozen = false;
+	}
+
 	if ( frozen || is_stunned )
 	{
 		if ( !IsDefined( zombie.bz_cc_forced_ignoreall ) || !zombie.bz_cc_forced_ignoreall )
@@ -2624,6 +2632,13 @@ bz_recompute_zombie_move_rate( zombie )
 		pin_rate = base_rate * 0.30;
 		zombie.moveplaybackrate = pin_rate;
 		return pin_rate;
+	}
+
+	if ( variant_cryo )
+	{
+		cryo_rate = base_rate * 0.5;
+		zombie.moveplaybackrate = cryo_rate;
+		return cryo_rate;
 	}
 
 	acid_slowed = IsDefined( zombie.bz_acid_slow_until ) && now < Int( zombie.bz_acid_slow_until );

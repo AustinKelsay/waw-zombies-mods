@@ -308,7 +308,8 @@ class TestAgentRuntime(unittest.TestCase):
         boss = FakePlayer("Boss")
         for key, value in (("bz_variant_id", "pack_leader"), ("animname", "boss_zombie"), ("health", 8000),
                            ("maxhealth", 8360), ("zombie_move_speed", "run"), ("bz_variant_run_n", 3),
-                           ("has_legs", True), ("ignoreall", False), ("origin", GscArray([1, 2, 3]))):
+                           ("has_legs", True), ("ignoreall", False), ("origin", GscArray([1, 2, 3])),
+                           ("moveplaybackrate", 0.5), ("bz_is_frozen", True), ("bz_cryo_frozen_until", 1500)):
             boss.set_field(key, value)
         self.rt.test_dogs = [boss]
         self.rt.level.set_field("round_number", 10)
@@ -330,7 +331,7 @@ class TestAgentRuntime(unittest.TestCase):
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
         self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
-                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3", probe)
+                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;cryo=1", probe)
 
         # #269: the Pack Leader's HUD and its health bar's fill width.
         from tests.waw_sim import GscStruct

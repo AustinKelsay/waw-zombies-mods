@@ -40,6 +40,16 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
    - **Hits:** it hits for 2x a regular zombie.
    - **Pushback:** War Club knockback, the Portal Grenade's teleport and the Cryo Cannon's full freeze do not move or stop it. Cryo slows it instead.
    - **Assassin:** Ghost Slip-Through never passes through it.
+   - _Settled by #270_ (the mod's kit). Each rule keys on the Zombie Variant flag (`bz_variant_id`), not on the map, so it holds on Shi No Numa too:
+     - **Cryo Cannon:** it slows the Pack Leader to half speed for the Cryo duration, and it keeps hunting (`ignoreall` untouched). Its Cryo state is kept, so chains pass through it and Shatter applies as on any zombie. A Crossbow pin (0.30) still slows it more; Acid (0.60) and fire (0.80) slow it less.
+     - **War Club, swing and landing smash:** it takes the damage, Brawler included, but no knockback and no stagger.
+       - _Amended:_ the club's direct hit is "4x the stock hit, at least 600, or half the zombie's health". Against the Pack Leader that last term uses a regular zombie's round health, as the swing smash already does. Half its own health (4,180 at round 10, x2.5 with Brawler II = 10,450) would have killed it in one hit.
+     - **Blade Boomerang:** it deals round-scaled damage with Brawler and never moved a zombie, so no change was needed.
+     - **Portal Grenade:** it only ever warps players, so it never teleports the Pack Leader.
+     - **Second Chance:** its push and stun skip the Pack Leader.
+     - **Assassin:** 5x headshots apply. Ghost Slip-Through turns the Assassin's own collision off, which would let them pass every body at once, so contact with the Pack Leader ends a slip-through already under way.
+     - **Acid Sprayer, Enhanced Flamethrower, Titan aggro and Companions:** these work as on any zombie, with no change needed. Their damage scales on the round's zombie health, never on the Pack Leader's own.
+     - **Not in the #270 table:** the Enhanced Wunderwaffe's stun still stops it briefly. Each arc deals a fixed 1,000 (decision 3).
    - **Kill reward:** a guaranteed Bonus Points Power-up (ADR-0014) where it dies, plus 500 kill points to the killer.
 7. **Anti-stall.** If it makes no progress toward any player for 20 s, it is moved to the nearest active zombie spawn point. A stuck Pack Leader therefore cannot hold the round open forever.
    - _Refined by the #267 tracer:_ "nearest" means nearest the closest player. Once the Pack Leader is past a window it goes to the nearest active Hellhound spawn point instead (Der Riese's zone-managed hound spots, inside the open zones). A window spawner is outside the barriers, and a zombie already hunting cannot path back in from there. A Pack Leader still outside goes to a window spawner.

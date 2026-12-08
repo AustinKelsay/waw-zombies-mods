@@ -2096,7 +2096,18 @@ bzt_agent_probe_variant()
 		";move=" + move + ";run=" + run + ";legs=" + bzt_agent_bool( !IsDefined( z.has_legs ) || z.has_legs ) +
 		";hunting=" + bzt_agent_bool( IsDefined( z.ignoreall ) && !z.ignoreall ) +
 		";stall_ms=" + bzt_agent_age_ms( z.bz_variant_progress_ms ) + ";tick_ms=" + bzt_agent_age_ms( z.bz_variant_ticks ) +
-		";origin=" + bzt_agent_vec( z.origin );
+		";origin=" + bzt_agent_vec( z.origin ) + ";rate=" + bzt_agent_move_rate( z ) +
+		";cryo=" + bzt_agent_bool( IsDefined( z.bz_is_frozen ) && z.bz_is_frozen && IsDefined( z.bz_cryo_frozen_until ) && GetTime() < z.bz_cryo_frozen_until );
+}
+
+// The actor's moveplaybackrate (#270: the Cryo Cannon slows a Zombie Variant instead of freezing it).
+bzt_agent_move_rate( z )
+{
+	if ( !IsDefined( z.moveplaybackrate ) )
+	{
+		return "-";
+	}
+	return z.moveplaybackrate;
 }
 
 // The Pack Leader health bar's fill width (#269), or -1 with no variant HUD.

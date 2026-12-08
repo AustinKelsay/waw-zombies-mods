@@ -2191,7 +2191,10 @@ bz_assassin_ghost_tick( player )
 	}
 	player.bz_ghost_zombies = kept;
 
-	// Ghost contact-range alive zombies only when moving toward them (skipping Hellhounds)
+	// Ghost contact-range alive zombies only when moving toward them (skipping Hellhounds). A Zombie
+	// Variant (the Pack Leader, Base Zombies ADR-0013) is never slipped through: contact with one ends the
+	// slip-through, since the player-side contents would pass every body at once.
+	blocked = false;
 	zombies = bz_class_get_zombies_safe();
 	for ( i = 0; i < zombies.size; i++ )
 	{
@@ -2212,9 +2215,22 @@ bz_assassin_ghost_tick( player )
 			toward_dot = ( vx * dx ) + ( vy * dy );
 			if ( toward_dot > 0.0 || dist <= 16.0 )
 			{
-				bz_assassin_acquire_ghost_on_zombie( player, z );
+				if ( IsDefined( z.bz_variant_id ) )
+				{
+					blocked = true;
+				}
+				else
+				{
+					bz_assassin_acquire_ghost_on_zombie( player, z );
+				}
 			}
 		}
+	}
+
+	if ( blocked )
+	{
+		bz_assassin_restore_contents( player );
+		return 0;
 	}
 
 	if ( player.bz_ghost_zombies.size == 0 )

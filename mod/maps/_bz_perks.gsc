@@ -1708,6 +1708,11 @@ bz_perks_second_chance_push_and_stun( player, radius, stun_sec )
 		{
 			continue;
 		}
+		// A Zombie Variant (the Pack Leader) is neither pushed nor stunned (Base Zombies ADR-0013).
+		if ( IsDefined( z.bz_variant_id ) )
+		{
+			continue;
+		}
 
 		dist = Distance( p_org, z.origin );
 		if ( dist <= radius )
