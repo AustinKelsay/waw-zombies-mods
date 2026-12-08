@@ -1,4 +1,4 @@
-"""Offline contracts for the Zombie Variant module and the Pack Leader (Base Zombies ADR-0013, #267, #269)."""
+"""Offline contracts for the Zombie Variant module and the Pack Leader (Base Zombies ADR-0013, #267-#269)."""
 
 from __future__ import annotations
 
@@ -222,16 +222,21 @@ class TestPackLeaderGates(VariantCase):
         return self.gsc.call(VARIANTS, "bz_variants_pack_leader_skip_reason", enabled, round_num, map_name)
 
     def test_round_10_gate(self) -> None:
-        self.assertEqual(self.reason(True, 10, DER_RIESE), "")
-        self.assertEqual(self.reason(True, 17, DER_RIESE), "")
-        self.assertEqual(self.reason(True, 9, DER_RIESE), "round")
-        self.assertEqual(self.reason(True, 6, DER_RIESE), "round")
+        for map_name in (DER_RIESE, SHI_NO_NUMA):
+            with self.subTest(map=map_name):
+                self.assertEqual(self.reason(True, 10, map_name), "")
+                self.assertEqual(self.reason(True, 17, map_name), "")
+                self.assertEqual(self.reason(True, 9, map_name), "round")
+                self.assertEqual(self.reason(True, 6, map_name), "round")
 
     def test_hellhound_map_gate(self) -> None:
-        # Nacht and Verruckt have no Hellhound Rounds; Shi No Numa waits for its own exemptions (#268).
-        for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA):
-            with self.subTest(map=map_name):
-                self.assertEqual(self.reason(True, 12, map_name), "map")
+        # Nacht and Verruckt have no Hellhound Rounds, so no Pack Leader in any mode or round.
+        for map_name in (NACHT, VERRUCKT):
+            for round_num in (10, 12, 30):
+                with self.subTest(map=map_name, round=round_num):
+                    self.assertEqual(self.reason(True, round_num, map_name), "map")
+        self.assertEqual(self.reason(True, 12, "nazi_zombie_unknown"), "map")
+        self.assertEqual(self.reason(True, 12, UNDEFINED), "map")
 
     def test_classic_gate(self) -> None:
         for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA, DER_RIESE):
@@ -273,6 +278,138 @@ class TestPackLeaderGates(VariantCase):
         self.init()
         entries = self.level.get_field("bz_hooks").get_item("player_damage").to_list()
         self.assertEqual(entries[0].get_field("fn").func_name, "bz_variants_on_player_damage")
+
+
+class TestPackLeaderOnShiNoNuma(VariantCase):
+    map_name = SHI_NO_NUMA
+
+    def test_round_10_hellhound_round_starts_one_pack_leader(self) -> None:
+        self.init()
+        self.gsc.thread_intents.clear()
+        self.assertTrue(self.gsc.call(VARIANTS, "bz_variants_on_hellhound_round", 12))
+        self.assertEqual([(name, args) for _, name, args in self.gsc.thread_intents],
+                         [("bz_variants_pack_leader_round", [12])])
+
+    def test_classic_mode_never_starts_one(self) -> None:
+        self.dvars.set("bz_enabled", "0")
+        self.init()
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_on_hellhound_round", 12))
+        self.assertEqual((self.gsc.emitted_events, self.gsc.thread_intents), ([], []))
+
+    def test_spawns_from_an_open_zone_spawner(self) -> None:
+        # Shi No Numa's zone manager keeps only the spawners of zones with a player in level.enemy_spawns
+        # and marks the others locked_spawner.
+        self.init()
+        hut = entity("hut_window", (100, 0, 0))
+        hut.set_field("locked_spawner", True)
+        swamp = entity("swamp_spawner", (800, 0, 0))
+        self.level.set_field("enemy_spawns", GscArray([hut, swamp]))
+        self.dog_round(12, 8)
+        self.world.next_spawn = stock_zombie((800, 0, 0))
+        self.gsc.async_driver = lambda receiver, name, args: None
+        ai = self.gsc.call(VARIANTS, "bz_variants_spawn", "pack_leader", 12)
+        self.assertEqual(self.world.spawned_from, [swamp])
+        self.assertEqual((ai.get_field("animname"), ai.get_field("health")), ("boss_zombie", 10104))  # 8 x 1,263
+        self.assertEqual(self.level.get_field("zombie_total"), 9)
+
+    def test_a_hunting_pack_leader_goes_to_an_open_area_hound_spawner(self) -> None:
+        # Shi No Numa has no level.enemy_dog_locations: its hound spawners join level.enemy_dog_spawns as
+        # each area opens (add_area_dog_spawners), and stock spawns its hounds there inside the swamp.
+        self.init()
+        window = entity("spawner", (0, 900, 0))
+        hound = entity("zombie_spawner_dog_init", (100, 0, 0))
+        rise = GscStruct()
+        rise.set_field("origin", vec(200, 0, 0))
+        self.level.set_field("enemy_spawns", GscArray([window]))
+        self.level.set_field("enemy_dog_spawns", GscArray([hound]))
+        self.level.set_field("zombie_rise_spawners", GscArray([rise]))
+        z = stock_zombie()
+        z.set_field("ignoreall", False)
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [hound, rise])
+        z.set_field("ignoreall", True)
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [window])
+
+    def test_der_riese_hound_spawner_entities_are_never_anti_stall_spots(self) -> None:
+        # Der Riese's level.enemy_dog_spawns are the spawner entities; its hounds arrive at the
+        # zone-managed level.enemy_dog_locations.
+        self.init()
+        spot = GscStruct()
+        spot.set_field("origin", vec(100, 0, 0))
+        self.level.set_field("enemy_dog_locations", GscArray([spot]))
+        self.level.set_field("enemy_dog_spawns", GscArray([entity("zombie_spawner_dog_init", (9000, 0, 0))]))
+        z = stock_zombie()
+        z.set_field("ignoreall", False)
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_spawn_points", z).to_list(), [spot])
+
+
+class TestPackLeaderStageEnd(VariantCase):
+    """Zombie Gauntlet and Roguelite: no Pack Leader outlives its Stage (Stage Clear, team wipe, end_game)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.dvars.set("gauntlet_enabled", "1")
+        self.init()
+
+    def test_init_watches_stage_clear_team_wipe_and_end_game(self) -> None:
+        watched = [args for _, name, args in self.gsc.thread_intents if name == "bz_variants_watch_end"]
+        self.assertEqual(watched, [["gauntlet_stage_clear"], ["gauntlet_run_wipe"], ["end_game"]])
+
+    def test_stage_clear_removes_a_live_pack_leader_without_a_kill(self) -> None:
+        self.dog_round(14, 0)
+        z, rec = self.spawn_pack_leader(14)
+        eye = entity("tag_origin", (400, 0, 60))
+        rec.set_field("fx_ents", GscArray([eye]))
+        self.gsc.notifies.clear()
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_stage_clear"), 1)
+        self.assertTrue(getattr(z, "deleted", False))
+        # Its tag FX anchors go with it (#269).
+        self.assertTrue(getattr(eye, "deleted", False))
+        self.assertEqual(rec.get_field("fx_ents").to_list(), [])
+        self.assertIs(rec.get_field("released"), True)
+        self.assertEqual(self.level.get_field("bz_variants_live").to_list(), [])
+        self.assertEqual(self.events("removed"),
+                         [{"id": "pack_leader", "event": "removed", "round": "14", "reason": "gauntlet_stage_clear"}])
+        # No kill: no points, no last_dog_down (no Max Ammo), and its round hold is simply dropped with the round.
+        self.assertEqual(self.p1.get_field("score"), 500)
+        self.assertEqual(self.gsc.notifies, [])
+        self.assertEqual(self.events("death"), [])
+        # Its own watchers find it released and do nothing more.
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_release_round_hold", rec, vec(0, 0, 0)))
+        self.assertEqual(len(self.events("removed")), 1)
+
+    def test_a_dead_pack_leader_is_not_removed_again(self) -> None:
+        self.dog_round(14, 0)
+        z, rec = self.spawn_pack_leader(14)
+        z.set_field("health", 0)
+        self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_run_wipe"), 0)
+        self.assertEqual(self.events("removed"), [])
+
+    def test_no_pack_leader_after_the_stage_ends(self) -> None:
+        self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_run_wipe")
+        self.gsc.thread_intents.clear()
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_on_hellhound_round", 15))
+        self.assertEqual(self.events("skip"), [{"id": "pack_leader", "event": "skip", "round": "15", "reason": "closed"}])
+        self.assertEqual(self.gsc.thread_intents, [])
+
+    def test_a_spawn_already_under_way_is_undone(self) -> None:
+        self.level.set_field("enemy_spawns", GscArray([entity("spawner", (0, 0, 0))]))
+        self.dog_round(14, 8)
+        zombie = stock_zombie()
+        zombie.set_field("zombie_move_speed", UNDEFINED)
+        self.world.next_spawn = zombie
+
+        def stage_clears_during_stock_init(receiver, name, args):
+            if name == "wait":
+                self.level.set_field("bz_variants_closed", True)
+                zombie.set_field("zombie_move_speed", "walk")
+
+        self.gsc.async_driver = stage_clears_during_stock_init
+        self.assertIs(self.gsc.call(VARIANTS, "bz_variants_spawn", "pack_leader", 14), UNDEFINED)
+        self.assertTrue(getattr(zombie, "deleted", False))
+        self.assertEqual(self.events("spawn_failed")[0]["reason"], "closed")
+        self.assertEqual(self.events("spawn"), [])
+        self.assertEqual(self.level.get_field("zombie_total"), 8)
 
 
 class TestPackLeaderSpawn(VariantCase):
@@ -327,7 +464,7 @@ class TestPackLeaderSpawn(VariantCase):
         self.assertIs(open_spawner.get_field("script_moveoverride"), True)
         self.assertEqual(ai.get_field("health"), 9192)  # 8 x 1,149
         self.assertEqual(self.level.get_field("zombie_total"), 9)
-        watchers = sorted(name for _, name, _ in self.gsc.thread_intents if name.startswith("bz_variants_") and name != "bz_variants_watch_hellhound_rounds")
+        watchers = sorted(name for _, name, _ in self.gsc.thread_intents if name.startswith("bz_variants_") and name not in ("bz_variants_watch_hellhound_rounds", "bz_variants_watch_end"))
         self.assertEqual(watchers, [
             "bz_variants_fx_think",
             "bz_variants_hud_think",
@@ -593,6 +730,8 @@ class TestVariantModuleBudget(unittest.TestCase):
         self.assertIn("rawfile,maps/_bz_variants.gsc", csv.splitlines())
 
     def test_dog_round_spawning_is_not_patched(self) -> None:
+        # Shi No Numa's only change inside it is Der Riese's boss-free enemy count (#268,
+        # tests/test_bz_variants_sumpf.py); the Hellhound Round integration stays on "dog_round_starting".
         build = (REPO_ROOT / "scripts" / "build_mod.py").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"dog_round_spawning\s*\(", build))
 
@@ -790,6 +929,18 @@ class TestPackLeaderHud(ReadableCase):
         self.assertEqual(self.events("hud")[-1]["reason"], "removed")
         self.assertTrue(all(a.deleted for a in anchors))
         self.assertEqual(self.events("reward"), [])
+
+    def test_a_stage_clear_clears_its_hud_and_fx_with_the_reason(self) -> None:
+        # #268: Zombie Gauntlet's Stage Clear (or a team wipe) removes a live Pack Leader with its HUD and FX.
+        self.stock_dog_fx()
+        z, rec, _ = self.show(gauntlet=True)
+        self.gsc.call(VARIANTS, "bz_variants_fx_think", rec)
+        anchors = rec.get_field("fx_ents").to_list()
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_stage_clear"), 1)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual(self.events("hud")[-1]["reason"], "gauntlet_stage_clear")
+        self.assertTrue(all(a.deleted for a in anchors) and z.deleted)
+        self.assertEqual((self.events("reward"), self.events("death")), ([], []))
 
 
 class TestPackLeaderReward(ReadableCase):

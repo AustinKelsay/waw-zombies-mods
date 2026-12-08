@@ -846,8 +846,8 @@ bzt_agent_set_round( toks )
 	return bzt_agent_result( true, "", "round=" + level.round_number );
 }
 
-// The round after this one is Hellhound Round n (Der Riese's stock dog_round_tracker reads
-// level.next_dog_round at "between_round_over", after round_think() raises round_number).
+// The round after this one is Hellhound Round n (the stock dog_round_tracker reads level.next_dog_round
+// at "between_round_over", after round_think() raises round_number; Shi No Numa's staged copy too, #268).
 bzt_agent_dog_round( toks )
 {
 	if ( toks.size < 2 )

@@ -2076,6 +2076,119 @@ def inject_extra_powerup_hooks(script_bytes: bytes, map_name: str) -> bytes:
     return text.encode("latin1")
 
 
+# Base Zombies ADR-0013 (#268): the Pack Leader is a "boss_zombie". Der Riese's 1.7 scripts already treat
+# that animname as a boss; Shi No Numa's 2008 scripts have no such branch, so its staged copies get Der
+# Riese's: the Nuke and the Insta-Kill skip a boss, the Hellhound Round's enemy count leaves it out, and the
+# Hellhound Round schedule lives in level.next_dog_round, where Zombie Gauntlet's compute_next_dog_round
+# writes it. Stock spawns no "boss_zombie" and nothing writes level.next_dog_round in Classic Mode, so
+# Classic play is unchanged. (The Wunderwaffe already runs Der Riese's _zombiemode_tesla.gsc on both maps.)
+PACK_LEADER_BACKPORT_MAPS = ("nazi_zombie_sumpf",)
+
+BOSS_NUKE_DEF_RE = re.compile(r"^nuke_powerup\s*\(\s*drop_item\s*\)\s*\{", re.MULTILINE)
+BOSS_NUKE_SHIELD_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if\s*\(\s*is_magic_bullet_shield_enabled\(\s*zombies\[i\]\s*\)\s*\)", re.MULTILINE
+)
+BOSS_INSTAKILL_DEF_RE = re.compile(r"^check_for_instakill\s*\(\s*player\s*\)\s*\{", re.MULTILINE)
+BOSS_INSTAKILL_SHIELD_RE = re.compile(
+    r"^(?P<indent>[ \t]*)if\s*\(\s*is_magic_bullet_shield_enabled\(\s*self\s*\)\s*\)", re.MULTILINE
+)
+HOUND_ROUND_TRACKER_DEF_RE = re.compile(r"^dog_round_tracker\s*\(\s*\)\s*\{", re.MULTILINE)
+HOUND_ROUND_LOCAL_NEXT_RE = re.compile(r"(?<![\w.])next_dog_round\b")
+HOUND_ROUND_FIRST_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<stmt>level\.next_dog_round\s*=\s*randomintrange\(\s*5\s*,\s*8\s*\)\s*;)",
+    re.MULTILINE | re.IGNORECASE,
+)
+HOUND_ROUND_ENEMY_COUNT_RE = re.compile(r"\bget_enemy_count\(\s*\)")
+HOUND_ROUND_ENEMY_COUNT_FUNC = (
+    "// Base Zombies ADR-0013 (#268): Der Riese's enemy count, which leaves a \"boss_zombie\" out, so",
+    "// the Pack Leader neither takes a Hellhound's spawn slot nor counts as a hound still alive.",
+    "bz_hound_round_enemy_count()",
+    "{",
+    "\tcount = 0;",
+    "\tenemies = GetAiSpeciesArray( \"axis\", \"all\" );",
+    "\tfor( i = 0; i < enemies.size; i++ )",
+    "\t{",
+    "\t\tif( !IsDefined( enemies[i].animname ) || enemies[i].animname != \"boss_zombie\" )",
+    "\t\t{",
+    "\t\t\tcount++;",
+    "\t\t}",
+    "\t}",
+    "\treturn count;",
+    "}",
+)
+
+
+def _insert_boss_skip(
+    text: str, def_re: re.Pattern[str], shield_re: re.Pattern[str], ent: str, exit_stmt: str, label: str
+) -> str:
+    newline = "\r\n" if "\r\n" in text else "\n"
+    span = _function_span(text, def_re)
+    if span is None:
+        raise ValueError(f"Could not locate {label}() in _zombiemode_powerups.gsc")
+    body = text[span[0] : span[1]]
+    shields = list(shield_re.finditer(body))
+    if len(shields) != 1:
+        raise ValueError(f"Expected exactly 1 magic bullet shield check in {label}(), found {len(shields)}")
+    indent = shields[0].group("indent")
+    skip = newline.join(
+        (
+            f'{indent}if( IsDefined( {ent}.animname ) && {ent}.animname == "boss_zombie" )',
+            f"{indent}{{",
+            f"{indent}\t{exit_stmt}",
+            f"{indent}}}",
+            "",
+            "",
+        )
+    )
+    body = body[: shields[0].start()] + skip + body[shields[0].start() :]
+    return text[: span[0]] + body + text[span[1] :]
+
+
+def inject_boss_powerup_exemptions(script_bytes: bytes, map_name: str) -> bytes:
+    """Der Riese's "boss_zombie" skips in nuke_powerup() and check_for_instakill() (#268, Shi No Numa)."""
+    text = script_bytes.decode("latin1")
+    if "boss_zombie" in text:
+        raise ValueError(f"{map_name} _zombiemode_powerups.gsc already has a boss_zombie branch")
+    text = _insert_boss_skip(text, BOSS_NUKE_DEF_RE, BOSS_NUKE_SHIELD_RE, "zombies[i]", "continue;", "nuke_powerup")
+    text = _insert_boss_skip(
+        text, BOSS_INSTAKILL_DEF_RE, BOSS_INSTAKILL_SHIELD_RE, "self", "return;", "check_for_instakill"
+    )
+    return text.encode("latin1")
+
+
+def inject_hound_round_boss_parity(script_bytes: bytes, map_name: str) -> bytes:
+    """Der Riese's Hellhound Round rules in a 2008 _zombiemode_dogs.gsc (#268, Shi No Numa).
+
+    dog_round_tracker() keeps its schedule in level.next_dog_round (first round 5-7 unless already set),
+    and the dog-round enemy count leaves a "boss_zombie" out.
+    """
+    text = script_bytes.decode("latin1")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if "boss_zombie" in text or "level.next_dog_round" in text:
+        raise ValueError(f"{map_name} _zombiemode_dogs.gsc already has Der Riese's Hellhound Round rules")
+
+    span = _function_span(text, HOUND_ROUND_TRACKER_DEF_RE)
+    if span is None:
+        raise ValueError(f"Could not locate dog_round_tracker() in {map_name} _zombiemode_dogs.gsc")
+    body = text[span[0] : span[1]]
+    body, hits = HOUND_ROUND_LOCAL_NEXT_RE.subn("level.next_dog_round", body)
+    if hits < 3:
+        raise ValueError(f"Expected the local next_dog_round in {map_name} dog_round_tracker(), found {hits}")
+    firsts = list(HOUND_ROUND_FIRST_RE.finditer(body))
+    if len(firsts) != 1:
+        raise ValueError(f"Expected exactly 1 first Hellhound Round roll in {map_name}, found {len(firsts)}")
+    first = firsts[0]
+    guarded = f"{first.group('indent')}if ( !IsDefined( level.next_dog_round ) ) {{ {first.group('stmt')} }}"
+    body = body[: first.start()] + guarded + body[first.end() :]
+    text = text[: span[0]] + body + text[span[1] :]
+
+    text, hits = HOUND_ROUND_ENEMY_COUNT_RE.subn("bz_hound_round_enemy_count()", text)
+    if hits != 2:
+        raise ValueError(f"Expected 2 get_enemy_count() calls in {map_name} _zombiemode_dogs.gsc, found {hits}")
+    text = text.rstrip("\r\n") + newline + newline + newline.join(HOUND_ROUND_ENEMY_COUNT_FUNC) + newline
+    return text.encode("latin1")
+
+
 SPAWNER_STOCK_GUARDS = (
     # Shi No Numa / Der Riese: zombie_follow_enemy() reads self.favoriteenemy.on_zipline while the
     # zombie has no enemy yet (145 runtime errors in the Playtest 3 host log).
@@ -4507,6 +4620,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             )
             powerups_patched = inject_powerup_drop_hooks(powerups_patched, map_name)
             powerups_patched = inject_extra_powerup_hooks(powerups_patched, map_name)
+            if map_name in PACK_LEADER_BACKPORT_MAPS:
+                powerups_patched = inject_boss_powerup_exemptions(powerups_patched, map_name)
             if spawner_mod is not None:
                 powerups_patched = _rewire_stock_module_refs(
                     powerups_patched.decode("latin1"),
@@ -4522,6 +4637,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
                 rewire_weapons_module=weapons_mod,
                 rewire_powerups_module=powerups_mod,
             )
+            if map_name in PACK_LEADER_BACKPORT_MAPS:
+                dogs_patched = inject_hound_round_boss_parity(dogs_patched, map_name)
             dogs_dst = stage_dir / "maps" / f"{dogs_mod}.gsc"
             dogs_dst.parent.mkdir(parents=True, exist_ok=True)
             dogs_dst.write_bytes(dogs_patched)

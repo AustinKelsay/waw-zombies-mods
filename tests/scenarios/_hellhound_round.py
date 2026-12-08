@@ -1,4 +1,8 @@
-"""Stock dog-round check, without arranging/spawning dogs through the test agent."""
+"""Stock dog-round check, without arranging/spawning dogs through the test agent.
+
+Der Riese only since #268: ``hellhound_round_sumpf`` became Shi No Numa's forced Pack Leader round, and
+``pack_leader_roguelite_sumpf`` checks Shi No Numa's Gauntlet schedule.
+"""
 
 import re
 import time
@@ -11,9 +15,8 @@ ORDER = ("prototype", "asylum", "sumpf", "factory")
 
 
 def scenario(short: str) -> Scenario:
-    # A late-Stage Der Riese round exercises the high-round schedule. Numa's
-    # slow swamp arrivals are cheaper to verify with a smaller seeded Round.
-    start_round = 4 if short == "sumpf" else ws.START_ROUND
+    # A late-Stage Der Riese round exercises the high-round schedule.
+    start_round = ws.START_ROUND
     # Keep one value per name: WaW's startup command buffer is bounded, and
     # duplicated +set arguments can swallow the trailing +exec/+map commands.
     dvars = dict(ws.run_dvars(
@@ -41,27 +44,18 @@ def run(ctx) -> None:
         setup = ctx.wait_event("GAUNTLET_EVENT", "HIGH_ROUND_APPLIED", since=0, timeout_s=35)
         scheduled_round = int(setup.fields["next_dog_round"])
         start_round = int(setup.fields["start_round"])
-        factory = setup.fields["map"] == "nazi_zombie_factory"
         ctx.require("dog_round_scheduled", start_round < scheduled_round < start_round + 9, setup.raw)
         common.arrange_solo(ctx, points=ws.FUNDS, freeze=False)
 
     with ctx.step("stock_dog_round"):
-        if factory:
-            # Der Riese's stock tracker uses level.next_dog_round and changes
-            # ai_meleeRange to 100 at dog_round_start().
-            started = ctx.tail.wait_until(
-                lambda t: t.dvar_snapshot().get("ai_meleeRange") == "100",
-                300, alive=ctx.session.alive,
-            )
-            ctx.require("stock_dog_round_started", bool(started), f"scheduled round {scheduled_round}")
-            sample_timeout = 35
-        else:
-            # The older retail Numa variant keeps its first dog round in a
-            # local variable (R5..7), and does not change ai_meleeRange.
-            # Observe actual dog AI from the first eligible round instead of
-            # trusting the later-map-only dvar or Gauntlet schedule readout.
-            ctx.wait_event("BZ_EVENT", "ROUND_START", since=setup.offset, timeout_s=120, round=5)
-            sample_timeout = 180
+        # Der Riese's stock tracker uses level.next_dog_round and changes
+        # ai_meleeRange to 100 at dog_round_start().
+        started = ctx.tail.wait_until(
+            lambda t: t.dvar_snapshot().get("ai_meleeRange") == "100",
+            300, alive=ctx.session.alive,
+        )
+        ctx.require("stock_dog_round_started", bool(started), f"scheduled round {scheduled_round}")
+        sample_timeout = 35
         # Autoclear allows the normal spawner to produce AI before killing it.
         # Sample frequently, including the shielded arrival animation. No arranged dogs.
         deadline = time.monotonic() + sample_timeout
@@ -70,13 +64,12 @@ def run(ctx) -> None:
             ai = ctx.probe("ai")
             if int(ai["dogs"]) > 0 and "dog" in ai:
                 break
-            time.sleep(0.10 if factory else 0.25)
+            time.sleep(0.10)
         ctx.require("live_stock_dog", int(ai.get("dogs", 0)) > 0 and "dog" in ai, str(ai))
         ctx.capture("stock_dog_round")
         hud = ctx.probe("hud")
         dog_round = int(hud["round"])
-        ctx.require("scheduled_round_matches", dog_round == scheduled_round if factory else 5 <= dog_round <= 7,
-                    str(hud))
+        ctx.require("scheduled_round_matches", dog_round == scheduled_round, str(hud))
 
     with ctx.step("dog_round_completed"):
         deadline = time.monotonic() + 100
