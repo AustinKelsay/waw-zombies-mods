@@ -560,6 +560,80 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertEqual(failed["status"], "fail")
         self.assertEqual({(m["map"], m["weapon"]) for m in failed["missing"]}, {(SHI_NO, "kar98k")})
 
+    def test_engine_named_hud_materials_come_from_the_weapon_name_and_counter_clip(self) -> None:
+        # #286: the engine draws the ammo counter with materials no weapon file names.
+        tesla = "WEAPONFILE\\hudIcon\\hud_icon_double_barrel\\ammoCounterClip\\Shotgun\\clipSize\\3"
+        self.assertEqual(
+            box_weapons.engine_materials("tesla_gun", tesla),
+            {"ammo_counter_tesla", *box_weapons.ENGINE_CLIP_COUNTER_MATERIALS},
+        )
+        self.assertNotIn("ammo_counter_tesla", box_weapons.weapon_file_refs(tesla)["material"])
+        self.assertEqual(box_weapons.engine_materials("zombie_ppsh", "WEAPONFILE\\ammoCounterClip\\Beltfed"),
+                         set(box_weapons.ENGINE_CLIP_COUNTER_MATERIALS))
+        self.assertEqual(box_weapons.engine_materials("zombie_ppsh", "WEAPONFILE\\ammoCounterClip\\None"), set())
+        self.assertEqual(box_weapons.engine_materials("zombie_ppsh", "WEAPONFILE\\hudIcon\\hud_icon_ppsh"), set())
+        # The scoped Kar98k's scope overlay is a material field too.
+        scoped = "WEAPONFILE\\adsOverlayShader\\scope_overlay_german\\adsOverlayShaderLowRes\\scope_overlay_german_lowres"
+        self.assertEqual(box_weapons.weapon_file_refs(scoped)["material"], {"scope_overlay_german", "scope_overlay_german_lowres"})
+
+    def test_runtime_sounds_include_notetrack_aliases(self) -> None:
+        text = ("WEAPONFILE\\fireSound\\wpn_tesla_fire_npc\\notetrackSoundMap\\tesla_clip_in tesla_clip_in\n"
+                "tesla_to_idle tesla_to_idle\\raiseSoundPlayer\\tesla_foley")
+        self.assertEqual(box_weapons.weapon_runtime_sounds(text),
+                         {"wpn_tesla_fire_npc", "tesla_clip_in", "tesla_to_idle", "tesla_foley"})
+
+    def test_closure_audit_fails_on_an_engine_named_material_a_linked_import_lacks(self) -> None:
+        # #286: the Wunderwaffe is linked, so the old audit trusted the linker, but the engine names its ammo
+        # counter (ammo_counter_tesla) itself. Nacht's and Verruckt's stock zones lack it.
+        inventory = build_audit.load_stock_inventory()
+        refs = inventory["box_weapon_refs"]
+        self.assertIn("ammo_counter_tesla", refs["tesla_gun"]["engine_material"])
+        shipped = [line for line in box_weapons.mod_csv_lines()]
+        self.assertIn("material,ammo_counter_tesla", shipped)
+        without = [line for line in shipped if line != "material,ammo_counter_tesla"]
+        sounds = set(box_weapons.BOX_SOUND_ALIASES)
+        failed = build_audit.audit_box_weapon_closure(
+            refs, build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(without))), inventory, mod_sound_aliases=sounds
+        )
+        self.assertEqual(failed["status"], "fail")
+        self.assertEqual(
+            {(m["map"], m["weapon"], m["kind"], m["name"]) for m in failed["missing"]},
+            {(NACHT, "tesla_gun", "engine_material", "ammo_counter_tesla"),
+             (VERRUCKT, "tesla_gun", "engine_material", "ammo_counter_tesla")},
+        )
+        self.assertIn("box weapon tesla_gun on nazi_zombie_prototype: missing engine_material 'ammo_counter_tesla'",
+                      build_audit.audit_failure_summary({
+                          "forbidden_symbols": {"findings": []}, "zero_fx": {"fx_entries": [], "weapon_fx_outside_stock_set": []},
+                          "asset_closure": {"missing": []}, "box_weapon_closure": failed,
+                      }))
+        # Every import, all four maps: the shipped mod.csv and staged aliases resolve every runtime name.
+        passed = build_audit.audit_box_weapon_closure(
+            refs, build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(shipped))), inventory, mod_sound_aliases=sounds
+        )
+        self.assertEqual(passed["status"], "pass", passed["missing"][:5])
+
+    def test_closure_audit_fails_on_an_alias_no_zone_or_staged_file_carries(self) -> None:
+        inventory = build_audit.load_stock_inventory()
+        refs = {k: dict(v) for k, v in inventory["box_weapon_refs"].items()}
+        mod_assets = build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines())))
+        # Unstaging the Wunderwaffe aliases leaves them on Shi No Numa and Der Riese (their own zones) only.
+        unstaged = set(box_weapons.BOX_SOUND_ALIASES) - {"tesla_clip_in"}
+        failed = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory, mod_sound_aliases=unstaged)
+        self.assertEqual(
+            {(m["map"], m["name"]) for m in failed["missing"]},
+            {(NACHT, "tesla_clip_in"), (VERRUCKT, "tesla_clip_in")},
+        )
+        refs["zombie_ppsh"] = {**refs["zombie_ppsh"], "sound": [*refs["zombie_ppsh"]["sound"], "not_a_stock_alias"]}
+        failed = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory, mod_sound_aliases=set(box_weapons.BOX_SOUND_ALIASES))
+        self.assertEqual({(m["map"], m["weapon"], m["name"]) for m in failed["missing"]}, {(NACHT, "zombie_ppsh", "not_a_stock_alias")})
+
+    def test_staged_sound_aliases_read_the_alias_files_first_column(self) -> None:
+        files = {
+            "soundaliases/bz_box_weapons.csv": "name,file,type\n# note\ntesla_clip_in,SFX/a.wav,streamed\n\nWPN_X,b.wav,\n",
+            "maps/x.gsc": "tesla_foley,not,an alias file\n",
+        }
+        self.assertEqual(build_audit.staged_sound_aliases(files), {"tesla_clip_in", "wpn_x"})
+
     def test_import_copies_overlay_raw_for_the_link_and_are_restored(self) -> None:
         # linker_pc reads raw/ ahead of mods/<mod>/ for a stock file name, so the link-only zero-FX copies
         # overlay raw/weapons/sp during the link, under the raw/ui backup that survives a killed build.

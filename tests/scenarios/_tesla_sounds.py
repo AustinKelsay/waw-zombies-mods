@@ -77,50 +77,69 @@ def ready_wunderwaffe(ctx, max_s: float = 300.0) -> None:
     ctx.require("wunderwaffe_ready", False, str(weapons))
 
 
+def empty_clip(ctx) -> int:
+    """Fire the clip of 3 with real left clicks at the ground ahead; returns the clip left (0 when emptied)."""
+    clip = CLIP
+    for _click in range(CLIP + 3):  # a click during the 1 s fireTime is lost: click until the clip is empty
+        ctx.refocus()
+        with ctx.input.hold_button(1):
+            time.sleep(0.2)
+        time.sleep(1.6)  # fireTime 1 s, then projectile flight, impact and the flux tail
+        clip = held_clip(ctx)
+        if clip == 0:
+            break
+    return clip
+
+
+def reload_clip(ctx) -> int:
+    """Reload with a real R; returns the clip once it refills (or after reloadTime and a margin)."""
+    ctx.refocus()
+    ctx.input.press("r", 0.1)
+    deadline = time.time() + 10.0  # reloadTime 6 s
+    clip = held_clip(ctx)
+    while time.time() < deadline and (clip := held_clip(ctx)) != CLIP:
+        time.sleep(0.4)
+    time.sleep(1.0)  # the last notetrack (back to idle)
+    return clip
+
+
 def sound_errors(ctx, start: int) -> list[str]:
     ctx.tail.poll()
     return [line.strip() for line in ctx.tail.text[start:].splitlines() if SOUND_ERROR_RE.search(line)]
 
 
-def runner(mode: str, short: str):
+def arrange(ctx, mode: str, short: str) -> int:
+    """Booted, bridged, invulnerable, AI frozen, at the map's lane facing the ground ahead, the Wunderwaffe in hand
+    with a full clip. Returns the console offset from just before the gun was given."""
     plan = _matrix.PLANS[short]
     lane = _box_union.LANES[short]
+    if mode == "gauntlet":
+        stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=60.0, map=plan.map_name)
+        common.record(ctx, "stage_init", stage.fields)
+        ctx.wait_build_parity()  # the parity menu would take the clicks below (Enhanced Mode only)
+    ctx.send("ping")
+    ctx.send("invuln 1")
+    ctx.send("freeze_ai 1")
+    common.stand_at(ctx, lane.stand, lane.yaw)
+    ctx.send(f"face {lane.yaw} 25")  # the ground a few metres ahead: the projectile lands and impacts
+    ctx.tail.poll()
+    start = len(ctx.tail.text)
+    ready_wunderwaffe(ctx)
+    return start
 
+
+def runner(mode: str, short: str):
     def run(ctx) -> None:
         with ctx.step("arrange"):
-            if mode == "gauntlet":
-                stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=60.0, map=plan.map_name)
-                common.record(ctx, "stage_init", stage.fields)
-                ctx.wait_build_parity()  # the parity menu would take the clicks below (Enhanced Mode only)
-            ctx.send("ping")
-            ctx.send("invuln 1")
-            ctx.send("freeze_ai 1")
-            common.stand_at(ctx, lane.stand, lane.yaw)
-            ctx.send(f"face {lane.yaw} 25")  # the ground a few metres ahead: the projectile lands and impacts
-            ctx.tail.poll()
-            start = len(ctx.tail.text)
-            ready_wunderwaffe(ctx)
+            start = arrange(ctx, mode, short)
 
         with ctx.step("fire_clip"):
-            clip = CLIP
-            for _click in range(CLIP + 3):  # a click during the 1 s fireTime is lost: click until the clip is empty
-                ctx.refocus()
-                with ctx.input.hold_button(1):
-                    time.sleep(0.2)
-                time.sleep(1.6)  # fireTime 1 s, then projectile flight, impact and the flux tail
-                clip = held_clip(ctx)
-                if clip == 0:
-                    break
+            clip = empty_clip(ctx)
             common.record(ctx, "clip_after_firing", clip)
             ctx.require("clip_emptied", clip == 0, f"clip {clip}")
 
         with ctx.step("reload"):
-            ctx.refocus()
-            ctx.input.press("r", 0.1)
-            deadline = time.time() + 10.0  # reloadTime 6 s
-            while time.time() < deadline and (clip := held_clip(ctx)) != CLIP:
-                time.sleep(0.4)
-            time.sleep(1.0)  # the last notetrack (back to idle)
+            clip = reload_clip(ctx)
             common.record(ctx, "clip_after_reload", clip)
             ctx.require("reloaded", clip == CLIP, f"clip {clip}")
 

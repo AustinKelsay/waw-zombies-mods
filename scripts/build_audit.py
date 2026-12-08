@@ -47,6 +47,8 @@ STOCK_MAP_SLUGS = {
 # every mod read is IsDefined-guarded, so a key a map never defines skips its FX, never errors.
 CLOSURE_KINDS = ("animtree", "xanim", "weapon", "material", "xmodel", "fx")
 ADVISORY_KINDS = ("fx_key",)
+# Inventory kinds the stock-zone probe also records, for the box imports' run-time names (sound aliases).
+BOX_INVENTORY_KINDS = ("sound",)
 
 # --------------------------------------------------------------------------------------
 # Release test-symbol rules
@@ -450,7 +452,7 @@ def build_stock_inventory(
     for map_name in maps:
         zones = stock_zone_names(map_name, zone_dir)
         entry: dict = {"zones": zones}
-        for kind in CLOSURE_KINDS:
+        for kind in (*CLOSURE_KINDS, *BOX_INVENTORY_KINDS):
             present = []
             for name in sorted(candidates.get(kind, set())):
                 if any(c.lower() in reader.tokens(z) for z in zones for c in _stock_candidates(kind, name)):
@@ -629,10 +631,18 @@ def audit_asset_closure(
 # --------------------------------------------------------------------------------------
 
 BOX_REF_KINDS = ("xmodel", "xanim", "material", "fx")
+# Names an import resolves only at run time, against whatever zones are loaded: the linker never pulls them
+# into mod.ff with the weapon, so they are checked for every import, linked or not (#286). engine_material is a
+# HUD material the engine names itself (box_weapons.engine_materials); sound is every alias the weapon file
+# plays, notetrack aliases included.
+BOX_RUNTIME_KINDS = ("engine_material", "sound")
+# The stock-inventory kind each runtime kind resolves against.
+BOX_RUNTIME_INVENTORY_KIND = {"engine_material": "material", "sound": "sound"}
 
 
 def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[str]]]:
-    """Each box import's xmodel, xanim, material and fx references, from its weapon file text."""
+    """Each box import's xmodel, xanim, material and fx references from its weapon file text, and the names it
+    resolves at run time (``BOX_RUNTIME_KINDS``)."""
     import box_weapons
 
     out: dict[str, dict[str, list[str]]] = {}
@@ -643,7 +653,9 @@ def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[st
         refs = box_weapons.weapon_file_refs(text)
         # The linked copy is zero-FX: only FX every Stock Map loads survive (build_mod.clone_zero_fx_weapon_file).
         refs["fx"] = {fx for fx in refs["fx"] if fx in _all_maps_fx()}
-        out[weapon] = {kind: sorted(refs[kind]) for kind in BOX_REF_KINDS}
+        refs["engine_material"] = box_weapons.engine_materials(weapon, text)
+        refs["sound"] = box_weapons.weapon_runtime_sounds(text)
+        out[weapon] = {kind: sorted(refs[kind]) for kind in (*BOX_REF_KINDS, *BOX_RUNTIME_KINDS)}
     return out
 
 
@@ -661,6 +673,8 @@ def add_box_candidates(candidates: dict[str, set[str]], box_refs: dict[str, dict
     for refs in box_refs.values():
         for kind in BOX_REF_KINDS:
             candidates.setdefault(kind, set()).update(refs.get(kind, []))
+        for kind, inventory_kind in BOX_RUNTIME_INVENTORY_KIND.items():
+            candidates.setdefault(inventory_kind, set()).update(refs.get(kind, []))
     return candidates
 
 
@@ -669,14 +683,20 @@ def audit_box_weapon_closure(
     mod_assets: dict[str, set[str]],
     stock_inventory: dict,
     maps: tuple[str, ...] = STOCK_MAPS,
+    mod_sound_aliases: set[str] | None = None,
 ) -> dict:
     """Every import resolves on the map that imports it.
 
-    A linked import (``box_weapons.linked_weapons()``) carries its references into mod.ff: the linker
-    pulls them in and fails the build on a missing one, so only its weapon file is required here. An
-    import precached from the map's own zone (``BOX_IN_ZONE``) must find each reference in mod.ff or
-    that map's stock zones. A missing one fails: the gun would show a default model, a frozen viewmodel
-    or an invisible effect. Sound aliases are not resolved here (a missing one is a silent shot).
+    A linked import (``box_weapons.linked_weapons()``) carries the references its weapon file names into
+    mod.ff: the linker pulls them in and fails the build on a missing one. An import precached from the
+    map's own zone (``BOX_IN_ZONE``) must find each one in mod.ff or that map's stock zones. A missing one
+    fails: the gun would show a default model, a frozen viewmodel or an invisible effect.
+
+    The names an import resolves only at run time (``BOX_RUNTIME_KINDS``) are checked for every import,
+    linked or not: each must be in mod.ff (a ``mod.csv`` material, or an alias in ``mod_sound_aliases``,
+    the staged alias files) or in that map's stock zones. A missing HUD material prints ``Could not load
+    material`` and draws a flat placeholder (#286); a missing alias is a silent sound. ``mod_sound_aliases=None`` skips
+    the sound check (no staged alias files to read).
     """
     import box_weapons
 
@@ -690,16 +710,36 @@ def audit_box_weapon_closure(
             if refs is None:
                 missing.append({"map": map_name, "weapon": weapon, "kind": "weapon", "name": weapon})
                 continue
+            wanted: list[tuple[str, str, set[str]]] = []
             if weapon in box_weapons.linked_weapons():
                 checked += 1
-                continue
-            for kind in BOX_REF_KINDS:
+            else:
+                wanted += [(kind, kind, mod_assets.get(kind, set())) for kind in BOX_REF_KINDS]
+            wanted.append(("engine_material", "material", mod_assets.get("material", set())))
+            if mod_sound_aliases is not None:
+                wanted.append(("sound", "sound", mod_sound_aliases))
+            for kind, inventory_kind, in_mod in wanted:
+                stock_names = set(stock.get(inventory_kind, []))
                 for name in refs.get(kind, []):
                     checked += 1
-                    if name in mod_assets.get(kind, set()) or name in set(stock.get(kind, [])):
+                    if name in in_mod or name in stock_names:
                         continue
                     missing.append({"map": map_name, "weapon": weapon, "kind": kind, "name": name})
     return {"status": "pass" if not missing else "fail", "checked": checked, "missing": missing}
+
+
+def staged_sound_aliases(files: dict[str, str]) -> set[str]:
+    """Alias names the staged ``soundaliases/*.csv`` files give mod.ff (first column, header and comments skipped)."""
+    names: set[str] = set()
+    for rel, text in files.items():
+        low = rel.lower()
+        if not (low.startswith("soundaliases/") and low.endswith(".csv")):
+            continue
+        for line in text.splitlines():
+            name = line.split(",", 1)[0].strip().lower()
+            if name and name != "name" and not name.startswith(("#", "//")):
+                names.add(name)
+    return names
 
 
 # --------------------------------------------------------------------------------------
@@ -812,7 +852,9 @@ def run_staged_audits(
     weapon_texts = {**staged_weapon_texts(stage_dir), **staged_weapon_texts(stage_dir / box_weapons.BOX_LINK_DIR)}
     zero_fx = audit_zero_fx(entries, weapon_texts, allowed_fx, box_weapons.BOX_STOCK_FX)
     box_refs = box_weapon_refs(weapon_texts) or stock_inventory.get("box_weapon_refs", {})
-    box_closure = audit_box_weapon_closure(box_refs, mod_csv_assets(entries), stock_inventory)
+    box_closure = audit_box_weapon_closure(
+        box_refs, mod_csv_assets(entries), stock_inventory, mod_sound_aliases=staged_sound_aliases(files)
+    )
     closure = audit_asset_closure(
         {rel: text for rel, text in files.items() if rel.lower().endswith((".gsc", ".csc", ".menu"))},
         mod_csv_assets(entries),
