@@ -5,7 +5,7 @@ Act and assert, in one round:
   - exactly one Pack Leader spawns with the solo round-10 health (8 x 1,045 = 8,360) as "boss_zombie";
   - it runs (never sprints) to a window and in;
   - with every hound knifed the round stays open while it lives;
-  - its melee lands at 2x, with the reach under the dog-round ai_meleeRange 100;
+  - its melee deals regular zombie damage (no multiplier), with the reach under the dog-round ai_meleeRange 100;
   - pinned in place, it is moved back into play (event=unstuck) within 25 s;
   - a Nuke grabbed mid-round leaves it alive and untouched;
   - with Insta-Kill active it survives a real body shot;
@@ -20,7 +20,7 @@ import _pack_leader as pl
 
 SCENARIO = pl.scenario(
     "pack_leader_factory",
-    "Pack Leader in a forced round-10 Hellhound Round on Der Riese: health, run, 2x hits, anti-stall, "
+    "Pack Leader in a forced round-10 Hellhound Round on Der Riese: health, run, regular-damage hits, anti-stall, "
     "Nuke and Insta-Kill immunity, round hold, 500 points and the stock Max Ammo (#267)",
     timeout_s=1500.0,
 )
@@ -91,7 +91,7 @@ def run(ctx) -> None:
             ctx.send("invuln 1")
         base, dealt, dist = (int(hit.fields[k]) for k in ("base", "damage", "dist"))
         common.record(ctx, "melee_hit", {"base": base, "damage": dealt, "reach_units": dist})
-        ctx.require("hits_twice_as_hard", dealt == 2 * base and base > 0, hit.raw)
+        ctx.require("hits_like_a_regular_zombie", dealt == base and base > 0, hit.raw)
         ctx.require("reach_within_dog_round_melee_range", 0 <= dist <= 110, hit.raw)
 
     with ctx.step("act_anti_stall"):

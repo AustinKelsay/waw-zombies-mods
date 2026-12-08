@@ -14,7 +14,8 @@
 //     Pack Leader therefore counts as one enemy still to come (level.zombie_total + 1) while it lives.
 //     If it outlives the hounds, its death fires the stock "last_dog_down" itself, so the stock Max Ammo
 //     drops where it died and the stock round end follows. dog_round_spawning() is not patched.
-//   - Movement and hits: the stock run cycle, never sprint; 2x damage on every hit it lands.
+//   - Movement and hits: the stock run cycle, never sprint; its hits deal regular zombie damage (hit_mult 1,
+//     operator decision 2026-12-08). The hook stays so each hit still logs its reach.
 //   - Anti-stall: no progress for 20 s moves it to the active spawn point nearest the players (inside the
 //     barriers once it is past a window: see bz_variants_spawn_points).
 //   - Kill: 500 points to the killer, through the same points multipliers as any kill, and one guaranteed
@@ -144,7 +145,7 @@ bz_variants_get( id )
 	v.health_mult = 8;
 	v.extra_player_pct = 50;
 	v.min_health = 4000;
-	v.hit_mult = 2;
+	v.hit_mult = 1;
 	v.kill_points = 500;
 	v.stall_ms = 20000;
 	v.callout = "PACK LEADER";
@@ -624,8 +625,8 @@ bz_variants_emit_fail( id, round_num, reason )
 // Hits, death and the round hold
 // ---------------------------------------------------------------------------
 
-// player_damage hook (maps\_bz_hooks::bz_player_damage_override): every hit a variant lands is scaled
-// before Class and Perk saves see it.
+// player_damage hook (maps\_bz_hooks::bz_player_damage_override): every hit a variant lands is scaled by
+// its hit_mult (1 for the Pack Leader) before Class and Perk saves see it, and logged with its reach.
 bz_variants_on_player_damage( player, ctx )
 {
 	if ( !IsDefined( ctx ) || !IsDefined( ctx.attacker ) || !IsDefined( ctx.attacker.bz_variant_id ) )

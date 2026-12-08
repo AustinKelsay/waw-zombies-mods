@@ -37,7 +37,7 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
 6. **Starting tuning, expected to change after playtests:**
    - **Health:** 8x that round's zombie health, times 1 + 0.5 for each player past the first, with a minimum of 4,000. Solo at round 10 that is 8,360; four players at round 15 get 33,580.
    - **Movement:** the stock run cycle, never sprint, so players can kite it while the hounds bring the speed.
-   - **Hits:** it hits for 2x a regular zombie.
+   - **Hits:** it hits exactly like a regular zombie (about 60). _Amended 2026-12-08 by operator decision:_ the original 2x (120 to 122 measured) downed a player without Juggernog in one hit. Its threat comes from its health, the round hold and the hounds around it, not from extra damage.
    - **Pushback:** War Club knockback, the Portal Grenade's teleport and the Cryo Cannon's full freeze do not move or stop it. Cryo slows it instead.
    - **Assassin:** Ghost Slip-Through never passes through it.
    - _Settled by #270_ (the mod's kit). Each rule keys on the Zombie Variant flag (`bz_variant_id`), not on the map, so it holds on Shi No Numa too:
@@ -73,7 +73,7 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
   - **Gauntlet schedule (found by #268):** Shi No Numa's stock `dog_round_tracker()` kept its schedule in a local variable, so Zombie Gauntlet's `level.next_dog_round` had never taken effect there. Any Shi No Numa Stage starting past round 7 had no Hellhound Round at all. The same backport moves it to `level.next_dog_round`, as Der Riese has it. The first 5–7 roll applies only if nothing has set it, and Classic never sets it. Gauntlet and Roguelite Stages on Shi No Numa now get their rescheduled Hellhound Rounds, and with them the Pack Leader.
   - **Anti-stall spots:** Shi No Numa has no `level.enemy_dog_locations`. A hunting Pack Leader goes to `level.enemy_dog_spawns` there, the hound spawners stock adds as each area opens, or to an open zone's rise spot.
 
-- **Melee reach:** `dog_round_start()` sets the global `ai_meleeRange 100` for the hounds, so the Pack Leader's swing reaches further than a regular zombie's. The tracer measures it; if it feels unfair, the Pack Leader's hit damage comes down rather than the dvar.
+- **Melee reach:** `dog_round_start()` sets the global `ai_meleeRange 100` for the hounds, so the Pack Leader's swing reaches further than a regular zombie's. The tracer measures it; measured 22 to 56 units across seven runs, well inside 100. Its hits deal regular zombie damage, so the dvar is left alone.
 - **Co-op:** the spawn and health are host-authoritative. Clients see the model, tag FX and HUD through normal replication. A real guest must confirm it (two-player check).
 - **Budgets:** zero new FX, sounds, weapons or xmodels. The Pack Leader counts against the stock 32-AI cap with the hounds.
 - **Gauntlet:** Hellhound Rounds are rescheduled for high start rounds (`compute_next_dog_round`). Gauntlet starts deep, so nearly every Gauntlet Hellhound Round brings a Pack Leader, and Gauntlet players will see it far more often than Enhanced players.
