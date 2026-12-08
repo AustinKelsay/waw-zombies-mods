@@ -34,6 +34,7 @@ FRAME_EVERY_S = 30.0
 FX_CLEAR_S = 7.0  # a puddle and its glow live 6 s
 # Der Riese's glow (a small flare sprite) lifted the share from 0.0005 to 0.0124 in a calibration frame.
 GLOW_MIN_GAIN = 0.004
+GLOW_AFTER_S = (3.0, 1.0)  # first frame 3 s after release, the second 1 s later
 FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
 # Lower middle of the view: the floor ahead of the host, above the HUD and left of the viewmodel.
 GLOW_REGION = (0.20, 0.45, 0.45, 0.35)
@@ -127,7 +128,10 @@ def run_for(map_key: str):
     def run(ctx) -> None:
         with ctx.step("arrange"):
             common.arrange_solo(ctx, points=500, freeze=False)
-            ctx.send(f"set_round {ROUND - 1}")  # applies from the next round start
+            # set_round applies from the next round start, so wait for round 1's: the warmup is then
+            # round 1's few zombies, not a full round at ROUND - 1.
+            ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=45.0)
+            ctx.send(f"set_round {ROUND - 1}")
             ctx.send(f"give_weapon {WEAPON}")
             time.sleep(2.5)  # raise animation
             _stand(ctx, stand, SPRAY_PITCH)
@@ -172,8 +176,12 @@ def run_for(map_key: str):
             with ctx.input.hold_button(1):
                 time.sleep(4.0)
             ctx.wait_event("BZ_EVENT", "ELEM_ACID_PUDDLE", since=cursor, timeout_s=3.0)
-            time.sleep(1.5)  # the stream's own billows clear; the puddles live 6 s
-            glows = [read_png(ctx.capture(f"glow_{i}").path) for i in range(2)]
+            glows = []
+            for i in range(2):
+                # Past the stream's own billows (which can flare orange after an idle, #131), while
+                # the last puddles still have ~2.5 s to live.
+                time.sleep(GLOW_AFTER_S[i])
+                glows.append(read_png(ctx.capture(f"glow_{i}").path))
             base = green_fraction(baseline)
             peak = max(green_fraction(g) for g in glows)
             common.record(ctx, "glow_green_fraction", {"baseline": round(base, 4), "puddles": round(peak, 4)})
