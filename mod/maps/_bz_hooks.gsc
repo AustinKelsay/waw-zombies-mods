@@ -56,6 +56,21 @@ bz_get_weapon_safe( player )
 	return maps\_bz_stations::bz_stations_get_player_weapon_safe( player );
 }
 
+bz_build_id_safe()
+{
+	return maps\_bz_version::bz_get_build_id();
+}
+
+bz_parity_build_id_safe()
+{
+	return maps\_bz_version::bz_get_parity_build_id();
+}
+
+bz_acid_slow_scale_safe()
+{
+	return maps\_bz_rules::bz_get_acid_slow_scale();
+}
+
 // ---------------------------------------------------------------------------
 // Feature Gates (defaulting to 0 / disabled when unset; ADR-0006 couples
 // Zombie Gauntlet onto Enhanced Mode so gauntlet_enabled=1 always enables
@@ -332,6 +347,8 @@ bz_ensure_default_modules_registered()
 	}
 	level.bz_default_modules_registered = true;
 
+	// Zombie Variants first, so a variant's hit multiplier applies before Class and Perk damage saves.
+	maps\_bz_variants::bz_variants_register( bz_variants_api() );
 	maps\_bz_stations::bz_stations_register();
 	// Register classes BEFORE perks so Class hooks run before consumable lethal-hit perk
 	// saves (Second Chance / QR II).
@@ -361,6 +378,22 @@ bz_box_api()
 	api.kv = ::bz_log_kv;
 	api.join = ::bz_log_join;
 	api.emit = ::bz_log_emit;
+	return api;
+}
+
+// The maps\_bz_hooks functions maps\_bz_variants calls back through (Base Zombies ADR-0013), as pointers
+// for the same MAX_PRECACHE_ENTRIES reason as bz_box_api.
+bz_variants_api()
+{
+	api = SpawnStruct();
+	api.register_hook = ::bz_register_hook;
+	api.enabled = ::bz_enabled;
+	api.map_name = ::bz_get_map_name;
+	api.player_label = ::bz_get_player_label;
+	api.kv = ::bz_log_kv;
+	api.join = ::bz_log_join;
+	api.emit = ::bz_log_emit;
+	api.points_modify = ::bz_points_modify;
 	return api;
 }
 
@@ -569,7 +602,7 @@ bz_init()
 	// This is a campaign-only warning. Stock _load::map_is_early_in_the_game()
 	// returns undefined for zombie maps, before _gameskill checks whether we are in co-op.
 	level.enable_cover_warning = false;
-	SetDvar( "bz_build_id", maps\_bz_version::bz_get_build_id() );
+	SetDvar( "bz_build_id", bz_build_id_safe() );
 	// Ensure Bowie Knife deals canonical 1000 base damage across all 4 Stock Maps (not only Der Riese).
 	SetDvar( "perk_altMeleeDamage", 1000 );
 
@@ -987,7 +1020,7 @@ bz_expire_build_parity( player )
 bz_finish_build_parity( player, client_build, reason )
 {
 	player.bz_build_parity_pending = false;
-	host_build = maps\_bz_version::bz_get_parity_build_id();
+	host_build = bz_parity_build_id_safe();
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_build_parity_label( bz_get_player_label( player ) ) );
 	fields[1] = bz_log_kv( "client_build", client_build );
@@ -1015,7 +1048,7 @@ bz_handle_build_parity_response( player, response )
 	{
 		return;
 	}
-	host_build = maps\_bz_version::bz_get_parity_build_id();
+	host_build = bz_parity_build_id_safe();
 	if ( response == "build:" + host_build )
 	{
 		bz_finish_build_parity( player, host_build, "" );
@@ -1049,7 +1082,7 @@ bz_on_player_spawned( player )
 		player.bz_build_parity_announced = true;
 		version = maps\_bz_version::bz_get_build_version();
 		commit = maps\_bz_version::bz_get_build_commit();
-		build_id = maps\_bz_version::bz_get_build_id();
+		build_id = bz_build_id_safe();
 		player SetClientDvar( "bz_build_id", build_id );
 		player SetClientDvar( "bz_host_build_id", build_id );
 		fields = [];
@@ -2540,7 +2573,7 @@ bz_recompute_zombie_move_rate( zombie )
 		}
 		else if ( IsDefined( zombie.bz_acid_slow_until ) && now < Int( zombie.bz_acid_slow_until ) )
 		{
-			target_rate = base_rate * maps\_bz_rules::bz_get_acid_slow_scale();
+			target_rate = base_rate * bz_acid_slow_scale_safe();
 		}
 		else if ( IsDefined( zombie.bz_flame_dot_active ) && zombie.bz_flame_dot_active )
 		{
@@ -2595,7 +2628,7 @@ bz_recompute_zombie_move_rate( zombie )
 	acid_slowed = IsDefined( zombie.bz_acid_slow_until ) && now < Int( zombie.bz_acid_slow_until );
 	if ( acid_slowed )
 	{
-		slow_rate = base_rate * maps\_bz_rules::bz_get_acid_slow_scale();
+		slow_rate = base_rate * bz_acid_slow_scale_safe();
 		zombie.moveplaybackrate = slow_rate;
 		return slow_rate;
 	}

@@ -23,7 +23,10 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
    - hit for a fixed 1,000 by each Wunderwaffe arc (`_zombiemode_tesla.gsc:290`), instead of being chain-killed.
 
    Animation lookups are keyed by animname, so the spawn aliases `level.scr_anim["boss_zombie"]` to the map's zombie set. On Der Riese it also aliases `level._zombie_melee["boss_zombie"]`, which the Companions code already reads by animname. The stock scripts never compare against `animname == "zombie"` (0 hits in `raw/maps`), so the alias hides nothing.
-4. **The round waits for it.** Stock `round_wait()` ends a round only when `get_enemy_count()` is 0. A live Pack Leader holds the Hellhound Round open with no change to stock round flow. Stock still gives the Max Ammo on the last hound; that is unchanged.
+4. **The round waits for it.** Stock still gives the Max Ammo on the last hound; that is unchanged.
+   - _Amended by the #267 tracer:_ the stock path alone does not hold the round. Der Riese's `get_enemy_count()` (`_zombiemode_utility.gsc:18`) leaves `boss_zombie` out, and a Hellhound Round ends 8 s after the last hound fires `last_dog_down` (`dog_death()`: `get_enemy_count() == 0 && level.zombie_total == 0`; `round_wait()` then waits only on `level.dog_intermission`).
+   - So the Pack Leader counts as one enemy still to come (`level.zombie_total` + 1) while it lives. If it outlives the hounds, its death fires the stock `last_dog_down` at its death spot. Stock `dog_round_aftermath()` then drops the Max Ammo there and ends the round as usual. If it dies first, the last hound ends the round as stock does. Neither `dog_round_spawning()` nor `round_wait()` is patched.
+   - Because `get_enemy_count()` leaves it out, the Pack Leader also never takes one of the hounds' concurrent spawn slots.
 5. **Readable with zero added FX.**
    - It carries the Hellhound eye-glow and fire-trail FX on its tags. Shi No Numa and Der Riese already precache those, and they are the only maps it appears on.
    - It arrives with the stock Hellhound spawn lightning.
@@ -37,6 +40,7 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
    - **Assassin:** Ghost Slip-Through never passes through it.
    - **Kill reward:** a guaranteed Bonus Points Power-up (ADR-0014) where it dies, plus 500 kill points to the killer.
 7. **Anti-stall.** If it makes no progress toward any player for 20 s, it is moved to the nearest active zombie spawn point. A stuck Pack Leader therefore cannot hold the round open forever.
+   - _Refined by the #267 tracer:_ "nearest" means nearest the closest player. Once the Pack Leader is past a window it goes to the nearest active Hellhound spawn point instead (Der Riese's zone-managed hound spots, inside the open zones). A window spawner is outside the barriers, and a zombie already hunting cannot path back in from there. A Pack Leader still outside goes to a window spawner.
 8. **The Zombie Variant seam.** Spawning, the animname alias, the health formula, the tag FX and the HUD callout live in one Zombie Variant module keyed by variant id (`pack_leader` first). #106's Elites become more variants on that module, not a second system.
 
 ## Considered and rejected
@@ -46,6 +50,8 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
 - **Bosses in ordinary rounds.** Without the Hellhound Round's pacing they would compete with #106's Elites for the same slot. The operator chose to keep them in Hellhound Rounds.
 
 ## Consequences
+
+- **Shi No Numa (found by the #267 tracer):** Shi No Numa's 2008 scripts have no `boss_zombie` branch. Its `get_enemy_count()`, Nuke, Insta-Kill and Wunderwaffe treat the Pack Leader as an ordinary zombie, so decision 3's exemptions hold only on Der Riese. The tracer ships on Der Riese alone; #268 adds Shi No Numa with its own exemptions (the variant flag `bz_variant_id`, as under "Considered").
 
 - **Melee reach:** `dog_round_start()` sets the global `ai_meleeRange 100` for the hounds, so the Pack Leader's swing reaches further than a regular zombie's. The tracer measures it; if it feels unfair, the Pack Leader's hit damage comes down rather than the dvar.
 - **Co-op:** the spawn and health are host-authoritative. Clients see the model, tag FX and HUD through normal replication. A real guest must confirm it (two-player check).

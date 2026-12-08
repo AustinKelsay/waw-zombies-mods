@@ -246,6 +246,80 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(3, "h3", "zombie_health 0")
         self.assertIn(";ok=0;err=health_below_1", self._event())
 
+    def test_pack_leader_verbs_arrange_the_round_and_leave_the_variant_alone(self) -> None:
+        from tests.waw_sim import GscArray
+
+        self._start()
+        self.rt.level.set_field("next_dog_round", 6)
+        self.rt.level.set_field("zombie_vars", GscArray())
+        self._send(1, "d1", bridge.validate_command("dog_round 10"))
+        self.assertEqual(self.rt.level.get_field("zombie_vars").get_item("dog_fire_trail_percent"), -1)
+        self.assertIn(";ok=1;round=9;next_dog_round=10", self._event())
+        self.assertEqual((self.rt.level.get_field("round_number"), self.rt.level.get_field("next_dog_round")), (9, 10))
+        self._send(2, "d2", "dog_round 1")
+        self.assertIn(";ok=0;err=round_below_2", self._event())
+
+        dog, boss = FakePlayer("Dog"), FakePlayer("Boss")
+        boss.set_field("bz_variant_id", "pack_leader")
+        boss.set_field("animname", "boss_zombie")
+        boss.set_field("health", 8360)
+        boss.set_field("maxhealth", 8360)
+        boss.set_field("angles", GscArray([0, 0, 0]))
+        boss.set_field("origin", GscArray([0, 0, 0]))
+        self.rt.test_dogs = [dog, boss]
+        self._send(3, "d3", "zombie_health 1")
+        self.assertIn(";ok=1;zombies=1", self._event())
+        self.assertEqual((dog.get_field("health"), boss.get_field("health")), (1, 8360))
+
+        self._send(4, "d4", bridge.validate_command("move_variant 10 20 30 1"))
+        self.assertIn(";ok=1;origin=", self._event())
+        self.assertTrue(self._event().endswith(";health=1"))
+        self.assertEqual(boss.get_field("maxhealth"), 1)
+        teleport = [args for name, args in self.calls if name == "forceteleport"][-1]
+        self.assertEqual(list(teleport[0]), [10, 20, 30])
+
+        powerups = GscArray(["nuke", "insta_kill", "full_ammo"])
+        self.rt.level.set_field("zombie_powerup_array", powerups)
+        self.rt.level.set_field("zombie_vars", GscArray())
+        self.rt.level.set_field("bz_powerup_drop_fn", self.rt.register_py_callback("drop", lambda *_: None))
+        self._send(5, "d5", bridge.validate_command("drop_powerup insta_kill 1 2 3"))
+        self.assertIn(";ok=1;name=insta_kill;origin=1,2,3", self._event())
+        self.assertEqual(self.rt.level.get_field("zombie_powerup_index"), 1)
+        self.assertEqual(self.rt.level.get_field("zombie_vars").get_item("zombie_drop_item"), 1)
+        self._send(6, "d6", "drop_powerup bonus 1 2 3")
+        self.assertIn(";ok=0;err=unknown_powerup", self._event())
+
+    def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
+        from tests.waw_sim import GscArray
+
+        self._start()
+        boss = FakePlayer("Boss")
+        for key, value in (("bz_variant_id", "pack_leader"), ("animname", "boss_zombie"), ("health", 8000),
+                           ("maxhealth", 8360), ("zombie_move_speed", "run"), ("bz_variant_run_n", 3),
+                           ("has_legs", True), ("ignoreall", False), ("origin", GscArray([1, 2, 3]))):
+            boss.set_field(key, value)
+        self.rt.test_dogs = [boss]
+        self.rt.level.set_field("round_number", 10)
+        self.rt.level.set_field("zombie_total", 1)
+        self.dvars.set("ai_meleeRange", "100")
+        emitted = []
+        original = self.dvars.set
+
+        def spy(name, value):
+            if name.lower() == "bzt_event":
+                emitted.append(str(value))
+            original(name, value)
+
+        self.dvars.set = spy
+        try:
+            self._send(1, "v1", bridge.validate_command("probe variant"))
+        finally:
+            self.dvars.set = original
+        probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
+        self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
+        self.assertIn(";melee_range=100;drops=-;t=1000;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
+                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3", probe)
+
     def test_named_melee_target_can_be_reset_and_probed_independent_of_ai_order(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
 
