@@ -37,7 +37,7 @@ class Layout:
     floor: tuple[int, int, int]
     yaw: int  # the host faces the knife target and the parked hound along this yaw
     shot_stand: tuple[int, int, int]
-    shot_yaw: int  # 0 or 90: the Pack Leader is moved shot_range units along it
+    shot_yaw: int  # the Pack Leader is moved shot_range units along it
     shot_range: int
     melee_range_dvar: bool  # Der Riese's dog_round_start() sets ai_meleeRange 100; Shi No Numa's does not
 
@@ -64,11 +64,11 @@ class Layout:
 
 
 DER_RIESE = Layout("nazi_zombie_factory", FLOOR, 90, FLOOR, 0, SHOT_RANGE, True)
-# Shi No Numa's starting hut: the hound lane of coop_client_visuals (open floor y=430..600 at x=10500), and
-# the Pack Leader shot 120u the other way, at (10500, 720), where a Power-up lands inside the stock
-# playable_area. (The end of _companion_tiers' 115u lane, x=10714, is outside it: stock powerup_drop()
-# discards a Max Ammo there.)
-SHI_NO_NUMA = Layout("nazi_zombie_sumpf", (10500, 600, -527), 270, (10500, 600, -527), 90, 120, False)
+# Shi No Numa's starting hut: the hound lane of coop_client_visuals (open floor y=430..600 at x=10500), where
+# the hounds are shot and the Pack Leader is shot too, 120u down it at (10500, 480). Live, shots 120u the
+# other way (+y) did not reach it, and the end of _companion_tiers' 115u lane (x=10714) is outside the stock
+# playable_area, where stock powerup_drop() discards the Max Ammo.
+SHI_NO_NUMA = Layout("nazi_zombie_sumpf", (10500, 600, -527), 270, (10500, 600, -527), 270, 120, False)
 
 
 def scenario(sid: str, title: str, *, timeout_s: float, map_name: str = "nazi_zombie_factory") -> Scenario:
