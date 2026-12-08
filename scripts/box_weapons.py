@@ -152,11 +152,29 @@ BOX_XANIMS: tuple[str, ...] = (
 )
 
 BOX_MATERIALS: tuple[str, ...] = (
+    "ammo_counter_tesla",
     "hud_icon_ppsh",
     "hud_icon_springfield",
     "hud_icon_type_100_smg",
     "hud_icon_type_99_rifle",
 )
+
+# HUD materials CoDWaW.exe names itself for a weapon in hand. No weapon file names them, so linking a weapon never
+# pulls one in (#286). The engine registers all six by name at map start, with its other HUD media (the strings
+# sit together in the executable), and prints "Could not load material" for one no loaded zone carries. The ammo
+# counter draws a clip-type counter (by the weapon's ammoCounterClip) and, for the Wunderwaffe, ammo_counter_tesla:
+# the executable's ammo-counter code holds "tesla_gun" beside its ammoCounterClip errors. Stock Nacht and Verruckt
+# carry no ammo_counter_tesla (their stock console prints that line in every mode), so mod.ff carries it for the
+# imported Wunderwaffe (BOX_MATERIALS). Its one image streams from the retail main/iw_24.iwd.
+ENGINE_CLIP_COUNTER_MATERIALS: tuple[str, ...] = (
+    "ammo_counter_beltbullet",
+    "ammo_counter_bullet",
+    "ammo_counter_riflebullet",
+    "ammo_counter_rocket",
+    "ammo_counter_shotgunshell",
+)
+ENGINE_TESLA_COUNTER_WEAPON = "tesla_gun"
+ENGINE_TESLA_COUNTER_MATERIAL = "ammo_counter_tesla"
 
 # The union adds no FX to mod.ff (ADR-0003 zero-FX rule kept). The clean-prefix smoke showed that an
 # FX mod.ff carries takes a pool slot even when the map's own zones load the same name: linking the
@@ -401,7 +419,7 @@ def sound_alias_files(alias_csv: str, *, streamed: bool = True) -> list[str]:
 
 ICON_FIELDS = {
     "hudicon", "killicon", "dpadicon", "ammocountericon", "reticlecenter", "reticleside",
-    "overlaymaterial", "overlaymateriallowres",
+    "overlaymaterial", "overlaymateriallowres", "adsoverlayshader", "adsoverlayshaderlowres", "modeicon",
 }
 
 
@@ -427,16 +445,42 @@ def weapon_file_refs(text: str) -> dict[str, set[str]]:
     return refs
 
 
-def weapon_file_sounds(text: str) -> set[str]:
+def _weapon_fields(text: str) -> list[tuple[str, str]]:
     body = text.strip()
     if body.upper().startswith("WEAPONFILE"):
         body = body[len("WEAPONFILE"):]
     parts = body.strip("\\").split("\\")
+    return [(parts[i].lower(), parts[i + 1].strip()) for i in range(0, len(parts) - 1, 2)]
+
+
+def weapon_file_sounds(text: str) -> set[str]:
     out: set[str] = set()
-    for i in range(0, len(parts) - 1, 2):
-        key, value = parts[i].lower(), parts[i + 1].strip()
+    for key, value in _weapon_fields(text):
         if value and "sound" in key and key != "notetracksoundmap":
             out.add(value.lower())
+    return out
+
+
+def weapon_runtime_sounds(text: str) -> set[str]:
+    """Every alias a weapon plays by name at run time: its sound fields and its notetrackSoundMap aliases."""
+    out = weapon_file_sounds(text)
+    for key, value in _weapon_fields(text):
+        if key == "notetracksoundmap":
+            for line in value.splitlines():
+                pair = line.split()
+                if len(pair) == 2:
+                    out.add(pair[1].lower())
+    return out
+
+
+def engine_materials(weapon: str, text: str) -> set[str]:
+    """The HUD materials the engine names for ``weapon`` in hand, which its weapon file does not (#286)."""
+    out: set[str] = set()
+    clip = dict(_weapon_fields(text)).get("ammocounterclip", "").lower()
+    if clip and clip != "none":
+        out.update(ENGINE_CLIP_COUNTER_MATERIALS)
+    if weapon.lower().startswith(ENGINE_TESLA_COUNTER_WEAPON):
+        out.add(ENGINE_TESLA_COUNTER_MATERIAL)
     return out
 
 
@@ -472,7 +516,8 @@ def report(steam_game: Path, tools_root: Path, iwd: Path | None) -> dict:
         per: dict = {}
         for weapon in import_weapons(map_name):
             refs = weapon_file_refs(texts[weapon])
-            refs["sound"] = weapon_file_sounds(texts[weapon])
+            refs["engine_material"] = engine_materials(weapon, texts[weapon])
+            refs["sound"] = weapon_runtime_sounds(texts[weapon])
             per[weapon] = {k: sorted(n for n in v if n.encode() not in tokens) for k, v in refs.items()}
         out[map_name] = per
     return out

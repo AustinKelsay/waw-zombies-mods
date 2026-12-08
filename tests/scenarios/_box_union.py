@@ -33,7 +33,8 @@ TARGET_HEALTH = 100000
 TARGET_DISTANCE = 80
 SHOTS = 6
 PLACE_TOLERANCE = 12
-MISSING_RE = re.compile(r"(?i)(couldn't find|can't find|could not find|missing asset|unable to load|default ?model)")
+# "Could not load material" too: the engine names the Wunderwaffe's ammo counter itself (#286).
+MISSING_RE = re.compile(r"(?i)(couldn't find|can't find|could not find|could not load|missing asset|unable to load|default ?model)")
 
 
 @dataclass(frozen=True)

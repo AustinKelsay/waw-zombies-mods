@@ -3412,8 +3412,8 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
 
     Every import's weapon file as a zero-FX copy (linked into mod.ff: PrecacheItem only finds a weapon
-    a loaded zone carries, never one that exists only as an .iwd file), its missing xmodels, xanims
-    and HUD icons,
+    a loaded zone carries, never one that exists only as an .iwd file), its missing xmodels, xanims,
+    HUD icons and the Wunderwaffe's ammo-counter material (the engine names it, no weapon file does: #286),
     and the Wunderwaffe sound aliases as streamed sounds
     (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
     under ``sound/`` for waw_gauntlet.iwd, each cut to its RIFF length (#281). Raises when the Mod Tools ``raw/`` lacks one, so a build
