@@ -1,0 +1,171 @@
+"""Offline contract for the Station approach controller (#252 take 4 stall).
+
+Guidance comes only from the rendered static facade (bounds and relative height) and the bot's
+own last-seen side. No station coordinates and no pixel aiming. The take 4 fixture is the
+rendered reading timeline and the bot's own inputs from the 99 s station window.
+"""
+
+import json
+import math
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from waw_harness import playerbot_station as station
+
+FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_station" / "take4_station_window.json"
+WIDTH = 1280
+
+
+def take4():
+    data = json.loads(FIXTURE.read_text())
+    return data
+
+
+def reading_of(entry):
+    """A rendered reading as the scenario hands it to the controller: None unless the cue passes."""
+    bounds = entry.get("bounds")
+    if not bounds:
+        return None
+    center = (bounds[0] + bounds[2]) / 2 / WIDTH
+    return {"center": center, "relative_height": entry["relative_height"]}
+
+
+def legacy_decision(reading):
+    """The take 4 rule, verbatim in effect: a lost cue always turns right, centring is a band check."""
+    if reading is None:
+        return ("turn", "reacquire_right")
+    center, height = reading["center"], reading["relative_height"]
+    if not .43 <= center <= .57:
+        return ("turn", "reacquire" if center < .43 else "reacquire_right")
+    if height < .42:
+        return ("forward", .18)
+    return ("use", None)
+
+
+class LegacyReproductionTests(unittest.TestCase):
+    def test_take4_readings_reproduce_the_right_turn_on_every_dropout(self):
+        entries = take4()["readings"]
+        decisions = [legacy_decision(reading_of(e)) for e in entries]
+        dropouts = [e for e in entries if reading_of(e) is None]
+        # Take 4 had 514 no-facade readings and dispatched 576 right-turn packets during them; the rule turns on each dropout.
+        self.assertEqual(len(dropouts), 514)
+        self.assertEqual(sum(1 for e, d in zip(entries, decisions) if reading_of(e) is None and d == ("turn", "reacquire_right")), 514)
+
+    def test_the_legacy_rule_never_reaches_the_use_gate_on_take4(self):
+        entries = take4()["readings"]
+        decisions = [legacy_decision(reading_of(e)) for e in entries]
+        self.assertFalse(any(d[0] == "use" for d in decisions))
+        self.assertLess(max(reading_of(e)["relative_height"] for e in entries if reading_of(e)), .42)
+
+
+class CoastingTests(unittest.TestCase):
+    def test_a_single_dropout_holds_position_instead_of_turning(self):
+        entries = take4()["readings"]
+        controller = station.StationApproach()
+        last_seen = None
+        short_dropouts = []
+        for entry in entries:
+            reading = reading_of(entry)
+            decision = controller.step(entry["at"], reading)
+            if reading is not None:
+                last_seen = entry["at"]
+                continue
+            # Inside the coast window a dropout must hold the view; only a long loss may turn it.
+            if last_seen is not None and entry["at"] - last_seen <= station.COAST_S:
+                short_dropouts.append(decision)
+        self.assertTrue(short_dropouts, "take 4 has short dropouts to coast through")
+        self.assertTrue(all(d == ("hold", None) for d in short_dropouts), short_dropouts[:5])
+
+    def test_a_lost_facade_turns_back_toward_the_side_it_was_last_seen(self):
+        left = station.StationApproach()
+        left.step(0.0, {"center": .40, "relative_height": .2})
+        self.assertEqual(left.step(1.0, None), ("turn", "reacquire"))  # facade slid off the left edge: turn left
+        right = station.StationApproach()
+        right.step(0.0, {"center": .62, "relative_height": .2})
+        self.assertEqual(right.step(1.0, None), ("turn", "reacquire_right"))
+
+    def test_a_dropout_inside_the_coast_window_is_only_a_hold(self):
+        controller = station.StationApproach()
+        controller.step(0.0, {"center": .50, "relative_height": .2})
+        self.assertEqual(controller.step(station.COAST_S / 2, None), ("hold", None))
+
+
+class DecisionTests(unittest.TestCase):
+    def test_off_band_turns_toward_the_facade(self):
+        controller = station.StationApproach()
+        self.assertEqual(controller.step(0.0, {"center": .30, "relative_height": .2}), ("turn", "reacquire"))
+        self.assertEqual(controller.step(0.1, {"center": .70, "relative_height": .2}), ("turn", "reacquire_right"))
+
+    def test_centred_and_short_of_the_gate_keeps_walking_forward(self):
+        controller = station.StationApproach()
+        for i in range(10):
+            self.assertEqual(controller.step(i * .2, {"center": .50, "relative_height": .25}),
+                             ("forward", station.PIECE_S))
+
+    def test_the_gate_dispatches_use_only_when_centred_and_close(self):
+        controller = station.StationApproach()
+        self.assertEqual(controller.step(0.0, {"center": .50, "relative_height": .42}), ("use", None))
+        self.assertEqual(controller.step(0.1, {"center": .50, "relative_height": .41}), ("forward", station.PIECE_S))
+
+    def test_the_gate_and_band_constants_are_unchanged(self):
+        self.assertEqual((station.CENTER_LOW, station.CENTER_HIGH, station.HEIGHT_GATE), (.43, .57, .42))
+
+
+class ClosedLoopTests(unittest.TestCase):
+    """Kinematic facade model calibrated to take 4: centre 0.33 and height 0.14 at the start,
+    with the observed alternating detection dropouts. Two rules are run through the same model."""
+
+    TURN_DEG = .9        # one centring turn per 100 ms reading (take 4 ramp, 8-10 counts at 0.11 deg)
+    SPEED = 190.0        # g_speed from the take dvars, units/s for a forward hold
+    K = 144.0            # relative height * distance: 0.144 at 1000 units
+    HALF_FOV = 32.5      # half of the 65 degree horizontal field of view
+
+    def simulate(self, decide, *, budget_s=22.0):
+        x, y = -1000.0, 0.0
+        yaw = math.degrees(math.atan2(0.0, 1.0)) + 12.2
+        t, tick = 0.0, 0
+        last = None
+        while t < budget_s:
+            theta = math.degrees(math.atan2(-y, -x)) - yaw
+            theta = (theta + 180) % 360 - 180
+            dist = math.hypot(x, y)
+            visible = abs(theta) < self.HALF_FOV and tick % 2 == 0  # take 4: every other reading dropped out
+            tick += 1
+            reading = None
+            if visible:
+                center = 0.5 + math.tan(math.radians(theta)) / (2 * math.tan(math.radians(self.HALF_FOV)))
+                reading = {"center": center, "relative_height": self.K / dist}
+            decision = decide(t, reading)
+            last = decision
+            if decision[0] == "use":
+                return {"outcome": "use", "t": t, "distance": dist}
+            if decision[0] == "turn":
+                yaw += self.TURN_DEG if decision[1] == "reacquire_right" else -self.TURN_DEG
+                t += .1
+            elif decision[0] == "forward":
+                rad = math.radians(yaw)
+                x += self.SPEED * decision[1] * math.cos(rad)
+                y += self.SPEED * decision[1] * math.sin(rad)
+                t += decision[1]
+            else:
+                t += .1
+        return {"outcome": "timeout", "t": t, "distance": math.hypot(x, y), "last": last}
+
+    def test_the_legacy_rule_stalls_in_the_take4_model(self):
+        result = self.simulate(lambda t, reading: legacy_decision(reading))
+        self.assertEqual(result["outcome"], "timeout")
+
+    def test_the_new_controller_reaches_the_gate_and_dispatches_use_within_the_budget(self):
+        controller = station.StationApproach()
+        result = self.simulate(lambda t, reading: controller.step(t, reading))
+        self.assertEqual(result["outcome"], "use", result)
+        self.assertLessEqual(result["t"], 22.0)
+        self.assertLessEqual(result["distance"], 1000 * .144 / .42 + 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

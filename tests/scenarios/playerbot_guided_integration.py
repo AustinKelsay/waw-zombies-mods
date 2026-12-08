@@ -10,6 +10,7 @@ import _common as common
 from waw_harness.capture import Image, write_png
 from waw_harness import bridge
 from waw_harness import playerbot_retrace as retrace_mod
+from waw_harness import playerbot_station as station
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_recorder import digest, read_json
 from waw_harness.playerbot_capture import RenderedClip
@@ -370,20 +371,35 @@ def _run(ctx):
         player.set_phase("navigation")
 
     def station_interaction():
-        """Follow the visible facade, then demonstrate a blocked combat tick."""
+        """Walk up to the visible facade, then demonstrate a blocked combat tick (#252 take 4 stall).
+
+        Each rendered reading yields one decision from waw_harness.playerbot_station: turn to centre the
+        static facade, walk one forward piece while centred and short of the gate, or press Use at the
+        gate. A single cue dropout holds the view; a long loss turns back toward the side the facade was
+        last seen. No station coordinate, engine pose or pixel aim is used.
+        """
         nonlocal interaction
         player.set_phase("recovery")
         until = time.monotonic() + 22
         attempted_uses = 0
+        approach = station.StationApproach()
         while time.monotonic() < until:
             visible = player.frame()
             wide = wide_scene(visible)
             record_scene(visible, "station_approach")
             scene[-1]["wide_facade"] = wide
-            if not station_approach_cue(wide):
-                # A vanished facade after Use may mean a newly opened panel.
-                # Never resume combat until that UI transition is resolved.
-                if attempted_uses:
+            reading = None
+            if station_approach_cue(wide):
+                x0, _, x1, _ = wide["facade_bounds"]
+                reading = {"center": (x0+x1)/2 / width, "relative_height": wide["relative_height"]}
+            decision = approach.step(time.monotonic(), reading)
+            if decision[0] == "hold":
+                time.sleep(.02)
+                continue
+            if decision[0] == "turn":
+                if attempted_uses and approach.lost:
+                    # A vanished facade after Use may mean a newly opened panel.
+                    # Never resume combat until that UI transition is resolved.
                     interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
                                    "use_attempts": attempted_uses}
                     player.set_phase("station")
@@ -391,25 +407,16 @@ def _run(ctx):
                     screenshot(visible, "station-after.png")
                     player.combat_tick()
                     return
-                player.maneuver_tick("reacquire_right")
+                player.set_phase("recovery")
+                player.maneuver_tick(decision[1])
                 continue
-            x0, _, x1, _ = wide["facade_bounds"]
-            center = (x0+x1)/2 / width
-            if not .43 <= center <= .57:
-                player.maneuver_tick("reacquire" if center < .43 else "reacquire_right")
+            if decision[0] == "forward":
+                player.set_phase("station")
+                player.act(GameplayAction("forward", decision[1]))
                 continue
+            # decision == ("use", None): the facade is centred and within the gate.
             player.set_phase("station")
             visible = player.frame()
-            if wide["relative_height"] < .42 or attempted_uses:
-                # Keep forward movement bounded and guided by the actual
-                # static facade, never by a private station coordinate.
-                player.act(GameplayAction("forward", .18))
-                visible = player.frame()
-                wide = wide_scene(visible)
-                record_scene(visible, "station_approach")
-                if not station_approach_cue(wide) or wide["relative_height"] < .42:
-                    player.set_phase("recovery")
-                    continue
             if attempted_uses >= 4:
                 break
             screenshot(visible, f"station-before-{attempted_uses+1}.png")
