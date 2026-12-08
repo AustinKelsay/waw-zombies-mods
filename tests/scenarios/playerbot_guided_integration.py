@@ -193,6 +193,8 @@ def _run(ctx):
                     # Held until the rendered -price debit on a frame captured after the press began,
                     # or until the bound (#253: the debit alone confirms the buy). Every completed
                     # scene reading is recorded through the whole purchase, so the timeline has no gap.
+                    shop.press_started(since)
+
                     def debited():
                         return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
 
