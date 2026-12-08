@@ -234,6 +234,17 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(("enableinvulnerability", ()), self.calls)
         self.assertIn("invuln=1", self._event())
 
+    def test_refill_ammo_fills_the_held_weapon(self) -> None:
+        # #282: a held trigger keeps the Acid Sprayer stream (and its puddles) going for a whole round.
+        self._start()
+        self.player.current_weapon = "none"
+        self._send(1, "f1", bridge.validate_command("refill_ammo"))
+        self.assertIn(";ok=0;err=no_weapon", self._event())
+        self.player.current_weapon = "bz_acid_sprayer"
+        self._send(2, "f2", "refill_ammo")
+        self.assertIn(";ok=1;weapon=bz_acid_sprayer;clip=30", self._event())
+        self.assertEqual(self.player.weapon_clips["bz_acid_sprayer"], 30)
+
     def test_zombie_health_sets_every_live_zombie(self) -> None:
         self._start()
         zombies = [FakePlayer(f"Z{i}") for i in range(3)]
