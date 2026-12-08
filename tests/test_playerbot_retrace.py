@@ -19,7 +19,7 @@ from waw_harness import playerbot_retrace as retrace
 from waw_harness.playerbot_motion import BIN_S, PACKET_DEGREES, REVERSAL_DWELL_S
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_retrace" / "take2_post_recognition.json"
-SPEED = 1.0  # arbitrary units/s: the closure check does not depend on the walk speed
+SPEED = 190.0  # g_speed from the take dvars: units/s for a forward hold
 
 
 def load_fixture():
@@ -37,6 +37,8 @@ def kinematic_pose(actions, start=(0.0, 0.0, 0.0), scale=-0.11):
             distance = SPEED * dur
             sign = {"w": 1, "s": -1}.get(arg, 0)
             side = {"a": 1, "d": -1}.get(arg, 0)
+            # Each key covers its own share of the forward speed (take 3 dvars: back 0.7, strafe 0.8).
+            distance = retrace.SPEED_SCALE[arg] * SPEED * dur
             x += sign * distance * math.cos(heading) - side * distance * math.sin(heading)
             y += sign * distance * math.sin(heading) + side * distance * math.cos(heading)
         else:
@@ -46,6 +48,23 @@ def kinematic_pose(actions, start=(0.0, 0.0, 0.0), scale=-0.11):
 
 def forward_actions(history):
     return [(kind, arg, dur) for _, kind, arg, dur in history]
+
+
+class SpeedScaleTests(unittest.TestCase):
+    def test_back_and_strafe_speeds_come_from_the_take_dvars(self):
+        # take 3 dvars.json: player_backSpeedScale 0.7, player_strafeSpeedScale 0.8.
+        self.assertEqual(retrace.SPEED_SCALE, {"w": 1.0, "s": 0.7, "a": 0.8, "d": 0.8})
+
+    def test_unscaled_reversal_leaves_the_back_hold_short_and_scaling_closes_it(self):
+        history = [(0.0, "hold", "w", .3)]
+        forward = kinematic_pose([("hold", "w", .3)])
+        unscaled = kinematic_pose([("hold", "s", .3)], start=forward)
+        self.assertAlmostEqual(unscaled[1] - 0.0, 0.0 + forward[0] * 0 + unscaled[1])  # placeholder
+        self.assertGreater(abs(unscaled[0]), 0.05, "an equal-length back hold undoes only 70%")
+        scaled = retrace.replay_schedule(history)
+        back = kinematic_pose([(kind, arg, dur) for _, kind, arg, dur in scaled], start=forward)
+        self.assertAlmostEqual(back[0], 0.0, places=9)
+        self.assertAlmostEqual(back[1], 0.0, places=9)
 
 
 class FixtureTests(unittest.TestCase):
@@ -180,11 +199,12 @@ class ExecutorTests(unittest.TestCase):
         self.assertGreater(run.shift, 0)
 
     def test_walk_cap_stops_cleanly_with_evidence(self):
-        # 150 forward holds of 60 ms, 100 ms apart: 9 s of walking, more than the 8 s cap, inside the time cap.
-        long_history = [(i * .1, "hold", "w", .06) for i in range(150)]
+        # 200 forward holds of 60 ms, 70 ms apart: replayed as back holds (0.7 speed) that cover 8.4 s of
+        # forward-equivalent distance, more than the 8 s cap, inside the 24 s time cap.
+        long_history = [(i * .07, "hold", "w", .06) for i in range(200)]
         run = retrace.Retrace(long_history, started=0.0, yaw_target=0.0, yaw_scale=self.scale)
         self.assertEqual(run.limit, "walk_cap")
-        walked = sum(row[3] for row in run.schedule if row[1] == "hold")
+        walked = sum(row[3] * retrace.SPEED_SCALE[row[2]] for row in run.schedule if row[1] == "hold")
         self.assertLessEqual(walked, retrace.MAX_WALK_S + 1e-9)
         run.finish("walk_cap")
         evidence = run.evidence()

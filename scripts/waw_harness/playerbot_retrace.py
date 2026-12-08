@@ -17,6 +17,9 @@ from waw_harness.playerbot_motion import BIN_S, REVERSAL_DWELL_S
 
 WALK_KEYS = ("w", "a", "s", "d")
 OPPOSITE = {"w": "s", "s": "w", "a": "d", "d": "a"}
+# Walk speed relative to forward, from take 3's own dvars.json: player_backSpeedScale 0.7,
+# player_strafeSpeedScale 0.8 (left and right symmetric). Recorded in retrace.json as evidence.
+SPEED_SCALE = {"w": 1.0, "s": 0.7, "a": 0.8, "d": 0.8}
 AXIS_OF = {"w": "fwd", "s": "fwd", "a": "lat", "d": "lat"}
 MAX_HOLD_S = .5
 # Hard caps: total replay time (dwell included) and total walking time. Take 2's approach was 18.6 s of
@@ -83,33 +86,38 @@ def compress_idle(history):
 
 
 def replay_schedule(history):
-    """Time-preserving inverse of ``history``: (start, kind, arg, dur) in replay order.
+    """Inverse of ``history``: (start, kind, arg, dur) in replay order.
 
-    Gaps between the original actions are kept, except idle pauses (``compress_idle``). Walking
-    the opposite key straight after the original key on the same axis is a reversal, so the
-    replay waits out the motion dwell first, and later actions shift with it.
+    Walk holds are reversed with their own key speeds: a back hold covers ``SPEED_SCALE["s"]`` of a
+    forward hold, so its inverse is a forward hold of ``dur * speed(orig) / speed(inverse)``. Gaps
+    between the original actions are kept, except idle pauses (``compress_idle``). Walking the opposite
+    key straight after the original key on the same axis is a reversal, so the replay waits out the
+    motion dwell first, and later actions shift with it.
     """
     if not history:
         return []
     history = compress_idle(history)
-    end = max(start + (dur if kind == "hold" else 0.0) for start, kind, _, dur in history)
-    out, shift, last = [], 0.0, {}
+    out, cursor, previous_start = [], 0.0, None
+    axis_last = {}
     for start, kind, arg, dur in reversed(history):
+        orig_end = start + (dur if kind == "hold" else 0.0)
+        if previous_start is not None:
+            cursor += max(previous_start - orig_end, 0.0)
+        previous_start = start
         if kind == "hold":
             key = OPPOSITE[arg]
-            begin = end - (start + dur) + shift
+            replay = dur * SPEED_SCALE[arg] / SPEED_SCALE[key]
             axis = AXIS_OF[key]
-            previous = last.get(axis)
+            previous = axis_last.get(axis)
             if previous is not None and previous[0] != key:
-                gap = begin - previous[1]
+                gap = cursor - previous[1]
                 if gap < REVERSAL_DWELL_S:
-                    extra = REVERSAL_DWELL_S - gap
-                    shift += extra
-                    begin += extra
-            last[axis] = (key, begin + dur)
-            out.append((begin, "hold", key, dur))
+                    cursor += REVERSAL_DWELL_S - gap
+            out.append((cursor, "hold", key, replay))
+            axis_last[axis] = (key, cursor + replay)
+            cursor += replay
         else:
-            out.append((end - start + shift, "look", (-arg[0], -arg[1]), 0.0))
+            out.append((cursor, "look", (-arg[0], -arg[1]), 0.0))
     return out
 
 
@@ -141,12 +149,13 @@ class Retrace:
         self.schedule = []
         walked = 0.0
         for row in replay_schedule(history):
-            start, kind, _, dur = row
+            start, kind, key, dur = row
             if start > MAX_RETRACE_S:
                 self.limit = "time_cap"
                 break
             if kind == "hold":
-                walked += dur
+                # Distance in forward-equivalent walking seconds: a back hold covers 0.7 of a forward one.
+                walked += dur * SPEED_SCALE[key]
                 if walked > MAX_WALK_S:
                     self.limit = "walk_cap"
                     break
@@ -190,6 +199,7 @@ class Retrace:
     def evidence(self) -> dict:
         return {"outcome": self.outcome or ("replayed" if self.finished else "unfinished"),
                 "limit": self.limit, "scheduled": len(self.schedule), "executed": len(self.executed),
+                "speed_scale": dict(SPEED_SCALE), "max_walk_s": MAX_WALK_S, "max_retrace_s": MAX_RETRACE_S,
                 "yaw_target_deg": round(self.yaw_target, 2), "stalls": self.stalls,
                 "actions": self.executed}
 
