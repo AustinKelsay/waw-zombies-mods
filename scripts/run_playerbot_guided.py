@@ -16,27 +16,37 @@ from waw_harness.playerbot_combat import AimSettings
 from waw_harness.playerbot_recorder import ARTIFACT_ROOT, digest, read_json, save_json
 
 SCENARIO = "playerbot_guided_integration"
+# Test-profile-only aid (#252 finish line). Declared in the launch record before boot.
+AIDS = ("none", "invulnerability")
 
 
 matching_calibration = latest_for_test_build
 
 
-def run(root, calibration_root, scenario=SCENARIO):
+def run(root, calibration_root, scenario=SCENARIO, aid="none"):
     root, calibration_root = root.resolve(), calibration_root.resolve()
     if not root.is_relative_to(ARTIFACT_ROOT.resolve()):
         raise ValueError(f"Use stable rig evidence storage under {ARTIFACT_ROOT}")
+    if aid not in AIDS:
+        raise ValueError(f"aid must be one of {AIDS}")
+    if aid != "none" and scenario != SCENARIO:
+        raise ValueError("The invulnerability aid is only declared for the guided integration take")
     root.mkdir(parents=True, exist_ok=True)
     identifier = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
     launch_path = root / f"guided-launch-{identifier}.json"
     settings = AimSettings()
     guidance = settings.provenance(None)
+    launch = {**guidance, "invulnerability": aid == "invulnerability"}
     try:
         manifest = read_json(build_mod.DIST_DIR.parent / build_mod.PROFILE_TEST / "manifest.json")
         calibration = matching_calibration(calibration_root, manifest)
         guidance = settings.provenance(digest(calibration))
-        save_json(launch_path, guidance)
+        launch = {**guidance, "invulnerability": aid == "invulnerability"}
+        save_json(launch_path, launch)
         os.environ["WAW_COMBAT_CALIBRATION_ROOT"] = str(calibration_root)
         os.environ["WAW_GUIDED_CALIBRATION_DIGEST"] = guidance["calibration_digest"]
+        os.environ["WAW_GUIDED_AID"] = aid
+        os.environ["WAW_GUIDED_LAUNCH"] = str(launch_path)
         prefix = session.DEFAULT_PLAYTEST_PREFIX
         profiles = session.appdata_for(prefix) / "players" / "profiles"
         with session.playtest_lease(prefix, scenario):
@@ -67,7 +77,7 @@ def run(root, calibration_root, scenario=SCENARIO):
         print("Playtest lease released", flush=True)
         return result
     except Exception as exc:
-        save_json(launch_path, {**guidance, "error": str(exc)})
+        save_json(launch_path, {**launch, "error": str(exc)})
         raise
 
 
@@ -76,5 +86,7 @@ if __name__ == "__main__":
     parser.add_argument("--log-root", type=Path, required=True)
     parser.add_argument("--calibration-root", type=Path, required=True)
     parser.add_argument("--scenario", default=SCENARIO, choices=(SCENARIO, "playerbot_wall_capture"))
+    parser.add_argument("--aid", default="none", choices=AIDS,
+                        help="invulnerability: declare the test-profile aided movement diagnostic before boot")
     args = parser.parse_args()
-    raise SystemExit(run(args.log_root, args.calibration_root, args.scenario))
+    raise SystemExit(run(args.log_root, args.calibration_root, args.scenario, aid=args.aid))

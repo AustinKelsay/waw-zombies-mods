@@ -26,6 +26,10 @@ PANEL_MS = 2500
 CROSS_MS = 1000
 READ_ONLY_PROBES = {"hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use"}
 AUDIT_SCOPES = {"launch", "settings", "bindings", "bridge", "inputs"}
+# Must equal waw_harness.bridge.AID_COMMAND / AID_OWNER (asserted in tests).
+AID_COMMAND = "invuln 1"
+AID_OWNER = "aid"
+AIDED = "aided_movement_diagnostic"
 NORMAL_SETTINGS = {
     "map": "nazi_zombie_prototype", "mode": "enhanced",
     "zombie_health": "normal", "zombie_spawns": "normal",
@@ -64,6 +68,11 @@ class Verdict:
     proof: tuple[str, ...]
     eligibility: Eligibility
     economy: dict | None = None
+
+    @property
+    def label(self) -> str | None:
+        """Diagnostic label: an aided archive is a movement diagnostic, never route credit."""
+        return AIDED if self.eligibility.reason == AIDED else None
 
 
 def _relative_path(root: Path, value: object) -> Path:
@@ -133,12 +142,76 @@ def _read_only_command(value: object, owner: str = "observer") -> bool:
 
 
 def _eligibility(settings: dict, events: list[Event]) -> Eligibility:
+    aid_events = [event for event in events if _is_aid(event)]
+    if settings.get("invulnerability") is True or aid_events:
+        return _aided_eligibility(settings, events, aid_events)
     for key, expected in NORMAL_SETTINGS.items():
         actual = settings.get(key)
         if actual != expected or type(actual) is not type(expected):
             return Eligibility(False, "unknown_settings" if actual is None else "assisted_settings",
                                (f"attempt.json#settings/{key}",))
-    audits = [event for event in events if event.kind == "audit"]
+    return _audited(events)
+
+
+def _is_aid(event: Event) -> bool:
+    return event.kind == "audit" and event.fields.get("owner") == AID_OWNER
+
+
+def _ack_fields(reply: str) -> dict | None:
+    """Parse a ``BZT|ACK|k=v;...`` reply; None for any other or ambiguous line."""
+    prefix = "BZT|ACK|"
+    if not reply.startswith(prefix):
+        return None
+    fields: dict[str, str] = {}
+    for part in reply[len(prefix):].split(";"):
+        key, separator, value = part.partition("=")
+        if not separator or not key or key in fields:
+            return None
+        fields[key] = value
+    return fields
+
+
+def _aided_eligibility(settings: dict, events: list[Event], aid_events: list[Event]) -> Eligibility:
+    """The declared test-profile aid: every other normal setting stays strict, and the aid itself is proven."""
+    refs = tuple(event.source for event in aid_events) or ("attempt.json#settings/invulnerability",)
+    for key, expected in NORMAL_SETTINGS.items():
+        if key == "invulnerability":
+            continue
+        actual = settings.get(key)
+        if actual != expected or type(actual) is not type(expected):
+            return Eligibility(False, "unknown_settings" if actual is None else "assisted_settings",
+                               (f"attempt.json#settings/{key}",))
+    if settings.get("invulnerability") is not True:
+        # Aid evidence without the declared setting is a mismatch, never silently normal play.
+        return Eligibility(False, "mismatched_aid_evidence", refs)
+    bracket = _audited(events)
+    if not bracket.eligible:
+        return bracket
+    # The aid belongs to the connection that finishes the take. After a reconnect it must be re-issued.
+    last_begin = max(event.t_ms for event in events if event.kind == "audit" and event.fields.get("phase") == "begin")
+    current = [event for event in aid_events if event.t_ms >= last_begin]
+    if not current:
+        return Eligibility(False, "missing_aid_evidence", refs)
+    if len(current) > 1:
+        return Eligibility(False, "mismatched_aid_evidence", _refs(*current))
+    event = current[0]
+    fields = event.fields
+    if (fields.get("requested") is None or fields.get("sent") is None
+            or not isinstance(fields.get("reply"), str) or not fields["reply"]):
+        return Eligibility(False, "missing_aid_evidence", (event.source,))
+    if fields["requested"] != AID_COMMAND or fields["sent"] != AID_COMMAND:
+        return Eligibility(False, "mismatched_aid_evidence", (event.source,))
+    ack = _ack_fields(fields["reply"])
+    if (ack is None or ack.get("cmd") != "invuln" or ack.get("ok") != "1" or ack.get("invuln") != "1"
+            or ack.get("seq") != str(fields.get("seq")) or ack.get("nonce") != fields.get("nonce")):
+        # A refused, other-level, stale-seq or copied-nonce reply cannot prove this request.
+        return Eligibility(False, "mismatched_aid_evidence", (event.source,))
+    return Eligibility(False, AIDED, (*bracket.proof, event.source))
+
+
+def _audited(events: list[Event]) -> Eligibility:
+    """Integrity of the attempt: every observation normal and the audit bracketing the whole take."""
+    audits = [event for event in events if event.kind == "audit" and not _is_aid(event)]
     for event in audits:
         status = event.fields.get("status")
         if status != "normal":
@@ -166,6 +239,40 @@ def _eligibility(settings: dict, events: list[Event]) -> Eligibility:
     if start.t_ms != events[0].t_ms or end.t_ms != events[-1].t_ms:
         return Eligibility(False, "incomplete_audit", (start.source, end.source))
     return Eligibility(True, "normal_audited_play", (start.source, end.source))
+
+
+def aid_eligibility_from_records(settings: dict, records: list[dict]) -> Eligibility:
+    """Judge a live writer's audit records (``AttemptAudit.records``) with the same aid rules.
+
+    The writer's ``bridge_dispatch`` carries the nonce for each ``seq``; the reply carries the ACK.
+    """
+    if not isinstance(records, list):
+        return Eligibility(False, "missing_audit", ())
+    last = max((r.get("t_ms", 0) for r in records if isinstance(r, dict)), default=0)
+    events = [Event(0, "audit", {"phase": "begin", "status": "normal", "coverage": sorted(AUDIT_SCOPES)}, "audit:begin")]
+    latest_request = None
+    dispatch: dict[int, dict] = {}
+    for record in records:
+        if not isinstance(record, dict) or record.get("owner") not in (None, AID_OWNER):
+            continue
+        kind = record.get("kind")
+        if kind == "bridge_requested" and record.get("owner") == AID_OWNER:
+            latest_request = record.get("requested")
+        elif kind == "bridge_dispatch" and record.get("owner") == AID_OWNER:
+            dispatch[record.get("seq")] = {"nonce": record.get("nonce"), "cmd": record.get("cmd"),
+                                           "requested": latest_request}
+        elif kind == "bridge_reply" and record.get("owner") == AID_OWNER:
+            seq = record.get("seq")
+            sent = dispatch.get(seq, {})
+            events.append(Event(record.get("t_ms", last), "audit",
+                                {"phase": "observation", "status": "normal", "scope": "bridge", "owner": AID_OWNER,
+                                 "requested": sent.get("requested"), "sent": sent.get("cmd"),
+                                 "reply": record.get("ack"), "seq": seq, "nonce": sent.get("nonce")},
+                                f"audit:aid:{seq}"))
+    events.append(Event(last, "audit", {"phase": "end", "status": "normal", "coverage": sorted(AUDIT_SCOPES)},
+                        "audit:end"))
+    aid_events = [event for event in events if _is_aid(event)]
+    return _aided_eligibility(settings, events, aid_events)
 
 
 def _refs(*events: Event) -> tuple[str, ...]:

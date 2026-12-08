@@ -8,7 +8,9 @@ import time
 
 import _common as common
 from waw_harness.capture import Image, write_png
+from waw_harness import bridge
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
+from waw_harness.playerbot_recorder import digest, read_json
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
@@ -32,6 +34,24 @@ SCENARIO = Scenario(
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
     fresh_boot=True, explicit_only=True, tiers=(), timeout_s=330,
 )
+
+
+def enable_declared_aid(ctx, audit) -> dict:
+    """The test-profile invulnerability aid (#252 finish line): one closed command, engine ACK required.
+
+    The declaration comes from the launch record written before boot (run_playerbot_guided). The
+    request, its ACK and the engine's own reply are logged; a missing or refused ACK fails the take.
+    """
+    launch_path = Path(os.environ["WAW_GUIDED_LAUNCH"])
+    audit.declare_aid(launch=read_json(launch_path), launch_sha256=digest(launch_path))
+    reply = ctx.bridge.send(bridge.AID_COMMAND, owner=bridge.AID_OWNER)
+    aid = {"command": bridge.AID_COMMAND, "seq": reply.seq, "nonce": reply.nonce, "presses": reply.presses,
+           "ack": reply.ack.raw, "events": [event.raw for event in reply.events],
+           "launch_sha256": digest(launch_path), "label": "aided_movement_diagnostic"}
+    ctx.evidence.meta["invulnerability_aid"] = aid
+    ctx.require("invulnerability_aid_engine_ack", reply.ok and reply.ack.fields.get("invuln") == "1",
+                reply.ack.raw)
+    return aid
 
 
 def spawn_kar98k_confirmed(shop_evidence) -> bool:
@@ -68,6 +88,11 @@ def _run(ctx):
     ctx.refocus()
     combat = GuidedGameCombat.calibrated(ctx, settings, root, expected_digest=expected)
     ctx.bridge.audit = audit
+    # Aided variant only when the pre-boot launch record declared it; otherwise nothing is sent.
+    aid_mode = os.environ.get("WAW_GUIDED_AID", "none")
+    if aid_mode not in ("none", "invulnerability"):
+        ctx.fail(f"Unknown guided aid declaration {aid_mode!r}")
+    aid = enable_declared_aid(ctx, audit) if aid_mode == "invulnerability" else None
     envelope = ctx.input.motion
     x, y, width, height = ctx.client_region()
 
@@ -577,7 +602,8 @@ def _run(ctx):
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
-                          recovery_evidence=recoveries, diagnostic_only=True, error=error)
+                          recovery_evidence=recoveries, diagnostic_only=True, error=error,
+                          invulnerability_aid=aid, eligibility=audit.report()["eligibility"])
             motion = (measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
                       if start is not None and end > start else {"passed": False})
             certification = certify_active_look(combat.track, audit.records)

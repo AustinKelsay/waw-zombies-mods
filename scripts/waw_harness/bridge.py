@@ -59,6 +59,10 @@ ARRANGE_VERBS = (
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw", "powerups", "variant")
 COMBAT_COMMAND = "probe combat_sample"
+# The only mutation the declared test-profile aid may send (#252 finish line). Its owner
+# is refused everywhere else; the observer and the pilot never reach it.
+AID_COMMAND = "invuln 1"
+AID_OWNER = "aid"
 TRACE_KINDS = ("weapon", "origin", "spine", "melee")
 MAX_TRACE_TICKS = 80
 
@@ -88,6 +92,10 @@ def validate_command(cmd: str, *, owner: str = "observer") -> str:
     if owner == "combat":
         if cmd != COMBAT_COMMAND:
             raise BridgeError("Combat consumer accepts only the named Solo sample")
+        return cmd
+    if owner == AID_OWNER:
+        if cmd != AID_COMMAND:
+            raise BridgeError("Aid consumer accepts only the declared invulnerability command")
         return cmd
     if owner != "observer":
         raise BridgeError("Unknown bridge consumer")

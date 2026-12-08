@@ -142,6 +142,8 @@ class AttemptAudit:
     incomplete: bool = False
     active_profile: str | None = None
     defaults_cfg: bool = False
+    # Test-profile invulnerability aid (#252). Declared from the pre-boot launch record only.
+    aid: dict | None = None
 
     def record(self, kind: str, **fields) -> None:
         self.records.append({"t_ms": round((time.monotonic() - self.started) * 1000),
@@ -159,9 +161,35 @@ class AttemptAudit:
             self.contaminated = True
         raise IntegrityError(f"{source}: {reason}: {requested!r}")
 
+    def declare_aid(self, *, launch: dict, launch_sha256: str, command: str = bridge.AID_COMMAND) -> None:
+        """Declare the test-profile aid from the launch record written before the game boots.
+
+        Only a launch record with ``invulnerability: true`` and ``aim_source: engine_guided`` qualifies,
+        and only before any bridge traffic, so the aid is never a mid-take edit.
+        """
+        if self.aid is not None:
+            raise IntegrityError("aid already declared")
+        if any(r["kind"].startswith("bridge_") for r in self.records):
+            self.reject("aid", command, "aid must be declared before bridge traffic")
+        if (not isinstance(launch, dict) or launch.get("invulnerability") is not True
+                or launch.get("aim_source") != "engine_guided"):
+            self.reject("aid", command, "launch record does not declare the invulnerability aid")
+        if command != bridge.AID_COMMAND:
+            self.reject("aid", command, "aid command is closed")
+        self.aid = {"command": command, "launch_sha256": launch_sha256}
+        self.record("aid_declared", command=command, invulnerability=True, aim_source="engine_guided",
+                    launch_sha256=launch_sha256)
+
     def report(self) -> dict:
-        eligibility = ("contaminated" if self.contaminated else
-                       "unauditable" if self.incomplete else "eligible")
+        if self.contaminated:
+            eligibility = "contaminated"
+        elif self.incomplete:
+            eligibility = "unauditable"
+        elif self.aid is not None:
+            # A declared, test-profile-only aid: a diagnostic that can never earn ordinary credit.
+            eligibility = "aided"
+        else:
+            eligibility = "eligible"
         return {"eligibility": eligibility, "records": self.records}
 
     def check_dvar(self, name: str, value: str, source: str, *, boot: bool = False):
@@ -328,6 +356,10 @@ class AttemptAudit:
         except bridge.BridgeError as exc:
             self.reject(owner, requested, str(exc))
         if owner == "combat":
+            return cmd
+        if owner == bridge.AID_OWNER:
+            if self.aid is None:
+                self.reject("aid", requested, "aid was not declared before boot")
             return cmd
         action = bridge.command_action(cmd)
         if cmd.startswith("p1 ") or action.split()[0].lower() != "probe":
