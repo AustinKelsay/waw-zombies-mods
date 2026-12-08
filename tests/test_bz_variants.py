@@ -1,4 +1,4 @@
-"""Offline contracts for the Zombie Variant module and the Pack Leader (Base Zombies ADR-0013, #267)."""
+"""Offline contracts for the Zombie Variant module and the Pack Leader (Base Zombies ADR-0013, #267, #269)."""
 
 from __future__ import annotations
 
@@ -31,19 +31,49 @@ ANIM_TABLES = (
 
 
 class VariantWorld:
-    """Spawners and AI the engine doubles hand back: StalingradSpawn, ForceTeleport, GetAiSpeciesArray."""
+    """Spawners and AI the engine doubles hand back: StalingradSpawn, ForceTeleport, GetAiSpeciesArray,
+    plus the FX, sound and playable-area calls of #269."""
 
     def __init__(self) -> None:
         self.ai: list[FakeEntity] = []
         self.next_spawn: FakeEntity | None = None
         self.spawned_from: list[FakeEntity] = []
+        self.fx: list[tuple] = []  # ("playfx", fx, origin) / ("playfxontag", fx, ent, tag)
+        self.sounds: list[tuple] = []
+        self.inside = lambda origin: True  # playable_area test for a probe at origin (drop height)
 
     def functions(self, runtime, name, args, line):
         if name == "getaispeciesarray":
             return True, GscArray([z for z in self.ai if int(z.get_field("health")) > 0])
+        if name == "playfx":
+            self.fx.append(("playfx", args[0], tuple(args[1].to_list())))
+            return True, UNDEFINED
+        if name == "playfxontag":
+            self.fx.append(("playfxontag", args[0], args[1], args[2]))
+            return True, UNDEFINED
+        if name == "playsoundatposition":
+            self.sounds.append((args[0], tuple(args[1].to_list())))
+            return True, UNDEFINED
         return False, UNDEFINED
 
     def methods(self, runtime, receiver, method, args, line):
+        if method == "gettagangles":
+            return True, vec(0, 90, 0)
+        if method == "linkto":
+            receiver.linked_to = (args[0], args[1])
+            return True, UNDEFINED
+        if method == "playloopsound":
+            receiver.loop_sound = args[0]
+            return True, UNDEFINED
+        if method == "stoploopsound":
+            receiver.loop_sound = None
+            return True, UNDEFINED
+        if method == "delete":
+            receiver.deleted = True
+            return True, UNDEFINED
+        if method == "istouching":
+            o = receiver.get_field("origin")
+            return True, bool(self.inside((o[0], o[1], o[2])))
         if method == "stalingradspawn":
             self.spawned_from.append(receiver)
             ai = self.next_spawn
@@ -299,10 +329,14 @@ class TestPackLeaderSpawn(VariantCase):
         self.assertEqual(self.level.get_field("zombie_total"), 9)
         watchers = sorted(name for _, name, _ in self.gsc.thread_intents if name.startswith("bz_variants_") and name != "bz_variants_watch_hellhound_rounds")
         self.assertEqual(watchers, [
+            "bz_variants_fx_think",
+            "bz_variants_hud_think",
+            "bz_variants_spawn_lightning",
             "bz_variants_think",
             "bz_variants_watch_death",
             "bz_variants_watch_removed",
         ])
+        self.assertIsNot(self.level.get_field("bz_variants_hud"), UNDEFINED)
 
     def test_spawn_waits_for_the_hounds_and_reports_a_round_without_them(self) -> None:
         self.init()
@@ -543,7 +577,16 @@ class TestVariantModuleBudget(unittest.TestCase):
         code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         self.assertTrue(source.isascii())
         self.assertNotRegex(code, r"maps\\[A-Za-z0-9_]+::")
-        self.assertNotRegex(code, r"(?i)\b(?:LoadFX|PlayFX|PlayFXOnTag|PrecacheModel|PrecacheItem|PrecacheShader|PlaySound\w*|SetModel)\s*\(")
+        self.assertNotRegex(code, r"(?i)\b(?:LoadFX|Precache\w*)\s*\(")
+        # #269 plays only effects the stock Hellhound scripts already loaded, through level._effect.
+        fx_names = set(re.findall(r'bz_variants_stock_fx\(\s*"(\w+)"\s*\)', code))
+        self.assertEqual(fx_names, {"lightning_dog_spawn", "dog_eye_glow", "dog_trail_fire"})
+        self.assertEqual(re.findall(r"(?i)\bPlayFx\w*\(\s*(\w+)", code), ["fx", "eye_fx", "trail_fx"])
+        self.assertEqual(re.findall(r"(?i)\bSetModel\(\s*([^)]*?)\s*\)", code), ['"tag_origin"'])
+        # Stock Hellhound sound aliases only.
+        sounds = re.findall(r'(?i)\b(?:playsoundatposition|PlayLoopSound)\(\s*"(\w+)"', code)
+        self.assertEqual(sorted(sounds), ["bolt", "dog_trail_fire", "pre_spawn", "spawn"])
+        self.assertEqual(re.findall(r'(?i)\bSetShader\(\s*"(\w+)"', code), ["white", "white", "white"])
         self.assertNotRegex(code, r"(?i)\b(?:GetDvar\w*|SetDvar)\s*\(")
         self.assertNotRegex(code, r"(?i)\bforeach\b")
         csv = (MOD_ROOT / "mod.csv").read_text(encoding="latin1")
@@ -552,6 +595,286 @@ class TestVariantModuleBudget(unittest.TestCase):
     def test_dog_round_spawning_is_not_patched(self) -> None:
         build = (REPO_ROOT / "scripts" / "build_mod.py").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"dog_round_spawning\s*\(", build))
+
+
+DOG_FX = {"lightning_dog_spawn": "fx:lightning", "dog_eye_glow": "fx:eyes", "dog_trail_fire": "fx:fire", "dog_trail_ash": "fx:ash"}
+
+
+class ReadableCase(VariantCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.gsc.async_driver = lambda receiver, name, args: None
+        self.hud_quarter_events: list = []
+
+    def stock_dog_fx(self) -> None:
+        fx = GscArray()
+        for k, v in DOG_FX.items():
+            fx.set_item(k, v)
+        self.level.set_field("_effect", fx)
+
+    def pack_leader_with_tags(self, round_num: int = 10, origin=(400, 0, 0)):
+        self.dog_round(round_num, 6)
+        z, rec = self.spawn_pack_leader(round_num, origin)
+        z.tag_origins = {"J_Eyeball_LE": vec(origin[0], origin[1], origin[2] + 64), "tag_origin": vec(*origin)}
+        return z, rec
+
+
+class TestPackLeaderFx(ReadableCase):
+    def test_stock_hound_eye_glow_and_fire_trail_ride_its_tags(self) -> None:
+        self.stock_dog_fx()
+        z, rec = self.pack_leader_with_tags()
+        self.assertTrue(self.gsc.call(VARIANTS, "bz_variants_fx_think", rec))
+        eye, trail = rec.get_field("fx_ents").to_list()
+        self.assertEqual((eye.get_field("model"), eye.linked_to), ("tag_origin", (z, "J_Eyeball_LE")))
+        self.assertEqual((trail.get_field("model"), trail.linked_to), ("tag_origin", (z, "tag_origin")))
+        self.assertEqual(eye.get_field("origin").to_list(), [400, 0, 64])
+        self.assertEqual(self.world.fx, [("playfxontag", "fx:eyes", eye, "tag_origin"),
+                                         ("playfxontag", "fx:fire", trail, "tag_origin")])
+        self.assertEqual(trail.loop_sound, "dog_trail_fire")
+        self.assertEqual(self.events("fx"), [{"id": "pack_leader", "event": "fx", "round": "10", "eye": "1", "trail": "1", "lightning": "1"}])
+
+    def test_death_deletes_the_fx_anchors(self) -> None:
+        self.stock_dog_fx()
+        z, rec = self.pack_leader_with_tags()
+        self.gsc.call(VARIANTS, "bz_variants_fx_think", rec)
+        anchors = rec.get_field("fx_ents").to_list()
+        z.set_field("health", 0)
+        self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
+        self.assertTrue(all(getattr(a, "deleted", False) for a in anchors))
+        self.assertIsNone(anchors[1].loop_sound)
+        self.assertEqual(rec.get_field("fx_ents").to_list(), [])
+
+    def test_a_death_before_the_effects_start_leaves_nothing_behind(self) -> None:
+        self.stock_dog_fx()
+        z, rec = self.pack_leader_with_tags()
+        before = len(self.gsc.spawned_entities)
+        # The anchors go out, then it dies during the one-frame wait.
+        self.gsc.async_driver = lambda receiver, name, args: z.set_field("health", 0)
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_fx_think", rec))
+        self.assertEqual(self.world.fx, [])
+        models = self.gsc.spawned_entities[before:]
+        self.assertEqual(len(models), 2)
+        self.assertTrue(all(getattr(e, "deleted", False) for e in models))
+
+    def test_a_map_without_hound_fx_plays_none(self) -> None:
+        _, rec = self.pack_leader_with_tags()
+        before = len(self.gsc.spawned_entities)
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_fx_think", rec))
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_spawn_lightning", rec, vec(1, 2, 3)))
+        self.assertEqual((self.world.fx, self.world.sounds, self.gsc.spawned_entities[before:]), ([], [], []))
+        self.assertEqual(self.events("fx")[0]["eye"], "0")
+
+    def test_arrives_with_the_stock_hound_spawn_lightning(self) -> None:
+        self.stock_dog_fx()
+        _, rec = self.pack_leader_with_tags()
+        self.assertTrue(self.gsc.call(VARIANTS, "bz_variants_spawn_lightning", rec, vec(10, 20, 30)))
+        self.assertEqual(self.world.fx, [("playfx", "fx:lightning", (10, 20, 30))])
+        self.assertEqual([name for name, _ in self.world.sounds], ["pre_spawn", "bolt", "spawn"])
+
+
+class TestPackLeaderHud(ReadableCase):
+    def show(self, gauntlet: bool = False):
+        self.dvars.set("gauntlet_enabled", "1" if gauntlet else "0")
+        z, rec = self.pack_leader_with_tags()
+        self.assertTrue(self.gsc.call(VARIANTS, "bz_variants_hud_show", rec))
+        hud = self.level.get_field("bz_variants_hud")
+        return z, rec, hud
+
+    def test_callout_and_full_bar_in_the_top_right_lane_below_squad(self) -> None:
+        _, _, hud = self.show()
+        label, track, fill = (hud.get_field(k) for k in ("label", "track", "fill"))
+        self.assertEqual(label.current_text, "PACK LEADER")
+        self.assertTrue(label.current_text.isascii())
+        for elem in (label, track, fill):
+            self.assertEqual((elem.get_field("horzalign"), elem.get_field("vertalign")), ("right", "top"))
+            self.assertTrue(elem.get_field("hidewheninmenu"))
+        # SQUAD and its order line sit at lane y 100 and 114 (_bz_companions.gsc); the callout goes below.
+        self.assertEqual((label.get_field("y"), track.get_field("y"), fill.get_field("y")), (132, 150, 150))
+        self.assertEqual((track.get_field("alignx"), track.get_field("x")), ("right", -12))
+        self.assertEqual((fill.get_field("alignx"), fill.get_field("x")), ("left", -132))
+        self.assertEqual(track.shader_history, [("white", 120, 6)])
+        self.assertEqual(fill.shader_history, [("white", 120, 6)])
+        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+        self.assertEqual(self.events("hud"), [{"id": "pack_leader", "event": "hud", "state": "show", "round": "10", "y": "132"}])
+
+    def test_gauntlet_moves_it_down_with_the_lanes_under_its_badge(self) -> None:
+        _, _, hud = self.show(gauntlet=True)
+        self.assertEqual((hud.get_field("label").get_field("y"), hud.get_field("fill").get_field("y")), (150, 168))
+
+    def test_one_hud_at_a_time(self) -> None:
+        _, rec, _ = self.show()
+        z2 = stock_zombie((0, 0, 0))
+        rec2 = self.gsc.call(VARIANTS, "bz_variants_apply", z2, self.pack_leader(), 10, 1)
+        self.assertFalse(self.gsc.call(VARIANTS, "bz_variants_hud_show", rec2))
+        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+
+    def test_fill_width(self) -> None:
+        cases = [((8360, 8360), 120), ((9000, 8360), 120), ((4180, 8360), 60), ((4179, 8360), 59),
+                 ((1, 8360), 1), ((0, 8360), 0), ((-5, 8360), 0), ((100, 0), 0)]
+        for (health, full), want in cases:
+            with self.subTest(health=health, full=full):
+                self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_hud_fill_width", health, full, 120), want)
+
+    def test_bar_follows_damage_and_logs_each_quarter(self) -> None:
+        z, rec, hud = self.show()
+        fill = hud.get_field("fill")
+        for health in (8000, 6400, 6270, 4180, 2000, 50):
+            self.gsc.call(VARIANTS, "bz_variants_hud_update", rec, health)
+        self.assertEqual([w for _, w, _ in fill.shader_history], [120, 114, 91, 90, 60, 28, 1])
+        # Logged once per quarter of the bar it falls into: 75%, 50%, 25%.
+        bars = self.events("bar")
+        self.assertEqual([(b["health"], b["width"]) for b in bars], [("6270", "90"), ("4180", "60"), ("2000", "28")])
+        self.assertTrue(all(b["of"] == "120" for b in bars))
+
+    def test_clear_reasons(self) -> None:
+        cases = [
+            ((True, False, 10, 10, True, False), ""),
+            ((False, False, 10, 10, True, False), "death"),
+            ((True, True, 10, 10, True, False), "death"),
+            ((True, False, 10, 10, True, True), "end_game"),
+            ((True, False, 10, 10, False, False), "round_end"),
+            ((True, False, 11, 10, True, False), "round_end"),
+        ]
+        for args, want in cases:
+            with self.subTest(args=args):
+                self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_hud_clear_reason", *args), want)
+
+    def test_death_clears_every_element(self) -> None:
+        z, rec, _ = self.show()
+        z.set_field("health", 0)
+        self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertIs(self.level.get_field("bz_variants_hud"), UNDEFINED)
+        self.assertEqual(self.events("hud")[-1]["reason"], "death")
+        # The think loop then finds the HUD gone and stops without touching a destroyed element.
+        self.gsc.call(VARIANTS, "bz_variants_hud_think", rec)
+
+    def test_round_end_clears_it(self) -> None:
+        _, rec, _ = self.show()
+        self.level.get_field("flag").set_item("dog_round", False)
+        self.gsc.call(VARIANTS, "bz_variants_hud_think", rec)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual(self.events("hud")[-1]["reason"], "round_end")
+
+    def test_end_game_clears_it(self) -> None:
+        _, rec, _ = self.show()
+        self.level.set_field("intermission", True)
+        self.gsc.call(VARIANTS, "bz_variants_hud_think", rec)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual(self.events("hud")[-1]["reason"], "end_game")
+
+    def test_think_follows_its_health_while_it_lives(self) -> None:
+        z, rec, hud = self.show()
+        ticks = []
+
+        def tick(receiver, name, args):
+            ticks.append(name)
+            if len(ticks) == 1:
+                z.set_field("health", 4180)
+            else:
+                z.set_field("health", 0)
+
+        self.gsc.async_driver = tick
+        self.gsc.call(VARIANTS, "bz_variants_hud_think", rec)
+        self.assertEqual([w for _, w, _ in hud.get_field("fill").shader_history], [120, 60])
+        self.assertEqual(self.gsc.live_hud_elems, [])
+
+    def test_a_removed_pack_leader_clears_its_hud_and_fx(self) -> None:
+        self.stock_dog_fx()
+        z, rec, _ = self.show()
+        self.gsc.call(VARIANTS, "bz_variants_fx_think", rec)
+        anchors = rec.get_field("fx_ents").to_list()
+        rec.set_field("ai", UNDEFINED)
+        self.gsc.call(VARIANTS, "bz_variants_watch_removed", rec)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual(self.events("hud")[-1]["reason"], "removed")
+        self.assertTrue(all(a.deleted for a in anchors))
+        self.assertEqual(self.events("reward"), [])
+
+
+class TestPackLeaderReward(ReadableCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.drops: list = []
+        self.init()
+        zv = self.level.get_field("zombie_vars")
+        zv.set_item("zombie_powerup_drop_max_per_round", 4)
+        self.level.set_field("powerup_drop_count", 4)  # the round's cap is already reached
+
+        def force_drop(receiver, origin, name):
+            drop = FakeEntity("powerup")
+            drop.set_field("powerup_name", name)
+            drop.set_field("origin", origin)
+            self.drops.append((tuple(origin.to_list()), name))
+            return drop
+
+        self.level.set_field("bz_powerup_force_drop_fn", self.gsc.register_py_callback("force_drop", force_drop))
+        self.area = entity("playable_area", (0, 0, 0))
+        self.gsc.world_entities[("targetname", "playable_area")] = [self.area]
+        # Inside the map: x below 1000. A window spawner sits outside at x 1100.
+        self.world.inside = lambda o: o[0] < 1000
+
+    def kill(self, origin):
+        self.dog_round(10, 0)
+        z, rec = self.spawn_pack_leader(10, origin)
+        z.set_field("health", 0)
+        self.spawned_before = len(self.gsc.spawned_entities)
+        self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
+        return self.events("reward")
+
+    def test_guaranteed_bonus_points_at_the_death_spot_past_the_round_cap(self) -> None:
+        reward = self.kill((400, 50, 8))
+        self.assertEqual(self.drops, [((400, 50, 8), "bonus_points")])
+        self.assertEqual(reward, [{"id": "pack_leader", "event": "reward", "round": "10", "powerup": "bonus_points",
+                                   "dropped": "1", "moved": "0", "origin": "400,50,8", "death": "400,50,8"}])
+        self.assertEqual(self.level.get_field("powerup_drop_count"), 4)
+        forced = [e for e in self.gsc.emitted_events if e.startswith("BZ_EVENT|POWERUP_DROP|")]
+        self.assertEqual(len(forced), 1)
+        self.assertIn("forced=1", forced[0])
+        # The probe that tested the spot is gone.
+        probes = self.gsc.spawned_entities[self.spawned_before:]
+        self.assertEqual([p.get_field("origin").to_list() for p in probes], [[400, 50, 48]])
+        self.assertTrue(all(getattr(p, "deleted", False) for p in probes))
+
+    def test_a_death_outside_a_window_moves_it_to_the_nearest_spot_inside(self) -> None:
+        self.level.set_field("enemy_dog_locations", GscArray([entity("hound_far", (-2000, 0, 0)), entity("hound_near", (800, 0, 0))]))
+        self.level.set_field("zombie_rise_spawners", GscArray([entity("rise_outside", (1050, 0, 0))]))
+        self.p1.set_field("origin", vec(0, 0, 0))
+        reward = self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((800, 0, 0), "bonus_points")])
+        self.assertEqual((reward[0]["moved"], reward[0]["origin"], reward[0]["death"]), ("1", "800,0,0", "1100,0,0"))
+
+    def test_a_live_player_is_the_last_resort_spot(self) -> None:
+        self.p1.set_field("origin", vec(-300, 0, 0))
+        reward = self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((-300, 0, 0), "bonus_points")])
+        self.assertEqual(reward[0]["moved"], "1")
+
+    def test_with_nowhere_inside_it_still_drops_at_the_death_spot(self) -> None:
+        self.world.inside = lambda o: False
+        reward = self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((1100, 0, 0), "bonus_points")])
+        self.assertEqual(reward[0]["moved"], "0")
+
+    def test_a_map_without_playable_area_triggers_uses_the_death_spot(self) -> None:
+        self.gsc.world_entities.clear()
+        self.world.inside = lambda o: False
+        self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((1100, 0, 0), "bonus_points")])
+
+    def test_drops_even_when_it_was_not_the_last_enemy(self) -> None:
+        self.dog_round(10, 3)
+        z, rec = self.spawn_pack_leader(10, (10, 0, 0))
+        z.set_field("health", 0)
+        self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
+        self.assertEqual(self.events("death")[0]["last"], "0")
+        self.assertEqual(self.drops, [((10, 0, 0), "bonus_points")])
+
+    def test_without_bonus_points_registered_it_logs_no_drop(self) -> None:
+        self.level.set_field("bz_drop_bonus_points_fn", UNDEFINED)
+        reward = self.kill((400, 0, 0))
+        self.assertEqual(self.drops, [])
+        self.assertEqual(reward[0]["dropped"], "0")
 
 
 if __name__ == "__main__":

@@ -38,12 +38,12 @@ python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG p
 | Pages | Part | Opener headline |
 |---|---|---|
 | 1–4 | Intro: cover, briefing, contents and glossary, the four modes | |
-| 5–11 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points | "Gear up." |
-| 12–18 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
-| 19–21 | III · Squad and Movement: Companions, movement | "Bring backup." |
-| 22–25 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite | "One run. Four maps." |
-| 26–30 | V · The Workshop: art direction, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 31 | Back cover: install and get started | |
+| 5–12 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader | "Gear up." |
+| 13–19 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
+| 20–22 | III · Squad and Movement: Companions, movement | "Bring backup." |
+| 23–26 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite | "One run. Four maps." |
+| 27–31 | V · The Workshop: art direction, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 32 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);

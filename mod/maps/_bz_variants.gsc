@@ -17,21 +17,30 @@
 //   - Movement and hits: the stock run cycle, never sprint; 2x damage on every hit it lands.
 //   - Anti-stall: no progress for 20 s moves it to the active spawn point nearest the players (inside the
 //     barriers once it is past a window: see bz_variants_spawn_points).
-//   - Kill: 500 points to the killer, through the same points multipliers as any kill.
-//   - Telemetry: BZ_EVENT|VARIANT|id=pack_leader;event=spawn|hit|death|unstuck|skip|spawn_failed|removed;...
+//   - Kill: 500 points to the killer, through the same points multipliers as any kill, and one guaranteed
+//     Bonus Points drop outside the per-round cap (level.bz_drop_bonus_points_fn, maps\_bz_powerups). A
+//     death outside the playable area moves the drop to the nearest point inside it (bz_variants_reward_spot).
+//   - Readable (#269): the stock Hellhound eye glow (J_Eyeball_LE) and fire trail (tag_origin) on linked
+//     tag_origin models, and the stock Hellhound spawn lightning where it spawns. Every effect is one the
+//     map's stock _zombiemode_dogs already loads (level._effect); a map without them shows none. A
+//     "PACK LEADER" callout and a health bar sit in the North Star top-right HUD lane below the SQUAD lines
+//     while it lives, and clear on its death, at round end and at end of game.
+//   - Telemetry: BZ_EVENT|VARIANT|id=pack_leader;event=spawn|fx|hud|bar|hit|death|reward|unstuck|skip|
+//     spawn_failed|removed;...
 //
-// The tag FX, HUD callout and Bonus Points drop (#269), Shi No Numa and Zombie Gauntlet checks (#268) and
-// the mod's kit rules (#270) build on the variant table (bz_variants_get) and the bz_variant_id field.
+// Shi No Numa and Zombie Gauntlet checks (#268) and the mod's kit rules (#270) build on the variant table
+// (bz_variants_get) and the bz_variant_id field.
 //
 // Classic Mode never reaches this module: the hooks are registered through maps\_bz_hooks, which only
 // runs them while bz_enabled() is true.
 //
 // Cross-file references: none. maps\_bz_hooks hands bz_variants_register() a struct of its own function
-// pointers (bz_variants_api), so this module adds no entries to WaW 1.7's MAX_PRECACHE_ENTRIES table.
+// pointers (bz_variants_api), and the Bonus Points drop goes through level.bz_drop_bonus_points_fn, so this
+// module adds no entries to WaW 1.7's MAX_PRECACHE_ENTRIES table. It loads and precaches nothing.
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; endon only in child threads).
 
-// api: SpawnStruct with register_hook, enabled, map_name, player_label, kv, join, emit and
-// points_modify (maps\_bz_hooks function pointers). Idempotent.
+// api: SpawnStruct with register_hook, enabled, map_name, player_label, kv, join, emit, points_modify and
+// hud_lane_y (maps\_bz_hooks function pointers). Idempotent.
 bz_variants_register( api )
 {
 	if ( IsDefined( level.bz_variants_registered ) && level.bz_variants_registered )
@@ -78,6 +87,8 @@ bz_variants_get( id )
 	v.hit_mult = 2;
 	v.kill_points = 500;
 	v.stall_ms = 20000;
+	v.callout = "PACK LEADER";
+	v.reward = "bonus_points";
 	return v;
 }
 
@@ -346,6 +357,12 @@ bz_variants_spawn( id, round_num )
 	ai thread bz_variants_watch_death( rec );
 	ai thread bz_variants_think( rec );
 	level thread bz_variants_watch_removed( rec );
+	level thread bz_variants_spawn_lightning( rec, ai.origin );
+	level thread bz_variants_fx_think( rec );
+	if ( bz_variants_hud_show( rec ) )
+	{
+		level thread bz_variants_hud_think( rec );
+	}
 	return ai;
 }
 
@@ -371,6 +388,7 @@ bz_variants_apply( ai, v, round_num, player_count )
 	rec.released = false;
 	rec.anchor = ai.origin;
 	rec.progress_ms = GetTime();
+	rec.fx_ents = [];
 
 	// Stock round_wait() and dog_death() read level.zombie_total: the Pack Leader is one enemy still to come.
 	rec.holds_round = IsDefined( level.zombie_total );
@@ -592,6 +610,8 @@ bz_variants_watch_removed( rec )
 		return;
 	}
 	bz_variants_release_round_hold( rec, rec.anchor );
+	bz_variants_fx_clear( rec );
+	bz_variants_hud_clear( rec, "removed" );
 	fields = [];
 	fields[0] = bz_variants_kv( "id", rec.v.id );
 	fields[1] = bz_variants_kv( "event", "removed" );
@@ -608,6 +628,8 @@ bz_variants_on_death( rec, attacker )
 	}
 	points = bz_variants_award_kill( rec.v, attacker );
 	last = bz_variants_release_round_hold( rec, origin );
+	bz_variants_fx_clear( rec );
+	bz_variants_hud_clear( rec, "death" );
 
 	killer = "none";
 	if ( IsDefined( attacker ) && IsPlayer( attacker ) )
@@ -623,6 +645,8 @@ bz_variants_on_death( rec, attacker )
 	fields[5] = bz_variants_kv( "last", Int( last ) );
 	fields[6] = bz_variants_kv( "origin", bz_variants_vec( origin ) );
 	bz_variants_emit( fields );
+
+	bz_variants_drop_reward( rec, origin );
 }
 
 // The killer's kill points, scaled like a stock kill (_zombiemode_score player_add_points "death"):
@@ -868,4 +892,406 @@ bz_variants_stall_tick( rec, now, players, spawn_points )
 	fields[5] = bz_variants_kv( "stall_ms", stalled_ms );
 	bz_variants_emit( fields );
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Readability: Hellhound tag FX, spawn lightning, HUD callout and health bar (#269)
+// ---------------------------------------------------------------------------
+
+// The stock Hellhound effect a map's _zombiemode_dogs loaded under this name, or undefined (Nacht der
+// Untoten and Verruckt load none). Reading level._effect loads nothing, so these add 0 FX.
+bz_variants_stock_fx( name )
+{
+	if ( !IsDefined( level._effect ) )
+	{
+		return undefined;
+	}
+	return level._effect[name];
+}
+
+// Stock dog_spawn_fx(): the lightning build-up where it arrives, then the bolt and a short quake. The
+// sound aliases are the stock Hellhound ones, so a map without the lightning effect plays none of it.
+bz_variants_spawn_lightning( rec, origin )
+{
+	fx = bz_variants_stock_fx( "lightning_dog_spawn" );
+	if ( !IsDefined( fx ) || !IsDefined( origin ) )
+	{
+		return false;
+	}
+	PlayFx( fx, origin );
+	playsoundatposition( "pre_spawn", origin );
+	wait( 1.5 );
+	playsoundatposition( "bolt", origin );
+	Earthquake( 0.5, 0.75, origin, 1000 );
+	playsoundatposition( "spawn", origin );
+	return true;
+}
+
+// A tag_origin model linked to the actor's tag, as stock dog_fx_eye_glow() / dog_fx_trail() make them.
+bz_variants_fx_anchor( ai, tag )
+{
+	ent = Spawn( "script_model", ai GetTagOrigin( tag ) );
+	ent.angles = ai GetTagAngles( tag );
+	ent SetModel( "tag_origin" );
+	ent LinkTo( ai, tag );
+	return ent;
+}
+
+// The stock Hellhound eye glow on the left eye and the stock fire trail on tag_origin, with the fire
+// trail's stock loop sound. The anchors go out a frame before the effects start on them, as the stock
+// hounds' do (zombie_dog_spawn_init(), then dog_run_think()), so clients have the entities when the
+// effects arrive. Emits event=fx with what it attached.
+bz_variants_fx_think( rec )
+{
+	ai = rec.ai;
+	eye_fx = bz_variants_stock_fx( "dog_eye_glow" );
+	trail_fx = bz_variants_stock_fx( "dog_trail_fire" );
+	if ( !IsDefined( ai ) || !IsAlive( ai ) || ( !IsDefined( eye_fx ) && !IsDefined( trail_fx ) ) )
+	{
+		bz_variants_emit_fx( rec, false, false );
+		return false;
+	}
+	eye = undefined;
+	trail = undefined;
+	if ( IsDefined( eye_fx ) )
+	{
+		eye = bz_variants_fx_anchor( ai, "J_Eyeball_LE" );
+		rec.fx_ents[rec.fx_ents.size] = eye;
+	}
+	if ( IsDefined( trail_fx ) )
+	{
+		trail = bz_variants_fx_anchor( ai, "tag_origin" );
+		rec.fx_ents[rec.fx_ents.size] = trail;
+	}
+
+	wait( 0.1 );
+	if ( rec.released || !IsDefined( rec.ai ) || !IsAlive( rec.ai ) )
+	{
+		bz_variants_fx_clear( rec );
+		return false;
+	}
+	if ( IsDefined( eye ) )
+	{
+		PlayFxOnTag( eye_fx, eye, "tag_origin" );
+	}
+	if ( IsDefined( trail ) )
+	{
+		PlayFxOnTag( trail_fx, trail, "tag_origin" );
+		trail PlayLoopSound( "dog_trail_fire" );
+	}
+	bz_variants_emit_fx( rec, IsDefined( eye ), IsDefined( trail ) );
+	return true;
+}
+
+bz_variants_emit_fx( rec, eye, trail )
+{
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "fx" );
+	fields[2] = bz_variants_kv( "round", rec.round );
+	fields[3] = bz_variants_kv( "eye", Int( eye ) );
+	fields[4] = bz_variants_kv( "trail", Int( trail ) );
+	fields[5] = bz_variants_kv( "lightning", Int( IsDefined( bz_variants_stock_fx( "lightning_dog_spawn" ) ) ) );
+	bz_variants_emit( fields );
+}
+
+// Deleting the anchors ends their effects and the loop sound, as stock dog_death() does.
+bz_variants_fx_clear( rec )
+{
+	if ( !IsDefined( rec.fx_ents ) )
+	{
+		return;
+	}
+	for ( i = 0; i < rec.fx_ents.size; i++ )
+	{
+		if ( IsDefined( rec.fx_ents[i] ) )
+		{
+			rec.fx_ents[i] StopLoopSound();
+			rec.fx_ents[i] Delete();
+		}
+	}
+	rec.fx_ents = [];
+}
+
+// The North Star top-right lane (ADR-0007), below the Companion SQUAD lines at lane y 100 and 114 (+18 in
+// Zombie Gauntlet, under its badge): the callout at lane y 132 and a 120 x 6 bar at lane y 150. The
+// Power-up timers sit at the bottom centre and the Bonus Points / Max Ammo text at the top centre, so
+// none of them share space. Three level HUD elements, one set at a time: the first live variant owns it.
+bz_variants_hud_y( base_y )
+{
+	if ( IsDefined( level.bz_variants_api ) && IsDefined( level.bz_variants_api.hud_lane_y ) )
+	{
+		return [[ level.bz_variants_api.hud_lane_y ]]( base_y );
+	}
+	return base_y;
+}
+
+bz_variants_hud_bar_w()
+{
+	return 120;
+}
+
+// Fill width for health of full: rounded down, at least 1 while it lives, 0 when dead.
+bz_variants_hud_fill_width( health, full, bar_w )
+{
+	if ( !IsDefined( health ) || !IsDefined( full ) || full <= 0 || health <= 0 )
+	{
+		return 0;
+	}
+	if ( health >= full )
+	{
+		return bar_w;
+	}
+	w = Int( bar_w * 1.0 * health / full );
+	if ( w < 1 )
+	{
+		return 1;
+	}
+	return w;
+}
+
+// "" while the HUD should stay, else why it clears.
+bz_variants_hud_clear_reason( alive, released, round_now, rec_round, dog_round, intermission )
+{
+	if ( released || !alive )
+	{
+		return "death";
+	}
+	if ( intermission )
+	{
+		return "end_game";
+	}
+	if ( !dog_round || !IsDefined( round_now ) || Int( round_now ) != rec_round )
+	{
+		return "round_end";
+	}
+	return "";
+}
+
+bz_variants_hud_elem( y, sort )
+{
+	hud = NewHudElem();
+	hud.alignX = "right";
+	hud.alignY = "top";
+	hud.horzAlign = "right";
+	hud.vertAlign = "top";
+	hud.x = -12;
+	hud.y = y;
+	hud.foreground = true;
+	hud.sort = sort;
+	hud.hidewheninmenu = true;
+	return hud;
+}
+
+// Shows the callout and a full bar for rec. Returns false when another variant already owns the HUD.
+bz_variants_hud_show( rec )
+{
+	if ( IsDefined( level.bz_variants_hud ) )
+	{
+		return false;
+	}
+	bar_w = bz_variants_hud_bar_w();
+	hud = SpawnStruct();
+	hud.rec = rec;
+
+	hud.label = bz_variants_hud_elem( bz_variants_hud_y( 132 ), 6 );
+	hud.label.fontScale = 1.35;
+	hud.label.color = ( 1.0, 0.55, 0.2 );
+	hud.label.alpha = 1;
+	hud.label SetText( rec.v.callout );
+
+	hud.track = bz_variants_hud_elem( bz_variants_hud_y( 150 ), 5 );
+	hud.track.color = ( 0.08, 0.06, 0.05 );
+	hud.track.alpha = 0.75;
+	hud.track SetShader( "white", bar_w, 6 );
+
+	hud.fill = bz_variants_hud_elem( bz_variants_hud_y( 150 ), 6 );
+	hud.fill.alignX = "left";
+	hud.fill.x = -12 - bar_w;
+	hud.fill.color = ( 0.85, 0.22, 0.06 );
+	hud.fill.alpha = 0.95;
+	hud.fill SetShader( "white", bar_w, 6 );
+
+	hud.w = bar_w;
+	hud.quarter = 4;
+	level.bz_variants_hud = hud;
+
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "hud" );
+	fields[2] = bz_variants_kv( "state", "show" );
+	fields[3] = bz_variants_kv( "round", rec.round );
+	fields[4] = bz_variants_kv( "y", hud.label.y );
+	bz_variants_emit( fields );
+	return true;
+}
+
+// Every 0.1 s: clear when bz_variants_hud_clear_reason() says so, else follow its health.
+bz_variants_hud_think( rec )
+{
+	for ( ;; )
+	{
+		if ( !IsDefined( level.bz_variants_hud ) || level.bz_variants_hud.rec != rec )
+		{
+			return;
+		}
+		alive = IsDefined( rec.ai ) && IsAlive( rec.ai );
+		intermission = IsDefined( level.intermission ) && level.intermission;
+		reason = bz_variants_hud_clear_reason( alive, rec.released, level.round_number, rec.round, bz_variants_dog_round_active(), intermission );
+		if ( reason != "" )
+		{
+			bz_variants_hud_clear( rec, reason );
+			return;
+		}
+		bz_variants_hud_update( rec, rec.ai.health );
+		wait( 0.1 );
+	}
+}
+
+// Resizes the fill to health and logs event=bar each time it falls into a lower quarter of the bar.
+bz_variants_hud_update( rec, health )
+{
+	hud = level.bz_variants_hud;
+	if ( !IsDefined( hud ) || hud.rec != rec )
+	{
+		return;
+	}
+	bar_w = bz_variants_hud_bar_w();
+	w = bz_variants_hud_fill_width( health, rec.health, bar_w );
+	if ( w != hud.w )
+	{
+		hud.w = w;
+		if ( w > 0 )
+		{
+			hud.fill SetShader( "white", w, 6 );
+			hud.fill.alpha = 0.95;
+		}
+		else
+		{
+			hud.fill.alpha = 0;
+		}
+	}
+	quarter = Int( ( w * 4 + bar_w - 1 ) / bar_w );
+	if ( quarter < hud.quarter )
+	{
+		hud.quarter = quarter;
+		fields = [];
+		fields[0] = bz_variants_kv( "id", rec.v.id );
+		fields[1] = bz_variants_kv( "event", "bar" );
+		fields[2] = bz_variants_kv( "health", Int( health ) );
+		fields[3] = bz_variants_kv( "width", w );
+		fields[4] = bz_variants_kv( "of", bar_w );
+		bz_variants_emit( fields );
+	}
+}
+
+bz_variants_hud_clear( rec, reason )
+{
+	hud = level.bz_variants_hud;
+	if ( !IsDefined( hud ) || hud.rec != rec )
+	{
+		return false;
+	}
+	level.bz_variants_hud = undefined;
+	hud.label Destroy();
+	hud.track Destroy();
+	hud.fill Destroy();
+
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "hud" );
+	fields[2] = bz_variants_kv( "state", "clear" );
+	fields[3] = bz_variants_kv( "round", rec.round );
+	fields[4] = bz_variants_kv( "reason", reason );
+	bz_variants_emit( fields );
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Kill reward: one guaranteed Bonus Points drop (ADR-0013 decision 6, ADR-0014 decision 4)
+// ---------------------------------------------------------------------------
+
+// Drops rec.v.reward through maps\_bz_powerups (level.bz_drop_bonus_points_fn), outside the per-round
+// cap, at bz_variants_reward_spot( origin ). Returns the drop, or undefined.
+bz_variants_drop_reward( rec, origin )
+{
+	if ( !IsDefined( rec.v.reward ) || !IsDefined( origin ) )
+	{
+		return undefined;
+	}
+	drop = undefined;
+	spot = bz_variants_reward_spot( origin );
+	if ( IsDefined( level.bz_drop_bonus_points_fn ) )
+	{
+		drop = [[ level.bz_drop_bonus_points_fn ]]( spot.origin );
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "reward" );
+	fields[2] = bz_variants_kv( "round", rec.round );
+	fields[3] = bz_variants_kv( "powerup", rec.v.reward );
+	fields[4] = bz_variants_kv( "dropped", Int( IsDefined( drop ) ) );
+	fields[5] = bz_variants_kv( "moved", Int( spot.moved ) );
+	fields[6] = bz_variants_kv( "origin", bz_variants_vec( spot.origin ) );
+	fields[7] = bz_variants_kv( "death", bz_variants_vec( origin ) );
+	bz_variants_emit( fields );
+	return drop;
+}
+
+// Where the guaranteed drop lands. The forced drop skips the stock playable-area test (so it is never
+// lost), so this module applies it: inside a playable_area trigger, the death spot itself; outside one
+// (killed past a window), the nearest point inside one among the open zones' Hellhound and rise spots
+// and the live players, all of which stand on the map's floor. A map without playable_area triggers
+// takes the death spot. Returns a struct: origin, moved.
+bz_variants_reward_spot( origin )
+{
+	spot = SpawnStruct();
+	spot.origin = origin;
+	spot.moved = false;
+	areas = GetEntArray( "playable_area", "targetname" );
+	if ( areas.size == 0 || bz_variants_in_playable_area( origin, areas ) )
+	{
+		return spot;
+	}
+	candidates = [];
+	candidates = bz_variants_add_points( candidates, level.enemy_dog_locations );
+	candidates = bz_variants_add_points( candidates, level.zombie_rise_spawners );
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( bz_variants_player_alive( players[i] ) )
+		{
+			candidates[candidates.size] = players[i];
+		}
+	}
+	best = 0;
+	for ( i = 0; i < candidates.size; i++ )
+	{
+		d = Distance( candidates[i].origin, origin );
+		if ( ( !spot.moved || d < best ) && bz_variants_in_playable_area( candidates[i].origin, areas ) )
+		{
+			spot.origin = candidates[i].origin;
+			spot.moved = true;
+			best = d;
+		}
+	}
+	return spot;
+}
+
+// The stock powerup_drop() test: a script_model where the drop would float (40 up) touches a
+// playable_area trigger.
+bz_variants_in_playable_area( origin, areas )
+{
+	probe = Spawn( "script_model", origin + ( 0, 0, 40 ) );
+	inside = false;
+	for ( i = 0; i < areas.size; i++ )
+	{
+		if ( probe IsTouching( areas[i] ) )
+		{
+			inside = true;
+			break;
+		}
+	}
+	probe Delete();
+	return inside;
 }

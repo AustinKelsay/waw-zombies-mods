@@ -394,6 +394,7 @@ bz_variants_api()
 	api.join = ::bz_log_join;
 	api.emit = ::bz_log_emit;
 	api.points_modify = ::bz_points_modify;
+	api.hud_lane_y = ::bz_get_hud_lane_y;
 	return api;
 }
 

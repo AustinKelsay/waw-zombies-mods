@@ -31,7 +31,10 @@
 // dog_round n (#267: the next round is Hellhound Round n; round_number becomes n-1 and Der Riese's stock
 // level.next_dog_round n), drop_powerup name x y z (#267: one stock Power-up by name through the patched
 // stock powerup_drop(), as the stock last hound drops its Max Ammo),
-// move_variant x y z [health] (#267: moves the live Pack Leader, optionally setting its health and maxhealth),
+// move_variant x y z [health [yaw]] (#267: moves the live Pack Leader, optionally setting its health and
+// maxhealth; #269: health 0 keeps both, and yaw turns it to face that heading for a capture),
+// fill_powerup_cap (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
+// still lands is one outside the cap),
 // show_model name x y z yaw [pitch roll] (a mod bz_ model already precached by the map, as a plain
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
@@ -272,6 +275,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "move_variant" )
 	{
 		return bzt_agent_move_variant( toks );
+	}
+	if ( verb == "fill_powerup_cap" )
+	{
+		return bzt_agent_fill_powerup_cap();
 	}
 	if ( verb == "show_model" )
 	{
@@ -927,7 +934,7 @@ bzt_agent_move_variant( toks )
 	{
 		return bzt_agent_result( false, "no_variant", "" );
 	}
-	if ( toks.size >= 5 )
+	if ( toks.size >= 5 && Int( toks[4] ) != 0 )
 	{
 		health = Int( toks[4] );
 		if ( health < 1 )
@@ -937,13 +944,29 @@ bzt_agent_move_variant( toks )
 		z.maxhealth = health;
 		z.health = health;
 	}
+	angles = z.angles;
+	if ( toks.size >= 6 )
+	{
+		angles = ( 0, Int( toks[5] ), 0 );
+	}
 	pos = ( Int( toks[1] ), Int( toks[2] ), Int( toks[3] ) );
-	z ForceTeleport( pos, z.angles );
+	z ForceTeleport( pos, angles );
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
 	}
 	return bzt_agent_result( true, "", "origin=" + bzt_agent_vec( z.origin ) + ";health=" + z.health );
+}
+
+// The round's Power-up drop count at the stock per-round cap: stock powerup_drop() drops nothing more.
+bzt_agent_fill_powerup_cap()
+{
+	if ( !IsDefined( level.zombie_vars ) || !IsDefined( level.zombie_vars["zombie_powerup_drop_max_per_round"] ) )
+	{
+		return bzt_agent_result( false, "no_cap", "" );
+	}
+	level.powerup_drop_count = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	return bzt_agent_result( true, "", "round_drops=" + level.powerup_drop_count );
 }
 
 // Real engine damage with a live zombie as the attacker (exercises damage callbacks).
@@ -2026,7 +2049,8 @@ bzt_agent_probe_ai()
 
 // count=<live Zombie Variants>;id;animname;health;maxhealth;move;run;legs;hunting (inside, past the
 // stock entrance: ignoreall cleared);origin, plus the round state the
-// Pack Leader holds (round, zombie_total, dog_round, dogs, ai_meleeRange) and live Power-up drops.
+// Pack Leader holds (round, zombie_total, dog_round, dogs, ai_meleeRange), live Power-up drops and its
+// HUD (hud shown, bar_w fill width).
 bzt_agent_probe_variant()
 {
 	ai = GetAiSpeciesArray( "axis", "all" );
@@ -2052,7 +2076,8 @@ bzt_agent_probe_variant()
 	out = "count=" + count + ";round=" + bzt_agent_int_field( level.round_number ) + ";zombie_total=" + total +
 		";dog_round=" + bzt_agent_bool( dog_round ) + ";dogs=" + GetAiSpeciesArray( "axis", "dog" ).size +
 		";dogs_ready=" + bzt_agent_ready_dogs() +
-		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops() + ";t=" + GetTime();
+		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops() + ";t=" + GetTime() +
+		";hud=" + bzt_agent_bool( IsDefined( level.bz_variants_hud ) ) + ";bar_w=" + bzt_agent_variant_bar_w();
 	if ( !IsDefined( z ) )
 	{
 		return out;
@@ -2072,6 +2097,16 @@ bzt_agent_probe_variant()
 		";hunting=" + bzt_agent_bool( IsDefined( z.ignoreall ) && !z.ignoreall ) +
 		";stall_ms=" + bzt_agent_age_ms( z.bz_variant_progress_ms ) + ";tick_ms=" + bzt_agent_age_ms( z.bz_variant_ticks ) +
 		";origin=" + bzt_agent_vec( z.origin );
+}
+
+// The Pack Leader health bar's fill width (#269), or -1 with no variant HUD.
+bzt_agent_variant_bar_w()
+{
+	if ( !IsDefined( level.bz_variants_hud ) || !IsDefined( level.bz_variants_hud.w ) )
+	{
+		return -1;
+	}
+	return level.bz_variants_hud.w;
 }
 
 // Comma list of live stock Power-up drops by name ("-" for none).

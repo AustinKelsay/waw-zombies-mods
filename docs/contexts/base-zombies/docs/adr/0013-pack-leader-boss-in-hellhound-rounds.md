@@ -31,6 +31,7 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
    - It carries the Hellhound eye-glow and fire-trail FX on its tags. Shi No Numa and Der Riese already precache those, and they are the only maps it appears on.
    - It arrives with the stock Hellhound spawn lightning.
    - A `PACK LEADER` callout and a health bar appear in the North Star HUD lane while it lives (ADR-0007 HUD contract).
+   - _Placed by #269:_ the callout and a 120 x 6 bar sit in the top-right lane below the Companion `SQUAD` lines, at lane y 132 and 150 (+18 in Zombie Gauntlet, below its badge). They are three level HUD elements, removed on its death, at round end and at end of game. The effects ride linked `tag_origin` models on `J_Eyeball_LE` and `tag_origin`, as the stock hounds' do. A map whose stock scripts load no Hellhound effects shows the HUD without the effects.
    - Its model is one of the map's stock zombie models; the FX and HUD carry its identity.
 6. **Starting tuning, expected to change after playtests:**
    - **Health:** 8x that round's zombie health, times 1 + 0.5 for each player past the first, with a minimum of 4,000. Solo at round 10 that is 8,360; four players at round 15 get 33,580.

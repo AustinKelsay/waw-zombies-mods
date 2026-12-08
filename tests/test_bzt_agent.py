@@ -277,17 +277,29 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual(boss.get_field("maxhealth"), 1)
         teleport = [args for name, args in self.calls if name == "forceteleport"][-1]
         self.assertEqual(list(teleport[0]), [10, 20, 30])
+        # #269: health 0 keeps it, and a yaw turns it to face the capture.
+        self._send(5, "d45", bridge.validate_command("move_variant 11 21 31 0 180"))
+        self.assertTrue(self._event().endswith(";health=1"))
+        teleport = [args for name, args in self.calls if name == "forceteleport"][-1]
+        self.assertEqual((list(teleport[0]), list(teleport[1])), ([11, 21, 31], [0, 180, 0]))
 
         powerups = GscArray(["nuke", "insta_kill", "full_ammo"])
         self.rt.level.set_field("zombie_powerup_array", powerups)
         self.rt.level.set_field("zombie_vars", GscArray())
         self.rt.level.set_field("bz_powerup_drop_fn", self.rt.register_py_callback("drop", lambda *_: None))
-        self._send(5, "d5", bridge.validate_command("drop_powerup insta_kill 1 2 3"))
+        self._send(6, "d5", bridge.validate_command("drop_powerup insta_kill 1 2 3"))
         self.assertIn(";ok=1;name=insta_kill;origin=1,2,3", self._event())
         self.assertEqual(self.rt.level.get_field("zombie_powerup_index"), 1)
         self.assertEqual(self.rt.level.get_field("zombie_vars").get_item("zombie_drop_item"), 1)
-        self._send(6, "d6", "drop_powerup bonus 1 2 3")
+        self._send(7, "d6", "drop_powerup bonus 1 2 3")
         self.assertIn(";ok=0;err=unknown_powerup", self._event())
+        # #269: the round's drop count at the stock cap.
+        self._send(8, "d7", bridge.validate_command("fill_powerup_cap"))
+        self.assertIn(";ok=0;err=no_cap", self._event())
+        self.rt.level.get_field("zombie_vars").set_item("zombie_powerup_drop_max_per_round", 4)
+        self._send(9, "d8", "fill_powerup_cap")
+        self.assertIn(";ok=1;round_drops=4", self._event())
+        self.assertEqual(self.rt.level.get_field("powerup_drop_count"), 4)
 
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
@@ -317,8 +329,22 @@ class TestAgentRuntime(unittest.TestCase):
             self.dvars.set = original
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
-        self.assertIn(";melee_range=100;drops=-;t=1000;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
+        self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
                       "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3", probe)
+
+        # #269: the Pack Leader's HUD and its health bar's fill width.
+        from tests.waw_sim import GscStruct
+        hud = GscStruct()
+        hud.set_field("w", 60)
+        self.rt.level.set_field("bz_variants_hud", hud)
+        emitted.clear()
+        self.dvars.set = spy
+        try:
+            self._send(2, "v2", bridge.validate_command("probe variant"))
+        finally:
+            self.dvars.set = original
+        probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
+        self.assertIn(";t=1000;hud=1;bar_w=60;id=pack_leader;", probe)
 
     def test_named_melee_target_can_be_reset_and_probed_independent_of_ai_order(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
