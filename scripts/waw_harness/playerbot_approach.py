@@ -1,0 +1,122 @@
+"""Bounded spawn-room approach for the guided Kar98k wall buy (#253 no-shooting fix).
+
+The approach walks toward the spawn wall's chalk outline and sweeps for it, so the
+rendered prompt can offer the purchase. It is a shop phase, and it hands control back
+to the combat/route sequence when one of these holds:
+
+* the wall transaction is resolved (the rendered debit confirmed it, or the HUD never
+  resolved it and the policy gave up): control returns after the buy, whatever its
+  outcome, rather than walking on into the still-visible outline;
+* the outline stays in view for ``OUTLINE_GIVE_UP_S`` without a transaction to resolve;
+* the overall bound ``APPROACH_S`` expires.
+
+While the outline is in view, combat windows still run every ``COMBAT_EVERY_S``, so the
+approach never starves combat. Only the bounded post-press HUD wait pauses combat, as
+ShopPolicy requires.
+
+The planner is pure timing and decision logic. It takes rendered-frame facts (is the
+outline recognized, what the shop transaction state is) and returns the next step. It
+never reads an engine coordinate, a probe or a private sample.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+APPROACH_S = 60
+# Continuous outline-in-view time without a purchase transaction before the approach gives up.
+OUTLINE_GIVE_UP_S = 10
+COMBAT_WINDOW_S = 1.5
+COMBAT_EVERY_S = 4.0
+SWEEP_TURN_S = 8
+SWEEP_STEP_S = 6
+SWEEP = ("reacquire_right", "forward", "reacquire", "forward")
+
+# Transaction states the caller derives from the shop policy after each frame.
+NO_TRANSACTION = None
+PENDING = "pending"
+RESOLVED = "resolved"
+
+END = "end"
+SHOP_WAIT = "shop_wait"
+COMBAT = "combat"
+OUTLINE = "outline"
+
+
+@dataclass
+class SpawnApproach:
+    """One bounded approach. Call ``step`` once per fresh rendered frame."""
+    started: float
+    bound_s: float = APPROACH_S
+    give_up_s: float = OUTLINE_GIVE_UP_S
+    end_reason: str | None = None
+    steps: list = field(default_factory=list)
+    _index: int = 0
+    _sweep_until: float = 0.
+    _combat_until: float = 0.
+    _next_combat: float | None = None
+    _outline_since: float | None = None
+
+    def __post_init__(self):
+        self.bound = self.started + self.bound_s
+        self._next_combat = self.started + COMBAT_EVERY_S
+
+    def end(self, reason):
+        self.end_reason = reason
+        return END
+
+    def step(self, now, *, outline, transaction=NO_TRANSACTION):
+        """Next action for this frame: END, SHOP_WAIT, COMBAT, OUTLINE, or a sweep move.
+
+        ``transaction`` is NO_TRANSACTION before a wall press, PENDING while the press is
+        awaiting its HUD reading, and RESOLVED once the policy has finished it (confirmed,
+        unresolved, or abandoned).
+        """
+        if self.end_reason is None:
+            if transaction == RESOLVED:
+                return self._record(self.end("purchase_resolved"))
+            if now >= self.bound:
+                return self._record(self.end("timeout"))
+            if (outline and transaction == NO_TRANSACTION and self._outline_since is not None
+                    and now - self._outline_since >= self.give_up_s):
+                return self._record(self.end("outline_gave_up"))
+        if self.end_reason is not None:
+            return self._record(END)
+        if transaction == PENDING:
+            return self._record(SHOP_WAIT)
+        if now < self._combat_until:
+            return self._record(COMBAT)
+        if outline:
+            if self._outline_since is None:
+                self._outline_since = now
+            if now >= self._next_combat:
+                self._combat_until = now + COMBAT_WINDOW_S
+                self._next_combat = now + COMBAT_EVERY_S
+                return self._record(COMBAT)
+            return self._record(OUTLINE)
+        self._outline_since = None
+        return self._record(self._sweep(now))
+
+    def _sweep(self, now):
+        if now >= self._sweep_until:
+            self._index += 1
+            name = SWEEP[self._index % len(SWEEP)]
+            self._sweep_until = now + (SWEEP_TURN_S if name.startswith("reacquire") else SWEEP_STEP_S)
+            if self._index % (2 * len(SWEEP)) == 0:
+                self._combat_until = now + COMBAT_WINDOW_S
+        return SWEEP[self._index % len(SWEEP)]
+
+    def _record(self, action):
+        self.steps.append(action)
+        return action
+
+
+def transaction_state(shop, wall_dispatched: bool):
+    """The transaction state the planner needs, from the shop policy after a frame.
+
+    ``wall_dispatched`` is whether a wall press has been made in this take. Before any press
+    there is no transaction; while the policy holds a pending wall purchase it is PENDING;
+    otherwise the press has been finished and it is RESOLVED.
+    """
+    if not wall_dispatched or shop is None:
+        return NO_TRANSACTION
+    return PENDING if shop.pending is not None else RESOLVED

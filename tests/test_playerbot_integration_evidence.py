@@ -66,3 +66,34 @@ class IntegratedEvidenceTests(unittest.TestCase):
         self.assertFalse(station_arbitration_verdict(windows, opens, audit[:1], [])[0]["passed"])
         self.assertFalse(station_arbitration_verdict(windows, opens, audit,
                          [{"input": [[10.3, "move_relative", "2,0"]]}])[0]["passed"])
+
+
+class PurchaseCorroborationTests(unittest.TestCase):
+    """Private engine weapon list corroborates the HUD-confirmed buy; it never decides it (#253)."""
+
+    def test_the_engine_weapon_list_must_hold_the_purchased_gun_exactly(self):
+        from waw_harness.playerbot_integration_evidence import engine_weapons_corroborate
+
+        self.assertTrue(engine_weapons_corroborate("colt,kar98k", "kar98k"))
+        self.assertTrue(engine_weapons_corroborate(["colt", "kar98k"], "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("colt", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("colt,kar98k_scoped", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("-", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate(None, "kar98k"))
+
+
+class PurchaseEvidenceCriterionTests(unittest.TestCase):
+    """The spawn Kar98k criterion: a HUD-confirmed buy plus private corroboration from the same confirmation (#253)."""
+
+    def test_a_confirmed_buy_needs_a_private_weapon_list_that_holds_the_gun(self):
+        from waw_harness.playerbot_integration_evidence import purchase_corroborated
+
+        confirmed = [{"reason": "wall_hud_confirmed"}]
+        self.assertTrue(purchase_corroborated(confirmed, [{"engine_weapons_private": "kar98k,zombie_colt"}]))
+        # The hold path and the post-hold window both record the list; either path may confirm the buy.
+        self.assertTrue(purchase_corroborated(confirmed, [{"engine_weapons_private": "colt"},
+                                                          {"engine_weapons_private": "colt,kar98k"}]))
+        self.assertFalse(purchase_corroborated(confirmed, [{"engine_weapons_private": "colt"}]))
+        self.assertFalse(purchase_corroborated(confirmed, []))
+        self.assertFalse(purchase_corroborated([], [{"engine_weapons_private": "kar98k"}]))
+        self.assertFalse(purchase_corroborated(confirmed, [{"engine_weapons_private": None}]))

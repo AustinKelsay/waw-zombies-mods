@@ -34,7 +34,10 @@ USE_MS = 80
 # A wall buy's prompt says "Press & hold". Use is held until the rendered -200 debit
 # or this bound (playerbot.HOLD_USE_MAX_S); a shorter hold is never assumed. The
 # measured requirement is the held time to the observed debit (the PR's hold table).
-WALL_HOLD_MS = 2000
+WALL_HOLD_MS = 2500
+# The rendered debit is read this long after the press at most (measured: 2.09 s in the spawn-only
+# confirmation, about 2.3 s in take 1). The window runs from the press, not the decision.
+WALL_CONFIRM_S = 3.0
 LOW_AMMO = 8
 
 
@@ -104,6 +107,7 @@ class ShopPolicy:
         self.switch_requested = False
         self.last_t = -math.inf
         self.blocked_prompt = None
+        self.press_t = None
 
     def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
@@ -116,9 +120,18 @@ class ShopPolicy:
         return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),
                               selected_slot=view.weapon)
 
+    def press_started(self, t):
+        """The monotonic time the Use press began; the wall confirmation window runs from here."""
+        self.press_t = t
+
+    def _wall_elapsed(self, view):
+        since = self.press_t if self.press_t is not None else self.pending[1].t
+        return view.t - since
+
     def _finish(self, view, reason, **fields):
         phase, before = self.pending
         self.pending = None
+        self.press_t = None
         if phase.startswith("box"):
             self.box_done = True
         self.blocked_prompt = before.prompt
@@ -129,13 +142,19 @@ class ShopPolicy:
         elapsed = view.t - before.t
         if phase == "wall":
             gun, kind = before.prompt.split(":")
-            confirmed = (view.weapon == gun and type(view.balance) is int
-                         and view.balance == before.balance - SHOP_PRICES[before.prompt]
-                         and type(view.clip) is int and type(view.reserve) is int
-                         and (kind == "gun" or view.clip + view.reserve > before.clip + before.reserve))
+            # A gun is confirmed by the exact rendered debit alone on a fresh post-press frame
+            # (#253). The weapon band is not used: it is unreliable on the wall scenery.
+            if kind == "gun":
+                confirmed = (type(view.balance) is int
+                             and view.balance == before.balance - SHOP_PRICES[before.prompt])
+            else:
+                confirmed = (view.weapon == gun and type(view.balance) is int
+                             and view.balance == before.balance - SHOP_PRICES[before.prompt]
+                             and type(view.clip) is int and type(view.reserve) is int
+                             and view.clip + view.reserve > before.clip + before.reserve)
             if confirmed:
                 return self._finish(view, "wall_hud_confirmed")
-            if elapsed >= WALL_WAIT_S:
+            if self._wall_elapsed(view) >= WALL_CONFIRM_S:
                 return self._finish(view, "wall_unresolved")
         elif phase == "box_spin":
             # An animation is not receipt. Record the debit evidence separately.
@@ -177,12 +196,19 @@ class ShopPolicy:
             return self._decision(view, "skip", reason)
         phase, before = self.pending
         self.pending = None
+        self.press_t = None
         self.blocked_prompt = None
         return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
 
     def decide(self, view: ShopView, now: float) -> ShopDecision:
-        if (not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t
-                or type(view.balance) is not int or view.balance < 0):
+        if not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t:
+            return ShopDecision("wait", "stale_or_unknown_hud")
+        if type(view.balance) is not int or view.balance < 0:
+            # An unreadable score cannot confirm a pending wall purchase, but the wait is still
+            # bounded by fresh frames: the purchase resolves as unresolved after WALL_WAIT_S (#253).
+            if self.pending and self.pending[0] == "wall" and self._wall_elapsed(view) >= WALL_CONFIRM_S:
+                self.last_t = view.t
+                return self._finish(view, "wall_unresolved")
             return ShopDecision("wait", "stale_or_unknown_hud")
         self.last_t = view.t
         if self.pending:

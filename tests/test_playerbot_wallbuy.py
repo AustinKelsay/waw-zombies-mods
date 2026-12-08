@@ -1,0 +1,302 @@
+"""Stop-then-certify wall purchase for the guided Player Bot (#252/#253 overshoot fix).
+
+The timings below are copied from the attempt-6 artifacts
+(``252-spawnbuy-20261207/attempt-6``: ``input_log.json`` and ``shop.json``), where the
+bot pressed F from a frame captured 0.27 ms after its last ``w`` key-up and the stock
+purchase never charged.
+"""
+import sys
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from waw_harness.playerbot_wallbuy import (  # noqa: E402
+    BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, FRAME_LAG_S, WALL_RETRIES,
+    buy_wall, debit_confirmed, last_movement_edge,
+)
+
+# attempt-6 input_log.json tail, verbatim (monotonic seconds, action, detail).
+ATTEMPT6_LOG = [
+    (1557931.021345354, "key_up", "w"),
+    (1557931.025667125, "key_down", "w"),
+    (1557931.207940615, "key_up", "w"),        # last movement edge: the bot stops here
+    (1557931.272272725, "focus", "37748746"),
+    (1557931.272291742, "key_down", "f"),      # F, 64 ms after the stop
+]
+ATTEMPT6_LAST_EDGE = 1557931.207940615
+ATTEMPT6_PRESS_FRAME = 1557931.208208178       # the stale press-check frame (+0.27 ms after the edge)
+ATTEMPT6_DECISION_FRAME = 1557931.1998224258   # the frame whose reading decided "use"
+FPS = 20
+
+
+class Rig:
+    """A 20 fps capture on a fake monotonic clock; back-ups are real input-log edges.
+
+    ``label_at(t, backups)`` says what the prompt reader makes of the frame captured at
+    ``t`` after ``backups`` back-ups have been dispatched, so the rendered scene follows
+    the bot's own movement rather than a fixed script.
+    """
+
+    def __init__(self, label_at, log, *, start, max_frames=400):
+        self.label_at = label_at
+        self.log = log
+        self.now = start
+        self.max_frames = max_frames
+        self.served = 0
+        self.backups = 0
+        self.pressed = []
+
+    def next_frame(self):
+        if self.served >= self.max_frames:
+            return None
+        self.served += 1
+        self.now += 1 / FPS
+        return SimpleNamespace(t_mono=self.now, label=self.label_at(self.now, self.backups))
+
+    @staticmethod
+    def read_prompt(frame):
+        return frame.label
+
+    def back_up(self):
+        self.backups += 1
+        t = self.now + .05
+        for _ in range(BACK_PIECES):
+            self.log.append((t, "key_down", "s"))
+            t += BACK_PIECE_S
+            self.log.append((t, "key_up", "s"))
+            t += .05
+        self.now = t
+
+    def press(self, frame):
+        self.pressed.append(frame)
+        return True
+
+    def buy(self, expected="kar98k:gun"):
+        return buy_wall(expected, next_frame=self.next_frame, log=self.log, read_prompt=self.read_prompt,
+                        press=self.press, back_up=self.back_up)
+
+
+def stopped_at_attempt6():
+    return list(ATTEMPT6_LOG), ATTEMPT6_LAST_EDGE - .3
+
+
+class LastMovementEdgeTests(unittest.TestCase):
+    def test_the_stop_is_the_last_w_key_up_not_the_later_focus_or_use(self):
+        self.assertEqual(last_movement_edge(ATTEMPT6_LOG), ATTEMPT6_LAST_EDGE)
+
+    def test_look_packets_count_as_movement_and_no_movement_means_no_edge(self):
+        log = [(10.0, "key_up", "w"), (10.5, "move_relative", "3,0"), (11.0, "key_down", "f")]
+        self.assertEqual(last_movement_edge(log), 10.5)
+        self.assertIsNone(last_movement_edge([(1.0, "focus", "1"), (2.0, "key_down", "f")]))
+
+
+class StaleFrameTests(unittest.TestCase):
+    def test_attempt6_press_frame_captured_just_after_the_stop_is_not_certified(self):
+        # Attempt 6 pressed from this frame. It shows the prompt, but its picture still
+        # reflects the walk that ended 0.27 ms before its capture (display lag ~0.4 s).
+        self.assertLess(ATTEMPT6_PRESS_FRAME - ATTEMPT6_LAST_EDGE, FRAME_LAG_S)
+        log, start = stopped_at_attempt6()
+        rig = Rig(lambda t, b: "kar98k:gun", log, start=start)
+        result = rig.buy()
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(len(rig.pressed), 1)
+        self.assertGreaterEqual(rig.pressed[0].t_mono, ATTEMPT6_LAST_EDGE + FRAME_LAG_S)
+        self.assertGreater(rig.pressed[0].t_mono, ATTEMPT6_PRESS_FRAME)
+        self.assertEqual(rig.backups, 0)
+
+    def test_a_frame_captured_before_the_stop_settles_is_never_pressed_from(self):
+        log, _ = stopped_at_attempt6()
+        # Only frames captured inside the lag window: every one reads the prompt, none may press.
+        rig = Rig(lambda t, b: "kar98k:gun", log, start=ATTEMPT6_DECISION_FRAME - .2, max_frames=3)
+        result = rig.buy()
+        self.assertEqual(result.outcome, "no_post_stop_frame")
+        self.assertEqual(rig.pressed, [])
+        self.assertEqual(rig.backups, 0)
+
+
+class OvershootTests(unittest.TestCase):
+    def test_prompt_gone_after_the_stop_backs_up_then_presses_on_a_later_certified_frame(self):
+        log, start = stopped_at_attempt6()
+        rig = Rig(lambda t, b: "kar98k:gun" if b >= 1 else "none", log, start=start)
+        result = rig.buy()
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(rig.backups, 1)
+        self.assertEqual(len(rig.pressed), 1)
+        # The back-up edges are movement: the second certificate waits for their own lag.
+        last_back_edge = [e for e in log if e[1] == "key_up" and e[2] == "s"][-1][0]
+        self.assertGreaterEqual(rig.pressed[0].t_mono, last_back_edge + FRAME_LAG_S)
+
+    def test_a_prompt_that_never_returns_gives_up_after_bounded_back_ups_without_pressing(self):
+        log, start = stopped_at_attempt6()
+        rig = Rig(lambda t, b: "none", log, start=start)
+        result = rig.buy()
+        self.assertEqual(result.outcome, "prompt_lost")
+        self.assertEqual(rig.pressed, [])
+        self.assertEqual(rig.backups, WALL_RETRIES - 1)  # bounded: a finite number of back-ups
+        self.assertLess(rig.served, rig.max_frames)      # and the frame loop itself terminates
+
+    def test_unreadable_post_stop_frames_are_not_treated_as_gone_and_do_not_back_up(self):
+        log, start = stopped_at_attempt6()
+        readable_from = ATTEMPT6_LAST_EDGE + FRAME_LAG_S + .15
+        rig = Rig(lambda t, b: None if t < readable_from else "kar98k:gun", log, start=start)
+        result = rig.buy()
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(rig.backups, 0)
+
+    def test_an_exhausted_frame_source_ends_the_purchase_instead_of_waiting_forever(self):
+        log, start = stopped_at_attempt6()
+        rig = Rig(lambda t, b: "kar98k:gun", log, start=start, max_frames=0)
+        result = rig.buy()
+        self.assertEqual((result.outcome, rig.pressed), ("no_post_stop_frame", []))
+
+
+class ConstantsTests(unittest.TestCase):
+    def test_the_approach_step_is_short_enough_to_stop_within_one_piece(self):
+        # A blocking 0.18 s step carried attempt 6 past the zone; pieces end the walk promptly.
+        self.assertLessEqual(FORWARD_PIECE_S, .08)
+
+    def test_the_back_up_is_bounded_and_retries_are_finite(self):
+        self.assertGreaterEqual(WALL_RETRIES, 2)
+        self.assertLessEqual(WALL_RETRIES, 4)
+        self.assertLessEqual(BACK_PIECES * BACK_PIECE_S, .5)
+
+
+class HudConfirmationTests(unittest.TestCase):
+    """The rendered -200 debit on a frame after the press confirms the Kar98k buy by itself (#253).
+
+    The weapon band is not read for the decision: the name band is unreliable on the
+    wall scenery, and the engine's weapon list is recorded only as private evidence.
+    """
+
+    def test_the_debit_on_a_later_frame_confirms_the_purchase(self):
+        # The live diagnostic's outcome: 500 -> 300, with no band reading at all.
+        self.assertTrue(debit_confirmed({"visible_score": 300}, before=500, price=200,
+                                        frame_t=12.0, since=11.0))
+        # A band that reads colt, or is unreadable, does not matter to the decision.
+        for equipped in ("colt", None):
+            with self.subTest(equipped=equipped):
+                self.assertTrue(debit_confirmed({"visible_score": 300, "equipped": equipped},
+                                                before=500, price=200, frame_t=12.0, since=11.0))
+
+    def test_no_exact_debit_is_not_confirmed(self):
+        cases = [
+            {"visible_score": 500},                       # no debit (attempt 6)
+            {"visible_score": 290},                       # a different spend, not the wall price
+            {"visible_score": None},                      # score unreadable
+        ]
+        for labels in cases:
+            with self.subTest(labels=labels):
+                self.assertFalse(debit_confirmed(labels, before=500, price=200,
+                                                 frame_t=12.0, since=11.0))
+
+    def test_a_frame_captured_before_the_press_never_confirms_it(self):
+        self.assertFalse(debit_confirmed({"visible_score": 300}, before=500, price=200,
+                                         frame_t=11.0, since=11.0))
+
+
+class WallHoldSceneTests(unittest.TestCase):
+    """The scene timeline keeps its 10 Hz cadence across the blocking wall hold (#253)."""
+
+    def test_a_two_second_hold_records_the_scene_without_a_gap(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+        # A deterministic fake frame source at 20 Hz, like the capture pipe.
+        clock = {"t": 0.}
+
+        def next_frame():
+            time.sleep(.05)
+            clock["t"] = time.monotonic()
+            return Frame(clock["t"], 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            # A reading per frame with the score still at 500: the debit never arrives in this hold.
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": 500})
+
+        reader = SceneReader(analyze)
+        scene = []
+        hold = WallHoldScene(reader, scene)
+        since = time.monotonic()
+        held = None
+        try:
+            while time.monotonic() < since + 2.0:
+                if hold.poll(next_frame, before=500, price=200, since=since) is not None:
+                    held = True
+                    break
+                time.sleep(.05)  # hold_until's poll interval
+        finally:
+            reader.close()
+        self.assertIsNone(held)
+        gaps = [(a["at"], b["at"]) for a, b in zip(scene, scene[1:]) if b["at"] - a["at"] >= .5]
+        self.assertEqual(gaps, [])
+        self.assertGreaterEqual(len(scene), 15)  # about 10 readings per second over the 2 s hold
+
+    def test_the_certification_frames_before_the_hold_keep_the_scene_timeline_too(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+
+        def next_frame():
+            time.sleep(.05)
+            return Frame(time.monotonic(), 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": 500})
+
+        reader = SceneReader(analyze)
+        scene = []
+        wall = WallHoldScene(reader, scene, phase="wall_buy")
+        try:
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                wall.frame(next_frame)  # certification and back-up frames, not a hold poll
+        finally:
+            reader.close()
+        gaps = [(a["at"], b["at"]) for a, b in zip(scene, scene[1:]) if b["at"] - a["at"] >= .5]
+        self.assertEqual(gaps, [])
+        self.assertTrue(all(entry["phase"] == "wall_buy" for entry in scene))
+
+    def test_the_debit_confirms_the_hold_and_the_frame_is_kept(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+        score = {"value": 500}
+
+        def next_frame():
+            time.sleep(.05)
+            if time.monotonic() > since + .3:
+                score["value"] = 300
+            return Frame(time.monotonic(), 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": score["value"]})
+
+        reader = SceneReader(analyze)
+        scene = []
+        hold = WallHoldScene(reader, scene)
+        since = time.monotonic()
+        try:
+            confirmed = None
+            while time.monotonic() < since + 2.0 and confirmed is None:
+                confirmed = hold.poll(next_frame, before=500, price=200, since=since)
+                time.sleep(.05)
+        finally:
+            reader.close()
+        self.assertIsNotNone(confirmed)
+        self.assertIs(hold.confirmed, confirmed)
+
+
+if __name__ == "__main__":
+    unittest.main()

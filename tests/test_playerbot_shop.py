@@ -110,6 +110,52 @@ class ShoppingTests(unittest.TestCase):
                                           balance=300, prompt="kar98k:ammo"), 2).reason,
                          "wall_hud_confirmed")
 
+    def test_a_gun_purchase_confirms_on_the_exact_debit_alone(self):
+        # Live (attempt 1 of the take set): 500 -> 300 read, the weapon band did not.
+        # The rendered debit with the known prompt is the confirmation; no band is needed.
+        for weapon in (None, "colt", "kar98k"):
+            with self.subTest(weapon=weapon):
+                shop = ShopPolicy(500)
+                self.assertEqual(shop.decide(view(1, clip=8, reserve=32, balance=500), 1).reason, "wall")
+                confirmed = shop.decide(ShopView(1.2, "spawn", 300, "none", weapon, None, None), 1.2)
+                self.assertEqual(confirmed.reason, "wall_hud_confirmed")
+
+    def test_an_unreadable_hud_after_the_press_resolves_the_wall_purchase_within_the_wait(self):
+        # #253 no-shooting regression: a score that never reads must not leave the press pending.
+        shop = ShopPolicy(500)
+        shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+        shop.press_started(1.0)
+        self.assertEqual(shop.decide(ShopView(2.5, "spawn", None, "none", None, None, None), 2.5).action, "wait")
+        self.assertIsNotNone(shop.pending)
+        resolved = shop.decide(ShopView(4.1, "spawn", None, "none", None, None, None), 4.1)
+        self.assertEqual(resolved.reason, "wall_unresolved")
+        self.assertIsNone(shop.pending)
+
+    def test_the_confirmation_window_runs_from_the_press_not_the_decision(self):
+        # Take 1: the decision preceded two certification rounds and a back-up (~2.8 s), so a window
+        # timed from the decision expired as the 2 s hold ended. The debit was read 0.2 s later.
+        shop = ShopPolicy(500)
+        shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+        shop.press_started(3.8)
+        late = shop.decide(ShopView(4.0, "spawn", 300, "none", None, None, None), 4.0)
+        self.assertEqual(late.reason, "wall_hud_confirmed")
+        self.assertIsNone(shop.pending)
+
+    def test_the_wall_hold_is_long_enough_for_the_measured_debit_latency(self):
+        # Measured: the debit confirmed 2.09 s after the press (spawn-only), and was read 2.3 s after it in take 1.
+        from waw_harness.playerbot_shop import WALL_CONFIRM_S, WALL_HOLD_MS
+        self.assertGreaterEqual(WALL_HOLD_MS, 2500)
+        self.assertLessEqual(WALL_HOLD_MS, 2500)
+        self.assertGreaterEqual(WALL_CONFIRM_S, 3.0)
+
+    def test_a_gun_purchase_without_the_exact_debit_is_not_confirmed(self):
+        for balance in (500, 290, None):
+            with self.subTest(balance=balance):
+                shop = ShopPolicy(500)
+                shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+                decision = shop.decide(ShopView(1.2, "spawn", balance, "none", "kar98k", None, None), 1.2)
+                self.assertNotEqual(decision.reason, "wall_hud_confirmed")
+
     def test_offhand_offer_does_not_replace_primary(self):
         shop = ShopPolicy(500, collect_box=True)
         base = dict(room="help", weapon="colt", clip=0, reserve=0, crossed=True,
