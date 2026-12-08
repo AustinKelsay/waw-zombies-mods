@@ -14,7 +14,7 @@ from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, Gu
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
-from waw_harness.playerbot_integration_evidence import engine_weapons_corroborate
+from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
@@ -35,13 +35,9 @@ SCENARIO = Scenario(
 
 
 def spawn_kar98k_confirmed(shop_evidence) -> bool:
-    """The spawn Kar98k is bought when the HUD shows the -200 debit (the decision, journaled as
-    wall_hud_confirmed) and the private engine weapon list recorded after that debit holds
-    ``kar98k`` (corroboration only; the bot never reads it)."""
-    corroborated = [dispatch for dispatch in shop_evidence["dispatched_use"]
-                    if dispatch.get("debit_confirmed")
-                    and engine_weapons_corroborate(dispatch.get("engine_weapons_private"), "kar98k")]
-    return bool(shop_evidence["purchases"]) and bool(corroborated)
+    """The spawn Kar98k is bought when the HUD shows the -200 debit (journaled as wall_hud_confirmed)
+    and the private engine weapon list recorded at that confirmation holds ``kar98k``."""
+    return purchase_corroborated(shop_evidence["purchases"], shop_evidence["purchase_corroboration"])
 
 
 def run(ctx):
@@ -106,6 +102,7 @@ def _run(ctx):
     hold_until = start = None
     snapshots = []
     use_windows = []
+    purchase_corroboration = []
 
     def reading_for(visible):
         """The newest completed scene reading, or None while it is stale or pending."""
@@ -164,6 +161,11 @@ def _run(ctx):
             room = spawn_room_for_prompt(view)
             view = view_for(room)
         decision = shop.decide(view, time.monotonic())
+        if decision.reason == "wall_hud_confirmed":
+            # Private corroboration (#253), recorded at every HUD-confirmed purchase whichever path
+            # confirmed the debit (the hold or the post-hold window). The bot never reads it.
+            purchase_corroboration.append({"at": visible.t_mono,
+                                           "engine_weapons_private": ctx.probe("weapons").get("weapons")})
         if decision.action == "wait":
             return
         if not shop_log or shop_log[-1].get("reason") != decision.reason:
@@ -568,6 +570,7 @@ def _run(ctx):
                 "journal": journal,
             }
             shop_evidence["spawn_approach"] = approach
+            shop_evidence["purchase_corroboration"] = purchase_corroboration
             shop_evidence["dispatched_use"] = shop_dispatches
             (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
             report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,

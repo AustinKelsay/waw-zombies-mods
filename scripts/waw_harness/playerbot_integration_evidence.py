@@ -134,3 +134,10 @@ def engine_weapons_corroborate(weapons, gun) -> bool:
     else:
         return False
     return gun in names
+
+
+def purchase_corroborated(purchases, corroboration, gun="kar98k") -> bool:
+    """A HUD-confirmed purchase counts when a private engine weapon list, recorded at a HUD
+    confirmation, holds ``gun``. Evidence only: the rendered debit decides the purchase."""
+    return bool(purchases) and any(engine_weapons_corroborate(entry.get("engine_weapons_private"), gun)
+                                   for entry in corroboration)

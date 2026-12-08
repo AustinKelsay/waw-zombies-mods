@@ -80,3 +80,20 @@ class PurchaseCorroborationTests(unittest.TestCase):
         self.assertFalse(engine_weapons_corroborate("colt,kar98k_scoped", "kar98k"))
         self.assertFalse(engine_weapons_corroborate("-", "kar98k"))
         self.assertFalse(engine_weapons_corroborate(None, "kar98k"))
+
+
+class PurchaseEvidenceCriterionTests(unittest.TestCase):
+    """The spawn Kar98k criterion: a HUD-confirmed buy plus private corroboration from the same confirmation (#253)."""
+
+    def test_a_confirmed_buy_needs_a_private_weapon_list_that_holds_the_gun(self):
+        from waw_harness.playerbot_integration_evidence import purchase_corroborated
+
+        confirmed = [{"reason": "wall_hud_confirmed"}]
+        self.assertTrue(purchase_corroborated(confirmed, [{"engine_weapons_private": "kar98k,zombie_colt"}]))
+        # The hold path and the post-hold window both record the list; either path may confirm the buy.
+        self.assertTrue(purchase_corroborated(confirmed, [{"engine_weapons_private": "colt"},
+                                                          {"engine_weapons_private": "colt,kar98k"}]))
+        self.assertFalse(purchase_corroborated(confirmed, [{"engine_weapons_private": "colt"}]))
+        self.assertFalse(purchase_corroborated(confirmed, []))
+        self.assertFalse(purchase_corroborated([], [{"engine_weapons_private": "kar98k"}]))
+        self.assertFalse(purchase_corroborated(confirmed, [{"engine_weapons_private": None}]))
