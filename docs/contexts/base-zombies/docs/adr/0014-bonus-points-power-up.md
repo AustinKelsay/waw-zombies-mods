@@ -31,4 +31,8 @@ From a Playtest 4 player: "And maybe new drops?" The operator picked one new Pow
 - One more entry in the stock pool makes each stock Power-up a little rarer: 1 in 6 instead of 1 in 5 where all five stock drops exist.
 - Late Gauntlet economy gains an income source capped at 2,500. Watch it alongside the Stage Points Floor in playtests.
 - The model is one new xmodel in `mod.ff`. That is within the 1,000-xmodel pool, and xmodels are not an FX slot.
-- A forced drop (`bz_drop_bonus_points`, used by the Pack Leader) skips the stock playable-area check, so a guaranteed drop is never lost. It can land in an awkward spot if the Pack Leader dies outside a window; #269 decides whether to move it to the nearest valid ground.
+- A forced drop (`bz_drop_bonus_points`, used by the Pack Leader) skips the stock playable-area check, so a guaranteed drop is never lost.
+  - _Settled by #269:_ the caller places it. The Pack Leader drops it where it dies when that spot passes the stock test (a drop there would touch a `playable_area` trigger).
+  - If it dies outside a window, the drop moves to the nearest spot inside the map, choosing from the open zones' Hellhound and rise spots and the live players. All of those stand on the map's floor.
+  - A map with no `playable_area` triggers, or with no spot inside, keeps the death spot. The drop is still guaranteed.
+  - When the Pack Leader is the round's last enemy, the stock Max Ammo drops at the same death spot. One step grabs both.

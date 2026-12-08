@@ -9,7 +9,8 @@ Act and assert, in one round:
   - pinned in place, it is moved back into play (event=unstuck) within 25 s;
   - a Nuke grabbed mid-round leaves it alive and untouched;
   - with Insta-Kill active it survives a real body shot;
-  - its real knife death pays 500 and ends the round with the stock Max Ammo at its death spot.
+  - its real knife death pays 500 and ends the round with the stock Max Ammo at its death spot, beside
+    its guaranteed Bonus Points (#269).
 """
 
 import time
@@ -136,6 +137,10 @@ def run(ctx) -> None:
         score_after = int(ctx.probe("hud")["score"])
         ctx.require("score_rose_by_at_least_500", score_after - score_before >= 500, f"{score_before} -> {score_after}")
         ctx.require("stock_max_ammo_dropped", pl.wait_drops(ctx, "full_ammo", True), str(pl.variant(ctx)))
+        # #269: its guaranteed Bonus Points lands on the same spot.
+        reward = ctx.wait_event("BZ_EVENT", "VARIANT", since=cursor, timeout_s=10.0, event="reward")
+        ctx.require("bonus_points_dropped", reward.fields.get("dropped") == "1", reward.raw)
+        ctx.require("bonus_points_on_the_ground", pl.wait_drops(ctx, "bonus_points", True), str(pl.variant(ctx)))
         ctx.capture("pack_leader_max_ammo")
         x, y, z = pl.vec(death.fields["origin"])
         pl.stand(ctx, (x, y, z), 0)
