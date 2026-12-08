@@ -25,6 +25,9 @@ MAX_RETRACE_S = 24.0
 MAX_WALK_S = 8.0
 # A pause with no input longer than this is replayed as this long: it moves nothing, only wastes time.
 IDLE_GAP_S = .5
+# While waiting for the next action the retrace keeps sampling frames this often: take 3 slept through
+# a 0.5 s idle wait, which stalled frame delivery and scene labels (both gate motion_envelope).
+SAMPLE_S = .15
 # A scheduled action this late after a stall is re-timed, never executed as a catch-up burst.
 LATE_S = .15
 YAW_TOLERANCE_DEG = 3.0
@@ -108,6 +111,11 @@ def replay_schedule(history):
         else:
             out.append((end - start + shift, "look", (-arg[0], -arg[1]), 0.0))
     return out
+
+
+def sample_due(now: float, last_sample: float) -> bool:
+    """Whether a frame and scene label must be taken now, so no waiting gap reaches the gate limits."""
+    return now - last_sample >= SAMPLE_S
 
 
 def trim_maneuver(yaw_now: float, yaw_target: float, yaw_scale: float):

@@ -205,6 +205,21 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(retrace.trim_maneuver(10.0, 0.0, self.scale), "reacquire_right")
 
 
+class WaitSamplingTests(unittest.TestCase):
+    def test_waiting_samples_frames_inside_the_scene_and_frame_gap_limits(self):
+        # Take 3 failed motion_envelope on 0.6 s frame and label gaps during an idle wait.
+        self.assertLess(retrace.SAMPLE_S, .2)
+        self.assertTrue(retrace.sample_due(10.0, 10.0 - retrace.SAMPLE_S))
+        self.assertFalse(retrace.sample_due(10.0, 10.0 - retrace.SAMPLE_S / 2))
+
+    def test_an_idle_compressed_wait_is_always_covered_by_samples(self):
+        history = [(0.0, "hold", "w", .06), (5.0, "hold", "w", .06)]
+        schedule = retrace.replay_schedule(history)
+        gap = schedule[1][0] - (schedule[0][0] + schedule[0][3])
+        self.assertGreater(gap, retrace.SAMPLE_S)  # the wait is real, so sampling must run during it
+        self.assertLess(retrace.SAMPLE_S, 0.5)
+
+
 class ParsingTests(unittest.TestCase):
     def test_unmatched_key_up_and_foreign_keys_are_ignored(self):
         entries = [(1.0, "key_up", "w"), (2.0, "key_down", "F11"), (2.1, "key_down", "w"),

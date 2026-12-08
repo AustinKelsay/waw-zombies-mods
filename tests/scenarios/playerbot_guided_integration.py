@@ -471,13 +471,20 @@ def _run(ctx):
             names = {"w": "forward", "s": "back", "a": "left", "d": "right"}
             player.set_phase("navigation")
             outcome = None
-            last_combat = time.monotonic()
+            last_combat = last_sample = time.monotonic()
             while not run.finished and outcome is None:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     outcome = "interrupted"
                     break
                 now = time.monotonic()
                 if not run.ready(now):
+                    if retrace_mod.sample_due(now, last_sample):
+                        # Keep frames and scene labels flowing through idle waits (take 3 gap failure).
+                        visible = player.frame()
+                        last_sample = time.monotonic()
+                        if record_scene(visible, "retrace"):
+                            outcome = "reacquired"
+                            break
                     if now - last_combat >= 1.0:
                         # Combat owns the camera between steps; the replay resumes after it.
                         player.combat_tick()
@@ -485,6 +492,7 @@ def _run(ctx):
                     time.sleep(.005)
                     continue
                 visible = player.frame()
+                last_sample = time.monotonic()
                 if record_scene(visible, "retrace"):
                     outcome = "reacquired"
                     break
