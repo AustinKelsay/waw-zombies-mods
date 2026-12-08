@@ -43,6 +43,8 @@
 // show_tracers (slows and brightens engine tracers for a firing capture).
 // play_sound alias (#281: one Wunderwaffe alias, tesla_* or wpn_tesla_* only, played at the player's
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
+// refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
+// whole round).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -229,6 +231,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "give_weapon" )
 	{
 		return bzt_agent_give_weapon( p, toks );
+	}
+	if ( verb == "refill_ammo" )
+	{
+		return bzt_agent_refill_ammo( p );
 	}
 	if ( verb == "spawn_zombie_at" )
 	{
@@ -459,6 +465,18 @@ bzt_agent_give_weapon( p, toks )
 	p GiveWeapon( name );
 	p SwitchToWeapon( name );
 	return bzt_agent_result( true, "", "weapon=" + name );
+}
+
+bzt_agent_refill_ammo( p )
+{
+	weapon = p GetCurrentWeapon();
+	if ( !IsDefined( weapon ) || weapon == "none" || weapon == "" )
+	{
+		return bzt_agent_result( false, "no_weapon", "" );
+	}
+	p GiveMaxAmmo( weapon );
+	p SetWeaponAmmoClip( weapon, WeaponClipSize( weapon ) );
+	return bzt_agent_result( true, "", "weapon=" + weapon + ";clip=" + p GetWeaponAmmoClip( weapon ) );
 }
 
 // Moves a live zombie to the spot (spawning one from a stock spawner when none is up).
