@@ -118,15 +118,26 @@ class WallHoldScene:
         self.confirmed = None
         self._last_t = None
 
-    def poll(self, next_frame, *, before, price, since):
-        """The frame that shows the debit after ``since``, or None while it does not."""
-        frame = next_frame()
+    def observe(self, frame):
+        """Offer one rendered frame to the worker; record the newest completed reading if it is new."""
         self.reader.offer(frame)
         reading = self.reader.latest()
         if reading is not None and reading.t_mono != self._last_t:
             self._last_t = reading.t_mono
             self.scene_log.append({"at": reading.t_mono, "phase": self.phase,
                                    "recognized": bool(reading.station.get("recognized"))})
+        return reading
+
+    def frame(self, next_frame):
+        """``next_frame()`` with its scene reading recorded: for the certification and back-up frames."""
+        frame = next_frame()
+        self.observe(frame)
+        return frame
+
+    def poll(self, next_frame, *, before, price, since):
+        """The frame that shows the debit after ``since``, or None while it does not."""
+        frame = next_frame()
+        reading = self.observe(frame)
         if reading is None or not debit_confirmed(reading.labels, before=before, price=price,
                                                   frame_t=reading.t_mono, since=since):
             return None

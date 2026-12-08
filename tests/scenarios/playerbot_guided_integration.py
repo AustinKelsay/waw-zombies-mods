@@ -192,17 +192,15 @@ def _run(ctx):
                     since = time.monotonic()
                     # Held until the rendered -price debit on a frame captured after the press began,
                     # or until the bound (#253: the debit alone confirms the buy). Every completed
-                    # scene reading is recorded during the hold, so the timeline has no gap.
-                    hold = WallHoldScene(reader, scene)
-
+                    # scene reading is recorded through the whole purchase, so the timeline has no gap.
                     def debited():
-                        return hold.poll(player.frame, before=before, price=price, since=since) is not None
+                        return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
 
                     held = player.hold_use(decision.hold_ms / 1000, debited)
                     entry["held_s"] = held
                     entry["debit_confirmed"] = held is not None
                     if held is not None:
-                        screenshot(hold.confirmed, f"wall-bought-{wall_transactions}.png")
+                        screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
                         # Private corroboration (#253): the engine's own weapon list after the debit.
                         # Recorded as purchase evidence only; the bot never reads it to decide.
                         entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
@@ -212,11 +210,12 @@ def _run(ctx):
 
                 def back_up():
                     for _ in range(BACK_PIECES):
-                        player.frame()  # each back-up piece follows a fresh frame, as any movement does
+                        wall_scene.frame(player.frame)  # each back-up piece follows a fresh, recorded frame
                         player.act(GameplayAction("back", BACK_PIECE_S))
                     approach["backups"] = approach.get("backups", 0) + 1
 
-                outcome = buy_wall(view.prompt, next_frame=player.frame, log=ctx.input.log,
+                wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
+                outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
                                    read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
                                    press=press, back_up=back_up)
                 entry["outcome"] = outcome.outcome

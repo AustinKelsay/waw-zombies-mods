@@ -237,6 +237,34 @@ class WallHoldSceneTests(unittest.TestCase):
         self.assertEqual(gaps, [])
         self.assertGreaterEqual(len(scene), 15)  # about 10 readings per second over the 2 s hold
 
+    def test_the_certification_frames_before_the_hold_keep_the_scene_timeline_too(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+
+        def next_frame():
+            time.sleep(.05)
+            return Frame(time.monotonic(), 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": 500})
+
+        reader = SceneReader(analyze)
+        scene = []
+        wall = WallHoldScene(reader, scene, phase="wall_buy")
+        try:
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                wall.frame(next_frame)  # certification and back-up frames, not a hold poll
+        finally:
+            reader.close()
+        gaps = [(a["at"], b["at"]) for a, b in zip(scene, scene[1:]) if b["at"] - a["at"] >= .5]
+        self.assertEqual(gaps, [])
+        self.assertTrue(all(entry["phase"] == "wall_buy" for entry in scene))
+
     def test_the_debit_confirms_the_hold_and_the_frame_is_kept(self):
         from collections import namedtuple
         from waw_harness.playerbot_scene import SceneReader, SceneReading
