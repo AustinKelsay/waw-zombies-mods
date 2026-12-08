@@ -6,6 +6,7 @@ bot pressed F from a frame captured 0.27 ms after its last ``w`` key-up and the 
 purchase never charged.
 """
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -194,6 +195,79 @@ class HudConfirmationTests(unittest.TestCase):
     def test_a_frame_captured_before_the_press_never_confirms_it(self):
         self.assertFalse(debit_confirmed({"visible_score": 300}, before=500, price=200,
                                          frame_t=11.0, since=11.0))
+
+
+class WallHoldSceneTests(unittest.TestCase):
+    """The scene timeline keeps its 10 Hz cadence across the blocking wall hold (#253)."""
+
+    def test_a_two_second_hold_records_the_scene_without_a_gap(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+        # A deterministic fake frame source at 20 Hz, like the capture pipe.
+        clock = {"t": 0.}
+
+        def next_frame():
+            time.sleep(.05)
+            clock["t"] = time.monotonic()
+            return Frame(clock["t"], 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            # A reading per frame with the score still at 500: the debit never arrives in this hold.
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": 500})
+
+        reader = SceneReader(analyze)
+        scene = []
+        hold = WallHoldScene(reader, scene)
+        since = time.monotonic()
+        held = None
+        try:
+            while time.monotonic() < since + 2.0:
+                if hold.poll(next_frame, before=500, price=200, since=since) is not None:
+                    held = True
+                    break
+                time.sleep(.05)  # hold_until's poll interval
+        finally:
+            reader.close()
+        self.assertIsNone(held)
+        gaps = [(a["at"], b["at"]) for a, b in zip(scene, scene[1:]) if b["at"] - a["at"] >= .5]
+        self.assertEqual(gaps, [])
+        self.assertGreaterEqual(len(scene), 15)  # about 10 readings per second over the 2 s hold
+
+    def test_the_debit_confirms_the_hold_and_the_frame_is_kept(self):
+        from collections import namedtuple
+        from waw_harness.playerbot_scene import SceneReader, SceneReading
+        from waw_harness.playerbot_wallbuy import WallHoldScene
+
+        Frame = namedtuple("Frame", "t_mono width height channels pixels")
+        score = {"value": 500}
+
+        def next_frame():
+            time.sleep(.05)
+            if time.monotonic() > since + .3:
+                score["value"] = 300
+            return Frame(time.monotonic(), 2, 2, 3, b"\0" * 12)
+
+        def analyze(frame):
+            return SceneReading(frame.t_mono, {"recognized": False}, {"recognized": False}, None,
+                                {"visible_score": score["value"]})
+
+        reader = SceneReader(analyze)
+        scene = []
+        hold = WallHoldScene(reader, scene)
+        since = time.monotonic()
+        try:
+            confirmed = None
+            while time.monotonic() < since + 2.0 and confirmed is None:
+                confirmed = hold.poll(next_frame, before=500, price=200, since=since)
+                time.sleep(.05)
+        finally:
+            reader.close()
+        self.assertIsNotNone(confirmed)
+        self.assertIs(hold.confirmed, confirmed)
 
 
 if __name__ == "__main__":

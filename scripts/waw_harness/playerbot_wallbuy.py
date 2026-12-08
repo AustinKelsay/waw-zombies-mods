@@ -102,6 +102,38 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
     return WallBuy("prompt_lost", trace)
 
 
+class WallHoldScene:
+    """The predicate polled while Use is held for a wall purchase (#253).
+
+    Each poll takes one rendered frame, offers it to the off-loop scene/HUD worker, and
+    appends every newly completed reading to the scene timeline. The worker keeps its
+    10 Hz cadence through the hold, so the timeline has no gap across a blocking purchase.
+    The debit check itself reads only the newest fresh reading.
+    """
+
+    def __init__(self, reader, scene_log, *, phase="wall_hold"):
+        self.reader = reader
+        self.scene_log = scene_log
+        self.phase = phase
+        self.confirmed = None
+        self._last_t = None
+
+    def poll(self, next_frame, *, before, price, since):
+        """The frame that shows the debit after ``since``, or None while it does not."""
+        frame = next_frame()
+        self.reader.offer(frame)
+        reading = self.reader.latest()
+        if reading is not None and reading.t_mono != self._last_t:
+            self._last_t = reading.t_mono
+            self.scene_log.append({"at": reading.t_mono, "phase": self.phase,
+                                   "recognized": bool(reading.station.get("recognized"))})
+        if reading is None or not debit_confirmed(reading.labels, before=before, price=price,
+                                                  frame_t=reading.t_mono, since=since):
+            return None
+        self.confirmed = frame
+        return frame
+
+
 def debit_confirmed(labels, *, before, price, frame_t, since) -> bool:
     """The rendered score is exactly the price lower than ``before``, on a frame after the press.
 

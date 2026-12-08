@@ -18,7 +18,7 @@ from waw_harness.playerbot_integration_evidence import engine_weapons_corroborat
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
-from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, buy_wall, debit_confirmed
+from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, transaction_state
 from waw_harness.scenarios import Scenario
 
@@ -190,25 +190,19 @@ def _run(ctx):
 
                 def press(_certified):
                     since = time.monotonic()
-                    confirmed_frame = []
+                    # Held until the rendered -price debit on a frame captured after the press began,
+                    # or until the bound (#253: the debit alone confirms the buy). Every completed
+                    # scene reading is recorded during the hold, so the timeline has no gap.
+                    hold = WallHoldScene(reader, scene)
 
                     def debited():
-                        # Held until the rendered -price debit on a frame captured after the press
-                        # began, or until the bound (#253: the debit alone confirms the buy).
-                        frame = player.frame()
-                        reader.offer(frame)
-                        fresh = reader.latest()
-                        if fresh is None or not debit_confirmed(fresh.labels, before=before, price=price,
-                                                                frame_t=fresh.t_mono, since=since):
-                            return False
-                        confirmed_frame.append(frame)
-                        return True
+                        return hold.poll(player.frame, before=before, price=price, since=since) is not None
 
                     held = player.hold_use(decision.hold_ms / 1000, debited)
                     entry["held_s"] = held
                     entry["debit_confirmed"] = held is not None
                     if held is not None:
-                        screenshot(confirmed_frame[-1], f"wall-bought-{wall_transactions}.png")
+                        screenshot(hold.confirmed, f"wall-bought-{wall_transactions}.png")
                         # Private corroboration (#253): the engine's own weapon list after the debit.
                         # Recorded as purchase evidence only; the bot never reads it to decide.
                         entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
