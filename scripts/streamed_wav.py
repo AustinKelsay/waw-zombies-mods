@@ -3,10 +3,11 @@
 WaW 1.7 refuses a streamed wav whose file length disagrees with its RIFF header
 (``### Invalid file (incorrect length) <path>``). The Mod Tools ``raw/sound`` copies of the
 Wunderwaffe sounds carry junk after their RIFF body (7 bytes of ``0xFF``, or a 223/244-byte
-tail), while the RIFF body itself is whole. The retail ``main/iw_*.iwd`` streamed wavs show what the
-engine streams: 17,080 files, every one MS-ADPCM or PCM in a ``WAVE`` form or WMA in an ``XWMA``
-form. Each one ends exactly at its RIFF length (the only exceptions are padded to a 2,048-byte
-multiple), its chunks end exactly at the RIFF end, and its ``data`` chunk is a whole number of blocks.
+tail), while the RIFF body itself is whole. The retail ``main/iw_*.iwd`` show what the engine
+streams: every wav a streamed alias names is MS-ADPCM or PCM in a ``WAVE`` form (their 90 WMA files in
+an ``XWMA`` form are all loaded or unreferenced). Each ends exactly at its RIFF length (the only
+exceptions are padded to a 2,048-byte multiple), its chunks end exactly at the RIFF end, and its
+``data`` chunk is a whole number of blocks.
 
 Pure logic: the build trims a staged wav to its RIFF length (``trim_to_riff_length``) and the
 pre-link audit fails on any staged streamed wav with a ``streamed_wav_problems`` finding.
@@ -16,10 +17,11 @@ from __future__ import annotations
 
 import struct
 
-# Form type -> the fmt tags the retail iwds stream in it (1 PCM, 2 MS-ADPCM, 0x161 WMA v2).
+# Form type -> the fmt tags the retail iwds stream in it (1 PCM, 2 MS-ADPCM). The retail iwds also hold 90 XWMA
+# (WMA) files, but every alias that names one loads it; WaW refuses an XWMA file as a streamed sound (measured live
+# on all four maps, #281), so XWMA is not a streamed format.
 STREAMED_FORMATS: dict[bytes, frozenset[int]] = {
     b"WAVE": frozenset({0x0001, 0x0002}),
-    b"XWMA": frozenset({0x0161}),
 }
 RIFF_HEADER_SIZE = 8  # "RIFF" + the length field; the length counts everything after it
 
@@ -50,7 +52,7 @@ def streamed_wav_problems(data: bytes) -> list[str]:
         return ["not a RIFF file"]
     form = data[8:12]
     if form not in STREAMED_FORMATS:
-        return [f"RIFF form {form!r} is not WAVE or XWMA"]
+        return [f"RIFF form {form!r} is not WAVE (the engine streams no XWMA)"]
     problems: list[str] = []
     if declared != len(data):
         problems.append(f"RIFF length {declared} != file size {len(data)}")

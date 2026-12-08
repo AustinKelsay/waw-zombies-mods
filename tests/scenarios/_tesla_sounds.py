@@ -61,6 +61,22 @@ def held_clip(ctx) -> int:
     return int(clips.get(weapons.get("current", ""), "-1"))
 
 
+def ready_wunderwaffe(ctx, max_s: float = 300.0) -> None:
+    """The Wunderwaffe in hand with a full clip, past its first raise. Shi No Numa's Classic intro takes the
+    gun back out of the player's hands until it ends, so give it again until it stays."""
+    deadline = time.time() + max_s
+    weapons: dict[str, str] = {}
+    while time.time() < deadline:
+        ctx.send("give_weapon tesla_gun")
+        time.sleep(FIRST_RAISE_S)  # a click during the first raise fires nothing
+        weapons = ctx.probe("weapons")
+        if weapons.get("current") == "tesla_gun" and held_clip(ctx) == CLIP:
+            common.record(ctx, "wunderwaffe_ready_after_s", round(max_s - (deadline - time.time()), 1))
+            return
+        time.sleep(5.0)
+    ctx.require("wunderwaffe_ready", False, str(weapons))
+
+
 def sound_errors(ctx, start: int) -> list[str]:
     ctx.tail.poll()
     return [line.strip() for line in ctx.tail.text[start:].splitlines() if SOUND_ERROR_RE.search(line)]
@@ -83,9 +99,7 @@ def runner(mode: str, short: str):
             ctx.send(f"face {lane.yaw} 25")  # the ground a few metres ahead: the projectile lands and impacts
             ctx.tail.poll()
             start = len(ctx.tail.text)
-            _box_union.hold_weapon(ctx, "tesla_gun")
-            time.sleep(FIRST_RAISE_S)  # a click during the first raise fires nothing
-            ctx.require("full_clip", held_clip(ctx) == CLIP, str(ctx.probe("weapons")))
+            ready_wunderwaffe(ctx)
 
         with ctx.step("fire_clip"):
             clip = CLIP
