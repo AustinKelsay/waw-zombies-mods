@@ -768,6 +768,22 @@ def fastfile_inputs(stage_dir: Path, entries: list[tuple[str, str]]) -> list[dic
     return out
 
 
+def audit_streamed_sounds(stage_dir: Path) -> dict:
+    """Every staged wav under ``sound/`` (packed into waw_gauntlet.iwd and streamed) must look like a retail
+    streamed wav: its size equal to its RIFF length and a format the engine streams (#281). A wav off by a
+    byte prints ``Invalid file (incorrect length)`` in game and plays nothing."""
+    import streamed_wav
+
+    sound_dir = stage_dir / "sound"
+    wavs = sorted(p for p in sound_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".wav") if sound_dir.is_dir() else []
+    findings = []
+    for path in wavs:
+        problems = streamed_wav.streamed_wav_problems(path.read_bytes())
+        if problems:
+            findings.append({"file": path.relative_to(stage_dir).as_posix(), "problems": problems})
+    return {"status": "fail" if findings else "pass", "checked": len(wavs), "findings": findings}
+
+
 def run_staged_audits(
     stage_dir: Path,
     profile: str,
@@ -805,13 +821,15 @@ def run_staged_audits(
         mod_animtrees=staged_mod_animtrees(stage_dir),
         owned=owned,
     )
-    statuses = (forbidden_status, zero_fx["status"], closure["status"], box_closure["status"])
+    sounds = audit_streamed_sounds(stage_dir)
+    statuses = (forbidden_status, zero_fx["status"], closure["status"], box_closure["status"], sounds["status"])
     return {
         "status": "fail" if "fail" in statuses else "pass",
         "forbidden_symbols": {"status": forbidden_status, "findings": forbidden},
         "zero_fx": zero_fx,
         "asset_closure": closure,
         "box_weapon_closure": box_closure,
+        "streamed_sounds": sounds,
         "stock_inventory_source": stock_inventory.get("source", "fixture"),
     }
 
@@ -829,6 +847,8 @@ def audit_failure_summary(audits: dict, limit: int = 12) -> str:
         lines.append(f"  missing {item['kind']} {item['name']!r} ({item['file']}) on {', '.join(item['maps'])}")
     for item in audits.get("box_weapon_closure", {}).get("missing", [])[:limit]:
         lines.append(f"  box weapon {item['weapon']} on {item['map']}: missing {item['kind']} {item['name']!r}")
+    for item in audits.get("streamed_sounds", {}).get("findings", [])[:limit]:
+        lines.append(f"  streamed wav {item['file']}: {'; '.join(item['problems'])}")
     return "\n".join(lines)
 
 

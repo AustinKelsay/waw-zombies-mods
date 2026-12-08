@@ -25,6 +25,7 @@ import box_weapons
 import build_audit
 import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
+import streamed_wav
 from waw_harness import bridge as harness_bridge
 from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
@@ -3415,7 +3416,7 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     and HUD icons,
     and the Wunderwaffe sound aliases as streamed sounds
     (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
-    under ``sound/`` for waw_gauntlet.iwd. Raises when the Mod Tools ``raw/`` lacks one, so a build
+    under ``sound/`` for waw_gauntlet.iwd, each cut to its RIFF length (#281). Raises when the Mod Tools ``raw/`` lacks one, so a build
     never ships a box gun with a hole in it.
     """
     raw = tools_root / "raw"
@@ -3446,10 +3447,13 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     link_dir.mkdir(parents=True, exist_ok=True)
     for weapon in box_weapons.linked_weapons():
         (link_dir / weapon).write_text(box_link_weapon_text(raw, stage_dir, weapon, xanim_case), encoding="latin1")
+    # The Mod Tools copies carry junk after their RIFF body, and the engine refuses a streamed wav whose
+    # size disagrees with its header ("Invalid file (incorrect length)", #281): ship the RIFF body alone.
+    # The pre-link audit (build_audit.audit_streamed_sounds) fails the build on any staged wav still off.
     for rel, src in wavs.items():
         dst = stage_dir / "sound" / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        dst.write_bytes(streamed_wav.trim_to_riff_length(src.read_bytes()))
     lines = []
     for line in box_weapons.mod_csv_lines():
         kind, _, name = line.partition(",")

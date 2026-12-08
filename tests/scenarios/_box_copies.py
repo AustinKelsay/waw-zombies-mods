@@ -32,7 +32,7 @@ CLIP_WIDTH = 640
 # A flash lifts the mean luminance of the lower-centre view (where the muzzle sits) by a few units.
 FLASH_MIN = 2.0
 FLASH_RATIO_MIN = 0.4  # linked gun's peak vs the control's
-SOUND_ERROR_RE = re.compile(r"(?i)(unknown|missing|couldn't find|can't find|unable to find|not found|stream).*(sound|snd|alias|\.wav)")
+SOUND_ERROR_RE = re.compile(r"(?i)invalid file|(unknown|missing|couldn't find|can't find|unable to find|not found|stream).*(sound|snd|alias|\.wav)")
 
 
 @dataclass(frozen=True)
