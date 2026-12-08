@@ -2004,7 +2004,8 @@ bzt_agent_probe_player( p )
 		";pose_t_ms=" + GetTime() + ";view_pitch_cdeg=" + Int( view[0] * 100 ) + ";view_yaw_cdeg=" + Int( view[1] * 100 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
-		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );
+		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
+		";ghost=" + bzt_agent_bool( IsDefined( p.bz_assassin_ghosting ) && p.bz_assassin_ghosting );
 }
 
 bzt_agent_probe_ai()
@@ -2096,7 +2097,18 @@ bzt_agent_probe_variant()
 		";move=" + move + ";run=" + run + ";legs=" + bzt_agent_bool( !IsDefined( z.has_legs ) || z.has_legs ) +
 		";hunting=" + bzt_agent_bool( IsDefined( z.ignoreall ) && !z.ignoreall ) +
 		";stall_ms=" + bzt_agent_age_ms( z.bz_variant_progress_ms ) + ";tick_ms=" + bzt_agent_age_ms( z.bz_variant_ticks ) +
-		";origin=" + bzt_agent_vec( z.origin );
+		";origin=" + bzt_agent_vec( z.origin ) + ";rate=" + bzt_agent_move_rate( z ) +
+		";cryo=" + bzt_agent_bool( IsDefined( z.bz_is_frozen ) && z.bz_is_frozen && IsDefined( z.bz_cryo_frozen_until ) && GetTime() < z.bz_cryo_frozen_until );
+}
+
+// The actor's moveplaybackrate (#270: the Cryo Cannon slows a Zombie Variant instead of freezing it).
+bzt_agent_move_rate( z )
+{
+	if ( !IsDefined( z.moveplaybackrate ) )
+	{
+		return "-";
+	}
+	return z.moveplaybackrate;
 }
 
 // The Pack Leader health bar's fill width (#269), or -1 with no variant HUD.
@@ -2299,12 +2311,13 @@ bzt_agent_true_keys( arr )
 	return bzt_agent_dash( out );
 }
 
+// Never a Zombie Variant (#270): re-using the Pack Leader as an arranged zombie would move it and reset its health.
 bzt_agent_first_live_zombie()
 {
 	ai = GetAiSpeciesArray( "axis", "all" );
 	for ( i = 0; i < ai.size; i++ )
 	{
-		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && !IsDefined( ai[i].bz_variant_id ) )
 		{
 			return ai[i];
 		}

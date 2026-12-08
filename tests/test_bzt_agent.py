@@ -300,6 +300,29 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(9, "d8", "fill_powerup_cap")
         self.assertIn(";ok=1;round_drops=4", self._event())
         self.assertEqual(self.rt.level.get_field("powerup_drop_count"), 4)
+        # #270: spawn_zombie_at never re-uses the Pack Leader as its "existing" zombie.
+        self.rt.test_dogs = [boss]
+        teleports = len([name for name, _ in self.calls if name == "forceteleport"])
+        self._send(10, "d9", bridge.validate_command("spawn_zombie_at 5 6 7 firing_target 5000"))
+        self.assertIn(";ok=0;err=no_zombie", self._event())
+        self.assertEqual(len([name for name, _ in self.calls if name == "forceteleport"]), teleports)
+        self.assertEqual(boss.get_field("health"), 1)
+
+    def test_probe_player_reports_the_assassin_slip_through(self) -> None:
+        # #270: Ghost Slip-Through state, sampled while a scenario runs the host into a body.
+        from tests.waw_sim import GscArray
+
+        def view(rt, receiver, method, args, line):
+            if method in ("geteye", "getplayerangles"):
+                return True, GscArray([0, 90, 0] if method == "getplayerangles" else [1, 2, 63])
+            return False, None
+
+        rt = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True, registries=(BuiltinRegistry(methods=view),))
+        for key, value in (("origin", GscArray([1, 2, 3])), ("angles", GscArray([0, 90, 0]))):
+            self.player.set_field(key, value)
+        self.assertTrue(rt.call(AGENT_MODULE, "bzt_agent_probe_player", self.player).endswith(";ghost=0"))
+        self.player.set_field("bz_assassin_ghosting", True)
+        self.assertTrue(rt.call(AGENT_MODULE, "bzt_agent_probe_player", self.player).endswith(";ghost=1"))
 
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
@@ -308,7 +331,8 @@ class TestAgentRuntime(unittest.TestCase):
         boss = FakePlayer("Boss")
         for key, value in (("bz_variant_id", "pack_leader"), ("animname", "boss_zombie"), ("health", 8000),
                            ("maxhealth", 8360), ("zombie_move_speed", "run"), ("bz_variant_run_n", 3),
-                           ("has_legs", True), ("ignoreall", False), ("origin", GscArray([1, 2, 3]))):
+                           ("has_legs", True), ("ignoreall", False), ("origin", GscArray([1, 2, 3])),
+                           ("moveplaybackrate", 0.5), ("bz_is_frozen", True), ("bz_cryo_frozen_until", 1500)):
             boss.set_field(key, value)
         self.rt.test_dogs = [boss]
         self.rt.level.set_field("round_number", 10)
@@ -330,7 +354,7 @@ class TestAgentRuntime(unittest.TestCase):
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
         self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
-                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3", probe)
+                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;cryo=1", probe)
 
         # #269: the Pack Leader's HUD and its health bar's fill width.
         from tests.waw_sim import GscStruct

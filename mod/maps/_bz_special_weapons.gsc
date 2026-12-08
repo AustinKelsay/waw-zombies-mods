@@ -423,9 +423,10 @@ bz_special_slide_zombie_knockback( start_x, start_y, start_z, dx_total, dy_total
 	}
 }
 
+// Never a Hellhound, and never a Zombie Variant (the Pack Leader is not knocked back; Base Zombies ADR-0013).
 bz_special_push_zombie_safely( zombie, attacker_org, fallback_fwd, push_dist )
 {
-	if ( !IsDefined( zombie ) || !IsAlive( zombie ) || !IsDefined( zombie.origin ) || maps\_bz_hooks::bz_is_dog_entity( zombie ) )
+	if ( !IsDefined( zombie ) || !IsAlive( zombie ) || !IsDefined( zombie.origin ) || IsDefined( zombie.bz_variant_id ) || maps\_bz_hooks::bz_is_dog_entity( zombie ) )
 	{
 		return false;
 	}
@@ -642,7 +643,8 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, is_heavy, smash
 				cleave_hits++;
 			}
 
-			if ( IsAlive( z ) )
+			// A Zombie Variant (the Pack Leader) takes the damage but neither the knockback nor the stagger.
+			if ( IsAlive( z ) && !IsDefined( z.bz_variant_id ) )
 			{
 				falloff = 0.0;
 				if ( radius > 1.0 )
@@ -3455,6 +3457,12 @@ bz_special_on_actor_damage( zombie, ctx )
 	if ( IsDefined( zombie ) && IsDefined( zombie.bz_in_post_hit_dispatch ) && zombie.bz_in_post_hit_dispatch && zhp > 0 )
 	{
 		effective_zhp = zhp + base_dmg;
+	}
+	// The club's "half the zombie's health" scales on a regular zombie for a Zombie Variant, as the swing
+	// smash does: half the Pack Leader's own health (x2.5 with Brawler II) would one-shot it (ADR-0013).
+	if ( IsDefined( zombie ) && IsDefined( zombie.bz_variant_id ) )
+	{
+		effective_zhp = bz_special_get_round_zombie_health( bz_special_get_current_round() );
 	}
 	target_dmg = bz_special_brawler_damage( maps\_bz_rules::bz_calc_war_club_damage( base_dmg, effective_zhp ), tier );
 	bonus = target_dmg - base_dmg;
