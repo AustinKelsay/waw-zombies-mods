@@ -28,8 +28,14 @@
 //   - Telemetry: BZ_EVENT|VARIANT|id=pack_leader;event=spawn|fx|hud|bar|hit|death|reward|unstuck|skip|
 //     spawn_failed|removed;...
 //
-// Shi No Numa and Zombie Gauntlet checks (#268) and the mod's kit rules (#270) build on the variant table
-// (bz_variants_get) and the bz_variant_id field.
+// The mod's kit rules (#270) build on the variant table (bz_variants_get) and the bz_variant_id field.
+//
+// Shi No Numa (#268): its 2008 scripts have no "boss_zombie" branch, so scripts/build_mod.py gives its staged
+// powerups and dogs scripts Der Riese's (Nuke and Insta-Kill skip a boss, the Hellhound Round's enemy count
+// leaves it out, the schedule lives in level.next_dog_round). The Wunderwaffe already runs Der Riese's
+// _zombiemode_tesla.gsc on both maps. Zombie Gauntlet and Gauntlet Roguelite reschedule Hellhound Rounds
+// through level.next_dog_round on both maps; a Stage Clear, a team wipe or end_game removes any live
+// variant, so none outlives its Stage (bz_variants_watch_end).
 //
 // Classic Mode never reaches this module: the hooks are registered through maps\_bz_hooks, which only
 // runs them while bz_enabled() is true.
@@ -63,6 +69,60 @@ bz_variants_init()
 	level.bz_variants_started = true;
 	level.bz_variants_live = [];
 	level thread bz_variants_watch_hellhound_rounds();
+	level thread bz_variants_watch_end( "gauntlet_stage_clear" );
+	level thread bz_variants_watch_end( "gauntlet_run_wipe" );
+	level thread bz_variants_watch_end( "end_game" );
+}
+
+// A Stage Clear (Stage Transition and its lobby handoff), a team wipe or the end of the game removes every
+// live variant and stops new ones, so no Pack Leader lingers into a transition or the next map. Stock only
+// lets a Stage clear once the Hellhound Round is over, so this is a backstop, not the usual path.
+bz_variants_watch_end( note )
+{
+	level waittill( note );
+	bz_variants_remove_all( note );
+}
+
+// Deletes every live variant without a kill (no points, no drop, no round hold), with its tag FX and HUD.
+// Returns how many it removed.
+bz_variants_remove_all( reason )
+{
+	level.bz_variants_closed = true;
+	if ( !IsDefined( level.bz_variants_live ) )
+	{
+		return 0;
+	}
+	live = level.bz_variants_live;
+	level.bz_variants_live = [];
+	removed = 0;
+	for ( i = 0; i < live.size; i++ )
+	{
+		rec = live[i];
+		if ( rec.released )
+		{
+			continue;
+		}
+		rec.released = true;
+		bz_variants_fx_clear( rec );
+		bz_variants_hud_clear( rec, reason );
+		if ( IsDefined( rec.ai ) )
+		{
+			rec.ai Delete();
+		}
+		removed++;
+		fields = [];
+		fields[0] = bz_variants_kv( "id", rec.v.id );
+		fields[1] = bz_variants_kv( "event", "removed" );
+		fields[2] = bz_variants_kv( "round", rec.round );
+		fields[3] = bz_variants_kv( "reason", reason );
+		bz_variants_emit( fields );
+	}
+	return removed;
+}
+
+bz_variants_closed()
+{
+	return IsDefined( level.bz_variants_closed ) && level.bz_variants_closed;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,12 +204,11 @@ bz_variants_calc_health( v, round_num, player_count )
 	return Int( hp );
 }
 
-// Only Der Riese for now. Shi No Numa has Hellhounds too, but its 2008 scripts have no "boss_zombie"
-// branch at all (get_enemy_count, Nuke, Insta-Kill and the Wunderwaffe treat it as any zombie), so it
-// joins in #268 with its own exemptions. Nacht der Untoten and Verruckt have no Hellhound Rounds.
+// The two maps with Hellhound Rounds. Shi No Numa's "boss_zombie" exemptions are build-time backports of
+// Der Riese's (#268). Nacht der Untoten and Verruckt have no Hellhound Rounds, so no Pack Leader.
 bz_variants_pack_leader_map( map_name )
 {
-	return IsDefined( map_name ) && map_name == "nazi_zombie_factory";
+	return IsDefined( map_name ) && ( map_name == "nazi_zombie_factory" || map_name == "nazi_zombie_sumpf" );
 }
 
 // One Pack Leader per Hellhound Round at round 10 or later, outside Classic Mode, on its maps.
@@ -243,6 +302,10 @@ bz_variants_on_hellhound_round( round_num )
 	if ( reason == "classic" )
 	{
 		return false;
+	}
+	if ( reason == "" && bz_variants_closed() )
+	{
+		reason = "closed";
 	}
 	if ( reason != "" )
 	{
@@ -350,6 +413,13 @@ bz_variants_spawn( id, round_num )
 	if ( !IsDefined( ai ) || !IsAlive( ai ) || !IsDefined( ai.zombie_move_speed ) )
 	{
 		bz_variants_emit_fail( id, round_num, "init_timeout" );
+		return undefined;
+	}
+	// The Stage cleared or the game ended while it was being set up.
+	if ( bz_variants_closed() )
+	{
+		ai Delete();
+		bz_variants_emit_fail( id, round_num, "closed" );
 		return undefined;
 	}
 
@@ -767,17 +837,25 @@ bz_variants_think( rec )
 }
 
 // Where a stalled variant goes back into play. One that is past a window (hunting: stock cleared
-// ignoreall) goes to an active Hellhound spawn point (Der Riese's zone-managed level.enemy_dog_locations,
-// inside the open zones where stock hounds arrive), else an open zone's rise spot: a window spawner is
-// outside the barriers, and a hunting zombie cannot path back in from there. One still outside goes to
-// an open zone's window spawner.
+// ignoreall) goes to an active Hellhound spawn point, else an open zone's rise spot: a window spawner is
+// outside the barriers, and a hunting zombie cannot path back in from there. The Hellhound spawn points are
+// Der Riese's zone-managed level.enemy_dog_locations, or on Shi No Numa (which has none) its
+// level.enemy_dog_spawns, the hound spawners stock adds as each area opens. One still outside goes to an
+// open zone's window spawner.
 bz_variants_spawn_points( ai )
 {
 	hunting = IsDefined( ai ) && IsDefined( ai.ignoreall ) && !ai.ignoreall;
 	points = [];
 	if ( hunting )
 	{
-		points = bz_variants_add_points( points, level.enemy_dog_locations );
+		if ( IsDefined( level.enemy_dog_locations ) )
+		{
+			points = bz_variants_add_points( points, level.enemy_dog_locations );
+		}
+		else
+		{
+			points = bz_variants_add_points( points, level.enemy_dog_spawns );
+		}
 		points = bz_variants_add_points( points, level.zombie_rise_spawners );
 		if ( points.size > 0 )
 		{
