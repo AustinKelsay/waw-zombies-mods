@@ -22,6 +22,51 @@ LAG_S = .45
 
 
 TURN_BURST_S = .4
+# Attempts the Station approach may make per take; each entry waits for a fresh detection.
+MAX_ATTEMPTS = 3
+# How long a blind sweep turns toward the remembered side before reversing (take 4-6 search timing).
+SWEEP_FIRST_S = 7.0
+
+
+def turn_toward(center: float) -> str:
+    """The turn that moves a facade at ``center`` (0..1 of the frame width) toward the middle.
+
+    A facade left of centre needs a left turn ("reacquire"): turning left moves the scene right.
+    """
+    return "reacquire" if center < .5 else "reacquire_right"
+
+
+class FacadeMemory:
+    """The last rendered sighting of the static facade, shared across the Station and search states.
+
+    It survives the approach controller being recreated and every route phase change. Only the
+    frame's own facade centre is stored; no engine data is involved.
+    """
+
+    def __init__(self):
+        self.last_center = None
+        self.last_seen_at = None
+
+    def observe(self, now: float, center: float) -> None:
+        self.last_center = center
+        self.last_seen_at = now
+
+    def side(self):
+        """The maneuver that turns back toward the last sighting, or None if never seen."""
+        return None if self.last_center is None else turn_toward(self.last_center)
+
+
+def sweep_maneuver(memory: FacadeMemory, elapsed: float) -> str:
+    """The blind sweep's turn: toward the last-seen side first, then the opposite way."""
+    first = memory.side() or "reacquire_right"
+    if elapsed < SWEEP_FIRST_S:
+        return first
+    return "reacquire" if first == "reacquire_right" else "reacquire_right"
+
+
+def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float) -> bool:
+    """The Station approach starts only on a fresh facade detection, with the walk coverage and budget met."""
+    return bool(detected and walked and attempts < MAX_ATTEMPTS and now >= not_before)
 
 
 class StationApproach:
@@ -32,8 +77,9 @@ class StationApproach:
     (``LAG_S``) are held, never acted on again.
     """
 
-    def __init__(self, settle_s: float = LAG_S):
+    def __init__(self, settle_s: float = LAG_S, memory: "FacadeMemory | None" = None):
         self.settle_s = settle_s
+        self.memory = memory
         self.last_center = None
         self.last_seen_at = None
         self.busy_kind = None
@@ -68,6 +114,8 @@ class StationApproach:
         if now < self.busy_until:
             return ("turn", self.busy_name) if self.busy_kind == "turn" else ("hold", None)
         if reading is not None:
+            if self.memory is not None:
+                self.memory.observe(now, reading["center"])
             captured = reading.get("captured")
             if captured is not None and captured < self.settle_from:
                 return ("hold", None)
@@ -84,7 +132,9 @@ class StationApproach:
         if self.last_seen_at is not None and now - self.last_seen_at <= COAST_S:
             return ("hold", None)
         self.lost = True
-        # Turn back toward the side the facade left the frame on: a turn left brings a left-edge facade back.
-        if self.last_center is not None and self.last_center < .5:
-            return self._turn(now, "reacquire")
+        # Turn back toward the side the facade was last seen on, from the remembered sighting if any.
+        if self.memory is not None and self.memory.side() is not None:
+            return self._turn(now, self.memory.side())
+        if self.last_center is not None:
+            return self._turn(now, turn_toward(self.last_center))
         return self._turn(now, "reacquire_right")
