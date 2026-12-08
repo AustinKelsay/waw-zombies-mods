@@ -187,6 +187,10 @@ def _aided_eligibility(settings: dict, events: list[Event], aid_events: list[Eve
     bracket = _audited(events)
     if not bracket.eligible:
         return bracket
+    if any(event.fields.get("status") != "normal" for event in aid_events):
+        # The aid line is an integrity observation too: unknown or mutated status proves nothing.
+        return Eligibility(False, "unknown_audit" if any(
+            event.fields.get("status") in (None, "unknown") for event in aid_events) else "audit_mutation", refs)
     # The aid belongs to the connection that finishes the take. After a reconnect it must be re-issued.
     last_begin = max(event.t_ms for event in events if event.kind == "audit" and event.fields.get("phase") == "begin")
     current = [event for event in aid_events if event.t_ms >= last_begin]

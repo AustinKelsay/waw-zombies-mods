@@ -199,6 +199,15 @@ class AidGraderTests(unittest.TestCase):
         self.assertEqual(verdict.eligibility.reason, "aided_movement_diagnostic")
         self.assertFalse(verdict.eligibility.eligible)
 
+    def test_aid_observation_with_non_normal_status_is_not_proven(self):
+        for status in ("unknown", "mutation", None):
+            with self.subTest(status=status):
+                event = aid_event(50)
+                event["fields"]["status"] = status
+                verdict = self.replay(self.timeline(event), self.aided_settings)
+                self.assertFalse(verdict.eligibility.eligible)
+                self.assertNotEqual(verdict.eligibility.reason, "aided_movement_diagnostic")
+
     def test_other_normal_settings_stay_strict_under_the_aid(self):
         for key, value in (("zombie_health", "weak"), ("economy", "free"), ("zombie_spawns", "extra"),
                            ("round_forcing", True)):
