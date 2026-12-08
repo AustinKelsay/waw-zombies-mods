@@ -504,6 +504,21 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         with self.assertRaises(ValueError):
             box_weapons.build_sound_alias_csv({"dlc_share.csv": "name,file,loadspec\n"})
 
+    def test_sound_alias_file_stages_every_secondary_alias_it_names(self) -> None:
+        # #281: Nacht printed "unable to find secondary alias 'wpn_tesla_proj_flux_left'": the impact's secondary
+        # (and that one's own secondary) must ship with it. Worked example from the stock dlc_share.csv rows.
+        for alias in ("wpn_tesla_proj_flux_left", "wpn_tesla_proj_flux_right", "wpn_tesla_flux_left", "wpn_tesla_flux_right"):
+            self.assertIn(alias, box_weapons.BOX_SOUND_ALIASES)
+        header = "name,file,type,loadspec,secondaryaliasname,chainaliasname\n"
+        rows = "".join(f"{a},SFX\\{a}.wav,,,,\n" for a in box_weapons.BOX_SOUND_ALIASES)
+        linked = rows.replace("wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,",
+                              "wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,wpn_tesla_proj_flux_left,")
+        self.assertIn(",wpn_tesla_proj_flux_left,", box_weapons.build_sound_alias_csv({"dlc_share.csv": header + linked}))
+        dangling = rows.replace("wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,",
+                                "wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,tesla_sizzle")
+        with self.assertRaisesRegex(ValueError, "wpn_tesla_proj_impact -> tesla_sizzle"):
+            box_weapons.build_sound_alias_csv({"dlc_share.csv": header + dangling})
+
     def test_zero_fx_audit_accepts_only_the_approved_stock_fx(self) -> None:
         approved = ("weapon/muzzleflashes/fx_kar98k",)
         entries = [("fx", approved[0]), ("fx", "misc/fx_custom")]

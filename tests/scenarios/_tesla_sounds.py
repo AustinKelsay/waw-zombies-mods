@@ -6,7 +6,7 @@ Shi No Numa and Der Riese, the gun's native maps) and, with ``developer 1``:
 - gives the Wunderwaffe through the test agent, empties its clip of 3 with real left clicks at the ground ahead
   (fire, last-shot fire, flux, projectile loop and impact), and reloads it with a real R (the reload notetrack
   aliases), requiring the clip to refill;
-- plays each of the 16 aliases ``mod.ff`` ships (``box_weapons.BOX_SOUND_ALIASES``) through ``play_sound``, which
+- plays each of the 18 aliases ``mod.ff`` ships (``box_weapons.BOX_SOUND_ALIASES``) through ``play_sound``, which
   covers the npc fire aliases a co-op guest's shots would play on the host;
 - fails on any ``Invalid file`` line or missing-sound line from the first shot on, and on any fatal console line.
 
@@ -25,6 +25,7 @@ import box_weapons
 from waw_harness.scenarios import Scenario
 
 CLIP = 3
+FIRST_RAISE_S = 2.6  # tesla_gun firstRaiseTime 2.5
 # "### Invalid file (incorrect length) sound/...wav" (#281) and "... (bad header) ...", plus the missing-sound shapes.
 SOUND_ERROR_RE = re.compile(
     r"(?i)invalid file|(unknown|missing|couldn't find|can't find|unable to find|not found|stream).*(sound|snd|alias|\.wav)"
@@ -83,22 +84,26 @@ def runner(mode: str, short: str):
             ctx.tail.poll()
             start = len(ctx.tail.text)
             _box_union.hold_weapon(ctx, "tesla_gun")
+            time.sleep(FIRST_RAISE_S)  # a click during the first raise fires nothing
             ctx.require("full_clip", held_clip(ctx) == CLIP, str(ctx.probe("weapons")))
 
         with ctx.step("fire_clip"):
-            for shot in range(CLIP):
+            clip = CLIP
+            for _click in range(CLIP + 3):  # a click during the 1 s fireTime is lost: click until the clip is empty
                 ctx.refocus()
                 with ctx.input.hold_button(1):
                     time.sleep(0.2)
-                time.sleep(1.5)  # projectile flight, impact and the flux tail
-            clip = held_clip(ctx)
+                time.sleep(1.6)  # fireTime 1 s, then projectile flight, impact and the flux tail
+                clip = held_clip(ctx)
+                if clip == 0:
+                    break
             common.record(ctx, "clip_after_firing", clip)
             ctx.require("clip_emptied", clip == 0, f"clip {clip}")
 
         with ctx.step("reload"):
             ctx.refocus()
             ctx.input.press("r", 0.1)
-            deadline = time.time() + 8.0
+            deadline = time.time() + 10.0  # reloadTime 6 s
             while time.time() < deadline and (clip := held_clip(ctx)) != CLIP:
                 time.sleep(0.4)
             time.sleep(1.0)  # the last notetrack (back to idle)

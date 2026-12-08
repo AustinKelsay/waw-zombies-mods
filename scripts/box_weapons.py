@@ -199,9 +199,11 @@ BOX_CLEARED_WEAPON_FX: tuple[str, ...] = (
     "weapon/shellejects/shotgun_view",
 )
 
-# The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile, reload notetracks)
-# for Nacht and Verruckt, copied row for row from the stock alias files into
+# The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile and the impact's secondary
+# flux aliases, reload notetracks) for Nacht and Verruckt, copied row for row from the stock alias files into
 # soundaliases/bz_box_weapons.csv as STREAMED sounds: their wavs ship in waw_gauntlet.iwd under sound/.
+# build_sound_alias_csv() refuses a staged row whose secondary or chain alias is not staged too (#281: the
+# impact's wpn_tesla_proj_flux_left was missing on Nacht and Verruckt: "unable to find secondary alias").
 # A loaded sound would take a slot in the 1600 'loaded_sound' pool, and Verruckt and Der Riese have
 # fewer than 16 left (the clean-prefix smoke overflowed with these 16 loaded).
 BOX_SOUND_ALIASES: tuple[str, ...] = (
@@ -219,9 +221,13 @@ BOX_SOUND_ALIASES: tuple[str, ...] = (
     "wpn_tesla_fire_rear",
     "wpn_tesla_flux_left",
     "wpn_tesla_flux_right",
+    "wpn_tesla_proj_flux_left",
+    "wpn_tesla_proj_flux_right",
     "wpn_tesla_proj_impact",
     "wpn_tesla_proj_loop",
 )
+# Alias columns that name another alias the engine plays with (or after) a row.
+BOX_SOUND_LINK_COLUMNS = ("secondaryaliasname", "chainaliasname")
 BOX_SOUND_SOURCES = ("dlc_share.csv", "dlc2_share.csv", "weapons.csv")
 BOX_SOUND_ALIAS_FILE = "bz_box_weapons"
 # The loadspec every staged row gets, so the linker keeps it for any zone (mod.csv: sound,<file>,,all_sp).
@@ -344,6 +350,16 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
         raise ValueError(f"Box sound aliases missing from {', '.join(BOX_SOUND_SOURCES)}: {', '.join(missing)}")
     if header is None or "type" not in header:
         raise ValueError("Box sound alias header has no 'type' column for streamed rows")
+    unstaged = sorted(
+        f"{row.split(',')[0]} -> {link}"
+        for row in rows
+        for col in BOX_SOUND_LINK_COLUMNS
+        if col in header
+        for link in [(row.split(",") + [""] * len(header))[header.index(col)].strip().lower()]
+        if link and link not in BOX_SOUND_ALIASES
+    )
+    if unstaged:
+        raise ValueError(f"Box sound aliases name aliases that are not staged: {', '.join(unstaged)}")
     return "\r\n".join([",".join(header or []), *rows]) + "\r\n"
 
 
