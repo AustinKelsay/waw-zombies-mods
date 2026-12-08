@@ -9,9 +9,9 @@ Runs focused CoDWaW.exe verification scenarios against the built waw_gauntlet mo
   2. Co-op next-Stage launch on Verruckt (nazi_zombie_asylum, Cycle 2 Stage 2, R10):
      Seeded with persisted Co-op host dvars testing all 4 squad roster recovery roles
      against real CoDWaW.exe player entities:
-       - 2a: Returning player with surplus (12400 > 5000 floor) -> role=returning, 12400 pts
-       - 2b: Dead/spectating player at Stage Clear (0 pts) -> role=spectator, 5000 pts
-       - 2c: Late joiner (unrecorded in ledger) -> role=late_joiner, 5000 pts
+       - 2a: Returning player with surplus (12400 > 1000 floor) -> role=returning, 12400 pts
+       - 2b: Dead/spectating player at Stage Clear (0 pts) -> role=spectator, 1000 pts
+       - 2c: Late joiner (unrecorded in ledger) -> role=late_joiner, 1000 pts
        - 2d: Reconnecting player (dropped mid-Run with 8750 pts) -> role=reconnecting, 8750 pts
   3. Stale-lobby / fresh-Run reset guard on Nacht der Untoten:
        - 3a: Stale state (gauntlet_active=1; cycle=2; stage=3; pending_transition=0; 25000 pts)
@@ -248,7 +248,7 @@ def analyze_roster_recovery_log(
     expected_role: str,
     expected_points: int,
     expected_carried: str,
-    expected_floor: int = 5000,
+    expected_floor: int = 1000,
     expected_cycle: int = 2,
     expected_stage: int = 2,
     expected_map: str = "nazi_zombie_asylum",
@@ -468,7 +468,7 @@ def main(argv: list[str] | None = None) -> int:
                     break
         print(f"    Observed CoDWaW player key: {observed_key}")
 
-        # Scenario 2: Co-op next-Stage launch on Verruckt (Cycle 2 Stage 2, R10, Floor=5000)
+        # Scenario 2: Co-op next-Stage launch on Verruckt (Cycle 2 Stage 2, R10, Floor=1000)
         roster_cases = [
             (
                 "S2a: Roster recovery - returning surplus (12400)",
@@ -481,23 +481,23 @@ def main(argv: list[str] | None = None) -> int:
                 "12400",
             ),
             (
-                "S2b: Roster recovery - spectator (0 -> 5000 floor)",
+                "S2b: Roster recovery - spectator (0 -> 1000 floor)",
                 "coop_s2b_spectator_floor.console.log",
                 f"{observed_key}=0;g_90001=12400",
                 observed_key,
                 "",
                 "spectator",
-                5000,
+                1000,
                 "0",
             ),
             (
-                "S2c: Roster recovery - late joiner (unrecorded -> 5000 floor)",
+                "S2c: Roster recovery - late joiner (unrecorded -> 1000 floor)",
                 "coop_s2c_late_joiner_floor.console.log",
                 "g_90001=12400;g_90002=8100",
                 "",
                 "",
                 "late_joiner",
-                5000,
+                1000,
                 "none",
             ),
             (
@@ -544,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
                     expected_role=r,
                     expected_points=p,
                     expected_carried=c,
-                    expected_floor=5000,
+                    expected_floor=1000,
                 ),
                 display_num=display_num,
                 xdg_config_home=xdg_tmp.name,
