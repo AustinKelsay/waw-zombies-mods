@@ -42,8 +42,9 @@ class AidBridgeTests(unittest.TestCase):
             with self.subTest(command=command), self.assertRaises(bridge.BridgeError):
                 bridge.validate_command(command, owner="aid")
 
-    def test_grader_and_bridge_agree_on_the_aid_command(self):
+    def test_grader_and_bridge_agree_on_the_aid_command_and_owner(self):
         self.assertEqual(grader.AID_COMMAND, bridge.AID_COMMAND)
+        self.assertEqual(grader.AID_OWNER, bridge.AID_OWNER)
 
 
 class AidAuditTests(unittest.TestCase):
@@ -53,10 +54,17 @@ class AidAuditTests(unittest.TestCase):
             audit.check_command("invuln 1", owner="aid")
         self.assertEqual(audit.report()["eligibility"], "contaminated")
 
+    def test_declared_aid_without_an_engine_reply_is_unauditable_not_aided(self):
+        audit = AttemptAudit()
+        audit.declare_aid(launch=LAUNCH, launch_sha256="0" * 64)
+        audit.check_command("invuln 1", owner="aid")
+        self.assertEqual(audit.report()["eligibility"], "unauditable")
+
     def test_declared_aid_is_accepted_once_and_labels_the_archive_aided(self):
         audit = AttemptAudit()
         audit.declare_aid(launch=LAUNCH, launch_sha256="f" * 64)
         self.assertEqual(audit.check_command("invuln 1", owner="aid"), "invuln 1")
+        audit.record("bridge_reply", cmd="invuln 1", seq=1, ack=ACK, owner="aid", events=[], presses=1)
         report = audit.report()
         self.assertEqual(report["eligibility"], "aided")
         declared, = [r for r in report["records"] if r["kind"] == "aid_declared"]
@@ -236,6 +244,21 @@ class AidGraderTests(unittest.TestCase):
                 self.assertEqual(document["eligibility"]["reason"], "aided_movement_diagnostic")
                 self.assertEqual(document["label"], "aided_movement_diagnostic")
 
+    def test_records_with_missing_or_rejected_writer_entries_are_never_aided(self):
+        audit = AttemptAudit()
+        audit.declare_aid(launch=LAUNCH, launch_sha256="0" * 64)
+        audit.check_command("invuln 1", owner="aid")
+        audit.record("bridge_dispatch", cmd="invuln 1", seq=5, nonce="abc1", press=1, owner="aid")
+        audit.record("bridge_reply", cmd="invuln 1", seq=5, nonce="abc1", ack=ACK, owner="aid", events=[], presses=1)
+        audit.missing("bridge", "missing ACK", cmd="points 1", seq=9)
+        incomplete = grader.aid_eligibility_from_records(self.aided_settings, audit.records)
+        self.assertFalse(incomplete.eligible)
+        self.assertNotEqual(incomplete.reason, "aided_movement_diagnostic")
+        rejected = [r for r in audit.records if r["kind"] != "missing"]
+        rejected.append({"kind": "rejected", "t_ms": 1, "source": "observer", "requested": "points 9"})
+        refused = grader.aid_eligibility_from_records(self.aided_settings, rejected)
+        self.assertEqual(refused.reason, "audit_mutation")
+
     def test_records_from_the_live_writer_grade_as_aided(self):
         audit = AttemptAudit()
         audit.declare_aid(launch=LAUNCH, launch_sha256="0" * 64)
@@ -270,13 +293,26 @@ class _FakeBridge:
     def send(self, cmd, *, owner="observer", **_):
         self.audit.check_command(cmd, owner=owner)
         self.sent.append((cmd, owner))
-        return _FakeReply(self.ack)
+        reply = _FakeReply(self.ack)
+        # The real Bridge.send writes the same reply record into the audit.
+        self.audit.record("bridge_reply", cmd=cmd, seq=reply.seq, ack=reply.ack.raw, owner=owner, events=[],
+                          presses=reply.presses)
+        return reply
+
+
+class _FakeEvidence:
+    def __init__(self, directory):
+        self.meta = {}
+        self.directory = directory
+
+    def ensure(self):
+        return self.directory
 
 
 class _FakeCtx:
-    def __init__(self, bridge):
+    def __init__(self, bridge, directory):
         self.bridge = bridge
-        self.evidence = type("Evidence", (), {"meta": {}})()
+        self.evidence = _FakeEvidence(directory)
 
     def require(self, label, ok, detail=""):
         if not ok:
@@ -303,12 +339,13 @@ class ScenarioAidTests(unittest.TestCase):
         self.write_launch()
         audit = AttemptAudit()
         bridge_stub = _FakeBridge(audit, "BZT|ACK|seq=1;cmd=invuln;nonce=n1;t=1;ok=1;invuln=1")
-        ctx = _FakeCtx(bridge_stub)
+        ctx = _FakeCtx(bridge_stub, Path(self.tmp.name))
         with patch.dict(os.environ, {"WAW_GUIDED_LAUNCH": str(self.launch)}):
             aid = self.scenario.enable_declared_aid(ctx, audit)
         self.assertEqual(bridge_stub.sent, [("invuln 1", "aid")])
         self.assertEqual(aid["ack"], "BZT|ACK|seq=1;cmd=invuln;nonce=n1;t=1;ok=1;invuln=1")
         self.assertEqual(ctx.evidence.meta["invulnerability_aid"]["seq"], 1)
+        self.assertEqual(json.loads((Path(self.tmp.name) / "aid.json").read_text())["ack"], aid["ack"])
         self.assertEqual(audit.report()["eligibility"], "aided")
         self.assertTrue(any(r["kind"] == "aid_declared" for r in audit.records))
 
@@ -317,7 +354,7 @@ class ScenarioAidTests(unittest.TestCase):
         from unittest.mock import patch
         self.write_launch()
         audit = AttemptAudit()
-        ctx = _FakeCtx(_FakeBridge(audit, "BZT|ACK|seq=1;cmd=invuln;nonce=n1;t=1;ok=0;err=refused"))
+        ctx = _FakeCtx(_FakeBridge(audit, "BZT|ACK|seq=1;cmd=invuln;nonce=n1;t=1;ok=0;err=refused"), Path(self.tmp.name))
         with patch.dict(os.environ, {"WAW_GUIDED_LAUNCH": str(self.launch)}):
             with self.assertRaisesRegex(AssertionError, "invulnerability_aid_engine_ack"):
                 self.scenario.enable_declared_aid(ctx, audit)
@@ -330,7 +367,7 @@ class ScenarioAidTests(unittest.TestCase):
         bridge_stub = _FakeBridge(audit, "BZT|ACK|seq=1;cmd=invuln;nonce=n1;t=1;ok=1;invuln=1")
         with patch.dict(os.environ, {"WAW_GUIDED_LAUNCH": str(self.launch)}):
             with self.assertRaises(IntegrityError):
-                self.scenario.enable_declared_aid(_FakeCtx(bridge_stub), audit)
+                self.scenario.enable_declared_aid(_FakeCtx(bridge_stub, Path(self.tmp.name)), audit)
         self.assertEqual(bridge_stub.sent, [])
         self.assertEqual(audit.report()["eligibility"], "contaminated")
 

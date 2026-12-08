@@ -51,6 +51,7 @@ def enable_declared_aid(ctx, audit) -> dict:
     ctx.evidence.meta["invulnerability_aid"] = aid
     ctx.require("invulnerability_aid_engine_ack", reply.ok and reply.ack.fields.get("invuln") == "1",
                 reply.ack.raw)
+    (ctx.evidence.ensure() / "aid.json").write_text(json.dumps(aid, indent=2, allow_nan=False))
     return aid
 
 

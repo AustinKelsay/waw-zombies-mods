@@ -722,7 +722,9 @@ class NachtObserver:
         # A final probe may have observed END_GAME after the last saved image.
         self.check_recent_terminal()
         records = audit.get("records", [])
-        status = {"eligible": "normal", "contaminated": "mutation"}.get(audit.get("eligibility"), "unknown")
+        # An aided take is a deliberate settings change: fail closed as a mutation, never as unknown.
+        status = {"eligible": "normal", "contaminated": "mutation", "aided": "mutation"}.get(
+            audit.get("eligibility"), "unknown")
         def has(kind, predicate):
             return any(r.get("kind") == kind and predicate(r) for r in records)
 

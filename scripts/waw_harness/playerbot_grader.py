@@ -252,6 +252,11 @@ def aid_eligibility_from_records(settings: dict, records: list[dict]) -> Eligibi
     """
     if not isinstance(records, list):
         return Eligibility(False, "missing_audit", ())
+    # The writer's own integrity verdicts take precedence over any aid line it recorded.
+    if any(isinstance(r, dict) and r.get("kind") == "rejected" for r in records):
+        return Eligibility(False, "audit_mutation", ("audit.json#records",))
+    if any(isinstance(r, dict) and r.get("kind") == "missing" for r in records):
+        return Eligibility(False, "incomplete_audit", ("audit.json#records",))
     last = max((r.get("t_ms", 0) for r in records if isinstance(r, dict)), default=0)
     events = [Event(0, "audit", {"phase": "begin", "status": "normal", "coverage": sorted(AUDIT_SCOPES)}, "audit:begin")]
     latest_request = None

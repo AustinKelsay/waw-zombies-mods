@@ -161,7 +161,7 @@ class AttemptAudit:
             self.contaminated = True
         raise IntegrityError(f"{source}: {reason}: {requested!r}")
 
-    def declare_aid(self, *, launch: dict, launch_sha256: str, command: str = bridge.AID_COMMAND) -> None:
+    def declare_aid(self, *, launch: dict, launch_sha256: str) -> None:
         """Declare the test-profile aid from the launch record written before the game boots.
 
         Only a launch record with ``invulnerability: true`` and ``aim_source: engine_guided`` qualifies,
@@ -170,20 +170,22 @@ class AttemptAudit:
         if self.aid is not None:
             raise IntegrityError("aid already declared")
         if any(r["kind"].startswith("bridge_") for r in self.records):
-            self.reject("aid", command, "aid must be declared before bridge traffic")
+            self.reject("aid", bridge.AID_COMMAND, "aid must be declared before bridge traffic")
         if (not isinstance(launch, dict) or launch.get("invulnerability") is not True
                 or launch.get("aim_source") != "engine_guided"):
-            self.reject("aid", command, "launch record does not declare the invulnerability aid")
-        if command != bridge.AID_COMMAND:
-            self.reject("aid", command, "aid command is closed")
-        self.aid = {"command": command, "launch_sha256": launch_sha256}
-        self.record("aid_declared", command=command, invulnerability=True, aim_source="engine_guided",
-                    launch_sha256=launch_sha256)
+            self.reject("aid", bridge.AID_COMMAND, "launch record does not declare the invulnerability aid")
+        self.aid = {"command": bridge.AID_COMMAND, "launch_sha256": launch_sha256}
+        self.record("aid_declared", command=bridge.AID_COMMAND, invulnerability=True,
+                    aim_source="engine_guided", launch_sha256=launch_sha256)
 
     def report(self) -> dict:
         if self.contaminated:
             eligibility = "contaminated"
         elif self.incomplete:
+            eligibility = "unauditable"
+        elif self.aid is not None and not any(r["kind"] == "bridge_reply" and r.get("owner") == bridge.AID_OWNER
+                                              for r in self.records):
+            # Declared but the engine never confirmed the aid: nothing proves the take was aided.
             eligibility = "unauditable"
         elif self.aid is not None:
             # A declared, test-profile-only aid: a diagnostic that can never earn ordinary credit.
