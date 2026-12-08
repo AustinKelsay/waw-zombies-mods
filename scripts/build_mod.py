@@ -2276,6 +2276,35 @@ def inject_zombiemode_score_hooks(script_bytes: bytes, *, observe_combat: bool =
     return text.encode("latin1")
 
 
+# Der Riese's patched playerHealthRegen() writes health against the live max health. The other three
+# maps call setnormalhealth(), which the engine scales by 100, not by maxhealth.
+GAMESKILL_REGEN_FILL_RE = re.compile(
+    r'if\s*\(\s*GetDvar\(\s*"zombiemode"\s*\)\s*==\s*"1"\s*\)\s*\{\s*'
+    r"sav\s*=\s*self\.maxHealth;\s*"
+    r"self\.health\s*=\s*int\(\s*newHealth\s*\*\s*self\.maxHealth\s*\);\s*"
+    r"self\.maxHealth\s*=\s*sav;\s*\}"
+)
+
+
+def check_gameskill_regen_fills_max_health(script_bytes: bytes) -> bytes:
+    """Return Der Riese's stock _gameskill.gsc unchanged after checking its regen fills the real max health.
+
+    Nacht (common.ff), Verruckt and Shi No Numa regenerate with ``self setnormalhealth( newHealth )``.
+    WaW scales that by 100, not by ``maxhealth``, so a Titan (200) or a Juggernog owner (160/220) who
+    takes a hit regenerates to 100 and stays there (2 claws to go down). Der Riese's patch fixed the
+    same loop by writing ``self.health = int( newHealth * self.maxHealth )`` and putting maxhealth back.
+    The mod ships Der Riese's file on every map. At a max health of 100 the two branches give the same
+    health, so this changes nothing for a player without a raised max.
+    """
+    text = script_bytes.decode("latin1")
+    regen = text.find("playerHealthRegen()")
+    if regen < 0 or not GAMESKILL_REGEN_FILL_RE.search(text, regen):
+        raise ValueError("_gameskill.gsc playerHealthRegen() does not fill against self.maxHealth (expected Der Riese's patch)")
+    if re.search(r"maps\\_(bz|gauntlet)_", text, re.IGNORECASE):
+        raise ValueError("_gameskill.gsc must not reference Base Zombies or Gauntlet scripts directly (#123)")
+    return script_bytes
+
+
 def inject_laststand_hooks(script_bytes: bytes) -> bytes:
     """Patch stock _laststand.gsc with unified revive speed, QR II invuln, and Solo extra revive.
 
@@ -4084,6 +4113,7 @@ def generate_staged_mod_csv(
                 "_zombiemode_score.gsc",
                 "_zombiemode_bowie.gsc",
                 "_laststand.gsc",
+                "_gameskill.gsc",
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
                 "nazi_zombie_factory_teleporter.gsc",
@@ -4727,6 +4757,11 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     laststand_dst = stage_dir / "maps" / "_laststand.gsc"
     laststand_dst.parent.mkdir(parents=True, exist_ok=True)
     laststand_dst.write_bytes(laststand_patched)
+
+    gameskill_stock = extract_stock_script(
+        "nazi_zombie_factory", "maps/_gameskill.gsc", steam_game, tools_root
+    )
+    (stage_dir / "maps" / "_gameskill.gsc").write_bytes(check_gameskill_regen_fills_max_health(gameskill_stock))
 
     # The stock Bowie wall on Der Riese also borrows a flourish viewmodel. It
     # must not remember an empty Melee Slot loan as the weapon to restore.

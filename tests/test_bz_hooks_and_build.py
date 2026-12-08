@@ -1602,11 +1602,15 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                     )
                     staged_score = (stage_dir / "maps" / "_zombiemode_score.gsc").read_text(encoding="latin1")
                     staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
+                    staged_gs = (stage_dir / "maps" / "_gameskill.gsc").read_text(encoding="latin1")
                     staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
                 self.assertIn("maps\\_bz_hooks::bz_points_modify(", staged_score)
                 self.assertIn("[[ level.bz_laststand_fn ]]( \"revive_time\"", staged_ls)
                 self.assertIn("rawfile,maps/_zombiemode_score.gsc", staged_csv)
                 self.assertIn("rawfile,maps/_laststand.gsc", staged_csv)
+                # Health regen fills the composed max (Titan, Juggernog) on every map, not 100.
+                self.assertIn("self.health = int( newHealth * self.maxHealth );", staged_gs)
+                self.assertIn("rawfile,maps/_gameskill.gsc", staged_csv)
 
     def test_solo_and_coop_enhancements_menus_are_ascii_balanced_and_preserve_classic_and_gauntlet(self) -> None:
         import tempfile
