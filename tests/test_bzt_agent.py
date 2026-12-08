@@ -300,6 +300,29 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(9, "d8", "fill_powerup_cap")
         self.assertIn(";ok=1;round_drops=4", self._event())
         self.assertEqual(self.rt.level.get_field("powerup_drop_count"), 4)
+        # #270: spawn_zombie_at never re-uses the Pack Leader as its "existing" zombie.
+        self.rt.test_dogs = [boss]
+        teleports = len([name for name, _ in self.calls if name == "forceteleport"])
+        self._send(10, "d9", bridge.validate_command("spawn_zombie_at 5 6 7 firing_target 5000"))
+        self.assertIn(";ok=0;err=no_zombie", self._event())
+        self.assertEqual(len([name for name, _ in self.calls if name == "forceteleport"]), teleports)
+        self.assertEqual(boss.get_field("health"), 1)
+
+    def test_probe_player_reports_the_assassin_slip_through(self) -> None:
+        # #270: Ghost Slip-Through state, sampled while a scenario runs the host into a body.
+        from tests.waw_sim import GscArray
+
+        def view(rt, receiver, method, args, line):
+            if method in ("geteye", "getplayerangles"):
+                return True, GscArray([0, 90, 0] if method == "getplayerangles" else [1, 2, 63])
+            return False, None
+
+        rt = GscRuntime(MOD_ROOT, self.dvars, legacy_noop_async=True, registries=(BuiltinRegistry(methods=view),))
+        for key, value in (("origin", GscArray([1, 2, 3])), ("angles", GscArray([0, 90, 0]))):
+            self.player.set_field(key, value)
+        self.assertTrue(rt.call(AGENT_MODULE, "bzt_agent_probe_player", self.player).endswith(";ghost=0"))
+        self.player.set_field("bz_assassin_ghosting", True)
+        self.assertTrue(rt.call(AGENT_MODULE, "bzt_agent_probe_player", self.player).endswith(";ghost=1"))
 
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray

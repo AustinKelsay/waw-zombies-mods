@@ -2004,7 +2004,8 @@ bzt_agent_probe_player( p )
 		";pose_t_ms=" + GetTime() + ";view_pitch_cdeg=" + Int( view[0] * 100 ) + ";view_yaw_cdeg=" + Int( view[1] * 100 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
-		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) );
+		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
+		";ghost=" + bzt_agent_bool( IsDefined( p.bz_assassin_ghosting ) && p.bz_assassin_ghosting );
 }
 
 bzt_agent_probe_ai()
@@ -2310,12 +2311,13 @@ bzt_agent_true_keys( arr )
 	return bzt_agent_dash( out );
 }
 
+// Never a Zombie Variant (#270): re-using the Pack Leader as an arranged zombie would move it and reset its health.
 bzt_agent_first_live_zombie()
 {
 	ai = GetAiSpeciesArray( "axis", "all" );
 	for ( i = 0; i < ai.size; i++ )
 	{
-		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && !IsDefined( ai[i].bz_variant_id ) )
 		{
 			return ai[i];
 		}
