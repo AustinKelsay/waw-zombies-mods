@@ -187,8 +187,14 @@ class ShopPolicy:
         return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
 
     def decide(self, view: ShopView, now: float) -> ShopDecision:
-        if (not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t
-                or type(view.balance) is not int or view.balance < 0):
+        if not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t:
+            return ShopDecision("wait", "stale_or_unknown_hud")
+        if type(view.balance) is not int or view.balance < 0:
+            # An unreadable score cannot confirm a pending wall purchase, but the wait is still
+            # bounded by fresh frames: the purchase resolves as unresolved after WALL_WAIT_S (#253).
+            if self.pending and self.pending[0] == "wall" and view.t - self.pending[1].t >= WALL_WAIT_S:
+                self.last_t = view.t
+                return self._finish(view, "wall_unresolved")
             return ShopDecision("wait", "stale_or_unknown_hud")
         self.last_t = view.t
         if self.pending:

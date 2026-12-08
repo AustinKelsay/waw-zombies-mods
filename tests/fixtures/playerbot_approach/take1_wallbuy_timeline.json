@@ -1,0 +1,66 @@
+{
+  "source": "take-1 of 252-wallbuy-takes-20261208T000645Z (Dec 7 run, playerbot_guided_integration, nazi_zombie_prototype)",
+  "spawn_balance": {
+    "at": 1563685.487036705,
+    "balance": 500
+  },
+  "wall_press": {
+    "at": 1563701.0317587852,
+    "balance": 500,
+    "prompt": "kar98k:gun",
+    "room": "spawn",
+    "clip": 8,
+    "reserve": null,
+    "press_at": 1563701.05730026,
+    "certification": [
+      {
+        "round": 1,
+        "frame_t": 1563701.5317606926,
+        "prompt": "none",
+        "last_edge": 1563701.056923034
+      },
+      {
+        "round": 1,
+        "backed_up": true
+      },
+      {
+        "round": 2,
+        "frame_t": 1563702.2317597866,
+        "prompt": "kar98k:gun",
+        "last_edge": 1563701.827560175,
+        "confirmed_by_hud": false,
+        "pressed": true
+      }
+    ]
+  },
+  "post_press_frame": {
+    "at": 1563704.3317587376,
+    "balance": 300,
+    "prompt": null,
+    "room": "spawn",
+    "clip": 3,
+    "weapon": null,
+    "reason": "wall_unresolved"
+  },
+  "approach_recorded": {
+    "outline_frames": 314,
+    "steps": 203,
+    "turns": 429,
+    "ended_at": 1563745.558065753,
+    "purchased": false,
+    "bound_s": 60
+  },
+  "outcome_recorded": {
+    "take_checks_failed": [
+      "real_shots",
+      "real_hit_awards",
+      "real_kills",
+      "real_reload",
+      "close_knife_attempt",
+      "spawn_kar98k_bought_hud_debit"
+    ],
+    "shots": 0,
+    "kills": 0,
+    "recovery_attempts": 4
+  }
+}

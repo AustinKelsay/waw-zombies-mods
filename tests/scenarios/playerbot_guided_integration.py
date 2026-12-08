@@ -19,13 +19,10 @@ from waw_harness.playerbot_navigation import recovery_reposition, station_approa
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, buy_wall, debit_confirmed
+from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, transaction_state
 from waw_harness.scenarios import Scenario
 
 
-APPROACH_S = 60
-SWEEP_TURN_S = 8
-SWEEP_STEP_S = 6
-COMBAT_WINDOW_S = 1.5
 # Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
 WALL_TRANSACTIONS = 3
 
@@ -240,38 +237,35 @@ def _run(ctx):
     def spawn_approach():
         """Bounded frame-driven walk from spawn to the spawn-room wall (#253).
 
-        A recognized chalk outline is centred by a turn and approached with
-        forward steps. With no outline in view it sweeps right and walks forward
-        in turns. Each step is decided from the newest rendered frame only: no
-        engine coordinate, no probe and no camera aim. It stops at the purchase
-        (journaled by shop_step) or when the time bound expires.
+        The planner (waw_harness.playerbot_approach) picks every step from the newest
+        rendered frame and the wall transaction state: a recognized outline is centred by
+        turns and approached with short forward pieces, and with no outline in view it
+        sweeps. It returns control to the combat/route sequence once the wall purchase
+        resolves, when the outline gives up, or at its bound. Each step is decided from the
+        rendered frame only: no engine coordinate, no probe and no camera aim.
         """
         player.set_phase("navigation")
-        bound = time.monotonic() + APPROACH_S
-        sweep = ("reacquire_right", "forward", "reacquire", "forward")
-        index = 0
-        sweep_until = 0.
-        combat_until = 0.
-        while time.monotonic() < bound:
+        plan = SpawnApproach(time.monotonic())
+        while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
             visible = player.frame()
             record_scene(visible, "approach")
             shop_step(visible)
-            if shop is not None and any(entry.get("reason") == "wall_hud_confirmed" for entry in shop.journal):
-                approach["purchased"] = True
-                break
-            if shop is not None and shop.pending:
-                time.sleep(.02)
-                continue
-            if time.monotonic() < combat_until:
-                # A short combat window between sweeps keeps the round playable while searching.
-                player.combat_tick()
-                time.sleep(.01)
-                continue
             reading = reading_for(visible)
             wall = reading.wall if reading is not None else None
-            if wall is not None and wall.recognized:
+            outline = bool(wall is not None and wall.recognized)
+            action = plan.step(time.monotonic(), outline=outline,
+                               transaction=transaction_state(shop, wall_transactions > 0))
+            if action == END:
+                break
+            if action == SHOP_WAIT:
+                time.sleep(.02)
+            elif action == COMBAT:
+                # Combat keeps running while the outline is stepped into (#253 no-shooting fix).
+                player.combat_tick()
+                time.sleep(.01)
+            elif action == OUTLINE:
                 approach["outline_frames"] += 1
                 if wall.center > .58:
                     player.maneuver_tick("reacquire_right")
@@ -283,22 +277,16 @@ def _run(ctx):
                     # A short piece, so the loop reads the rendered prompt before the next one (#253).
                     player.act(GameplayAction("forward", FORWARD_PIECE_S))
                     approach["steps"] += 1
-                continue
-            now = time.monotonic()
-            if now >= sweep_until:
-                index += 1
-                name = sweep[index % len(sweep)]
-                sweep_until = now + (SWEEP_TURN_S if name.startswith("reacquire") else SWEEP_STEP_S)
-                if index % (2 * len(sweep)) == 0:
-                    combat_until = now + COMBAT_WINDOW_S
-            name = sweep[index % len(sweep)]
-            if name == "forward":
+            elif action == "forward":
                 player.act(GameplayAction("forward", FORWARD_PIECE_S))
                 approach["steps"] += 1
             else:
-                player.maneuver_tick(name)
+                player.maneuver_tick(action)
                 approach["turns"] += 1
         approach["ended_at"] = time.monotonic()
+        approach["end_reason"] = plan.end_reason
+        approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
+                                    for entry in (shop.journal if shop is not None else []))
         player.set_phase("navigation")
 
     def search():

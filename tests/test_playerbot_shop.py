@@ -120,6 +120,16 @@ class ShoppingTests(unittest.TestCase):
                 confirmed = shop.decide(ShopView(1.2, "spawn", 300, "none", weapon, None, None), 1.2)
                 self.assertEqual(confirmed.reason, "wall_hud_confirmed")
 
+    def test_an_unreadable_hud_after_the_press_resolves_the_wall_purchase_within_the_wait(self):
+        # #253 no-shooting regression: a score that never reads must not leave the press pending.
+        shop = ShopPolicy(500)
+        shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
+        self.assertEqual(shop.decide(ShopView(1.5, "spawn", None, "none", None, None, None), 1.5).action, "wait")
+        self.assertIsNotNone(shop.pending)
+        resolved = shop.decide(ShopView(3.2, "spawn", None, "none", None, None, None), 3.2)
+        self.assertEqual(resolved.reason, "wall_unresolved")
+        self.assertIsNone(shop.pending)
+
     def test_a_gun_purchase_without_the_exact_debit_is_not_confirmed(self):
         for balance in (500, 290, None):
             with self.subTest(balance=balance):
