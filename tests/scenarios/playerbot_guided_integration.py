@@ -14,6 +14,7 @@ from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, Gu
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
+from waw_harness.playerbot_integration_evidence import engine_weapons_corroborate
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
@@ -34,6 +35,16 @@ SCENARIO = Scenario(
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
     fresh_boot=True, explicit_only=True, tiers=(), timeout_s=330,
 )
+
+
+def spawn_kar98k_confirmed(shop_evidence) -> bool:
+    """The spawn Kar98k is bought when the HUD shows the -200 debit (the decision, journaled as
+    wall_hud_confirmed) and the private engine weapon list recorded after that debit holds
+    ``kar98k`` (corroboration only; the bot never reads it)."""
+    corroborated = [dispatch for dispatch in shop_evidence["dispatched_use"]
+                    if dispatch.get("debit_confirmed")
+                    and engine_weapons_corroborate(dispatch.get("engine_weapons_private"), "kar98k")]
+    return bool(shop_evidence["purchases"]) and bool(corroborated)
 
 
 def run(ctx):
@@ -179,20 +190,19 @@ def _run(ctx):
                     return
                 wall_transactions += 1
                 before, price = view.balance, SHOP_PRICES[view.prompt]
-                gun = view.prompt.split(":")[0]
 
                 def press(_certified):
                     since = time.monotonic()
                     confirmed_frame = []
 
                     def debited():
-                        # Held until the rendered -price debit and the new weapon band, on a
-                        # frame captured after the press began, or until the bound.
+                        # Held until the rendered -price debit on a frame captured after the press
+                        # began, or until the bound (#253: the debit alone confirms the buy).
                         frame = player.frame()
                         reader.offer(frame)
                         fresh = reader.latest()
                         if fresh is None or not debit_confirmed(fresh.labels, before=before, price=price,
-                                                                gun=gun, frame_t=fresh.t_mono, since=since):
+                                                                frame_t=fresh.t_mono, since=since):
                             return False
                         confirmed_frame.append(frame)
                         return True
@@ -202,6 +212,9 @@ def _run(ctx):
                     entry["debit_confirmed"] = held is not None
                     if held is not None:
                         screenshot(confirmed_frame[-1], f"wall-bought-{wall_transactions}.png")
+                        # Private corroboration (#253): the engine's own weapon list after the debit.
+                        # Recorded as purchase evidence only; the bot never reads it to decide.
+                        entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
                     # Evidence of the rendered result after every press, confirmed or not.
                     screenshot(player.frame(), f"wall-after-press-{wall_transactions}.png")
                     return held is not None
@@ -608,9 +621,9 @@ def _run(ctx):
         # Harness-side verdict after the take: the bot never read these probes to decide anything.
         engine = {"score": ctx.probe("hud").get("score"), "weapons": ctx.probe("weapons").get("weapons")}
         common.record(ctx, "spawn_only_engine_after", engine)
-        ctx.check("spawn_wall_debit_200_with_kar98k",
-                  bool(approach["purchased"]) and "kar98k" in str(engine["weapons"]).split(","),
-                  str({"purchased": approach["purchased"], "engine": engine, "outcome": shop_dispatches[-1:] }))
+        ctx.check("spawn_wall_debit_200_with_kar98k", spawn_kar98k_confirmed(shop_evidence),
+                  str({"purchases": shop_evidence["purchases"], "engine_after": engine,
+                       "outcome": shop_dispatches[-1:]}))
         return
     ctx.check("real_shots", report["shots"] > 0)
     ctx.check("real_hit_awards", report["hit_awards"] > 0)
@@ -624,4 +637,5 @@ def _run(ctx):
     ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
     ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)
-    ctx.check("spawn_kar98k_bought_hud_debit", bool(shop_evidence["purchases"]), str(shop_evidence["purchases"]))
+    ctx.check("spawn_kar98k_bought_hud_debit", spawn_kar98k_confirmed(shop_evidence),
+              str(shop_evidence["purchases"]))

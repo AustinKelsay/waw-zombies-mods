@@ -119,3 +119,18 @@ def measure_maneuver_dwell(audit_records):
                 held.discard(control)
             last = at
     return reports
+
+
+def engine_weapons_corroborate(weapons, gun) -> bool:
+    """Private evidence only: the engine's own weapon list holds ``gun`` as an exact name.
+
+    The probe reports the list as comma-separated text (``-`` when empty). This verdict
+    corroborates a HUD-confirmed purchase after the take; the bot never reads it to decide.
+    """
+    if isinstance(weapons, str):
+        names = [name.strip() for name in weapons.split(",")]
+    elif isinstance(weapons, (list, tuple)):
+        names = [str(name).strip() for name in weapons]
+    else:
+        return False
+    return gun in names

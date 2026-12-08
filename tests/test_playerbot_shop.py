@@ -110,19 +110,22 @@ class ShoppingTests(unittest.TestCase):
                                           balance=300, prompt="kar98k:ammo"), 2).reason,
                          "wall_hud_confirmed")
 
-    def test_a_gun_purchase_confirms_on_the_debit_and_weapon_band_alone(self):
-        # Live: the Kar98k band and the -200 debit read, but the reserve did not (None).
-        shop = ShopPolicy(500)
-        self.assertEqual(shop.decide(view(1, clip=8, reserve=32, balance=500), 1).reason, "wall")
-        confirmed = shop.decide(ShopView(1.2, "spawn", 300, "none", "kar98k", None, None), 1.2)
-        self.assertEqual(confirmed.reason, "wall_hud_confirmed")
+    def test_a_gun_purchase_confirms_on_the_exact_debit_alone(self):
+        # Live (attempt 1 of the take set): 500 -> 300 read, the weapon band did not.
+        # The rendered debit with the known prompt is the confirmation; no band is needed.
+        for weapon in (None, "colt", "kar98k"):
+            with self.subTest(weapon=weapon):
+                shop = ShopPolicy(500)
+                self.assertEqual(shop.decide(view(1, clip=8, reserve=32, balance=500), 1).reason, "wall")
+                confirmed = shop.decide(ShopView(1.2, "spawn", 300, "none", weapon, None, None), 1.2)
+                self.assertEqual(confirmed.reason, "wall_hud_confirmed")
 
-    def test_a_gun_purchase_without_the_weapon_band_or_the_debit_is_not_confirmed(self):
-        for balance, weapon in ((500, "kar98k"), (300, "colt")):
-            with self.subTest(balance=balance, weapon=weapon):
+    def test_a_gun_purchase_without_the_exact_debit_is_not_confirmed(self):
+        for balance in (500, 290, None):
+            with self.subTest(balance=balance):
                 shop = ShopPolicy(500)
                 shop.decide(view(1, clip=8, reserve=32, balance=500), 1)
-                decision = shop.decide(ShopView(1.2, "spawn", balance, "none", weapon, None, None), 1.2)
+                decision = shop.decide(ShopView(1.2, "spawn", balance, "none", "kar98k", None, None), 1.2)
                 self.assertNotEqual(decision.reason, "wall_hud_confirmed")
 
     def test_offhand_offer_does_not_replace_primary(self):

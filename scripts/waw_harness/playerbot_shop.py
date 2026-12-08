@@ -129,10 +129,10 @@ class ShopPolicy:
         elapsed = view.t - before.t
         if phase == "wall":
             gun, kind = before.prompt.split(":")
-            # A gun is confirmed by the rendered debit and the new weapon band; the ammo
-            # readings are not needed (and are often unreadable right after the buy).
+            # A gun is confirmed by the exact rendered debit alone on a fresh post-press frame
+            # (#253). The weapon band is not used: it is unreliable on the wall scenery.
             if kind == "gun":
-                confirmed = (view.weapon == gun and type(view.balance) is int
+                confirmed = (type(view.balance) is int
                              and view.balance == before.balance - SHOP_PRICES[before.prompt])
             else:
                 confirmed = (view.weapon == gun and type(view.balance) is int

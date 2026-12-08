@@ -66,3 +66,17 @@ class IntegratedEvidenceTests(unittest.TestCase):
         self.assertFalse(station_arbitration_verdict(windows, opens, audit[:1], [])[0]["passed"])
         self.assertFalse(station_arbitration_verdict(windows, opens, audit,
                          [{"input": [[10.3, "move_relative", "2,0"]]}])[0]["passed"])
+
+
+class PurchaseCorroborationTests(unittest.TestCase):
+    """Private engine weapon list corroborates the HUD-confirmed buy; it never decides it (#253)."""
+
+    def test_the_engine_weapon_list_must_hold_the_purchased_gun_exactly(self):
+        from waw_harness.playerbot_integration_evidence import engine_weapons_corroborate
+
+        self.assertTrue(engine_weapons_corroborate("colt,kar98k", "kar98k"))
+        self.assertTrue(engine_weapons_corroborate(["colt", "kar98k"], "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("colt", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("colt,kar98k_scoped", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate("-", "kar98k"))
+        self.assertFalse(engine_weapons_corroborate(None, "kar98k"))

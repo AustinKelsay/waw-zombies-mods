@@ -102,12 +102,13 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
     return WallBuy("prompt_lost", trace)
 
 
-def debit_confirmed(labels, *, before, price, gun, frame_t, since) -> bool:
-    """The HUD shows the wall's price debited and the Kar98k band, on a frame after the press.
+def debit_confirmed(labels, *, before, price, frame_t, since) -> bool:
+    """The rendered score is exactly the price lower than ``before``, on a frame after the press.
 
     ``before`` is the balance the purchase was decided from; ``since`` is the monotonic time
-    the press began. Both the score and the weapon band must read on the same frame.
+    the press began. The debit alone confirms the purchase (#253): the weapon name band is not
+    read for the decision, because it is unreliable on the wall scenery. The engine's weapon
+    list is kept as private evidence only (playerbot_integration_evidence).
     """
     score = labels.get("visible_score")
-    return (frame_t > since and type(score) is int and score <= before - price
-            and labels.get("equipped") == gun)
+    return frame_t > since and type(score) is int and score == before - price

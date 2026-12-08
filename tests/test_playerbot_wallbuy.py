@@ -164,28 +164,36 @@ class ConstantsTests(unittest.TestCase):
 
 
 class HudConfirmationTests(unittest.TestCase):
-    """The -200 debit and the Kar98k weapon band must both be read from a frame after the press."""
+    """The rendered -200 debit on a frame after the press confirms the Kar98k buy by itself (#253).
 
-    def test_the_debit_and_the_kar98k_band_on_a_later_frame_confirm_the_purchase(self):
-        # The live diagnostic's outcome: 500 -> 300 with the Kar98k in hand.
-        self.assertTrue(debit_confirmed({"visible_score": 300, "equipped": "kar98k"},
-                                        before=500, price=200, gun="kar98k", frame_t=12.0, since=11.0))
+    The weapon band is not read for the decision: the name band is unreliable on the
+    wall scenery, and the engine's weapon list is recorded only as private evidence.
+    """
 
-    def test_no_debit_or_no_weapon_change_is_not_confirmed(self):
+    def test_the_debit_on_a_later_frame_confirms_the_purchase(self):
+        # The live diagnostic's outcome: 500 -> 300, with no band reading at all.
+        self.assertTrue(debit_confirmed({"visible_score": 300}, before=500, price=200,
+                                        frame_t=12.0, since=11.0))
+        # A band that reads colt, or is unreadable, does not matter to the decision.
+        for equipped in ("colt", None):
+            with self.subTest(equipped=equipped):
+                self.assertTrue(debit_confirmed({"visible_score": 300, "equipped": equipped},
+                                                before=500, price=200, frame_t=12.0, since=11.0))
+
+    def test_no_exact_debit_is_not_confirmed(self):
         cases = [
-            {"visible_score": 500, "equipped": "kar98k"},   # no debit (attempt 6)
-            {"visible_score": 300, "equipped": "colt"},     # debited but band still colt
-            {"visible_score": 300, "equipped": None},       # band unreadable
-            {"visible_score": None, "equipped": "kar98k"},  # score unreadable
+            {"visible_score": 500},                       # no debit (attempt 6)
+            {"visible_score": 290},                       # a different spend, not the wall price
+            {"visible_score": None},                      # score unreadable
         ]
         for labels in cases:
             with self.subTest(labels=labels):
-                self.assertFalse(debit_confirmed(labels, before=500, price=200, gun="kar98k",
+                self.assertFalse(debit_confirmed(labels, before=500, price=200,
                                                  frame_t=12.0, since=11.0))
 
     def test_a_frame_captured_before_the_press_never_confirms_it(self):
-        self.assertFalse(debit_confirmed({"visible_score": 300, "equipped": "kar98k"},
-                                         before=500, price=200, gun="kar98k", frame_t=11.0, since=11.0))
+        self.assertFalse(debit_confirmed({"visible_score": 300}, before=500, price=200,
+                                         frame_t=11.0, since=11.0))
 
 
 if __name__ == "__main__":
