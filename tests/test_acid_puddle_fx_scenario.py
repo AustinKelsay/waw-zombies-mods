@@ -51,5 +51,19 @@ class TestGreenFraction(unittest.TestCase):
         self.assertEqual(acid.green_fraction(hot, (0.0, 0.0, 1.0, 1.0), step=1), 0.0)
 
 
+class TestGlowGain(unittest.TestCase):
+    def test_counts_only_pixels_that_brighten_over_the_bare_floor(self) -> None:
+        floor = _image(40, 40, lambda x, y: (80, 80, 80))
+        # A 10x10 pale glow (+120 luma) and a 10x10 patch that darkens (a corpse moving in) in a 40x40 frame.
+        frame = _image(40, 40, lambda x, y: (200, 210, 180) if x < 10 and y < 10 else (20, 20, 20) if x >= 30 and y >= 30 else (80, 80, 80))
+        self.assertAlmostEqual(acid.glow_gain(floor, frame, (0.0, 0.0, 1.0, 1.0), step=1), 100 / 1600)
+        self.assertEqual(acid.glow_gain(floor, floor, (0.0, 0.0, 1.0, 1.0), step=1), 0.0)
+
+    def test_a_faint_shimmer_below_the_rise_is_not_a_glow(self) -> None:
+        floor = _image(20, 20, lambda x, y: (80, 80, 80))
+        shimmer = _image(20, 20, lambda x, y: (110, 115, 105))
+        self.assertEqual(acid.glow_gain(floor, shimmer, (0.0, 0.0, 1.0, 1.0), step=1), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

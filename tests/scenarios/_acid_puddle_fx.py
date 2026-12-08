@@ -26,14 +26,14 @@ WEAPON = "bz_acid_sprayer"
 PUDDLE_CAP = 8  # per player (bz_elem_new_get_max_acid_puddles)
 ROUND = 12  # the cleared round: 36 solo zombies at round-12 health, as in the playtest's rounds 8-15
 ROUND_MAX_S = 300.0
-WARMUP_MAX_S = 120.0
+WARMUP_MAX_S = 240.0  # round-1 zombies shamble; Verrueckt's reach the host in ~2-3 min
 REFILL_S = 6.0  # the clip (100) lasts 10 s of held fire
 SPRAY_PITCH = 60  # stream lands ~35u ahead, so the puddles (radius 128) cover the host's melee ring
 VIEW_PITCH = 30  # the puddle-glow frames look a little further out, at the puddles from above
 FRAME_EVERY_S = 30.0
 FX_CLEAR_S = 7.0  # a puddle and its glow live 6 s
-# Der Riese's glow (a small flare sprite) lifted the share from 0.0005 to 0.0124 in a calibration frame.
-GLOW_MIN_GAIN = 0.004
+GLOW_LUMA_RISE = 40.0
+GLOW_MIN_GAIN = 0.004  # share of the glow region; the puddle flares cover ~0.01-0.03 of it
 GLOW_AFTER_S = (3.0, 1.0)  # first frame 3 s after release, the second 1 s later
 FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
 # Lower middle of the view: the floor ahead of the host, above the HUD and left of the viewmodel.
@@ -64,6 +64,8 @@ def scenario(map_key: str, tiers: tuple[str, ...] = ("nightly",)) -> Scenario:
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=WARMUP_MAX_S + ROUND_MAX_S + 120.0,
+        # Shi No Numa's intro fade can start minutes after spawn; its frames come long after that.
+        render_timeout_s=0.0 if map_key == "sumpf" else None,
     )
 
 
@@ -81,6 +83,28 @@ def green_fraction(image: Image, fractions: tuple[float, float, float, float] = 
             r, g, b = image.pixel(x, y)[:3]
             total += 1
             if g >= 90 and g >= r + 30 and g >= b + 30:
+                hits += 1
+    return hits / total if total else 0.0
+
+
+def _luma(pixel: tuple[int, ...]) -> float:
+    r, g, b = pixel[:3]
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def glow_gain(baseline: Image, frame: Image, fractions: tuple[float, float, float, float] = GLOW_REGION, step: int = 2) -> float:
+    """Share of sampled pixels at least GLOW_LUMA_RISE brighter than on the bare-floor baseline.
+
+    Brightness, not hue: Der Riese's puddle flare is green, while the other maps' Power-up glow
+    reads pale yellow-white on their warm floors.
+    """
+    x0, y0 = round(fractions[0] * frame.width), round(fractions[1] * frame.height)
+    x1, y1 = x0 + round(fractions[2] * frame.width), y0 + round(fractions[3] * frame.height)
+    hits = total = 0
+    for y in range(y0, min(y1, frame.height, baseline.height), step):
+        for x in range(x0, min(x1, frame.width, baseline.width), step):
+            total += 1
+            if _luma(frame.pixel(x, y)) - _luma(baseline.pixel(x, y)) >= GLOW_LUMA_RISE:
                 hits += 1
     return hits / total if total else 0.0
 
@@ -182,9 +206,11 @@ def run_for(map_key: str):
                 # the last puddles still have ~2.5 s to live.
                 time.sleep(GLOW_AFTER_S[i])
                 glows.append(read_png(ctx.capture(f"glow_{i}").path))
-            base = green_fraction(baseline)
-            peak = max(green_fraction(g) for g in glows)
-            common.record(ctx, "glow_green_fraction", {"baseline": round(base, 4), "puddles": round(peak, 4)})
-            ctx.require("puddle_glow_reads_green", peak >= base + GLOW_MIN_GAIN, f"baseline {base:.4f} -> puddles {peak:.4f}")
+            # The last frame: by then the stream's billows and any orange flare (#131) have faded most.
+            gain = glow_gain(baseline, glows[-1])
+            green = {"baseline": round(green_fraction(baseline), 4), "puddles": round(max(green_fraction(g) for g in glows), 4)}
+            common.record(ctx, "glow_gain", round(gain, 4))
+            common.record(ctx, "glow_green_fraction", green)
+            ctx.require("puddle_glow_visible", gain >= GLOW_MIN_GAIN, f"glow gain {gain:.4f}; green share {green}")
 
     return run
