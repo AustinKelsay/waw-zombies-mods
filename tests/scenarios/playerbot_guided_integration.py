@@ -385,13 +385,16 @@ def _run(ctx):
         approach = station.StationApproach()
         while time.monotonic() < until:
             visible = player.frame()
-            wide = wide_scene(visible)
+            current = reading_for(visible)
+            wide = current.station_wide if current is not None else {"recognized": False, "lit_pixels": 0}
             record_scene(visible, "station_approach")
             scene[-1]["wide_facade"] = wide
             reading = None
-            if station_approach_cue(wide):
+            if current is not None and station_approach_cue(wide):
                 x0, _, x1, _ = wide["facade_bounds"]
-                reading = {"center": (x0+x1)/2 / width, "relative_height": wide["relative_height"]}
+                # ``captured`` is the frame this reading was taken from: the settle rule needs its capture time.
+                reading = {"center": (x0+x1)/2 / width, "relative_height": wide["relative_height"],
+                           "captured": current.t_mono}
             decision = approach.step(time.monotonic(), reading)
             if decision[0] == "hold":
                 time.sleep(.02)
