@@ -141,7 +141,7 @@ A stock zombie actor that the mod respawns with its own health, tag FX, HUD call
 _Avoid_: Custom zombie, New enemy type, Special zombie
 
 **Pack Leader**:
-The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No Numa and Der Riese, outside Classic Mode. It is a tough, hard-hitting zombie with Hellhound eye glow and fire trail. It uses the stock `boss_zombie` path, so Nuke and Insta-Kill don't kill it. It holds the round open until killed and always drops Bonus Points (ADR-0013).
+The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No Numa and Der Riese, outside Classic Mode. It is a very tough zombie that hits like a regular one, with Hellhound eye glow and fire trail. It uses the stock `boss_zombie` path, so Nuke and Insta-Kill don't kill it. It holds the round open until killed and always drops Bonus Points (ADR-0013).
 _Avoid_: Boss dog, Mini-boss, Elite (an Elite is #106's ordinary-round variant)
 
 **Power-up**:

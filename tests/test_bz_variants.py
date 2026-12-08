@@ -517,13 +517,14 @@ class TestPackLeaderCombat(VariantCase):
         self.gsc.call(VARIANTS, "bz_variants_on_player_damage", self.p1, ctx)
         return ctx.get_field("damage")
 
-    def test_hits_twice_as_hard_as_a_regular_zombie(self) -> None:
+    def test_hits_like_a_regular_zombie(self) -> None:
+        # Operator decision 2026-12-08: no extra damage, so a Pack Leader hit is a regular zombie hit.
         z, _ = self.spawn_pack_leader(10)
         self.p1.set_field("origin", vec(400, 87, 30))
-        self.assertEqual(self.damage(z, 50), 100)
+        self.assertEqual(self.damage(z, 50), 50)
         # Each landed hit logs its 2D reach for the dog-round ai_meleeRange check.
-        self.assertEqual(self.events("hit"), [{"id": "pack_leader", "event": "hit", "base": "50", "damage": "100", "dist": "87"}])
-        self.assertEqual(self.damage(z, 45), 90)
+        self.assertEqual(self.events("hit"), [{"id": "pack_leader", "event": "hit", "base": "50", "damage": "50", "dist": "87"}])
+        self.assertEqual(self.damage(z, 61), 61)
         self.assertEqual(self.damage(stock_zombie(), 50), 50)
         self.assertEqual(self.damage(UNDEFINED, 50), 50)
 
