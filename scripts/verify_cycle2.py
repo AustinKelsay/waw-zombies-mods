@@ -5,20 +5,20 @@ Runs three focused CoDWaW.exe Solo verification scenarios against the built
 waw_gauntlet mod:
   1. Cycle 1 Stage 4 (Der Riese) -> Cycle 2 Stage 1 (Nacht) wrap:
      - Verifies Cycle 1 skips Prep Phase completely.
-     - Verifies automatic wrap to Cycle 2 Stage 1 at Round 10 with Points Floor 5000.
+     - Verifies automatic wrap to Cycle 2 Stage 1 at Round 10 with Points Floor 1,000.
      - Verifies HIGH_ROUND_APPLIED (zombie_health=1045, zombie_move_speed=80).
      - Verifies PREP_PHASE_START -> PREP_PHASE_END strictly BEFORE ZOMBIE_SPAWNED_SAMPLE.
      - Verifies actual spawned Round 10 zombie health == 1045 (zero double-scaling)
        and sprint movement speed.
   2. Surplus preservation on Cycle 2 Stage 1 (Nacht):
-     - Enters Cycle 2 Stage 1 carrying 8500 points (> 5000 Points Floor) with production
+     - Enters Cycle 2 Stage 1 carrying 8500 points (> 1,000 Points Floor) with production
        Target Round (15).
-     - Verifies POINTS_APPLIED preserves 8500 instead of overwriting to 5000.
+     - Verifies POINTS_APPLIED preserves 8500 instead of overwriting to 1,000.
      - Verifies Prep Phase ordering and actual spawned Round 10 zombie health == 1045.
   3. Cycle 2 Stage 4 (Der Riese) -> Cycle 3 Stage 1 (Nacht) wrap:
      - Verifies Der Riese at Round 10 reschedules Hellhound round naturally
        (11 <= next_dog_round <= 15) and spawns Round 10 zombies at health == 1045.
-     - Verifies automatic wrap to Cycle 3 Stage 1 (Nacht) at Round 15 with Points Floor 7500,
+     - Verifies automatic wrap to Cycle 3 Stage 1 (Nacht) at Round 15 with Points Floor 1,500,
        HIGH_ROUND_APPLIED (zombie_health=1679, zombie_move_speed=120), Prep Phase ordering,
        and actual spawned Round 15 zombie health == 1679.
 """
@@ -265,8 +265,8 @@ def analyze_c1_to_c2_wrap_log(
         expected_move_speed=72,
         expected_prep_duration=expected_prep_duration,
         expect_dogs=True,
-        expected_points=4500,
-        expected_floor=4500,
+        expected_points=900,
+        expected_floor=900,
         errors=errors,
     )
 
@@ -301,7 +301,7 @@ def analyze_c1_to_c2_wrap_log(
         )
     else:
         expected_c2_carried = c1_s4_saved.fields["points"]
-        expected_c2_points = max(int(expected_c2_carried), 5000)
+        expected_c2_points = max(int(expected_c2_carried), 1000)
 
     _verify_high_round_stage(
         stage_events=c2_s1,
@@ -315,7 +315,7 @@ def analyze_c1_to_c2_wrap_log(
         expected_prep_duration=expected_prep_duration,
         expect_dogs=False,
         expected_points=expected_c2_points,
-        expected_floor=5000,
+        expected_floor=1000,
         errors=errors,
     )
     if expected_c2_carried is not None and c2_pts_ev is not None:
@@ -356,7 +356,7 @@ def analyze_surplus_preservation_log(
         expected_prep_duration=expected_prep_duration,
         expect_dogs=False,
         expected_points=expected_surplus,
-        expected_floor=5000,
+        expected_floor=1000,
         errors=errors,
     )
 
@@ -393,8 +393,8 @@ def analyze_c2_to_c3_wrap_log(
         expected_move_speed=112,
         expected_prep_duration=expected_prep_duration,
         expect_dogs=True,
-        expected_points=7000,
-        expected_floor=7000,
+        expected_points=1400,
+        expected_floor=1400,
         errors=errors,
     )
 
@@ -429,7 +429,7 @@ def analyze_c2_to_c3_wrap_log(
         )
     else:
         expected_c3_carried = c2_s4_saved.fields["points"]
-        expected_c3_points = max(int(expected_c3_carried), 7500)
+        expected_c3_points = max(int(expected_c3_carried), 1500)
 
     _verify_high_round_stage(
         stage_events=c3_s1,
@@ -443,7 +443,7 @@ def analyze_c2_to_c3_wrap_log(
         expected_prep_duration=expected_prep_duration,
         expect_dogs=False,
         expected_points=expected_c3_points,
-        expected_floor=7500,
+        expected_floor=1500,
         errors=errors,
     )
     if expected_c3_carried is not None and c3_pts_ev is not None:
@@ -550,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     display_num, xvfb, xfwm, xdg_tmp = smoke_verify.start_virtual_display()
     results: list[ScenarioResult] = []
     try:
-        # Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 1 (prototype, R10, Floor=5000, Prep Phase)
+        # Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 1 (prototype, R10, Floor=1000, Prep Phase)
         print("\n--> Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 1 (prototype, R10) wrap")
         res1 = run_waw_scenario(
             name="Cycle 1 Stage 4 -> Cycle 2 Stage 1 wrap",
@@ -593,10 +593,10 @@ def main(argv: list[str] | None = None) -> int:
                 observed_player_key = ev.fields["player"]
                 break
 
-        # Scenario 2: Surplus preservation (8500 > 5000 floor) on Cycle 2 Stage 1 (prototype, R10..14)
+        # Scenario 2: Surplus preservation (8500 > 1000 floor) on Cycle 2 Stage 1 (prototype, R10..14)
         print(
             f"\n--> Scenario 2: Surplus preservation on Cycle 2 Stage 1 "
-            f"({observed_player_key}=8500 > floor 5000)"
+            f"({observed_player_key}=8500 > floor 1000)"
         )
         res2 = run_waw_scenario(
             name="Cycle 2 Stage 1 surplus preservation (8500)",
@@ -632,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         results.append(res2)
 
-        # Scenario 3: Cycle 2 Stage 4 (factory, R14 + dogs) -> Cycle 3 Stage 1 (prototype, R15, Floor=7500)
+        # Scenario 3: Cycle 2 Stage 4 (factory, R14 + dogs) -> Cycle 3 Stage 1 (prototype, R15, Floor=1500)
         print("\n--> Scenario 3: Cycle 2 Stage 4 (factory, R14 + Hellhounds) -> Cycle 3 Stage 1 (prototype, R15) wrap")
         res3 = run_waw_scenario(
             name="Cycle 2 Stage 4 -> Cycle 3 Stage 1 wrap",

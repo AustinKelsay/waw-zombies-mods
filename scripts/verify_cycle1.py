@@ -295,7 +295,8 @@ def analyze_cycle1_log(
             saved_ev = points_saved[idx]
             dest_ev = points_applied[idx + 1]
             next_start_round = expected_seq[idx + 1][3]
-            floor_pts = max(500, next_start_round * 500)
+            # get_points_floor (_gauntlet_rules.gsc): 100 x start round, between 500 and 2,000 (since v0.9.12).
+            floor_pts = min(2000, max(500, next_start_round * 100))
             expected_pts = max(saved_vals[idx], floor_pts)
             saved_player = saved_ev.fields.get("player", "")
             dest_player = dest_ev.fields.get("player", "")
