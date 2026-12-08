@@ -463,6 +463,8 @@ class PlayerPort:
     maneuver_tick: Callable[[str], None]
     # Held Use for a wall purchase: holds until ``confirmed()`` or ``max_s``; returns the seconds held if confirmed, else None.
     hold_use: Callable[..., float | None] | None = None
+    # One bounded look packet for the declared retrace (#252); the shared owner's envelope applies.
+    look: Callable[[tuple[int, int]], tuple[int, int]] | None = None
 
 
 @dataclass(frozen=True)
@@ -694,6 +696,26 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             recent.append((time.monotonic(), action))
             audit.record("gameplay_executed", action=action.name, duration=action.duration_s, point=action.point)
 
+    def look(counts):
+        """Replay one look packet of the route's own retrace through the shared camera owner."""
+        from waw_harness.playerbot_motion import paced_look
+
+        nonlocal last_visible, maneuver_cursor
+        with lock:
+            ensure_active()
+            if phase not in {"navigation", "recovery"}:
+                audit.reject("gameplay", "look", "retrace look outside a navigation phase")
+            visible, last_visible = last_visible, None
+            maneuver_cursor = None
+            if ctx.input.motion is None or not navigation_allowed(visible, recovery=True):
+                ctx.input.release_all()
+                return (0, 0)
+            if combat is not None:
+                combat.reset()
+            effective = paced_look(ctx.input, counts, allowed=lambda: navigation_allowed(visible, recovery=True))
+            audit.record("retrace_look", owner="navigation", requested=list(counts), effective=list(effective))
+            return effective
+
     def hold_use(max_s, confirmed):
         """Hold Use until the caller's rendered confirmation or a bounded time (#253).
 
@@ -761,4 +783,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             lock.release()
 
     return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick,
-                      hold_use), ObserverPort(request, measure), revoke
+                      hold_use, look=look), ObserverPort(request, measure), revoke
