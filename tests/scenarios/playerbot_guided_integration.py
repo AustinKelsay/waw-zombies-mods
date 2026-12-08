@@ -8,7 +8,10 @@ import time
 
 import _common as common
 from waw_harness.capture import Image, write_png
+from waw_harness import bridge
+from waw_harness import playerbot_retrace as retrace_mod
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
+from waw_harness.playerbot_recorder import digest, read_json
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
@@ -19,7 +22,7 @@ from waw_harness.playerbot_navigation import recovery_reposition, station_approa
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
-from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, transaction_state
+from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
 from waw_harness.scenarios import Scenario
 
 
@@ -32,6 +35,25 @@ SCENARIO = Scenario(
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
     fresh_boot=True, explicit_only=True, tiers=(), timeout_s=330,
 )
+
+
+def enable_declared_aid(ctx, audit) -> dict:
+    """The test-profile invulnerability aid (#252 finish line): one closed command, engine ACK required.
+
+    The declaration comes from the launch record written before boot (run_playerbot_guided). The
+    request, its ACK and the engine's own reply are logged; a missing or refused ACK fails the take.
+    """
+    launch_path = Path(os.environ["WAW_GUIDED_LAUNCH"])
+    audit.declare_aid(launch=read_json(launch_path), launch_sha256=digest(launch_path))
+    reply = ctx.bridge.send(bridge.AID_COMMAND, owner=bridge.AID_OWNER)
+    aid = {"command": bridge.AID_COMMAND, "seq": reply.seq, "nonce": reply.nonce, "presses": reply.presses,
+           "ack": reply.ack.raw, "events": [event.raw for event in reply.events],
+           "launch_sha256": digest(launch_path), "label": "aided_movement_diagnostic"}
+    ctx.evidence.meta["invulnerability_aid"] = aid
+    ctx.require("invulnerability_aid_engine_ack", reply.ok and reply.ack.fields.get("invuln") == "1",
+                reply.ack.raw)
+    (ctx.evidence.ensure() / "aid.json").write_text(json.dumps(aid, indent=2, allow_nan=False))
+    return aid
 
 
 def spawn_kar98k_confirmed(shop_evidence) -> bool:
@@ -68,6 +90,11 @@ def _run(ctx):
     ctx.refocus()
     combat = GuidedGameCombat.calibrated(ctx, settings, root, expected_digest=expected)
     ctx.bridge.audit = audit
+    # Aided variant only when the pre-boot launch record declared it; otherwise nothing is sent.
+    aid_mode = os.environ.get("WAW_GUIDED_AID", "none")
+    if aid_mode not in ("none", "invulnerability"):
+        ctx.fail(f"Unknown guided aid declaration {aid_mode!r}")
+    aid = enable_declared_aid(ctx, audit) if aid_mode == "invulnerability" else None
     envelope = ctx.input.motion
     x, y, width, height = ctx.client_region()
 
@@ -420,6 +447,84 @@ def _run(ctx):
             return
         player.set_phase("navigation")
 
+    def retrace_to_facade():
+        """Replay the inverse of the route's own input since the facade was last recognized (#252 take 2).
+
+        Walk holds are reversed and look packets counter-turned in the same interleaved order. Yaw and
+        history come only from the bot's dispatched input through the signed calibration; no engine pose,
+        zombie position or pixel steers it, and frames only confirm the facade. Combat interrupts between
+        steps and the replay resumes from where it stopped. Time and walking are capped, the view is then
+        trimmed to the recognized yaw, and the existing bounded search follows if the facade is still unseen.
+        """
+        seen = [row["at"] for row in scene if row["recognized"]]
+        if not seen:
+            outcome = "no_recognition"
+            result = {"outcome": outcome}
+        elif ctx.input.motion is None:
+            result = {"outcome": "no_envelope"}
+        else:
+            last_seen = max(seen)
+            scale = ctx.input.motion.scales[0]
+            target = retrace_mod.yaw_deg(ctx.input.log, until=last_seen, yaw_scale=scale)
+            history = retrace_mod.walk_history(ctx.input.log, since=last_seen)
+            run = retrace_mod.Retrace(history, started=time.monotonic(), yaw_target=target, yaw_scale=scale)
+            names = {"w": "forward", "s": "back", "a": "left", "d": "right"}
+            player.set_phase("navigation")
+            outcome = None
+            last_combat = last_sample = time.monotonic()
+            while not run.finished and outcome is None:
+                if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
+                    outcome = "interrupted"
+                    break
+                now = time.monotonic()
+                if not run.ready(now):
+                    if retrace_mod.sample_due(now, last_sample):
+                        # Keep frames and scene labels flowing through idle waits (take 3 gap failure).
+                        visible = player.frame()
+                        last_sample = time.monotonic()
+                        if record_scene(visible, "retrace"):
+                            outcome = "reacquired"
+                            break
+                    if now - last_combat >= 1.0:
+                        # Combat owns the camera between steps; the replay resumes after it.
+                        player.combat_tick()
+                        last_combat = time.monotonic()
+                    time.sleep(.005)
+                    continue
+                visible = player.frame()
+                last_sample = time.monotonic()
+                if record_scene(visible, "retrace"):
+                    outcome = "reacquired"
+                    break
+                action = run.due(time.monotonic())
+                if action is None:
+                    continue
+                if action[0] == "hold":
+                    player.act(GameplayAction(names[action[1]], action[2]))
+                else:
+                    player.look(action[1])
+            if outcome is None:
+                outcome = run.limit or "replayed"
+                trim_started = time.monotonic()
+                while outcome == "replayed" and time.monotonic() - trim_started < retrace_mod.TRIM_MAX_S:
+                    yaw_now = retrace_mod.yaw_deg(ctx.input.log, yaw_scale=scale)
+                    name = retrace_mod.trim_maneuver(yaw_now, target, scale)
+                    if name is None:
+                        break
+                    visible = player.frame()
+                    if record_scene(visible, "retrace"):
+                        outcome = "reacquired"
+                        break
+                    player.maneuver_tick(name)
+                if outcome == "replayed" and record_scene(player.frame(), "retrace"):
+                    outcome = "reacquired"
+            run.finish(outcome)
+            result = {**run.evidence(), "outcome": outcome, "history_entries": len(history),
+                      "yaw_residual_deg": round(retrace_mod.yaw_deg(ctx.input.log, yaw_scale=scale) - target, 2)}
+        ctx.evidence.meta["retrace"] = result
+        (directory / "retrace.json").write_text(json.dumps(result, indent=2, allow_nan=False))
+        return result
+
     try:
         try:
             player.set_phase("navigation")
@@ -430,13 +535,18 @@ def _run(ctx):
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
             spawn_approach()
+            facade_at_approach_end = bool(scene and scene[-1]["recognized"])
+            if not facade_at_approach_end:
+                # Take 2: the wall purchase ended with the facade out of view; replay back to where it was seen.
+                retrace_to_facade()
             # The spawn HUD balance is the observed funds baseline. An unreadable
             # score disables shopping for the take rather than assuming 500.
             # Shopping baseline: see shop_step (first readable spawn balance).
             # Allow a bounded natural engagement before the first landmark
             # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
-            departure_at = start + 85
+            # The natural engagement waits for the facade; a spawn approach that ends without it searches at once (#252 take 1).
+            departure_at = departure_deadline(start, approach["ended_at"], facade_visible=facade_at_approach_end)
             # The named arcs themselves need no engagement gate: they are the
             # bounded kite loop #252 asks for, and they must run while the
             # spawn-room landmark is still in view or the route never leaves
@@ -577,7 +687,8 @@ def _run(ctx):
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
-                          recovery_evidence=recoveries, diagnostic_only=True, error=error)
+                          recovery_evidence=recoveries, diagnostic_only=True, error=error,
+                          invulnerability_aid=aid, eligibility=audit.report()["eligibility"])
             motion = (measure_motion(ctx.input.log, envelope.scales, start=start, end=end, expect_look=False)
                       if start is not None and end > start else {"passed": False})
             certification = certify_active_look(combat.track, audit.records)

@@ -19,7 +19,7 @@ def main(argv=None):
     if args.reason is not None and args.expect is None:
         parser.error("--reason requires --expect")
     verdict = grade_attempt(args.manifest)
-    print(json.dumps(asdict(verdict), sort_keys=True))
+    print(json.dumps({**asdict(verdict), "label": verdict.label}, sort_keys=True))
     if args.expect is None:
         return 0 if verdict.outcome == "pass" and verdict.eligibility.eligible else 1
     return 0 if (verdict.outcome == args.expect

@@ -142,6 +142,8 @@ class AttemptAudit:
     incomplete: bool = False
     active_profile: str | None = None
     defaults_cfg: bool = False
+    # Test-profile invulnerability aid (#252). Declared from the pre-boot launch record only.
+    aid: dict | None = None
 
     def record(self, kind: str, **fields) -> None:
         self.records.append({"t_ms": round((time.monotonic() - self.started) * 1000),
@@ -159,9 +161,37 @@ class AttemptAudit:
             self.contaminated = True
         raise IntegrityError(f"{source}: {reason}: {requested!r}")
 
+    def declare_aid(self, *, launch: dict, launch_sha256: str) -> None:
+        """Declare the test-profile aid from the launch record written before the game boots.
+
+        Only a launch record with ``invulnerability: true`` and ``aim_source: engine_guided`` qualifies,
+        and only before any bridge traffic, so the aid is never a mid-take edit.
+        """
+        if self.aid is not None:
+            raise IntegrityError("aid already declared")
+        if any(r["kind"].startswith("bridge_") for r in self.records):
+            self.reject("aid", bridge.AID_COMMAND, "aid must be declared before bridge traffic")
+        if (not isinstance(launch, dict) or launch.get("invulnerability") is not True
+                or launch.get("aim_source") != "engine_guided"):
+            self.reject("aid", bridge.AID_COMMAND, "launch record does not declare the invulnerability aid")
+        self.aid = {"command": bridge.AID_COMMAND, "launch_sha256": launch_sha256}
+        self.record("aid_declared", command=bridge.AID_COMMAND, invulnerability=True,
+                    aim_source="engine_guided", launch_sha256=launch_sha256)
+
     def report(self) -> dict:
-        eligibility = ("contaminated" if self.contaminated else
-                       "unauditable" if self.incomplete else "eligible")
+        if self.contaminated:
+            eligibility = "contaminated"
+        elif self.incomplete:
+            eligibility = "unauditable"
+        elif self.aid is not None and not any(r["kind"] == "bridge_reply" and r.get("owner") == bridge.AID_OWNER
+                                              for r in self.records):
+            # Declared but the engine never confirmed the aid: nothing proves the take was aided.
+            eligibility = "unauditable"
+        elif self.aid is not None:
+            # A declared, test-profile-only aid: a diagnostic that can never earn ordinary credit.
+            eligibility = "aided"
+        else:
+            eligibility = "eligible"
         return {"eligibility": eligibility, "records": self.records}
 
     def check_dvar(self, name: str, value: str, source: str, *, boot: bool = False):
@@ -329,6 +359,10 @@ class AttemptAudit:
             self.reject(owner, requested, str(exc))
         if owner == "combat":
             return cmd
+        if owner == bridge.AID_OWNER:
+            if self.aid is None:
+                self.reject("aid", requested, "aid was not declared before boot")
+            return cmd
         action = bridge.command_action(cmd)
         if cmd.startswith("p1 ") or action.split()[0].lower() != "probe":
             self.reject("observer", requested, "only Solo read-only probes are allowed")
@@ -429,6 +463,8 @@ class PlayerPort:
     maneuver_tick: Callable[[str], None]
     # Held Use for a wall purchase: holds until ``confirmed()`` or ``max_s``; returns the seconds held if confirmed, else None.
     hold_use: Callable[..., float | None] | None = None
+    # One bounded look packet for the declared retrace (#252); the shared owner's envelope applies.
+    look: Callable[[tuple[int, int]], tuple[int, int]] | None = None
 
 
 @dataclass(frozen=True)
@@ -660,6 +696,26 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             recent.append((time.monotonic(), action))
             audit.record("gameplay_executed", action=action.name, duration=action.duration_s, point=action.point)
 
+    def look(counts):
+        """Replay one look packet of the route's own retrace through the shared camera owner."""
+        from waw_harness.playerbot_motion import paced_look
+
+        nonlocal last_visible, maneuver_cursor
+        with lock:
+            ensure_active()
+            if phase not in {"navigation", "recovery"}:
+                audit.reject("gameplay", "look", "retrace look outside a navigation phase")
+            visible, last_visible = last_visible, None
+            maneuver_cursor = None
+            if ctx.input.motion is None or not navigation_allowed(visible, recovery=True):
+                ctx.input.release_all()
+                return (0, 0)
+            if combat is not None:
+                combat.reset()
+            effective = paced_look(ctx.input, counts, allowed=lambda: navigation_allowed(visible, recovery=True))
+            audit.record("retrace_look", owner="navigation", requested=list(counts), effective=list(effective))
+            return effective
+
     def hold_use(max_s, confirmed):
         """Hold Use until the caller's rendered confirmation or a bounded time (#253).
 
@@ -727,4 +783,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             lock.release()
 
     return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick,
-                      hold_use), ObserverPort(request, measure), revoke
+                      hold_use, look=look), ObserverPort(request, measure), revoke

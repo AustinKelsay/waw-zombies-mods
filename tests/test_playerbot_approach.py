@@ -74,6 +74,18 @@ class Take1ReplayTests(unittest.TestCase):
         self.assertEqual(set(movement), {END})
 
 
+class EngagementDepartureTests(unittest.TestCase):
+    def test_a_visible_facade_keeps_the_bounded_natural_engagement(self):
+        from waw_harness.playerbot_approach import ENGAGEMENT_S, departure_deadline
+        self.assertEqual(departure_deadline(100.0, 130.0, facade_visible=True), 100.0 + ENGAGEMENT_S)
+
+    def test_an_approach_that_ends_without_the_facade_searches_at_once(self):
+        # Take 1 (#252): the wall purchase ended with the facade out of view, and the bot stood for 65 s.
+        from waw_harness.playerbot_approach import ENGAGEMENT_S, POST_APPROACH_SEARCH_S, departure_deadline
+        self.assertEqual(departure_deadline(100.0, 130.0, facade_visible=False), 130.0 + POST_APPROACH_SEARCH_S)
+        self.assertLess(departure_deadline(100.0, 130.0, facade_visible=False), 100.0 + ENGAGEMENT_S)
+
+
 class SpawnApproachTests(unittest.TestCase):
     def test_an_outline_without_any_purchase_gives_up_and_grants_combat(self):
         approach = SpawnApproach(0.)
