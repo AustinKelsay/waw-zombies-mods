@@ -64,9 +64,11 @@ class Layout:
 
 
 DER_RIESE = Layout("nazi_zombie_factory", FLOOR, 90, FLOOR, 0, SHOT_RANGE, True)
-# Shi No Numa's starting hut: the hound lane of coop_client_visuals (open floor y=430..600 at x=10500) and
-# the calibrated 115u firing lane of _companion_tiers (x=10599..10714 at y=650).
-SHI_NO_NUMA = Layout("nazi_zombie_sumpf", (10500, 600, -527), 270, (10599, 650, -527), 0, 115, False)
+# Shi No Numa's starting hut: the hound lane of coop_client_visuals (open floor y=430..600 at x=10500), and
+# the Pack Leader shot 120u the other way, at (10500, 720), where a Power-up lands inside the stock
+# playable_area. (The end of _companion_tiers' 115u lane, x=10714, is outside it: stock powerup_drop()
+# discards a Max Ammo there.)
+SHI_NO_NUMA = Layout("nazi_zombie_sumpf", (10500, 600, -527), 270, (10500, 600, -527), 90, 120, False)
 
 
 def scenario(sid: str, title: str, *, timeout_s: float, map_name: str = "nazi_zombie_factory") -> Scenario:
@@ -228,8 +230,14 @@ def shoot_pack_leader(ctx, hp_before: int, health: int | None = None, layout: La
     return state
 
 
+# Retail Shi No Numa logs this zombie traverse xanim as missing on every boot, Classic Mode included
+# (matrix_classic_sumpf, companion_tiers_sumpf): not something a Pack Leader or Hellhound uses.
+RETAIL_MISSING_XANIMS = {"ai_zombie_traverse_v3"}
+
+
 def no_missing_assets(ctx) -> None:
     ctx.require("no_script_or_asset_errors", not ctx.tail.fatal_errors(), str(ctx.tail.fatal_errors()))
     # Retail logs campaign xanims as missing on every boot; only the zombie and Hellhound sets matter here.
     missing = re.findall(r'Could not load xanim "((?:ai_)?zombie_[^"]+)"', ctx.tail.text, re.IGNORECASE)
+    missing = [name for name in missing if name.lower() not in RETAIL_MISSING_XANIMS]
     ctx.require("no_missing_xanims", not missing, str(missing))

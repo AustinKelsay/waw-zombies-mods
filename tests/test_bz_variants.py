@@ -357,9 +357,14 @@ class TestPackLeaderStageEnd(VariantCase):
     def test_stage_clear_removes_a_live_pack_leader_without_a_kill(self) -> None:
         self.dog_round(14, 0)
         z, rec = self.spawn_pack_leader(14)
+        eye = entity("tag_origin", (400, 0, 60))
+        rec.set_field("fx_ents", GscArray([eye]))
         self.gsc.notifies.clear()
         self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_stage_clear"), 1)
         self.assertTrue(getattr(z, "deleted", False))
+        # Its tag FX anchors go with it (#269).
+        self.assertTrue(getattr(eye, "deleted", False))
+        self.assertEqual(rec.get_field("fx_ents").to_list(), [])
         self.assertIs(rec.get_field("released"), True)
         self.assertEqual(self.level.get_field("bz_variants_live").to_list(), [])
         self.assertEqual(self.events("removed"),
@@ -924,6 +929,18 @@ class TestPackLeaderHud(ReadableCase):
         self.assertEqual(self.events("hud")[-1]["reason"], "removed")
         self.assertTrue(all(a.deleted for a in anchors))
         self.assertEqual(self.events("reward"), [])
+
+    def test_a_stage_clear_clears_its_hud_and_fx_with_the_reason(self) -> None:
+        # #268: Zombie Gauntlet's Stage Clear (or a team wipe) removes a live Pack Leader with its HUD and FX.
+        self.stock_dog_fx()
+        z, rec, _ = self.show(gauntlet=True)
+        self.gsc.call(VARIANTS, "bz_variants_fx_think", rec)
+        anchors = rec.get_field("fx_ents").to_list()
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_remove_all", "gauntlet_stage_clear"), 1)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual(self.events("hud")[-1]["reason"], "gauntlet_stage_clear")
+        self.assertTrue(all(a.deleted for a in anchors) and z.deleted)
+        self.assertEqual((self.events("reward"), self.events("death")), ([], []))
 
 
 class TestPackLeaderReward(ReadableCase):

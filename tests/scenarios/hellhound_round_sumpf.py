@@ -13,7 +13,8 @@ Act and assert, in one round:
   - with every hound shot, the round stays open while it lives (Shi No Numa's own dog_death());
   - a grabbed Nuke leaves it untouched and it survives a real body shot under Insta-Kill (the build-time
     Shi No Numa backports of Der Riese's "boss_zombie" branches);
-  - its real shot death pays 500 and ends the round: the stock Max Ammo at its death spot, then round 11.
+  - its real shot death pays 500 and ends the round: the stock Max Ammo and its Bonus Points (#269) at its
+    death spot, then round 11.
 """
 
 import math
@@ -144,6 +145,10 @@ def run(ctx) -> None:
         score_after = int(ctx.probe("hud")["score"])
         ctx.require("score_rose_by_at_least_500", score_after - score_before >= 500, f"{score_before} -> {score_after}")
         ctx.require("stock_max_ammo_dropped", pl.wait_drops(ctx, "full_ammo", True), str(pl.variant(ctx)))
+        # #269: its guaranteed Bonus Points lands on the same spot.
+        reward = ctx.wait_event("BZ_EVENT", "VARIANT", since=cursor, timeout_s=10.0, event="reward")
+        ctx.require("bonus_points_dropped", reward.fields.get("dropped") == "1", reward.raw)
+        ctx.require("bonus_points_on_the_ground", pl.wait_drops(ctx, "bonus_points", True), str(pl.variant(ctx)))
         ctx.capture("pack_leader_max_ammo")
         x, y, z = pl.vec(death.fields["origin"])
         pl.stand(ctx, (x, y, z), 0)
