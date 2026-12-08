@@ -21,7 +21,7 @@ from waw_harness.playerbot_navigation import recovery_reposition, station_approa
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
-from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, transaction_state
+from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
 from waw_harness.scenarios import Scenario
 
 
@@ -456,13 +456,15 @@ def _run(ctx):
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
             spawn_approach()
+            facade_at_approach_end = bool(scene and scene[-1]["recognized"])
             # The spawn HUD balance is the observed funds baseline. An unreadable
             # score disables shopping for the take rather than assuming 500.
             # Shopping baseline: see shop_step (first readable spawn balance).
             # Allow a bounded natural engagement before the first landmark
             # recovery attempt. Early searching can exhaust recovery attempts
             # before the first shot even occurs; elapsed time is a public cue.
-            departure_at = start + 85
+            # The natural engagement waits for the facade; a spawn approach that ends without it searches at once (#252 take 1).
+            departure_at = departure_deadline(start, approach["ended_at"], facade_visible=facade_at_approach_end)
             # The named arcs themselves need no engagement gate: they are the
             # bounded kite loop #252 asks for, and they must run while the
             # spawn-room landmark is still in view or the route never leaves
