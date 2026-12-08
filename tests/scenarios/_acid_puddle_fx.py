@@ -31,6 +31,9 @@ REFILL_S = 6.0  # the clip (100) lasts 10 s of held fire
 SPRAY_PITCH = 60  # stream lands ~35u ahead, so the puddles (radius 128) cover the host's melee ring
 VIEW_PITCH = 30  # the puddle-glow frames look a little further out, at the puddles from above
 FRAME_EVERY_S = 30.0
+FX_CLEAR_S = 7.0  # a puddle and its glow live 6 s
+# Der Riese's glow (a small flare sprite) lifted the share from 0.0005 to 0.0124 in a calibration frame.
+GLOW_MIN_GAIN = 0.004
 FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
 # Lower middle of the view: the floor ahead of the host, above the HUD and left of the viewmodel.
 GLOW_REGION = (0.20, 0.45, 0.45, 0.35)
@@ -160,19 +163,20 @@ def run_for(map_key: str):
             ctx.require("no_fx_elem_limit", not limits, f"{len(limits)} lines, first: {limits[:1]}")
 
         with ctx.step("puddle_glow_frames"):
+            ctx.send("freeze_ai 1")  # the next round's zombies stay out of the frames
             _stand(ctx, stand, VIEW_PITCH)
-            time.sleep(1.0)
+            time.sleep(FX_CLEAR_S)  # the round's last puddles expire, so the baseline floor is bare
             baseline = read_png(ctx.capture("glow_baseline").path)
             cursor = ctx.tail.cursor()
             ctx.refocus()
             with ctx.input.hold_button(1):
                 time.sleep(4.0)
             ctx.wait_event("BZ_EVENT", "ELEM_ACID_PUDDLE", since=cursor, timeout_s=3.0)
-            time.sleep(0.8)  # the stream's own billows clear; the puddles live 6 s
+            time.sleep(1.5)  # the stream's own billows clear; the puddles live 6 s
             glows = [read_png(ctx.capture(f"glow_{i}").path) for i in range(2)]
             base = green_fraction(baseline)
             peak = max(green_fraction(g) for g in glows)
             common.record(ctx, "glow_green_fraction", {"baseline": round(base, 4), "puddles": round(peak, 4)})
-            ctx.check("puddle_glow_reads_green", peak >= base + 0.01, f"baseline {base:.4f} -> puddles {peak:.4f}")
+            ctx.require("puddle_glow_reads_green", peak >= base + GLOW_MIN_GAIN, f"baseline {base:.4f} -> puddles {peak:.4f}")
 
     return run
