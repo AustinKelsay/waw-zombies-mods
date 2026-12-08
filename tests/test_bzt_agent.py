@@ -138,6 +138,9 @@ def _engine_doubles():
         return False, None
 
     def functions(rt, name, args, line):
+        if name == "playsoundatposition":
+            calls.append((name, tuple(args)))
+            return True, None
         if name == "getaispeciesarray":
             from tests.waw_sim import GscArray
 
@@ -405,6 +408,21 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(5, "m5", "show_model clear")
         self.assertIn(";ok=1;removed=2", self._event())
         self.assertEqual(self.rt.level.get_field("bzt_shown_models").size, 0)
+
+    def test_play_sound_plays_only_wunderwaffe_aliases(self) -> None:
+        # #281: a solo scenario streams the npc fire aliases a co-op guest's shots would.
+        self._start()
+        self._send(1, "s1", bridge.validate_command("play_sound wpn_tesla_fire_npc_last"))
+        self.assertIn(";ok=1;alias=wpn_tesla_fire_npc_last", self._event())
+        played = [args for name, args in self.calls if name == "playsoundatposition"]
+        self.assertEqual([args[0] for args in played], ["wpn_tesla_fire_npc_last"])
+        self._send(2, "s2", "play_sound tesla_clip_in")
+        self.assertIn(";ok=1;alias=tesla_clip_in", self._event())
+        self._send(3, "s3", "play_sound zmb_vox_announcer")
+        self.assertIn(";ok=0;err=sound_not_wunderwaffe", self._event())
+        self._send(4, "s4", "play_sound")
+        self.assertIn(";ok=0;err=usage_play_sound_alias", self._event())
+        self.assertEqual(len([1 for name, _ in self.calls if name == "playsoundatposition"]), 2)
 
     def test_stage_companion_repositions_only_selected_hire(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray

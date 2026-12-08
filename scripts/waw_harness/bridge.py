@@ -54,6 +54,7 @@ ARRANGE_VERBS = (
     "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "trace",
     "roll_drops", "zombie_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
     "wallscan", "drop_bonus_points", "dog_round", "drop_powerup", "move_variant", "fill_powerup_cap",
+    "play_sound",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw", "powerups", "variant")
 COMBAT_COMMAND = "probe combat_sample"

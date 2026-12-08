@@ -25,6 +25,7 @@ import box_weapons
 import build_audit
 import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
+import streamed_wav
 from waw_harness import bridge as harness_bridge
 from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
@@ -3415,7 +3416,7 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     and HUD icons,
     and the Wunderwaffe sound aliases as streamed sounds
     (``soundaliases/bz_box_weapons.csv``, built from the stock alias files) with their wavs staged
-    under ``sound/`` for waw_gauntlet.iwd. Raises when the Mod Tools ``raw/`` lacks one, so a build
+    under ``sound/`` for waw_gauntlet.iwd, each cut to its RIFF length (#281). Raises when the Mod Tools ``raw/`` lacks one, so a build
     never ships a box gun with a hole in it.
     """
     raw = tools_root / "raw"
@@ -3435,6 +3436,9 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     alias_csv = box_weapons.build_sound_alias_csv(alias_texts)
     wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv)}
     missing += [f"sound {rel}" for rel, src in wavs.items() if src is None]
+    # Loaded aliases (#281: their only wavs are XWMA, which the engine never streams): the linker reads them from raw/.
+    loaded_wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv, streamed=False)}
+    missing += [f"sound {rel}" for rel, src in loaded_wavs.items() if src is None]
     if missing:
         raise FileNotFoundError(f"Mystery Box union assets missing from {raw}: {', '.join(missing)}")
     out_dir = stage_dir / "soundaliases"
@@ -3446,10 +3450,19 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     link_dir.mkdir(parents=True, exist_ok=True)
     for weapon in box_weapons.linked_weapons():
         (link_dir / weapon).write_text(box_link_weapon_text(raw, stage_dir, weapon, xanim_case), encoding="latin1")
+    # The Mod Tools copies carry junk after their RIFF body, and the engine refuses a streamed wav whose
+    # size disagrees with its header ("Invalid file (incorrect length)", #281): ship the RIFF body alone.
+    # The pre-link audit (build_audit.audit_streamed_sounds) fails the build on any staged wav still off.
     for rel, src in wavs.items():
         dst = stage_dir / "sound" / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        dst.write_bytes(streamed_wav.trim_to_riff_length(src.read_bytes()))
+    # The linker embeds a loaded wav's file as it finds it in raw/ (junk tail included; the stock zones hold the
+    # RIFF body alone), so the trimmed copies overlay raw/sound for the link, under their raw/ spelling.
+    for src in loaded_wavs.values():
+        dst = stage_dir / box_weapons.BOX_LINK_DIR / src.relative_to(raw)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(streamed_wav.trim_to_riff_length(src.read_bytes()))
     lines = []
     for line in box_weapons.mod_csv_lines():
         kind, _, name = line.partition(",")
@@ -4874,8 +4887,8 @@ def _raw_overlay_weapon_rels() -> frozenset[str]:
 
 
 def _raw_ui_target(tools_root: Path, rel: str) -> Path:
-    """``tools_root/raw/<rel>``, refusing any path that is not a file inside raw/ui, or a single-segment
-    weapon file in raw/weapons/sp (symlinks resolved).
+    """``tools_root/raw/<rel>``, refusing any path that is not a file inside raw/ui, a single-segment
+    weapon file in raw/weapons/sp, or a .wav inside raw/sound (symlinks resolved).
 
     Any ``weapons/sp/<name>`` is accepted, not only today's box imports, so a backup left by a killed
     build from another branch (another import list) still restores.
@@ -4888,6 +4901,8 @@ def _raw_ui_target(tools_root: Path, rel: str) -> Path:
         root = tools_root / "raw" / "weapons" / "sp"
     elif parts[0] == "ui" and len(parts) >= 2:
         root = tools_root / "raw" / "ui"
+    elif parts[0] == "sound" and len(parts) >= 2 and parts[-1].lower().endswith(".wav"):
+        root = tools_root / "raw" / "sound"
     else:
         raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r}")
     if not target.parent.resolve().is_relative_to(root.resolve()):
@@ -4994,7 +5009,8 @@ def _overlay_staged_ui_into_raw(
     backups: list[tuple[Path, bytes | None]] | None = None,
 ) -> list[tuple[Path, bytes | None]]:
     """Temporarily overlay staged ui/ files onto tools_root/raw/ui/, and the Mystery Box imports' link-only
-    zero-FX weapon copies onto tools_root/raw/weapons/sp/, for linker_pc.exe.
+    zero-FX weapon copies onto tools_root/raw/weapons/sp/ and trimmed loaded wavs onto tools_root/raw/sound/,
+    for linker_pc.exe.
 
     In CoD:WaW 1.7, linker_pc.exe resolves menufile assets (and #include'd .inc files)
     from raw/ ahead of mods/<moddir>/ whenever a stock file of the same name exists in
@@ -5012,6 +5028,10 @@ def _overlay_staged_ui_into_raw(
         sources += [(p, p.relative_to(stage_dir).as_posix()) for p in sorted(staged_ui_dir.rglob("*")) if p.is_file()]
     link_root = stage_dir / box_weapons.BOX_LINK_DIR
     sources += [(link_root / rel, rel) for rel in sorted(_raw_overlay_weapon_rels()) if (link_root / rel).is_file()]
+    # The box's loaded wavs cut to their RIFF length (#281), under the raw/sound spelling they replace.
+    link_sound = link_root / "sound"
+    if link_sound.is_dir():
+        sources += [(p, p.relative_to(link_root).as_posix()) for p in sorted(link_sound.rglob("*")) if p.is_file()]
     if not sources:
         return backups
 

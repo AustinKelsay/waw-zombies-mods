@@ -41,6 +41,8 @@
 // they turn again the next time they move or shoot),
 // stage_companion slot x y z [fire] (holds one hired Companion in place; fire allows combat).
 // show_tracers (slows and brightens engine tracers for a firing capture).
+// play_sound alias (#281: one Wunderwaffe alias, tesla_* or wpn_tesla_* only, played at the player's
+// position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
@@ -305,6 +307,10 @@ bzt_agent_dispatch( seq, verb, toks )
 		}
 		return bzt_agent_result( true, "", maps\_bzt_menu_lab::bzt_menu_lab_dvars( p ) );
 	}
+	if ( verb == "play_sound" )
+	{
+		return bzt_agent_play_sound( p, toks );
+	}
 	if ( verb == "show_tracers" )
 	{
 		p SetClientDvar( "cg_tracerchance", "1" );
@@ -314,6 +320,23 @@ bzt_agent_dispatch( seq, verb, toks )
 		return bzt_agent_result( true, "", "" );
 	}
 	return bzt_agent_result( false, "unknown_verb", "" );
+}
+
+// #281: plays one Wunderwaffe sound alias at the player (the npc fire aliases only play for another
+// player's shots). Closed to the Wunderwaffe's aliases; any engine sound error shows in the console.
+bzt_agent_play_sound( p, toks )
+{
+	if ( toks.size != 2 )
+	{
+		return bzt_agent_result( false, "usage_play_sound_alias", "" );
+	}
+	alias = toks[1];
+	if ( GetSubStr( alias, 0, 6 ) != "tesla_" && GetSubStr( alias, 0, 10 ) != "wpn_tesla_" )
+	{
+		return bzt_agent_result( false, "sound_not_wunderwaffe", "alias=" + alias );
+	}
+	PlaySoundAtPosition( alias, p.origin );
+	return bzt_agent_result( true, "", "alias=" + alias );
 }
 
 // ---------------------------------------------------------------------------

@@ -199,9 +199,12 @@ BOX_CLEARED_WEAPON_FX: tuple[str, ...] = (
     "weapon/shellejects/shotgun_view",
 )
 
-# The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile, reload notetracks)
-# for Nacht and Verruckt, copied row for row from the stock alias files into
-# soundaliases/bz_box_weapons.csv as STREAMED sounds: their wavs ship in waw_gauntlet.iwd under sound/.
+# The Wunderwaffe's own aliases (fire and its secondary flux aliases, projectile and the impact's secondary
+# flux aliases, reload notetracks) for Nacht and Verruckt, copied row for row from the stock alias files into
+# soundaliases/bz_box_weapons.csv as STREAMED sounds (all but BOX_LOADED_SOUND_ALIASES): their wavs ship in
+# waw_gauntlet.iwd under sound/, cut to their RIFF length (#281).
+# build_sound_alias_csv() refuses a staged row whose secondary or chain alias is not staged too (#281: the
+# impact's wpn_tesla_proj_flux_left was missing on Nacht and Verruckt: "unable to find secondary alias").
 # A loaded sound would take a slot in the 1600 'loaded_sound' pool, and Verruckt and Der Riese have
 # fewer than 16 left (the clean-prefix smoke overflowed with these 16 loaded).
 BOX_SOUND_ALIASES: tuple[str, ...] = (
@@ -219,9 +222,24 @@ BOX_SOUND_ALIASES: tuple[str, ...] = (
     "wpn_tesla_fire_rear",
     "wpn_tesla_flux_left",
     "wpn_tesla_flux_right",
+    "wpn_tesla_proj_flux_left",
+    "wpn_tesla_proj_flux_right",
     "wpn_tesla_proj_impact",
     "wpn_tesla_proj_loop",
 )
+# The three whose only stock wav is WMA (an XWMA file): the engine never streams one (the retail iwds stream
+# 16,000+ MS-ADPCM and PCM wavs and no XWMA: all 90 XWMA files there are loaded or unreferenced), and the stock
+# zones load these three. So they stay LOADED (the stock row's empty type), as in Shi No Numa's and Der Riese's
+# zones, and the linker puts them in mod.ff: 3 'loaded_sound' slots on every map. Counted per map, the stock zones
+# load 1,261 (Nacht), 1,587 (Verruckt), 1,469 (Shi No Numa) and 1,585 (Der Riese) of the 1600, which fits the
+# smoke that overflowed Verruckt and Der Riese with 16 more; 3 more leave 10 and 12 (#281).
+BOX_LOADED_SOUND_ALIASES: tuple[str, ...] = (
+    "wpn_tesla_fire_npc_last",
+    "wpn_tesla_proj_flux_left",
+    "wpn_tesla_proj_flux_right",
+)
+# Alias columns that name another alias the engine plays with (or after) a row.
+BOX_SOUND_LINK_COLUMNS = ("secondaryaliasname", "chainaliasname")
 BOX_SOUND_SOURCES = ("dlc_share.csv", "dlc2_share.csv", "weapons.csv")
 BOX_SOUND_ALIAS_FILE = "bz_box_weapons"
 # The loadspec every staged row gets, so the linker keeps it for any zone (mod.csv: sound,<file>,,all_sp).
@@ -334,7 +352,7 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
             fields += [""] * (len(cols) - len(fields))
             by_col = {col: fields[i] for i, col in enumerate(cols) if col}
             by_col["loadspec"] = BOX_SOUND_LOADSPEC
-            by_col["type"] = BOX_SOUND_TYPE
+            by_col["type"] = "" if alias in BOX_LOADED_SOUND_ALIASES else BOX_SOUND_TYPE
             # Stock files order their columns differently; write every row in the first file's order.
             rows.append(",".join(by_col.get(col, "") if col else "" for col in header))
             taken.add(alias)
@@ -344,17 +362,32 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
         raise ValueError(f"Box sound aliases missing from {', '.join(BOX_SOUND_SOURCES)}: {', '.join(missing)}")
     if header is None or "type" not in header:
         raise ValueError("Box sound alias header has no 'type' column for streamed rows")
+    unstaged = sorted(
+        f"{row.split(',')[0]} -> {link}"
+        for row in rows
+        for col in BOX_SOUND_LINK_COLUMNS
+        if col in header
+        for link in [(row.split(",") + [""] * len(header))[header.index(col)].strip().lower()]
+        if link and link not in BOX_SOUND_ALIASES
+    )
+    if unstaged:
+        raise ValueError(f"Box sound aliases name aliases that are not staged: {', '.join(unstaged)}")
     return "\r\n".join([",".join(header or []), *rows]) + "\r\n"
 
 
-def sound_alias_files(alias_csv: str) -> list[str]:
-    """The wav paths (relative to sound/, forward slashes) the staged alias file streams."""
+def sound_alias_files(alias_csv: str, *, streamed: bool = True) -> list[str]:
+    """The wav paths (relative to sound/, forward slashes) the staged alias file streams (``streamed``, shipped in
+    waw_gauntlet.iwd) or loads (``streamed=False``: the linker reads them from raw/ into mod.ff)."""
     lines = alias_csv.splitlines()
     cols = [c.strip().lower() for c in lines[0].split(",")]
     idx = cols.index("file")
+    type_idx = cols.index("type") if "type" in cols else None
     out: list[str] = []
     for line in lines[1:]:
         fields = line.split(",")
+        is_streamed = type_idx is not None and len(fields) > type_idx and fields[type_idx].strip().lower() == BOX_SOUND_TYPE
+        if is_streamed != streamed:
+            continue
         if len(fields) > idx and fields[idx].strip():
             path = fields[idx].strip().replace("\\", "/")
             if path not in out:

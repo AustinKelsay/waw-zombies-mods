@@ -16,8 +16,25 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import box_weapons  # noqa: E402
 import build_audit  # noqa: E402
 import build_mod  # noqa: E402
+import streamed_wav  # noqa: E402
 
 BOX_MOD = "maps\\_bz_box"
+
+
+def riff_wav(form: bytes = b"WAVE", tag: int = 2, *, block_align: int = 262, data_size: int = 3 * 262, tail: bytes = b"") -> bytes:
+    """A wav laid out like the retail streamed ones (fmt, PRIV, data chunks), plus ``tail`` after its RIFF body.
+
+    Worked example of the Mod Tools Wunderwaffe copies (#281): ``tail=b"\\xff" * 7``."""
+    import struct
+
+    fmt = struct.pack("<HHIIHH", tag, 1, 44166, 22050, block_align, 4) + b"\x20\x00" + bytes(32)  # 50-byte ADPCM fmt
+    priv = bytes(10)  # stock files carry a PRIV chunk between fmt and data
+    data = bytes(data_size)
+    body = form
+    for chunk_id, payload in ((b"fmt ", fmt), (b"PRIV", priv), (b"data", data)):
+        body += chunk_id + struct.pack("<I", len(payload)) + payload
+    return b"RIFF" + struct.pack("<I", len(body)) + body + tail
+
 BZ_HOOKS_MOD = "maps\\_bz_hooks"
 BRIDGE_MOD = "maps\\_bz_gauntlet_bridge"
 NACHT = "nazi_zombie_prototype"
@@ -483,9 +500,31 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         # Streamed: no slot in the 1600 'loaded_sound' pool, which Verruckt and Der Riese nearly fill.
         self.assertIn("wpn_tesla_fire_plr,SFX\\wpn_tesla_fire_plr.wav,,streamed,all_sp,", rows)
         self.assertNotIn("dupe", out)
-        self.assertEqual(box_weapons.sound_alias_files(out), [f"SFX/{a}.wav" for a in box_weapons.BOX_SOUND_ALIASES])
+        # #281: the three whose stock wav is WMA stay loaded (empty type, as in the stock zones); the rest stream.
+        loaded = ("wpn_tesla_fire_npc_last", "wpn_tesla_proj_flux_left", "wpn_tesla_proj_flux_right")
+        self.assertIn("wpn_tesla_fire_npc_last,SFX\\wpn_tesla_fire_npc_last.wav,,,all_sp,", rows)
+        self.assertEqual(
+            box_weapons.sound_alias_files(out),
+            [f"SFX/{a}.wav" for a in box_weapons.BOX_SOUND_ALIASES if a not in loaded],
+        )
+        self.assertEqual(box_weapons.sound_alias_files(out, streamed=False), [f"SFX/{a}.wav" for a in sorted(loaded)])
         with self.assertRaises(ValueError):
             box_weapons.build_sound_alias_csv({"dlc_share.csv": "name,file,loadspec\n"})
+
+    def test_sound_alias_file_stages_every_secondary_alias_it_names(self) -> None:
+        # #281: Nacht printed "unable to find secondary alias 'wpn_tesla_proj_flux_left'": the impact's secondary
+        # (and that one's own secondary) must ship with it. Worked example from the stock dlc_share.csv rows.
+        for alias in ("wpn_tesla_proj_flux_left", "wpn_tesla_proj_flux_right", "wpn_tesla_flux_left", "wpn_tesla_flux_right"):
+            self.assertIn(alias, box_weapons.BOX_SOUND_ALIASES)
+        header = "name,file,type,loadspec,secondaryaliasname,chainaliasname\n"
+        rows = "".join(f"{a},SFX\\{a}.wav,,,,\n" for a in box_weapons.BOX_SOUND_ALIASES)
+        linked = rows.replace("wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,",
+                              "wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,wpn_tesla_proj_flux_left,")
+        self.assertIn(",wpn_tesla_proj_flux_left,", box_weapons.build_sound_alias_csv({"dlc_share.csv": header + linked}))
+        dangling = rows.replace("wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,",
+                                "wpn_tesla_proj_impact,SFX\\wpn_tesla_proj_impact.wav,,,,tesla_sizzle")
+        with self.assertRaisesRegex(ValueError, "wpn_tesla_proj_impact -> tesla_sizzle"):
+            box_weapons.build_sound_alias_csv({"dlc_share.csv": header + dangling})
 
     def test_zero_fx_audit_accepts_only_the_approved_stock_fx(self) -> None:
         approved = ("weapon/muzzleflashes/fx_kar98k",)
@@ -549,6 +588,30 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             build_mod._raw_ui_target(Path("/x"), "weapons/sp/sub/thompson")
         with self.assertRaises(ValueError):
             build_mod._raw_ui_target(Path("/x"), "weapons/mp/thompson")
+
+    def test_loaded_wavs_overlay_raw_sound_trimmed_for_the_link_and_are_restored(self) -> None:
+        # #281: linker_pc embeds a loaded wav as raw/ holds it, junk tail included (the stock zones hold the RIFF
+        # body alone). The trimmed copy overlays raw/sound under the raw/ spelling for the link only.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_wav = root / "raw" / "sound" / "SFX" / "weapon" / "tesla" / "new" / "wpn_tesla_fire_mn_lst.wav"
+            raw_wav.parent.mkdir(parents=True)
+            junk = riff_wav(tail=b"\xff" * 7)
+            raw_wav.write_bytes(junk)
+            stage = root / "mods" / build_mod.MOD_NAME
+            link = stage / box_weapons.BOX_LINK_DIR / raw_wav.relative_to(root / "raw")
+            link.parent.mkdir(parents=True)
+            link.write_bytes(riff_wav())
+            backups = build_mod._overlay_staged_ui_into_raw(stage, root)
+            self.assertEqual(raw_wav.read_bytes(), riff_wav())
+            self.assertEqual(build_mod._restore_raw_ui_overlay(backups), [])
+            self.assertEqual(raw_wav.read_bytes(), junk)
+        with self.assertRaises(ValueError):
+            build_mod._raw_ui_target(Path("/x"), "sound/SFX/../../weapons/x.wav")
+        with self.assertRaises(ValueError):
+            build_mod._raw_ui_target(Path("/x"), "sound/SFX/notes.txt")
 
     def test_a_killed_builds_backup_restores_any_weapon_name(self) -> None:
         # Another branch's killed build may have overlaid a weapon outside today's import list; its
@@ -663,6 +726,75 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         for fx in box_weapons.BOX_CHAIN_FX:
             self.assertTrue(all(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx)
 
+class TestStreamedWavs(unittest.TestCase):
+    """#281: the engine refuses a streamed wav whose size disagrees with its RIFF header
+    ("Invalid file (incorrect length)"). The Mod Tools Wunderwaffe wavs carry junk after their RIFF body."""
+
+    def test_a_retail_shaped_wav_has_no_problems(self) -> None:
+        self.assertEqual(streamed_wav.streamed_wav_problems(riff_wav()), [])  # MS-ADPCM in WAVE
+        self.assertEqual(streamed_wav.streamed_wav_problems(riff_wav(tag=1, block_align=2, data_size=200)), [])  # PCM
+        # The engine streams no WMA: every retail XWMA file is loaded, and a streamed one is refused live (#281).
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(riff_wav(b"XWMA", 0x161, block_align=2230, data_size=4460)),
+            ["RIFF form b'XWMA' is not WAVE (the engine streams no XWMA)"],
+        )
+
+    def test_trailing_junk_is_an_incorrect_length_and_trimming_fixes_it(self) -> None:
+        good = riff_wav()
+        junk = riff_wav(tail=b"\xff" * 7)  # tesla_clip_in.wav: 7,081 bytes, header says 7,074
+        self.assertEqual(len(junk), len(good) + 7)
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(junk), [f"RIFF length {len(good)} != file size {len(good) + 7}"]
+        )
+        self.assertEqual(streamed_wav.trim_to_riff_length(junk), good)
+        # A 223-byte tail (wpn_tesla_flux_l.wav) trims the same way; a clean file is left alone.
+        self.assertEqual(streamed_wav.trim_to_riff_length(riff_wav(tail=bytes(223))), good)
+        self.assertIs(streamed_wav.trim_to_riff_length(good), good)
+
+    def test_truncated_or_foreign_files_are_refused_and_never_padded(self) -> None:
+        good = riff_wav()
+        short = good[:-100]
+        self.assertEqual(streamed_wav.trim_to_riff_length(short), short)
+        problems = streamed_wav.streamed_wav_problems(short)
+        self.assertIn(f"RIFF length {len(good)} != file size {len(short)}", problems)
+        self.assertTrue(any("past the RIFF end" in p for p in problems), problems)
+        self.assertEqual(streamed_wav.streamed_wav_problems(b"OggS" + bytes(40)), ["not a RIFF file"])
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(riff_wav(b"AVI ")), ["RIFF form b'AVI ' is not WAVE (the engine streams no XWMA)"]
+        )
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(riff_wav(tag=0x55)), ["format tag 0x55 is not streamed in a WAVE file"]
+        )
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(riff_wav(tag=0x161)), ["format tag 0x161 is not streamed in a WAVE file"]
+        )
+        self.assertEqual(
+            streamed_wav.streamed_wav_problems(riff_wav(data_size=100)), ["data chunk (100 bytes) is not a whole number of 262-byte blocks"]
+        )
+
+    def test_audit_fails_on_any_staged_wav_off_its_riff_length(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            ok = stage / "sound" / "SFX" / "Weapon" / "tesla" / "reload" / "tesla_clip_in.wav"
+            ok.parent.mkdir(parents=True)
+            ok.write_bytes(riff_wav())
+            self.assertEqual(build_audit.audit_streamed_sounds(stage), {"status": "pass", "checked": 1, "findings": []})
+            bad = ok.with_name("tesla_handle_release.wav")
+            bad.write_bytes(riff_wav(tail=b"\xff" * 7))
+            result = build_audit.audit_streamed_sounds(stage)
+            self.assertEqual(result["status"], "fail")
+            self.assertEqual([f["file"] for f in result["findings"]], ["sound/SFX/Weapon/tesla/reload/tesla_handle_release.wav"])
+            summary = build_audit.audit_failure_summary(
+                {"forbidden_symbols": {"findings": []}, "zero_fx": {"fx_entries": [], "weapon_fx_outside_stock_set": []},
+                 "asset_closure": {"missing": []}, "streamed_sounds": result}
+            )
+            self.assertIn("streamed wav sound/SFX/Weapon/tesla/reload/tesla_handle_release.wav: RIFF length", summary)
+        with tempfile.TemporaryDirectory() as tmp:  # no streamed sounds staged at all
+            self.assertEqual(build_audit.audit_streamed_sounds(Path(tmp))["status"], "pass")
+
+
 class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
     """Review B1: the full stage_mod_files() sequence must not let the link-only zero-FX box copies replace
     the ADR-0005 weapons/sp files (3x maxAmmo, stock FX) that waw_gauntlet.iwd ships."""
@@ -703,7 +835,7 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
         for alias in box_weapons.BOX_SOUND_ALIASES:
             wav = raw / "sound" / "SFX" / "box" / f"{alias}.wav"
             wav.parent.mkdir(parents=True, exist_ok=True)
-            wav.write_bytes(b"RIFF")
+            wav.write_bytes(riff_wav(tail=b"\xff" * 7))  # the Mod Tools copies carry junk (#281)
 
     def _stage(self, root: Path, element_weapons: list[str]) -> Path:
         from contextlib import ExitStack
@@ -776,9 +908,25 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
                             self.assertEqual(linked["maxAmmo"], three_x)
                             self.assertEqual(linked["viewFlashEffect"], "")
                             self.assertEqual(linked["worldFlashEffect"], "misc/fx_zombie_bloodsplat")  # all-maps FX kept
+            # #281: the loaded aliases' wavs go to the link-only folder, trimmed, never into the .iwd.
+            for alias in box_weapons.BOX_LOADED_SOUND_ALIASES:
+                self.assertEqual(
+                    (stage / box_weapons.BOX_LINK_DIR / "sound" / "SFX" / "box" / f"{alias}.wav").read_bytes(), riff_wav()
+                )
             staged_csv = (stage / "mod.csv").read_text(encoding="latin1")
             for weapon in box_weapons.linked_weapons():
                 self.assertIn(f"weapon,sp/{weapon}", staged_csv)
+            # #281: every streamed wav ships cut to its RIFF length, stored, and passes the pre-link audit.
+            self.assertEqual(build_audit.audit_streamed_sounds(stage)["status"], "pass")
+            with ZipFile(iwd) as archive:
+                for alias in box_weapons.BOX_SOUND_ALIASES:
+                    with self.subTest(wav=alias):
+                        if alias in box_weapons.BOX_LOADED_SOUND_ALIASES:  # loaded: the linker puts it in mod.ff
+                            self.assertNotIn(f"sound/SFX/box/{alias}.wav", archive.namelist())
+                            continue
+                        info = archive.getinfo(f"sound/SFX/box/{alias}.wav")
+                        self.assertEqual(archive.read(info), riff_wav())
+                        self.assertEqual(info.compress_type, 0)  # ZIP_STORED: the engine streams from the file
             shutil.rmtree(root)
 
 
