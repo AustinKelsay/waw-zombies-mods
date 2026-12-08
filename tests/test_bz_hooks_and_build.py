@@ -1603,10 +1603,18 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                     staged_score = (stage_dir / "maps" / "_zombiemode_score.gsc").read_text(encoding="latin1")
                     staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
                     staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
+                    staged_cb = (stage_dir / "maps" / "_callbackglobal.gsc").read_text(encoding="latin1")
+                    staged_pen = (stage_dir / "maps" / "nazi_zombie_sumpf_trap_pendulum.gsc").read_text(encoding="latin1")
+                    staged_nacht = (stage_dir / "maps" / "_zombiemode_gauntlet_prototype.gsc").read_text(encoding="latin1")
                 self.assertIn("maps\\_bz_hooks::bz_points_modify(", staged_score)
                 self.assertIn("[[ level.bz_laststand_fn ]]( \"revive_time\"", staged_ls)
                 self.assertIn("rawfile,maps/_zombiemode_score.gsc", staged_csv)
                 self.assertIn("rawfile,maps/_laststand.gsc", staged_csv)
+                self.bm.check_callbackglobal_override_applies_damage(staged_cb.encode("latin1"))
+                self.assertIn("rawfile,maps/_callbackglobal.gsc", staged_csv)
+                self.assertIn(self.bm.SUMPF_SOLO_HIT, staged_pen)
+                self.assertIn("rawfile,maps/nazi_zombie_sumpf_trap_pendulum.gsc", staged_csv)
+                self.bm.require_override_applies_damage(staged_nacht.encode("latin1"), "nazi_zombie_prototype")
 
     def test_solo_and_coop_enhancements_menus_are_ascii_balanced_and_preserve_classic_and_gauntlet(self) -> None:
         import tempfile
