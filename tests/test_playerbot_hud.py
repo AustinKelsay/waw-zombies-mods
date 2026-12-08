@@ -204,6 +204,15 @@ class ExemplarTests(unittest.TestCase):
                 frame = compose({"name": read_png(FIXTURES / name)})
                 self.assertEqual(hud.read_weapon(frame, weapons), "kar98k")
 
+    def test_a_live_kar98k_band_on_grey_scenery_reads_and_colt_stays_far(self):
+        # Live wall buy (score 300, Kar98k in the engine): the band is 59 from its nearest Kar98k
+        # exemplar, while the nearest colt exemplar is thousands away. The read must not miss it.
+        weapons, _ = hud.load_exemplars()
+        frame = compose({"name": read_png(FIXTURES / "name-kar98k-live-wallbuy-p4.png")})
+        self.assertEqual(hud.read_weapon(frame, weapons), "kar98k")
+        blank = blank_frame()
+        self.assertIsNone(hud.read_weapon(blank, weapons))
+
     def test_the_live_spawn_name_band_on_light_scenery_reads_as_colt(self):
         # A live Nacht spawn frame (attempt 1, wall cue 1). The five stock-frame exemplars miss it.
         weapons, _ = hud.load_exemplars()

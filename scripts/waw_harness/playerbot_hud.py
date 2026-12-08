@@ -39,6 +39,10 @@ PIP_MIN_ROWS = 4
 SIGNATURE_COLUMNS = 24
 SIGNATURE_ROWS = 8
 SIGNATURE_MAX_DISTANCE = 26
+# The weapon name band sits on textured scenery that changes its ink grid. Live Kar98k reads
+# were 59 and 85 from their nearest labelled exemplar, while the nearest other label was 4182
+# away, so the name band takes a wider distance limit. The margin rule is unchanged.
+NAME_MAX_DISTANCE = 120
 SIGNATURE_MIN_MARGIN = 8
 # Prompt text is white on a varying background. Glyph-sized white runs in the
 # band (lit, nearly neutral, small boxes) form the text; chalk outlines and
@@ -334,7 +338,7 @@ def signature(frame, band):
     return tuple(out)
 
 
-def match_signature(value, exemplars, *, band_signature=signature):
+def match_signature(value, exemplars, *, band_signature=signature, max_distance=SIGNATURE_MAX_DISTANCE):
     """Nearest labelled exemplar, or None when unknown or ambiguous.
 
     Several exemplars may share a label (one rendered string on different
@@ -345,7 +349,7 @@ def match_signature(value, exemplars, *, band_signature=signature):
         return None
     ranked = sorted((sum(abs(a - b) for a, b in zip(value, item.signature)), item.label)
                     for item in exemplars if len(item.signature) == len(value))
-    if not ranked or ranked[0][0] > SIGNATURE_MAX_DISTANCE:
+    if not ranked or ranked[0][0] > max_distance:
         return None
     best_distance, best_label = ranked[0]
     other = next((distance for distance, label in ranked if label != best_label), None)
@@ -366,7 +370,7 @@ def load_exemplars():
 
 
 def read_weapon(frame, exemplars):
-    return match_signature(signature(frame, NAME_BAND), exemplars)
+    return match_signature(signature(frame, NAME_BAND), exemplars, max_distance=NAME_MAX_DISTANCE)
 
 
 @dataclass(frozen=True)
