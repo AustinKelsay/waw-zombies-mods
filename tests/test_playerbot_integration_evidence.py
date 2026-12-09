@@ -4,20 +4,10 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from waw_harness.playerbot_integration_evidence import current_loss, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 
 
 class IntegratedEvidenceTests(unittest.TestCase):
-    def test_sequence_exit_fallback_uses_the_current_loss_episode(self):
-        # An earlier search that never reacquired leaves a stale stamp behind.
-        scene = [{"at": 1., "recognized": True}, {"at": 2., "recognized": False},
-                 {"at": 9., "recognized": True}, {"at": 20., "recognized": False},
-                 {"at": 21., "recognized": False}]
-        self.assertEqual(current_loss(scene), 20.)
-        self.assertIsNone(current_loss(scene[:3]))
-        self.assertIsNone(current_loss([]))
-        self.assertEqual(current_loss([{"at": 5., "recognized": False}]), 5.)
-
     def test_recovery_needs_recent_displacement_and_actual_deliberate_search(self):
         shot = [{"observed_by_host": 10.}]
         track = [{"decision_at": t, "sample": {"eye": eye}} for t, eye in
@@ -32,6 +22,22 @@ class IntegratedEvidenceTests(unittest.TestCase):
         self.assertFalse(recovery_verdict(track, shot, attempts, scene[1:], audit)[0]["passed"])
         track[-1]["decision_at"] = 11
         self.assertFalse(recovery_verdict(track, shot, attempts, scene, audit)[0]["passed"])
+
+    def test_a_stale_pose_fails_recovery_even_with_large_post_shot_excursion(self):
+        # #319 take 1 attempt 2 (CONSTRUCTED shape): 55.6 units of excursion, but the last combat pose
+        # was 0.8 s before the loss, outside the 0.5 s freshness window, so the recovery must still fail.
+        shot = [{"observed_by_host": 10.}]
+        track = [{"decision_at": 10.2, "sample": {"eye": [0, 0, 0]}},
+                 {"decision_at": 11.3, "sample": {"eye": [55.6, 0, 0]}}]
+        attempts = [{"loss_at": 12.1, "search_started": 12.15, "reacquired_at": 12.6}]
+        scene = [{"at": 11.9, "recognized": True, "phase": "engagement"},
+                 {"at": 12.1, "recognized": False, "phase": "engagement"},
+                 {"at": 12.6, "recognized": True, "phase": "recovery"}]
+        audit = [{"kind": "maneuver_dispatched", "input": [(12.3, "move_relative", "4,0")]}]
+        verdict = recovery_verdict(track, shot, attempts, scene, audit)[0]
+        self.assertGreater(verdict["recent_post_shot_horizontal_excursion"], 50)
+        self.assertFalse(verdict["fresh_pose_at_loss"])
+        self.assertFalse(verdict["passed"])
 
     def test_match_continuity_rejects_map_restart_without_new_epoch(self):
         from waw_harness.playerbot_integration_evidence import match_continuity
