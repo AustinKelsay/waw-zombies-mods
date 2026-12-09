@@ -57,8 +57,8 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_next_map ",
             "      dvar set gauntlet_lobby_status ",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=2;map=nazi_zombie_asylum;start_round=10;target_round=15;run_id=coop_roster_test",
-            f"      dvar set gauntlet_event GAUNTLET_EVENT|PLAYER_ROSTER_RESOLVED|player=n_player;role={role};points={points};carried={carried};floor=5000;map=nazi_zombie_asylum",
-            f"      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points={points};start_round=10;map=nazi_zombie_asylum;carried={carried};floor=5000",
+            f"      dvar set gauntlet_event GAUNTLET_EVENT|PLAYER_ROSTER_RESOLVED|player=n_player;role={role};points={points};carried={carried};floor=1000;map=nazi_zombie_asylum",
+            f"      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points={points};start_round=10;map=nazi_zombie_asylum;carried={carried};floor=1000",
         ]
         return "\n".join(lines) + "\n"
 
@@ -168,8 +168,8 @@ class TestCoopLogAnalyzers(unittest.TestCase):
     def test_roster_recovery_analyzers_all_four_roles(self) -> None:
         cases = (
             ("returning", 12400, "12400"),
-            ("spectator", 5000, "0"),
-            ("late_joiner", 5000, "none"),
+            ("spectator", 1000, "0"),
+            ("late_joiner", 1000, "none"),
             ("reconnecting", 8750, "8750"),
         )
         for role, pts, carried in cases:
@@ -179,18 +179,18 @@ class TestCoopLogAnalyzers(unittest.TestCase):
                 expected_role=role,
                 expected_points=pts,
                 expected_carried=carried,
-                expected_floor=5000,
+                expected_floor=1000,
             )
             self.assertEqual(errors, [], f"Failed for role={role}: {errors}")
 
         # Wrong role fails
-        bad_role = self._build_valid_roster_log("returning", 5000, "0")
+        bad_role = self._build_valid_roster_log("returning", 1000, "0")
         _, errors = verify_coop.analyze_roster_recovery_log(
             bad_role,
             expected_role="spectator",
-            expected_points=5000,
+            expected_points=1000,
             expected_carried="0",
-            expected_floor=5000,
+            expected_floor=1000,
         )
         self.assertTrue(any("role" in err for err in errors))
 

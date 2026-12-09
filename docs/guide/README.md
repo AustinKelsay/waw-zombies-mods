@@ -71,8 +71,8 @@ Do this in the release PR, before tagging:
 1. **Version:** set `<meta name="guide-version">` in `guide.html` to the new `BZ_BUILD_VERSION`, and update the cover ("Version X · Month YYYY") and the back-cover fine print ("· vX"). `tests/test_guide.py` fails until all three match.
 2. **Feature pages:** update every page whose facts changed (prices, perks, weapons, modes, maps). Add pages for new features, and remove anything retired.
 3. **Glossary:** add any new term to the Contents page.
-4. **Timeline** (Part V, "Fifteen days"): add the release to the `items` list in the timeline script, and update the headline and day count if the span grew.
-5. **What's Cooking:** move shipped items out, and refresh in-progress and next items from the issue tracker. The intro line currently says v0.10.0 is "waiting on its official release"; fix that once it's tagged.
+4. **Timeline** (Part V, "Sixteen days"): add the release to the `items` list in the timeline script, and update the headline, the day count and the scale (`/ 16` and the tick loop) if the span grew.
+5. **What's Cooking:** move shipped items out, and refresh in-progress and next items from the issue tracker. The intro line names the current version and what it brings; keep it free of a ship date until the release is published.
 6. **Briefing stats** (page 2): recount perks, weapons, Companions and so on.
 7. **Build and review:** run `python3 scripts/build_guide.py --previews dist/guide/previews` and look at every changed page for overflow, clipped text, or a HUD fragment showing in a crop.
 8. **Ship:** attach `dist/guide/WaW_Zombies_v<version>_Guide.pdf` to the GitHub release with the mod files and `SHA256SUMS.txt`.

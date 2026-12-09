@@ -306,7 +306,7 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .ck-bot .tx { position: absolute; left: 22px; top: 20px; width: 370px; }
 .ck-bot h3 { font-size: 30px; margin-top: 10px; }
 .ck-bot p { font-size: 13.5px; line-height: 1.5; margin-top: 10px; }
-.ck-prog { margin-top: 16px; display: grid; grid-template-columns: repeat(13, 1fr); gap: 4px; }
+.ck-prog { margin-top: 16px; display: grid; grid-template-columns: repeat(18, 1fr); gap: 3px; }
 .ck-prog i { height: 10px; background: rgba(104,240,48,.14); border: 1px solid rgba(104,240,48,.35); }
 .ck-prog i.on { background: #68f030; border-color: #68f030; }
 .ck-next { position: absolute; left: 780px; top: 196px; width: 452px; }

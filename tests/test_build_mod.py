@@ -225,7 +225,7 @@ class TestCycle1LogAnalyzer(unittest.TestCase):
             lines.append(
                 f"dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle={c};stage={s};map={m};start_round={sr};target_round={tr};run_id=run_100"
             )
-            floor_pts = max(500, sr * 500)
+            floor_pts = min(2000, max(500, sr * 100))
             applied = 500 if idx == 0 else max(prev_saved, floor_pts)
             carried = "none" if idx == 0 else str(prev_saved)
             lines.append(
@@ -277,8 +277,8 @@ class TestCycle1LogAnalyzer(unittest.TestCase):
         self.assertTrue(any("Points carryover mismatch" in err for err in errors))
 
     def test_lost_carryover_masked_by_floor_fails(self) -> None:
-        # span=2 -> Stage 2 starts at R3 (floor=1500 > saved=1120), so applied=1500 still passes
-        # the balance check while carried=none proves carryover was lost.
+        # span=2 -> Stage 2 starts at R3 (floor=500 < saved=1120), so applied=1120 passes the
+        # balance check while carried=none proves carryover was lost.
         log = self._build_valid_cycle1_log(span=2).replace(";carried=1120;", ";carried=none;")
         _, errors = verify_cycle1.analyze_cycle1_log(log, expected_stage_span=2)
         self.assertTrue(any("carried mismatch" in err for err in errors), errors)

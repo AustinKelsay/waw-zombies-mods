@@ -1,6 +1,6 @@
-# Playtest Guide: v0.10.0 (Playtest 3 batch)
+# Playtest Guide: v0.11.0 (Playtest 4 batch)
 
-What changed in recent builds, up to v0.10.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.11.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -9,8 +9,11 @@ What changed in recent builds, up to v0.10.0, and what to try. For a plain-langu
 
 ## What to try
 
-New this batch: start a **Gauntlet Roguelite** Run (see [Gauntlet Roguelite](#gauntlet-roguelite-new)) and hunt its Perk Machines on each map.
+New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 
+- Fight a **Pack Leader**: reach round 10 on Shi No Numa or Der Riese and wait for a Hellhound Round, or play a Zombie Gauntlet Run there.
+- Grab **Bonus Points** drops on any map, and judge whether the payout feels right.
+- Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
 
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
 2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
@@ -20,6 +23,46 @@ New this batch: start a **Gauntlet Roguelite** Run (see [Gauntlet Roguelite](#ga
 6. With a second player: go down, get revived, bleed out, drop and rejoin, with guns and equipment held.
 
 If you lose something, note the map, the round, and what you were holding.
+
+## Playtest 4 batch (new)
+
+Everything here is in Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite. Classic Mode has none of it.
+
+### Pack Leader (Shi No Numa and Der Riese)
+
+- **When:** one in every Hellhound Round from round 10 on. That includes Zombie Gauntlet and Roguelite, where Hellhound Rounds are rescheduled for each Stage. Nacht der Untoten and Verrückt have no Hellhound Rounds, so no Pack Leader.
+- **What it is:** a zombie that runs with the hounds, with the Hellhound eye glow and fire trail and the hound spawn lightning. A `PACK LEADER` callout and health bar sit at the top right while it lives.
+- **Health:** 8x a regular zombie's health that round, plus 50% for each extra player, and never under 4,000. Solo at round 10 that is 8,360.
+- **Fighting it:** it runs but never sprints, and its hits do the same damage as a regular zombie's. The Nuke and Insta-Kill don't kill it, and the round doesn't end while it lives. If it makes no progress for 20 s, it is moved back into play near you.
+- **Reward:** 500 points to its killer (Double Points and the Broker apply, as for any kill), and it always drops Bonus Points where it falls, even past the round's drop limit. If it outlives the hounds, the stock Max Ammo drops where it dies.
+- **Your kit against it:**
+
+| Kit | Against the Pack Leader |
+|---|---|
+| Cryo Cannon | Slows it to half speed and never freezes it. Chains still pass through it. |
+| Acid Sprayer, Enhanced Flamethrower | Normal damage |
+| Wunderwaffe | 1,000 per arc, like the stock boss rule |
+| War Club, landing smash, Blade Boomerang | Damage with Brawler, but no knockback or stagger. A War Club hit can no longer one-shot it. |
+| Portal Grenade | Never teleports it |
+| Assassin | 5x headshots work, but you can't walk through it |
+| Second Chance stun | Doesn't stun or push it |
+| Titan, Companions | Normal: it goes for a Titan first, and Companions shoot it |
+
+### Bonus Points (all four maps)
+
+- A new Power-up, a strapped stack of money with the usual Power-up glow. It joins the stock drop pool at the same odds as the others, counts toward the round's drop limit, and Lucky's bonus drops can be Bonus Points.
+- Every player, downed ones included, gets 50 x the round number in points, never less than 500 or more than 2,500 (round 20: 1,000; round 50 and later: 2,500). `BONUS POINTS +<amount>` shows where the Max Ammo text does.
+- Nothing multiplies it: Double Points and the Broker leave it alone.
+
+### Broker retune
+
+The Broker now earns **1.5x** points (was 2x), and teammates within 384 units earn **1.25x** (was 1.5x). Two Brokers near each other each stay at 1.5x. Mystery Box spins are still half price (475).
+
+### Fixes
+
+- **Wunderwaffe sounds:** its firing, reload and impact sounds now play on every map. Before, the game refused most of them with `Invalid file (incorrect length)`, in Classic Mode on Shi No Numa and Der Riese too.
+- **Wunderwaffe ammo counter on Nacht and Verrückt:** the counter now shows its lit pips instead of three dark placeholders.
+- **Hellhound Rounds in Gauntlet on Shi No Numa:** a Shi No Numa Stage starting past round 7 used to get no Hellhound Round at all. High-round Gauntlet and Roguelite Stages there have them again.
 
 ## Station locations
 
@@ -195,7 +238,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
-## Gauntlet Roguelite (new)
+## Gauntlet Roguelite
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
@@ -252,6 +295,9 @@ Der Riese door costs depend on the route; the spots were checked by photo, not w
 
 ## Known issues
 
+- **Acid Sprayer stream flares orange (#288):** on a wall hit or a near-vertical hit, the stream can show the stock orange flamethrower fire for 2–3 s. The game engine starts its own fire effect on every flame hit and nothing in the weapon controls it, so it is parked for now.
+- **Acid Sprayer puddles in co-op (#282):** a playtest saw Der Riese hit the game's effect limit with many Acid puddles in co-op. Solo holds the full puddle cap for a whole round on all four maps with no error; the co-op case still needs a capture from a second player.
+
 - **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, 210 with Brawler II) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
 - **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).
 - **Difficulty is unmeasured:** the longest automated Run could not die, fought weak zombies, and started with 60,000 points. It cleared six Stages to round 31, kept its guns and Companions at every Stage Transition, and showed no script errors.
@@ -260,6 +306,8 @@ Der Riese door costs depend on the route; the spots were checked by photo, not w
 
 Treat these as the things most worth trying, and report what you see:
 
+- The Pack Leader, Bonus Points and the Broker retune with a second player (#272): a guest should see the same Pack Leader, its glow, callout and health bar, get the same Bonus Points payout, and earn 1.25x next to a Broker.
+- Cryo and Acid effects on a joining player's screen (#131).
 - Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
