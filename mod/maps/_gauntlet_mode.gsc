@@ -62,9 +62,9 @@ ensure_handoff_dvars_registered()
 	{
 		SetDvar( "gauntlet_spectators", "" );
 	}
-	if ( GetDvar( "gauntlet_cycle_order" ) == "" )
+	if ( GetDvar( "gauntlet_current_map" ) == "" )
 	{
-		SetDvar( "gauntlet_cycle_order", "" );
+		SetDvar( "gauntlet_current_map", "" );
 	}
 	if ( GetDvar( "gauntlet_start_round" ) == "" )
 	{
@@ -221,46 +221,9 @@ on_pre_zombiemode_init()
 }
 
 // Seam called inside round_start() immediately before level thread round_think().
-// Fresh Runs MUST open on Nacht der Untoten (Cycle 1 Stage 1, ADR-0001).
-// If a fresh Run or stale-run reset lands on another map, keep Run state cleared
-// and redirect Solo straight to Nacht or return a Co-op party to the lobby with
-// Nacht queued so Nacht is never skipped in Cycle 1.
-redirect_fresh_run_to_nacht( current_map )
-{
-	maps\_gauntlet_state::clear_run_state();
-
-	is_coop = maps\_gauntlet_transition::use_coop_path();
-	mode_label = "solo";
-	if ( is_coop )
-	{
-		mode_label = "coop";
-	}
-
-	fields = [];
-	fields[0] = maps\_gauntlet_log::kv( "mode", mode_label );
-	fields[1] = maps\_gauntlet_log::kv( "from_map", current_map );
-	fields[2] = maps\_gauntlet_log::kv( "next_map", "nazi_zombie_prototype" );
-	maps\_gauntlet_log::emit( "FRESH_RUN_REDIRECT", maps\_gauntlet_log::join_fields( fields ) );
-
-	// Cancel stock maps\_autosave::start_level_save() before tearing down the map;
-	// otherwise WaW 1.7 throws "Attempting to save during a restart." when
-	// SaveGame("levelstart", ...) wakes up during ChangeLevel / exitLevel.
-	level.missionfailed = true;
-
-	if ( is_coop )
-	{
-		maps\_gauntlet_transition::exit_to_lobby( "fresh_run_redirect", "nazi_zombie_prototype" );
-		return true;
-	}
-
-	maps\_gauntlet_transition::log_path( "fresh_run_redirect", "solo_changelevel", "nazi_zombie_prototype" );
-	ChangeLevel( "nazi_zombie_prototype", false );
-	return true;
-}
-
 on_stage_init()
 {
-	if ( !is_gauntlet_enabled() )
+	if ( !is_gauntlet_enabled() || IsDefined( level.gauntlet_stage_info ) )
 	{
 		return;
 	}
@@ -284,32 +247,23 @@ on_stage_init()
 		reset_fields[4] = maps\_gauntlet_log::kv( "map", current_map );
 		maps\_gauntlet_log::emit( "RUN_RESET", maps\_gauntlet_log::join_fields( reset_fields ) );
 
-		maps\_gauntlet_state::clear_run_state();
-		if ( current_map != "nazi_zombie_prototype" )
-		{
-			redirect_fresh_run_to_nacht( current_map );
-			return;
-		}
-		state = maps\_gauntlet_state::init_fresh_run( generate_run_id() );
+		state = maps\_gauntlet_state::init_fresh_run( generate_run_id(), current_map );
 	}
 	else if ( !state.active )
 	{
-		if ( current_map != "nazi_zombie_prototype" )
-		{
-			redirect_fresh_run_to_nacht( current_map );
-			return;
-		}
-		state = maps\_gauntlet_state::init_fresh_run( generate_run_id() );
+		state = maps\_gauntlet_state::init_fresh_run( generate_run_id(), current_map );
 	}
 	else if ( state.pending_transition )
 	{
 		state.pending_transition = false;
-		state = maps\_gauntlet_state::save_run_state( state );
+		state.next_map = maps\_gauntlet_state::roll_stage_next_map( state );
 		maps\_gauntlet_state::clear_lobby_handoff_dvars();
 	}
 
-	parsed_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
-	stage_info = maps\_gauntlet_rules::get_stage_info( state.cycle, state.stage, parsed_order, state.start_round, state.target_round );
+	state.current_map = current_map;
+	state = maps\_gauntlet_state::save_run_state( state );
+	stage_info = maps\_gauntlet_rules::get_stage_info( state.stage, current_map, state.start_round, state.target_round );
+	stage_info.next_display = maps\_gauntlet_rules::get_display_name_for_map( state.next_map );
 	effective_target_round = resolve_effective_target_round( stage_info );
 
 	level.gauntlet_state = state;
@@ -325,6 +279,7 @@ on_stage_init()
 	init_fields[3] = maps\_gauntlet_log::kv( "start_round", stage_info.start_round );
 	init_fields[4] = maps\_gauntlet_log::kv( "target_round", effective_target_round );
 	init_fields[5] = maps\_gauntlet_log::kv( "run_id", state.run_id );
+	init_fields[6] = maps\_gauntlet_log::kv( "next_map", state.next_map );
 	init_payload = maps\_gauntlet_log::join_fields( init_fields );
 	maps\_gauntlet_log::emit( "STAGE_INIT", init_payload );
 	maps\_bz_test_seam::bz_test_publish_client_stage( init_payload );
@@ -1278,8 +1233,7 @@ handle_stage_clear( completed_round )
 
 	rounds_cleared = compute_rounds_cleared_in_stage( prev_info.start_round, completed_round );
 	next_state = maps\_gauntlet_state::advance_run_state( prev_state, rounds_cleared, completed_round );
-	next_order = maps\_gauntlet_rules::parse_cycle_order( next_state.cycle_order );
-	next_info = maps\_gauntlet_rules::get_stage_info( next_state.cycle, next_state.stage, next_order, next_state.start_round, next_state.target_round );
+	next_info = maps\_gauntlet_rules::get_stage_info( next_state.stage, next_state.current_map, next_state.start_round, next_state.target_round );
 
 	// Populate Co-op lobby handoff dvars for Ticket #8 UI and post-transition checks.
 	maps\_gauntlet_state::set_lobby_handoff_dvars( next_info );
@@ -1327,10 +1281,10 @@ show_stage_clear_banner( prev_state, prev_info, next_state, next_info, duration 
 	title SetText( "STAGE CLEAR" );
 
 	completed_line = create_banner_line( 0, 1.8, ( 1.0, 1.0, 1.0 ) );
-	completed_line SetText( "Cycle " + prev_state.cycle + " - Stage " + prev_state.stage + "/4 (" + prev_info.display_name + ") Complete" );
+	completed_line SetText( "Cycle " + prev_state.cycle + " - Stage " + prev_state.stage + " (" + prev_info.display_name + ") Complete" );
 
 	next_line = create_banner_line( 26, 1.6, ( 0.85, 0.95, 1.0 ) );
-	next_line SetText( "Next: Cycle " + next_state.cycle + " - Stage " + next_state.stage + "/4 (" + next_info.display_name + ")" );
+	next_line SetText( "Next: " + next_info.display_name + " - C" + next_state.cycle + " S" + next_state.stage );
 
 	fade_in = 0.4;
 	if ( duration < 1.0 )

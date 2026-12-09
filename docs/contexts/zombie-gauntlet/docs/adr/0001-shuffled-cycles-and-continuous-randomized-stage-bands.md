@@ -1,24 +1,54 @@
 ---
-status: accepted, amended in v0.9.13
+status: accepted, amended in v0.9.13 and v0.12.0
 ---
 
-> **Amended (v0.9.13, commit 237f25d):** Stage Span is now **5–8 rounds** (uniform, average 6.5), not 4–6. Everything else here stands. See `get_min_stage_span` / `get_max_stage_span` in `mod/maps/_gauntlet_rules.gsc`.
+# Per-Stage Next Map Rolls and Continuous Randomized Stage Spans
 
-# Shuffled Cycles and Continuous Randomized Stage Spans
+**Operator decision, 2026-12-09 (#313 / #303):** replaces the former shuffled
+four-map Cycle order and fixed Nacht opening. The Stage Span amendment from
+v0.9.13 (commit 237f25d) remains unchanged.
 
-Zombie Gauntlet replaces fixed chronological map loops and per-Stage Round 1 resets with two progression rules designed to maximize run-to-run novelty and late-game pacing while staying 100% pure GSC within WaW 1.7 engine limits:
+## Decision
 
-1. **Shuffled Map Order per Cycle**: Cycle 1 opens on **Nacht der Untoten** (Stage 1) and shuffles the remaining three Stock Maps (Verrückt, Shi No Numa, Der Riese) into Stages 2–4. Every subsequent Cycle (Cycle 2+) shuffles all four Stock Maps with a **no-repeat boundary rule** ensuring Stage 1 of Cycle `N+1` never repeats Stage 4 of Cycle `N`.
-2. **Continuous Round Escalation with Randomized Stage Spans**: Instead of resetting to Round 1 on each map in Cycle 1 or repeating fixed round bands, rounds climb continuously across Stages. Each Stage rolls a randomized **Stage Span** of **4–6 rounds** (uniform integer in `[4, 6]`, averaging **5 rounds** per Stage — inspired by Hellhound round spacing), persisted for the active Stage. Every transition after Stage 1 starts at `previous_target_round + 1` with the round-scaled Points Floor and Prep Phase active. The persistent HUD hides the exact Target Round so Stage Transitions preserve Hellhound-style suspense.
+1. **Start Map:** select any of the four Stock Maps in either Zombie Gauntlet
+   or Gauntlet Roguelite. Solo buttons launch fixed maps; the Co-op host
+   selects the Start Map in Host Setup. No extra redirect or map load.
+2. **Next Map:** when a Stage loads, the host uniformly rolls one of the other
+   three Stock Maps and persists the announcement. The HUD badge displays
+   “Next: <Map>” throughout the Stage; Stage Clear and the subsequent handoff
+   use exactly that destination. A map may return after a gap, even within
+   the same Cycle. No back-to-back map repeat in normal play.
+3. **Counting:** Stage numbers are consecutive for the whole Run. Cycle =
+   floor((Stage − 1)/4) + 1, so Cycle-keyed scaling is preserved even though
+   a Cycle no longer guarantees four distinct maps.
+4. **Continuous Round Escalation:** each Stage rolls a uniform Stage Span of
+   5–8 rounds (average 6.5). Every Stage after the first begins at
+   previous_target_round + 1. The HUD continues to hide the exact Target Round.
+   Roguelite machine locations and perks re-roll on every Stage load.
 
 ## Considered Options
 
-- **Keep fixed chronological order (`Nacht -> Verruckt -> Sumpf -> Der Riese`) and fixed round bands (`1–10` × 4, `10–15` × 4)**: Makes every Run play identically and causes severe early-game drag under unified Zombie Gauntlet, since players carry Classes, Perks, and Elemental PaP weapons back into Round 1 three extra times during Cycle 1 and must play ~60+ total rounds before reaching Round 15.
-- **Shuffle all 4 Stock Maps on Cycle 1 Stage 1**: WaW 1.7 `.menu` scripts cannot run an RNG shuffle before launching the first map in Solo or Co-op Host Setup, so shuffling Stage 1 would require an awkward extra mid-load map redirect on Round 1 in Co-op lobbies. Opening Cycle 1 on Nacht der Untoten provides a clean 4–6 round warm-up and zero extra map reloads, while shuffling Stages 2–4 and all 4 maps in Cycle 2+.
-- **Wider Stage Span (`3–7` rounds) or visible exact Target Round**: A 3-round Stage can feel cut short before players finish opening doors, while a 7-round Stage drags on tight maps; `4–6` rounds averages 5 cleanly with tight variance. Hiding the exact Target Round on the HUD keeps each later round tense without cluttering the HUD.
+- Fixed chronological or shuffled permutations: predictable route constraints;
+  requiring all four distinct maps means players cannot revisit favorites
+  before the next Cycle. Replaced by independent Next Map rolls.
+- Shuffle the Start Map: WaW 1.7 menu scripts cannot run RNG before launching
+  the first map. Four fixed launch actions give players control without a reload.
+- Visible exact Target Round or wider Stage Spans: short stages can end before
+  opening doors and overly long stages drag. Preserve the existing 5–8 range
+  and hide the Target Round.
 
 ## Consequences
 
-- **Run state persistence**: `maps\_gauntlet_state` persists the active Cycle's shuffled map sequence, the current Stage's `start_round`, and the rolled `target_round` across Solo and lobby-assisted Co-op transitions, clearing all of them on Team Wipe or Run Reset.
-- **Cycle 1 post-Stage-1 Prep Phase & scaling**: Because Stage 2 of Cycle 1 now begins around Rounds 5–7 (and Stages 3–4 climb into Rounds 10–20+), high-round start seeding, Points Floor, Hellhound rescheduling, and Prep Phase apply on **every Stage where `start_round > 1`**, not only Cycle 2+.
-- **Deterministic testability**: Offline tests and live E2E harnesses (`verify_cycle1.py`, `verify_cycle2.py`, `verify_coop.py`) retain explicit test-only dvar overrides for stage order and target round so CI/E2E runs remain deterministic while normal play uses true runtime randomness.
+- Run state persists the absolute Stage, current/expected-arrival map,
+  announced Next Map, starting round and Target Round on the host. Stage Clear
+  queues the announced map; arrival verifies the expected map, consumes the
+  pending transition, and rolls the new announcement. Wipe and Run Reset clear
+  the route state. A stale run starts anew on the selected map instead of
+  redirecting to Nacht.
+- Prep Phase, Points Floor, high-round health and Hellhound rescheduling
+  continue on every Stage with start_round > 1.
+- The test-only seam retains deterministic route overrides for specific
+  carryover checks (including the old same-map reload fixtures). In release these
+  overrides are empty. Live Next Map
+  scenarios leave the map RNG untouched and compare each announcement to the
+  HUD, clear, transition and next Stage load.

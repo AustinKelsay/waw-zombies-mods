@@ -44,7 +44,7 @@ DEFAULT_MOD_UI_DIR = REPO_ROOT / "mod" / "ui"
 
 def format_expected_badge(cycle: int, stage: int, target_round: int | None = None) -> str:
     """Return the canonical ASCII-safe Gauntlet HUD badge text (hidden Target Round)."""
-    return f"GAUNTLET - C{cycle} S{stage}/4"
+    return f"GAUNTLET - C{cycle} S{stage}"
 
 
 def _strip_c_comments_and_strings(text: str) -> str:
@@ -149,7 +149,8 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('setdvar gauntlet_pending_transition "0"', "Solo stale transition reset"),
             ('setdvar gauntlet_cycle "1"', "Solo cycle reset"),
             ('setdvar gauntlet_stage "1"', "Solo stage reset"),
-            ('setdvar gauntlet_cycle_order ""', "Solo cycle order reset"),
+            ('setdvar gauntlet_current_map ""', "Solo current map reset"),
+            ('setdvar gauntlet_announced_map ""', "Solo Next Map reset"),
             ('setdvar gauntlet_start_round ""', "Solo start round reset"),
             ('setdvar gauntlet_target_round ""', "Solo target round reset"),
             ('setdvar gauntlet_total_rounds "0"', "Solo total_rounds reset"),
@@ -173,8 +174,8 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ("set gauntlet_roguelite 1", "Gauntlet Roguelite mode enable"),
             ("set gauntlet_roguelite 0", "Gauntlet Roguelite reset on every other mode"),
             ('setdvar gauntlet_roguelite_last ""', "Gauntlet Roguelite previous-roll ledger reset"),
-            ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "Co-op fresh Run map-lock macro"),
-            ("set ui_mapname nazi_zombie_prototype", "Co-op Nacht der Untoten lock"),
+            ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "Co-op fresh Run Start Map macro"),
+            ("set ui_mapname nazi_zombie_prototype", "Co-op default Start Map"),
             ("GAUNTLET_COOP_QUEUED_START_ACTION", "Co-op queued Stage launch macro"),
             ("GAUNTLET_COOP_LOBBY_STATUS_PANEL", "Co-op lobby status panel macro"),
             ("gauntlet_lobby_status", "Co-op queued next-Stage status dvar binding"),
@@ -200,7 +201,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ("GAUNTLET_COOP_SETUP_LOCKED_MAP_BOX", "locked map / queued status panel"),
             ("FEEDER_ALLMAPS", "stock Classic Mode maplist feeder"),
             ("dvarInt( gauntlet_enabled ) == 0", "Classic Mode unmodified maplist visibility"),
-            ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "fresh Run Nacht der Untoten lock on OK"),
+            ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "fresh Run Start Map on OK"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode action on OK"),
             ("dvarInt( gauntlet_pending_transition ) == 1", "mid-Run queued OK branch"),
         )
@@ -250,15 +251,15 @@ def patch_main_menu(source: str) -> str:
         r'^(?P<indent>[ \t]*)CHOICE_BUTTON_VIS\(\s*3,\s*"@MENU_MISSION_SELECT"[^\n]*$',
         re.MULTILINE,
     )
-    if "GAUNTLET_SOLO_START_ACTION" not in text:
+    if "GAUNTLET_SOLO_START_PICKER" not in text:
         match = mission_select_re.search(text)
         if match is None:
             raise ValueError("Could not locate PC main_solo Mission Select button in ui/main.menu")
         indent = match.group("indent")
         gauntlet_btn = (
             f'{indent}CHOICE_BUTTON_VIS( 4, "ZOMBIE GAUNTLET", '
-            f'GAUNTLET_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
-            f'{indent}WAW_SOLO_SUMMARY( 4, "Start a new Run on Nacht. Shuffled maps, continuous rounds." )'
+            f'GAUNTLET_SOLO_START_PICKER, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY( 4, "Choose a Start Map. Random Next Maps, continuous rounds." )'
         )
         text = text[: match.end()] + f"{newline}{gauntlet_btn}" + text[match.end() :]
 
@@ -300,6 +301,14 @@ def patch_main_menu(source: str) -> str:
                     + text[m_macro.end() :]
                 )
 
+    if 'GAUNTLET_START_MAP_MENU( gauntlet_start_map' not in text:
+        closing = text.rfind("}")
+        text = (
+            text[:closing]
+            + '    GAUNTLET_START_MAP_MENU( gauntlet_start_map, "Zombie Gauntlet - Start Map", GAUNTLET_SOLO_START_ACTION )' + newline
+            + '    GAUNTLET_START_MAP_MENU( roguelite_start_map, "Gauntlet Roguelite - Start Map", GAUNTLET_ROGUELITE_SOLO_START_ACTION )' + newline
+            + text[closing:]
+        )
     return text
 
 
@@ -334,7 +343,7 @@ def patch_levels_menu(source: str) -> str:
         text = new_text
 
     # 3. Add dedicated "ZOMBIE GAUNTLET" button at slot 1 of levels_unlock above the 4 Classic maps
-    if "GAUNTLET_SOLO_START_ACTION" not in text:
+    if "GAUNTLET_SOLO_START_PICKER" not in text:
         proto_re = re.compile(
             r'^(?P<indent>[ \t]*)LOCAL_NONGERMAN_MAP_SELECTION_NODIFFICULTY2\(\s*2,\s*"@MENU_LEVEL_ZOMBIE_PROTOTYPE"',
             re.MULTILINE,
@@ -344,8 +353,8 @@ def patch_levels_menu(source: str) -> str:
             raise ValueError("Could not locate levels_unlock Nacht der Untoten entry in ui/levels.menu")
         indent = match.group("indent")
         gauntlet_entry = (
-            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 1, "ZOMBIE GAUNTLET", GAUNTLET_SOLO_START_ACTION, '
-            f'"gauntlet_prototype", "nazi_zombie_prototype", "Start a new Run on Nacht. Play Enhanced Mode across shuffled maps with continuous rounds.", '
+            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 1, "ZOMBIE GAUNTLET", GAUNTLET_SOLO_START_PICKER, '
+            f'"gauntlet_prototype", "nazi_zombie_prototype", "Choose a Start Map. Play Enhanced Mode across random maps with continuous rounds.", '
             f'15, exec "set ui_load_index 15" ){newline}'
         )
         text = text[: match.start()] + gauntlet_entry + text[match.start() :]
@@ -358,7 +367,7 @@ def patch_xboxlive_lobby_menu(source: str) -> str:
     newline = "\r\n" if "\r\n" in source else "\n"
     text = _ensure_include_gauntlet_menus(source)
 
-    # 1. Guard host Start Match so a fresh Gauntlet Run always launches Nacht der Untoten
+    # 1. Guard host Start Match so a fresh Gauntlet Run launches the selected Start Map
     if "GAUNTLET_COOP_FRESH_LOCK_ACTION" not in text:
         start_btn_re = re.compile(
             r'^(?P<indent>[ \t]*)CHOICE_BUTTON_FOCUS_VIS_EX\(\s*1,\s*"@MPUI_START_MATCH",\s*SETUP_ACTION_STARTMATCH,'
@@ -568,6 +577,17 @@ def analyze_hud_log(
             for idx, (exp_c, exp_s, exp_t) in enumerate(expected_badges):
                 ev = hud_inits[idx]
                 exp_text = format_expected_badge(exp_c, exp_s, exp_t)
+                init_events = [e for e in events if e.event_type == "STAGE_INIT"]
+                displays = {
+                    "nazi_zombie_prototype": "Nacht der Untoten",
+                    "nazi_zombie_asylum": "Verruckt",
+                    "nazi_zombie_sumpf": "Shi No Numa",
+                    "nazi_zombie_factory": "Der Riese",
+                }
+                if idx >= len(init_events) or init_events[idx].fields.get("next_map") not in displays:
+                    errors.append(f"STAGE_INIT #{idx + 1} missing valid next_map")
+                else:
+                    exp_text += " | Next: " + displays[init_events[idx].fields["next_map"]]
                 checks = (
                     ("cycle", str(exp_c)),
                     ("stage", str(exp_s)),

@@ -126,7 +126,7 @@ def frontend_mode(mode: int, *, queued: bool = False) -> list[str]:
         "bz_enabled": str(int(mode != 0)),
         "gauntlet_pending_transition": str(int(queued)),
         "gauntlet_next_map": "nazi_zombie_factory" if queued else "",
-        "gauntlet_lobby_status": "NEXT STAGE: CYCLE 1 - STAGE 3/4 - DER RIESE" if queued else "",
+        "gauntlet_lobby_status": "NEXT STAGE: CYCLE 1 - STAGE 3 - DER RIESE" if queued else "",
     }
     if mode:
         dvars.update(ui_gametype="zom", ui_netGametypeName="zom", ui_netGametype="1")

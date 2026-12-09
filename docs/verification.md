@@ -414,6 +414,26 @@ Wayland window focus and pointer capture during the human recording.
 - **Der Riese free door:** stock `door_think` also opens a door, unpaid, when `is_player_valid( who )` is false. The capture sits at the opening loop, so that opening is recorded too.
 - **Telemetry:** `WORLD_STATE_CAPTURE` (`map`, `kind`, `key`), `WORLD_STATE_REPLAY` (`map`, `saved`, `opened`, `missing`, `power`), `WORLD_STATE_SKIPPED` (`map`, `reason=map_not_ready|blockers_unhooked|ledger_full`).
 
+### Gauntlet Start Map and Next Map (#313)
+
+`python3 scripts/verify_e2e.py --skip-build --scenario 'next_map_*'` runs four
+independent fresh Runs (one from each Start Map) using real map loads and the
+normal per-Stage map RNG. Each checks the announced destination against the
+HUD text, Stage Clear, Stage Transition, and the next Stage load for three
+handoffs. Stage Span and Prep Phase are accelerated, not the route. Each
+Stage's evidence bundle attempts a rendered HUD frame and a Stage Clear
+frame; a blank renderer is recorded as missing visual evidence separately
+from the live HUD/arrival oracle. The Shi No Numa start uses Roguelite. The deterministic carryover
+scenarios keep their test-only routes and check the badge as well.
+
+For the actual frontend (Solo mode menu and Solo map list), open either
+**ZOMBIE GAUNTLET** or **GAUNTLET ROGUELITE**, choose any of the four fixed
+Start Map buttons, and confirm Stage 1 loads on that map. In Co-op Host
+Setup, select either tiered Gauntlet mode, choose the Start Map, and Apply.
+A pending Stage Transition must instead display and continue to the queued
+map, not offer another Start Map. Guest HUD parity is the two-player HITL
+check.
+
 ### Real-input solo playthrough scenarios and oracles (`#141`)
 
 Every playthrough boots with `+map` (never `+devmap`), arranges through the agent, acts only with real XTest input (held F, menu clicks, V melee, Space jump, W walk), and asserts on telemetry, probes, and pixels:
@@ -601,10 +621,10 @@ py scripts\run_coop_peer_win.py --game-dir "C:\...\Call of Duty World at War"
 | 1 | `offline-tests` | `python3 -m unittest discover -s tests -v` | Pure-logic Gauntlet Rules math (shuffled Cycle Orders with no-repeat boundaries, continuous `[5, 8]` Stage Spans, Points Floor, Prep Phase, stock zombie HP/speed/spawn decay), host dvar persistence round-trips, `build_mod.py` hook injection & no-`foreach` lint, and log analyzer contracts. | Issue #1 Seam 1; Issue #9 AC #1; #100; #105 |
 | 2 | `build-deploy` | `python3 scripts/build_mod.py --profile test` (`--profile all --deploy` with `--deploy-steam`) | Extracts era-specific stock map + `_zombiemode.gsc` scripts, injects `gauntlet_enabled`-gated hooks, audits the staged tree (zero FX, asset closure), compiles `dist/test/waw_gauntlet/mod.ff` (linked as `dist/waw_gauntlet/`) via `linker_pc.exe`, packages `waw_gauntlet.iwd`, writes `dist/test/manifest.json`, and (only with `--deploy-steam`) also builds the release profile and deploys it to Steam AppData. | Issue #9 AC #1; #138 |
 | 3 | `classic-gauntlet-smoke` | `python3 scripts/smoke_verify.py --skip-build --modes 0 1` | Boots all 4 stock maps in **Classic Mode** (`gauntlet_enabled 0`) and **Zombie Gauntlet** (`gauntlet_enabled 1`), asserting `mod.ff` loads with zero 400-FX or script errors and emits `GAUNTLET_EVENT\|MOD_LOADED` (and `GAUNTLET_READY` when enabled). | Issue #9 AC #5 (Classic Mode non-regression) |
-| 4 | `solo-cycle1` | `python3 scripts/verify_cycle1.py --skip-build` | Continuous Solo Run across a shuffled 4-map Cycle 1 order + no-repeat Cycle 2 Stage 1 wrap verifying continuous round escalation (`R1 -> R2 -> R3 -> R4 -> R5`), `STAGE_INIT`, `STAGE_CLEAR`, Solo `ChangeLevel` `STAGE_TRANSITION`, and Points Floor carryover. | Issue #105 (GPO-T3) |
+| 4 | `solo-cycle1` | `python3 scripts/verify_cycle1.py --skip-build` | Continuous Solo Run across a deterministic test route with Stage 5 beginning Cycle 2 verifying continuous round escalation (`R1 -> R2 -> R3 -> R4 -> R5`), `STAGE_INIT`, `STAGE_CLEAR`, Solo `ChangeLevel` `STAGE_TRANSITION`, and Points Floor carryover. | Issue #105 (GPO-T3) |
 | 5 | `solo-cycle2` | `python3 scripts/verify_cycle2.py --skip-build` | Cycle 1→2 (`R9 -> R10`) and Cycle 2→3 (`R14 -> R15`) wraps, high-round zombie health (`950` at R9, `1045` at R10, `1527` at R14, `1679` at R15) and sprint speed without double-scaling, Hellhound round rescheduling on Der Riese, **Points Floor** top-up vs surplus preservation (`8500 > 5000`), and **Prep Phase** spawn hold ordering. | Issue #105 (GPO-T3) |
 | 6 | `coop-transition` | `python3 scripts/verify_coop.py --skip-build` | Co-op lobby-assisted **Stage Transition** (`SetUINextLevel` + `exitLevel` + persisted host dvars including dynamic shuffled next map) and squad roster recovery rules (spectators, late joiners, reconnectors). | Issue #105 (GPO-T3) |
-| 7 | `team-wipe` | `python3 scripts/verify_wipe.py --skip-build` | Team wipe detection, **Run Summary** telemetry/overlay emission, and complete Run dvar reset (including `gauntlet_cycle_order`, `gauntlet_start_round`, `gauntlet_target_round`) so the next Run begins cleanly at Cycle 1, Stage 1, Round 1. | Issue #9 AC #4; #105 |
+| 7 | `team-wipe` | `python3 scripts/verify_wipe.py --skip-build` | Team wipe detection, **Run Summary** telemetry/overlay emission, and complete Run dvar reset (including `gauntlet_current_map`, `gauntlet_announced_map`, `gauntlet_start_round`, `gauntlet_target_round`) so the next Run begins cleanly at Cycle 1, Stage 1, Round 1. | Issue #9 AC #4; #105 |
 | 8 | `hud-menus` | `python3 scripts/verify_hud_menus.py --skip-build` | Persistent Gauntlet corner HUD overlay (`GAUNTLET - C<cycle> S<stage>/4`, hidden Target Round per Gauntlet ADR-0001) and 3-mode Solo / Co-op menu contracts (Classic Mode, Enhanced Mode, unified Zombie Gauntlet per ADR-0006). | Issues #100, #105 |
 | 9 | `perk-carryover` | `python3 scripts/verify_perks.py --skip-build` | Cross-map Perk Carryover (Der Riese R9 → Cycle 2 Nacht der Untoten R10 with Juggernog `160` HP and stock perk HUD icons) plus Classic Mode isolation. | ADR-0004, ADR-0006 |
 | 10 | `base-zombies-p1` | `python3 scripts/verify_base_zombies_p1.py --skip-build` | **API selftest** (GSC calls, no player input or menus) on Der Riese: actor damage hook and live extra damage, Titan 440 HP, Assassin headshots and slip-through contents, Broker, native Pack-a-Punch / Double PaP, PaP Bowie and Cluster, HUD creation and cleanup, plus Classic Mode (`bz_enabled 0`) isolation. Stations, perks, Medic, and the down reset moved out (see [API self-tests](#api-self-tests-not-ui-coverage)). | Issue #18 (P1-T7); #143 |

@@ -74,20 +74,23 @@ class TestCoopAnalyzer(unittest.TestCase):
 
 
 GAUNTLET_STAGES = (
-    ("prototype", 1, 1), ("asylum", 1, 2), ("sumpf", 1, 3), ("factory", 1, 4), ("prototype", 2, 1),
+    ("prototype", 1, 1), ("asylum", 1, 2), ("sumpf", 1, 3), ("factory", 1, 4), ("prototype", 2, 5),
 )
 SEEDED_LOADOUT = "weapons=ac:2,cr:0;bz_weapons=2;bz_dpap=1"
 
 
-def make_gauntlet_log() -> str:
+def make_gauntlet_log(stages=GAUNTLET_STAGES) -> str:
     lines = ["Loading fastfile 'mod'"]
-    for index, (slug, cycle, stage) in enumerate(GAUNTLET_STAGES):
+    for index, (slug, cycle, stage) in enumerate(stages):
         map_name = f"nazi_zombie_{slug}"
         if slug == "factory":
             for station in ("perks", "class", "arsenal"):
                 lines.append(f"BZ_EVENT|STATION_SPAWN|map={map_name};station={station}")
         stage_fields = f"cycle={cycle};stage={stage};map={map_name}"
-        lines.append(f"GAUNTLET_EVENT|STAGE_INIT|{stage_fields};run_id=run_10")
+        next_slug = stages[index + 1][0] if index < 4 else "asylum"
+        displays = {"prototype": "Nacht der Untoten", "asylum": "Verruckt", "sumpf": "Shi No Numa", "factory": "Der Riese"}
+        lines.append(f"GAUNTLET_EVENT|STAGE_INIT|{stage_fields};run_id=run_10;next_map=nazi_zombie_{next_slug}")
+        lines.append(f"GAUNTLET_EVENT|HUD_INIT|cycle={cycle};stage={stage};text=GAUNTLET - C{cycle} S{stage} | Next: {displays[next_slug]}")
         if index == 0:
             lines.append(f"BZ_EVENT|GAUNTLET_BZ_SEEDED|map={map_name};class=titan;weapons=2")
         else:
@@ -100,7 +103,7 @@ def make_gauntlet_log() -> str:
                     f"BZ_EVENT|PAP_DOUBLE_UPGRADE|player=host;map={map_name};weapon=zombie_colt_upgraded;console=native"
                 )
         if index < 4:
-            next_slug, next_cycle, next_stage = GAUNTLET_STAGES[index + 1]
+            next_slug, next_cycle, next_stage = stages[index + 1]
             next_fields = f"next_map=nazi_zombie_{next_slug};next_cycle={next_cycle};next_stage={next_stage}"
             lines.extend((
                 f"BZ_EVENT|GAUNTLET_BZ_SAVED|player=host;map={map_name};"
@@ -109,7 +112,7 @@ def make_gauntlet_log() -> str:
                 f"GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;{next_fields}",
             ))
     lines.extend((
-        "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=1;map=nazi_zombie_prototype",
+        "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=5;map=nazi_zombie_prototype",
         "BZ_EVENT|GAUNTLET_BZ_WIPED|map=nazi_zombie_prototype;bz_cleanup=1;perm_empty=1;perks_empty=1;weapons_empty=1",
     ))
     return "\n".join(lines)
@@ -121,6 +124,12 @@ GAUNTLET_LOG = make_gauntlet_log()
 class TestEnhancedGauntletAnalyzer(unittest.TestCase):
     def test_accepts_all_four_handoffs_and_wipe(self) -> None:
         _, errors = verifier.analyze_enhanced_gauntlet_log(GAUNTLET_LOG)
+        self.assertEqual(errors, [])
+
+    def test_accepts_noncanonical_route_with_a_gap_revisit(self) -> None:
+        route = (("prototype", 1, 1), ("factory", 1, 2), ("asylum", 1, 3),
+                 ("factory", 1, 4), ("prototype", 2, 5))
+        _, errors = verifier.analyze_enhanced_gauntlet_log(make_gauntlet_log(route))
         self.assertEqual(errors, [])
 
     def test_rejects_broken_run_evidence(self) -> None:
@@ -139,7 +148,11 @@ class TestEnhancedGauntletAnalyzer(unittest.TestCase):
             ("melee_slot=war_club", "melee_slot=knife", "GAUNTLET_BZ_RESTORED"),
             ("STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_asylum",
              "STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_sumpf", "STAGE_TRANSITION"),
-            ("STAGE_INIT|cycle=2;stage=1", "STAGE_INIT|cycle=1;stage=1", "STAGE_INIT"),
+            ("text=GAUNTLET - C1 S1 | Next: Verruckt",
+             "text=GAUNTLET - C1 S1 | Next: Der Riese", "HUD_INIT"),
+            ("run_id=run_10;next_map=nazi_zombie_asylum",
+             "run_id=run_10;next_map=nazi_zombie_prototype", "STAGE_INIT"),
+            ("STAGE_INIT|cycle=2;stage=5", "STAGE_INIT|cycle=1;stage=1", "STAGE_INIT"),
             ("STAGE_INIT|cycle=1;stage=2", "STAGE_INIT|cycle=1;stage=3", "STAGE_INIT"),
             ("STATION_SPAWN|map=nazi_zombie_factory;station=arsenal",
              "STATION_SPAWN|map=nazi_zombie_factory;station=pap", "STATION_SPAWN"),

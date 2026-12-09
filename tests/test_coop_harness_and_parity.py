@@ -142,7 +142,7 @@ class LobbyOracleTests(unittest.TestCase):
         from waw_harness.coop import assert_lobby_handoff, assert_stage_entry, parse_menu_beacons
         from waw_harness.scenarios import ScenarioFailure
 
-        status = "NEXT STAGE: C1 S2/4 - Verruckt (Starting R5)"
+        status = "NEXT STAGE: C1 S2 - Verruckt (Starting R5)"
         trace = (
             "dvar set bzt_menu opening\ndvar set bzt_menu {menu}\n"
             '"gauntlet_next_map" is: "nazi_zombie_asylum^7"\n'

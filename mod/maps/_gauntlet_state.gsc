@@ -4,14 +4,15 @@
 //   - gauntlet_active               ("1" / "0")
 //   - gauntlet_run_id               (string Run identifier)
 //   - gauntlet_cycle                (positive integer >= 1)
-//   - gauntlet_stage                (integer 1..4)
-//   - gauntlet_cycle_order          (comma-separated shuffled 4-map sequence for active Cycle)
+//   - gauntlet_stage                (positive integer, never wraps)
+//   - gauntlet_current_map          (current or expected arrival map)
 //   - gauntlet_start_round          (positive integer >= 1 for active Stage start round)
 //   - gauntlet_target_round         (positive integer >= start_round for hidden Stage Target Round)
 //   - gauntlet_total_rounds         (non-negative integer >= 0)
 //   - gauntlet_pending_transition   ("1" / "0")
 //   - gauntlet_player_points        (serialized ledger "key1=pts1;key2=pts2;...")
-//   - gauntlet_next_map             (stock map name queued for next Stage)
+//   - gauntlet_announced_map        (Stage load roll, held stable until arrival)
+//   - gauntlet_next_map             (stock map name queued at Stage Clear)
 //   - gauntlet_next_display         (ASCII display name queued for next Stage)
 //   - gauntlet_lobby_status         (Co-op lobby status banner string for Ticket #8)
 //   - gauntlet_fresh_run            ("1" / "0" explicit fresh-Run reset trigger)
@@ -25,17 +26,25 @@
 //
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach).
 
-resolve_cycle_order_override( raw )
+// Deterministic routes are a test-seam override only. Release returns empty strings.
+// The legacy harness seeds a four-map route for specific carryover checks.
+roll_stage_next_map( state )
 {
-	if ( !IsDefined( raw ) )
+	order = maps\_gauntlet_rules::parse_cycle_order( maps\_bz_test_seam::gauntlet_test_cycle_order() );
+	next_index = ( state.stage % 4 );
+	if ( state.cycle > 1 || next_index == 0 )
 	{
-		return undefined;
+		next_order = maps\_gauntlet_rules::parse_cycle_order( maps\_bz_test_seam::gauntlet_test_next_cycle_order() );
+		if ( IsDefined( next_order ) )
+		{
+			order = next_order;
+		}
 	}
-	if ( raw == "" )
+	if ( IsDefined( order ) )
 	{
-		return undefined;
+		return order[next_index];
 	}
-	return maps\_gauntlet_rules::parse_cycle_order( raw );
+	return maps\_gauntlet_rules::roll_next_map( state.current_map );
 }
 
 resolve_stage_span_override( explicit_span )
@@ -52,7 +61,7 @@ resolve_stage_span_override( explicit_span )
 	return undefined;
 }
 
-init_fresh_run( run_id, explicit_cycle_order, explicit_stage_span )
+init_fresh_run( run_id, current_map, explicit_stage_span )
 {
 	clear_run_state();
 
@@ -60,20 +69,6 @@ init_fresh_run( run_id, explicit_cycle_order, explicit_stage_span )
 	if ( IsDefined( run_id ) && ( "" + run_id ) != "" )
 	{
 		resolved_id = "" + run_id;
-	}
-
-	order = undefined;
-	if ( IsDefined( explicit_cycle_order ) )
-	{
-		order = maps\_gauntlet_rules::parse_cycle_order( explicit_cycle_order );
-	}
-	if ( !IsDefined( order ) )
-	{
-		order = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_cycle_order() );
-	}
-	if ( !IsDefined( order ) )
-	{
-		order = maps\_gauntlet_rules::build_shuffled_cycle_order( 1, "" );
 	}
 
 	span = resolve_stage_span_override( explicit_stage_span );
@@ -85,9 +80,14 @@ init_fresh_run( run_id, explicit_cycle_order, explicit_stage_span )
 	state = SpawnStruct();
 	state.active = true;
 	state.run_id = resolved_id;
-	state.cycle = 1;
 	state.stage = 1;
-	state.cycle_order = maps\_gauntlet_rules::format_cycle_order( order );
+	if ( !IsDefined( current_map ) || current_map == "" )
+	{
+		current_map = "nazi_zombie_prototype";
+	}
+	state.current_map = current_map;
+	state.cycle = 1;
+	state.next_map = roll_stage_next_map( state );
 	state.start_round = 1;
 	state.target_round = maps\_gauntlet_rules::compute_stage_target_round( 1, span );
 	state.total_rounds = 0;
@@ -120,47 +120,26 @@ save_run_state( state )
 		normalized.run_id = "";
 	}
 
-	cycle = 1;
-	if ( IsDefined( state ) && IsDefined( state.cycle ) )
-	{
-		cycle = Int( state.cycle );
-	}
-	if ( cycle < 1 )
-	{
-		cycle = 1;
-	}
-	normalized.cycle = cycle;
-
 	stage = 1;
-	if ( IsDefined( state ) && IsDefined( state.stage ) )
+	if ( IsDefined( state ) && IsDefined( state.stage ) && Int( state.stage ) >= 1 )
 	{
 		stage = Int( state.stage );
 	}
-	if ( stage < 1 )
-	{
-		stage = 1;
-	}
-	else if ( stage > 4 )
-	{
-		stage = 4;
-	}
 	normalized.stage = stage;
+	normalized.cycle = maps\_gauntlet_rules::get_cycle_for_stage( stage );
 
-	parsed_order = undefined;
-	if ( IsDefined( state ) && IsDefined( state.cycle_order ) )
+	normalized.current_map = "";
+	if ( IsDefined( state ) && IsDefined( state.current_map ) )
 	{
-		parsed_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
+		normalized.current_map = state.current_map;
 	}
-	if ( IsDefined( parsed_order ) )
+	normalized.next_map = "";
+	if ( IsDefined( state ) && IsDefined( state.next_map ) )
 	{
-		normalized.cycle_order = maps\_gauntlet_rules::format_cycle_order( parsed_order );
-	}
-	else
-	{
-		normalized.cycle_order = "";
+		normalized.next_map = state.next_map;
 	}
 
-	start_round = maps\_gauntlet_rules::get_default_stage_start_round( cycle, stage );
+	start_round = maps\_gauntlet_rules::get_default_stage_start_round( stage );
 	if ( IsDefined( state ) && IsDefined( state.start_round ) && Int( state.start_round ) >= 1 )
 	{
 		start_round = Int( state.start_round );
@@ -200,7 +179,8 @@ save_run_state( state )
 	SetDvar( "gauntlet_run_id", normalized.run_id );
 	SetDvar( "gauntlet_cycle", "" + normalized.cycle );
 	SetDvar( "gauntlet_stage", "" + normalized.stage );
-	SetDvar( "gauntlet_cycle_order", normalized.cycle_order );
+	SetDvar( "gauntlet_current_map", normalized.current_map );
+	SetDvar( "gauntlet_announced_map", normalized.next_map );
 	SetDvar( "gauntlet_start_round", "" + normalized.start_round );
 	SetDvar( "gauntlet_target_round", "" + normalized.target_round );
 	SetDvar( "gauntlet_total_rounds", "" + normalized.total_rounds );
@@ -217,43 +197,32 @@ load_run_state()
 	state.active = ( active_int == 1 );
 	state.run_id = GetDvar( "gauntlet_run_id" );
 
-	cycle = GetDvarInt( "gauntlet_cycle" );
-	if ( cycle < 1 )
-	{
-		cycle = 1;
-	}
-	state.cycle = cycle;
-
 	stage = GetDvarInt( "gauntlet_stage" );
 	if ( stage < 1 )
 	{
 		stage = 1;
 	}
-	else if ( stage > 4 )
+	state.current_map = GetDvar( "gauntlet_current_map" );
+	state.next_map = GetDvar( "gauntlet_announced_map" );
+	// Old deterministic test boot fixtures supply a route and Cycle-local Stage.
+	// Such fixtures are only interpreted by the test profile.
+	order = maps\_gauntlet_rules::parse_cycle_order( maps\_bz_test_seam::gauntlet_test_cycle_order() );
+	if ( state.current_map == "" && IsDefined( order ) )
 	{
-		stage = 4;
+		legacy_cycle = GetDvarInt( "gauntlet_cycle" );
+		state.current_map = order[( stage - 1 ) % 4];
+		if ( legacy_cycle > 1 && stage <= 4 )
+		{
+			stage += ( legacy_cycle - 1 ) * 4;
+		}
 	}
 	state.stage = stage;
-
-	raw_order = GetDvar( "gauntlet_cycle_order" );
-	parsed_order = maps\_gauntlet_rules::parse_cycle_order( raw_order );
-	if ( IsDefined( parsed_order ) )
-	{
-		state.cycle_order = maps\_gauntlet_rules::format_cycle_order( parsed_order );
-	}
-	else if ( state.active )
-	{
-		state.cycle_order = maps\_gauntlet_rules::format_cycle_order( maps\_gauntlet_rules::get_stage_maps() );
-	}
-	else
-	{
-		state.cycle_order = "";
-	}
+	state.cycle = maps\_gauntlet_rules::get_cycle_for_stage( stage );
 
 	start_round = GetDvarInt( "gauntlet_start_round" );
 	if ( start_round < 1 )
 	{
-		start_round = maps\_gauntlet_rules::get_default_stage_start_round( cycle, stage );
+		start_round = maps\_gauntlet_rules::get_default_stage_start_round( stage );
 	}
 	state.start_round = start_round;
 
@@ -284,17 +253,7 @@ advance_run_state( state, rounds_cleared_in_stage, completed_round )
 		state = load_run_state();
 	}
 
-	current_order = undefined;
-	if ( IsDefined( state.cycle_order ) && state.cycle_order != "" )
-	{
-		current_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
-	}
-	if ( !IsDefined( current_order ) )
-	{
-		current_order = maps\_gauntlet_rules::get_stage_maps();
-	}
-
-	cur_start = maps\_gauntlet_rules::get_default_stage_start_round( state.cycle, state.stage );
+	cur_start = maps\_gauntlet_rules::get_default_stage_start_round( state.stage );
 	if ( IsDefined( state.start_round ) && Int( state.start_round ) >= 1 )
 	{
 		cur_start = Int( state.start_round );
@@ -323,32 +282,19 @@ advance_run_state( state, rounds_cleared_in_stage, completed_round )
 		}
 	}
 
-	next_order_override = undefined;
-	if ( Int( state.stage ) >= 4 )
-	{
-		next_order_override = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_next_cycle_order() );
-		if ( !IsDefined( next_order_override ) )
-		{
-			next_order_override = resolve_cycle_order_override( maps\_bz_test_seam::gauntlet_test_cycle_order() );
-		}
-	}
-
 	span_override = resolve_stage_span_override( undefined );
 	next = maps\_gauntlet_rules::get_next_stage_state(
-		state.cycle,
-		state.stage,
-		current_order,
-		resolved_completed,
-		next_order_override,
-		span_override
+		state.stage, state.next_map, resolved_completed, span_override
 	);
 
 	updated = SpawnStruct();
 	updated.active = true;
 	updated.run_id = state.run_id;
-	updated.cycle = next.cycle;
 	updated.stage = next.stage;
-	updated.cycle_order = maps\_gauntlet_rules::format_cycle_order( next.cycle_order );
+	updated.current_map = next.map_name;
+	// Keep the announced destination through the lobby handoff. The next
+	// Stage rolls its own destination only once it has actually loaded.
+	updated.next_map = next.map_name;
 	updated.start_round = next.start_round;
 	updated.target_round = next.target_round;
 
@@ -371,7 +317,7 @@ format_lobby_status( stage_info )
 		return "";
 	}
 
-	return "NEXT STAGE: C" + stage_info.cycle + " S" + stage_info.stage + "/4 - " + stage_info.display_name + " (Starting R" + stage_info.start_round + ")";
+	return "NEXT STAGE: C" + stage_info.cycle + " S" + stage_info.stage + " - " + stage_info.display_name + " (Starting R" + stage_info.start_round + ")";
 }
 
 set_lobby_handoff_dvars( next_info )
@@ -403,7 +349,9 @@ clear_run_state()
 	SetDvar( "gauntlet_run_id", "" );
 	SetDvar( "gauntlet_cycle", "" );
 	SetDvar( "gauntlet_stage", "" );
-	SetDvar( "gauntlet_cycle_order", "" );
+	SetDvar( "gauntlet_cycle_order", "" ); // clear legacy/test fixture route
+	SetDvar( "gauntlet_current_map", "" );
+	SetDvar( "gauntlet_announced_map", "" );
 	SetDvar( "gauntlet_start_round", "" );
 	SetDvar( "gauntlet_target_round", "" );
 	SetDvar( "gauntlet_total_rounds", "" );
@@ -932,12 +880,7 @@ get_stale_run_reset_reason( state, current_map, force_fresh_run )
 		return "stale_no_pending_transition";
 	}
 
-	parsed_order = undefined;
-	if ( IsDefined( state.cycle_order ) && state.cycle_order != "" )
-	{
-		parsed_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
-	}
-	expected_map = maps\_gauntlet_rules::get_map_for_stage_in_order( state.stage, parsed_order );
+	expected_map = state.current_map;
 	normalized_map = "";
 	if ( IsDefined( current_map ) )
 	{

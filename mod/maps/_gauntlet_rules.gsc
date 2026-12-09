@@ -1,6 +1,6 @@
 // Pure-logic Gauntlet Rules Engine for Zombie Gauntlet (Call of Duty: WaW 1.7).
 //
-// Encapsulates shuffled 4-map Cycle ordering, continuous randomized Stage Span
+// Encapsulates per-Stage Next Map rolls, continuous randomized Stage Span
 // math (5-8 rounds per Stage, avg 6.5), Points Floor rules, Prep Phase durations,
 // and stock-accurate vanilla WaW 1.7 zombie health/speed/spawn-delay scaling.
 //
@@ -65,7 +65,7 @@ is_valid_stage_map( map_name )
 	return stage_index_for_map( map_name ) >= 1;
 }
 
-// Validates and parses a comma-separated 4-map Cycle order string.
+// Validates a deterministic test-seam route of four Stock Maps.
 // Returns undefined if the input does not contain all 4 distinct Stock Maps.
 parse_cycle_order( raw_csv )
 {
@@ -117,48 +117,29 @@ format_cycle_order( order )
 	return order[0] + "," + order[1] + "," + order[2] + "," + order[3];
 }
 
-// Builds a freshly shuffled 4-map order for the given Cycle:
-//   - Cycle 1: Stage 1 is fixed to Nacht der Untoten; Stages 2-4 shuffle the other 3 maps.
-//   - Cycle 2+: all 4 Stock Maps shuffle, guaranteeing Stage 1 never repeats prev_last_map.
-build_shuffled_cycle_order( cycle, prev_last_map )
+// Every Stage independently rolls one of the other three Stock Maps.
+roll_next_map( current_map )
 {
-	c = 1;
-	if ( IsDefined( cycle ) && Int( cycle ) >= 1 )
+	maps = get_stage_maps();
+	current_map = tolower( "" + current_map );
+	candidates = [];
+	for ( i = 0; i < maps.size; i++ )
 	{
-		c = Int( cycle );
-	}
-
-	order = get_stage_maps();
-	start_idx = 0;
-	if ( c <= 1 )
-	{
-		start_idx = 1;
-	}
-
-	for ( i = start_idx; i < 3; i++ )
-	{
-		swap_idx = RandomIntRange( i, 4 );
-		if ( swap_idx != i )
+		if ( maps[i] != current_map )
 		{
-			tmp = order[i];
-			order[i] = order[swap_idx];
-			order[swap_idx] = tmp;
+			candidates[candidates.size] = maps[i];
 		}
 	}
+	return candidates[RandomIntRange( 0, candidates.size )];
+}
 
-	if ( c >= 2 && IsDefined( prev_last_map ) )
+get_cycle_for_stage( stage )
+{
+	if ( !IsDefined( stage ) || Int( stage ) < 1 )
 	{
-		prev_norm = tolower( "" + prev_last_map );
-		if ( prev_norm != "" && order[0] == prev_norm )
-		{
-			swap_idx = RandomIntRange( 1, 4 );
-			tmp = order[0];
-			order[0] = order[swap_idx];
-			order[swap_idx] = tmp;
-		}
+		return 1;
 	}
-
-	return order;
+	return Int( ( Int( stage ) - 1 ) / 4 ) + 1;
 }
 
 get_map_for_stage( stage )
@@ -187,58 +168,6 @@ get_map_for_stage( stage )
 	}
 
 	return undefined;
-}
-
-get_map_for_stage_in_order( stage, cycle_order )
-{
-	if ( !IsDefined( stage ) )
-	{
-		return undefined;
-	}
-
-	idx = Int( stage );
-	if ( idx < 1 || idx > 4 )
-	{
-		return undefined;
-	}
-
-	if ( IsDefined( cycle_order ) && cycle_order.size == 4 && IsDefined( cycle_order[idx - 1] ) )
-	{
-		candidate = tolower( "" + cycle_order[idx - 1] );
-		if ( is_valid_stage_map( candidate ) )
-		{
-			return candidate;
-		}
-	}
-
-	return get_map_for_stage( idx );
-}
-
-stage_index_for_map_in_order( map_name, cycle_order )
-{
-	if ( !IsDefined( map_name ) )
-	{
-		return 0;
-	}
-
-	normalized = tolower( "" + map_name );
-	if ( normalized == "" )
-	{
-		return 0;
-	}
-
-	if ( IsDefined( cycle_order ) && cycle_order.size == 4 )
-	{
-		for ( i = 0; i < 4; i++ )
-		{
-			if ( IsDefined( cycle_order[i] ) && tolower( "" + cycle_order[i] ) == normalized )
-			{
-				return i + 1;
-			}
-		}
-	}
-
-	return stage_index_for_map( normalized );
 }
 
 get_display_name_for_stage( stage )
@@ -304,32 +233,19 @@ get_display_name_for_map( map_name )
 	return get_display_name_for_stage( stage );
 }
 
-// Default continuous starting round for a given Cycle/Stage assuming the average
-// 5-round Stage Span (C1 S1=R1, S2=R6, S3=R11, S4=R16; C2 S1=R21, ...).
-get_default_stage_start_round( cycle, stage )
+// Default continuous starting round based on the absolute Stage counter.
+get_default_stage_start_round( stage )
 {
-	c = 1;
-	if ( IsDefined( cycle ) && Int( cycle ) >= 1 )
+	if ( !IsDefined( stage ) || Int( stage ) < 1 )
 	{
-		c = Int( cycle );
+		stage = 1;
 	}
-	s = 1;
-	if ( IsDefined( stage ) && Int( stage ) >= 1 )
-	{
-		s = Int( stage );
-		if ( s > 4 )
-		{
-			s = 4;
-		}
-	}
-
-	completed_stages = ( ( c - 1 ) * 4 ) + ( s - 1 );
-	return 1 + ( completed_stages * get_default_stage_span() );
+	return 1 + ( Int( stage ) - 1 ) * get_default_stage_span();
 }
 
 get_cycle_start_round( cycle )
 {
-	return get_default_stage_start_round( cycle, 1 );
+	return get_default_stage_start_round( ( cycle - 1 ) * 4 + 1 );
 }
 
 get_cycle_target_round( cycle )
@@ -398,40 +314,15 @@ apply_points_floor( carried_points, starting_round )
 	return points;
 }
 
-get_stage_info( cycle, stage, cycle_order, start_round, target_round )
+get_stage_info( stage, map_name, start_round, target_round )
 {
-	if ( !IsDefined( cycle ) || Int( cycle ) < 1 )
-	{
-		cycle = 1;
-	}
-	else
-	{
-		cycle = Int( cycle );
-	}
-
 	if ( !IsDefined( stage ) || Int( stage ) < 1 )
 	{
 		stage = 1;
 	}
-	else
-	{
-		stage = Int( stage );
-		if ( stage > 4 )
-		{
-			stage = 4;
-		}
-	}
+	stage = Int( stage );
 
-	resolved_order = cycle_order;
-	if ( !IsDefined( resolved_order ) || resolved_order.size != 4 )
-	{
-		resolved_order = get_stage_maps();
-	}
-
-	resolved_map = get_map_for_stage_in_order( stage, resolved_order );
-	resolved_display = get_display_name_for_map( resolved_map );
-
-	resolved_start = get_default_stage_start_round( cycle, stage );
+	resolved_start = get_default_stage_start_round( stage );
 	if ( IsDefined( start_round ) && Int( start_round ) >= 1 )
 	{
 		resolved_start = Int( start_round );
@@ -444,11 +335,10 @@ get_stage_info( cycle, stage, cycle_order, start_round, target_round )
 	}
 
 	info = SpawnStruct();
-	info.cycle = cycle;
+	info.cycle = get_cycle_for_stage( stage );
 	info.stage = stage;
-	info.cycle_order = resolved_order;
-	info.map_name = resolved_map;
-	info.display_name = resolved_display;
+	info.map_name = map_name;
+	info.display_name = get_display_name_for_map( map_name );
 	info.start_round = resolved_start;
 	info.target_round = resolved_target;
 	info.prep_duration = get_prep_phase_duration( info.start_round );
@@ -456,82 +346,23 @@ get_stage_info( cycle, stage, cycle_order, start_round, target_round )
 	return info;
 }
 
-get_next_stage_state( cycle, stage, cycle_order, completed_round, next_cycle_order, next_stage_span )
+get_next_stage_state( stage, next_map, completed_round, next_stage_span )
 {
-	if ( !IsDefined( cycle ) || Int( cycle ) < 1 )
-	{
-		cycle = 1;
-	}
-	else
-	{
-		cycle = Int( cycle );
-	}
-
-	if ( !IsDefined( stage ) || Int( stage ) < 1 )
-	{
-		stage = 1;
-	}
-	else
-	{
-		stage = Int( stage );
-		if ( stage > 4 )
-		{
-			stage = 4;
-		}
-	}
-
-	current_order = cycle_order;
-	if ( !IsDefined( current_order ) || current_order.size != 4 )
-	{
-		current_order = get_stage_maps();
-	}
-	current_map = get_map_for_stage_in_order( stage, current_order );
-
-	wrapped = false;
-	if ( stage < 4 )
-	{
-		next_cycle = cycle;
-		next_stage = stage + 1;
-		resolved_next_order = current_order;
-	}
-	else
-	{
-		next_cycle = cycle + 1;
-		next_stage = 1;
-		wrapped = true;
-		if ( IsDefined( next_cycle_order ) && next_cycle_order.size == 4 )
-		{
-			resolved_next_order = next_cycle_order;
-		}
-		else
-		{
-			resolved_next_order = build_shuffled_cycle_order( next_cycle, current_map );
-		}
-	}
-
-	next_start = get_default_stage_start_round( next_cycle, next_stage );
+	next_stage = Int( stage ) + 1;
+	next_start = get_default_stage_start_round( next_stage );
 	if ( IsDefined( completed_round ) && Int( completed_round ) >= 1 )
 	{
 		next_start = Int( completed_round ) + 1;
 	}
 
-	if ( IsDefined( next_stage_span ) && Int( next_stage_span ) >= 1 )
-	{
-		span = Int( next_stage_span );
-	}
-	else if ( IsDefined( completed_round ) && Int( completed_round ) >= 1 )
+	span = next_stage_span;
+	if ( !IsDefined( span ) || Int( span ) < 1 )
 	{
 		span = roll_stage_span();
 	}
-	else
-	{
-		span = get_default_stage_span();
-	}
 
 	next_target = compute_stage_target_round( next_start, span );
-	next_info = get_stage_info( next_cycle, next_stage, resolved_next_order, next_start, next_target );
-	next_info.wrapped_cycle = wrapped;
-	return next_info;
+	return get_stage_info( next_stage, next_map, next_start, next_target );
 }
 
 // Matches vanilla WaW 1.7 maps/_zombiemode.gsc::ai_calculate_health()

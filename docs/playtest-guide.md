@@ -248,7 +248,9 @@ The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Do
 
 ## Zombie Gauntlet
 
-- **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Cycle revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
+- **Start Map / Next Map:** select any of the four maps in Solo or Host Setup. At the start of each Stage, the top-right HUD shows the randomly chosen Next Map. Stage Clear takes you there. Maps can return after a gap but never twice in a row. Stage keeps counting (Stage 5 begins Cycle 2); each Cycle is four Stages.
+
+- **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Stage revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
 - **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
@@ -256,7 +258,7 @@ The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Do
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
-- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lightweight, Brawler and the six Apex Perks, including Lucky) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lightweight, Brawler and the six Apex Perks, including Lucky) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2 | Next: Der Riese`, and the list under it names this map's machines.
 - **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.

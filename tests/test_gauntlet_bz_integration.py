@@ -28,7 +28,7 @@ for p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
 import build_mod  # noqa: E402
 import verify_hud_menus  # noqa: E402
 from tests.waw_sim.domains.gauntlet import GauntletBzRuntime
-from tests.gsc_runtime import FakeDvarStore, UNDEFINED, _waw_to_str, tokenize  # noqa: E402
+from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, _waw_to_str, tokenize  # noqa: E402
 from tests.test_bz_hooks_and_build import _ast_contains_method_call  # noqa: E402
 from tests.waw_sim import FakeHudElem
 from tests.waw_sim.domains.perks import PerksFakeEntity
@@ -427,6 +427,8 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_cycle",
             "gauntlet_stage",
             "gauntlet_cycle_order",
+            "gauntlet_current_map",
+            "gauntlet_announced_map",
             "gauntlet_start_round",
             "gauntlet_target_round",
             "gauntlet_total_rounds",
@@ -538,7 +540,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
         for token in ("set ui_gametype zom", "set ui_netGametypeName zom", "set zombiemode 1", "set arcademode 0"):
             self.assertIn(token, bz_accept_m.group(0))
 
-    def test_stale_or_fresh_run_on_non_nacht_map_redirects_to_nacht_without_saving_corrupt_stage(self) -> None:
+    def test_stale_run_restarts_on_any_selected_start_map_without_redirect(self) -> None:
         class RedirectRuntime(GauntletBzRuntime):
             def __init__(self, mod_root: Path, dvars: FakeDvarStore) -> None:
                 super().__init__(mod_root, dvars)
@@ -566,45 +568,80 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     return self.coop_game
                 return super().call(module_path, func_name, *args)
 
-        # Solo stale-run reload on Der Riese: emits RUN_RESET + FRESH_RUN_REDIRECT, redirects to Nacht, keeps active=0
-        solo_dvars = _make_enhanced_dvars()
-        solo_dvars.set("gauntlet_active", "1")
-        solo_dvars.set("gauntlet_run_id", "interrupted_run")
-        solo_dvars.set("gauntlet_cycle", "1")
-        solo_dvars.set("gauntlet_stage", "2")
-        solo_dvars.set("gauntlet_pending_transition", "0")
-        solo_dvars.set(
-            "gauntlet_cycle_order",
-            "nazi_zombie_prototype,nazi_zombie_factory,nazi_zombie_asylum,nazi_zombie_sumpf",
-        )
-        solo_dvars.set("gauntlet_start_round", "7")
-        solo_dvars.set("gauntlet_target_round", "10")
-        solo_gsc = RedirectRuntime(MOD_ROOT, solo_dvars)
-        solo_gsc.level.set_field("script", "nazi_zombie_factory")
-        solo_gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
-        self.assertEqual(solo_gsc.changelevel_calls, [("nazi_zombie_prototype", False)])
-        self.assertTrue(solo_gsc.level.get_field("missionfailed"))
-        self.assertEqual(solo_dvars.get("gauntlet_active"), "0")
-        self.assertEqual(solo_dvars.get("gauntlet_cycle_order"), "")
-        self.assertTrue(
-            any("FRESH_RUN_REDIRECT|mode=solo;from_map=nazi_zombie_factory;next_map=nazi_zombie_prototype" in e for e in solo_gsc.emitted_events),
-            solo_gsc.emitted_events,
-        )
+        # A stale Run restarts on the map actually selected, without redirecting.
+        for coop in (False, True):
+            for start in ("prototype", "asylum", "sumpf", "factory"):
+                with self.subTest(coop=coop, start=start):
+                    dvars = _make_enhanced_dvars()
+                    dvars.set("gauntlet_active", "1")
+                    dvars.set("gauntlet_run_id", "interrupted_run")
+                    dvars.set("gauntlet_stage", "9")
+                    dvars.set("gauntlet_pending_transition", "0")
+                    dvars.set("gauntlet_current_map", "nazi_zombie_factory")
+                    gsc = RedirectRuntime(MOD_ROOT, dvars)
+                    gsc.coop_game = coop
+                    current = "nazi_zombie_" + start
+                    gsc.level.set_field("script", current)
+                    gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
+                    self.assertEqual(gsc.changelevel_calls, [])
+                    self.assertEqual(gsc.exit_level_calls, [])
+                    self.assertEqual(dvars.get("gauntlet_stage"), "1")
+                    self.assertEqual(dvars.get("gauntlet_current_map"), current)
+                    self.assertNotEqual(dvars.get("gauntlet_announced_map"), current)
+                    self.assertEqual(dvars.get("gauntlet_active"), "1")
 
-        # Co-op fresh/stale boot on Der Riese: queues Nacht and returns party to lobby via exitLevel(false)
-        coop_dvars = _make_enhanced_dvars()
-        coop_dvars.set("gauntlet_active", "0")
-        coop_gsc = RedirectRuntime(MOD_ROOT, coop_dvars)
-        coop_gsc.coop_game = True
-        coop_gsc.level.set_field("script", "nazi_zombie_factory")
-        coop_gsc.call(GAUNTLET_MODE_MOD, "on_stage_init")
-        self.assertEqual(coop_gsc.next_level_calls, ["nazi_zombie_prototype"])
-        self.assertEqual(coop_gsc.exit_level_calls, [False])
-        self.assertEqual(coop_dvars.get("gauntlet_active"), "0")
-        self.assertTrue(
-            any("FRESH_RUN_REDIRECT|mode=coop;from_map=nazi_zombie_factory;next_map=nazi_zombie_prototype" in e for e in coop_gsc.emitted_events),
-            coop_gsc.emitted_events,
-        )
+    def test_each_start_map_announces_stable_destination_across_real_state_handoffs(self) -> None:
+        displays = {
+            "nazi_zombie_prototype": "Nacht der Untoten",
+            "nazi_zombie_asylum": "Verruckt",
+            "nazi_zombie_sumpf": "Shi No Numa",
+            "nazi_zombie_factory": "Der Riese",
+        }
+        class StageRuntime(GauntletBzRuntime):
+            def call(self, module_path, func_name, *args):
+                if self.normalize_module_key(module_path) == "maps/_utility" and func_name.lower() == "coopgame":
+                    return False
+                return super().call(module_path, func_name, *args)
+
+        for start in displays:
+            with self.subTest(start=start):
+                dvars = _make_enhanced_dvars()
+                current = start
+                run_id = None
+                for number in range(1, 7):
+                    # New runtime simulates a map load, retaining only host dvars.
+                    rt = StageRuntime(MOD_ROOT, dvars)
+                    rt.level.set_field("script", current)
+                    rt.level.set_field("zombie_vars", GscArray())
+                    rt.call(GAUNTLET_MODE_MOD, "on_stage_init")
+                    state = rt.call(GAUNTLET_STATE_MOD, "load_run_state")
+                    if run_id is None:
+                        run_id = state.run_id
+                    self.assertEqual(state.run_id, run_id)
+                    self.assertEqual((state.stage, state.cycle), (number, (number - 1) // 4 + 1))
+                    self.assertEqual(state.current_map, current)
+                    announced = state.next_map
+                    self.assertIn(announced, displays)
+                    self.assertNotEqual(announced, current)
+                    self.assertEqual(dvars.get("gauntlet_announced_map"), announced)
+                    self.assertEqual(dvars.get("gauntlet_next_map"), "")
+                    info = rt.level.get_field("gauntlet_stage_info")
+                    self.assertEqual(info.next_display, displays[announced])
+                    # The global HUD (visible to host and guest) uses the same stored roll.
+                    badge = rt.level.get_field("gauntlet_hud_text")
+                    self.assertEqual(badge, f"GAUNTLET - C{state.cycle} S{number} | Next: {displays[announced]}")
+                    rt.call(GAUNTLET_MODE_MOD, "on_stage_init")  # accidental second init must not re-roll
+                    self.assertEqual(dvars.get("gauntlet_announced_map"), announced)
+                    next_state = rt.call(GAUNTLET_STATE_MOD, "advance_run_state", state,
+                                         state.target_round - state.start_round + 1, state.target_round)
+                    next_info = rt.call("maps\\_gauntlet_rules", "get_stage_info", next_state.stage,
+                                        next_state.current_map, next_state.start_round, next_state.target_round)
+                    rt.call(GAUNTLET_STATE_MOD, "set_lobby_handoff_dvars", next_info)
+                    self.assertEqual(dvars.get("gauntlet_next_map"), announced)
+                    self.assertEqual(dvars.get("gauntlet_next_display"), displays[announced])
+                    self.assertEqual(dvars.get("gauntlet_pending_transition"), "1")
+                    self.assertEqual(dvars.get("gauntlet_announced_map"), announced)
+                    current = announced
 
     def test_init_high_round_chalk_hud_rounds_2_to_5_and_high_rounds(self) -> None:
         for start_round, exp_hud1_shader, exp_hud2_shader, exp_hud1_val, exp_hud2_destroyed in (

@@ -623,7 +623,7 @@ class TestClear(unittest.TestCase):
         state = self.sim.rt.call(STATE, "init_fresh_run", "run_3", "", 4)
         self.sim.dvars.set(DVAR, before)
         state = self.sim.rt.call(STATE, "advance_run_state", state, 4, 4)
-        info = self.sim.rt.call("maps\\_gauntlet_rules", "get_stage_info", 1, 2)
+        info = self.sim.rt.call("maps\\_gauntlet_rules", "get_stage_info", 2, "nazi_zombie_asylum")
         self.sim.rt.call(STATE, "set_lobby_handoff_dvars", info)
         # The next Stage boots in a new script VM: pending cleared, lobby dvars cleared.
         state = self.sim.rt.call(STATE, "load_run_state")
@@ -1184,7 +1184,7 @@ class TestModeWiring(unittest.TestCase):
     def test_stage_init_starts_world_state_before_points_and_stage_ready_waits_for_it(self) -> None:
         init = self.mode[self.mode.index("on_stage_init()\n{"):self.mode.index("// Stock-accurate high-round init")]
         call = init.index("maps\\_gauntlet_world::world_stage_init( current_map );")
-        self.assertLess(init.index("redirect_fresh_run_to_nacht"), call)
+        self.assertLess(init.index("get_stale_run_reset_reason"), call)
         self.assertLess(call, init.index("apply_connected_players_starting_points"))
         ready = self.mode[self.mode.index("on_stage_ready( state, stage_info )\n{"):self.mode.index("init_high_round_chalk_hud( start_round )\n{")]
         self.assertLess(ready.index("level.gauntlet_world_replaying"), ready.index("run_prep_phase"))
@@ -1227,7 +1227,7 @@ class TestLiveScenarioPlans(unittest.TestCase):
                     self.assertTrue(any(r[1:] == tuple(map(float, plan.power_switch)) for r in rows))
         self.assertEqual({s for s, p in self.ws.PLANS.items() if p.power_switch}, {"asylum", "factory"})
 
-    def test_revisit_override_puts_cycle_2_stage_1_on_the_same_map(self) -> None:
+    def test_revisit_override_puts_stage_5_on_the_same_map(self) -> None:
         for short in self.ws.PLANS:
             spec = self.registry[f"world_state_revisit_{short}"].spec
             self.assertEqual(spec.tiers, ("nightly",))
@@ -1240,9 +1240,10 @@ class TestLiveScenarioPlans(unittest.TestCase):
             self.assertEqual((state.cycle, state.stage), (1, 4))
             self.assertTrue(state.active)
             self.assertEqual(rt.call(STATE, "get_stale_run_reset_reason", state, spec.map_name, False), "")
+            state.set_field("next_map", rt.call(STATE, "roll_stage_next_map", state))
             nxt = rt.call(STATE, "advance_run_state", state, 1, 16)
-            self.assertEqual((nxt.cycle, nxt.stage), (2, 1))
-            self.assertEqual(nxt.cycle_order.split(",")[0], spec.map_name)
+            self.assertEqual((nxt.cycle, nxt.stage), (2, 5))
+            self.assertEqual(nxt.current_map, spec.map_name)
 
     def test_seeded_wipe_ledger_is_valid_for_der_riese(self) -> None:
         dvars = dict(self.registry["world_state_wipe_clears"].spec.dvars)

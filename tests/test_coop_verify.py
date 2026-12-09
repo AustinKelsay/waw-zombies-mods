@@ -32,7 +32,7 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_pending_transition 1",
             "      dvar set gauntlet_next_map nazi_zombie_asylum",
             "      dvar set gauntlet_next_display Verruckt",
-            "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2/4 - Verruckt (Starting R2)",
+            "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2 - Verruckt (Starting R2)",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=1;map=nazi_zombie_prototype;completed_round=1;next_cycle=1;next_stage=2;next_map=nazi_zombie_asylum",
             "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=coop;next_map=nazi_zombie_asylum;next_cycle=1;next_stage=2;player_count=1",
             "      dvar set gauntlet_event GAUNTLET_EVENT|TRANSITION_PATH|path=stage_clear;branch=coop_lobby;latched=1;live=1;systemlink=1;onlinegame=1;players=1;next_map=nazi_zombie_asylum",
@@ -56,7 +56,7 @@ class TestCoopLogAnalyzers(unittest.TestCase):
             "      dvar set gauntlet_pending_transition 0",
             "      dvar set gauntlet_next_map ",
             "      dvar set gauntlet_lobby_status ",
-            "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=2;map=nazi_zombie_asylum;start_round=10;target_round=15;run_id=coop_roster_test",
+            "      dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=6;map=nazi_zombie_asylum;start_round=10;target_round=15;run_id=coop_roster_test",
             f"      dvar set gauntlet_event GAUNTLET_EVENT|PLAYER_ROSTER_RESOLVED|player=n_player;role={role};points={points};carried={carried};floor=1000;map=nazi_zombie_asylum",
             f"      dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points={points};start_round=10;map=nazi_zombie_asylum;carried={carried};floor=1000",
         ]
@@ -159,7 +159,7 @@ class TestCoopLogAnalyzers(unittest.TestCase):
 
     def test_coop_transition_requires_lobby_handoff_dvars(self) -> None:
         missing_status = self._build_valid_coop_transition_log().replace(
-            "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2/4 - Verruckt (Starting R2)\n",
+            "      dvar set gauntlet_lobby_status NEXT STAGE: C1 S2 - Verruckt (Starting R2)\n",
             "",
         )
         _, errors = verify_coop.analyze_coop_stage_clear_log(missing_status)

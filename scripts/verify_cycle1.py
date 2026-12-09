@@ -37,7 +37,7 @@ EXPECTED_CYCLE1_MAPS: tuple[tuple[int, int, str], ...] = (
     (1, 2, "nazi_zombie_sumpf"),
     (1, 3, "nazi_zombie_asylum"),
     (1, 4, "nazi_zombie_factory"),
-    (2, 1, "nazi_zombie_asylum"),
+    (2, 5, "nazi_zombie_asylum"),
 )
 
 

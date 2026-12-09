@@ -68,7 +68,7 @@ def analyze_coop_stage_clear_log(
     log_text: str,
     expected_next_map: str = "nazi_zombie_asylum",
     expected_next_display: str = "Verruckt",
-    expected_lobby_status: str = "NEXT STAGE: C1 S2/4 - Verruckt (Starting R2)",
+    expected_lobby_status: str = "NEXT STAGE: C1 S2 - Verruckt (Starting R2)",
 ) -> tuple[list[GauntletEvent], list[str]]:
     """Validate Scenario 1: Co-op Stage Clear -> lobby handoff without ChangeLevel()."""
     events = verify_cycle1.parse_gauntlet_events(log_text)
@@ -250,7 +250,7 @@ def analyze_roster_recovery_log(
     expected_carried: str,
     expected_floor: int = 1000,
     expected_cycle: int = 2,
-    expected_stage: int = 2,
+    expected_stage: int = 6,
     expected_map: str = "nazi_zombie_asylum",
     expected_start_round: int = 10,
 ) -> tuple[list[GauntletEvent], list[str]]:
@@ -530,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
                     ("gauntlet_pending_transition", "1"),
                     ("gauntlet_next_map", "nazi_zombie_asylum"),
                     ("gauntlet_next_display", "Verruckt"),
-                    ("gauntlet_lobby_status", "NEXT STAGE: C2 S2/4 - Verruckt (Starting R10)"),
+                    ("gauntlet_lobby_status", "NEXT STAGE: C2 S6 - Verruckt (Starting R10)"),
                     ("gauntlet_player_points", ledger),
                     ("gauntlet_spectators", spectators),
                     ("gauntlet_disconnected_players", disconnected),
@@ -570,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("gauntlet_total_rounds", "50"),
                 ("gauntlet_pending_transition", "0"),
                 ("gauntlet_next_map", "nazi_zombie_sumpf"),
-                ("gauntlet_lobby_status", "NEXT STAGE: C2 S3/4 - Shi No Numa (R10-R15)"),
+                ("gauntlet_lobby_status", "NEXT STAGE: C2 S7 - Shi No Numa (R10-R15)"),
                 ("gauntlet_player_points", f"{observed_key}=25000"),
                 ("gauntlet_test_force_coop", "1"),
                 ("gauntlet_test_autoclear", "0"),

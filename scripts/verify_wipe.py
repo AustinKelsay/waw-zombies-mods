@@ -439,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
                 analyzer=lambda txt, _s=stage_num, _m=wipe_map, _d=display_name, _r=wipe_round, _t=expected_total, _id=run_id: analyze_wipe_log(
                     txt,
                     expected_cycle=2,
-                    expected_stage=_s,
+                    expected_stage=_s + 4,
                     expected_map=_m,
                     expected_display=_d,
                     expected_final_round=_r,

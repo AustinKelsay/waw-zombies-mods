@@ -8,6 +8,7 @@ gives the native *_upgraded guns.
 """
 
 import _common as common
+from _next_map import require_hud_announcement
 import _matrix
 import _world_state as ws
 from waw_harness.scenarios import Scenario
@@ -78,6 +79,7 @@ def require_arrival(ctx, short: str, stage) -> None:
 def run(ctx) -> None:
     with ctx.step("sumpf_gear_up"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=SCENARIO.map_name)
+        require_hud_announcement(ctx, stage, label="GAUNTLET", expected=f"nazi_zombie_{ORDER[1]}")
         ws.ready(ctx)
         ctx.send(f"points {ws.FUNDS}")
         ctx.send("give_weapon tesla_gun")
@@ -93,6 +95,8 @@ def run(ctx) -> None:
     for short in ORDER[1:]:
         with ctx.step(f"carried_to_{short}"):
             stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=stage.offset + 1, timeout_s=PREP_S + 240.0, map=f"nazi_zombie_{short}")
+            expected = ORDER[ORDER.index(short) + 1] if short != ORDER[-1] else None
+            require_hud_announcement(ctx, stage, label="GAUNTLET", expected=f"nazi_zombie_{expected}" if expected else None)
             require_arrival(ctx, short, stage)
             if short == "prototype":
                 # Pack-a-Punch the imported Wunderwaffe at Nacht's Station: Der Riese gives it back native-upgraded.

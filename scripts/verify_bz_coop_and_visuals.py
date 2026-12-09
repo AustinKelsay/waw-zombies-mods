@@ -95,13 +95,13 @@ def _has_seeded_perm_and_perks(perm: str, perks: str) -> bool:
     return cls == "titan" and "wc" in flags and melee_slot == "war_club" and {"su", "mk"} <= t1
 
 
-GAUNTLET_STAGES = (
-    ("nazi_zombie_prototype", "1", "1"),
-    ("nazi_zombie_asylum", "1", "2"),
-    ("nazi_zombie_sumpf", "1", "3"),
-    ("nazi_zombie_factory", "1", "4"),
-    ("nazi_zombie_prototype", "2", "1"),
-)
+MAP_DISPLAYS = {
+    "nazi_zombie_prototype": "Nacht der Untoten",
+    "nazi_zombie_asylum": "Verruckt",
+    "nazi_zombie_sumpf": "Shi No Numa",
+    "nazi_zombie_factory": "Der Riese",
+}
+GAUNTLET_STAGE_COUNT = 5
 
 
 def _has_seeded_weapons(fields: dict[str, str]) -> bool:
@@ -148,20 +148,33 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
         if isinstance(event, GauntletEvent) and event.event_type in
         ("STAGE_INIT", "STAGE_CLEAR", "STAGE_TRANSITION", "RUN_SUMMARY")
     ]
+    init_events = [event for _, event in flow if event.event_type == "STAGE_INIT"]
+    if len(init_events) != GAUNTLET_STAGE_COUNT:
+        return events, errors + [f"Expected {GAUNTLET_STAGE_COUNT} STAGE_INIT events, got {len(init_events)}"]
+    stages = []
     expected_flow = []
-    for (map_name, cycle, stage), (next_map, next_cycle, next_stage) in zip(
-        GAUNTLET_STAGES, GAUNTLET_STAGES[1:],
-    ):
-        stage_fields = {"map": map_name, "cycle": cycle, "stage": stage}
-        next_fields = {"next_map": next_map, "next_cycle": next_cycle, "next_stage": next_stage}
-        expected_flow.extend((
-            ("STAGE_INIT", stage_fields),
-            ("STAGE_CLEAR", {**stage_fields, **next_fields}),
-            ("STAGE_TRANSITION", {"mode": "solo", **next_fields}),
-        ))
-    nacht = GAUNTLET_STAGES[0][0]
-    wrapped_stage = {"map": nacht, "cycle": "2", "stage": "1"}
-    expected_flow.extend((("STAGE_INIT", wrapped_stage), ("RUN_SUMMARY", wrapped_stage)))
+    nacht = "nazi_zombie_prototype"
+    for i, event in enumerate(init_events):
+        stage, cycle = str(i + 1), str(i // 4 + 1)
+        map_name = event.fields.get("map", "")
+        next_map = event.fields.get("next_map", "")
+        if map_name not in MAP_DISPLAYS or next_map not in MAP_DISPLAYS or next_map == map_name:
+            return events, errors + [f"STAGE_INIT invalid announced Next Map: {event.raw}"]
+        if i == 0 and map_name != nacht:
+            return events, errors + [f"STAGE_INIT expected seeded Start Map {nacht}"]
+        if i > 0 and map_name != init_events[i - 1].fields.get("next_map"):
+            return events, errors + [f"STAGE_INIT arrival does not match previous announcement: {event.raw}"]
+        stages.append((map_name, cycle, stage))
+        fields = {"map": map_name, "cycle": cycle, "stage": stage}
+        expected_flow.append(("STAGE_INIT", fields))
+        if i < GAUNTLET_STAGE_COUNT - 1:
+            next_fields = {"next_map": next_map, "next_cycle": str((i + 1) // 4 + 1), "next_stage": str(i + 2)}
+            expected_flow.extend((
+                ("STAGE_CLEAR", {**fields, **next_fields}),
+                ("STAGE_TRANSITION", {"mode": "solo", **next_fields}),
+            ))
+        else:
+            expected_flow.append(("RUN_SUMMARY", fields))
     for index, (event_type, fields) in enumerate(expected_flow):
         if index >= len(flow) or not matches(flow[index][1], event_type, **fields):
             actual = flow[index][1].raw if index < len(flow) else "end of log"
@@ -186,8 +199,12 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
 
     players: set[str] = set()
     factory_native_pap_ok = False
-    for index, (map_name, cycle, stage) in enumerate(GAUNTLET_STAGES):
+    for index, (map_name, cycle, stage) in enumerate(stages):
         start, end = flow[index * 3][0], flow[index * 3 + 1][0]
+        expected_badge = f"GAUNTLET - C{cycle} S{stage} | Next: {MAP_DISPLAYS[init_events[index].fields['next_map']]}"
+        if not any(matches(e, "HUD_INIT", cycle=cycle, stage=stage, text=expected_badge)
+                   for e in timeline[start + 1:end]):
+            errors.append(f"Missing HUD_INIT matching STAGE_INIT announcement: {expected_badge}")
         restored_players: set[str] = set()
         restored_pos: dict[str, int] = {}
         restored_labels: dict[str, str] = {}
@@ -217,7 +234,7 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
         if index > 0 and not restored_players:
             errors.append(f"Missing GAUNTLET_BZ_RESTORED with the same player's seeded loadout on {stage_label}")
             break
-        if index < len(GAUNTLET_STAGES) - 1 and not saved_players:
+        if index < len(stages) - 1 and not saved_players:
             errors.append(f"Missing GAUNTLET_BZ_SAVED with the same player's seeded loadout on {stage_label}")
             break
         if map_name == "nazi_zombie_factory":
@@ -243,27 +260,31 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
                     break
         players = saved_players
 
-    # Der Riese stations spawn inside bz_init() right after Stage 3 transitions into Der Riese
-    # and before Der Riese's Stage Clear (flow[8] = sumpf->factory transition, flow[10] = factory clear).
-    factory_window_start, factory_window_end = flow[8][0], flow[10][0]
-    factory_stations = Counter(
-        e.fields.get("station")
-        for e in timeline[factory_window_start + 1 : factory_window_end]
-        if isinstance(e, bz.BzEvent) and matches(e, "STATION_SPAWN", map="nazi_zombie_factory")
-    )
-    if factory_stations != Counter(("perks", "class", "arsenal")):
+    # The seed route visits Der Riese for native PaP coverage; don't assume its Stage number.
+    factory_stages = [i for i, (m, _, _) in enumerate(stages[:-1]) if m == "nazi_zombie_factory"]
+    factory_station_ok = False
+    for i in factory_stages:
+        window_start = flow[i * 3 - 1][0] if i else -1
+        window_end = flow[i * 3 + 1][0]
+        station_counts = Counter(
+            e.fields.get("station") for e in timeline[window_start + 1:window_end]
+            if isinstance(e, bz.BzEvent) and matches(e, "STATION_SPAWN", map="nazi_zombie_factory")
+        )
+        factory_station_ok |= station_counts == Counter(("perks", "class", "arsenal"))
+    if not factory_station_ok:
         errors.append("Expected exactly one STATION_SPAWN each for Der Riese perks, class, and arsenal")
     if not factory_native_pap_ok:
         errors.append(
-            "Missing Der Riese native PaP coexistence event (PAP_DOUBLE_UPGRADE for restored host on zombie_colt_upgraded with console=native between restore and save) during Cycle 1 Stage 4"
+            "Missing Der Riese native PaP coexistence event (PAP_DOUBLE_UPGRADE for restored host on zombie_colt_upgraded with console=native between restore and save) during a cleared Der Riese Stage"
         )
 
     summary_position = flow[len(expected_flow) - 1][0]
+    final_map = stages[-1][0]
     if not any(
         matches(
             e,
             "GAUNTLET_BZ_WIPED",
-            map=nacht,
+            map=final_map,
             bz_cleanup="1",
             perm_empty="1",
             perks_empty="1",
@@ -272,7 +293,7 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
         for e in timeline[summary_position + 1:]
     ):
         errors.append(
-            f"Missing GAUNTLET_BZ_WIPED on {nacht} after RUN_SUMMARY with bz_cleanup=1 and all three dvars empty"
+            f"Missing GAUNTLET_BZ_WIPED on {final_map} after RUN_SUMMARY with bz_cleanup=1 and all three dvars empty"
         )
     return events, errors
 

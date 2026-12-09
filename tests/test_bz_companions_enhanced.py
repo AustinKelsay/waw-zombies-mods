@@ -31,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
 GATES = ("bz_enabled", "bz_perks_enabled", "bz_classes_enabled", "bz_pap_enabled", "bz_elements_enabled", "bz_companions_enabled")
 CLASSIC, ENHANCED, GAUNTLET = 0, 1, 2
+START_MAPS = tuple(f"nazi_zombie_{m}" for m in ("prototype", "asylum", "sumpf", "factory"))
 MODE_GATES = {
     CLASSIC: dict.fromkeys(GATES, "0") | {"gauntlet_enabled": "0"},
     ENHANCED: dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "0"},
@@ -63,6 +64,7 @@ class Menus:
         ui = stage / "ui"
         self.dvars = dvars
         self.maps: list[str] = []
+        self.opened = ""
         self.texts = {p.name: p.read_text(encoding="latin1").replace("\r\n", "\n") for p in ui.iterdir() if p.is_file()}
         self.macros: dict[str, str] = {}
         for name in ("bz_menus.inc", "gauntlet_menus.inc", "main.menu", "levels.menu"):
@@ -84,6 +86,9 @@ class Menus:
 
     def run(self, body: str) -> None:
         text = re.sub(r"//[^\n]*", "", self.expand(body))
+        opened = re.search(r"\bopen (gauntlet_start_map|roguelite_start_map);", text)
+        if opened:
+            self.opened = opened.group(1)
         for m in _ACTION.finditer(text):
             if m["sd"]:
                 self.dvars.set(m["sd"], m["sv"])
@@ -100,6 +105,30 @@ class Menus:
         """Click a stock-menu choice button: run the macros on its line."""
         (line,) = [ln for ln in self.texts[menu].splitlines() if f'"{label}"' in ln and "CHOICE_BUTTON" in ln]
         self.run(line.split(f'"{label}"', 1)[1].split(', "', 1)[0].split(", when(", 1)[0])
+
+    def choose_start_map(self, map_name: str) -> None:
+        """Click the selected map in the actual mode-specific picker menu."""
+        menu = re.search(rf'GAUNTLET_START_MAP_MENU\( {self.opened}, "[^"]+", (\w+) \)',
+                         self.texts["main.menu"])
+        if not menu:
+            raise AssertionError("Start Map picker is not open")
+        inc = self.texts["gauntlet_menus.inc"]
+        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, "(map {map_name})" \)', inc)
+        if not match:
+            raise AssertionError(f"No launch button for {map_name}")
+        macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_START_MAP_BUTTON")
+        action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
+        self.run(action.replace("setup", menu.group(1)).replace("launch", f'"{match.group(1)}"'))
+        self.opened = ""
+
+    def choose_coop_start_map(self, map_name: str) -> None:
+        inc = self.texts["gauntlet_menus.inc"]
+        match = re.search(rf'GAUNTLET_COOP_START_MAP_BUTTON\( \w+, \d+, "[^"]+", "{map_name}" \)', inc)
+        if not match:
+            raise AssertionError(f"No Co-op Start Map button for {map_name}")
+        macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_COOP_START_MAP_BUTTON")
+        action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
+        self.run(action.replace("mapName", f'"{map_name}"'))
 
     def open_coop_setup(self) -> None:
         self.run(re.search(r"onOpen\s*\{(.*?)\n\t\t\}", self.texts["pc_gamesetup_coop.menu"], re.S).group(1))
@@ -194,12 +223,14 @@ class TestSoloEntries(MenuSession):
                 self.assertEqual(menus.maps, [map_name])
 
     def test_every_gauntlet_button_turns_companions_on(self) -> None:
-        for menu, (leak, dvars) in product(("main.menu", "levels.menu"), LEAKS.items()):
-            with self.subTest(menu=menu, leak=leak):
+        for menu, (leak, dvars), start in product(("main.menu", "levels.menu"), LEAKS.items(), START_MAPS):
+            with self.subTest(menu=menu, leak=leak, start=start):
                 menus = self.session(**dvars)
                 menus.button(menu, "ZOMBIE GAUNTLET")
+                self.assertEqual(menus.maps, [])
+                menus.choose_start_map(start)
                 self.assert_mode(menus, GAUNTLET)
-                self.assertEqual(menus.maps, ["nazi_zombie_prototype"])
+                self.assertEqual(menus.maps, [start])
 
     def test_classic_solo_entries_turn_companions_off(self) -> None:
         for entry, (leak, dvars) in product(("LOCAL_ZOMBIE_RESET", "LOCAL_MAP_ACTION_NODIFFICULTY"), LEAKS.items()):
@@ -236,6 +267,29 @@ class TestCoopSelector(MenuSession):
                     self.assertEqual(menus.dvars.get("waw_game_mode"), str(mode))
                     self.assertEqual(menus.accept_coop_setup(), self.ACCEPT[mode])
                     self.assert_mode(menus, mode)
+
+    def test_coop_start_map_picker_preserves_every_selection_through_accept_and_lobby(self) -> None:
+        for mode, start in product((2, 3), START_MAPS):
+            with self.subTest(mode=mode, start=start):
+                menus = self.session()
+                menus.open_coop_setup()
+                menus.select_mode(mode)
+                menus.choose_coop_start_map(start)
+                self.assertEqual(menus.dvars.get("gauntlet_start_map"), start)
+                self.assertEqual(menus.accept_coop_setup(), "accept_gauntlet_fresh")
+                self.assertEqual(menus.dvars.get("ui_mapname"), start)
+                menus.run("GAUNTLET_COOP_LOBBY_RESTORE_ACTION")
+                self.assertEqual(menus.dvars.get("ui_mapname"), start)
+                menus.run("GAUNTLET_COOP_FRESH_LOCK_ACTION")
+                self.assertEqual(menus.dvars.get("ui_mapname"), start)
+                # A queued Stage takes precedence over the selected Start Map.
+                destination = next(m for m in START_MAPS if m != start)
+                menus.dvars.set("gauntlet_next_map", destination)
+                menus.dvars.set("gauntlet_pending_transition", "1")
+                menus.run("GAUNTLET_COOP_LOBBY_RESTORE_ACTION")
+                self.assertEqual(menus.dvars.get("ui_mapname"), destination)
+                menus.run("GAUNTLET_COOP_QUEUED_START_ACTION")
+                self.assertEqual(menus.dvars.get("ui_mapname"), destination)
 
     def test_queued_stage_accept_is_opened_by_the_runtime(self) -> None:
         menus = self.session(**(MODE_GATES[GAUNTLET] | {"gauntlet_pending_transition": "1", "bz_companions_enabled": "0"}))
@@ -283,10 +337,12 @@ class TestSessionsReachTheRuntimeGate(MenuSession):
             menus.run("LOCAL_ZOMBIE_RESET")
             self.assertEqual(self.hire_status(menus), "")
             menus.button("main.menu", "ZOMBIE GAUNTLET")
+            menus.choose_start_map("nazi_zombie_prototype")
             self.assertEqual(self.hire_status(menus, map_name="nazi_zombie_prototype"), "ok")
             menus.button("main.menu", "ENHANCED MODE")
             self.assertEqual(self.hire_status(menus), "ok")
             menus.button("main.menu", "ZOMBIE GAUNTLET")
+            menus.choose_start_map("nazi_zombie_prototype")
             menus.run("LOCAL_ZOMBIE_RESET")  # straight from the Gauntlet to Classic
             self.assertEqual(self.hire_status(menus), "")
 

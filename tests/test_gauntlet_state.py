@@ -37,7 +37,7 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertEqual(loaded.total_rounds, 0)
         self.assertFalse(loaded.pending_transition)
 
-        # Verify exact dvar values written (including shuffled Cycle 1 order & [5, 8] span)
+        # Verify exact dvar values written (including announced Next Map & [5, 8] span)
         self.assertEqual(self.dvars.get("gauntlet_active"), "1")
         self.assertEqual(self.dvars.get("gauntlet_run_id"), "run_42")
         self.assertEqual(self.dvars.get("gauntlet_cycle"), "1")
@@ -45,8 +45,10 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertEqual(self.dvars.get("gauntlet_start_round"), "1")
         self.assertIn(created.target_round, (5, 6, 7, 8))
         self.assertEqual(self.dvars.get("gauntlet_target_round"), str(created.target_round))
-        self.assertTrue(created.cycle_order.startswith("nazi_zombie_prototype,"))
-        self.assertEqual(len(created.cycle_order.split(",")), 4)
+        self.assertEqual(created.current_map, "nazi_zombie_prototype")
+        self.assertEqual(created.next_map, loaded.next_map)
+        self.assertNotEqual(created.next_map, created.current_map)
+        self.assertEqual(self.dvars.get("gauntlet_announced_map"), loaded.next_map)
         self.assertEqual(self.dvars.get("gauntlet_total_rounds"), "0")
         self.assertEqual(self.dvars.get("gauntlet_pending_transition"), "0")
 
@@ -55,7 +57,7 @@ class TestGauntletStatePersistence(unittest.TestCase):
         state.set_field("active", True)
         state.set_field("run_id", "coop_99")
         state.set_field("cycle", 3)
-        state.set_field("stage", 4)
+        state.set_field("stage", 12)
         state.set_field("total_rounds", 65)
         state.set_field("pending_transition", True)
 
@@ -65,13 +67,13 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.assertTrue(loaded.active)
         self.assertEqual(loaded.run_id, "coop_99")
         self.assertEqual(loaded.cycle, 3)
-        self.assertEqual(loaded.stage, 4)
+        self.assertEqual(loaded.stage, 12)
         self.assertEqual(loaded.total_rounds, 65)
         self.assertTrue(loaded.pending_transition)
 
-    def test_advance_run_state_wraps_cycle_and_accumulates_rounds(self) -> None:
+    def test_advance_run_state_increments_stage_and_accumulates_rounds(self) -> None:
         s = self.gsc.call(STATE_MOD, "init_fresh_run", "solo_1")
-        # Clear Stage 1..4 of Cycle 1 (10 rounds each -> 40 total rounds, wrap to Cycle 2 Stage 1)
+        # Clear Stage 1..4 of Cycle 1 (10 rounds each -> 40 total rounds, Stage 5 begins Cycle 2)
         s = self.gsc.call(STATE_MOD, "advance_run_state", s, 10)
         self.assertEqual((s.cycle, s.stage, s.total_rounds, s.pending_transition), (1, 2, 10, True))
         s = self.gsc.call(STATE_MOD, "advance_run_state", s, 10)
@@ -79,11 +81,11 @@ class TestGauntletStatePersistence(unittest.TestCase):
         s = self.gsc.call(STATE_MOD, "advance_run_state", s, 10)
         self.assertEqual((s.cycle, s.stage, s.total_rounds), (1, 4, 30))
         s = self.gsc.call(STATE_MOD, "advance_run_state", s, 10)
-        self.assertEqual((s.cycle, s.stage, s.total_rounds, s.pending_transition), (2, 1, 40, True))
+        self.assertEqual((s.cycle, s.stage, s.total_rounds, s.pending_transition), (2, 5, 40, True))
 
         reloaded = self.gsc.call(STATE_MOD, "load_run_state")
         self.assertEqual(reloaded.cycle, 2)
-        self.assertEqual(reloaded.stage, 1)
+        self.assertEqual(reloaded.stage, 5)
         self.assertEqual(reloaded.total_rounds, 40)
         self.assertTrue(reloaded.pending_transition)
 
@@ -161,8 +163,8 @@ class TestGauntletStatePersistence(unittest.TestCase):
 
         recovered = self.gsc.call(STATE_MOD, "load_run_state")
         self.assertTrue(recovered.active)
-        self.assertEqual(recovered.cycle, 1)
-        self.assertEqual(recovered.stage, 4)
+        self.assertEqual(recovered.cycle, 11)
+        self.assertEqual(recovered.stage, 42)
         self.assertEqual(recovered.total_rounds, 0)
         self.assertFalse(recovered.pending_transition)
 
@@ -196,12 +198,14 @@ class TestGauntletStatePersistence(unittest.TestCase):
         # Mode gate untouched
         self.assertEqual(self.dvars.get("gauntlet_enabled"), "1")
 
-        # Every Run state dvar cleanly wiped (including cycle_order, start_round, target_round)
+        # Every Run state dvar cleanly wiped (including current and announced maps, start_round, target_round)
         self.assertEqual(self.dvars.get("gauntlet_active"), "0")
         self.assertEqual(self.dvars.get("gauntlet_run_id"), "")
         self.assertEqual(self.dvars.get("gauntlet_cycle"), "")
         self.assertEqual(self.dvars.get("gauntlet_stage"), "")
         self.assertEqual(self.dvars.get("gauntlet_cycle_order"), "")
+        self.assertEqual(self.dvars.get("gauntlet_current_map"), "")
+        self.assertEqual(self.dvars.get("gauntlet_announced_map"), "")
         self.assertEqual(self.dvars.get("gauntlet_start_round"), "")
         self.assertEqual(self.dvars.get("gauntlet_target_round"), "")
         self.assertEqual(self.dvars.get("gauntlet_total_rounds"), "")
@@ -279,16 +283,16 @@ class TestGauntletStatePersistence(unittest.TestCase):
         self.dvars.set("gauntlet_fresh_run", "1")
         self.gsc.call(STATE_MOD, "init_fresh_run", "coop_handoff")
 
-        next_info = self.gsc.call("maps\\_gauntlet_rules", "get_stage_info", 2, 2, UNDEFINED, 10, 14)
+        next_info = self.gsc.call("maps\\_gauntlet_rules", "get_stage_info", 6, "nazi_zombie_asylum", 10, 14)
         status = self.gsc.call(STATE_MOD, "set_lobby_handoff_dvars", next_info)
-        self.assertEqual(status, "NEXT STAGE: C2 S2/4 - Verruckt (Starting R10)")
+        self.assertEqual(status, "NEXT STAGE: C2 S6 - Verruckt (Starting R10)")
         self.assertNotIn("R14", status)
         self.assertEqual(self.dvars.get("gauntlet_pending_transition"), "1")
         self.assertEqual(self.dvars.get("gauntlet_next_map"), "nazi_zombie_asylum")
         self.assertEqual(self.dvars.get("gauntlet_next_display"), "Verruckt")
         self.assertEqual(
             self.dvars.get("gauntlet_lobby_status"),
-            "NEXT STAGE: C2 S2/4 - Verruckt (Starting R10)",
+            "NEXT STAGE: C2 S6 - Verruckt (Starting R10)",
         )
 
         # Mark disconnected and spectator flags to verify clear_run_state wipes them too
@@ -418,7 +422,8 @@ class TestGauntletStatePersistence(unittest.TestCase):
         valid_next = GscStruct()
         valid_next.set_field("active", True)
         valid_next.set_field("cycle", 2)
-        valid_next.set_field("stage", 2)
+        valid_next.set_field("stage", 6)
+        valid_next.set_field("current_map", "nazi_zombie_asylum")
         valid_next.set_field("pending_transition", True)
         self.assertFalse(
             self.gsc.call(STATE_MOD, "should_reset_stale_run", valid_next, "NAZI_ZOMBIE_ASYLUM", False)
@@ -446,10 +451,7 @@ class TestGauntletStatePersistence(unittest.TestCase):
         shuffled_next.set_field("active", True)
         shuffled_next.set_field("cycle", 1)
         shuffled_next.set_field("stage", 2)
-        shuffled_next.set_field(
-            "cycle_order",
-            "nazi_zombie_prototype,nazi_zombie_factory,nazi_zombie_sumpf,nazi_zombie_asylum",
-        )
+        shuffled_next.set_field("current_map", "nazi_zombie_factory")
         shuffled_next.set_field("pending_transition", True)
         self.assertFalse(
             self.gsc.call(STATE_MOD, "should_reset_stale_run", shuffled_next, "nazi_zombie_factory", False)
@@ -459,16 +461,13 @@ class TestGauntletStatePersistence(unittest.TestCase):
             "stale_map_mismatch",
         )
 
-        # Corrupt gauntlet_cycle_order on an active Run repairs to canonical 4-map order on load
+        # Corrupt or missing expected arrival must reset rather than fabricate a route.
         self.dvars.set("gauntlet_active", "1")
-        self.dvars.set("gauntlet_cycle", "2")
-        self.dvars.set("gauntlet_stage", "2")
-        self.dvars.set("gauntlet_cycle_order", "corrupt,bad_map,nazi_zombie_prototype")
+        self.dvars.set("gauntlet_pending_transition", "1")
+        self.dvars.set("gauntlet_current_map", "bad_map")
         repaired = self.gsc.call(STATE_MOD, "load_run_state")
-        self.assertEqual(
-            repaired.cycle_order,
-            "nazi_zombie_prototype,nazi_zombie_asylum,nazi_zombie_sumpf,nazi_zombie_factory",
-        )
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_stale_run_reset_reason", repaired,
+                                       "nazi_zombie_asylum", False), "stale_map_mismatch")
 
         # Active Run with pending_transition=False (host disbanded / quit mid-Stage) -> resets
         stale_mid = GscStruct()

@@ -25,12 +25,18 @@ One complete Zombie Gauntlet attempt from Cycle 1, Stage 1 until all players are
 _Avoid_: Match, Session, Game
 
 **Cycle**:
-One complete pass through all four Stock Maps in a freshly shuffled order (Cycle 1 opens on Nacht der Untoten and shuffles Stages 2–4; Cycle 2+ shuffles all four maps without repeating the previous Cycle's final map first).
+A group of four consecutive Stages, regardless of which Stock Maps appear. Cycle = floor((Stage − 1)/4) + 1; Stage 5 begins Cycle 2.
 _Avoid_: Lap, Loop, Tier, Rotation
 
 **Stage**:
-A single map visit within a Cycle, defined by its Stock Map, continuous starting round, and randomized Stage Span.
+A single map visit, numbered consecutively from the beginning of the Run, defined by its Stock Map, continuous starting round, and randomized Stage Span.
 _Avoid_: Leg, Map run, Level, Round set
+
+**Start Map**:
+The Stock Map selected when a new Run begins. Any of the four Stock Maps can be Stage 1, in both Zombie Gauntlet and Gauntlet Roguelite.
+
+**Next Map**:
+The Stock Map the host randomly chooses from the three other maps when a Stage loads. The HUD announces it for the whole Stage, and it is the destination of the next Stage Transition. A map can return after a gap.
 
 **Stage Span**:
 The randomized number of rounds a Stage lasts before triggering a Stage Transition (5–8 rounds, averaging 6.5), kept hidden on the HUD for suspense.
@@ -59,7 +65,7 @@ The handoff from a cleared Stage to the next Stage in the Run, persisting Run st
 _Avoid_: Map swap, Level change, Map switch
 
 **Map World State**:
-The doors and debris a squad has opened on one Stock Map, plus whether its power is on. It is remembered for the rest of the Run and restored when a later Cycle revisits that map (Gauntlet ADR-0002).
+The doors and debris a squad has opened on one Stock Map, plus whether its power is on. It is remembered for the rest of the Run and restored when a later Stage revisits that map (Gauntlet ADR-0002).
 _Avoid_: Map save, Door memory, Level state
 
 **Weapon Carryover**:

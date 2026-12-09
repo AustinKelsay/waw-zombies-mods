@@ -4433,7 +4433,7 @@ def patch_main_menu_bz(source: str) -> str:
         text = text[: match.end()] + f"{newline}{bz_btn}" + text[match.end() :]
 
     # 3. Inject Solo "GAUNTLET ROGUELITE" (slot 6) right after "ENHANCED MODE" (slot 5)
-    if "GAUNTLET_ROGUELITE_SOLO_START_ACTION" not in text:
+    if "GAUNTLET_ROGUELITE_SOLO_START_PICKER" not in text:
         enhanced_btn_re = re.compile(
             r'^(?P<indent>[ \t]*)WAW_SOLO_SUMMARY\(\s*5,[^\n]*$',
             re.MULTILINE,
@@ -4444,7 +4444,7 @@ def patch_main_menu_bz(source: str) -> str:
         indent = match.group("indent")
         rl_btn = (
             f'{indent}CHOICE_BUTTON_VIS( 6, "GAUNTLET ROGUELITE", '
-            f'GAUNTLET_ROGUELITE_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
+            f'GAUNTLET_ROGUELITE_SOLO_START_PICKER, when( !localvarBool( ui_hideBack ) ); ){newline}'
             f'{indent}WAW_SOLO_SUMMARY( 6, "Zombie Gauntlet with 3 random Perk Machines on every map." )'
         )
         text = text[: match.end()] + f"{newline}{rl_btn}" + text[match.end() :]
@@ -4501,8 +4501,8 @@ def patch_levels_menu_bz(source: str) -> str:
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 9, "ENHANCED: SHI NO NUMA", BZ_SOLO_START_SUMPF_ACTION, '
             f'"bz_sumpf", "nazi_zombie_sumpf", "Single-map Zombies with expanded perks, classes, wall buys and Companions.", '
             f'17, exec "set ui_load_index 17" ){newline}'
-            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 10, "GAUNTLET ROGUELITE", GAUNTLET_ROGUELITE_SOLO_START_ACTION, '
-            f'"roguelite_prototype", "nazi_zombie_prototype", "Start a new Roguelite Run on Nacht. No Perk Station: each map rolls 3 Perk Machines.", '
+            f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 10, "GAUNTLET ROGUELITE", GAUNTLET_ROGUELITE_SOLO_START_PICKER, '
+            f'"roguelite_prototype", "nazi_zombie_prototype", "Choose a Start Map for your Roguelite Run. No Perk Station: each map rolls 3 Perk Machines.", '
             f'15, exec "set ui_load_index 15" )'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]

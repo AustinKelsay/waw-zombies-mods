@@ -25,13 +25,13 @@ class TestCycle2LogAnalyzers(unittest.TestCase):
             "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=1;stage=4;map=nazi_zombie_factory;duration=3",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=9;health=950;move_speed=sprint",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_SAVED|player=n_player;points=560;map=nazi_zombie_factory",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=4;map=nazi_zombie_factory;completed_round=9;next_cycle=2;next_stage=1;next_map=nazi_zombie_prototype",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_prototype;next_cycle=2;next_stage=1",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=1;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=verify_c1_c2",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=4;map=nazi_zombie_factory;completed_round=9;next_cycle=2;next_stage=5;next_map=nazi_zombie_prototype",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_prototype;next_cycle=2;next_stage=5",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=5;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=verify_c1_c2",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=1000;start_round=10;map=nazi_zombie_prototype;carried=560;floor=1000",
-            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=1;map=nazi_zombie_prototype;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.89075;next_dog_round=none",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=5;map=nazi_zombie_prototype;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.89075;next_dog_round=none",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=10;health=1045;move_speed=sprint",
         ]
         return "\n".join(lines) + "\n"
@@ -39,11 +39,11 @@ class TestCycle2LogAnalyzers(unittest.TestCase):
     def _build_valid_surplus_log(self) -> str:
         lines = [
             "Loading fastfile 'mod'",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=1;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=verify_surplus",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=5;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=verify_surplus",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=8500;start_round=10;map=nazi_zombie_prototype;carried=8500;floor=1000",
-            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=1;map=nazi_zombie_prototype;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.89075;next_dog_round=none",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=5;map=nazi_zombie_prototype;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.89075;next_dog_round=none",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=10;health=1045;move_speed=sprint",
         ]
         return "\n".join(lines) + "\n"
@@ -51,20 +51,20 @@ class TestCycle2LogAnalyzers(unittest.TestCase):
     def _build_valid_c2_to_c3_wrap_log(self) -> str:
         lines = [
             "Loading fastfile 'mod'",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=4;map=nazi_zombie_factory;start_round=14;target_round=14;run_id=verify_c2_c3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=8;map=nazi_zombie_factory;start_round=14;target_round=14;run_id=verify_c2_c3",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=1400;start_round=14;map=nazi_zombie_factory;carried=none;floor=1400",
-            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=4;map=nazi_zombie_factory;start_round=14;zombie_health=1527;zombie_move_speed=112;spawn_delay=1.02668;next_dog_round=16",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=4;map=nazi_zombie_factory;duration=3",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=4;map=nazi_zombie_factory;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=8;map=nazi_zombie_factory;start_round=14;zombie_health=1527;zombie_move_speed=112;spawn_delay=1.02668;next_dog_round=16",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=8;map=nazi_zombie_factory;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=8;map=nazi_zombie_factory;duration=3",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=14;health=1527;move_speed=sprint",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_SAVED|player=n_player;points=1060;map=nazi_zombie_factory",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=2;stage=4;map=nazi_zombie_factory;completed_round=14;next_cycle=3;next_stage=1;next_map=nazi_zombie_prototype",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_prototype;next_cycle=3;next_stage=1",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=3;stage=1;map=nazi_zombie_prototype;start_round=15;target_round=19;run_id=verify_c2_c3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=2;stage=8;map=nazi_zombie_factory;completed_round=14;next_cycle=3;next_stage=9;next_map=nazi_zombie_prototype",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_TRANSITION|mode=solo;next_map=nazi_zombie_prototype;next_cycle=3;next_stage=9",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=3;stage=9;map=nazi_zombie_prototype;start_round=15;target_round=19;run_id=verify_c2_c3",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=1500;start_round=15;map=nazi_zombie_prototype;carried=1060;floor=1500",
-            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=3;stage=1;map=nazi_zombie_prototype;start_round=15;zombie_health=1679;zombie_move_speed=120;spawn_delay=1.46303;next_dog_round=none",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=3;stage=1;map=nazi_zombie_prototype;duration=3",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=3;stage=1;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=3;stage=9;map=nazi_zombie_prototype;start_round=15;zombie_health=1679;zombie_move_speed=120;spawn_delay=1.46303;next_dog_round=none",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=3;stage=9;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=3;stage=9;map=nazi_zombie_prototype;duration=3",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=15;health=1679;move_speed=sprint",
         ]
         return "\n".join(lines) + "\n"
@@ -120,10 +120,10 @@ class TestCycle2LogAnalyzers(unittest.TestCase):
 
     def test_zombie_spawned_before_prep_end_fails(self) -> None:
         bad = self._build_valid_c1_to_c2_wrap_log().replace(
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3\n"
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3\n"
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=10;health=1045;move_speed=sprint",
             "dvar set gauntlet_event GAUNTLET_EVENT|ZOMBIE_SPAWNED_SAMPLE|round=10;health=1045;move_speed=sprint\n"
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
         )
         _, errors = verify_cycle2.analyze_c1_to_c2_wrap_log(bad, expected_prep_duration=3)
         self.assertTrue(any("PREP_PHASE_END" in err for err in errors))
