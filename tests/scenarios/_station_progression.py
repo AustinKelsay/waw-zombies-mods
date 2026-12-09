@@ -17,7 +17,7 @@ def scenario(short, order, start_round):
                  gauntlet_total_rounds=str(start_round - 1), gauntlet_player_points="")
     return Scenario(
         id=f"station_progression_{short}",
-        title=f"Walk from spawn to Pack-a-Punch on {plan.map_name} at the Points Floor",
+        title=f"Walk from spawn to Pack-a-Punch on {plan.map_name} with seeded route funds",
         map_name=plan.map_name,
         dvars=tuple(dvars.items()),
         launch_cmd="+map",
@@ -27,14 +27,22 @@ def scenario(short, order, start_round):
     )
 
 
-def start_prep(ctx, plan, points):
+def start_prep(ctx, plan, floor, funds):
+    """Check the Stage's Points Floor, then seed the route's price through the test seam.
+
+    ``floor`` is the live Points Floor for the Stage's start round (``get_points_floor``:
+    100 x round, clamped to 500-2,000). The scenario does not rely on it for funds: it
+    arranges ``funds`` with ``points`` (``_bzt_agent.gsc``) so the route is affordable.
+    """
     prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=0, map=plan.map_name)
     ctx.require("stock_prep_duration", prep.fields["duration"] == "45", prep.raw)
     ctx.wait_build_parity(timeout_s=45)
     ctx.send("invuln 1")
     ctx.send("freeze_ai 1")
     _matrix.require_station_spawns(ctx, plan)
-    ctx.require("points_floor", world.score(ctx) == points, f"expected {points}")
+    ctx.require("points_floor", world.score(ctx) == floor, f"expected Points Floor {floor}")
+    ctx.send(f"points {funds}")
+    ctx.require("route_funds_seeded", world.score(ctx) == funds, f"expected {funds}")
     return prep
 
 
