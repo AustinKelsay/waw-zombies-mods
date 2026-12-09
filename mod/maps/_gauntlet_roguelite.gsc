@@ -264,51 +264,51 @@ roguelite_get_map_spots( map_name )
 	// The offline guard keeps these clear of stock triggers, barricades, Stations and each other.
 	if ( m == "nazi_zombie_prototype" )
 	{
-		// Nacht: the start room's west wall (both ends), the HELP room's west wall, and the south
+		// Nacht: the start room's west wall (both ends), the HELP room's south wall, and the south
 		// and north walls of the room upstairs over HELP.
 		spots[spots.size] = make_spot( "n_spawn_west", "spawn", ( -187, 330, 1 ), 0 );
-		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( -193, -250, 1 ), 0 );
-		spots[spots.size] = make_spot( "n_help_west", "help", ( -190, 800, 1 ), 0 );
-		spots[spots.size] = make_spot( "n_upstairs_south", "upstairs", ( 650, 640, 155 ), 90 );
+		spots[spots.size] = make_spot( "n_spawn_south", "spawn", ( -192, -360, 1 ), 0 );
+		spots[spots.size] = make_spot( "n_help_west", "help", ( 500, 642, 1 ), 90 );
+		spots[spots.size] = make_spot( "n_upstairs_south", "upstairs", ( 843, 641, 144 ), 90 );
 		spots[spots.size] = make_spot( "n_upstairs_north", "upstairs", ( 343, 987, 144 ), 270 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_asylum" )
 	{
-		// Verruckt: the north spawn wing, the north ground-floor corridor, the upstairs north room,
-		// the upstairs south hall and the west upstairs hall.
-		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1100, 465, 64 ), 270 );
-		spots[spots.size] = make_spot( "a_north_corridor", "north_corridor", ( 480, 505, 64 ), 90 );
+		// Verruckt: the north spawn wing, the upstairs north room, the upstairs south hall and
+		// the west upstairs hall. The old north-corridor bay crowded a repair trigger (#311);
+		// keep it out of the pool rather than use an off-wall or obstructed alternative.
+		spots[spots.size] = make_spot( "a_north_spawn", "north_spawn", ( 1098, 465, 64 ), 270 );
 		spots[spots.size] = make_spot( "a_upstairs_north", "upstairs_north", ( -247, 760, 226 ), 0 );
-		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 700, -438, 230 ), 270 );
-		spots[spots.size] = make_spot( "a_west_hall", "west_hall", ( -700, 250, 227 ), 180 );
+		spots[spots.size] = make_spot( "a_upstairs_south", "upstairs_south", ( 1190, -642, 226 ), 270 );
+		spots[spots.size] = make_spot( "a_west_hall", "west_hall", ( -608, 430, 226 ), 0 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_sumpf" )
 	{
-		// Shi No Numa: the main hut (upstairs, attic, Storage porch) and three outer huts.
-		spots[spots.size] = make_spot( "s_hut_upstairs", "hut", ( 9924, 753, -528 ), 270 );
-		spots[spots.size] = make_spot( "s_attic", "attic", ( 10647, 1150, -528 ), 180 );
+		// Shi No Numa: the main hut ground floor, Storage porch, Doctor and Fishing huts,
+		// and the Storage route exterior. The attic bay was retired because crates blocked access (#311).
+		spots[spots.size] = make_spot( "s_hut_ground", "hut", ( 10135, 807, -660 ), 183 );
 		spots[spots.size] = make_spot( "s_porch", "porch", ( 10760, 600, -665 ), 0 );
-		spots[spots.size] = make_spot( "s_doctor_hut", "doctor", ( 12500, -1330, -646 ), 90 );
-		spots[spots.size] = make_spot( "s_fishing_hut", "fishing", ( 11560, 3540, -655 ), 90 );
-		spots[spots.size] = make_spot( "s_storage_hut", "storage", ( 8620, 3160, -576 ), 270 );
+		spots[spots.size] = make_spot( "s_doctor_hut", "doctor", ( 12866, -1210, -646 ), 35 );
+		spots[spots.size] = make_spot( "s_fishing_hut", "fishing", ( 11464, 3170, -655 ), 43 );
+		spots[spots.size] = make_spot( "s_storage_hut", "storage", ( 8393, 2925, -709 ), 226 );
 		return spots;
 	}
 
 	if ( m == "nazi_zombie_factory" )
 	{
 		// Der Riese: the starting courtyard, the Furnace-side garage, the Thompson room, upstairs
-		// by Double Tap, the east hall past the debris, the north upstairs and the east lab.
+		// by Double Tap, the east hall past the debris and the east lab. The old north-upstairs bay
+		// was removed because the wall projection/rail obstructed the cabinet (#311).
 		spots[spots.size] = make_spot( "f_courtyard", "courtyard", ( -292, -140, -2 ), 0 );
 		spots[spots.size] = make_spot( "f_garage", "garage", ( -1101, -470, 67 ), 0 );
-		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -765, -880, 67 ), 0 );
+		spots[spots.size] = make_spot( "f_thompson_room", "thompson", ( -855, -1048, 67 ), 270 );
 		spots[spots.size] = make_spot( "f_upstairs_west", "upstairs_west", ( -520, -1081, 199 ), 270 );
-		spots[spots.size] = make_spot( "f_east_hall", "east_hall", ( 1162, -1000, 125 ), 180 );
-		spots[spots.size] = make_spot( "f_north_upstairs", "north", ( 850, 1000, 168 ), 270 );
-		spots[spots.size] = make_spot( "f_east_lab", "lab", ( 980, -176, 64 ), 180 );
+		spots[spots.size] = make_spot( "f_east_hall", "east_hall", ( 1504, -1250, 134 ), 0 );
+		spots[spots.size] = make_spot( "f_east_lab", "lab", ( 908, -266, 64 ), 0 );
 		return spots;
 	}
 
@@ -400,6 +400,7 @@ roguelite_pick_spots( spots, count )
 }
 
 // Test knob: named spots in the order given, or every spot for a placement survey.
+// "fixed:id:x:y:z:yaw" injects an exact candidate into the normal fallback order.
 roguelite_forced_spots( spots, forced_csv )
 {
 	if ( forced_csv == "all" )
@@ -412,6 +413,11 @@ roguelite_forced_spots( spots, forced_csv )
 	{
 		// "id:x:y:z:yaw" surveys a new candidate spot (its own zone) without a code change.
 		parts = StrTok( want[w], ":" );
+		if ( parts.size == 6 && parts[0] == "fixed" )
+		{
+			out[out.size] = make_spot( parts[1], parts[1], ( Int( parts[2] ), Int( parts[3] ), Int( parts[4] ) ), Int( parts[5] ) );
+			continue;
+		}
 		if ( parts.size == 5 )
 		{
 			out[out.size] = make_survey_spot( parts[0], ( Int( parts[1] ), Int( parts[2] ), Int( parts[3] ) ), Int( parts[4] ) );
@@ -497,9 +503,10 @@ roguelite_on_pre_init()
 	level.gauntlet_rl_pool = pool;
 	level.gauntlet_rl_previous = previous;
 	level.gauntlet_rl_roll = roll;
-	// A survey spawns every candidate spot (or every "id:x:y:z:yaw" spot given), cycling through the pool.
+	// A survey spawns every valid candidate spot, cycling through the pool. The fixed: syntax
+	// injects exact candidates into the ordinary roll/fallback path instead.
 	forced_spots = maps\_bz_test_seam::gauntlet_test_roguelite_spots();
-	level.gauntlet_rl_survey = ( forced_spots == "all" || IsSubStr( forced_spots, ":" ) );
+	level.gauntlet_rl_survey = ( forced_spots == "all" || ( IsSubStr( forced_spots, ":" ) && !IsSubStr( forced_spots, "fixed:" ) ) );
 
 	models = roll;
 	if ( level.gauntlet_rl_survey )
@@ -560,7 +567,6 @@ roguelite_spawn_rolled_machines()
 	roll = level.gauntlet_rl_roll;
 	spawned_perks = [];
 	spawned_spots = [];
-	next_spot = 0;
 	if ( level.gauntlet_rl_survey )
 	{
 		for ( i = 0; i < chosen.size; i++ )
@@ -575,18 +581,26 @@ roguelite_spawn_rolled_machines()
 	}
 	else
 	{
-		// Spots are tried in picked order; one that fails its floor check yields to the next.
-		for ( i = 0; i < roll.size; i++ )
+		// Failed floor/wall checks consume a candidate, not a perk or a zone.
+		// Prefer unused zones across the entire fallback order before relaxing that rule.
+		tried = [];
+		used_zones = [];
+		for ( pass = 0; pass < 2 && spawned_perks.size < roll.size; pass++ )
 		{
-			for ( ; next_spot < chosen.size; next_spot++ )
+			for ( i = 0; i < chosen.size && spawned_perks.size < roll.size; i++ )
 			{
-				machine = roguelite_spawn_machine( map_name, roll[i], chosen[next_spot] );
-				if ( IsDefined( machine ) )
+				spot = chosen[i];
+				if ( array_has( tried, spot.id ) || ( pass == 0 && array_has( used_zones, spot.zone ) ) )
 				{
-					spawned_perks[spawned_perks.size] = roll[i];
-					spawned_spots[spawned_spots.size] = chosen[next_spot].id;
-					next_spot++;
-					break;
+					continue;
+				}
+				tried[tried.size] = spot.id;
+				perk_id = roll[spawned_perks.size];
+				if ( IsDefined( roguelite_spawn_machine( map_name, perk_id, spot ) ) )
+				{
+					spawned_perks[spawned_perks.size] = perk_id;
+					spawned_spots[spawned_spots.size] = spot.id;
+					used_zones[used_zones.size] = spot.zone;
 				}
 			}
 		}
@@ -632,22 +646,21 @@ roguelite_snap_to_floor( origin )
 	return undefined;
 }
 
-// Floor-snaps the spot. A shipped spot keeps its surveyed origin and facing exactly; the trace
-// behind it only reports the wall distance for telemetry. A survey spot (test seam) slides back
-// until its back panel sits 1 unit off the wall behind it (within 96 units), trying its facing,
-// a quarter turn either way and the reverse. Returns origin, facing yaw and wall distance
-// (-1 = no wall within 96 units behind it).
-roguelite_place_on_spot( spot )
+// A shipped spot keeps its surveyed XY origin and facing; the trace must confirm its wall.
+// A survey spot (test seam) slides back until its back panel sits 1 unit off a wall within
+// 96 units, trying its facing, a quarter turn either way and the reverse.
+// Returns undefined on rejection so the caller can try another candidate.
+roguelite_place_on_spot( spot, map_name )
 {
 	floor = roguelite_snap_to_floor( spot.origin );
 	if ( !IsDefined( floor ) )
 	{
+		roguelite_reject_spot( map_name, spot, "no_floor" );
 		return undefined;
 	}
 	place = SpawnStruct();
 	place.origin = floor;
 	place.yaw = spot.yaw;
-	place.wall = -1;
 
 	turns = [];
 	turns[0] = 0;
@@ -668,6 +681,17 @@ roguelite_place_on_spot( spot )
 		if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 1.0 )
 		{
 			dist = reach * trace["fraction"];
+			// A fixed spot must be within a small tolerance of the surveyed 14u wall distance.
+			// A trace starting inside solid or a wall far behind the cabinet is not a valid bay.
+			if ( spot.fixed && ( dist < roguelite_model_back_depth() - 1 || dist > roguelite_model_back_depth() + 3 ) )
+			{
+				roguelite_reject_spot( map_name, spot, "not_flush" );
+				return undefined;
+			}
+			if ( dist <= 0 )
+			{
+				continue;
+			}
 			place.wall = Int( dist );
 			if ( !spot.fixed )
 			{
@@ -678,7 +702,21 @@ roguelite_place_on_spot( spot )
 			return place;
 		}
 	}
-	return place;
+	roguelite_reject_spot( map_name, spot, "no_wall" );
+	return undefined;
+}
+
+roguelite_reject_spot( map_name, spot, reason )
+{
+	if ( !IsDefined( map_name ) )
+	{
+		return;
+	}
+	fields = [];
+	fields[0] = kv( "map", map_name );
+	fields[1] = kv( "spot", spot.id );
+	fields[2] = kv( "reason", reason );
+	emit( "ROGUELITE_SPOT_REJECTED", fields );
 }
 
 roguelite_norm_yaw( yaw )
@@ -696,14 +734,9 @@ roguelite_norm_yaw( yaw )
 
 roguelite_spawn_machine( map_name, perk_id, spot )
 {
-	place = roguelite_place_on_spot( spot );
+	place = roguelite_place_on_spot( spot, map_name );
 	if ( !IsDefined( place ) )
 	{
-		fields = [];
-		fields[0] = kv( "map", map_name );
-		fields[1] = kv( "spot", spot.id );
-		fields[2] = kv( "reason", "no_floor" );
-		emit( "ROGUELITE_SPOT_REJECTED", fields );
 		return undefined;
 	}
 

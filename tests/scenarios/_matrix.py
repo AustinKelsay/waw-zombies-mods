@@ -36,7 +36,7 @@ class MapPlan:
 
 NACHT = MapPlan(
     "nazi_zombie_prototype",
-    spots(perks=(-140, 330, 1, 180), **{"class": (150, 322, 146, 28)}, arsenal=(860, 945, 2, 90), pap=(478, 691, 145, 270)),
+    spots(perks=(-140, 330, 1, 180), **{"class": (148, 546, 146, 90)}, arsenal=(860, 945, 2, 90), pap=(478, 691, 145, 270)),
     door=(178, 574), door_stand=(178, 540, 1, 90), door_cost=1000, power="-1",
 )
 VERRUCKT = MapPlan(
@@ -48,7 +48,7 @@ SHI_NO_NUMA = MapPlan(
     "nazi_zombie_sumpf",
     spots(
         perks=(9924, 706, -527, 90),
-        **{"class": (10599, 964, -527, 0)},
+        **{"class": (10597, 884, -526, 0)},
         arsenal=(10804, 407, -659, 180),
         pap=(7893, -1444, -678, 315),
     ),

@@ -43,6 +43,8 @@ BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_STATIONS_PATH = MOD_ROOT / "maps" / "_bz_stations.gsc"
 BZ_HOOKS_PATH = MOD_ROOT / "maps" / "_bz_hooks.gsc"
 
+from tests.placement_clearance import assert_barricade_clearance  # noqa: E402
+
 STOCK_MAPS = (
     "nazi_zombie_factory",
     "nazi_zombie_prototype",
@@ -77,9 +79,9 @@ PHYSICAL_PROP_EXCLUSIONS: dict[str, tuple[tuple[str, float, float, float], ...]]
 # BSP wall points (x, y) and inward yaw per station index (O17).
 STOCK_WALL_PLANES: dict[str, tuple[tuple[float, float, int], ...]] = {
     "nazi_zombie_factory": ((-306, 0, 0), (350.125, 0, 0), (-1115.875, 0, 0)),
-    "nazi_zombie_prototype": ((-201, 0, 0), (213, 0, 180), (0, 1009, 270), (0, 626, 90)),
+    "nazi_zombie_prototype": ((-201, 0, 0), (0, 609, 270), (0, 1009, 270), (0, 626, 90)),
     "nazi_zombie_asylum": ((0, 479, 270), (864, 0, 0), (0, 496, 90), (0, -407, 90)),
-    "nazi_zombie_sumpf": ((0, 768, 270), (10662.4, 0, 180), (10740.1, 0, 0), (7919.75, -1510, 135)),
+    "nazi_zombie_sumpf": ((0, 768, 270), (10660, 0, 180), (10740.1, 0, 0), (7919.75, -1510, 135)),
 }
 KIOSK_BACK_DEPTH = {"perks": 11.0, "class": 13.0, "arsenal": 14.0, "pap": 15.0}
 KIOSK_HALF_EXTENTS = {"perks": (11.0, 13.0), "class": (13.0, 16.0), "arsenal": (14.0, 27.0), "pap": (15.0, 20.0)}
@@ -191,9 +193,22 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             elif map_name == "nazi_zombie_sumpf":
                 # Shi No Numa level-floor solid-wall placements
                 self.assertEqual(tuple(by_id["perks"].get_field("origin")[i] for i in range(3)), (9924, 754, -520))
-                self.assertEqual(tuple(by_id["class"].get_field("origin").to_list()), (10647, 964, -521))
+                self.assertEqual(tuple(by_id["class"].get_field("origin").to_list()), (10645, 884, -520))
                 self.assertEqual(tuple(by_id["arsenal"].get_field("origin").to_list()), (10756, 407, -653))
                 self.assertEqual(tuple(by_id["pap"].get_field("origin").to_list()), (7927, -1478, -672))
+
+    def test_fixture_has_the_stock_repair_trigger_for_every_exterior_goal(self) -> None:
+        entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
+        for map_name, records in entities.items():
+            goals = sorted(tuple(round(v, 1) for v in e["origin"])
+                           for e in records if e["targetname"] == "exterior_goal")
+            footprints = [e["barricade_footprint"] for e in records if "barricade_footprint" in e]
+            self.assertEqual(len(footprints), len(goals), map_name)
+            self.assertEqual(sorted(tuple(round(v, 1) for v in f["exterior_goal"]) for f in footprints),
+                             goals, map_name)
+            for shape in footprints:
+                self.assertGreater(shape["radius"], 0)
+                self.assertGreater(shape["height"], 0)
 
     def test_all_stations_clear_stock_entities_and_sit_flush_against_bsp_walls(self) -> None:
         """Fixture-backed, footprint-aware clearance & wall-flushness proof across all 4 Stock Maps (O17/O20/O21/F16/F17/G10/G15)."""
@@ -242,6 +257,9 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                     ex, ey, _ = e["origin"]
                     tn = e["targetname"]
                     cn = e["classname"]
+                    if "barricade_footprint" in e:
+                        assert_barricade_clearance(self, (sx, sy, sz), yaw, (half_d, half_w), e)
+                        continue
                     edge_dist = edge_distance(ex, ey)
                     center_dist = math.hypot(ex - sx, ey - sy)
                     if tn == "initial_spawn_points" or cn.startswith(("info_player", "actor_")):

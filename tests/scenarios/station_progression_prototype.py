@@ -15,12 +15,12 @@ def run(ctx):
                    (56, -89, None), (141, -85, None), (168, -50, None), (168, 18, None))
         route.buy_blocker(ctx, STAIR, 90)
     with ctx.step("visit_class_altar"):
-        route.walk(ctx, (168, 161, 145), (169, 285, 145), (149, 318, 145))
-        route.walk(ctx, (150, 322, 145), tolerance=9)
-        route.visit(ctx, _matrix.NACHT.stations["class"], yaw=28)
+        route.walk(ctx, (168, 161, 145), (169, 285, 145), (99, 295, 145), (50, 315, 145),
+                   (36, 442, 145), (55, 518, 145), (105, 540, 145))
+        route.walk(ctx, _matrix.NACHT.stations["class"].stand, tolerance=9)
+        route.visit(ctx, _matrix.NACHT.stations["class"])
     with ctx.step("visit_pack_a_punch"):
-        route.walk(ctx, (158, 294, 145), (99, 295, 145), (50, 315, 145), (36, 442, 145),
-                   (55, 518, 145), (58, 583, 145), (60, 643, 145), (143, 675, 145),
+        route.walk(ctx, (105, 540, 145), (55, 518, 145), (58, 583, 145), (60, 643, 145), (143, 675, 145),
                    (148, 791, 145), (343, 792, 145), (349, 709, 145))
         pack_a_punch = _matrix.NACHT.stations["pap"]
         route.walk(ctx, pack_a_punch.stand, tolerance=9)

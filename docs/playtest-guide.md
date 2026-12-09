@@ -76,7 +76,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 | Station | Where to find it | Door and debris cost |
 |---|---|---:|
 | Specialty Perk Station | West wall of spawn, north of the Kar98k | 0 |
-| Class Altar | Upstairs, against the east wall before the sawed-off shotgun | 1,000 via the spawn stairs |
+| Class Altar | Upstairs, against the north wall in the alcove near the HELP-room entrance | 1,000 via the spawn stairs |
 | Squad Station | Far wall of the HELP room, before the Thompson | 1,000 through the HELP door |
 | Pack-a-Punch Station | Upstairs over the HELP room, against the south wall | 1,000 via the spawn stairs, or 2,000 via the HELP door and HELP stairs |
 
@@ -94,7 +94,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 | Station | Where to find it | Door and debris cost |
 |---|---|---:|
 | Specialty Perk Station | Upstairs in the starting hut, against the northwest wall | 0 |
-| Class Altar | Against the east wall past the upstairs attic door | 1,000 |
+| Class Altar | Against the east wall past the upstairs attic door, south of the balcony opening | 1,000 |
 | Squad Station | At the sheltered end of the porch outside the Storage route exit | 2,000 (stair debris and outer door) |
 | Pack-a-Punch Station | Inside the Comm Room, against the diagonal plank wall | 2,750 (stair debris, outer door, and hut door) |
 
@@ -264,34 +264,36 @@ Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zom
 
 ### Where the machines can be
 
-Each map picks 3 of these spots, in different areas.
+Each map picks 3 of these wall-side spots, in different areas. A spot without a floor or a flush wall is skipped. If a machine crowds a barricade, door or wall buy, note its location and map.
 
 #### Nacht der Untoten (one machine in each of the three areas)
 
 | Area | Spots | Door and debris cost |
 |---|---|---:|
-| Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall at the south end by the sandbagged window | 0 |
-| HELP room | West wall past the Mystery Box | 1,000 through the HELP door |
+| Start room | West wall north of the Kar98k (the old Perk Station spot), or the west wall farther south, away from the sandbagged window | 0 |
+| HELP room | South wall inside the HELP room | 1,000 through the HELP door |
 | Room upstairs over HELP | South wall east of the Pack-a-Punch Station, or the north wall | 1,000 via the spawn stairs |
 
 #### Verrückt
 
+The north corridor bay was removed because it crowded a repairable opening. Four candidate areas remain.
+
 | Spot | Where | Door and debris cost |
 |---|---|---:|
 | North spawn | North wall by the north door (the old Perk Station spot) | 0 from north spawn |
-| North corridor | Ground-floor corridor past the first door, west of the Squad Station | 750 from north spawn |
 | Upstairs north | West wall of the room at the top of the north stairs | 1,750 from north spawn |
-| Upstairs south | North wall of the upstairs south hall, on the rubble | 1,000 from south spawn (stair debris) |
+| Upstairs south | A solid wall in the upstairs south wing, off the rubble | Depends on the route |
 | West corridor | The upstairs corridor on the west side, past the 1,000 west hall door | 3,500 from north spawn |
 
 #### Shi No Numa
 
+The tall Perk Machines no longer use the thatched upstairs beam or the cluttered attic bay.
+
 | Spot | Where | Door and debris cost |
 |---|---|---:|
-| Starting hut | Upstairs, northwest wall (the old Perk Station spot) | 0 |
-| Attic | Past the upstairs attic door, north of the Class Altar | 1,000 |
+| Starting hut | Ground floor, against an interior wall | 1,000 via the stair debris |
 | Storage porch | The porch outside the Storage route exit, north of the Squad Station | 2,000 |
-| Doctor's Quarters, Fishing Hut, Storage Hut | Inside each outer hut, clear of its random stock perk machine | 2,750 each (stair debris, an outer door and the hut door) |
+| Doctor's Quarters, Fishing Hut, Storage Hut | Wall-side bays inside or alongside the outer huts (Storage uses the exterior deck), clear of their random stock perk machines | Depends on the route |
 
 #### Der Riese
 
@@ -299,13 +301,12 @@ Each map picks 3 of these spots, in different areas.
 |---|---|
 | Courtyard | West wall of the starting courtyard (the old Perk Station spot), free |
 | Garage | Furnace-side garage, west wall, next to the Squad Station (1,500) |
-| Thompson room | The room with the Thompson wall buy, west side |
+| Thompson room | A solid interior wall in the room with the Thompson wall buy |
 | Upstairs west | Upstairs by Double Tap, past the 1,000 debris |
-| East hall | Past the east 1,000 debris, against the brick wall |
-| North upstairs | The upstairs room on the north side |
-| East lab | The east building, by the window wall near the shotgun |
+| East hall | Farther into the east hall past the 1,000 debris, against a solid wall |
+| East lab | The east building, against an interior wall pier away from the shotgun |
 
-Der Riese door costs depend on the route; the spots were checked by photo, not walked from spawn.
+The north-upstairs bay was removed because the wall projection obstructed the machine. Der Riese door costs depend on the route; the spots were checked by photo, not walked from spawn.
 
 ## Known issues
 
