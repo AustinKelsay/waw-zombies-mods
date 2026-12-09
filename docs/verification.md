@@ -1143,10 +1143,12 @@ until then. Named walk pieces start only after a dispatched fire input. A loss
 freezes its timestamp at the first unrecognised reading and is eligible for
 recovery only when a dispatched shot came first and the bot moved after it. A
 shot during a loss never upgrades that loss. A pre-shot loss gets one bounded
-retrace; an eligible loss gets at most two recovery attempts within 45 s, and only
-a strict recognition ends one. The Station opens only after an eligible recovery,
-walk coverage, a current strict sighting and the existing budgets. With no shot,
-the 120 s deadline is logged as the unmet phase and the Station stays closed.
+retrace; an eligible loss gets at most two recovery attempts, each started only if
+it can finish within 60 s of the loss. Only a strict recognition ends one, and only
+a reacquisition by a recovery attempt counts as a recovery. Nothing starts that
+cannot finish before the loop's 245 s end. The Station opens only after an eligible
+recovery, walk coverage, a current strict sighting and the existing budgets. With
+no shot, the 120 s deadline is logged as the unmet phase and the Station stays closed.
 
 The offline replay drives the same decision on a fake clock, from recorded
 rendered readings and the bot's own dispatched edges:

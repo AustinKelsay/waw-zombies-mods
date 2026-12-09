@@ -157,11 +157,59 @@ class StationGate(unittest.TestCase):
         sequence.on_reading(3.0, recognized=False)
         sequence.on_reading(4.0, recognized=False)
         self.assertEqual(sequence.next_action(4.0).kind, "recover")
-        sequence.finish(4.1, "timeout")
         walks_all_four(sequence, 4.2)
-        sequence.on_reading(5.0, recognized=True)
+        sequence.on_reading(5.0, recognized=True)  # the attempt's own reading returns the facade
+        sequence.finish(5.0, "reacquired")
         self.assertEqual(sequence.station_block(5.0), None)
         self.assertEqual(sequence.next_action(5.0).kind, "station")
+
+    def test_ordinary_combat_reacquiring_the_facade_does_not_open_the_station(self):
+        sequence = engaged_sequence(0.0)
+        sequence.note_fire(1.0)
+        sequence.note_move(1.1, "retreat")
+        sequence.on_reading(3.0, recognized=False)
+        sequence.on_reading(4.0, recognized=False)
+        walks_all_four(sequence, 4.2)
+        sequence.on_reading(5.0, recognized=True)  # no attempt is running, so this is not a recovery
+        self.assertEqual(sequence.station_block(5.0), "no_eligible_recovery")
+        self.assertNotEqual(sequence.next_action(5.0).kind, "station")
+
+    def test_a_sighting_older_than_the_freshness_bound_is_not_a_current_sighting(self):
+        sequence = engaged_sequence(0.0)
+        sequence.note_fire(1.0)
+        sequence.note_move(1.1, "retreat")
+        sequence.on_reading(3.0, recognized=False)
+        sequence.on_reading(4.0, recognized=False)
+        sequence.next_action(4.0)
+        walks_all_four(sequence, 4.2)
+        sequence.on_reading(5.0, recognized=True)
+        sequence.finish(5.0, "reacquired")
+        self.assertIsNone(sequence.station_block(5.2))
+        self.assertNotEqual(sequence.next_action(6.0).kind, "station")
+        self.assertEqual(sequence.station_block(6.0), "no_sighting")
+
+    def test_a_recovery_attempt_that_cannot_finish_within_the_loss_budget_is_not_started(self):
+        sequence = engaged_sequence(0.0)
+        sequence.note_fire(1.0)
+        sequence.note_move(1.1, "retreat")
+        sequence.on_reading(2.0, recognized=False)
+        self.assertEqual(sequence.next_action(2.0).kind, "recover")
+        sequence.finish(3.0, "timeout")
+        late = 2.0 + seq_mod.LOSS_BUDGET_S - seq_mod.ATTEMPT_MAX_S + .5
+        sequence.on_reading(late, recognized=False)
+        self.assertNotEqual(sequence.next_action(late).kind, "recover")
+
+    def test_nothing_starts_that_cannot_finish_before_the_loop_ends(self):
+        sequence = Sequence(started=0.0, end_at=100.0)
+        sequence.mark_debited(0.0)
+        sequence.on_reading(0.0, recognized=True)
+        sequence.on_reading(1.0, recognized=False)
+        sequence.on_reading(90.0, recognized=False)
+        self.assertNotEqual(sequence.next_action(90.0).kind, "retrace")
+        sequence.note_fire(91.0)
+        sequence.note_move(91.1, "retreat")
+        sequence.on_reading(92.0, recognized=False)
+        self.assertNotEqual(sequence.next_action(92.0).kind, "recover")
 
     def test_missing_walk_coverage_keeps_the_station_closed_after_a_recovery(self):
         sequence = engaged_sequence(0.0)
@@ -170,8 +218,8 @@ class StationGate(unittest.TestCase):
         sequence.on_reading(3.0, recognized=False)
         sequence.on_reading(4.0, recognized=False)
         sequence.next_action(4.0)
-        sequence.finish(4.1, "timeout")
         sequence.on_reading(5.0, recognized=True)
+        sequence.finish(5.0, "reacquired")
         self.assertEqual(sequence.station_block(5.0), "walk_coverage")
         self.assertNotEqual(sequence.next_action(5.0).kind, "station")
 
@@ -189,9 +237,9 @@ class StationGate(unittest.TestCase):
         sequence.on_reading(3.0, recognized=False)
         sequence.on_reading(4.0, recognized=False)
         sequence.next_action(4.0)
-        sequence.finish(4.1, "timeout")
         walks_all_four(sequence, 4.2)
         sequence.on_reading(5.0, recognized=True)
+        sequence.finish(5.0, "reacquired")
         self.assertEqual(sequence.next_action(5.0).kind, "station")
         sequence.finish(5.1, "not_opened")
         sequence.on_reading(5.5, recognized=True)
@@ -315,10 +363,10 @@ class TakeReplays(unittest.TestCase):
         sequence, decisions, _ = replay(load("take3"), until=60.0)
         # A 0.65 s dropout at 26.9 s is longer than the coast window, so it is a pre-shot loss too. It
         # reacquires on the next reading. The loss at 39.3 s gets its single bounded retrace at 39.75 s.
-        anchor = [(at, trigger) for at, kind, trigger in decisions if kind == "retrace" and at >= 39.0]
-        self.assertEqual(len(anchor), 1)
-        self.assertEqual(anchor[0][1], "pre_shot_loss")
-        self.assertTrue(39.2 <= anchor[0][0] <= 41.0, anchor)
+        at_loss = [(at, trigger) for at, kind, trigger in decisions if kind == "retrace" and at >= 39.0]
+        self.assertEqual(len(at_loss), 1)
+        self.assertEqual(at_loss[0][1], "pre_shot_loss")
+        self.assertTrue(39.2 <= at_loss[0][0] <= 41.0, at_loss)
         self.assertFalse([d for d in decisions if d[1] == "recover"])
 
     def test_take3_later_fire_leaves_that_loss_ineligible_and_opens_no_station(self):

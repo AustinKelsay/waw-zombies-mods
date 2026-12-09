@@ -73,7 +73,7 @@ def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int
                       shot: bool = True) -> bool:
     """The Station approach starts only on a fresh facade detection, with the walk coverage, budget and a shot.
 
-    ``shot`` is False until the bot has fired at least once (or a bounded wait has passed). Without a shot
+    ``shot`` is False until the bot has fired at least once. Without a shot
     there is no post-shot displacement to recover from, so the Station would run before the evidence exists.
     """
     return bool(detected and walked and shot and attempts < MAX_ATTEMPTS and now >= not_before)

@@ -509,7 +509,7 @@ def _run(ctx):
         history come only from the bot's dispatched input through the signed calibration; no engine pose,
         zombie position or pixel steers it, and frames only confirm the facade. Combat interrupts between
         steps and the replay resumes from where it stopped. Time and walking are capped, the view is then
-        trimmed to the recognized yaw, and the existing bounded search follows if the facade is still unseen.
+        trimmed to the recognized yaw. The caller decides what follows: a recovery attempt searches, a pre-shot retrace does not.
         """
         seen = [row["at"] for row in scene if row["recognized"]]
         if not seen:
@@ -582,17 +582,17 @@ def _run(ctx):
         (directory / "retrace.json").write_text(json.dumps(result, indent=2, allow_nan=False))
         return result
 
-    def run_sequence_action(action, *, at_exit=False):
+    def run_sequence_action(action):
         """Run one action the sequence asked for, and report how it ended. True once the Station has opened.
 
-        At sequence exit a retrace is skipped: it can replay for up to MAX_RETRACE_S and would spend the take's
-        remaining time, while the Station and a recovery are the gated phases the exit may still reach.
+        The controller starts a retrace or recovery only when it can finish before the loop's end, so the same
+        call serves the loop and the sequence exit.
         """
         if action.kind == "station":
             station_interaction()
             seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
         elif action.kind == "retrace":
-            outcome = "skipped_at_exit" if at_exit else retrace_to_facade(phase="retrace")["outcome"]
+            outcome = retrace_to_facade(phase="retrace")["outcome"]
             seq.finish(time.monotonic(), outcome)
         elif action.kind == "recover":
             outcome = "reacquired" if search() else "timeout"
@@ -624,10 +624,11 @@ def _run(ctx):
             # One phase decision per fresh rendered reading (#319). The sequence owns the order: engagement after
             # the debit and a strict sighting, walk pieces only after a dispatched fire, a loss and its recovery,
             # and the Station last. Ordinary combat ticks run whenever the sequence does not take over.
-            seq = sequence_mod.Sequence(started=start, departure_at=departure_at)
+            seq = sequence_mod.Sequence(started=start, departure_at=departure_at, end_at=start + 245)
             if approach["purchased"]:
                 seq.mark_debited(approach["ended_at"])
-            seq.on_reading(first.t_mono, recognized=initial)
+            # The controller starts from the reading the approach ended on, so a dropout is timed from there.
+            seq.on_reading(scene[-1]["at"], recognized=scene[-1]["recognized"])
             last_scene_at = first.t_mono
             fire_rows_seen = 0
             while time.monotonic() < start + 245 and not spawn_only:
@@ -644,13 +645,13 @@ def _run(ctx):
                     record_scene(visible, "engagement")
                     shop_step(visible)
                     last_scene_at = visible.t_mono
-                action = seq.next_action(now)
+                action = seq.next_action(time.monotonic())
                 if action.kind in ("station", "retrace", "recover"):
                     if run_sequence_action(action):
                         break
                 elif action.kind == "walk":
                     if action.trigger == "scheduled":
-                        seq.note_move(now, action.name)
+                        seq.note_move(time.monotonic(), action.name)
                     player.maneuver_tick(action.name)
                     last_walk = action.name
                     time.sleep(.005)
@@ -658,9 +659,9 @@ def _run(ctx):
                     player.combat_tick()
                     time.sleep(.005)
             if not spawn_only and interaction is None and scene:
-                # Sequence exit runs through the same gates as the loop (#319): an eligible recovery may be
-                # searched once more, and the Station opens only when its own gate is met.
-                run_sequence_action(seq.next_action(time.monotonic()), at_exit=True)
+                # Sequence exit runs through the same gates as the loop (#319). After the loop's end the controller
+                # starts no retrace or recovery, so only the Station's own gate can open here.
+                run_sequence_action(seq.next_action(time.monotonic()))
         except Exception as exc:
             error = str(exc)
             raise
@@ -710,10 +711,11 @@ def _run(ctx):
             shop_evidence["purchase_corroboration"] = purchase_corroboration
             shop_evidence["dispatched_use"] = shop_dispatches
             (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
+            all_losses = (seq.losses + ([seq.loss] if seq.loss is not None else [])) if seq is not None else []
             report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
-                          loss_at=(seq.losses[-1].at if seq is not None and seq.losses else None),
+                          loss_at=(all_losses[-1].at if all_losses else None),
                           sequence=(seq.log if seq is not None else []),
-                          sequence_losses=([vars(item) for item in seq.losses] if seq is not None else []),
+                          sequence_losses=[vars(item) for item in all_losses],
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,

@@ -1,7 +1,7 @@
 """Phase decisions for the integrated Player Bot sequence (#319 sequencing).
 
 The live loop takes one decision per fresh rendered reading (``on_reading``) and then asks for the single
-action to run next (``next_action``). Inputs are only: the static facade's strict recognition and centre
+action to run next (``next_action``). Inputs are only: the static facade's strict recognition
 in each frame, the bot's own dispatched fire and named movement edges, and the HUD-confirmed spawn debit.
 No engine pose, engine event or host-witnessed shot is read here. Those stay in post-run grading.
 
@@ -17,6 +17,7 @@ import math
 from dataclasses import dataclass
 from typing import Optional
 
+from waw_harness import playerbot_retrace as retrace
 from waw_harness import playerbot_station as station
 
 WALK_NAMES = ("strafe_left", "retreat", "reposition", "reload_walk")
@@ -25,24 +26,30 @@ WALK_EVERY_S = 3.0
 WALK_PIECE_S = .4
 # A strict dropout shorter than this is coasted through, never a loss (the take 4-6 flicker).
 COAST_S = station.COAST_S
+# A sighting counts as current for this long after its reading (the loop's old freshness bound).
+FRESH_READING_S = .5
 # A reacquired landmark is dwelt on before the next post-shot recovery may start (the old search's hold).
 RECOVERY_HOLD_S = 10.0
-# Recovery attempts per loss episode, and the elapsed bound per episode.
+# Recovery attempts per loss episode. An attempt starts only if it can finish within the episode's budget.
 LOSS_ATTEMPTS = 2
-LOSS_BUDGET_S = 45.0
+LOSS_BUDGET_S = 60.0
+# The longest single attempt: the sweep, then one bounded retrace inside the same attempt.
+SEARCH_SWEEP_S = 8.0
+ATTEMPT_MAX_S = SEARCH_SWEEP_S + retrace.MAX_RETRACE_S
 # Recovery attempts per take (the old bound).
 MAX_RECOVERIES = 8
 # The shot phase has a bounded deadline. It is reported as unmet and never treated as permission to enter.
 SHOT_DEADLINE_S = 120.0
-# A post-shot recovery sweeps for this long before one bounded retrace joins the same attempt.
-SEARCH_SWEEP_S = 8.0
 STATION_MAX_ENTRIES = station.MAX_ATTEMPTS
 STATION_RETRY_S = 8.0
 
 
 @dataclass(frozen=True)
 class Action:
-    """What the loop runs next: "combat", "walk" (a named piece), "retrace", "recover" or "station"."""
+    """What the loop runs next: "combat", "walk" (a named piece), "retrace", "recover" or "station".
+
+    "busy" means an attempt is still running and the caller has not reported its end.
+    """
 
     kind: str
     trigger: str = ""
@@ -69,9 +76,11 @@ class Loss:
 
 
 class Sequence:
-    def __init__(self, *, started: float, departure_at: Optional[float] = None):
+    def __init__(self, *, started: float, departure_at: Optional[float] = None, end_at: Optional[float] = None):
         self.started = started
         self.departure_at = started if departure_at is None else departure_at
+        # No retrace or recovery may start unless its longest case finishes before the take's loop ends.
+        self.end_at = math.inf if end_at is None else end_at
         self.debited = False
         self.engaged = False
         self.fires: list[float] = []
@@ -142,7 +151,7 @@ class Sequence:
         loss = self.loss
         if self.engaged and loss is not None and now >= self.departure_at:
             if not loss.eligible:
-                if not loss.retrace_used:
+                if not loss.retrace_used and now + retrace.MAX_RETRACE_S <= self.end_at:
                     loss.retrace_used = True
                     self._begin("retrace", "pre_shot_loss", now)
                     return Action("retrace", "pre_shot_loss")
@@ -153,7 +162,7 @@ class Sequence:
                 return Action("recover", "post_shot_loss")
         if self.engaged and self.piece is not None and now < self.piece[1]:
             return Action("walk", "piece", self.piece[0])
-        if self.engaged and self.fires and self.recognized and loss is None and now >= self.next_walk_at:
+        if self.engaged and self.fires and self._fresh(now) and loss is None and now >= self.next_walk_at:
             name = WALK_NAMES[self.walk_index % len(WALK_NAMES)]
             self.walk_index += 1
             self.piece = (name, now + WALK_PIECE_S)
@@ -170,8 +179,8 @@ class Sequence:
             reason = "no_shot"
         elif not self.eligible_recovery:
             reason = "no_eligible_recovery"
-        elif station.station_entry_due(now=now, detected=self.recognized, walked=self._walk_covered(),
-                                       attempts=self.station_entries, not_before=self.station_not_before):
+        elif station.station_entry_due(now=now, detected=self._fresh(now), walked=self._walk_covered(),
+                                       attempts=self.station_entries, not_before=self.station_not_before, shot=True):
             reason = None
         else:
             reason = self._unmet_budget(now)
@@ -211,16 +220,21 @@ class Sequence:
         loss.closed, loss.recovered_at = "reacquired", at
         self.losses.append(loss)
         self.loss = None
-        # Only a reacquisition by a recovery attempt starts the dwell. A pre-shot retrace does not.
+        # Only a reacquisition by a recovery attempt is a recovery. Ordinary combat bringing the facade back is not,
+        # so it starts no dwell and cannot open the Station. A pre-shot retrace is not one either.
         if self.active is not None and self.active.kind == "recover":
             self.hold_until = at + RECOVERY_HOLD_S
-        if loss.eligible:
-            self.eligible_recovery = True
+            if loss.eligible:
+                self.eligible_recovery = True
         self._event(at, "loss_closed", phase="recovery", reason="reacquired")
 
     def _may_recover(self, loss: Loss, now: float) -> bool:
-        return (loss.attempts < LOSS_ATTEMPTS and now - loss.at < LOSS_BUDGET_S
-                and now >= self.hold_until and self.recoveries < MAX_RECOVERIES)
+        return (loss.attempts < LOSS_ATTEMPTS and now + ATTEMPT_MAX_S - loss.at <= LOSS_BUDGET_S
+                and now >= self.hold_until and self.recoveries < MAX_RECOVERIES
+                and now + ATTEMPT_MAX_S <= self.end_at)
+
+    def _fresh(self, now: float) -> bool:
+        return self.recognized and self.reading_at is not None and now - self.reading_at <= FRESH_READING_S
 
     def _walk_covered(self) -> bool:
         first = self.fires[0]
@@ -228,7 +242,8 @@ class Sequence:
         return set(WALK_NAMES) <= walked
 
     def _unmet_budget(self, now: float) -> str:
-        if not self.recognized:
+        """Names the first unmet condition for the phase log. The gate itself is station_entry_due."""
+        if not self._fresh(now):
             return "no_sighting"
         if not self._walk_covered():
             return "walk_coverage"
