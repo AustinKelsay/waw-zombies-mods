@@ -1133,6 +1133,7 @@ PTS gaps and stale frame-delivery gaps remain explicit failures. A phase
 change or intentional no-look action is a deliberate boundary, not a
 missing packet. Backend failures are retained in attempted edges, not
 counted as confirmed motion.
+
 ### Player Bot integrated sequence phases (#319)
 
 The integrated diagnostic takes one phase decision per fresh rendered reading
@@ -1158,4 +1159,3 @@ python3 -m unittest discover -s tests -p test_playerbot_sequence.py
 decisions only, with no engine pose, engine event or host-witnessed shot. Host
 shot brackets and pose stay in post-run grading. The phase log is written to the
 integrated report as `sequence`. Only a live take can confirm the new inputs.
-

@@ -4,20 +4,10 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from waw_harness.playerbot_integration_evidence import current_loss, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 
 
 class IntegratedEvidenceTests(unittest.TestCase):
-    def test_sequence_exit_fallback_uses_the_current_loss_episode(self):
-        # An earlier search that never reacquired leaves a stale stamp behind.
-        scene = [{"at": 1., "recognized": True}, {"at": 2., "recognized": False},
-                 {"at": 9., "recognized": True}, {"at": 20., "recognized": False},
-                 {"at": 21., "recognized": False}]
-        self.assertEqual(current_loss(scene), 20.)
-        self.assertIsNone(current_loss(scene[:3]))
-        self.assertIsNone(current_loss([]))
-        self.assertEqual(current_loss([{"at": 5., "recognized": False}]), 5.)
-
     def test_recovery_needs_recent_displacement_and_actual_deliberate_search(self):
         shot = [{"observed_by_host": 10.}]
         track = [{"decision_at": t, "sample": {"eye": eye}} for t, eye in

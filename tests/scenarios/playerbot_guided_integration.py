@@ -165,6 +165,9 @@ def _run(ctx):
         reading = reading_for(visible)
         recognized = bool(reading is not None and reading.station.get("recognized"))
         scene.append({"at": visible.t_mono, "recognized": recognized, "phase": phase})
+        if seq is not None:
+            # Every rendered reading feeds the sequence, whichever phase took it (#319).
+            seq.on_reading(visible.t_mono, recognized=recognized)
         return recognized
 
     def screenshot(visible, name):
@@ -347,6 +350,7 @@ def _run(ctx):
         attempt = {"loss_at": seq.loss.at if seq.loss is not None else None,
                    "search_started": search_start, "reacquired_at": None}
         recoveries.append(attempt)
+        seq.note_move(search_start, "search")
         # If the preceding route arc changes the facade's physical viewing
         # angle, stationary yaw cannot restore an occluded vertical bar.
         # The wide or partial static cue authorizes one bounded inverse arc.
@@ -519,6 +523,8 @@ def _run(ctx):
             target = retrace_mod.yaw_deg(ctx.input.log, until=last_seen, yaw_scale=scale)
             history = retrace_mod.walk_history(ctx.input.log, since=last_seen)
             run = retrace_mod.Retrace(history, started=time.monotonic(), yaw_target=target, yaw_scale=scale)
+            if seq is not None:
+                seq.note_move(run.started, "retrace")
             names = {"w": "forward", "s": "back", "a": "left", "d": "right"}
             player.set_phase("navigation")
             outcome = None
@@ -576,6 +582,23 @@ def _run(ctx):
         (directory / "retrace.json").write_text(json.dumps(result, indent=2, allow_nan=False))
         return result
 
+    def run_sequence_action(action, *, at_exit=False):
+        """Run one action the sequence asked for, and report how it ended. True once the Station has opened.
+
+        At sequence exit a retrace is skipped: it can replay for up to MAX_RETRACE_S and would spend the take's
+        remaining time, while the Station and a recovery are the gated phases the exit may still reach.
+        """
+        if action.kind == "station":
+            station_interaction()
+            seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
+        elif action.kind == "retrace":
+            outcome = "skipped_at_exit" if at_exit else retrace_to_facade(phase="retrace")["outcome"]
+            seq.finish(time.monotonic(), outcome)
+        elif action.kind == "recover":
+            outcome = "reacquired" if search() else "timeout"
+            seq.finish(time.monotonic(), outcome)
+        return interaction is not None
+
     try:
         try:
             player.set_phase("navigation")
@@ -618,21 +641,13 @@ def _run(ctx):
                         seq.note_fire(row["decision_at"])
                 fire_rows_seen = len(combat.track)
                 if now - last_scene_at >= .20:
-                    seq.on_reading(visible.t_mono, recognized=record_scene(visible, "engagement"))
+                    record_scene(visible, "engagement")
                     shop_step(visible)
                     last_scene_at = visible.t_mono
                 action = seq.next_action(now)
-                if action.kind == "station":
-                    station_interaction()
-                    seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
-                    if interaction:
+                if action.kind in ("station", "retrace", "recover"):
+                    if run_sequence_action(action):
                         break
-                elif action.kind == "retrace":
-                    outcome = retrace_to_facade(phase="retrace")["outcome"]
-                    seq.finish(time.monotonic(), outcome)
-                elif action.kind == "recover":
-                    outcome = "reacquired" if search() else "timeout"
-                    seq.finish(time.monotonic(), outcome)
                 elif action.kind == "walk":
                     if action.trigger == "scheduled":
                         seq.note_move(now, action.name)
@@ -645,16 +660,7 @@ def _run(ctx):
             if not spawn_only and interaction is None and scene:
                 # Sequence exit runs through the same gates as the loop (#319): an eligible recovery may be
                 # searched once more, and the Station opens only when its own gate is met.
-                action = seq.next_action(time.monotonic())
-                if action.kind == "retrace":
-                    outcome = retrace_to_facade(phase="retrace")["outcome"]
-                    seq.finish(time.monotonic(), outcome)
-                elif action.kind == "recover":
-                    outcome = "reacquired" if search() else "timeout"
-                    seq.finish(time.monotonic(), outcome)
-                elif action.kind == "station":
-                    station_interaction()
-                    seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
+                run_sequence_action(seq.next_action(time.monotonic()), at_exit=True)
         except Exception as exc:
             error = str(exc)
             raise

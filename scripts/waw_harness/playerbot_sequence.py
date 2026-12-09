@@ -7,8 +7,8 @@ No engine pose, engine event or host-witnessed shot is read here. Those stay in 
 
 Order of the sequence for one take:
   debit -> engagement (fresh strict sighting) -> ordinary combat, with named walk pieces only after a
-  dispatched fire -> a loss freezes its timestamp -> a pre-shot loss gets one bounded retrace (anchor
-  restoration) and a post-shot loss gets bounded recovery attempts -> only a strict return ends recovery.
+  dispatched fire -> a loss freezes its timestamp -> a pre-shot loss gets one bounded retrace and a
+  post-shot loss gets bounded recovery attempts -> only a strict return ends recovery.
   The Station opens after an eligible recovery, walk coverage, a current strict sighting and the budgets.
 """
 from __future__ import annotations
@@ -77,13 +77,14 @@ class Sequence:
         self.fires: list[float] = []
         self.moves: list[tuple[float, str]] = []
         self.recognized = False
+        self.reading_at: Optional[float] = None
         self.last_seen: Optional[float] = None
         self.gap_at: Optional[float] = None
         self.loss: Optional[Loss] = None
         self.losses: list[Loss] = []
         self.recoveries = 0
         self.hold_until = -math.inf
-        self.recovered_eligible = False
+        self.eligible_recovery = False
         self.station_entries = 0
         self.station_not_before = -math.inf
         self.active: Optional[Attempt] = None
@@ -109,9 +110,9 @@ class Sequence:
         """A named movement piece the bot dispatched."""
         self.moves.append((at, name))
 
-    def on_reading(self, at: float, *, recognized: bool, center: Optional[float] = None) -> None:
-        """Fold in one fresh rendered reading. Only a strict recognition counts as a sighting."""
-        del center  # Centre steers the Station approach and search turns, not the phase decision.
+    def on_reading(self, at: float, *, recognized: bool) -> None:
+        """Fold in one fresh rendered reading, whichever phase took it. Only a strict recognition is a sighting."""
+        self.reading_at = at
         self.recognized = bool(recognized)
         if recognized:
             self.last_seen = at
@@ -161,21 +162,19 @@ class Sequence:
         return Action("combat")
 
     def station_block(self, now: float) -> Optional[str]:
-        """The first unmet station phase, or None when the Station may open now. Logged once per change."""
+        """The first unmet station phase, or None when the Station may open now. Logged once per change.
+
+        ``station.station_entry_due`` is the one authority for the detection, walk, budget and retry gate.
+        """
         if not self.fires:
             reason = "no_shot"
-        elif not self.recovered_eligible:
+        elif not self.eligible_recovery:
             reason = "no_eligible_recovery"
-        elif not self.recognized:
-            reason = "no_sighting"
-        elif not set(WALK_NAMES) <= self._walked_since_fire():
-            reason = "walk_coverage"
-        elif self.station_entries >= STATION_MAX_ENTRIES:
-            reason = "budget"
-        elif now < self.station_not_before:
-            reason = "retry_wait"
-        else:
+        elif station.station_entry_due(now=now, detected=self.recognized, walked=self._walk_covered(),
+                                       attempts=self.station_entries, not_before=self.station_not_before):
             reason = None
+        else:
+            reason = self._unmet_budget(now)
         if reason != self.block:
             self.block = reason
             if reason is not None:
@@ -212,18 +211,30 @@ class Sequence:
         loss.closed, loss.recovered_at = "reacquired", at
         self.losses.append(loss)
         self.loss = None
-        self.hold_until = at + RECOVERY_HOLD_S
+        # Only a reacquisition by a recovery attempt starts the dwell. A pre-shot retrace does not.
+        if self.active is not None and self.active.kind == "recover":
+            self.hold_until = at + RECOVERY_HOLD_S
         if loss.eligible:
-            self.recovered_eligible = True
+            self.eligible_recovery = True
         self._event(at, "loss_closed", phase="recovery", reason="reacquired")
 
     def _may_recover(self, loss: Loss, now: float) -> bool:
         return (loss.attempts < LOSS_ATTEMPTS and now - loss.at < LOSS_BUDGET_S
                 and now >= self.hold_until and self.recoveries < MAX_RECOVERIES)
 
-    def _walked_since_fire(self) -> set:
+    def _walk_covered(self) -> bool:
         first = self.fires[0]
-        return {name for at, name in self.moves if at > first and name in WALK_NAMES}
+        walked = {name for at, name in self.moves if at > first and name in WALK_NAMES}
+        return set(WALK_NAMES) <= walked
+
+    def _unmet_budget(self, now: float) -> str:
+        if not self.recognized:
+            return "no_sighting"
+        if not self._walk_covered():
+            return "walk_coverage"
+        if self.station_entries >= STATION_MAX_ENTRIES:
+            return "budget"
+        return "retry_wait" if now < self.station_not_before else "unmet"
 
     def _deadline(self, now: float) -> None:
         if not self.fires and not self.deadline_logged and now - self.started >= SHOT_DEADLINE_S:
@@ -235,5 +246,7 @@ class Sequence:
         self._event(now, "begin", phase=kind, trigger=trigger)
 
     def _event(self, at: float, event: str, **fields) -> None:
-        self.log.append({"at": round(at, 3), "event": event,
+        # ``frame`` is the rendered reading that the decision was taken on; ``at`` is the event's own input time.
+        frame = None if self.reading_at is None else round(self.reading_at, 3)
+        self.log.append({"at": round(at, 3), "frame": frame, "event": event,
                          **{key: value for key, value in fields.items() if value is not None}})

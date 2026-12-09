@@ -56,7 +56,7 @@ def replay(data, *, readings=None, fires=None, moves=None, debit="default", unti
         elif kind == "move":
             sequence.note_move(t, payload)
         else:
-            sequence.on_reading(t, recognized=bool(payload[1]), center=payload[2])
+            sequence.on_reading(t, recognized=bool(payload[1]))
             if sequence.active is not None and sequence.loss is None:
                 sequence.finish(t, "reacquired")
             action = sequence.next_action(t)
@@ -227,6 +227,30 @@ class BoundedRecovery(unittest.TestCase):
         self.assertEqual(sequence.next_action(4.0).kind, "combat")
         self.assertEqual(sequence.loss.attempts, seq_mod.LOSS_ATTEMPTS)
 
+    def test_a_pre_shot_reacquisition_does_not_start_the_post_shot_dwell(self):
+        sequence = engaged_sequence(0.0)
+        sequence.on_reading(1.0, recognized=False)
+        sequence.on_reading(2.0, recognized=False)
+        sequence.next_action(2.0)  # a pre-shot retrace is now active
+        sequence.on_reading(2.5, recognized=True)
+        sequence.finish(2.6, "reacquired")
+        sequence.note_fire(3.0)
+        sequence.note_move(3.1, "retreat")
+        sequence.on_reading(3.2, recognized=False)
+        sequence.on_reading(4.0, recognized=False)
+        self.assertEqual(sequence.next_action(4.0).kind, "recover")
+
+    def test_a_reacquisition_during_an_attempt_ends_it_before_the_next_decision(self):
+        sequence = engaged_sequence(0.0)
+        sequence.note_fire(1.0)
+        sequence.note_move(1.1, "retreat")
+        sequence.on_reading(2.0, recognized=False)
+        self.assertEqual(sequence.next_action(2.0).kind, "recover")
+        sequence.on_reading(2.4, recognized=True)  # the search's own reading, fed as the loop does
+        self.assertIsNone(sequence.loss)
+        sequence.finish(2.5, "reacquired")
+        self.assertNotEqual(sequence.next_action(2.5).kind, "recover")
+
     def test_a_strict_return_closes_the_loss_as_recovered(self):
         sequence = engaged_sequence(0.0)
         sequence.note_fire(1.0)
@@ -241,20 +265,27 @@ class BoundedRecovery(unittest.TestCase):
 
 class TakeReplays(unittest.TestCase):
     def test_take1_shot_then_loss_then_return_is_one_eligible_recovery(self):
-        sequence, _, _ = replay(load("take1"), until=60.0)
+        sequence, decisions, _ = replay(load("take1"), until=60.0)
         losses = [loss for loss in sequence.losses if abs(loss.at - 51.4) < .2]
         self.assertEqual(len(losses), 1)
         self.assertTrue(losses[0].eligible)
         self.assertEqual(losses[0].closed, "reacquired")
         self.assertAlmostEqual(losses[0].recovered_at, 54.15, delta=.2)
+        # The loss opens a recovery attempt at once. An earlier reacquisition must not hold it back.
+        # The loss is stamped at 51.4 s and opens once the coast window has passed (about 0.5 s later).
+        recover = [at for at, kind, trigger in decisions if kind == "recover" and trigger == "post_shot_loss"]
+        self.assertTrue(recover and 51.4 <= recover[0] <= 52.5, decisions)
 
     def test_take1_close_frame_requests_use_before_the_one_bar_dropout(self):
         data = load("take1")
-        # The close facade reads on the wide cue; the strict recognizer may not, so recognition is not required.
-        close = [row for row in data["readings"] if row[2] is not None and row[3] is not None
-                 and row[3] >= .42 and .30 <= row[2] <= .70 and row[4] == "statio"]
-        self.assertTrue(close, "take 1 has close readings in the station approach")
-        at, _, center, height, _ = close[0]
+        # #319 take 1 at 73.7 s: height 0.479, centre 0.368, captured 0.1 s after the last forward piece.
+        # The close facade reads on the wide cue, so the strict recognizer is not required for this frame.
+        frame = [row for row in data["readings"] if row[2] is not None and row[3] is not None
+                 and abs(row[2] - .368) < .002 and abs(row[3] - .479) < .002]
+        self.assertTrue(frame, "take 1's close frame is in the recording")
+        at, _, center, height, _ = frame[0]
+        dropout = [row for row in data["readings"] if row[0] > at and (row[3] is None or row[3] < station.HEIGHT_GATE)]
+        self.assertTrue(dropout and dropout[0][0] > at, "the one-bar dropout comes after the close frame")
         approach = station.StationApproach()
         self.assertEqual(approach.step(at, {"center": center, "relative_height": height, "captured": at - .1}),
                          ("use", None))
@@ -280,7 +311,7 @@ class TakeReplays(unittest.TestCase):
         self.assertNotEqual(sequence.next_action(245.0).kind, "station")
         self.assertTrue(any(entry["event"] == "shot_deadline" and entry["unmet"] for entry in sequence.log))
 
-    def test_take3_pre_shot_loss_selects_bounded_anchor_restoration(self):
+    def test_take3_pre_shot_loss_selects_one_bounded_retrace(self):
         sequence, decisions, _ = replay(load("take3"), until=60.0)
         # A 0.65 s dropout at 26.9 s is longer than the coast window, so it is a pre-shot loss too. It
         # reacquires on the next reading. The loss at 39.3 s gets its single bounded retrace at 39.75 s.
