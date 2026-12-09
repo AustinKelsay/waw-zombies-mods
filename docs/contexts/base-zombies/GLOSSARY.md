@@ -25,7 +25,7 @@ _Avoid_: Arsenal, Arsenal & Squad Station
 ### Perks & Classes
 
 **Standard Perk**:
-A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight, and Brawler). The mod's perk catalog (`bz_get_standard_perk_ids`) lists them; a perk added there joins every list built from it.
+A core perk purchased during a match and lost when downed (the four stock perks plus Stamin-Up, Mule Kick, Armor Piercing, Lightweight, and Brawler). The mod's perk catalog (`bz_get_standard_perk_ids`) lists them; a perk added there joins every list built from it.
 _Avoid_: Normal perk, Basic perk
 
 **Perk Tier 2**:
@@ -33,7 +33,7 @@ A second-level upgrade applied to an already-owned Standard Perk, enhancing its 
 _Avoid_: Super perk, Pro perk, Upgraded perk
 
 **Apex Perk**:
-A high-cost (10,000-point) late-game perk granting a powerful passive or survivability effect (Double Ammo, Lightweight Heavy, Second Chance, Blast Shield, Grenadier).
+A high-cost (10,000-point) late-game perk granting a powerful passive or survivability effect (Double Ammo, Lightweight Heavy, Second Chance, Blast Shield, Grenadier, Lucky). No Perk Tier 2; lost on a down.
 _Avoid_: Expensive perk, Mega perk, Ultra perk
 
 **Class**:
@@ -45,7 +45,7 @@ A Class keeps every one of its abilities through each death-like event: a down, 
 _Avoid_: Class carryover (that is the Gauntlet ledger's part only), Class respawn
 
 **Lucky**:
-A Standard Perk that raises the powerup drop rate from zombies its owner kills, by 25% at Tier 1 and 50% at Perk Tier 2.
+A 10,000-point Apex Perk: a Power-up dropped by the owner's kill has a flat 33% chance to earn one bonus drop on a later kill of theirs, with one extra drop allowed per round for the squad. No Perk Tier 2; lost on a down.
 _Avoid_: Luck perk, Drop perk
 
 **Lightweight**:

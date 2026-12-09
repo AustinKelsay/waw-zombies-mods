@@ -767,14 +767,14 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
         self.assertIn("bz_icon_apex_grenadier", bz_models.HUD_ICON_MATERIALS)
         self.assertIn('PrecacheShader( "bz_icon_apex_grenadier" );', (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text())
 
-    def test_perk_station_apex_column_fits_five_rows(self) -> None:
+    def test_perk_station_apex_column_fits_six_rows(self) -> None:
         menu = MENU.read_text(encoding="ascii")
         self.assertIn('scriptMenuResponse "buy_apex:grenadier";', menu)
         rects = {}
         for m in re.finditer(r'name\s+"(btn_apex_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         rows = sorted((r for n, r in rects.items() if n.startswith("btn_apex_")), key=lambda r: r[1])
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         self.assertEqual(len({h for _, _, _, h in rows}), 1)
         for above, below in zip(rows, rows[1:]):
             self.assertLessEqual(above[1] + above[3], below[1])

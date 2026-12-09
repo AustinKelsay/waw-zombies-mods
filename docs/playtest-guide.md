@@ -169,8 +169,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 - **Lightweight** (Standard Perk, 2,500): a longer sprint and no fall damage. Solo: 6 s against 4 s stock (Stamin-Up still wins when you own both), measured at 6-7 s with the key-down lead-in. Co-op: the 6 s is not applied (it rides on a shared server setting that Co-op leaves alone), so Lightweight gives only the stock longer-sprint perk, the same one Stamin-Up gives, and its length is the game's own and has not been measured. It gives no extra sprint speed.
 - **Lightweight II** (5,000): adds the 4x jump (the old Daredevil jump, no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
-- **Lucky** (Standard Perk, 2,500): each powerup dropped by your kills has a 25% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad.
-- **Lucky II** (5,000): 50% chance, at most two bonus drops per round.
+- **Lucky** (Apex Perk, 10,000): each powerup dropped by your kills has a 33% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad. No Tier 2; lost on a down.
 - **Grenadier** (Apex Perk, 10,000):
   - Doubles capacity: 8 frags, 8 Cluster Grenades, 8 Molotovs, 6 Monkey Bombs, 4 Portal Grenade charges.
   - The counter shows up to 4 frags; the rest refill it. A frag wall-buy only works below 4.
@@ -252,8 +251,8 @@ In v0.11.1 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. B
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
-- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight, Brawler and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
-- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lucky, Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lightweight, Brawler and the six Apex Perks, including Lucky) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
 - **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.

@@ -65,10 +65,6 @@ bz_gauntlet_perk_to_code( perk_id )
 	{
 		return "ap";
 	}
-	if ( id == "lucky" )
-	{
-		return "lk";
-	}
 	if ( id == "lightweight" )
 	{
 		return "lw";
@@ -111,10 +107,6 @@ bz_gauntlet_code_to_perk( code )
 	{
 		return "ap";
 	}
-	if ( c == "lk" )
-	{
-		return "lucky";
-	}
 	if ( c == "lw" )
 	{
 		return "lightweight";
@@ -149,6 +141,10 @@ bz_gauntlet_apex_to_code( apex_id )
 	{
 		return "gr";
 	}
+	if ( id == "lucky" )
+	{
+		return "lk";
+	}
 	return "";
 }
 
@@ -174,6 +170,10 @@ bz_gauntlet_code_to_apex( code )
 	if ( c == "gr" )
 	{
 		return "grenadier";
+	}
+	if ( c == "lk" )
+	{
+		return "lucky";
 	}
 	return "";
 }
@@ -705,6 +705,15 @@ parse_perks_record( raw )
 		toks = StrTok( parts[0], "," );
 		for ( i = 0; i < toks.size; i++ )
 		{
+			// #306: old Standard Lucky owners keep one Apex Lucky, never Lucky II.
+			if ( bz_normalize_id( toks[i] ) == "lk" )
+			{
+				if ( !bz_gauntlet_array_contains( rec.apex, "lucky" ) )
+				{
+					rec.apex[rec.apex.size] = "lucky";
+				}
+				continue;
+			}
 			pid = bz_gauntlet_code_to_perk( toks[i] );
 			if ( pid != "" && !bz_gauntlet_array_contains( rec.t1, pid ) )
 			{

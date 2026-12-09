@@ -26,8 +26,8 @@ from waw_harness.scenarios import Scenario
 
 FUNDS = 40000
 # Worked-example Standard Perk prices from the README economy table; Perk Tier 2 is 2x.
-STANDARD_PRICE = {"staminup": 2000, "mule_kick": 4000, "ap": 3000, "lucky": 2500, "lightweight": 2500}
-APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier")
+STANDARD_PRICE = {"staminup": 2000, "mule_kick": 4000, "ap": 3000, "lightweight": 2500, "brawler": 2500}
+APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky")
 SPOTS = {
     "prototype": ("n_spawn_west", "n_spawn_south", "n_help_west", "n_upstairs_south", "n_upstairs_north"),
     "asylum": ("a_north_spawn", "a_north_corridor", "a_upstairs_north", "a_upstairs_south", "a_west_hall"),
