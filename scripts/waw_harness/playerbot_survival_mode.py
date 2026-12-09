@@ -9,8 +9,10 @@ as each policy documents. Nothing here opens a device or a lease.
 
 from __future__ import annotations
 
+import math
 import time
 
+from .playerbot_grader import Event
 from .playerbot_kite import KitePolicy, kite_plan
 from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
@@ -159,3 +161,38 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
     maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
     return {"movement": maneuver, "movement_dispatched": dispatched}
+
+
+WALK_ACTIONS = {"a": "left", "d": "right", "s": "back", "w": "forward"}
+
+
+def evidence_events(track, *, origin: float) -> list[Event]:
+    """Grader events built from the live track: kite decisions, walking edges and separations.
+
+    Times are milliseconds from ``origin`` on the same monotonic clock as the track.
+    Separation comes from private samples and is evidence only, never a decision input.
+    """
+    events = []
+    for index, entry in enumerate(track):
+        if entry.get("reset") is True:
+            continue
+        source = f"track:{index}"
+        now = entry.get("decision_at")
+        t_ms = (now - origin) * 1000 if now is not None else None
+        if entry.get("movement_dispatched") and entry.get("movement") and t_ms is not None:
+            events.append(Event(t_ms, "kite", {"maneuver": entry["movement"]}, source))
+        sample = entry.get("sample")
+        if sample and t_ms is not None:
+            eye = tuple(sample["eye"])
+            for target in sample.get("targets", []):
+                distance = math.dist(tuple(target["position"]), eye)
+                events.append(Event(t_ms, "separation",
+                                    {"entity": target["entity"], "distance": distance, "alive": True},
+                                    source))
+        for record in (*entry.get("input", ()), *entry.get("movement_input", ())):
+            when, action, detail = record
+            if action in {"key_down", "key_up"} and detail in WALK_ACTIONS:
+                events.append(Event((when - origin) * 1000, "input",
+                                    {"action": WALK_ACTIONS[detail],
+                                     "edge": "down" if action == "key_down" else "up"}, source))
+    return sorted(events, key=lambda e: e.t_ms)

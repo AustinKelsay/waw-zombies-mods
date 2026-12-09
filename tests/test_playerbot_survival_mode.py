@@ -212,6 +212,65 @@ class SurvivalTickTests(unittest.TestCase):
         self.assertEqual(owner.edges, [])
 
 
+class GuidedRunnerRefusalTests(unittest.TestCase):
+    def test_survival_refuses_the_aid_before_any_rig_action(self):
+        import run_playerbot_guided as runner
+        with self.assertRaisesRegex(ValueError, "refuses any invulnerability aid"):
+            runner.run(Path("/tmp/not-rig"), Path("/tmp/not-rig"), aid="invulnerability", mode="survival")
+
+    def test_unknown_mode_is_refused(self):
+        import run_playerbot_guided as runner
+        with self.assertRaisesRegex(ValueError, "mode must be one of"):
+            runner.run(Path("/tmp/not-rig"), Path("/tmp/not-rig"), mode="arcade")
+
+
+class GuidedAdapterWiringTests(unittest.TestCase):
+    def test_adapter_accepts_survival_and_stays_inert_without_it(self):
+        from types import SimpleNamespace
+        from waw_harness.playerbot_combat import GuidedGameCombat
+        ctx = SimpleNamespace(input=SimpleNamespace(motion=object()))
+        adapter = GuidedGameCombat(ctx, None)
+        self.assertIsNone(adapter.survival)
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        wired = GuidedGameCombat(ctx, None, survival=pilot, survival_inputs=lambda: (False, True, ""))
+        self.assertIs(wired.survival, pilot)
+
+
+class EvidenceEventTests(unittest.TestCase):
+    def test_a_recorded_retreat_becomes_a_witnessed_separation_gain(self):
+        from waw_harness import playerbot_survival as survival
+        from waw_harness.playerbot_grader import Event
+        origin = 100.0
+        track = [
+            {"decision_at": 100.5, "decision": {"action": "wait"}, "movement": "retreat",
+             "movement_dispatched": True,
+             "sample": {"eye": [0, 0, 64], "targets": [{"entity": 7, "position": [40, 0, 64]}]},
+             "input": [],
+             "movement_input": [(100.52, "key_down", "s"), (101.10, "key_up", "s")]},
+            {"decision_at": 101.3, "decision": {"action": "wait"},
+             "sample": {"eye": [0, 0, 64], "targets": [{"entity": 7, "position": [160, 0, 64]}]},
+             "input": [], "movement_input": []},
+        ]
+        events = mode.evidence_events(track, origin=origin)
+        kinds = sorted((e.kind, e.t_ms) for e in events)
+        self.assertIn(("kite", 500.0), kinds)
+        self.assertEqual(sum(e.kind == "input" for e in events), 2)
+        # One round is not enough: the verdict needs two witnessed rounds, so add a round line.
+        round_line = Event(0.0, "raw_log", {"line": "BZ_EVENT|ROUND_START|round=1;t=1;epoch=1"}, "log:1")
+        spawn = Event(0.0, "start", {"phase": "spawn", "epoch": "1"}, "start")
+        witnesses = survival.kite_witnesses([spawn, round_line, *events])
+        self.assertEqual([(w.maneuver, w.passed) for w in witnesses], [("retreat", True)])
+        self.assertEqual(witnesses[0].gain, 120.0)
+
+    def test_no_walking_edge_means_no_witness(self):
+        from waw_harness import playerbot_survival as survival
+        track = [{"decision_at": 100.5, "decision": {"action": "wait"}, "movement": "retreat",
+                  "movement_dispatched": True, "sample": None, "input": [], "movement_input": []}]
+        events = mode.evidence_events(track, origin=100.0)
+        witnesses = survival.kite_witnesses(events)
+        self.assertEqual([w.reason for w in witnesses], ["no_walking_input"])
+
+
 class KiteDispatchTests(unittest.TestCase):
     def test_kite_plan_is_dispatched_as_one_key_press_and_release(self):
         owner = FakeOwner()

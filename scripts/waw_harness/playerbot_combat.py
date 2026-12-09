@@ -446,7 +446,7 @@ class GuidedGameCombat:
     Neither the decision nor the private trace is returned to the visual route.
     """
 
-    def __init__(self, ctx, policy, *, clock=time.monotonic):
+    def __init__(self, ctx, policy, *, clock=time.monotonic, survival=None, survival_inputs=None):
         if policy is not None and ctx.input.motion is None:
             raise ValueError("Guided gameplay requires the shared calibrated motion owner")
         self.ctx = ctx
@@ -454,6 +454,10 @@ class GuidedGameCombat:
         self.clock = clock
         self.track = []
         self.pending = None
+        # Survival mode (#289): a pilot that adds bounded kiting to the same tick, and the
+        # caller's (scenery, HUD freshness, BZ log text) inputs. Absent, the tick is unchanged.
+        self.survival = survival
+        self.survival_inputs = survival_inputs
 
     @classmethod
     def deferred(cls, ctx, configuration, guidance):
@@ -525,6 +529,14 @@ class GuidedGameCombat:
         finally:
             entry["input"] = self.ctx.input.log[first:]
             entry["motion_events"] = self.ctx.input.motion.events[motion_first:]
+        if self.survival is not None and self.survival_inputs is not None:
+            from waw_harness.playerbot_survival_mode import survival_tick
+            movement_first = len(self.ctx.input.log)
+            entry.update(survival_tick(self.survival, sample=sample, decision=decision, now=now,
+                                       inputs=self.survival_inputs(), owner=self.ctx.input,
+                                       allowed=allowed,
+                                       busy=bool(self.ctx.input.held or self.ctx.input.held_buttons)))
+            entry["movement_input"] = self.ctx.input.log[movement_first:]
 
 
 def pose_error(target, eye, yaw, pitch):
