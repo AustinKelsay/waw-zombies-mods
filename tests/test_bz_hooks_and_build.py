@@ -501,7 +501,7 @@ class TestBzHooksAndComposition(unittest.TestCase):
     def test_actor_damage_dispatch_composes_multipliers_and_instant_kill_with_gates(self) -> None:
         self._enable_all_phase1()
 
-        # AP I (+35%), Titan standing still (2x), Double PaP (+75%)
+        # AP I (+35%), Titan crouched (2x), Double PaP (+75%)
         def ap_hook(_s: Any, _z: Any, ctx: GscStruct) -> None:
             ctx.set_field("damage_mult", ctx.get_field("damage_mult") * 1.35)
 

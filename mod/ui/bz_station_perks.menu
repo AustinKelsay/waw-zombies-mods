@@ -274,46 +274,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_lucky", 30 315 218 31, 14, "ui_bz_perk_lucky", "ui_bz_perk_lucky_state")
-		BZ_ST_ICON(36 320 24 24, "bz_icon_perk_lucky")
-		PERK_EFFECT(66 331 172 15, "25% bonus drop, 1/round", 11, 0.34)
-		itemDef
-		{
-			name			"btn_perk_lucky"
-			type			ITEM_TYPE_BUTTON
-			rect			30 315 218 31
-			BZ_ST_ROW_BUTTON("stat_perk_lucky", "Lucky", 36, 15)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_perk:lucky";
-			}
-		}
-		PERK_STATES("stat_t2_lucky", 249 315 189 31, 27, "ui_bz_t2_lucky", "ui_bz_t2_lucky_state")
-		BZ_ST_ROW_LOCKED(249 315 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_lucky_state")
-		BZ_ST_ICON(255 316 17 17, "bz_icon_perk_lucky_t2")
-		PERK_EFFECT(255 315 79 31, "50%, 2/rd", 27, 0.30)
-		itemDef
-		{
-			name			"btn_t2_lucky"
-			type			ITEM_TYPE_BUTTON
-			rect			249 315 189 31
-			BZ_ST_ROW_BUTTON("stat_t2_lucky", "Lucky II", 28, 15)
-			action
-			{
-				play "mouse_click";
-				scriptMenuResponse "buy_t2:lucky";
-			}
-		}
-
-		PERK_STATES("stat_perk_lightweight", 30 347 218 31, 14, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
-		BZ_ST_ICON(36 352 24 24, "bz_icon_perk_lightweight")
-		PERK_EFFECT(66 363 172 15, "No fall damage, long sprint", 11, 0.34)
+		PERK_STATES("stat_perk_lightweight", 30 315 218 31, 14, "ui_bz_perk_lightweight", "ui_bz_perk_lightweight_state")
+		BZ_ST_ICON(36 320 24 24, "bz_icon_perk_lightweight")
+		PERK_EFFECT(66 331 172 15, "No fall damage, long sprint", 11, 0.34)
 		itemDef
 		{
 			name			"btn_perk_lightweight"
 			type			ITEM_TYPE_BUTTON
-			rect			30 347 218 31
+			rect			30 315 218 31
 			BZ_ST_ROW_BUTTON("stat_perk_lightweight", "Lightweight", 36, 15)
 			action
 			{
@@ -321,15 +289,15 @@
 				scriptMenuResponse "buy_perk:lightweight";
 			}
 		}
-		PERK_STATES("stat_t2_lightweight", 249 347 189 31, 27, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
-		BZ_ST_ROW_LOCKED(249 347 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_lightweight_state")
-		BZ_ST_ICON(255 348 17 17, "bz_icon_perk_lightweight_t2")
-		PERK_EFFECT(255 347 79 31, "4x jump", 27, 0.30)
+		PERK_STATES("stat_t2_lightweight", 249 315 189 31, 27, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
+		BZ_ST_ROW_LOCKED(249 315 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_lightweight_state")
+		BZ_ST_ICON(255 316 17 17, "bz_icon_perk_lightweight_t2")
+		PERK_EFFECT(255 315 79 31, "4x jump", 27, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lightweight"
 			type			ITEM_TYPE_BUTTON
-			rect			249 347 189 31
+			rect			249 315 189 31
 			BZ_ST_ROW_BUTTON("stat_t2_lightweight", "Lightweight II", 28, 15)
 			action
 			{
@@ -338,14 +306,14 @@
 			}
 		}
 
-		PERK_STATES("stat_perk_brawler", 30 379 218 31, 14, "ui_bz_perk_brawler", "ui_bz_perk_brawler_state")
-		BZ_ST_ICON(36 384 24 24, "bz_icon_perk_brawler")
-		PERK_EFFECT(66 395 172 15, "1.5x melee damage", 11, 0.34)
+		PERK_STATES("stat_perk_brawler", 30 347 218 31, 14, "ui_bz_perk_brawler", "ui_bz_perk_brawler_state")
+		BZ_ST_ICON(36 352 24 24, "bz_icon_perk_brawler")
+		PERK_EFFECT(66 363 172 15, "1.5x melee damage", 11, 0.34)
 		itemDef
 		{
 			name			"btn_perk_brawler"
 			type			ITEM_TYPE_BUTTON
-			rect			30 379 218 31
+			rect			30 347 218 31
 			BZ_ST_ROW_BUTTON("stat_perk_brawler", "Brawler", 36, 15)
 			action
 			{
@@ -353,15 +321,15 @@
 				scriptMenuResponse "buy_perk:brawler";
 			}
 		}
-		PERK_STATES("stat_t2_brawler", 249 379 189 31, 27, "ui_bz_t2_brawler", "ui_bz_t2_brawler_state")
-		BZ_ST_ROW_LOCKED(249 379 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_brawler_state")
-		BZ_ST_ICON(255 380 17 17, "bz_icon_perk_brawler_t2")
-		PERK_EFFECT(255 379 79 31, "2.5x, heavy club", 27, 0.30)
+		PERK_STATES("stat_t2_brawler", 249 347 189 31, 27, "ui_bz_t2_brawler", "ui_bz_t2_brawler_state")
+		BZ_ST_ROW_LOCKED(249 347 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_brawler_state")
+		BZ_ST_ICON(255 348 17 17, "bz_icon_perk_brawler_t2")
+		PERK_EFFECT(255 347 79 31, "2.5x, heavy club", 27, 0.30)
 		itemDef
 		{
 			name			"btn_t2_brawler"
 			type			ITEM_TYPE_BUTTON
-			rect			249 379 189 31
+			rect			249 347 189 31
 			BZ_ST_ROW_BUTTON("stat_t2_brawler", "Brawler II", 28, 15)
 			action
 			{
@@ -370,14 +338,14 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_double_ammo", 446 91 164 61, 58, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
+		PERK_STATES("stat_apex_double_ammo", 446 91 164 52, 49, "ui_bz_apex_double_ammo", "ui_bz_apex_double_ammo_state")
 		BZ_ST_ICON(452 93 18 18, "bz_icon_apex_dblammo")
-		PERK_EFFECT(455 91 146 61, "Doubles reserve ammo", 39, 0.34)
+		PERK_EFFECT(455 91 146 52, "Doubles reserve ammo", 30, 0.34)
 		itemDef
 		{
 			name			"btn_apex_double_ammo"
 			type			ITEM_TYPE_BUTTON
-			rect			446 91 164 61
+			rect			446 91 164 52
 			BZ_ST_ROW_BUTTON("stat_apex_double_ammo", "Double Ammo", 31, 17)
 			action
 			{
@@ -386,14 +354,14 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_lightweight_heavy", 446 156 164 61, 58, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
-		BZ_ST_ICON(452 158 18 18, "bz_icon_apex_lightheavy")
-		PERK_EFFECT(455 156 146 61, "No heavy-gun slowdown", 39, 0.34)
+		PERK_STATES("stat_apex_lightweight_heavy", 446 145 164 52, 49, "ui_bz_apex_lightweight_heavy", "ui_bz_apex_lightweight_heavy_state")
+		BZ_ST_ICON(452 147 18 18, "bz_icon_apex_lightheavy")
+		PERK_EFFECT(455 145 146 52, "No heavy-gun slowdown", 30, 0.34)
 		itemDef
 		{
 			name			"btn_apex_lightweight_heavy"
 			type			ITEM_TYPE_BUTTON
-			rect			446 156 164 61
+			rect			446 145 164 52
 			BZ_ST_ROW_BUTTON("stat_apex_lightweight_heavy", "Lightweight Heavy", 31, 17)
 			action
 			{
@@ -402,15 +370,15 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_second_chance", 446 221 164 61, 58, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
-		BZ_ST_ICON(452 223 18 18, "bz_icon_apex_secondchance")
-		PERK_EFFECT(455 221 146 61, "Survive a lethal hit", 31, 0.34)
-		PERK_EFFECT(455 221 146 61, "Stun foes once a round", 44, 0.34)
+		PERK_STATES("stat_apex_second_chance", 446 199 164 52, 49, "ui_bz_apex_second_chance", "ui_bz_apex_second_chance_state")
+		BZ_ST_ICON(452 201 18 18, "bz_icon_apex_secondchance")
+		PERK_EFFECT(455 199 146 52, "Survive a lethal hit", 26, 0.34)
+		PERK_EFFECT(455 199 146 52, "Stun foes once a round", 37, 0.34)
 		itemDef
 		{
 			name			"btn_apex_second_chance"
 			type			ITEM_TYPE_BUTTON
-			rect			446 221 164 61
+			rect			446 199 164 52
 			BZ_ST_ROW_BUTTON("stat_apex_second_chance", "Second Chance", 31, 17)
 			action
 			{
@@ -419,15 +387,15 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_blast_shield", 446 286 164 61, 58, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
-		BZ_ST_ICON(452 288 18 18, "bz_icon_apex_blastshield")
-		PERK_EFFECT(455 286 146 61, "Immune to fire, falls", 31, 0.34)
-		PERK_EFFECT(455 286 146 61, "and your own blasts", 44, 0.34)
+		PERK_STATES("stat_apex_blast_shield", 446 253 164 52, 49, "ui_bz_apex_blast_shield", "ui_bz_apex_blast_shield_state")
+		BZ_ST_ICON(452 255 18 18, "bz_icon_apex_blastshield")
+		PERK_EFFECT(455 253 146 52, "Immune to fire, falls", 26, 0.34)
+		PERK_EFFECT(455 253 146 52, "and your own blasts", 37, 0.34)
 		itemDef
 		{
 			name			"btn_apex_blast_shield"
 			type			ITEM_TYPE_BUTTON
-			rect			446 286 164 61
+			rect			446 253 164 52
 			BZ_ST_ROW_BUTTON("stat_apex_blast_shield", "Blast Shield", 31, 17)
 			action
 			{
@@ -436,20 +404,37 @@
 			}
 		}
 
-		PERK_STATES("stat_apex_grenadier", 446 351 164 61, 58, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
-		BZ_ST_ICON(452 353 18 18, "bz_icon_apex_grenadier")
-		PERK_EFFECT(455 351 146 61, "2x count, damage", 31, 0.34)
-		PERK_EFFECT(455 351 146 61, "and blast radius", 44, 0.34)
+		PERK_STATES("stat_apex_grenadier", 446 307 164 52, 49, "ui_bz_apex_grenadier", "ui_bz_apex_grenadier_state")
+		BZ_ST_ICON(452 309 18 18, "bz_icon_apex_grenadier")
+		PERK_EFFECT(455 307 146 52, "2x count, damage", 26, 0.34)
+		PERK_EFFECT(455 307 146 52, "and blast radius", 37, 0.34)
 		itemDef
 		{
 			name			"btn_apex_grenadier"
 			type			ITEM_TYPE_BUTTON
-			rect			446 351 164 61
+			rect			446 307 164 52
 			BZ_ST_ROW_BUTTON("stat_apex_grenadier", "Grenadier", 31, 17)
 			action
 			{
 				play "mouse_click";
 				scriptMenuResponse "buy_apex:grenadier";
+			}
+		}
+
+		PERK_STATES("stat_apex_lucky", 446 361 164 52, 49, "ui_bz_apex_lucky", "ui_bz_apex_lucky_state")
+		BZ_ST_ICON(452 363 18 18, "bz_icon_perk_lucky")
+		PERK_EFFECT(455 361 146 52, "33% bonus drop chance", 26, 0.34)
+		PERK_EFFECT(455 361 146 52, "1 extra drop / round", 37, 0.34)
+		itemDef
+		{
+			name			"btn_apex_lucky"
+			type			ITEM_TYPE_BUTTON
+			rect			446 361 164 52
+			BZ_ST_ROW_BUTTON("stat_apex_lucky", "Lucky", 31, 17)
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_apex:lucky";
 			}
 		}
 

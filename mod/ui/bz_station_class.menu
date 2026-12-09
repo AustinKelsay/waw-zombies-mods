@@ -107,7 +107,7 @@
 		CLASS_TITLE("title_class_titan", 388 110 211 52, "TITAN", "ui_bz_class_titan_state")
 		BZ_ST_ICON(336 120 46 46, "bz_icon_class_titan")
 		BZ_ST_EFFECT(337 170 262 15, "2x max health (440 with Juggernog II)", 12)
-		BZ_ST_EFFECT(337 188 262 15, "2x weapon damage while standing still", 12)
+		BZ_ST_EFFECT(337 188 262 15, "2x weapon damage crouched or prone", 12)
 		BZ_ST_EFFECT(337 206 262 15, "Nearby zombies favor you", 12)
 		BZ_ST_HEADER_RAIL(337 226 262 1)
 		itemDef

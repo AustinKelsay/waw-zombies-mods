@@ -500,7 +500,8 @@ bz_pap_apply_double_pap_effect( player, weapon_name, console_source )
 	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, true );
 	target_stock = bz_pap_apply_reserve_ammo( player, weap );
 
-	dmg_mult = bz_pap_double_damage_mult();
+	// The log records the Double PaP step alone; the Ray Gun factor is not part of the upgrade.
+	dmg_mult = bz_pap_weapon_damage_mult( "", true );
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
@@ -2465,10 +2466,11 @@ bz_pap_on_actor_damage( zombie, ctx )
 	}
 
 	// Double Pack-a-Punch grants +75% bullet damage (strictly independent of Elemental Weapons).
-	if ( bz_state_is_weapon_double_pap( attacker, weap ) )
+	// The Ray Gun factor (#307) comes through the same weapon multiplier; it is 1.0 for other weapons.
+	weapon_mult = bz_pap_weapon_damage_mult( weap, bz_state_is_weapon_double_pap( attacker, weap ) );
+	if ( weapon_mult != 1.0 )
 	{
-		dpap_mult = bz_pap_double_damage_mult();
-		ctx.damage_mult = ctx.damage_mult * dpap_mult;
+		ctx.damage_mult = ctx.damage_mult * weapon_mult;
 	}
 }
 
@@ -2571,9 +2573,9 @@ bz_get_hud_lane_y( base_y )
 	return maps\_bz_hooks::bz_get_hud_lane_y( base_y );
 }
 
-bz_pap_double_damage_mult()
+bz_pap_weapon_damage_mult( weapon_name, is_double_pap )
 {
-	return maps\_bz_rules::bz_calc_bullet_damage_mult( false, false, false, true, "", false, false );
+	return maps\_bz_rules::bz_calc_weapon_damage_mult( weapon_name, is_double_pap );
 }
 
 bz_pap_set_score_hud( player )

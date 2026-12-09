@@ -59,10 +59,37 @@ BOX_IMPORTS: dict[str, tuple[tuple[str, str, str], ...]] = {
     ),
 }
 
-# Wonder Weapons weigh 1, every other box gun 3 (ADR-0012 decision 4).
-WONDER_WEAPONS = ("ray_gun", "tesla_gun", "bz_acid_sprayer", "bz_cryo_cannon", "bz_multi_crossbow")
-WONDER_WEIGHT = 1
-REGULAR_WEIGHT = 3
+# Weight groups (ADR-0012 decision 4, amended by #308; starting tuning). A gun weighs its group's weight.
+# Every name a Stock Map gives a gun is listed under exactly one group. Mirrors maps\_bz_box
+# (bz_box_group_automatic, _special and _wonder, and bz_box_weight; the marksman group is the fallback).
+WEIGHT_GROUPS: dict[str, tuple[int, tuple[str, ...]]] = {
+    # SMGs, assault rifles, LMGs, shotguns, pistols.
+    "automatic": (6, (
+        "sw_357", "zombie_sw_357",
+        "thompson", "zombie_thompson",
+        "mp40", "zombie_mp40",
+        "ppsh", "zombie_ppsh", "zombie_type100_smg",
+        "stg44", "zombie_stg44", "fg42_bipod", "zombie_fg42",
+        "bar", "zombie_bar", "bar_bipod", "mg42_bipod", "zombie_mg42", "30cal_bipod", "zombie_30cal",
+        "shotgun", "zombie_shotgun", "doublebarrel", "zombie_doublebarrel",
+        "doublebarrel_sawed_grip", "zombie_doublebarrel_sawed",
+    )),
+    # Carbines, bolt-actions, snipers. Also the guns the issue does not name (M1 Garand and its launcher
+    # variant, Gewehr 43, Panzerschreck, Flamethrower, Cymbal Monkey): they keep the old weight of 3.
+    "marksman": (3, (
+        "m1carbine", "zombie_m1carbine", "kar98k", "zombie_kar98k", "springfield", "zombie_type99_rifle",
+        "kar98k_scoped_zombie", "ptrs41_zombie",
+        "m1garand", "zombie_m1garand", "m1garand_gl", "m1garand_gl_zombie",
+        "gewehr43", "zombie_gewehr43",
+        "panzerschrek", "panzerschrek_zombie", "m2_flamethrower_zombie", "zombie_cymbal_monkey",
+    )),
+    # The Wonder Weapons that are also the special primaries.
+    "special": (2, ("bz_acid_sprayer", "bz_multi_crossbow")),
+    # Ray Gun, Wunderwaffe, Cryo Cannon.
+    "wonder": (1, ("ray_gun", "tesla_gun", "bz_cryo_cannon")),
+}
+# A gun in no group weighs this, as the marksman group does (maps\_bz_box::bz_box_weight's fallback).
+UNLISTED_WEIGHT = 3
 # Squad-wide holders allowed at once (decision 5). 0 = never from the box.
 BOX_LIMITS = {"tesla_gun": 1, "m2_flamethrower_zombie": 1, "zombie_colt": 0}
 # The special primaries the box offers when the Elements gate is open. The Blade Boomerang is a
@@ -320,8 +347,30 @@ def linked_weapons() -> list[str]:
     return out
 
 
+def box_group(weapon: str) -> str | None:
+    """The weight group a box gun belongs to, or None when it is in none (it weighs UNLISTED_WEIGHT)."""
+    for name, (_weight, members) in WEIGHT_GROUPS.items():
+        if weapon in members:
+            return name
+    return None
+
+
 def box_weight(weapon: str) -> int:
-    return WONDER_WEIGHT if weapon in WONDER_WEAPONS else REGULAR_WEIGHT
+    group = box_group(weapon)
+    return WEIGHT_GROUPS[group][0] if group else UNLISTED_WEIGHT
+
+
+def box_pick(candidates: list[str], roll: int, weights: list[int] | None = None) -> str:
+    """maps\\_bz_box::bz_box_pick_weighted: walk the candidates by weight. roll is in [0, total weight).
+
+    weights, when given, are box_weight() of each candidate in order (a simulation precomputes them)."""
+    if weights is None:
+        weights = [box_weight(w) for w in candidates]
+    for weapon, weight in zip(candidates, weights):
+        roll -= weight
+        if roll < 0:
+            return weapon
+    return candidates[-1]
 
 
 def box_odds(candidates: list[str]) -> dict[str, float]:

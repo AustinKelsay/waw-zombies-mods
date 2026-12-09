@@ -27,3 +27,7 @@ The same playtest moved Classes from 5,000 to 7,000 points. That price is a tuni
 - **Retiring Sapper frees budget.** Removing the Sapper trap XMODELs, weapons, and the `bz_icon_class_sapper` material lowers precache and asset counts. The Sheet 09 trap contract in ADR-0007 no longer applies to shipped content.
 - **Issues #120 and #121 build on the merged Class.** The Daredevil ground pound and jump tuning should land after the merge to avoid conflicting edits in `bz_daredevil_movement_tick`.
 - **Classic Mode is unaffected.** Classes exist only when `bz_classes_enabled()` is on.
+
+## Amendment (operator decision, 2026-12-09)
+
+Titan now deals 2x weapon damage while crouched or prone, including while moving, on the first 0.05 s stance tick. Standing gives normal weapon damage; the stillness timer and its threshold are removed. The 2X DMG readout tracks the same multiplier, and scripted elemental damage continues to compose with it. The tuning value is returned by `bz_get_titan_dmg_mult()` (2.0); the applied value is `player.bz_titan_dmg_mult`. All other Titan abilities and the Class roster are unchanged.

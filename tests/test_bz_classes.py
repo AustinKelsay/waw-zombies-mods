@@ -362,7 +362,7 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
             "bz_medic_get_revive_time",
             "bz_medic_is_instant_revive",
             "bz_medic_ammo_regen_tick",
-            "bz_titan_update_stationary_state",
+            "bz_titan_update_stance_state",
             "bz_titan_apply_aggro_bias",
             "bz_assassin_ghost_tick",
             "bz_assassin_restore_contents",
@@ -377,7 +377,7 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
 
 
 class TestFieldMedicAndTitanClasses(unittest.TestCase):
-    """Slice 2: Field Medic (revive speed + ammo regen/ally trickle) & Titan (2x HP, 2x aggro, 2x stationary dmg)."""
+    """Slice 2: Field Medic (revive speed + ammo regen/ally trickle) & Titan (2x HP, 2x aggro, 2x crouch/prone dmg)."""
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
@@ -476,7 +476,7 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
         self.assertEqual(revived_summary.get_field("self_added"), 20)
         self.assertEqual(self.p1.ammo_stock["thompson"], 60)
 
-    def test_titan_health_aggro_priority_and_stationary_double_damage(self) -> None:
+    def test_titan_health_aggro_priority_and_stance_double_damage(self) -> None:
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         # 2x HP composition: 200 base / 320 Jugg I / 440 Jugg II
         self.assertEqual(self.p1.get_field("maxhealth"), 200)
@@ -502,85 +502,50 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
         self.assertIs(z_mid.get_field("favoriteenemy"), self.p1)
         self.assertIsNot(z_p2.get_field("favoriteenemy"), self.p1)
 
-        # Stationary 2x weapon damage (>= 0.25s with low horizontal speed)
-        # 1. Moving -> 1.0x
-        self.p1.set_velocity(180, 0, 0)
-        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.30))
-        dmg_moving = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_mid,
-            self.p1,
-            self.p1,
-            100,
-            0,
-            "MOD_RIFLE_BULLET",
-            "thompson",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(dmg_moving, 100)
+        # A single stance tick is enough. Movement (and ground state) does not gate the bonus.
+        for stance, velocity, grounded, expected in (
+            ("stand", (180, 0, 0), True, 100),
+            ("stand", (0, 0, 0), True, 100),
+            ("crouch", (0, 0, 0), True, 200),
+            ("crouch", (120, 0, 0), True, 200),
+            ("prone", (0, 0, 0), True, 200),
+            ("prone", (50, 0, 0), True, 200),
+            ("crouch", (0, 0, -40), False, 200),
+            ("stand", (0, 0, 0), True, 100),
+        ):
+            with self.subTest(stance=stance, velocity=velocity):
+                self.p1.stance = stance
+                self.p1.set_velocity(*velocity)
+                self.p1.on_ground = grounded
+                active = self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stance_state", self.p1)
+                self.assertEqual(active, expected == 200)
+                dmg = self.gsc.call(
+                    BZ_HOOKS_MOD, "bz_actor_damage_dispatch", z_mid, self.p1, self.p1,
+                    100, 0, "MOD_RIFLE_BULLET", "thompson",
+                    UNDEFINED, UNDEFINED, "torso_upper", 0,
+                )
+                self.assertEqual(dmg, expected)
+                self.assertEqual(
+                    self.gsc.call(BZ_CLASSES_MOD, "bz_class_format_dynamic_status", self.p1),
+                    "2X DMG" if active else "",
+                )
+                self.assertEqual(
+                    self.gsc.call("maps\\_bz_elem_new", "bz_elem_new_get_titan_mult", self.p1),
+                    expected / 100,
+                )
 
-        # 2. Standing still for 2.5s (< 3s threshold, v0.9.12) -> still 1.0x
-        self.p1.set_velocity(0, 0, 0)
-        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 2.5))
-        dmg_short = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_mid,
-            self.p1,
-            self.p1,
-            100,
-            0,
-            "MOD_RIFLE_BULLET",
-            "thompson",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(dmg_short, 100)
-
-        # 3. Additional 0.5s (total 3s >= threshold) -> 2.0x weapon damage!
-        self.assertTrue(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.5))
-        dmg_still = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_mid,
-            self.p1,
-            self.p1,
-            100,
-            0,
-            "MOD_RIFLE_BULLET",
-            "thompson",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(dmg_still, 200)
-
-        # 4. Moving again resets stationary bonus immediately back to 1.0x
-        self.p1.set_velocity(0, 120, 0)
-        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stationary_state", self.p1, 0.05))
-        dmg_moved_again = self.gsc.call(
-            BZ_HOOKS_MOD,
-            "bz_actor_damage_dispatch",
-            z_mid,
-            self.p1,
-            self.p1,
-            100,
-            0,
-            "MOD_RIFLE_BULLET",
-            "thompson",
-            UNDEFINED,
-            UNDEFINED,
-            "torso_upper",
-            0,
-        )
-        self.assertEqual(dmg_moved_again, 100)
+        # Classic Mode: even if a stale Titan state is present, no damage modifier applies.
+        self.p1.stance = "crouch"
+        self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stance_state", self.p1)
+        self.dvars.set("bz_enabled", "0")
+        self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stance_state", self.p1))
+        self.assertEqual(self.gsc.call("maps\\_bz_elem_new", "bz_elem_new_get_titan_mult", self.p1), 1.0)
+        self.assertEqual(self.gsc.call(
+            BZ_HOOKS_MOD, "bz_actor_damage_dispatch", z_mid, self.p1, self.p1,
+            100, 0, "MOD_RIFLE_BULLET", "thompson",
+            UNDEFINED, UNDEFINED, "torso_upper", 0,
+        ), 100)
+        self.dvars.set("bz_enabled", "1")
 
         # 5. Swapping off Titan clears favoriteenemy bias
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:broker")
@@ -871,7 +836,7 @@ class TestAssassinClass(unittest.TestCase):
         self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1), 0)
         self.assertEqual(dog_spawning.damage_taken, [])
 
-    def test_p2o_t7_medic_stowed_spill_and_titan_stationary_phase2_scripted_damage(self) -> None:
+    def test_p2o_t7_medic_stowed_spill_and_titan_stance_phase2_scripted_damage(self) -> None:
         # 1. Field Medic spills 23s ammo regen into stowed primary when held weapon is full (or Boomerang)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:medic")
         self.p1.give_weapon("thompson", make_current=True)
@@ -884,10 +849,11 @@ class TestAssassinClass(unittest.TestCase):
         self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_medic_is_primary_ammo_weapon", "bz_blade_boomerang"))
         self.assertFalse(self.gsc.call(BZ_CLASSES_MOD, "bz_medic_is_primary_ammo_weapon", "zombie_perk_bottle_jugg"))
 
-        # 2. Titan stationary 2x applies to scripted Phase 2 damage via bz_elem_new_apply_status_damage_mult
+        # 2. Titan crouch/prone 2x applies to scripted Phase 2 damage via bz_elem_new_apply_status_damage_mult
         self.dvars.set("bz_elements_enabled", "1")
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
-        self.p1.set_field("bz_titan_is_stationary", True)
+        self.p1.stance = "crouch"
+        self.gsc.call(BZ_CLASSES_MOD, "bz_titan_update_stance_state", self.p1)
         z_t = ClassFakeEntity("ZTitanP2", ent_num=66, is_player=False, origin=(120, 0, 64))
         z_t.set_field("health", 5000)
         boosted = self.gsc.call(

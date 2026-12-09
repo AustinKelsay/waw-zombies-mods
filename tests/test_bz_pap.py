@@ -616,6 +616,55 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         )
         self.assertEqual(dmg, 350)  # 100 * 1.75 * 1.6 * 1.25 = 350
 
+    def test_ray_gun_factor_stacks_with_double_pap_and_other_damage_hooks_through_real_dispatch(self) -> None:
+        # #307: the Ray Gun 1.25x is one more multiplier in the real actor_damage chain. Mock AP/DT II
+        # (2.0x) and Titan (2.0x) hooks sit beside the real PaP hook. Other weapons get no Ray Gun factor.
+        def dispatch(weapon: str, mod: str, double_pap: bool) -> int:
+            _dvars, gsc, player = _setup_pap_env(map_name="nazi_zombie_factory")
+            player.give_weapon(weapon, make_current=True, stock=220)
+            if double_pap:
+                gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:double_pap")
+
+            def mock_perks_damage(_self: Any, _zombie: Any, ctx: GscStruct) -> None:
+                ctx.set_field("damage_mult", float(ctx.get_field("damage_mult")) * 2.0)
+
+            def mock_titan_damage(_self: Any, _zombie: Any, ctx: GscStruct) -> None:
+                ctx.set_field("damage_mult", float(ctx.get_field("damage_mult")) * 2.0)
+
+            gsc.call(
+                BZ_HOOKS_MOD, "bz_register_hook", "actor_damage",
+                gsc.register_py_callback("mock_perks_dmg", mock_perks_damage), "perks",
+            )
+            gsc.call(
+                BZ_HOOKS_MOD, "bz_register_hook", "actor_damage",
+                gsc.register_py_callback("mock_titan_dmg", mock_titan_damage), "classes",
+            )
+            zombie = PapFakeEntity("ZComp", ent_num=40, is_player=False)
+            zombie.set_field("health", 5000)
+            return gsc.call(
+                BZ_HOOKS_MOD,
+                "bz_actor_damage_dispatch",
+                zombie,
+                player,
+                player,
+                80,
+                0,
+                mod,
+                weapon,
+                UNDEFINED,
+                UNDEFINED,
+                "torso_upper",
+                0,
+            )
+
+        # Base Ray Gun: 80 * 2.0 * 2.0 (perks and Titan mocks) * 1.25 = 400
+        self.assertEqual(dispatch("ray_gun", "MOD_PROJECTILE", False), 400)
+        # Upgraded Ray Gun with Double PaP: 80 * 2.0 * 2.0 (Titan) * 1.75 * 1.25 = 700
+        self.assertEqual(dispatch("ray_gun_upgraded", "MOD_PROJECTILE", True), 700)
+        # Other weapons: exactly the pre-#307 chain (no Ray Gun factor)
+        self.assertEqual(dispatch("thompson", "MOD_RIFLE_BULLET", False), 320)  # 80 * 2.0 * 2.0
+        self.assertEqual(dispatch("thompson_upgraded", "MOD_RIFLE_BULLET", True), 560)  # 80 * 2.0 * 2.0 * 1.75
+
     def test_bz_pap_gsc_is_strictly_waw17_compliant(self) -> None:
         source = BZ_PAP_PATH.read_text(encoding="latin1")
         tokenize(source, filename=str(BZ_PAP_PATH))

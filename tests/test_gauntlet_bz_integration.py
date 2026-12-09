@@ -286,10 +286,10 @@ class TestGauntletBzIntegration(unittest.TestCase):
             p.set_field("bz_owns_bowie", True)
             p.set_field("bz_owns_portal_grenade", True)
             p.set_field("bz_melee_slot", "war_club")
-            for pid in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky"):
+            for pid in ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lightweight", "brawler"):
                 self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", p, pid).ok, pid)
                 self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", p, pid).ok, pid)
-            for aid in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier"):
+            for aid in ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky"):
                 self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_try_buy_apex", p, aid).ok, aid)
             gsc.call(BRIDGE_MOD, "snapshot_player_bz_state", p, "nazi_zombie_factory")
 

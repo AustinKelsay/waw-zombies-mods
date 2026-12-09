@@ -115,6 +115,10 @@ class ShopPolicy:
             hold_ms = USE_MS if action in {"use", "reload", "switch"} else 0
         return ShopDecision(action, reason, hold_ms, fields.get("target"))
 
+    def decision(self, view, action, reason, **fields):
+        """Public journaled decision for resupply and other callers of this policy."""
+        return self._decision(view, action, reason, **fields)
+
     def _start(self, view, phase, *, hold_ms=None):
         self.pending = (phase, view)
         return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),

@@ -404,7 +404,8 @@ class ReloadEvidenceTests(unittest.TestCase):
     def test_provenance_admits_only_the_supported_controller_pairs(self):
         from waw_harness.playerbot_combat import AimSettings
         self.assertEqual(AimSettings().provenance(None, controller_version=4, probe_version=3)["combat_controller_version"], 4)
-        for controller, probe in ((5, 3), (4, 2), (4, 4)):
+        self.assertEqual(AimSettings().provenance(None, controller_version=5, probe_version=3)["combat_controller_version"], 5)
+        for controller, probe in ((6, 3), (4, 2), (5, 2), (4, 4)):
             with self.subTest(controller=controller), self.assertRaises(ValueError):
                 AimSettings().provenance(None, controller_version=controller, probe_version=probe)
 

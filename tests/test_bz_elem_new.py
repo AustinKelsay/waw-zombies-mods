@@ -1121,13 +1121,13 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         player.give_weapon("thompson")
         player.give_weapon("stg44_upgraded", make_current=True)
 
-        # Grant AP II (1.60), Double Tap II (1.25), Titan stationary (2.0), Double PaP (1.75)
+        # Grant AP II (1.60), Double Tap II (1.25), Titan crouch/prone (2.0), Double PaP (1.75)
         gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", player, "ap")
         gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", player, "ap")
         gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", player, "double_tap")
         gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", player, "double_tap")
         gsc.call(BZ_STATE_MOD, "bz_try_buy_class", player, "titan")
-        player.set_field("bz_titan_is_stationary", True)
+        player.set_field("bz_titan_dmg_mult", 2.0)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "stg44_upgraded")
 
         # Register a zombie and apply BOTH Acid Brittle (1.25x) and Cryo Freeze (2.50x shatter)

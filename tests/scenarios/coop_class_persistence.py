@@ -32,7 +32,7 @@ SPOTS = {
 }
 LOOPS = {
     "medic": ("medic_regen", "medic_revive"),
-    "titan": ("titan_stationary", "titan_aggro"),
+    "titan": ("titan_stance", "titan_aggro"),
     "assassin": ("assassin_ghost", "assassin_backstab"),
     "broker": (),
 }

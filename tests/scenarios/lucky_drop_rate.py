@@ -1,17 +1,10 @@
-"""Lucky: Perk Station purchase, HUD icon, and +25% / +50% powerup drops over forced kills (#132).
+"""Buy Apex Lucky at the Station and observe a bonus drop through the live patched drop path (#306).
 
-Control: before buying, ``roll_drops`` runs forced kills through the live patched stock
-``powerup_drop()``. Every kill with the score-threshold flag set drops, and the plain kill after it
-drops at the stock 3%. Act: buy Lucky, then Lucky II, with real F and clicks, and repeat.
-Assert: the extra drops land on the plain kills and stay near 25% / 50% of the flagged drops.
-
-The drop point is open floor, over 200u from the player, so nothing is picked up. Each batch's
-powerups time out by themselves (about 27 s) before the next one, to bound the entity count. Der Riese
-runs slower than real time on the rig, so waits and the scenario limit are generous. Two of 160 drops
-can be missing (158-160 seen live), so the floor is 95%.
+The F11 test seam invokes the stock drop function for pairs of kills credited to the host:
+one forced score-threshold drop and one plain kill. The log must contain an actual
+LUCKY_BONUS_DROP, not just a stock random drop or a queued bonus. Twenty pairs give a
+roughly 1 in 3,000 chance of no bonus roll even before the harness retry.
 """
-
-import time
 
 import _common as common
 import _lucky
@@ -19,34 +12,17 @@ from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
     id="lucky_drop_rate",
-    title="Lucky: Station buys, icon, and +25% / +50% drop rate over forced kills",
+    title="Lucky: buy the 10,000-point Apex Perk at the Station and see a bonus drop",
     map_name="nazi_zombie_factory",
     tiers=("nightly",),
     dvars=common.ENHANCED_DVARS,
     launch_cmd="+map",
     fresh_boot=True,
-    timeout_s=1800.0,
+    timeout_s=300.0,
 )
 
-BATCH = 40
-BATCHES = 4
+PAIRS = 20
 DROP_AT = (120, -380, 1)  # open floor, away from the kiosks and the player
-POWERUP_TIMEOUT_S = 40.0
-
-
-def measure(ctx, label: str) -> float:
-    """Extra drops per stock (flagged) drop."""
-    common.stand_at(ctx, common.FACTORY_OPEN_FLOOR)
-    flagged = plain = 0
-    for _ in range(BATCHES):
-        reply = ctx.send("roll_drops {} {} {} {}".format(BATCH, *DROP_AT))
-        result = ctx.wait_trace(reply, timeout_s=BATCH * 3.0 + 30.0)
-        flagged += int(result["flagged"])
-        plain += int(result["plain"])
-        time.sleep(POWERUP_TIMEOUT_S)
-    ctx.require(f"{label}_every_flagged_kill_drops", flagged >= 0.95 * BATCH * BATCHES, str(flagged))
-    common.record(ctx, f"{label}_drops", {"flagged": flagged, "plain": plain})
-    return plain / flagged
 
 
 def run(ctx) -> None:
@@ -54,20 +30,18 @@ def run(ctx) -> None:
         common.arrange_solo(ctx, points=_lucky.FUNDS)
         ctx.require("fresh_spawn_no_icons", ctx.probe("hud").get("icons") == "0", "icons on a fresh spawn")
 
-    with ctx.step("control_stock_rate"):
-        stock = measure(ctx, "stock")
-        ctx.require("stock_extra_rate", stock <= 0.08, f"{stock:.3f} (3% roll expected)")
+    with ctx.step("buy_apex_lucky"):
+        _lucky.buy_lucky(ctx)
+        ctx.capture("lucky_owned")
 
-    with ctx.step("act_lucky"):
-        ctx.send(f"points {_lucky.FUNDS}")
-        score = _lucky.buy_tier_1(ctx)
-        lucky = measure(ctx, "lucky")
-        # 160 flagged drops at 25%, plus the 3% roll: about 45 extra, 3 sigma is 10 points.
-        ctx.require("lucky_bonus_rate", 0.17 <= lucky <= 0.39, f"{lucky:.3f}")
-
-    with ctx.step("act_lucky_two"):
-        ctx.send(f"points {score}")
-        _lucky.buy_tier_2(ctx, score)
-        lucky_two = measure(ctx, "lucky_two")
-        ctx.require("lucky_two_bonus_rate", 0.40 <= lucky_two <= 0.67, f"{lucky_two:.3f}")
-        ctx.capture("lucky_two_full_frame")
+    with ctx.step("scripted_kill_window"):
+        common.stand_at(ctx, common.FACTORY_OPEN_FLOOR)
+        cursor = ctx.tail.cursor()
+        reply = ctx.send("roll_drops {} {} {} {}".format(PAIRS, *DROP_AT))
+        result = ctx.wait_trace(reply, timeout_s=PAIRS * 3.0 + 30.0)
+        ctx.tail.poll()
+        bonus_drops = ctx.tail.events_since(cursor, "BZ_EVENT", "LUCKY_BONUS_DROP")
+        common.record(ctx, "drops", dict(result))
+        ctx.require("scripted_kill_count", int(result["kills"]) == PAIRS * 2, str(result))
+        ctx.require("forced_drops", int(result["flagged"]) >= PAIRS - 1, str(result))
+        ctx.require("lucky_bonus_drop", len(bonus_drops) > 0, f"{len(bonus_drops)} bonus drops in {PAIRS * 2} kills")

@@ -2,10 +2,10 @@
 //
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
-//   - 10 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky,
+//   - 9 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap,
 //     lightweight, brawler)
 //   - Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
-//   - 5 Apex Perks (10,000 pts each)
+//   - 6 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap and pap_cluster)
 //   - Melee Slot wall buys (Bowie Knife, War Club, Blade Boomerang) and the Portal Grenade (ADR-0011)
@@ -62,9 +62,8 @@ bz_get_standard_perk_ids()
 	ids[4] = "staminup";
 	ids[5] = "mule_kick";
 	ids[6] = "ap";
-	ids[7] = "lucky";
-	ids[8] = "lightweight";
-	ids[9] = "brawler";
+	ids[7] = "lightweight";
+	ids[8] = "brawler";
 	return ids;
 }
 
@@ -81,6 +80,7 @@ bz_get_apex_perk_ids()
 	ids[2] = "second_chance";
 	ids[3] = "blast_shield";
 	ids[4] = "grenadier";
+	ids[5] = "lucky";
 	return ids;
 }
 
@@ -261,10 +261,6 @@ bz_get_standard_perk_price( perk_id )
 	if ( id == "ap" )
 	{
 		return 3000;
-	}
-	if ( id == "lucky" )
-	{
-		return 2500;
 	}
 	if ( id == "lightweight" )
 	{
@@ -709,10 +705,6 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Armor Piercing";
 		}
-		if ( id == "lucky" )
-		{
-			return "Lucky";
-		}
 		if ( id == "lightweight" )
 		{
 			return "Lightweight";
@@ -755,6 +747,10 @@ bz_get_item_display_name( category, item_id )
 		if ( id == "grenadier" )
 		{
 			return "Grenadier";
+		}
+		if ( id == "lucky" )
+		{
+			return "Lucky";
 		}
 		return undefined;
 	}
@@ -1092,9 +1088,9 @@ bz_get_second_chance_invuln_duration()
 	return 2.0;
 }
 
-bz_get_titan_stationary_threshold()
+bz_get_titan_dmg_mult()
 {
-	return 3.0;
+	return 2.0;
 }
 
 bz_get_medic_ammo_regen_interval()
@@ -1181,7 +1177,7 @@ bz_calc_move_speed_scale( has_staminup, has_staminup_t2, has_lightweight_heavy, 
 	return scale;
 }
 
-bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id, is_stationary, is_headshot )
+bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id, is_low_stance, is_headshot )
 {
 	mult = 1.0;
 
@@ -1208,14 +1204,36 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 	}
 
 	norm_class = bz_normalize_id( class_id );
-	if ( norm_class == "titan" && bz_is_true( is_stationary ) )
+	if ( norm_class == "titan" && bz_is_true( is_low_stance ) )
 	{
-		mult = mult * 2.0;
+		mult = mult * bz_get_titan_dmg_mult();
 	}
 
 	if ( norm_class == "assassin" && bz_is_true( is_headshot ) )
 	{
 		mult = mult * 5.0;
+	}
+
+	return mult;
+}
+
+// Ray Gun (#307): a flat scripted multiplier on every Ray Gun hit, base and upgraded. It multiplies
+// with Armor Piercing, Double Tap II, Titan and Double PaP and changes nothing for any other weapon.
+bz_get_ray_gun_dmg_mult()
+{
+	return 1.25;
+}
+
+// Weapon damage multiplier used by the Pack-a-Punch hook: Double PaP (+75%) and the Ray Gun factor.
+// Any other weapon that is not Double Pack-a-Punched gets exactly 1.0.
+bz_calc_weapon_damage_mult( weapon_name, is_double_pap )
+{
+	mult = bz_calc_bullet_damage_mult( false, false, false, is_double_pap, "", false, false );
+
+	w = bz_normalize_id( weapon_name );
+	if ( w == "ray_gun" || w == "ray_gun_upgraded" )
+	{
+		mult = mult * bz_get_ray_gun_dmg_mult();
 	}
 
 	return mult;
@@ -1656,22 +1674,9 @@ bz_is_fall_damage_immune( has_lightweight )
 // how far the owner's kills may go past the stock per-round drop cap
 // ---------------------------------------------------------------------------
 
-bz_get_lucky_bonus_pct( has_lucky, has_lucky_t2 )
+bz_get_lucky_bonus_pct()
 {
-	return 25 * bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 );
-}
-
-bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 )
-{
-	if ( !bz_is_true( has_lucky ) )
-	{
-		return 0;
-	}
-	if ( bz_is_true( has_lucky_t2 ) )
-	{
-		return 2;
-	}
-	return 1;
+	return 33;
 }
 
 // ---------------------------------------------------------------------------

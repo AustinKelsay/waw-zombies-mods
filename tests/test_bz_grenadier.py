@@ -539,7 +539,7 @@ install()
 
     def titan(self, player) -> None:
         player.set_field("bz_class", "titan")
-        player.set_field("bz_titan_is_stationary", True)
+        player.set_field("bz_titan_dmg_mult", 2.0)
 
     def test_class_and_status_multipliers_are_doubled_too(self) -> None:
         """A Grenadier deals exactly twice what the same player would deal without the perk."""
@@ -580,9 +580,11 @@ install()
         self.boot()
         self.buy("buy_apex:grenadier")
         for weapon, mod, dealt in (("thompson", "MOD_RIFLE_BULLET", 120), ("mine_bouncing_betty", "MOD_GRENADE_SPLASH", 420),
-                                   ("ray_gun", "MOD_PROJECTILE_SPLASH", 120), ("m7_launcher", "MOD_GRENADE_SPLASH", 420),
+                                   ("m7_launcher", "MOD_GRENADE_SPLASH", 420),
                                    ("stielhandgranate", "MOD_IMPACT", 120)):
             self.assertEqual(self.stock_hit(self.zombie(100), self.owner, weapon, mod), dealt, weapon)
+        # #307: the Ray Gun is the one weapon here with its own 1.25x factor (120 * 1.25 = 150).
+        self.assertEqual(self.stock_hit(self.zombie(100), self.owner, "ray_gun", "MOD_PROJECTILE_SPLASH"), 150, "ray_gun")
 
     def ring(self, weapon="stielhandgranate", player=None, roll=250):
         self.rt._rng.randint = lambda a, b: roll
@@ -767,14 +769,14 @@ class TestGrenadierIsolationHudMenuAndCarryover(GrenadierCase):
         self.assertIn("bz_icon_apex_grenadier", bz_models.HUD_ICON_MATERIALS)
         self.assertIn('PrecacheShader( "bz_icon_apex_grenadier" );', (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text())
 
-    def test_perk_station_apex_column_fits_five_rows(self) -> None:
+    def test_perk_station_apex_column_fits_six_rows(self) -> None:
         menu = MENU.read_text(encoding="ascii")
         self.assertIn('scriptMenuResponse "buy_apex:grenadier";', menu)
         rects = {}
         for m in re.finditer(r'name\s+"(btn_apex_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         rows = sorted((r for n, r in rects.items() if n.startswith("btn_apex_")), key=lambda r: r[1])
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         self.assertEqual(len({h for _, _, _, h in rows}), 1)
         for above, below in zip(rows, rows[1:]):
             self.assertLessEqual(above[1] + above[3], below[1])

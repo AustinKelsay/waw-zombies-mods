@@ -4,7 +4,7 @@ Verruckt -> Der Riese -> Nacht, one round per Stage. The carryover audit (stage 
 v0.11.0) found no live check for a Double Pack-a-Punched gun, the Elemental Wonder Weapons at their
 Pack-a-Punch tiers, or Perk Tier 2 and Apex Perks beyond Juggernog crossing a Stage Transition.
 
-The host starts Verruckt with every Standard Perk at Tier 1 and Tier 2 and all five Apex Perks (seeded
+The host starts Verruckt with every Standard Perk at Tier 1 and Tier 2 and all six Apex Perks (seeded
 ledger), plus an Acid Sprayer at Double Pack-a-Punch and a Cryo Cannon at Pack-a-Punch (seeded). On
 Verruckt the host buys a Ray Gun's Pack-a-Punch and Double Pack-a-Punch at the Station with real
 clicks. Then, on every arrival:
@@ -26,10 +26,10 @@ from waw_harness.scenarios import Scenario
 PREP_S = 75
 ORDER = ("asylum", "factory", "prototype", "sumpf")
 OWNER = "n_wavetest"  # the rig profile's player key
-STANDARD = ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap", "lucky",
+STANDARD = ("juggernog", "speed_cola", "double_tap", "quick_revive", "staminup", "mule_kick", "ap",
             "lightweight", "brawler")
-APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier")
-PERKS_SEED = "jg,sc,dt,qr,su,mk,ap,lk,lw,br|jg,sc,dt,qr,su,mk,ap,lk,lw,br|da,lh,sc,bs,gr"
+APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky")
+PERKS_SEED = "jg,sc,dt,qr,su,mk,ap,lw,br|jg,sc,dt,qr,su,mk,ap,lw,br|da,lh,sc,bs,gr,lk"
 WEAPONS_SEED = "ac:2,cr:1"
 CARRIED = ("rg:2", "ac:2", "cr:1")
 # map -> primaries held after the restore
@@ -134,7 +134,7 @@ def run(ctx) -> None:
             common.record(ctx, f"{short}_restored", restored.fields)
             ctx.require(f"{short}_ledger_kept", restored.fields.get("weapons") == saved, restored.raw)
             ctx.require(f"{short}_perk_counts", (restored.fields.get("t1"), restored.fields.get("t2"),
-                                                 restored.fields.get("apex")) == ("10", "10", "5"), restored.raw)
+                                                 restored.fields.get("apex")) == ("9", "9", "6"), restored.raw)
             ctx.require(f"{short}_dpap_count", restored.fields.get("bz_dpap") == "2", restored.raw)
             ws.ready(ctx)
             perks, weapons = loadout(ctx, short)

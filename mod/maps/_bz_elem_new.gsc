@@ -1737,20 +1737,20 @@ bz_elem_new_execute_cryo_shatter( zombie, attacker, weapon, mod, point )
 
 bz_elem_new_get_titan_mult( attacker )
 {
-	if ( GetDvarInt( "bz_classes_enabled" ) != 1 || !IsDefined( attacker ) || !IsPlayer( attacker ) )
+	if ( ( GetDvarInt( "gauntlet_enabled" ) != 1 && ( GetDvarInt( "bz_enabled" ) != 1 || GetDvarInt( "bz_classes_enabled" ) != 1 ) ) || !IsDefined( attacker ) || !IsPlayer( attacker ) )
 	{
 		return 1.0;
 	}
-	if ( IsDefined( attacker.bz_titan_is_stationary ) && attacker.bz_titan_is_stationary )
+	if ( IsDefined( attacker.bz_titan_dmg_mult ) && attacker.bz_titan_dmg_mult > 1.0 )
 	{
-		return 2.0;
+		return attacker.bz_titan_dmg_mult;
 	}
 	return 1.0;
 }
 
 // Shared helper for scripted damage sources (Multi-Crossbow, Blade Boomerang, PaP Cluster,
 // Flamethrower DOT, War Club cleave) to compose Acid Brittle (1.25x), Cryo Shatter (2.5x),
-// and Titan Stationary 2.0x before guarded DoDamage() calls without double-multiplying through _bz_pap.
+// and Titan crouch/prone 2.0x before guarded DoDamage() calls without double-multiplying through _bz_pap.
 bz_elem_new_apply_status_damage_mult( zombie, dmg, mod, weapon, attacker, point )
 {
 	if ( !IsDefined( dmg ) || Int( dmg ) <= 0 )

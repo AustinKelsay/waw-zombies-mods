@@ -1,0 +1,20 @@
+{
+ "schema_version": 1,
+ "attempt_id": "round6-pass",
+ "build_id": "fixture-build",
+ "settings": {
+  "mode": "enhanced",
+  "map": "nazi_zombie_prototype",
+  "zombie_health": "normal",
+  "zombie_spawns": "normal",
+  "economy": "normal",
+  "invulnerability": false,
+  "round_forcing": false
+ },
+ "route_version": "fixture-route-1",
+ "controller_version": "fixture-controller-1",
+ "calibration_id": "fixture-calibration-1",
+ "events": "events.jsonl",
+ "clip": null,
+ "clip_reason": "hand-authored offline example"
+}

@@ -148,12 +148,12 @@ In Enhanced, Gauntlet and Roguelite, powered stock perk machines sell Tier 2 onc
 
 Four Classes. Each costs 7,000 points, swapping costs 7,000 again, and a down never removes it.
 
-Every ability of your Class stays with you through going down, being revived by a teammate, a Solo Quick Revive save, bleeding out and respawning at the next round, every Stage Transition, and dropping and rejoining. You buy a Class once per game in Enhanced Mode and once per Run in the Gauntlet. Your perks are still lost on a down, as before, and a Titan still has to stand still for 3 s again after getting up before the 2x damage comes back.
+Every ability of your Class stays with you through going down, being revived by a teammate, a Solo Quick Revive save, bleeding out and respawning at the next round, every Stage Transition, and dropping and rejoining. You buy a Class once per game in Enhanced Mode and once per Run in the Gauntlet. Your perks are still lost on a down, as before, and a Titan gets 2x weapon damage as soon as they are up and crouched or prone.
 
 | Class | What it does |
 |---|---|
 | Field Medic | Instant revives with Quick Revive (half the revive time without). Every 23 s adds one reserve magazine (was 15 s) and gives nearby allies a smaller ammo trickle. |
-| Titan | 2x max health (440 with Juggernog II), 2x weapon damage while standing still, and draws zombies within 512 units first. |
+| Titan | 2x max health (440 with Juggernog II), 2x weapon damage while crouched or prone, even while moving, and draws zombies within 512 units first. |
 | Assassin | 5x headshot damage, you walk through zombies that touch you, and Backstab (below). No high jump, ground pound, slam or speed burst: the jump is now the Lightweight II perk. |
 | Broker | 1.5x points, 1.25x points for allies within 384 units, and half-price Mystery Box spins (475). Double Points still doubles these. |
 
@@ -171,8 +171,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 
 - **Lightweight** (Standard Perk, 2,500): a longer sprint and no fall damage. Solo: 6 s against 4 s stock (Stamin-Up still wins when you own both), measured at 6-7 s with the key-down lead-in. Co-op: the 6 s is not applied (it rides on a shared server setting that Co-op leaves alone), so Lightweight gives only the stock longer-sprint perk, the same one Stamin-Up gives, and its length is the game's own and has not been measured. It gives no extra sprint speed.
 - **Lightweight II** (5,000): adds the 4x jump (the old Daredevil jump, no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
-- **Lucky** (Standard Perk, 2,500): each powerup dropped by your kills has a 25% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad.
-- **Lucky II** (5,000): 50% chance, at most two bonus drops per round.
+- **Lucky** (Apex Perk, 10,000): each powerup dropped by your kills has a 33% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad. No Tier 2; lost on a down.
 - **Grenadier** (Apex Perk, 10,000):
   - Doubles capacity: 8 frags, 8 Cluster Grenades, 8 Molotovs, 6 Monkey Bombs, 4 Portal Grenade charges.
   - The counter shows up to 4 frags; the rest refill it. A frag wall-buy only works below 4.
@@ -210,7 +209,7 @@ Every Stock Map's Mystery Box now offers every gun from all four maps' boxes and
 | Shi No Numa | Kar98k, Springfield, Scoped Kar98k, Deployable BAR |
 | Der Riese | Springfield, Scoped Kar98k, Arisaka, Sawed-Off, Deployable BAR |
 
-- **Odds:** a Wonder Weapon is a third as likely as any other gun. With nothing held, each regular gun is about 3.6% per spin and each Wonder Weapon about 1.2%, so any Wonder Weapon about 6% (Der Riese, with Monkey Bombs: 3.5%, 1.2% and 6%). Guns you already hold, at any Pack-a-Punch tier, are skipped.
+- **Odds:** the box weights guns by group, and the weights are a starting tuning that will change after playtests. SMGs, assault rifles, LMGs, shotguns and pistols are the most common: with nothing held, each is about 4.8% per spin (Der Riese: 4.7%). Carbines, bolt-actions and snipers are about 2.4% each (Der Riese: 2.4%). The M1 Garand (with and without launcher), Gewehr 43, Panzerschreck, Flamethrower and Monkey Bombs also weigh as those, at 2.4% each. The Acid Sprayer and Multi-Crossbow are about 1.6% each, and the Ray Gun, Wunderwaffe and Cryo Cannon about 0.8% each. Any Wonder Weapon together is about 5.6% (Der Riese: 5.5%). Guns you already hold, at any Pack-a-Punch tier, are skipped.
 - **Limits:** one Wunderwaffe and one Flamethrower per squad at a time, counting downed players' guns and a gun inside Der Riese's Pack-a-Punch machine. The starting pistol and the Blade Boomerang never come from the box. Shi No Numa's and Der Riese's stock rule that kept the Gewehr 43, M1 Garand and Arisaka out of the box is lifted.
 - **Pack-a-Punch:** every new gun can be upgraded at the Pack-a-Punch Station. On Der Riese the stock machine gives the real upgraded Scoped Kar98k, Arisaka and Sawed-Off.
 - **What looks different:** a gun new to a map has no muzzle flash or shell ejects there (the 400-FX limit leaves no room). On Nacht and Verrückt the Wunderwaffe arcs with electrical sparks instead of the blue bolt, its kills use the ordinary death animation, and it cannot shock you. Its sounds are streamed from disk; tell us if it is silent or late.
@@ -243,6 +242,9 @@ In v0.11.1 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. B
 | Cryo Cannon blast | 40% higher | |
 | Cryo Cannon freeze | 5 s | 4 s |
 | Cryo Cannon max chain (base / PaP / Double PaP) | 9 / 12 / 16 | 7 / 10 / 14 |
+| Ray Gun hits, base and upgraded (#307) | 1.25x | 1x |
+
+The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Double Tap II, Titan and Double Pack-a-Punch) rather than replacing them.
 
 ## Zombie Gauntlet
 
@@ -254,8 +256,8 @@ In v0.11.1 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. B
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.
 
-- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lucky, Lightweight, Brawler and the five Apex Perks) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
-- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lucky, Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
+- **Perk Machines:** each map rolls 3 perks from the ones this mod added (Stamin-Up, Mule Kick, Armor Piercing, Lightweight, Brawler and the six Apex Perks, including Lucky) when it loads. Each has its own machine: a stock perk machine repainted in the perk's colour, with its name on the front and its icon on top. The badge at the top right reads `ROGUELITE - C1 S2/4`, and the list under it names this map's machines.
+- **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
 - **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
@@ -323,7 +325,7 @@ Treat these as the things most worth trying, and report what you see:
 - Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
-- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 1.5x.
+- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage immediately on crouching or going prone (the 2X DMG readout clears on standing), that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 1.5x.
 - Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.

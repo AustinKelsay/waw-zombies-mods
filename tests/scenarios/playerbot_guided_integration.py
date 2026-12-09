@@ -127,15 +127,24 @@ def _run(ctx):
     last_walk = None
     station_attempted = False
     station_attempts = 0
+    # The last rendered sighting of the static facade, kept across the Station, search and approach states (#252).
+    facade_memory = station.FacadeMemory()
     hold_until = start = None
     snapshots = []
     use_windows = []
     purchase_corroboration = []
 
     def reading_for(visible):
-        """The newest completed scene reading, or None while it is stale or pending."""
+        """The newest completed scene reading, or None while it is stale or pending.
+
+        Every reading that shows the static facade also refreshes the shared last-seen side (#252).
+        """
         reader.offer(visible)
-        return reader.latest()
+        current = reader.latest()
+        bounds = (current.station_wide or {}).get("facade_bounds") if current is not None else None
+        if bounds:
+            facade_memory.observe(current.t_mono, (bounds[0] + bounds[2]) / 2 / width)
+        return current
 
     def wide_scene(visible):
         reading = reading_for(visible)
@@ -330,7 +339,7 @@ def _run(ctx):
         returned = False
         wide_at = -math.inf
         wide = {}
-        direction = "reacquire_right"
+        direction = station.sweep_maneuver(facade_memory, 0.0)
         while time.monotonic() < search_start + 14:
             visible = player.frame()
             if record_scene(visible, "recovery"):
@@ -363,10 +372,12 @@ def _run(ctx):
                 player.set_phase("recovery")
                 visible = player.frame()
             if wide["recognized"]:
+                # Turn so the partly visible facade moves toward the centre (#252 take 4-6: the old 24.5%
+                # threshold turned away from a left-side facade).
                 x0, _, x1, _ = wide["facade_bounds"]
-                direction = "reacquire_right" if (x0+x1)/2 > width*.245 else "reacquire"
+                direction = station.turn_toward((x0+x1)/2 / width)
             elif not wide.get("facade_bounds"):
-                direction = "reacquire_right" if now - search_start < 7 else "reacquire"
+                direction = station.sweep_maneuver(facade_memory, now - search_start)
             player.maneuver_tick(direction)
         player.set_phase("navigation")
 
@@ -382,7 +393,7 @@ def _run(ctx):
         player.set_phase("recovery")
         until = time.monotonic() + 22
         attempted_uses = 0
-        approach = station.StationApproach()
+        approach = station.StationApproach(memory=facade_memory)
         while time.monotonic() < until:
             visible = player.frame()
             current = reading_for(visible)
@@ -410,11 +421,14 @@ def _run(ctx):
                     screenshot(visible, "station-after.png")
                     player.combat_tick()
                     return
+                # A phase change clears the fresh frame the port needs, so take a new one after it.
                 player.set_phase("recovery")
+                player.frame()
                 player.maneuver_tick(decision[1])
                 continue
             if decision[0] == "forward":
                 player.set_phase("station")
+                player.frame()
                 player.act(GameplayAction("forward", decision[1]))
                 continue
             # decision == ("use", None): the facade is centred and within the gate.
@@ -570,6 +584,8 @@ def _run(ctx):
             station_after = None
             walking_name = walk_names[walk_index]
             last_recognized = initial
+            # The entry gate reads ``recognized`` before the first in-loop scene record (take 7 failed on this).
+            recognized = initial
             last_scene_at = first.t_mono
             while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
@@ -581,9 +597,12 @@ def _run(ctx):
                 # wait for a currently recognized scene. Once its preconditions
                 # hold it outranks further landmark searches, which otherwise
                 # consume the remaining sequence in declared recovery phases.
-                station_ready = (recovered is not None and now >= start + 110
-                                 and walked >= set(walk_names) and station_attempts < 3
-                                 and now >= (station_after or 0))
+                # The Station approach starts only on a fresh facade detection (not a timer), with the walk
+                # coverage and attempt budget met. Until then the normal combat/navigation loop runs.
+                station_ready = station.station_entry_due(
+                    now=now, detected=bool(recognized) and now - last_scene_at <= .5,
+                    walked=walked >= set(walk_names), attempts=station_attempts,
+                    not_before=station_after or 0)
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     shop_step(visible)

@@ -63,7 +63,12 @@ class TestGauntletSpawnUiSync(unittest.TestCase):
         rows = player.client_dvars.station_rows()
         self.assertGreater(len(rows), 40)
         self.assertEqual({k: n for k, n in rows.items() if n != 1}, {}, "Station rows sent more than once")
-        self.assertEqual(player.client_dvars["ui_bz_perk_lucky"], "OWNED")
+        self.assertEqual(player.client_dvars["ui_bz_apex_lucky"], "OWNED")
+        self.assertNotIn("ui_bz_perk_lucky", player.client_dvars)
+        self.assertNotIn("ui_bz_t2_lucky", player.client_dvars)
+        self.assertTrue(player.get_field("bz_apex_perks").get_item("lucky"))
+        self.assertFalse(gsc.call(r"maps\_bz_state", "bz_state_has_perk", player, "lucky"))
+        self.assertFalse(gsc.call(r"maps\_bz_state", "bz_state_has_perk_t2", player, "lucky"))
         self.assertEqual(player.client_dvars["ui_bz_apex_grenadier"], "OWNED")
         self.assertEqual(player.client_dvars["ui_bz_score"], "POINTS: 40000")
 

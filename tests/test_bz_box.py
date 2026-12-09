@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -71,6 +73,38 @@ STOCK_GUNS = {
 }
 # Every gun family in the Gauntlet table but the starting pistol.
 GUN_FAMILIES = set("sw k9 sp t9 ks mc mg gl gw st th mp t1 pp pt fl db ds sh fg m4 3c br bb pz rg tg".split())
+
+# The weight groups as #308 pins them (ADR-0012 decision 4, amended). Written out here, not read from
+# scripts/box_weapons.py, so a change to the mirror alone fails. Keyed by weight.
+PINNED_GROUPS = {
+    6: set(
+        "sw_357 zombie_sw_357 thompson zombie_thompson mp40 zombie_mp40 ppsh zombie_ppsh zombie_type100_smg "
+        "stg44 zombie_stg44 fg42_bipod zombie_fg42 bar zombie_bar bar_bipod mg42_bipod zombie_mg42 "
+        "30cal_bipod zombie_30cal shotgun zombie_shotgun doublebarrel zombie_doublebarrel "
+        "doublebarrel_sawed_grip zombie_doublebarrel_sawed".split()
+    ),
+    3: set(
+        "m1carbine zombie_m1carbine kar98k zombie_kar98k springfield zombie_type99_rifle kar98k_scoped_zombie "
+        "ptrs41_zombie m1garand zombie_m1garand m1garand_gl m1garand_gl_zombie gewehr43 zombie_gewehr43 "
+        "panzerschrek panzerschrek_zombie m2_flamethrower_zombie zombie_cymbal_monkey".split()
+    ),
+    2: {"bz_acid_sprayer", "bz_multi_crossbow"},
+    1: {"ray_gun", "tesla_gun", "bz_cryo_cannon"},
+}
+SPINS = 100_000
+SEED = 308
+
+
+def box_pool(map_name: str) -> list[str]:
+    """The guns the union's chooser can draw on a map with nothing held: the stock box and wall guns, the imports
+    and the special primaries, less the never-box guns (maps\\_bz_box::bz_box_candidates, minus the holdings)."""
+    pool: list[str] = []
+    imports = [weapon for weapon, _code, _upgraded in box_weapons.BOX_IMPORTS[map_name]]
+    for weapon in [*STOCK_GUNS[map_name], *imports, *box_weapons.BOX_SPECIAL_PRIMARIES]:
+        if weapon in box_weapons.BOX_NEVER or weapon in pool:
+            continue
+        pool.append(weapon)
+    return pool
 
 
 def enhanced_dvars(elements: bool = True) -> FakeDvarStore:
@@ -240,25 +274,48 @@ class TestBoxChooser(unittest.TestCase):
     def candidates(self, runtime, player) -> list[str]:
         return as_list(runtime.call(BOX_MOD, "bz_box_candidates", player))
 
-    def test_weights_make_wonder_weapons_rarer(self) -> None:
+    def test_the_group_table_is_pinned(self) -> None:
+        self.assertEqual({g: box_weapons.WEIGHT_GROUPS[g][0] for g in ("automatic", "marksman", "special", "wonder")},
+                         {"automatic": 6, "marksman": 3, "special": 2, "wonder": 1})
+        mirror = {weight: set(members) for weight, members in box_weapons.WEIGHT_GROUPS.values()}
+        self.assertEqual(mirror, PINNED_GROUPS)
+        # Each name is in exactly one group.
+        names = [name for group in PINNED_GROUPS.values() for name in group]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_every_map_box_gun_is_in_exactly_one_group(self) -> None:
+        # An unmapped name would silently weigh the fallback 3: flag it here.
+        for map_name in MAPS:
+            for weapon in box_pool(map_name):
+                groups = [weight for weight, members in PINNED_GROUPS.items() if weapon in members]
+                self.assertEqual(len(groups), 1, f"{map_name} {weapon} in groups {groups}")
+
+    def test_gsc_and_mirror_weigh_every_map_box_gun_alike(self) -> None:
         runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
-        for weapon, weight in (
-            ("ray_gun", 1), ("tesla_gun", 1), ("bz_acid_sprayer", 1), ("bz_cryo_cannon", 1), ("bz_multi_crossbow", 1),
-            ("zombie_thompson", 3), ("springfield", 3), ("m2_flamethrower_zombie", 3), ("zombie_cymbal_monkey", 3),
-        ):
-            self.assertEqual(runtime.call(BOX_MOD, "bz_box_weight", weapon), weight, weapon)
-            self.assertEqual(box_weapons.box_weight(weapon), weight, weapon)
+        for map_name in MAPS:
+            for weapon in box_pool(map_name):
+                with self.subTest(map=map_name, weapon=weapon):
+                    gsc = runtime.call(BOX_MOD, "bz_box_weight", weapon)
+                    self.assertEqual(gsc, box_weapons.box_weight(weapon))
+                    self.assertEqual(gsc, next(w for w, members in PINNED_GROUPS.items() if weapon in members))
+
+    def test_a_gun_in_no_group_weighs_the_marksman_fallback(self) -> None:
+        runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
+        self.assertEqual(runtime.call(BOX_MOD, "bz_box_weight", "not_a_box_gun"), 3)
+        self.assertEqual(box_weapons.box_weight("not_a_box_gun"), 3)
+        self.assertIsNone(box_weapons.box_group("not_a_box_gun"))
 
     def test_weighted_pick_walks_the_rolls(self) -> None:
         runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
         cands = GscArray()
         for i, weapon in enumerate(("ray_gun", "zombie_thompson", "tesla_gun")):
             cands.set_item(i, weapon)
-        # Weights 1, 3, 1: rolls 0 | 1-3 | 4.
-        expected = ["ray_gun", "zombie_thompson", "zombie_thompson", "zombie_thompson", "tesla_gun"]
+        # Weights 1, 6, 1: rolls 0 | 1-6 | 7.
+        expected = ["ray_gun"] + ["zombie_thompson"] * 6 + ["tesla_gun"]
         for roll, weapon in enumerate(expected):
             self.assertEqual(runtime.call(BOX_MOD, "bz_box_pick_weighted", cands, roll), weapon, roll)
-        self.assertEqual(runtime.call(BOX_MOD, "bz_box_total_weight", cands), 5)
+            self.assertEqual(box_weapons.box_pick(["ray_gun", "zombie_thompson", "tesla_gun"], roll), weapon, roll)
+        self.assertEqual(runtime.call(BOX_MOD, "bz_box_total_weight", cands), 8)
 
     def test_candidates_cover_the_union_and_skip_held_and_excluded_guns(self) -> None:
         runtime = make_map(NACHT, enhanced_dvars())
@@ -361,6 +418,49 @@ class TestBoxChooser(unittest.TestCase):
         gives = [e for e in runtime.emitted_events if "BOX_GIVE" in e]
         self.assertIn("weapon=tesla_gun;import=1", gives[0])
         self.assertIn("weapon=thompson;import=0", gives[1])
+
+
+class TestBoxOddsSimulation(unittest.TestCase):
+    """100,000 seeded spins on the Python mirror of the union chooser, on every Stock Map, against the expected
+    shares (weight / total weight). Tolerance: 5 binomial standard deviations per gun and per group."""
+
+    def simulate(self, map_name: str) -> tuple[list[str], dict[str, int], list[int]]:
+        pool = box_pool(map_name)
+        weights = [box_weapons.box_weight(w) for w in pool]
+        total = sum(weights)
+        rng = random.Random(SEED)
+        counts = dict.fromkeys(pool, 0)
+        for _ in range(SPINS):
+            counts[box_weapons.box_pick(pool, rng.randrange(total), weights)] += 1
+        return pool, counts, weights
+
+    def check_share(self, label: str, observed: int, p: float) -> None:
+        sigma = math.sqrt(p * (1 - p) / SPINS)
+        self.assertLessEqual(abs(observed / SPINS - p), 5 * sigma, f"{label}: {observed} of {SPINS}, expected {p:.4f}")
+
+    def test_every_map_matches_its_expected_shares(self) -> None:
+        for map_name in MAPS:
+            with self.subTest(map=map_name):
+                pool, counts, weights = self.simulate(map_name)
+                total = sum(weights)
+                self.assertEqual(sum(counts.values()), SPINS)
+                for weapon, weight in zip(pool, weights):
+                    self.check_share(f"{map_name} {weapon}", counts[weapon], weight / total)
+                for weight, members in PINNED_GROUPS.items():
+                    in_pool = [w for w in pool if w in members]
+                    if not in_pool:
+                        continue
+                    observed = sum(counts[w] for w in in_pool)
+                    self.check_share(f"{map_name} group weight {weight}", observed, weight * len(in_pool) / total)
+
+    def test_each_group_draws_more_per_gun_than_the_group_below(self) -> None:
+        # Automatic (6) > marksman (3) > special (2) > wonder (1), gun by gun, on every map.
+        for map_name in MAPS:
+            with self.subTest(map=map_name):
+                pool, counts, _weights = self.simulate(map_name)
+                per_group = [[counts[w] for w in pool if w in PINNED_GROUPS[weight]] for weight in (6, 3, 2, 1)]
+                for above, below in zip(per_group, per_group[1:]):
+                    self.assertGreater(min(above), max(below))
 
 
 class TestHarnessBoxProbes(unittest.TestCase):
