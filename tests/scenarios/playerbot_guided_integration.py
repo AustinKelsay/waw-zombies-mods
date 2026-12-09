@@ -96,6 +96,18 @@ def _run(ctx):
     if aid_mode not in ("none", "invulnerability"):
         ctx.fail(f"Unknown guided aid declaration {aid_mode!r}")
     aid = enable_declared_aid(ctx, audit) if aid_mode == "invulnerability" else None
+    game_mode = os.environ.get("WAW_GUIDED_MODE", "standard")
+    if game_mode not in ("standard", "survival"):
+        ctx.fail(f"Unknown guided mode declaration {game_mode!r}")
+    if game_mode == "survival":
+        from waw_harness import playerbot_survival_mode as survival_mode
+        if aid_mode != "none":
+            ctx.fail("Survival mode refuses the invulnerability aid")
+        survival_mode.audit_launch(read_json(Path(os.environ["WAW_GUIDED_LAUNCH"])))
+        # Scenery recognition and HUD freshness come from the live frame loop; until that
+        # feed is connected they read as absent, so kiting stays inert (fail closed).
+        combat.survival = survival_mode.SurvivalPilot(combat.policy)
+        combat.survival_inputs = lambda: (False, False, ctx.tail.text)
     envelope = ctx.input.motion
     x, y, width, height = ctx.client_region()
 

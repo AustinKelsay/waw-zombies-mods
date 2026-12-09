@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .logtail import parse_event_line
 from .playerbot_grader import Event, Eligibility, _eligibility, _load_attempt
+from .playerbot_kite import KITE_MANEUVERS
 
 ACCURACY_MIN_SHOTS = 20
 # 2/5 == 40 %. Compared as integers so 8 of 20 passes and 7 of 20 fails exactly.
@@ -22,6 +23,14 @@ SHOT_WINDOW_MS = 150
 FIRST_ROUND = 1
 TARGET_ROUND = 6
 KNIFE_MODS = frozenset({"MOD_MELEE"})
+# A kiting witness needs a real gain in distance to the same living zombie.
+KITE_MIN_GAIN_UNITS = 40.0
+# Separation samples are matched to a maneuver this close to its edges (ms).
+SAMPLE_WINDOW_MS = 300
+# Walking input may start this far around the dispatched maneuver's start (ms).
+INPUT_SLACK_MS = 150
+KITE_KEY_ACTIONS = {"strafe_left": "left", "strafe_right": "right", "retreat": "back"}
+KITE_REQUIRED_ROUNDS = 2
 BULLET_EVENTS = frozenset({"damage", "death"})
 
 
@@ -141,13 +150,17 @@ def grade_accuracy(records, *, first_t, last_t, epoch, window_ms=SHOT_WINDOW_MS)
                           excluded_knife_awards=excluded_knife, verdict=verdict)
 
 
-def _round_number(event: Event):
+def _round_event(event: Event):
+    """``(round, engine_ms, epoch)`` for a ROUND_START line, with absent fields as None."""
     if event.kind != "raw_log":
         return None
     parsed = parse_event_line(str(event.fields.get("line", "")))
     if parsed is None or not parsed.matches("BZ_EVENT", "ROUND_START"):
         return None
-    return _int(parsed.fields.get("round"), low=1)
+    number = _int(parsed.fields.get("round"), low=1)
+    engine = _int(parsed.fields.get("t"), low=0)
+    epoch = parsed.fields.get("epoch")
+    return number, engine, (str(epoch) if epoch not in (None, "") else None)
 
 
 def _is_game_over(event: Event) -> bool:
@@ -184,7 +197,9 @@ def grade_survival(events, eligibility: Eligibility) -> SurvivalVerdict:
     if not eligibility.eligible:
         return _verdict(False, "ineligible", eligibility.reason, None, proof=eligibility.proof)
     spawns = 0
+    spawn_epoch = None
     last_round = 0
+    last_engine = None
     passed = None
     for event in events:
         if passed is not None:
@@ -192,8 +207,19 @@ def grade_survival(events, eligibility: Eligibility) -> SurvivalVerdict:
             if after is not None:
                 return _verdict(True, after[0], after[1], TARGET_ROUND, event)
             continue
-        number = _round_number(event)
-        if number is not None:
+        round_line = _round_event(event)
+        if round_line is not None:
+            number, engine, epoch = round_line
+            # Identity is the engine clock and the match epoch, never the spawn count alone.
+            if engine is None or epoch is None:
+                return _verdict(True, "missing_round_evidence", "round_without_engine_time_or_epoch",
+                                last_round, event)
+            if spawn_epoch is None:
+                return _verdict(True, "missing_round_evidence", "no_spawn_epoch", last_round, event)
+            if epoch != spawn_epoch:
+                return _verdict(True, "restart", "round_from_another_epoch", last_round, event)
+            if last_engine is not None and engine < last_engine:
+                return _verdict(True, "restart", "engine_clock_regressed", last_round, event)
             expected = last_round + 1
             if number < expected:
                 return _verdict(True, "restart", "round_clock_regressed", last_round, event)
@@ -202,12 +228,14 @@ def grade_survival(events, eligibility: Eligibility) -> SurvivalVerdict:
                                 last_round, event)
             if number == FIRST_ROUND and spawns != 1:
                 return _verdict(True, "missing_round_evidence", "no_single_round_one_spawn", None, event)
-            last_round = number
+            last_round, last_engine = number, engine
             if number == TARGET_ROUND:
                 passed = event
             continue
         if event.kind == "start" and event.fields.get("phase") == "spawn":
             spawns += 1
+            spawn_epoch = event.fields.get("epoch")
+            spawn_epoch = str(spawn_epoch) if spawn_epoch not in (None, "") else None
             if spawns > 1:
                 return _verdict(True, "restart", "second_spawn", last_round, event)
         elif event.kind == "death":
@@ -225,6 +253,85 @@ def grade_survival(events, eligibility: Eligibility) -> SurvivalVerdict:
     if last_round == 0:
         return _verdict(True, "missing_round_evidence", "no_round_evidence", None)
     return _verdict(True, "missing_round_evidence", f"stopped_after_round_{last_round}", last_round)
+
+
+@dataclass(frozen=True)
+class KiteWitness:
+    round: int | None
+    maneuver: str
+    t_ms: float
+    entity: object | None
+    gain: float | None
+    passed: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class KiteSeparationVerdict:
+    outcome: str
+    rounds: tuple[int, ...]
+    witnesses: tuple[KiteWitness, ...]
+
+
+def _near(samples, entity, low, high):
+    return [s for s in samples if s.fields.get("entity") == entity and low <= s.t_ms <= high]
+
+
+def kite_witnesses(events) -> list[KiteWitness]:
+    """One witness per kite maneuver: walking input plus a real gain from the same living zombie.
+
+    The tracked zombie is the single entity alive in the window before the start
+    and again after the end, with no death sample in between. Two candidates make
+    the maneuver ambiguous and it is refused rather than guessed.
+    """
+    samples = [e for e in events if e.kind == "separation"]
+    witnesses = []
+    current_round = None
+    for event in events:
+        round_line = _round_event(event)
+        if round_line is not None:
+            current_round = round_line[0]
+            continue
+        if event.kind != "kite":
+            continue
+        name = str(event.fields.get("maneuver", ""))
+        if name not in KITE_MANEUVERS:
+            witnesses.append(KiteWitness(current_round, name, event.t_ms, None, None, False, "unknown_maneuver"))
+            continue
+        start, end = event.t_ms, event.t_ms + KITE_MANEUVERS[name][1]
+        action = KITE_KEY_ACTIONS[name]
+        walked = any(e.kind == "input" and e.fields.get("action") == action and e.fields.get("edge") == "down"
+                     and start - INPUT_SLACK_MS <= e.t_ms <= start + INPUT_SLACK_MS for e in events)
+        if not walked:
+            witnesses.append(KiteWitness(current_round, name, start, None, None, False, "no_walking_input"))
+            continue
+        candidates = []
+        for entity in {s.fields.get("entity") for s in samples}:
+            before = [s for s in _near(samples, entity, start - SAMPLE_WINDOW_MS, start) if s.fields.get("alive") is True]
+            after = [s for s in _near(samples, entity, end, end + SAMPLE_WINDOW_MS) if s.fields.get("alive") is True]
+            if before and after:
+                died = [s for s in _near(samples, entity, start - SAMPLE_WINDOW_MS, end + SAMPLE_WINDOW_MS)
+                        if s.fields.get("alive") is not True]
+                if not died:
+                    candidates.append((entity, before[-1], after[0]))
+        if len(candidates) != 1:
+            reason = "no_living_zombie_in_both_windows" if not candidates else "ambiguous_zombie"
+            witnesses.append(KiteWitness(current_round, name, start, None, None, False, reason))
+            continue
+        entity, before, after = candidates[0]
+        gain = float(after.fields["distance"]) - float(before.fields["distance"])
+        passed = gain >= KITE_MIN_GAIN_UNITS
+        witnesses.append(KiteWitness(current_round, name, start, entity, gain, passed,
+                                     "separation_gain" if passed else "gain_below_threshold"))
+    return witnesses
+
+
+def kite_separation_verdict(events) -> KiteSeparationVerdict:
+    """The objective needs witnessed maneuvers in at least two different rounds."""
+    witnesses = kite_witnesses(events)
+    rounds = tuple(sorted({w.round for w in witnesses if w.passed and w.round is not None}))
+    outcome = "pass" if len(rounds) >= KITE_REQUIRED_ROUNDS else "insufficient_rounds"
+    return KiteSeparationVerdict(outcome, rounds, tuple(witnesses))
 
 
 def grade_survival_attempt(manifest_path: str | Path) -> SurvivalVerdict:

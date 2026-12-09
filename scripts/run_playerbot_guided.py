@@ -13,6 +13,7 @@ import run_scenarios
 from waw_harness import session
 from waw_harness.playerbot_calibration import latest_for_test_build
 from waw_harness.playerbot_combat import AimSettings
+from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness.playerbot_recorder import ARTIFACT_ROOT, digest, read_json, save_json
 
 SCENARIO = "playerbot_guided_integration"
@@ -23,8 +24,14 @@ AIDS = ("none", "invulnerability")
 matching_calibration = latest_for_test_build
 
 
-def run(root, calibration_root, scenario=SCENARIO, aid="none"):
+def run(root, calibration_root, scenario=SCENARIO, aid="none", mode="standard"):
     root, calibration_root = root.resolve(), calibration_root.resolve()
+    if mode not in survival_mode.MODES:
+        raise ValueError(f"mode must be one of {survival_mode.MODES}")
+    if mode == "survival" and aid != "none":
+        raise ValueError("Survival mode refuses any invulnerability aid")
+    if mode == "survival" and scenario != SCENARIO:
+        raise ValueError("Survival mode is only declared for the guided integration take")
     if not root.is_relative_to(ARTIFACT_ROOT.resolve()):
         raise ValueError(f"Use stable rig evidence storage under {ARTIFACT_ROOT}")
     if aid not in AIDS:
@@ -36,16 +43,17 @@ def run(root, calibration_root, scenario=SCENARIO, aid="none"):
     launch_path = root / f"guided-launch-{identifier}.json"
     settings = AimSettings()
     guidance = settings.provenance(None)
-    launch = {**guidance, "invulnerability": aid == "invulnerability"}
+    launch = {**guidance, **survival_mode.launch_fields(mode), "invulnerability": aid == "invulnerability"}
     try:
         manifest = read_json(build_mod.DIST_DIR.parent / build_mod.PROFILE_TEST / "manifest.json")
         calibration = matching_calibration(calibration_root, manifest)
         guidance = settings.provenance(digest(calibration))
-        launch = {**guidance, "invulnerability": aid == "invulnerability"}
+        launch = {**guidance, **survival_mode.launch_fields(mode), "invulnerability": aid == "invulnerability"}
         save_json(launch_path, launch)
         os.environ["WAW_COMBAT_CALIBRATION_ROOT"] = str(calibration_root)
         os.environ["WAW_GUIDED_CALIBRATION_DIGEST"] = guidance["calibration_digest"]
         os.environ["WAW_GUIDED_AID"] = aid
+        os.environ["WAW_GUIDED_MODE"] = mode
         os.environ["WAW_GUIDED_LAUNCH"] = str(launch_path)
         prefix = session.DEFAULT_PLAYTEST_PREFIX
         profiles = session.appdata_for(prefix) / "players" / "profiles"
@@ -86,7 +94,9 @@ if __name__ == "__main__":
     parser.add_argument("--log-root", type=Path, required=True)
     parser.add_argument("--calibration-root", type=Path, required=True)
     parser.add_argument("--scenario", default=SCENARIO, choices=(SCENARIO, "playerbot_wall_capture"))
+    parser.add_argument("--mode", default="standard", choices=survival_mode.MODES,
+                        help="survival: kiting, resupply, repair and the v5 close knife, with no aid (#289)")
     parser.add_argument("--aid", default="none", choices=AIDS,
                         help="invulnerability: declare the test-profile aided movement diagnostic before boot")
     args = parser.parse_args()
-    raise SystemExit(run(args.log_root, args.calibration_root, args.scenario, aid=args.aid))
+    raise SystemExit(run(args.log_root, args.calibration_root, args.scenario, aid=args.aid, mode=args.mode))
