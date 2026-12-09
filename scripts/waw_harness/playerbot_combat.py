@@ -37,6 +37,8 @@ FIRE_MISS_UNITS = 20.0
 # constants, not measured melee geometry: the live take must confirm them.
 KNIFE_RANGE_UNITS = 64
 KNIFE_LATERAL_UNITS = 24.0
+# The knife is a frontal arc: a zombie behind the view never counts, however close.
+KNIFE_ARC_DEG = 60.0
 KNIFE_COOLDOWN_S = .75
 
 
@@ -295,7 +297,8 @@ class CombatPolicy:
         distance = math.dist(target.position, sample.eye)
         if (self.controller_version >= 5 and distance <= KNIFE_RANGE_UNITS
                 and not sample.weapon_busy and now >= self.next_action
-                and distance * math.sin(math.radians(min(math.hypot(*errors), 90))) <= KNIFE_LATERAL_UNITS):
+                and math.hypot(*errors) <= KNIFE_ARC_DEG
+                and distance * math.sin(math.radians(math.hypot(*errors))) <= KNIFE_LATERAL_UNITS):
             # Inside the close cone the knife does not wait for the firing-grade
             # aim solution: a zombie circling at 30 units never settles inside 1.5 degrees.
             self.next_action = now + KNIFE_COOLDOWN_S

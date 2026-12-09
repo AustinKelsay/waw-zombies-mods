@@ -22,6 +22,10 @@ class ResupplyPolicy:
         if not view.healthy or not 0 <= now - view.t <= FRESH_S or type(view.balance) is not int:
             return ShopDecision("wait", "stale_or_unknown_hud")
         if view.weapon != "kar98k":
+            # A dry or other gun may be replaced by an affordable Kar98k (200) it does not own yet.
+            owned = "kar98k" in (view.primaries or ())
+            if not owned and type(view.balance) is int and view.balance >= SHOP_PRICES["kar98k:gun"]:
+                return self.shop.decision(view, "seek", "wall_gun_affordable", target="kar98k")
             return self.shop.decision(view, "skip", "not_wall_gun")
         if type(view.clip) is not int or type(view.reserve) is not int or min(view.clip, view.reserve) < 0:
             return self.shop.decision(view, "skip", "unknown_ammo")

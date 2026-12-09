@@ -33,6 +33,18 @@ class ResupplyWalkBackTests(unittest.TestCase):
         decision = policy.decide(view(10.0, clip=3, reserve=3), now=10.1)
         self.assertEqual(decision.action, "seek")
 
+    def test_dry_pistol_walks_back_to_buy_an_affordable_kar98k(self):
+        policy = resupply.ResupplyPolicy(spawn_balance=500)
+        decision = policy.decide(view(10.0, weapon="colt", primaries=("colt",), balance=250), now=10.1)
+        self.assertEqual((decision.action, decision.reason, decision.target), ("seek", "wall_gun_affordable", "kar98k"))
+
+    def test_owned_kar98k_or_short_funds_never_walks_back_for_a_gun(self):
+        policy = resupply.ResupplyPolicy(spawn_balance=500)
+        self.assertEqual(policy.decide(view(10.0, weapon="colt", primaries=("kar98k",), balance=250),
+                                       now=10.1).reason, "not_wall_gun")
+        self.assertEqual(policy.decide(view(10.0, weapon="colt", primaries=("colt",), balance=150),
+                                       now=10.1).reason, "not_wall_gun")
+
     def test_healthy_stock_needs_no_refill(self):
         policy = resupply.ResupplyPolicy(spawn_balance=500)
         decision = policy.decide(view(10.0, clip=10, reserve=40), now=10.1)

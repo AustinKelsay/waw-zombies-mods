@@ -53,6 +53,10 @@ class CloseKnifeTests(unittest.TestCase):
         decision = decide_after_acquisition(CombatPolicy(NOISELESS, AXES, controller_version=5), yaw=60)
         self.assertEqual(decision.action, "look")
 
+    def test_a_zombie_behind_the_view_is_never_a_knife_however_close(self):
+        decision = decide_after_acquisition(CombatPolicy(NOISELESS, AXES, controller_version=5), yaw=180, distance=20)
+        self.assertNotEqual(decision.action, "knife")
+
     def test_beyond_knife_range_is_never_a_knife(self):
         decision = decide_after_acquisition(CombatPolicy(NOISELESS, AXES, controller_version=5), yaw=5, distance=80)
         self.assertNotEqual(decision.action, "knife")
