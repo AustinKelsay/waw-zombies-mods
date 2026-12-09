@@ -169,8 +169,8 @@ class TestAcidAndFlamethrowerAreNormal(unittest.TestCase):
         for z in (leader, zombie):
             out.append(gsc.call(BZ_HOOKS_MOD, "bz_actor_damage_dispatch", z, player, player, 30, 0, "MOD_BURNED",
                                 "m2_flamethrower_zombie", z.get_field("origin"), GscArray([1, 0, 0]), "torso_upper", 0))
-        # Close range, base flamethrower at round 10: base 30 + close melt 418 = 448 on both.
-        self.assertEqual(out, [448, 448])
+        # Close range, base flamethrower at round 10: base 30 + close melt 292 = 322 on both.
+        self.assertEqual(out, [322, 322])
         self.assertTrue(leader.get_field("bz_flame_dot_active"))
         self.assertEqual(leader.get_field("bz_flame_dot_damage"), zombie.get_field("bz_flame_dot_damage"))
         self.assertAlmostEqual(rate(leader), 0.8)

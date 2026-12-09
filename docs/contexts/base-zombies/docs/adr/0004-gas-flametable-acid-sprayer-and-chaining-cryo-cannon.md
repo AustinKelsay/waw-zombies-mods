@@ -23,3 +23,7 @@ Inspection of stock WaW 1.7 raw assets revealed two key engine capabilities:
 - Both Elemental Weapons deliver distinct, high-impact wonder-weapon ergonomics (hold-to-spray stream vs. chaining freeze arcs) across all 4 Stock Maps while keeping Der Riese's FX footprint at **329/400 (`0` added FX)**.
 - `scripts/build_mod.py` and `scripts/generate_bz_weapon_models.py` now own the custom toxic-green flametable materials and `FLAMETABLEFILE` staging alongside custom XMODELs.
 - Enhanced Flamethrower (`m2_flamethrower_zombie*`) and Acid Sprayer (`bz_acid_sprayer`) both emit `MOD_BURNED`, so `_bz_elem_stock.gsc` and `_bz_elem_new.gsc` must strictly branch on weapon name (`bz_acid_sprayer` vs. `m2_flamethrower_zombie*`) so Acid never triggers fire DOT and Flamethrower never triggers Acid puddles.
+
+## Amendments
+
+- **2026-12-08 (operator decision, #299):** Host feedback from the v0.11.0 session found the Flamethrower and Acid Sprayer still too strong. Every damage percentage and floor in `bz_calc_flame_dot_damage`, `bz_calc_acid_direct_damage` and `bz_calc_acid_tick_damage` drops to 0.7x. Flamethrower: 15.4% of zombie HP (floor 84) beyond 192 u, 28% (floor 175) within it, upgraded still 1.5x. Acid Sprayer, base / PaP / Double PaP: direct hit 12.25 / 19.6 / 29.4% (floors 69 / 137 / 221) and puddle tick 3.92 / 6.37 / 9.8% (floors 22 / 42 / 69). This follows #127's earlier ~30% Acid cut, which set the 1.5x brittle in Decision 1 above to 1.25x. Ranges, spread, brittle, slow, puddles and FX are unchanged.
