@@ -1221,6 +1221,28 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 	return mult;
 }
 
+// Ray Gun (#307): a flat scripted multiplier on every Ray Gun hit, base and upgraded. It multiplies
+// with Armor Piercing, Double Tap II, Titan and Double PaP and changes nothing for any other weapon.
+bz_get_ray_gun_dmg_mult()
+{
+	return 1.25;
+}
+
+// Weapon damage multiplier used by the Pack-a-Punch hook: Double PaP (+75%) and the Ray Gun factor.
+// Any other weapon that is not Double Pack-a-Punched gets exactly 1.0.
+bz_calc_weapon_damage_mult( weapon_name, is_double_pap )
+{
+	mult = bz_calc_bullet_damage_mult( false, false, false, is_double_pap, "", false, false );
+
+	w = bz_normalize_id( weapon_name );
+	if ( w == "ray_gun" || w == "ray_gun_upgraded" )
+	{
+		mult = mult * bz_get_ray_gun_dmg_mult();
+	}
+
+	return mult;
+}
+
 bz_calc_limb_damage_mult( has_ap, has_ap_t2, hitloc )
 {
 	if ( !bz_is_true( has_ap ) || !bz_is_true( has_ap_t2 ) )

@@ -241,6 +241,9 @@ In v0.11.1 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. B
 | Cryo Cannon blast | 40% higher | |
 | Cryo Cannon freeze | 5 s | 4 s |
 | Cryo Cannon max chain (base / PaP / Double PaP) | 9 / 12 / 16 | 7 / 10 / 14 |
+| Ray Gun hits, base and upgraded (#307) | 1.25x | 1x |
+
+The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Double Tap II, Titan and Double Pack-a-Punch) rather than replacing them.
 
 ## Zombie Gauntlet
 
