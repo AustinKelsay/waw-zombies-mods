@@ -4,6 +4,7 @@ What changed in recent builds, up to v0.11.1, and what to try. For a plain-langu
 
 ## Before you start
 
+- Host: add `+set logfile 2` to the game's Steam launch options so the session keeps a console log to attach to feedback.
 - Every co-op player needs identical mod files. Check yours against the build's `SHA256SUMS.txt`, then restart the game fully before joining.
 - Enhanced Mode and Zombie Gauntlet set everyone to 90 FOV, as in the last playtest. The host can change it with `set bz_fov <65-120>` in the console before starting the map; any other value falls back to 90, and a later change shows at each player's next spawn or revive. Classic Mode keeps the stock FOV.
 
