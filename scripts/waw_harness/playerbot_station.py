@@ -24,7 +24,9 @@ COAST_S = .6
 LAG_S = .45
 
 
-TURN_BURST_S = .4
+# One burst covers the whole named reacquire ramp (eight 100 ms slots, 0.8 s). Take 2 sent only the first
+# four slots (0.4 s) before a 0.45 s settle: about 27 counts/s, so the facade took 20 s to centre.
+TURN_BURST_S = .8
 # Attempts the Station approach may make per take; each entry waits for a fresh detection.
 MAX_ATTEMPTS = 3
 # How long a blind sweep turns toward the remembered side before reversing (take 4-6 search timing).
@@ -67,9 +69,14 @@ def sweep_maneuver(memory: FacadeMemory, elapsed: float) -> str:
     return "reacquire" if first == "reacquire_right" else "reacquire_right"
 
 
-def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float) -> bool:
-    """The Station approach starts only on a fresh facade detection, with the walk coverage and budget met."""
-    return bool(detected and walked and attempts < MAX_ATTEMPTS and now >= not_before)
+def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float,
+                      shot: bool = True) -> bool:
+    """The Station approach starts only on a fresh facade detection, with the walk coverage, budget and a shot.
+
+    ``shot`` is False until the bot has fired at least once (or a bounded wait has passed). Without a shot
+    there is no post-shot displacement to recover from, so the Station would run before the evidence exists.
+    """
+    return bool(detected and walked and shot and attempts < MAX_ATTEMPTS and now >= not_before)
 
 
 class StationApproach:

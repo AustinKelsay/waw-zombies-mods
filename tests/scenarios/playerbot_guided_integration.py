@@ -28,6 +28,8 @@ from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, Spaw
 from waw_harness.scenarios import Scenario
 
 
+# Bounded wait for the first shot before the Station entry (see the main sequence loop).
+STATION_SHOT_WAIT_S = 120
 # Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
 WALL_TRANSACTIONS = 3
 
@@ -606,6 +608,10 @@ def _run(ctx):
             # The entry gate reads ``recognized`` before the first in-loop scene record (take 7 failed on this).
             recognized = initial
             last_scene_at = first.t_mono
+            # The Station waits for the first shot (#319 take 2 entered before any shot). A bounded wait stops
+            # a take without shots from skipping the Station entirely.
+            fire_rows_seen = 0
+            fired = False
             while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
@@ -618,10 +624,15 @@ def _run(ctx):
                 # consume the remaining sequence in declared recovery phases.
                 # The Station approach starts only on a fresh facade detection (not a timer), with the walk
                 # coverage and attempt budget met. Until then the normal combat/navigation loop runs.
+                # Only new combat rows are scanned: the track grows with every tick.
+                for row in combat.track[fire_rows_seen:]:
+                    fired = fired or row.get("decision", {}).get("action") == "fire"
+                fire_rows_seen = len(combat.track)
                 station_ready = station.station_entry_due(
                     now=now, detected=bool(recognized) and now - last_scene_at <= .5,
                     walked=walked >= set(walk_names), attempts=station_attempts,
-                    not_before=station_after or 0)
+                    not_before=station_after or 0,
+                    shot=fired or now - start > STATION_SHOT_WAIT_S)
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     shop_step(visible)

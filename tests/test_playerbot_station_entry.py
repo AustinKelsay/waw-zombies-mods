@@ -198,3 +198,35 @@ class TestCloseFacadeAndSettleLag(unittest.TestCase):
     def test_the_close_wide_band_is_not_the_centring_band(self):
         self.assertLess(station.CLOSE_CENTER_LOW, station.CENTER_LOW)
         self.assertGreater(station.CLOSE_CENTER_HIGH, station.CENTER_HIGH)
+
+
+class TestTurnBurstCoversTheReacquireRamp(unittest.TestCase):
+    """#319 take 2: a 0.4 s turn burst sent only the ramp's first 28 counts, then 0.45 s of settle.
+
+    That was about 27 counts/s against a ~100/s envelope, so a facade at centre 0.24 took about 20 s to
+    reach the forward band and the Station budget ended first. A burst that covers the whole named
+    reacquire plan (eight slots over 0.8 s) sends most of the arc in one lag-aware step.
+    """
+
+    def test_a_turn_burst_covers_every_slot_of_the_reacquire_plan(self):
+        from waw_harness.playerbot_motion import maneuver_plan
+        last_slot_ms = max(offset for offset, op, _ in maneuver_plan("reacquire") if op == "move_relative")
+        self.assertGreaterEqual(station.TURN_BURST_S * 1000, last_slot_ms)
+
+    def test_a_turn_burst_sends_at_least_fifty_counts(self):
+        from waw_harness.playerbot_motion import maneuver_plan
+        counts = sum(abs(value[0]) for offset, op, value in maneuver_plan("reacquire")
+                     if op == "move_relative" and offset < station.TURN_BURST_S * 1000)
+        self.assertGreaterEqual(counts, 50)
+
+
+class TestStationEntryNeedsAShotOrABoundedWait(unittest.TestCase):
+    """#319 take 2 entered the Station before any shot, so no post-shot displacement could be measured."""
+
+    def test_entry_waits_for_a_shot_when_the_gate_is_given_one(self):
+        base = dict(now=50., detected=True, walked=True, attempts=0, not_before=0.)
+        self.assertFalse(station.station_entry_due(**base, shot=False))
+        self.assertTrue(station.station_entry_due(**base, shot=True))
+
+    def test_the_shot_gate_defaults_open_for_existing_callers(self):
+        self.assertTrue(station.station_entry_due(now=50., detected=True, walked=True, attempts=0, not_before=0.))
