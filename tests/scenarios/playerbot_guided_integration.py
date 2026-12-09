@@ -11,13 +11,13 @@ from waw_harness.capture import Image, write_png
 from waw_harness import bridge
 from waw_harness import playerbot_retrace as retrace_mod
 from waw_harness import playerbot_station as station
+from waw_harness import playerbot_sequence as sequence_mod
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_recorder import digest, read_json
 from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
-from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_integration_evidence import WALK_BURST_S
+from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
@@ -28,8 +28,6 @@ from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, Spaw
 from waw_harness.scenarios import Scenario
 
 
-# Bounded wait for the first shot before the Station entry (see the main sequence loop).
-STATION_SHOT_WAIT_S = 120
 # Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
 WALL_TRANSACTIONS = 3
 
@@ -119,7 +117,7 @@ def _run(ctx):
     scene = []
     error = None
     recovered = None
-    loss = None
+    seq = None
     recovery_attempts = 0
     recoveries = []
     clip = directory / "integration.mp4"
@@ -140,11 +138,9 @@ def _run(ctx):
     shop_dispatches = []
     interaction = None
     last_walk = None
-    station_attempted = False
-    station_attempts = 0
     # The last rendered sighting of the static facade, kept across the Station, search and approach states (#252).
     facade_memory = station.FacadeMemory()
-    hold_until = start = None
+    start = None
     snapshots = []
     use_windows = []
     purchase_corroboration = []
@@ -339,11 +335,17 @@ def _run(ctx):
         player.set_phase("navigation")
 
     def search():
-        nonlocal recovered, recovery_attempts, last_walk, hold_until
+        """One recovery attempt for a post-shot loss (#252, #319). Returns True only on a strict return.
+
+        The side-aware sweep runs first. If the facade is still unseen, one bounded retrace joins this same
+        attempt. A strict recognition ends the attempt and is recorded as the recovery frame.
+        """
+        nonlocal recovered, recovery_attempts, last_walk
         player.set_phase("recovery")
         recovery_attempts += 1
         search_start = time.monotonic()
-        attempt = {"loss_at": loss, "search_started": search_start, "reacquired_at": None}
+        attempt = {"loss_at": seq.loss.at if seq.loss is not None else None,
+                   "search_started": search_start, "reacquired_at": None}
         recoveries.append(attempt)
         # If the preceding route arc changes the facade's physical viewing
         # angle, stationary yaw cannot restore an occluded vertical bar.
@@ -355,18 +357,14 @@ def _run(ctx):
         wide_at = -math.inf
         wide = {}
         direction = station.sweep_maneuver(facade_memory, 0.0)
-        while time.monotonic() < search_start + 14:
+        while time.monotonic() < search_start + sequence_mod.SEARCH_SWEEP_S:
             visible = player.frame()
             if record_scene(visible, "recovery"):
-                recovered = visible.t_mono
-                attempt["reacquired_at"] = recovered
+                attempt["reacquired_at"] = recovered = visible.t_mono
                 screenshot(visible, f"recovery-{recovery_attempts}.png")
                 last_walk = None
-                # Dwell on the reacquired landmark before leaving it again. A
-                # search is a declared recovery phase with no combat, so
-                # back-to-back searches leave the route defenceless.
-                hold_until = time.monotonic() + 10
-                break
+                player.set_phase("navigation")
+                return True
             now = time.monotonic()
             if now - wide_at >= .15:
                 wide = wide_scene(visible)
@@ -394,7 +392,15 @@ def _run(ctx):
             elif not wide.get("facade_bounds"):
                 direction = station.sweep_maneuver(facade_memory, now - search_start)
             player.maneuver_tick(direction)
+        if seq.loss is not None and seq.loss.eligible:
+            # The sweep did not reacquire: one bounded retrace inside this same attempt (#319 step 2).
+            result = retrace_to_facade(phase="recovery")
+            attempt["retrace_outcome"] = result["outcome"]
+            if result["outcome"] == "reacquired":
+                attempt["reacquired_at"] = recovered = scene[-1]["at"]
+                return True
         player.set_phase("navigation")
+        return False
 
     def station_interaction():
         """Walk up to the visible facade, then demonstrate a blocked combat tick (#252 take 4 stall).
@@ -492,7 +498,7 @@ def _run(ctx):
             return
         player.set_phase("navigation")
 
-    def retrace_to_facade():
+    def retrace_to_facade(phase="retrace"):
         """Replay the inverse of the route's own input since the facade was last recognized (#252 take 2).
 
         Walk holds are reversed and look packets counter-turned in the same interleaved order. Yaw and
@@ -527,7 +533,7 @@ def _run(ctx):
                         # Keep frames and scene labels flowing through idle waits (take 3 gap failure).
                         visible = player.frame()
                         last_sample = time.monotonic()
-                        if record_scene(visible, "retrace"):
+                        if record_scene(visible, phase):
                             outcome = "reacquired"
                             break
                     if now - last_combat >= 1.0:
@@ -538,7 +544,7 @@ def _run(ctx):
                     continue
                 visible = player.frame()
                 last_sample = time.monotonic()
-                if record_scene(visible, "retrace"):
+                if record_scene(visible, phase):
                     outcome = "reacquired"
                     break
                 action = run.due(time.monotonic())
@@ -557,14 +563,14 @@ def _run(ctx):
                     if name is None:
                         break
                     visible = player.frame()
-                    if record_scene(visible, "retrace"):
+                    if record_scene(visible, phase):
                         outcome = "reacquired"
                         break
                     player.maneuver_tick(name)
-                if outcome == "replayed" and record_scene(player.frame(), "retrace"):
+                if outcome == "replayed" and record_scene(player.frame(), phase):
                     outcome = "reacquired"
             run.finish(outcome)
-            result = {**run.evidence(), "outcome": outcome, "history_entries": len(history),
+            result = {**run.evidence(), "outcome": outcome, "phase": phase, "history_entries": len(history),
                       "yaw_residual_deg": round(retrace_mod.yaw_deg(ctx.input.log, yaw_scale=scale) - target, 2)}
         ctx.evidence.meta["retrace"] = result
         (directory / "retrace.json").write_text(json.dumps(result, indent=2, allow_nan=False))
@@ -592,107 +598,63 @@ def _run(ctx):
             # before the first shot even occurs; elapsed time is a public cue.
             # The natural engagement waits for the facade; a spawn approach that ends without it searches at once (#252 take 1).
             departure_at = departure_deadline(start, approach["ended_at"], facade_visible=facade_at_approach_end)
-            # The named arcs themselves need no engagement gate: they are the
-            # bounded kite loop #252 asks for, and they must run while the
-            # spawn-room landmark is still in view or the route never leaves
-            # its first stance.
-            next_walk = start + 20
-            loss_retries = 0
-            walking_until = start
-            walk_names = ("strafe_left", "retreat", "reposition", "reload_walk")
-            walk_index = 0
-            walked = set()
-            station_after = None
-            walking_name = walk_names[walk_index]
-            last_recognized = initial
-            # The entry gate reads ``recognized`` before the first in-loop scene record (take 7 failed on this).
-            recognized = initial
+            # One phase decision per fresh rendered reading (#319). The sequence owns the order: engagement after
+            # the debit and a strict sighting, walk pieces only after a dispatched fire, a loss and its recovery,
+            # and the Station last. Ordinary combat ticks run whenever the sequence does not take over.
+            seq = sequence_mod.Sequence(started=start, departure_at=departure_at)
+            if approach["purchased"]:
+                seq.mark_debited(approach["ended_at"])
+            seq.on_reading(first.t_mono, recognized=initial)
             last_scene_at = first.t_mono
-            # The Station waits for the first shot (#319 take 2 entered before any shot). A bounded wait stops
-            # a take without shots from skipping the Station entirely.
             fire_rows_seen = 0
-            fired = False
             while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
                 visible = player.frame()
                 now = time.monotonic()
-                # The Station approach is the sequence terminus and finds the
-                # facade itself with bounded reacquire turns, so it does not
-                # wait for a currently recognized scene. Once its preconditions
-                # hold it outranks further landmark searches, which otherwise
-                # consume the remaining sequence in declared recovery phases.
-                # The Station approach starts only on a fresh facade detection (not a timer), with the walk
-                # coverage and attempt budget met. Until then the normal combat/navigation loop runs.
-                # Only new combat rows are scanned: the track grows with every tick.
+                # Only the bot's own dispatched fire rows. Host shot brackets stay in post-run grading.
                 for row in combat.track[fire_rows_seen:]:
-                    fired = fired or row.get("decision", {}).get("action") == "fire"
+                    if row.get("decision", {}).get("action") == "fire" and row.get("dispatched"):
+                        seq.note_fire(row["decision_at"])
                 fire_rows_seen = len(combat.track)
-                station_ready = station.station_entry_due(
-                    now=now, detected=bool(recognized) and now - last_scene_at <= .5,
-                    walked=walked >= set(walk_names), attempts=station_attempts,
-                    not_before=station_after or 0,
-                    shot=fired or now - start > STATION_SHOT_WAIT_S)
                 if now - last_scene_at >= .20:
-                    recognized = record_scene(visible, "engagement")
+                    seq.on_reading(visible.t_mono, recognized=record_scene(visible, "engagement"))
                     shop_step(visible)
                     last_scene_at = visible.t_mono
-                    if recognized:
-                        loss = None
-                        loss_retries = 0
-                    elif last_recognized or loss is None:
-                        loss = visible.t_mono
-                        loss_retries = 0
-                    # A facade that stays lost must not end the search after two
-                    # tries: #252 requires reacquisition after combat or a
-                    # shove. A failed search is still a declared recovery phase
-                    # with no combat, so the per-episode retries stay bounded
-                    # and a reacquisition holds the landmark before leaving it.
-                    if (not station_ready and not recognized and now >= departure_at
-                            and recovery_attempts < 8 and loss_retries < 2
-                            and now >= (hold_until or 0)
-                            and (last_recognized or now >= next_walk)):
-                        loss_retries += 1
-                        screenshot(visible, f"loss-{recovery_attempts+1}.png")
-                        search()
-                        last_recognized = scene[-1]["recognized"]
-                        last_scene_at = scene[-1]["at"]
-                        next_walk = time.monotonic() + 5
-                        continue
-                    last_recognized = recognized
-                else:
-                    recognized = last_recognized
-                # The Station approach finds the facade itself with bounded
-                # reacquire turns, so it does not wait for a currently
-                # recognized scene; a bounded retry keeps a failed approach
-                # from consuming the rest of the sequence.
-                if station_ready:
-                    station_attempts += 1
+                action = seq.next_action(now)
+                if action.kind == "station":
                     station_interaction()
+                    seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
                     if interaction:
                         break
-                    station_after = time.monotonic() + 8
-                    next_walk = time.monotonic() + 5
-                    continue
-                if recognized and now >= next_walk:
-                    walking_until = now + WALK_BURST_S
-                    next_walk = now + 3
-                    walking_name = walk_names[walk_index % len(walk_names)]
-                    walk_index += 1
-                    walked.add(walking_name)
-                if now < walking_until and recognized:
-                    player.maneuver_tick(walking_name)
-                    last_walk = walking_name
+                elif action.kind == "retrace":
+                    outcome = retrace_to_facade(phase="retrace")["outcome"]
+                    seq.finish(time.monotonic(), outcome)
+                elif action.kind == "recover":
+                    outcome = "reacquired" if search() else "timeout"
+                    seq.finish(time.monotonic(), outcome)
+                elif action.kind == "walk":
+                    if action.trigger == "scheduled":
+                        seq.note_move(now, action.name)
+                    player.maneuver_tick(action.name)
+                    last_walk = action.name
+                    time.sleep(.005)
                 else:
                     player.combat_tick()
-                time.sleep(.005)
-            if not spawn_only and scene and not scene[-1]["recognized"] and interaction is None:
-                # The sequence-exit fallback is a fresh episode, not the stale
-                # stamp left by an earlier search that never reacquired.
-                loss = current_loss(scene) or loss
-                search()
-                if scene[-1]["recognized"] and not station_attempted:
+                    time.sleep(.005)
+            if not spawn_only and interaction is None and scene:
+                # Sequence exit runs through the same gates as the loop (#319): an eligible recovery may be
+                # searched once more, and the Station opens only when its own gate is met.
+                action = seq.next_action(time.monotonic())
+                if action.kind == "retrace":
+                    outcome = retrace_to_facade(phase="retrace")["outcome"]
+                    seq.finish(time.monotonic(), outcome)
+                elif action.kind == "recover":
+                    outcome = "reacquired" if search() else "timeout"
+                    seq.finish(time.monotonic(), outcome)
+                elif action.kind == "station":
                     station_interaction()
+                    seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
         except Exception as exc:
             error = str(exc)
             raise
@@ -742,7 +704,10 @@ def _run(ctx):
             shop_evidence["purchase_corroboration"] = purchase_corroboration
             shop_evidence["dispatched_use"] = shop_dispatches
             (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
-            report.update(guidance=guidance, scene=scene, loss_at=loss, reacquired_at=recovered,
+            report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
+                          loss_at=(seq.losses[-1].at if seq is not None and seq.losses else None),
+                          sequence=(seq.log if seq is not None else []),
+                          sequence_losses=([vars(item) for item in seq.losses] if seq is not None else []),
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
                           match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,

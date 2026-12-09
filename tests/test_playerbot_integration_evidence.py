@@ -33,6 +33,22 @@ class IntegratedEvidenceTests(unittest.TestCase):
         track[-1]["decision_at"] = 11
         self.assertFalse(recovery_verdict(track, shot, attempts, scene, audit)[0]["passed"])
 
+    def test_a_stale_pose_fails_recovery_even_with_large_post_shot_excursion(self):
+        # #319 take 1 attempt 2 (CONSTRUCTED shape): 55.6 units of excursion, but the last combat pose
+        # was 0.8 s before the loss, outside the 0.5 s freshness window, so the recovery must still fail.
+        shot = [{"observed_by_host": 10.}]
+        track = [{"decision_at": 10.2, "sample": {"eye": [0, 0, 0]}},
+                 {"decision_at": 11.3, "sample": {"eye": [55.6, 0, 0]}}]
+        attempts = [{"loss_at": 12.1, "search_started": 12.15, "reacquired_at": 12.6}]
+        scene = [{"at": 11.9, "recognized": True, "phase": "engagement"},
+                 {"at": 12.1, "recognized": False, "phase": "engagement"},
+                 {"at": 12.6, "recognized": True, "phase": "recovery"}]
+        audit = [{"kind": "maneuver_dispatched", "input": [(12.3, "move_relative", "4,0")]}]
+        verdict = recovery_verdict(track, shot, attempts, scene, audit)[0]
+        self.assertGreater(verdict["recent_post_shot_horizontal_excursion"], 50)
+        self.assertFalse(verdict["fresh_pose_at_loss"])
+        self.assertFalse(verdict["passed"])
+
     def test_match_continuity_rejects_map_restart_without_new_epoch(self):
         from waw_harness.playerbot_integration_evidence import match_continuity
 

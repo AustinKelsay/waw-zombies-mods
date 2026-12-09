@@ -1,0 +1,239 @@
+"""Phase decisions for the integrated Player Bot sequence (#319 sequencing).
+
+The live loop takes one decision per fresh rendered reading (``on_reading``) and then asks for the single
+action to run next (``next_action``). Inputs are only: the static facade's strict recognition and centre
+in each frame, the bot's own dispatched fire and named movement edges, and the HUD-confirmed spawn debit.
+No engine pose, engine event or host-witnessed shot is read here. Those stay in post-run grading.
+
+Order of the sequence for one take:
+  debit -> engagement (fresh strict sighting) -> ordinary combat, with named walk pieces only after a
+  dispatched fire -> a loss freezes its timestamp -> a pre-shot loss gets one bounded retrace (anchor
+  restoration) and a post-shot loss gets bounded recovery attempts -> only a strict return ends recovery.
+  The Station opens after an eligible recovery, walk coverage, a current strict sighting and the budgets.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Optional
+
+from waw_harness import playerbot_station as station
+
+WALK_NAMES = ("strafe_left", "retreat", "reposition", "reload_walk")
+# One named walk piece every WALK_EVERY_S, interleaved with combat ticks, each WALK_PIECE_S long.
+WALK_EVERY_S = 3.0
+WALK_PIECE_S = .4
+# A strict dropout shorter than this is coasted through, never a loss (the take 4-6 flicker).
+COAST_S = station.COAST_S
+# A reacquired landmark is dwelt on before the next post-shot recovery may start (the old search's hold).
+RECOVERY_HOLD_S = 10.0
+# Recovery attempts per loss episode, and the elapsed bound per episode.
+LOSS_ATTEMPTS = 2
+LOSS_BUDGET_S = 45.0
+# Recovery attempts per take (the old bound).
+MAX_RECOVERIES = 8
+# The shot phase has a bounded deadline. It is reported as unmet and never treated as permission to enter.
+SHOT_DEADLINE_S = 120.0
+# A post-shot recovery sweeps for this long before one bounded retrace joins the same attempt.
+SEARCH_SWEEP_S = 8.0
+STATION_MAX_ENTRIES = station.MAX_ATTEMPTS
+STATION_RETRY_S = 8.0
+
+
+@dataclass(frozen=True)
+class Action:
+    """What the loop runs next: "combat", "walk" (a named piece), "retrace", "recover" or "station"."""
+
+    kind: str
+    trigger: str = ""
+    name: str = ""
+
+
+@dataclass
+class Attempt:
+    kind: str
+    trigger: str
+    started: float
+
+
+@dataclass
+class Loss:
+    """One episode of an unseen facade. ``at`` is its frozen timestamp: the first unrecognised reading."""
+
+    at: float
+    eligible: bool
+    attempts: int = 0
+    retrace_used: bool = False
+    closed: Optional[str] = None
+    recovered_at: Optional[float] = None
+
+
+class Sequence:
+    def __init__(self, *, started: float, departure_at: Optional[float] = None):
+        self.started = started
+        self.departure_at = started if departure_at is None else departure_at
+        self.debited = False
+        self.engaged = False
+        self.fires: list[float] = []
+        self.moves: list[tuple[float, str]] = []
+        self.recognized = False
+        self.last_seen: Optional[float] = None
+        self.gap_at: Optional[float] = None
+        self.loss: Optional[Loss] = None
+        self.losses: list[Loss] = []
+        self.recoveries = 0
+        self.hold_until = -math.inf
+        self.recovered_eligible = False
+        self.station_entries = 0
+        self.station_not_before = -math.inf
+        self.active: Optional[Attempt] = None
+        self.piece: Optional[tuple[str, float]] = None
+        self.next_walk_at = -math.inf
+        self.walk_index = 0
+        self.block: Optional[str] = None
+        self.deadline_logged = False
+        self.log: list[dict] = []
+
+    # Inputs -------------------------------------------------------------------------------------------
+
+    def mark_debited(self, at: float) -> None:
+        self.debited = True
+        self._event(at, "debit_confirmed")
+
+    def note_fire(self, at: float) -> None:
+        """A fire input the bot dispatched (never a host-witnessed shot)."""
+        self.fires.append(at)
+        self._event(at, "fire_dispatched", phase="shot")
+
+    def note_move(self, at: float, name: str) -> None:
+        """A named movement piece the bot dispatched."""
+        self.moves.append((at, name))
+
+    def on_reading(self, at: float, *, recognized: bool, center: Optional[float] = None) -> None:
+        """Fold in one fresh rendered reading. Only a strict recognition counts as a sighting."""
+        del center  # Centre steers the Station approach and search turns, not the phase decision.
+        self.recognized = bool(recognized)
+        if recognized:
+            self.last_seen = at
+            self.gap_at = None
+            self._engage(at)
+            if self.loss is not None:
+                self._close_loss(at)
+            return
+        if self.last_seen is None:
+            return
+        if self.gap_at is None:
+            self.gap_at = at
+        if self.loss is None and at - self.last_seen > COAST_S:
+            self._open_loss(self.gap_at)
+
+    # Decisions ----------------------------------------------------------------------------------------
+
+    def next_action(self, now: float) -> Action:
+        """The single action the loop runs next. Structural decisions are taken once and then ``active``."""
+        self._deadline(now)
+        if self.active is not None:
+            return Action("busy", self.active.trigger)
+        if self.station_block(now) is None:
+            self.station_entries += 1
+            self._begin("station", "eligible_recovery_sighting_and_walk_coverage", now)
+            return Action("station", "eligible_recovery_sighting_and_walk_coverage")
+        loss = self.loss
+        if self.engaged and loss is not None and now >= self.departure_at:
+            if not loss.eligible:
+                if not loss.retrace_used:
+                    loss.retrace_used = True
+                    self._begin("retrace", "pre_shot_loss", now)
+                    return Action("retrace", "pre_shot_loss")
+            elif self._may_recover(loss, now):
+                loss.attempts += 1
+                self.recoveries += 1
+                self._begin("recover", "post_shot_loss", now)
+                return Action("recover", "post_shot_loss")
+        if self.engaged and self.piece is not None and now < self.piece[1]:
+            return Action("walk", "piece", self.piece[0])
+        if self.engaged and self.fires and self.recognized and loss is None and now >= self.next_walk_at:
+            name = WALK_NAMES[self.walk_index % len(WALK_NAMES)]
+            self.walk_index += 1
+            self.piece = (name, now + WALK_PIECE_S)
+            self.next_walk_at = now + WALK_EVERY_S
+            return Action("walk", "scheduled", name)
+        return Action("combat")
+
+    def station_block(self, now: float) -> Optional[str]:
+        """The first unmet station phase, or None when the Station may open now. Logged once per change."""
+        if not self.fires:
+            reason = "no_shot"
+        elif not self.recovered_eligible:
+            reason = "no_eligible_recovery"
+        elif not self.recognized:
+            reason = "no_sighting"
+        elif not set(WALK_NAMES) <= self._walked_since_fire():
+            reason = "walk_coverage"
+        elif self.station_entries >= STATION_MAX_ENTRIES:
+            reason = "budget"
+        elif now < self.station_not_before:
+            reason = "retry_wait"
+        else:
+            reason = None
+        if reason != self.block:
+            self.block = reason
+            if reason is not None:
+                self._event(now, "station_blocked", phase="station", reason=reason)
+        return reason
+
+    def finish(self, now: float, outcome: str) -> None:
+        """The loop reports how the attempt it ran ended: reacquired, timeout, opened, not_opened or similar."""
+        attempt, self.active = self.active, None
+        if attempt is None:
+            return
+        if attempt.kind == "station" and outcome != "opened":
+            self.station_not_before = now + STATION_RETRY_S
+        self._event(now, "end", phase=attempt.kind, trigger=attempt.trigger, reason=outcome)
+
+    # Internals ----------------------------------------------------------------------------------------
+
+    def _engage(self, at: float) -> None:
+        if not self.engaged and self.debited:
+            self.engaged = True
+            self.next_walk_at = at
+            self._event(at, "engaged", phase="engagement", trigger="debit_and_sighting")
+
+    def _open_loss(self, at: float) -> None:
+        first = self.fires[0] if self.fires else None
+        # Eligible only when the shot came first and the bot moved after it, before the loss. A shot
+        # fired during a loss never upgrades it, because this is decided once, at the opening.
+        eligible = first is not None and first < at and any(first < t < at for t, _ in self.moves)
+        self.loss = Loss(at=at, eligible=eligible)
+        self._event(at, "loss_opened", phase="recovery", trigger="eligible" if eligible else "pre_shot")
+
+    def _close_loss(self, at: float) -> None:
+        loss = self.loss
+        loss.closed, loss.recovered_at = "reacquired", at
+        self.losses.append(loss)
+        self.loss = None
+        self.hold_until = at + RECOVERY_HOLD_S
+        if loss.eligible:
+            self.recovered_eligible = True
+        self._event(at, "loss_closed", phase="recovery", reason="reacquired")
+
+    def _may_recover(self, loss: Loss, now: float) -> bool:
+        return (loss.attempts < LOSS_ATTEMPTS and now - loss.at < LOSS_BUDGET_S
+                and now >= self.hold_until and self.recoveries < MAX_RECOVERIES)
+
+    def _walked_since_fire(self) -> set:
+        first = self.fires[0]
+        return {name for at, name in self.moves if at > first and name in WALK_NAMES}
+
+    def _deadline(self, now: float) -> None:
+        if not self.fires and not self.deadline_logged and now - self.started >= SHOT_DEADLINE_S:
+            self.deadline_logged = True
+            self._event(now, "shot_deadline", phase="shot", reason="no_shot_within_120s", unmet=True)
+
+    def _begin(self, kind: str, trigger: str, now: float) -> None:
+        self.active = Attempt(kind, trigger, now)
+        self._event(now, "begin", phase=kind, trigger=trigger)
+
+    def _event(self, at: float, event: str, **fields) -> None:
+        self.log.append({"at": round(at, 3), "event": event,
+                         **{key: value for key, value in fields.items() if value is not None}})
