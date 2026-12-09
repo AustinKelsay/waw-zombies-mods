@@ -670,9 +670,6 @@ def _run(ctx):
                     shop_step(visible)
                     last_scene_at = visible.t_mono
                 action = seq.next_action(time.monotonic())
-                if action.kind in ("station", "retrace", "recover"):
-                    if run_sequence_action(action):
-                        break
                 if survival_pilot is not None and now >= repair_next:
                     # Between-wave repair entry point, fed from the newest rendered reading (#289).
                     # The board state has no calibrated reader yet, so this fails closed as board_not_open.
