@@ -1069,6 +1069,17 @@ bz_handle_build_parity_response( player, response )
 	}
 }
 
+// #289 match identity: one epoch per level load. Every ROUND_START of the match
+// carries it, and the first player spawn of the match reports the same value.
+bz_match_epoch()
+{
+	if ( !IsDefined( level.bz_match_epoch ) )
+	{
+		level.bz_match_epoch = "" + GetTime() + "-" + RandomInt( 1000000000 );
+	}
+	return level.bz_match_epoch;
+}
+
 bz_on_player_spawned( player )
 {
 	if ( !bz_enabled() || !IsDefined( player ) )
@@ -1077,6 +1088,15 @@ bz_on_player_spawned( player )
 	}
 
 	maps\_bz_test_seam::bz_test_sync_client_stage( player );
+
+	if ( !IsDefined( level.bz_spawn_identity_announced ) )
+	{
+		level.bz_spawn_identity_announced = true;
+		fields = [];
+		fields[0] = bz_log_kv( "t", GetTime() );
+		fields[1] = bz_log_kv( "epoch", bz_match_epoch() );
+		bz_log_emit( "PLAYER_SPAWN", bz_log_join( fields ) );
+	}
 
 	if ( !IsDefined( player.bz_build_parity_announced ) )
 	{
@@ -1259,6 +1279,9 @@ bz_on_round_start( round_num )
 
 	fields = [];
 	fields[0] = bz_log_kv( "round", r );
+	// #289 round identity: engine clock and the match epoch shared with PLAYER_SPAWN.
+	fields[1] = bz_log_kv( "t", GetTime() );
+	fields[2] = bz_log_kv( "epoch", bz_match_epoch() );
 	bz_log_emit( "ROUND_START", bz_log_join( fields ) );
 
 	entries = get_hook_entries( "round_start" );
