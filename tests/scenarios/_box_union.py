@@ -162,7 +162,7 @@ def require_box_list(ctx, short: str) -> None:
     drawn = set(draw.get("drawn", "").split(","))
     ctx.require("draws_reach_imports", bool(imports & drawn), f"drawn {sorted(drawn)}")
     ctx.require("draws_never_the_pistol_or_boomerang", not ({"zombie_colt", "bz_blade_boomerang"} & drawn), str(sorted(drawn)))
-    # 5 Wonder Weapons at weight 1 against 20+ guns at weight 3: about 6% of draws.
+    # 5 Wonder Weapons at weight 1 or 2 against 3 to 6 for the other guns (#308 groups): about 6% of draws.
     ctx.require("wonder_weapons_rare", int(draw.get("wonder", "0")) <= int(draw.get("draws", "0")) // 4, str(draw))
 
 
