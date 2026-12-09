@@ -205,9 +205,11 @@ is_player_spectating( player )
 }
 
 // Seam called synchronously before maps\_zombiemode_gauntlet_<map>::main(...)
-// when Gauntlet is enabled. Reserved for Ticket #8 precaching.
+// Shared stock machine registration; Gauntlet-only precaching remains gated.
 on_pre_zombiemode_init()
 {
+	// The machine hooks also handle stock Tier 2 in Enhanced and plain Gauntlet.
+	maps\_gauntlet_roguelite::roguelite_pre_init();
 	if ( !is_gauntlet_enabled() )
 	{
 		return;
@@ -216,8 +218,6 @@ on_pre_zombiemode_init()
 	maps\_bz_hooks::ensure_bz_dvars();
 	maps\_gauntlet_hud::on_pre_zombiemode_init();
 	maps\_gauntlet_perks::precache_perk_shaders();
-	// Gauntlet Roguelite registers its Perk Machine hooks before bz_pre_init() runs them.
-	maps\_gauntlet_roguelite::roguelite_pre_init();
 }
 
 // Seam called inside round_start() immediately before level thread round_think().

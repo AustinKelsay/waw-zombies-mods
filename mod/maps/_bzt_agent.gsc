@@ -47,7 +47,7 @@
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
 // whole round).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg.
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -1193,6 +1193,11 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_hud( p ) );
 		return bzt_agent_result( true, "", "kind=hud" );
 	}
+	if ( kind == "stock_jugg" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_stock_jugg( p ) );
+		return bzt_agent_result( true, "", "kind=stock_jugg" );
+	}
 	if ( kind == "perks" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_perks( p ) );
@@ -1464,6 +1469,45 @@ bzt_agent_probe_perk_icons( p )
 		}
 	}
 	return ";icons=" + count + ";icon_list=" + bzt_agent_dash( list );
+}
+
+// Read-only stock Juggernog geometry, power and custom prompt (no purchase calls).
+bzt_agent_probe_stock_jugg( p )
+{
+	triggers = GetEntArray( "zombie_vending", "targetname" );
+	for ( i = 0; i < triggers.size; i++ )
+	{
+		trig = triggers[i];
+		if ( !IsDefined( trig.script_noteworthy ) || trig.script_noteworthy != "specialty_armorvest" )
+		{
+			continue;
+		}
+		powered = -1;
+		if ( IsDefined( level.gauntlet_rl_stock ) )
+		{
+			for ( j = 0; j < level.gauntlet_rl_stock.size; j++ )
+			{
+				stock = level.gauntlet_rl_stock[j];
+				if ( stock.trigger == trig )
+				{
+					powered = bzt_agent_bool( stock.powered );
+				}
+			}
+		}
+		prompt = "-";
+		if ( IsDefined( p.gauntlet_rl_prompt ) && p.gauntlet_rl_prompt.alpha == 1 )
+		{
+			prompt = p.gauntlet_rl_prompt_text;
+		}
+		pos = trig.origin;
+		eye = p.origin + ( 0, 0, 44 );
+		mid = pos;
+		trace = BulletTrace( eye, mid, false, p );
+		return "origin=" + bzt_agent_vec( pos ) + ";player=" + bzt_agent_vec( p.origin ) +
+			";yaw=" + Int( p.angles[1] ) + ";powered=" + powered + ";trace_permille=" + Int( trace["fraction"] * 1000 ) +
+			";trace_hit=" + bzt_agent_vec( trace["position"] ) + ";prompt=" + prompt;
+	}
+	return "origin=-";
 }
 
 bzt_agent_probe_perks( p )

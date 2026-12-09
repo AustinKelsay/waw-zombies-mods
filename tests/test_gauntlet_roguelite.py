@@ -270,15 +270,24 @@ class TestSpots(RogueliteCase):
 
 
 class TestModeGates(RogueliteCase):
-    def test_classic_enhanced_and_plain_gauntlet_register_nothing(self) -> None:
-        for gauntlet, roguelite in (("0", "0"), ("0", "1"), ("1", "0")):
+    def test_stock_tier_hooks_are_registered_in_every_tiered_mode_only(self) -> None:
+        for gauntlet, roguelite, bz, perks, tiered in (
+            ("0", "0", "0", "0", False),
+            ("0", "1", "0", "1", False),  # stale flags in Classic
+            ("0", "0", "1", "0", False),  # perks disabled
+            ("0", "0", "1", "1", True),
+            ("1", "0", "0", "0", True),
+            ("1", "1", "0", "0", True),
+        ):
             gsc = StationHudRuntime(MOD_ROOT, FakeDvarStore())
-            gsc.dvars.set("gauntlet_enabled", gauntlet)
-            gsc.dvars.set("gauntlet_roguelite", roguelite)
+            for key, value in (("gauntlet_enabled", gauntlet), ("gauntlet_roguelite", roguelite),
+                               ("bz_enabled", bz), ("bz_perks_enabled", perks)):
+                gsc.dvars.set(key, value)
             gsc.call(RL_MOD, "roguelite_pre_init")
-            with self.subTest(gauntlet=gauntlet, roguelite=roguelite):
-                self.assertFalse(gsc.call(RL_MOD, "roguelite_enabled"))
-                self.assertIs(gsc.level.get_field("gauntlet_rl_registered"), UNDEFINED)
+            with self.subTest(gauntlet=gauntlet, roguelite=roguelite, bz=bz, perks=perks):
+                self.assertEqual(gsc.call(RL_MOD, "roguelite_enabled"), gauntlet == roguelite == "1")
+                self.assertEqual(gsc.call(RL_MOD, "stock_tiers_enabled"), tiered)
+                self.assertIs(gsc.level.get_field("gauntlet_rl_registered"), True if tiered else UNDEFINED)
 
     def test_perk_station_is_closed_only_in_roguelite(self) -> None:
         self.dvars.set("gauntlet_enabled", "1")
@@ -553,15 +562,22 @@ class TestStockMachines(RogueliteCase):
     """A stock machine offers its perk's Tier 2 once the player owns the perk and it has power."""
 
     def setUp(self) -> None:
+        self.arrange_mode("1", "1", "0", "0")
+
+    def arrange_mode(self, gauntlet, roguelite, bz, perks) -> None:
         super().setUp()
         self.trigger = FakeEntity("vending_jugg", ent_num=80, is_player=False)
         self.trigger.set_field("script_noteworthy", "specialty_armorvest")
-        self.trigger.set_field("origin", GscArray([2000.0, 2000.0, 0.0]))
+        # Live tracer: stock Juggernog center is 86u above the native use stand.
+        self.trigger.set_field("origin", GscArray([2000.0, 2000.0, 180.0]))
         self.gsc.world_entities.setdefault(("targetname", "zombie_vending"), []).append(self.trigger)
-        self.roguelite_on("nazi_zombie_factory")
+        self.gsc.level.set_field("script", "nazi_zombie_factory")
+        for key, value in (("gauntlet_enabled", gauntlet), ("gauntlet_roguelite", roguelite),
+                           ("bz_enabled", bz), ("bz_perks_enabled", perks)):
+            self.dvars.set(key, value)
         self.boot()
         self.player.set_field("score", 20000)
-        self.player.set_field("origin", GscArray([2040.0, 2000.0, 0.0]))
+        self.player.set_field("origin", GscArray([2040.0, 2000.0, 94.0]))
         self.player.set_field("angles", GscArray([0.0, 180.0, 0.0]))
 
     def target(self):
@@ -578,6 +594,54 @@ class TestStockMachines(RogueliteCase):
         self.stock().set_field("powered", True)
         self.player.clear_perks()
         self.assertIs(self.target(), UNDEFINED)  # powered, but Juggernog not owned
+
+    def test_stock_tier_two_rules_for_each_tiered_mode_and_classic(self) -> None:
+        for gauntlet, roguelite, bz, perks, tiered in (
+            ("0", "0", "0", "0", False),
+            ("0", "1", "0", "1", False),
+            ("0", "0", "1", "1", True),
+            ("1", "0", "0", "0", True),
+            ("1", "1", "0", "0", True),
+        ):
+            with self.subTest(gauntlet=gauntlet, roguelite=roguelite, bz=bz, perks=perks):
+                self.arrange_mode(gauntlet, roguelite, bz, perks)
+                self.player.use_pressed = False
+                if tiered:
+                    self.stock().set_field("powered", True)
+                    # Powered, but Tier 1 not owned.
+                    self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "none")
+                    self.stock().set_field("powered", False)
+                    # Only Roguelite spawns rolled perk machines.
+                    machines = self.gsc.level.get_field("gauntlet_rl_machines").to_list()
+                    self.assertEqual(len(machines), 3 if roguelite == "1" else 0)
+                else:
+                    self.assertIs(self.gsc.level.get_field("gauntlet_rl_stock"), UNDEFINED)
+                self.player.give_perk("specialty_armorvest")
+                self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "none")
+                if tiered:
+                    self.stock().set_field("powered", True)
+                self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "idle" if tiered else "none")
+                self.player.use_pressed = True
+                self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "bought" if tiered else "none")
+                self.assertEqual(self.player.get_field("score"), 15000 if tiered else 20000)
+
+    def test_stock_elevated_trigger_uses_center_and_horizontal_distance(self) -> None:
+        self.stock().set_field("powered", True)
+        self.player.give_perk("specialty_armorvest")
+        traces = []
+        def trace(start, end):
+            traces.append(tuple(end))
+            return {"fraction": 0.7, "position": (2012.0, 2000.0, 168.0)}
+        self.gsc.bullet_trace_fn = trace
+        self.assertIsNot(self.target(), UNDEFINED)
+        self.assertIn((2000.0, 2000.0, 180.0), traces)
+        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.1, "position": start}
+        self.assertIs(self.target(), UNDEFINED)
+        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0, "position": end}
+        self.player.set_field("origin", GscArray([2070.0, 2000.0, 94.0]))
+        self.assertIs(self.target(), UNDEFINED)
+        self.player.set_field("origin", GscArray([2040.0, 2000.0, 0.0]))
+        self.assertIs(self.target(), UNDEFINED)
 
     def test_powered_owned_stock_machine_sells_only_tier_two(self) -> None:
         self.stock().set_field("powered", True)
