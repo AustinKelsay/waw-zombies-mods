@@ -389,7 +389,7 @@ def certify_active_look(track, audit_records):
     last_packet = None
     for record in audit_records:
         kind = record["kind"]
-        if (kind == "route_phase" or kind == "gameplay_requested"
+        if (kind == "route_phase" or kind == "gameplay_requested" or kind == "route_idle"
                 or kind == "bridge_dispatch" and record.get("owner") == "combat"
                 or kind == "maneuver_requested" and record.get("maneuver") in MANEUVERS
                    and not MANEUVERS[record["maneuver"]][1]):

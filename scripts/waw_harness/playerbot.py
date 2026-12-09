@@ -465,6 +465,8 @@ class PlayerPort:
     hold_use: Callable[..., float | None] | None = None
     # One bounded look packet for the declared retrace (#252); the shared owner's envelope applies.
     look: Callable[[tuple[int, int]], tuple[int, int]] | None = None
+    # Deliberate end of the named arc before an intentional no-look action (#319): a boundary, not a gap.
+    end_maneuver: Callable[[str], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -517,6 +519,15 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
                 phase = next_phase
                 maneuver_cursor = None
                 last_visible = None
+
+    def end_maneuver(reason: str):
+        """End the active named arc before an intentional no-look action (settle hold, step, Use)."""
+        nonlocal maneuver_cursor
+        with lock:
+            ensure_active()
+            if maneuver_cursor is not None:
+                audit.record("route_idle", owner="navigation", reason=reason)
+            maneuver_cursor = None
 
     def frame():
         nonlocal frames, last_visible
@@ -783,4 +794,4 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             lock.release()
 
     return PlayerPort(frame, lambda: tuple(recent[-32:]), act, set_phase, combat_tick, maneuver_tick,
-                      hold_use, look=look), ObserverPort(request, measure), revoke
+                      hold_use, look=look, end_maneuver=end_maneuver), ObserverPort(request, measure), revoke

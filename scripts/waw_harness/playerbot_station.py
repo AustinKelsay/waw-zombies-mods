@@ -10,6 +10,9 @@ import math
 
 CENTER_LOW, CENTER_HIGH = .43, .57
 HEIGHT_GATE = .42
+# Once the facade reads at the Use distance, the frame centre only needs to stay inside this wider
+# band: close up the facade fills the view and drifts off centre (#319 take 1: centre 0.37 at height 0.48).
+CLOSE_CENTER_LOW, CLOSE_CENTER_HIGH = .30, .70
 PIECE_S = .18
 # A cue dropout shorter than this holds the view. Take 4's facade detection flickered on alternate
 # readings, and the old rule turned the view right on every dropout (576 right-turn packets against
@@ -116,12 +119,18 @@ class StationApproach:
         if reading is not None:
             if self.memory is not None:
                 self.memory.observe(now, reading["center"])
+            center, height = reading["center"], reading["relative_height"]
+            if height >= HEIGHT_GATE and CLOSE_CENTER_LOW <= center <= CLOSE_CENTER_HIGH:
+                # Already at the Use distance: a settling reading still shows the bot is close enough to
+                # press. Waiting on it lets the close facade drop to one bar (#319 take 1).
+                self.last_center = center
+                self.lost = False
+                return ("use", None)
             captured = reading.get("captured")
             if captured is not None and captured < self.settle_from:
                 return ("hold", None)
-            self.last_center = reading["center"]
+            self.last_center = center
             self.lost = False
-            center, height = reading["center"], reading["relative_height"]
             if center < CENTER_LOW:
                 return self._turn(now, "reacquire")
             if center > CENTER_HIGH:

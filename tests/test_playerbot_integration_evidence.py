@@ -97,3 +97,26 @@ class PurchaseEvidenceCriterionTests(unittest.TestCase):
         self.assertFalse(purchase_corroborated(confirmed, []))
         self.assertFalse(purchase_corroborated([], [{"engine_weapons_private": "kar98k"}]))
         self.assertFalse(purchase_corroborated(confirmed, [{"engine_weapons_private": None}]))
+
+
+class TestRecoveryPoseFreshnessMatchesTheWalkBurst(unittest.TestCase):
+    """#319 take 1 attempt 2: a loss during a walk burst had no combat pose inside the 0.5 s freshness window.
+
+    The search walk is a bounded burst that sends no combat pose. The burst is short enough that a loss
+    during it is still inside the freshness window measured from the last combat tick before the walk.
+    """
+
+    def test_a_loss_during_a_short_walk_burst_keeps_a_fresh_pose(self):
+        from waw_harness.playerbot_integration_evidence import FRESH_POSE_S, WALK_BURST_S
+        self.assertLess(WALK_BURST_S, FRESH_POSE_S)
+        shot = [{"observed_by_host": 10.}]
+        walk_started = 11.9
+        track = [{"decision_at": 10.2, "sample": {"eye": [0, 0, 0]}},
+                 {"decision_at": walk_started, "sample": {"eye": [20, 0, 0]}}]
+        lost = walk_started + WALK_BURST_S
+        attempts = [{"loss_at": lost, "search_started": lost + .05, "reacquired_at": lost + .5}]
+        scene = [{"at": lost - .2, "recognized": True, "phase": "engagement"},
+                 {"at": lost, "recognized": False, "phase": "engagement"},
+                 {"at": lost + .5, "recognized": True, "phase": "recovery"}]
+        audit = [{"kind": "maneuver_dispatched", "input": [(lost + .1, "move_relative", "4,0")]}]
+        self.assertTrue(recovery_verdict(track, shot, attempts, scene, audit)[0]["fresh_pose_at_loss"])

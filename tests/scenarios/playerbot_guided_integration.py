@@ -17,6 +17,7 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import WALK_BURST_S
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
@@ -406,6 +407,7 @@ def _run(ctx):
         until = time.monotonic() + 22
         attempted_uses = 0
         approach = station.StationApproach(memory=facade_memory)
+        previous = None
         while time.monotonic() < until:
             visible = player.frame()
             current = reading_for(visible)
@@ -419,6 +421,11 @@ def _run(ctx):
                 reading = {"center": (x0+x1)/2 / width, "relative_height": wide["relative_height"],
                            "captured": current.t_mono}
             decision = approach.step(time.monotonic(), reading)
+            if previous == "turn" and decision[0] != "turn":
+                # A turn burst ends here and the next action is intentional no-look (settle, step or Use).
+                # Declared as a boundary so the arc is not counted as a missed or idle active-look gap (#319).
+                player.end_maneuver("station_settle")
+            previous = decision[0]
             if decision[0] == "hold":
                 time.sleep(.02)
                 continue
@@ -657,7 +664,7 @@ def _run(ctx):
                     next_walk = time.monotonic() + 5
                     continue
                 if recognized and now >= next_walk:
-                    walking_until = now + .8
+                    walking_until = now + WALK_BURST_S
                     next_walk = now + 3
                     walking_name = walk_names[walk_index % len(walk_names)]
                     walk_index += 1

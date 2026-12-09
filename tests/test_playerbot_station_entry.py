@@ -172,3 +172,29 @@ class TakeReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCloseFacadeAndSettleLag(unittest.TestCase):
+    """#319 take 1: the facade reached the Use distance while the post-step settle window held every reading.
+
+    Take 1 (ed13c10, 14.35 s): height 0.479 and centre 0.368 in the wide band, captured 0.1 s after
+    the last forward piece. The old rule held it (settle), then the facade dropped to one bar and the
+    approach turned away for the rest of its budget. No Use was ever dispatched.
+    """
+
+    def test_a_close_facade_off_centre_presses_use_inside_the_settle_window(self):
+        approach = station.StationApproach()
+        self.assertEqual(approach.step(0.0, {"center": .50, "relative_height": .30, "captured": 0.0}),
+                         ("forward", station.PIECE_S))
+        # Captured after the piece ended but before the settle lag clears: the take-1 reading.
+        close = {"center": .368, "relative_height": .479, "captured": .30}
+        self.assertEqual(approach.step(.30, close), ("use", None))
+
+    def test_a_far_facade_off_centre_still_turns_back_toward_the_centre(self):
+        approach = station.StationApproach()
+        self.assertEqual(approach.step(0.0, {"center": .368, "relative_height": .30, "captured": 0.0}),
+                         ("turn", "reacquire"))
+
+    def test_the_close_wide_band_is_not_the_centring_band(self):
+        self.assertLess(station.CLOSE_CENTER_LOW, station.CENTER_LOW)
+        self.assertGreater(station.CLOSE_CENTER_HIGH, station.CENTER_HIGH)
