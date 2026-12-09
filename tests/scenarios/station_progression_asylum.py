@@ -5,7 +5,10 @@ import _matrix
 import _station_progression as route
 import _world_state as world
 
-SCENARIO = route.scenario("asylum", ("prototype", "asylum", "sumpf", "factory"), start_round=9)
+START_ROUND = 9
+ROUTE_FLOOR = 900  # Stage Points Floor at round 9: 100 x round (get_points_floor)
+ROUTE_FUNDS = 4500  # seeded with `points` after the floor check; the five blockers cost 4,250
+SCENARIO = route.scenario("asylum", ("prototype", "asylum", "sumpf", "factory"), start_round=START_ROUND)
 NORTH_SPAWN = (1097, 302, 65)
 NORTH_DOOR = world.Target("door", (1009, 492, 104), 750)
 NORTH_STAIRS = world.Target("debris", (8, 636, 167), 1000)
@@ -16,7 +19,7 @@ POWER_ROOM_DOOR = world.Target("door", (-345, -30, 266), 750)
 
 def run(ctx):
     with ctx.step("buy_north_exit_and_stairs"):
-        route.start_prep(ctx, _matrix.VERRUCKT, 4500)
+        route.start_prep(ctx, _matrix.VERRUCKT, floor=ROUTE_FLOOR, funds=ROUTE_FUNDS)
         if route.origin(ctx)[1] < 80:
             # Solo can spawn in either wing. Start the route at the stock north spawn.
             common.stand_at(ctx, NORTH_SPAWN)

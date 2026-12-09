@@ -4,13 +4,16 @@ import _matrix
 import _station_progression as route
 import _world_state as world
 
-SCENARIO = route.scenario("prototype", ("asylum", "prototype", "sumpf", "factory"), start_round=6)
+START_ROUND = 6
+ROUTE_FLOOR = 600  # Stage Points Floor at round 6: 100 x round (get_points_floor)
+ROUTE_FUNDS = 3000  # seeded with `points` after the floor check; the stairs cost 1,000
+SCENARIO = route.scenario("prototype", ("asylum", "prototype", "sumpf", "factory"), start_round=START_ROUND)
 STAIR = world.Target("debris", (167, 42, 144), 1000)
 
 
 def run(ctx):
     with ctx.step("buy_spawn_stairs"):
-        prep = route.start_prep(ctx, _matrix.NACHT, 3000)
+        prep = route.start_prep(ctx, _matrix.NACHT, floor=ROUTE_FLOOR, funds=ROUTE_FUNDS)
         route.walk(ctx, (-43, 356, 1), (-51, 228, 1), (-50, 100, 1), (17, -67, 1),
                    (56, -89, None), (141, -85, None), (168, -50, None), (168, 18, None))
         route.buy_blocker(ctx, STAIR, 90)
