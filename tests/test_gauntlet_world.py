@@ -734,6 +734,7 @@ class TestStockInjection(unittest.TestCase):
                 ("inject_zombiemode_hooks", {"side_effect": lambda b, *a, **k: b}),
                 ("inject_zombiemode_score_hooks", {"return_value": b""}),
                 ("inject_laststand_hooks", {"return_value": b""}),
+                ("check_gameskill_regen_fills_max_health", {"side_effect": lambda b: b}),
                 ("apply_bz_menu_patches", {}),
                 ("stage_frontend_beacons", {}),
                 ("resolve_git_short_sha", {"return_value": "abc1234"}),
