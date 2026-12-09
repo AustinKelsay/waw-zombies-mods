@@ -1,9 +1,9 @@
 {"fields": {"coverage": ["launch", "settings", "bindings", "bridge", "inputs"], "phase": "begin", "status": "normal"}, "kind": "audit", "source": "audit:begin", "t_ms": 0}
-{"fields": {"fresh": true, "phase": "spawn"}, "kind": "start", "source": "start:spawn", "t_ms": 100}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=1", "observed_since": 1000}, "kind": "raw_log", "source": "console.log:1", "t_ms": 1000}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=2", "observed_since": 2000}, "kind": "raw_log", "source": "console.log:2", "t_ms": 2000}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=3", "observed_since": 3000}, "kind": "raw_log", "source": "console.log:3", "t_ms": 3000}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=4", "observed_since": 4000}, "kind": "raw_log", "source": "console.log:4", "t_ms": 4000}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=5", "observed_since": 5000}, "kind": "raw_log", "source": "console.log:5", "t_ms": 5000}
-{"fields": {"line": "BZ_EVENT|ROUND_START|round=6", "observed_since": 6000}, "kind": "raw_log", "source": "console.log:6", "t_ms": 6000}
+{"fields": {"epoch": "1", "fresh": true, "phase": "spawn"}, "kind": "start", "source": "start:spawn", "t_ms": 100}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=1;t=1000;epoch=1", "observed_since": 1000}, "kind": "raw_log", "source": "console.log:1", "t_ms": 1000}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=2;t=2000;epoch=1", "observed_since": 2000}, "kind": "raw_log", "source": "console.log:2", "t_ms": 2000}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=3;t=3000;epoch=1", "observed_since": 3000}, "kind": "raw_log", "source": "console.log:3", "t_ms": 3000}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=4;t=4000;epoch=1", "observed_since": 4000}, "kind": "raw_log", "source": "console.log:4", "t_ms": 4000}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=5;t=5000;epoch=1", "observed_since": 5000}, "kind": "raw_log", "source": "console.log:5", "t_ms": 5000}
+{"fields": {"line": "BZ_EVENT|ROUND_START|round=6;t=6000;epoch=1", "observed_since": 6000}, "kind": "raw_log", "source": "console.log:6", "t_ms": 6000}
 {"fields": {"coverage": ["launch", "settings", "bindings", "bridge", "inputs"], "phase": "end", "status": "normal"}, "kind": "audit", "source": "audit:end", "t_ms": 6500}

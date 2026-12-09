@@ -141,12 +141,16 @@ def _ev(t, kind, **fields):
     return Event(float(t), kind, fields, f"fixture:{t}")
 
 
-def _round(t, number):
-    return _ev(t, "raw_log", line=f"BZ_EVENT|ROUND_START|round={number}")
+def _round(t, number, *, epoch=1, engine=None, t_field=True):
+    """A ROUND_START line with the engine clock and match epoch the Grader requires."""
+    body = f"round={number}"
+    if t_field:
+        body += f";t={t if engine is None else engine};epoch={epoch}"
+    return _ev(t, "raw_log", line=f"BZ_EVENT|ROUND_START|{body}")
 
 
-def _spawn(t):
-    return _ev(t, "start", phase="spawn", fresh=True)
+def _spawn(t, epoch=1):
+    return _ev(t, "start", phase="spawn", fresh=True, epoch=str(epoch))
 
 
 def _progress(through, start=1000, step=1000):
@@ -214,6 +218,22 @@ class SurvivalVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict(base + [_ev(7000, "rig", state="failed", reason="focus_lost")]).outcome,
                          "rig_failed")
 
+    def test_round_without_engine_time_or_epoch_is_missing_evidence(self):
+        events = [_spawn(0), _round(5000, 1, t_field=False), _round(6000, 2)]
+        self.assertEqual(self.verdict(events).outcome, "missing_round_evidence")
+
+    def test_spawn_without_epoch_is_missing_evidence(self):
+        events = [_ev(0, "start", phase="spawn", fresh=True), _round(5000, 1)]
+        self.assertEqual(self.verdict(events).outcome, "missing_round_evidence")
+
+    def test_round_from_another_match_epoch_is_a_restart(self):
+        events = [_spawn(0, epoch=1), _round(5000, 1, epoch=1), _round(6000, 2, epoch=2)]
+        self.assertEqual(self.verdict(events).outcome, "restart")
+
+    def test_engine_clock_regression_inside_one_epoch_is_a_restart(self):
+        events = [_spawn(0), _round(5000, 1, engine=9000), _round(6000, 2, engine=8000)]
+        self.assertEqual(self.verdict(events).outcome, "restart")
+
     def test_fault_after_round_six_still_blocks_the_pass(self):
         events = [_spawn(0)] + _progress(6, start=5000) + [_ev(12000, "rig", state="failed", reason="focus_lost")]
         self.assertEqual(self.verdict(events).outcome, "rig_failed")
@@ -227,6 +247,66 @@ class SurvivalAttemptTests(unittest.TestCase):
     def test_missing_or_corrupt_attempt_is_rig_failed(self):
         verdict = survival.grade_survival_attempt(FIXTURES / "does-not-exist" / "attempt.json")
         self.assertEqual(verdict.outcome, "rig_failed")
+
+
+def _input(t, action, edge):
+    return _ev(t, "input", action=action, edge=edge)
+
+
+def _sep(t, entity, distance, alive=True):
+    return _ev(t, "separation", entity=entity, distance=distance, alive=alive)
+
+
+def _kite(t, maneuver):
+    return _ev(t, "kite", maneuver=maneuver)
+
+
+class KiteSeparationWitnessTests(unittest.TestCase):
+    """A bounded maneuver is witnessed only by walking input and a real separation gain."""
+
+    def _retreat_events(self, *, before=40, after=120, rounds=(1, 2)):
+        events = [_spawn(0)]
+        for index, number in enumerate(rounds):
+            base = 10000 * (index + 1)
+            events.append(_round(base - 1000, number, engine=base - 1000))
+            events += [_sep(base - 200, 7, before), _sep(base - 100, 7, before)]
+            events += [_kite(base, "retreat"), _input(base + 20, "back", "down"),
+                       _input(base + 600, "back", "up")]
+            events += [_sep(base + 700, 7, after), _sep(base + 900, 7, after)]
+        return events
+
+    def test_walking_input_and_a_real_gain_witness_a_retreat(self):
+        witnesses = survival.kite_witnesses(self._retreat_events(rounds=(3,)))
+        self.assertEqual([(w.round, w.passed) for w in witnesses], [(3, True)])
+        self.assertEqual(witnesses[0].gain, 80)
+
+    def test_two_rounds_with_witnesses_pass_the_separation_objective(self):
+        verdict = survival.kite_separation_verdict(self._retreat_events())
+        self.assertEqual(verdict.outcome, "pass")
+        self.assertEqual(verdict.rounds, (1, 2))
+
+    def test_one_round_is_not_enough(self):
+        verdict = survival.kite_separation_verdict(self._retreat_events(rounds=(4,)))
+        self.assertEqual(verdict.outcome, "insufficient_rounds")
+
+    def test_no_walking_input_means_no_witness(self):
+        events = [e for e in self._retreat_events(rounds=(1, 2)) if e.kind != "input"]
+        self.assertEqual(survival.kite_separation_verdict(events).outcome, "insufficient_rounds")
+
+    def test_too_small_a_gain_is_refused(self):
+        verdict = survival.kite_separation_verdict(self._retreat_events(before=40, after=60, rounds=(1, 2)))
+        self.assertEqual(verdict.outcome, "insufficient_rounds")
+
+    def test_death_of_the_tracked_zombie_invalidates_the_maneuver(self):
+        events = self._retreat_events(rounds=(1, 2))
+        events.append(_sep(10000 + 400, 7, 60, alive=False))
+        self.assertEqual(survival.kite_separation_verdict(events).outcome, "insufficient_rounds")
+
+    def test_two_candidate_zombies_are_ambiguous_and_refused(self):
+        events = self._retreat_events(rounds=(1, 2))
+        events += [_sep(10000 - 200, 9, 40), _sep(10000 - 100, 9, 40), _sep(10000 + 700, 9, 130),
+                   _sep(10000 + 900, 9, 130)]
+        self.assertEqual(survival.kite_separation_verdict(events).outcome, "insufficient_rounds")
 
 
 class Take6CombatFixtureTests(unittest.TestCase):
