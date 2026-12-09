@@ -1198,6 +1198,13 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_perks( p ) );
 		return bzt_agent_result( true, "", "kind=perks" );
 	}
+	if ( kind == "perks_owned" )
+	{
+		// The perk sets alone: a full kit's icon slots push "probe perks" past the console line.
+		bzt_agent_emit( "PROBE", head + "t1=" + bzt_agent_true_keys( p.bz_perks ) + ";t2=" + bzt_agent_true_keys( p.bz_perks_t2 ) +
+			";apex=" + bzt_agent_true_keys( p.bz_apex_perks ) + ";health=" + p.health + ";maxhealth=" + p.maxhealth );
+		return bzt_agent_result( true, "", "kind=perks_owned" );
+	}
 	if ( kind == "weapons" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_weapons( p ) );
@@ -1543,7 +1550,25 @@ bzt_agent_probe_weapons( p )
 	{
 		max_ammo = WeaponMaxAmmo( current );
 	}
-	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size +
+	// Each primary's reserve, the reserve Pack-a-Punch / Double Ammo set for it ("-1" when none was
+	// set) and the part of it held past the engine cap: <weapon>:<stock>:<target>:<overflow>.
+	reserves = "";
+	for ( i = 0; i < primaries.size; i++ )
+	{
+		w = primaries[i];
+		target = -1;
+		if ( IsDefined( p.bz_pap_target_stock ) && IsDefined( p.bz_pap_target_stock[w] ) )
+		{
+			target = p.bz_pap_target_stock[w];
+		}
+		overflow = 0;
+		if ( IsDefined( p.bz_overflow_reserve ) && IsDefined( p.bz_overflow_reserve[w] ) )
+		{
+			overflow = p.bz_overflow_reserve[w];
+		}
+		reserves = bzt_agent_csv_add( reserves, w + ":" + p GetWeaponAmmoStock( w ) + ":" + target + ":" + overflow );
+	}
+	return "current=" + current + ";weapons=" + bzt_agent_dash( names ) + ";count=" + list.size + ";reserves=" + bzt_agent_dash( reserves ) +
 		";clips=" + bzt_agent_dash( clips ) + ";grenade_reserve=" + bzt_agent_dash( reserve ) +
 		";primaries=" + primaries.size + ";melee=" + melee + ";boomerang_out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) +
 		";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) + ";max=" + max_ammo;

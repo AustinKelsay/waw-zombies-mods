@@ -1726,6 +1726,8 @@ restore_player_bz_state( player, current_map )
 		player.health = restored_max;
 		player.maxhealth = restored_max;
 	}
+	// The one Station UI sync of this spawn: the connect and spawn syncs were held for it (#294).
+	player.bz_ui_sync_hold_until = undefined;
 	maps\_bz_stations::bz_stations_sync_player_ui( player, undefined, true );
 	player.gauntlet_bz_restore_pending = false;
 	player.bz_deferred_restore_fn = undefined;
