@@ -9,7 +9,7 @@ import time
 
 import _roguelite as rl
 
-from waw_harness import capture
+from waw_harness import capture, oracles
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
 DISPLAYS = {
@@ -94,6 +94,7 @@ def capture_stage_hud(ctx, hud, number: int) -> None:
     region = (x + w // 2 - 160, y + h // 2 - 90, 320, 180)
     probe = ctx.evidence.ensure() / ".next_map_render_probe.png"
     deadline = time.monotonic() + 120.0
+    attempts = 0
     while time.monotonic() < deadline:
         ctx.tail.poll()
         if ctx.tail.first_since(hud.offset, "GAUNTLET_EVENT", "STAGE_CLEAR"):
@@ -103,14 +104,20 @@ def capture_stage_hud(ctx, hud, number: int) -> None:
         if ctx.tail.first_since(ctx.tail.map_cursor(), "BZ_EVENT", "BUILD_PARITY_ACK"):
             try:
                 capture.capture_frame(ctx.display, probe, label="render_probe", region=region)
-                if capture.region_variance(capture.read_png(probe)) >= 20.0:
-                    frame = ctx.capture(f"stage_{number}_hud")
+                pixels = capture.read_png(probe)
+                # A mouse cursor on a black frame can exceed the variance gate.
+                if capture.region_variance(pixels) >= 20.0 and oracles.mean_luma(pixels) >= 12.0:
+                    attempts += 1
+                    frame = ctx.capture(f"stage_{number}_hud_{attempts}")
                     ctx.tail.poll()
-                    if not ctx.tail.first_since(hud.offset, "GAUNTLET_EVENT", "STAGE_CLEAR"):
+                    if ctx.tail.first_since(hud.offset, "GAUNTLET_EVENT", "STAGE_CLEAR"):
+                        break
+                    actual = capture.read_png(frame.path)
+                    center = (w // 2 - 160, h // 2 - 90, 320, 180)
+                    if oracles.mean_luma(actual, center) >= 12.0:
                         ctx.check("hud_frame_before_clear", True, str(frame.path))
                         probe.unlink(missing_ok=True)
                         return
-                    break
             except capture.CaptureError:
                 pass
         time.sleep(0.75)
