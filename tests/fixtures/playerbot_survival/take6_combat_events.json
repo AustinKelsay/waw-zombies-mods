@@ -1,0 +1,312 @@
+[
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-8546,40875,6112",
+  "pitch_cdeg": "263",
+  "shot": "1",
+  "source_offset": 839105,
+  "t": "34800",
+  "weapon": "kar98k",
+  "yaw_cdeg": "17318"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "278",
+  "shot": "1",
+  "source_offset": 839230,
+  "t": "34800",
+  "target_cu": "-60436,48798,3236"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-2556,40162,6112",
+  "pitch_cdeg": "373",
+  "shot": "2",
+  "source_offset": 848072,
+  "t": "36350",
+  "weapon": "kar98k",
+  "yaw_cdeg": "17054"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "278",
+  "shot": "2",
+  "source_offset": 848197,
+  "t": "36350",
+  "target_cu": "-54709,47867,3187"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-8052,41401,6112",
+  "pitch_cdeg": "274",
+  "shot": "3",
+  "source_offset": 885105,
+  "t": "53000",
+  "weapon": "kar98k",
+  "yaw_cdeg": "15646"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "278",
+  "shot": "3",
+  "source_offset": 885230,
+  "t": "53000",
+  "target_cu": "-25187,48828,4744"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-8052,41401,6112",
+  "pitch_cdeg": "274",
+  "shot": "4",
+  "source_offset": 902260,
+  "t": "54550",
+  "weapon": "kar98k",
+  "yaw_cdeg": "15646"
+ },
+ {
+  "alive": "0",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "278",
+  "shot": "4",
+  "source_offset": 902385,
+  "t": "54550",
+  "target_cu": "-25744,48844,5029"
+ },
+ {
+  "epoch": 1,
+  "event": "death",
+  "event_type": "COMBAT_SCORE",
+  "mod": "MOD_RIFLE_BULLET",
+  "points": "60",
+  "score": "360",
+  "source_offset": 902787,
+  "t": "54550"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "329",
+  "shot": "5",
+  "source_offset": 1509433,
+  "t": "223600",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15134"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "290",
+  "shot": "5",
+  "source_offset": 1509561,
+  "t": "223600",
+  "target_cu": "-66168,16347,4154"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "5",
+  "source_offset": 1509669,
+  "t": "223600",
+  "target_cu": "-75084,10921,4261"
+ },
+ {
+  "epoch": 1,
+  "event": "damage",
+  "event_type": "COMBAT_SCORE",
+  "mod": "MOD_RIFLE_BULLET",
+  "points": "10",
+  "score": "370",
+  "source_offset": 1529522,
+  "t": "225100"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "329",
+  "shot": "6",
+  "source_offset": 1529628,
+  "t": "225100",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15134"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "290",
+  "shot": "6",
+  "source_offset": 1529756,
+  "t": "225100",
+  "target_cu": "-63317,18549,4420"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "6",
+  "source_offset": 1529864,
+  "t": "225100",
+  "target_cu": "-69804,14001,4245"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "593",
+  "shot": "7",
+  "source_offset": 1556943,
+  "t": "227150",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15013"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "290",
+  "shot": "7",
+  "source_offset": 1557071,
+  "t": "227150",
+  "target_cu": "-54930,23240,3568"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "7",
+  "source_offset": 1557179,
+  "t": "227150",
+  "target_cu": "-63024,17546,4217"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "505",
+  "shot": "8",
+  "source_offset": 1577026,
+  "t": "228700",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15278"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "290",
+  "shot": "8",
+  "source_offset": 1577154,
+  "t": "228700",
+  "target_cu": "-52600,26187,3779"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "8",
+  "source_offset": 1577262,
+  "t": "228700",
+  "target_cu": "-57936,19577,4061"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "725",
+  "shot": "9",
+  "source_offset": 1596519,
+  "t": "230200",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15464"
+ },
+ {
+  "alive": "0",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "290",
+  "shot": "9",
+  "source_offset": 1596647,
+  "t": "230200",
+  "target_cu": "-46753,30521,3390"
+ },
+ {
+  "alive": "1",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "9",
+  "source_offset": 1596755,
+  "t": "230200",
+  "target_cu": "-52531,22945,3647"
+ },
+ {
+  "epoch": 1,
+  "event": "damage",
+  "event_type": "COMBAT_SCORE",
+  "mod": "MOD_EXPLOSIVE",
+  "points": "10",
+  "score": "380",
+  "source_offset": 1596949,
+  "t": "230200"
+ },
+ {
+  "epoch": 1,
+  "event": "death",
+  "event_type": "COMBAT_SCORE",
+  "mod": "MOD_EXPLOSIVE",
+  "points": "50",
+  "score": "430",
+  "source_offset": 1597463,
+  "t": "230200"
+ },
+ {
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT",
+  "eye_cu": "-19020,43922,6212",
+  "pitch_cdeg": "549",
+  "shot": "10",
+  "source_offset": 1628048,
+  "t": "233300",
+  "weapon": "kar98k",
+  "yaw_cdeg": "-15200"
+ },
+ {
+  "alive": "0",
+  "epoch": 1,
+  "event_type": "COMBAT_SHOT_TARGET",
+  "id": "293",
+  "shot": "10",
+  "source_offset": 1628177,
+  "t": "233300",
+  "target_cu": "-43851,31346,3165"
+ },
+ {
+  "epoch": 1,
+  "event": "death",
+  "event_type": "COMBAT_SCORE",
+  "mod": "MOD_RIFLE_BULLET",
+  "points": "100",
+  "score": "530",
+  "source_offset": 1628588,
+  "t": "233300"
+ }
+]
