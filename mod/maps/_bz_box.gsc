@@ -158,16 +158,73 @@ bz_box_special_primaries()
 	return weaps;
 }
 
-bz_box_is_wonder_weapon( weapon )
+// Weight groups (Base Zombies ADR-0012 decision 4, amended by #308; starting tuning). A gun weighs its group's weight.
+// Each name a Stock Map gives a gun is in one group. The carbine, bolt-action and sniper group weighs 3, the fallback
+// below, so it is not listed. Mirrored in scripts/box_weapons.py (WEIGHT_GROUPS); tests/test_bz_box.py pins both.
+bz_box_group_automatic()
 {
-	return weapon == "ray_gun" || weapon == "tesla_gun" || weapon == "bz_acid_sprayer" ||
-		weapon == "bz_cryo_cannon" || weapon == "bz_multi_crossbow";
+	// Weight 6: SMGs, assault rifles, LMGs, shotguns, pistols.
+	weaps = [];
+	weaps[weaps.size] = "sw_357";
+	weaps[weaps.size] = "zombie_sw_357";
+	weaps[weaps.size] = "thompson";
+	weaps[weaps.size] = "zombie_thompson";
+	weaps[weaps.size] = "mp40";
+	weaps[weaps.size] = "zombie_mp40";
+	weaps[weaps.size] = "ppsh";
+	weaps[weaps.size] = "zombie_ppsh";
+	weaps[weaps.size] = "zombie_type100_smg";
+	weaps[weaps.size] = "stg44";
+	weaps[weaps.size] = "zombie_stg44";
+	weaps[weaps.size] = "fg42_bipod";
+	weaps[weaps.size] = "zombie_fg42";
+	weaps[weaps.size] = "bar";
+	weaps[weaps.size] = "zombie_bar";
+	weaps[weaps.size] = "bar_bipod";
+	weaps[weaps.size] = "mg42_bipod";
+	weaps[weaps.size] = "zombie_mg42";
+	weaps[weaps.size] = "30cal_bipod";
+	weaps[weaps.size] = "zombie_30cal";
+	weaps[weaps.size] = "shotgun";
+	weaps[weaps.size] = "zombie_shotgun";
+	weaps[weaps.size] = "doublebarrel";
+	weaps[weaps.size] = "zombie_doublebarrel";
+	weaps[weaps.size] = "doublebarrel_sawed_grip";
+	weaps[weaps.size] = "zombie_doublebarrel_sawed";
+	return weaps;
 }
 
-// Wonder Weapons weigh 1, every other box gun 3.
+bz_box_group_special()
+{
+	// Weight 2: the Wonder Weapons that are also the mod's special primaries.
+	weaps = [];
+	weaps[weaps.size] = "bz_acid_sprayer";
+	weaps[weaps.size] = "bz_multi_crossbow";
+	return weaps;
+}
+
+bz_box_group_wonder()
+{
+	// Weight 1: Ray Gun, Wunderwaffe, Cryo Cannon.
+	weaps = [];
+	weaps[weaps.size] = "ray_gun";
+	weaps[weaps.size] = "tesla_gun";
+	weaps[weaps.size] = "bz_cryo_cannon";
+	return weaps;
+}
+
+// The weight of a box gun by its group. A gun in no group weighs 3, as the marksman group does.
 bz_box_weight( weapon )
 {
-	if ( bz_box_is_wonder_weapon( weapon ) )
+	if ( bz_box_array_contains( bz_box_group_automatic(), weapon ) )
+	{
+		return 6;
+	}
+	if ( bz_box_array_contains( bz_box_group_special(), weapon ) )
+	{
+		return 2;
+	}
+	if ( bz_box_array_contains( bz_box_group_wonder(), weapon ) )
 	{
 		return 1;
 	}
