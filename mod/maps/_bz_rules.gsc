@@ -1758,20 +1758,21 @@ bz_get_cryo_chain_config( is_pap, is_dpap )
 	return cfg;
 }
 
+// Acid Sprayer damage: #127 values cut to 0.7x in #299 (2026-12-08); floors rounded to the nearest whole number.
 bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.175;
-	floor_dmg = 98;
+	pct = 0.1225;
+	floor_dmg = 69;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.42;
-		floor_dmg = 315;
+		pct = 0.294;
+		floor_dmg = 221;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.28;
-		floor_dmg = 196;
+		pct = 0.196;
+		floor_dmg = 137;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1785,17 +1786,17 @@ bz_calc_acid_direct_damage( round_num, zombie_health, is_pap, is_dpap )
 bz_calc_acid_tick_damage( round_num, zombie_health, is_pap, is_dpap )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
-	pct = 0.056;
-	floor_dmg = 32;
+	pct = 0.0392;
+	floor_dmg = 22;
 	if ( bz_is_true( is_dpap ) )
 	{
-		pct = 0.14;
-		floor_dmg = 98;
+		pct = 0.098;
+		floor_dmg = 69;
 	}
 	else if ( bz_is_true( is_pap ) )
 	{
-		pct = 0.091;
-		floor_dmg = 60;
+		pct = 0.0637;
+		floor_dmg = 42;
 	}
 
 	dmg = Int( zhp * pct );
@@ -1863,18 +1864,19 @@ bz_resolve_zombie_health( round_num, zombie_health )
 	return bz_estimate_round_zombie_health( round_num );
 }
 
+// Enhanced Flamethrower burn: original values cut to 0.7x in #299 (2026-12-08); upgraded stays 1.5x.
 bz_calc_flame_dot_damage( round_num, zombie_health, is_close_range, is_upgraded )
 {
 	zhp = bz_resolve_zombie_health( round_num, zombie_health );
 	close = bz_is_true( is_close_range );
 	upgraded = bz_is_true( is_upgraded );
 
-	pct = 0.22;
-	floor_dmg = 120;
+	pct = 0.154;
+	floor_dmg = 84;
 	if ( close )
 	{
-		pct = 0.40;
-		floor_dmg = 250;
+		pct = 0.28;
+		floor_dmg = 175;
 	}
 	if ( upgraded )
 	{

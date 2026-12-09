@@ -14,6 +14,7 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 - Fight a **Pack Leader**: reach round 10 on Shi No Numa or Der Riese and wait for a Hellhound Round, or play a Zombie Gauntlet Run there.
 - Grab **Bonus Points** drops on any map, and judge whether the payout feels right.
 - Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
+- Use the **Flamethrower** and **Acid Sprayer** after their 30% damage cut ([Weapon balance](#weapon-balance)), and say whether they now sit with the other Wonder Weapons.
 
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
 2. Pack-a-Punch a gun and check it is still upgraded on the next Stage.
@@ -224,9 +225,16 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 
 ## Weapon balance
 
+After v0.11.0 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. Both still scale with the round's zombie health.
+
 | Weapon | Now | Before |
 |---|---|---|
-| Acid Sprayer damage | About 30% lower, direct hits and puddle ticks | |
+| Flamethrower burn, beyond 192 units | 15.4% of zombie health a tick (at least 84) | 22% (120) |
+| Flamethrower burn, within 192 units | 28% (at least 175) | 40% (250) |
+| Flamethrower upgraded | 1.5x either | 1.5x |
+| Acid Sprayer direct hit (base / PaP / Double PaP) | 12.25 / 19.6 / 29.4% of zombie health | 17.5 / 28 / 42% |
+| Acid Sprayer puddle tick (base / PaP / Double PaP) | 3.92 / 6.37 / 9.8% | 5.6 / 9.1 / 14% |
+| Acid Sprayer damage (v0.9.1, #127) | About 30% lower, direct hits and puddle ticks | |
 | Acid Sprayer brittle | 1.25x damage taken | 1.5x |
 | Cryo Cannon blast | 40% higher | |
 | Cryo Cannon freeze | 5 s | 4 s |

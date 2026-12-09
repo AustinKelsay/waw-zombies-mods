@@ -216,7 +216,7 @@ class TestBzRulesCatalog(unittest.TestCase):
 
 
 class TestBzRulesBalancePass(unittest.TestCase):
-    """Playtest 2 balance pass (#127): every tuned value as an independent literal."""
+    """Playtest 2 balance pass (#127) and the v0.11.0 Flamethrower/Acid nerf: every tuned value as an independent literal."""
 
     TIERS = ((False, False), (True, False), (True, True))  # base / PaP / Double PaP
 
@@ -227,14 +227,14 @@ class TestBzRulesBalancePass(unittest.TestCase):
         return [self.gsc.call(RULES_MOD, func, 10, zombie_health, pap, dpap) for pap, dpap in self.TIERS]
 
     def test_acid_sprayer_direct_damage_percentages_and_floors(self) -> None:
-        # 17.5% / 28% / 42% of 2010 HP = 351.75 / 562.8 / 844.2
-        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 2010), [351, 562, 844])
-        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 150), [98, 196, 315])
+        # 12.25% / 19.6% / 29.4% of 2010 HP = 246.2 / 393.9 / 590.9 (0.7x the #127 values)
+        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 2010), [246, 393, 590])
+        self.assertEqual(self._damage("bz_calc_acid_direct_damage", 150), [69, 137, 221])
 
     def test_acid_sprayer_tick_damage_percentages_and_floors(self) -> None:
-        # 5.6% / 9.1% / 14% of 2010 HP = 112.56 / 182.91 / 281.4
-        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 2010), [112, 182, 281])
-        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 150), [32, 60, 98])
+        # 3.92% / 6.37% / 9.8% of 2010 HP = 78.8 / 128.0 / 196.98 (0.7x the #127 values)
+        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 2010), [78, 128, 196])
+        self.assertEqual(self._damage("bz_calc_acid_tick_damage", 150), [22, 42, 69])
 
     def test_acid_brittle_and_puddle_duration(self) -> None:
         self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_acid_brittle_mult"), 1.25, places=6)

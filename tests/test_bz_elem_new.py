@@ -318,8 +318,8 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertAlmostEqual(float(p_org[2]), 12.0)
         self.assertEqual(float(puddle.get_field("duration")), 6.0)
         self.assertEqual(int(puddle.get_field("radius")), 128)
-        self.assertEqual(int(puddle.get_field("direct_damage")), 98)
-        self.assertEqual(int(puddle.get_field("tick_damage")), 32)
+        self.assertEqual(int(puddle.get_field("direct_damage")), 69)
+        self.assertEqual(int(puddle.get_field("tick_damage")), 22)
         self.assertTrue(puddle.get_field("active"))
         self.assertTrue(any(alias == "smoke_hiss" for alias, _pos in gsc.played_sounds_at_pos))
 
@@ -330,13 +330,13 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         tracked = gsc.level.get_field("bz_elem_new_entities")
         self.assertGreaterEqual(tracked.size, 2)  # script_origin anchor + fx_ent
 
-        # 2. In-radius zombie got 40% slow (0.60), brittle timestamp, and 98 direct acid splash attributed to player
+        # 2. In-radius zombie got 40% slow (0.60), brittle timestamp, and 69 direct acid splash attributed to player
         self.assertAlmostEqual(float(z_in.get_field("bz_base_moveplaybackrate")), 1.0)
         self.assertAlmostEqual(float(z_in.get_field("moveplaybackrate")), 0.60)
         self.assertGreater(int(z_in.get_field("bz_acid_slow_until")), 5000)
         self.assertGreater(int(z_in.get_field("bz_acid_brittle_until")), 5000)
         self.assertEqual(len(z_in.damage_events), 1)
-        self.assertEqual(z_in.damage_events[0]["damage"], 98)
+        self.assertEqual(z_in.damage_events[0]["damage"], 69)
         self.assertIs(z_in.damage_events[0]["attacker"], player)
 
         # Same-frame tick right after direct splash suppresses DoDamage and MUST NOT emit ELEM_ACID_TICK (A8/F17)
@@ -345,11 +345,11 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertEqual(len(z_in.damage_events), 1)
         self.assertFalse(any("ELEM_ACID_TICK" in ev for ev in gsc.emitted_events[before_ticks:]))
 
-        # Next puddle tick (250ms later) deals 32 melt tick damage, refreshes slow/brittle, and emits 1 throttled ELEM_ACID_TICK
+        # Next puddle tick (250ms later) deals 22 melt tick damage, refreshes slow/brittle, and emits 1 throttled ELEM_ACID_TICK
         gsc.sim_time_ms = 5250
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_tick_acid_puddle", puddle)
         self.assertEqual(len(z_in.damage_events), 2)
-        self.assertEqual(z_in.damage_events[1]["damage"], 32)
+        self.assertEqual(z_in.damage_events[1]["damage"], 22)
         tick_events_1 = [ev for ev in gsc.emitted_events[before_ticks:] if "ELEM_ACID_TICK" in ev]
         self.assertEqual(len(tick_events_1), 1)
         self.assertIn("hits=1", tick_events_1[0])
@@ -460,19 +460,19 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(z_ring.damage_events, [])
 
-        # Single PaP (scripted Tier 1 PaP) expands radius to 168 and scales tick damage to 60 (Round 5 zhp=550)
+        # Single PaP (scripted Tier 1 PaP) expands radius to 168 and scales tick damage to 42 (Round 5 zhp=550)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_acid_sprayer")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 1)
-        self.assertEqual(z_ring.damage_events[0]["damage"], 60)
+        self.assertEqual(z_ring.damage_events[0]["damage"], 42)
         self.assertAlmostEqual(float(z_ring.get_field("moveplaybackrate")), 0.60)
 
-        # Double PaP keeps 168 radius and scales tick damage to 98, setting bz_in_damage_dispatch
+        # Double PaP keeps 168 radius and scales tick damage to 69, setting bz_in_damage_dispatch
         # so global actor_damage / _bz_pap NEVER double-multiplies acid puddle ticks!
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "bz_acid_sprayer")
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 2)
-        self.assertEqual(z_ring.damage_events[1]["damage"], 98)
+        self.assertEqual(z_ring.damage_events[1]["damage"], 69)
         self.assertTrue(z_ring.get_field("bz_in_damage_dispatch"))
 
         # Even if MOD_UNKNOWN reached _bz_pap directly while holding Double-PaP bz_acid_sprayer,
@@ -582,9 +582,9 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
 
         # Even though the floor puddle snapped to z=0 (200u below z_balcony), direct splash hit z_balcony
-        # for 17.5% of 2000 = 350 damage, 40% slow (0.60x), and 1.25x brittle!
+        # for 12.25% of 2000 = 245 damage, 40% slow (0.60x), and 1.25x brittle!
         self.assertEqual(len(z_balcony.damage_events), 1)
-        self.assertEqual(z_balcony.damage_events[0]["damage"], 350)
+        self.assertEqual(z_balcony.damage_events[0]["damage"], 245)
         self.assertAlmostEqual(float(z_balcony.get_field("moveplaybackrate")), 0.60)
         self.assertGreater(int(z_balcony.get_field("bz_acid_brittle_until")), 5000)
 
@@ -628,7 +628,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertGreater(dmg, 100)
+        self.assertEqual(dmg, 87)  # 15 * 1.25 brittle + the 69 round-1 direct floor
         self.assertAlmostEqual(float(z_stream.get_field("moveplaybackrate")), 0.60)
         self.assertGreater(int(z_stream.get_field("bz_acid_brittle_until")), 6000)
         self.assertFalse(bool(z_stream.get_field("bz_flame_dot_active")))

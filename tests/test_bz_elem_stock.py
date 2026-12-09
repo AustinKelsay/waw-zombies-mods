@@ -772,7 +772,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
         gsc.level.set_field("zombie_health", 1045)
         player.set_field("origin", GscArray([0, 0, 0]))
 
-        # Close range (dist = 192 <= 192), base flamethrower: base 30 + close melt 418 = 448
+        # Close range (dist = 192 <= 192), base flamethrower: base 30 + close melt 292 = 322
         z_close = ElemStockFakeEntity("ZClose", ent_num=30, is_player=False)
         z_close.set_field("health", 1045)
         z_close.set_field("maxhealth", 1045)
@@ -793,11 +793,11 @@ class TestEnhancedFlamethrower(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(dmg_close_base, 448)
+        self.assertEqual(dmg_close_base, 322)
         self.assertTrue(z_close.get_field("bz_flame_dot_active"))
-        self.assertEqual(z_close.get_field("bz_flame_dot_damage"), 418)
+        self.assertEqual(z_close.get_field("bz_flame_dot_damage"), 292)
 
-        # Close range upgraded (m2_flamethrower_zombie_upgraded): base 45 + close melt 627 = 672
+        # Close range upgraded (m2_flamethrower_zombie_upgraded): base 45 + close melt 438 = 483
         z_close_up = ElemStockFakeEntity("ZCloseUp", ent_num=31, is_player=False)
         z_close_up.set_field("health", 1045)
         z_close_up.set_field("maxhealth", 1045)
@@ -818,11 +818,11 @@ class TestEnhancedFlamethrower(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(dmg_close_up, 672)
-        self.assertEqual(z_close_up.get_field("bz_flame_dot_damage"), 627)
+        self.assertEqual(dmg_close_up, 483)
+        self.assertEqual(z_close_up.get_field("bz_flame_dot_damage"), 438)
 
         # Long range (dist = 193 > 192): direct damage stays 30 (no close melt bonus),
-        # while igniting long-range % HP burn DOT (229/tick on R10)
+        # while igniting long-range % HP burn DOT (160/tick on R10)
         z_long = ElemStockFakeEntity("ZLong", ent_num=32, is_player=False)
         z_long.set_field("health", 1045)
         z_long.set_field("maxhealth", 1045)
@@ -846,7 +846,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
         self.assertEqual(dmg_long_base, 30)
         self.assertTrue(z_long.get_field("bz_flame_dot_active"))
         self.assertFalse(z_long.get_field("bz_flame_dot_close"))
-        self.assertEqual(z_long.get_field("bz_flame_dot_damage"), 229)
+        self.assertEqual(z_long.get_field("bz_flame_dot_damage"), 160)
 
         # Also verify scripted Tier 1 PaP flamethrower on Nacht (no native _upgraded weapon) gets upgraded scaling
         _dvars_p, gsc_p, player_p = _setup_elem_stock_env(map_name="nazi_zombie_prototype")
@@ -874,7 +874,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
             "torso_upper",
             0,
         )
-        self.assertEqual(dmg_nacht, 687)  # 30 * 2.0 (scripted Tier 1 PaP) + 627 (upgraded close melt)
+        self.assertEqual(dmg_nacht, 498)  # 30 * 2.0 (scripted Tier 1 PaP) + 438 (upgraded close melt)
         self.assertTrue(z_nacht.get_field("bz_flame_dot_upgraded"))
 
         # Melee while holding flamethrower must NOT trigger flame melt or DOT
@@ -967,16 +967,16 @@ class TestEnhancedFlamethrower(unittest.TestCase):
             )
             self.assertEqual(gsc.fx_plays, [], f"Zero new FX allowed on {stock_map}")
 
-            # Run the child DOT loop on z_target (4 ticks of 229 = 916 damage -> 1045 - 916 = 129 HP left)
+            # Run the child DOT loop on z_target (4 ticks of 160 = 640 damage -> 1045 - 640 = 405 HP left)
             gsc.call_on(z_target, BZ_ELEM_STOCK_MOD, "bz_flame_burn_dot_thread", player, 10, 1045, False, False)
             self.assertEqual(len(z_target.damage_events), 4, f"Expected 4 burn ticks on {stock_map}")
-            self.assertEqual(z_target.get_field("health"), 129)
+            self.assertEqual(z_target.get_field("health"), 405)
             self.assertFalse(z_target.get_field("bz_flame_dot_active"))
             self.assertTrue(
                 any(
                     e.startswith("BZ_EVENT|ELEM_FLAME_DOT|")
                     and f"map={stock_map}" in e
-                    and "damage=229" in e
+                    and "damage=160" in e
                     and "close=0" in e
                     for e in gsc.emitted_events
                 ),
@@ -988,7 +988,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
             z_dead.set_field("health", 0)
             z_dead.set_field("origin", GscArray([320, 0, 0]))
             ticked_dead = gsc.call(
-                BZ_ELEM_STOCK_MOD, "bz_flame_apply_dot_tick", z_dead, player, 229, False, False, 1
+                BZ_ELEM_STOCK_MOD, "bz_flame_apply_dot_tick", z_dead, player, 160, False, False, 1
             )
             self.assertFalse(ticked_dead)
             self.assertEqual(z_dead.damage_events, [])
