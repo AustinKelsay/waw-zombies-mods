@@ -17,6 +17,7 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import current_loss, match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
+from waw_harness.playerbot_integration_evidence import WALK_BURST_S
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
@@ -27,6 +28,8 @@ from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, Spaw
 from waw_harness.scenarios import Scenario
 
 
+# Bounded wait for the first shot before the Station entry (see the main sequence loop).
+STATION_SHOT_WAIT_S = 120
 # Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
 WALL_TRANSACTIONS = 3
 
@@ -406,6 +409,7 @@ def _run(ctx):
         until = time.monotonic() + 22
         attempted_uses = 0
         approach = station.StationApproach(memory=facade_memory)
+        previous = None
         while time.monotonic() < until:
             visible = player.frame()
             current = reading_for(visible)
@@ -419,6 +423,11 @@ def _run(ctx):
                 reading = {"center": (x0+x1)/2 / width, "relative_height": wide["relative_height"],
                            "captured": current.t_mono}
             decision = approach.step(time.monotonic(), reading)
+            if previous == "turn" and decision[0] != "turn":
+                # A turn burst ends here and the next action is intentional no-look (settle, step or Use).
+                # Declared as a boundary so the arc is not counted as a missed or idle active-look gap (#319).
+                player.end_maneuver("station_settle")
+            previous = decision[0]
             if decision[0] == "hold":
                 time.sleep(.02)
                 continue
@@ -599,6 +608,10 @@ def _run(ctx):
             # The entry gate reads ``recognized`` before the first in-loop scene record (take 7 failed on this).
             recognized = initial
             last_scene_at = first.t_mono
+            # The Station waits for the first shot (#319 take 2 entered before any shot). A bounded wait stops
+            # a take without shots from skipping the Station entirely.
+            fire_rows_seen = 0
+            fired = False
             while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
@@ -611,10 +624,15 @@ def _run(ctx):
                 # consume the remaining sequence in declared recovery phases.
                 # The Station approach starts only on a fresh facade detection (not a timer), with the walk
                 # coverage and attempt budget met. Until then the normal combat/navigation loop runs.
+                # Only new combat rows are scanned: the track grows with every tick.
+                for row in combat.track[fire_rows_seen:]:
+                    fired = fired or row.get("decision", {}).get("action") == "fire"
+                fire_rows_seen = len(combat.track)
                 station_ready = station.station_entry_due(
                     now=now, detected=bool(recognized) and now - last_scene_at <= .5,
                     walked=walked >= set(walk_names), attempts=station_attempts,
-                    not_before=station_after or 0)
+                    not_before=station_after or 0,
+                    shot=fired or now - start > STATION_SHOT_WAIT_S)
                 if now - last_scene_at >= .20:
                     recognized = record_scene(visible, "engagement")
                     shop_step(visible)
@@ -657,7 +675,7 @@ def _run(ctx):
                     next_walk = time.monotonic() + 5
                     continue
                 if recognized and now >= next_walk:
-                    walking_until = now + .8
+                    walking_until = now + WALK_BURST_S
                     next_walk = now + 3
                     walking_name = walk_names[walk_index % len(walk_names)]
                     walk_index += 1

@@ -10,6 +10,9 @@ import math
 
 CENTER_LOW, CENTER_HIGH = .43, .57
 HEIGHT_GATE = .42
+# Once the facade reads at the Use distance, the frame centre only needs to stay inside this wider
+# band: close up the facade fills the view and drifts off centre (#319 take 1: centre 0.37 at height 0.48).
+CLOSE_CENTER_LOW, CLOSE_CENTER_HIGH = .30, .70
 PIECE_S = .18
 # A cue dropout shorter than this holds the view. Take 4's facade detection flickered on alternate
 # readings, and the old rule turned the view right on every dropout (576 right-turn packets against
@@ -21,7 +24,9 @@ COAST_S = .6
 LAG_S = .45
 
 
-TURN_BURST_S = .4
+# One burst covers the whole named reacquire ramp (eight 100 ms slots, 0.8 s). Take 2 sent only the first
+# four slots (0.4 s) before a 0.45 s settle: about 27 counts/s, so the facade took 20 s to centre.
+TURN_BURST_S = .8
 # Attempts the Station approach may make per take; each entry waits for a fresh detection.
 MAX_ATTEMPTS = 3
 # How long a blind sweep turns toward the remembered side before reversing (take 4-6 search timing).
@@ -64,9 +69,14 @@ def sweep_maneuver(memory: FacadeMemory, elapsed: float) -> str:
     return "reacquire" if first == "reacquire_right" else "reacquire_right"
 
 
-def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float) -> bool:
-    """The Station approach starts only on a fresh facade detection, with the walk coverage and budget met."""
-    return bool(detected and walked and attempts < MAX_ATTEMPTS and now >= not_before)
+def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float,
+                      shot: bool = True) -> bool:
+    """The Station approach starts only on a fresh facade detection, with the walk coverage, budget and a shot.
+
+    ``shot`` is False until the bot has fired at least once (or a bounded wait has passed). Without a shot
+    there is no post-shot displacement to recover from, so the Station would run before the evidence exists.
+    """
+    return bool(detected and walked and shot and attempts < MAX_ATTEMPTS and now >= not_before)
 
 
 class StationApproach:
@@ -116,12 +126,18 @@ class StationApproach:
         if reading is not None:
             if self.memory is not None:
                 self.memory.observe(now, reading["center"])
+            center, height = reading["center"], reading["relative_height"]
+            if height >= HEIGHT_GATE and CLOSE_CENTER_LOW <= center <= CLOSE_CENTER_HIGH:
+                # Already at the Use distance: a settling reading still shows the bot is close enough to
+                # press. Waiting on it lets the close facade drop to one bar (#319 take 1).
+                self.last_center = center
+                self.lost = False
+                return ("use", None)
             captured = reading.get("captured")
             if captured is not None and captured < self.settle_from:
                 return ("hold", None)
-            self.last_center = reading["center"]
+            self.last_center = center
             self.lost = False
-            center, height = reading["center"], reading["relative_height"]
             if center < CENTER_LOW:
                 return self._turn(now, "reacquire")
             if center > CENTER_HIGH:

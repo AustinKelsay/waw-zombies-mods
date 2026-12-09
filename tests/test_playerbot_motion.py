@@ -384,3 +384,31 @@ class RouteLookGapTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestIntentionalIdleIsABoundary(unittest.TestCase):
+    """#319 take 1: the Station approach's settle holds were recorded as active-look gaps.
+
+    A held reading sends no look and is a deliberate no-look action, so the route records a
+    ``route_idle`` boundary. The 150 ms gap rule itself is unchanged.
+    """
+
+    def route_looks(self, *times_and_idle):
+        audit = []
+        for item in times_and_idle:
+            if item == "idle":
+                audit.append({"kind": "route_idle", "owner": "navigation"})
+            else:
+                audit.append({"kind": "maneuver_look", "owner": "navigation", "maneuver": "reacquire",
+                              "episode": 0., "effective": [4, 0], "packet_at": item})
+        return audit
+
+    def test_a_settle_hold_recorded_as_idle_is_not_an_active_look_gap(self):
+        from waw_harness.playerbot_motion import certify_active_look
+        audit = self.route_looks(10.0, "idle", 10.7)
+        self.assertEqual(certify_active_look([], audit)["route_active_look_gaps"], [])
+
+    def test_the_same_hold_without_the_boundary_is_still_a_gap(self):
+        from waw_harness.playerbot_motion import certify_active_look
+        audit = self.route_looks(10.0, 10.7)
+        self.assertEqual(certify_active_look([], audit)["route_active_look_gaps"], [(10.0, 10.7)])

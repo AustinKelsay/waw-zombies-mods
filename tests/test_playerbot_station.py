@@ -107,15 +107,15 @@ class SettleTests(unittest.TestCase):
         controller = station.StationApproach()
         self.assertEqual(controller.step(0.0, {"center": .30, "relative_height": .2, "captured": -.1}),
                          ("turn", "reacquire"))
-        # The burst keeps turning for its duration, whatever the readings say.
+        # The burst keeps turning for its duration (0.8 s), whatever the readings say.
         self.assertEqual(controller.step(.2, {"center": .30, "relative_height": .2, "captured": .05}),
                          ("turn", "reacquire"))
         # After the burst, readings captured before its effect has shown are stale: no new command.
-        self.assertEqual(controller.step(.5, {"center": .30, "relative_height": .2, "captured": .2}),
+        self.assertEqual(controller.step(.9, {"center": .30, "relative_height": .2, "captured": .2}),
                          ("hold", None))
-        self.assertEqual(controller.step(1.0, {"center": .30, "relative_height": .2, "captured": .7}),
+        self.assertEqual(controller.step(1.1, {"center": .30, "relative_height": .2, "captured": .7}),
                          ("hold", None))
-        self.assertEqual(controller.step(1.3, {"center": .30, "relative_height": .2, "captured": .95}),
+        self.assertEqual(controller.step(1.5, {"center": .30, "relative_height": .2, "captured": 1.4}),
                          ("turn", "reacquire"))
 
     def test_the_settle_window_is_at_least_the_documented_frame_lag(self):
@@ -126,8 +126,8 @@ class DecisionTests(unittest.TestCase):
     def test_off_band_turns_toward_the_facade(self):
         controller = station.StationApproach()
         self.assertEqual(controller.step(0.0, {"center": .30, "relative_height": .2}), ("turn", "reacquire"))
-        # After the committed burst ends, an off-band reading on the other side turns the other way.
-        self.assertEqual(controller.step(0.5, {"center": .70, "relative_height": .2}), ("turn", "reacquire_right"))
+        # After the committed burst ends (0.8 s), an off-band reading on the other side turns the other way.
+        self.assertEqual(controller.step(0.9, {"center": .70, "relative_height": .2}), ("turn", "reacquire_right"))
 
     def test_centred_and_short_of_the_gate_keeps_walking_forward(self):
         controller = station.StationApproach()

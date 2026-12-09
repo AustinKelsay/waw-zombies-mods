@@ -6,6 +6,12 @@ from __future__ import annotations
 
 import math
 
+# A combat pose counts as fresh at a loss only within this window (recovery_verdict).
+FRESH_POSE_S = .5
+# The search walk is a bounded burst with no combat pose. Shorter than the freshness window, so a loss
+# during the burst is still measured from the combat tick that preceded it (#319 take 1 attempt 2).
+WALK_BURST_S = .4
+
 
 def current_loss(scene):
     """Start of the trailing unrecognised run, or None while the facade shows.
@@ -59,7 +65,7 @@ def recovery_verdict(track, shot_brackets, attempts, scene, audit_records):
                   and max(first_shot, lost-5) <= r["decision_at"] <= lost]
         displacement = max((math.dist(recent[0]["sample"]["eye"][:2], r["sample"]["eye"][:2])
                             for r in recent), default=0) if recent else 0
-        fresh_pose = bool(recent and lost - recent[-1]["decision_at"] < .5)
+        fresh_pose = bool(recent and lost - recent[-1]["decision_at"] < FRESH_POSE_S)
         deliberate = bool(search is not None and recovered is not None and any(
             search <= edge[0] < recovered and (edge[1] == "move_relative" or
                edge[1] == "key_down" and edge[2] in {"w", "a", "s", "d"}) for edge in route_edges))
