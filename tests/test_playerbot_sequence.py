@@ -251,15 +251,48 @@ class StationGate(unittest.TestCase):
 
 
 class BoundedRecovery(unittest.TestCase):
-    def test_a_pre_shot_loss_gets_one_bounded_retrace(self):
+    def test_a_pre_shot_loss_gets_one_bounded_retrace_then_bounded_recovery_attempts(self):
+        # Live take 1 (#319): combat turned the view off the facade before the first shot. The single retrace
+        # restored only ~4 degrees and combat took over, so an unrecovered pre-shot loss blocked the take for
+        # 160 s. A pre-shot loss therefore also gets the bounded attempts, but it still never opens the Station.
         sequence = engaged_sequence(0.0)
         sequence.on_reading(1.0, recognized=False)
         sequence.on_reading(2.0, recognized=False)
         action = sequence.next_action(2.0)
         self.assertEqual((action.kind, action.trigger), ("retrace", "pre_shot_loss"))
-        sequence.finish(3.0, "timeout")
+        sequence.finish(3.0, "replayed")
         sequence.on_reading(4.0, recognized=False)
-        self.assertEqual(sequence.next_action(4.0).kind, "combat")
+        action = sequence.next_action(4.0)
+        self.assertEqual((action.kind, action.trigger), ("recover", "pre_shot_loss"))
+        sequence.finish(4.1, "timeout")
+        sequence.on_reading(5.0, recognized=False)
+        self.assertEqual(sequence.next_action(5.0).kind, "recover")
+        sequence.finish(5.1, "timeout")
+        sequence.on_reading(6.0, recognized=False)
+        self.assertEqual(sequence.next_action(6.0).kind, "combat")
+        self.assertEqual(sequence.loss.attempts, seq_mod.LOSS_ATTEMPTS)
+        self.assertFalse(sequence.eligible_recovery)
+
+    def test_a_pre_shot_recovery_closes_the_loss_but_never_makes_the_station_eligible(self):
+        sequence = engaged_sequence(0.0)
+        sequence.on_reading(1.0, recognized=False)
+        sequence.on_reading(2.0, recognized=False)
+        sequence.next_action(2.0)  # the pre-shot retrace
+        sequence.finish(3.0, "replayed")
+        sequence.on_reading(4.0, recognized=False)
+        self.assertEqual(sequence.next_action(4.0).trigger, "pre_shot_loss")  # recovery attempt
+        sequence.on_reading(4.5, recognized=True)  # the attempt's own strict return
+        sequence.finish(4.6, "reacquired")
+        self.assertIsNone(sequence.loss)
+        self.assertFalse(sequence.eligible_recovery)
+        # The shot now comes after the recovery. A post-shot loss must still be its own eligible loss.
+        sequence.note_fire(5.0)
+        walks_all_four(sequence, 5.1)
+        sequence.on_reading(16.0, recognized=False)
+        sequence.on_reading(17.0, recognized=False)
+        action = sequence.next_action(17.0)
+        self.assertEqual((action.kind, action.trigger), ("recover", "post_shot_loss"))
+        self.assertTrue(sequence.loss.eligible)
 
     def test_post_shot_recovery_attempts_are_bounded_per_loss(self):
         sequence = engaged_sequence(0.0)
@@ -367,7 +400,10 @@ class TakeReplays(unittest.TestCase):
         self.assertEqual(len(at_loss), 1)
         self.assertEqual(at_loss[0][1], "pre_shot_loss")
         self.assertTrue(39.2 <= at_loss[0][0] <= 41.0, at_loss)
-        self.assertFalse([d for d in decisions if d[1] == "recover"])
+        # After the retrace the unrecovered pre-shot loss gets only the bounded attempts, never a post-shot trigger.
+        recovers = [d for d in decisions if d[1] == "recover"]
+        self.assertTrue(all(d[2] == "pre_shot_loss" for d in recovers), recovers)
+        self.assertLessEqual(len(recovers), seq_mod.LOSS_ATTEMPTS)
 
     def test_take3_later_fire_leaves_that_loss_ineligible_and_opens_no_station(self):
         sequence, decisions, entries = replay(load("take3"))
