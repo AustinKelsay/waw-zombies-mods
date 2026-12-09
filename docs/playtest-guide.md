@@ -1,6 +1,6 @@
-# Playtest Guide: v0.11.1 (Playtest 4 batch)
+# Playtest Guide: v0.11.2 (Playtest 4 batch)
 
-What changed in recent builds, up to v0.11.1, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.11.2, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
