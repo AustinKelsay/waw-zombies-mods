@@ -109,6 +109,10 @@ class SurvivalPilot:
     def observe_round(self, number: int, t: float) -> None:
         self.lull.observe_round(number, t)
 
+    def set_spawn_balance(self, balance: int) -> None:
+        """Enable resupply once the spawn HUD balance has been observed (the same baseline as shopping)."""
+        self.resupply = ResupplyPolicy(balance)
+
     def observe_targets(self, count: int, t: float) -> None:
         self.lull.observe_targets(count, t)
 
@@ -161,6 +165,28 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
     maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
     return {"movement": maneuver, "movement_dispatched": dispatched}
+
+
+def frame_inputs(reading, *, log_text: str):
+    """``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` from the newest completed rendered reading.
+
+    ``reading`` is ``SceneReader.latest()``: None when absent or older than the reader's bound, so a
+    missing reading fails closed. Scenery is the narrow calibrated landmark. HUD health requires a
+    readable score on that same fresh frame. No zombie position or engine value enters here.
+    """
+    if reading is None:
+        return False, False, log_text
+    scene = reading.station.get("recognized") is True
+    healthy = reading.labels.get("visible_score") is not None
+    return scene, healthy, log_text
+
+
+def resupply_request(pilot, view, now: float):
+    """The resupply decision for a non-spawn-room HUD view when it asks for the walk back, else None."""
+    decision = pilot.purchase_plan(view, now)
+    if decision.action == "seek" and decision.target == "kar98k":
+        return decision
+    return None
 
 
 WALK_ACTIONS = {"a": "left", "d": "right", "s": "back", "w": "forward"}

@@ -239,6 +239,43 @@ class SurvivalVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict(events).outcome, "rig_failed")
 
 
+def _player_spawn(t, epoch=1):
+    """The first player spawn of a match, as the mod logs it with the match epoch (#289)."""
+    return _ev(t, "raw_log", line=f"BZ_EVENT|PLAYER_SPAWN|t={t};epoch={epoch}")
+
+
+class SpawnIdentityTests(unittest.TestCase):
+    """Live spawn evidence has no epoch on its ``start`` row; the PLAYER_SPAWN line carries it."""
+
+    def verdict(self, events):
+        return survival.grade_survival(events, ELIGIBLE)
+
+    def test_live_spawn_row_with_player_spawn_line_passes_round_six(self):
+        events = [_ev(0, "start", phase="spawn", fresh=True), _player_spawn(100, epoch="abc-7")]
+        events += [_round(5000 + i * 1000, n, epoch="abc-7") for i, n in enumerate(range(1, 7))]
+        verdict = self.verdict(events)
+        self.assertEqual((verdict.outcome, verdict.last_round), ("pass", 6))
+
+    def test_round_from_another_match_than_the_spawn_is_a_restart(self):
+        events = [_ev(0, "start", phase="spawn", fresh=True), _player_spawn(100, epoch="abc-7"),
+                  _round(5000, 1, epoch="zzz-9")]
+        self.assertEqual(self.verdict(events).outcome, "restart")
+
+    def test_spawn_line_without_epoch_is_missing_evidence(self):
+        events = [_ev(0, "start", phase="spawn", fresh=True),
+                  _ev(100, "raw_log", line="BZ_EVENT|PLAYER_SPAWN|t=100"), _round(5000, 1)]
+        self.assertEqual(self.verdict(events).outcome, "missing_round_evidence")
+
+    def test_spawn_epoch_changing_within_the_match_is_a_restart(self):
+        events = [_ev(0, "start", phase="spawn", fresh=True), _player_spawn(100, epoch="abc-7"),
+                  _player_spawn(200, epoch="def-8"), _round(5000, 1, epoch="abc-7")]
+        self.assertEqual(self.verdict(events).outcome, "restart")
+
+    def test_round_line_with_spawn_only_in_the_future_is_missing_evidence(self):
+        events = [_round(5000, 1, epoch="abc-7"), _ev(6000, "start", phase="spawn", fresh=True)]
+        self.assertEqual(self.verdict(events).outcome, "missing_round_evidence")
+
+
 class SurvivalAttemptTests(unittest.TestCase):
     def test_round_six_good_replay_from_disk(self):
         verdict = survival.grade_survival_attempt(FIXTURES / "round6_pass" / "attempt.json")

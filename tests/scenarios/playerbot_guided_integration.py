@@ -23,6 +23,7 @@ from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
+from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
 from waw_harness.scenarios import Scenario
@@ -30,6 +31,10 @@ from waw_harness.scenarios import Scenario
 
 # Wall purchase transactions per take: a stopped overshoot retries, but a take never buys without bound.
 WALL_TRANSACTIONS = 3
+# Survival (#289) refills a dry Kar98k several times across five rounds; still bounded per take.
+SURVIVAL_WALL_TRANSACTIONS = 8
+RESUPPLY_TRIPS_MAX = 4
+REPAIR_POLL_S = 2.0
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -100,15 +105,20 @@ def _run(ctx):
     game_mode = os.environ.get("WAW_GUIDED_MODE", "standard")
     if game_mode not in ("standard", "survival"):
         ctx.fail(f"Unknown guided mode declaration {game_mode!r}")
+    survival_pilot = None
     if game_mode == "survival":
-        from waw_harness import playerbot_survival_mode as survival_mode
         if aid_mode != "none":
             ctx.fail("Survival mode refuses the invulnerability aid")
         survival_mode.audit_launch(read_json(Path(os.environ["WAW_GUIDED_LAUNCH"])))
-        # Scenery recognition and HUD freshness come from the live frame loop; until that
-        # feed is connected they read as absent, so kiting stays inert (fail closed).
-        combat.survival = survival_mode.SurvivalPilot(combat.policy)
-        combat.survival_inputs = lambda: (False, False, ctx.tail.text)
+        # The frame-fed inputs for kiting are attached once the scene reader exists (below).
+        survival_pilot = survival_mode.SurvivalPilot(combat.policy)
+        combat.survival = survival_pilot
+    station_allowed = survival_mode.station_terminus_enabled(game_mode)
+    wall_limit = SURVIVAL_WALL_TRANSACTIONS if survival_pilot is not None else WALL_TRANSACTIONS
+    # Survival evidence: resupply requests, walk-backs and repair decisions, all from frames.
+    resupply = {"pending": None, "trips": 0, "log": []}
+    repair_log = []
+    repair_next = 0.0
     envelope = ctx.input.motion
     x, y, width, height = ctx.client_region()
 
@@ -130,6 +140,10 @@ def _run(ctx):
     # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
                                                      prompt_exemplars=prompt_exemplars))
+    if survival_pilot is not None:
+        # Kiting scenery and HUD freshness come only from the newest completed rendered reading;
+        # an absent or stale reading fails closed inside frame_inputs.
+        combat.survival_inputs = lambda: survival_mode.frame_inputs(reader.latest(), log_text=ctx.tail.text)
     approach = {"outline_frames": 0, "turns": 0, "steps": 0, "ended_at": None, "purchased": False}
     shop = None
     wall_transactions = 0
@@ -196,6 +210,8 @@ def _run(ctx):
                 return
             shop = ShopPolicy(balance)
             shop_log.append({"at": visible.t_mono, "event": "spawn_balance", "balance": balance})
+            if survival_pilot is not None:
+                survival_pilot.set_spawn_balance(balance)
         wall = reading.wall
         if wall.recognized and len(shop_wall_cues) < 6:
             shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
@@ -212,6 +228,12 @@ def _run(ctx):
             room = spawn_room_for_prompt(view)
             view = view_for(room)
         decision = shop.decide(view, time.monotonic())
+        if survival_pilot is not None and room is None:
+            # Away from the spawn wall a dry or low Kar98k asks for the walk back (#289 resupply).
+            request = survival_mode.resupply_request(survival_pilot, view, time.monotonic())
+            if request is not None and resupply["pending"] is None and resupply["trips"] < RESUPPLY_TRIPS_MAX:
+                resupply["pending"] = {"at": visible.t_mono, "reason": request.reason,
+                                       "balance": view.balance, "clip": view.clip, "reserve": view.reserve}
         if decision.reason == "wall_hud_confirmed":
             # Private corroboration (#253), recorded at every HUD-confirmed purchase whichever path
             # confirmed the debit (the hold or the post-hold window). The bot never reads it.
@@ -233,7 +255,7 @@ def _run(ctx):
                 # Stop, certify a frame captured after the last movement edge, and press only
                 # if the prompt still reads on it; an overshoot backs up (bounded) and retries.
                 # See waw_harness.playerbot_wallbuy for the rule and the attempt-6 evidence.
-                if wall_transactions >= WALL_TRANSACTIONS:
+                if wall_transactions >= wall_limit:
                     shop.abandon(view, "wall_transactions_exhausted")
                     entry.update(abandoned=True, reason="wall_transactions_exhausted")
                     entry["input"] = []
@@ -649,7 +671,38 @@ def _run(ctx):
                 if action.kind in ("station", "retrace", "recover"):
                     if run_sequence_action(action):
                         break
-                elif action.kind == "walk":
+                if survival_pilot is not None and now >= repair_next:
+                    # Between-wave repair entry point, fed from the newest rendered reading (#289).
+                    # The board state has no calibrated reader yet, so this fails closed as board_not_open.
+                    repair_next = now + REPAIR_POLL_S
+                    current = reader.latest()
+                    if current is not None and len(repair_log) < 400:
+                        plan = survival_pilot.repair_plan(
+                            t=current.t_mono, window="unobserved", prompt=current.labels.get("shop_prompt"),
+                            balance=current.labels.get("visible_score"), board=None, now=now)
+                        repair_log.append({"at": current.t_mono, "action": plan.action, "reason": plan.reason})
+                if survival_pilot is not None and resupply["pending"] is not None and not spawn_only:
+                    # Walk back to the spawn wall and let the shop loop see the refill prompt on a fresh frame.
+                    request, resupply["pending"] = resupply["pending"], None
+                    resupply["trips"] += 1
+                    trip = {**request, "started": time.monotonic()}
+                    confirmed_before = sum(1 for e in (shop.journal if shop is not None else [])
+                                           if e.get("reason") == "wall_hud_confirmed")
+                    spawn_approach()
+                    confirmed_after = sum(1 for e in (shop.journal if shop is not None else [])
+                                          if e.get("reason") == "wall_hud_confirmed")
+                    trip.update(ended=time.monotonic(), ended_reason=approach.get("end_reason"),
+                                purchases_confirmed_on_trip=confirmed_after - confirmed_before)
+                    resupply["log"].append(trip)
+                    continue
+                kind = action.kind
+                if kind == "station" and not station_allowed:
+                    # Survival never enters the Station terminus (#225): the combat tick runs instead.
+                    kind = "combat"
+                if kind in ("station", "retrace", "recover"):
+                    if run_sequence_action(action):
+                        break
+                elif kind == "walk":
                     if action.trigger == "scheduled":
                         seq.note_move(time.monotonic(), action.name)
                     player.maneuver_tick(action.name)
@@ -661,7 +714,9 @@ def _run(ctx):
             if not spawn_only and interaction is None and scene:
                 # Sequence exit runs through the same gates as the loop (#319). After the loop's end the controller
                 # starts no retrace or recovery, so only the Station's own gate can open here.
-                run_sequence_action(seq.next_action(time.monotonic()))
+                exit_action = seq.next_action(time.monotonic())
+                if station_allowed or exit_action.kind != "station":
+                    run_sequence_action(exit_action)
         except Exception as exc:
             error = str(exc)
             raise
@@ -738,6 +793,13 @@ def _run(ctx):
                 {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
             (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
             (directory / "motion.json").write_text(json.dumps(motion, indent=2, allow_nan=False))
+            if survival_pilot is not None:
+                (directory / "survival.json").write_text(json.dumps(
+                    {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
+                     "repair": repair_log, "lull": {"round_at": survival_pilot.lull.round_at,
+                                                    "cleared_at": survival_pilot.lull.cleared_at},
+                     "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")]},
+                    indent=2, allow_nan=False))
             (directory / "input_log.json").write_text(json.dumps(ctx.input.log, indent=2, allow_nan=False))
             (directory / "input_attempt_log.json").write_text(json.dumps(ctx.input.attempt_log, indent=2, allow_nan=False))
             (directory / "audit.json").write_text(json.dumps(audit.report(), indent=2, allow_nan=False))

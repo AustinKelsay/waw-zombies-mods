@@ -310,3 +310,59 @@ class KiteDispatchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameFedInputsTests(unittest.TestCase):
+    """Kite and resupply inputs come from the newest completed rendered reading (#289).
+
+    Expected values are literal: a fresh recognized landmark with a readable HUD is the only
+    case that may move; stale, unread, or unrecognized frames fail closed.
+    """
+
+    @staticmethod
+    def reading(t, *, recognized, score=500):
+        from types import SimpleNamespace
+        labels = {} if score is None else {"visible_score": score}
+        return SimpleNamespace(t_mono=t, station={"recognized": recognized}, station_wide={}, wall=None, labels=labels)
+
+    def test_fresh_recognized_landmark_with_readable_hud_is_scene_and_healthy(self):
+        inputs = mode.frame_inputs(self.reading(10.0, recognized=True), log_text="x")
+        self.assertEqual(inputs, (True, True, "x"))
+
+    def test_unrecognized_landmark_is_no_scene_but_still_healthy_hud(self):
+        self.assertEqual(mode.frame_inputs(self.reading(10.0, recognized=False), log_text=""), (False, True, ""))
+
+    def test_absent_reading_fails_closed(self):
+        self.assertEqual(mode.frame_inputs(None, log_text="l"), (False, False, "l"))
+
+    def test_unreadable_score_is_unhealthy_hud(self):
+        self.assertEqual(mode.frame_inputs(self.reading(10.0, recognized=True, score=None), log_text=""),
+                         (True, False, ""))
+
+    def test_pilot_refuses_to_resupply_without_an_observed_spawn_balance(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        view = ShopView(10.0, None, 500, "kar98k:ammo", "kar98k", 0, 0, ammo_full=False, primaries=("kar98k",))
+        with self.assertRaises(ValueError):
+            pilot.purchase_plan(view, 10.0)
+
+    def test_observed_spawn_balance_enables_the_walk_back_for_a_dry_kar98k(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.set_spawn_balance(500)
+        view = ShopView(10.0, None, 500, "none", "kar98k", 0, 0, ammo_full=False, primaries=("kar98k",))
+        decision = mode.resupply_request(pilot, view, 10.0)
+        self.assertEqual((decision.action, decision.reason, decision.target),
+                         ("seek", "matching_wall_refill", "kar98k"))
+
+    def test_resupply_request_is_none_for_a_full_or_unfunded_gun(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.set_spawn_balance(500)
+        full = ShopView(10.0, None, 500, "none", "kar98k", 8, 40, ammo_full=True, primaries=("kar98k",))
+        poor = ShopView(10.0, None, 50, "none", "kar98k", 0, 0, ammo_full=False, primaries=("kar98k",))
+        self.assertIsNone(mode.resupply_request(pilot, full, 10.0))
+        self.assertIsNone(mode.resupply_request(pilot, poor, 10.0))
+
+    def test_repair_entry_point_fails_closed_without_board_state(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.observe_round(2, 9.5)  # a lull after a round start; with no round seen the tick is combat
+        decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board=None, now=10.0)
+        self.assertEqual((decision.action, decision.reason), ("skip", "board_not_open"))
