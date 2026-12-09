@@ -110,7 +110,8 @@ def run(ctx, short):
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 perks = ctx.probe("perks")
-                if "specialty_armorvest" in perks.get("stock", "").split(","):
+                if ("specialty_armorvest" in perks.get("stock", "").split(",") and
+                    "juggernog" in perks.get("t1", "").split(",")):
                     break
                 time.sleep(0.5)
             else:
