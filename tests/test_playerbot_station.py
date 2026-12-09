@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from waw_harness import playerbot_calibration as calibration
 from waw_harness import playerbot_station as station
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_station" / "take4_station_window.json"
@@ -232,6 +233,52 @@ class TurnFramePolicy(unittest.TestCase):
     def test_leaving_another_phase_for_the_turn_takes_a_new_frame(self):
         self.assertTrue(station.turn_needs_frame("station"))
         self.assertTrue(station.turn_needs_frame("navigation"))
+
+
+class RecoveryCentreTakeThree(unittest.TestCase):
+    """#319 take 3 (42c492a): after a pre-shot loss the recovery search centred the facade at the frame middle (0.5).
+    The strict recognizer only accepts a facade whose green pixels lie in x 0.07-0.42 (calibration.STATION_REGION).
+    Frames show the facade at 0.38 when last recognized, at 0.41 with two bars, and at 0.45-0.52 with zero lit pixels.
+    Each centring turn then moved it further right, out of the region, and the strict recognizer never fired."""
+
+    def test_the_recovery_centre_lies_inside_the_strict_region(self):
+        x0, _, x1, _ = calibration.STATION_REGION
+        self.assertEqual(station.RECOGNIZER_CENTRE, (x0 + x1) / 2)
+        self.assertLess(station.RECOGNIZER_CENTRE, x1)
+
+    def test_a_facade_at_0_45_turns_right_so_its_scene_moves_left_into_the_region(self):
+        # Take 3 frames at 29.6 s: green centroid 0.45 of the width, zero strict-region pixels.
+        self.assertEqual(station.recovery_turn(0.45), "reacquire_right")
+
+    def test_a_facade_at_the_region_edge_is_moved_back_into_the_region_not_further_out(self):
+        # Take 3 frame at 28.2 s: facade bounds 520-536 of 1280 px, two bars, the region's right edge.
+        self.assertEqual(station.recovery_turn((520 + 536) / 2 / WIDTH), "reacquire_right")
+        self.assertEqual(station.turn_toward((520 + 536) / 2 / WIDTH), "reacquire")  # the old centring: moved it out
+
+    def test_a_facade_left_of_the_region_turns_left_into_it(self):
+        self.assertEqual(station.recovery_turn(0.10), "reacquire")
+
+    def test_the_approach_centring_at_the_frame_middle_is_unchanged(self):
+        self.assertEqual(station.turn_toward(0.45), "reacquire")
+        self.assertEqual(station.turn_toward(0.55), "reacquire_right")
+
+
+class RecoveryCentreTakeThreeReplay(unittest.TestCase):
+    """Replay of take 3's measured facade centres (green-light centroid per frame, 320 px frames, 20 fps, 28.2-31.8 s).
+    Outside the strict region (> 0.42) every recovery turn must move the facade back toward the region."""
+
+    # (clip time s, facade centre as a fraction of the frame width), from the take 3 video.
+    TRACK = [(28.2, .423), (28.4, .442), (28.6, .453), (28.8, .470), (29.0, .489), (29.2, .488), (29.4, .473),
+             (29.6, .452), (29.8, .436), (30.2, .450), (30.4, .469), (30.6, .473), (30.8, .481), (31.0, .494),
+             (31.2, .506), (31.4, .513), (31.6, .517), (31.8, .519)]
+
+    def test_each_turn_outside_the_region_moves_the_facade_back_into_it(self):
+        for at, centre in self.TRACK:
+            if centre <= .42:
+                continue
+            turn = station.recovery_turn(centre)
+            # "reacquire_right" turns right, so the scene moves left: the facade centre must decrease.
+            self.assertEqual(turn, "reacquire_right", (at, centre))
 
 
 if __name__ == "__main__":

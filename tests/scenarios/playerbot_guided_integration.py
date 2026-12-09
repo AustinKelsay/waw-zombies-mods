@@ -418,7 +418,7 @@ def _run(ctx):
                 # Turn so the partly visible facade moves toward the centre (#252 take 4-6: the old 24.5%
                 # threshold turned away from a left-side facade).
                 x0, _, x1, _ = wide["facade_bounds"]
-                direction = station.turn_toward((x0+x1)/2 / width)
+                direction = station.recovery_turn((x0+x1)/2 / width)  # into the strict region, not the middle (#319 take 3)
             elif not wide.get("facade_bounds"):
                 direction = station.sweep_maneuver(facade_memory, now - search_start)
             player.maneuver_tick(direction)
