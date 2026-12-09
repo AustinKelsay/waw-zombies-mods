@@ -1894,6 +1894,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         import verify_hud_menus
 
         stock_1arg = (
+            b"statechange(clientNum, system, newState)\n{\n}\n"
             b"localclientconnect(clientNum)\n{\n\tlevel notify(\"connected\");\n}\n"
             b"level_notify(notify_name)\n{\n\tlevel notify(notify_name);\n}\n"
         )
@@ -1923,6 +1924,8 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             assert out_csc is not None
             csc_bytes = out_csc.read_bytes()
             self.assertIn(b"level_notify(notify_name, param1, param2)", csc_bytes)
+            self.assertIn(b'PlayViewmodelFX( clientNum, fx, "tag_flash" );', csc_bytes)
+            self.assertEqual(build_mod.inject_pap_viewmodel_mark(csc_bytes), csc_bytes)
 
             updated_csv = build_mod.generate_staged_mod_csv(
                 "rawfile,maps/_bz_version.gsc\n",

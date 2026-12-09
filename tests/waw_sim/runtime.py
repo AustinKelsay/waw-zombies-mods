@@ -252,6 +252,8 @@ class GscRuntime:
             elem = FakeHudElem(owner, elem_id=len(self.hud_elems) + 1)
             self.hud_elems.append(elem)
             return True, elem
+        if name_lower == "clientsysregister":
+            return True, _waw_to_str(args[0])
         if name_lower == "notify":
             return True, self._record_notify(self._current_self, args)
         if name_lower == "println":
@@ -882,6 +884,11 @@ class GscRuntime:
             if not isinstance(receiver, FakeEntity) or not receiver.is_player:
                 raise GscRuntimeError(f"line {line}: PlayLocalSound on non-player {receiver!r}")
             self.played_local_sounds.append((receiver, _waw_to_str(args[0])))
+            return UNDEFINED
+        if method == "clientsyssetstate":
+            if not isinstance(receiver, FakeEntity):
+                raise GscRuntimeError(f"line {line}: ClientSysSetState on non-entity {receiver!r}")
+            receiver.set_field("client_system_" + _waw_to_str(args[0]), _waw_to_str(args[1]))
             return UNDEFINED
         if method == "setclientdvar":
             if not isinstance(receiver, FakeEntity):

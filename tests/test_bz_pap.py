@@ -157,6 +157,8 @@ class TestBzPapRegistrationAndFourMapSinglePap(unittest.TestCase):
         self.assertEqual(player.weapon_stock["thompson_upgraded"], 220)
         self.assertTrue(gsc.call(BZ_PAP_MOD, "bz_pap_is_weapon_papped", player, "thompson_upgraded"))
         self.assertFalse(gsc.call(BZ_PAP_MOD, "bz_pap_is_weapon_papped", player, "thompson"))
+        self.assertEqual(player.get_field("client_system_bzPapVisual"), "thompson_upgraded")
+        self.assertEqual(player.get_field("bz_pap_hud_text"), "Thompson (PaP I)")
 
         # Native *_upgraded weapon does NOT double-dip scripted +100% Tier 1 multiplier
         zombie = PapFakeEntity("Z1", ent_num=20, is_player=False)
@@ -199,6 +201,8 @@ class TestBzPapRegistrationAndFourMapSinglePap(unittest.TestCase):
             self.assertTrue(player.get_field("bz_single_pap_weapons")["thompson"])
             self.assertTrue(gsc.call(BZ_PAP_MOD, "bz_pap_is_weapon_papped", player, "thompson"))
             self.assertEqual(player.weapon_stock["thompson"], 200)  # full reserve ammo refill
+            self.assertEqual(player.get_field("client_system_bzPapVisual"), "thompson")
+            self.assertEqual(player.get_field("bz_pap_hud_text"), "Thompson (PaP I)")
 
             # +100% Tier 1 PaP bullet damage (100 -> 200)
             zombie = PapFakeEntity("Z1", ent_num=20, is_player=False)
@@ -504,7 +508,7 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         # No upgrades yet -> no HUD clutter created
         self.assertEqual(gsc.hud_elems, [])
 
-        # Single PaP scripted on Nacht -> creates UPGRADES badge at y=14 showing "PAP I"
+        # Single PaP scripted on Nacht -> creates UPGRADES line with name and tier
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_pap", "buy_pap:single_pap")
         self.assertEqual(len(gsc.hud_elems), 1)
         hud1 = gsc.hud_elems[0]
@@ -513,14 +517,16 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         self.assertEqual(hud1.get_field("horzAlign"), "right")
         self.assertEqual(hud1.get_field("x"), -12)
         self.assertEqual(hud1.get_field("y"), 14)
-        self.assertEqual(hud1.current_text, "PAP I")
+        self.assertEqual(hud1.current_text, "Thompson (PaP I)")
+        self.assertEqual(p1.get_field("client_system_bzPapVisual"), "thompson")
 
         # Double PaP + PaP Cluster -> Double-PaP shows 28x28u "II" Diamond at y=68
-        # (mutually exclusive with "PAP I" text!) while UPGRADES lane shows the cluster flag
+        # while UPGRADES lane shows the Tier II name and cluster flag
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_pap", "buy_pap:double_pap")
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p1, "bz_station_pap", "buy_pap:pap_cluster")
 
-        self.assertEqual(hud1.current_text, "CLUSTER")
+        self.assertEqual(hud1.current_text, "Thompson (PaP II) | CLUSTER")
+        self.assertEqual(p1.get_field("client_system_bzPapVisual"), "thompson")
         self.assertTrue(all(32 <= ord(ch) <= 126 for ch in hud1.current_text))
         pap2_icon = p1.get_field("bz_pap2_icon_hud")
         self.assertIsInstance(pap2_icon, FakeHudElem)
@@ -538,13 +544,16 @@ class TestBzPapHudAndWaw17Compliance(unittest.TestCase):
         p1.give_weapon("colt", make_current=True)
         gsc.call(BZ_PAP_MOD, "bz_pap_update_hud", p1)
         self.assertEqual(hud1.current_text, "CLUSTER")
+        self.assertEqual(p1.get_field("client_system_bzPapVisual"), "none")
         self.assertEqual(pap2_icon.get_field("alpha"), 0)
 
         # Player 2 gets their own independent HUD element
         gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p2, "bz_station_pap", "buy_pap:single_pap")
         hud2 = p2.get_field("bz_pap_hud")
         self.assertIs(hud2.owner, p2)
-        self.assertEqual(hud2.current_text, "PAP I")
+        self.assertEqual(hud2.current_text, "STG-44 (PaP I)")
+        self.assertEqual(p2.get_field("client_system_bzPapVisual"), "stg44")
+        self.assertEqual(p1.get_field("client_system_bzPapVisual"), "none")
 
         # Disconnect destroys p1's HUD & diamond icon without affecting p2
         gsc.call(BZ_PAP_MOD, "bz_pap_destroy_player_hud", p1)
