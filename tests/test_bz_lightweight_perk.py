@@ -106,10 +106,10 @@ class TestLightweightTierOne(LightweightCase):
         self.assertFalse(self.p1.has_perk("specialty_longersprint"))
         self.assertGreater(self.fall(), 0)
 
-    def test_the_perk_is_the_ninth_of_ten(self) -> None:
+    def test_the_perk_is_the_eighth_of_nine(self) -> None:
         ids = self.gsc.call(RULES, "bz_get_standard_perk_ids").to_list()
-        self.assertEqual(len(ids), 10)  # Brawler (ADR-0011) is the tenth
-        self.assertEqual(ids[8], "lightweight")
+        self.assertEqual(len(ids), 9)  # Lucky moved to Apex (#306)
+        self.assertEqual(ids[7], "lightweight")
         self.assertEqual(self.gsc.call(RULES, "bz_get_item_display_name", "perk", "lightweight"), "Lightweight")
         self.assertEqual(self.gsc.call(RULES, "bz_get_item_display_name", "perk_t2", "lightweight"), "Lightweight II")
         self.assertEqual(self.gsc.call(RULES, "bz_get_standard_perk_price", "lightweight"), 2500)

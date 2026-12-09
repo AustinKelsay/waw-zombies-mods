@@ -1,4 +1,4 @@
-"""Lucky and Lucky II at the Perk Station on nazi_zombie_asylum (#132)."""
+"""Apex Lucky at the Perk Station on nazi_zombie_asylum (#306)."""
 
 import _common as common
 import _lucky
@@ -8,7 +8,7 @@ from waw_harness.scenarios import Scenario
 PLAN = _matrix.PLANS["asylum"]
 SCENARIO = Scenario(
     id="lucky_station_asylum",
-    title=f"Perk Station on {PLAN.map_name}: Lucky 2,500 and Lucky II 5,000 by real click",
+    title=f"Perk Station on {PLAN.map_name}: Apex Lucky 10,000 by real click",
     map_name=PLAN.map_name,
     tiers=("nightly",),
     dvars=common.ENHANCED_DVARS,

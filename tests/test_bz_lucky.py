@@ -143,21 +143,19 @@ class TestLuckyCatalog(unittest.TestCase):
     def setUp(self) -> None:
         self.rt = GscRuntime(MOD_ROOT)
 
-    def test_lucky_is_the_eighth_of_ten_standard_perks_at_2500_and_lucky_two_at_5000(self) -> None:
-        ids = self.rt.call(RULES, "bz_get_standard_perk_ids").to_list()
-        self.assertEqual(len(ids), 10)  # Brawler (ADR-0011) is the tenth
-        self.assertEqual(ids[7], "lucky")
-        self.assertEqual(ids[8], "lightweight")
-        self.assertEqual(self.rt.call(RULES, "bz_get_standard_perk_price", "lucky"), 2500)
-        self.assertEqual(self.rt.call(RULES, "bz_get_perk_t2_price", "LUCKY"), 5000)
-        self.assertEqual(self.rt.call(RULES, "bz_get_item_display_name", "perk", "lucky"), "Lucky")
-        self.assertEqual(self.rt.call(RULES, "bz_get_item_display_name", "perk_t2", "lucky"), "Lucky II")
+    def test_lucky_is_a_one_tier_apex_perk_at_10000(self) -> None:
+        self.assertNotIn("lucky", self.rt.call(RULES, "bz_get_standard_perk_ids").to_list())
+        self.assertNotIn("lucky", self.rt.call(RULES, "bz_get_perk_t2_ids").to_list())
+        self.assertEqual(len(self.rt.call(RULES, "bz_get_apex_perk_ids").to_list()), 6)
+        self.assertIn("lucky", self.rt.call(RULES, "bz_get_apex_perk_ids").to_list())
+        self.assertEqual(self.rt.call(RULES, "bz_get_apex_perk_price", "lucky"), 10000)
+        self.assertIs(self.rt.call(RULES, "bz_get_standard_perk_price", "lucky"), UNDEFINED)
+        self.assertIs(self.rt.call(RULES, "bz_get_perk_t2_price", "LUCKY"), UNDEFINED)
+        self.assertEqual(self.rt.call(RULES, "bz_get_item_display_name", "apex", "lucky"), "Lucky")
+        self.assertIs(self.rt.call(RULES, "bz_get_item_display_name", "perk_t2", "lucky"), UNDEFINED)
 
-    def test_bonus_percent_and_round_cap_bonus_per_tier(self) -> None:
-        for has, t2, pct, cap in ((False, False, 0, 0), (True, False, 25, 1), (True, True, 50, 2), (False, True, 0, 0)):
-            with self.subTest(has=has, t2=t2):
-                self.assertEqual(self.rt.call(RULES, "bz_get_lucky_bonus_pct", has, t2), pct)
-                self.assertEqual(self.rt.call(RULES, "bz_get_lucky_round_cap_bonus", has, t2), cap)
+    def test_bonus_percent_is_flat_33(self) -> None:
+        self.assertEqual(self.rt.call(RULES, "bz_get_lucky_bonus_pct"), 33)
 
 
 class TestLuckyDropMath(LuckyCase):
@@ -173,9 +171,9 @@ class TestLuckyDropMath(LuckyCase):
             total.append(drops)
         return total[0], total[1]
 
-    def test_owner_gets_about_25_and_50_percent_more_drops_than_a_teammate(self) -> None:
+    def test_owner_gets_about_33_percent_more_drops_than_a_teammate(self) -> None:
         baseline_owner, baseline_mate = self.rate(())
-        for tokens, want in ((("buy_perk:lucky",), 1.25), (("buy_perk:lucky", "buy_t2:lucky"), 1.50)):
+        for tokens, want in ((("buy_apex:lucky",), 1.33),):
             with self.subTest(want=want):
                 owner, mate = self.rate(tokens)
                 self.assertAlmostEqual(owner / baseline_mate, want, delta=0.10)
@@ -183,7 +181,7 @@ class TestLuckyDropMath(LuckyCase):
         self.assertAlmostEqual(baseline_owner / baseline_mate, 1.0, delta=0.05)
 
     def test_a_drop_that_wins_the_bonus_roll_gives_exactly_one_extra_drop(self) -> None:
-        for tokens, win, lose in ((("buy_perk:lucky",), 24, 25), (("buy_perk:lucky", "buy_t2:lucky"), 49, 50)):
+        for tokens, win, lose in ((("buy_apex:lucky",), 32, 33),):
             with self.subTest(tokens=tokens):
                 self.boot()
                 self.buy(*tokens)
@@ -201,9 +199,9 @@ class TestLuckyDropMath(LuckyCase):
 
     def test_score_threshold_drops_earn_the_bonus_and_never_spend_it(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         owner = self.players[0]
-        self.script_rng(99, 0, 99, 25, 99)
+        self.script_rng(99, 0, 99, 33, 99)
         self.assertTrue(self.kill(owner, flag=True))  # arms
         self.assertTrue(self.kill(owner, flag=True))  # stock flag drop, the armed bonus stays
         self.assertTrue(self.kill(owner))  # the bonus
@@ -211,7 +209,7 @@ class TestLuckyDropMath(LuckyCase):
 
     def test_a_kill_outside_the_playable_area_keeps_the_bonus(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         owner = self.players[0]
         self.script_rng(2, 0, 99, 99)
         self.assertTrue(self.kill(owner))
@@ -223,7 +221,7 @@ class TestLuckyDropMath(LuckyCase):
 
     def test_simultaneous_kills_cannot_spend_one_bonus_twice(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         owner = self.players[0]
         owner.set_field("bz_lucky_bonus", 1)
         first = self.rt.call(HOOKS, "bz_powerup_drop_plan", 99, owner)
@@ -232,19 +230,19 @@ class TestLuckyDropMath(LuckyCase):
 
     def test_downed_owner_loses_the_perk_and_the_armed_bonus(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky", "buy_t2:lucky")
+        self.buy("buy_apex:lucky")
         owner = self.players[0]
         owner.set_field("bz_lucky_bonus", 1)
         self.rt.call(HOOKS, "bz_on_player_downed", owner)
         self.assertEqual(owner.get_field("bz_lucky_bonus"), 0)
         self.script_rng(99, 99)
         self.assertFalse(self.kill(owner))
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         self.assertFalse(self.kill(owner))
 
     def test_world_and_companion_kills_use_stock_odds(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky", "buy_t2:lucky")
+        self.buy("buy_apex:lucky")
         self.script_rng(2, 3)
         self.assertTrue(self.kill(UNDEFINED))
         self.assertFalse(self.kill(UNDEFINED))
@@ -257,9 +255,9 @@ class TestLuckyRoundCap(LuckyCase):
             drops += self.kill(killer, flag=True)
         return drops
 
-    def test_cap_is_4_stock_5_lucky_6_lucky_two_on_both_stock_comparisons(self) -> None:
+    def test_cap_is_4_stock_5_lucky_on_both_stock_comparisons(self) -> None:
         for cmp in BOTH:
-            for tokens, cap in (((), 4), (("buy_perk:lucky",), 5), (("buy_perk:lucky", "buy_t2:lucky"), 6)):
+            for tokens, cap in (((), 4), (("buy_apex:lucky",), 5)):
                 with self.subTest(cmp=cmp, cap=cap):
                     self.boot(cmp=cmp)
                     self.buy(*tokens)
@@ -273,7 +271,7 @@ class TestLuckyRoundCap(LuckyCase):
             with self.subTest(cmp=cmp):
                 self.boot(cmp=cmp, players=2)
                 owner, mate = self.players
-                self.buy("buy_perk:lucky")
+                self.buy("buy_apex:lucky")
                 self.fill(owner)
                 self.assertEqual(self.count, 5)
                 self.assertEqual(self.fill(mate), 0)
@@ -281,7 +279,7 @@ class TestLuckyRoundCap(LuckyCase):
     def test_bonus_drops_do_not_eat_the_teammates_four(self) -> None:
         self.boot(players=2)
         owner, mate = self.players
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         self.script_rng(2, 0, 99, *[99] * 15)
         self.kill(owner)
         self.kill(owner)  # bonus
@@ -294,7 +292,7 @@ class TestLuckyRoundCap(LuckyCase):
 
     def test_armed_bonuses_never_push_the_round_past_the_tier_cap(self) -> None:
         for cmp in BOTH:
-            for tokens, cap in ((("buy_perk:lucky",), 5), (("buy_perk:lucky", "buy_t2:lucky"), 6)):
+            for tokens, cap in ((("buy_apex:lucky",), 5),):
                 for armed in (2, 3, 8):
                     with self.subTest(cmp=cmp, cap=cap, armed=armed):
                         self.boot(cmp=cmp)
@@ -315,7 +313,7 @@ class TestLuckyRoundCap(LuckyCase):
             with self.subTest(late_drop=late_drop):
                 self.boot(players=2)
                 owner, mate = self.players
-                self.buy("buy_perk:lucky")
+                self.buy("buy_apex:lucky")
                 self.arm(owner, 1)
                 for _ in range(30):
                     self.kill(owner)
@@ -329,7 +327,7 @@ class TestLuckyRoundCap(LuckyCase):
 
     def test_bonus_waits_for_the_next_round_when_the_raised_cap_is_full(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         owner = self.players[0]
         self.rt.level.set_field("powerup_drop_count", 5)
         owner.set_field("bz_lucky_bonus", 1)
@@ -351,7 +349,7 @@ class TestLuckyFeatureGate(LuckyCase):
 
     def test_perks_gate_off_keeps_the_stock_cap(self) -> None:
         self.boot()
-        self.buy("buy_perk:lucky")
+        self.buy("buy_apex:lucky")
         self.rt.dvars.set("bz_perks_enabled", "0")
         self.assertEqual(sum(self.kill(self.players[0], flag=True) for _ in range(9)), 4)
 
@@ -396,55 +394,60 @@ class TestLuckyHudMenuAndCarryover(LuckyCase):
     def test_icon_appears_on_purchase_and_clears_on_down(self) -> None:
         self.boot()
         owner = self.players[0]
-        self.buy("buy_perk:lucky")
-        icon = owner.get_field("perk_hud")["bz_perk_lucky"]
+        self.buy("buy_apex:lucky")
+        self.assertEqual(owner.score, 90000)
+        icon = owner.get_field("perk_hud")["bz_apex_lucky"]
         self.assertEqual(icon.shader_history[-1], ("bz_icon_perk_lucky", 24, 24))
         self.assertEqual((icon.x, icon.y), (0, -70))
-        self.buy("buy_t2:lucky")
-        self.assertIs(owner.get_field("perk_hud")["bz_perk_lucky"], icon)
-        self.assertEqual(icon.shader_history[-1], ("bz_icon_perk_lucky_t2", 24, 24))
+        self.buy("buy_t2:lucky", "buy_perk:lucky", "buy_apex:lucky")
+        self.assertEqual(owner.score, 90000)
+        self.assertIs(owner.get_field("perk_hud")["bz_apex_lucky"], icon)
         self.rt.call(HOOKS, "bz_on_player_downed", owner)
-        self.assertIs(owner.get_field("perk_hud")["bz_perk_lucky"], UNDEFINED)
+        self.assertIs(owner.get_field("perk_hud")["bz_apex_lucky"], UNDEFINED)
         self.assertEqual(icon.destroy_count, 1)
 
-    def test_both_tier_icon_materials_are_generated_and_precached(self) -> None:
-        lucky = sorted(m for m in bz_models.ALL_CUSTOM_MATERIALS if "lucky" in m)
-        self.assertEqual(lucky, ["bz_icon_perk_lucky", "bz_icon_perk_lucky_t2"])
+    def test_only_lucky_icon_is_precached(self) -> None:
         perks_gsc = (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text()
-        for name in lucky:
-            self.assertIn(name, bz_models.HUD_ICON_MATERIALS)
-            self.assertIn(f'PrecacheShader( "{name}" );', perks_gsc)
+        self.assertIn("bz_icon_perk_lucky", bz_models.HUD_ICON_MATERIALS)
+        self.assertIn('PrecacheShader( "bz_icon_perk_lucky" );', perks_gsc)
+        self.assertNotIn('PrecacheShader( "bz_icon_perk_lucky_t2" );', perks_gsc)
 
-    def test_perk_station_sells_both_tiers_inside_the_panel(self) -> None:
+    def test_perk_station_sells_lucky_only_in_the_apex_panel(self) -> None:
         menu = MENU.read_text(encoding="ascii")
-        for name, response in (("btn_perk_lucky", "buy_perk:lucky"), ("btn_t2_lucky", "buy_t2:lucky")):
-            self.assertIn(f'scriptMenuResponse "{response}";', menu)
-            self.assertIn(f'name			"{name}"', menu)
+        self.assertIn('scriptMenuResponse "buy_apex:lucky";', menu)
+        self.assertNotIn('scriptMenuResponse "buy_perk:lucky";', menu)
+        self.assertNotIn('scriptMenuResponse "buy_t2:lucky";', menu)
         rects = {}
-        for m in re.finditer(r'name\s+"(btn_(?:perk|t2)_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
+        for m in re.finditer(r'name\s+"(btn_(?:perk|t2|apex)_\w+|bz_perks_footer_bg)"[^{}]*?rect\s+(\d+) (\d+) (\d+) (\d+)', menu):
             rects[m.group(1)] = tuple(map(int, m.groups()[1:]))
         footer_y = rects["bz_perks_footer_bg"][1]
-        for tier in ("perk", "t2"):
+        for tier, count in (("perk", 9), ("t2", 9), ("apex", 6)):
             rows = sorted(r for n, r in rects.items() if n.startswith(f"btn_{tier}_"))
-            self.assertEqual(len(rows), 10)  # ten Standard Perks with Brawler (ADR-0011)
+            self.assertEqual(len(rows), count)
             for above, below in zip(rows, rows[1:]):
                 self.assertLessEqual(above[1] + above[3], below[1])
             self.assertLessEqual(rows[-1][1] + rows[-1][3], footer_y)
-            dvar = f"ui_bz_{tier}_lucky"
-            x, y, w, h = rects[f"btn_{tier}_lucky"]
-            self.assertRegex(
-                menu,
-                rf'PERK_STATES\("stat_{tier}_lucky", {x} {y} {w} {h}, \d+, "{dvar}", "{dvar}_state"\)',
-            )
+        x, y, w, h = rects["btn_apex_lucky"]
+        self.assertRegex(menu, rf'PERK_STATES\("stat_apex_lucky", {x} {y} {w} {h}, \d+, "ui_bz_apex_lucky", "ui_bz_apex_lucky_state"\)')
 
     def test_lucky_round_trips_through_the_gauntlet_ledger(self) -> None:
         self.boot()
         owner = self.players[0]
-        self.buy("buy_perk:lucky", "buy_t2:lucky")
+        self.buy("buy_apex:lucky")
         raw = self.rt.call(BRIDGE, "encode_perks_record", owner)
-        self.assertEqual(raw, "lk|lk|-")
+        self.assertEqual(raw, "-|-|lk")
         record = self.rt.call(BRIDGE, "parse_perks_record", raw)
-        self.assertEqual((record.t1.to_list(), record.t2.to_list()), (["lucky"], ["lucky"]))
+        self.assertEqual((record.t1.to_list(), record.t2.to_list(), record.apex.to_list()), ([], [], ["lucky"]))
+
+    def test_legacy_lucky_is_migrated_once_without_an_upgrade(self) -> None:
+        self.boot()
+        for raw in ("lk|-|-", "lk|lk|-", "lk|lk|lk"):
+            record = self.rt.call(BRIDGE, "parse_perks_record", raw)
+            self.assertEqual((record.t1.to_list(), record.t2.to_list(), record.apex.to_list()), ([], [], ["lucky"]))
+        record = self.rt.call(BRIDGE, "parse_perks_record", "jg,lk|jg,lk|gr")
+        self.assertEqual((record.t1.to_list(), record.t2.to_list()), (["juggernog"], ["juggernog"]))
+        self.assertEqual(set(record.apex.to_list()), {"lucky", "grenadier"})
+        self.assertEqual(self.rt.call(BRIDGE, "parse_perks_record", "-|lk|-").apex.to_list(), [])
 
 
 if __name__ == "__main__":

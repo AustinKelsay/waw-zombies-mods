@@ -1,10 +1,10 @@
 // Base Zombies Perks Expansion Runtime (Call of Duty: WaW 1.7).
 // Implements P1-T4 (#15), part of Parent Spec #11:
-//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lucky, Lightweight
-//   - All 7 Perk Tier 2 upgrades (5k each, lost on down): Juggernog II, Speed Cola II,
+//   - New Standard Perks (lost on down): Stamin-Up, Mule Kick, Armor Piercing (AP), Lightweight, Brawler
+//   - All 9 Perk Tier 2 upgrades (2x price, lost on down): Juggernog II, Speed Cola II,
 //     Double Tap II, Quick Revive II, Stamin-Up II, Mule Kick II (4th slot), AP II
-//   - All 5 Apex Perks (10k each, lost on down): Double Ammo, Lightweight Heavy,
-//     Second Chance, Blast Shield, Grenadier (grenade runtime in _bz_pap.gsc)
+//   - All 6 Apex Perks (10k each, lost on down): Double Ammo, Lightweight Heavy,
+//     Second Chance, Blast Shield, Lucky, Grenadier (grenade runtime in _bz_pap.gsc)
 //   - Stock perk machine sync -> _bz_state & Specialty Perk Station UI
 //   - Down reset (Mule Kick 3rd/4th weapon stripping, modifier clear, Class/PaP preservation)
 //   - Compact ASCII right-lane HUD (zero leaks on disconnect / end_game)
@@ -850,20 +850,23 @@ bz_perks_on_actor_damage( zombie, ctx )
 }
 
 // ---------------------------------------------------------------------------
-// Lucky (#132): every powerup dropped by the owner's kill has a 25% (50% at Lucky II) chance to
+// Lucky (#306): every powerup dropped by the owner's kill has a 33% chance to
 // earn one bonus drop, paid out by a later kill of theirs that would have dropped nothing. That
-// scales both stock sources (3% roll and score threshold) by exactly 1.25 / 1.5 and leaves the
+// allows one extra drop above the stock round cap and leaves the
 // odds of everyone else's kills untouched.
 // ---------------------------------------------------------------------------
 
-bz_perks_lucky_tier( player )
+bz_perks_lucky_cap_bonus( player )
 {
 	if ( !IsDefined( player ) || !IsPlayer( player ) )
 	{
 		return 0;
 	}
-	has_lucky = bz_state_has_perk( player, "lucky" );
-	return maps\_bz_rules::bz_get_lucky_round_cap_bonus( has_lucky, bz_state_has_perk_t2( player, "lucky" ) );
+	if ( bz_state_has_apex( player, "lucky" ) )
+	{
+		return 1;
+	}
+	return 0;
 }
 
 bz_perks_on_powerup_drop_plan( plan )
@@ -878,7 +881,7 @@ bz_perks_on_powerup_drop_plan( plan )
 	// Bonus drops never use up the stock drops other players can still earn this round.
 	plan.cap = plan.base_cap + level.bz_lucky_bonus_drops;
 
-	tier = bz_perks_lucky_tier( plan.killer );
+	tier = bz_perks_lucky_cap_bonus( plan.killer );
 	if ( tier == 0 )
 	{
 		return;
@@ -911,7 +914,7 @@ bz_perks_on_powerup_drop_plan( plan )
 bz_perks_on_powerup_dropped( plan )
 {
 	killer = plan.killer;
-	tier = bz_perks_lucky_tier( killer );
+	tier = bz_perks_lucky_cap_bonus( killer );
 	event = "";
 	if ( plan.is_bonus )
 	{
@@ -928,7 +931,7 @@ bz_perks_on_powerup_dropped( plan )
 	}
 	else if ( tier > 0 )
 	{
-		if ( RandomInt( 100 ) >= maps\_bz_rules::bz_get_lucky_bonus_pct( true, tier == 2 ) )
+		if ( RandomInt( 100 ) >= maps\_bz_rules::bz_get_lucky_bonus_pct() )
 		{
 			return;
 		}
@@ -1954,7 +1957,6 @@ bz_perks_pre_init()
 	PrecacheShader( "bz_icon_perk_mulekick" );
 	PrecacheShader( "bz_icon_perk_armorpiercing" );
 	PrecacheShader( "bz_icon_perk_lucky" );
-	PrecacheShader( "bz_icon_perk_lucky_t2" );
 	PrecacheShader( "bz_icon_perk_lightweight" );
 	PrecacheShader( "bz_icon_perk_brawler" );
 	PrecacheShader( "bz_icon_perk_brawler_t2" );
@@ -2023,11 +2025,6 @@ bz_perks_get_icon_shader( perk_id, is_t2 )
 		if ( is_t2 ) { return "bz_icon_perk_armorpiercing_t2"; }
 		return "bz_icon_perk_armorpiercing";
 	}
-	if ( perk_id == "lucky" )
-	{
-		if ( is_t2 ) { return "bz_icon_perk_lucky_t2"; }
-		return "bz_icon_perk_lucky";
-	}
 	if ( perk_id == "lightweight" )
 	{
 		if ( is_t2 ) { return "bz_icon_perk_lightweight_t2"; }
@@ -2048,6 +2045,7 @@ bz_perks_get_apex_icon_shader( apex_id )
 	if ( apex_id == "second_chance" ) { return "bz_icon_apex_secondchance"; }
 	if ( apex_id == "blast_shield" ) { return "bz_icon_apex_blastshield"; }
 	if ( apex_id == "grenadier" ) { return "bz_icon_apex_grenadier"; }
+	if ( apex_id == "lucky" ) { return "bz_icon_perk_lucky"; }
 	return "";
 }
 
@@ -2230,12 +2228,7 @@ bz_perks_sync_perk_icons( player )
 	}
 
 	// 3. Apex Perks (Circular Antique-Bronze Medallions)
-	apex_ids = [];
-	apex_ids[0] = "double_ammo";
-	apex_ids[1] = "lightweight_heavy";
-	apex_ids[2] = "second_chance";
-	apex_ids[3] = "blast_shield";
-	apex_ids[4] = "grenadier";
+	apex_ids = maps\_bz_rules::bz_get_apex_perk_ids();
 	for ( i = 0; i < apex_ids.size; i++ )
 	{
 		aid = apex_ids[i];

@@ -2,10 +2,10 @@
 //
 // Single source of truth for Phase 1 canonical IDs, pricing, prerequisites,
 // ASCII display names, and deterministic combat/economy stacking math across:
-//   - 10 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap, lucky,
+//   - 9 Standard Perks (juggernog, speed_cola, double_tap, quick_revive, staminup, mule_kick, ap,
 //     lightweight, brawler)
 //   - Perk Tier 2 upgrades (2x the Standard Perk price, requires matching Standard Perk)
-//   - 5 Apex Perks (10,000 pts each)
+//   - 6 Apex Perks (10,000 pts each)
 //   - 4 Classes (7,000 pts each, permanent until swapped, never lost on down)
 //   - Pack-a-Punch Expansion (5,000 pts each for double_pap and pap_cluster)
 //   - Melee Slot wall buys (Bowie Knife, War Club, Blade Boomerang) and the Portal Grenade (ADR-0011)
@@ -62,9 +62,8 @@ bz_get_standard_perk_ids()
 	ids[4] = "staminup";
 	ids[5] = "mule_kick";
 	ids[6] = "ap";
-	ids[7] = "lucky";
-	ids[8] = "lightweight";
-	ids[9] = "brawler";
+	ids[7] = "lightweight";
+	ids[8] = "brawler";
 	return ids;
 }
 
@@ -81,6 +80,7 @@ bz_get_apex_perk_ids()
 	ids[2] = "second_chance";
 	ids[3] = "blast_shield";
 	ids[4] = "grenadier";
+	ids[5] = "lucky";
 	return ids;
 }
 
@@ -261,10 +261,6 @@ bz_get_standard_perk_price( perk_id )
 	if ( id == "ap" )
 	{
 		return 3000;
-	}
-	if ( id == "lucky" )
-	{
-		return 2500;
 	}
 	if ( id == "lightweight" )
 	{
@@ -709,10 +705,6 @@ bz_get_item_display_name( category, item_id )
 		{
 			return "Armor Piercing";
 		}
-		if ( id == "lucky" )
-		{
-			return "Lucky";
-		}
 		if ( id == "lightweight" )
 		{
 			return "Lightweight";
@@ -755,6 +747,10 @@ bz_get_item_display_name( category, item_id )
 		if ( id == "grenadier" )
 		{
 			return "Grenadier";
+		}
+		if ( id == "lucky" )
+		{
+			return "Lucky";
 		}
 		return undefined;
 	}
@@ -1678,22 +1674,9 @@ bz_is_fall_damage_immune( has_lightweight )
 // how far the owner's kills may go past the stock per-round drop cap
 // ---------------------------------------------------------------------------
 
-bz_get_lucky_bonus_pct( has_lucky, has_lucky_t2 )
+bz_get_lucky_bonus_pct()
 {
-	return 25 * bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 );
-}
-
-bz_get_lucky_round_cap_bonus( has_lucky, has_lucky_t2 )
-{
-	if ( !bz_is_true( has_lucky ) )
-	{
-		return 0;
-	}
-	if ( bz_is_true( has_lucky_t2 ) )
-	{
-		return 2;
-	}
-	return 1;
+	return 33;
 }
 
 // ---------------------------------------------------------------------------

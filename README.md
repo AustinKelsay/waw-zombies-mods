@@ -148,7 +148,6 @@ In Zombie Gauntlet an owner's Companions redeploy beside them on the next Stage,
 | Stamin-Up | 2,000 | 4,000 |
 | Mule Kick | 4,000 | 8,000 |
 | Armor Piercing | 3,000 | 6,000 |
-| Lucky | 2,500 | 5,000 |
 | Lightweight | 2,500 | 5,000 |
 | Brawler | 2,500 | 5,000 |
 
@@ -166,7 +165,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 - **Squad Station:** hires and upgrades Companions only. It is not spawned when Companions are off.
 - **Bonus Points:** a Power-up the mod adds to the stock drop pool on all four Stock Maps, at the same odds as the others. Every player, downed included, gets 50 x the round in points (500 to 2,500), and no multiplier (Double Points, Broker) changes it ([ADR-0014](docs/contexts/base-zombies/docs/adr/0014-bonus-points-power-up.md)).
 - **Pack Leader:** on Shi No Numa and Der Riese, every Hellhound Round from round 10 brings one Boss zombie, in Enhanced Mode, Zombie Gauntlet and Roguelite. It has the Hellhound eye glow and fire trail, a `PACK LEADER` health bar, and 8x the round's zombie health (+50% per extra player, at least 4,000; 8,360 solo at round 10). It runs but never sprints and hits like a regular zombie. The Nuke and Insta-Kill don't kill it, the round stays open until it dies, and a Pack Leader stuck for 20 s is moved back into play. Its killer gets 500 points and it always drops Bonus Points ([ADR-0013](docs/contexts/base-zombies/docs/adr/0013-pack-leader-boss-in-hellhound-rounds.md)).
-- **Lucky:** a Standard Perk that raises powerup drops from your kills by 25% (Lucky II: 50%), capped at one (two) bonus drops per round for the squad.
+- **Lucky:** a 10,000-point Apex Perk. Every powerup dropped by your kills has a 33% chance to earn an extra drop on a later kill of yours, capped at one bonus drop per round for the squad. No Tier 2; lost on a down.
 - **Grenadier:** an Apex Perk that doubles grenade capacity, damage, and blast radius, and refills half the doubled capacity each round.
 - **Mystery Box:** on every Stock Map the box offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. The box weights guns by group: SMGs, assault rifles, LMGs, shotguns and pistols come up most often, carbines, bolt-actions and snipers less, and the Wonder Weapons (Ray Gun, Wunderwaffe DG-2, Cryo Cannon, Acid Sprayer and Multi-Crossbow) least, the Ray Gun, Wunderwaffe and Cryo Cannon rarest. These weights are a starting tuning. The squad holds at most one Wunderwaffe and one Flamethrower at a time. Classic Mode keeps each map's stock box ([ADR-0012](docs/contexts/base-zombies/docs/adr/0012-mystery-box-weapon-union.md); per-map lists and odds in the [playtest guide](docs/playtest-guide.md#mystery-box-enhanced-mode-and-zombie-gauntlet)).
 - **Slide:** crouch while sprinting on the ground to slide about 5 metres, fast at first and slowing to a crouch. Every player and Class gets it. `set bz_slide_enabled 0` turns it off.
