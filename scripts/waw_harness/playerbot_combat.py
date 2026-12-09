@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 6
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3))
+CONTROLLER_VERSION = 7
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -40,6 +40,14 @@ KNIFE_LATERAL_UNITS = 24.0
 # The knife is a frontal arc: a zombie behind the view never counts, however close.
 KNIFE_ARC_DEG = 60.0
 KNIFE_COOLDOWN_S = .75
+# Natural close knife (v7, #319 take 4): in early rounds a zombie inside the hold radius and closing is held (no fire)
+# until it reaches knife range, then knifed. Crowding, later rounds and an over-long hold all fall back to fire.
+KNIFE_HOLD_ROUNDS = (1, 2)
+KNIFE_HOLD_RADIUS_UNITS = 120.0
+KNIFE_HOLD_MAX_S = 3.0
+KNIFE_CLOSING_UNITS = 1.0
+CLOSING_WINDOW_S = .6
+CLOSING_MIN_SPAN_S = .2
 
 
 def _int(fields, key, lo, hi):
@@ -194,7 +202,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -215,6 +223,12 @@ class CombatPolicy:
         self.reload_at = None
         self.reload_clip = None
         self.reload_weapon = None
+        # v7 natural close knife: round from ROUND_START (set by the caller), per-target hold start and spend,
+        # and the last distance per target for the closing test.
+        self.round_number = None
+        self.hold_started = {}
+        self.last_distance = {}  # entity -> [(t, distance)] over CLOSING_WINDOW_S
+        self.last_hold = False
 
     @classmethod
     def calibrated(cls, settings, root, effective):
@@ -230,6 +244,59 @@ class CombatPolicy:
     @staticmethod
     def wrap(angle):
         return (angle + 180) % 360 - 180
+
+    def _in_knife_cone(self, sample, other):
+        off = pose_error(other.position, sample.eye, sample.yaw, sample.pitch)
+        if off is None:
+            return False
+        angle = math.hypot(*off)
+        return (angle <= KNIFE_ARC_DEG
+                and math.dist(other.position, sample.eye) * math.sin(math.radians(angle)) <= KNIFE_LATERAL_UNITS)
+
+    def _nearest_threat(self, sample, target):
+        """v7: switch to the nearest zombie in the hold radius when the tracked one is outside it, or to a closer
+        zombie inside knife range and the frontal arc. Reaction and aim error restart for the new target."""
+        tracked = math.dist(target.position, sample.eye)
+        if tracked <= KNIFE_HOLD_RADIUS_UNITS and tracked <= KNIFE_RANGE_UNITS:
+            return target
+        near = [(math.dist(other.position, sample.eye), other.entity, other) for other in sample.targets
+                if other.entity != target.entity and math.dist(other.position, sample.eye) <= KNIFE_HOLD_RADIUS_UNITS]
+        if not near:
+            return target
+        near.sort(key=lambda row: (row[0], row[1]))
+        chosen = None
+        if tracked > KNIFE_HOLD_RADIUS_UNITS:
+            chosen = near[0][2]
+        elif tracked > KNIFE_RANGE_UNITS:
+            in_range = [row for row in near if row[0] <= KNIFE_RANGE_UNITS and self._in_knife_cone(sample, row[2])]
+            chosen = in_range[0][2] if in_range else None
+        if chosen is None:
+            return target
+        self.target = chosen.entity
+        self.acquired = sample.ended
+        self.error = tuple(self.random.gauss(0, self.settings.aim_error_sd_deg) for _ in range(2))
+        return chosen
+
+    def _closing(self, entity, distance, now):
+        """Whether the tracked zombie is closing: over the last 0.6 s, at least 0.2 s of samples, nearer by > 1 unit."""
+        history = self.last_distance.setdefault(entity, [])
+        history.append((now, distance))
+        while history and now - history[0][0] > CLOSING_WINDOW_S:
+            history.pop(0)
+        oldest_at, oldest = history[0]
+        return now - oldest_at >= CLOSING_MIN_SPAN_S and distance < oldest - KNIFE_CLOSING_UNITS
+
+    def _hold_for_knife(self, sample, target, distance, now, closing):
+        """v7: hold fire while a lone, closing zombie in the hold radius comes into knife range (early rounds only)."""
+        if self.round_number not in KNIFE_HOLD_ROUNDS or sample.clip <= 0:
+            return False
+        if not (KNIFE_RANGE_UNITS < distance <= KNIFE_HOLD_RADIUS_UNITS) or not closing:
+            return False
+        if sum(1 for other in sample.targets
+               if math.dist(other.position, sample.eye) <= KNIFE_HOLD_RADIUS_UNITS) != 1:
+            return False  # crowding: more than one zombie inside the hold radius
+        started = self.hold_started.setdefault(target.entity, now)
+        return now - started <= KNIFE_HOLD_MAX_S
 
     def _reload_evidence(self, sample, now):
         """Re-arm a pending reload from the observed clip, not a blind timer."""
@@ -282,6 +349,11 @@ class CombatPolicy:
             self.target = target.entity
             self.acquired = sample.ended
             self.error = tuple(self.random.gauss(0, self.settings.aim_error_sd_deg) for _ in range(2))
+        elif self.controller_version >= 7:
+            target = self._nearest_threat(sample, target)
+        distance = math.dist(target.position, sample.eye)
+        # v7: the closing history starts at acquisition, so the first sample after the reaction delay can judge it.
+        closing = self._closing(target.entity, distance, now) if self.controller_version >= 7 else False
         age = (now-self.acquired)*1000
         if age < self.settings.reaction_delay_ms:
             return CombatDecision(entity=target.entity)
@@ -294,7 +366,7 @@ class CombatPolicy:
         yaw, pitch = offset
         errors = (self.wrap(yaw + self.error[0]), pitch + self.error[1])
         angular_error = math.hypot(yaw, pitch)
-        distance = math.dist(target.position, sample.eye)
+        self.last_hold = False
         if (self.controller_version >= 5 and distance <= KNIFE_RANGE_UNITS
                 and not sample.weapon_busy and now >= self.next_action
                 and math.hypot(*errors) <= KNIFE_ARC_DEG
@@ -321,6 +393,9 @@ class CombatPolicy:
         if self.controller_version >= 2 and sample.weapon_busy:
             return CombatDecision(entity=target.entity)
         if now < self.next_action:
+            return CombatDecision(entity=target.entity)
+        if self.controller_version >= 7 and self._hold_for_knife(sample, target, distance, now, closing):
+            self.last_hold = True
             return CombatDecision(entity=target.entity)
         if math.dist(target.position, sample.eye) <= 64:
             action, cooldown = "knife", .75
@@ -464,6 +539,8 @@ class GuidedGameCombat:
         # caller's (scenery, HUD freshness, BZ log text) inputs. Absent, the tick is unchanged.
         self.survival = survival
         self.survival_inputs = survival_inputs
+        # v7 natural close knife: the round comes from the match's ROUND_START log lines (#289 RoundLull evidence).
+        self.round_cursor = 0
 
     @classmethod
     def deferred(cls, ctx, configuration, guidance):
@@ -501,6 +578,17 @@ class GuidedGameCombat:
         if self.track and not self.track[-1].get("reset"):
             self.track.append({"reset": True, "decision_at": self.clock()})
 
+    def _observe_rounds(self):
+        tail = getattr(self.ctx, "tail", None)
+        if tail is None:
+            return
+        tail.poll()
+        for event in tail.events_since(self.round_cursor, family="BZ_EVENT", event_type="ROUND_START"):
+            number = str(event.fields.get("round", ""))
+            if number.isdigit():
+                self.policy.round_number = int(number)
+        self.round_cursor = tail.cursor()
+
     def tick(self, allowed):
         from dataclasses import asdict
 
@@ -511,13 +599,15 @@ class GuidedGameCombat:
         if not allowed() or self.ctx.input.motion is None:
             self.reset()
             return
+        self._observe_rounds()
         sample = sample_game(self.ctx, clock=self.clock)
         now = self.clock()
         enabled = allowed()
         decision = self.policy.decide(sample, now=now, enabled=enabled)
         entry = {"sample": asdict(sample) if sample else None,
                  "decision": asdict(decision), "decision_at": now,
-                 "enabled": enabled, "owner": "engine_guided"}
+                 "enabled": enabled, "owner": "engine_guided",
+                 "round": self.policy.round_number, "knife_hold": self.policy.last_hold}
         self.track.append(entry)
         first = len(self.ctx.input.log)
         motion_first = len(self.ctx.input.motion.events)
