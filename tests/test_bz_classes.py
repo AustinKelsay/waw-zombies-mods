@@ -204,7 +204,7 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.p1.give_perk("specialty_armorvest")
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_recompute_player_max_health", self.p1), 320)
 
-    def test_stock_jugg_heal_clamp_keeps_titan_and_juggernog_ii_max_health(self) -> None:
+    def test_titan_with_juggernog_ii_composes_440_without_writing_the_player(self) -> None:
         self._enable_classes()
         self.p1.give_perk("specialty_armorvest")
         self.gsc.call(BZ_HOOKS_MOD, "bz_set_base_max_health", self.p1, "bz_jugg_t2", 220)
@@ -215,27 +215,6 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.p1.set_field("maxhealth", 77)
         self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_compute_player_max_health", self.p1), 440)
         self.assertEqual(self.p1.get_field("maxhealth"), 77)
-
-        # Stock Verruckt / Shi No Numa: health += 40 wrote maxhealth down to 160; the clamp puts 440 back
-        # and caps the heal at the composed max rather than the stock 160.
-        self.p1.set_field("health", 300)
-        self.p1.set_field("maxhealth", 300)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_jugg_heal_clamp", self.p1)
-        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (300, 440))
-
-        self.p1.set_field("health", 470)
-        self.p1.set_field("maxhealth", 160)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_jugg_heal_clamp", self.p1)
-        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (440, 440))
-
-        # Titan without Juggernog (cleared on down) is 200 and Juggernog I alone is 160.
-        self.p1.clear_perks()
-        self.gsc.call(BZ_HOOKS_MOD, "bz_clear_base_max_health", self.p1, "bz_jugg_t2")
-        self.gsc.call(BZ_STATE_MOD, "bz_state_on_player_downed", self.p1, 2)
-        self.p1.set_field("health", 100)
-        self.p1.set_field("maxhealth", 100)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_jugg_heal_clamp", self.p1)
-        self.assertEqual(self.p1.get_field("maxhealth"), 200)
 
     def test_titan_keeps_2x_max_health_through_a_co_op_revive(self) -> None:
         """Stock revive_success() notifies player_revived BEFORE reviveplayer(), which drops maxhealth to 100."""
@@ -319,13 +298,6 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.p1.set_field("maxhealth", 100)
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
         self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
-
-    def test_stock_jugg_heal_clamp_is_a_noop_in_classic_mode(self) -> None:
-        self.dvars.set("bz_enabled", "0")
-        self.p1.set_field("health", 160)
-        self.p1.set_field("maxhealth", 160)
-        self.gsc.call(BZ_HOOKS_MOD, "bz_jugg_heal_clamp", self.p1)
-        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (160, 160))
 
     def test_bz_classes_is_strictly_waw17_compliant(self) -> None:
         source = BZ_CLASSES_PATH.read_text(encoding="latin1")

@@ -922,6 +922,7 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
                 ("try_extract_stock_script", {"return_value": None}),
                 ("inject_zombiemode_score_hooks", {"return_value": b""}),
                 ("inject_laststand_hooks", {"return_value": b""}),
+                ("patch_electric_trap_jugg_check", {"side_effect": lambda b, rel: b}),
                 ("check_gameskill_regen_fills_max_health", {"side_effect": lambda b: b}),
                 ("apply_bz_menu_patches", {}),
                 ("resolve_git_short_sha", {"return_value": "abc1234"}),

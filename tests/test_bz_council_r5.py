@@ -102,6 +102,18 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertEqual(p.get_field("maxhealth"), 160)
         self.assertEqual(p.get_field("health"), 100)
 
+    def test_bz_init_sets_one_revive_radius_on_every_map(self) -> None:
+        """Der Riese sets a 60 revive trigger and the others default to 40; Base Zombies uses 60 everywhere."""
+        for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
+            dvars = _make_enhanced_dvars()
+            dvars.set("revive_trigger_radius", "40")
+            gsc = BzPerksRuntime(MOD_ROOT, dvars)
+            gsc.level.set_field("script", map_name)
+            gsc.call(BZ_PERKS_MOD, "bz_perks_register")
+            gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+            gsc.call(BZ_HOOKS_MOD, "bz_init")
+            self.assertEqual(dvars.get("revive_trigger_radius"), "60", map_name)
+
     def test_f2_station_bought_stock_perks_are_unset_on_down(self) -> None:
         dvars = _make_enhanced_dvars()
         gsc = BzPerksRuntime(MOD_ROOT, dvars)

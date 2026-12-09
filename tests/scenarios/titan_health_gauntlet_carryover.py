@@ -3,8 +3,8 @@
 Nacht -> Verruckt, one round per Stage. A Titan with Juggernog I + II (2 x 220 = 440) crosses the
 Transition. Stock Verruckt runs ``check_for_jugg_perk()``, which heals every Juggernog owner and hard
 clamped them to 160; the clamp's health write also dropped ``maxhealth`` to the written value, so a
-Titan came off the Transition at 160 half a second after arriving. The build now routes that clamp to
-the composed Base Zombies max health.
+Titan came off the Transition at 160 half a second after arriving. Under Base Zombies the build now
+skips that stock heal (Juggernog owners use the same regen as every map), so nothing writes 160.
 
 Assert (hard): Titan + Jugg II is 440 before the Transition, 440 right after the Base Zombies restore
 and still 440 well after the stock loop has run many times; Class and Juggernog are still owned.

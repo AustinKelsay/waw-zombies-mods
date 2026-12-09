@@ -129,7 +129,7 @@ class TestBuildModPatching(unittest.TestCase):
             patched.index("on_end_game()"),
         )
 
-    def test_stock_jugg_heal_loop_clamp_defers_to_base_zombies_max_health(self) -> None:
+    def test_stock_jugg_heal_loop_is_skipped_under_base_zombies(self) -> None:
         loop = (
             "check_for_jugg_perk()\n"
             "{\n"
@@ -138,7 +138,7 @@ class TestBuildModPatching(unittest.TestCase):
             "\t\tplayers = getplayers();\n"
             "\t\tfor(i = 0; i < players.size; i++)\n"
             "\t\t{\n"
-            "\t\t\tif(players[i] hasperk(\"specialty_armorvest\"))\n"
+            "\t\t\tif(players[i] hasperk(\"specialty_armorvest\") && !isdefined(players[i].is_burning))\n"
             "\t\t\t{\n"
             "\t\t\t\tplayers[i].health += 40;\n"
             "\t\t\t\tif(players[i].health > 160)\n"
@@ -153,19 +153,41 @@ class TestBuildModPatching(unittest.TestCase):
         )
         stock = (SYNTHETIC_ZOMBIEMODE.decode("latin1") + "\n" + loop).encode("latin1")
         patched = build_mod.inject_zombiemode_hooks(stock, "nazi_zombie_asylum").decode("latin1")
-        self.assertEqual(patched.count("bz_jugg_heal_clamp( players[i] );"), 1)
-        # The stock clamp survives as the else branch, so Classic Mode runs the exact stock text.
-        self.assertRegex(
+        # Base Zombies skips the heal; Classic Mode runs the rest of the stock text unchanged.
+        self.assertIn(
+            '\t\t\tif( !maps\\_bz_hooks::bz_enabled() && players[i] hasperk("specialty_armorvest") && !isdefined(players[i].is_burning))\n'
+            "\t\t\t{\n\t\t\t\tplayers[i].health += 40;\n\t\t\t\tif(players[i].health > 160)",
             patched,
-            r"if \( maps\\_bz_hooks::bz_enabled\(\) \)\n\t+\{\n\t+maps\\_bz_hooks::bz_jugg_heal_clamp\( players\[i\] \);"
-            r"\n\t+\}\n\t+else\n\t+if\(players\[i\]\.health > 160\)\n\t+\{\n\t+players\[i\]\.health = 160;",
         )
-        # A map without the loop is untouched, and a loop whose clamp is gone is refused.
+        # A map without the loop is untouched, and a loop without the owner check is refused.
         plain = build_mod.inject_zombiemode_hooks(SYNTHETIC_ZOMBIEMODE, "nazi_zombie_factory").decode("latin1")
-        self.assertNotIn("bz_jugg_heal_clamp", plain)
+        self.assertNotIn("players[i] hasperk", plain)
         broken = (SYNTHETIC_ZOMBIEMODE.decode("latin1") + "\ncheck_for_jugg_perk()\n{\n\twait(0.5);\n}\n").encode("latin1")
         with self.assertRaises(ValueError):
             build_mod.inject_zombiemode_hooks(broken, "nazi_zombie_sumpf")
+
+    def test_electric_trap_downs_only_100_health_or_less_under_base_zombies(self) -> None:
+        stock = (
+            "electroctute_player()\n{\n"
+            '\t\tif(!self hasperk("specialty_armorvest") || self.health - 100 < 1)\n'
+            "\t\t{\n\t\t\tradiusdamage(self.origin,10,self.health + 100,self.health + 100);\n\t\t}\n}\n"
+        ).encode("latin1")
+        out = build_mod.patch_electric_trap_jugg_check(stock, "x").decode("latin1")
+        self.assertIn(build_mod.ELECTRIC_TRAP_JUGG_CHECK, out)
+        self.assertNotIn("maps\\_bz", out)  # an inline dvar test: no cross-file reference in a stock script
+        with self.assertRaises(ValueError):
+            build_mod.patch_electric_trap_jugg_check(b"main()\n{\n}\n", "x")
+
+    def test_real_stock_electric_traps_patch_cleanly(self) -> None:
+        if not build_mod.DEFAULT_STEAM_GAME.is_dir():
+            self.skipTest("Stock WaW game files not installed on this host")
+        for map_name, rel in build_mod.ELECTRIC_TRAP_SCRIPTS.items():
+            if rel == f"maps/{map_name}.gsc":
+                ff = build_mod.resolve_stock_ff(map_name, build_mod.DEFAULT_STEAM_GAME, build_mod.DEFAULT_TOOLS_ROOT, prefer_patch=False)
+                stock = build_mod.extract_rawfile_from_ff(ff, rel)
+            else:
+                stock = build_mod.extract_stock_script(map_name, rel, build_mod.DEFAULT_STEAM_GAME, build_mod.DEFAULT_TOOLS_ROOT)
+            build_mod.patch_electric_trap_jugg_check(stock, rel)
 
     def test_inject_zombiemode_hooks_rejects_malformed_script(self) -> None:
         with self.assertRaises(ValueError):
@@ -184,9 +206,9 @@ class TestBuildModPatching(unittest.TestCase):
             self.assertIn("maps\\_gauntlet_mode::on_stage_init();", patched)
             self.assertIn("maps\\_gauntlet_mode::on_round_completed( level.round_number )", patched)
             self.assertIn("maps\\_gauntlet_mode::on_end_game()", patched)
-            # Verruckt and Shi No Numa ship the hard 160 Juggernog heal clamp; Nacht and Der Riese do not.
+            # Verruckt and Shi No Numa ship the stock Juggernog heal loop; Nacht and Der Riese do not.
             self.assertEqual(
-                patched.count("bz_jugg_heal_clamp( players[i] );"),
+                patched.count('if( !maps\\_bz_hooks::bz_enabled() && players[i] hasperk("specialty_armorvest")'),
                 1 if map_name in ("nazi_zombie_asylum", "nazi_zombie_sumpf") else 0,
                 map_name,
             )

@@ -134,13 +134,20 @@ JUGG_HEALTH_BLOCK_RE = re.compile(
     r'(?:\r?\n[ \t]*(?P=ent)\.health[ \t]*=[^\n;]*;[ \t]*\r?)?',
     re.MULTILINE,
 )
-JUGG_HEAL_CLAMP_RE = re.compile(
-    r"^(?P<indent>[ \t]*)if[ \t]*\([ \t]*(?P<ent>players\[[ \t]*i[ \t]*\])\.health[ \t]*>[ \t]*160[ \t]*\)[ \t]*\r?\n"
-    r"[ \t]*\{[ \t]*\r?\n"
-    r"[ \t\r\n]*(?P=ent)\.health[ \t]*=[ \t]*160;[ \t]*\r?\n"
-    r"[ \t\r\n]*\}",
-    re.MULTILINE,
+JUGG_HEAL_OWNER_IF_RE = re.compile(r'^(?P<indent>[ \t]*)if\([ \t]*players\[i\][ \t]+hasperk\([ \t]*"specialty_armorvest"[ \t]*\)', re.MULTILINE)
+ELECTRIC_TRAP_JUGG_CHECK_RE = re.compile(
+    r'if\([ \t]*!self[ \t]+hasperk\([ \t]*"specialty_armorvest"[ \t]*\)[ \t]*\|\|[ \t]*self\.health[ \t]*-[ \t]*100[ \t]*<[ \t]*1[ \t]*\)'
 )
+ELECTRIC_TRAP_JUGG_CHECK = (
+    'if( ( !self hasperk("specialty_armorvest") && GetDvarInt( "gauntlet_enabled" ) != 1 && '
+    'GetDvarInt( "bz_enabled" ) != 1 ) || self.health - 100 < 1 )'
+)
+# Stock electric traps (Verruckt's and Der Riese's map scripts, Shi No Numa's perk-hut trap script).
+ELECTRIC_TRAP_SCRIPTS = {
+    "nazi_zombie_asylum": "maps/nazi_zombie_asylum.gsc",
+    "nazi_zombie_sumpf": "maps/nazi_zombie_sumpf_trap_perk_electric.gsc",
+    "nazi_zombie_factory": "maps/nazi_zombie_factory.gsc",
+}
 JUGG_HEAL_LOOP_DEF_RE = re.compile(r"^check_for_jugg_perk\([ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
 WEAPONS_FALLBACK_STRIP_RE = re.compile(
     r"if\([ \t]*IsDefined\([ \t]*primaryWeapons[ \t]*\)[ \t]*&&[ \t]*!isDefined\([ \t]*current_weapon[ \t]*\)[ \t]*\)",
@@ -1171,7 +1178,7 @@ def inject_zombiemode_hooks(
     )
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
-    text = _patch_stock_jugg_heal_clamp(text, map_name)
+    text = _gate_stock_jugg_heal_loop(text, map_name)
     # Stock low-ammo VO ignores bottle and syrette models. Ignore the two loan items too.
     text = re.sub(
         r'(?i)(\bweap\s*==\s*"zombie_perk_bottle_doubletap")',
@@ -1190,39 +1197,41 @@ def inject_zombiemode_hooks(
     return text.encode("latin1")
 
 
-def _patch_stock_jugg_heal_clamp(text: str, map_name: str) -> str:
-    """Keep Base Zombies max health through stock Verruckt / Shi No Numa check_for_jugg_perk().
+def _gate_stock_jugg_heal_loop(text: str, map_name: str) -> str:
+    """Skip stock Verruckt / Shi No Numa check_for_jugg_perk() healing when Base Zombies is on.
 
-    That stock loop heals every Juggernog owner and clamps `players[i].health` to a hard 160. Under
-    Base Zombies the clamp (and the health write itself) wiped Titan 2x and Juggernog II, so the clamp
-    branches to `bz_jugg_heal_clamp()` when Base Zombies is on and the stock clamp stays as the else
-    branch (Classic Mode runs the exact stock text). Maps without the loop are returned untouched.
+    That stock loop gives every Juggernog owner +40 health every 0.5 s (+3 in dog rounds) and clamps to
+    a hard 160. Nacht and Der Riese have no such loop, so under Base Zombies Juggernog (and Titan plus
+    Juggernog) healed about ten times faster on two maps, and each health write also dropped maxhealth.
+    With Base Zombies on, the loop now skips its heal and Juggernog owners use the same regen as every
+    map (Der Riese's _gameskill.gsc, which fills the composed max health). Classic Mode runs the stock
+    loop. Maps without the loop are returned untouched.
     """
     if JUGG_HEAL_LOOP_DEF_RE.search(text) is None:
         return text
-    newline = "\r\n" if "\r\n" in text else "\n"
-    count = 0
-
-    def _branch(match: re.Match[str]) -> str:
-        nonlocal count
-        count += 1
-        indent = match.group("indent")
-        ent = match.group("ent")
-        return (
-            f"{indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
-            f"{indent}{{{newline}"
-            f"{indent}\tmaps\\_bz_hooks::bz_jugg_heal_clamp( {ent} );{newline}"
-            f"{indent}}}{newline}"
-            f"{indent}else{newline}"
-            f"{match.group(0)}"
-        )
-
-    text = JUGG_HEAL_CLAMP_RE.sub(_branch, text)
+    text, count = JUGG_HEAL_OWNER_IF_RE.subn(
+        lambda m: f"{m.group('indent')}if( !maps\\_bz_hooks::bz_enabled() && players[i] hasperk(\"specialty_armorvest\")",
+        text,
+    )
     if count != 1:
-        raise ValueError(
-            f"Expected exactly 1 hard 160 health clamp in check_for_jugg_perk() for {map_name}, found {count}"
-        )
+        raise ValueError(f"Expected exactly 1 Juggernog owner check in check_for_jugg_perk() for {map_name}, found {count}")
     return text
+
+
+def patch_electric_trap_jugg_check(script_bytes: bytes, rel: str) -> bytes:
+    """Under Base Zombies an electric trap downs only a player at 100 health or less.
+
+    Stock Verruckt, Shi No Numa and Der Riese traps down anyone without Juggernog
+    (radiusdamage of health + 100) and take 50 from a Juggernog owner above 100. That downed a full
+    200-health Titan as if it had 100. With Base Zombies on, any player above 100 health takes the
+    Juggernog 50, so extra max health from any source counts. Classic Mode keeps the stock check (an
+    inline dvar test, so the stock script gains no cross-file reference).
+    """
+    text = script_bytes.decode("latin1")
+    text, count = ELECTRIC_TRAP_JUGG_CHECK_RE.subn(lambda _m: ELECTRIC_TRAP_JUGG_CHECK, text)
+    if count != 1:
+        raise ValueError(f"Expected 1 electric trap Juggernog check in {rel}, found {count}")
+    return text.encode("latin1")
 
 
 def _infer_player_entity_before(text: str, pos: int) -> str:
@@ -4113,6 +4122,7 @@ def generate_staged_mod_csv(
                 "_zombiemode_score.gsc",
                 "_zombiemode_bowie.gsc",
                 "_laststand.gsc",
+                "nazi_zombie_sumpf_trap_perk_electric.gsc",
                 "_gameskill.gsc",
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
@@ -4718,9 +4728,15 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             rewire_powerups_module=powerups_mod,
             rewire_spawner_module=spawner_mod,
         )
+        trap_rel = ELECTRIC_TRAP_SCRIPTS.get(map_name)
+        if trap_rel == rawfile_rel:
+            patched_map_bytes = patch_electric_trap_jugg_check(patched_map_bytes, rawfile_rel)
         dst = stage_dir / rawfile_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(patched_map_bytes)
+        if trap_rel is not None and trap_rel != rawfile_rel:
+            trap_stock = extract_stock_script(map_name, trap_rel, steam_game, tools_root)
+            (stage_dir / trap_rel).write_bytes(patch_electric_trap_jugg_check(trap_stock, trap_rel))
 
         zm_stock_bytes = extract_stock_zombiemode(map_name, steam_game, tools_root)
         zm_patched_bytes = inject_zombiemode_hooks(

@@ -606,6 +606,9 @@ bz_init()
 	SetDvar( "bz_build_id", bz_build_id_safe() );
 	// Ensure Bowie Knife deals canonical 1000 base damage across all 4 Stock Maps (not only Der Riese).
 	SetDvar( "perk_altMeleeDamage", 1000 );
+	// Der Riese sets a 60-unit revive trigger; the other maps keep the stock 40 unless an earlier Der Riese
+	// game left the dvar at 60. One radius on every map (read when a player goes down).
+	SetDvar( "revive_trigger_radius", "60" );
 
 	ensure_bz_dvars();
 	ensure_hook_registry();
@@ -2408,28 +2411,6 @@ bz_recompute_player_max_health( player )
 		player.maxhealth = max_hp;
 	}
 	return max_hp;
-}
-
-// Stock Verruckt and Shi No Numa run check_for_jugg_perk(): every 0.5 s a Juggernog owner gains health
-// and is clamped to a hard 160. A health write also drops player.maxhealth to the written value, so the
-// stock loop wiped Titan 2x and Juggernog II (440 became 160 half a second after every Stage start).
-// build_mod.py puts this call in place of that clamp: the stock heal stays, but tops out at the
-// composed max and puts the composed max back.
-bz_jugg_heal_clamp( player )
-{
-	if ( !IsDefined( player ) || !bz_enabled() )
-	{
-		return;
-	}
-
-	max_hp = bz_compute_player_max_health( player );
-	hp = Int( player.health );
-	if ( hp > max_hp )
-	{
-		hp = max_hp;
-	}
-	player.health = hp;
-	player.maxhealth = max_hp;
 }
 
 // ---------------------------------------------------------------------------
