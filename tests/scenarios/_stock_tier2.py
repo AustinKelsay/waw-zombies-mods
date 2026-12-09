@@ -82,6 +82,25 @@ def power_on(ctx, short):
     ctx.require("juggernog_hut_powered", False, "opened all candidate Juggernog huts without power")
 
 
+def native_juggernog(ctx):
+    """If a native buy has begun, wait for the bottle and the Tier 1 state sync."""
+    def owned(perks):
+        return "specialty_armorvest" in perks.get("stock", "").split(",")
+
+    bottle = "zombie_perk_bottle_jugg" in ctx.probe("weapons").get("weapons", "").split(",")
+    # Read ownership after inventory: the drink can finish between the probes.
+    perks = ctx.probe("perks")
+    if not bottle and not owned(perks):
+        return None
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if owned(perks) and "juggernog" in perks.get("t1", "").split(","):
+            return perks
+        time.sleep(0.5)
+        perks = ctx.probe("perks")
+    ctx.require("native_drink_complete", False, str(perks))
+
+
 def run(ctx, short):
     with ctx.step("arrange_and_power"):
         common.arrange_solo(ctx, points=FUNDS)
@@ -94,35 +113,32 @@ def run(ctx, short):
     with ctx.step("buy_stock_tier1"):
         known = (FACTORY_STAND,) if short == "factory" else ()
         stands = world.stands_around(position(powered), known)
+        before = world.score(ctx)
         for stand in stands:
-            before = world.score(ctx)
+            # A previous stand may have started a native drink without its
+            # score/HUD update appearing yet. Never send another Use until
+            # we know that the native perk is not already being purchased.
+            perks = native_juggernog(ctx)
+            if perks is not None:
+                break
             x, y, z, yaw = stand
             ctx.send(f"teleport {x} {y} {z} {yaw} 5")
             time.sleep(0.7)
+            perks = native_juggernog(ctx)
+            if perks is not None:
+                break
             ctx.refocus()
-            # A single fresh press; stop at confirmed native perk ownership.
-            # Record the native debit, since other stock Use interactions can
-            # also charge points on a stand. Tier 2 has its own exact debit oracle.
-            ctx.input.press("f", 0.3)
-            time.sleep(0.7)
-            if world.score(ctx) == before:
-                continue
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                perks = ctx.probe("perks")
-                if ("specialty_armorvest" in perks.get("stock", "").split(",") and
-                    "juggernog" in perks.get("t1", "").split(",")):
-                    break
-                time.sleep(0.5)
-            else:
-                continue
-            break
+            ctx.input.press("f", 1.3)
+            time.sleep(1.0)
+            perks = native_juggernog(ctx)
+            if perks is not None:
+                break
         else:
             ctx.require("native_tier1_owned", False, "no stand bought stock Juggernog")
         ctx.require("tier1_without_tier2", "juggernog" in perks.get("t1", "").split(",") and
                     "juggernog" not in perks.get("t2", "").split(","), str(perks))
         native_debit = before - world.score(ctx)
-        common.record(ctx, "native_tier1_purchase", {"stand": list(stand), "debit": native_debit, "perks": perks})
+        common.record(ctx, "native_tier1_purchase", {"player": ctx.probe("stock_jugg")["player"], "debit": native_debit, "perks": perks})
         ctx.require("native_tier1_debit", native_debit == 2500 if short == "factory" else native_debit >= 2500,
                     str(native_debit))
         ctx.capture("tier1_owned")
