@@ -72,6 +72,8 @@ def run(root, calibration_root, scenario=SCENARIO, aid="none", mode="standard"):
                                              "--retries", "0", "--log-root", str(root)])
             finally:
                 for path, original in originals.items():
+                    if path.is_file() and path.read_bytes() == original:
+                        continue  # The shared launch guard already restored these bytes.
                     scratch = path.with_suffix(path.suffix + f".restore-{identifier}")
                     scratch.write_bytes(original)
                     scratch.replace(path)

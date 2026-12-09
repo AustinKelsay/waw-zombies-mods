@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,11 +62,14 @@ def appdata_for(prefix: Path) -> Path:
     return Path(prefix) / APPDATA_REL
 
 
+@contextmanager
 def playtest_lease(prefix: Path, label: str):
-    return _lease.prefix_lease(
+    # SIGTERM must unwind the game/profile cleanup before releasing the lease.
+    with build_mod._sigterm_as_exit(), _lease.prefix_lease(
         prefix, label=f"{label}:{build_mod.REPO_ROOT}", timeout_s=_lease.prefix_wait_s(),
         wait_message=f"Waiting for playtest prefix lease at {prefix}...",
-    )
+    ) as held:
+        yield held
 
 
 def ensure_expected_build(dist: Path, appdata: Path, prefix: Path) -> dict | None:
@@ -345,6 +348,92 @@ def kill_prefix_wineserver(proton: Path, playtest_prefix: Path) -> None:
                 pass
 
 
+@contextmanager
+def guard_playtest_profile(appdata: Path, *, expected_profile: str | None = "WaveTest",
+                           before_restore: Callable[[], None] | None = None):
+    """Snapshot the active profile under the lease; restore bytes after Wine exits.
+
+    Only the separately licensed LAN guest may use its own named profile.
+    Preserve conventional trailing line endings, including their original bytes.
+    """
+    profiles = appdata / "players" / "profiles"
+    active = profiles / "active.txt"
+
+    def check_path(path: Path) -> None:
+        if path.is_symlink() or not path.resolve().is_relative_to(appdata.resolve()):
+            raise RuntimeError(f"Unsafe playtest profile path: {path}")
+
+    check_path(active)
+    try:
+        original_active = active.read_bytes()
+        name = original_active.rstrip(b"\r\n").decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise RuntimeError(f"Cannot read playtest profile {active}: {exc}") from exc
+    if expected_profile is not None and name != expected_profile:
+        raise RuntimeError(
+            f"Refusing playtest launch: {active} selects {name!r}, expected {expected_profile!r}. "
+            "Select the correct profile before retrying."
+        )
+    if not name or name in {".", ".."} or Path(name).name != name:
+        raise RuntimeError(f"Invalid playtest profile {name!r} in {active}")
+    config = profiles / name / "config.cfg"
+    check_path(config)
+    if not config.parent.is_dir() or not config.is_file():
+        raise RuntimeError(f"Refusing playtest launch: missing initialized profile {config}")
+    originals = {active: original_active, config: config.read_bytes()}
+
+    try:
+        yield
+    finally:
+        for path in originals:
+            check_path(path)
+        changed = {path: original for path, original in originals.items()
+                   if not path.is_file() or path.read_bytes() != original}
+        try:
+            if changed and before_restore is not None:
+                before_restore()
+        finally:
+            for path, original in changed.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as scratch:
+                    scratch_path = Path(scratch.name)
+                    try:
+                        scratch.write(original)
+                        scratch.close()
+                        scratch_path.replace(path)
+                    finally:
+                        scratch_path.unlink(missing_ok=True)
+            for path in changed:
+                print(f"Restored playtest profile: {path}", file=sys.stderr, flush=True)
+
+
+@contextmanager
+def guarded_game(cmd: Sequence[str], *, steam_game: Path, env: dict[str, str],
+                 appdata: Path, proton: Path, prefix: Path,
+                 expected_profile: str | None = "WaveTest", profile_managed_externally: bool = False,
+                 before_launch: Callable[[], None] | None = None,
+                 before_restore: Callable[[], None] | None = None):
+    """The shared process lifetime: preflight, launch, tear down Wine, restore profile."""
+    profile_cm = (nullcontext() if profile_managed_externally else
+                  guard_playtest_profile(appdata, expected_profile=expected_profile,
+                                         before_restore=before_restore))
+    with profile_cm:
+        if before_launch is not None:
+            before_launch()
+        proc = None
+        try:
+            proc = popen_game(cmd, steam_game=steam_game, env=env)
+            yield proc
+        finally:
+            try:
+                if proc is not None:
+                    terminate_process_group(proc)
+            finally:
+                kill_prefix_wineserver(proton, prefix)
+                time.sleep(0.5)
+                (appdata / "__CoDWaW").unlink(missing_ok=True)
+
+
 def read_console_logs(appdata: Path) -> tuple[str, Path | None]:
     candidates = [
         appdata / "mods" / build_mod.MOD_NAME / "console.log",
@@ -507,7 +596,7 @@ def run_engine(
     launch checks the artifacts in ``expected_dist`` while holding the prefix lease.
     """
     lease_cm = playtest_lease(prefix, "run_engine") if take_lease else nullcontext()
-    with lease_cm:
+    with build_mod._sigterm_as_exit(), lease_cm:
         t0 = time.monotonic()
         log_text = ""
         timed_out = completed = fatal = exited = False
@@ -524,7 +613,6 @@ def run_engine(
             attempt_t0 = time.monotonic()
             budget_t0 = t0 if total_budget else attempt_t0
             stall_watch = StartupStallWatch(attempt_t0, init_seen_s=10.0)
-            proc = popen_game(cmd, steam_game=steam_game, env=env)
             log_text = ""
             timed_out = completed = fatal = exited = False
             stall = False
@@ -532,7 +620,8 @@ def run_engine(
             last_len = 0
             exit_code = min_free_block_mb = None
             next_space_sample = attempt_t0
-            try:
+            with guarded_game(cmd, steam_game=steam_game, env=env, appdata=appdata,
+                              proton=proton, prefix=prefix) as proc:
                 while True:
                     now = time.monotonic()
                     if now >= next_space_sample:
@@ -570,14 +659,9 @@ def run_engine(
                         timed_out = True
                         break
                     time.sleep(poll_s)
-            finally:
-                terminate_process_group(proc)
-                kill_prefix_wineserver(proton, prefix)
-                time.sleep(0.5)
-                final_log, _ = read_console_logs(appdata)
-                if len(final_log) >= len(log_text):
-                    log_text = final_log
-                (appdata / "__CoDWaW").unlink(missing_ok=True)
+            final_log, _ = read_console_logs(appdata)
+            if len(final_log) >= len(log_text):
+                log_text = final_log
             if not stall:
                 break
             stall_retries += 1
@@ -764,6 +848,8 @@ class EngineSession:
     r_mode: str = DEFAULT_R_MODE
     fullscreen: bool = False
     max_attempts: int = 3
+    # Recorder alone stages and restores its audited offline profile under this lease.
+    profile_managed_externally: bool = False
     tail: LogTail = field(init=False)
     proc: subprocess.Popen[bytes] | None = field(default=None, init=False)
     map_name: str = field(default="", init=False)
@@ -772,6 +858,7 @@ class EngineSession:
     _owns_display: bool = field(default=False, init=False)
     _responder: DialogResponder | None = field(default=None, init=False)
     _lease_cm: object | None = field(default=None, init=False)
+    _game_cm: object | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         self.prefix = Path(self.prefix)
@@ -852,16 +939,36 @@ class EngineSession:
                 if repair is not None:
                     self.build_redeploy = repair
             clear_previous_run_state(self.appdata)
-            if before_launch is not None:
-                before_launch()
-            self.tail.reset()
-            self.map_name = map_name
-            self.launch_count += 1
+
+            def preflight() -> None:
+                if before_launch is not None:
+                    before_launch()
+                self.tail.reset()
+                self.map_name = map_name
+                self.launch_count += 1
+                if launch_audit is not None:
+                    launch_audit.argv(cmd, attempt=attempt)
+
+            def audit_before_restore() -> None:
+                # Restoration must not hide a contaminated shutdown config from Player Bot.
+                if launch_audit is not None:
+                    from waw_harness import bridge, playerbot
+                    try:
+                        launch_audit.config(self.appdata, self.appdata / "main" / bridge.BINDS_CFG_NAME, final=True)
+                    except playerbot.IntegrityError:
+                        pass  # The audit already recorded the rejection.
+
+            cm = guarded_game(
+                cmd, steam_game=self.steam_game, env=env, appdata=self.appdata,
+                proton=self.proton, prefix=self.prefix,
+                expected_profile=None if self.role == "guest" else "WaveTest",
+                profile_managed_externally=self.profile_managed_externally,
+                before_launch=preflight, before_restore=audit_before_restore,
+            )
+            self.proc = cm.__enter__()
+            self._game_cm = cm
             t0 = time.monotonic()
             stall_watch = StartupStallWatch(t0, init_seen_s=10.0)
-            if launch_audit is not None:
-                launch_audit.argv(cmd, attempt=attempt)
-            self.proc = popen_game(cmd, steam_game=self.steam_game, env=env)
             while True:
                 now = time.monotonic()
                 self.tail.poll()
@@ -890,13 +997,13 @@ class EngineSession:
         raise SessionError(f"Could not boot {map_name}: {last_error}")
 
     def stop_game(self) -> None:
-        if self.proc is not None:
-            terminate_process_group(self.proc)
+        if self._game_cm is not None:
+            cm, self._game_cm = self._game_cm, None
             self.proc = None
-            kill_prefix_wineserver(self.proton, self.prefix)
-            time.sleep(0.5)
-            self.tail.poll()
-            (self.appdata / "__CoDWaW").unlink(missing_ok=True)
+            try:
+                cm.__exit__(None, None, None)
+            finally:
+                self.tail.poll()
 
     def close(self) -> None:
         try:

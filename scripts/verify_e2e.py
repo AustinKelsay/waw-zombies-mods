@@ -576,14 +576,24 @@ def run_subprocess_stage(
         return CommandResult(exit_code=127, output=msg)
 
     assert proc.stdout is not None
-    try:
-        for line in proc.stdout:
-            captured.append(line)
-            out_stream.write(line)
-            out_stream.flush()
-    finally:
-        proc.stdout.close()
-    returncode = proc.wait()
+    from build_mod import _sigterm_as_exit
+
+    with _sigterm_as_exit():
+        try:
+            for line in proc.stdout:
+                captured.append(line)
+                out_stream.write(line)
+                out_stream.flush()
+            returncode = proc.wait()
+        except (SystemExit, KeyboardInterrupt):
+            # A signal aimed only at the gate must still reach the live stage,
+            # and its leased game/profile teardown must finish before we exit.
+            if proc.poll() is None:
+                proc.terminate()
+            proc.communicate()
+            raise
+        finally:
+            proc.stdout.close()
     return CommandResult(exit_code=returncode, output="".join(captured))
 
 

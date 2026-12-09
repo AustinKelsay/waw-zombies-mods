@@ -61,8 +61,8 @@ def clean_playtest_profile(engine, recovery):
         raise RecordingError("Unsafe active playtest profile path")
     original_active = active_path.read_bytes()
     active = original_active.decode().strip()
-    if not active or active in {".", ".."} or Path(active).name != active:
-        raise RecordingError("Invalid playtest profile")
+    if active != "WaveTest":
+        raise RecordingError(f"Refusing playtest recording: {active_path} selects {active!r}, expected 'WaveTest'")
     # Cancelling the online profile dialog switches WaW to its special
     # offline profile ($$$), recreating the client and loading its own cfg.
     # Select it before the fresh frontend so the audited profile, client
@@ -162,7 +162,7 @@ def record(args):
         save_json(launch_record, guidance)
         audit.record("guided_launch", **guidance)
     print(f"Recording to {directory}\nWaiting for the exclusive playtest prefix (never Steam)...", flush=True)
-    with session.EngineSession(role="playerbot-human", prefix=config.prefix) as engine:
+    with session.EngineSession(role="playerbot-human", prefix=config.prefix, profile_managed_externally=True) as engine:
         try:
             with clean_playtest_profile(engine, directory.with_name(directory.name + ".recovery")):
                 scenarios._boot(engine, spec, config, audit)
