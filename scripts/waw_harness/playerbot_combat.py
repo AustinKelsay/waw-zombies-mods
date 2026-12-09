@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 4
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3))
+CONTROLLER_VERSION = 5
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -32,6 +32,12 @@ IDLE_RELOAD_S = 2.0
 # units at a 40+ unit miss; a 10 unit bound starved the take to 8 rounds, so
 # the bound sits where it removes that waste and keeps mid-range fire.
 FIRE_MISS_UNITS = 20.0
+# Close knife (v5): the existing 64-unit knife range, and a lateral-offset cone
+# (distance x sin(aim error)) instead of the 1.5 degree firing gate. Policy
+# constants, not measured melee geometry: the live take must confirm them.
+KNIFE_RANGE_UNITS = 64
+KNIFE_LATERAL_UNITS = 24.0
+KNIFE_COOLDOWN_S = .75
 
 
 def _int(fields, key, lo, hi):
@@ -186,7 +192,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4):
+        if controller_version not in (1, 2, 3, 4, 5):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -286,6 +292,14 @@ class CombatPolicy:
         yaw, pitch = offset
         errors = (self.wrap(yaw + self.error[0]), pitch + self.error[1])
         angular_error = math.hypot(yaw, pitch)
+        distance = math.dist(target.position, sample.eye)
+        if (self.controller_version >= 5 and distance <= KNIFE_RANGE_UNITS
+                and not sample.weapon_busy and now >= self.next_action
+                and distance * math.sin(math.radians(min(math.hypot(*errors), 90))) <= KNIFE_LATERAL_UNITS):
+            # Inside the close cone the knife does not wait for the firing-grade
+            # aim solution: a zombie circling at 30 units never settles inside 1.5 degrees.
+            self.next_action = now + KNIFE_COOLDOWN_S
+            return CombatDecision("knife", (0, 0), target.entity, age, angular_error)
         if math.hypot(*errors) > 1.5:
             # A conservative per-sample step, additionally subject to the
             # input owner's shared navigation/combat camera budget. From v4 the
