@@ -157,6 +157,8 @@ def _run(ctx):
     start = None
     snapshots = []
     use_windows = []
+    # Each Station close: the native STATION_CLOSE confirmation after Escape, or why it was not pressed (#319 take 2).
+    station_closes = []
     purchase_corroboration = []
 
     def reading_for(visible):
@@ -430,6 +432,34 @@ def _run(ctx):
         player.set_phase("navigation")
         return False
 
+    def close_station_panel(open_offset):
+        """Close the open perks panel the normal way, Escape, and confirm it from the native STATION_CLOSE line.
+
+        Escape is pressed only after a native STATION_OPEN is in the log: with no panel open it would open the game
+        menu. Returns whether the close was confirmed. An unconfirmed close leaves combat held in the station phase.
+        """
+        if not ctx.tail.events_since(open_offset, family="BZ_EVENT", event_type="STATION_OPEN"):
+            station_closes.append({"closed": False, "reason": "no_native_open"})
+            return False
+        player.set_phase("menu")
+        # The port needs a fresh focused frame before any input; a phase change clears it.
+        player.frame()
+        ctx.tail.poll()
+        close_offset = ctx.tail.cursor()
+        escaped_at = time.monotonic()
+        player.act(GameplayAction("menu_back", .08))
+        closed = False
+        while time.monotonic() - escaped_at < 3.0:
+            ctx.tail.poll()
+            if ctx.tail.events_since(close_offset, family="BZ_EVENT", event_type="STATION_CLOSE"):
+                closed = True
+                break
+            time.sleep(.05)
+        station_closes.append({"closed": closed, "escape_at": escaped_at,
+                               "reason": "native_close" if closed else "no_native_close"})
+        player.set_phase("navigation" if closed else "station")
+        return closed
+
     def station_interaction():
         """Walk up to the visible facade, then demonstrate a blocked combat tick (#252 take 4 stall).
 
@@ -440,6 +470,8 @@ def _run(ctx):
         """
         nonlocal interaction
         player.set_phase("recovery")
+        phase_now = "recovery"
+        last_use_offset = None
         until = time.monotonic() + 22
         attempted_uses = 0
         approach = station.StationApproach(memory=facade_memory)
@@ -468,32 +500,47 @@ def _run(ctx):
             if decision[0] == "turn":
                 if attempted_uses and approach.lost:
                     # A vanished facade after Use may mean a newly opened panel.
-                    # Never resume combat until that UI transition is resolved.
+                    # Never resume combat until that UI transition is resolved, by the native log, not the cue alone.
                     interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
                                    "use_attempts": attempted_uses}
                     player.set_phase("station")
+                    phase_now = "station"
                     visible = player.frame()
                     screenshot(visible, "station-after.png")
                     player.combat_tick()
-                    return
-                # A phase change clears the fresh frame the port needs, so take a new one after it.
-                player.set_phase("recovery")
-                player.frame()
+                    if last_use_offset is not None and ctx.tail.events_since(
+                            last_use_offset, family="BZ_EVENT", event_type="STATION_OPEN"):
+                        close_station_panel(last_use_offset)
+                        phase_now = "navigation" if station_closes[-1]["closed"] else "station"
+                        return True
+                    player.set_phase("navigation")
+                    phase_now = "navigation"
+                    return False
+                if station.turn_needs_frame(phase_now):
+                    # A phase change clears the fresh frame the port needs, so take a new one after it. An unchanged
+                    # phase keeps this reading's own frame: a second wait here stretched the first look packet of
+                    # every turn past the 150 ms cadence (#319 take 2 active-look gaps).
+                    player.set_phase("recovery")
+                    phase_now = "recovery"
+                    player.frame()
                 player.maneuver_tick(decision[1])
                 continue
             if decision[0] == "forward":
                 player.set_phase("station")
+                phase_now = "station"
                 player.frame()
                 player.act(GameplayAction("forward", decision[1]))
                 continue
             # decision == ("use", None): the facade is centred and within the gate.
             player.set_phase("station")
+            phase_now = "station"
             visible = player.frame()
             if attempted_uses >= 4:
                 break
             screenshot(visible, f"station-before-{attempted_uses+1}.png")
             ctx.tail.poll()
             before_offset = ctx.tail.cursor()
+            last_use_offset = before_offset
             use_started = time.monotonic()
             first_edge = len(ctx.input.log)
             player.combat_tick()
@@ -514,17 +561,20 @@ def _run(ctx):
             use_windows.append({"started": use_started, "ended": time.monotonic(),
                                 "before_offset": before_offset, "after_offset": ctx.tail.cursor(),
                                 "input": ctx.input.log[first_edge:]})
-            if opened:
-                interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
-                               "use_attempts": attempted_uses}
-                return
+            # The native STATION_OPEN line decides as well as the frame cue: an unseen panel is still a panel.
+            native = bool(ctx.tail.events_since(before_offset, family="BZ_EVENT", event_type="STATION_OPEN"))
+            interaction = {"at": visible.t_mono, "phase": "station", "attempted": True,
+                           "use_attempts": attempted_uses, "native_open": native}
+            if native:
+                # Blocked combat ticks were recorded around the Use above. Close the panel the normal way, then resume.
+                close_station_panel(before_offset)
+                phase_now = "navigation" if station_closes[-1]["closed"] else "station"
+                return True
             player.set_phase("recovery")
-        if attempted_uses:
-            interaction = {"at": time.monotonic(), "phase": "station", "attempted": True,
-                           "use_attempts": attempted_uses}
-            player.set_phase("station")
-            return
+            phase_now = "recovery"
         player.set_phase("navigation")
+        phase_now = "navigation"
+        return False
 
     def retrace_to_facade(phase="retrace"):
         """Replay the inverse of the route's own input since the facade was last recognized (#252 take 2).
@@ -607,21 +657,21 @@ def _run(ctx):
         return result
 
     def run_sequence_action(action):
-        """Run one action the sequence asked for, and report how it ended. True once the Station has opened.
+        """Run one action the sequence asked for and report how it ended to the sequence.
 
         The controller starts a retrace or recovery only when it can finish before the loop's end, so the same
-        call serves the loop and the sequence exit.
+        call serves the loop and the sequence exit. A Station that opened is closed again and the loop goes on
+        (#319 take 2): the sequence records one opened entry and starts nothing further for the Station.
         """
         if action.kind == "station":
-            station_interaction()
-            seq.finish(time.monotonic(), "opened" if interaction else "not_opened")
+            opened = station_interaction()
+            seq.finish(time.monotonic(), "opened" if opened else "not_opened")
         elif action.kind == "retrace":
             outcome = retrace_to_facade(phase="retrace")["outcome"]
             seq.finish(time.monotonic(), outcome)
         elif action.kind == "recover":
             outcome = "reacquired" if search() else "timeout"
             seq.finish(time.monotonic(), outcome)
-        return interaction is not None
 
     try:
         try:
@@ -699,8 +749,8 @@ def _run(ctx):
                     # Survival never enters the Station terminus (#225): the combat tick runs instead.
                     kind = "combat"
                 if kind in ("station", "retrace", "recover"):
-                    if run_sequence_action(action):
-                        break
+                    # The engagement continues after a Station: it is closed again, and combat runs to the window end.
+                    run_sequence_action(action)
                 elif kind == "walk":
                     if action.trigger == "scheduled":
                         seq.note_move(time.monotonic(), action.name)
@@ -771,6 +821,7 @@ def _run(ctx):
                           sequence=(seq.log if seq is not None else []),
                           sequence_losses=[vars(item) for item in all_losses],
                           interaction=interaction, station_opens=station_opens, arbitration=arbitration,
+                          station_closes=station_closes,
                           match_continuity=continuity,
                           eye_horizontal_excursion=excursion, recovery_attempts=recovery_attempts,
                           recovery_evidence=recoveries, diagnostic_only=True, error=error,

@@ -452,5 +452,58 @@ class ConstructedPositiveTransition(unittest.TestCase):
         self.assertTrue(set(WALK_NAMES) <= {name for t, name in moves if t > 46.299})
 
 
+class StationExitTakeTwo(unittest.TestCase):
+    """Live take 2 (#319, 4b5109b): the Station opened at 727.3 s, 44 s into a 245 s window, and the
+    loop ended there. The controller must not end the engagement with the Station: after one opened entry
+    it never enters again and starts no retrace or recovery, while ordinary combat and walks run to the end."""
+
+    def take_two_until_opened(self):
+        # Timeline from take 2's sequence log, rebased to the loop start (s): debit 0, engaged 8.2,
+        # post-shot eligible loss 27.7 with its recovery reacquiring at 30.4, Station begin 34.3 and open 44.0.
+        sequence = engaged_sequence(0.0)
+        sequence.mark_debited(0.0)
+        sequence.note_fire(1.0)
+        walks_all_four(sequence, 1.1)
+        sequence.on_reading(2.0, recognized=False)
+        self.assertEqual(sequence.next_action(2.0).trigger, "post_shot_loss")
+        sequence.on_reading(4.0, recognized=True)
+        sequence.finish(4.1, "reacquired")
+        self.assertTrue(sequence.eligible_recovery)
+        self.assertEqual(sequence.next_action(4.2).kind, "station")
+        sequence.finish(12.0, "opened")
+        return sequence
+
+    def test_after_an_opened_station_the_sequence_never_enters_again(self):
+        sequence = self.take_two_until_opened()
+        for now in (12.5, 20.0, 60.0, 120.0, 200.0):
+            self.assertNotIn(sequence.next_action(now).kind, ("station", "retrace", "recover"), now)
+
+    def test_after_an_opened_station_a_later_loss_starts_no_recovery_or_retrace(self):
+        sequence = self.take_two_until_opened()
+        sequence.on_reading(30.0, recognized=False)
+        sequence.on_reading(31.0, recognized=False)
+        self.assertEqual(sequence.next_action(31.0).kind, "combat")
+        self.assertEqual(sequence.loss.attempts, 0)
+
+    def test_the_engagement_keeps_running_to_the_window_end_after_the_station(self):
+        sequence = self.take_two_until_opened()
+        kinds = {sequence.next_action(now).kind for now in (13.0, 40.0, 100.0, 180.0, 245.0)}
+        self.assertTrue(kinds <= {"combat", "walk"}, kinds)
+        self.assertIn("combat", kinds)
+
+    def test_a_station_that_did_not_open_is_still_retried_by_the_budget(self):
+        sequence = engaged_sequence(0.0)
+        sequence.mark_debited(0.0)
+        sequence.note_fire(1.0)
+        walks_all_four(sequence, 1.1)
+        sequence.on_reading(2.0, recognized=False)
+        sequence.next_action(2.0)
+        sequence.on_reading(4.0, recognized=True)
+        sequence.finish(4.1, "reacquired")
+        self.assertEqual(sequence.next_action(4.2).kind, "station")
+        sequence.finish(12.0, "not_opened")
+        self.assertFalse(sequence.station_done)
+
+
 if __name__ == "__main__":
     unittest.main()

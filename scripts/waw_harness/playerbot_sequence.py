@@ -95,6 +95,8 @@ class Sequence:
         self.hold_until = -math.inf
         self.eligible_recovery = False
         self.station_entries = 0
+        # One opened Station ends the Station phase for the take (#319 take 2). The engagement then runs to the window end.
+        self.station_done = False
         self.station_not_before = -math.inf
         self.active: Optional[Attempt] = None
         self.piece: Optional[tuple[str, float]] = None
@@ -149,7 +151,8 @@ class Sequence:
             self._begin("station", "eligible_recovery_sighting_and_walk_coverage", now)
             return Action("station", "eligible_recovery_sighting_and_walk_coverage")
         loss = self.loss
-        if self.engaged and loss is not None and now >= self.departure_at:
+        # After an opened Station the facade is no longer needed: no retrace or recovery may start (take 2 loop exit).
+        if self.engaged and loss is not None and now >= self.departure_at and not self.station_done:
             # A pre-shot loss gets one retrace first, then the same bounded attempts as a post-shot loss (live take 1:
             # a single ~4 degree retrace left the facade unseen for 160 s). Only eligibility, not recovery, opens the Station.
             if not loss.eligible and not loss.retrace_used and now + retrace.MAX_RETRACE_S <= self.end_at:
@@ -177,7 +180,9 @@ class Sequence:
 
         ``station.station_entry_due`` is the one authority for the detection, walk, budget and retry gate.
         """
-        if not self.fires:
+        if self.station_done:
+            reason = "done"
+        elif not self.fires:
             reason = "no_shot"
         elif not self.eligible_recovery:
             reason = "no_eligible_recovery"
@@ -197,7 +202,9 @@ class Sequence:
         attempt, self.active = self.active, None
         if attempt is None:
             return
-        if attempt.kind == "station" and outcome != "opened":
+        if attempt.kind == "station" and outcome == "opened":
+            self.station_done = True
+        elif attempt.kind == "station":
             self.station_not_before = now + STATION_RETRY_S
         self._event(now, "end", phase=attempt.kind, trigger=attempt.trigger, reason=outcome)
 
