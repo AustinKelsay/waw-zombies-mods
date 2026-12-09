@@ -30,6 +30,8 @@
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
 // zombie_health n (#115: health and maxhealth of every live zombie and Hellhound; Zombie Variants keep theirs),
+// round_health n (#127: level.zombie_health, the round health the Base Zombies damage formulas read; set_round
+// moves only the round number),
 // dog_round n (#267: the next round is Hellhound Round n; round_number becomes n-1 and Der Riese's stock
 // level.next_dog_round n), drop_powerup name x y z (#267: one stock Power-up by name through the patched
 // stock powerup_drop(), as the stock last hound drops its Max Ammo),
@@ -277,6 +279,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "zombie_health" )
 	{
 		return bzt_agent_zombie_health( toks );
+	}
+	if ( verb == "round_health" )
+	{
+		return bzt_agent_round_health( toks );
 	}
 	if ( verb == "dog_round" )
 	{
@@ -875,6 +881,24 @@ bzt_agent_zombie_health( toks )
 		}
 	}
 	return bzt_agent_result( true, "", "zombies=" + count );
+}
+
+// The round's zombie health: level.zombie_health, which the Base Zombies damage formulas read first (#127).
+// set_round moves only round_number, and the stock round_think resets this when a round begins, so a
+// fixed-round damage check sets both after the first round has started.
+bzt_agent_round_health( toks )
+{
+	if ( toks.size < 2 )
+	{
+		return bzt_agent_result( false, "usage_round_health_n", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 1 )
+	{
+		return bzt_agent_result( false, "health_below_1", "" );
+	}
+	level.zombie_health = n;
+	return bzt_agent_result( true, "", "zombie_health=" + level.zombie_health );
 }
 
 // Applies from the next round start (stock reads round_number when a round begins).
