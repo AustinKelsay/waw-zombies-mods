@@ -23,6 +23,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 APPROACH_S = 60
+# Bounded natural engagement before the first landmark search while the facade is in view (#252).
+ENGAGEMENT_S = 85
+# A search may start this soon after a spawn approach that ends without the facade in view.
+POST_APPROACH_SEARCH_S = 1.0
 # Continuous outline-in-view time without a purchase transaction before the approach gives up.
 OUTLINE_GIVE_UP_S = 10
 COMBAT_WINDOW_S = 1.5
@@ -108,6 +112,17 @@ class SpawnApproach:
     def _record(self, action):
         self.steps.append(action)
         return action
+
+
+def departure_deadline(start: float, approach_ended: float, *, facade_visible: bool) -> float:
+    """When the first landmark search may begin.
+
+    While the facade is visible the route keeps its bounded natural engagement. If the spawn approach
+    ended with the facade out of view, nothing is gained by waiting, so the search begins right after it.
+    """
+    if facade_visible:
+        return start + ENGAGEMENT_S
+    return approach_ended + POST_APPROACH_SEARCH_S
 
 
 def transaction_state(shop, wall_dispatched: bool):

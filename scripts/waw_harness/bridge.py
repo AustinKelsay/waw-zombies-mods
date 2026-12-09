@@ -51,7 +51,7 @@ SAFE_CMD_RE = re.compile(r"^[A-Za-z0-9_ .,:\-+]{1,200}$")
 NONCE_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
 ARRANGE_VERBS = (
     "ping", "teleport", "face", "points", "health", "invuln", "give_weapon",
-    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "spawn_dog_at", "glide_dog_model", "trace",
+    "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "override_hit", "spawn_dog_at", "glide_dog_model", "trace",
     "roll_drops", "zombie_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
     "wallscan", "drop_bonus_points", "dog_round", "drop_powerup", "move_variant", "fill_powerup_cap",
     "play_sound",
@@ -59,6 +59,10 @@ ARRANGE_VERBS = (
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw", "powerups", "variant")
 COMBAT_COMMAND = "probe combat_sample"
+# The only mutation the declared test-profile aid may send (#252 finish line). Its owner
+# is refused everywhere else; the observer and the pilot never reach it.
+AID_COMMAND = "invuln 1"
+AID_OWNER = "aid"
 TRACE_KINDS = ("weapon", "origin", "spine", "melee")
 MAX_TRACE_TICKS = 80
 
@@ -88,6 +92,10 @@ def validate_command(cmd: str, *, owner: str = "observer") -> str:
     if owner == "combat":
         if cmd != COMBAT_COMMAND:
             raise BridgeError("Combat consumer accepts only the named Solo sample")
+        return cmd
+    if owner == AID_OWNER:
+        if cmd != AID_COMMAND:
+            raise BridgeError("Aid consumer accepts only the declared invulnerability command")
         return cmd
     if owner != "observer":
         raise BridgeError("Unknown bridge consumer")

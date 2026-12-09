@@ -19,6 +19,8 @@
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
 // spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target|target0..target4] [health],
 // freeze_ai 0|1, set_round n, damage_from_zombie n,
+// override_hit n (n damage straight into level.overridePlayerDamage with no attacker, exactly as the
+// patched Shi No Numa solo pendulum trap sends it),
 // spawn_dog_at x y z [yaw [goal_x goal_y goal_z]] (TH-T6, #143: a live Hellhound that hunts the
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
@@ -259,6 +261,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "damage_from_zombie" )
 	{
 		return bzt_agent_damage_from_zombie( p, toks );
+	}
+	if ( verb == "override_hit" )
+	{
+		return bzt_agent_override_hit( p, toks );
 	}
 	if ( verb == "roll_drops" )
 	{
@@ -1032,6 +1038,18 @@ bzt_agent_damage_from_zombie( p, toks )
 	return bzt_agent_result( true, "", "damage=" + n + ";health_before=" + before + ";health_after=" + p.health );
 }
 
+bzt_agent_override_hit( p, toks )
+{
+	if ( toks.size < 2 || Int( toks[1] ) < 1 )
+	{
+		return bzt_agent_result( false, "usage_override_hit_n", "" );
+	}
+	n = Int( toks[1] );
+	before = p.health;
+	p thread [[ level.overridePlayerDamage ]]( undefined, undefined, n, 0, "MOD_MELEE", "none", p.origin, p.origin, "none", 0, 0 );
+	return bzt_agent_result( true, "", "damage=" + n + ";health_before=" + before + ";health_after=" + p.health );
+}
+
 // Runs the live patched stock powerup_drop() for n pairs of kills credited to the player: one with
 // the score-threshold flag set (stock always drops) and one plain kill (3% stock). The per-round
 // count is cleared before each, so only the drop rate is measured. Drops expire on their own.
@@ -1612,8 +1630,13 @@ bzt_agent_probe_world()
 	{
 		total = level.zombie_total;
 	}
+	spawns = -1;
+	if ( IsDefined( level.enemy_spawns ) )
+	{
+		spawns = level.enemy_spawns.size;
+	}
 	return "map=" + bzt_agent_map_name() + ";round=" + bzt_agent_int_field( level.round_number ) + ";ai=" + ai.size +
-		";zombie_total=" + total + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
+		";zombie_total=" + total + ";enemy_spawns=" + spawns + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
 		";t=" + GetTime() + bzt_agent_probe_blockers() + bzt_agent_probe_help_corridor( players ) + bzt_agent_probe_nacht_solo( players );
 }
 

@@ -1053,6 +1053,22 @@ native reload-readiness signal.
 python3 scripts/run_playerbot_guided.py --calibration-root "$CAL/playerbot_look_calibration" --log-root "$RUN"
 ```
 
+**Aided movement diagnostic (#252 finish line, explicit only).**
+`--aid invulnerability` declares the test-profile aid in the launch record before
+boot (`invulnerability: true`, `aim_source: engine_guided`). The scenario then
+sends one closed `invuln 1` command on the `aid` bridge owner, which the engine
+answers with `ok=1;invuln=1`; the request, ACK and dispatch nonce are recorded in
+`aid.json` and `audit.json`, and any other command or a refused ACK fails the take.
+Death is removed as a confounder for this one take only: spawns, economy and every
+other check stay as strict as the unaided run. `audit.json` is labelled
+`eligibility: aided`, and `waw_harness.playerbot_grader` ranks an aided archive
+as an aided movement diagnostic that never earns survival, combat-skill, reference
+or cohort credit. A missing, mismatched, stale or pre-reconnect aid is ineligible.
+
+```sh
+python3 scripts/run_playerbot_guided.py --calibration-root "$CAL/playerbot_look_calibration" --log-root "$RUN" --aid invulnerability
+```
+
 The dedicated command records guidance before boot, acquires the existing
 prefix lease and restores/verifies original playtest profile bytes before
 releasing it. Restricted frontend attempts can explicitly opt in through
