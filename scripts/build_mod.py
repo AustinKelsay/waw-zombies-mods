@@ -2921,6 +2921,66 @@ def inject_clientscript_callbacks_patch(source: bytes | str) -> bytes | str:
     return patched.encode("latin1") if is_bytes else patched
 
 
+def inject_pap_viewmodel_mark(source: bytes) -> bytes:
+    """Use the stock client system callback and an all-map, already-loaded spark.
+
+    The server sends the exact held upgraded ID. No custom client dvar or
+    weapon assets are needed, and Classic never registers the client system.
+    """
+    text = source.decode("latin1")
+    if "bz_pap_mark_think(" in text:
+        return source
+    signature = r"(statechange\s*\(\s*clientNum\s*,\s*system\s*,\s*newState\s*\)\s*\{)"
+    handler = r'''
+    if ( system == "bzPapVisual" )
+    {
+        if ( !IsDefined( level.bz_pap_visual ) )
+        {
+            level.bz_pap_visual = [];
+        }
+        level.bz_pap_visual[clientNum] = newState;
+        if ( !IsDefined( level.bz_pap_mark_running ) )
+        {
+            level.bz_pap_mark_running = [];
+        }
+        if ( !IsDefined( level.bz_pap_mark_running[clientNum] ) )
+        {
+            level.bz_pap_mark_running[clientNum] = true;
+            level thread bz_pap_mark_think( clientNum );
+        }
+        return;
+    }
+'''
+    text, count = re.subn(signature, lambda m: m[0] + handler, text, count=1, flags=re.I)
+    if count != 1:
+        raise ValueError("Could not locate client statechange() for PaP viewmodel mark")
+    text += r'''
+
+// #309: same stock FX on each map; no linked FX or sounds.
+bz_pap_mark_think( clientNum )
+{
+    waitforclient( clientNum );
+    fx = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+    for ( ;; )
+    {
+        wait( 0.25 );
+        if ( !IsDefined( level.bz_pap_visual[clientNum] ) ||
+            level.bz_pap_visual[clientNum] == "none" ||
+            GetCurrentWeapon( clientNum ) != level.bz_pap_visual[clientNum] )
+        {
+            continue;
+        }
+        if ( IsADS( clientNum ) || IsThrowingGrenade( clientNum ) )
+        {
+            continue;
+        }
+        PlayViewmodelFX( clientNum, fx, "tag_flash" );
+    }
+}
+'''
+    return text.encode("latin1")
+
+
 def stage_bz_clientscript_callbacks(
     tools_root: Path,
     stage_dir: Path,
@@ -2960,6 +3020,7 @@ def stage_bz_clientscript_callbacks(
 
     patched_bytes = inject_clientscript_callbacks_patch(stock_bytes)
     assert isinstance(patched_bytes, bytes)
+    patched_bytes = inject_pap_viewmodel_mark(patched_bytes)
     out_path = stage_dir / "clientscripts" / "_callbacks.csc"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(patched_bytes)

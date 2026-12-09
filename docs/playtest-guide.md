@@ -107,7 +107,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 | Squad Station | Inside the garage on the Furnace side, against the west steel wall | 1,500 (west courtyard gate and garage door) |
 | Stock Pack-a-Punch | Starting courtyard, behind the mainframe door | Varies by route to the three teleporters |
 
-Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
+Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Every upgraded gun has a visible muzzle spark and its name with (PaP I) or (PaP II) in the HUD, including after a Stage change. Check that switching to a gun without an upgrade removes the mark. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
 
 The Squad Station hires and upgrades Companions only (ADR-0011). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
 

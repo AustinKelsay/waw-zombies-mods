@@ -63,6 +63,8 @@ bz_pap_on_pre_init()
 		return;
 	}
 	level.bz_pap_precached = true;
+	// Per-client state resets with the map; no extra FX is linked into mod.ff.
+	level.bz_pap_visual_system = ClientSysRegister( "bzPapVisual" );
 	PrecacheItem( "bz_pap_cluster_grenade" );
 	PrecacheModel( "bz_pap_cluster_sub" );
 	PrecacheShader( "bz_icon_pap2_badge" );
@@ -1578,12 +1580,22 @@ bz_pap_format_hud_text( player, weapon_name )
 	weap = bz_pap_get_weapon_safe( player, weapon_name );
 	parts = [];
 
-	// Mutually exclusive with Double-PaP "II" diamond badge (y=68): emit "PAP I" text only for single PaP.
+	// Show the held weapon and tier even for stock native upgrades and restored copies.
 	if ( weap != "" )
 	{
-		if ( !bz_state_is_weapon_double_pap( player, weap ) && bz_pap_is_scripted_single_pap( player, weap ) )
+		if ( bz_pap_is_weapon_papped( player, weap ) )
 		{
-			parts[parts.size] = "PAP I";
+			label = weap;
+			if ( IsDefined( level.bz_pap_weapon_label ) )
+			{
+				label = [[ level.bz_pap_weapon_label ]]( weap, true );
+			}
+			suffix = " (PaP I)";
+			if ( bz_state_is_weapon_double_pap( player, weap ) )
+			{
+				suffix = " (PaP II)";
+			}
+			parts[parts.size] = label + suffix;
 		}
 	}
 
@@ -1627,6 +1639,19 @@ bz_pap_update_hud( player )
 
 	// 1. Brushed-steel #ffdc82 Double-PaP "II" Diamond icon at x=-12, y=bz_get_hud_lane_y(68)
 	cur_weap = bz_pap_get_weapon_safe( player, "" );
+	// Send only changed state, and include the live ID so a weapon switch cannot
+	// briefly mark the wrong gun before the client receives the update.
+	marked = "none";
+	if ( cur_weap != "" && bz_pap_is_weapon_papped( player, cur_weap ) )
+	{
+		marked = cur_weap;
+	}
+	if ( IsDefined( level.bz_pap_visual_system ) &&
+		( !IsDefined( player.bz_pap_visual_weapon ) || player.bz_pap_visual_weapon != marked ) )
+	{
+		player ClientSysSetState( level.bz_pap_visual_system, marked );
+		player.bz_pap_visual_weapon = marked;
+	}
 	is_dpap = cur_weap != "" && bz_state_is_weapon_double_pap( player, cur_weap );
 	if ( is_dpap )
 	{

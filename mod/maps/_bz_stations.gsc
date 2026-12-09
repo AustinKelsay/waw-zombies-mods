@@ -421,6 +421,7 @@ bz_stations_register()
 		return;
 	}
 	level.bz_stations_registered = true;
+	level.bz_pap_weapon_label = ::bz_stations_get_weapon_display_name;
 
 	bz_register_hook( "pre_init", ::bz_stations_pre_init, "core" );
 	bz_register_hook( "init", ::bz_stations_init, "core" );

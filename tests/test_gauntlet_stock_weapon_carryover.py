@@ -244,10 +244,17 @@ class TestStockWeaponCarryover(unittest.TestCase):
 
     def test_pap_on_a_stand_in_survives_to_the_real_gun(self) -> None:
         dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun"])
+        runtime.call(r"maps\_bz_pap", "bz_pap_on_pre_init")
         runtime.call(r"maps\_bz_pap", "bz_pap_apply_single_pap", player, "ray_gun")
+        self.assertEqual(player.get_field("client_system_bzPapVisual"), "ray_gun")
+        self.assertEqual(player.get_field("bz_pap_hud_text"), "Ray Gun (PaP I)")
         self.save(runtime)
-        _runtime, player = self.arrive(dvars, DER_RIESE)
+        restored, player = self.arrive(dvars, DER_RIESE)
         self.assertIn("tesla_gun_upgraded", player.weapons)
+        restored.call(r"maps\_bz_pap", "bz_pap_on_pre_init")
+        restored.call(r"maps\_bz_pap", "bz_pap_update_hud", player)
+        self.assertEqual(player.get_field("client_system_bzPapVisual"), "tesla_gun_upgraded")
+        self.assertEqual(player.get_field("bz_pap_hud_text"), "Wunderwaffe DG-2 (PaP I)")
 
     def test_the_player_is_told_about_a_stand_in_once_they_can_see_it(self) -> None:
         _dvars, runtime, player = self.carry(SHI_NO, NACHT, ["tesla_gun", "zombie_bar"])
