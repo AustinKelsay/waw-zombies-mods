@@ -6,7 +6,7 @@ Two scenario families, one per Class each:
   Solo charge cancels a real lethal zombie claw (WaW 1.7 Solo has no Last Stand: an unprotected down
   ends the game, see ``solo_down_controls``).
 - ``class_persistence_gauntlet_<class>`` (Zombie Gauntlet, Der Riese -> Der Riese): one Stage
-  Transition. Cycle 1 Stage 4 on Der Riese hands over to Cycle 2 Stage 1 on Der Riese again
+  Transition. Cycle 1 Stage 4 on Der Riese hands over to Cycle 2 Stage 5 on Der Riese again
   (``_world_state.revisit_dvars``), so every measurement uses the same known floor.
 
 Each Class is measured before and after the event, on top of the ``probe class`` state:

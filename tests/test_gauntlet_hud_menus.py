@@ -67,21 +67,22 @@ class TestGauntletHudGsc(unittest.TestCase):
 
     def test_format_gauntlet_badge_text_is_ascii_and_hides_target_round(self) -> None:
         cases = [
-            (1, 1, 5, "GAUNTLET - C1 S1/4"),
-            (1, 4, 19, "GAUNTLET - C1 S4/4"),
-            (2, 1, 24, "GAUNTLET - C2 S1/4"),
-            (3, 3, 52, "GAUNTLET - C3 S3/4"),
-            (5, 2, 91, "GAUNTLET - C5 S2/4"),
+            (1, 1, 5, "GAUNTLET - C1 S1"),
+            (1, 4, 19, "GAUNTLET - C1 S4"),
+            (2, 5, 24, "GAUNTLET - C2 S5"),
+            (3, 11, 52, "GAUNTLET - C3 S11"),
+            (5, 18, 91, "GAUNTLET - C5 S18"),
         ]
         for cycle, stage, target, expected in cases:
-            actual = self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", cycle, stage, target)
-            self.assertEqual(actual, expected)
+            actual = self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", cycle, stage, target, "GAUNTLET", "Der Riese")
+            self.assertEqual(actual, expected + " | Next: Der Riese")
             self.assertNotIn("TARGET", actual)
             self.assertTrue(all(32 <= ord(ch) <= 126 for ch in actual), f"Non-ASCII in {actual!r}")
 
     def test_init_gauntlet_hud_creates_non_overlapping_top_corner_badge_and_emits_event(self) -> None:
         state = self._make_state(1, 1)
         info = self._make_stage_info(1, 1, 5)
+        info.set_field("next_display", "Verruckt")
 
         hud = self.gsc.call(HUD_MOD, "init_gauntlet_hud", state, info, 5)
         self.assertIsInstance(hud, FakeHudElem)
@@ -98,10 +99,10 @@ class TestGauntletHudGsc(unittest.TestCase):
         self.assertEqual(hud.get_field("y"), 12)
         self.assertAlmostEqual(hud.get_field("fontscale"), 1.35)
         self.assertTrue(hud.get_field("hidewheninmenu"))
-        self.assertEqual(hud.current_text, "GAUNTLET - C1 S1/4")
+        self.assertEqual(hud.current_text, "GAUNTLET - C1 S1 | Next: Verruckt")
 
         self.assertIn(
-            "GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1/4",
+            "GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1 | Next: Verruckt",
             self.gsc.emitted_events,
         )
 
@@ -121,11 +122,11 @@ class TestGauntletHudGsc(unittest.TestCase):
         self.assertEqual(len(badge.set_text_calls), 1)
 
         # Updating to Cycle 2 Stage 3 updates badge text and emits HUD_UPDATE without TARGET spoiler
-        self.assertTrue(self.gsc.call(HUD_MOD, "update_gauntlet_hud", 2, 3, 15))
-        self.assertEqual(badge.current_text, "GAUNTLET - C2 S3/4")
+        self.assertTrue(self.gsc.call(HUD_MOD, "update_gauntlet_hud", 2, 7, 15))
+        self.assertEqual(badge.current_text, "GAUNTLET - C2 S7")
         self.assertEqual(len(badge.set_text_calls), 2)
         self.assertIn(
-            "GAUNTLET_EVENT|HUD_UPDATE|cycle=2;stage=3;target_round=15;text=GAUNTLET - C2 S3/4",
+            "GAUNTLET_EVENT|HUD_UPDATE|cycle=2;stage=7;target_round=15;text=GAUNTLET - C2 S7",
             self.gsc.emitted_events,
         )
 
@@ -315,7 +316,7 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
         self.assertIn('#include "ui/gauntlet_menus.inc"', patched_levels)
         self.assertIn("#define NOT_CHEAT_CONDITION", patched_levels)
         self.assertIn("ZOMBIE GAUNTLET", patched_levels)
-        self.assertIn("GAUNTLET_SOLO_START_ACTION", patched_levels)
+        self.assertIn("GAUNTLET_SOLO_START_PICKER", patched_levels)
         self.assertIn('setdvar gauntlet_enabled "0"', patched_levels)
 
         patched_xbox = self.vhm.patch_xboxlive_lobby_menu(SYNTHETIC_STOCK_XBOXLIVE_LOBBY_MENU)
@@ -467,14 +468,14 @@ class TestHudLogAnalyzer(unittest.TestCase):
         return "\n".join(
             [
                 "Loading fastfile 'mod'",
-                "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=1;map=nazi_zombie_prototype;start_round=1;target_round=5;run_id=run_1",
-                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1/4",
+                "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=1;map=nazi_zombie_prototype;start_round=1;target_round=5;run_id=run_1;next_map=nazi_zombie_asylum",
+                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1 | Next: Verruckt",
                 "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|cycle=1;stage=1;map=nazi_zombie_prototype;completed_round=5;next_cycle=1;next_stage=2;next_map=nazi_zombie_asylum",
                 "dvar set gauntlet_event GAUNTLET_EVENT|HUD_DESTROYED|reason=gauntlet_stage_clear",
-                "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=1;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=run_1",
-                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=2;stage=1;target_round=14;text=GAUNTLET - C2 S1/4",
-                "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
-                "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=1;map=nazi_zombie_prototype;duration=3",
+                "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=5;map=nazi_zombie_prototype;start_round=10;target_round=14;run_id=run_1;next_map=nazi_zombie_sumpf",
+                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=2;stage=5;target_round=14;text=GAUNTLET - C2 S5 | Next: Shi No Numa",
+                "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
+                "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=5;map=nazi_zombie_prototype;duration=3",
                 "dvar set gauntlet_event GAUNTLET_EVENT|HUD_DESTROYED|reason=gauntlet_run_wipe",
             ]
         ) + "\n"
@@ -483,7 +484,7 @@ class TestHudLogAnalyzer(unittest.TestCase):
         _, errors = self.vhm.analyze_hud_log(
             self._valid_gauntlet_hud_log(),
             gauntlet_enabled=1,
-            expected_badges=[(1, 1, 5), (2, 1, 14)],
+            expected_badges=[(1, 1, 5), (2, 5, 14)],
             expected_destroy_reasons=["gauntlet_stage_clear", "gauntlet_run_wipe"],
         )
         self.assertEqual(errors, [])
@@ -503,7 +504,7 @@ class TestHudLogAnalyzer(unittest.TestCase):
             [
                 "Loading fastfile 'mod'",
                 "dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_prototype;gauntlet_enabled=0",
-                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1/4",
+                "dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle=1;stage=1;target_round=5;text=GAUNTLET - C1 S1 | Next: Verruckt",
             ]
         ) + "\n"
         _, errors = self.vhm.analyze_hud_log(bad_classic, gauntlet_enabled=0)
@@ -511,16 +512,16 @@ class TestHudLogAnalyzer(unittest.TestCase):
 
     def test_wrong_badge_text_or_missing_destroy_fails(self) -> None:
         bad_text = self._valid_gauntlet_hud_log().replace(
-            "text=GAUNTLET - C2 S1/4",
-            "text=GAUNTLET - C2 S1/4 - TARGET R14",
+            "text=GAUNTLET - C2 S5 | Next: Shi No Numa",
+            "text=GAUNTLET - C2 S5 | Next: Shi No Numa - TARGET R14",
         )
         _, errors = self.vhm.analyze_hud_log(
             bad_text,
             gauntlet_enabled=1,
-            expected_badges=[(1, 1, 5), (2, 1, 14)],
+            expected_badges=[(1, 1, 5), (2, 5, 14)],
             expected_destroy_reasons=["gauntlet_stage_clear", "gauntlet_run_wipe"],
         )
-        self.assertTrue(any("GAUNTLET - C2 S1/4" in e for e in errors))
+        self.assertTrue(any("GAUNTLET - C2 S5 | Next: Shi No Numa" in e for e in errors))
 
         missing_destroy = self._valid_gauntlet_hud_log().replace(
             "dvar set gauntlet_event GAUNTLET_EVENT|HUD_DESTROYED|reason=gauntlet_run_wipe\n",
@@ -529,7 +530,7 @@ class TestHudLogAnalyzer(unittest.TestCase):
         _, errors2 = self.vhm.analyze_hud_log(
             missing_destroy,
             gauntlet_enabled=1,
-            expected_badges=[(1, 1, 5), (2, 1, 14)],
+            expected_badges=[(1, 1, 5), (2, 5, 14)],
             expected_destroy_reasons=["gauntlet_stage_clear", "gauntlet_run_wipe"],
         )
         self.assertTrue(any("HUD_DESTROYED" in e for e in errors2))
@@ -539,7 +540,7 @@ class TestHudLogAnalyzer(unittest.TestCase):
         _, errors = self.vhm.analyze_hud_log(
             bad,
             gauntlet_enabled=1,
-            expected_badges=[(1, 1, 10), (2, 1, 15)],
+            expected_badges=[(1, 1, 10), (2, 5, 15)],
         )
         self.assertTrue(any("Script runtime error" in e for e in errors))
 

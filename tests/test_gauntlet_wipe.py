@@ -55,7 +55,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         state.set_field("stage", 1)
         state.set_field("total_rounds", 0)
         state.set_field("run_id", "run_c1r1")
-        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 1, 1)
+        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 1, "nazi_zombie_prototype")
 
         summary = self.gsc.call(WIPE_MOD, "build_wipe_summary", state, stage_info, 1, "nazi_zombie_prototype")
         self.assertEqual(summary.final_cycle, 1)
@@ -65,7 +65,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.assertEqual(summary.final_round, 1)
         self.assertEqual(summary.total_rounds_cleared, 0)
         self.assertEqual(summary.title_line, "RUN OVER - TEAM WIPE")
-        self.assertEqual(summary.stage_line, "Final Cycle: 1 | Stage: 1/4 (Nacht der Untoten)")
+        self.assertEqual(summary.stage_line, "Final Cycle: 1 | Stage: 1 (Nacht der Untoten)")
         self.assertEqual(summary.round_line, "Final Round Reached: 1")
         self.assertEqual(summary.total_line, "Total Rounds Cleared: 0")
 
@@ -75,7 +75,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         state.set_field("stage", 1)
         state.set_field("total_rounds", 0)
         state.set_field("run_id", "run_c1r5")
-        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 1, 1)
+        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 1, "nazi_zombie_prototype")
 
         summary = self.gsc.call(WIPE_MOD, "build_wipe_summary", state, stage_info, 5, "nazi_zombie_prototype")
         self.assertEqual(summary.final_cycle, 1)
@@ -88,20 +88,20 @@ class TestGauntletWipeGsc(unittest.TestCase):
     def test_build_wipe_summary_cycle2_stage2_round12_with_prior_45_cleared(self) -> None:
         state = GscStruct()
         state.set_field("cycle", 2)
-        state.set_field("stage", 2)
+        state.set_field("stage", 6)
         state.set_field("total_rounds", 45)
         state.set_field("run_id", "run_c2s2")
-        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 2, 2, UNDEFINED, 10, 14)
+        stage_info = self.gsc.call(RULES_MOD, "get_stage_info", 6, "nazi_zombie_asylum", 10, 14)
 
         summary = self.gsc.call(WIPE_MOD, "build_wipe_summary", state, stage_info, 12, "nazi_zombie_asylum")
         self.assertEqual(summary.final_cycle, 2)
-        self.assertEqual(summary.final_stage, 2)
+        self.assertEqual(summary.final_stage, 6)
         self.assertEqual(summary.map_name, "nazi_zombie_asylum")
         self.assertEqual(summary.display_name, "Verruckt")
         self.assertEqual(summary.final_round, 12)
         self.assertEqual(summary.total_rounds_cleared, 47)
         self.assertEqual(summary.title_line, "RUN OVER - TEAM WIPE")
-        self.assertEqual(summary.stage_line, "Final Cycle: 2 | Stage: 2/4 (Verruckt)")
+        self.assertEqual(summary.stage_line, "Final Cycle: 2 | Stage: 6 (Verruckt)")
         self.assertEqual(summary.round_line, "Final Round Reached: 12")
         self.assertEqual(summary.total_line, "Total Rounds Cleared: 47")
 
@@ -111,7 +111,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.dvars.set("gauntlet_test_summary_delay", "1.5")
         state = self.gsc.call(STATE_MOD, "init_fresh_run", "run_wipe_777")
         state.set_field("cycle", 2)
-        state.set_field("stage", 2)
+        state.set_field("stage", 6)
         state.set_field("total_rounds", 45)
         state.set_field("pending_transition", True)
         state = self.gsc.call(STATE_MOD, "save_run_state", state)
@@ -124,7 +124,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.level.set_field("round_number", 12)
         self.gsc.level.set_field("gauntlet_state", state)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 2, 2, UNDEFINED, 10, 14))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 6, "nazi_zombie_asylum", 10, 14))
         self.gsc.level.set_field("gauntlet_stage_cleared", False)
 
         handled = self.gsc.call(WIPE_MOD, "handle_team_wipe")
@@ -158,7 +158,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
 
         # Structured telemetry assertions
         self.assertIn(
-            "GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=2;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=run_wipe_777",
+            "GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=run_wipe_777",
             self.gsc.emitted_events,
         )
         self.assertIn(
@@ -166,7 +166,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
             self.gsc.emitted_events,
         )
         self.assertIn(
-            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=2;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47",
+            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47",
             self.gsc.emitted_events,
         )
         # RUN_WIPE -> RUN_RESET -> RUN_SUMMARY ordering
@@ -183,7 +183,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
             rendered_texts,
             [
                 "RUN OVER - TEAM WIPE",
-                "Final Cycle: 2 | Stage: 2/4 (Verruckt)",
+                "Final Cycle: 2 | Stage: 6 (Verruckt)",
                 "Final Round Reached: 12",
                 "Total Rounds Cleared: 47",
             ],
@@ -200,7 +200,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.dvars.set("gauntlet_test_summary_delay", "0.5")
         state = self.gsc.call(STATE_MOD, "init_fresh_run", "run_old")
         state.set_field("cycle", 2)
-        state.set_field("stage", 2)
+        state.set_field("stage", 6)
         state.set_field("total_rounds", 45)
         state = self.gsc.call(STATE_MOD, "save_run_state", state)
         self.gsc.call(STATE_MOD, "record_player_points", 10001, "Dempsey", 25000)
@@ -209,7 +209,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.level.set_field("round_number", 12)
         self.gsc.level.set_field("gauntlet_state", state)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 2, 2, UNDEFINED, 10, 14))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 6, "nazi_zombie_asylum", 10, 14))
         self.gsc.call(WIPE_MOD, "handle_team_wipe")
 
         # Reload persisted state -> inactive
@@ -220,7 +220,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
 
         # Start fresh Run immediately on Nacht der Untoten
         fresh = self.gsc.call(STATE_MOD, "init_fresh_run", "run_new_after_wipe")
-        fresh_info = self.gsc.call(RULES_MOD, "get_stage_info", fresh.cycle, fresh.stage)
+        fresh_info = self.gsc.call(RULES_MOD, "get_stage_info", fresh.stage, fresh.current_map)
         self.assertTrue(fresh.active)
         self.assertEqual(fresh.cycle, 1)
         self.assertEqual(fresh.stage, 1)
@@ -244,7 +244,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.level.set_field("round_number", 4)
         self.gsc.level.set_field("gauntlet_state", state)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 1, 2))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 2, "nazi_zombie_asylum"))
 
         self.assertTrue(self.gsc.call(WIPE_MOD, "handle_team_wipe"))
         # Queued before and after exitLevel(): stock _endmission.gsc uses the second order (#130).
@@ -291,7 +291,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.level.set_field("script", "nazi_zombie_prototype")
         self.gsc.level.set_field("round_number", 3)
         self.gsc.level.set_field("gauntlet_state", state)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 1, 1))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 1, "nazi_zombie_prototype"))
 
         self.assertTrue(self.gsc.call(WIPE_MOD, "handle_team_wipe"))
         events_after_first = list(self.gsc.emitted_events)
@@ -312,7 +312,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.level.set_field("script", "nazi_zombie_prototype")
         self.gsc.level.set_field("round_number", 10)
         self.gsc.level.set_field("gauntlet_state", advanced)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 1, 1))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 1, "nazi_zombie_prototype"))
         self.gsc.level.set_field("gauntlet_stage_cleared", True)
 
         self.assertTrue(self.gsc.call(WIPE_MOD, "handle_team_wipe"))
@@ -375,21 +375,21 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.dvars.set("gauntlet_test_summary_delay", "0.5")
         state = self.gsc.call(STATE_MOD, "init_fresh_run", "run_asylum_wipe")
         state.set_field("cycle", 2)
-        state.set_field("stage", 2)
+        state.set_field("stage", 6)
         state.set_field("total_rounds", 45)
         state = self.gsc.call(STATE_MOD, "save_run_state", state)
 
         self.gsc.level.set_field("script", "nazi_zombie_asylum")
         self.gsc.level.set_field("round_number", 12)
         self.gsc.level.set_field("gauntlet_state", state)
-        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 2, 2, UNDEFINED, 10, 14))
+        self.gsc.level.set_field("gauntlet_stage_info", self.gsc.call(RULES_MOD, "get_stage_info", 6, "nazi_zombie_asylum", 10, 14))
         self.gsc.level.set_field("gauntlet_stage_cleared", False)
 
         self.assertTrue(self.gsc.call(WIPE_MOD, "maybe_run_test_force_wipe", 12))
         self.assertTrue(self.gsc.level.get_field("intermission"))
         self.assertTrue(self.gsc.level.get_field("gauntlet_wipe_handled"))
         self.assertIn(
-            "GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=2;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=run_asylum_wipe",
+            "GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=run_asylum_wipe",
             self.gsc.emitted_events,
         )
         self.assertEqual(self.gsc.exit_level_calls, [False])
@@ -411,14 +411,14 @@ class TestVerifyWipeLogAnalyzers(unittest.TestCase):
             "Loading fastfile 'mod'",
             "dvar set gauntlet_event GAUNTLET_EVENT|MOD_LOADED|map=nazi_zombie_asylum;gauntlet_enabled=1",
             "dvar set gauntlet_event GAUNTLET_EVENT|GAUNTLET_READY|map=nazi_zombie_asylum",
-            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=2;map=nazi_zombie_asylum;start_round=10;target_round=15;run_id=verify_wipe_c2s2",
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|cycle=2;stage=6;map=nazi_zombie_asylum;start_round=10;target_round=15;run_id=verify_wipe_c2s2",
             "dvar set gauntlet_event GAUNTLET_EVENT|POINTS_APPLIED|player=n_player;points=12500;start_round=10;map=nazi_zombie_asylum;carried=12500;floor=5000",
-            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=2;map=nazi_zombie_asylum;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.2605;next_dog_round=none",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=2;map=nazi_zombie_asylum;duration=2",
-            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=2;map=nazi_zombie_asylum;duration=2",
-            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=2;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=verify_wipe_c2s2",
+            "dvar set gauntlet_event GAUNTLET_EVENT|HIGH_ROUND_APPLIED|cycle=2;stage=6;map=nazi_zombie_asylum;start_round=10;zombie_health=1045;zombie_move_speed=80;spawn_delay=1.2605;next_dog_round=none",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=6;map=nazi_zombie_asylum;duration=2",
+            "dvar set gauntlet_event GAUNTLET_EVENT|PREP_PHASE_END|cycle=2;stage=6;map=nazi_zombie_asylum;duration=2",
+            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;run_id=verify_wipe_c2s2",
             "dvar set gauntlet_event GAUNTLET_EVENT|RUN_RESET|run_id=verify_wipe_c2s2;active=0;ledger_cleared=1;perks_cleared=1;handoff_cleared=1;progression_cleared=1",
-            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=2;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47",
+            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47",
         ]
         return "\n".join(lines) + "\n"
 
@@ -443,7 +443,7 @@ class TestVerifyWipeLogAnalyzers(unittest.TestCase):
         _, errors = self.verify_wipe.analyze_wipe_log(
             self._valid_wipe_log(),
             expected_cycle=2,
-            expected_stage=2,
+            expected_stage=6,
             expected_map="nazi_zombie_asylum",
             expected_display="Verruckt",
             expected_final_round=12,
@@ -485,7 +485,7 @@ class TestVerifyWipeLogAnalyzers(unittest.TestCase):
 
         # Duplicate RUN_WIPE event
         dup_wipe = self._valid_wipe_log() + (
-            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=2;map=nazi_zombie_asylum;"
+            "dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|cycle=2;stage=6;map=nazi_zombie_asylum;"
             "display=Verruckt;final_round=12;total_rounds=47;run_id=verify_wipe_c2s2\n"
         )
         _, errs = self.verify_wipe.analyze_wipe_log(

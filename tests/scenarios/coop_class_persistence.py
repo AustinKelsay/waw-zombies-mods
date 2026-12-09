@@ -163,7 +163,7 @@ def run(pair):
         cursors = pair.cursors()
         pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION", timeout=300,
                        next_map=ASYLUM, mode="coop", player_count=2)
-        pair.handoff(cursors, ASYLUM, "NEXT STAGE: C1 S2/4 - Verruckt (Starting R3)")
+        pair.handoff(cursors, ASYLUM, "NEXT STAGE: C1 S2 - Verruckt (Starting R3)")
         saved = pair.host.tail.events_since(boot["host"], "BZ_EVENT", "GAUNTLET_BZ_SAVED")
         if not any(e.fields.get("perm", "").startswith("titan|") for e in saved):
             raise ScenarioFailure(f"bled-out guest's Class not saved: {[e.raw for e in saved]}")

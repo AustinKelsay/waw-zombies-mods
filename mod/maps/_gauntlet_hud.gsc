@@ -1,7 +1,7 @@
 // Persistent in-game HUD overlay for Zombie Gauntlet (Call of Duty: WaW 1.7).
 //
 // Renders a minimal, unobtrusive top-right badge showing the active Cycle and
-// Stage (1..4) while hiding the rolled Target Round (ADR-0001) without overlapping:
+// Stage (absolute number) while hiding the rolled Target Round (ADR-0001) without overlapping:
 //   - Top-center Prep Phase countdown (alignX="center", y=24..52, sort=9)
 //   - Center-middle Stage Clear banner (alignX="center", y=-36..26, sort=10)
 //   - Bottom-left stock round chalk HUD
@@ -16,7 +16,7 @@
 // Pure helper: formats an ASCII-safe badge string for WaW 1.7 bitmap fonts.
 // Intentionally hides the rolled Target Round for Hellhound-style suspense
 // (Zombie Gauntlet ADR-0001).
-format_gauntlet_badge_text( cycle, stage, target_round, mode_label )
+format_gauntlet_badge_text( cycle, stage, target_round, mode_label, next_display )
 {
 	label = "GAUNTLET";
 	if ( IsDefined( mode_label ) && mode_label != "" )
@@ -34,13 +34,14 @@ format_gauntlet_badge_text( cycle, stage, target_round, mode_label )
 	if ( IsDefined( stage ) && Int( stage ) >= 1 )
 	{
 		s = Int( stage );
-		if ( s > 4 )
-		{
-			s = 4;
-		}
 	}
 
-	return label + " - C" + c + " S" + s + "/4";
+	text = label + " - C" + c + " S" + s;
+	if ( IsDefined( next_display ) && next_display != "" )
+	{
+		text += " | Next: " + next_display;
+	}
+	return text;
 }
 
 // Badge mode label: "ROGUELITE" in Gauntlet Roguelite (gauntlet_roguelite 1), else "GAUNTLET".
@@ -125,7 +126,12 @@ init_gauntlet_hud( state, stage_info, effective_target_round )
 		target_round = Int( stage_info.target_round );
 	}
 
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label() );
+	level.gauntlet_hud_next_display = undefined;
+	if ( IsDefined( stage_info ) )
+	{
+		level.gauntlet_hud_next_display = stage_info.next_display;
+	}
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display );
 
 	hud = NewHudElem();
 	hud.alignX = "right";
@@ -177,7 +183,7 @@ update_gauntlet_hud( cycle, stage, target_round )
 		return false;
 	}
 
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label() );
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display );
 	if ( IsDefined( level.gauntlet_hud_text ) && level.gauntlet_hud_text == badge_text )
 	{
 		return true;
@@ -241,6 +247,7 @@ destroy_gauntlet_hud( reason )
 	level.gauntlet_hud_text = undefined;
 	level.gauntlet_hud_cycle = undefined;
 	level.gauntlet_hud_stage = undefined;
+	level.gauntlet_hud_next_display = undefined;
 	level.gauntlet_hud_target_round = undefined;
 
 	if ( destroyed_any )

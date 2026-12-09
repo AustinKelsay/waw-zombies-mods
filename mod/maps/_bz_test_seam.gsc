@@ -47,7 +47,12 @@ gauntlet_test_stage_span()
 
 gauntlet_test_cycle_order()
 {
-	return GetDvar( "gauntlet_test_cycle_order" );
+	order = GetDvar( "gauntlet_test_cycle_order" );
+	if ( order == "" )
+	{
+		order = GetDvar( "gauntlet_cycle_order" );
+	}
+	return order;
 }
 
 gauntlet_test_next_cycle_order()

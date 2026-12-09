@@ -9,6 +9,7 @@ so in ``previous=``.
 """
 
 import _common as common
+from _next_map import require_hud_announcement
 import _roguelite as rl
 import _world_state as ws
 from waw_harness.scenarios import Scenario
@@ -38,6 +39,7 @@ SCENARIO = Scenario(
 def run(ctx) -> None:
     with ctx.step("nacht_buy_at_a_machine"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=SCENARIO.map_name)
+        require_hud_announcement(ctx, stage, label="ROGUELITE", expected="nazi_zombie_asylum")
         roll, spawned = rl.machines(ctx, SCENARIO.map_name)
         nacht_perks = rl.require_roll(ctx, "prototype", roll, spawned)
         ws.ready(ctx)
@@ -51,6 +53,7 @@ def run(ctx) -> None:
     with ctx.step("verruckt_keeps_the_perk_and_rolls_anew"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=stage.offset + 1, timeout_s=PREP_S + 240.0,
                                map="nazi_zombie_asylum")
+        require_hud_announcement(ctx, stage, label="ROGUELITE", expected="nazi_zombie_sumpf")
         restored = ctx.wait_event("BZ_EVENT", "GAUNTLET_BZ_RESTORED", since=stage.offset, timeout_s=60.0,
                                   map="nazi_zombie_asylum")
         common.record(ctx, "restored", dict(restored.fields))

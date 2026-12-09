@@ -40,12 +40,6 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 		final_cycle = Int( stage_info.cycle );
 	}
 
-	parsed_order = undefined;
-	if ( IsDefined( state ) && IsDefined( state.cycle_order ) && state.cycle_order != "" )
-	{
-		parsed_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
-	}
-
 	final_stage = 1;
 	if ( IsDefined( state ) && IsDefined( state.stage ) && Int( state.stage ) >= 1 )
 	{
@@ -55,24 +49,6 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 	{
 		final_stage = Int( stage_info.stage );
 	}
-	else if ( resolved_map != "" )
-	{
-		map_stage = maps\_gauntlet_rules::stage_index_for_map_in_order( resolved_map, parsed_order );
-		if ( map_stage >= 1 )
-		{
-			final_stage = map_stage;
-		}
-	}
-
-	if ( final_stage < 1 )
-	{
-		final_stage = 1;
-	}
-	else if ( final_stage > 4 )
-	{
-		final_stage = 4;
-	}
-
 	if ( !IsDefined( stage_info ) )
 	{
 		state_start = undefined;
@@ -85,7 +61,7 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 		{
 			state_target = state.target_round;
 		}
-		stage_info = maps\_gauntlet_rules::get_stage_info( final_cycle, final_stage, parsed_order, state_start, state_target );
+		stage_info = maps\_gauntlet_rules::get_stage_info( final_stage, resolved_map, state_start, state_target );
 	}
 
 	if ( resolved_map == "" && IsDefined( stage_info.map_name ) )
@@ -101,10 +77,6 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 	if ( !IsDefined( display_name ) && resolved_map != "" )
 	{
 		display_name = maps\_gauntlet_rules::get_display_name_for_map( resolved_map );
-	}
-	if ( !IsDefined( display_name ) )
-	{
-		display_name = maps\_gauntlet_rules::get_display_name_for_stage( final_stage );
 	}
 	if ( !IsDefined( display_name ) )
 	{
@@ -155,7 +127,7 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 	summary.run_id = run_id;
 
 	summary.title_line = "RUN OVER - TEAM WIPE";
-	summary.stage_line = "Final Cycle: " + final_cycle + " | Stage: " + final_stage + "/4 (" + display_name + ")";
+	summary.stage_line = "Final Cycle: " + final_cycle + " | Stage: " + final_stage + " (" + display_name + ")";
 	summary.round_line = "Final Round Reached: " + resolved_final_round;
 	summary.total_line = "Total Rounds Cleared: " + total_rounds_cleared;
 
@@ -297,12 +269,7 @@ handle_team_wipe()
 	stage_info = level.gauntlet_stage_info;
 	if ( !IsDefined( stage_info ) )
 	{
-		parsed_order = undefined;
-		if ( IsDefined( state ) && IsDefined( state.cycle_order ) && state.cycle_order != "" )
-		{
-			parsed_order = maps\_gauntlet_rules::parse_cycle_order( state.cycle_order );
-		}
-		stage_info = maps\_gauntlet_rules::get_stage_info( state.cycle, state.stage, parsed_order, state.start_round, state.target_round );
+		stage_info = maps\_gauntlet_rules::get_stage_info( state.stage, current_map, state.start_round, state.target_round );
 	}
 
 	final_round = stage_info.start_round;
@@ -347,7 +314,7 @@ handle_team_wipe()
 		handoff_cleared = 1;
 	}
 	progression_cleared = 0;
-	if ( GetDvar( "gauntlet_cycle_order" ) == "" && GetDvar( "gauntlet_start_round" ) == "" && GetDvar( "gauntlet_target_round" ) == "" )
+	if ( GetDvar( "gauntlet_current_map" ) == "" && GetDvar( "gauntlet_announced_map" ) == "" && GetDvar( "gauntlet_start_round" ) == "" && GetDvar( "gauntlet_target_round" ) == "" )
 	{
 		progression_cleared = 1;
 	}
@@ -367,11 +334,16 @@ handle_team_wipe()
 	summary_delay = resolve_summary_delay();
 	show_run_summary_overlay( summary, summary_delay );
 
-	// Reset Co-op lobby next map back to Cycle 1 Stage 1 (Nacht der Untoten)
-	// before exiting so relaunching after a wipe never reloads the wiped map.
+	// Return to the selected Start Map in the Co-op lobby (default Nacht).
+	// The host can pick a different Start Map for the next Run.
 	if ( maps\_gauntlet_transition::use_coop_path() )
 	{
-		maps\_gauntlet_transition::exit_to_lobby( "team_wipe", "nazi_zombie_prototype" );
+		start_map = GetDvar( "gauntlet_start_map" );
+		if ( !maps\_gauntlet_rules::is_valid_stage_map( start_map ) )
+		{
+			start_map = "nazi_zombie_prototype";
+		}
+		maps\_gauntlet_transition::exit_to_lobby( "team_wipe", start_map );
 		return true;
 	}
 

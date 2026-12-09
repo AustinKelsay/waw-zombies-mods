@@ -7,8 +7,8 @@ therefore try several spots around each trigger and report which one worked.
 
 Deterministic Cycle 1 -> Cycle 2 revisit with two loads of one map (no five-map Cycle, see #147):
   - boot map M as Cycle 1 Stage 4 of a Run in progress (Run dvars, as ``_matrix.gauntlet_dvars``);
-  - ``gauntlet_test_next_cycle_order`` starts Cycle 2 on M again (the override skips the
-    no-back-to-back shuffle rule);
+  - ``gauntlet_test_next_cycle_order`` starts Stage 5 on M again (the explicit test override skips the
+    normal no-back-to-back rule);
   - ``gauntlet_test_target_round`` ends the Stage on its first round, ``gauntlet_test_autoclear``
     clears it, and a long ``gauntlet_test_prep_duration`` holds zombies while the test acts.
 """
@@ -102,7 +102,7 @@ def names(shorts) -> str:
 
 
 def run_dvars(cycle: int, stage: int, order, *extra: tuple[str, str]) -> tuple[tuple[str, str], ...]:
-    """Boot as a Stage of a Run in progress (a fresh Run would redirect to Nacht)."""
+    """Boot as an existing Stage to exercise a deterministic test route and round."""
     return (
         ("gauntlet_enabled", "1"), ("gauntlet_active", "1"), ("gauntlet_run_id", "world_state"),
         ("gauntlet_cycle", str(cycle)), ("gauntlet_stage", str(stage)), ("gauntlet_cycle_order", names(order)),
@@ -280,7 +280,7 @@ def run_revisit(ctx, plan: Plan) -> None:
         saved = ctx.wait_event("GAUNTLET_EVENT", "POINTS_SAVED", since=0, timeout_s=30.0)
         cursor = ctx.tail.cursor()
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=saved.offset, timeout_s=120.0, cycle="2", map=plan.map_name)
-        ctx.require("cycle_2_stage_1", stage.fields.get("stage") == "1", stage.raw)
+        ctx.require("cycle_2_stage_5", stage.fields.get("stage") == "5", stage.raw)
 
     with ctx.step("visit_2_replayed_before_zombies"):
         replay = ctx.wait_event("GAUNTLET_EVENT", "WORLD_STATE_REPLAY", since=stage.offset, timeout_s=30.0, map=plan.map_name)

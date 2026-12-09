@@ -234,7 +234,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         category="engine",
         args=("scripts/verify_cycle1.py", "--skip-build"),
         script_relpath="scripts/verify_cycle1.py",
-        description="Verify continuous Solo 4-map Cycle 1 progression, points carryover, and Cycle 2 wrap.",
+        description="Verify deterministic Solo Stage progression, points carryover, and Cycle 2 beginning at Stage 5.",
     ),
     StageSpec(
         stage_id="solo-cycle2",
@@ -314,7 +314,7 @@ GATE_STAGES: tuple[StageSpec, ...] = (
         category="engine",
         args=(BZ_COOP_VISUALS_SCRIPT, "--skip-build", "--mode", "enhanced-gauntlet"),
         script_relpath=BZ_COOP_VISUALS_SCRIPT,
-        description="API selftest seed (GSC calls, no player input): Base Zombies state through four Gauntlet handoffs and Cycle 2 Stage 1 wipe cleanup.",
+        description="API selftest seed (GSC calls, no player input): Base Zombies state through four announced Next Map handoffs (including HUD checks) and Stage 5 wipe cleanup.",
     ),
     StageSpec(
         stage_id="bz-visual-tour",

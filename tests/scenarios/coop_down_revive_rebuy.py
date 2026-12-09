@@ -189,7 +189,7 @@ def run(pair):
         cursors = pair.cursors()
         pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION", timeout=120,
                        next_map=ASYLUM, mode="coop", player_count=2)
-        pair.handoff(cursors, ASYLUM, "NEXT STAGE: C1 S2/4 - Verruckt (Starting R3)")
+        pair.handoff(cursors, ASYLUM, "NEXT STAGE: C1 S2 - Verruckt (Starting R3)")
         pair.frames("carried_icon_lobby")
         boot = start_map(pair, ASYLUM)
         wait_parity(pair, boot["host"])

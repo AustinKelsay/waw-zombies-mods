@@ -326,8 +326,8 @@ class TestModeGates(RogueliteCase):
 
     def test_badge_names_the_active_mode(self) -> None:
         hud = "maps\\_gauntlet_hud"
-        self.assertEqual(self.gsc.call(hud, "format_gauntlet_badge_text", 1, 2, 9), "GAUNTLET - C1 S2/4")
-        self.assertEqual(self.gsc.call(hud, "format_gauntlet_badge_text", 2, 3, 9, "ROGUELITE"), "ROGUELITE - C2 S3/4")
+        self.assertEqual(self.gsc.call(hud, "format_gauntlet_badge_text", 1, 2, 9), "GAUNTLET - C1 S2")
+        self.assertEqual(self.gsc.call(hud, "format_gauntlet_badge_text", 2, 7, 9, "ROGUELITE", "Der Riese"), "ROGUELITE - C2 S7 | Next: Der Riese")
         self.assertEqual(self.gsc.call(hud, "gauntlet_badge_mode_label"), "GAUNTLET")
         self.dvars.set("gauntlet_roguelite", "1")
         self.assertEqual(self.gsc.call(hud, "gauntlet_badge_mode_label"), "ROGUELITE")
@@ -756,18 +756,21 @@ ROGUELITE_GATES = dict.fromkeys(GATES, "1") | {"gauntlet_enabled": "1", "gauntle
 
 
 class TestMenus(MenuSession):
+    START_MAPS = tuple(f"nazi_zombie_{m}" for m in ("prototype", "asylum", "sumpf", "factory"))
     """Every place a mode is picked: Roguelite sets both gates; every other choice clears it."""
 
     def gates(self, menus) -> dict[str, str]:
         return {g: menus.dvars.get(g) for g in ROGUELITE_GATES}
 
-    def test_solo_roguelite_buttons_start_a_roguelite_run_on_nacht(self) -> None:
-        for menu, (leak, dvars) in product(("main.menu", "levels.menu"), LEAKS.items()):
-            with self.subTest(menu=menu, leak=leak):
+    def test_solo_roguelite_buttons_start_a_roguelite_run_on_any_map(self) -> None:
+        for menu, (leak, dvars), start in product(("main.menu", "levels.menu"), LEAKS.items(), self.START_MAPS):
+            with self.subTest(menu=menu, leak=leak, start=start):
                 menus = self.session(**(dvars | {"gauntlet_roguelite_last": "map=nazi_zombie_sumpf;perks=lucky"}))
                 menus.button(menu, "GAUNTLET ROGUELITE")
+                self.assertEqual(menus.maps, [])
+                menus.choose_start_map(start)
                 self.assertEqual(self.gates(menus), ROGUELITE_GATES)
-                self.assertEqual(menus.maps, ["nazi_zombie_prototype"])
+                self.assertEqual(menus.maps, [start])
                 self.assertEqual(menus.dvars.get("gauntlet_roguelite_last"), "")
 
     def test_every_other_solo_entry_clears_a_stale_roguelite_flag(self) -> None:
@@ -777,6 +780,8 @@ class TestMenus(MenuSession):
             with self.subTest(button=label, menu=menu):
                 menus = self.session(**ROGUELITE_GATES)
                 menus.button(menu, label)
+                if label == "ZOMBIE GAUNTLET":
+                    menus.choose_start_map("nazi_zombie_factory")
                 self.assertEqual(menus.dvars.get("gauntlet_roguelite"), "0")
         for entry in ("LOCAL_ZOMBIE_RESET", "BZ_CLASSIC_MODE_ACTION", "GAUNTLET_CLASSIC_MODE_ACTION"):
             with self.subTest(entry=entry):

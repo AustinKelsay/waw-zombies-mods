@@ -64,8 +64,8 @@ PLANS = {"prototype": NACHT, "asylum": VERRUCKT, "sumpf": SHI_NO_NUMA, "factory"
 def gauntlet_dvars(short: str) -> tuple[tuple[str, str], ...]:
     """``gauntlet_enabled`` alone turns Enhanced Mode on (ADR-0006).
 
-    A fresh Run always opens on Nacht (anything else redirects there), so the other maps boot as
-    the matching Cycle 1 Stage of a Run already in progress.
+    For the matrix, non-Nacht maps boot as seeded Stages of a Run in progress
+    to exercise high-round initialization as well as map parity.
     """
     stage = CYCLE_ORDER.index(short) + 1
     dvars = (("gauntlet_enabled", "1"),)

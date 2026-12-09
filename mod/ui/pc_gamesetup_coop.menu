@@ -125,7 +125,7 @@
 			mouseExit 		{ setitemcolor maplist bordercolor 1 1 1 0.15 }
 		}
 
-		// Gauntlet map lock / queued next-Stage status readout
+		// Gauntlet Start Map picker / queued next-Stage status readout
 		GAUNTLET_COOP_SETUP_LOCKED_MAP_BOX
 
 		itemDef
@@ -218,7 +218,7 @@
 			}
 		}
 
-		// Fresh Gauntlet Run accept: forces Nacht der Untoten and clears stale Run dvars
+		// Fresh Gauntlet Run accept: retains the chosen Start Map and clears stale Run dvars
 		itemDef
 		{
 			name			accept_gauntlet_fresh

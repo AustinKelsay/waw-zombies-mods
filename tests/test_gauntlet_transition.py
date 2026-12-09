@@ -218,15 +218,15 @@ class TestCoopLatch(unittest.TestCase):
         for systemlink, coop in (("1", "1"), ("0", "0")):
             with self.subTest(systemlink=systemlink):
                 gsc = TransitionRuntime(systemlink=systemlink)
-                gsc.level.set_field("script", "nazi_zombie_factory")  # fresh Run off Nacht: redirect
+                gsc.level.set_field("script", "nazi_zombie_factory")  # valid Start Map
                 gsc.call(MODE, "on_stage_init")
                 self.assertEqual(
                     gsc.events("SESSION_MODE"),
                     [f"GAUNTLET_EVENT|SESSION_MODE|coop={coop};systemlink={systemlink};onlinegame=0;"
                      "players=0;map=nazi_zombie_factory"],
                 )
-                self.assertIn(f"latched={coop}", gsc.events("TRANSITION_PATH")[0])
-                self.assertIn("path=fresh_run_redirect", gsc.events("TRANSITION_PATH")[0])
+                self.assertEqual(gsc.events("TRANSITION_PATH"), [])
+                self.assertIn("map=nazi_zombie_factory", gsc.events("STAGE_INIT")[0])
 
     def test_classic_mode_latches_nothing(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
@@ -248,13 +248,13 @@ class TestClientHandoff(unittest.TestCase):
         gsc.call(TRANSITION, "latch_session_mode")
         # Registered and empty from Stage start, so the later value is a logged change on the client.
         self.assertEqual(guest.client_dvars["gauntlet_lobby_status"], "")
-        info = gsc.call(RULES, "get_stage_info", 1, 2, UNDEFINED, 5, 9)
+        info = gsc.call(RULES, "get_stage_info", 2, "nazi_zombie_asylum", 5, 9)
         gsc.call(STATE, "set_lobby_handoff_dvars", info)
         gsc.call(TRANSITION, "push_client_handoff")
         expected = {
             "gauntlet_next_map": "nazi_zombie_asylum",
             "gauntlet_next_display": "Verruckt",
-            "gauntlet_lobby_status": "NEXT STAGE: C1 S2/4 - Verruckt (Starting R5)",
+            "gauntlet_lobby_status": "NEXT STAGE: C1 S2 - Verruckt (Starting R5)",
         }
         self.assertEqual(guest.client_dvars, expected)
         self.assertEqual(host.client_dvars, {})  # the host's client shares the server's dvars
@@ -284,7 +284,7 @@ class TestTeamWipeHandoff(unittest.TestCase):
         gsc.level.set_field("script", "nazi_zombie_asylum")
         gsc.level.set_field("round_number", 4)
         gsc.level.set_field("gauntlet_state", state)
-        gsc.level.set_field("gauntlet_stage_info", gsc.call(RULES, "get_stage_info", 1, 2))
+        gsc.level.set_field("gauntlet_stage_info", gsc.call(RULES, "get_stage_info", 2, "nazi_zombie_asylum"))
         gsc.level.set_field("gauntlet_coop_latched", coop_latched)
         self.assertTrue(gsc.call(WIPE, "handle_team_wipe"))
         path = [e for e in gsc.emitted_events if e.startswith("GAUNTLET_EVENT|TRANSITION_PATH|")]

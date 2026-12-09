@@ -3,22 +3,22 @@
 
 Runs three focused CoDWaW.exe Solo verification scenarios against the built
 waw_gauntlet mod:
-  1. Cycle 1 Stage 4 (Der Riese) -> Cycle 2 Stage 1 (Nacht) wrap:
+  1. Cycle 1 Stage 4 (Der Riese) -> Cycle 2 Stage 5 (Nacht) wrap:
      - Verifies Cycle 1 skips Prep Phase completely.
-     - Verifies automatic wrap to Cycle 2 Stage 1 at Round 10 with Points Floor 1,000.
+     - Verifies automatic wrap to Cycle 2 Stage 5 at Round 10 with Points Floor 1,000.
      - Verifies HIGH_ROUND_APPLIED (zombie_health=1045, zombie_move_speed=80).
      - Verifies PREP_PHASE_START -> PREP_PHASE_END strictly BEFORE ZOMBIE_SPAWNED_SAMPLE.
      - Verifies actual spawned Round 10 zombie health == 1045 (zero double-scaling)
        and sprint movement speed.
-  2. Surplus preservation on Cycle 2 Stage 1 (Nacht):
-     - Enters Cycle 2 Stage 1 carrying 8500 points (> 1,000 Points Floor) with production
+  2. Surplus preservation on Cycle 2 Stage 5 (Nacht):
+     - Enters Cycle 2 Stage 5 carrying 8500 points (> 1,000 Points Floor) with production
        Target Round (15).
      - Verifies POINTS_APPLIED preserves 8500 instead of overwriting to 1,000.
      - Verifies Prep Phase ordering and actual spawned Round 10 zombie health == 1045.
-  3. Cycle 2 Stage 4 (Der Riese) -> Cycle 3 Stage 1 (Nacht) wrap:
+  3. Cycle 2 Stage 8 (Der Riese) -> Cycle 3 Stage 9 (Nacht) wrap:
      - Verifies Der Riese at Round 10 reschedules Hellhound round naturally
        (11 <= next_dog_round <= 15) and spawns Round 10 zombies at health == 1045.
-     - Verifies automatic wrap to Cycle 3 Stage 1 (Nacht) at Round 15 with Points Floor 1,500,
+     - Verifies automatic wrap to Cycle 3 Stage 9 (Nacht) at Round 15 with Points Floor 1,500,
        HIGH_ROUND_APPLIED (zombie_health=1679, zombie_move_speed=120), Prep Phase ordering,
        and actual spawned Round 15 zombie health == 1679.
 """
@@ -238,7 +238,7 @@ def analyze_c1_to_c2_wrap_log(
     log_text: str,
     expected_prep_duration: int = 3,
 ) -> tuple[list[GauntletEvent], list[str]]:
-    """Validate Cycle 1 Stage 4 (factory) -> Cycle 2 Stage 1 (prototype, R10) wrap."""
+    """Validate Cycle 1 Stage 4 (factory) -> Cycle 2 Stage 5 (prototype, R10) wrap."""
     events = verify_cycle1.parse_gauntlet_events(log_text)
     errors: list[str] = []
     _check_fatal_patterns(log_text, errors)
@@ -246,7 +246,7 @@ def analyze_c1_to_c2_wrap_log(
     stages = _split_stages(events)
     if len(stages) < 2:
         errors.append(
-            f"Expected at least 2 STAGE_INIT slices (Cycle 1 Stage 4 + Cycle 2 Stage 1), found {len(stages)}"
+            f"Expected at least 2 STAGE_INIT slices (Cycle 1 Stage 4 + Cycle 2 Stage 5), found {len(stages)}"
         )
         return events, errors
 
@@ -274,14 +274,14 @@ def analyze_c1_to_c2_wrap_log(
     if clear_ev is None:
         errors.append("Cycle 1 Stage 4 missing STAGE_CLEAR")
     else:
-        for k, exp in (("cycle", "1"), ("stage", "4"), ("completed_round", "9"), ("next_cycle", "2"), ("next_stage", "1"), ("next_map", "nazi_zombie_prototype")):
+        for k, exp in (("cycle", "1"), ("stage", "4"), ("completed_round", "9"), ("next_cycle", "2"), ("next_stage", "5"), ("next_map", "nazi_zombie_prototype")):
             if clear_ev.fields.get(k) != exp:
                 errors.append(f"Cycle 1 Stage 4 STAGE_CLEAR {k}={clear_ev.fields.get(k)!r}, expected {exp!r}")
 
     c2_pts_ev = next((e for e in c2_s1 if e.event_type == "POINTS_APPLIED"), None)
     dest_player = c2_pts_ev.fields.get("player", "") if c2_pts_ev is not None else ""
     if c2_pts_ev is not None and not dest_player:
-        errors.append(f"Cycle 2 Stage 1 (wrap): POINTS_APPLIED missing player ({c2_pts_ev.raw})")
+        errors.append(f"Cycle 2 Stage 5 (wrap): POINTS_APPLIED missing player ({c2_pts_ev.raw})")
     c1_s4_saved = next(
         (
             e
@@ -305,9 +305,9 @@ def analyze_c1_to_c2_wrap_log(
 
     _verify_high_round_stage(
         stage_events=c2_s1,
-        label="Cycle 2 Stage 1 (wrap)",
+        label="Cycle 2 Stage 5 (wrap)",
         expected_cycle=2,
-        expected_stage=1,
+        expected_stage=5,
         expected_map="nazi_zombie_prototype",
         expected_start_round=10,
         expected_health=1045,
@@ -321,7 +321,7 @@ def analyze_c1_to_c2_wrap_log(
     if expected_c2_carried is not None and c2_pts_ev is not None:
         if c2_pts_ev.fields.get("carried") != expected_c2_carried:
             errors.append(
-                f"Cycle 2 Stage 1 (wrap): POINTS_APPLIED carried={c2_pts_ev.fields.get('carried')!r}, "
+                f"Cycle 2 Stage 5 (wrap): POINTS_APPLIED carried={c2_pts_ev.fields.get('carried')!r}, "
                 f"expected {expected_c2_carried!r} ({c2_pts_ev.raw})"
             )
 
@@ -333,21 +333,21 @@ def analyze_surplus_preservation_log(
     expected_surplus: int = 8500,
     expected_prep_duration: int = 3,
 ) -> tuple[list[GauntletEvent], list[str]]:
-    """Validate entering Cycle 2 Stage 1 with carried surplus preserves exact surplus."""
+    """Validate entering Cycle 2 Stage 5 with carried surplus preserves exact surplus."""
     events = verify_cycle1.parse_gauntlet_events(log_text)
     errors: list[str] = []
     _check_fatal_patterns(log_text, errors)
 
     stages = _split_stages(events)
     if not stages:
-        errors.append("Expected Cycle 2 Stage 1 STAGE_INIT, found none")
+        errors.append("Expected Cycle 2 Stage 5 STAGE_INIT, found none")
         return events, errors
 
     _verify_high_round_stage(
         stage_events=stages[0],
-        label="Cycle 2 Stage 1 (surplus)",
+        label="Cycle 2 Stage 5 (surplus)",
         expected_cycle=2,
-        expected_stage=1,
+        expected_stage=5,
         expected_map="nazi_zombie_prototype",
         expected_start_round=10,
         expected_target_round=14,
@@ -367,7 +367,7 @@ def analyze_c2_to_c3_wrap_log(
     log_text: str,
     expected_prep_duration: int = 3,
 ) -> tuple[list[GauntletEvent], list[str]]:
-    """Validate Cycle 2 Stage 4 (factory, R14 + dogs) -> Cycle 3 Stage 1 (prototype, R15) wrap."""
+    """Validate Cycle 2 Stage 8 (factory, R14 + dogs) -> Cycle 3 Stage 9 (prototype, R15) wrap."""
     events = verify_cycle1.parse_gauntlet_events(log_text)
     errors: list[str] = []
     _check_fatal_patterns(log_text, errors)
@@ -375,7 +375,7 @@ def analyze_c2_to_c3_wrap_log(
     stages = _split_stages(events)
     if len(stages) < 2:
         errors.append(
-            f"Expected at least 2 STAGE_INIT slices (Cycle 2 Stage 4 + Cycle 3 Stage 1), found {len(stages)}"
+            f"Expected at least 2 STAGE_INIT slices (Cycle 2 Stage 8 + Cycle 3 Stage 9), found {len(stages)}"
         )
         return events, errors
 
@@ -384,9 +384,9 @@ def analyze_c2_to_c3_wrap_log(
 
     _verify_high_round_stage(
         stage_events=c2_s4,
-        label="Cycle 2 Stage 4 (factory)",
+        label="Cycle 2 Stage 8 (factory)",
         expected_cycle=2,
-        expected_stage=4,
+        expected_stage=8,
         expected_map="nazi_zombie_factory",
         expected_start_round=14,
         expected_health=1527,
@@ -400,16 +400,16 @@ def analyze_c2_to_c3_wrap_log(
 
     clear_ev = next((e for e in c2_s4 if e.event_type == "STAGE_CLEAR"), None)
     if clear_ev is None:
-        errors.append("Cycle 2 Stage 4 missing STAGE_CLEAR")
+        errors.append("Cycle 2 Stage 8 missing STAGE_CLEAR")
     else:
-        for k, exp in (("cycle", "2"), ("stage", "4"), ("completed_round", "14"), ("next_cycle", "3"), ("next_stage", "1"), ("next_map", "nazi_zombie_prototype")):
+        for k, exp in (("cycle", "2"), ("stage", "8"), ("completed_round", "14"), ("next_cycle", "3"), ("next_stage", "9"), ("next_map", "nazi_zombie_prototype")):
             if clear_ev.fields.get(k) != exp:
-                errors.append(f"Cycle 2 Stage 4 STAGE_CLEAR {k}={clear_ev.fields.get(k)!r}, expected {exp!r}")
+                errors.append(f"Cycle 2 Stage 8 STAGE_CLEAR {k}={clear_ev.fields.get(k)!r}, expected {exp!r}")
 
     c3_pts_ev = next((e for e in c3_s1 if e.event_type == "POINTS_APPLIED"), None)
     dest_player = c3_pts_ev.fields.get("player", "") if c3_pts_ev is not None else ""
     if c3_pts_ev is not None and not dest_player:
-        errors.append(f"Cycle 3 Stage 1 (wrap): POINTS_APPLIED missing player ({c3_pts_ev.raw})")
+        errors.append(f"Cycle 3 Stage 9 (wrap): POINTS_APPLIED missing player ({c3_pts_ev.raw})")
     c2_s4_saved = next(
         (
             e
@@ -425,7 +425,7 @@ def analyze_c2_to_c3_wrap_log(
     expected_c3_carried: str | None = None
     if c2_s4_saved is None or not c2_s4_saved.fields.get("points", "").isdigit():
         errors.append(
-            f"Cycle 2 Stage 4 missing valid POINTS_SAVED event for player={dest_player!r} on nazi_zombie_factory"
+            f"Cycle 2 Stage 8 missing valid POINTS_SAVED event for player={dest_player!r} on nazi_zombie_factory"
         )
     else:
         expected_c3_carried = c2_s4_saved.fields["points"]
@@ -433,9 +433,9 @@ def analyze_c2_to_c3_wrap_log(
 
     _verify_high_round_stage(
         stage_events=c3_s1,
-        label="Cycle 3 Stage 1 (wrap)",
+        label="Cycle 3 Stage 9 (wrap)",
         expected_cycle=3,
-        expected_stage=1,
+        expected_stage=9,
         expected_map="nazi_zombie_prototype",
         expected_start_round=15,
         expected_health=1679,
@@ -449,7 +449,7 @@ def analyze_c2_to_c3_wrap_log(
     if expected_c3_carried is not None and c3_pts_ev is not None:
         if c3_pts_ev.fields.get("carried") != expected_c3_carried:
             errors.append(
-                f"Cycle 3 Stage 1 (wrap): POINTS_APPLIED carried={c3_pts_ev.fields.get('carried')!r}, "
+                f"Cycle 3 Stage 9 (wrap): POINTS_APPLIED carried={c3_pts_ev.fields.get('carried')!r}, "
                 f"expected {expected_c3_carried!r} ({c3_pts_ev.raw})"
             )
 
@@ -550,10 +550,10 @@ def main(argv: list[str] | None = None) -> int:
     display_num, xvfb, xfwm, xdg_tmp = smoke_verify.start_virtual_display()
     results: list[ScenarioResult] = []
     try:
-        # Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 1 (prototype, R10, Floor=1000, Prep Phase)
-        print("\n--> Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 1 (prototype, R10) wrap")
+        # Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 5 (prototype, R10, Floor=1000, Prep Phase)
+        print("\n--> Scenario 1: Cycle 1 Stage 4 (factory, R9) -> Cycle 2 Stage 5 (prototype, R10) wrap")
         res1 = run_waw_scenario(
-            name="Cycle 1 Stage 4 -> Cycle 2 Stage 1 wrap",
+            name="Cycle 1 Stage 4 -> Cycle 2 Stage 5 wrap",
             log_filename="cycle2_s1_c1_to_c2_wrap.console.log",
             start_map="nazi_zombie_factory",
             extra_dvars=[
@@ -593,13 +593,13 @@ def main(argv: list[str] | None = None) -> int:
                 observed_player_key = ev.fields["player"]
                 break
 
-        # Scenario 2: Surplus preservation (8500 > 1000 floor) on Cycle 2 Stage 1 (prototype, R10..14)
+        # Scenario 2: Surplus preservation (8500 > 1000 floor) on Cycle 2 Stage 5 (prototype, R10..14)
         print(
-            f"\n--> Scenario 2: Surplus preservation on Cycle 2 Stage 1 "
+            f"\n--> Scenario 2: Surplus preservation on Cycle 2 Stage 5 "
             f"({observed_player_key}=8500 > floor 1000)"
         )
         res2 = run_waw_scenario(
-            name="Cycle 2 Stage 1 surplus preservation (8500)",
+            name="Cycle 2 Stage 5 surplus preservation (8500)",
             log_filename="cycle2_s2_surplus_preservation.console.log",
             start_map="nazi_zombie_prototype",
             extra_dvars=[
@@ -632,10 +632,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         results.append(res2)
 
-        # Scenario 3: Cycle 2 Stage 4 (factory, R14 + dogs) -> Cycle 3 Stage 1 (prototype, R15, Floor=1500)
-        print("\n--> Scenario 3: Cycle 2 Stage 4 (factory, R14 + Hellhounds) -> Cycle 3 Stage 1 (prototype, R15) wrap")
+        # Scenario 3: Cycle 2 Stage 8 (factory, R14 + dogs) -> Cycle 3 Stage 9 (prototype, R15, Floor=1500)
+        print("\n--> Scenario 3: Cycle 2 Stage 8 (factory, R14 + Hellhounds) -> Cycle 3 Stage 9 (prototype, R15) wrap")
         res3 = run_waw_scenario(
-            name="Cycle 2 Stage 4 -> Cycle 3 Stage 1 wrap",
+            name="Cycle 2 Stage 8 -> Cycle 3 Stage 9 wrap",
             log_filename="cycle2_s3_c2_to_c3_wrap.console.log",
             start_map="nazi_zombie_factory",
             extra_dvars=[

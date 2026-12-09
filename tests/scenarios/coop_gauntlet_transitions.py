@@ -94,7 +94,7 @@ def run(pair):
             if [e.fields["step"] for e in handoff_steps] != expected:
                 raise ScenarioFailure(f"Unexpected hand-back order: {handoff_steps}")
             start_round = int(clear.fields["completed_round"]) + 1
-            status = f"NEXT STAGE: C1 S{stage}/4 - {DISPLAY[next_map]} (Starting R{start_round})"
+            status = f"NEXT STAGE: C1 S{stage} - {DISPLAY[next_map]} (Starting R{start_round})"
             saved = pair.host.tail.events_since(cursors["host"], "GAUNTLET_EVENT", "POINTS_SAVED")
             pair.handoff(cursors, next_map, status)
             pair.frames(f"lobby_for_stage_{stage}")
