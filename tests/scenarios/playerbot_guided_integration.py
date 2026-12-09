@@ -230,7 +230,9 @@ def _run(ctx):
         decision = shop.decide(view, time.monotonic())
         if survival_pilot is not None and room is None:
             # Away from the spawn wall a dry or low Kar98k asks for the walk back (#289 resupply).
-            request = survival_mode.resupply_request(survival_pilot, view, time.monotonic())
+            owned = any(e.get("reason") == "wall_hud_confirmed" and (e.get("before") or {}).get("prompt") == "kar98k:gun"
+                        for e in shop.journal)
+            request = survival_mode.resupply_request(survival_pilot, view, time.monotonic(), kar98k_owned=owned)
             if request is not None and resupply["pending"] is None and resupply["trips"] < RESUPPLY_TRIPS_MAX:
                 resupply["pending"] = {"at": visible.t_mono, "reason": request.reason,
                                        "balance": view.balance, "clip": view.clip, "reserve": view.reserve}

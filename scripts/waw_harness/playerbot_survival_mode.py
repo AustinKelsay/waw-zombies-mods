@@ -9,6 +9,7 @@ as each policy documents. Nothing here opens a device or a lease.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import time
 
@@ -181,8 +182,16 @@ def frame_inputs(reading, *, log_text: str):
     return scene, healthy, log_text
 
 
-def resupply_request(pilot, view, now: float):
-    """The resupply decision for a non-spawn-room HUD view when it asks for the walk back, else None."""
+def resupply_request(pilot, view, now: float, *, kar98k_owned: bool = False):
+    """The resupply decision for a non-spawn-room HUD view when it asks for the walk back, else None.
+
+    An unread loadout never asks for a gun purchase. A Kar98k bought and confirmed at spawn counts as
+    owned even when the HUD primaries read is absent (#289 take 1: four wasted trips for a second gun).
+    """
+    if view.primaries is None:
+        if not kar98k_owned:
+            return None
+        view = dataclasses.replace(view, primaries=("kar98k",))
     decision = pilot.purchase_plan(view, now)
     if decision.action == "seek" and decision.target == "kar98k":
         return decision

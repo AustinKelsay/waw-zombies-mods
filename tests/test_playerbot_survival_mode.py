@@ -366,3 +366,25 @@ class FrameFedInputsTests(unittest.TestCase):
         pilot.observe_round(2, 9.5)  # a lull after a round start; with no round seen the tick is combat
         decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board=None, now=10.0)
         self.assertEqual((decision.action, decision.reason), ("skip", "board_not_open"))
+
+
+class UnknownLoadoutResupplyTests(unittest.TestCase):
+    """Live take 1 (#289): unread primaries requested four wall-gun trips for a Kar98k already bought at spawn."""
+
+    def test_unknown_primaries_never_request_a_wall_gun(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.set_spawn_balance(500)
+        view = ShopView(10.0, None, 300, "none", None, 3, None, ammo_full=None, primaries=None)
+        self.assertIsNone(mode.resupply_request(pilot, view, 10.0))
+
+    def test_confirmed_spawn_kar98k_is_owned_even_when_hud_loadout_is_unread(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.set_spawn_balance(500)
+        view = ShopView(10.0, None, 300, "none", None, 3, None, ammo_full=None, primaries=None)
+        self.assertIsNone(mode.resupply_request(pilot, view, 10.0, kar98k_owned=True))
+
+    def test_owned_kar98k_with_unknown_weapon_does_not_request_a_refill(self):
+        pilot = mode.SurvivalPilot(combat=None)
+        pilot.set_spawn_balance(500)
+        view = ShopView(10.0, None, 300, "none", None, 0, 0, ammo_full=False, primaries=("kar98k",))
+        self.assertIsNone(mode.resupply_request(pilot, view, 10.0))
