@@ -1177,6 +1177,7 @@ def inject_zombiemode_hooks(
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
     text = _patch_stock_jugg_heal_clamp(text, map_name)
+    text = patch_player_damage_override_applies_damage(text, map_name)
     text = _guard_round_spawning_empty_spawns(text, map_name)
     # Stock low-ammo VO ignores bottle and syrette models. Ignore the two loan items too.
     text = re.sub(
@@ -2322,6 +2323,117 @@ def inject_zombiemode_score_hooks(script_bytes: bytes, *, observe_combat: bool =
             r"maps\_bzt_agent::bzt_agent_combat_score( self, event, mod, points );",
             text, count=1,
         )
+    return text.encode("latin1")
+
+
+CALLBACK_OVERRIDE_RETURNS_RE = re.compile(
+    r"if\s*\(\s*IsDefined\(\s*level\.overridePlayerDamage\s*\)\s*\)\s*\{\s*"
+    r"self\s*\[\[\s*level\.overridePlayerDamage\s*\]\]\([^;]*\);\s*return;\s*\}"
+)
+PLAYER_DAMAGE_OVERRIDE_DEF_RE = re.compile(r"^player_damage_override\([^)\n]*\)[ \t]*\r?\n\{", re.MULTILINE)
+BARE_RETURN_RE = re.compile(r"^(?P<indent>[ \t]*)return;(?P<trailing>[ \t]*)(?=\r?$)", re.MULTILINE)
+FINISH_PLAYER_DAMAGE_CALL = (
+    "self maps\\_callbackglobal::finishPlayerDamageWrapper( eInflictor, eAttacker, iDamage, iDFlags, "
+    "sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, modelIndex, psOffsetTime );"
+)
+SUMPF_SOLO_HIT_RE = re.compile(
+    r"self thread maps\\_zombiemode::player_damage_override\(\s*undefined,\s*undefined,\s*100,[^;]*\);"
+)
+SUMPF_SOLO_HIT = (
+    'self thread [[ level.overridePlayerDamage ]]( undefined, undefined, 100, 0, "MOD_MELEE", "none", '
+    'self.origin, self.origin, "none", 0, 0 );'
+)
+
+
+def check_callbackglobal_override_applies_damage(script_bytes: bytes) -> bytes:
+    """Callback_PlayerDamage must return after level.overridePlayerDamage (Der Riese's contract).
+
+    Nacht (common.ff), Verruckt and Shi No Numa call the override, ignore what it decided, and then
+    apply the full hit, so the mod's damage cancels (Second Chance, Quick Revive II and Second Chance
+    invulnerability, Blast Shield, Lightweight) did nothing there. Der Riese's callback returns after
+    the override, which must apply the damage itself. The build ships it on every map and makes the
+    older maps' player_damage_override apply the damage (patch_player_damage_override_applies_damage).
+    """
+    text = script_bytes.decode("latin1")
+    cb = text.find("Callback_PlayerDamage(")
+    if cb < 0 or not CALLBACK_OVERRIDE_RETURNS_RE.search(text, cb):
+        raise ValueError("_callbackglobal.gsc Callback_PlayerDamage does not return after the damage override (expected Der Riese's)")
+    if re.search(r"maps\\_(bz|gauntlet)_", text, re.IGNORECASE):
+        raise ValueError("_callbackglobal.gsc must not reference Base Zombies or Gauntlet scripts directly (#123)")
+    return script_bytes
+
+
+def _function_body_span(text: str, open_brace: int) -> tuple[int, int]:
+    depth = 0
+    for i in range(open_brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return open_brace, i + 1
+    raise ValueError("unbalanced braces")
+
+
+def patch_player_damage_override_applies_damage(text: str, map_name: str) -> str:
+    """Make an older map's player_damage_override apply its own damage, as Der Riese's does.
+
+    Under Der Riese's Callback_PlayerDamage the override must call finishPlayerDamageWrapper. Nacht,
+    Verruckt and Shi No Numa return bare where their own callback used to apply the hit afterwards:
+    a non-lethal hit, and a lethal hit while a teammate is still up. Each of those two returns now
+    applies the hit first, exactly as Der Riese does. The last-player-down path stays as it is
+    (Der Riese does not apply that hit either). Der Riese's own override is left untouched.
+    """
+    defn = PLAYER_DAMAGE_OVERRIDE_DEF_RE.search(text)
+    if defn is None:
+        return text  # a test fragment; staging checks every real map with require_override_applies_damage()
+    start, end = _function_body_span(text, defn.end() - 1)
+    body = text[start:end]
+    if "finishPlayerDamageWrapper" in body:
+        return text
+    newline = "\r\n" if "\r\n" in text else "\n"
+    count = 0
+
+    def _apply(match: re.Match[str]) -> str:
+        nonlocal count
+        count += 1
+        indent = match.group("indent")
+        return f"{indent}{FINISH_PLAYER_DAMAGE_CALL}{newline}{indent}return;{match.group('trailing')}"
+
+    patched = BARE_RETURN_RE.sub(_apply, body)
+    if count != 2:
+        raise ValueError(f"Expected 2 bare returns in {map_name} player_damage_override(), found {count}")
+    return text[:start] + patched + text[end:]
+
+
+def require_override_applies_damage(script_bytes: bytes, map_name: str) -> None:
+    """A real map's patched player_damage_override must call finishPlayerDamageWrapper."""
+    text = script_bytes.decode("latin1")
+    defn = PLAYER_DAMAGE_OVERRIDE_DEF_RE.search(text)
+    if defn is None:
+        raise ValueError(f"{map_name} _zombiemode.gsc has no player_damage_override()")
+    start, end = _function_body_span(text, defn.end() - 1)
+    if text[start:end].count("finishPlayerDamageWrapper") < 2:
+        raise ValueError(f"{map_name} player_damage_override() does not apply its damage")
+
+
+SUMPF_SOLO_HIT_SCRIPTS = ("maps/nazi_zombie_sumpf_trap_pendulum.gsc",)  # the zipline's twin call is commented out in stock
+
+
+def patch_sumpf_solo_hit(script_bytes: bytes, rel: str) -> bytes:
+    """Send Shi No Numa's solo pendulum trap hit through the live damage override.
+
+    In solo, stock calls maps\\_zombiemode::player_damage_override directly with 100 damage. In the mod
+    that is the unpatched stock module: it skipped the mod's damage hooks, never applied a non-lethal
+    hit (a Titan or Juggernog player took nothing), and a lethal one ran the stock end_game without
+    the Gauntlet or Base Zombies game-over hooks. The level pointer reaches the same chain as any hit.
+    """
+    text = script_bytes.decode("latin1")
+    text, count = SUMPF_SOLO_HIT_RE.subn(lambda _m: SUMPF_SOLO_HIT, text)
+    if count != 1:
+        raise ValueError(f"Expected 1 solo player_damage_override call in {rel}, found {count}")
+    if "maps\\_zombiemode::" in text:
+        raise ValueError(f"{rel} still calls the unpatched maps\\_zombiemode module")
     return text.encode("latin1")
 
 
@@ -4162,6 +4274,8 @@ def generate_staged_mod_csv(
                 "_zombiemode_score.gsc",
                 "_zombiemode_bowie.gsc",
                 "_laststand.gsc",
+                "_callbackglobal.gsc",
+                "nazi_zombie_sumpf_trap_pendulum.gsc",
                 "_gameskill.gsc",
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
@@ -4781,10 +4895,15 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             rewire_powerups_module=powerups_mod,
             rewire_spawner_module=spawner_mod,
         )
+        require_override_applies_damage(zm_patched_bytes, map_name)
         require_round_spawning_guard(zm_patched_bytes, map_name)
         zm_dst = stage_dir / "maps" / f"{zombiemode_module_for_map(map_name)}.gsc"
         zm_dst.parent.mkdir(parents=True, exist_ok=True)
         zm_dst.write_bytes(zm_patched_bytes)
+        if map_name == "nazi_zombie_sumpf":
+            for rel in SUMPF_SOLO_HIT_SCRIPTS:
+                stock = extract_stock_script(map_name, rel, steam_game, tools_root)
+                (stage_dir / rel).write_bytes(patch_sumpf_solo_hit(stock, rel))
 
         stage_world_state_scripts(map_name, stage_dir, steam_game, tools_root)
 
@@ -4808,6 +4927,10 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     laststand_dst.parent.mkdir(parents=True, exist_ok=True)
     laststand_dst.write_bytes(laststand_patched)
 
+    # Der Riese's Callback_PlayerDamage returns after the damage override, so the mod's damage cancels
+    # hold on every map (the older maps' overrides apply their own damage, see inject_zombiemode_hooks).
+    callback_stock = extract_stock_script("nazi_zombie_factory", "maps/_callbackglobal.gsc", steam_game, tools_root)
+    (stage_dir / "maps" / "_callbackglobal.gsc").write_bytes(check_callbackglobal_override_applies_damage(callback_stock))
     gameskill_stock = extract_stock_script(
         "nazi_zombie_factory", "maps/_gameskill.gsc", steam_game, tools_root
     )
