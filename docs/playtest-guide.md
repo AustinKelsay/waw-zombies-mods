@@ -136,6 +136,8 @@ The earliest possible Stage 2 starts at Round 6. The Points Floor is a small top
 
 ## New prices
 
+In Enhanced, Gauntlet and Roguelite, powered stock perk machines sell Tier 2 once you own Tier 1. Look for the Tier 2 price prompt and press Use again. The Specialty Perk Station still sells Tier 2 when present; Classic is unchanged.
+
 | Item | Now | Before |
 |---|---|---|
 | Any Class | 7,000 | 5,000 |

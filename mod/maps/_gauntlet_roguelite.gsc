@@ -5,10 +5,11 @@
 // spawns one Perk Machine for each at a distinct candidate spot in a distinct zone of the map.
 // A machine sells Tier 1 on the first press of Use and Perk Tier 2 on the next (Apex Perks: one
 // tier), at the Perk Station catalog prices; presses need a release between them and 0.75 s apart. Stock perk machines keep working; owning their perk turns
-// the stock machine into a Perk Tier 2 upgrade for that perk.
+// the stock machine into a Perk Tier 2 upgrade for that perk in every tiered mode.
 //
 // Gate: gauntlet_enabled 1 AND gauntlet_roguelite 1. Every Roguelite menu entry sets both; a
 // stale gauntlet_roguelite 1 alone never changes Classic, Enhanced or plain Zombie Gauntlet.
+// Stock-machine Tier 2 uses the Base Zombies perk feature gate instead.
 //
 // Machines are server script_models, so every co-op client sees the host's roll. Telemetry:
 //   GAUNTLET_EVENT|ROGUELITE_PERKS|map=;perks=;spots=;previous=;pool=
@@ -25,6 +26,13 @@
 roguelite_enabled()
 {
 	return GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1;
+}
+
+// Mirrors bz_perks_enabled without another cross-file script reference.
+stock_tiers_enabled()
+{
+	return GetDvarInt( "gauntlet_enabled" ) == 1 ||
+		( GetDvarInt( "bz_enabled" ) == 1 && GetDvarInt( "bz_perks_enabled" ) == 1 );
 }
 
 roguelite_ensure_dvars()
@@ -447,8 +455,7 @@ roguelite_parse_last_perks( ledger )
 // Called from _gauntlet_mode::on_pre_zombiemode_init() before bz_pre_init() runs the hooks.
 roguelite_pre_init()
 {
-	roguelite_ensure_dvars();
-	if ( !roguelite_enabled() )
+	if ( !stock_tiers_enabled() )
 	{
 		return;
 	}
@@ -456,6 +463,7 @@ roguelite_pre_init()
 	{
 		return;
 	}
+	roguelite_ensure_dvars();
 	level.gauntlet_rl_registered = true;
 	maps\_bz_hooks::bz_register_hook( "pre_init", ::roguelite_on_pre_init, "perks" );
 	maps\_bz_hooks::bz_register_hook( "init", ::roguelite_on_init, "perks" );
@@ -506,7 +514,7 @@ roguelite_on_pre_init()
 
 roguelite_on_init()
 {
-	if ( !roguelite_enabled() || !IsDefined( level.gauntlet_rl_roll ) )
+	if ( !stock_tiers_enabled() )
 	{
 		return;
 	}
@@ -518,7 +526,25 @@ roguelite_on_init()
 	level.gauntlet_rl_machines = [];
 	level.gauntlet_rl_entities = [];
 	level.gauntlet_rl_huds = [];
+	roguelite_init_stock_machines();
+	if ( roguelite_enabled() && IsDefined( level.gauntlet_rl_roll ) )
+	{
+		roguelite_spawn_rolled_machines();
+	}
+	if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
+	{
+		level thread roguelite_watch_hud_cleanup( "gauntlet_stage_clear" );
+		level thread roguelite_watch_hud_cleanup( "gauntlet_run_wipe" );
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		roguelite_on_player_spawned( players[i] );
+	}
+}
 
+roguelite_spawn_rolled_machines()
+{
 	map_name = tolower( level.script );
 	spots = roguelite_get_map_spots( map_name );
 	forced_spots = maps\_bz_test_seam::gauntlet_test_roguelite_spots();
@@ -576,17 +602,8 @@ roguelite_on_init()
 	fields[4] = kv( "pool", level.gauntlet_rl_pool.size );
 	emit( "ROGUELITE_PERKS", fields );
 
-	roguelite_init_stock_machines();
 	roguelite_create_list_hud( spawned_perks );
 	level thread roguelite_save_roll_on_stage_clear( map_name, spawned_perks );
-	level thread roguelite_watch_hud_cleanup( "gauntlet_stage_clear" );
-	level thread roguelite_watch_hud_cleanup( "gauntlet_run_wipe" );
-
-	players = GetPlayers();
-	for ( i = 0; i < players.size; i++ )
-	{
-		roguelite_on_player_spawned( players[i] );
-	}
 }
 
 // The next Stage avoids this Stage's perks; written at Stage Clear so a Run reset during this
@@ -789,7 +806,8 @@ roguelite_watch_stock_power( stock )
 
 roguelite_on_player_spawned( player )
 {
-	if ( !roguelite_enabled() || !IsDefined( player ) || !IsDefined( level.gauntlet_rl_machines ) )
+	if ( !stock_tiers_enabled() || !IsDefined( player ) || !IsDefined( level.gauntlet_rl_machines ) ||
+		( level.gauntlet_rl_machines.size == 0 && level.gauntlet_rl_stock.size == 0 ) )
 	{
 		return;
 	}
@@ -892,41 +910,45 @@ roguelite_is_drinking( player )
 	return false;
 }
 
-// Facing within ~66 degrees and nothing solid between the eyes and the machine front.
-roguelite_can_use_at( player, origin )
+// Common reach/facing/trace test for a target at interaction height. Custom models
+// use floor origin + 44; stock brush triggers already have an elevated center.
+// Return planar distance for nearest-target selection (3D distance rejected valid stock use).
+roguelite_use_distance( player, mid, min_dz )
 {
 	if ( !IsDefined( player.origin ) )
 	{
-		return false;
+		return undefined;
 	}
-	dz = player.origin[2] - origin[2];
-	if ( dz < -32 || dz > 72 )
+	eye = player.origin + ( 0, 0, 44 );
+	dz = eye[2] - mid[2];
+	if ( dz < min_dz || dz > 72 )
 	{
-		return false;
+		return undefined;
 	}
-	dist = Distance( ( player.origin[0], player.origin[1], 0 ), ( origin[0], origin[1], 0 ) );
+	dist = Distance( ( player.origin[0], player.origin[1], 0 ), ( mid[0], mid[1], 0 ) );
 	if ( dist > roguelite_use_range() )
 	{
-		return false;
+		return undefined;
 	}
 	if ( dist > 24 )
 	{
 		ang = player GetPlayerAngles();
 		fwd = AnglesToForward( ( 0, ang[1], 0 ) );
-		dot = ( fwd[0] * ( origin[0] - player.origin[0] ) + fwd[1] * ( origin[1] - player.origin[1] ) ) / dist;
+		dot = ( fwd[0] * ( mid[0] - player.origin[0] ) + fwd[1] * ( mid[1] - player.origin[1] ) ) / dist;
 		if ( dot < 0.40 )
 		{
-			return false;
+			return undefined;
 		}
 	}
-	eye = ( player.origin[0], player.origin[1], player.origin[2] + 44 );
-	mid = ( origin[0], origin[1], origin[2] + 44 );
 	trace = BulletTrace( eye, mid, false, player );
 	if ( IsDefined( trace ) && IsDefined( trace["fraction"] ) && trace["fraction"] < 0.90 )
 	{
-		return IsDefined( trace["position"] ) && Distance( trace["position"], mid ) <= 24;
+		if ( !IsDefined( trace["position"] ) || Distance( trace["position"], mid ) > 24 )
+		{
+			return undefined;
+		}
 	}
-	return true;
+	return dist;
 }
 
 roguelite_sync_stock_perks( player )
@@ -1023,12 +1045,8 @@ roguelite_find_target( player )
 	for ( i = 0; i < level.gauntlet_rl_machines.size; i++ )
 	{
 		machine = level.gauntlet_rl_machines[i];
-		if ( !roguelite_can_use_at( player, machine.origin ) )
-		{
-			continue;
-		}
-		dist = Distance( player.origin, machine.origin );
-		if ( dist < best_dist )
+		dist = roguelite_use_distance( player, machine.origin + ( 0, 0, 44 ), -32 );
+		if ( IsDefined( dist ) && dist < best_dist )
 		{
 			best_dist = dist;
 			best = roguelite_target_for_machine( machine );
@@ -1043,12 +1061,14 @@ roguelite_find_target( player )
 			{
 				continue;
 			}
-			if ( !roguelite_can_use_at( player, stock.trigger.origin ) )
+			state = state_api();
+			if ( [[ state.bz_state_has_perk_t2 ]]( player, stock.perk_id ) )
 			{
 				continue;
 			}
-			dist = Distance( player.origin, stock.trigger.origin );
-			if ( dist < best_dist )
+			// Trigger origin is its brush center, not the floor beneath the model.
+			dist = roguelite_use_distance( player, stock.trigger.origin, -72 );
+			if ( IsDefined( dist ) && dist < best_dist )
 			{
 				best_dist = dist;
 				best = SpawnStruct();
@@ -1126,7 +1146,7 @@ roguelite_player_watch()
 roguelite_watch_tick( player )
 {
 	target = undefined;
-	if ( roguelite_can_shop( player ) )
+	if ( stock_tiers_enabled() && roguelite_can_shop( player ) )
 	{
 		roguelite_sync_stock_perks( player );
 		target = roguelite_find_target( player );
@@ -1295,6 +1315,7 @@ roguelite_create_list_hud( perks )
 
 roguelite_watch_hud_cleanup( event_name )
 {
+	level endon( "end_game" );
 	level endon( "gauntlet_rl_list_destroyed" );
 	level waittill( event_name );
 	roguelite_destroy_prompts();

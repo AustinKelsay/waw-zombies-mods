@@ -23,11 +23,8 @@ pre_zombiemode_init()
 {
 	ensure_mode_dvar();
 
-	if ( !is_gauntlet_enabled() )
-	{
-		return;
-	}
-
+	// Register shared stock perk upgrades even in Enhanced Mode; the mode
+	// hook itself gates the Gauntlet-only precache work.
 	maps\_gauntlet_mode::on_pre_zombiemode_init();
 }
 
