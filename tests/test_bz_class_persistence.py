@@ -28,13 +28,13 @@ STATE = "maps\\_bz_state"
 # Worked examples (independent literals): the loops each Class runs, and the 3 s heartbeat limit.
 CLASS_LOOPS = {
     "medic": ("bz_medic_ammo_regen_loop", "bz_medic_revive_watch"),
-    "titan": ("bz_titan_stationary_loop", "bz_titan_aggro_loop"),
+    "titan": ("bz_titan_stance_loop", "bz_titan_aggro_loop"),
     "assassin": ("bz_assassin_ghost_loop", "bz_assassin_backstab_loop"),
     "broker": (),
 }
 BEAT_NAMES = {
     "medic": ("medic_regen", "medic_revive"),
-    "titan": ("titan_stationary", "titan_aggro"),
+    "titan": ("titan_stance", "titan_aggro"),
     "assassin": ("assassin_ghost", "assassin_backstab"),
     "broker": (),
 }
@@ -324,9 +324,9 @@ class TestLoopHeartbeats(ClassPersistenceCase):
         self.buy(self.p1, "titan")
         restarts = 0
         for _ in range(6):
-            # Only the stationary loop beats; the aggro loop dies right after each restart.
+            # Only the stance loop beats; the aggro loop dies right after each restart.
             self.gsc.sim_time_ms += 3500
-            self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+            self.p1.get_field("bz_class_beats").set_item("titan_stance", self.gsc.sim_time_ms)
             if self.gsc.call(CLASSES, "bz_class_reassert", self.p1) == "loop_titan_aggro":
                 restarts += 1
         self.assertEqual(restarts, 3)
@@ -335,7 +335,7 @@ class TestLoopHeartbeats(ClassPersistenceCase):
 
         # A minute after the first restart the budget is back.
         self.gsc.sim_time_ms += 60000
-        self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+        self.p1.get_field("bz_class_beats").set_item("titan_stance", self.gsc.sim_time_ms)
         self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "loop_titan_aggro")
 
     def test_a_given_up_loop_does_not_hide_another_dead_loop(self) -> None:
@@ -343,11 +343,11 @@ class TestLoopHeartbeats(ClassPersistenceCase):
         self.buy(self.p1, "titan")
         for _ in range(4):
             self.gsc.sim_time_ms += 3500
-            self.p1.get_field("bz_class_beats").set_item("titan_stationary", self.gsc.sim_time_ms)
+            self.p1.get_field("bz_class_beats").set_item("titan_stance", self.gsc.sim_time_ms)
             self.gsc.call(CLASSES, "bz_class_reassert", self.p1)
-        # Now the stationary loop dies too: it still gets its own restarts.
+        # Now the stance loop dies too: it still gets its own restarts.
         self.gsc.sim_time_ms += 3500
-        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "loop_titan_stationary")
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "loop_titan_stance")
 
     def test_broker_has_no_loop_to_watch(self) -> None:
         self.enable()
@@ -407,12 +407,12 @@ class TestWatchdog(ClassPersistenceCase):
         self.p1.set_field("revivetrigger", UNDEFINED)
         self.p1.set_field("health", 200)
         self.p1.set_field("maxhealth", 200)
-        self.p1.set_velocity(0, 0, 0)
-        self.assertFalse(self.gsc.call(CLASSES, "bz_titan_update_stationary_state", self.p1, 3.0))
+        self.p1.stance = "crouch"
+        self.assertFalse(self.gsc.call(CLASSES, "bz_titan_update_stance_state", self.p1))
 
         self.assertEqual(self.gsc.call(CLASSES, "bz_class_watchdog_tick", self.p1), "stale_downed")
         self.assertFalse(self.p1.get_field("bz_is_downed"))
-        self.assertTrue(self.gsc.call(CLASSES, "bz_titan_update_stationary_state", self.p1, 3.0))
+        self.assertTrue(self.gsc.call(CLASSES, "bz_titan_update_stance_state", self.p1))
         self.assertEqual(self.gsc.call(CLASSES, "bz_class_watchdog_tick", self.p1), "")
 
     def test_watchdog_applies_a_class_that_was_set_but_never_applied(self) -> None:
@@ -480,12 +480,19 @@ class TestDeathLikeEvents(ClassPersistenceCase):
     def test_down_turns_off_the_titan_2x_readout(self) -> None:
         self.enable(perks=False)
         self.buy(self.p1, "titan")
-        self.p1.set_velocity(0, 0, 0)
-        self.assertTrue(self.gsc.call(CLASSES, "bz_titan_update_stationary_state", self.p1, 3.0))
+        self.p1.stance = "crouch"
+        self.assertTrue(self.gsc.call(CLASSES, "bz_titan_update_stance_state", self.p1))
         hud = self.p1.get_field("bz_class_hud")
         self.assertEqual(hud.get_field("alpha"), 0.92)
         self.down(self.p1)
         self.assertEqual(hud.get_field("alpha"), 0)
+        self.assertFalse(self.gsc.call(CLASSES, "bz_titan_update_stance_state", self.p1))
+        self.assertEqual(self.p1.get_field("bz_titan_dmg_mult"), 1.0)
+        self.p1.set_field("revivetrigger", UNDEFINED)
+        self.p1.set_field("health", 200)
+        self.gsc.call(CLASSES, "bz_classes_on_revive_settled", self.p1)
+        self.assertTrue(self.gsc.call(CLASSES, "bz_titan_update_stance_state", self.p1))
+        self.assertEqual(hud.get_field("alpha"), 0.92)
 
     def test_stage_transition_restore_applies_the_carried_class(self) -> None:
         """Gauntlet arrival: the bridge sets the Class from the Run ledger and applies it once."""

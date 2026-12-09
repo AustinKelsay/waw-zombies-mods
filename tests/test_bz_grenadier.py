@@ -539,7 +539,7 @@ install()
 
     def titan(self, player) -> None:
         player.set_field("bz_class", "titan")
-        player.set_field("bz_titan_is_stationary", True)
+        player.set_field("bz_titan_dmg_mult", 2.0)
 
     def test_class_and_status_multipliers_are_doubled_too(self) -> None:
         """A Grenadier deals exactly twice what the same player would deal without the perk."""

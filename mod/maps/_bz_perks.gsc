@@ -2264,7 +2264,7 @@ bz_perks_collect_hud_tokens( player )
 	if ( GetDvarInt( "bz_classes_enabled" ) == 1 )
 	{
 		active_class = maps\_bz_state::bz_state_get_class( player );
-		if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
+		if ( active_class == "titan" && IsDefined( player.bz_titan_dmg_mult ) && player.bz_titan_dmg_mult > 1.0 )
 		{
 			tokens[tokens.size] = "2X DMG";
 		}
