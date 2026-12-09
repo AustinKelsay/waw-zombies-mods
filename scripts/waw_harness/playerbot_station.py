@@ -33,12 +33,24 @@ MAX_ATTEMPTS = 3
 SWEEP_FIRST_S = 7.0
 
 
-def turn_toward(center: float) -> str:
-    """The turn that moves a facade at ``center`` (0..1 of the frame width) toward the middle.
+# Middle of the strict recognizer's x region (calibration.STATION_REGION 0.07-0.42). Recovery centres the facade here.
+RECOGNIZER_CENTRE = (.07 + .42) / 2
 
-    A facade left of centre needs a left turn ("reacquire"): turning left moves the scene right.
+
+def turn_toward(center: float, target: float = .5) -> str:
+    """The turn that moves a facade at ``center`` (0..1 of the frame width) toward ``target``.
+
+    A facade left of the target needs a left turn ("reacquire"): turning left moves the scene right.
     """
-    return "reacquire" if center < .5 else "reacquire_right"
+    return "reacquire" if center < target else "reacquire_right"
+
+
+def recovery_turn(center: float) -> str:
+    """The turn a recovery search makes for a visible facade: toward the strict recognizer's region, not the frame middle.
+
+    Centring at 0.5 turned a facade at 0.42-0.5 further out of the strict region (#319 take 3).
+    """
+    return turn_toward(center, RECOGNIZER_CENTRE)
 
 
 class FacadeMemory:
