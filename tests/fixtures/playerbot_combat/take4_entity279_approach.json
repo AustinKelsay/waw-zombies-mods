@@ -1,0 +1,1091 @@
+{
+ "source": "take 4 (guided-take4-20261209T223637Z) combat samples, entity 279 approach 127->89 units, round 1",
+ "samples": [
+  {
+   "seq": 1293,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 102950,
+   "started": 1731243.914766213,
+   "ended": 1731243.972880053,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.29,
+   "pitch": 1.97,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -75,
+      -61,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      208,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1561830
+  },
+  {
+   "seq": 1294,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103000,
+   "started": 1731243.978529391,
+   "ended": 1731244.052785665,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.29,
+   "pitch": 1.97,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -76,
+      -60,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      211,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1562529
+  },
+  {
+   "seq": 1295,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103050,
+   "started": 1731244.088030061,
+   "ended": 1731244.145116297,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.74,
+   "pitch": 0.65,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -76,
+      -59,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      214,
+      47
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1563227
+  },
+  {
+   "seq": 1296,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103100,
+   "started": 1731244.150559693,
+   "ended": 1731244.210124971,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.3,
+   "pitch": -0.65,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -77,
+      -57,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      216,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1563926
+  },
+  {
+   "seq": 1297,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103150,
+   "started": 1731244.216760731,
+   "ended": 1731244.282926413,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.3,
+   "pitch": -0.65,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -78,
+      -56,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      218,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1564625
+  },
+  {
+   "seq": 1298,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103200,
+   "started": 1731244.331911369,
+   "ended": 1731244.373836034,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.85,
+   "pitch": 0.65,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -79,
+      -55,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      220,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1565323
+  },
+  {
+   "seq": 1299,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103250,
+   "started": 1731244.379326799,
+   "ended": 1731244.426050065,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.4,
+   "pitch": 1.97,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -80,
+      -54,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -162,
+      223,
+      50
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1566022
+  },
+  {
+   "seq": 1300,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103300,
+   "started": 1731244.432192349,
+   "ended": 1731244.50073304,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.4,
+   "pitch": 1.97,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -80,
+      -53,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -163,
+      225,
+      50
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1566721
+  },
+  {
+   "seq": 1301,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103350,
+   "started": 1731244.536368141,
+   "ended": 1731244.588988979,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.18,
+   "pitch": 0.54,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -80,
+      -52,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -164,
+      227,
+      50
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1567419
+  },
+  {
+   "seq": 1302,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103400,
+   "started": 1731244.595008526,
+   "ended": 1731244.654052957,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.85,
+   "pitch": -0.87,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -81,
+      -51,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -165,
+      229,
+      50
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1568118
+  },
+  {
+   "seq": 1303,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103450,
+   "started": 1731244.659899139,
+   "ended": 1731244.73531857,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.85,
+   "pitch": -0.87,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -81,
+      -49,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -166,
+      232,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1568817
+  },
+  {
+   "seq": 1304,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103500,
+   "started": 1731244.784191432,
+   "ended": 1731244.830023646,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.29,
+   "pitch": 0.43,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -82,
+      -47,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -167,
+      234,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1569515
+  },
+  {
+   "seq": 1305,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103550,
+   "started": 1731244.835622005,
+   "ended": 1731244.877542808,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.73,
+   "pitch": 1.75,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -82,
+      -45,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -168,
+      236,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1570214
+  },
+  {
+   "seq": 1306,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103600,
+   "started": 1731244.882963861,
+   "ended": 1731244.955925392,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.73,
+   "pitch": 1.75,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -43,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -169,
+      238,
+      47
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1570913
+  },
+  {
+   "seq": 1307,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103650,
+   "started": 1731244.986333819,
+   "ended": 1731245.037638828,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 0.43,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -41,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      239,
+      47
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1571611
+  },
+  {
+   "seq": 1308,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103700,
+   "started": 1731245.043008489,
+   "ended": 1731245.108728641,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.52,
+   "pitch": -0.87,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -38,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      239,
+      47
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1572310
+  },
+  {
+   "seq": 1309,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103750,
+   "started": 1731245.115320378,
+   "ended": 1731245.179112056,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.52,
+   "pitch": -0.87,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -35,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      239,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1573009
+  },
+  {
+   "seq": 1310,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103800,
+   "started": 1731245.225049573,
+   "ended": 1731245.268628499,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -73.96,
+   "pitch": 0.43,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -33,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      239,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1573707
+  },
+  {
+   "seq": 1311,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103850,
+   "started": 1731245.274646322,
+   "ended": 1731245.354986504,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -31,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      240,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1574406
+  },
+  {
+   "seq": 1312,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103900,
+   "started": 1731245.361271227,
+   "ended": 1731245.424806147,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -83,
+      -29,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -170,
+      240,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1575105
+  },
+  {
+   "seq": 1313,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 103950,
+   "started": 1731245.441205179,
+   "ended": 1731245.509693323,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -84,
+      -27,
+      47
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -171,
+      242,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1575804
+  },
+  {
+   "seq": 1314,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104000,
+   "started": 1731245.515355539,
+   "ended": 1731245.579803772,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -84,
+      -25,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -171,
+      244,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1576503
+  },
+  {
+   "seq": 1315,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104050,
+   "started": 1731245.585330482,
+   "ended": 1731245.655683994,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -84,
+      -24,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -171,
+      245,
+      48
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1577202
+  },
+  {
+   "seq": 1316,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104100,
+   "started": 1731245.675225697,
+   "ended": 1731245.73176662,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -85,
+      -22,
+      48
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -171,
+      246,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1577901
+  },
+  {
+   "seq": 1317,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104150,
+   "started": 1731245.737229182,
+   "ended": 1731245.806518562,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -86,
+      -21,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -172,
+      248,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1578600
+  },
+  {
+   "seq": 1318,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104200,
+   "started": 1731245.823388822,
+   "ended": 1731245.884255929,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -87,
+      -20,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -172,
+      249,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": false,
+   "ack_offset": 1579299
+  },
+  {
+   "seq": 1319,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104250,
+   "started": 1731245.952117233,
+   "ended": 1731245.993955288,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 4,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -87,
+      -18,
+      49
+     ]
+    },
+    {
+     "entity": 279,
+     "position": [
+      -172,
+      251,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": false,
+   "ack_offset": 1579998
+  },
+  {
+   "seq": 1320,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104300,
+   "started": 1731245.999569005,
+   "ended": 1731246.046137723,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 3,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -88,
+      -17,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1581234
+  },
+  {
+   "seq": 1321,
+   "epoch": 1,
+   "generation": 1,
+   "engine_ms": 104350,
+   "started": 1731246.059104671,
+   "ended": 1731246.121915363,
+   "eye": [
+    -186,
+    338,
+    63
+   ],
+   "yaw": -74.07,
+   "pitch": 1.86,
+   "weapon": "kar98k",
+   "clip": 3,
+   "stock": 28,
+   "targets": [
+    {
+     "entity": 278,
+     "position": [
+      -89,
+      -15,
+      49
+     ]
+    }
+   ],
+   "weapon_busy": true,
+   "ack_offset": 1581929
+  }
+ ]
+}
