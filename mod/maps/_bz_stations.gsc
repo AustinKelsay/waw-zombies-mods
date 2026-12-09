@@ -703,6 +703,18 @@ bz_stations_set_client_dvar_cached( player, key, val )
 	player SetClientDvar( key, str_val );
 }
 
+// Mirror the host's companions gate per client so co-op guests see the Squad Station hire panel.
+bz_stations_sync_companions_gate( player )
+{
+	companions_ui = 0;
+	if ( maps\_bz_hooks::bz_is_gate_open( "companions" ) )
+	{
+		companions_ui = 1;
+	}
+	bz_stations_set_client_dvar_cached( player, "ui_bz_companions_enabled", companions_ui );
+	return companions_ui;
+}
+
 bz_stations_player_facing_station( player, station )
 {
 	if ( !IsDefined( player ) || !IsDefined( station ) || !IsDefined( player.origin ) || !IsDefined( station.origin ) )
@@ -1348,6 +1360,13 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	{
 		return;
 	}
+	// Held while a Gauntlet Stage restore is still ahead (#294): see bz_stations_on_player_connect.
+	// Only the Companions gate mirror goes out, so a guest knows the host's gate from connect.
+	if ( IsDefined( player.bz_ui_sync_hold_until ) && GetTime() < player.bz_ui_sync_hold_until )
+	{
+		bz_stations_sync_companions_gate( player );
+		return;
+	}
 
 	rules = bz_stations_get_rules_api();
 	state = bz_stations_get_state_api();
@@ -1364,13 +1383,7 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 
 	bz_stations_set_client_dvar_cached( player, "ui_bz_score", "POINTS: " + score );
-	// Mirror the host's companions gate per client so co-op guests see the Squad Station hire panel.
-	companions_ui = 0;
-	if ( maps\_bz_hooks::bz_is_gate_open( "companions" ) )
-	{
-		companions_ui = 1;
-	}
-	bz_stations_set_client_dvar_cached( player, "ui_bz_companions_enabled", companions_ui );
+	companions_ui = bz_stations_sync_companions_gate( player );
 	if ( active_class == "" )
 	{
 		bz_stations_set_client_dvar_cached( player, "ui_bz_class", "CLASS: NONE" );
@@ -1634,6 +1647,14 @@ bz_stations_on_player_connect( player )
 	player.bz_station_open = false;
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
+	// A Gauntlet Stage restores the carried kit right after spawn, and that restore ends with a full
+	// sync. Syncing the empty kit first sends every Station row twice while the client is still
+	// loading, and with a full kit that overflows its reliable command queue: the player is dropped
+	// to the main menu (#294). Hold the sync until the restore (the bridge releases it), at most 20 s.
+	if ( GetDvarInt( "gauntlet_enabled" ) == 1 && ( !IsDefined( player.gauntlet_bz_restored ) || !player.gauntlet_bz_restored ) )
+	{
+		player.bz_ui_sync_hold_until = GetTime() + 20000;
+	}
 	bz_stations_sync_player_ui( player, "Select an item to purchase.", true );
 }
 
@@ -1729,6 +1750,8 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		return false;
 	}
+	// A player at a Station needs its rows now, restore or not (#294).
+	player.bz_ui_sync_hold_until = undefined;
 	if ( bz_wallbuy_is_id( sid ) )
 	{
 		// A wall buy has no menu: a held Use buys straight from the wall. Its trigger is not part of
