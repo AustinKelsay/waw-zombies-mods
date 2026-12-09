@@ -581,6 +581,8 @@ def _run(ctx):
             station_after = None
             walking_name = walk_names[walk_index]
             last_recognized = initial
+            # The entry gate reads ``recognized`` before the first in-loop scene record (take 7 failed on this).
+            recognized = initial
             last_scene_at = first.t_mono
             while time.monotonic() < start + 245 and not spawn_only:
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
