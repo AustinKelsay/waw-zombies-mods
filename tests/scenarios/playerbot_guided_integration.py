@@ -421,11 +421,14 @@ def _run(ctx):
                     screenshot(visible, "station-after.png")
                     player.combat_tick()
                     return
+                # A phase change clears the fresh frame the port needs, so take a new one after it.
                 player.set_phase("recovery")
+                player.frame()
                 player.maneuver_tick(decision[1])
                 continue
             if decision[0] == "forward":
                 player.set_phase("station")
+                player.frame()
                 player.act(GameplayAction("forward", decision[1]))
                 continue
             # decision == ("use", None): the facade is centred and within the gate.
