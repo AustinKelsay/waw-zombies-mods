@@ -13,22 +13,6 @@ FRESH_POSE_S = .5
 WALK_BURST_S = .4
 
 
-def current_loss(scene):
-    """Start of the trailing unrecognised run, or None while the facade shows.
-
-    A search that never reacquired leaves its old loss stamp behind, so the
-    sequence-exit fallback must re-derive the episode it is actually in.
-    """
-    if not scene or scene[-1]["recognized"]:
-        return None
-    start = scene[-1]["at"]
-    for entry in reversed(scene):
-        if entry["recognized"]:
-            break
-        start = entry["at"]
-    return start
-
-
 def match_continuity(track, terminal_events):
     """A native restart can reset game time without a fresh log epoch.
 

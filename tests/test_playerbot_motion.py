@@ -412,3 +412,10 @@ class TestIntentionalIdleIsABoundary(unittest.TestCase):
         from waw_harness.playerbot_motion import certify_active_look
         audit = self.route_looks(10.0, 10.7)
         self.assertEqual(certify_active_look([], audit)["route_active_look_gaps"], [(10.0, 10.7)])
+
+    def test_a_genuine_gap_inside_an_active_turn_burst_still_fails_motion(self):
+        # A turn burst is active look, not an intentional hold: a 0.3 s packet gap inside it is a real gap.
+        from waw_harness.playerbot_motion import certify_active_look
+        audit = self.route_looks(10.0, 10.3)
+        self.assertEqual(certify_active_look([], audit)["route_active_look_gaps"], [(10.0, 10.3)])
+        self.assertFalse(certify_active_look([], audit)["passed"])
