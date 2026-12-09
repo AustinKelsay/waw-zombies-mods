@@ -8,6 +8,7 @@ fixture's recorded rows, never recomputed with the policy's own arithmetic.
 
 import json
 import math
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -220,3 +221,13 @@ class SurvivalRunAndGateTests(unittest.TestCase):
         self.assertEqual(policy.reason, "near")
         policy.decide(10.2, **{**far, "aim_error_deg": 65.0})
         self.assertEqual(policy.reason, "aim_off")
+
+
+class ScenarioTimeoutTests(unittest.TestCase):
+    """Take 1 (#289 fix3): the static 330 s scenario timeout cut a 25-minute survival bound short."""
+
+    def test_guided_scenario_timeout_covers_the_survival_run(self):
+        from waw_harness import playerbot_survival_mode as m
+        source = (ROOT / "tests" / "scenarios" / "playerbot_guided_integration.py").read_text()
+        timeout = int(re.search(r"timeout_s=(\d+)", source).group(1))
+        self.assertGreaterEqual(timeout, m.run_seconds("survival") + 60)

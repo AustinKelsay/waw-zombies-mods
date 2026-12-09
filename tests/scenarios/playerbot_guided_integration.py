@@ -43,7 +43,7 @@ SCENARIO = Scenario(
     id="playerbot_guided_integration",
     title="Player Bot: integrated game QA and visual landmark recovery",
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
-    fresh_boot=True, explicit_only=True, tiers=(), timeout_s=330,
+    fresh_boot=True, explicit_only=True, tiers=(), timeout_s=1560,  # survival bound 25 min plus boot and teardown
 )
 
 
