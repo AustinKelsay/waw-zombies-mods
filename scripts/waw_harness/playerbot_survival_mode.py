@@ -20,6 +20,10 @@ from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
 
 MODES = ("standard", "survival")
+# The aided diagnostic keeps its 245 s bound. Survival has to reach round 6 (#289 take 1 stopped in round 2).
+STANDARD_RUN_S = 245
+SURVIVAL_RUN_S = 25 * 60
+TARGET_ROUND = 6
 # A round-start window with no zombie sighting closes after this long.
 LULL_MAX_S = 8.0
 DISPATCH_STEP_S = .05
@@ -27,6 +31,15 @@ DISPATCH_STEP_S = .05
 
 def station_terminus_enabled(mode: str) -> bool:
     """The Station panel and HELP belong to #225; survival ends at round 6 and never opens them."""
+    return mode != "survival"
+
+
+def run_seconds(mode: str) -> int:
+    return SURVIVAL_RUN_S if mode == "survival" else STANDARD_RUN_S
+
+
+def station_checks_applicable(mode: str) -> bool:
+    """Station-only checks (#225) do not describe a survival take, which never enters the Station."""
     return mode != "survival"
 
 
@@ -113,10 +126,17 @@ class SurvivalPilot:
         self.repair = RepairPolicy()
         self.lull = RoundLull()
         self._log_offset = 0
+        self.round_number = None
+        self.game_over = False
 
     def observe_round(self, number: int, t: float) -> None:
         self.lull.observe_round(number, t)
         self.advance.observe_round(number)
+        self.round_number = number
+
+    def finished(self) -> bool:
+        """The survival take ends on round 6 or game over, never on a timer alone."""
+        return self.game_over or (self.round_number is not None and self.round_number >= TARGET_ROUND)
 
     def set_spawn_balance(self, balance: int) -> None:
         """Enable resupply once the spawn HUD balance has been observed (the same baseline as shopping)."""
@@ -134,6 +154,8 @@ class SurvivalPilot:
         self._log_offset = max(self._log_offset, complete)
         seen = 0
         for line in fresh.splitlines():
+            if "BZ_EVENT|END_GAME|" in line:
+                self.game_over = True
             if "BZ_EVENT|ROUND_START|" not in line or "round=" not in line:
                 continue
             number = line.split("round=", 1)[1].split(";", 1)[0]
@@ -187,17 +209,19 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
         pilot.observe_targets(len(sample.targets), now)
     distance, aim_error = nearest_aim(sample)
     maneuver = None
+    gate = "not_considered:" + str(decision.action)
     if decision.action in {"wait", "look"} and distance is not None:
         if pilot.advance.decide(now, distance=distance, aim_error_deg=aim_error, scene=scene,
                                 hud_healthy=hud_healthy, busy=busy):
             maneuver = "advance"
+        gate = pilot.advance.reason
     if maneuver is None:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     if maneuver == "advance":
         dispatched = dispatch_advance(owner, allowed=allowed, sleep=sleep)
     else:
         dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
-    return {"movement": maneuver, "movement_dispatched": dispatched}
+    return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate}
 
 
 def frame_inputs(reading, *, log_text: str):

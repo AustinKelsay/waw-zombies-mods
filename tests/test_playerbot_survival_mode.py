@@ -198,7 +198,8 @@ class SurvivalTickTests(unittest.TestCase):
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
                                     inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False,
                                     sleep=lambda _: None)
-        self.assertEqual(result, {"movement": "strafe_left", "movement_dispatched": True})
+        self.assertEqual(result["movement"], "strafe_left")
+        self.assertTrue(result["movement_dispatched"])
         self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
 
     def test_tick_without_scenery_moves_nothing(self):
@@ -208,7 +209,7 @@ class SurvivalTickTests(unittest.TestCase):
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
                                     inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False,
                                     sleep=lambda _: None)
-        self.assertEqual(result, {"movement": None, "movement_dispatched": False})
+        self.assertEqual(result, {"movement": None, "movement_dispatched": False, "advance_gate": "not_considered:wait"})
         self.assertEqual(owner.edges, [])
 
 

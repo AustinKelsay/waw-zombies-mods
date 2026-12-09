@@ -1,5 +1,6 @@
 """Unarranged Solo test-game PlayerPort QA; never a route-cohort recording."""
 import json
+import collections
 import math
 import os
 import sys
@@ -34,6 +35,8 @@ WALL_TRANSACTIONS = 3
 # Survival (#289) refills a dry Kar98k several times across five rounds; still bounded per take.
 SURVIVAL_WALL_TRANSACTIONS = 8
 RESUPPLY_TRIPS_MAX = 4
+SPAWN_GUN_TRIES = 3
+SPAWN_GUN_RETRY_S = 20.0
 REPAIR_POLL_S = 2.0
 
 SCENARIO = Scenario(
@@ -115,6 +118,9 @@ def _run(ctx):
         combat.survival = survival_pilot
     station_allowed = survival_mode.station_terminus_enabled(game_mode)
     wall_limit = SURVIVAL_WALL_TRANSACTIONS if survival_pilot is not None else WALL_TRANSACTIONS
+    # The loop bound: 245 s for the aided diagnostic, a long bound for survival (ends on round 6 or game over).
+    run_s = survival_mode.run_seconds(game_mode)
+    spawn_gun = {"tries": 0, "last": -math.inf}
     # Survival evidence: resupply requests, walk-backs and repair decisions, all from frames.
     resupply = {"pending": None, "trips": 0, "log": []}
     repair_log = []
@@ -698,18 +704,22 @@ def _run(ctx):
             # One phase decision per fresh rendered reading (#319). The sequence owns the order: engagement after
             # the debit and a strict sighting, walk pieces only after a dispatched fire, a loss and its recovery,
             # and the Station last. Ordinary combat ticks run whenever the sequence does not take over.
-            seq = sequence_mod.Sequence(started=start, departure_at=departure_at, end_at=start + 245)
+            seq = sequence_mod.Sequence(started=start, departure_at=departure_at, end_at=start + run_s)
             if approach["purchased"]:
                 seq.mark_debited(approach["ended_at"])
             # The controller starts from the reading the approach ended on, so a dropout is timed from there.
             seq.on_reading(scene[-1]["at"], recognized=scene[-1]["recognized"])
             last_scene_at = first.t_mono
             fire_rows_seen = 0
-            while time.monotonic() < start + 245 and not spawn_only:
+            while (time.monotonic() < start + run_s and not spawn_only
+                   and not (survival_pilot is not None and survival_pilot.finished())):
                 if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                     break
                 visible = player.frame()
                 now = time.monotonic()
+                if survival_pilot is not None:
+                    # Round and game-over evidence from the BZ log, every pass (the loop may not run a combat tick).
+                    survival_pilot.observe_log(ctx.tail.text, now)
                 # Only the bot's own dispatched fire rows. Host shot brackets stay in post-run grading.
                 for row in combat.track[fire_rows_seen:]:
                     if row.get("decision", {}).get("action") == "fire" and row.get("dispatched"):
@@ -730,6 +740,19 @@ def _run(ctx):
                             t=current.t_mono, window="unobserved", prompt=current.labels.get("shop_prompt"),
                             balance=current.labels.get("visible_score"), board=None, now=now)
                         repair_log.append({"at": current.t_mono, "action": plan.action, "reason": plan.reason})
+                owned_gun = any(e.get("reason") == "wall_hud_confirmed" and (e.get("before") or {}).get("prompt") == "kar98k:gun"
+                                for e in (shop.journal if shop is not None else []))
+                pressed_wall = any("held_s" in d for d in shop_dispatches if d.get("reason") == "wall")
+                if (survival_pilot is not None and shop is not None and not owned_gun and not pressed_wall
+                        and shop.spawn_balance >= SHOP_PRICES["kar98k:gun"] and spawn_gun["tries"] < SPAWN_GUN_TRIES
+                        and now - spawn_gun["last"] >= SPAWN_GUN_RETRY_S and not spawn_only):
+                    # The spawn Kar98k was never bought (take 1): re-approach the spawn wall, bounded, while no
+                    # wall press has happened (a press may have debited, so it never retries). Fresh-offer and
+                    # single-debit rules still apply inside shop_step.
+                    spawn_gun["tries"] += 1
+                    spawn_gun["last"] = now
+                    spawn_approach()
+                    continue
                 if survival_pilot is not None and resupply["pending"] is not None and not spawn_only:
                     # Walk back to the spawn wall and let the shop loop see the refill prompt on a fresh frame.
                     request, resupply["pending"] = resupply["pending"], None
@@ -848,7 +871,11 @@ def _run(ctx):
                     {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
                      "repair": repair_log, "lull": {"round_at": survival_pilot.lull.round_at,
                                                     "cleared_at": survival_pilot.lull.cleared_at},
-                     "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")]},
+                     "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
+                     "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
+                                                              if e.get("advance_gate"))),
+                     "spawn_gun_tries": spawn_gun["tries"],
+                     "run_s": run_s, "finished": survival_pilot.finished()},
                     indent=2, allow_nan=False))
             (directory / "input_log.json").write_text(json.dumps(ctx.input.log, indent=2, allow_nan=False))
             (directory / "input_attempt_log.json").write_text(json.dumps(ctx.input.attempt_log, indent=2, allow_nan=False))
@@ -876,7 +903,8 @@ def _run(ctx):
     ctx.check("motion_envelope", motion["passed"])
     ctx.check("walk_reload_overlap", motion["maneuver_dwell"].get("reload_walk", {}).get("reload_overlap_s", 0) > 0)
     ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
-    ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
+    if survival_mode.station_checks_applicable(game_mode):
+        ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)
     ctx.check("spawn_kar98k_bought_hud_debit", spawn_kar98k_confirmed(shop_evidence),
               str(shop_evidence["purchases"]))
