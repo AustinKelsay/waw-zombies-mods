@@ -2975,6 +2975,8 @@ bz_pap_mark_think( clientNum )
             continue;
         }
         PlayViewmodelFX( clientNum, fx, "tag_flash" );
+        // A brief spark about every 1.5 s, not a stream that reads as gunfire (#309).
+        wait( 1.25 );
     }
 }
 '''
