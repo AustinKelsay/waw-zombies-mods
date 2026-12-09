@@ -1,6 +1,6 @@
-# Playtest Guide: v0.11.0 (Playtest 4 batch)
+# Playtest Guide: v0.11.1 (Playtest 4 batch)
 
-What changed in recent builds, up to v0.11.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.11.1, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -14,6 +14,7 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 - Fight a **Pack Leader**: reach round 10 on Shi No Numa or Der Riese and wait for a Hellhound Round, or play a Zombie Gauntlet Run there.
 - Grab **Bonus Points** drops on any map, and judge whether the payout feels right.
 - Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
+- Carry a full kit (many perks, Pack-a-Punched guns, Companions) into the next Gauntlet Stage. v0.11.1 fixes the arrival that dropped the host to the main menu with a server command overflow (#294).
 - Use the **Flamethrower** and **Acid Sprayer** after their 30% damage cut ([Weapon balance](#weapon-balance)), and say whether they now sit with the other Wonder Weapons.
 
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
@@ -225,7 +226,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 
 ## Weapon balance
 
-After v0.11.0 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. Both still scale with the round's zombie health.
+In v0.11.1 (#299), Flamethrower and Acid Sprayer damage is cut by another 30%. Both still scale with the round's zombie health.
 
 | Weapon | Now | Before |
 |---|---|---|
