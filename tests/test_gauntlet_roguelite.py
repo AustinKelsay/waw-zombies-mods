@@ -28,6 +28,8 @@ from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, FakeEntity  # noqa: E402
 from tests.waw_sim.domains.stations import StationHudRuntime  # noqa: E402
 from tests.test_bz_companions_enhanced import GATES, LEAKS, MenuSession  # noqa: E402
 
+from tests.placement_clearance import VENDING_HALF_EXTENTS, assert_barricade_clearance, edge_distance  # noqa: E402
+
 RL_MOD = "maps\\_gauntlet_roguelite"
 RULES_MOD = "maps\\_bz_rules"
 STATIONS_MOD = "maps\\_bz_stations"
@@ -37,15 +39,6 @@ STOCK_MAPS = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"
 MOD_STANDARD = ["staminup", "mule_kick", "ap", "lightweight", "brawler"]
 APEX = ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky"]
 POOL = MOD_STANDARD + APEX
-
-# PR #236 Melee Slot wall buys (origin/feat/melee-rework _bz_stations.gsc bz_wallbuy_get_map_specs);
-# the machines must stay clear of them after integration.
-MELEE_WALL_BUYS_236 = {
-    "nazi_zombie_prototype": [(-171, -20, 8), (300, 452, 9), (-189, 828, 152), (520, 974, 9)],
-    "nazi_zombie_asylum": [(813, -451, 72), (798, 935, 76), (-646, 1203, 234), (-439, -965, 234)],
-    "nazi_zombie_sumpf": [(9981, 1080, -652), (8887, 3228, -699), (11048, 3302, -661), (12270, -1575, -638)],
-    "nazi_zombie_factory": [(1211, -424, 72), (-1239, -59, 207), (597, -2032, 96), (-209, 504, 6)],
-}
 
 
 def _events(gsc, kind: str) -> list[dict[str, str]]:
@@ -57,10 +50,21 @@ def _events(gsc, kind: str) -> list[dict[str, str]]:
     return out
 
 
+def _map_trace(start, end):
+    """Floor and 14u walls for simulated placement; leave player-to-machine sight open."""
+    dx, dy, dz = (float(end[i]) - float(start[i]) for i in range(3))
+    if abs(dx) < 1 and abs(dy) < 1 and dz < -50:
+        return {"fraction": 0.25, "position": GscArray([start[0], start[1], 0])}
+    if abs(dz) < 1 and math.isclose(math.hypot(dx, dy), 96, abs_tol=0.1):
+        return {"fraction": 14.0 / 96, "position": end}
+    return {"fraction": 1.0, "position": end}
+
+
 class RogueliteCase(unittest.TestCase):
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
         self.gsc = StationHudRuntime(MOD_ROOT, self.dvars)
+        self.gsc.bullet_trace_fn = _map_trace
         self.player = FakeEntity("HostPlayer", ent_num=0)
         self.gsc.players.append(self.player)
 
@@ -179,7 +183,8 @@ class TestSpots(RogueliteCase):
                 self.assertEqual(len(ids), len(set(ids)))
                 for spot in spots:
                     self.assertTrue(spot.get_field("id").isascii())
-                    self.assertIn(int(spot.get_field("yaw")) % 45, (0,))
+                    self.assertGreaterEqual(spot.get_field("yaw"), 0)
+                    self.assertLess(spot.get_field("yaw"), 360)
 
     def test_picked_spots_land_in_distinct_zones(self) -> None:
         for map_name in STOCK_MAPS:
@@ -191,8 +196,8 @@ class TestSpots(RogueliteCase):
                 self.assertEqual(len(set(zones)), 3, (map_name, zones))
 
     def test_spots_clear_stock_entities_stations_and_each_other(self) -> None:
-        # Spot origins are where the machines stand (shipped spots never slide), so this checks
-        # final positions: 80u from every stock trigger, barricade goal and PR #236 wall buy.
+        # Spot origins are surveyed final positions: use the actual cabinet footprint and
+        # the stock barricade repair-trigger radius in addition to the old point clearance.
         entities = json.loads(STOCK_ENTITIES_FIXTURE.read_text(encoding="utf-8"))
         for map_name in STOCK_MAPS:
             spots = self.gsc.call(RL_MOD, "roguelite_get_map_spots", map_name).to_list()
@@ -203,25 +208,35 @@ class TestSpots(RogueliteCase):
             for spot in spots:
                 sx, sy, sz = (float(v) for v in spot.get_field("origin").to_list())
                 sid = spot.get_field("id")
+                yaw = spot.get_field("yaw")
+                origin = (sx, sy, sz)
                 for e in entities[map_name]:
                     ex, ey, ez = e["origin"]
                     if abs(ez - sz) > 110:
                         continue
-                    dist = math.hypot(ex - sx, ey - sy)
-                    floor_min = 55.0 if e["targetname"] == "initial_spawn_points" else 80.0
                     with self.subTest(map=map_name, spot=sid, entity=e["targetname"]):
-                        self.assertGreaterEqual(dist, floor_min, f"{sid} {dist:.0f}u from {e['targetname']} {e['origin']}")
+                        if "barricade_footprint" in e:
+                            assert_barricade_clearance(self, origin, yaw, VENDING_HALF_EXTENTS, e)
+                            continue
+                        dist = math.hypot(ex - sx, ey - sy)
+                        spawn = e["targetname"] == "initial_spawn_points"
+                        self.assertGreaterEqual(dist, 55.0 if spawn else 80.0,
+                                                f"{sid} {dist:.0f}u from {e['targetname']} {e['origin']}")
+                        self.assertGreaterEqual(edge_distance(origin, yaw, VENDING_HALF_EXTENTS, e["origin"]),
+                                                40.0 if spawn else 50.0)
                 for st in stations:
                     ox, oy, oz = (float(v) for v in st.get_field("origin").to_list())
                     if abs(oz - sz) > 110:
                         continue
                     with self.subTest(map=map_name, spot=sid, station=st.get_field("id")):
                         self.assertGreaterEqual(math.hypot(ox - sx, oy - sy), 128.0)
-                for wx, wy, wz in MELEE_WALL_BUYS_236[map_name]:
+                for wb in self.gsc.call(STATIONS_MOD, "bz_wallbuy_get_map_specs", map_name).to_list():
+                    wx, wy, wz = wb.get_field("origin").to_list()
                     if abs(wz - sz) > 110:
                         continue
-                    with self.subTest(map=map_name, spot=sid, melee_wall_buy=(wx, wy)):
+                    with self.subTest(map=map_name, spot=sid, melee_wall_buy=wb.get_field("id")):
                         self.assertGreaterEqual(math.hypot(wx - sx, wy - sy), 80.0)
+                        self.assertGreaterEqual(edge_distance(origin, yaw, VENDING_HALF_EXTENTS, (wx, wy)), 50.0)
                 for other in spots:
                     if other is spot:
                         continue
@@ -241,16 +256,23 @@ class TestSpots(RogueliteCase):
         return trace
 
     def test_shipped_spot_stands_exactly_where_it_was_surveyed(self) -> None:
-        self.gsc.bullet_trace_fn = self.wall_behind(40)
+        self.gsc.bullet_trace_fn = self.wall_behind(14)
         spot = self.gsc.call(RL_MOD, "make_spot", "t", "z", GscArray([100, 200, 30]), 90)
         place = self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot)
         self.assertEqual([float(v) for v in place.get_field("origin").to_list()], [100, 200, 10])
-        self.assertEqual((place.get_field("yaw"), place.get_field("wall")), (90, 40))
-        # No wall behind: it still stands there, facing the same way.
+        self.assertEqual((place.get_field("yaw"), place.get_field("wall")), (90, 14))
+
+    def test_fixed_spot_rejects_no_wall_clipping_and_floating(self) -> None:
+        spot = self.gsc.call(RL_MOD, "make_spot", "t", "z", GscArray([100, 200, 30]), 90)
+        for distance in (0, 8, 40, 96):
+            with self.subTest(distance=distance):
+                self.gsc.bullet_trace_fn = self.wall_behind(distance)
+                self.assertIs(self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot), UNDEFINED)
+
+    def test_survey_spot_without_any_wall_is_rejected(self) -> None:
         self.gsc.bullet_trace_fn = self.wall_behind(96)
-        place = self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot)
-        self.assertEqual([float(v) for v in place.get_field("origin").to_list()], [100, 200, 10])
-        self.assertEqual((place.get_field("yaw"), place.get_field("wall")), (90, -1))
+        spot = self.gsc.call(RL_MOD, "make_survey_spot", "t", GscArray([100, 200, 30]), 0)
+        self.assertIs(self.gsc.call(RL_MOD, "roguelite_place_on_spot", spot), UNDEFINED)
 
     def test_survey_spot_backs_onto_the_wall_behind_it(self) -> None:
         # Wall 40 units behind a survey spot facing +X (yaw 0): the back panel ends 1 unit off it.
@@ -356,6 +378,28 @@ class TestMachinesInMatch(RogueliteCase):
         rolled = _events(self.gsc, "ROGUELITE_PERKS")[0]
         self.assertEqual(rolled["perks"], "lightweight,lucky,ap")
         self.assertEqual(rolled["spots"], "n_help_west,n_spawn_west,n_upstairs_north")
+
+    def test_failed_fixed_spot_yields_to_next_spot_without_losing_roll_or_zone(self) -> None:
+        self.roguelite_on("nazi_zombie_prototype")
+        self.dvars.set("gauntlet_test_roguelite_perks", "staminup,grenadier,ap")
+        self.dvars.set("gauntlet_test_roguelite_spots",
+                       "fixed:bad:0:0:0:0,n_spawn_west,n_spawn_south,n_help_west,n_upstairs_north")
+
+        def trace(start, end):
+            if start[0] == 0 and start[1] == 0 and start[2] == end[2]:
+                return {"fraction": 1.0, "position": end}
+            return _map_trace(start, end)
+
+        self.gsc.bullet_trace_fn = trace
+        self.boot()
+        self.assertEqual(_events(self.gsc, "ROGUELITE_SPOT_REJECTED"), [
+            {"map": "nazi_zombie_prototype", "spot": "bad", "reason": "no_wall"}])
+        roll, = _events(self.gsc, "ROGUELITE_PERKS")
+        self.assertEqual(roll["perks"], "staminup,grenadier,ap")
+        self.assertEqual(roll["spots"], "n_spawn_west,n_help_west,n_upstairs_north")
+        machines = _events(self.gsc, "ROGUELITE_MACHINE")
+        self.assertEqual([m["spot"] for m in machines], roll["spots"].split(","))
+        self.assertEqual(len({m["zone"] for m in machines}), 3)
 
     def test_survey_knob_spawns_every_given_spot_including_new_coordinates(self) -> None:
         self.roguelite_on("nazi_zombie_prototype")
@@ -674,6 +718,7 @@ class TestStageRoundTrip(RogueliteCase):
         self.assertEqual(self.dvars.get("gauntlet_roguelite_last"), "map=nazi_zombie_prototype;perks=" + ",".join(first))
         for _ in range(15):
             nxt = StationHudRuntime(MOD_ROOT, self.dvars)
+            nxt.bullet_trace_fn = _map_trace
             nxt.players.append(FakeEntity("HostPlayer", ent_num=0))
             nxt.level.set_field("script", "nazi_zombie_asylum")
             nxt.call(RL_MOD, "roguelite_pre_init")

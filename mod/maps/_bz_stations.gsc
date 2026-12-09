@@ -220,13 +220,14 @@ bz_stations_get_map_specs( map_name )
 			false,
 			false
 		);
-		// Upstairs east bay: floor z=145, wall x=213. Between the rubble and wall, away from the sawed-off (213,463) and climb-in (191,251).
+		// Upstairs alcove by the HELP-room entrance: floor z=145, north wall y=609. Clear of the
+		// rubble, crates, sawed-off and repairable openings.
 		specs[1] = bz_make_station_spec(
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( 198, 348, 153 ),
-			( 0, 180, 0 ),
+			( 148, 594, 153 ),
+			( 0, 270, 0 ),
 			false,
 			false
 		);
@@ -302,7 +303,7 @@ bz_stations_get_map_specs( map_name )
 	{
 		// Shi No Numa: BSP-checked wall bays on four separate parts of the map.
 		// Perks stay upstairs at the NW plank (y=768, floor z=-529), clear of the spawn points and Gewehr.
-		// Class sits along the attic's east wall (x=10662, floor z=-529), beyond the 1000-point attic door
+		// Class sits along the attic's east wall (x=10660, floor z=-528), beyond the 1000-point attic door
 		// and south of the balcony opening. It clears the attic Box, the zipline, and the nearest window route.
 		// Squad Station uses the sheltered side of the Storage exit porch (x=10740, floor z=-661).
 		// It takes 1000 for the stair debris and 1000 for the outer door. The boardwalk stays clear.
@@ -321,7 +322,7 @@ bz_stations_get_map_specs( map_name )
 			"class",
 			"Class Altar",
 			"Press &&1 to open Class Altar",
-			( 10647, 964, -521 ),
+			( 10645, 884, -520 ),
 			( 0, 180, 0 ),
 			false,
 			false
@@ -573,6 +574,7 @@ bz_stations_spawn_one( map_name, spec )
 	fields[5] = bz_log_kv( "z", Int( pos[2] ) );
 	fields[6] = bz_log_kv( "paired_native", maps\_bz_hooks::bz_bool_int( spec.paired_with_native_pap ) );
 	fields[7] = bz_log_kv( "model", model_label );
+	fields[8] = bz_log_kv( "yaw", spec.angles[1] );
 	bz_log_emit( "STATION_SPAWN", bz_log_join( fields ) );
 
 	station thread bz_station_trigger_think();

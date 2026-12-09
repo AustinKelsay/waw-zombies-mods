@@ -22,6 +22,7 @@ import time
 
 import _common as common
 import _matrix
+from _station_placement import capture_placement, photo_views
 from waw_harness.scenarios import Scenario
 
 FUNDS = 40000
@@ -30,9 +31,9 @@ STANDARD_PRICE = {"staminup": 2000, "mule_kick": 4000, "ap": 3000, "lightweight"
 APEX = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky")
 SPOTS = {
     "prototype": ("n_spawn_west", "n_spawn_south", "n_help_west", "n_upstairs_south", "n_upstairs_north"),
-    "asylum": ("a_north_spawn", "a_north_corridor", "a_upstairs_north", "a_upstairs_south", "a_west_hall"),
-    "sumpf": ("s_hut_upstairs", "s_attic", "s_porch", "s_doctor_hut", "s_fishing_hut", "s_storage_hut"),
-    "factory": ("f_courtyard", "f_garage", "f_thompson_room", "f_upstairs_west", "f_east_hall", "f_north_upstairs", "f_east_lab"),
+    "asylum": ("a_north_spawn", "a_upstairs_north", "a_upstairs_south", "a_west_hall"),
+    "sumpf": ("s_hut_ground", "s_porch", "s_doctor_hut", "s_fishing_hut", "s_storage_hut"),
+    "factory": ("f_courtyard", "f_garage", "f_thompson_room", "f_upstairs_west", "f_east_hall", "f_east_lab"),
 }
 OTHER_STATIONS = {
     "prototype": ["arsenal", "class", "pap"],
@@ -59,7 +60,7 @@ def scenario(kind: str, short: str, *extra: tuple[str, str], tiers: tuple[str, .
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=300.0,
-        render_timeout_s=0.0 if short == "sumpf" else None,
+        render_timeout_s=150.0 if kind == "spot_survey" and short != "sumpf" else (0.0 if short == "sumpf" else None),
     )
 
 
@@ -173,12 +174,26 @@ def run_survey(ctx, short: str) -> None:
         rejected = [dict(e.fields) for e in ctx.tail.events_since(0, "GAUNTLET_EVENT", "ROGUELITE_SPOT_REJECTED")]
         common.record(ctx, "rejected", rejected)
     with ctx.step("photograph_every_spot"):
+        if short == "sumpf":
+            # Stock intro fade is slower than the HUD; don't capture black first frames.
+            time.sleep(50)
         for m in spawned:
-            photograph(ctx, m, f"spot_{m['spot']}")
+            x, y, z, yaw = (int(m[axis]) for axis in ("x", "y", "z", "yaw"))
+            scan = ctx.send(f"wallscan {x} {y} {z}").probe_fields()
+            common.record(ctx, m["spot"], scan)
+            dists = [int(d) for d in scan["walls"].split(",")]
+            for label, dist, angle in photo_views(yaw, dists, 125):
+                rad = math.radians(angle)
+                px, py = x + round(math.cos(rad) * dist), y + round(math.sin(rad) * dist)
+                ctx.send(f"teleport {px} {py} {z + 2} {(angle + 180) % 360} 0")
+                time.sleep(0.6)
+                capture_placement(ctx, f"spot_{m['spot']}_{label}")
     with ctx.step("assert_every_spot_usable"):
         ctx.require("every_spot_spawned", sorted(m["spot"] for m in spawned) == sorted(SPOTS[short]),
                     f"spawned {[m['spot'] for m in spawned]}, rejected {rejected}")
-        # A spot with no wall in reach (wall=-1) stands free; its photo is the check.
+        ctx.require("no_spot_rejected", not rejected, str(rejected))
+        ctx.require("all_walls_flush", all(13 <= int(m["wall"]) <= 17 for m in spawned),
+                    str([(m["spot"], m["wall"]) for m in spawned]))
         common.record(ctx, "walls", [(m["spot"], m["wall"], m["yaw"]) for m in spawned])
         errors = ctx.tail.fatal_errors(0)
         ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))

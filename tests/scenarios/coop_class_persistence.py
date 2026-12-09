@@ -28,7 +28,7 @@ ASYLUM = "nazi_zombie_asylum"
 # (Class Altar stand, open floor) per map: x, y, z, yaw. Nacht's altar spot is _matrix.NACHT's.
 SPOTS = {
     FACTORY: ((413, 455, 62, 180), (-40, -260, 1, 90)),
-    NACHT: ((150, 322, 146, 28), (-141, 330, 1, 180)),
+    NACHT: ((148, 546, 146, 90), (-141, 330, 1, 180)),
 }
 LOOPS = {
     "medic": ("medic_regen", "medic_revive"),
