@@ -580,9 +580,11 @@ install()
         self.boot()
         self.buy("buy_apex:grenadier")
         for weapon, mod, dealt in (("thompson", "MOD_RIFLE_BULLET", 120), ("mine_bouncing_betty", "MOD_GRENADE_SPLASH", 420),
-                                   ("ray_gun", "MOD_PROJECTILE_SPLASH", 120), ("m7_launcher", "MOD_GRENADE_SPLASH", 420),
+                                   ("m7_launcher", "MOD_GRENADE_SPLASH", 420),
                                    ("stielhandgranate", "MOD_IMPACT", 120)):
             self.assertEqual(self.stock_hit(self.zombie(100), self.owner, weapon, mod), dealt, weapon)
+        # #307: the Ray Gun is the one weapon here with its own 1.25x factor (120 * 1.25 = 150).
+        self.assertEqual(self.stock_hit(self.zombie(100), self.owner, "ray_gun", "MOD_PROJECTILE_SPLASH"), 150, "ray_gun")
 
     def ring(self, weapon="stielhandgranate", player=None, roll=250):
         self.rt._rng.randint = lambda a, b: roll

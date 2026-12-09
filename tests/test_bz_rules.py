@@ -440,6 +440,36 @@ class TestBzRulesMath(unittest.TestCase):
             places=6,
         )
 
+    def test_ray_gun_damage_mult_is_1_25_for_base_and_upgraded(self) -> None:
+        # #307: the scripted Ray Gun factor, pinned for both weapon names.
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_get_ray_gun_dmg_mult"), 1.25, places=6)
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", "ray_gun", False), 1.25, places=6)
+        self.assertAlmostEqual(
+            self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", "ray_gun_upgraded", False), 1.25, places=6
+        )
+        # Stacks multiplicatively with Double PaP: 1.25 * 1.75 = 2.1875
+        self.assertAlmostEqual(self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", "ray_gun", True), 2.1875, places=6)
+        self.assertAlmostEqual(
+            self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", "ray_gun_upgraded", True), 2.1875, places=6
+        )
+
+    def test_weapon_damage_mult_unchanged_for_other_weapons(self) -> None:
+        # #307: every other weapon keeps the exact Double PaP factor, and 1.0 without it.
+        for weapon in ("thompson", "thompson_upgraded", "tesla_gun", "tesla_gun_upgraded", "zombie_colt", ""):
+            with self.subTest(weapon=weapon):
+                self.assertAlmostEqual(
+                    self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", weapon, False), 1.0, places=6
+                )
+                self.assertAlmostEqual(
+                    self.gsc.call(RULES_MOD, "bz_calc_weapon_damage_mult", weapon, True), 1.75, places=6
+                )
+        # The bullet chain itself is untouched by the Ray Gun factor.
+        self.assertAlmostEqual(
+            self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "medic", True, True),
+            3.5,
+            places=6,
+        )
+
     def test_brawler_tiers_and_melee_multipliers(self) -> None:
         # ADR-0011: Brawler 1.5x, Brawler II 2.5x on every melee hit; a Tier II flag without Tier I is no Brawler.
         tier = lambda t1, t2: self.gsc.call(RULES_MOD, "bz_calc_brawler_tier", t1, t2)  # noqa: E731
