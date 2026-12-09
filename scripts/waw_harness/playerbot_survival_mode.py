@@ -9,10 +9,12 @@ as each policy documents. Nothing here opens a device or a lease.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import time
 
 from .playerbot_grader import Event
+from .playerbot_advance import AdvancePolicy, dispatch_advance
 from .playerbot_kite import KitePolicy, kite_plan
 from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
@@ -21,6 +23,11 @@ MODES = ("standard", "survival")
 # A round-start window with no zombie sighting closes after this long.
 LULL_MAX_S = 8.0
 DISPATCH_STEP_S = .05
+
+
+def station_terminus_enabled(mode: str) -> bool:
+    """The Station panel and HELP belong to #225; survival ends at round 6 and never opens them."""
+    return mode != "survival"
 
 
 def launch_fields(mode: str) -> dict:
@@ -101,6 +108,7 @@ class SurvivalPilot:
     def __init__(self, combat, *, spawn_balance=None):
         self.combat = combat
         self.kite = KitePolicy()
+        self.advance = AdvancePolicy()
         self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
         self.repair = RepairPolicy()
         self.lull = RoundLull()
@@ -108,6 +116,11 @@ class SurvivalPilot:
 
     def observe_round(self, number: int, t: float) -> None:
         self.lull.observe_round(number, t)
+        self.advance.observe_round(number)
+
+    def set_spawn_balance(self, balance: int) -> None:
+        """Enable resupply once the spawn HUD balance has been observed (the same baseline as shopping)."""
+        self.resupply = ResupplyPolicy(balance)
 
     def observe_targets(self, count: int, t: float) -> None:
         self.lull.observe_targets(count, t)
@@ -148,9 +161,23 @@ class SurvivalPilot:
         return self.repair.decide(view, now)
 
 
-def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy, sleep=time.sleep) -> dict:
-    """One combat tick under survival: lull evidence, then at most one kite maneuver.
+def nearest_aim(sample):
+    """``(distance, aim_error_deg)`` for the nearest visible target, or ``(None, None)``."""
+    from .playerbot_combat import pose_error
 
+    if sample is None or not sample.targets:
+        return None, None
+    target = min(sample.targets, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
+    offset = pose_error(target.position, sample.eye, sample.yaw, sample.pitch)
+    if offset is None:
+        return None, None
+    return math.dist(target.position, sample.eye), math.hypot(*offset)
+
+
+def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy, sleep=time.sleep) -> dict:
+    """One combat tick under survival: lull evidence, then at most one bounded body move.
+
+    A far target with the camera on it earns a forward advance; otherwise kiting or nothing.
     ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the
     caller from frames or the log; never from private zombie positions.
     """
@@ -158,9 +185,49 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
     pilot.observe_log(log_text, now)
     if sample is not None:
         pilot.observe_targets(len(sample.targets), now)
-    maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
-    dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
+    distance, aim_error = nearest_aim(sample)
+    maneuver = None
+    if decision.action in {"wait", "look"} and distance is not None:
+        if pilot.advance.decide(now, distance=distance, aim_error_deg=aim_error, scene=scene,
+                                hud_healthy=hud_healthy, busy=busy):
+            maneuver = "advance"
+    if maneuver is None:
+        maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
+    if maneuver == "advance":
+        dispatched = dispatch_advance(owner, allowed=allowed, sleep=sleep)
+    else:
+        dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
     return {"movement": maneuver, "movement_dispatched": dispatched}
+
+
+def frame_inputs(reading, *, log_text: str):
+    """``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` from the newest completed rendered reading.
+
+    ``reading`` is ``SceneReader.latest()``: None when absent or older than the reader's bound, so a
+    missing reading fails closed. Scenery is the narrow calibrated landmark. HUD health requires a
+    readable score on that same fresh frame. No zombie position or engine value enters here.
+    """
+    if reading is None:
+        return False, False, log_text
+    scene = reading.station.get("recognized") is True
+    healthy = reading.labels.get("visible_score") is not None
+    return scene, healthy, log_text
+
+
+def resupply_request(pilot, view, now: float, *, kar98k_owned: bool = False):
+    """The resupply decision for a non-spawn-room HUD view when it asks for the walk back, else None.
+
+    An unread loadout never asks for a gun purchase. A Kar98k bought and confirmed at spawn counts as
+    owned even when the HUD primaries read is absent (#289 take 1: four wasted trips for a second gun).
+    """
+    if view.primaries is None:
+        if not kar98k_owned:
+            return None
+        view = dataclasses.replace(view, primaries=("kar98k",))
+    decision = pilot.purchase_plan(view, now)
+    if decision.action == "seek" and decision.target == "kar98k":
+        return decision
+    return None
 
 
 WALK_ACTIONS = {"a": "left", "d": "right", "s": "back", "w": "forward"}
@@ -179,7 +246,8 @@ def evidence_events(track, *, origin: float) -> list[Event]:
         source = f"track:{index}"
         now = entry.get("decision_at")
         t_ms = (now - origin) * 1000 if now is not None else None
-        if entry.get("movement_dispatched") and entry.get("movement") and t_ms is not None:
+        if (entry.get("movement_dispatched") and entry.get("movement") not in (None, "advance")
+                and t_ms is not None):
             events.append(Event(t_ms, "kite", {"maneuver": entry["movement"]}, source))
         sample = entry.get("sample")
         if sample and t_ms is not None:

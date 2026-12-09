@@ -163,6 +163,21 @@ def _round_event(event: Event):
     return number, engine, (str(epoch) if epoch not in (None, "") else None)
 
 
+def _spawn_identity(event: Event):
+    """The match epoch on a BZ PLAYER_SPAWN line (the first spawn of a match), else None.
+
+    Live spawn rows come from the observer's READY witness and carry no epoch; the
+    mod's PLAYER_SPAWN line supplies the same epoch every ROUND_START of that match carries.
+    """
+    if event.kind != "raw_log":
+        return None
+    parsed = parse_event_line(str(event.fields.get("line", "")))
+    if parsed is None or not parsed.matches("BZ_EVENT", "PLAYER_SPAWN"):
+        return None
+    epoch = parsed.fields.get("epoch")
+    return str(epoch) if epoch not in (None, "") else ""
+
+
 def _is_game_over(event: Event) -> bool:
     if event.kind != "raw_log":
         return False
@@ -206,6 +221,14 @@ def grade_survival(events, eligibility: Eligibility) -> SurvivalVerdict:
             after = _after_pass(event)
             if after is not None:
                 return _verdict(True, after[0], after[1], TARGET_ROUND, event)
+            continue
+        identity = _spawn_identity(event)
+        if identity is not None:
+            # A missing epoch stays unknown (empty string), so later rounds cannot establish identity.
+            if identity and spawn_epoch is None:
+                spawn_epoch = identity
+            elif identity and identity != spawn_epoch:
+                return _verdict(True, "restart", "spawn_epoch_changed", last_round, event)
             continue
         round_line = _round_event(event)
         if round_line is not None:

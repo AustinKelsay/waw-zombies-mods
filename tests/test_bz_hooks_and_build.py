@@ -309,7 +309,15 @@ class TestBzHooksAndComposition(unittest.TestCase):
             "BZ_EVENT|BZ_INIT|map=nazi_zombie_factory;perks=1;classes=1;pap=1;elements=0;companions=0",
             self.gsc.emitted_events,
         )
-        self.assertIn("BZ_EVENT|ROUND_START|round=5", self.gsc.emitted_events)
+        # #289: ROUND_START keeps round=5 and adds the engine clock and the match epoch that the
+        # single PLAYER_SPAWN line of the same match reports.
+        spawn_lines = [ev for ev in self.gsc.emitted_events if ev.startswith("BZ_EVENT|PLAYER_SPAWN|")]
+        round_lines = [ev for ev in self.gsc.emitted_events if ev.startswith("BZ_EVENT|ROUND_START|")]
+        self.assertEqual(len(spawn_lines), 1)
+        self.assertEqual(len(round_lines), 1)
+        self.assertRegex(round_lines[0], r"^BZ_EVENT\|ROUND_START\|round=5;t=\d+;epoch=\S+$")
+        spawn_epoch = spawn_lines[0].split("epoch=", 1)[1]
+        self.assertEqual(round_lines[0].split("epoch=", 1)[1], spawn_epoch)
         self.assertIn("BZ_EVENT|END_GAME|map=nazi_zombie_factory", self.gsc.emitted_events)
         # Fix #6: bz_on_end_game emits level notify("end_game") idempotently after cleanup
         end_notifies = [ev for target, ev in self.gsc.notifies if target is self.gsc.level and ev == "end_game"]

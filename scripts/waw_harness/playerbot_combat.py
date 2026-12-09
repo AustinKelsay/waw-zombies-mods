@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 5
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3))
+CONTROLLER_VERSION = 6
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -194,7 +194,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5):
+        if controller_version not in (1, 2, 3, 4, 5, 6):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -303,14 +303,20 @@ class CombatPolicy:
             # aim solution: a zombie circling at 30 units never settles inside 1.5 degrees.
             self.next_action = now + KNIFE_COOLDOWN_S
             return CombatDecision("knife", (0, 0), target.entity, age, angular_error)
-        if math.hypot(*errors) > 1.5:
+        # v6 (#289 take 1): the fire gate tests the raw angle, the look gate the noisy one. Between them a
+        # 1.6 degree raw error at 1370 units sat in a dead band (139 waits, zero shots). When the fire gate
+        # refuses, steer the raw error instead of stopping inside the noisy tolerance.
+        refused = (self.controller_version >= 6 and sample.clip > 0
+                   and distance * math.radians(angular_error) > FIRE_MISS_UNITS)
+        if math.hypot(*errors) > 1.5 or refused:
+            steer = errors if math.hypot(*errors) > 1.5 else (yaw, pitch)
             # A conservative per-sample step, additionally subject to the
             # input owner's shared navigation/combat camera budget. From v4 the
             # camera keeps tracking the acquisition while a reload is pending.
-            scale = min(1, 4/max(math.hypot(*errors), .01))
+            scale = min(1, 4/max(math.hypot(*steer), .01))
             counts = tuple(max(-axis["max_count_supported"], min(axis["max_count_supported"],
                                round(error*scale/axis["small_step_median"])))
-                           for axis, error in zip(self.axes, errors))
+                           for axis, error in zip(self.axes, steer))
             return CombatDecision("look", counts, target.entity, age, angular_error)
         if self.controller_version >= 2 and sample.weapon_busy:
             return CombatDecision(entity=target.entity)
