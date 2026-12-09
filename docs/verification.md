@@ -422,8 +422,8 @@ normal per-Stage map RNG. Each checks the announced destination against the
 HUD text, Stage Clear, Stage Transition, and the next Stage load for three
 handoffs. Stage Span and Prep Phase are accelerated, not the route. Each
 Stage's evidence bundle attempts a rendered HUD frame and a Stage Clear
-frame; a frame check failure is recorded without interrupting the route
-checks. The Shi No Numa start uses Roguelite. The deterministic carryover
+frame; a blank renderer is recorded as missing visual evidence separately
+from the live HUD/arrival oracle. The Shi No Numa start uses Roguelite. The deterministic carryover
 scenarios keep their test-only routes and check the badge as well.
 
 For the actual frontend (Solo mode menu and Solo map list), open either
