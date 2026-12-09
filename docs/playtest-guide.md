@@ -211,7 +211,7 @@ Every Stock Map's Mystery Box now offers every gun from all four maps' boxes and
 - **Odds:** a Wonder Weapon is a third as likely as any other gun. With nothing held, each regular gun is about 3.6% per spin and each Wonder Weapon about 1.2%, so any Wonder Weapon about 6% (Der Riese, with Monkey Bombs: 3.5%, 1.2% and 6%). Guns you already hold, at any Pack-a-Punch tier, are skipped.
 - **Limits:** one Wunderwaffe and one Flamethrower per squad at a time, counting downed players' guns and a gun inside Der Riese's Pack-a-Punch machine. The starting pistol and the Blade Boomerang never come from the box. Shi No Numa's and Der Riese's stock rule that kept the Gewehr 43, M1 Garand and Arisaka out of the box is lifted.
 - **Pack-a-Punch:** every new gun can be upgraded at the Pack-a-Punch Station. On Der Riese the stock machine gives the real upgraded Scoped Kar98k, Arisaka and Sawed-Off.
-- **What looks different:** a gun new to a map has no muzzle flash or shell ejects there (the 400-FX limit leaves no room). On Nacht and Verrückt the Wunderwaffe arcs with electrical sparks instead of the blue bolt, its kills use the ordinary death animation, and it cannot shock you. Its sounds are streamed from disk; tell us if it is silent or late.
+- **What looks different:** regular guns new to a map may lack their muzzle flash or shell ejects there. On Nacht and Verrückt the Wunderwaffe now has its real blue bolt, muzzle flash and zombie shock effects; hits can still show an orange tank-style surface flash, its kills use the ordinary death animation, and it cannot shock you. Its sounds are streamed from disk; tell us if it is silent or late.
 
 ## Weapon Carryover (Zombie Gauntlet)
 

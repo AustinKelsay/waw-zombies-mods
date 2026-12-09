@@ -267,11 +267,10 @@ bz_box_precache()
 		{
 			level._effect = [];
 		}
-		// Zero added FX (Base Zombies ADR-0003/0012): stock electrical FX every Stock Map loads stand in
-		// for the tesla bolt and shock, under the port's own keys.
-		level._effect["bz_box_tesla_bolt"] = LoadFX( "env/electrical/fx_elec_wire_spark_burst" );
-		level._effect["bz_box_tesla_shock"] = LoadFX( "env/electrical/fx_elec_short_oneshot" );
-		level._effect["bz_box_tesla_shock_secondary"] = level._effect["bz_box_tesla_shock"];
+		// #310 (Base Zombies ADR-0012): use the native chain FX from the approved mod.ff list.
+		level._effect["bz_box_tesla_bolt"] = LoadFX( "maps/zombie/fx_zombie_tesla_bolt_secondary" );
+		level._effect["bz_box_tesla_shock"] = LoadFX( "maps/zombie/fx_zombie_tesla_shock" );
+		level._effect["bz_box_tesla_shock_secondary"] = LoadFX( "maps/zombie/fx_zombie_tesla_shock_secondary" );
 	}
 }
 
