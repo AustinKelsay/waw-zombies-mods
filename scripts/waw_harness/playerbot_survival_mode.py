@@ -1,0 +1,161 @@
+"""Survival mode for the guided Player Bot take (#289): launch audit and policy composition.
+
+Survival never declares the invulnerability aid, and its launch must record
+``aim_source: engine_guided``. The pilot composes the offline policies for the
+live combat tick. Its inputs (scenery, HUD freshness, round evidence, target
+sightings) are supplied by the caller from frames, the BZ log or private probes,
+as each policy documents. Nothing here opens a device or a lease.
+"""
+
+from __future__ import annotations
+
+import time
+
+from .playerbot_kite import KitePolicy, kite_plan
+from .playerbot_repair import RepairPolicy, RepairView
+from .playerbot_resupply import ResupplyPolicy
+
+MODES = ("standard", "survival")
+# A round-start window with no zombie sighting closes after this long.
+LULL_MAX_S = 8.0
+DISPATCH_STEP_S = .05
+
+
+def launch_fields(mode: str) -> dict:
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    return {"mode": mode, "invulnerability": False}
+
+
+def audit_launch(launch: dict) -> None:
+    """Refuse any survival launch that declares an aid, a missing mode or non-engine-guided aim."""
+    if launch.get("mode") != "survival":
+        raise ValueError("Survival audit requires the survival launch declaration")
+    if launch.get("invulnerability") is not False:
+        raise ValueError("Survival refuses any invulnerability aid")
+    if launch.get("aim_source") != "engine_guided":
+        raise ValueError("Survival requires engine-guided aim")
+
+
+class RoundLull:
+    """Between-waves evidence from round transitions and zombie sightings, never from a timer alone."""
+
+    def __init__(self, max_s: float = LULL_MAX_S):
+        self.max_s = max_s
+        self.round_at = None
+        self.wave_active = False
+        self.cleared_at = None
+
+    def observe_round(self, number: int, t: float) -> None:
+        self.round_at = t
+        self.wave_active = False
+        self.cleared_at = None
+
+    def observe_targets(self, count: int, t: float) -> None:
+        if count > 0:
+            self.wave_active = True
+            self.cleared_at = None
+        elif self.wave_active:
+            self.wave_active = False
+            self.cleared_at = t
+
+    def between_waves(self, now: float) -> bool:
+        if self.wave_active:
+            return False
+        if self.cleared_at is not None:
+            return True
+        return self.round_at is not None and now - self.round_at <= self.max_s
+
+
+def dispatch_kite(owner, maneuver: str, *, allowed, sleep=time.sleep) -> bool:
+    """Press and hold one kite key for its planned duration, always releasing what was attempted."""
+    plan = kite_plan(maneuver)
+    key = plan[0][2]
+    duration = plan[-1][0] / 1000
+    attempted = False
+    try:
+        if not allowed():
+            return False
+        attempted = True
+        if not owner.key_down(key):
+            return False
+        elapsed = 0.0
+        while elapsed < duration and allowed():
+            sleep(DISPATCH_STEP_S)
+            elapsed += DISPATCH_STEP_S
+        return True
+    finally:
+        if attempted:
+            owner.key_up(key)
+
+
+class SurvivalPilot:
+    """Composes the offline policies for the live combat tick, one decision owner at a time.
+
+    ``combat`` is the calibrated controller. Resupply needs the spawn balance
+    observed at the wall, so it stays unavailable until the caller supplies one.
+    """
+
+    def __init__(self, combat, *, spawn_balance=None):
+        self.combat = combat
+        self.kite = KitePolicy()
+        self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
+        self.repair = RepairPolicy()
+        self.lull = RoundLull()
+        self._log_offset = 0
+
+    def observe_round(self, number: int, t: float) -> None:
+        self.lull.observe_round(number, t)
+
+    def observe_targets(self, count: int, t: float) -> None:
+        self.lull.observe_targets(count, t)
+
+    def observe_log(self, text: str, now: float) -> int:
+        """Read only the complete BZ log lines added since the last call; returns round events seen."""
+        if len(text) < self._log_offset:
+            self._log_offset = 0
+        complete = text.rfind("\n") + 1
+        fresh = text[self._log_offset:complete]
+        self._log_offset = max(self._log_offset, complete)
+        seen = 0
+        for line in fresh.splitlines():
+            if "BZ_EVENT|ROUND_START|" not in line or "round=" not in line:
+                continue
+            number = line.split("round=", 1)[1].split(";", 1)[0]
+            if number.isdigit():
+                self.observe_round(int(number), now)
+                seen += 1
+        return seen
+
+    def movement(self, decision, now: float, *, scene: bool, hud_healthy: bool, busy: bool):
+        """A kite maneuver, or None. Fire and knife ticks own the body exclusively."""
+        if decision.action in {"fire", "knife"}:
+            return None
+        return self.kite.decide(now, scene=scene, hud_healthy=hud_healthy, busy=busy).maneuver
+
+    def purchase_plan(self, view, now: float):
+        """Refill a partly loaded gun only in a lull. A dry gun may always walk back to the wall."""
+        if self.resupply is None:
+            raise ValueError("Resupply requires the spawn balance observed at the wall")
+        if not view.depleted and not self.lull.between_waves(now):
+            return self.resupply.shop.decision(view, "skip", "combat_active")
+        return self.resupply.decide(view, now)
+
+    def repair_plan(self, *, t: float, window: str, prompt, balance, board, now: float):
+        view = RepairView(t, window, prompt, balance, board, not self.lull.between_waves(now))
+        return self.repair.decide(view, now)
+
+
+def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy, sleep=time.sleep) -> dict:
+    """One combat tick under survival: lull evidence, then at most one kite maneuver.
+
+    ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the
+    caller from frames or the log; never from private zombie positions.
+    """
+    scene, hud_healthy, log_text = inputs
+    pilot.observe_log(log_text, now)
+    if sample is not None:
+        pilot.observe_targets(len(sample.targets), now)
+    maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
+    dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
+    return {"movement": maneuver, "movement_dispatched": dispatched}

@@ -1,0 +1,253 @@
+"""Offline contracts for the survival mode of the guided Player Bot take (#289).
+
+Everything here runs on fakes and recorded replays. No game, input device or
+harness lease is touched.
+"""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from waw_harness import playerbot_survival_mode as mode
+from waw_harness.playerbot_combat import AimSettings, CombatPolicy, CombatSample, ZombieTarget
+from waw_harness.playerbot_shop import ShopView
+
+FIXTURES = ROOT / "tests" / "fixtures" / "playerbot_survival"
+AXES = {"yaw": {"small_step_median": -0.11, "max_count_supported": 512},
+        "pitch": {"small_step_median": 0.109765625, "max_count_supported": 256}}
+
+
+class FakeOwner:
+    """Records key edges the way the leased input owner would; can refuse a key down."""
+
+    def __init__(self, refuse=()):
+        self.edges = []
+        self.refuse = set(refuse)
+        self.held = set()
+
+    def key_down(self, key):
+        if key in self.refuse:
+            return False
+        self.held.add(key)
+        self.edges.append(("down", key))
+        return True
+
+    def key_up(self, key):
+        self.held.discard(key)
+        self.edges.append(("up", key))
+        return True
+
+
+class LaunchAuditTests(unittest.TestCase):
+    def test_survival_launch_declares_no_aid_and_is_accepted(self):
+        launch = mode.launch_fields("survival")
+        self.assertEqual(launch, {"mode": "survival", "invulnerability": False})
+        mode.audit_launch({**AimSettings().provenance("0" * 64), **launch})
+
+    def test_standard_launch_is_unchanged(self):
+        self.assertEqual(mode.launch_fields("standard"), {"mode": "standard", "invulnerability": False})
+
+    def test_survival_refuses_the_invulnerability_aid(self):
+        with self.assertRaises(ValueError):
+            mode.audit_launch({"mode": "survival", "invulnerability": True})
+
+    def test_survival_refuses_a_missing_or_unknown_mode_declaration(self):
+        for launch in ({"invulnerability": False}, {"mode": "arcade", "invulnerability": False}):
+            with self.subTest(launch=launch), self.assertRaises(ValueError):
+                mode.audit_launch(launch)
+
+    def test_survival_refuses_a_launch_without_engine_guided_aim(self):
+        with self.assertRaises(ValueError):
+            mode.audit_launch({"mode": "survival", "invulnerability": False, "aim_source": "frames"})
+
+    def test_unknown_mode_is_refused_at_launch_fields(self):
+        with self.assertRaises(ValueError):
+            mode.launch_fields("arcade")
+
+
+class RoundLullTests(unittest.TestCase):
+    def test_round_transition_opens_a_bounded_window_until_zombies_appear(self):
+        lull = mode.RoundLull()
+        lull.observe_round(2, t=10.0)
+        self.assertTrue(lull.between_waves(10.5))
+        lull.observe_targets(1, t=12.0)
+        self.assertFalse(lull.between_waves(12.1))
+
+    def test_round_start_window_is_bounded_when_no_zombie_comes(self):
+        lull = mode.RoundLull()
+        lull.observe_round(2, t=10.0)
+        self.assertFalse(lull.between_waves(10.0 + mode.LULL_MAX_S + 0.1))
+
+    def test_cleared_wave_is_a_lull_until_the_next_zombies(self):
+        lull = mode.RoundLull()
+        lull.observe_round(3, t=0.0)
+        lull.observe_targets(4, t=2.0)
+        lull.observe_targets(0, t=30.0)
+        self.assertTrue(lull.between_waves(31.0))
+        lull.observe_targets(2, t=40.0)
+        self.assertFalse(lull.between_waves(40.5))
+
+    def test_no_round_evidence_is_never_a_lull(self):
+        self.assertFalse(mode.RoundLull().between_waves(1.0))
+
+
+class SurvivalPilotTests(unittest.TestCase):
+    def _pilot(self):
+        return mode.SurvivalPilot(CombatPolicy(AimSettings(reaction_delay_ms=250, aim_error_sd_deg=0.0, seed=0), AXES),
+                                  spawn_balance=500)
+
+    def test_movement_is_withheld_on_fire_and_knife_ticks(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = self._pilot()
+        for action in ("fire", "knife"):
+            with self.subTest(action=action):
+                self.assertIsNone(pilot.movement(CombatDecision(action), 1.0, scene=True, hud_healthy=True,
+                                                 busy=False))
+
+    def test_movement_needs_scenery_and_fresh_hud(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = self._pilot()
+        self.assertIsNone(pilot.movement(CombatDecision("wait"), 1.0, scene=False, hud_healthy=True, busy=False))
+        self.assertIsNone(pilot.movement(CombatDecision("wait"), 1.0, scene=True, hud_healthy=False, busy=False))
+
+    def test_movement_returns_one_key_only_kite_maneuver(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = self._pilot()
+        self.assertEqual(pilot.movement(CombatDecision("wait"), 1.0, scene=True, hud_healthy=True, busy=False),
+                         "strafe_left")
+
+    def test_repair_is_withheld_while_zombies_are_engaged(self):
+        pilot = self._pilot()
+        view = dict(t=10.0, window="w1", prompt="board:repair", balance=500, board="open")
+        pilot.observe_targets(3, t=9.9)
+        decision = pilot.repair_plan(**view, now=10.05)
+        self.assertEqual(decision.reason, "combat_active")
+
+    def test_repair_runs_in_a_lull_from_round_evidence(self):
+        pilot = self._pilot()
+        pilot.observe_round(2, t=9.0)
+        decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board="open",
+                                     now=10.05)
+        self.assertEqual((decision.action, decision.hold_ms), ("use", 1000))
+
+    def test_a_partly_loaded_gun_is_not_refilled_while_zombies_are_engaged(self):
+        pilot = self._pilot()
+        pilot.observe_targets(2, t=9.9)
+        view = ShopView(10.0, "field", 150, "none", "kar98k", 3, 3, ammo_full=False, primaries=("kar98k",))
+        self.assertEqual(pilot.purchase_plan(view, 10.05).reason, "combat_active")
+
+    def test_a_dry_gun_may_walk_back_while_zombies_are_engaged(self):
+        pilot = self._pilot()
+        pilot.observe_targets(2, t=9.9)
+        view = ShopView(10.0, "field", 150, "none", "kar98k", 0, 0, ammo_full=False, primaries=("kar98k",))
+        self.assertEqual(pilot.purchase_plan(view, 10.05).action, "seek")
+
+    def test_walk_back_is_offered_when_the_lull_is_open(self):
+        pilot = self._pilot()
+        pilot.observe_round(2, t=9.0)
+        view = ShopView(10.0, "field", 150, "none", "kar98k", 0, 0, ammo_full=False, primaries=("kar98k",))
+        decision = pilot.purchase_plan(view, 10.05)
+        self.assertEqual((decision.action, decision.target), ("seek", "kar98k"))
+
+    def test_take6_replay_knifes_inside_the_cone_without_any_kite_on_that_tick(self):
+        """Recorded close-range window (#252 take 6), aim noise removed, through the pilot."""
+        fixture = json.loads((FIXTURES / "take6_close_range_track.json").read_text())
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(reaction_delay_ms=250, aim_error_sd_deg=0.0, seed=0),
+                                                fixture["axes"]), spawn_balance=500)
+        knives, kites_on_knife = 0, 0
+        for row in fixture["rows"]:
+            source = row["sample"]
+            sample = CombatSample(**{**source, "eye": tuple(source["eye"]),
+                                     "targets": tuple(ZombieTarget(t["entity"], tuple(t["position"]))
+                                                      for t in source["targets"])})
+            decision = pilot.combat.decide(sample, now=row["decision_at"], enabled=row["enabled"])
+            move = pilot.movement(decision, row["decision_at"], scene=True, hud_healthy=True, busy=False)
+            if decision.action == "knife":
+                knives += 1
+                kites_on_knife += move is not None
+        self.assertGreaterEqual(knives, 1)
+        self.assertEqual(kites_on_knife, 0)
+
+
+class SurvivalTickTests(unittest.TestCase):
+    def test_bz_round_lines_open_the_lull_once_each(self):
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        log = "boot\nBZ_EVENT|ROUND_START|round=2;t=9000;epoch=1\n"
+        self.assertEqual(pilot.observe_log(log, 10.0), 1)
+        self.assertEqual(pilot.observe_log(log, 10.5), 0)
+        self.assertTrue(pilot.lull.between_waves(10.5))
+
+    def test_a_partial_trailing_line_is_read_only_once_complete(self):
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        self.assertEqual(pilot.observe_log("BZ_EVENT|ROUND_START|round=3", 1.0), 0)
+        self.assertEqual(pilot.observe_log("BZ_EVENT|ROUND_START|round=3\n", 1.1), 1)
+
+    def test_a_shrunken_log_resets_the_reader(self):
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        # A shorter log is a new log: the reader starts again from its beginning.
+        pilot.observe_log("boot and some earlier lines\nBZ_EVENT|ROUND_START|round=4\n", 1.0)
+        self.assertEqual(pilot.observe_log("BZ_EVENT|ROUND_START|round=5\n", 2.0), 1)
+
+    def test_tick_records_movement_and_dispatches_only_when_allowed(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        owner = FakeOwner()
+        result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
+                                    inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False,
+                                    sleep=lambda _: None)
+        self.assertEqual(result, {"movement": "strafe_left", "movement_dispatched": True})
+        self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
+
+    def test_tick_without_scenery_moves_nothing(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        owner = FakeOwner()
+        result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
+                                    inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False,
+                                    sleep=lambda _: None)
+        self.assertEqual(result, {"movement": None, "movement_dispatched": False})
+        self.assertEqual(owner.edges, [])
+
+
+class KiteDispatchTests(unittest.TestCase):
+    def test_kite_plan_is_dispatched_as_one_key_press_and_release(self):
+        owner = FakeOwner()
+        mode.dispatch_kite(owner, "strafe_left", allowed=lambda: True, sleep=lambda _: None)
+        self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
+        self.assertEqual(owner.held, set())
+
+    def test_refused_key_down_is_never_followed_by_a_held_key(self):
+        owner = FakeOwner(refuse={"s"})
+        self.assertFalse(mode.dispatch_kite(owner, "retreat", allowed=lambda: True, sleep=lambda _: None))
+        self.assertEqual(owner.held, set())
+        self.assertEqual(owner.edges[-1], ("up", "s"), "an attempted key is always released")
+
+    def test_gate_closing_mid_maneuver_releases_the_held_key(self):
+        owner = FakeOwner()
+        state = {"ticks": 0}
+
+        def allowed():
+            state["ticks"] += 1
+            return state["ticks"] < 2
+
+        mode.dispatch_kite(owner, "strafe_right", allowed=allowed, sleep=lambda _: None)
+        self.assertEqual(owner.held, set())
+        self.assertEqual(owner.edges[-1], ("up", "d"))
+
+    def test_a_raising_owner_still_releases_before_the_error_propagates(self):
+        class Broken(FakeOwner):
+            def key_down(self, key):
+                super().key_down(key)
+                raise RuntimeError("bridge fault")
+
+        owner = Broken()
+        with self.assertRaises(RuntimeError):
+            mode.dispatch_kite(owner, "retreat", allowed=lambda: True, sleep=lambda _: None)
+        self.assertEqual(owner.held, set())
+
+
+if __name__ == "__main__":
+    unittest.main()
