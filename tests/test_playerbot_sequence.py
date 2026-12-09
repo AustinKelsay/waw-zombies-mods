@@ -251,15 +251,48 @@ class StationGate(unittest.TestCase):
 
 
 class BoundedRecovery(unittest.TestCase):
-    def test_a_pre_shot_loss_gets_one_bounded_retrace(self):
+    def test_a_pre_shot_loss_gets_one_bounded_retrace_then_bounded_recovery_attempts(self):
+        # Live take 1 (#319): combat turned the view off the facade before the first shot. The single retrace
+        # restored only ~4 degrees and combat took over, so an unrecovered pre-shot loss blocked the take for
+        # 160 s. A pre-shot loss therefore also gets the bounded attempts, but it still never opens the Station.
         sequence = engaged_sequence(0.0)
         sequence.on_reading(1.0, recognized=False)
         sequence.on_reading(2.0, recognized=False)
         action = sequence.next_action(2.0)
         self.assertEqual((action.kind, action.trigger), ("retrace", "pre_shot_loss"))
-        sequence.finish(3.0, "timeout")
+        sequence.finish(3.0, "replayed")
         sequence.on_reading(4.0, recognized=False)
-        self.assertEqual(sequence.next_action(4.0).kind, "combat")
+        action = sequence.next_action(4.0)
+        self.assertEqual((action.kind, action.trigger), ("recover", "pre_shot_loss"))
+        sequence.finish(4.1, "timeout")
+        sequence.on_reading(5.0, recognized=False)
+        self.assertEqual(sequence.next_action(5.0).kind, "recover")
+        sequence.finish(5.1, "timeout")
+        sequence.on_reading(6.0, recognized=False)
+        self.assertEqual(sequence.next_action(6.0).kind, "combat")
+        self.assertEqual(sequence.loss.attempts, seq_mod.LOSS_ATTEMPTS)
+        self.assertFalse(sequence.eligible_recovery)
+
+    def test_a_pre_shot_recovery_closes_the_loss_but_never_makes_the_station_eligible(self):
+        sequence = engaged_sequence(0.0)
+        sequence.on_reading(1.0, recognized=False)
+        sequence.on_reading(2.0, recognized=False)
+        sequence.next_action(2.0)  # the pre-shot retrace
+        sequence.finish(3.0, "replayed")
+        sequence.on_reading(4.0, recognized=False)
+        self.assertEqual(sequence.next_action(4.0).trigger, "pre_shot_loss")  # recovery attempt
+        sequence.on_reading(4.5, recognized=True)  # the attempt's own strict return
+        sequence.finish(4.6, "reacquired")
+        self.assertIsNone(sequence.loss)
+        self.assertFalse(sequence.eligible_recovery)
+        # The shot now comes after the recovery. A post-shot loss must still be its own eligible loss.
+        sequence.note_fire(5.0)
+        walks_all_four(sequence, 5.1)
+        sequence.on_reading(16.0, recognized=False)
+        sequence.on_reading(17.0, recognized=False)
+        action = sequence.next_action(17.0)
+        self.assertEqual((action.kind, action.trigger), ("recover", "post_shot_loss"))
+        self.assertTrue(sequence.loss.eligible)
 
     def test_post_shot_recovery_attempts_are_bounded_per_loss(self):
         sequence = engaged_sequence(0.0)
@@ -367,7 +400,10 @@ class TakeReplays(unittest.TestCase):
         self.assertEqual(len(at_loss), 1)
         self.assertEqual(at_loss[0][1], "pre_shot_loss")
         self.assertTrue(39.2 <= at_loss[0][0] <= 41.0, at_loss)
-        self.assertFalse([d for d in decisions if d[1] == "recover"])
+        # After the retrace the unrecovered pre-shot loss gets only the bounded attempts, never a post-shot trigger.
+        recovers = [d for d in decisions if d[1] == "recover"]
+        self.assertTrue(all(d[2] == "pre_shot_loss" for d in recovers), recovers)
+        self.assertLessEqual(len(recovers), seq_mod.LOSS_ATTEMPTS)
 
     def test_take3_later_fire_leaves_that_loss_ineligible_and_opens_no_station(self):
         sequence, decisions, entries = replay(load("take3"))
@@ -414,6 +450,59 @@ class ConstructedPositiveTransition(unittest.TestCase):
         losses = [loss for loss in sequence.losses if loss.eligible and abs(loss.at - 51.4) < .2]
         self.assertEqual(len(losses), 1)
         self.assertTrue(set(WALK_NAMES) <= {name for t, name in moves if t > 46.299})
+
+
+class StationExitTakeTwo(unittest.TestCase):
+    """Live take 2 (#319, 4b5109b): the Station opened at 727.3 s, 44 s into a 245 s window, and the
+    loop ended there. The controller must not end the engagement with the Station: after one opened entry
+    it never enters again and starts no retrace or recovery, while ordinary combat and walks run to the end."""
+
+    def take_two_until_opened(self):
+        # Timeline from take 2's sequence log, rebased to the loop start (s): debit 0, engaged 8.2,
+        # post-shot eligible loss 27.7 with its recovery reacquiring at 30.4, Station begin 34.3 and open 44.0.
+        sequence = engaged_sequence(0.0)
+        sequence.mark_debited(0.0)
+        sequence.note_fire(1.0)
+        walks_all_four(sequence, 1.1)
+        sequence.on_reading(2.0, recognized=False)
+        self.assertEqual(sequence.next_action(2.0).trigger, "post_shot_loss")
+        sequence.on_reading(4.0, recognized=True)
+        sequence.finish(4.1, "reacquired")
+        self.assertTrue(sequence.eligible_recovery)
+        self.assertEqual(sequence.next_action(4.2).kind, "station")
+        sequence.finish(12.0, "opened")
+        return sequence
+
+    def test_after_an_opened_station_the_sequence_never_enters_again(self):
+        sequence = self.take_two_until_opened()
+        for now in (12.5, 20.0, 60.0, 120.0, 200.0):
+            self.assertNotIn(sequence.next_action(now).kind, ("station", "retrace", "recover"), now)
+
+    def test_after_an_opened_station_a_later_loss_starts_no_recovery_or_retrace(self):
+        sequence = self.take_two_until_opened()
+        sequence.on_reading(30.0, recognized=False)
+        sequence.on_reading(31.0, recognized=False)
+        self.assertEqual(sequence.next_action(31.0).kind, "combat")
+        self.assertEqual(sequence.loss.attempts, 0)
+
+    def test_the_engagement_keeps_running_to_the_window_end_after_the_station(self):
+        sequence = self.take_two_until_opened()
+        kinds = {sequence.next_action(now).kind for now in (13.0, 40.0, 100.0, 180.0, 245.0)}
+        self.assertTrue(kinds <= {"combat", "walk"}, kinds)
+        self.assertIn("combat", kinds)
+
+    def test_a_station_that_did_not_open_is_still_retried_by_the_budget(self):
+        sequence = engaged_sequence(0.0)
+        sequence.mark_debited(0.0)
+        sequence.note_fire(1.0)
+        walks_all_four(sequence, 1.1)
+        sequence.on_reading(2.0, recognized=False)
+        sequence.next_action(2.0)
+        sequence.on_reading(4.0, recognized=True)
+        sequence.finish(4.1, "reacquired")
+        self.assertEqual(sequence.next_action(4.2).kind, "station")
+        sequence.finish(12.0, "not_opened")
+        self.assertFalse(sequence.station_done)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,15 @@ def sweep_maneuver(memory: FacadeMemory, elapsed: float) -> str:
     return "reacquire" if first == "reacquire_right" else "reacquire_right"
 
 
+def turn_needs_frame(phase_now: str) -> bool:
+    """Whether a centring turn must take a new rendered frame before its look packet.
+
+    Only a phase change clears the frame the port needs. An unchanged recovery phase keeps the reading's own
+    frame, so a second wait there only stretched the packet cadence (#319 take 2: a 150-180 ms gap at every turn start).
+    """
+    return phase_now != "recovery"
+
+
 def station_entry_due(*, now: float, detected: bool, walked: bool, attempts: int, not_before: float,
                       shot: bool = True) -> bool:
     """The Station approach starts only on a fresh facade detection, with the walk coverage, budget and a shot.

@@ -222,5 +222,17 @@ class ClosedLoopTests(unittest.TestCase):
         self.assertGreater(result["distance"], 900, "the take 5 rule never walked toward the facade")
 
 
+class TurnFramePolicy(unittest.TestCase):
+    """#319 take 2: every centring turn paid two frame waits (one discarded), so the first look packet of each
+    turn burst came 150-180 ms after the one before it. Only a phase change may cost a frame."""
+
+    def test_an_unchanged_recovery_phase_keeps_the_readings_own_frame(self):
+        self.assertFalse(station.turn_needs_frame("recovery"))
+
+    def test_leaving_another_phase_for_the_turn_takes_a_new_frame(self):
+        self.assertTrue(station.turn_needs_frame("station"))
+        self.assertTrue(station.turn_needs_frame("navigation"))
+
+
 if __name__ == "__main__":
     unittest.main()

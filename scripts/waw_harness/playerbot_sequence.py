@@ -7,9 +7,9 @@ No engine pose, engine event or host-witnessed shot is read here. Those stay in 
 
 Order of the sequence for one take:
   debit -> engagement (fresh strict sighting) -> ordinary combat, with named walk pieces only after a
-  dispatched fire -> a loss freezes its timestamp -> a pre-shot loss gets one bounded retrace and a
-  post-shot loss gets bounded recovery attempts -> only a strict return ends recovery.
-  The Station opens after an eligible recovery, walk coverage, a current strict sighting and the budgets.
+  dispatched fire -> a loss freezes its timestamp -> a pre-shot loss gets one bounded retrace, then the same
+  bounded recovery attempts as a post-shot loss -> only a strict return ends recovery.
+  The Station opens only after an eligible (post-shot) recovery, walk coverage, a current strict sighting and the budgets.
 """
 from __future__ import annotations
 
@@ -95,6 +95,8 @@ class Sequence:
         self.hold_until = -math.inf
         self.eligible_recovery = False
         self.station_entries = 0
+        # One opened Station ends the Station phase for the take (#319 take 2). The engagement then runs to the window end.
+        self.station_done = False
         self.station_not_before = -math.inf
         self.active: Optional[Attempt] = None
         self.piece: Optional[tuple[str, float]] = None
@@ -149,17 +151,20 @@ class Sequence:
             self._begin("station", "eligible_recovery_sighting_and_walk_coverage", now)
             return Action("station", "eligible_recovery_sighting_and_walk_coverage")
         loss = self.loss
-        if self.engaged and loss is not None and now >= self.departure_at:
-            if not loss.eligible:
-                if not loss.retrace_used and now + retrace.MAX_RETRACE_S <= self.end_at:
-                    loss.retrace_used = True
-                    self._begin("retrace", "pre_shot_loss", now)
-                    return Action("retrace", "pre_shot_loss")
-            elif self._may_recover(loss, now):
+        # After an opened Station the facade is no longer needed: no retrace or recovery may start (take 2 loop exit).
+        if self.engaged and loss is not None and now >= self.departure_at and not self.station_done:
+            # A pre-shot loss gets one retrace first, then the same bounded attempts as a post-shot loss (live take 1:
+            # a single ~4 degree retrace left the facade unseen for 160 s). Only eligibility, not recovery, opens the Station.
+            if not loss.eligible and not loss.retrace_used and now + retrace.MAX_RETRACE_S <= self.end_at:
+                loss.retrace_used = True
+                self._begin("retrace", "pre_shot_loss", now)
+                return Action("retrace", "pre_shot_loss")
+            if self._may_recover(loss, now):
+                trigger = "post_shot_loss" if loss.eligible else "pre_shot_loss"
                 loss.attempts += 1
                 self.recoveries += 1
-                self._begin("recover", "post_shot_loss", now)
-                return Action("recover", "post_shot_loss")
+                self._begin("recover", trigger, now)
+                return Action("recover", trigger)
         if self.engaged and self.piece is not None and now < self.piece[1]:
             return Action("walk", "piece", self.piece[0])
         if self.engaged and self.fires and self._fresh(now) and loss is None and now >= self.next_walk_at:
@@ -175,7 +180,9 @@ class Sequence:
 
         ``station.station_entry_due`` is the one authority for the detection, walk, budget and retry gate.
         """
-        if not self.fires:
+        if self.station_done:
+            reason = "done"
+        elif not self.fires:
             reason = "no_shot"
         elif not self.eligible_recovery:
             reason = "no_eligible_recovery"
@@ -195,7 +202,9 @@ class Sequence:
         attempt, self.active = self.active, None
         if attempt is None:
             return
-        if attempt.kind == "station" and outcome != "opened":
+        if attempt.kind == "station" and outcome == "opened":
+            self.station_done = True
+        elif attempt.kind == "station":
             self.station_not_before = now + STATION_RETRY_S
         self._event(now, "end", phase=attempt.kind, trigger=attempt.trigger, reason=outcome)
 
@@ -222,10 +231,10 @@ class Sequence:
         self.loss = None
         # Only a reacquisition by a recovery attempt is a recovery. Ordinary combat bringing the facade back is not,
         # so it starts no dwell and cannot open the Station. A pre-shot retrace is not one either.
-        if self.active is not None and self.active.kind == "recover":
+        # A pre-shot recovery starts no post-shot dwell: the dwell belongs to the post-shot recovery only.
+        if self.active is not None and self.active.kind == "recover" and loss.eligible:
             self.hold_until = at + RECOVERY_HOLD_S
-            if loss.eligible:
-                self.eligible_recovery = True
+            self.eligible_recovery = True
         self._event(at, "loss_closed", phase="recovery", reason="reacquired")
 
     def _may_recover(self, loss: Loss, now: float) -> bool:
