@@ -1630,8 +1630,13 @@ bzt_agent_probe_world()
 	{
 		total = level.zombie_total;
 	}
+	spawns = -1;
+	if ( IsDefined( level.enemy_spawns ) )
+	{
+		spawns = level.enemy_spawns.size;
+	}
 	return "map=" + bzt_agent_map_name() + ";round=" + bzt_agent_int_field( level.round_number ) + ";ai=" + ai.size +
-		";zombie_total=" + total + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
+		";zombie_total=" + total + ";enemy_spawns=" + spawns + ";players=" + players.size + ";frozen=" + bzt_agent_bool( level.bzt_ai_frozen ) +
 		";t=" + GetTime() + bzt_agent_probe_blockers() + bzt_agent_probe_help_corridor( players ) + bzt_agent_probe_nacht_solo( players );
 }
 

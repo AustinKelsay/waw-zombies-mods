@@ -227,6 +227,7 @@ class TestReleaseStaging(unittest.TestCase):
                 ("check_callbackglobal_override_applies_damage", {"side_effect": lambda b: b}),
                 ("require_override_applies_damage", {"return_value": None}),
                 ("patch_sumpf_solo_hit", {"side_effect": lambda b, rel: b}),
+                ("check_gameskill_regen_fills_max_health", {"side_effect": lambda b: b}),
                 ("apply_bz_menu_patches", {}),
                 ("resolve_git_short_sha", {"return_value": "abc1234"}),
             ):

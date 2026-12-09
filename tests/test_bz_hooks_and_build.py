@@ -1602,6 +1602,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                     )
                     staged_score = (stage_dir / "maps" / "_zombiemode_score.gsc").read_text(encoding="latin1")
                     staged_ls = (stage_dir / "maps" / "_laststand.gsc").read_text(encoding="latin1")
+                    staged_gs = (stage_dir / "maps" / "_gameskill.gsc").read_text(encoding="latin1")
                     staged_csv = (stage_dir / "mod.csv").read_text(encoding="latin1")
                     staged_cb = (stage_dir / "maps" / "_callbackglobal.gsc").read_text(encoding="latin1")
                     staged_pen = (stage_dir / "maps" / "nazi_zombie_sumpf_trap_pendulum.gsc").read_text(encoding="latin1")
@@ -1615,6 +1616,9 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                 self.assertIn(self.bm.SUMPF_SOLO_HIT, staged_pen)
                 self.assertIn("rawfile,maps/nazi_zombie_sumpf_trap_pendulum.gsc", staged_csv)
                 self.bm.require_override_applies_damage(staged_nacht.encode("latin1"), "nazi_zombie_prototype")
+                # Health regen fills the composed max (Titan, Juggernog) on every map, not 100.
+                self.assertIn("self.health = int( newHealth * self.maxHealth );", staged_gs)
+                self.assertIn("rawfile,maps/_gameskill.gsc", staged_csv)
 
     def test_solo_and_coop_enhancements_menus_are_ascii_balanced_and_preserve_classic_and_gauntlet(self) -> None:
         import tempfile
