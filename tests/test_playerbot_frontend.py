@@ -103,9 +103,9 @@ class RunnerTests(unittest.TestCase):
         self.sessions = []
         self.appdata = self.root / "appdata"
         profiles = self.appdata / "players" / "profiles"
-        (profiles / "Player").mkdir(parents=True)
-        (profiles / "active.txt").write_text("Player")
-        self.profile = profiles / "Player" / "config.cfg"
+        (profiles / "WaveTest").mkdir(parents=True)
+        (profiles / "active.txt").write_text("WaveTest")
+        self.profile = profiles / "WaveTest" / "config.cfg"
         self.clean_config = (
             'unbindall\n'
             'bind W "+forward"\nbind S "+back"\nbind A "+moveleft"\nbind D "+moveright"\n'
@@ -157,7 +157,7 @@ class RunnerTests(unittest.TestCase):
                 if not test.menu_ready:
                     raise RuntimeError("frontend timeout")
                 if not test.missing_effective:
-                    self.tail.feed("execing profiles/Player/config.cfg from disk\n"
+                    self.tail.feed("execing profiles/WaveTest/config.cfg from disk\n"
                                    "execing bzt_binds.cfg from disk\n"
                                    f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} from disk\n")
                     defaults = self.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
@@ -528,12 +528,6 @@ class RunnerTests(unittest.TestCase):
                 self.stop_game()
                 self.opened = False
 
-            def stop_game(self):
-                if self.proc is not None and self.launch_count == 1:
-                    # A final line arrives only during teardown, after the initial failure.
-                    self.tail.feed("dvar set bz_test_p2_selftest 1\n")
-                self.proc = None
-
         engine = FakeEngine(prefix=self.root, proton=Path("proton"), steam_root=Path("steam"),
                             steam_game=Path("game"), display=SimpleNamespace(number=150,
                             xdg_config_home=str(self.root), name=":fake"))
@@ -549,17 +543,28 @@ class RunnerTests(unittest.TestCase):
             defaults = engine.appdata / "main" / bridge.FRONTEND_DEFAULTS_CFG_NAME
             engine.tail.feed("".join(f"dvar set {name} {value}\n"
                                      for _, name, value in map(shlex.split, defaults.read_text().splitlines())))
-            engine.tail.feed("execing profiles/Player/config.cfg from disk\n"
+            engine.tail.feed("execing profiles/WaveTest/config.cfg from disk\n"
                              "execing bzt_binds.cfg from disk\n"
                              f"execing {bridge.FRONTEND_DEFAULTS_CFG_NAME} from disk\n"
                              "dvar set bzt_menu main\n")
             return SimpleNamespace(poll=lambda: None)
+
+        def fake_terminate(_):
+            if engine.launch_count == 1:
+                # A final line arrives only during teardown, after the initial failure.
+                engine.tail.feed("dvar set bz_test_p2_selftest 1\n")
+            else:
+                # The guard must not conceal an illicit shutdown config from the final audit.
+                self.profile.write_text('bind W "god"\n')
 
         spec = scenarios.Scenario("diagnostic", "Diagnostic", "nazi_zombie_prototype",
                                   frontend_boot=True, explicit_only=True)
         loaded = scenarios.LoadedScenario(spec, lambda *_: None, Path("diagnostic.py"))
         with (patch.object(session, "ensure_expected_build", return_value=None),
               patch.object(session, "popen_game", side_effect=fake_popen),
+              patch.object(session, "terminate_process_group", side_effect=fake_terminate),
+              patch.object(session, "kill_prefix_wineserver"),
+              patch.object(session.time, "sleep"),
               patch.object(scenarios, "_attach", self.attach)):
             outcome, = scenarios.run_selected([loaded], self.config,
                                               session_factory=lambda: engine, out=lambda _: None)
@@ -568,6 +573,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(integrity["eligibility"], "contaminated")
         self.assertEqual([r["attempt"] for r in integrity["records"] if r["kind"] == "launch_executed"], [1, 2])
         self.assertTrue(any(r.get("reason") == "non-default test override" for r in integrity["records"]))
+        self.assertTrue(any(r.get("reason") == "non-gameplay or mismatched binding" for r in integrity["records"]))
+        self.assertEqual(self.profile.read_text(), self.clean_config)
         self.assertFalse(engine.owns_prefix)
 
 

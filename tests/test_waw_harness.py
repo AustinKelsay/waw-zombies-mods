@@ -7,14 +7,15 @@ import json
 import os
 import random
 import select
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack, contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -61,7 +62,18 @@ with lease.prefix_lease(Path(sys.argv[1]), timeout_s=5, wait_message='waiting'):
 """
 
 
+def _fixture_profile(appdata: Path) -> tuple[Path, Path]:
+    profiles = appdata / "players" / "profiles"
+    config = profiles / "WaveTest" / "config.cfg"
+    config.parent.mkdir(parents=True)
+    active = profiles / "active.txt"
+    active.write_bytes(b"WaveTest")
+    config.write_bytes(b'seta r_aaSamples "1"\r\n')
+    return active, config
+
+
 def _fixture_build(prefix: Path, dist: Path) -> Path:
+    _fixture_profile(session.appdata_for(prefix))
     installed = session.appdata_for(prefix) / "mods" / build_mod.MOD_NAME
     installed.mkdir(parents=True)
     dist.mkdir(parents=True)
@@ -545,6 +557,223 @@ assert not lease.is_held(prefix / lease.PREFIX_LEASE_NAME)
         self.assertIs(smoke_verify.StartupStallWatch, session.StartupStallWatch)
         self.assertIs(smoke_verify.kill_prefix_wineserver, session.kill_prefix_wineserver)
         self.assertIs(smoke_verify.FATAL_LOG_PATTERNS, logtail.FATAL_LOG_PATTERNS)
+
+
+class TestPlaytestProfileGuard(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.prefix = self.root / "prefix"
+        self.appdata = session.appdata_for(self.prefix)
+        self.active, self.config = _fixture_profile(self.appdata)
+        self.original_config = self.config.read_bytes()
+        self.proton = self.root / "proton"
+        self.proton.touch()
+        self.dist = self.root / "dist"
+        self.proc = Mock(returncode=0)
+        self.proc.poll.return_value = None
+
+        mocks = ExitStack()
+        self.addCleanup(mocks.close)
+        self.popen = mocks.enter_context(patch.object(session, "popen_game", return_value=self.proc))
+        self.terminate = mocks.enter_context(patch.object(session, "terminate_process_group"))
+        self.wineserver = mocks.enter_context(patch.object(session, "kill_prefix_wineserver"))
+        mocks.enter_context(patch.object(session, "ensure_expected_build"))
+        mocks.enter_context(patch.object(session, "largest_free_block_mb", return_value=None))
+        mocks.enter_context(patch.object(session, "require_dialog_responder", side_effect=RuntimeError))
+        mocks.enter_context(patch.object(session.time, "sleep"))
+        self.messages = mocks.enter_context(redirect_stderr(io.StringIO()))
+
+    def legacy(self, *, done=lambda _: False, timeout_s=0):
+        return session.run_engine(
+            [], env={}, steam_game=self.root, appdata=self.appdata, proton=self.proton,
+            prefix=self.prefix, timeout_s=timeout_s, done=done, expected_dist=self.dist,
+        )
+
+    def engine(self):
+        return session.EngineSession(prefix=self.prefix, proton=self.proton,
+                                     display=Mock(number=131, xdg_config_home=str(self.root)),
+                                     max_attempts=1, steam_game=self.root, steam_root=self.root)
+
+    def boot(self, engine, *, ready=lambda _: True, timeout_s=0):
+        return engine.launch("test_map", ready=ready, expected_dist=self.dist, timeout_s=timeout_s)
+
+    def rewrite(self, *args, **kwargs):
+        self.assertEqual(self.active.read_bytes(), b"WaveTest")
+        self.active.write_bytes(b"$$$")
+        self.config.write_bytes(b'seta r_aaSamples "4"\n')
+        return self.proc
+
+    def assert_restored(self):
+        self.assertEqual(self.active.read_bytes(), b"WaveTest")
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+        self.assertIn(str(self.active), self.messages.getvalue())
+        self.assertIn(str(self.config), self.messages.getvalue())
+        self.assertFalse(lease.is_held(self.prefix / lease.PREFIX_LEASE_NAME))
+
+    def test_wrong_active_profile_refuses_both_launch_paths(self):
+        self.active.write_bytes(b"$$$")
+        with self.assertRaisesRegex(RuntimeError, r"Refusing playtest launch: .*expected 'WaveTest'"):
+            self.legacy()
+        with self.engine() as engine:
+            with self.assertRaisesRegex(RuntimeError, r"Refusing playtest launch: .*expected 'WaveTest'"):
+                self.boot(engine)
+        self.popen.assert_not_called()
+        self.assertEqual(self.active.read_bytes(), b"$$$")
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+
+    def test_missing_wave_test_directory_refuses(self):
+        self.config.unlink()
+        self.config.parent.rmdir()
+        with self.assertRaisesRegex(RuntimeError, "missing initialized profile"):
+            self.legacy()
+        self.popen.assert_not_called()
+
+    def test_legacy_restores_after_normal_exit_timeout_and_killed_game(self):
+        for exit_code in (0, None, -signal.SIGKILL):
+            with self.subTest(exit_code=exit_code):
+                self.popen.side_effect = self.rewrite
+                self.proc.poll.return_value = exit_code
+                self.proc.returncode = exit_code
+                run = self.legacy()
+                self.assertEqual(run.timed_out, exit_code is None)
+                self.assertEqual(run.exited, exit_code is not None)
+                self.assertEqual(run.exit_code, exit_code)
+                self.assert_restored()
+
+    def test_legacy_restores_after_exception_and_keyboard_interrupt(self):
+        self.popen.side_effect = self.rewrite
+        for exc in (RuntimeError, KeyboardInterrupt):
+            with self.subTest(exc=exc), self.assertRaises(exc):
+                def fail(_):
+                    raise exc("simulated interruption")
+                self.legacy(done=fail)
+            self.assert_restored()
+
+    def test_windowed_session_restores_after_shutdown_timeout_and_exception(self):
+        self.popen.side_effect = self.rewrite
+        with self.engine() as engine:
+            self.boot(engine)
+            self.assertEqual(self.active.read_bytes(), b"$$$")
+        self.assert_restored()
+        with self.assertRaisesRegex(session.SessionError, "Timed out"), self.engine() as engine:
+            self.boot(engine, ready=lambda _: False)
+        self.assert_restored()
+        with self.assertRaises(KeyboardInterrupt), self.engine() as engine:
+            self.boot(engine)
+            raise KeyboardInterrupt()
+        self.assert_restored()
+        self.proc.poll.return_value = -signal.SIGKILL
+        with self.assertRaisesRegex(session.SessionError, "exited during boot"), self.engine() as engine:
+            self.boot(engine, ready=lambda _: False)
+        self.assert_restored()
+
+    def test_sigterm_unwinds_both_launch_paths(self):
+        if signal.getsignal(signal.SIGTERM) != signal.SIG_DFL:
+            self.skipTest("requires the normal CLI SIGTERM handler")
+        self.popen.side_effect = self.rewrite
+
+        def interrupt(_):
+            signal.raise_signal(signal.SIGTERM)
+            self.fail("SIGTERM must raise SystemExit to unwind cleanup")
+
+        with self.assertRaises(SystemExit) as caught:
+            self.legacy(done=interrupt)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assert_restored()
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+        with self.assertRaises(SystemExit) as caught, self.engine() as engine:
+            self.boot(engine, ready=interrupt)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assert_restored()
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_gate_sigterm_reaches_its_stage_and_waits_for_profile_restore(self):
+        # A separate process models verify_e2e; its stage runs only a fake game
+        # lifetime against the temporary profile. Signal only the gate PID.
+        stage_code = """
+import sys
+from pathlib import Path
+from build_mod import _sigterm_as_exit
+from waw_harness.session import guard_playtest_profile
+
+appdata = Path(sys.argv[1])
+with _sigterm_as_exit(), guard_playtest_profile(appdata):
+    (appdata / "players/profiles/active.txt").write_bytes(b"$$$")
+    (appdata / "players/profiles/WaveTest/config.cfg").write_bytes(b"changed")
+    print("fake game booted", flush=True)
+    import signal
+    signal.pause()
+"""
+        gate_code = """
+import sys
+from pathlib import Path
+import verify_e2e
+
+stage = verify_e2e.StageSpec("fake", "fake", "engine",
+    ("-u", "-c", sys.argv[1], sys.argv[2]), None, "fake")
+verify_e2e.run_subprocess_stage(stage, Path(sys.argv[3]))
+"""
+        # Ensure the stage interpreter inherits our scripts path.
+        with patch.dict(os.environ, {"PYTHONPATH": str(REPO_ROOT / "scripts")}), \
+                _child(gate_code, stage_code, self.appdata, self.root) as child:
+            self.assertEqual(_line(child), "fake game booted")
+            child.terminate()
+            output, _ = child.communicate(timeout=20)
+            self.assertEqual(child.returncode, 128 + signal.SIGTERM, output)
+        self.assertEqual(self.active.read_bytes(), b"WaveTest")
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+
+    def test_restores_writes_during_wineserver_shutdown(self):
+        self.wineserver.side_effect = self.rewrite
+        self.legacy()
+        self.assert_restored()
+
+    def test_windowed_retry_restores_before_next_launch(self):
+        self.popen.side_effect = self.rewrite
+        self.proc.poll.side_effect = [-signal.SIGKILL, None]
+        with self.engine() as engine:
+            engine.max_attempts = 2
+            self.boot(engine, ready=lambda _: engine.launch_count == 2)
+            self.assertEqual(engine.launch_count, 2)
+        self.assert_restored()
+        self.assertEqual(self.popen.call_count, 2)
+
+    def test_recorder_owns_its_explicit_offline_profile_restoration(self):
+        self.active.write_bytes(b"$$$")
+        with self.engine() as engine:
+            engine.profile_managed_externally = True
+            self.boot(engine)
+        # The recorder's outer recovery context owns these bytes, not the guard.
+        self.popen.assert_called_once()
+        self.assertEqual(self.active.read_bytes(), b"$$$")
+        self.assertEqual(self.messages.getvalue(), "")
+
+    def test_separate_lan_guest_keeps_its_own_named_profile(self):
+        guest_config = self.config.parent.with_name("Guest") / "config.cfg"
+        guest_config.parent.mkdir()
+        guest_config.write_bytes(b"guest settings")
+        self.active.write_bytes(b"Guest")
+        with self.engine() as engine:
+            engine.role = "guest"
+            self.boot(engine)
+            self.active.write_bytes(b"$$$")
+            guest_config.write_bytes(b"changed")
+        self.assertEqual(self.active.read_bytes(), b"Guest")
+        self.assertEqual(guest_config.read_bytes(), b"guest settings")
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+
+    def test_noop_keeps_original_bytes_and_does_not_rewrite_files(self):
+        self.active.write_bytes(b"WaveTest\r\n")
+        before = [(p.stat().st_ino, p.stat().st_mtime_ns) for p in (self.active, self.config)]
+        self.legacy()
+        with self.engine() as engine:
+            self.boot(engine)
+        self.assertEqual(self.active.read_bytes(), b"WaveTest\r\n")
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+        self.assertEqual([(p.stat().st_ino, p.stat().st_mtime_ns) for p in (self.active, self.config)], before)
+        self.assertEqual(self.messages.getvalue(), "")
 
 
 class TestAddressSpace(unittest.TestCase):
