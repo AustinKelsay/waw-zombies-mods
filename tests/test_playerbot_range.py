@@ -8,6 +8,7 @@ fixture's recorded rows, never recomputed with the policy's own arithmetic.
 
 import json
 import math
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -174,3 +175,59 @@ class SurvivalStationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SurvivalRunAndGateTests(unittest.TestCase):
+    """Take 1 (#289): 245 s stopped the take in round 2, and no advance gate reason was recorded."""
+
+    def test_survival_has_its_own_long_bound_and_the_aided_diagnostic_keeps_245(self):
+        from waw_harness import playerbot_survival_mode as m
+        self.assertEqual(m.run_seconds("standard"), 245)
+        self.assertGreaterEqual(m.run_seconds("survival"), 20 * 60)
+        self.assertLessEqual(m.run_seconds("survival"), 25 * 60)
+
+    def test_survival_finishes_on_round_six_or_game_over_only(self):
+        from waw_harness import playerbot_survival_mode as m
+        pilot = m.SurvivalPilot(combat=None)
+        log = "BZ_EVENT|ROUND_START|round=2;t=1;epoch=e\n"
+        pilot.observe_log(log, 1.0)
+        self.assertFalse(pilot.finished())
+        log += "BZ_EVENT|ROUND_START|round=6;t=2;epoch=e\n"  # the log only grows, as in the live tail
+        pilot.observe_log(log, 2.0)
+        self.assertTrue(pilot.finished())
+        game_over = m.SurvivalPilot(combat=None)
+        game_over.observe_log("BZ_EVENT|END_GAME|map=nazi_zombie_prototype\n", 3.0)
+        self.assertTrue(game_over.finished())
+
+    def test_station_only_checks_are_not_applicable_to_survival(self):
+        from waw_harness import playerbot_survival_mode as m
+        self.assertFalse(m.station_checks_applicable("survival"))
+        self.assertTrue(m.station_checks_applicable("standard"))
+
+    def test_advance_gate_reason_is_recorded_for_every_refusal(self):
+        policy = advance.AdvancePolicy()
+        far = dict(distance=1370, aim_error_deg=3.0, scene=True, hud_healthy=True, busy=False)
+        policy.decide(10.0, **far)
+        self.assertEqual(policy.reason, "advance")
+        policy.decide(10.1, **far)
+        self.assertEqual(policy.reason, "rest")
+        policy.decide(10.2, **{**far, "scene": False})
+        self.assertEqual(policy.reason, "no_scene")
+        policy.decide(10.2, **{**far, "hud_healthy": False})
+        self.assertEqual(policy.reason, "no_hud")
+        policy.decide(10.2, **{**far, "busy": True})
+        self.assertEqual(policy.reason, "busy")
+        policy.decide(10.2, **{**far, "distance": 300})
+        self.assertEqual(policy.reason, "near")
+        policy.decide(10.2, **{**far, "aim_error_deg": 65.0})
+        self.assertEqual(policy.reason, "aim_off")
+
+
+class ScenarioTimeoutTests(unittest.TestCase):
+    """Take 1 (#289 fix3): the static 330 s scenario timeout cut a 25-minute survival bound short."""
+
+    def test_guided_scenario_timeout_covers_the_survival_run(self):
+        from waw_harness import playerbot_survival_mode as m
+        source = (ROOT / "tests" / "scenarios" / "playerbot_guided_integration.py").read_text()
+        timeout = int(re.search(r"timeout_s=(\d+)", source).group(1))
+        self.assertGreaterEqual(timeout, m.run_seconds("survival") + 60)

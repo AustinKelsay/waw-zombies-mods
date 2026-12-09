@@ -253,3 +253,21 @@ class RoomFromPromptTests(unittest.TestCase):
         self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, None, "colt", 8, 32)))
         self.assertIsNone(spawn_room_for_prompt(ShopView(1.0, None, 500, "none", "colt", 8, 32)))
         self.assertEqual(spawn_room_for_prompt(ShopView(1.0, "help", 500, "box:spin", "colt", 8, 32)), "help")
+
+
+class UnreadPromptTests(unittest.TestCase):
+    """Take 1 (#289): an unreadable prompt returned ``already_attempted`` once a lost prompt cleared the block."""
+
+    def test_unreadable_prompt_is_unknown_not_already_attempted(self):
+        from waw_harness.playerbot_shop import ShopPolicy, ShopView
+        policy = ShopPolicy(500)
+        view = ShopView(10.0, None, 500, None, None, 8, None, healthy=True)
+        decision = policy.decide(view, 10.0)
+        self.assertEqual(decision.reason, "unknown_or_absent_prompt")
+
+    def test_a_readable_blocked_prompt_is_still_blocked(self):
+        from waw_harness.playerbot_shop import ShopPolicy, ShopView
+        policy = ShopPolicy(500)
+        policy.blocked_prompt = "kar98k:gun"
+        view = ShopView(10.0, "spawn", 500, "kar98k:gun", None, 8, None, healthy=True)
+        self.assertEqual(policy.decide(view, 10.0).reason, "already_attempted")

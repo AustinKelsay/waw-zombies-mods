@@ -26,6 +26,7 @@ class AdvancePolicy:
         self.round = None
         self.pieces = 0
         self.last = None
+        self.reason = None  # why the last decision refused, or "advance"
 
     def observe_round(self, number: int) -> None:
         if number != self.round:
@@ -35,16 +36,29 @@ class AdvancePolicy:
 
     def decide(self, now: float, *, distance: float, aim_error_deg: float, scene: bool,
                hud_healthy: bool, busy: bool) -> str | None:
-        if not (scene and hud_healthy) or busy:
-            return None
-        if distance <= ADVANCE_RANGE_UNITS or aim_error_deg > ADVANCE_AIM_DEG:
-            return None
-        if self.pieces >= ADVANCE_MAX_PIECES_PER_ROUND:
-            return None
-        if self.last is not None and now - self.last < ADVANCE_REST_S + ADVANCE_PIECE_S:
+        self.reason = self._reason(now, distance=distance, aim_error_deg=aim_error_deg, scene=scene,
+                                   hud_healthy=hud_healthy, busy=busy)
+        if self.reason != "advance":
             return None
         self.pieces += 1
         self.last = now
+        return "advance"
+
+    def _reason(self, now, *, distance, aim_error_deg, scene, hud_healthy, busy):
+        if not scene:
+            return "no_scene"
+        if not hud_healthy:
+            return "no_hud"
+        if busy:
+            return "busy"
+        if distance <= ADVANCE_RANGE_UNITS:
+            return "near"
+        if aim_error_deg > ADVANCE_AIM_DEG:
+            return "aim_off"
+        if self.pieces >= ADVANCE_MAX_PIECES_PER_ROUND:
+            return "budget"
+        if self.last is not None and now - self.last < ADVANCE_REST_S + ADVANCE_PIECE_S:
+            return "rest"
         return "advance"
 
 

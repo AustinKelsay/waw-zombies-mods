@@ -221,7 +221,8 @@ class ShopPolicy:
             self.blocked_prompt = None
         if view.room == "spawn" and view.balance - self.spawn_balance >= HELP_COST:
             return self._decision(view, "help", "net_funded")
-        if view.prompt == self.blocked_prompt:
+        if self.blocked_prompt is not None and view.prompt == self.blocked_prompt:
+            # Only a readable prompt can be blocked: an unreadable one is unknown, never already attempted (#289 take 1).
             return ShopDecision("skip", "already_attempted")
         if view.prompt in SHOP_PRICES and view.prompt != "box:spin" and view.room == "spawn":
             gun, kind = view.prompt.split(":")
