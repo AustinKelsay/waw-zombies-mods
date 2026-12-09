@@ -3664,7 +3664,7 @@ DER_RIESE_COMPAT_XMODELS: tuple[str, ...] = (
 def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     """Stage the Mystery Box union's stock assets and return their mod.csv lines (Base Zombies ADR-0012).
 
-    Every import's weapon file as a zero-FX copy (linked into mod.ff: PrecacheItem only finds a weapon
+    Every import's weapon file as an FX-filtered copy (linked into mod.ff: PrecacheItem only finds a weapon
     a loaded zone carries, never one that exists only as an .iwd file), its missing xmodels, xanims,
     HUD icons and the Wunderwaffe's ammo-counter material (the engine names it, no weapon file does: #286),
     and the Wunderwaffe sound aliases as streamed sounds
@@ -3726,11 +3726,11 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
 
 
 def box_link_weapon_text(raw: Path, stage_dir: Path, weapon: str, xanim_case: dict[str, str]) -> str:
-    """The zero-FX copy of ``weapon`` linked into mod.ff (Base Zombies ADR-0012).
+    """The FX-filtered copy of ``weapon`` linked into mod.ff (Base Zombies ADR-0012).
 
     Built from the same text the .iwd ships (the ADR-0005 3x-maxAmmo file when one is staged, else the
-    Mod Tools raw/ file), with every FX field not loaded on all four maps cleared (ADR-0003). So the
-    two copies differ only in FX.
+    Mod Tools raw/ file), with FX fields cleared unless all maps load them or they are the approved
+    tesla weapon FX. The two copies differ only in FX.
     """
     staged = stage_dir / "weapons" / "sp" / weapon
     if staged.is_file() and weapon in STOCK_3X_AMMO_WEAPONS:
@@ -3739,7 +3739,12 @@ def box_link_weapon_text(raw: Path, stage_dir: Path, weapon: str, xanim_case: di
         text = (raw / "weapons" / "sp" / weapon).read_text(encoding="latin1")
         if weapon in STOCK_3X_AMMO_WEAPONS:
             text = build_stock_3x_ammo_weapon_file(text, STOCK_3X_AMMO_WEAPONS[weapon], xanim_case_map=xanim_case)
-    return clone_zero_fx_weapon_file(text, {}, xanim_case_map=xanim_case)
+    # Only the Wunderwaffe may keep additional weapon-file effects. The other imports
+    # still use the original zero-added-FX policy.
+    allowed_fx = VERIFIED_ALL_4_MAP_FX
+    if weapon == "tesla_gun":
+        allowed_fx = allowed_fx.union(box_weapons.BOX_TESLA_WEAPON_FX)
+    return clone_zero_fx_weapon_file(text, {}, allowed_fx_set=allowed_fx, xanim_case_map=xanim_case)
 
 
 def _find_case_insensitive(root: Path, rel: str) -> Path | None:
@@ -5354,31 +5359,47 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
     return errors
 
 
-# The stock FX names the linked mod.ff may carry. Every FX mod.ff carries takes a slot in each map's
-# 400, even one the map's own zones load, and Der Riese has fewer than 14 to spare (Base Zombies
-# ADR-0012), so the count may not grow past this recorded baseline: the v0.9.13 + box union mod.ff
-# carries none (box_weapons.py --mod-ff-fx). Raising it is an ADR decision with a live Der Riese smoke.
-MOD_FF_FX_BASELINE: frozenset[str] = frozenset()
+# Every FX in mod.ff consumes a slot on each map, including duplicate native FX.
+# ADR-0012 (#310) approves only this measured closure; never expand it implicitly.
+MOD_FF_FX_ALLOWLIST: frozenset[str] = frozenset(box_weapons.BOX_STOCK_FX)
 
 
 def audit_mod_ff_fx(mod_ff: Path, tools_root: Path) -> dict:
-    """The stock FX a linked mod.ff carries against MOD_FF_FX_BASELINE (``not_applicable`` without raw/fx)."""
+    """The stock FX a linked mod.ff carries against the explicit allowlist."""
     if not (tools_root / "raw" / "fx").is_dir():
-        return {"status": "not_applicable", "fx": [], "over_baseline": []}
+        return {"status": "not_applicable", "fx": [], "over_allowlist": []}
     fx = box_weapons.mod_ff_fx(mod_ff, tools_root)
-    over = [name for name in fx if name not in MOD_FF_FX_BASELINE]
-    return {"status": "pass" if not over else "fail", "fx": fx, "over_baseline": over}
+    count = box_weapons.fastfile_fx_count(build_audit.ZoneReader(mod_ff.parent).blob(mod_ff.name))
+    over = [name for name in fx if name not in MOD_FF_FX_ALLOWLIST]
+    # A custom sub-effect may not be in the raw/fx inventory. Count the actual
+    # fastfile FX entries too, so an unidentified (or duplicate) entry fails closed.
+    if count != len(fx):
+        over.append(f"FX table has {count} entries but identified {len(fx)} names")
+    return {"status": "pass" if not over else "fail", "fx": fx, "count": count, "over_allowlist": over}
 
 
-def require_zero_fx_mod_ff(mod_ff: Path, tools_root: Path) -> dict:
-    """Raise when the linked mod.ff carries an FX beyond MOD_FF_FX_BASELINE; returns the audit."""
+def require_allowlisted_mod_ff_fx(mod_ff: Path, tools_root: Path) -> dict:
+    """Refuse to publish mod.ff if it links any FX outside the approved list."""
     result = audit_mod_ff_fx(mod_ff, tools_root)
     if result["status"] == "fail":
         raise RuntimeError(
-            f"{mod_ff} carries FX beyond the recorded baseline (each takes a slot in every map's 400-FX pool): "
-            + ", ".join(result["over_baseline"])
+            f"{mod_ff} carries FX outside the allowlist (each takes a slot in every map's 400-FX pool): "
+            + ", ".join(result["over_allowlist"])
         )
     return result
+
+
+def audit_loaded_sound_budget(mod_ff: Path, tools_root: Path) -> dict:
+    """Count linked inline loaded sounds against each installed stock map's 1600 pool."""
+    zone_dir = tools_root / "zone" / "english"
+    if not all((zone_dir / f"{map_name}.ff").is_file() for map_name in STOCK_MAPS):
+        return {"status": "not_applicable"}
+    added = box_weapons.fastfile_loaded_sound_count(build_audit.ZoneReader(mod_ff.parent).blob(mod_ff.name))
+    stock = box_weapons.stock_pool_counts(zone_dir, tools_root / "raw/fx")
+    totals = {map_name: counts["loaded_sound"] + added for map_name, counts in stock.items()}
+    over = {map_name: count for map_name, count in totals.items() if count > box_weapons.LOADED_SOUND_CAP}
+    return {"status": "fail" if over else "pass", "added": added,
+            "per_map": totals, "over_cap": over}
 
 
 BOX_LINK_OVERRIDE_IWD = "iw_zz_bz_box_link.iwd"
@@ -5492,10 +5513,10 @@ def run_linker(tools_root: Path, steam_root: Path, dev_root: Path, out_dir: Path
 
         out_dir.mkdir(parents=True, exist_ok=True)
         dist_ff = out_dir / "mod.ff"
-        # Before publishing: a mod.ff over the FX baseline never reaches dist/ (nor does a stale one).
+        # Before publishing: a mod.ff outside the FX allowlist never reaches dist/ (nor does a stale one).
         try:
-            require_zero_fx_mod_ff(zone_out, tools_root)
-        except RuntimeError:
+            require_allowlisted_mod_ff_fx(zone_out, tools_root)
+        except (RuntimeError, ValueError):
             dist_ff.unlink(missing_ok=True)
             raise
         with TemporaryDirectory(dir=out_dir) as tmp:
@@ -5895,8 +5916,12 @@ def _build_profile_locked(
         )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
-    # run_linker() already refused a mod.ff over the FX baseline before publishing; record it.
+    # run_linker() already refused a mod.ff outside the FX allowlist before publishing; record it.
     audits["mod_ff_fx"] = audit_mod_ff_fx(dist_ff, tools_root)
+    audits["loaded_sound_budget"] = audit_loaded_sound_budget(dist_ff, tools_root)
+    if audits["loaded_sound_budget"]["status"] == "fail":
+        dist_ff.unlink(missing_ok=True)
+        raise RuntimeError(f"Loaded sound budget exceeded: {audits['loaded_sound_budget']['over_cap']}")
     dist_iwd = build_iwd(stage_dir=stage_dir, out_dir=out_dir)
 
     with ZipFile(dist_iwd, "r") as archive:

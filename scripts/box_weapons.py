@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -203,28 +204,31 @@ ENGINE_CLIP_COUNTER_MATERIALS: tuple[str, ...] = (
 ENGINE_TESLA_COUNTER_WEAPON = "tesla_gun"
 ENGINE_TESLA_COUNTER_MATERIAL = "ammo_counter_tesla"
 
-# The union adds no FX to mod.ff (ADR-0003 zero-FX rule kept). The clean-prefix smoke showed that an
-# FX mod.ff carries takes a pool slot even when the map's own zones load the same name: linking the
-# imports with their 39 stock FX overflowed Der Riese's 400. So the imports are linked as zero-FX
-# copies (build_mod.clone_zero_fx_weapon_file: every *Effect / *Fx field not loaded on all four maps is
-# cleared), and the chain port plays FX every Stock Map already loads.
-BOX_STOCK_FX: tuple[str, ...] = ()
-# The FX the chain port loads by name (maps\_bz_box LoadFX): stock FX every Stock Map loads
-# (build_mod.VERIFIED_ALL_4_MAP_FX), standing in for the tesla bolt and shock FX.
+# #310: only the native tesla effects are allowed in mod.ff. Each costs a slot on all
+# four maps, even a duplicate on the native maps (ADR-0012). The shock's ground sub-effect
+# is linked transitively; it is deliberately included in the post-link allowlist.
 BOX_CHAIN_FX: tuple[str, ...] = (
-    "env/electrical/fx_elec_short_oneshot",
-    "env/electrical/fx_elec_wire_spark_burst",
+    "maps/zombie/fx_zombie_tesla_bolt_secondary",
+    "maps/zombie/fx_zombie_tesla_shock",
+    "maps/zombie/fx_zombie_tesla_shock_secondary",
+)
+BOX_TESLA_WEAPON_FX: tuple[str, ...] = (
+    "maps/zombie/fx_zombie_tesla_electric_bolt",
+    "weapon/muzzleflashes/fx_tesla_view",
+    "weapon/muzzleflashes/fx_tesla_world",
+)
+BOX_STOCK_FX: tuple[str, ...] = (
+    *BOX_CHAIN_FX,
+    *BOX_TESLA_WEAPON_FX,
+    "maps/zombie/fx_zombie_tesla_shock_ground",
 )
 # The stock FX the imports' own weapon files name, cleared from the linked copies on every map. The
 # map's own zone loads after mod.ff and keeps its own copy (with FX) of a gun it already has.
 BOX_CLEARED_WEAPON_FX: tuple[str, ...] = (
-    "maps/zombie/fx_zombie_tesla_electric_bolt",
     "weapon/muzzleflashes/fx_kar98k",
     "weapon/muzzleflashes/fx_kar98k_view",
     "weapon/muzzleflashes/fx_muz_ppsh_view",
     "weapon/muzzleflashes/fx_muz_ppsh_world",
-    "weapon/muzzleflashes/fx_tesla_view",
-    "weapon/muzzleflashes/fx_tesla_world",
     "weapon/muzzleflashes/fx_type99_rifle",
     "weapon/muzzleflashes/fx_type99_rifle_view",
     "weapon/muzzleflashes/rifle_flash_view",
@@ -380,11 +384,12 @@ def box_odds(candidates: list[str]) -> dict[str, float]:
 
 
 def mod_csv_lines() -> list[str]:
-    """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound; no fx)."""
+    """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound and approved tesla FX)."""
     lines = [f"weapon,sp/{w}" for w in linked_weapons()]
     lines += [f"xmodel,{x}" for x in BOX_XMODELS]
     lines += [f"xanim,{x}" for x in BOX_XANIMS]
     lines += [f"material,{x}" for x in BOX_MATERIALS]
+    lines += [f"fx,{x}" for x in BOX_STOCK_FX]
     lines.append(f"sound,{BOX_SOUND_ALIAS_FILE},,{BOX_SOUND_LOADSPEC}")
     return lines
 
@@ -573,6 +578,75 @@ def report(steam_game: Path, tools_root: Path, iwd: Path | None) -> dict:
 
 
 FX_CAP = 400
+LOADED_SOUND_CAP = 1600
+FX_ASSET_TYPE = 26
+
+
+def fastfile_fx_count(blob: bytes) -> int:
+    """Count FX asset entries in a decompressed WaW 1.7 fastfile.
+
+    The 36-byte zone header is followed by the script-string count/pointer and
+    asset count/pointer, then the script-string pointer table and inline strings,
+    then the asset type/pointer table. Fail closed on an unexpected layout.
+    This counts every FX entry, not just names found in raw/fx (which could
+    miss a custom sub-effect).
+    """
+    if len(blob) < 52 or struct.unpack_from("<I", blob)[0] != len(blob) - 36:
+        raise ValueError("Unexpected WaW fastfile zone header")
+    string_count, string_ptr, asset_count, asset_ptr = struct.unpack_from("<4I", blob, 36)
+    if string_ptr != (0xffffffff if string_count else 0) or asset_ptr != (0xffffffff if asset_count else 0):
+        raise ValueError("Unexpected WaW fastfile table pointers")
+    cursor = 52 + 4 * string_count
+    if cursor > len(blob):
+        raise ValueError("Truncated WaW fastfile string table")
+    for (pointer,) in struct.iter_unpack("<I", blob[52:cursor]):
+        if pointer == 0xffffffff:
+            cursor = blob.index(b"\x00", cursor) + 1
+        elif pointer != 0:
+            raise ValueError("Unexpected WaW fastfile script-string pointer")
+    end = cursor + 8 * asset_count
+    if end > len(blob):
+        raise ValueError("Truncated WaW fastfile asset table")
+    count = 0
+    for kind, pointer in struct.iter_unpack("<II", blob[cursor:end]):
+        if pointer != 0xffffffff:
+            raise ValueError("Unexpected WaW fastfile asset pointer")
+        count += kind == FX_ASSET_TYPE
+    return count
+
+
+def fastfile_loaded_sound_count(blob: bytes) -> int:
+    """Inline loaded wav assets (not streamed alias rows or embedded music)."""
+    return len(re.findall(rb"\.wav\x00RIFF....(?:WAVE|XWMA)", blob, re.S | re.I))
+
+
+def stock_pool_counts(zone_dir: Path, raw_fx_root: Path) -> dict[str, dict]:
+    """Reproducible stock zone counts; FX names union <= pool use <= sum of FX entries.
+
+    Duplicate stock names do not always take a second slot. Both bounds are
+    reported, rather than treating the union as exact runtime headroom.
+    """
+    import build_audit
+
+    reader = build_audit.ZoneReader(zone_dir)
+    stock_fx = {p.relative_to(raw_fx_root).with_suffix("").as_posix().lower().encode()
+                for p in raw_fx_root.rglob("*.efx")}
+    result = {}
+    for map_name in STOCK_MAPS:
+        zones = ["code_post_gfx.ff", "ui.ff", "localized_common.ff", "common.ff", "patch.ff",
+                 f"{map_name}_load.ff", f"localized_{map_name}.ff", f"{map_name}_patch.ff", f"{map_name}.ff"]
+        fx_names: set[bytes] = set()
+        fx_entries = sounds = 0
+        for zone in zones:
+            if not (zone_dir / zone).is_file():
+                continue
+            blob = reader.blob(zone)
+            fx_entries += fastfile_fx_count(blob)
+            fx_names.update(reader.tokens(zone) & stock_fx)
+            sounds += fastfile_loaded_sound_count(blob)
+        result[map_name] = {"fx_unique_names": len(fx_names), "fx_entries": fx_entries,
+                            "loaded_sound": sounds}
+    return result
 
 
 def fx_closure(names, fx_root: Path) -> list[str]:
@@ -596,7 +670,7 @@ def mod_ff_fx(mod_ff: Path, tools_root: Path) -> list[str]:
     """The stock FX names a built mod.ff carries (zone tokens that name a ``raw/fx/<name>.efx``).
 
     Any FX mod.ff carries takes a slot in each map's 400-FX pool, even one the map's own zones load
-    (measured: Der Riese overflowed with 14 such FX). The build fails on any outside the all-maps set.
+    (measured: Der Riese overflowed with 14 such FX). The build fails on any outside the explicit tesla allowlist.
     """
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_audit
@@ -613,15 +687,18 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report", action="store_true", help="Print each import's missing references per map.")
+    parser.add_argument("--pool-counts", action="store_true", help="Count installed stock map FX and loaded sounds (FX bounds, not exact runtime counts).")
     parser.add_argument("--mod-ff-fx", type=Path, metavar="MOD_FF", help="Print the stock FX a built mod.ff carries.")
     parser.add_argument("--steam-game", type=Path, default=build_mod.DEFAULT_STEAM_GAME)
     parser.add_argument("--tools-root", type=Path, default=build_mod.DEFAULT_TOOLS_ROOT)
     parser.add_argument("--iwd", type=Path, default=build_mod.profile_dist_dir("test") / f"{build_mod.MOD_NAME}.iwd")
     args = parser.parse_args(argv)
-    if not (args.report or args.mod_ff_fx):
-        parser.error("nothing to do: pass --report or --mod-ff-fx")
+    if not (args.report or args.mod_ff_fx or args.pool_counts):
+        parser.error("nothing to do: pass --report, --pool-counts or --mod-ff-fx")
     if args.report:
         print(json.dumps(report(args.steam_game, args.tools_root, args.iwd), indent=1, sort_keys=True))
+    if args.pool_counts:
+        print(json.dumps(stock_pool_counts(args.tools_root / "zone/english", args.tools_root / "raw/fx"), indent=1))
     if args.mod_ff_fx:
         print(json.dumps(mod_ff_fx(args.mod_ff_fx, args.tools_root), indent=1))
     return 0

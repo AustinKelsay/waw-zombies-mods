@@ -5,7 +5,7 @@ date: 2026-12-06
 
 # Every Stock Map's guns in every Mystery Box (Enhanced Mode and Zombie Gauntlet)
 
-_Amends [ADR-0003](0003-zero-fx-weapon-wrappers-and-tactical-actionslot.md) (the zero-FX rule holds: the imports are linked as zero-FX copies, and a build gate refuses any FX in `mod.ff`), Zombie Gauntlet [ADR-0003](../../../zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md) (stand-ins are now only a fallback), and system-wide [ADR-0002](../../../../adr/0002-points-only-cross-map-carryover.md) and [ADR-0004](../../../../adr/0004-perk-carryover-across-stages.md), which refused cross-map weapon assets for FX and weapon-limit reasons. This ADR measures those limits._
+_Amends [ADR-0003](0003-zero-fx-weapon-wrappers-and-tactical-actionslot.md) (the zero-FX rule still holds for custom weapon wrappers and non-tesla imports; #310 permits only the explicit stock Wunderwaffe FX closure in `mod.ff`), Zombie Gauntlet [ADR-0003](../../../zombie-gauntlet/docs/adr/0003-weapon-carryover-by-gun-family.md) (stand-ins are now only a fallback), and system-wide [ADR-0002](../../../../adr/0002-points-only-cross-map-carryover.md) and [ADR-0004](../../../../adr/0004-perk-carryover-across-stages.md), which refused cross-map weapon assets for FX and weapon-limit reasons. This ADR measures those limits._
 
 From the operator's 2026-12-06 co-op playtest: "add all weapons to all levels (via mystery box)". In Enhanced Mode and Zombie Gauntlet, the Mystery Box on each Stock Map now offers every gun family from all four maps' boxes and walls, plus the mod's special primaries (Acid Sprayer, Cryo Cannon, Multi-Crossbow). The Arsenal & Squad Station no longer sells those (workstream A), so the box is the only place to get them. The Blade Boomerang becomes a melee wall buy and leaves the box. Classic Mode keeps each map's stock box list, limits and odds: its stock chooser runs unchanged. It is not byte-for-byte stock, because `mod.ff` now also carries the union's weapon definitions, models and streamed Wunderwaffe aliases on every map; see "Which copy of a weapon a map runs" for what that may change and the live checks that settle it.
 
@@ -30,7 +30,7 @@ All numbers come from the installed stock 1.7 zones (`zone/english/*.ff`), the M
 | sound alias lists / loaded sounds | 16000 / 1600 | same pool table. **Measured:** 16 more loaded sounds (the Wunderwaffe's) overflowed Verruckt and Der Riese (`Exceeded limit of 1600 'loaded_sound' assets`, Classic included), so both have fewer than 16 left |
 | weapon assets in zones | 256 | same pool table. `mod.ff` now links 32 (18 `bz_*`, 14 for the union) |
 
-**FX: measured, not modelled.** A first model counted each map's load as the union of FX names across its zones (Der Riese: `common.ff` 132 + `nazi_zombie_factory.ff` 329, 91 shared, "371"), on the theory that a name two zones share takes one slot. The clean-prefix smoke refuted it for `mod.ff`: with the imports' stock FX linked in, Der Riese failed with `Exceeded limit of 400 'fx' assets`, and its overflow dump lists `weapon/muzzleflashes/fx_muz_ppsh_view` twice. An FX that `mod.ff` carries takes a slot even when the map's own zones load the same name. So the union adds **no FX at all** (decision 2), and the headroom below is bounded by what each map survived in the smoke:
+**FX: measured, not modelled.** A first model counted each map's load as the union of FX names across its zones (Der Riese: `common.ff` 132 + `nazi_zombie_factory.ff` 329, 91 shared, "371"), on the theory that a name two zones share takes one slot. The clean-prefix smoke refuted it for `mod.ff`: with the imports' stock FX linked in, Der Riese failed with `Exceeded limit of 400 'fx' assets`, and its overflow dump lists `weapon/muzzleflashes/fx_muz_ppsh_view` twice. An FX that `mod.ff` carries takes a slot even when the map's own zones load the same name. The original union therefore added **no FX at all**. Before #310 the headroom was bounded by what each map survived in the smoke:
 
 | Map | FX `mod.ff` adds | Measured headroom over `main` | `loaded_sound` headroom over `main` |
 |---|---|---|---|
@@ -38,6 +38,79 @@ All numbers come from the installed stock 1.7 zones (`zone/english/*.ff`), the M
 | Verruckt | 0 | at least 39 | **under 16** (16 loaded Wunderwaffe sounds overflowed) |
 | Shi No Numa | 0 | at least 39 | at least 16 |
 | Der Riese | 0 | **under 14** (14 stock FX added overflowed) | **under 16** |
+
+### December 9 amendment (#310): native Wunderwaffe effects within the pools
+
+The 2026-12-08 co-op playtest found the imported Wunderwaffe's sparks misleading on Nacht and Verruckt.
+The stock weapon needs its electric projectile trail and two muzzle flashes; the server-side chain needs
+`fx_zombie_tesla_bolt_secondary`, `fx_zombie_tesla_shock`, and `fx_zombie_tesla_shock_secondary`.
+The shock links `fx_zombie_tesla_shock_ground` transitively. The approved list is precisely these seven
+assets (`BOX_STOCK_FX`). The other imports and the custom zero-FX wrappers retain the existing policy.
+
+Measured from the installed development copy's fastfiles with `python3 scripts/box_weapons.py --pool-counts`:
+the FX name union is a lower bound, while the serialized FX entry sum is an upper bound (stock zones can
+share assets). The lower bound must not be treated as exact runtime allocation. The old release's
+`mod.ff` contains 0 FX and 3 loaded sounds; the candidate release contains 7 FX and the same 3 loaded
+sounds. Loaded sounds are counted by inline `.wav\0RIFF` WAVE/XWMA records, excluding streamed aliases
+and embedded music, reproducing the #281 measurements.
+
+| Map | Stock FX names / zone entries | Allocated FX bound before → after | Loaded sounds before → after (of 1,600) |
+|---|---:|---:|---:|
+| Nacht | 306 / 323 | 306–323 → 313–330 | 1,264 → 1,264 |
+| Verruckt | 338 / 355 | 338–355 → 345–362 | 1,590 → 1,590 |
+| Shi No Numa | 336 / 434 | 336–361 → 343–368 (prior ≥39 spare) | 1,472 → 1,472 |
+| Der Riese | 371 / 462 | 387–393 → 394–400 (14 failed; 7 booted) | 1,588 → 1,588 |
+
+Even counting **all** stock-zone entries on Nacht and Verruckt, the new closure leaves at least 70 and
+38 FX slots respectively. One global fastfile loads on every map, including Classic, so native-map
+boots matter as much as early-map visual checks. The post-link gate checks both the exact FX names and
+the serialized FX count (an unrecognized/custom dependency cannot silently take a slot); the loaded-sound
+budget audit counts the linked inline wavs and rejects a stock map total above 1,600. The pre-link
+`zero_fx` audit continues to reject any explicit FX entry outside the seven names, and the linker still
+clears other imported weapons' non-common FX.
+
+**Live verification (2026-12-09).** The test build has the same seven FX and three loaded sounds
+as the release profile. `tesla_fx_gauntlet_prototype` (Nacht) and `tesla_fx_enhanced_asylum` (Verruckt)
+passed with real trigger input, `BOX_TESLA_CHAIN hit=3`, no missing imported FX or fatal console line,
+and all arranged targets killed. Frames are in the local evidence bundles under
+`.smoke_logs/scenarios/tesla_fx_gauntlet_prototype/20261209T162603Z-2425320-d6f2870fc335/frames/`
+(`shot_1_02.png` firing, `shot_2_08.png` bolt, `shot_2_10.png` shock) and
+`.smoke_logs/scenarios/tesla_fx_enhanced_asylum/20261209T165643Z-2453538-1e99351406b7/frames/`
+(`shot_1_03.png` bolt, `shot_1_04.png` shock). The initial Verruckt test in Gauntlet Prep hit a stock
+power-up counter initialization error on the artificially spawned victims before Round 1; the
+Enhanced scenario waits for Round 1 and verifies arranged positions instead. Classic Der Riese
+`tesla_sounds_classic_factory` and Shi No Numa `tesla_sounds_classic_sumpf` both passed, including reload
+and all 18 sound aliases, with no pool overflow.
+This brackets Der Riese's stock FX count at 387–393 from the earlier 14-FX overflow and the current
+7-FX pass; exact runtime allocations remain unreported by this engine.
+
+**Remaining surface-impact gap.** The stock `tesla_gun` uses `impactType=tank_shell`. Shi No Numa
+and Der Riese override that type in their map impact tables (`sumpf_impacts.csv`, `factory_impacts.csv`) with
+the tesla default/wood/water effects; Nacht and Verruckt have no such table and inherit
+`iw_impacts.csv`'s tank effects. The live frames on both early maps show a blue firing flash and real travelling
+chain/shock, but also an orange tank flash on impact with a missing `rocket_dirt` sound alias.
+Adding the tesla surface FX alone would not change that table lookup. Changing the shared table or
+weapon type globally risks changing native maps and Classic; a separate early-map weapon clone would
+need new name/family, HUD counter, and carryover verification (see the rejected clone option below).
+This amendment fixes the chain and projectile/muzzle FX, not the engine's map-specific surface impact.
+
+**Other Wonder Weapons (source audit).** Ray Gun is native to all four maps; it uses its stock FX and has
+no box import. The Acid Sprayer, Cryo Cannon and Multi-Crossbow are mod designs, not imports of another
+map's weapon. Acid uses a green flametable, stock power-up/zapper light for the puddle and Ray Gun impact
+for splash. Cryo uses native tesla secondary shock on Shi No Numa/Der Riese, stock electrical short on
+the early maps, water spray and the power-up wave (or water spray) for shatter. Multi-Crossbow uses Betty
+or Molotov explosions (then Ray Gun impact or rise burst as fallbacks), and stock electrical short for
+the trail. These borrowed effects are deliberately left in place; there is no existing native alternate
+asset set for the custom weapons, and making new ones would consume the remaining shared pool. The
+early-map tesla port keeps its own keys so Cryo's resolver does not change.
+
+**#288, not fixed:** the earlier investigation demonstrated orange world fire from the engine's flame
+weapon type on certain surfaces/angles (`misc/fx_fire_fthrow_vert_short` and Fire Manager), not the
+mod's flametable or splash FX. It persists with scripted Acid FX disabled and without zombies. Alternate
+global fire settings either crash or change Classic's flamethrower. Switching out of the gas weapon
+type would remove the stream itself; shortening reach changes gameplay and still leaves wall flares.
+No cheap, safe fix exists in this amendment. Known-red hue checks remain, and the release's documented
+limitation stays.
 
 Registered weapons (the 127 cap): the union precaches 5 more on Nacht, 4 on Verruckt, 4 on Shi No Numa and 8 on Der Riese (the imports and Der Riese's three `_upgraded` guns), in Enhanced Mode and Gauntlet only; no map hit a weapon limit in the smoke or the scenarios. Weapon assets in `mod.ff`: 18 `bz_*` plus 14 linked (11 imports and the BAR bipod's three mounted weapdefs), of a 256 pool.
 
@@ -89,11 +162,11 @@ From each weapon file's fields against the map's stock zones (`scripts/box_weapo
 | Shi No Numa | Kar98k, Springfield, Scoped Kar98k, BAR bipod | 7 | 23 | 1 | Springfield / BAR bipod rifle flash | 0 |
 | Der Riese | Springfield, Scoped Kar98k (+PaP), Type 99 (+PaP), Sawed-Off (+PaP), BAR bipod | 17 | 38 | 2 | Type 99 flash, rifle flash | 0 |
 
-Union shipped in `mod.ff`: 14 linked **zero-FX** weapon copies (every import but `kar98k`, which Shi No Numa's own zone carries, plus the BAR bipod's `_stand`, `_crouch` and `_prone` mounted weapdefs, without which a map refuses the gun), 23 xmodels, 78 xanims, 4 HUD icons, the Wunderwaffe's ammo-counter material (`ammo_counter_tesla`, #286), **no FX**, and the Wunderwaffe's 18 aliases: 15 as **streamed** sounds whose wavs ship in `waw_gauntlet.iwd` under `sound/` (16 loaded sounds overflowed the 1600 pool, above), and the 3 whose only wav is WMA as loaded sounds in `mod.ff`, every wav cut to its RIFF length (see "Streamed wavs" below). Every one is a stock asset already in the Mod Tools `raw/` (DLC assets included); nothing is custom. The FX table above is what each map lacks; the linked copies carry none of it.
+Original union shipped in `mod.ff`: 14 linked **zero-FX** weapon copies (every import but `kar98k`, which Shi No Numa's own zone carries, plus the BAR bipod's `_stand`, `_crouch` and `_prone` mounted weapdefs, without which a map refuses the gun), 23 xmodels, 78 xanims, 4 HUD icons, the Wunderwaffe's ammo-counter material (`ammo_counter_tesla`, #286), **no FX**, and the Wunderwaffe's 18 aliases: 15 as **streamed** sounds whose wavs ship in `waw_gauntlet.iwd` under `sound/` (16 loaded sounds overflowed the 1600 pool, above), and the 3 whose only wav is WMA as loaded sounds in `mod.ff`, every wav cut to its RIFF length (see "Streamed wavs" below). Every one is a stock asset already in the Mod Tools `raw/` (DLC assets included); nothing is custom. The FX table above is what each map lacked at the original decision. #310 adds only the seven tesla FX listed above.
 
 ### Per-map script dependencies
 
-- **Wunderwaffe on Nacht and Verruckt.** The chain lives in `_zombiemode_tesla.gsc`, which only Shi No Numa and Der Riese load, and their spawner calls it from `zombie_damage()`. Nacht and Verruckt have neither the script, its FX keys, nor the `ai_zombie_tesla_death_*` animations in their `generic_human` tree. `maps\_bz_box` runs a port of the stock chain on those two maps from the shared actor-damage hook: the same constants (5 arcs, 20 kills, 300u radius decaying 20u per hop, 0.5 s arc travel, the 4-per-frame death choke), stock electrical FX every Stock Map loads in place of the tesla FX (`env/electrical/fx_elec_wire_spark_burst` for the travelling bolt, `env/electrical/fx_elec_short_oneshot` for the shock; `BOX_CHAIN_FX`, under the port's own `bz_box_tesla_*` keys), and a lethal `DoDamage`. Zombies die with the ordinary death animation instead of the tesla one (the animations need the map's animtree). The view-model tube glow is client script (`_zombiemode_tesla.csc`) and does not run there. Self-shock (`tesla_pvp_thread`) does not exist on those maps, so firing at your feet does not hurt.
+- **Wunderwaffe on Nacht and Verruckt.** The chain lives in `_zombiemode_tesla.gsc`, which only Shi No Numa and Der Riese load, and their spawner calls it from `zombie_damage()`. Nacht and Verruckt have neither the script, its FX keys, nor the `ai_zombie_tesla_death_*` animations in their `generic_human` tree. `maps\_bz_box` runs a port of the stock chain on those two maps from the shared actor-damage hook: the same constants (5 arcs, 20 kills, 300u radius decaying 20u per hop, 0.5 s arc travel, the 4-per-frame death choke), native stock bolt, primary and secondary shock FX (#310, `BOX_CHAIN_FX`, under the port's own `bz_box_tesla_*` keys; previously stock electrical stand-ins), and a lethal `DoDamage`. Zombies die with the ordinary death animation instead of the tesla one (the animations need the map's animtree). The view-model tube glow is client script (`_zombiemode_tesla.csc`) and does not run there. Self-shock (`tesla_pvp_thread`) does not exist on those maps, so firing at your feet does not hurt.
 - **Flamethrower.** Precached by all four maps (`m2_flamethrower_zombie` is in every stock box), and each map's own spawner runs the burn (`zombie_flame_damage`). Nothing to ship.
 - **Nacht** has no `_zombiemode_perks` and no Pack-a-Punch machine. Its guns are Pack-a-Punched at the mod's Pack-a-Punch Station, as before.
 - **Cymbal Monkey.** Not shipped off Der Riese. It is equipment, not a gun, and its whole effect is Der Riese's point-of-interest zombie AI (`create_zombie_point_of_interest` in Der Riese's `_zombiemode_utility` and the matching `find_flesh()`); the other maps' spawners have no such hook. This is a script dependency, not an engine limit, so it is listed as a known gap for the operator, not an exclusion. Gauntlet keeps parking it (Zombie Gauntlet ADR-0003).
@@ -120,7 +193,7 @@ On Gauntlet Nacht the console printed `Could not load material "ammo_counter_tes
 ## Decision
 
 1. **One gun per family per map.** Each map's box offers its own copy of every family it has, plus one import for each family it lacks (table above). Both names of one gun would put the same gun in the box twice and cost about 25 more registered weapons per map, close to the 127 cap; the import is the copy whose assets are cheapest on that map (for example Shi No Numa gets the base `kar98k`, whose assets it already loads).
-2. **Shipping, zero FX.** `scripts/build_mod.py` stages each linked import as a zero-FX copy (`clone_zero_fx_weapon_file`: every FX field not loaded on all four maps is cleared, as for the `bz_*` clones) and links it into `mod.ff` with the union's xmodels, xanims, HUD icons and a `bz_box_weapons` streamed sound alias file (wavs in the `.iwd`). `linker_pc` reads a stock weapon name from `raw/` ahead of the mod folder, and the retail names (`springfield`, `bar_bipod` and its mounts, `kar98k_scoped_zombie`) from the retail `main/iw_*.iwd` ahead of both, so for the link only the copies overlay `raw/weapons/sp` (under the existing overlay backup that survives a killed build, and accepts any `weapons/sp/<name>` so another branch's killed build still restores) and the retail ones also go into a `main/iw_zz_bz_box_link.iwd` that sorts last; both are removed after the link, and the next build removes a stale override `.iwd`. The link copies are built from the same text the `.iwd` ships (the ADR-0005 3x-`maxAmmo` file where one exists), so the two copies differ only in FX, and they live in a link-only folder (`<stage>/.bz_box_link/`): `waw_gauntlet.iwd` keeps the ADR-0005 `weapons/sp` files untouched. Before `mod.ff` is published, the build fails if it carries any FX beyond a recorded baseline (`MOD_FF_FX_BASELINE`, currently none), because every FX in `mod.ff` costs a slot on every map. Nacht imports Der Riese's `zombie_ppsh` rather than the retail `ppsh` for the same reason. The audits check every import's references per map (`audit_box_weapon_closure`). A linked import's weapon-file references are trusted to the linker, but the names it resolves only at run time (engine-named HUD materials and sound aliases) are checked for every import (#286). The zero-FX audit holds (`BOX_STOCK_FX` is empty).
+2. **Shipping, allowlisted FX.** `scripts/build_mod.py` stages each linked import as an FX-filtered copy (`clone_zero_fx_weapon_file`: every FX field not loaded on all four maps is cleared, except the three approved tesla weapon fields in `tesla_gun`, #310) and links it into `mod.ff` with the union's xmodels, xanims, HUD icons and a `bz_box_weapons` streamed sound alias file (wavs in the `.iwd`). `linker_pc` reads a stock weapon name from `raw/` ahead of the mod folder, and the retail names (`springfield`, `bar_bipod` and its mounts, `kar98k_scoped_zombie`) from the retail `main/iw_*.iwd` ahead of both, so for the link only the copies overlay `raw/weapons/sp` (under the existing overlay backup that survives a killed build, and accepts any `weapons/sp/<name>` so another branch's killed build still restores) and the retail ones also go into a `main/iw_zz_bz_box_link.iwd` that sorts last; both are removed after the link, and the next build removes a stale override `.iwd`. The link copies are built from the same text the `.iwd` ships (the ADR-0005 3x-`maxAmmo` file where one exists), so the two copies differ only in FX, and they live in a link-only folder (`<stage>/.bz_box_link/`): `waw_gauntlet.iwd` keeps the ADR-0005 `weapons/sp` files untouched. Before `mod.ff` is published, the build fails if it carries any FX outside `MOD_FF_FX_ALLOWLIST` (the seven stock tesla FX above, including the shock sub-effect), because every FX in `mod.ff` costs a slot on every map. Nacht imports Der Riese's `zombie_ppsh` rather than the retail `ppsh` for the same reason. The audits check every import's references per map (`audit_box_weapon_closure`). A linked import's weapon-file references are trusted to the linker, but the names it resolves only at run time (engine-named HUD materials and sound aliases) are checked for every import (#286). The pre-link zero-FX audit allows exactly `BOX_STOCK_FX` as explicit imports; other stock and custom FX are refused by the post-link allowlist, including an unidentifiable extra FX entry.
 3. **Runtime, gated.** `maps\_bz_box` precaches the imports from a `pre_init` hook and registers them in `level.zombie_weapons` (and in `level.zombie_include_weapons` / `level.weapon_weighting_funcs` only where the map's stock scripts built those tables) from an `init` hook; both hooks are gated by `bz_enabled()` (Enhanced or Gauntlet). The init hook also sets `level.bz_box_choose_fn` and `level.bz_box_on_give_fn`. The build patches each map's `treasure_chest_ChooseRandomWeapon()` and `treasure_chest_ChooseWeightedRandomWeapon()` to ask `[[ level.bz_box_choose_fn ]]` first, and `treasure_chest_give_weapon()` to report through `[[ level.bz_box_on_give_fn ]]`. Classic never sets the pointers, so the stock list, stock limits and stock Ray Gun and Wunderwaffe odds stay. The teddy bear, box moves, the box cost hook and element ammo normalization are untouched: the chooser only returns a name.
 4. **Weights (amended 2026-12-09, #308; starting tuning, expect to change after playtests).** A gun weighs its weight group:
    - 6: SMGs, assault rifles, LMGs, shotguns and pistols (Thompson, MP40, PPSh-41, Type 100, STG-44, FG42, BAR with and without bipod, MG42, .30 cal, the three shotguns, .357 Magnum);
@@ -136,7 +209,7 @@ On Gauntlet Nacht the console printed `Could not load material "ammo_counter_tes
 
 ## Which copy of a weapon a map runs
 
-Three copies of one name can exist: the map's own zone (native guns), `mod.ff` (the zero-FX link copy, 3x `maxAmmo`), and `waw_gauntlet.iwd` (the ADR-0005 file: 3x `maxAmmo`, stock FX). What the code and docs establish:
+Three copies of one name can exist (the original zero-FX experiment below predates #310): the map's own zone (native guns), `mod.ff` (the zero-FX link copy, 3x `maxAmmo`), and `waw_gauntlet.iwd` (the ADR-0005 file: 3x `maxAmmo`, stock FX). What the code and docs establish:
 
 - A weapon must be an asset in some loaded zone, or `PrecacheItem` refuses it (`unknown item`, measured live). An `.iwd` file alone is not enough.
 - ADR-0005's 3x ammo works on every map, Classic included (hence its Classic clamp), and `stage_dlc_iwd_weapon_files` exists because DLC weapons showed the default model without their `.iwd` file. So under `fs_game` the engine reads a precached weapon's definition from the `.iwd` / disk, not from the zone that made it precachable (ADR-0005 model).
@@ -174,8 +247,8 @@ If the ADR-0005 model holds, every map runs the `.iwd` copy: native guns keep th
 
 ## Consequences
 
-- `mod.ff` grows by the union's models, animations, weapon definitions and streamed aliases on every map, Classic included (they load but Classic registers none of the imports). It adds no FX, 3 loaded sounds (#281), and 1 material and 1 image for the Wunderwaffe's ammo counter (#286). Which copy a native gun runs is settled by the live checks above. The clean-prefix release smoke passes 8/8 (Classic and Gauntlet on all four maps, no missing asset).
-- Imported guns have no muzzle flash or shell ejects on a map that lacks them natively (zero-FX copies). On Nacht and Verruckt the Wunderwaffe chain shows electrical sparks, not the tesla bolt, and zombies use their ordinary death animation.
+- `mod.ff` grows by the union's models, animations, weapon definitions and streamed aliases on every map, Classic included (they load but Classic registers none of the imports). It adds 7 approved tesla FX (#310), 3 loaded sounds (#281), and 1 material and 1 image for the Wunderwaffe's ammo counter (#286). Which copy a native gun runs is settled by the live checks above. The clean-prefix release smoke passes 8/8 (Classic and Gauntlet on all four maps, no missing asset).
+- Other imported guns still have no muzzle flash or shell ejects on maps that lack the effects natively. On Nacht and Verruckt the Wunderwaffe now uses its real muzzle flash, projectile and chain bolt/shock, but zombies still use their ordinary death animation. The world-surface impact table is map-owned (the native maps map `tank_shell` to tesla surface FX); it is unchanged, as are tube glow and self-shock.
 - The release `.iwd` now carries 15 streamed wav files for 15 of the Wunderwaffe's 18 aliases (14 tesla wavs and `belch_00.wav` for `tesla_to_idle`), each cut to its RIFF length; `mod.ff` loads the other 3 (WMA). The build fails on a staged wav the engine would refuse (#281). Because the shipped aliases shadow Shi No Numa's and Der Riese's own, those maps play the Wunderwaffe from these copies in every mode.
 - Workstream A owns removing the special primaries from the Arsenal & Squad Station; this change only owns the box.
 - Gauntlet tests that expected stand-ins now expect the map's own copy; one test keeps the stand-in fallback alive.

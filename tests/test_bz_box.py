@@ -249,6 +249,9 @@ class TestBoxRegistration(unittest.TestCase):
             effects = runtime.level.get_field("_effect")
             has_port_fx = effects is not UNDEFINED and effects.get_item("bz_box_tesla_bolt") is not UNDEFINED
             self.assertEqual(has_port_fx, map_name in (NACHT, VERRUCKT), map_name)
+            if has_port_fx:
+                for key, fx in zip(("bolt", "shock", "shock_secondary"), box_weapons.BOX_CHAIN_FX):
+                    self.assertEqual(effects.get_item("bz_box_tesla_" + key), "fx:" + fx, map_name)
 
     def test_registration_never_creates_a_table_the_stock_map_lacks(self) -> None:
         # Elements off: the special primaries' registration (maps\_bz_hooks) creates its own tables.
@@ -559,7 +562,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         patched = build_mod.inject_box_union_hooks(self.NACHT_LIKE, "\r\n").encode("latin1")
         build_mod.require_box_union_hooks(NACHT, patched)
 
-    def test_mod_csv_lines_link_every_import_and_one_sound_file_and_no_fx(self) -> None:
+    def test_mod_csv_lines_link_every_import_and_one_sound_file_and_only_tesla_fx(self) -> None:
         lines = box_weapons.mod_csv_lines()
         # PrecacheItem only finds weapons a loaded zone carries: every import is linked into mod.ff.
         # Independent of the implementation's lists: every gun some map imports, except kar98k (Shi No
@@ -578,9 +581,19 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertTrue(
             {"weapon,sp/bar_bipod_stand", "weapon,sp/bar_bipod_crouch", "weapon,sp/bar_bipod_prone"} <= set(lines),
         )
-        # Zero added FX: Der Riese overflowed its 400 with the imports' 39 stock FX in mod.ff.
-        self.assertEqual([line for line in lines if line.startswith("fx,")], [])
-        self.assertEqual(box_weapons.BOX_STOCK_FX, ())
+        # #310: the exact seven FX, including the shock's sub-effect, and no other import FX.
+        expected_fx = {
+            "maps/zombie/fx_zombie_tesla_bolt_secondary",
+            "maps/zombie/fx_zombie_tesla_shock",
+            "maps/zombie/fx_zombie_tesla_shock_secondary",
+            "maps/zombie/fx_zombie_tesla_shock_ground",
+            "maps/zombie/fx_zombie_tesla_electric_bolt",
+            "weapon/muzzleflashes/fx_tesla_view",
+            "weapon/muzzleflashes/fx_tesla_world",
+        }
+        self.assertEqual(set(box_weapons.BOX_STOCK_FX), expected_fx)
+        self.assertEqual({line.removeprefix("fx,") for line in lines if line.startswith("fx,")}, expected_fx)
+        self.assertEqual(build_mod.MOD_FF_FX_ALLOWLIST, expected_fx)
         self.assertEqual([line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp"])
         self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23)
         self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78)
@@ -634,7 +647,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertEqual(result["fx_entries"], ["misc/fx_custom"])
         self.assertEqual(result["approved_stock_fx"], list(approved))
         self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), approved)["status"], "pass")
-        # The shipped list is empty: any fx entry fails the release audit.
+        # The shipped list does not allow other stock weapon FX.
         self.assertEqual(build_audit.audit_zero_fx(entries[:1], {}, set(), box_weapons.BOX_STOCK_FX)["status"], "fail")
 
     def test_linked_imports_are_zero_fx_copies(self) -> None:
@@ -644,7 +657,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         self.assertEqual(build_audit.audit_zero_fx([("weapon", "sp/ppsh")], texts, build_mod.VERIFIED_ALL_4_MAP_FX)["status"], "pass")
         self.assertNotIn("fx_muz_ppsh_view", cleaned)
         self.assertIn("viewmodel_rus_ppsh_smg", cleaned)
-        self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= build_mod.VERIFIED_ALL_4_MAP_FX)
+        self.assertTrue(set(box_weapons.BOX_CHAIN_FX) <= set(box_weapons.BOX_STOCK_FX))
 
     def test_closure_audit_checks_in_zone_imports_and_trusts_the_linker_for_linked_ones(self) -> None:
         inventory = build_audit.load_stock_inventory()
@@ -841,17 +854,21 @@ class TestBoxBuildAndAudit(unittest.TestCase):
                 self.assertEqual({archive.read(n) for n in archive.namelist()}, {b"zero-fx"})
 
     def _fake_ff(self, path: Path, *names: str) -> None:
+        import struct
         import zlib
 
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"IWff" + bytes(8) + zlib.compress(b"\x00" + b"\x00".join(n.encode() for n in names) + b"\x00"))
+        records = b"".join(struct.pack("<II", 32 if name.endswith(".gsc") else 26, 0xffffffff) for name in names)
+        body = struct.pack("<4I", 0, 0, len(names), 0xffffffff if names else 0)
+        body += records + b"\x00" + b"\x00".join(n.encode() for n in names) + b"\x00"
+        path.write_bytes(b"IWff" + bytes(8) + zlib.compress(struct.pack("<I", len(body)) + bytes(32) + body))
 
     def _fake_raw_fx(self, root: Path) -> None:
-        for fx in ("weapon/muzzleflashes/fx_kar98k", "env/electrical/fx_elec_short_oneshot"):
+        for fx in ("weapon/muzzleflashes/fx_kar98k", "env/electrical/fx_elec_short_oneshot", *box_weapons.BOX_STOCK_FX):
             (root / "raw" / "fx" / f"{fx}.efx").parent.mkdir(parents=True, exist_ok=True)
             (root / "raw" / "fx" / f"{fx}.efx").write_text("x")
 
-    def test_build_fails_on_any_fx_over_the_recorded_mod_ff_baseline(self) -> None:
+    def test_build_fails_on_any_fx_outside_mod_ff_allowlist(self) -> None:
         # Every FX mod.ff carries costs a slot on each map, all-maps FX included (ADR-0012).
         import tempfile
 
@@ -860,13 +877,45 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             self._fake_raw_fx(root)
             ff = root / "mod.ff"
             self._fake_ff(ff, "maps/_bz_box.gsc")
-            self.assertEqual(build_mod.require_zero_fx_mod_ff(ff, root)["status"], "pass")
+            self.assertEqual(build_mod.require_allowlisted_mod_ff_fx(ff, root)["status"], "pass")
+            self._fake_ff(ff, *box_weapons.BOX_STOCK_FX)
+            self.assertEqual(build_mod.require_allowlisted_mod_ff_fx(ff, root)["status"], "pass")
             for fx in ("env/electrical/fx_elec_short_oneshot", "weapon/muzzleflashes/fx_kar98k"):
                 self._fake_ff(ff, fx)
                 self.assertEqual(box_weapons.mod_ff_fx(ff, root), [fx])
                 with self.assertRaises(RuntimeError):
-                    build_mod.require_zero_fx_mod_ff(ff, root)
+                    build_mod.require_allowlisted_mod_ff_fx(ff, root)
+            # An unnamed/custom sub-effect still occupies a slot even if absent from raw/fx.
+            self._fake_ff(ff, *box_weapons.BOX_STOCK_FX, "custom/fx_not_in_raw")
+            with self.assertRaisesRegex(RuntimeError, "FX table has 8 entries"):
+                build_mod.require_allowlisted_mod_ff_fx(ff, root)
             self.assertEqual(build_mod.audit_mod_ff_fx(ff, root / "no_tools")["status"], "not_applicable")
+
+    def test_loaded_sound_audit_counts_inline_wavs_and_enforces_every_map(self) -> None:
+        import tempfile
+        import zlib
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            zone = root / "zone/english"
+            zone.mkdir(parents=True)
+            for map_name in MAPS:
+                (zone / f"{map_name}.ff").touch()
+            ff = zone / "mod.ff"
+            # Two inline loaded wavs, and one embedded music RIFF without an adjacent wav name.
+            blob = b"a.wav\x00RIFF\x00\x00\x00\x00WAVE"
+            blob += b"b.wav\x00RIFF\x00\x00\x00\x00XWMA"
+            blob += b"music.wav\x00junkRIFF\x00\x00\x00\x00WAVE"
+            ff.write_bytes(b"IWff" + bytes(8) + zlib.compress(blob))
+            stock = {map_name: {"loaded_sound": 1598} for map_name in MAPS}
+            with patch.object(box_weapons, "stock_pool_counts", return_value=stock):
+                self.assertEqual(build_mod.audit_loaded_sound_budget(ff, root)["status"], "pass")
+                stock[VERRUCKT]["loaded_sound"] = 1599
+                result = build_mod.audit_loaded_sound_budget(ff, root)
+                self.assertEqual(result["added"], 2)
+                self.assertEqual(result["status"], "fail")
+                self.assertEqual(result["over_cap"], {VERRUCKT: 1601})
 
     def test_a_mod_ff_over_the_fx_baseline_is_never_published(self) -> None:
         import subprocess
@@ -895,10 +944,28 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             self.assertFalse((out / "mod.ff").exists())  # neither the new one nor a stale one
             self.assertFalse(build_mod._link_override_iwd_path(tools).exists())
 
-    def test_chain_fx_are_loaded_by_every_stock_map(self) -> None:
-        inventory = build_audit.load_stock_inventory()
+    def test_chain_fx_are_explicitly_shipped(self) -> None:
+        lines = box_weapons.mod_csv_lines()
         for fx in box_weapons.BOX_CHAIN_FX:
-            self.assertTrue(all(fx in inventory["maps"][m].get("fx", []) for m in MAPS), fx)
+            self.assertIn(f"fx,{fx}", lines)
+
+    def test_only_tesla_link_keeps_tesla_weapon_fx(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw"
+            (raw / "weapons/sp").mkdir(parents=True)
+            text = (
+                r"WEAPONFILE\maxAmmo\15\viewFlashEffect\weapon/muzzleflashes/fx_tesla_view"
+                r"\worldFlashEffect\weapon/muzzleflashes/fx_tesla_world"
+                r"\projTrailEffect\maps/zombie/fx_zombie_tesla_electric_bolt"
+                r"\shellEjectEffect\weapon/shellejects/fx_ppsh"
+            )
+            for weapon in ("tesla_gun", "zombie_ppsh"):
+                (raw / "weapons/sp" / weapon).write_text(text)
+                fields = dict(build_mod.parse_weapon_file(build_mod.box_link_weapon_text(raw, root, weapon, {})))
+                expected = box_weapons.BOX_TESLA_WEAPON_FX if weapon == "tesla_gun" else ()
+                self.assertEqual({v for k, v in fields.items() if k.endswith("Effect") and v}, set(expected))
 
 class TestStreamedWavs(unittest.TestCase):
     """#281: the engine refuses a streamed wav whose size disagrees with its RIFF header
@@ -1004,6 +1071,10 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
             (raw / "xanim" / name).write_bytes(b"x")
         for name in box_weapons.BOX_MATERIALS:
             (raw / "materials" / name).write_bytes(b"x")
+        for name in box_weapons.BOX_STOCK_FX:
+            fx = raw / "fx" / f"{name}.efx"
+            fx.parent.mkdir(parents=True, exist_ok=True)
+            fx.write_text("stock fx")
         rows = "".join(f"{a},SFX\\box\\{a}.wav,,all_sp\n" for a in box_weapons.BOX_SOUND_ALIASES)
         (raw / "soundaliases" / "dlc_share.csv").write_text("name,file,type,loadspec\n" + rows, encoding="latin1")
         for alias in box_weapons.BOX_SOUND_ALIASES:
