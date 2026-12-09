@@ -146,12 +146,12 @@ The earliest possible Stage 2 starts at Round 6. The Points Floor is a small top
 
 Four Classes. Each costs 7,000 points, swapping costs 7,000 again, and a down never removes it.
 
-Every ability of your Class stays with you through going down, being revived by a teammate, a Solo Quick Revive save, bleeding out and respawning at the next round, every Stage Transition, and dropping and rejoining. You buy a Class once per game in Enhanced Mode and once per Run in the Gauntlet. Your perks are still lost on a down, as before, and a Titan still has to stand still for 3 s again after getting up before the 2x damage comes back.
+Every ability of your Class stays with you through going down, being revived by a teammate, a Solo Quick Revive save, bleeding out and respawning at the next round, every Stage Transition, and dropping and rejoining. You buy a Class once per game in Enhanced Mode and once per Run in the Gauntlet. Your perks are still lost on a down, as before, and a Titan gets 2x weapon damage as soon as they are up and crouched or prone.
 
 | Class | What it does |
 |---|---|
 | Field Medic | Instant revives with Quick Revive (half the revive time without). Every 23 s adds one reserve magazine (was 15 s) and gives nearby allies a smaller ammo trickle. |
-| Titan | 2x max health (440 with Juggernog II), 2x weapon damage while standing still, and draws zombies within 512 units first. |
+| Titan | 2x max health (440 with Juggernog II), 2x weapon damage while crouched or prone, even while moving, and draws zombies within 512 units first. |
 | Assassin | 5x headshot damage, you walk through zombies that touch you, and Backstab (below). No high jump, ground pound, slam or speed burst: the jump is now the Lightweight II perk. |
 | Broker | 1.5x points, 1.25x points for allies within 384 units, and half-price Mystery Box spins (475). Double Points still doubles these. |
 
@@ -321,7 +321,7 @@ Treat these as the things most worth trying, and report what you see:
 - Gauntlet Roguelite in co-op: a guest should see the host's machines and buy at them. Roll parity is by design (the host spawns the machines), but no second machine has checked it.
 
 - Anything a joining client sees or does. No co-op or client view of this batch has been checked on a real second machine.
-- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage after standing still, that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 1.5x.
+- Class abilities after a teammate revive, after bleeding out and respawning, and after dropping and rejoining (the Class itself and its state are checked offline; Solo Quick Revive saves and Stage Transitions are proven live for all four Classes). Check that a revived or respawned Titan has 2x health and gets the 2x damage immediately on crouching or going prone (the 2X DMG readout clears on standing), that a Field Medic still revives at double speed and refills ammo, that an Assassin still walks through zombies and backstabs, and that a Broker still earns 1.5x.
 - Weapon Carryover in co-op: a guest's guns and equipment, being revived, bleeding out, and dropping and rejoining in the middle of a Stage.
 - Companions with a guest: the guest's hire, squad line and tier menus, a join while the squad is full, and the Gauntlet carryover through the co-op lobby (solo is proven).
 - Grenadier's doubled damage and blast radius with Molotovs, Monkey Bombs and Cluster Grenades (frags are proven; so is the doubled count of each after a Stage Transition), and its refill of them each round.

@@ -13,7 +13,7 @@ Each Class is measured before and after the event, on top of the ``probe class``
 
 - a no-Class control first: one real knife swing at a 10,000-health target 48u ahead (damage and the
   damage points it pays);
-- Titan: 2x max health, threat bias 500, then 3.5 s standing still lights 2x damage and the same
+- Titan: 2x max health, threat bias 500, then crouching lights 2x damage and the same
   knife swing deals twice the control;
 - Assassin: a target 48u behind takes the Backstab, the same damage as the forward hit;
 - Field Medic: revive time is half of stock (Quick Revive owned: instant), and the ammo regen fires;
@@ -41,11 +41,10 @@ REACH = 48
 TARGET_HP = 10000
 KNIFE = 150  # worked example: the stock knife hit (assassin_backstab expected_direct)
 HIT_SPREAD = 15
-STILL_S = 3.5  # Titan 2x damage needs 3 s standing still
 BEAT_FRESH_MS = 1000  # every Class loop beats at least every 0.5 s
 LOOPS = {
     "medic": ("medic_regen", "medic_revive"),
-    "titan": ("titan_stationary", "titan_aggro"),
+    "titan": ("titan_stance", "titan_aggro"),
     "assassin": ("assassin_ghost", "assassin_backstab"),
     "broker": (),
 }
@@ -152,16 +151,19 @@ def target_health(ctx, slot: int) -> int:
     return 0 if raw == "-" else int(raw.split("/")[1])
 
 
-def knife(ctx, label: str, *, behind: bool = False, still_s: float = 0.0) -> dict[str, int]:
+def knife(ctx, label: str, *, behind: bool = False, crouch: bool = False) -> dict[str, int]:
     """One real knife swing (V) at fresh full-health targets; damage per target and points paid."""
     place_targets(ctx, behind)
     ctx.send("freeze_ai 1")
     common.settle(ctx)
-    time.sleep(max(1.5, still_s))  # beyond every melee cooldown; Titan: standing still
-    if still_s:
+    time.sleep(1.5)  # beyond every melee cooldown
+    if crouch:
+        ctx.refocus()
+        ctx.input.press("c", 0.15)
+        time.sleep(0.5)
         state = ctx.probe("class")
         common.record(ctx, f"{label}_before_swing", state)
-        ctx.require(f"{label}_stationary_lit", state.get("stationary") == "1", str(state))
+        ctx.require(f"{label}_stance_lit", state.get("titan_dmg_pct") == "200" and state.get("titan_hud") == "1", str(state))
     slots = (0, 1) if behind else (0,)
     before = {slot: target_health(ctx, slot) for slot in slots}
     for slot in slots:
@@ -170,6 +172,9 @@ def knife(ctx, label: str, *, behind: bool = False, still_s: float = 0.0) -> dic
     ctx.refocus()
     ctx.input.press("v", 0.1)
     time.sleep(1.2)
+    if crouch:
+        ctx.input.press("space", 0.1)
+        time.sleep(0.6)
     result = {f"damage{slot}": before[slot] - target_health(ctx, slot) for slot in slots}
     result["points"] = int(ctx.probe("hud")["score"]) - score
     common.record(ctx, f"knife_{label}", result)
@@ -220,7 +225,7 @@ def abilities(ctx, cls: str, label: str, base: dict[str, int], *, qr: bool = Fal
     """Every ability of ``cls``, measured against the no-Class control ``base``."""
     class_state(ctx, cls, label, qr=qr)
     if cls == "titan":
-        swing = knife(ctx, f"{label}_titan", still_s=STILL_S)
+        swing = knife(ctx, f"{label}_titan", crouch=True)
         ctx.require(f"{label}_titan_2x_damage", abs(swing["damage0"] - 2 * base["damage0"]) <= 2 * HIT_SPREAD,
                     f"control {base} titan {swing}")
         # A real zombie hit lands on the 2x pool: the max stays 200 after it.

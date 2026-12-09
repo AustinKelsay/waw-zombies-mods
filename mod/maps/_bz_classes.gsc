@@ -82,13 +82,9 @@ bz_class_ensure_player_fields( player )
 	{
 		player.bz_aggro_weight = 1.0;
 	}
-	if ( !IsDefined( player.bz_titan_stationary_time ) )
+	if ( !IsDefined( player.bz_titan_dmg_mult ) )
 	{
-		player.bz_titan_stationary_time = 0.0;
-	}
-	if ( !IsDefined( player.bz_titan_is_stationary ) )
-	{
-		player.bz_titan_is_stationary = false;
+		player.bz_titan_dmg_mult = 1.0;
 	}
 	if ( !IsDefined( player.bz_assassin_last_backstab_ms ) )
 	{
@@ -191,7 +187,7 @@ bz_class_format_dynamic_status( player )
 		return "";
 	}
 	active_class = bz_state_get_class( player );
-	if ( active_class == "titan" && IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary )
+	if ( active_class == "titan" && IsDefined( player.bz_titan_dmg_mult ) && player.bz_titan_dmg_mult > 1.0 )
 	{
 		return "2X DMG";
 	}
@@ -461,8 +457,7 @@ bz_classes_on_player_downed( player )
 
 	// NEVER clear player.bz_class on down/bleedout.
 	// Only suspend transient combat states cleanly.
-	player.bz_titan_stationary_time = 0.0;
-	player.bz_titan_is_stationary = false;
+	player.bz_titan_dmg_mult = 1.0;
 	bz_titan_clear_aggro_bias( player );
 	bz_assassin_restore_contents( player );
 	if ( bz_state_get_class( player ) != "" )
@@ -604,8 +599,7 @@ bz_class_teardown( player, previous_class )
 		maps\_bz_hooks::bz_clear_max_health_mult( player, "bz_class_titan" );
 		player.bz_aggro_weight = 1.0;
 		player.threatbias = 0;
-		player.bz_titan_stationary_time = 0.0;
-		player.bz_titan_is_stationary = false;
+		player.bz_titan_dmg_mult = 1.0;
 		bz_titan_clear_aggro_bias( player );
 		bz_class_recompute_max_health( player );
 	}
@@ -648,10 +642,9 @@ bz_class_apply( player, class_id )
 	{
 		player.bz_aggro_weight = 2.0;
 		player.threatbias = 500;
-		player.bz_titan_stationary_time = 0.0;
-		player.bz_titan_is_stationary = false;
+		player.bz_titan_dmg_mult = 1.0;
 		bz_titan_apply_max_health( player );
-		player thread bz_titan_stationary_loop();
+		player thread bz_titan_stance_loop();
 		player thread bz_titan_aggro_loop();
 	}
 	else if ( id == "assassin" )
@@ -693,8 +686,8 @@ bz_class_recompute_max_health( player )
 }
 
 // A Class loop that dies again right after every restart (a script error on each pass) would make
-// the watchdog re-apply the whole Class every few seconds, resetting the Titan stand-still timer
-// and the Medic regen counter each time. Each loop gets this many restarts per window.
+// the watchdog re-apply the whole Class every few seconds, disrupting the Titan stance state
+// and resetting the Medic regen counter each time. Each loop gets this many restarts per window.
 bz_class_loop_restart_limit()
 {
 	return 3;
@@ -791,7 +784,7 @@ bz_class_loop_names( class_id )
 	}
 	else if ( id == "titan" )
 	{
-		names[0] = "titan_stationary";
+		names[0] = "titan_stance";
 		names[1] = "titan_aggro";
 	}
 	else if ( id == "assassin" )
@@ -1196,9 +1189,9 @@ bz_classes_on_actor_damage( zombie, ctx )
 	class_id = bz_state_get_class( attacker );
 	if ( class_id == "titan" )
 	{
-		if ( IsDefined( attacker.bz_titan_is_stationary ) && attacker.bz_titan_is_stationary && bz_class_is_weapon_damage_mod( ctx.mod ) )
+		if ( IsDefined( attacker.bz_titan_dmg_mult ) && attacker.bz_titan_dmg_mult > 1.0 && bz_class_is_weapon_damage_mod( ctx.mod ) )
 		{
-			ctx.damage_mult = ctx.damage_mult * 2.0;
+			ctx.damage_mult = ctx.damage_mult * attacker.bz_titan_dmg_mult;
 		}
 	}
 	else if ( class_id == "assassin" )
@@ -1510,68 +1503,33 @@ bz_medic_revive_watch()
 }
 
 // ---------------------------------------------------------------------------
-// Class 2: Titan (2x HP + 2x Zombie Aggro Priority + 2x Stationary Weapon Damage)
+// Class 2: Titan (2x HP + 2x Zombie Aggro Priority + 2x Crouch/Prone Weapon Damage)
 // ---------------------------------------------------------------------------
 
-bz_titan_update_stationary_state( player, dt )
+bz_titan_update_stance_state( player )
 {
-	if ( !IsDefined( player ) )
+	if ( !IsDefined( player ) || !bz_classes_enabled() )
 	{
 		return false;
 	}
 	bz_class_ensure_player_fields( player );
+	previous = player.bz_titan_dmg_mult;
+	player.bz_titan_dmg_mult = 1.0;
 
-	if ( bz_state_get_class( player ) != "titan" || !IsAlive( player ) || bz_class_player_is_downed( player ) )
+	if ( bz_state_get_class( player ) == "titan" && IsAlive( player ) && !bz_class_player_is_downed( player ) )
 	{
-		was_lit = ( IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary );
-		player.bz_titan_stationary_time = 0.0;
-		player.bz_titan_is_stationary = false;
-		if ( was_lit )
+		stance = player GetStance();
+		if ( stance == "crouch" || stance == "prone" )
 		{
-			// Do not leave the 2X DMG readout lit on a downed or dead Titan.
-			bz_class_update_hud( player );
-		}
-		return false;
-	}
-
-	step = 0.05;
-	if ( IsDefined( dt ) && dt > 0.0 )
-	{
-		step = dt;
-	}
-
-	vel = player GetVelocity();
-	vx = 0.0;
-	vy = 0.0;
-	if ( IsDefined( vel ) )
-	{
-		vx = vel[0];
-		vy = vel[1];
-	}
-	hspeed_sq = ( vx * vx ) + ( vy * vy );
-
-	// Standing still threshold: horizontal speed < 15 u/s while grounded
-	was_stat = ( IsDefined( player.bz_titan_is_stationary ) && player.bz_titan_is_stationary );
-	if ( player IsOnGround() && hspeed_sq < 225.0 )
-	{
-		player.bz_titan_stationary_time = player.bz_titan_stationary_time + step;
-		threshold = maps\_bz_rules::bz_get_titan_stationary_threshold();
-		if ( player.bz_titan_stationary_time >= threshold )
-		{
-			player.bz_titan_is_stationary = true;
+			player.bz_titan_dmg_mult = maps\_bz_rules::bz_get_titan_dmg_mult();
 		}
 	}
-	else
-	{
-		player.bz_titan_stationary_time = 0.0;
-		player.bz_titan_is_stationary = false;
-	}
 
-	if ( player.bz_titan_is_stationary != was_stat )
+	if ( player.bz_titan_dmg_mult != previous )
 	{
 		bz_class_update_hud( player );
 	}
-	return player.bz_titan_is_stationary;
+	return player.bz_titan_dmg_mult > 1.0;
 }
 
 bz_titan_apply_aggro_bias( titan )
@@ -1694,7 +1652,7 @@ bz_titan_clear_aggro_bias( titan )
 	}
 }
 
-bz_titan_stationary_loop()
+bz_titan_stance_loop()
 {
 	self endon( "disconnect" );
 	self endon( "bz_class_changed" );
@@ -1702,13 +1660,13 @@ bz_titan_stationary_loop()
 
 	for ( ;; )
 	{
-		bz_class_beat( self, "titan_stationary" );
+		bz_class_beat( self, "titan_stance" );
 		wait( 0.05 );
 		if ( bz_state_get_class( self ) != "titan" )
 		{
 			return;
 		}
-		bz_titan_update_stationary_state( self, 0.05 );
+		bz_titan_update_stance_state( self );
 	}
 }
 

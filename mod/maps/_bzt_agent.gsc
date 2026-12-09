@@ -1286,11 +1286,6 @@ bzt_agent_probe_class( p )
 			biased++;
 		}
 	}
-	still_ms = 0;
-	if ( IsDefined( p.bz_titan_stationary_time ) )
-	{
-		still_ms = Int( p.bz_titan_stationary_time * 1000 );
-	}
 	aggro = 100;
 	if ( IsDefined( p.bz_aggro_weight ) )
 	{
@@ -1298,7 +1293,7 @@ bzt_agent_probe_class( p )
 	}
 	return "class=" + cls + ";applied=" + applied + ";downed_flag=" + bzt_agent_bool( p.bz_is_downed ) +
 		";titan_mult_pct=" + mult + ";threatbias=" + bzt_agent_int_field( p.threatbias ) + ";aggro_pct=" + aggro +
-		";aggro_biased=" + biased + ";stationary=" + bzt_agent_bool( p.bz_titan_is_stationary ) + ";still_ms=" + still_ms +
+		";aggro_biased=" + biased + ";titan_dmg_pct=" + bzt_agent_titan_dmg_pct( p ) + ";titan_hud=" + bzt_agent_titan_hud( p ) +
 		";ghosting=" + bzt_agent_bool( p.bz_assassin_ghosting ) + ";revive_time_ms=" + Int( maps\_bz_hooks::bz_get_revive_time( p, 3.0 ) * 1000 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";beats=" + bzt_agent_dash( beats );
 }
@@ -1878,12 +1873,59 @@ bzt_agent_trace( seq, toks, p )
 		level thread bzt_agent_trace_origin( p, seq, ticks );
 		return bzt_agent_result( true, "", "trace=origin;ticks=" + ticks );
 	}
+	if ( trace_kind == "titan" )
+	{
+		level thread bzt_agent_trace_titan( p, seq, ticks );
+		return bzt_agent_result( true, "", "trace=titan;ticks=" + ticks );
+	}
 	if ( trace_kind == "spine" )
 	{
 		level thread bzt_agent_trace_spine( seq );
 		return bzt_agent_result( true, "", "trace=spine;ticks=" + ticks );
 	}
 	return bzt_agent_result( false, "unknown_trace", "kind=" + trace_kind );
+}
+
+// Read the applied multiplier and the actual visible status label (either HUD lane).
+bzt_agent_titan_dmg_pct( p )
+{
+	if ( IsDefined( p.bz_titan_dmg_mult ) )
+	{
+		return Int( p.bz_titan_dmg_mult * 100 );
+	}
+	return 100;
+}
+
+bzt_agent_titan_hud( p )
+{
+	if ( IsDefined( p.bz_class_hud ) && p.bz_class_hud.alpha > 0 && IsDefined( p.bz_class_hud_text ) && IsSubStr( p.bz_class_hud_text, "2X DMG" ) )
+	{
+		return 1;
+	}
+	if ( IsDefined( p.bz_perks_hud ) && p.bz_perks_hud.alpha > 0 && IsDefined( p.bz_perks_hud_text ) && IsSubStr( p.bz_perks_hud_text, "2X DMG" ) )
+	{
+		return 1;
+	}
+	return 0;
+}
+
+// Sample once each server tick. Compare the actual engine stance to the combat and HUD state.
+bzt_agent_trace_titan( p, seq, ticks )
+{
+	level endon( "end_game" );
+	samples = "";
+	for ( i = 0; i < ticks; i++ )
+	{
+		if ( !IsDefined( p ) )
+		{
+			break;
+		}
+		stance = p GetStance();
+		sample = stance + ":" + bzt_agent_titan_dmg_pct( p ) + ":" + bzt_agent_titan_hud( p );
+		samples = bzt_agent_csv_add( samples, sample );
+		wait( 0.05 );
+	}
+	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=titan;ticks=" + ticks + ";samples=" + samples );
 }
 
 // Count native melee and scripted swing ticks during real input. Read-only, no trigger calls.

@@ -692,17 +692,16 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.player.set_field("bz_hp_mult_mods", mults)
         self.player.set_field("threatbias", 500)
         self.player.set_field("bz_aggro_weight", 2.0)
-        self.player.set_field("bz_titan_is_stationary", True)
-        self.player.set_field("bz_titan_stationary_time", 3.25)
+        self.player.set_field("bz_titan_dmg_mult", 2.0)
         beats = GscArray()
-        beats.set_item("titan_stationary", self.rt.sim_time_ms - 50)
+        beats.set_item("titan_stance", self.rt.sim_time_ms - 50)
         beats.set_item("titan_aggro", self.rt.sim_time_ms - 400)
         self.player.set_field("bz_class_beats", beats)
         probe = self._probe(2, "class")
         self.assertIn(
             "class=titan;applied=titan;downed_flag=0;titan_mult_pct=200;threatbias=500;aggro_pct=200;"
-            "aggro_biased=0;stationary=1;still_ms=3250;ghosting=0;revive_time_ms=3000;", probe)
-        self.assertTrue(probe.endswith(";beats=titan_stationary:50,titan_aggro:400"), probe)
+            "aggro_biased=0;titan_dmg_pct=200;titan_hud=0;ghosting=0;revive_time_ms=3000;", probe)
+        self.assertTrue(probe.endswith(";beats=titan_stance:50,titan_aggro:400"), probe)
 
     def test_probe_world_reports_doors_debris_and_power(self) -> None:
         from tests.waw_sim import GscArray, GscStruct
@@ -814,6 +813,28 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_melee", self.player, 8, 4)
         self.assertEqual(self.dvars.get("bzt_event"),
                          "BZT|TRACE|seq=8;kind=melee;ticks=4;pressed=2;native=1;boom=4;club=0")
+
+    def test_titan_trace_samples_stance_multiplier_and_visible_hud(self) -> None:
+        from tests.waw_sim import GscStruct
+
+        timeline = iter((("stand", 1.0, 0), ("crouch", 1.0, 0),
+                         ("crouch", 2.0, 1), ("stand", 1.0, 0)))
+        hud = GscStruct()
+        self.player.set_field("bz_perks_hud", hud)
+        self.player.set_field("bz_perks_hud_text", "STATUS: 2X DMG")
+
+        def methods(rt, receiver, method, args, line):
+            if method == "getstance":
+                stance, mult, alpha = next(timeline)
+                receiver.set_field("bz_titan_dmg_mult", mult)
+                hud.set_field("alpha", alpha)
+                return True, stance
+            return False, None
+
+        self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_titan", self.player, 9, 4)
+        self.assertEqual(self.dvars.get("bzt_event"),
+                         "BZT|TRACE|seq=9;kind=titan;ticks=4;samples=stand:100:0,crouch:100:0,crouch:200:1,stand:100:0")
 
     def test_trace_origin_reports_apex_and_airborne_window(self) -> None:
         from tests.waw_sim import GscArray

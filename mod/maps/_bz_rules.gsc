@@ -1092,9 +1092,9 @@ bz_get_second_chance_invuln_duration()
 	return 2.0;
 }
 
-bz_get_titan_stationary_threshold()
+bz_get_titan_dmg_mult()
 {
-	return 3.0;
+	return 2.0;
 }
 
 bz_get_medic_ammo_regen_interval()
@@ -1181,7 +1181,7 @@ bz_calc_move_speed_scale( has_staminup, has_staminup_t2, has_lightweight_heavy, 
 	return scale;
 }
 
-bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id, is_stationary, is_headshot )
+bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id, is_low_stance, is_headshot )
 {
 	mult = 1.0;
 
@@ -1208,9 +1208,9 @@ bz_calc_bullet_damage_mult( has_ap, has_ap_t2, has_dt2, is_double_pap, class_id,
 	}
 
 	norm_class = bz_normalize_id( class_id );
-	if ( norm_class == "titan" && bz_is_true( is_stationary ) )
+	if ( norm_class == "titan" && bz_is_true( is_low_stance ) )
 	{
-		mult = mult * 2.0;
+		mult = mult * bz_get_titan_dmg_mult();
 	}
 
 	if ( norm_class == "assassin" && bz_is_true( is_headshot ) )

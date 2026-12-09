@@ -371,7 +371,7 @@ class TestBzRulesMath(unittest.TestCase):
             1.75,
             places=6,
         )
-        # Titan stationary 2x (only when stationary)
+        # Titan 2x (only in a low stance)
         self.assertAlmostEqual(
             self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", False, False, False, False, "titan", True, False),
             2.0,
@@ -399,7 +399,7 @@ class TestBzRulesMath(unittest.TestCase):
             3.5,
             places=6,
         )
-        # Full Titan stationary stack = 3.5 * 2.0 = 7.0
+        # Full Titan crouch/prone stack = 3.5 * 2.0 = 7.0
         self.assertAlmostEqual(
             self.gsc.call(RULES_MOD, "bz_calc_bullet_damage_mult", True, True, True, True, "titan", True, False),
             7.0,
