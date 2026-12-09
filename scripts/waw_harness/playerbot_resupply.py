@@ -22,11 +22,11 @@ class ResupplyPolicy:
         if not view.healthy or not 0 <= now - view.t <= FRESH_S or type(view.balance) is not int:
             return ShopDecision("wait", "stale_or_unknown_hud")
         if view.weapon != "kar98k":
-            return self.shop._decision(view, "skip", "not_wall_gun")
+            return self.shop.decision(view, "skip", "not_wall_gun")
         if type(view.clip) is not int or type(view.reserve) is not int or min(view.clip, view.reserve) < 0:
-            return self.shop._decision(view, "skip", "unknown_ammo")
+            return self.shop.decision(view, "skip", "unknown_ammo")
         if view.ammo_full is True or view.clip + view.reserve > LOW_AMMO:
-            return self.shop._decision(view, "skip", "no_refill_needed")
+            return self.shop.decision(view, "skip", "no_refill_needed")
         if view.balance < SHOP_PRICES["kar98k:ammo"]:
-            return self.shop._decision(view, "skip", "short_funds")
-        return self.shop._decision(view, "seek", "matching_wall_refill", target="kar98k")
+            return self.shop.decision(view, "skip", "short_funds")
+        return self.shop.decision(view, "seek", "matching_wall_refill", target="kar98k")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-FRESH_S = .5
+from .playerbot_shop import FRESH_S
 # An ordinary held Use. A policy constant to confirm on the live rig, not a measured game value.
 REPAIR_HOLD_MS = 1000
 REPAIR_CONFIRM_S = 3.0
