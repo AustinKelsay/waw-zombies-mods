@@ -142,6 +142,11 @@ JUGG_HEAL_CLAMP_RE = re.compile(
     re.MULTILINE,
 )
 JUGG_HEAL_LOOP_DEF_RE = re.compile(r"^check_for_jugg_perk\([ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
+ROUND_SPAWNING_DEF_RE = re.compile(r"^round_spawning\([ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
+ROUND_SPAWN_PICK_RE = re.compile(
+    r"^(?P<indent>[ \t]*)spawn_point[ \t]*=[ \t]*level\.enemy_spawns\[[ \t]*RandomInt\([ \t]*level\.enemy_spawns\.size[ \t]*\)[ \t]*\];",
+    re.MULTILINE,
+)
 WEAPONS_FALLBACK_STRIP_RE = re.compile(
     r"if\([ \t]*IsDefined\([ \t]*primaryWeapons[ \t]*\)[ \t]*&&[ \t]*!isDefined\([ \t]*current_weapon[ \t]*\)[ \t]*\)",
     re.IGNORECASE,
@@ -1172,6 +1177,7 @@ def inject_zombiemode_hooks(
     text = text[: inter_match.start()] + eg_hook + text[inter_match.end() :]
 
     text = _patch_stock_jugg_heal_clamp(text, map_name)
+    text = _guard_round_spawning_empty_spawns(text, map_name)
     # Stock low-ammo VO ignores bottle and syrette models. Ignore the two loan items too.
     text = re.sub(
         r'(?i)(\bweap\s*==\s*"zombie_perk_bottle_doubletap")',
@@ -1223,6 +1229,49 @@ def _patch_stock_jugg_heal_clamp(text: str, map_name: str) -> str:
             f"Expected exactly 1 hard 160 health clamp in check_for_jugg_perk() for {map_name}, found {count}"
         )
     return text
+
+
+def _guard_round_spawning_empty_spawns(text: str, map_name: str) -> str:
+    """Wait in stock round_spawning() while no zombie spawner is active, instead of crashing.
+
+    Each round picks ``level.enemy_spawns[RandomInt( level.enemy_spawns.size )]``. On Shi No Numa the
+    zone manager drops every spawner whose zone holds no player, so with every player outside the
+    active zones the list is empty, RandomInt(0) is a script runtime error, and the round's spawn
+    thread dies (no more zombies; the round never ends). The guard waits until a zone is active again,
+    then picks as stock does. With spawners present the stock text runs unchanged. It adds no
+    cross-file reference, so Classic Mode gets it too (stock would crash there as well).
+    """
+    newline = "\r\n" if "\r\n" in text else "\n"
+    defn = ROUND_SPAWNING_DEF_RE.search(text)
+    if defn is None:
+        return text  # a test fragment; staging checks every real map with require_round_spawning_guard()
+    pick = ROUND_SPAWN_PICK_RE.search(text, defn.end())
+    following = re.search(r"^[A-Za-z_][A-Za-z0-9_]*\([^)\n]*\)[ \t]*\r?\n\{", text[defn.end():], re.MULTILINE)
+    end = defn.end() + following.start() if following else len(text)
+    if pick is None or pick.start() >= end:
+        raise ValueError(f"Expected a level.enemy_spawns RandomInt pick inside round_spawning() for {map_name}")
+    indent = pick.group("indent")
+    guard = (
+        f"{indent}while( level.enemy_spawns.size < 1 ){newline}"
+        f"{indent}{{{newline}"
+        f"{indent}\twait( 0.5 );{newline}"
+        f"{indent}}}{newline}"
+    )
+    return text[: pick.start()] + guard + text[pick.start() :]
+
+
+ROUND_SPAWNING_GUARD_RE = re.compile(
+    r"while\( level\.enemy_spawns\.size < 1 \)\r?\n[ \t]*\{\r?\n[ \t]*wait\( 0\.5 \);\r?\n[ \t]*\}\r?\n"
+    r"[ \t]*spawn_point[ \t]*=[ \t]*level\.enemy_spawns\["
+)
+
+
+def require_round_spawning_guard(script_bytes: bytes, map_name: str) -> None:
+    """A real map's patched _zombiemode.gsc must wait out an empty level.enemy_spawns before its pick."""
+    text = script_bytes.decode("latin1")
+    defn = ROUND_SPAWNING_DEF_RE.search(text)
+    if defn is None or not ROUND_SPAWNING_GUARD_RE.search(text, defn.end()):
+        raise ValueError(f"{map_name} round_spawning() is missing the empty enemy_spawns guard")
 
 
 def _infer_player_entity_before(text: str, pos: int) -> str:
@@ -4732,6 +4781,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             rewire_powerups_module=powerups_mod,
             rewire_spawner_module=spawner_mod,
         )
+        require_round_spawning_guard(zm_patched_bytes, map_name)
         zm_dst = stage_dir / "maps" / f"{zombiemode_module_for_map(map_name)}.gsc"
         zm_dst.parent.mkdir(parents=True, exist_ok=True)
         zm_dst.write_bytes(zm_patched_bytes)

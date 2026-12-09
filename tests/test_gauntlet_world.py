@@ -732,6 +732,7 @@ class TestStockInjection(unittest.TestCase):
                 ("inject_zombiemode_weapons_hooks", {"return_value": b""}),
                 ("inject_map_hooks", {"side_effect": lambda b, *a, **k: b}),
                 ("inject_zombiemode_hooks", {"side_effect": lambda b, *a, **k: b}),
+                ("require_round_spawning_guard", {"return_value": None}),
                 ("inject_zombiemode_score_hooks", {"return_value": b""}),
                 ("inject_laststand_hooks", {"return_value": b""}),
                 ("check_gameskill_regen_fills_max_health", {"side_effect": lambda b: b}),
