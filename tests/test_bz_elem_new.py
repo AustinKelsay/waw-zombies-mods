@@ -182,10 +182,10 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
 
         self.assertEqual(len(gsc.emitted_events), before_events)
         self.assertEqual(len(gsc.spawned_entities), before_entities)
-        # The only effects left are the Elite pulses (the Brute's sparks, #362 the Charger's blood mist), which
-        # maps\_bz_variants loads under the core gate (Base Zombies ADR-0015): verified all-4-map stock paths, not
-        # Elemental Weapon effects.
-        self.assertEqual(gsc.loaded_fx, ["env/electrical/fx_elec_short_oneshot", "misc/fx_zombie_bloodsplat"])
+        # The only effects left are the Elite pulses (the Brute's sparks, #362 the Charger's blood mist, #363 the
+        # Volatile's green pulse), which maps\_bz_variants loads under the core gate (Base Zombies ADR-0015): verified
+        # all-4-map stock paths, not Elemental Weapon effects.
+        self.assertEqual(gsc.loaded_fx, ["env/electrical/fx_elec_short_oneshot", "misc/fx_zombie_bloodsplat", "misc/fx_exp_raygun_impact"])
         self.assertEqual(gsc.played_fx, [])
         self.assertEqual(float(zombie.get_field("moveplaybackrate")), 1.0)
 

@@ -34,6 +34,7 @@ from tests.waw_sim import BuiltinRegistry, BzGscRuntime, FakeEntity
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRUTE = "elite_brute"
 CHARGER = "elite_charger"
+VOLATILE = "elite_volatile"
 
 # Solo Brute health at rounds 12 / 18 / 24 / 30 from the spec's table (4x stock round health).
 BRUTE_SOLO_HEALTH = {12: 5052, 18: 8932, 24: 15812, 30: 28000}
@@ -104,7 +105,7 @@ class TestEliteSchedule(EliteCase):
 
     def test_kinds_differ_while_they_last(self) -> None:
         ids = self.call("bz_variants_elite_ids").to_list()
-        self.assertEqual(ids, [BRUTE, CHARGER])
+        self.assertEqual(ids, [BRUTE, CHARGER, VOLATILE])
         for seed in (0, 1, 7, 65536, 123456):
             for n in range(1, 5):
                 kinds = self.call("bz_variants_elite_kinds", n, seed).to_list()
@@ -112,11 +113,12 @@ class TestEliteSchedule(EliteCase):
                 self.assertTrue(set(kinds) <= set(ids))
                 first = kinds[: len(ids)]
                 self.assertEqual(len(set(first)), len(first), (seed, n, kinds))
-        # Two kinds: a round of two Elites has one of each; a third repeats one.
+        # Three kinds: a round of three Elites has one of each; a fourth repeats one.
         for seed in range(40):
-            self.assertEqual(sorted(self.call("bz_variants_elite_kinds", 2, seed).to_list()), [BRUTE, CHARGER])
-        drawn = {self.call("bz_variants_elite_kinds", 1, seed).to_list()[0] for seed in range(40)}
-        self.assertEqual(drawn, {BRUTE, CHARGER})
+            self.assertEqual(sorted(self.call("bz_variants_elite_kinds", 3, seed).to_list()), [BRUTE, CHARGER, VOLATILE])
+        # Seeds spread like RandomInt( 65537 )'s (below 873 the first draw of three is always the third kind).
+        drawn = {self.call("bz_variants_elite_kinds", 1, seed).to_list()[0] for seed in range(1000, 65537, 997)}
+        self.assertEqual(drawn, {BRUTE, CHARGER, VOLATILE})
         self.assertEqual(self.call("bz_variants_elite_kinds", 3, 5).to_list(), self.call("bz_variants_elite_kinds", 3, 5).to_list())
 
     def test_thresholds_spread_through_the_round(self) -> None:
@@ -473,10 +475,10 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         promotes = self.run_round(24, 36, 3)
         self.assertEqual(self.events("plan")[-1]["thresholds"], "9,18,27")
         self.assertEqual([int(e["spawned"]) for e in promotes], [9, 18, 27])
-        # 4x (Brute) or 2x (Charger) stock round-24 health 3,953; the first two are different kinds.
-        want = {"elite_brute": "15812", "elite_charger": "7906"}
+        # 4x (Brute), 2x (Charger) or 3x (Volatile) stock round-24 health 3,953; three Elites are the three kinds.
+        want = {"elite_brute": "15812", "elite_charger": "7906", "elite_volatile": "11859"}
         self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
-        self.assertEqual(len({e["id"] for e in promotes[:2]}), 2)
+        self.assertEqual(len({e["id"] for e in promotes}), 3)
         shows = [e for e in self.events("hud") if e["state"] == "show"]
         self.assertEqual([(e["slot"], e["y"]) for e in shows], [("0", "132"), ("1", "146"), ("2", "160")])
         self.assertEqual(len(self.gsc.live_hud_elems), 3)
@@ -486,8 +488,8 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         self.dvars.set("gauntlet_enabled", "1")
         promotes = self.run_round(30, 50, 4)
         self.assertEqual([int(e["spawned"]) for e in promotes], [10, 20, 30, 40])
-        # +25% per player past the first: 28,000 x 1.75 (Brute), 14,000 x 1.75 (Charger).
-        want = {"elite_brute": "49000", "elite_charger": "24500"}
+        # +25% per player past the first: 28,000 x 1.75 (Brute), 14,000 x 1.75 (Charger), 21,000 x 1.75 (Volatile).
+        want = {"elite_brute": "49000", "elite_charger": "24500", "elite_volatile": "36750"}
         self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
         self.assertEqual({e["players"] for e in promotes}, {"4"})
         shows = [e for e in self.events("hud") if e["state"] == "show"]
@@ -943,7 +945,8 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         loads = dict(re.findall(r'_effect\["(\w+)"\]\s*=\s*LoadFX\(\s*"([^"]+)"\s*\)', code))
         self.assertEqual(loads, {"bz_elite_brute": "env/electrical/fx_elec_short_oneshot",
-                                 "bz_elite_charger": "misc/fx_zombie_bloodsplat"})
+                                 "bz_elite_charger": "misc/fx_zombie_bloodsplat",
+                                 "bz_elite_volatile": "misc/fx_exp_raygun_impact"})
         self.assertTrue(set(loads.values()) <= build_mod.VERIFIED_ALL_4_MAP_FX)
         # Every LoadFX sits in the pre_init hook (before the first wait).
         pre_init = re.search(r"(?ms)^bz_variants_on_pre_init\(\)\n\{\n(.*?)^\}", code).group(1)
@@ -956,9 +959,11 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         for vid in gsc.call(VARIANTS, "bz_variants_elite_ids").to_list():
             v = gsc.call(VARIANTS, "bz_variants_get", vid)
             self.assertEqual(loads[v.get_field("fx_name")], v.get_field("fx_path"))
-        # No sound alias or model of its own (the spawn cue is the first pulse).
+        # No sound alias or model of its own (the spawn cue is the first pulse). The Volatile's burst plays the stock
+        # grenade explosion the mod already plays on all four maps (#363).
         elite = code[code.index("bz_variants_elite_map( map_name )"):]
-        self.assertNotRegex(elite, r"(?i)\b(?:playsound\w*|PlayLoopSound|SetModel|Spawn)\s*\(")
+        self.assertNotRegex(elite, r"(?i)\b(?:PlayLoopSound|SetModel|Spawn)\s*\(")
+        self.assertEqual(re.findall(r'(?i)\bplaysound\w*\(\s*"?(\w+)', elite), ["grenade_explode_default"])
 
     def test_live_checks_pin_the_kind_they_check(self) -> None:
         # #362: the scheduled kind is drawn from every shipped Elite, so the Brute's check pins it.

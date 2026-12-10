@@ -30,6 +30,7 @@ PARK_YAW = 25  # the second spot, 160 units out at yaw 25: 69 units from the fir
 # sees it move (24) and the anti-stall sees progress (64)
 ROUND_ONE_TIMEOUT_S = 240.0
 BRUTE = "elite_brute"
+VOLATILE = "elite_volatile"
 
 
 def scenario(sid: str, title: str, *, timeout_s: float, map_name: str = "nazi_zombie_factory") -> Scenario:
@@ -59,10 +60,14 @@ PARK_SPOTS = tuple(ahead(FLOOR, yaw, SHOT_RANGE) for yaw in PARK_YAWS)
 _next_spot = [0]
 
 
-def arrange_round_12(ctx) -> int:
-    """Invulnerable host on the open floor, AI pinned; the round after this one is round 12."""
+def arrange_round_12(ctx, kind: str | None = None) -> int:
+    """Invulnerable host on the open floor, AI pinned; the round after this one is round 12. With kind, the round
+    schedule's Elites are all that kind (pin_elite <kind>, #362): the kinds are otherwise drawn at random."""
     common.arrange_solo(ctx, points=FUNDS)
     ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=60.0)
+    if kind is not None:
+        pin = ctx.send(f"pin_elite {kind}")
+        ctx.require("elite_kind_pinned", f"pin=elite_{kind}" in pin.ack.raw, pin.ack.raw)
     ctx.send("set_round 11")
     pl.stand(ctx, FLOOR, KNIFE_YAW)
     return ctx.tail.cursor()
@@ -93,10 +98,11 @@ def clear_round_one(ctx, since: int) -> None:
 
 
 class Parker:
-    """Moves the pinned Brute between two spots so neither the stock failsafe nor the anti-stall fires."""
+    """Moves the pinned Elite between two spots so neither the stock failsafe nor the anti-stall fires."""
 
-    def __init__(self, ctx, every_s: float = 5.0):
+    def __init__(self, ctx, every_s: float = 5.0, vid: str = BRUTE):
         self.ctx = ctx
+        self.vid = vid
         self.every_s = every_s
         self.k = 0
         self.last = 0.0
@@ -108,18 +114,18 @@ class Parker:
         self.last = now
         spot = PARK_SPOTS[self.k % 2]
         self.k += 1
-        self.ctx.send("move_variant {} {} {} {} hold".format(BRUTE, *spot))
+        self.ctx.send("move_variant {} {} {} {} hold".format(self.vid, *spot))
 
 
 def knife_the_rest(ctx, parker: Parker, timeout_s: float = 600.0) -> dict[str, str]:
-    """Every other zombie of the round knifed and none left to come, with the Brute alive."""
+    """Every other zombie of the round knifed and none left to come, with the Elite alive."""
     deadline = time.monotonic() + timeout_s
     settled = 0
     state = pl.variant(ctx)
     while time.monotonic() < deadline:
         parker.tick()
         state = pl.variant(ctx)
-        ctx.require("brute_alive", BRUTE in state.get("variants", ""), str(state))
+        ctx.require("elite_alive", parker.vid in state.get("variants", ""), str(state))
         if state.get("zombies") == "0" and state.get("zombie_total") == "0":
             settled += 1
             if settled >= 3:
@@ -134,10 +140,10 @@ def knife_the_rest(ctx, parker: Parker, timeout_s: float = 600.0) -> dict[str, s
     return state
 
 
-def brute_health(ctx) -> int | None:
+def brute_health(ctx, want: str = BRUTE) -> int | None:
     for item in pl.variant(ctx).get("variants", "-").split("|"):
         vid, _, rest = item.partition("/")
-        if vid == BRUTE:
+        if vid == want:
             return int(rest.split("/")[0])
     return None
 
@@ -159,14 +165,14 @@ def fire(ctx, ads: bool) -> bool:
     return before is None or after is None or after < before
 
 
-def shoot_brute(ctx, pitches, *, health: int | None = None, ads: bool = False, stop=None) -> dict[str, str]:
+def shoot_brute(ctx, pitches, *, health: int | None = None, ads: bool = False, stop=None, vid: str = BRUTE) -> dict[str, str]:
     """Real shots at the pinned Brute SHOT_RANGE units out, one per pitch, until stop(state) is true. Each call
     parks it at the other of PARK_SPOTS, so a long run of shots never leaves it on one spot."""
     k = _next_spot[0] % 2
     _next_spot[0] += 1
     yaw = PARK_YAWS[k]
     extra = f" {health}" if health is not None else ""
-    ctx.send("move_variant {} {} {} {}{} hold".format(BRUTE, *PARK_SPOTS[k], extra or " 0"))
+    ctx.send("move_variant {} {} {} {}{} hold".format(vid, *PARK_SPOTS[k], extra or " 0"))
     ctx.send("freeze_ai 1")
     pl.reload(ctx)
     state = pl.variant(ctx)

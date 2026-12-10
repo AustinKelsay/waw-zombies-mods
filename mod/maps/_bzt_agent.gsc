@@ -41,7 +41,7 @@
 // promoted Elite from stock round_spawn_failsafe(), which reads freeze_ai's pin as stuck; it also reads as
 // progress to the anti-stall, so an anti-stall check moves it without hold),
 // force_elite kind (#360: promotes the first fresh stock zombie up now into that Elite through the production
-// promote path, outside the round's schedule; brute or charger),
+// promote path, outside the round's schedule; brute, charger or volatile),
 // pin_elite kind|any (#362: every Elite the round's schedule promotes is that kind; any restores the random draw),
 // fill_powerup_cap [n] (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
 // still lands is one outside the cap; #360: n sets the count instead, so a scenario can hold stock drops off

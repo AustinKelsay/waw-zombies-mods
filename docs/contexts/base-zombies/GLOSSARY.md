@@ -157,7 +157,7 @@ The fast Elite: 2x the round's zombie health, the stock sprint cycle at 1.25x pl
 _Avoid_: Runner, Sprinter
 
 **Volatile**:
-The bursting Elite (planned, #363): it bursts 0.75 s after death and shrugs off fire and acid; a Cryo-chilled or Nuked one does not burst. A green pulse marks it (ADR-0015).
+The bursting Elite: 3x the round's zombie health and stock movement. Fire and acid deal a quarter of their damage. 0.75 s after it dies it bursts within 160 units: players take a flat 40, and zombies take the round's zombie health, credited to its killer. A Cryo-chilled or Nuked one does not burst. A green pulse marks it and a `VOLATILE` line shows in the HUD (ADR-0015).
 _Avoid_: Exploder, Bomber
 
 **Power-up**:
