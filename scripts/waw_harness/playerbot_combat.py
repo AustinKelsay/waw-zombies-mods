@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 8
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3))
+CONTROLLER_VERSION = 9
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -214,7 +214,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -387,6 +387,15 @@ class CombatPolicy:
             # aim solution: a zombie circling at 30 units never settles inside 1.5 degrees.
             self.next_action = now + KNIFE_COOLDOWN_S
             return CombatDecision("knife", (0, 0), target.entity, age, angular_error)
+        # v9 (#289 take 2r): a dry rifle reloads now. The v4 reload sat behind the 1.5 degree aim gate below, so a
+        # 30 degree slew to a new zombie 80 units out held the reload for 3.15 s while the zombie closed. A reload
+        # needs no aim, and the look branch below keeps tracking the acquisition while the reload runs.
+        if (self.controller_version >= 9 and sample.clip == 0 and sample.stock > 0
+                and not sample.weapon_busy and now >= self.next_action):
+            self.next_action = now + RELOAD_RETRY_S
+            self.reload_at, self.reload_clip = now, sample.clip
+            self.reload_weapon = sample.weapon
+            return CombatDecision("reload", (0, 0), target.entity, age, angular_error)
         # v6 (#289 take 1): the fire gate tests the raw angle, the look gate the noisy one. Between them a
         # 1.6 degree raw error at 1370 units sat in a dead band (139 waits, zero shots). When the fire gate
         # refuses, steer the raw error instead of stopping inside the noisy tolerance.
