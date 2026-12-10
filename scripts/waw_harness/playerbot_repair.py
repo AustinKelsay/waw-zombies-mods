@@ -63,6 +63,9 @@ class RepairPolicy:
                 self.pending = None
                 return self._log(view, RepairDecision("continue", "repair_unresolved"))
             return RepairDecision("wait", "await_fresh_result")
+        if view.prompt is None:
+            # An unreadable prompt is unknown, not a window with no prompt (the #343 shop fix, applied here).
+            return RepairDecision("skip", "prompt_unknown")
         if view.prompt != "board:repair":
             return RepairDecision("skip", "no_repair_prompt")
         if view.combat_active:

@@ -105,6 +105,14 @@ class BoardRepairTests(unittest.TestCase):
         decision = policy.decide(repair.RepairView(10.0, "window_a", "board:repair", 500, "open", True), now=10.05)
         self.assertEqual((decision.action, decision.reason), ("skip", "combat_active"))
 
+    def test_unreadable_prompt_is_unknown_not_absent(self):
+        # #343 shop fix applied to repair: an unread prompt (None) is not a prompt-less window.
+        policy = repair.RepairPolicy()
+        self.assertEqual(policy.decide(repair.RepairView(10.0, "w", None, 500, "open", False), now=10.05).reason,
+                         "prompt_unknown")
+        self.assertEqual(policy.decide(repair.RepairView(10.0, "w", "none", 500, "open", False), now=10.05).reason,
+                         "no_repair_prompt")
+
     def test_stale_hud_waits(self):
         policy = repair.RepairPolicy()
         self.assertEqual(policy.decide(repair.RepairView(10.0, "w", "board:repair", 500, "open", False),
