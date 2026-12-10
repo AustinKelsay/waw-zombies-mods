@@ -121,12 +121,13 @@ class World:
         self.observations = 0
         self.captured = []
         self.eye = None
+        self.yaw = None
 
     def observe(self):
         self.observations += 1
         return trip.TripObservation(t=self.clock.t, prompt=self.prompt, balance=self.balance,
                                     nearest_units=self.nearest, facade=self.facade, sampled=self.sampled,
-                                    frame=("frame", round(self.clock.t, 3)), eye=self.eye)
+                                    frame=("frame", round(self.clock.t, 3)), eye=self.eye, yaw=self.yaw)
 
     def read_frame(self):
         return trip.TripObservation(t=self.clock.t, prompt=None, balance=self.balance, nearest_units=None,
@@ -137,8 +138,11 @@ class World:
 
 
 def pilot_in_round(round_number=2, at=100.0):
+    """A pilot in a round whose wave has spawned and cleared: the lull a board trip needs (#289 pass 4)."""
     pilot = mode.SurvivalPilot(None)
     pilot.observe_round(round_number, at)
+    pilot.observe_targets(3, at + 1.0)
+    pilot.observe_targets(0, at + 2.0)
     return pilot
 
 
@@ -319,6 +323,17 @@ class RunTests(unittest.TestCase):
         return make_trip().run(self.pilot, owner, observe=self.world.observe, read_frame=self.world.read_frame,
                                clock=self.clock, sleep=self.clock.sleep, capture=self.world.capture, **kwargs)
 
+    def test_the_walk_follows_the_facade_anchor_route_whatever_the_engine_pose(self):
+        # An engine pose far from the anchor is grading evidence only: the walk is still the anchor route (#289 pass 4).
+        self.world.eye = (-40, 380, 60)
+        self.world.yaw = 0.0
+        record = self.run_trip(Owner(self.clock))
+        anchored = trip.plan_route(trip.FACADE_ANCHOR, make_trip().target, make_trip().stand[2])
+        self.assertEqual(record["route_pieces"], len(anchored))
+        self.assertEqual(record["route_units"], round(trip.route_length(anchored), 2))
+        self.assertEqual(record["start_pose"], [-40.0, 380.0, 0.0])
+        self.assertGreater(record["start_units_from_anchor"], 50.0)
+
     def test_a_zombie_closing_on_the_walk_stops_before_the_next_piece_and_aborts_to_combat(self):
         owner = Owner(self.clock)
         calls = {"n": 0}
@@ -473,13 +488,13 @@ class LoopFakeRunTests(unittest.TestCase):
         kwargs.update(overrides)
         return self.loop.step(self.clock.t, **kwargs)
 
-    def test_no_check_runs_before_the_round_starts_or_outside_a_lull(self):
+    def test_no_check_runs_before_a_round_or_while_a_wave_is_active(self):
         fresh = trip.RepairLoop(mode.SurvivalPilot(None), barricades=trip.load_barricades(PROTOTYPE),
                                 spawn=spawn_point())
         self.assertIsNone(fresh.step(self.clock.t, owner=self.owner, observe=self.world.observe,
                                      read_frame=self.world.read_frame, clock=self.clock, sleep=self.clock.sleep,
                                      capture=self.world.capture))
-        self.clock.t += mode.LULL_MAX_S + 1
+        self.pilot.observe_targets(4, self.clock.t)  # the next wave is active: the lull has ended
         self.assertIsNone(self.step())
         self.assertEqual(self.world.observations, 0)
 

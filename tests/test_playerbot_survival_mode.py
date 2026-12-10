@@ -69,17 +69,20 @@ class LaunchAuditTests(unittest.TestCase):
 
 
 class RoundLullTests(unittest.TestCase):
-    def test_round_transition_opens_a_bounded_window_until_zombies_appear(self):
+    def test_round_transition_alone_is_not_a_lull_until_the_wave_clears(self):
+        # #289 pass 4: take 8 opened a board trip 7.4 s into round 1, before any zombie had attacked the boards.
         lull = mode.RoundLull()
         lull.observe_round(2, t=10.0)
-        self.assertTrue(lull.between_waves(10.5))
+        self.assertFalse(lull.between_waves(10.5))
         lull.observe_targets(1, t=12.0)
         self.assertFalse(lull.between_waves(12.1))
+        lull.observe_targets(0, t=13.0)
+        self.assertTrue(lull.between_waves(13.5))
 
-    def test_round_start_window_is_bounded_when_no_zombie_comes(self):
+    def test_a_round_with_no_zombie_never_opens_a_lull(self):
         lull = mode.RoundLull()
         lull.observe_round(2, t=10.0)
-        self.assertFalse(lull.between_waves(10.0 + mode.LULL_MAX_S + 0.1))
+        self.assertFalse(lull.between_waves(10.0 + 60.0))
 
     def test_cleared_wave_is_a_lull_until_the_next_zombies(self):
         lull = mode.RoundLull()
@@ -126,9 +129,11 @@ class SurvivalPilotTests(unittest.TestCase):
         decision = pilot.repair_plan(**view, now=10.05)
         self.assertEqual(decision.reason, "combat_active")
 
-    def test_repair_runs_in_a_lull_from_round_evidence(self):
+    def test_repair_runs_in_a_lull_after_a_cleared_wave(self):
         pilot = self._pilot()
         pilot.observe_round(2, t=9.0)
+        pilot.observe_targets(3, t=9.5)
+        pilot.observe_targets(0, t=9.8)
         decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board="open",
                                      now=10.05)
         self.assertEqual((decision.action, decision.hold_ms), ("use", 1000))
@@ -178,7 +183,10 @@ class SurvivalTickTests(unittest.TestCase):
         log = "boot\nBZ_EVENT|ROUND_START|round=2;t=9000;epoch=1\n"
         self.assertEqual(pilot.observe_log(log, 10.0), 1)
         self.assertEqual(pilot.observe_log(log, 10.5), 0)
-        self.assertTrue(pilot.lull.between_waves(10.5))
+        self.assertFalse(pilot.lull.between_waves(10.5))
+        pilot.observe_targets(3, 11.0)
+        pilot.observe_targets(0, 20.0)
+        self.assertTrue(pilot.lull.between_waves(21.0))
 
     def test_a_partial_trailing_line_is_read_only_once_complete(self):
         pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
@@ -461,7 +469,9 @@ class FrameFedInputsTests(unittest.TestCase):
 
     def test_repair_entry_point_fails_closed_without_board_state(self):
         pilot = mode.SurvivalPilot(combat=None)
-        pilot.observe_round(2, 9.5)  # a lull after a round start; with no round seen the tick is combat
+        pilot.observe_round(2, 9.5)
+        pilot.observe_targets(3, 9.6)  # a wave spawned and cleared: the lull is open, so the board state decides
+        pilot.observe_targets(0, 9.7)
         decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board=None, now=10.0)
         self.assertEqual((decision.action, decision.reason), ("skip", "board_not_open"))
 

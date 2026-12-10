@@ -119,7 +119,7 @@ class SpawnApproachTests(unittest.TestCase):
         approach = SpawnApproach(0.)
         now = 0.
         while approach.end_reason is None:
-            approach.step(now, outline=False, transaction=NO_TRANSACTION)
+            approach.step(now, outline=False, transaction=NO_TRANSACTION, reading_t=now)
             now += .25
         self.assertEqual(approach.end_reason, "timeout")
         self.assertGreaterEqual(now, APPROACH_S)
