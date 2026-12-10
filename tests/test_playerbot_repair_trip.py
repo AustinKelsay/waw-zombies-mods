@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import test_playerbot_navigate as nav_tests  # noqa: E402
+from waw_harness import playerbot_navigate as navigate  # noqa: E402
 from waw_harness import playerbot_hud as hud
 from waw_harness import playerbot_repair as repair
 from waw_harness import playerbot_repair_trip as trip
@@ -26,10 +28,8 @@ from waw_harness import playerbot_survival_mode as mode
 from waw_harness.playerbot import ACTION_MAX_S, HOLD_USE_MAX_S
 
 FIXTURE = ROOT / "tests" / "fixtures" / "stock_map_entities.json"
-ANCHOR_FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_landmark" / "facade_anchor289.json"
 PROTOTYPE = "nazi_zombie_prototype"  # Nacht der Untoten
 REACH = 36.0  # footprint radius of every stock repair trigger on this map
-OLD_ASSUMED_ANCHOR = (49.5, 455.5)  # the standing-area centre the anchor was first guessed from (PR #354)
 
 
 def spawn_point(name=PROTOTYPE):
@@ -64,55 +64,16 @@ def circular_mean(degrees):
     return math.degrees(math.atan2(s, c))
 
 
-class Clock:
-    def __init__(self, t=100.0):
-        self.t = t
+class MovingWorld(nav_tests.World):
+    """The kinematic stand-in from test_playerbot_navigate, observed as the trip sees it (TripObservation).
 
-    def __call__(self):
-        return self.t
+    Position and yaw move with the trip's own dispatched walks and looks, so a navigation really arrives or aborts. The
+    world is its own clock (callable, with ``t`` and ``sleep``), shared by the trip, the pilot and the input owner.
+    """
 
-    def sleep(self, seconds):
-        self.t += seconds
-
-
-class Owner:
-    """The trip's only input path in the fake. ``packet`` clamps each look request like the motion envelope does."""
-
-    def __init__(self, clock, hold_script=None, packet=None):
-        self.clock = clock
-        self.log = []
-        self.hold_script = hold_script
-        self.hold_calls = []
-        self.packet = packet
-        self.released = 0
-
-    def walk(self, key, seconds):
-        self.log.append(("walk", key, seconds))
-        self.clock.t += seconds
-        return True
-
-    def look(self, counts):
-        applied = counts if self.packet is None else max(-self.packet, min(self.packet, counts))
-        self.log.append(("look", applied))
-        self.clock.t += retrace.SAMPLE_S
-        return applied
-
-    def hold_use(self, max_s, confirmed):
-        self.hold_calls.append(max_s)
-        return self.hold_script(max_s, confirmed) if self.hold_script else None
-
-    def release(self):
-        self.released += 1
-
-    def walks(self, key=None):
-        return [entry for entry in self.log if entry[0] == "walk" and (key is None or entry[1] == key)]
-
-
-class World:
-    """What the caller's fresh frames would show: prompt label, score balance, the nearest zombie and the facade."""
-
-    def __init__(self, clock, *, prompt=None, balance=500, nearest=None, facade=True, sampled=True):
-        self.clock = clock
+    def __init__(self, *, x, y, yaw=0.0, prompt=None, balance=500, nearest=None, facade=True, sampled=True, z=61.0):
+        super().__init__(x, y, yaw)
+        self.z = z
         self.prompt = prompt
         self.balance = balance
         self.nearest = nearest
@@ -120,21 +81,52 @@ class World:
         self.sampled = sampled
         self.observations = 0
         self.captured = []
-        self.eye = None
-        self.yaw = None
+
+    def __call__(self):
+        return self.t
 
     def observe(self):
         self.observations += 1
-        return trip.TripObservation(t=self.clock.t, prompt=self.prompt, balance=self.balance,
-                                    nearest_units=self.nearest, facade=self.facade, sampled=self.sampled,
-                                    frame=("frame", round(self.clock.t, 3)), eye=self.eye, yaw=self.yaw)
+        self.t += retrace.SAMPLE_S
+        return trip.TripObservation(t=self.t, prompt=self.prompt, balance=self.balance, nearest_units=self.nearest,
+                                    facade=self.facade, sampled=self.sampled, frame=("frame", round(self.t, 3)),
+                                    eye=(self.x, self.y, self.z) if self.sampled else None,
+                                    yaw=self.yaw if self.sampled else None)
 
     def read_frame(self):
-        return trip.TripObservation(t=self.clock.t, prompt=None, balance=self.balance, nearest_units=None,
-                                    facade=False, sampled=False, frame=None)
+        return trip.TripObservation(t=self.t, prompt=None, balance=self.balance, nearest_units=None, facade=False,
+                                    sampled=False, frame=None)
 
     def capture(self, observation):
         self.captured.append(observation.frame)
+
+
+class TripOwner(nav_tests.Owner):
+    """The trip's one input path: the navigator's owner plus the held Use. ``log`` keeps every dispatched input."""
+
+    def __init__(self, world, hold_script=None):
+        super().__init__(world)
+        self.hold_script = hold_script
+        self.hold_calls = []
+        self.log = []
+
+    def walk(self, key, seconds):
+        sent = super().walk(key, seconds)
+        if sent:
+            self.log.append(("walk", key, seconds))
+        return sent
+
+    def look(self, counts):
+        applied = super().look(counts)
+        self.log.append(("look", applied))
+        return applied
+
+    def hold_use(self, max_s, confirmed):
+        self.hold_calls.append(max_s)
+        return self.hold_script(max_s, confirmed) if self.hold_script else None
+
+    def walks(self, key=None):
+        return [entry for entry in self.log if entry[0] == "walk" and (key is None or entry[1] == key)]
 
 
 def pilot_in_round(round_number=2, at=100.0):
@@ -148,35 +140,6 @@ def pilot_in_round(round_number=2, at=100.0):
 
 def anchor_rows():
     return json.loads(ANCHOR_FIXTURE.read_text(encoding="utf-8"))["rows"]
-
-
-class AnchorMeasurementTests(unittest.TestCase):
-    """The facade anchor is measured from the bot's own pose at fresh narrow facade recognitions (#289)."""
-
-    def test_the_fixture_holds_the_nineteen_paired_fresh_recognitions_from_four_takes(self):
-        rows = anchor_rows()
-        self.assertEqual(len(rows), 19)
-        self.assertEqual({row["take"] for row in rows}, {"take3", "take5", "take6", "take2r"})
-
-    def test_the_anchor_position_is_the_geometric_median_of_the_measured_poses(self):
-        mx, my = geometric_median([(row["x"], row["y"]) for row in anchor_rows()])
-        self.assertAlmostEqual(trip.FACADE_ANCHOR[0], mx, delta=1.0)
-        self.assertAlmostEqual(trip.FACADE_ANCHOR[1], my, delta=1.0)
-
-    def test_the_anchor_yaw_is_the_circular_mean_of_the_measured_yaw(self):
-        yaw = circular_mean([row["yaw"] for row in anchor_rows()])
-        self.assertLessEqual(abs(wrap(trip.FACADE_ANCHOR[2] - yaw)), 1.0)
-
-    def test_the_measured_anchor_is_no_worse_than_the_assumed_one_on_the_same_poses(self):
-        poses = [(row["x"], row["y"]) for row in anchor_rows()]
-
-        def mean_miss(anchor):
-            return statistics.mean(math.dist(pose, anchor) for pose in poses)
-
-        self.assertLessEqual(mean_miss(trip.FACADE_ANCHOR[:2]), mean_miss(OLD_ASSUMED_ANCHOR))
-
-    def test_the_assumed_anchor_is_no_longer_the_planning_anchor(self):
-        self.assertNotEqual(trip.FACADE_ANCHOR[:2], OLD_ASSUMED_ANCHOR)
 
 
 class WindowChoiceTests(unittest.TestCase):
@@ -207,80 +170,15 @@ class WindowChoiceTests(unittest.TestCase):
         self.assertAlmostEqual(sx, -196.0)
         self.assertAlmostEqual(sy, 487.0)
         self.assertAlmostEqual(syaw, 180.0)
-        self.assertLessEqual(((sx - ox) ** 2 + (sy - oy) ** 2) ** .5, REACH - trip.REACH_MARGIN_UNITS)
+        self.assertLessEqual(((sx - ox) ** 2 + (sy - oy) ** 2) ** .5, REACH - 8.0)
         # The room side is the opposite side from the exterior goal (the outside, where zombies stand).
         self.assertGreater(sx, window["barricade_footprint"]["exterior_goal"][0])
-
-
-class RouteReplayTests(unittest.TestCase):
-    def setUp(self):
-        self.window = trip.choose_window(trip.load_barricades(PROTOTYPE), spawn=spawn_point())
-        self.stand = trip.stand_point(self.window)
-        self.target = (self.window["origin"][0], self.window["origin"][1])
-        self.anchor = trip.FACADE_ANCHOR
-        self.route = trip.plan_route(self.anchor, self.target, self.stand[2])
-
-    def test_the_route_is_forward_walking_pieces_each_within_the_action_bound(self):
-        walks = [piece for piece in self.route if piece[0] == "walk"]
-        self.assertTrue(walks)
-        self.assertTrue(all(piece[1] == "w" for piece in walks))
-        self.assertTrue(all(0 < piece[2] <= ACTION_MAX_S for piece in walks))
-        self.assertTrue(all(piece[0] in ("turn", "walk") for piece in self.route))
-
-    def test_the_route_length_is_the_straight_line_from_the_measured_anchor_to_the_board(self):
-        straight = ((self.target[0] - self.anchor[0]) ** 2 + (self.target[1] - self.anchor[1]) ** 2) ** .5
-        walked = sum(piece[2] for piece in self.route if piece[0] == "walk") * trip.SPEED_UNITS_S
-        self.assertAlmostEqual(walked, straight, delta=1.0)
-        self.assertAlmostEqual(trip.route_length(self.route), straight, delta=1.0)
-        # Independent of the code's own arithmetic: the measured anchor (-6.5, 473.2) to the window (-220, 487).
-        self.assertAlmostEqual(straight, 213.95, delta=0.5)
-
-    def test_the_exact_walk_model_arrives_within_reach_of_the_window(self):
-        sx, sy, syaw = trip.pose_after(self.route, self.anchor)
-        ox, oy, _ = self.window["origin"]
-        self.assertLessEqual(((sx - ox) ** 2 + (sy - oy) ** 2) ** .5, REACH - trip.REACH_MARGIN_UNITS)
-        self.assertLessEqual(abs(wrap(syaw - self.stand[2])), 0.1)
-
-    def test_a_walk_ten_percent_short_or_long_still_ends_within_reach(self):
-        # The barricade stops a bot that walks long, and a short walk still lands inside the reach (~27 of 28 units).
-        ox, oy, _ = self.window["origin"]
-        for factor in (0.9, 1.1):
-            x, y, _ = trip.pose_after(self.route, self.anchor, speed_factor=factor)
-            self.assertLessEqual(((x - ox) ** 2 + (y - oy) ** 2) ** .5, REACH - trip.REACH_MARGIN_UNITS,
-                                 f"speed factor {factor} left the reach")
-
-    def test_the_walk_model_arrives_within_reach_on_jittered_tracks(self):
-        # Synthetic tracks: forward speed off by up to 8%, a stall between pieces (which only adds time, never path).
-        ox, oy, _ = self.window["origin"]
-        rng = random.Random(289)
-        for _ in range(50):
-            factor = rng.uniform(0.92, 1.08)
-            x, y, _ = trip.pose_after(self.route, self.anchor, speed_factor=factor)
-            self.assertLessEqual(((x - ox) ** 2 + (y - oy) ** 2) ** .5, REACH - trip.REACH_MARGIN_UNITS,
-                                 f"speed factor {factor:.3f} left the reach")
-
-    def test_the_inverse_replay_returns_to_the_facade_pose(self):
-        rows = retrace.replay_schedule(retrace.walk_history(trip.route_history(self.route)))
-        end = trip.pose_after(self.route, self.anchor)
-        back = trip.pose_after(trip.schedule_pieces(rows), end)
-        self.assertAlmostEqual(back[0], self.anchor[0], delta=0.5)
-        self.assertAlmostEqual(back[1], self.anchor[1], delta=0.5)
-        self.assertAlmostEqual(back[2], self.anchor[2], delta=0.2)
-
-    def test_the_back_key_is_scaled_so_the_inverse_closes_the_loop(self):
-        # A reversed forward hold must be longer by the back speed scale, or the return falls short (#293).
-        rows = retrace.replay_schedule(retrace.walk_history(trip.route_history(self.route)))
-        back_holds = [row for row in rows if row[1] == "hold" and row[2] == "s"]
-        self.assertTrue(back_holds)
-        total_back = sum(row[3] for row in back_holds)
-        total_forward = sum(piece[2] for piece in self.route if piece[0] == "walk")
-        self.assertAlmostEqual(total_back * retrace.SPEED_SCALE["s"], total_forward, delta=0.01)
 
 
 class GateTests(unittest.TestCase):
     def gate(self, **overrides):
         kwargs = dict(lull_between=True, nearest_units=None, trips_this_round=0, window_attempted=False,
-                      facade=True, sampled=True)
+                      sampled=True)
         kwargs.update(overrides)
         return trip.trip_gate(**kwargs)
 
@@ -300,8 +198,9 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.gate(trips_this_round=trip.MAX_TRIPS_PER_ROUND), "round_cap")
         self.assertEqual(self.gate(window_attempted=True), "already_attempted")
 
-    def test_no_trip_starts_without_a_fresh_facade_recognition(self):
-        self.assertEqual(self.gate(facade=False), "no_facade")
+    def test_no_facade_recognition_is_needed_to_start_a_trip(self):
+        # The start pose and the route come from the engine sample now, so the scenery is not a gate.
+        self.assertIsNone(self.gate())
 
     def test_no_trip_starts_without_an_engine_sample_to_check_for_zombies(self):
         # An unknown zombie position is not the same as no zombie: the trip fails closed.
@@ -315,27 +214,27 @@ def make_trip(round_number=2):
 
 class RunTests(unittest.TestCase):
     def setUp(self):
-        self.clock = Clock(100.0)
+        spawn = spawn_point()
+        self.world = MovingWorld(x=spawn[0], y=spawn[1], prompt=None, balance=500)
+        self.clock = self.world
         self.pilot = pilot_in_round(2, at=self.clock.t)
-        self.world = World(self.clock, prompt=None, balance=500)
 
     def run_trip(self, owner, **kwargs):
         return make_trip().run(self.pilot, owner, observe=self.world.observe, read_frame=self.world.read_frame,
                                clock=self.clock, sleep=self.clock.sleep, capture=self.world.capture, **kwargs)
 
-    def test_the_walk_follows_the_facade_anchor_route_whatever_the_engine_pose(self):
-        # An engine pose far from the anchor is grading evidence only: the walk is still the anchor route (#289 pass 4).
-        self.world.eye = (-40, 380, 60)
-        self.world.yaw = 0.0
-        record = self.run_trip(Owner(self.clock))
-        anchored = trip.plan_route(trip.FACADE_ANCHOR, make_trip().target, make_trip().stand[2])
-        self.assertEqual(record["route_pieces"], len(anchored))
-        self.assertEqual(record["route_units"], round(trip.route_length(anchored), 2))
-        self.assertEqual(record["start_pose"], [-40.0, 380.0, 0.0])
-        self.assertGreater(record["start_units_from_anchor"], 50.0)
+    def test_the_walk_starts_from_the_engine_pose_and_arrives_at_the_board(self):
+        # The navigation steers from the engine pose to the board (playerbot_navigate), not from a measured anchor.
+        record = self.run_trip(TripOwner(self.world))
+        spawn = spawn_point()
+        self.assertEqual(record["start_pose"], [round(spawn[0], 3), round(spawn[1], 3), 0.0])
+        self.assertEqual(record["navigation_source"], "engine_guided")
+        self.assertEqual(record["navigation"]["outcome"], "arrived")
+        self.assertIsNotNone(record["arrival"])
+        self.assertLessEqual(record["arrival_units"], navigate.INTERACT_REACH_UNITS)
 
     def test_a_zombie_closing_on_the_walk_stops_before_the_next_piece_and_aborts_to_combat(self):
-        owner = Owner(self.clock)
+        owner = TripOwner(self.world)
         calls = {"n": 0}
         real_observe = self.world.observe
 
@@ -355,7 +254,7 @@ class RunTests(unittest.TestCase):
         self.assertGreater(len(owner.walks("w")), 0, "the abort came after the walk had started")
 
     def test_an_unknown_prompt_fails_closed_and_captures_up_to_eight_frames_near_the_window(self):
-        owner = Owner(self.clock)
+        owner = TripOwner(self.world)
         self.world.prompt = None
         record = self.run_trip(owner)
         self.assertEqual(owner.hold_calls, [], "no Use while the prompt is unread")
@@ -367,7 +266,7 @@ class RunTests(unittest.TestCase):
     def test_arrival_captures_up_to_eight_frames_even_when_the_prompt_reads_none(self):
         # #289 take 7: the HUD read "none" (a matched label, not None) at arrival, so the old gate never captured.
         self.world.prompt = "none"
-        owner = Owner(self.clock)
+        owner = TripOwner(self.world)
         record = self.run_trip(owner)
         self.assertEqual(record["prompt_read"], "none")
         self.assertEqual(record["outcome"], "no_repair_prompt")
@@ -375,26 +274,27 @@ class RunTests(unittest.TestCase):
         self.assertEqual(record["captured_frames"], trip.CAPTURE_MAX_FRAMES)
 
     def test_arrival_logs_the_bot_eye_distance_to_the_board_and_to_the_stand(self):
+        # Start in reach of the board and facing it, so the navigation arrives without a walk.
+        board = make_trip().target
+        eye = (board.x - 20.0, board.y - 17.0)
+        self.world.x, self.world.y = eye
+        self.world.yaw = math.degrees(math.atan2(board.y - eye[1], board.x - eye[0]))
         self.world.prompt = "none"
-        self.world.eye = (-40.0, 470.0, 61.0)
-        owner = Owner(self.clock)
-        record = self.run_trip(owner)
-        trip_obj = make_trip()
-        expected_board = math.dist(self.world.eye[:2], trip_obj.target)
-        expected_stand = math.dist(self.world.eye[:2], trip_obj.stand[:2])
-        self.assertEqual(record["arrival_eye"], [-40.0, 470.0, 61.0])
-        self.assertAlmostEqual(record["arrival_units"], round(expected_board, 1), places=1)
-        self.assertAlmostEqual(record["arrival_stand_units"], round(expected_stand, 1), places=1)
+        record = self.run_trip(TripOwner(self.world))
+        stand = make_trip().stand
+        self.assertEqual(record["arrival_eye"], [round(eye[0], 1), round(eye[1], 1), 61.0])
+        self.assertAlmostEqual(record["arrival_units"], round(math.dist(eye, board.xy), 1), places=1)
+        self.assertAlmostEqual(record["arrival_stand_units"], round(math.dist(eye, stand[:2]), 1), places=1)
 
     def test_an_arrival_without_an_engine_sample_records_no_distance(self):
         self.world.prompt = "none"
-        self.world.eye = None
-        record = self.run_trip(Owner(self.clock))
+        self.world.sampled = False
+        record = self.run_trip(TripOwner(self.world))
         self.assertIsNone(record["arrival_eye"])
         self.assertIsNone(record["arrival_units"])
 
     def test_a_different_prompt_never_presses_use(self):
-        owner = Owner(self.clock)
+        owner = TripOwner(self.world)
         self.world.prompt = "kar98k:gun"
         record = self.run_trip(owner)
         self.assertEqual(owner.hold_calls, [])
@@ -408,7 +308,7 @@ class RunTests(unittest.TestCase):
             self.assertTrue(confirmed())
             return 0.2
 
-        owner = Owner(self.clock, hold_script=hold)
+        owner = TripOwner(self.world, hold_script=hold)
         record = self.run_trip(owner)
         self.assertEqual(owner.hold_calls, [repair.REPAIR_HOLD_MS / 1000])
         self.assertEqual(record["outcome"], "repair_confirmed")
@@ -417,70 +317,131 @@ class RunTests(unittest.TestCase):
 
     def test_a_repair_prompt_with_no_score_change_is_unresolved_not_confirmed(self):
         self.world.prompt = repair.REPAIR_PROMPT
-        record = self.run_trip(Owner(self.clock, hold_script=lambda max_s, confirmed: 0.5))
+        record = self.run_trip(TripOwner(self.world, hold_script=lambda max_s, confirmed: 0.5))
         self.assertNotEqual(record["outcome"], "repair_confirmed")
         self.assertEqual(record["score_delta"], 0)
 
     def test_the_held_use_is_bounded_by_the_port_hold_limit(self):
         self.world.prompt = repair.REPAIR_PROMPT
-        owner = Owner(self.clock, hold_script=lambda max_s, confirmed: None)
+        owner = TripOwner(self.world, hold_script=lambda max_s, confirmed: None)
         self.run_trip(owner)
         self.assertEqual(owner.hold_calls, [repair.REPAIR_HOLD_MS / 1000])
         self.assertLessEqual(owner.hold_calls[0], HOLD_USE_MAX_S)
 
-    def test_the_return_walks_back_and_records_every_evidence_field(self):
-        owner = Owner(self.clock)
+    def test_the_return_navigates_to_the_fighting_spot_and_records_every_evidence_field(self):
+        owner = TripOwner(self.world)
         record = self.run_trip(owner)
-        for field in ("window", "round", "stand", "route_units", "start", "arrival", "prompt_read",
-                      "captured_frames", "use_hold_ms", "balance_before", "balance_after", "score_delta",
-                      "outcome", "abort_reason", "return", "end"):
+        for field in ("window", "round", "stand", "target", "navigation_source", "start_pose",
+                      "start_units_from_board", "navigation", "start", "arrival", "prompt_read", "captured_frames",
+                      "use_hold_ms", "balance_before", "balance_after", "score_delta", "outcome", "abort_reason",
+                      "return", "end"):
             self.assertIn(field, record)
         self.assertEqual(record["window"], "pf587_auto1")
-        self.assertIsNotNone(record["return"])
-        self.assertTrue(owner.walks("s"), "the inverse walks back with the back key")
-        self.assertLessEqual(record["end"] - record["start"], trip.TRIP_MAX_S)
+        self.assertEqual(record["return"]["target"], "fighting_spot")
+        self.assertEqual(record["return"]["outcome"], "arrived")
+        self.assertTrue(owner.walks("w"), "the navigation walks forward toward each target")
         self.assertGreater(owner.released, 0, "the trip ends with every input released")
 
-    def test_no_trip_walks_without_a_fresh_facade_recognition(self):
-        owner = Owner(self.clock)
+    def test_no_trip_needs_a_facade_recognition_to_start(self):
+        # The start pose and the route come from the engine sample, so the scenery is never a gate.
         self.world.facade = False
-        record = self.run_trip(owner)
-        self.assertEqual(record["outcome"], "skipped:no_facade")
-        self.assertEqual(owner.log, [])
+        record = self.run_trip(TripOwner(self.world))
+        self.assertFalse(record["outcome"].startswith("skipped"), record["outcome"])
+        self.assertIsNotNone(record["navigation"])
 
-    def test_a_turn_larger_than_one_look_packet_is_reissued_until_the_planned_turn_is_applied(self):
-        owner = Owner(self.clock, packet=27)  # the envelope applies about 3 degrees per request from rest
-        trip_run = make_trip()
-        planned = [piece[1] for piece in trip_run.route if piece[0] == "turn"][0]
-        record = trip_run.run(self.pilot, owner, observe=self.world.observe, read_frame=self.world.read_frame,
-                              clock=self.clock, sleep=self.clock.sleep, capture=self.world.capture)
-        applied = []
-        for entry in owner.log:
-            if entry[0] == "walk":
-                break
-            applied.append(entry[1])
-        self.assertEqual(sum(applied), planned)
-        self.assertEqual(record["outcome"], "prompt_unknown")
+    def test_the_trip_time_budget_is_shared_by_its_navigations_and_an_exhausted_budget_walks_nothing(self):
+        self.addCleanup(setattr, trip, "TRIP_MAX_S", trip.TRIP_MAX_S)
+        trip.TRIP_MAX_S = 0.0
+        owner = TripOwner(self.world)
+        record = self.run_trip(owner)
+        self.assertEqual(record["abort_reason"], "time_cap")
+        self.assertEqual(record["navigation"]["abort_reason"], "time_cap")
+        self.assertEqual(owner.walks(), [], "no walk once the trip budget is spent")
+
+    def test_a_turn_to_the_board_is_reissued_until_the_planned_turn_is_applied(self):
+        # Facing away from the board, the first navigation piece is a large turn. The envelope applies at most one
+        # packet per request, so the trip reissues the planned turn until it is applied in full.
+        board = make_trip().target
+        spawn = spawn_point()
+        needed = wrap(math.degrees(math.atan2(board.y - spawn[1], board.x - spawn[0])) - 180.0)
+        self.world.yaw = 180.0
+        self.world.prompt = None
+        self.run_trip(TripOwner(self.world))
+        first_walk = self.world.walks[0][0]
+        turned = sum(delta for t, delta in self.world.packets if t <= first_walk)
+        self.assertAlmostEqual(turned, needed, delta=1.0)
+        self.assertGreater(len([p for p in self.world.packets if p[0] <= first_walk]), 1,
+                           "the turn needed more than one look request")
 
     def test_the_trip_is_appended_to_the_survival_evidence_and_counts_toward_the_round_cap(self):
         self.assertEqual(self.pilot.repair_trips, [])
-        self.run_trip(Owner(self.clock))
+        self.run_trip(TripOwner(self.world))
         self.assertEqual(len(self.pilot.repair_trips), 1)
         gate = trip.trip_gate(lull_between=self.pilot.lull.between_waves(self.clock()), nearest_units=None,
                               trips_this_round=sum(1 for r in self.pilot.repair_trips if r["round"] == 2),
-                              window_attempted=False, facade=True, sampled=True)
+                              window_attempted=False, sampled=True)
         self.assertEqual(gate, "round_cap")
+
+
+class EvidenceSerialisationTests(unittest.TestCase):
+    """The trip records written to survival.json serialise with realistic values and every new field present (#289)."""
+
+    NAV_KEYS = ("target", "outcome", "abort_reason", "start", "arrival", "pieces", "side_steps",
+                "turn_applied_counts", "path", "path_truncated")
+
+    def serialise(self, payload):
+        import json
+        return json.loads(json.dumps(payload, indent=2, allow_nan=False))
+
+    def check_trip(self, record):
+        for key in ("navigation_source", "start_pose", "start_units_from_board", "target", "navigation", "return",
+                    "outcome", "abort_reason"):
+            self.assertIn(key, record)
+        self.assertEqual(record["navigation_source"], "engine_guided")
+        for leg in (record["navigation"], record["return"]):
+            if leg is None:
+                continue
+            for key in self.NAV_KEYS:
+                self.assertIn(key, leg)
+            self.assertIsInstance(leg["path"], list)
+
+    def test_completed_trip_serialises_with_realistic_values(self):
+        spawn = spawn_point()
+        clock = MovingWorld(x=spawn[0], y=spawn[1], yaw=0.0, prompt="none", balance=500)
+        pilot = pilot_in_round(2, at=clock.t)
+        owner = TripOwner(clock)
+        record = make_trip().run(pilot, owner, observe=clock.observe, read_frame=clock.read_frame, clock=clock,
+                                 sleep=clock.sleep, capture=clock.capture)
+        self.check_trip(record)
+        self.assertEqual(record["navigation"]["outcome"], "arrived")
+        self.assertGreater(len(record["navigation"]["path"]), 1)
+        stored = self.serialise({"repair_trips": pilot.repair_trips,
+                                 "navigation_trips": [{"reason": "repair", "navigation_source": "engine_guided",
+                                                       **record["navigation"]}]})
+        self.assertEqual(stored["repair_trips"][0]["navigation_source"], "engine_guided")
+        self.assertEqual(stored["navigation_trips"][0]["target"], record["navigation"]["target"])
+
+    def test_aborted_trip_without_an_engine_sample_still_serialises(self):
+        clock = MovingWorld(x=0.0, y=0.0, sampled=False)
+        pilot = pilot_in_round(2, at=clock.t)
+        record = make_trip().run(pilot, TripOwner(clock), observe=clock.observe, read_frame=clock.read_frame,
+                                 clock=clock, sleep=clock.sleep, capture=clock.capture)
+        self.assertEqual(record["outcome"], "skipped:no_engine_sample")
+        stored = self.serialise({"repair_trips": pilot.repair_trips})
+        self.assertIsNone(stored["repair_trips"][0]["start_pose"])
+        self.assertIsNone(stored["repair_trips"][0]["start_units_from_board"])
 
 
 class LoopFakeRunTests(unittest.TestCase):
     """The survival loop's entry point, driven as the scenario drives it: repeated checks, one trip at a time."""
 
     def setUp(self):
-        self.clock = Clock(100.0)
+        spawn = spawn_point()
+        self.world = MovingWorld(x=spawn[0], y=spawn[1], prompt=None, balance=500)
+        self.clock = self.world
         self.pilot = pilot_in_round(2, at=self.clock.t)
-        self.world = World(self.clock, prompt=None, balance=500)
         self.loop = trip.RepairLoop(self.pilot, barricades=trip.load_barricades(PROTOTYPE), spawn=spawn_point())
-        self.owner = Owner(self.clock)
+        self.owner = TripOwner(self.world)
 
     def step(self, **overrides):
         kwargs = dict(owner=self.owner, observe=self.world.observe, read_frame=self.world.read_frame,
@@ -514,14 +475,14 @@ class LoopFakeRunTests(unittest.TestCase):
 
     def test_the_survival_run_starts_arrives_fails_closed_captures_returns_and_resumes_combat(self):
         record = self.step()
-        # The trip began with its own turns and walks from the measured anchor; no engine pose entered them.
+        # The trip began from the engine pose and navigated to the board; the navigator decided every piece.
         self.assertIsNone(record["gate"])
         self.assertEqual(record["outcome"], "prompt_unknown")
         self.assertIsNotNone(record["arrival"])
         self.assertEqual(self.owner.hold_calls, [], "unknown prompt: no Use")
         self.assertEqual(len(self.world.captured), trip.CAPTURE_MAX_FRAMES)
-        self.assertIsNotNone(record["return"], "a finished trip walks back to the facade")
-        self.assertGreater(len(self.owner.walks("s")), 0)
+        self.assertIsNotNone(record["return"], "a finished trip navigates back to the fighting spot")
+        self.assertTrue(self.owner.walks("w"))
         self.assertGreater(self.owner.released, 0)
         # Combat resumes cleanly: the next wave ends the lull, so no further trip starts.
         self.pilot.observe_targets(3, self.clock.t)

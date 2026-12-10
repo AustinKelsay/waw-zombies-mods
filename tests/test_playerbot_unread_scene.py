@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from waw_harness import playerbot_navigate as navigate  # noqa: E402
 from waw_harness import playerbot_repair_trip as trip  # noqa: E402
 from waw_harness import playerbot_survival_mode as mode  # noqa: E402
 from waw_harness.playerbot_approach import NO_TRANSACTION, READING_WAIT, READING_WAIT_S, SpawnApproach  # noqa: E402
@@ -108,13 +109,13 @@ class RoundLullAfterClearTests(unittest.TestCase):
 
     def test_round_one_never_starts_a_board_trip(self):
         kwargs = dict(lull_between=True, nearest_units=None, trips_this_round=0, window_attempted=False,
-                      facade=True, sampled=True)
+                      sampled=True)
         self.assertEqual(trip.trip_gate(**kwargs, round_number=1), "round_one")
         self.assertIsNone(trip.trip_gate(**kwargs, round_number=2))
 
 
 class RepairRoutePoseTests(unittest.TestCase):
-    """The route is dead-reckoned from the scenery-confirmed anchor. Engine eye and yaw are grading evidence only."""
+    """The trip steers by the engine pose toward the board (playerbot_navigate). Dead reckoning is gone (#289)."""
 
     BOARD = {"targetname": "pf587_auto1", "origin": [-30.0, 470.0, 0.0],
              "barricade_footprint": {"exterior_goal": [-30.0, 520.0, 0.0]}}
@@ -122,32 +123,30 @@ class RepairRoutePoseTests(unittest.TestCase):
     def test_an_observation_without_a_sample_carries_no_yaw(self):
         self.assertIsNone(trip.TripObservation(t=0., prompt=None, balance=None, nearest_units=None).yaw)
 
-    def test_the_route_is_planned_from_the_facade_anchor(self):
+    def test_the_trip_navigates_to_the_board_origin_within_the_wall_buy_reach(self):
         rt = trip.RepairTrip(self.BOARD, round_number=2)
-        self.assertEqual(rt.route, trip.plan_route(trip.FACADE_ANCHOR, rt.target, rt.stand[2]))
+        self.assertEqual(rt.target.xy, (-30.0, 470.0))
+        self.assertEqual(rt.target.radius, navigate.INTERACT_REACH_UNITS)
+        self.assertTrue(rt.target.face)
 
-    def test_the_engine_pose_is_recorded_as_evidence_and_never_moves_the_route(self):
+    def test_the_engine_pose_is_recorded_as_the_start_evidence_of_the_navigation(self):
         rt = trip.RepairTrip(self.BOARD, round_number=2)
-        before = list(rt.route)
         rt.record_start_evidence(trip.TripObservation(t=0., prompt=None, balance=None, nearest_units=None,
                                                       eye=(-40, 380, 60), yaw=0.0))
-        self.assertEqual(rt.route, before)
         record = rt._record()
         self.assertEqual(record["start_pose"], [-40.0, 380.0, 0.0])
-        self.assertGreater(record["start_units_from_anchor"], 0.)
+        self.assertAlmostEqual(record["start_units_from_board"], round(math.dist((-40, 380), (-30, 470)), 1), places=1)
+        self.assertEqual(record["navigation_source"], "engine_guided")
 
     def test_no_sample_leaves_the_start_evidence_empty(self):
         rt = trip.RepairTrip(self.BOARD, round_number=2)
         rt.record_start_evidence(trip.TripObservation(t=0., prompt=None, balance=None, nearest_units=None))
         self.assertIsNone(rt._record()["start_pose"])
 
-    def test_the_planning_code_never_reads_the_engine_eye_or_yaw(self):
-        for source in (inspect.getsource(trip.plan_route), inspect.getsource(trip.RepairTrip.__init__),
-                       inspect.getsource(trip.RepairTrip._outbound), inspect.getsource(trip.RepairTrip._run)):
-            planning = source.split("record_start_evidence")[0]
-            self.assertNotIn(".eye", planning)
-            self.assertNotIn(".yaw", planning)
-
+    def test_no_dead_reckoning_identifier_remains_in_the_repair_trip(self):
+        source = inspect.getsource(trip)
+        for dead in ("FACADE_ANCHOR", "plan_route(", "retrace.", "route_history(", "pose_after("):
+            self.assertNotIn(dead, source, dead)
 
 class DryGunResupplyTests(unittest.TestCase):
     """Take 8's dry Colt at 888 points: a trip starts at once. A low but not dry gun waits for the lull."""
