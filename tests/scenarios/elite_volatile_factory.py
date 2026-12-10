@@ -8,7 +8,7 @@ Act and assert:
     (``misc/fx_exp_raygun_impact``) and its VOLATILE HUD line;
   - fire: a real Flamethrower burst at it logs ``event=resist`` at 25% for the stream's hits, and its burn ticks
     deal 25% of the round-12 tick (close 353 -> 88);
-  - burst: its real shot kill pays 200, and 0.75 s later it bursts: a regular zombie 70 units away (1,000 health)
+  - with the rest of the round knifed, burst: its real shot kill pays 200, and 0.75 s later it bursts: a regular zombie 70 units away (1,000 health)
     dies to 1x round health (1,263) credited to the host, a 5,000-health one 110 units away loses 1,263, and the
     host 100 units away (``invuln 0`` for this step) loses a flat 40;
   - Cryo: a second Volatile (``force_elite volatile``), frozen by a real Cryo Cannon shot and then killed by a
@@ -135,6 +135,9 @@ def run(ctx) -> None:
         ctx.capture_burst("volatile_pulse", 16, 0.2)
 
     with ctx.step("act_fire_at_25_percent"):
+        # set_round skips stock's per-round health steps, so level.zombie_health (which the burn formula reads) is
+        # still 165 here; give it stock round 12's 1,263 so the tick is the round-12 one.
+        ctx.send(f"round_health {ROUND_12_HEALTH}")
         ctx.send(f"give_weapon {FLAME}")
         kit.hold_weapon(ctx, FLAME)
         spot = el.ahead(FLOOR, el.SHOT_YAW, FLAME_RANGE)
@@ -165,6 +168,15 @@ def run(ctx) -> None:
         ctx.require("still_alive_after_the_fire", after is not None and after < hp, f"{hp} -> {after}")
         ctx.send(f"give_weapon {PISTOL}")
         kit.hold_weapon(ctx, PISTOL)
+
+    with ctx.step("act_knife_the_rest"):
+        # Every other zombie of the round knifed and none left to come: the round's horde otherwise fills the AI cap
+        # and the burst's two arranged zombies cannot spawn. Stock drops held off meanwhile (an auto-grabbed Nuke
+        # would kill the Volatile, #360).
+        ctx.send("fill_powerup_cap")
+        parker = el.Parker(ctx, vid=VOLATILE)
+        parker.tick(force=True)
+        el.knife_the_rest(ctx, parker)
 
     with ctx.step("act_burst"):
         spot = el.ahead(FLOOR, BURST_YAW, BURST_RANGE)

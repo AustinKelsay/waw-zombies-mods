@@ -813,6 +813,14 @@ bz_variants_emit_fail( id, round_num, reason )
 // its hit_mult (1 for the Pack Leader) before Class and Perk saves see it, and logged with its reach.
 bz_variants_on_player_damage( player, ctx )
 {
+	// A Volatile's burst (bz_variants_elite_burst) marks the player for the length of its DoDamage: the engine has
+	// already scaled that hit by stock _gameskill's player_damageMultiplier (40 arrived as 12 on Der Riese, #363), so
+	// the hit is set back to its flat damage here, before Class and Perk saves see it.
+	if ( IsDefined( ctx ) && IsDefined( player ) && IsDefined( player.bz_variants_burst_dmg ) )
+	{
+		ctx.damage = player.bz_variants_burst_dmg;
+		return;
+	}
 	if ( !IsDefined( ctx ) || !IsDefined( ctx.attacker ) || !IsDefined( ctx.attacker.bz_variant_id ) )
 	{
 		return;
@@ -2478,7 +2486,10 @@ bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
 		{
 			continue;
 		}
+		// Flat: bz_variants_on_player_damage undoes the engine's difficulty scaling for this one hit.
+		p.bz_variants_burst_dmg = rec.v.burst_player_dmg;
 		p DoDamage( rec.v.burst_player_dmg, center );
+		p.bz_variants_burst_dmg = undefined;
 		if ( player_hits > 0 )
 		{
 			hit_players = hit_players + ",";

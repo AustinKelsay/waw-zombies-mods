@@ -203,6 +203,22 @@ class TestVolatilePromotion(VolatileCase):
         self.call("bz_variants_on_player_damage", self.p1, ctx)
         self.assertEqual(ctx.get_field("damage"), 60)
 
+    def test_burst_hit_on_a_player_stays_a_flat_40(self) -> None:
+        # The engine scales player damage by stock _gameskill's player_damageMultiplier before the callback (live,
+        # 40 arrived as 12): the player_damage hook sets the burst's marked hit back to 40.
+        self.init()
+        ctx = GscStruct()
+        ctx.set_field("damage", 12)
+        self.p1.set_field("bz_variants_burst_dmg", 40)
+        self.call("bz_variants_on_player_damage", self.p1, ctx)
+        self.assertEqual(ctx.get_field("damage"), 40)
+        self.assertEqual(self.events("hit"), [])
+        # Unmarked, a hit with no variant attacker is untouched.
+        self.p1.set_field("bz_variants_burst_dmg", UNDEFINED)
+        ctx.set_field("damage", 12)
+        self.call("bz_variants_on_player_damage", self.p1, ctx)
+        self.assertEqual(ctx.get_field("damage"), 12)
+
     def test_plan_pin_and_force_elite(self) -> None:
         self.init()
         self.ordinary_round(12, 36)
@@ -314,6 +330,7 @@ class TestVolatileBurst(VolatileCase):
         # Players: a flat 40 with no attacker (never scaled as a zombie hit); downed and far players untouched.
         self.assertEqual([e[0] for e in p2.damage_events], [40])
         self.assertIs(p2.damage_events[0][2], UNDEFINED)
+        self.assertIs(p2.get_field("bz_variants_burst_dmg"), UNDEFINED)  # the mark lasts only the DoDamage
         self.assertFalse(getattr(p3, "damage_events", []))
         self.assertFalse(getattr(self.p1, "damage_events", []))
         # Zombies: 1x round health, dealt by the killer (stock credits it the kill), as the mod's scripted damage.
