@@ -1,0 +1,400 @@
+"""OCR readers for the rendered UI of the guided Player Bot take (#289 contract, 2026-12-10).
+
+Tesseract reads cropped bands of one rendered 1280x720 client frame: the interaction prompt, the
+Specialty Perk Station header and close text, the weapon name, and the HUD score, clip and reserve
+digits. The pixel heuristics and digit bitmaps are gone. A reader that cannot run, or a band that
+tesseract cannot read, returns ``None`` (unknown), and every caller fails closed on that.
+
+The band geometry is shared with ``scripts/build_playerbot_ocr_corpus.py``, so the golden corpus and
+a live frame are cut the same way.
+"""
+from __future__ import annotations
+
+import difflib
+import logging
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections import OrderedDict
+from dataclasses import dataclass
+from pathlib import Path
+
+from .capture import Image, encode_png
+
+log = logging.getLogger(__name__)
+
+CLIENT_SIZE = (1280, 720)
+
+# Band name -> (x0, y0, x1, y1) in the 1280x720 client frame.
+BANDS = {
+    "prompt": (300, 452, 980, 484),   # interaction prompt, centred under the crosshair
+    "title": (225, 55, 700, 88),      # SPECIALTY PERK STATION header
+    "close": (930, 640, 1075, 675),   # CLOSE [ESC]
+    "score": (1120, 606, 1280, 620),  # HUD points
+    "name": (1100, 638, 1280, 656),   # equipped weapon name
+    "ammo": (1125, 686, 1280, 720),   # clip (top row) and reserve (bottom row)
+}
+# Inside the ammo band (band-relative boxes): clip digits on the top row, reserve on the bottom row.
+AMMO_SPLIT = {"clip": (26, 0, 44, 20), "reserve": (46, 18, 90, 34)}
+
+# Tesseract settings. Grayscale upscaling (no binarisation) read the real prompts best: a
+# binarised or top-hat band crashes tesseract's layout pass on many frames.
+UPSCALE = 3
+TESSERACT_TIMEOUT_S = 5.0
+TEXT_CONF = 60          # a word this confident with >= 3 letters or digits is text
+FUZZY = 0.8             # window similarity for a prompt or panel phrase
+TITLE_FUZZY = 0.75
+NAME_FUZZY = 0.8
+
+WEAPON_NAMES = ("Colt M1911", "Kar98k", "M1 Carbine")
+STATION_NAMES = {"station:perk": "specialty perk station"}
+ABSTAIN = ("wall:combined", "other:door")  # real UI text that is never a purchase or a press
+
+
+@dataclass(frozen=True)
+class Picture:
+    """A rectangular crop of RGB(A) pixels: ``pixels`` is flat, row-major, ``channels`` per sample."""
+    width: int
+    height: int
+    channels: int
+    pixels: bytes
+
+    def rows(self) -> list[bytes]:
+        stride = self.width * self.channels
+        return [self.pixels[i:i + stride] for i in range(0, self.height * stride, stride)]
+
+
+def crop(frame, box) -> Picture | None:
+    """The ``box`` crop of a ``VisibleFrame``-like object, or ``None`` for an unreadable frame.
+
+    ``frame`` carries ``width``, ``height``, ``channels`` and flat ``pixels``. Only the 1280x720 client
+    view is cut; any other size is unreadable, never guessed.
+    """
+    if frame is None:
+        return None
+    width, height, channels = getattr(frame, "width", None), getattr(frame, "height", None), getattr(frame, "channels", None)
+    if (width, height) != CLIENT_SIZE or channels not in (3, 4):
+        return None
+    pixels = frame.pixels
+    if not isinstance(pixels, (bytes, bytearray)) or len(pixels) != width * height * channels:
+        return None
+    x0, y0, x1, y1 = box
+    stride = width * channels
+    span = (x1 - x0) * channels
+    out = b"".join(bytes(pixels[y * stride + x0 * channels:y * stride + x0 * channels + span])
+                   for y in range(y0, y1))
+    return Picture(x1 - x0, y1 - y0, channels, out)
+
+
+def sub(picture: Picture, box) -> Picture:
+    """A crop of an existing ``Picture`` (picture-relative ``(x0, y0, x1, y1)``)."""
+    x0, y0, x1, y1 = box
+    c = picture.channels
+    return Picture(x1 - x0, y1 - y0, c, b"".join(r[x0 * c:x1 * c] for r in picture.rows()[y0:y1]))
+
+
+# --------------------------------------------------------------------------------------
+# Tesseract
+# --------------------------------------------------------------------------------------
+
+
+class OcrUnavailable(RuntimeError):
+    """tesseract cannot read this band (not installed, timed out, or crashed). Callers read ``None``."""
+
+
+def tesseract_binary() -> str | None:
+    return os.environ.get("WAW_TESSERACT") or shutil.which("tesseract")
+
+
+BORDER = 12  # white margin (upscaled pixels): tesseract's layout pass crashes on some bare bands
+
+
+def _value_image(picture: Picture, value, scale: int = UPSCALE) -> Image:
+    """A 1-channel, upscaled, white-bordered image of ``value(r, g, b)`` per sample (0-255)."""
+    c = picture.channels
+    rows = []
+    for row in picture.rows():
+        r, g, b = row[0::c], row[1::c], row[2::c]
+        line = bytes(value(x, y, z) for x, y, z in zip(r, g, b))
+        wide = bytes(v for v in line for _ in range(scale))
+        line_bytes = bytes([255]) * BORDER + wide + bytes([255]) * BORDER
+        rows.extend([line_bytes] * scale)
+    width = picture.width * scale + 2 * BORDER
+    margin = [bytes([255]) * width] * BORDER
+    return Image(width, picture.height * scale + 2 * BORDER, 1, margin + rows + margin)
+
+
+def luma(r, g, b) -> int:
+    return (r * 299 + g * 587 + b * 114) // 1000
+
+
+def white_text(r, g, b) -> int:
+    """White text over anything: only a sample bright in every channel is bright here."""
+    return min(r, g, b)
+
+
+def ink_dark_white(r, g, b) -> int:
+    """White score digits over the red HUD bar: dark ink where a sample is bright in every channel."""
+    return 255 - min(r, g, b)
+
+
+def digits_bright(r, g, b) -> int:
+    """White or red digits, bright on dark (the clip; an empty clip renders red)."""
+    return max(r, min(r, g, b))
+
+
+def digits_dark(r, g, b) -> int:
+    """White or red digits as dark ink on light (the reserve, which renders red and white)."""
+    return 255 - max(r, min(r, g, b))
+
+
+def _words(image: Image, psm: int, whitelist: str | None = None) -> list[tuple[str, float]]:
+    binary = tesseract_binary()
+    if binary is None:
+        raise OcrUnavailable("tesseract is not installed")
+    with tempfile.TemporaryDirectory(prefix="waw-ocr-") as tmp:
+        path = Path(tmp) / "band.png"
+        path.write_bytes(encode_png(image))
+        cmd = [binary, str(path), "stdout", "--psm", str(psm), "-l", "eng"]
+        if whitelist:
+            cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
+        cmd += ["tsv"]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=TESSERACT_TIMEOUT_S,
+                                  env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise OcrUnavailable(f"tesseract failed: {exc}") from exc
+    if done.returncode != 0:
+        raise OcrUnavailable(f"tesseract exited {done.returncode}")
+    words = []
+    for line in done.stdout.splitlines()[1:]:
+        parts = line.split("\t")
+        if len(parts) == 12 and parts[11].strip():
+            words.append((parts[11].strip(), float(parts[10])))
+    return words
+
+
+def read_words(picture: Picture, value, psm: int = 7, whitelist: str | None = None,
+               scale: int = UPSCALE) -> list[tuple[str, float]]:
+    return _words(_value_image(picture, value, scale), psm, whitelist)
+
+
+# --------------------------------------------------------------------------------------
+# Text matching
+# --------------------------------------------------------------------------------------
+
+
+def _tokens(words) -> list[str]:
+    out = []
+    for text, conf in words:
+        if conf < 0:
+            continue
+        out.extend(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
+    return out
+
+
+def _has(tokens: list[str], phrase: str, threshold: float = FUZZY) -> bool:
+    """True when some run of OCR tokens is similar to ``phrase`` (tolerates extra junk tokens)."""
+    want = phrase.split()
+    best = 0.0
+    for size in range(max(1, len(want) - 1), len(want) + 2):
+        for start in range(0, max(0, len(tokens) - size) + 1):
+            window = " ".join(tokens[start:start + size])
+            if window:
+                best = max(best, difflib.SequenceMatcher(None, window, phrase).ratio())
+                if best >= threshold:
+                    return True
+    return False
+
+
+def _buy_kar(tokens: list[str]) -> bool:
+    """``buy`` then a Kar98k token (OCR reads its digits badly: Kar98k, Kar28lk, Kanu), or ``buy`` then
+    ``cost 200``, the Kar98k's wall price, when the name is dropped."""
+    for i, token in enumerate(tokens[:-1]):
+        if difflib.SequenceMatcher(None, token, "buy").ratio() < 0.75:
+            continue
+        nxt = tokens[i + 1]
+        if nxt.startswith(("ka", "kr")):
+            return True
+        if _has(tokens[i + 1:], "cost 200", 0.8):
+            return True
+    return False
+
+
+def _alnum_words(words) -> int:
+    return sum(1 for text, conf in words if conf >= TEXT_CONF and len(re.sub(r"[^A-Za-z0-9]", "", text)) >= 3)
+
+
+def classify_prompt(words) -> str:
+    """One interaction-prompt band's OCR words to ``kar98k:gun``, ``station:perk``, ``none``, or ``unknown``.
+
+    ``wall:combined`` and ``other:door`` read as ``unknown``: real text, but never a press.
+    """
+    tokens = _tokens(words)
+    if _has(tokens, "for weapon") or _has(tokens, "for ammo"):
+        return "unknown"  # wall:combined: the weapon and ammo options together (abstain)
+    if _has(tokens, "open door"):
+        return "unknown"  # other:door (abstain)
+    if _has(tokens, STATION_NAMES["station:perk"], 0.8):
+        return "station:perk"
+    if _buy_kar(tokens):
+        return "kar98k:gun"
+    if _alnum_words(words):
+        return "unknown"  # text, but no known prompt
+    return "none"
+
+
+def has_title(words) -> bool:
+    return _has(_tokens(words), "specialty perk station", TITLE_FUZZY)
+
+
+def has_close(words) -> bool:
+    return _has(_tokens(words), "close esc", TITLE_FUZZY)
+
+
+def match_weapon(words) -> str | None:
+    text = " ".join(_tokens(words))
+    best, name = 0.0, None
+    for candidate in WEAPON_NAMES:
+        ratio = difflib.SequenceMatcher(None, text, " ".join(_tokens([(candidate, 100)]))).ratio()
+        if ratio > best:
+            best, name = ratio, candidate
+    return name if best >= NAME_FUZZY else None
+
+
+def parse_digits(words) -> int | None:
+    text = "".join(re.findall(r"\d", " ".join(t for t, c in words if c >= 0)))
+    if not text or len(text) > 5:
+        return None
+    return int(text)
+
+
+# --------------------------------------------------------------------------------------
+# Band readers (take a Picture of the band; never a whole frame)
+# --------------------------------------------------------------------------------------
+
+
+def is_flat(picture: Picture) -> bool:
+    """A band with no scene in it (a black fade, a blank canvas): unreadable, never "no prompt"."""
+    return max(picture.pixels) - min(picture.pixels) < 6
+
+
+def read_prompt_band(picture: Picture) -> str:
+    """``kar98k:gun``, ``station:perk``, ``none``, or ``unknown`` for one prompt band (OCR, no heuristics)."""
+    if is_flat(picture):
+        return "unknown"
+    return classify_prompt(read_words(picture, luma))
+
+
+def read_title_band(picture: Picture) -> bool:
+    """True when the SPECIALTY PERK STATION header is read in this band."""
+    return has_title(read_words(picture, luma))
+
+
+def read_close_band(picture: Picture) -> bool:
+    """True when the CLOSE [ESC] text is read in this band."""
+    return has_close(read_words(picture, luma))
+
+
+def read_score_band(picture: Picture) -> int | None:
+    """The HUD points: the first 70 px of the score band, white digits as dark ink (corpus 97%)."""
+    digits = sub(picture, (0, 0, min(70, picture.width), picture.height))
+    return parse_digits(read_words(digits, ink_dark_white, whitelist="0123456789", scale=3))
+
+
+def read_name_band(picture: Picture) -> str | None:
+    return match_weapon(read_words(picture, white_text))
+
+
+def read_clip_band(picture: Picture) -> int | None:
+    """The clip count: the top row of the ammo band, right of the grenade icon (corpus 81%)."""
+    box = sub(picture, AMMO_SPLIT["clip"])
+    return parse_digits(read_words(box, digits_bright, psm=13, whitelist="0123456789", scale=4))
+
+
+def read_reserve_band(picture: Picture) -> int | None:
+    """The reserve count: the bottom row of the ammo band (corpus 61%, below the 90% gate)."""
+    box = sub(picture, AMMO_SPLIT["reserve"])
+    return parse_digits(read_words(box, digits_dark, whitelist="0123456789", scale=3))
+
+
+# --------------------------------------------------------------------------------------
+# Frame-level readers: one rendered frame in, one reading out; None is unknown, never a value
+# --------------------------------------------------------------------------------------
+
+CACHE_FRAMES = 32
+_cache: "OrderedDict[int, tuple[object, dict]]" = OrderedDict()
+_unavailable_logged = False
+
+
+def _read(frame, key, band, fn):
+    """``fn(picture)`` on the ``band`` of one frame, memoised under ``key``; any OCR failure reads ``None``."""
+    global _unavailable_logged
+    entry = _cache.get(id(frame))
+    if entry is None or entry[0] is not frame:
+        entry = (frame, {})
+        _cache[id(frame)] = entry
+        while len(_cache) > CACHE_FRAMES:
+            _cache.popitem(last=False)
+    results = entry[1]
+    if key in results:
+        return results[key]
+    picture = None
+    try:
+        picture = crop(frame, BANDS[band])
+        result = fn(picture) if picture is not None else None
+    except OcrUnavailable as exc:
+        if not _unavailable_logged:
+            log.warning("playerbot OCR unavailable, readings fail closed: %s", exc)
+            _unavailable_logged = True
+        result = None
+    results[key] = result
+    return result
+
+
+def read_prompt(frame) -> str | None:
+    """``kar98k:gun``, ``station:perk`` or ``none`` from the rendered prompt; ``None`` when unknown.
+
+    ``None`` covers real text that is not a purchase we make (the combined wall string, a door), a band
+    tesseract cannot read, and a frame without the HUD client size. Only ``none`` means "no prompt".
+    """
+    if station_panel_open(frame) is True:
+        return None  # an open panel covers the prompt band: the prompt is hidden, never "none"
+    label = _read(frame, "prompt", "prompt", read_prompt_band)
+    return None if label in (None, "unknown") else label
+
+
+def station_panel_open(frame) -> bool | None:
+    """True while the SPECIALTY PERK STATION panel is on screen, False when OCR reads it closed, None when unknown."""
+    title = _read(frame, "title", "title", read_title_band)
+    if title is None:
+        return None
+    if title:
+        return True
+    close = _read(frame, "close", "close", read_close_band)
+    if close is None:
+        return None
+    return bool(close)
+
+
+def _hud_visible(frame) -> bool:
+    """The HUD is read only on a frame with no Station panel: the panel covers the points and ammo."""
+    return station_panel_open(frame) is False
+
+
+def read_score(frame) -> int | None:
+    return _read(frame, "score", "score", read_score_band) if _hud_visible(frame) else None
+
+
+def read_weapon(frame) -> str | None:
+    return _read(frame, "name", "name", read_name_band) if _hud_visible(frame) else None
+
+
+def read_clip(frame) -> int | None:
+    return _read(frame, "clip", "ammo", read_clip_band) if _hud_visible(frame) else None
+
+
+def read_reserve(frame) -> int | None:
+    return _read(frame, "reserve", "ammo", read_reserve_band) if _hud_visible(frame) else None

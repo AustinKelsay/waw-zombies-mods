@@ -1,214 +1,86 @@
-"""Station-panel veto and open-panel guard for the guided Player Bot (#289 take 10).
+"""Open Station panel guard on OCR readings (#289 takes 10, 11, 13).
 
-Take 10 (build 0.12.0-f4812c3): one held Use at the spawn wall bought the Kar98k (500 -> 300),
-but the SPECIALTY PERK STATION opened under the same Use edge. The open panel hid the HUD debit,
-so the hold ran to its 2.5 s bound with no zombie evidence for the rest of the take.
-
-The fixtures are the take-10 frame (``wall-after-press-1.png``) and two closed gameplay frames
-from the repo. Expected values come from what the screen shows, not from the detector.
+The panel is read from the rendered header and close text. A wall-buy prompt is never a panel (the
+two are exclusive on screen), so a bright wall cannot veto a real Kar98k prompt. Escape needs the panel
+confirmed on consecutive fresh frames.
 """
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from waw_harness import capture  # noqa: E402
+from waw_harness import playerbot_ocr as ocr  # noqa: E402
 from waw_harness import playerbot_panel as panel  # noqa: E402
-from waw_harness.playerbot import ports  # noqa: E402
-from waw_harness.playerbot_wallbuy import buy_wall  # noqa: E402
-
-FIXTURES = ROOT / "tests" / "fixtures"
-OPEN_PANEL = FIXTURES / "playerbot_panel" / "take10_station_panel_open.png"
-CLOSED_DEATH = FIXTURES / "playerbot_death" / "before_game_over.png"
-CLOSED_DIAGNOSTIC = FIXTURES / "playerbot_recorder" / "diagnostic-v1" / "frames" / "000000.png"
-
-# take10 shop.json certification, verbatim: the wall prompt was read, then Use was pressed.
-TAKE10_LAST_EDGE = 1797813.388486127
-TAKE10_FRAME_T = 1797813.8822336197
-TAKE10_PRESS_T = 1797813.93779119
-
-
-def load_frame(path, t=0.0, hud=()):
-    image = capture.read_png(path)
-    return SimpleNamespace(t_mono=t, width=image.width, height=image.height, channels=image.channels,
-                           pixels=b"".join(image.rows), hud=hud)
-
-
-class PanelDetectionTests(unittest.TestCase):
-    def test_the_take10_station_panel_frame_reads_open(self):
-        self.assertIs(panel.station_panel_open(load_frame(OPEN_PANEL)), True)
-
-    def test_closed_gameplay_frames_read_closed(self):
-        self.assertIs(panel.station_panel_open(load_frame(CLOSED_DEATH)), False)
-        self.assertIs(panel.station_panel_open(load_frame(CLOSED_DIAGNOSTIC)), False)
-
-    def test_a_frame_that_is_not_the_client_view_is_unknown_never_closed(self):
-        crop = SimpleNamespace(width=680, height=32, channels=3, pixels=bytes(680 * 32 * 3))
-        self.assertIsNone(panel.station_panel_open(crop))
-        self.assertIsNone(panel.station_panel_open(None))
 
 
 class UseVetoTests(unittest.TestCase):
-    def test_a_station_prompt_vetoes_use(self):
-        self.assertEqual(panel.use_veto(panel_open=False, station_prompt="arsenal"), "station_prompt")
-
     def test_an_open_panel_vetoes_use(self):
         self.assertEqual(panel.use_veto(panel_open=True, station_prompt=None), "panel_open")
 
-    def test_no_station_prompt_and_no_panel_allows_use(self):
-        self.assertIsNone(panel.use_veto(panel_open=False, station_prompt="none"))
+    def test_a_station_prompt_vetoes_use(self):
+        self.assertEqual(panel.use_veto(panel_open=False, station_prompt="station:perk"), "station_prompt")
+
+    def test_an_unknown_panel_or_prompt_does_not_veto(self):
         self.assertIsNone(panel.use_veto(panel_open=None, station_prompt=None))
+        self.assertIsNone(panel.use_veto(panel_open=False, station_prompt="none"))
+
+
+class PanelStateTests(unittest.TestCase):
+    def test_a_wall_buy_prompt_is_never_a_panel_even_if_the_header_reads(self):
+        with_header = {"read": True}
+        from unittest import mock
+        with mock.patch.object(ocr, "station_panel_open", side_effect=AssertionError("no OCR needed")):
+            self.assertIs(panel.panel_state(object(), "kar98k:gun"), False)
+        del with_header
+
+    def test_other_frames_read_the_panel_through_ocr(self):
+        from unittest import mock
+        with mock.patch.object(ocr, "station_panel_open", return_value=True):
+            self.assertIs(panel.panel_state(object(), "none"), True)
+            self.assertIs(panel.panel_state(object(), None), True)
 
 
 class PanelGuardTests(unittest.TestCase):
-    def test_an_open_panel_is_escaped_once_then_logged_closed(self):
+    def test_one_open_reading_is_not_enough_for_an_escape(self):
         guard = panel.PanelGuard()
-        self.assertEqual(guard.observe(True, at=1.0), "escape")
-        self.assertEqual(guard.observe(False, at=1.5), "clear")
-        self.assertEqual(guard.evidence, [{"event": "panel_closed", "at": 1.5, "escapes": 1}])
+        self.assertEqual(guard.observe(True, at=1.0), "confirming")
 
-    def test_a_panel_that_never_closes_is_escaped_at_most_three_times(self):
+    def test_two_consecutive_open_readings_escape_once(self):
         guard = panel.PanelGuard()
-        verdicts = [guard.observe(True, at=t) for t in range(5)]
-        self.assertEqual(verdicts, ["escape", "escape", "escape", "exhausted", "exhausted"])
-        self.assertEqual(guard.evidence, [])
+        self.assertEqual(guard.observe(True, at=1.0), "confirming")
+        self.assertEqual(guard.observe(True, at=1.1), "escape")
+        self.assertEqual(guard.escapes, 1)
 
-    def test_an_unreadable_frame_is_never_read_as_closed(self):
+    def test_an_unknown_frame_breaks_the_run_and_is_never_closed(self):
         guard = panel.PanelGuard()
-        self.assertEqual(guard.observe(None, at=1.0), "unknown")
-        self.assertEqual(guard.evidence, [])
+        guard.observe(True, at=1.0)
+        self.assertEqual(guard.observe(None, at=1.1), "unknown")
+        self.assertEqual(guard.observe(True, at=1.2), "confirming")
 
-    def test_three_consecutive_missing_acks_ask_for_a_menu_check(self):
+    def test_a_closed_reading_after_an_escape_is_logged_as_closed(self):
         guard = panel.PanelGuard()
-        self.assertEqual([guard.note_ack(False) for _ in range(2)], [False, False])
+        guard.observe(True, at=1.0)
+        guard.observe(True, at=1.1)
+        self.assertEqual(guard.observe(False, at=1.2), "clear")
+        self.assertEqual(guard.evidence[-1]["event"], "panel_closed")
+
+    def test_escapes_are_bounded_then_the_take_holds(self):
+        guard = panel.PanelGuard()
+        verdicts = []
+        for i in range(2 * (panel.MAX_ESCAPES + 1)):
+            verdicts.append(guard.observe(True, at=float(i)))
+        self.assertEqual(verdicts.count("escape"), panel.MAX_ESCAPES)
+        self.assertEqual(verdicts[-1], "exhausted")
+
+    def test_the_bridge_ack_run_asks_for_a_frame_check(self):
+        guard = panel.PanelGuard()
+        self.assertFalse(guard.note_ack(False))
+        self.assertFalse(guard.note_ack(False))
         self.assertTrue(guard.note_ack(False))
-        self.assertFalse(guard.note_ack(True))  # an ACK resets the run
-
-
-class Take10PressReplayTests(unittest.TestCase):
-    """The take-10 wall purchase, replayed through the shared pure logic and the real port."""
-
-    def certified_log(self):
-        return [(TAKE10_LAST_EDGE, "key_up", "w")]
-
-    def test_a_station_prompt_on_the_certified_frame_vetoes_the_press(self):
-        pressed = []
-        frame = load_frame(CLOSED_DEATH, t=TAKE10_FRAME_T)
-        result = buy_wall(
-            "kar98k:gun",
-            next_frame=lambda: frame,
-            log=self.certified_log(),
-            read_prompt=lambda f: "kar98k:gun",
-            press=lambda f: pressed.append(f) or True,
-            back_up=lambda: None,
-            veto=lambda f: panel.use_veto(panel_open=False, station_prompt="arsenal"),
-        )
-        self.assertEqual(result.outcome, "vetoed")
-        self.assertEqual(pressed, [])
-        self.assertEqual(result.trace[0]["vetoed"], "station_prompt")
-
-    def test_without_a_veto_the_take10_certified_frame_is_pressed_once(self):
-        pressed = []
-        frame = load_frame(CLOSED_DEATH, t=TAKE10_FRAME_T)
-        result = buy_wall("kar98k:gun", next_frame=lambda: frame, log=self.certified_log(),
-                          read_prompt=lambda f: "kar98k:gun",
-                          press=lambda f: pressed.append(f) or False, back_up=lambda: None,
-                          veto=lambda f: None)
-        self.assertEqual(result.outcome, "pressed")
-        self.assertEqual(len(pressed), 1)
-
-
-class FakeInput:
-    """The real hold_until contract: poll the predicate until truthy or the bound; the poll count is the clock."""
-
-    def __init__(self):
-        self.log = []
-        self.polls = 0
-
-    def focus(self, window):
-        pass
-
-    def release_all(self):
-        pass
-
-    def hold_until(self, key, predicate, max_s, poll_s=0.05):
-        deadline_polls = round(max_s / poll_s)
-        for _ in range(deadline_polls):
-            self.polls += 1
-            value = predicate()
-            if value:
-                return value
-        return False
-
-
-class FakeAudit:
-    def __init__(self):
-        self.records = []
-
-    def record(self, kind, **fields):
-        self.records.append((kind, fields))
-
-    def reject(self, *args, **kwargs):
-        raise AssertionError(f"unexpected reject {args} {kwargs}")
-
-
-class HeldUseTests(unittest.TestCase):
-    def port_with(self, fake_input):
-        ctx = SimpleNamespace(input=fake_input, window=object())
-        audit = FakeAudit()
-        player, _, _ = ports(ctx, audit, combat=None)
-        player.set_phase("navigation")
-        return player, audit
-
-    def test_a_panel_appearing_mid_hold_releases_use_on_that_poll(self):
-        """Take 10: the wall debit stayed hidden under the open panel, so only the veto can end the hold early."""
-        fake = FakeInput()
-        player, audit = self.port_with(fake)
-        frames = [load_frame(CLOSED_DEATH), load_frame(CLOSED_DEATH), load_frame(OPEN_PANEL)]
-        seen = iter(frames * 10)
-
-        def vetoed():
-            frame = next(seen)
-            return panel.use_veto(panel_open=panel.station_panel_open(frame), station_prompt=None)
-
-        held = player.hold_use(2.5, lambda: False, vetoed=vetoed)
-        self.assertIsNone(held)
-        self.assertEqual(fake.polls, 3, "the hold ends on the first poll that reads the open panel")
-        executed = [fields for kind, fields in audit.records if kind == "gameplay_executed"]
-        self.assertEqual(executed[-1]["vetoed"], "panel_open")
-        self.assertFalse(executed[-1]["confirmed"])
-
-    def test_a_hold_with_no_veto_still_runs_to_its_bound_as_before(self):
-        fake = FakeInput()
-        player, _ = self.port_with(fake)
-        self.assertIsNone(player.hold_use(2.5, lambda: False))
-        self.assertEqual(fake.polls, 50)
+        self.assertFalse(guard.note_ack(True))
 
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class PanelGuardLiveWiringTests(unittest.TestCase):
-    """take11 (2026-12-10): the guard pressed Escape on a detector false positive with no panel open, and without a
-    fresh frame after the paused phase change, so the port rejected 'menu_back' and the take aborted."""
-
-    def _guard_source(self):
-        import pathlib
-        source = (pathlib.Path(__file__).resolve().parent / "scenarios" / "playerbot_guided_integration.py").read_text()
-        start = source.index("def close_open_panel():")
-        return source[start:source.index("return verdict", start)]
-
-    def test_escape_requires_a_native_station_open(self):
-        guard = self._guard_source()
-        self.assertIn('event_type="STATION_OPEN"', guard)
-        self.assertLess(guard.index('event_type="STATION_OPEN"'), guard.index('GameplayAction("menu_back"'))
-
-    def test_escape_follows_a_fresh_frame_after_the_phase_change(self):
-        guard = self._guard_source()
-        paused = guard.index('player.set_phase("paused")')
-        escape = guard.index('GameplayAction("menu_back"')
-        self.assertIn("player.frame()", guard[paused:escape])

@@ -19,7 +19,7 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_hud import load_exemplars, read_prompt
+from waw_harness.playerbot_hud import read_prompt
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
@@ -30,9 +30,10 @@ from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness import playerbot_panel as panel
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
-from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
+from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
+                                           WallHoldScene, buy_wall)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
-                                            departure_deadline, transaction_state)
+                                            departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
 
 
@@ -183,7 +184,8 @@ def _run(ctx):
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
     # #253 shopping from rendered frames only. Labels are the committed visual
     # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
-    weapon_exemplars, prompt_exemplars = load_exemplars()
+    # OCR reads the rendered text: no labelled exemplars (playerbot_ocr).
+    weapon_exemplars, prompt_exemplars = (), ()
     # Every scenery and HUD reading runs on this worker, never on the control loop:
     # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
@@ -340,27 +342,31 @@ def _run(ctx):
 
                 def press(_certified):
                     since = time.monotonic()
-                    # Held until the rendered -price debit on a frame captured after the press began,
-                    # or until the bound (#253: the debit alone confirms the buy). Every completed
-                    # scene reading is recorded through the whole purchase, so the timeline has no gap.
                     shop.press_started(since)
 
                     def debited():
                         return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
 
-                    # A Station prompt or an open panel ends the hold at once (#289 take 10): the debit
-                    # is hidden under an open panel, so the debit alone never ends the hold there.
-                    held = player.hold_use(decision.hold_ms / 1000, debited, vetoed=lambda: veto_on(player.frame()))
-                    entry["held_s"] = held
-                    entry["debit_confirmed"] = held is not None
-                    if held is not None:
+                    # One tap: Use is held TAP_HOLD_S and released (a Station prompt or an open panel ends
+                    # it at once, #289 take 10), then the rendered -price debit is polled on frames captured
+                    # after the press (#253: the debit alone confirms the buy). The tap is released before the poll.
+                    tap_started = time.monotonic()
+                    player.hold_use(TAP_HOLD_S, lambda: False, vetoed=lambda: veto_on(player.frame()))
+                    tapped_s = round(time.monotonic() - tap_started, 3)
+                    poll_end = time.monotonic() + TAP_POLL_S
+                    while time.monotonic() < poll_end and not debited():
+                        time.sleep(.05)
+                    confirmed = wall_scene.confirmed is not None
+                    entry["held_s"] = tapped_s
+                    entry["debit_confirmed"] = confirmed
+                    if confirmed:
                         screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
                         # Private corroboration (#253): the engine's own weapon list after the debit.
                         # Recorded as purchase evidence only; the bot never reads it to decide.
                         entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
                     # Evidence of the rendered result after every press, confirmed or not.
                     screenshot(player.frame(), f"wall-after-press-{wall_transactions}.png")
-                    return held is not None
+                    return confirmed
 
                 def back_up():
                     for _ in range(BACK_PIECES):
@@ -371,11 +377,15 @@ def _run(ctx):
                 wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
 
                 def veto_on(frame):
-                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10)."""
-                    reading = wall_scene.observe(frame)
-                    labels = reading.labels if reading is not None else {}
-                    return panel.use_veto(panel_open=panel.station_panel_open(frame),
-                                          station_prompt=labels.get("station_prompt"))
+                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10).
+
+                    A wall-buy prompt on the frame is never a panel (panel.panel_state), so a bright
+                    wall cannot veto a real Kar98k prompt (#289 take 13).
+                    """
+                    wall_scene.observe(frame)
+                    prompt = read_prompt(frame)
+                    station = prompt if prompt is not None and prompt.startswith("station:") else None
+                    return panel.use_veto(panel_open=panel.panel_state(frame, prompt), station_prompt=station)
 
                 def close_open_panel():
                     """Release every key and close an open panel with bounded Escape presses (#289 take 10).
@@ -385,8 +395,10 @@ def _run(ctx):
                     """
                     guard = panel.PanelGuard()
                     verdict, paused = "clear", False
-                    for _ in range(panel.MAX_ESCAPES + 1):
+                    for _ in range(panel.MAX_ESCAPES + 1 + panel.CONFIRM_FRAMES):
                         verdict = guard.observe(panel.station_panel_open(player.frame()), at=time.monotonic())
+                        if verdict == "confirming":
+                            continue  # a second fresh frame must agree before any Escape (#289 take 13)
                         if verdict != "escape":
                             break
                         # Escape with no panel open would open the game menu: the frame detector alone is not
@@ -413,8 +425,7 @@ def _run(ctx):
                 ctx.tail.poll()
                 panel_offset = ctx.tail.cursor()
                 outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                   read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
-                                   press=press, back_up=back_up, veto=veto_on)
+                                   read_prompt=read_prompt, press=press, back_up=back_up, veto=veto_on)
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
@@ -500,6 +511,7 @@ def _run(ctx):
         plan = SpawnApproach(time.monotonic())
         threat_check_at = 0.0
         threat_ended = False
+        approach_presses = wall_transactions  # only presses made inside this approach count (#289 take 13)
         while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
@@ -519,7 +531,7 @@ def _run(ctx):
             outline = bool(wall is not None and wall.recognized)
             # A forward piece is decided only from a settled reading (#289 pass 4): no movement on an unread scene.
             action = plan.step(time.monotonic(), outline=outline,
-                               transaction=transaction_state(shop, wall_transactions > 0),
+                               transaction=spawn_transaction(shop, wall_transactions, approach_presses),
                                center=wall.center if outline else None,
                                reading_t=reading.t_mono if reading is not None else None)
             if action == END:
