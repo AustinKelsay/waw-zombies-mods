@@ -228,12 +228,14 @@ def frame_inputs(reading, *, log_text: str):
     """``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` from the newest completed rendered reading.
 
     ``reading`` is ``SceneReader.latest()``: None when absent or older than the reader's bound, so a
-    missing reading fails closed. Scenery is the narrow calibrated landmark. HUD health requires a
-    readable score on that same fresh frame. No zombie position or engine value enters here.
+    missing reading fails closed. Scenery is the same calibrated facade shape read from either the narrow
+    calibrated region or the wide navigation cue (#289 take 2: the facade sat right of the narrow region in
+    43 frames, and the wide cue found it with identical thresholds). A facade in neither region is no scene.
+    HUD health requires a readable score on that same fresh frame. No zombie position or engine value enters here.
     """
     if reading is None:
         return False, False, log_text
-    scene = reading.station.get("recognized") is True
+    scene = reading.station.get("recognized") is True or reading.station_wide.get("recognized") is True
     healthy = reading.labels.get("visible_score") is not None
     return scene, healthy, log_text
 

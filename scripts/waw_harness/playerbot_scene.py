@@ -71,6 +71,16 @@ class SceneReader:
             return None
         return reading
 
+    def age(self, now=None):
+        """Seconds since the newest completed reading's frame, fresh or not; None when there is none.
+
+        Evidence only: a stale reading is still unknown to ``latest``.
+        """
+        now = self._clock() if now is None else now
+        with self._condition:
+            reading = self._latest
+        return None if reading is None else now - reading.t_mono
+
     def read_through(self, frame, timeout=1.5):
         """Bounded wait for this frame's own reading; for the one-time scenario start only.
 

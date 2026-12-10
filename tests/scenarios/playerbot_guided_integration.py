@@ -146,10 +146,24 @@ def _run(ctx):
     # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
                                                      prompt_exemplars=prompt_exemplars))
+    scene_status = collections.Counter()
     if survival_pilot is not None:
         # Kiting scenery and HUD freshness come only from the newest completed rendered reading;
         # an absent or stale reading fails closed inside frame_inputs.
-        combat.survival_inputs = lambda: survival_mode.frame_inputs(reader.latest(), log_text=ctx.tail.text)
+        def survival_scene_inputs():
+            # Evidence only, one count per survival tick: whether scenery was in view or the reading was too old.
+            current = reader.latest()
+            if current is None:
+                scene_status["stale_reading" if reader.age() is not None else "no_reading"] += 1
+            elif current.station.get("recognized") is True:
+                scene_status["facade_narrow"] += 1
+            elif current.station_wide.get("recognized") is True:
+                scene_status["facade_wide_only"] += 1
+            else:
+                scene_status["no_facade"] += 1
+            return survival_mode.frame_inputs(current, log_text=ctx.tail.text)
+
+        combat.survival_inputs = survival_scene_inputs
     approach = {"outline_frames": 0, "turns": 0, "steps": 0, "ended_at": None, "purchased": False}
     shop = None
     wall_transactions = 0
@@ -874,6 +888,7 @@ def _run(ctx):
                      "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
                      "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
                                                               if e.get("advance_gate"))),
+                     "scene_status": dict(scene_status),
                      "spawn_gun_tries": spawn_gun["tries"],
                      "run_s": run_s, "finished": survival_pilot.finished()},
                     indent=2, allow_nan=False))

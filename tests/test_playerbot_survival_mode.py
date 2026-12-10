@@ -321,14 +321,26 @@ class FrameFedInputsTests(unittest.TestCase):
     """
 
     @staticmethod
-    def reading(t, *, recognized, score=500):
+    def reading(t, *, recognized, score=500, wide=None):
         from types import SimpleNamespace
         labels = {} if score is None else {"visible_score": score}
-        return SimpleNamespace(t_mono=t, station={"recognized": recognized}, station_wide={}, wall=None, labels=labels)
+        wide = recognized if wide is None else wide
+        return SimpleNamespace(t_mono=t, station={"recognized": recognized},
+                               station_wide={"recognized": wide}, wall=None, labels=labels)
 
     def test_fresh_recognized_landmark_with_readable_hud_is_scene_and_healthy(self):
         inputs = mode.frame_inputs(self.reading(10.0, recognized=True), log_text="x")
         self.assertEqual(inputs, (True, True, "x"))
+
+    def test_facade_seen_only_by_the_navigation_cue_is_still_scene(self):
+        # #289 take 2 (fix3c): 43 of 523 frames had the facade in view right of the narrow
+        # calibrated region (x > .42). The wide navigation cue sees it with the same thresholds.
+        inputs = mode.frame_inputs(self.reading(10.0, recognized=False, wide=True), log_text="")
+        self.assertEqual(inputs, (True, True, ""))
+
+    def test_no_recognition_in_either_region_is_no_scene(self):
+        inputs = mode.frame_inputs(self.reading(10.0, recognized=False, wide=False), log_text="")
+        self.assertEqual(inputs, (False, True, ""))
 
     def test_unrecognized_landmark_is_no_scene_but_still_healthy_hud(self):
         self.assertEqual(mode.frame_inputs(self.reading(10.0, recognized=False), log_text=""), (False, True, ""))
@@ -367,6 +379,52 @@ class FrameFedInputsTests(unittest.TestCase):
         pilot.observe_round(2, 9.5)  # a lull after a round start; with no round seen the tick is combat
         decision = pilot.repair_plan(t=10.0, window="w1", prompt="board:repair", balance=500, board=None, now=10.0)
         self.assertEqual((decision.action, decision.reason), ("skip", "board_not_open"))
+
+
+class FacadeRegionTests(unittest.TestCase):
+    """The real recognizer on synthetic pixels: a three-bar green facade right of the narrow region.
+
+    The expected verdicts are literal: the narrow calibrated region must miss a facade at x ~ .65,
+    the navigation cue must find it, and a lone green stripe or a green-free frame is never a scene.
+    """
+
+    W = H = 200
+
+    @classmethod
+    def frame(cls, bar_x):
+        from waw_harness.playerbot import VisibleFrame
+        dark, green = bytes((30, 30, 30)), bytes((40, 200, 80))
+        rows = [bytearray(dark * cls.W) for _ in range(cls.H)]
+        for x in bar_x:
+            for dx in (0, 1):
+                for y in range(80, 120):
+                    rows[y][(x + dx) * 3:(x + dx) * 3 + 3] = green
+        return VisibleFrame(0.0, cls.W, cls.H, b"".join(bytes(row) for row in rows), 3)
+
+    def test_right_side_facade_is_missed_by_the_narrow_region_and_found_by_the_wide_cue(self):
+        from waw_harness.playerbot_navigation import station_scene
+        frame = self.frame((120, 130, 140))
+        self.assertFalse(station_scene(frame)["recognized"])
+        self.assertTrue(station_scene(frame, wide=True)["recognized"])
+
+    def test_survival_scene_follows_the_wide_cue_on_real_pixels(self):
+        from types import SimpleNamespace
+        from waw_harness.playerbot_navigation import station_scene
+        frame = self.frame((120, 130, 140))
+        reading = SimpleNamespace(t_mono=0.0, station=station_scene(frame),
+                                  station_wide=station_scene(frame, wide=True), wall=None,
+                                  labels={"visible_score": 500})
+        self.assertEqual(mode.frame_inputs(reading, log_text=""), (True, True, ""))
+
+    def test_a_single_green_stripe_is_not_a_facade(self):
+        from waw_harness.playerbot_navigation import station_scene
+        self.assertFalse(station_scene(self.frame((140,)), wide=True)["recognized"])
+
+    def test_a_green_free_frame_is_no_scene_in_either_region(self):
+        from waw_harness.playerbot_navigation import station_scene
+        frame = self.frame(())
+        self.assertFalse(station_scene(frame)["recognized"])
+        self.assertFalse(station_scene(frame, wide=True)["recognized"])
 
 
 class UnknownLoadoutResupplyTests(unittest.TestCase):
