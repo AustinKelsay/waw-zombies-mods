@@ -218,6 +218,20 @@ def run(ctx) -> None:
         # 200 bounty + the stock kill points for the Volatile and for the zombie the burst killed (credited to the host).
         ctx.require("burst_kill_credited", score_after - score_before >= 200 + 2 * 50, f"{score_before} -> {score_after}")
 
+    with ctx.step("act_next_round"):
+        # The hurt zombie (target1) is round 12's last enemy: knifed, round 13 brings fresh zombies to promote.
+        cursor = ctx.tail.cursor()
+        deadline = time.monotonic() + 120
+        started = None
+        while started is None and time.monotonic() < deadline:
+            if pl.variant(ctx).get("zombies", "0") != "0":
+                el.knife_one(ctx, mode="")
+            time.sleep(1.0)
+            ctx.tail.poll()
+            started = ctx.tail.first_since(cursor, "BZ_EVENT", "ROUND_START", round="13")
+        ctx.require("round_13_started", started is not None, str(pl.variant(ctx)))
+        pl.stand(ctx, FLOOR, el.SHOT_YAW)
+
     with ctx.step("act_cryo_defuses"):
         force_volatile(ctx)
         spot = el.ahead(FLOOR, el.SHOT_YAW, el.SHOT_RANGE)
