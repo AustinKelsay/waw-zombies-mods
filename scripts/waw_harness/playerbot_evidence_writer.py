@@ -38,10 +38,15 @@ def shop_evidence(*, enabled, spawn_balance, name_labels, prompt_labels, wall_cu
 
 def survival_evidence(*, pilot, resupply_log, resupply_pending, repair_log, repair_frames, track,
                       scene_status, spawn_gun_tries, run_s) -> dict:
-    """The survival.json payload for a survival take. ``pilot`` exposes ``lull``, ``repair_trips`` and ``finished()``."""
+    """The survival.json payload for a survival take.
+
+    ``pilot`` exposes ``lull``, ``navigation_trips`` (one record per engine-guided navigation, aborts
+    included, #372), ``repair_trips`` (each carrying its own ``navigation`` block) and ``finished()``.
+    """
     return {
         "resupply_trips": resupply_log,
         "resupply_pending": resupply_pending,
+        "navigation_trips": pilot.navigation_trips,
         "repair": repair_log,
         "repair_trips": pilot.repair_trips,
         "repair_frames": repair_frames,

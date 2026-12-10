@@ -26,12 +26,31 @@ def scratch_dir():
     return tempfile.TemporaryDirectory(prefix="evidence-", dir=SCRATCH)
 
 
+def navigation_record(reason, outcome, abort_reason=None):
+    """One navigation trip record as the survival pilot keeps it (#372): the navigate evidence plus its reason."""
+    return {"reason": reason, "navigation_source": "engine_guided", "target": "pf587_auto1" if reason == "repair"
+            else "kar98k_wall", "outcome": outcome, "abort_reason": abort_reason,
+            "start": {"eye": [-120.0, 40.0], "yaw": 90.0}, "arrival": {"units": 9.4, "reach": 36} if outcome == "arrived" else None,
+            "pieces": {"forward": 14, "turn": 6}, "side_steps": 0, "turn_applied_counts": [4, 3],
+            "path": [[-120.0, 40.0], [-96.0, 40.0]], "path_truncated": False}
+
+
+def repair_record(outcome="arrived"):
+    """A repair trip record carrying its own navigation block (#372)."""
+    navigation = navigation_record("repair", outcome, None if outcome == "arrived" else "zombie_threat")
+    return {"window": "pf587_auto1", "round": 2, "target": "pf587_auto1", "navigation_source": "engine_guided",
+            "start_units_from_board": 271.0, "outcome": "repaired" if outcome == "arrived" else None,
+            "abort_reason": navigation["abort_reason"], "navigation": navigation, "return": None, "end": None}
+
+
 class FakePilot:
-    """The survival pilot's evidence surface: a real RoundLull, the repair trip count and the finished flag."""
+    """The survival pilot's evidence surface: a real RoundLull, navigation and repair trip records, finished flag."""
 
     def __init__(self):
         self.lull = RoundLull()
-        self.repair_trips = 1
+        self.navigation_trips = [navigation_record("spawn", "arrived"),
+                                 navigation_record("resupply", "aborted", "zombie_threat")]
+        self.repair_trips = [repair_record("arrived")]
         self._finished = False
 
     def finished(self):
@@ -77,10 +96,29 @@ class SurvivalEvidenceTests(unittest.TestCase):
         self.assertEqual(payload["advance_gates"], {"hold": 2, "advance": 1})
         self.assertEqual(payload["emergency_gates"], {"backpedal": 1})
         self.assertEqual(payload["kite_decisions"], ["kite_left", "retreat"])
-        self.assertEqual(payload["repair_trips"], 1)
+        self.assertEqual([t["outcome"] for t in payload["repair_trips"]], ["repaired"])
         self.assertEqual(payload["spawn_gun_tries"], 2)
         self.assertEqual(payload["run_s"], 412.5)
         self.assertFalse(payload["finished"])
+
+    def test_navigation_trips_and_repair_navigation_are_carried_through_unchanged(self):
+        pilot = realistic_pilot()
+        payload = writer.survival_evidence(pilot=pilot, resupply_log=[], resupply_pending=None, repair_log=[],
+                                           repair_frames=0, track=[], scene_status={}, spawn_gun_tries=0, run_s=0.0)
+        self.assertEqual([t["reason"] for t in payload["navigation_trips"]], ["spawn", "resupply"])
+        self.assertEqual(payload["navigation_trips"][0]["outcome"], "arrived")
+        self.assertEqual(payload["navigation_trips"][1]["abort_reason"], "zombie_threat")
+        self.assertEqual(payload["repair_trips"][0]["navigation"]["outcome"], "arrived")
+        self.assertEqual(payload["repair_trips"][0]["navigation"]["arrival"]["reach"], 36)
+        self.assertEqual(payload["repair_trips"][0]["navigation"]["path"], [[-120.0, 40.0], [-96.0, 40.0]])
+
+    def test_an_aborted_repair_navigation_keeps_its_abort_reason_on_the_trip(self):
+        pilot = FakePilot()
+        pilot.repair_trips = [repair_record("aborted")]
+        payload = writer.survival_evidence(pilot=pilot, resupply_log=[], resupply_pending=None, repair_log=[],
+                                           repair_frames=0, track=[], scene_status={}, spawn_gun_tries=0, run_s=0.0)
+        self.assertIsNone(payload["repair_trips"][0]["outcome"])
+        self.assertEqual(payload["repair_trips"][0]["abort_reason"], "zombie_threat")
 
     def test_a_lull_that_is_still_in_a_wave_reports_it_active_and_no_clear_time(self):
         pilot = FakePilot()
@@ -157,6 +195,9 @@ class EndOfGameWriteTests(unittest.TestCase):
                                        "input_log.json", "motion.json", "shop.json", "survival.json"])
             survival = json.loads((Path(directory) / "survival.json").read_text())
             self.assertEqual(survival["lull"], {"wave_active": False, "cleared_at": 140.5})
+            self.assertEqual([t["reason"] for t in survival["navigation_trips"]], ["spawn", "resupply"])
+            self.assertEqual(survival["navigation_trips"][1]["abort_reason"], "zombie_threat")
+            self.assertEqual(survival["repair_trips"][0]["navigation"]["outcome"], "arrived")
             self.assertEqual(json.loads((Path(directory) / "shop.json").read_text())["purchases"][0]["balance"], 300)
 
     def test_a_non_survival_take_writes_no_survival_file(self):
