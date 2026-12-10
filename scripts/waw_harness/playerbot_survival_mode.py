@@ -238,10 +238,15 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
                                 hud_healthy=hud_healthy, busy=busy):
             maneuver = "advance"
         gate = pilot.advance.reason
-    if maneuver is None and pilot.emergency.decide(
+    emergency_gate = None
+    if maneuver is None:
+        emergency = pilot.emergency.decide(
             now, distance=distance, cannot_engage=cannot_engage(sample, decision, distance, aim_error),
-            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end):
-        maneuver = EMERGENCY_MANEUVER
+            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end)
+        # The refusal reason is recorded per tick: take 5's last 30 s could not be attributed without it.
+        emergency_gate = pilot.emergency.reason
+        if emergency:
+            maneuver = EMERGENCY_MANEUVER
     if maneuver is None:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     if maneuver == "advance":
@@ -255,7 +260,8 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
         nominal = KITE_MANEUVERS[maneuver][1] / 1000 if maneuver in KITE_MANEUVERS else 0.0
     if dispatched and maneuver is not None:
         pilot.last_walk_end = now + nominal
-    return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate}
+    return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate,
+            "emergency_gate": emergency_gate}
 
 
 def frame_inputs(reading, *, log_text: str):

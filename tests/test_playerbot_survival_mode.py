@@ -209,7 +209,21 @@ class SurvivalTickTests(unittest.TestCase):
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
                                     inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False,
                                     sleep=lambda _: None)
-        self.assertEqual(result, {"movement": None, "movement_dispatched": False, "advance_gate": "not_considered:wait"})
+        self.assertEqual(result, {"movement": None, "movement_dispatched": False, "advance_gate": "not_considered:wait",
+                                  "emergency_gate": "no_zombie"})
+        self.assertEqual(owner.edges, [])
+
+    def test_tick_reports_why_the_emergency_was_refused(self):
+        # #289 take 5 round 3: 88 ticks with a zombie inside 90 units and a dry gun were refused, and the record could not say why.
+        from waw_harness.playerbot_combat import CombatDecision, CombatSample, ZombieTarget
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        owner = FakeOwner()
+        dry = CombatSample(1, 1, 0, 100, 0, .1, (0, 0, 60), 0, 0, "zombie_colt", 0, 0, (ZombieTarget(1, (60, 0, 60)),))
+        result = mode.survival_tick(pilot, sample=dry, decision=CombatDecision("look"), now=1.0,
+                                    inputs=(False, False, ""), owner=owner, allowed=lambda: True, busy=False,
+                                    sleep=lambda _: None)
+        self.assertIsNone(result["movement"])
+        self.assertEqual(result["emergency_gate"], "no_hud")
         self.assertEqual(owner.edges, [])
 
 

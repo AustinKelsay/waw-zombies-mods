@@ -271,3 +271,36 @@ class UnreadPromptTests(unittest.TestCase):
         policy.blocked_prompt = "kar98k:gun"
         view = ShopView(10.0, "spawn", 500, "kar98k:gun", None, 8, None, healthy=True)
         self.assertEqual(policy.decide(view, 10.0).reason, "already_attempted")
+
+
+class SpawnRetryEvidenceTests(unittest.TestCase):
+    """#289 take 5: a spawn Kar98k press that left the rendered balance at 500 was never re-approached.
+
+    The scenario treated any wall press (held_s present, debit confirmed or not) as a possible debit, so SPAWN_GUN_TRIES
+    never ran. Only a press that may have debited blocks the retry.
+    """
+
+    def resolved(self, reason, before_balance, after_balance):
+        return {"action": "continue", "reason": reason, "before": {"balance": before_balance, "prompt": "kar98k:gun"},
+                "view": {"balance": after_balance, "prompt": "none"}}
+
+    def test_unconfirmed_press_with_the_balance_unchanged_is_no_debit(self):
+        # take 5: pressed at 500, resolved unconfirmed at 500 on a healthy frame; the post-press screenshot shows no purchase.
+        from waw_harness.playerbot_shop import wall_press_may_have_debited
+        self.assertFalse(wall_press_may_have_debited([self.resolved("wall_unresolved", 500, 500)]))
+
+    def test_a_lower_or_unreadable_balance_may_be_a_debit(self):
+        from waw_harness.playerbot_shop import wall_press_may_have_debited
+        self.assertTrue(wall_press_may_have_debited([self.resolved("wall_unresolved", 500, 300)]))
+        self.assertTrue(wall_press_may_have_debited([self.resolved("wall_unresolved", 500, None)]))
+
+    def test_a_confirmed_debit_is_always_a_possible_debit(self):
+        from waw_harness.playerbot_shop import wall_press_may_have_debited
+        self.assertTrue(wall_press_may_have_debited([self.resolved("wall_hud_confirmed", 500, 300)]))
+
+    def test_abandoned_presses_and_empty_journals_are_no_debit(self):
+        from waw_harness.playerbot_shop import wall_press_may_have_debited
+        abandoned = {"action": "skip", "reason": "wall_transactions_exhausted", "phase": "wall",
+                     "before": {"balance": 500, "prompt": "kar98k:gun"}, "view": {"balance": 500, "prompt": "kar98k:gun"}}
+        self.assertFalse(wall_press_may_have_debited([abandoned]))
+        self.assertFalse(wall_press_may_have_debited([]))

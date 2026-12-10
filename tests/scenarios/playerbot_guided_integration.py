@@ -23,7 +23,8 @@ from waw_harness.playerbot_hud import load_exemplars, read_prompt
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
-from waw_harness.playerbot_shop import SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt
+from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt,
+                                        wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
@@ -756,7 +757,8 @@ def _run(ctx):
                         repair_log.append({"at": current.t_mono, "action": plan.action, "reason": plan.reason})
                 owned_gun = any(e.get("reason") == "wall_hud_confirmed" and (e.get("before") or {}).get("prompt") == "kar98k:gun"
                                 for e in (shop.journal if shop is not None else []))
-                pressed_wall = any("held_s" in d for d in shop_dispatches if d.get("reason") == "wall")
+                # A press counts only if it may have debited: held_s is recorded after every press, debit or not (take 5).
+                pressed_wall = wall_press_may_have_debited(shop.journal if shop is not None else [])
                 if (survival_pilot is not None and shop is not None and not owned_gun and not pressed_wall
                         and shop.spawn_balance >= SHOP_PRICES["kar98k:gun"] and spawn_gun["tries"] < SPAWN_GUN_TRIES
                         and now - spawn_gun["last"] >= SPAWN_GUN_RETRY_S and not spawn_only):
@@ -888,6 +890,8 @@ def _run(ctx):
                      "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
                      "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
                                                               if e.get("advance_gate"))),
+                     "emergency_gates": dict(collections.Counter(e.get("emergency_gate") for e in combat.track
+                                                                 if e.get("emergency_gate"))),
                      "scene_status": dict(scene_status),
                      "spawn_gun_tries": spawn_gun["tries"],
                      "run_s": run_s, "finished": survival_pilot.finished()},
