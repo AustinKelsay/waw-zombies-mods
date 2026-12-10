@@ -44,8 +44,15 @@ class FakeOwner:
 class LaunchAuditTests(unittest.TestCase):
     def test_survival_launch_declares_no_aid_and_is_accepted(self):
         launch = mode.launch_fields("survival")
-        self.assertEqual(launch, {"mode": "survival", "invulnerability": False})
+        self.assertEqual(launch, {"mode": "survival", "invulnerability": False, "navigation_source": "engine_guided"})
         mode.audit_launch({**AimSettings().provenance("0" * 64), **launch})
+
+    def test_survival_refuses_a_launch_without_engine_guided_navigation(self):
+        launch = {"mode": "survival", "invulnerability": False, "aim_source": "engine_guided"}
+        with self.assertRaises(ValueError):
+            mode.audit_launch(launch)
+        with self.assertRaises(ValueError):
+            mode.audit_launch({**launch, "navigation_source": "dead_reckoning"})
 
     def test_standard_launch_is_unchanged(self):
         self.assertEqual(mode.launch_fields("standard"), {"mode": "standard", "invulnerability": False})
