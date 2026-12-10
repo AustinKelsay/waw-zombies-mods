@@ -14,7 +14,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from waw_harness.playerbot_wallbuy import (  # noqa: E402
-    BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, FRAME_LAG_S, WALL_RETRIES,
+    BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, FRAME_LAG_S, TAP_HOLD_S, TAP_POLL_S, WALL_PRESSES, WALL_RETRIES,
     buy_wall, debit_confirmed, last_movement_edge,
 )
 
@@ -151,6 +151,51 @@ class OvershootTests(unittest.TestCase):
         rig = Rig(lambda t, b: "kar98k:gun", log, start=start, max_frames=0)
         result = rig.buy()
         self.assertEqual((result.outcome, rig.pressed), ("no_post_stop_frame", []))
+
+
+class TapAndRepressTests(unittest.TestCase):
+    """The wall purchase is a short tap, and a re-press needs its own fresh, OCR-confirmed prompt (#289 item 4)."""
+
+    def scripted(self, labels, taps):
+        """buy_wall over scripted frames: ``labels`` per frame, ``taps`` the HUD confirmation per tap."""
+        frames = iter(SimpleNamespace(t_mono=10.0 + i * .1, label=label) for i, label in enumerate(labels))
+        tapped, backups = [], []
+        tap_results = iter(taps)
+
+        def press(frame):
+            tapped.append(frame.t_mono)
+            return next(tap_results)
+
+        result = buy_wall("kar98k:gun", next_frame=lambda: next(frames, None), log=[],
+                          read_prompt=lambda frame: frame.label, press=press,
+                          back_up=lambda: backups.append(1))
+        return result, tapped, backups
+
+    def test_a_tap_is_short_and_the_debit_is_polled_after_it(self):
+        self.assertEqual(TAP_HOLD_S, .35)
+        self.assertGreater(TAP_POLL_S, TAP_HOLD_S)
+
+    def test_a_confirmed_first_tap_is_the_only_press(self):
+        result, tapped, _ = self.scripted(["kar98k:gun"], [True])
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(len(tapped), 1)
+
+    def test_an_unconfirmed_tap_represses_only_on_a_fresh_confirmed_prompt(self):
+        result, tapped, _ = self.scripted(["kar98k:gun", "kar98k:gun", "kar98k:gun"], [False, False, True])
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(len(tapped), 3)
+        self.assertLess(tapped[0], tapped[1])  # each re-press follows a newer frame
+
+    def test_no_re_press_without_the_prompt_on_a_fresh_frame(self):
+        result, tapped, backups = self.scripted(["kar98k:gun", "none", "none", "none"], [False])
+        self.assertEqual(len(tapped), 1)            # never a second tap on an unread or missing prompt
+        self.assertEqual(result.outcome, "prompt_lost")
+        self.assertEqual(len(backups), 1)           # round 2 backs up; the last round ends the purchase, no back-up
+
+    def test_re_presses_are_bounded_then_the_purchase_is_unconfirmed(self):
+        result, tapped, _ = self.scripted(["kar98k:gun"] * (WALL_PRESSES + 2), [False] * (WALL_PRESSES + 2))
+        self.assertEqual(result.outcome, "unconfirmed")
+        self.assertEqual(len(tapped), WALL_PRESSES)
 
 
 class ConstantsTests(unittest.TestCase):

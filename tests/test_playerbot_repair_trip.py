@@ -13,6 +13,7 @@ import statistics
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import test_playerbot_navigate as nav_tests  # noqa: E402
 from waw_harness import playerbot_navigate as navigate  # noqa: E402
 from waw_harness import playerbot_hud as hud
+from waw_harness import playerbot_ocr as ocr
 from waw_harness import playerbot_repair as repair
 from waw_harness import playerbot_repair_trip as trip
 from waw_harness import playerbot_retrace as retrace
@@ -571,23 +573,39 @@ class RepairPortTests(unittest.TestCase):
 
 
 class PromptReaderTests(unittest.TestCase):
-    def test_without_a_labelled_exemplar_the_repair_prompt_is_unknown(self):
-        frame = hud_frame("prompt-kar98k-gun-cap3-f069.png")
-        self.assertIsNone(hud.read_prompt(frame, ()))
+    """The OCR prompt reader never invents a repair prompt (#289 2026-12-10).
 
-    def test_only_a_labelled_board_repair_exemplar_reads_as_the_repair(self):
-        frame = hud_frame("prompt-kar98k-gun-cap3-f069.png")
-        _, prompts = hud.load_exemplars()
-        kar98k = [item for item in prompts if item.label == "kar98k:gun"]
-        self.assertEqual(hud.read_prompt(frame, prompts), "kar98k:gun")
-        relabelled = [hud.HudExemplar(item.signature, repair.REPAIR_PROMPT, item.left) for item in kar98k]
-        self.assertEqual(hud.read_prompt(frame, relabelled), repair.REPAIR_PROMPT)
+    No board:repair text has been verified from a labelled frame yet, so no template maps to it. The repair
+    window's real frames read ``none`` and the trip stays fail-closed until a repair prompt is captured and read.
+    """
+
+    def test_a_kar98k_prompt_frame_never_reads_as_the_repair_prompt(self):
+        frame = take13_frame()
+        self.assertEqual(hud.read_prompt(frame), "kar98k:gun")
+        self.assertNotEqual(hud.read_prompt(frame), repair.REPAIR_PROMPT)
+
+    def test_the_repair_window_frames_read_no_prompt_not_the_repair(self):
+        entry = next(e for e in corpus_labels() if e["id"] == "png-repair-capture-03-round1-pf587-auto1-png008")
+        band = corpus_prompt_band(entry)
+        self.assertEqual(ocr.read_prompt_band(band), "none")
+        self.assertNotEqual(ocr.read_prompt_band(band), repair.REPAIR_PROMPT)
 
 
-def hud_frame(name):
-    from test_playerbot_hud import prompt_frame
+def take13_frame():
+    from waw_harness.capture import read_png
+    image = read_png(ROOT / "tests" / "fixtures" / "playerbot_panel" / "take13_wall_prompt_bright_scene.png")
+    return SimpleNamespace(t_mono=1.0, width=image.width, height=image.height, channels=image.channels,
+                           pixels=b"".join(image.rows))
 
-    return prompt_frame(name)
+
+def corpus_labels():
+    return json.loads((ROOT / "tests" / "fixtures" / "playerbot_ocr" / "labels.json").read_text())["frames"]
+
+
+def corpus_prompt_band(entry):
+    from waw_harness.capture import read_png
+    image = read_png(ROOT / "tests" / "fixtures" / "playerbot_ocr" / "frames" / entry["id"] / "prompt.png")
+    return ocr.Picture(image.width, image.height, image.channels, b"".join(image.rows))
 
 
 if __name__ == "__main__":

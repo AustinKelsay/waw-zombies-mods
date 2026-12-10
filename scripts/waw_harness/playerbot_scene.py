@@ -124,11 +124,20 @@ class SceneReader:
                 self.completed += 1
 
 
-def analyze_frame(frame, *, weapon_exemplars=(), prompt_exemplars=()) -> SceneReading:
-    """Every static-scenery and HUD reading for one rendered frame (worker thread only)."""
+def analyze_frame(frame, *, weapon_exemplars=(), prompt_exemplars=(), ocr=None) -> SceneReading:
+    """Every static-scenery and HUD reading for one rendered frame (worker thread only).
+
+    With an ``OcrWorker``, the text labels are the worker's fresh readings: this never waits for OCR, so a
+    scene reading costs the pixel readers only. Without one (tests), the labels are read synchronously.
+    """
     from waw_harness.playerbot_hud import shop_labels
     from waw_harness.playerbot_navigation import station_scene
     from waw_harness.playerbot_wall import wall_scene
 
+    if ocr is not None:
+        ocr.request(frame)
+        labels = ocr.snapshot_labels()
+    else:
+        labels = shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars)
     return SceneReading(frame.t_mono, station_scene(frame), station_scene(frame, wide=True), wall_scene(frame),
-                        shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars))
+                        labels)

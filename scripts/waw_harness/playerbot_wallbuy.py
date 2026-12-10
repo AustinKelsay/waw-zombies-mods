@@ -36,6 +36,11 @@ BACK_PIECE_S = .12
 BACK_PIECES = 2
 # Certify-and-press rounds per purchase; overshoot backs up between rounds.
 WALL_RETRIES = 3
+# Use is tapped, not held: pressed this long, released, then the HUD debit is polled (#289 item 4).
+TAP_HOLD_S = .35
+TAP_POLL_S = 1.5
+# Presses per purchase. A re-press needs a fresh frame whose OCR prompt reads the expected wall buy again.
+WALL_PRESSES = 3
 # Frames read before a certified one is found; a frame source that never yields one ends the buy.
 POST_STOP_MAX_FRAMES = 60
 
@@ -70,21 +75,22 @@ def certify_post_stop_frame(next_frame, log, read_prompt, *, max_frames=POST_STO
 
 @dataclass
 class WallBuy:
-    outcome: str  # "pressed" | "vetoed" | "prompt_lost" | "no_post_stop_frame"
+    outcome: str  # "pressed" (HUD debit confirmed) | "vetoed" | "prompt_lost" | "unconfirmed" | "no_post_stop_frame"
     trace: list = field(default_factory=list)
 
 
-def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES, veto=None):
-    """Stop, certify, then press only on a certified frame that still reads ``expected``.
+def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES, veto=None,
+             presses=WALL_PRESSES):
+    """Stop, certify, then tap Use only on a certified frame whose OCR prompt reads ``expected``.
 
-    ``press(frame)`` holds Use and returns whether the HUD confirmed the purchase; it is
-    called at most once. ``back_up()`` dispatches one bounded back-up; it runs only after a
-    certified frame that reads a different, labelled prompt. The loop is bounded by
-    ``retries`` certifications, so an overshoot that never recovers ends the purchase.
-    ``veto(frame)`` returns a reason when the certified frame shows a Station prompt or an open
-    panel (#289 take 10); a vetoed frame never presses and ends the transaction as ``vetoed``.
+    ``press(frame)`` taps Use, polls the HUD debit, and returns whether the purchase was confirmed. After
+    an unconfirmed tap the next press needs a new certified frame that reads ``expected`` again, so each
+    re-press has a fresh OCR-confirmed prompt. At most ``presses`` taps are made. ``back_up()`` runs only
+    after a certified frame that reads a different, labelled prompt. ``veto(frame)`` returns a reason when
+    the certified frame shows a Station prompt or an open panel (#289 take 10); a vetoed frame never presses.
     """
     trace = []
+    pressed = 0
     for round_number in range(1, retries + 1):
         frame, label = certify_post_stop_frame(next_frame, log, read_prompt)
         if frame is None:
@@ -98,9 +104,15 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
             if reason:
                 entry["vetoed"] = reason
                 return WallBuy("vetoed", trace)
-            entry["confirmed_by_hud"] = bool(press(frame))
+            confirmed = bool(press(frame))
+            pressed += 1
             entry["pressed"] = True
-            return WallBuy("pressed", trace)
+            entry["confirmed_by_hud"] = confirmed
+            if confirmed:
+                return WallBuy("pressed", trace)
+            if pressed >= presses:
+                return WallBuy("unconfirmed", trace)
+            continue  # a re-press waits for its own fresh, confirmed prompt
         if round_number == retries:
             break
         back_up()
@@ -144,8 +156,10 @@ class WallHoldScene:
         """The frame that shows the debit after ``since``, or None while it does not."""
         frame = next_frame()
         reading = self.observe(frame)
+        # The debit is judged on the score's own frame when the scene carries one (#289 OCR worker).
         if reading is None or not debit_confirmed(reading.labels, before=before, price=price,
-                                                  frame_t=reading.t_mono, since=since):
+                                                  frame_t=reading.labels.get("score_t", reading.t_mono),
+                                                  since=since):
             return None
         self.confirmed = frame
         return frame

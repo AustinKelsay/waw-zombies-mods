@@ -19,7 +19,10 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_hud import load_exemplars, read_prompt
+from waw_harness.playerbot_ocr_worker import OcrWorker
+
+# A certified frame's prompt read may wait this long for its own OCR reading (off the look tick, in the purchase path).
+WALL_OCR_WAIT_S = .6
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
@@ -28,11 +31,13 @@ from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness import playerbot_panel as panel
+from waw_harness import playerbot_evidence_writer as evidence_writer
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
-from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
+from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
+                                           WallHoldScene, buy_wall)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
-                                            departure_deadline, transaction_state)
+                                            departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
 
 
@@ -183,11 +188,16 @@ def _run(ctx):
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
     # #253 shopping from rendered frames only. Labels are the committed visual
     # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
-    weapon_exemplars, prompt_exemplars = load_exemplars()
+    # OCR reads the rendered text: no labelled exemplars (playerbot_ocr).
+    weapon_exemplars, prompt_exemplars = (), ()
     # Every scenery and HUD reading runs on this worker, never on the control loop:
     # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
+    # Text (prompt, panel, HUD points, weapon name) is read by the OCR worker on its own thread (#289 2026-12-10,
+    # about 0.9 s a frame): the scene reader only takes its latest fresh results, and the control loop never waits.
+    ocr = OcrWorker()
+    ocr.set_phase("shop")
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
-                                                     prompt_exemplars=prompt_exemplars))
+                                                     prompt_exemplars=prompt_exemplars, ocr=ocr))
     scene_status = collections.Counter()
     if survival_pilot is not None:
         # Kiting scenery and HUD freshness come only from the newest completed rendered reading;
@@ -340,27 +350,31 @@ def _run(ctx):
 
                 def press(_certified):
                     since = time.monotonic()
-                    # Held until the rendered -price debit on a frame captured after the press began,
-                    # or until the bound (#253: the debit alone confirms the buy). Every completed
-                    # scene reading is recorded through the whole purchase, so the timeline has no gap.
                     shop.press_started(since)
 
                     def debited():
                         return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
 
-                    # A Station prompt or an open panel ends the hold at once (#289 take 10): the debit
-                    # is hidden under an open panel, so the debit alone never ends the hold there.
-                    held = player.hold_use(decision.hold_ms / 1000, debited, vetoed=lambda: veto_on(player.frame()))
-                    entry["held_s"] = held
-                    entry["debit_confirmed"] = held is not None
-                    if held is not None:
+                    # One tap: Use is held TAP_HOLD_S and released (a Station prompt or an open panel ends
+                    # it at once, #289 take 10), then the rendered -price debit is polled on frames captured
+                    # after the press (#253: the debit alone confirms the buy). The tap is released before the poll.
+                    tap_started = time.monotonic()
+                    player.hold_use(TAP_HOLD_S, lambda: False, vetoed=lambda: veto_on(player.frame()))
+                    tapped_s = round(time.monotonic() - tap_started, 3)
+                    poll_end = time.monotonic() + TAP_POLL_S
+                    while time.monotonic() < poll_end and not debited():
+                        time.sleep(.05)
+                    confirmed = wall_scene.confirmed is not None
+                    entry["held_s"] = tapped_s
+                    entry["debit_confirmed"] = confirmed
+                    if confirmed:
                         screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
                         # Private corroboration (#253): the engine's own weapon list after the debit.
                         # Recorded as purchase evidence only; the bot never reads it to decide.
                         entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
                     # Evidence of the rendered result after every press, confirmed or not.
                     screenshot(player.frame(), f"wall-after-press-{wall_transactions}.png")
-                    return held is not None
+                    return confirmed
 
                 def back_up():
                     for _ in range(BACK_PIECES):
@@ -371,11 +385,17 @@ def _run(ctx):
                 wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
 
                 def veto_on(frame):
-                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10)."""
-                    reading = wall_scene.observe(frame)
-                    labels = reading.labels if reading is not None else {}
-                    return panel.use_veto(panel_open=panel.station_panel_open(frame),
-                                          station_prompt=labels.get("station_prompt"))
+                    """The reason Use is forbidden now: a Station prompt or an open panel (#289 take 10).
+
+                    The hold polls every tick, so this reads only the worker's latest fresh results and never waits.
+                    A wall-buy prompt is never a panel (panel.panel_from_results), so a bright wall cannot veto a
+                    real Kar98k prompt (#289 take 13).
+                    """
+                    wall_scene.observe(frame)
+                    prompt = ocr.value("prompt")
+                    station = prompt if prompt is not None and prompt.startswith("station:") else None
+                    return panel.use_veto(panel_open=panel.panel_from_results(ocr.value("panel"), prompt),
+                                          station_prompt=station)
 
                 def close_open_panel():
                     """Release every key and close an open panel with bounded Escape presses (#289 take 10).
@@ -385,8 +405,11 @@ def _run(ctx):
                     """
                     guard = panel.PanelGuard()
                     verdict, paused = "clear", False
-                    for _ in range(panel.MAX_ESCAPES + 1):
-                        verdict = guard.observe(panel.station_panel_open(player.frame()), at=time.monotonic())
+                    for _ in range(panel.MAX_ESCAPES + 1 + panel.CONFIRM_FRAMES):
+                        frame = player.frame()
+                        verdict = guard.observe(ocr.wait_for("panel", frame), at=time.monotonic())
+                        if verdict == "confirming":
+                            continue  # a second fresh frame must agree before any Escape (#289 take 13)
                         if verdict != "escape":
                             break
                         # Escape with no panel open would open the game menu: the frame detector alone is not
@@ -412,9 +435,17 @@ def _run(ctx):
 
                 ctx.tail.poll()
                 panel_offset = ctx.tail.cursor()
-                outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                   read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
-                                   press=press, back_up=back_up, veto=veto_on)
+                # Certification reads the prompt on each certified frame itself (exact frame, bounded wait); the
+                # hold and the debit poll run at the fast score cadence (#289 item 4).
+                ocr.set_phase("wall_buy")
+                ocr.set_fast_score(True)
+                try:
+                    outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
+                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S),
+                                       press=press, back_up=back_up, veto=veto_on)
+                finally:
+                    ocr.set_fast_score(False)
+                    ocr.set_phase("shop")
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
@@ -500,6 +531,7 @@ def _run(ctx):
         plan = SpawnApproach(time.monotonic())
         threat_check_at = 0.0
         threat_ended = False
+        approach_presses = wall_transactions  # only presses made inside this approach count (#289 take 13)
         while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
@@ -519,7 +551,7 @@ def _run(ctx):
             outline = bool(wall is not None and wall.recognized)
             # A forward piece is decided only from a settled reading (#289 pass 4): no movement on an unread scene.
             action = plan.step(time.monotonic(), outline=outline,
-                               transaction=transaction_state(shop, wall_transactions > 0),
+                               transaction=spawn_transaction(shop, wall_transactions, approach_presses),
                                center=wall.center if outline else None,
                                reading_t=reading.t_mono if reading is not None else None)
             if action == END:
@@ -1036,21 +1068,13 @@ def _run(ctx):
                              for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
             arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
             journal = shop.journal if shop is not None else []
-            shop_evidence = {
-                "enabled": shop is not None,
-                "spawn_balance": shop.spawn_balance if shop is not None else None,
-                "exemplar_labels": {"name": sorted({item.label for item in weapon_exemplars}),
-                                    "prompt": sorted({item.label for item in prompt_exemplars})},
-                "wall_cues": shop_wall_cues,
-                "ticks": shop_log,
-                "dispatched_use": shop_dispatches,
-                "purchases": [entry for entry in journal if entry.get("reason") == "wall_hud_confirmed"],
-                "journal": journal,
-            }
-            shop_evidence["spawn_approach"] = approach
-            shop_evidence["purchase_corroboration"] = purchase_corroboration
-            shop_evidence["dispatched_use"] = shop_dispatches
-            (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
+            shop_evidence = evidence_writer.shop_evidence(
+                enabled=shop is not None, spawn_balance=shop.spawn_balance if shop is not None else None,
+                name_labels=sorted({item.label for item in weapon_exemplars}),
+                prompt_labels=sorted({item.label for item in prompt_exemplars}),
+                wall_cues=shop_wall_cues, ticks=shop_log, dispatched_use=shop_dispatches, journal=journal,
+                spawn_approach=approach, purchase_corroboration=purchase_corroboration,
+                ocr_informational=ocr.informational())
             all_losses = (seq.losses + ([seq.loss] if seq.loss is not None else [])) if seq is not None else []
             report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
                           loss_at=(all_losses[-1].at if all_losses else None),
@@ -1075,33 +1099,24 @@ def _run(ctx):
             motion["passed"] = bool(motion["envelope_passed"] and certification["passed"]
                                     and not motion["frame_gaps"] and not motion["scene_label_gaps"]
                                     and not motion["capture"]["capture_pts_gaps"])
-            (directory / "combat-private.json").write_text(json.dumps(
-                {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
-            (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
-            (directory / "motion.json").write_text(json.dumps(motion, indent=2, allow_nan=False))
-            if survival_pilot is not None:
-                (directory / "survival.json").write_text(json.dumps(
-                    {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
-                     "navigation_trips": survival_pilot.navigation_trips,
-                     "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
-                     "repair_frames": repair_frames,
-                     "lull": {"wave_active": survival_pilot.lull.wave_active,
-                              "cleared_at": survival_pilot.lull.cleared_at},
-                     "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
-                     "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
-                                                              if e.get("advance_gate"))),
-                     "emergency_gates": dict(collections.Counter(e.get("emergency_gate") for e in combat.track
-                                                                 if e.get("emergency_gate"))),
-                     "scene_status": dict(scene_status),
-                     "spawn_gun_tries": spawn_gun["tries"],
-                     "run_s": run_s, "finished": survival_pilot.finished()},
-                    indent=2, allow_nan=False))
-            (directory / "input_log.json").write_text(json.dumps(ctx.input.log, indent=2, allow_nan=False))
-            (directory / "input_attempt_log.json").write_text(json.dumps(ctx.input.attempt_log, indent=2, allow_nan=False))
-            (directory / "audit.json").write_text(json.dumps(audit.report(), indent=2, allow_nan=False))
+            evidence_writer.write_evidence_files(directory, {
+                "shop.json": shop_evidence,
+                "combat-private.json": {"samples": combat.track, "events": events, "report": report},
+                "combat-metrics.json": report,
+                "motion.json": motion,
+                **({"survival.json": evidence_writer.survival_evidence(
+                    pilot=survival_pilot, resupply_log=resupply["log"], resupply_pending=resupply["pending"],
+                    repair_log=repair_log, repair_frames=repair_frames, track=combat.track,
+                    scene_status=scene_status, spawn_gun_tries=spawn_gun["tries"], run_s=run_s)}
+                   if survival_pilot is not None else {}),
+                "input_log.json": ctx.input.log,
+                "input_attempt_log.json": ctx.input.attempt_log,
+                "audit.json": audit.report(),
+            })
             ctx.input.motion = None
     finally:
         reader.close()
+        ocr.close()
         if video.process.poll() is None:
             video.close()
     if spawn_only:
@@ -1112,16 +1127,9 @@ def _run(ctx):
                   str({"purchases": shop_evidence["purchases"], "engine_after": engine,
                        "outcome": shop_dispatches[-1:]}))
         return
-    ctx.check("real_shots", report["shots"] > 0)
-    ctx.check("real_hit_awards", report["hit_awards"] > 0)
-    ctx.check("real_kills", report["kills"] > 0)
-    ctx.check("real_reload", report["reload_completions"] > 0)
-    ctx.check("close_knife_attempt", report["knife_attempts"] > 0)
-    ctx.check("combat_displacement_and_recovery", any(row["passed"] for row in recoveries))
-    ctx.check("single_match_continuity", continuity["passed"])
-    ctx.check("motion_envelope", motion["passed"])
-    ctx.check("walk_reload_overlap", motion["maneuver_dwell"].get("reload_walk", {}).get("reload_overlap_s", 0) > 0)
-    ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
+    for name, passed, detail in evidence_writer.report_checks(report, continuity=continuity, motion=motion,
+                                                              recoveries=recoveries):
+        ctx.check(name, passed, detail)
     if survival_mode.station_checks_applicable(game_mode):
         ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)

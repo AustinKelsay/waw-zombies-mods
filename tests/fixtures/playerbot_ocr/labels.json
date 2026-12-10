@@ -1,0 +1,1324 @@
+{
+ "version": 1,
+ "about": "Golden corpus of REAL rendered frames from the #289 playerbot takes (Enhanced Nacht). Each frame is stored as cropped OCR bands (see playerbot_ocr.BANDS); the labels were read by eye from the rendered crops and are the ground truth for the OCR gate.",
+ "labels": {
+  "prompt": "kar98k:gun = 'Press & hold F or O to buy Kar98k [Cost: 200]'; station:perk = 'Hold F or O to open the Specialty Perk Station'; wall:combined = 'For Weapon [Cost: 200], For Ammo [Cost: 100]' (abstain: never a purchase prompt); other:door = 'Press & hold F or O to Open Door [Cost: 1000]' (abstain); menu = a Station panel covers the prompt band; none = no prompt text.",
+  "panel_open": "true when the SPECIALTY PERK STATION header is visible",
+  "score / clip / reserve": "null where the HUD is covered by a panel or blurred into the scene"
+ },
+ "frames": [
+  {
+   "id": "take13-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t010",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 400
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t030",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 600
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t050",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 1000
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t070",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 1400
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take13-t090",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 1800
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 540,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 14
+  },
+  {
+   "id": "take13-t100",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 2000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 720,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 6
+  },
+  {
+   "id": "take13-t110",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 2200
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 830,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 0
+  },
+  {
+   "id": "take13-t120",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 2400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 830,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 0
+  },
+  {
+   "id": "take13-t140",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 2800
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 960,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take13-t150",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d7/take13",
+    "frame": 3000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 960,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take8-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d2/take8",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take8-t040",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d2/take8",
+    "frame": 800
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 510,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take8-t080",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d2/take8",
+    "frame": 1600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 670,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 7
+  },
+  {
+   "id": "take8-t120",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d2/take8",
+    "frame": 2400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 840,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 0
+  },
+  {
+   "id": "take10-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d4/take10",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take10-t010",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d4/take10",
+    "frame": 200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take10-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d4/take10",
+    "frame": 400
+   },
+   "prompt": "menu",
+   "panel_open": true,
+   "score": null,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take10-t040",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d4/take10",
+    "frame": 800
+   },
+   "prompt": "menu",
+   "panel_open": true,
+   "score": null,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take10-t060",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d4/take10",
+    "frame": 1200
+   },
+   "prompt": "menu",
+   "panel_open": true,
+   "score": null,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take7-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d1b/take7",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take7-t080",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d1b/take7",
+    "frame": 1600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 360,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take7-t160",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d1b/take7",
+    "frame": 3200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 560,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 35
+  },
+  {
+   "id": "take7-t240",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d1b/take7",
+    "frame": 4800
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1112,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 18
+  },
+  {
+   "id": "take7-t320",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d1b/take7",
+    "frame": 6400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1420,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 5
+  },
+  {
+   "id": "take9-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take9-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 400
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take9-t040",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 800
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take9-t060",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 1200
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take9-t080",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 1600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 430,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take9-t120",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 2400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 820,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 42
+  },
+  {
+   "id": "take9-t160",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 3200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 888,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 42
+  },
+  {
+   "id": "take9-t180",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 3600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 890,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take9-t200",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d3c/take9",
+    "frame": 4000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1030,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 40
+  },
+  {
+   "id": "take11-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d5/take11",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take11-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d5/take11",
+    "frame": 400
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take11-t030",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d5/take11",
+    "frame": 600
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take11-t040",
+   "source": {
+    "kind": "mp4",
+    "take": "289-day-d5/take11",
+    "frame": 800
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take6-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take6",
+    "frame": 400
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take6-t060",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take6",
+    "frame": 1200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take6-t100",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take6",
+    "frame": 2000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 430,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take2r-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take2r",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take2r-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take2r",
+    "frame": 400
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take2r-t100",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take2r",
+    "frame": 2000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 360,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take2r-t200",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take2r",
+    "frame": 4000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 620,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take2r-t300",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take2r",
+    "frame": 6000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 870,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 34
+  },
+  {
+   "id": "take4-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p2/take4",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take4-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p2/take4",
+    "frame": 400
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take3-t050",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p2/take3",
+    "frame": 1000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take3-t150",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p2/take3",
+    "frame": 3000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 580,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take3-t250",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p2/take3",
+    "frame": 5000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1210,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 37
+  },
+  {
+   "id": "take5-t020",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "take5-t120",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 2400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 718,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t220",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 4400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1060,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t260",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 5200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1060,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t320",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 6400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1060,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t380",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 7600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1200,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t400",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 8000
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 1468,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t520",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 10400
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 2290,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take5-t620",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night-p3/take5",
+    "frame": 12400
+   },
+   "prompt": "other:door",
+   "panel_open": false,
+   "score": 2440,
+   "weapon": "Colt M1911",
+   "clip": 4,
+   "reserve": 0
+  },
+  {
+   "id": "take1b-t000",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take1b",
+    "frame": 0
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 0,
+   "reserve": 32
+  },
+  {
+   "id": "take1b-t080",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take1b",
+    "frame": 1600
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "take1b-t160",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take1b",
+    "frame": 3200
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 550,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "take1b-t240",
+   "source": {
+    "kind": "mp4",
+    "take": "289-night1-e92bfdb/take1b",
+    "frame": 4800
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 690,
+   "weapon": "Kar98k",
+   "clip": 4,
+   "reserve": 30
+  },
+  {
+   "id": "png-wall-cue-1-png014",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d2/take8/playerbot_guided_integration/20261210T155428Z-3468578-898e705161d2/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png033",
+   "source": {
+    "kind": "png",
+    "path": "289-fix3c-c2660886/take2/playerbot_guided_integration/20261209T232419Z-2732329-53a7df5de3ed/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png035",
+   "source": {
+    "kind": "png",
+    "path": "289-fix3-e36a030d/take1/playerbot_guided_integration/20261209T224315Z-2703227-0ba2864b7b69/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png036",
+   "source": {
+    "kind": "png",
+    "path": "289-live2-f3b2ff5/take1/playerbot_guided_integration/20261209T220629Z-2684289-d09b6f38e7c8/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png050",
+   "source": {
+    "kind": "png",
+    "path": "289-live-51380ff/take1/playerbot_guided_integration/20261209T173812Z-2488785-d71e992442fe/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png073",
+   "source": {
+    "kind": "png",
+    "path": "289-night1-e92bfdb/take2r/playerbot_guided_integration/20261210T064956Z-2962448-aa8d79820a85/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png077",
+   "source": {
+    "kind": "png",
+    "path": "289-night-p2/take3/playerbot_guided_integration/20261210T071507Z-2978827-768bd6e9008a/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-cue-1-png099",
+   "source": {
+    "kind": "png",
+    "path": "289-night-p3/take6/playerbot_guided_integration/20261210T075724Z-3006687-4c9c3b9552c3/wall-cue-1.png"
+   },
+   "prompt": "kar98k:gun",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-wall-after-press-1-png003",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d1b/take7/playerbot_guided_integration/20261210T152731Z-3453989-040d113627e7/wall-after-press-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-bought-1-png004",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d1b/take7/playerbot_guided_integration/20261210T152731Z-3453989-040d113627e7/wall-bought-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-cue-1-png005",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d1b/take7/playerbot_guided_integration/20261210T152731Z-3453989-040d113627e7/wall-cue-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-after-press-1-png015",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d3c/take9/playerbot_guided_integration/20261210T164947Z-3513664-e59c9196bb7d/wall-after-press-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-bought-1-png016",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d3c/take9/playerbot_guided_integration/20261210T164947Z-3513664-e59c9196bb7d/wall-bought-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-after-press-1-png023",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d3/take9/playerbot_guided_integration/20261210T162405Z-3490364-91c9f091f2fe/wall-after-press-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-bought-1-png024",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d3/take9/playerbot_guided_integration/20261210T162405Z-3490364-91c9f091f2fe/wall-bought-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-wall-after-press-1-png031",
+   "source": {
+    "kind": "png",
+    "path": "289-fix3c-c2660886/take2/playerbot_guided_integration/20261209T232419Z-2732329-53a7df5de3ed/wall-after-press-1.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-station-after-1-png056",
+   "source": {
+    "kind": "png",
+    "path": "289-live-6a7787a/take2/playerbot_guided_integration/20261209T175104Z-2500563-1bfba93209a5/station-after-1.png"
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-station-before-1-png057",
+   "source": {
+    "kind": "png",
+    "path": "289-live-6a7787a/take2/playerbot_guided_integration/20261209T175104Z-2500563-1bfba93209a5/station-before-1.png"
+   },
+   "prompt": "station:perk",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-wall-after-press-1-png025",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d4/take10/playerbot_guided_integration/20261210T170835Z-3528842-6cb96942d321/wall-after-press-1.png"
+   },
+   "prompt": "menu",
+   "panel_open": true,
+   "score": null,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-repair-capture-01-round1-pf587-auto1-png006",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d2/take8/playerbot_guided_integration/20261210T155428Z-3468578-898e705161d2/repair-capture-01-round1-pf587_auto1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-repair-capture-03-round1-pf587-auto1-png008",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d2/take8/playerbot_guided_integration/20261210T155428Z-3468578-898e705161d2/repair-capture-03-round1-pf587_auto1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-repair-capture-05-round1-pf587-auto1-png010",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d2/take8/playerbot_guided_integration/20261210T155428Z-3468578-898e705161d2/repair-capture-05-round1-pf587_auto1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-repair-capture-07-round1-pf587-auto1-png012",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d2/take8/playerbot_guided_integration/20261210T155428Z-3468578-898e705161d2/repair-capture-07-round1-pf587_auto1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-loss-1-png037",
+   "source": {
+    "kind": "png",
+    "path": "289-live-51380ff/take1/playerbot_guided_integration/20261209T173812Z-2488785-d71e992442fe/loss-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-loss-5-png041",
+   "source": {
+    "kind": "png",
+    "path": "289-live-51380ff/take1/playerbot_guided_integration/20261209T173812Z-2488785-d71e992442fe/loss-5.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 500,
+   "weapon": "Colt M1911",
+   "clip": 2,
+   "reserve": 32
+  },
+  {
+   "id": "png-loss-1-png052",
+   "source": {
+    "kind": "png",
+    "path": "289-live-6a7787a/take2/playerbot_guided_integration/20261209T175104Z-2500563-1bfba93209a5/loss-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 50
+  },
+  {
+   "id": "png-recovery-1-png000",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d1b/take7/playerbot_guided_integration/20261210T152731Z-3453989-040d113627e7/recovery-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-recovery-1-png026",
+   "source": {
+    "kind": "png",
+    "path": "289-fix3c-c2660886/take2/playerbot_guided_integration/20261209T232419Z-2732329-53a7df5de3ed/recovery-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-recovery-1-png044",
+   "source": {
+    "kind": "png",
+    "path": "289-live-51380ff/take1/playerbot_guided_integration/20261209T173812Z-2488785-d71e992442fe/recovery-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-recovery-1-png061",
+   "source": {
+    "kind": "png",
+    "path": "289-night1-e92bfdb/take1b/playerbot_guided_integration/20261210T055008Z-2926730-67a5e8222812/recovery-1.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 300,
+   "weapon": null,
+   "clip": null,
+   "reserve": null
+  },
+  {
+   "id": "png-wall-cue-5-png021",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d3c/take9/playerbot_guided_integration/20261210T164947Z-3513664-e59c9196bb7d/wall-cue-5.png"
+   },
+   "prompt": "none",
+   "panel_open": false,
+   "score": 690,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 45
+  }
+ ]
+}

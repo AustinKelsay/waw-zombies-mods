@@ -180,3 +180,12 @@ def transaction_state(shop, wall_dispatched: bool):
     if not wall_dispatched or shop is None:
         return NO_TRANSACTION
     return PENDING if shop.pending is not None else RESOLVED
+
+
+def spawn_transaction(shop, presses_now: int, presses_at_start: int):
+    """The transaction state for one spawn approach: only a press made inside that approach counts (#289 take 13).
+
+    The take-level press count stays above zero after the first press. Comparing it with zero ended every later
+    approach (the spawn retries and the resupply trips) RESOLVED on its first step, so none of them walked the wall.
+    """
+    return transaction_state(shop, presses_now > presses_at_start)

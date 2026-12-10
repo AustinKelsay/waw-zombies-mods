@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_playerbot_hud import FIXTURES, compose, manifest  # noqa: E402
+from playerbot_hud_compose import FIXTURES, compose, manifest  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
 from waw_harness.playerbot_shop import USE_MS, WALL_HOLD_MS, ShopPolicy, ShopView  # noqa: E402
 
@@ -221,13 +221,14 @@ class RenderedFrameViewTests(unittest.TestCase):
         return compose({name: read_png(FIXTURES / path) for name, path in entry["crops"].items()})
 
     def test_fixture_frame_builds_a_view_of_only_the_rendered_numbers(self):
-        from waw_harness.playerbot_hud import load_exemplars
         from waw_harness.playerbot_shop import view_from_frame
-        weapons, prompts = load_exemplars()
-        view = view_from_frame(4.0, self.fixture(), room="spawn", weapon_exemplars=weapons, prompt_exemplars=prompts)
-        # The composed canvas carries only the four HUD bands, so its prompt band is blank and reads "none".
-        self.assertEqual((view.room, view.balance, view.weapon, view.clip, view.reserve, view.prompt),
-                         ("spawn", 500, "colt", 8, 32, "none"))
+        view = view_from_frame(4.0, self.fixture(), room="spawn")
+        # The composed canvas carries the score, name, pips and reserve bands; its prompt band is flat, so the
+        # prompt is unreadable, not "none". The clip digit is not in these crops (the pips row is not a digit),
+        # so clip is not asserted here: real frames carry the digit (see test_playerbot_hud).
+        self.assertEqual((view.room, view.balance, view.weapon, view.prompt), ("spawn", 500, "colt", None))
+        # Clip and reserve are informational OCR evidence only: no decision label carries them (#289 2026-12-10).
+        self.assertIsNone(view.reserve)
 
     def test_unknown_frame_gives_a_view_that_does_not_act(self):
         from waw_harness.playerbot_shop import ShopPolicy, view_from_frame
