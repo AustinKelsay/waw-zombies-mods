@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 10
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3))
+CONTROLLER_VERSION = 11
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -219,7 +219,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -231,6 +231,8 @@ class CombatPolicy:
             if (not math.isfinite(rate) or rate == 0
                     or axis["max_count_supported"] not in (64, 256, 512)):
                 raise ValueError("Invalid signed camera calibration")
+        # The camera moves in whole counts: the largest single-count step bounds how far it can land from a target point.
+        self.aim_quantum_deg = max(abs(axis["small_step_median"]) for axis in self.axes)
         self.last_identity = None
         self.last_engine_ms = None
         self.target = None
@@ -416,8 +418,16 @@ class CombatPolicy:
         miss_units = fire_miss_units(sample.weapon, self.controller_version)
         refused = (self.controller_version >= 6 and sample.clip > 0
                    and distance * math.radians(angular_error) > miss_units)
-        if math.hypot(*errors) > 1.5 or refused:
-            steer = errors if math.hypot(*errors) > 1.5 else (yaw, pitch)
+        # v11 (#289 take 6): steer to the noisy aim point only while that point is itself inside the fire gate. v10
+        # steered to it at range too: the gate refused it, the raw steer then moved the camera back off the noise,
+        # and the two steers alternated forever (0 shots in 160 s). A noisy point the gate refuses is not aimed at.
+        # One look count of margin: the camera lands within a count of the noisy point, and a point at the gate's edge would
+        # otherwise land outside it and cycle again (seed 154 at 100 units, 4.92 units + a 0.14 unit count residual).
+        noisy_landable = (self.controller_version < 11
+                          or distance * math.radians(math.hypot(*self.error) + self.aim_quantum_deg) <= miss_units)
+        aim_offset = errors if noisy_landable else (yaw, pitch)
+        if math.hypot(*aim_offset) > 1.5 or refused:
+            steer = aim_offset if math.hypot(*aim_offset) > 1.5 else (yaw, pitch)
             # A conservative per-sample step, additionally subject to the
             # input owner's shared navigation/combat camera budget. From v4 the
             # camera keeps tracking the acquisition while a reload is pending.

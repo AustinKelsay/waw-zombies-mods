@@ -283,6 +283,25 @@ class ShopPolicy:
 WALL_PROMPTS = frozenset(("kar98k:gun", "kar98k:ammo", "carbine:gun", "carbine:ammo"))
 
 
+def wall_press_may_have_debited(journal) -> bool:
+    """True when a resolved wall press could have debited, so the purchase must not be re-approached (#289 take 5).
+
+    A confirmed press may have debited. An unconfirmed press whose resolving frame still reads the pre-press balance
+    or higher shows no debit, so a bounded retry is safe: take 5 pressed at 500 and resolved unconfirmed at 500 on a
+    healthy frame, and the spawn gun was never retried. An unreadable or lower balance may be the debit.
+    """
+    for entry in journal:
+        if entry.get("action") != "continue" or entry.get("reason") not in ("wall_hud_confirmed", "wall_unresolved"):
+            continue
+        if entry["reason"] == "wall_hud_confirmed":
+            return True
+        before = (entry.get("before") or {}).get("balance")
+        after = (entry.get("view") or {}).get("balance")
+        if type(before) is not int or type(after) is not int or after < before:
+            return True
+    return False
+
+
 def spawn_room_for_prompt(view):
     """A recognized spawn wall prompt is itself the rendered evidence of the spawn room.
 

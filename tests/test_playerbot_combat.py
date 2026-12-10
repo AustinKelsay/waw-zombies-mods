@@ -461,11 +461,59 @@ class WeaponFireGateTests(unittest.TestCase):
     def test_rifle_gate_constant_and_guidance_version(self):
         from waw_harness.playerbot_combat import AimSettings, FIRE_MISS_UNITS, RIFLE_FIRE_MISS_UNITS, CONTROLLER_VERSION
         self.assertEqual((RIFLE_FIRE_MISS_UNITS, FIRE_MISS_UNITS), (5., 20.))
-        self.assertEqual(CONTROLLER_VERSION, 10)
+        self.assertEqual(CONTROLLER_VERSION, 11)
         self.assertEqual(AimSettings().provenance(None, controller_version=10, probe_version=3)["combat_controller_version"], 10)
         self.assertEqual(AimSettings().provenance(None, controller_version=9, probe_version=3)["combat_controller_version"], 9)
         with self.assertRaises(ValueError):
             AimSettings().provenance(None, controller_version=8, probe_version=2)
+
+
+class FarAcquisitionSettlesTests(unittest.TestCase):
+    """v11 (#289 take 6): an acquisition whose aim noise exceeds the 1.5 degree look tolerance must still settle.
+
+    v10 steered to the noisy aim point while the rifle's lateral gate refused that point at range, then steered back
+    onto the true target, which the same tolerance refused again: a period-two cycle with no shot. The ideal camera
+    below applies every look count exactly, so only the controller's own decisions decide the outcome.
+    """
+
+    axes = {"yaw": {"small_step_median": .11, "max_count_supported": 64},
+            "pitch": {"small_step_median": .11, "max_count_supported": 64}}
+
+    def shot_tick(self, distance, seed, controller_version=None, weapon="kar98k", ticks=80):
+        """Tick of the first fire decision against a static target straight ahead, or None."""
+        from waw_harness.playerbot_combat import AimSettings, CombatPolicy, CombatSample, ZombieTarget
+        kwargs = {} if controller_version is None else {"controller_version": controller_version}
+        policy = CombatPolicy(AimSettings(seed=seed), self.axes, **kwargs)
+        eye, target = (0, 0, 60), (distance, 0, 60)
+        yaw, pitch, now, engine = 150., 0., 100., 18000
+        for seq in range(1, ticks + 1):
+            now += .1
+            engine += 100
+            sample = CombatSample(seq, 1, 1, engine, now - .05, now - .03, eye, CombatPolicy.wrap(yaw), pitch,
+                                  weapon, 5, 50, (ZombieTarget(1, target),), False, seq)
+            decision = policy.decide(sample, now=now, enabled=True)
+            if decision.action == "fire":
+                return seq
+            if decision.action == "look":
+                yaw += decision.look[0] * self.axes["yaw"]["small_step_median"]
+                pitch += decision.look[1] * self.axes["pitch"]["small_step_median"]
+        return None
+
+    def test_far_rifle_settles_for_every_acquisition_draw(self):
+        self.assertEqual([seed for seed in range(40) if self.shot_tick(400, seed) is None], [])
+
+    def test_mid_range_rifle_settles_for_every_acquisition_draw(self):
+        self.assertEqual([seed for seed in range(40) if self.shot_tick(120, seed) is None], [])
+
+    def test_archived_v10_keeps_its_recorded_decisions(self):
+        # The take 6 evidence was made by v10; its decisions stay reproducible for replay, cycle and all.
+        self.assertIsNone(self.shot_tick(400, 0, controller_version=10))
+
+    def test_registration_admits_v11_with_the_rifle_probe(self):
+        from waw_harness.playerbot_combat import AimSettings, CONTROLLER_VERSION, GUIDANCE_VERSIONS
+        self.assertEqual(CONTROLLER_VERSION, 11)
+        self.assertIn((11, 3), GUIDANCE_VERSIONS)
+        self.assertEqual(AimSettings().provenance(None, controller_version=11, probe_version=3)["combat_controller_version"], 11)
 
 
 class ReleaseArtifactTests(unittest.TestCase):
