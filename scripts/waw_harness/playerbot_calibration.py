@@ -279,18 +279,35 @@ STATION_REGION = (.07, .35, .42, .85)
 STATION_TOLERANCE = {"green_min": 75, "green_minus_red": 25, "green_minus_blue": 10,
                      "aspect": [.25, .70], "height_fraction": [.08, .32], "fill": [.12, .55],
                      "vertical_bar_min_fraction": .25, "vertical_bars": 3}
+# The wide navigation cue (#344) searches a wider band. Apparent facade height is about
+# 29 / distance (fraction of frame height, #289 labelled set), so the calibrated 0.08 floor
+# drops the facade beyond ~360 units and the 0.32 ceiling drops it inside ~90 units. The wide
+# cue relaxes only those height bounds and the fill floor; colour, aspect and the three-bar test
+# stay calibrated. The calibrated narrow predicate above is unchanged.
+WIDE_REGION = (.04, .16, .96, .85)
+WIDE_TOLERANCE = {**STATION_TOLERANCE, "height_fraction": [.05, .50], "fill": [.10, .55]}
 
 
-def recognize_station_landmark(image, *, client_height=None, region=None) -> dict:
+def station_shape_recognized(metrics, tolerance=STATION_TOLERANCE) -> bool:
+    """The three-bar shape predicate on a reading's own metrics, shared by live and recorded readings."""
+    return metrics["vertical_bars"] == tolerance["vertical_bars"] and all(
+        lo <= metrics[key] <= hi for key, (lo, hi) in (
+            ("aspect", tolerance["aspect"]),
+            ("relative_height", tolerance["height_fraction"]),
+            ("fill", tolerance["fill"])))
+
+
+def recognize_station_landmark(image, *, client_height=None, region=None, tolerance=None) -> dict:
     """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
+    tolerance = tolerance or STATION_TOLERANCE
     x0, y0, x1, y1 = region or (STATION_REGION if client_height is None else (0, 0, 1, 1))
     points = []
     lo, hi = int(image.width * x0), int(image.width * x1)
     c = image.channels
     if c >= 3:
-        green_min = STATION_TOLERANCE["green_min"]
-        green_minus_red = STATION_TOLERANCE["green_minus_red"]
-        green_minus_blue = STATION_TOLERANCE["green_minus_blue"]
+        green_min = tolerance["green_min"]
+        green_minus_red = tolerance["green_minus_red"]
+        green_minus_blue = tolerance["green_minus_blue"]
         # Strided byte slices avoid a Python method call, tuple allocation,
         # and dictionary lookups per pixel on the time-critical scenery path.
         for y in range(int(image.height * y0), int(image.height * y1)):
@@ -307,12 +324,10 @@ def recognize_station_landmark(image, *, client_height=None, region=None) -> dic
     relative_height = height / (client_height or image.height)
     columns = Counter(xs)
     strip_columns = {x for x, count in columns.items()
-                     if count >= height * STATION_TOLERANCE["vertical_bar_min_fraction"]}
+                     if count >= height * tolerance["vertical_bar_min_fraction"]}
     bars = sum(x - 1 not in strip_columns for x in strip_columns)
-    recognized = bars == STATION_TOLERANCE["vertical_bars"] and all(lo <= value <= hi for value, (lo, hi) in (
-        (aspect, STATION_TOLERANCE["aspect"]),
-        (relative_height, STATION_TOLERANCE["height_fraction"]),
-        (fill, STATION_TOLERANCE["fill"])))
+    recognized = station_shape_recognized(
+        {"vertical_bars": bars, "aspect": aspect, "relative_height": relative_height, "fill": fill}, tolerance)
     return {"recognized": recognized, "lit_pixels": len(points),
             "aspect": aspect, "fill": fill, "relative_height": relative_height, "vertical_bars": bars,
             "facade_bounds": [min(xs), min(ys), max(xs), max(ys)]}
