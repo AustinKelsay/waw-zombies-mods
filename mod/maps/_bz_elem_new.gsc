@@ -493,6 +493,7 @@ bz_elem_new_apply_acid_to_zombie( zombie, puddle )
 	if ( IsDefined( puddle.tick_damage ) && Int( puddle.tick_damage ) > 0 )
 	{
 		tick_dmg = Int( Int( puddle.tick_damage ) * bz_elem_new_get_titan_mult( puddle.owner ) );
+		tick_dmg = bz_elem_new_fire_acid_share( zombie, tick_dmg );
 		zombie.bz_in_damage_dispatch = true;
 		zombie.bz_damage_dispatch_time = now;
 		zombie DoDamage( tick_dmg, puddle.origin, puddle.owner );
@@ -538,6 +539,7 @@ bz_elem_new_apply_acid_direct_splash( player, impact_pos, hit_ent, direct_dmg, s
 		if ( IsDefined( direct_dmg ) && Int( direct_dmg ) > 0 )
 		{
 			final_direct_dmg = Int( Int( direct_dmg ) * bz_elem_new_get_titan_mult( player ) );
+			final_direct_dmg = bz_elem_new_fire_acid_share( z, final_direct_dmg );
 			z.bz_in_damage_dispatch = true;
 			z.bz_damage_dispatch_time = now;
 			z DoDamage( final_direct_dmg, impact_pos, player );
@@ -882,6 +884,12 @@ bz_elem_new_thaw_zombie( zombie )
 		return 1.0;
 	}
 
+	// A Volatile Elite (Base Zombies ADR-0015) chilled until now still dies without bursting: a Shatter hit thaws it
+	// in the same frame as the blow that kills it (maps\_bz_variants reads this stamp; a field, no reference).
+	if ( IsDefined( zombie.bz_is_frozen ) && zombie.bz_is_frozen )
+	{
+		zombie.bz_cryo_chill_ms = GetTime();
+	}
 	zombie.bz_is_frozen = false;
 	zombie.bz_cryo_frozen_until = 0;
 	zombie.bz_cryo_frozen_at = 0;
@@ -966,6 +974,7 @@ bz_elem_new_cryo_shatter_splash( player, source_zombie, center, splash_dmg, cryo
 		{
 			dmg = Int( dmg * bz_get_acid_brittle_mult() );
 		}
+		z.bz_cryo_chill_ms = now;
 		z.bz_in_damage_dispatch = true;
 		z.bz_damage_dispatch_time = now;
 		z DoDamage( dmg, center, player );
@@ -1299,6 +1308,7 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 			{
 				shatter_mult = bz_elem_new_execute_cryo_shatter( z, player, weapon_name, "MOD_CRYO_SHATTER", z_mid );
 				shatter_dmg = Int( blast_dmg * shatter_mult * brittle_mult * titan_mult );
+				z.bz_cryo_chill_ms = now;
 				z.bz_in_damage_dispatch = true;
 				z.bz_damage_dispatch_time = now;
 				z DoDamage( shatter_dmg, z_mid, player );
@@ -1308,6 +1318,7 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 			else
 			{
 				dmg = Int( blast_dmg * brittle_mult * titan_mult );
+				z.bz_cryo_chill_ms = now;
 				z.bz_in_damage_dispatch = true;
 				z.bz_damage_dispatch_time = now;
 				z DoDamage( dmg, z_mid, player );
@@ -1777,7 +1788,28 @@ bz_elem_new_apply_status_damage_mult( zombie, dmg, mod, weapon, attacker, point 
 		mult = mult * shatter_mult;
 	}
 
+	if ( bz_normalize_id( mod ) == "mod_burned" )
+	{
+		return bz_elem_new_fire_acid_share( zombie, Int( base_dmg * mult ) );
+	}
 	return Int( base_dmg * mult );
+}
+
+// A Volatile Elite (Base Zombies ADR-0015, #363) takes bz_fire_acid_pct (25) percent of fire and acid damage.
+// maps\_bz_variants sets the field on promotion; these scripted ticks (the Flame DoT, the Acid Sprayer splash and
+// puddles) never reach its actor_damage hook. At least 1 while the tick deals any.
+bz_elem_new_fire_acid_share( zombie, dmg )
+{
+	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_fire_acid_pct ) || Int( dmg ) <= 0 )
+	{
+		return dmg;
+	}
+	share = Int( Int( dmg ) * Int( zombie.bz_fire_acid_pct ) / 100 );
+	if ( share < 1 )
+	{
+		share = 1;
+	}
+	return share;
 }
 
 bz_elem_new_on_actor_damage( zombie, ctx )

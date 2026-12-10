@@ -41,7 +41,8 @@
 // promoted Elite from stock round_spawn_failsafe(), which reads freeze_ai's pin as stuck; it also reads as
 // progress to the anti-stall, so an anti-stall check moves it without hold),
 // force_elite kind (#360: promotes the first fresh stock zombie up now into that Elite through the production
-// promote path, outside the round's schedule; brute is the only kind so far),
+// promote path, outside the round's schedule: brute or volatile; #363: force_elite kind plan instead pins the kind
+// of the round schedule's Elites, and force_elite any plan lifts the pin),
 // fill_powerup_cap [n] (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
 // still lands is one outside the cap; #360: n sets the count instead, so a scenario can hold stock drops off
 // while it knifes a round and give them back after),
@@ -1140,15 +1141,28 @@ bzt_agent_is_variant_id( tok )
 }
 
 // #360: one Elite promoted now through the production path (level.bz_variants_force_elite_fn).
+// #363: "force_elite <kind> plan" pins the kind of every Elite the round schedule promotes from now on ("any" lifts
+// the pin), so a scenario's scheduled Elite is the kind it tests while the kinds are drawn at random.
 bzt_agent_force_elite( toks )
 {
-	if ( toks.size != 2 )
+	if ( toks.size != 2 && !( toks.size == 3 && ToLower( toks[2] ) == "plan" ) )
 	{
 		return bzt_agent_result( false, "usage_force_elite_kind", "" );
 	}
 	if ( !IsDefined( level.bz_variants_force_elite_fn ) )
 	{
 		return bzt_agent_result( false, "no_elites", "" );
+	}
+	if ( toks.size == 3 )
+	{
+		want = ToLower( toks[1] );
+		if ( want == "any" )
+		{
+			level.bz_variants_elite_plan_kind = undefined;
+			return bzt_agent_result( true, "", "plan=any" );
+		}
+		level.bz_variants_elite_plan_kind = "elite_" + want;
+		return bzt_agent_result( true, "", "plan=" + level.bz_variants_elite_plan_kind );
 	}
 	z = [[ level.bz_variants_force_elite_fn ]]( ToLower( toks[1] ) );
 	if ( !IsDefined( z ) )

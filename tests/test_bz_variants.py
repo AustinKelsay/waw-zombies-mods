@@ -716,16 +716,18 @@ class TestVariantModuleBudget(unittest.TestCase):
         self.assertTrue(source.isascii())
         self.assertNotRegex(code, r"maps\\[A-Za-z0-9_]+::")
         self.assertNotRegex(code, r"(?i)\bPrecache\w*\s*\(")
-        # #360: the only LoadFX are the Elite pulses' verified all-4-map stock paths (tests/test_bz_variants_elites.py).
-        self.assertEqual(re.findall(r'(?i)\bLoadFX\(\s*"([^"]+)"\s*\)', code), ["env/electrical/fx_elec_short_oneshot"])
+        # #360, #363: the only LoadFX are the Elite pulses' verified all-4-map stock paths (tests/test_bz_variants_elites.py).
+        self.assertEqual(re.findall(r'(?i)\bLoadFX\(\s*"([^"]+)"\s*\)', code), ["env/electrical/fx_elec_short_oneshot", "misc/fx_exp_raygun_impact"])
         # #269 plays only effects the stock Hellhound scripts already loaded, through level._effect.
         fx_names = set(re.findall(r'bz_variants_stock_fx\(\s*"(\w+)"\s*\)', code))
         self.assertEqual(fx_names, {"lightning_dog_spawn", "dog_eye_glow", "dog_trail_fire"})
-        self.assertEqual(re.findall(r"(?i)\bPlayFx\w*\(\s*(\w+)", code), ["fx", "eye_fx", "trail_fx", "fx"])
+        # The Elite pulse, and the Volatile's burst: the same pulse effect five times over (#363).
+        self.assertEqual(re.findall(r"(?i)\bPlayFx\w*\(\s*(\w+)", code), ["fx", "eye_fx", "trail_fx", "fx"] + ["fx"] * 5)
         self.assertEqual(re.findall(r"(?i)\bSetModel\(\s*([^)]*?)\s*\)", code), ['"tag_origin"'])
-        # Stock Hellhound sound aliases only.
+        # Stock Hellhound sound aliases, and the stock grenade explosion the mod already plays on all four maps
+        # (the Multi-Crossbow and the PaP cluster) for the Volatile's burst (#363).
         sounds = re.findall(r'(?i)\b(?:playsoundatposition|PlayLoopSound)\(\s*"(\w+)"', code)
-        self.assertEqual(sorted(sounds), ["bolt", "dog_trail_fire", "pre_spawn", "spawn"])
+        self.assertEqual(sorted(sounds), ["bolt", "dog_trail_fire", "grenade_explode_default", "pre_spawn", "spawn"])
         self.assertEqual(re.findall(r'(?i)\bSetShader\(\s*"(\w+)"', code), ["white", "white", "white"])
         self.assertNotRegex(code, r"(?i)\b(?:GetDvar\w*|SetDvar)\s*\(")
         self.assertNotRegex(code, r"(?i)\bforeach\b")

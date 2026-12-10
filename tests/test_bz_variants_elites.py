@@ -32,6 +32,7 @@ from tests.waw_sim import BuiltinRegistry, BzGscRuntime, FakeEntity
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRUTE = "elite_brute"
+VOLATILE = "elite_volatile"
 
 # Solo Brute health at rounds 12 / 18 / 24 / 30 from the spec's table (4x stock round health).
 BRUTE_SOLO_HEALTH = {12: 5052, 18: 8932, 24: 15812, 30: 28000}
@@ -101,7 +102,7 @@ class TestEliteSchedule(EliteCase):
 
     def test_kinds_differ_while_they_last(self) -> None:
         ids = self.call("bz_variants_elite_ids").to_list()
-        self.assertEqual(ids, [BRUTE])
+        self.assertEqual(ids, [BRUTE, VOLATILE])
         for seed in (0, 1, 7, 65536, 123456):
             for n in range(1, 5):
                 kinds = self.call("bz_variants_elite_kinds", n, seed).to_list()
@@ -109,7 +110,10 @@ class TestEliteSchedule(EliteCase):
                 self.assertTrue(set(kinds) <= set(ids))
                 first = kinds[: len(ids)]
                 self.assertEqual(len(set(first)), len(first), (seed, n, kinds))
-        self.assertEqual(self.call("bz_variants_elite_kinds", 1, 99).to_list(), [BRUTE])
+        self.assertIn(self.call("bz_variants_elite_kinds", 1, 99).to_list(), ([BRUTE], [VOLATILE]))
+        # Two kinds: a round's first two Elites always differ.
+        for seed in range(50):
+            self.assertEqual(sorted(self.call("bz_variants_elite_kinds", 2, seed).to_list()), [BRUTE, VOLATILE])
         self.assertEqual(self.call("bz_variants_elite_kinds", 3, 5).to_list(), self.call("bz_variants_elite_kinds", 3, 5).to_list())
 
     def test_thresholds_spread_through_the_round(self) -> None:
@@ -342,6 +346,8 @@ class TestEliteDirector(EliteCase):
         # Round 12, solo: 36 zombies. At the round_start hook stock's first zombie is up, but stock lowers
         # level.zombie_total only after spawn_failed() waits a frame, so it still reads 36 (live, #360).
         self.ordinary_round(12, 36)
+        # The kinds are drawn at random (#363 added the Volatile): pin the Brute, as force_elite brute plan does.
+        self.level.set_field("bz_variants_elite_plan_kind", BRUTE)
         early = self.fresh_zombie((1, 0, 0))
         spawned = {"n": 0}
         late = {}
@@ -515,7 +521,8 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         source = (MOD_ROOT / "maps" / "_bz_variants.gsc").read_text(encoding="latin1")
         code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         loads = dict(re.findall(r'_effect\["(\w+)"\]\s*=\s*LoadFX\(\s*"([^"]+)"\s*\)', code))
-        self.assertEqual(loads, {"bz_elite_brute": "env/electrical/fx_elec_short_oneshot"})
+        self.assertEqual(loads, {"bz_elite_brute": "env/electrical/fx_elec_short_oneshot",
+                                 "bz_elite_volatile": "misc/fx_exp_raygun_impact"})
         self.assertTrue(set(loads.values()) <= build_mod.VERIFIED_ALL_4_MAP_FX)
         # Every LoadFX sits in the pre_init hook (before the first wait).
         pre_init = re.search(r"(?ms)^bz_variants_on_pre_init\(\)\n\{\n(.*?)^\}", code).group(1)
@@ -528,9 +535,11 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         for vid in gsc.call(VARIANTS, "bz_variants_elite_ids").to_list():
             v = gsc.call(VARIANTS, "bz_variants_get", vid)
             self.assertEqual(loads[v.get_field("fx_name")], v.get_field("fx_path"))
-        # No sound alias or model of its own (the spawn cue is the first pulse).
+        # No sound alias or model of its own (the spawn cue is the first pulse). The Volatile's burst plays the stock
+        # grenade explosion the mod already plays on all four maps (#363).
         elite = code[code.index("bz_variants_elite_map( map_name )"):]
-        self.assertNotRegex(elite, r"(?i)\b(?:playsound\w*|PlayLoopSound|SetModel|Spawn)\s*\(")
+        self.assertNotRegex(elite, r"(?i)\b(?:PlayLoopSound|SetModel|Spawn)\s*\(")
+        self.assertEqual(re.findall(r'(?i)\bplaysound\w*\(\s*"?(\w+)', elite), ["grenade_explode_default"])
 
     def test_force_elite_is_in_the_bridge_vocabulary(self) -> None:
         self.assertIn("force_elite", bridge.ARRANGE_VERBS)

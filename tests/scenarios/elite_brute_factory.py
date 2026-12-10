@@ -42,7 +42,7 @@ def armour_events(ctx, since: int) -> list:
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
-        since = el.arrange_round_12(ctx)
+        since = el.arrange_round_12(ctx, "brute")  # #363: the kinds are drawn at random
 
     with ctx.step("act_clear_round_one"):
         el.clear_round_one(ctx, since)

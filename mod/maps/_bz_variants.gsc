@@ -51,8 +51,14 @@
 //   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
 //     stock per-round drop cap (event=reward;drop=capped once the round reached it). A kill with no
 //     attacker (the stock Nuke, the stock stuck-zombie failsafe) pays nothing and drops nothing.
-//   - Telemetry: BZ_EVENT|VARIANT|id=elite|elite_<kind>;event=plan|promote|fx|hud|hit|armour|death|reward|
-//     unstuck|removed|skip;...
+//   - Volatile (#363): 3x round health (at least 1,500), stock movement, 1x hits. Fire and acid deal 25%
+//     (the Flamethrower and its DoT, the Acid Sprayer stream, splash and puddles; their slows still apply). 0.75 s
+//     after it dies it bursts within 160 units: players take a flat 40, zombies 1x round health credited to its
+//     killer. A Cryo-chilled kill or a kill with no attacker (the Nuke) defuses it. A green pulse
+//     (misc/fx_exp_raygun_impact) on J_SpineUpper every 2.5 s, the same effect five times for the burst, the
+//     stock grenade explosion sound, and a "VOLATILE" line.
+//   - Telemetry: BZ_EVENT|VARIANT|id=elite|elite_<kind>;event=plan|promote|fx|hud|hit|armour|resist|burst|death|
+//     reward|unstuck|removed|skip;...
 // Never in a Hellhound Round (the Pack Leader keeps those), never in Classic Mode.
 //
 // Classic Mode never reaches this module: the hooks are registered through maps\_bz_hooks, which only
@@ -92,6 +98,10 @@ bz_variants_on_pre_init()
 	if ( !IsDefined( level._effect["bz_elite_brute"] ) )
 	{
 		level._effect["bz_elite_brute"] = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+	}
+	if ( !IsDefined( level._effect["bz_elite_volatile"] ) )
+	{
+		level._effect["bz_elite_volatile"] = LoadFX( "misc/fx_exp_raygun_impact" );
 	}
 }
 
@@ -185,6 +195,10 @@ bz_variants_get( id )
 	{
 		return bz_variants_get_brute();
 	}
+	if ( id == "elite_volatile" )
+	{
+		return bz_variants_get_volatile();
+	}
 	if ( id != "pack_leader" )
 	{
 		return undefined;
@@ -237,12 +251,55 @@ bz_variants_get_brute()
 	return v;
 }
 
-// Every Elite row this build ships. #362 (Charger) and #363 (Volatile) add theirs.
+// The Volatile (ADR-0015, #363; starting tuning from #106, expected to change after playtests). Stock movement
+// (move "stock": no run cycle forced), fire and acid at 25%, and the death burst.
+bz_variants_get_volatile()
+{
+	v = SpawnStruct();
+	v.id = "elite_volatile";
+	v.tier = "elite";
+	v.kind = "volatile";
+	v.animname = "zombie";
+	v.move = "stock";
+	v.min_round = 12;
+	v.count_step = 6;
+	v.health_mult = 3;
+	v.extra_player_pct = 25;
+	v.min_health = 1500;
+	v.hit_mult = 1;
+	v.armour_body_pct = 100;
+	v.rate_mult = 1;
+	v.burst_radius = 160;
+	v.burst_player_dmg = 40;
+	v.burst_zombie_mult = 1;
+	v.burst_delay_ms = 750;
+	v.resist_fire_acid_pct = 25;
+	v.bounty = 200;
+	v.kill_points = v.bounty;
+	v.stall_ms = 20000;
+	v.callout = "VOLATILE";
+	v.hud_color = ( 0.55, 1.0, 0.35 );
+	v.reward = "random_in_cap";
+	v.fx_name = "bz_elite_volatile";
+	v.fx_path = "misc/fx_exp_raygun_impact";
+	v.fx_tag = "J_SpineUpper";
+	v.fx_period_ms = 2500;
+	return v;
+}
+
+// Every Elite row this build ships. #362 (Charger) adds its own.
 bz_variants_elite_ids()
 {
 	ids = [];
 	ids[0] = "elite_brute";
+	ids[1] = "elite_volatile";
 	return ids;
+}
+
+// A row that keeps whatever movement stock gave the zombie (the Volatile) rather than the run cycle.
+bz_variants_keeps_stock_move( v )
+{
+	return IsDefined( v ) && IsDefined( v.move ) && v.move == "stock";
 }
 
 bz_variants_is_elite( v )
@@ -555,8 +612,11 @@ bz_variants_apply( ai, v, round_num, player_count )
 	ai.animname = v.animname;
 	ai.maxhealth = hp;
 	ai.health = hp;
-	ai.zombie_move_speed = "run";
-	bz_variants_set_run_anim( ai, RandomIntRange( 1, 6 ) );
+	if ( !bz_variants_keeps_stock_move( v ) )
+	{
+		ai.zombie_move_speed = "run";
+		bz_variants_set_run_anim( ai, RandomIntRange( 1, 6 ) );
+	}
 
 	rec = SpawnStruct();
 	rec.v = v;
@@ -963,7 +1023,10 @@ bz_variants_think( rec )
 	for ( ;; )
 	{
 		wait( 1 );
-		bz_variants_keep_run( self );
+		if ( !bz_variants_keeps_stock_move( rec.v ) )
+		{
+			bz_variants_keep_run( self );
+		}
 		bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points( self ) );
 	}
 }
@@ -1638,11 +1701,20 @@ bz_variants_elite_thresholds( total, n )
 	return out;
 }
 
-// The share (percent) of a hit an Elite takes. The Brute's armour: a bullet anywhere but the head or neck
-// deals armour_body_pct. Explosives, melee, headshots and everything else deal full damage.
+// The share (percent) of a hit an Elite takes. The Volatile's resistance: fire and acid (bz_variants_is_fire_acid)
+// deal resist_fire_acid_pct. The Brute's armour: a bullet anywhere but the head or neck deals armour_body_pct.
+// Explosives, melee, headshots and everything else deal full damage.
 bz_variants_elite_damage_mult( v, mod, hit_loc, weapon )
 {
-	if ( !IsDefined( v ) || !IsDefined( v.armour_body_pct ) || !IsDefined( mod ) )
+	if ( !IsDefined( v ) )
+	{
+		return 100;
+	}
+	if ( IsDefined( v.resist_fire_acid_pct ) && v.resist_fire_acid_pct < 100 && bz_variants_is_fire_acid( mod, weapon ) )
+	{
+		return v.resist_fire_acid_pct;
+	}
+	if ( !IsDefined( v.armour_body_pct ) || !IsDefined( mod ) )
 	{
 		return 100;
 	}
@@ -1660,6 +1732,38 @@ bz_variants_elite_damage_mult( v, mod, hit_loc, weapon )
 		}
 	}
 	return v.armour_body_pct;
+}
+
+// Fire or acid: any burn (MOD_BURNED: the Flamethrower, its DoT, the Acid Sprayer stream), or a hit other than a
+// melee from a Flamethrower or Acid Sprayer, plain or Pack-a-Punched. Its scripted ticks (the Flame DoT, the Acid
+// Sprayer splash and puddles) never reach the actor_damage dispatch; they read the zombie's bz_fire_acid_pct
+// (maps\_bz_elem_new) instead.
+bz_variants_is_fire_acid( mod, weapon )
+{
+	m = "";
+	if ( IsDefined( mod ) )
+	{
+		m = ToLower( "" + mod );
+	}
+	if ( m == "mod_melee" )
+	{
+		return false;
+	}
+	if ( m == "mod_burned" )
+	{
+		return true;
+	}
+	if ( !IsDefined( weapon ) )
+	{
+		return false;
+	}
+	w = ToLower( "" + weapon );
+	return bz_variants_starts_with( w, "m2_flamethrower" ) || bz_variants_starts_with( w, "bz_acid_sprayer" );
+}
+
+bz_variants_starts_with( str, prefix )
+{
+	return str.size >= prefix.size && GetSubStr( str, 0, prefix.size ) == prefix;
 }
 
 // Applies an armour share to a hit that the engine and stock have already dealt (stock) and that the
@@ -1687,6 +1791,36 @@ bz_variants_elite_armour_plan( pct, base, stock, final_dmg )
 		plan.refund = stock - plan.taken;
 	}
 	return plan;
+}
+
+// Why a dying Volatile does not burst ("" when it bursts): "cryo" when Cryo had chilled it (Cryo defuses it), or
+// "no_attacker" for a kill with no attacker (the stock Nuke, the stock stuck-zombie failsafe).
+bz_variants_elite_burst_skips( frozen, attacker )
+{
+	if ( IsDefined( frozen ) && frozen )
+	{
+		return "cryo";
+	}
+	if ( !IsDefined( attacker ) )
+	{
+		return "no_attacker";
+	}
+	return "";
+}
+
+// Cryo-chilled: frozen now, or chilled in the last 250 ms. maps\_bz_elem_new stamps bz_cryo_chill_ms when a Cryo
+// blast hits it and when its freeze ends, since a Shatter hit thaws it in the same frame as the blow that kills it.
+bz_variants_elite_chilled( ai, now )
+{
+	if ( !IsDefined( ai ) )
+	{
+		return false;
+	}
+	if ( IsDefined( ai.bz_is_frozen ) && ai.bz_is_frozen && IsDefined( ai.bz_cryo_frozen_until ) && now < Int( ai.bz_cryo_frozen_until ) )
+	{
+		return true;
+	}
+	return IsDefined( ai.bz_cryo_chill_ms ) && now - Int( ai.bz_cryo_chill_ms ) <= 250;
 }
 
 // Who killed it: "player" (a player, and a Companion, whose MagicBullet and impact damage credit its owner),
@@ -1845,6 +1979,14 @@ bz_variants_elite_round( round_num, n )
 	alive = bz_variants_stock_zombie_count( GetAiSpeciesArray( "axis", "all" ) );
 	total = zombie_total;
 	kinds = bz_variants_elite_kinds( n, RandomInt( 65537 ) );
+	// The test agent's "force_elite <kind> plan" pins the kind of every scheduled Elite (test profile only).
+	if ( IsDefined( level.bz_variants_elite_plan_kind ) && IsDefined( bz_variants_get( level.bz_variants_elite_plan_kind ) ) )
+	{
+		for ( i = 0; i < kinds.size; i++ )
+		{
+			kinds[i] = level.bz_variants_elite_plan_kind;
+		}
+	}
 	thresholds = bz_variants_elite_thresholds( total, n );
 
 	kinds_csv = "";
@@ -1924,10 +2066,18 @@ bz_variants_promote( ai, id, round_num )
 	rec = bz_variants_apply( ai, v, round_num, GetPlayers().size );
 	ai thread bz_variants_watch_death( rec );
 	// Once all its zombies are up, stock round_spawning() switches the round's last zombie to a sprint every 0.5 s
-	// (rounds 4+), and an Elite is often that zombie (it holds the round). Stock tests that zombie with
+	// (rounds 4+), and a run-cycle Elite (the Brute) is often that zombie (it holds the round). Stock tests that zombie with
 	// "has_legs == true", while every other has_legs test (stock and mod) is a truth test, so 2 keeps the legs and
 	// the run cycle. Losing its legs (stock sets false) still makes it a crawler. Live, #360.
-	ai.has_legs = 2;
+	if ( !bz_variants_keeps_stock_move( v ) )
+	{
+		ai.has_legs = 2;
+	}
+	// The Volatile: the scripted fire and acid ticks in maps\_bz_elem_new scale by this share (a field, no reference).
+	if ( IsDefined( v.resist_fire_acid_pct ) && v.resist_fire_acid_pct < 100 )
+	{
+		ai.bz_fire_acid_pct = v.resist_fire_acid_pct;
+	}
 	ai thread bz_variants_think( rec );
 	level thread bz_variants_watch_removed( rec );
 	ai thread bz_variants_elite_pulse( rec );
@@ -2095,7 +2245,8 @@ bz_variants_elite_hud_clear( rec, reason )
 // actor_damage hook (maps\_bz_hooks bz_actor_damage_dispatch), registered after every other module's so it sees
 // the hit's final damage. The dispatch runs after the engine and stock have dealt the hit and can only top it
 // up, so the armour sets the top-up to the armoured share and gives back any health already taken past it.
-// A body shot that kills outright never reaches the dispatch. Logs event=armour for each hit it sees.
+// A body shot that kills outright never reaches the dispatch. Logs event=armour for each hit it sees on the Brute,
+// and event=resist for each fire or acid hit on the Volatile (its other hits are untouched and unlogged).
 bz_variants_on_actor_damage( zombie, ctx )
 {
 	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_variant_id ) || !IsAlive( zombie ) )
@@ -2112,6 +2263,11 @@ bz_variants_on_actor_damage( zombie, ctx )
 		return;
 	}
 	pct = bz_variants_elite_damage_mult( v, ctx.mod, ctx.hit_loc, ctx.weapon );
+	armoured = v.armour_body_pct < 100;
+	if ( pct >= 100 && !armoured )
+	{
+		return;
+	}
 	base = Int( ctx.base_damage );
 	final_dmg = Int( ( ctx.damage * ctx.damage_mult ) + ctx.bonus_damage );
 	stock = base;
@@ -2141,9 +2297,14 @@ bz_variants_on_actor_damage( zombie, ctx )
 	{
 		mod = ctx.mod;
 	}
+	event = "armour";
+	if ( !armoured )
+	{
+		event = "resist";
+	}
 	fields = [];
 	fields[0] = bz_variants_kv( "id", v.id );
-	fields[1] = bz_variants_kv( "event", "armour" );
+	fields[1] = bz_variants_kv( "event", event );
 	fields[2] = bz_variants_kv( "pct", pct );
 	fields[3] = bz_variants_kv( "loc", loc );
 	fields[4] = bz_variants_kv( "mod", mod );
@@ -2151,13 +2312,24 @@ bz_variants_on_actor_damage( zombie, ctx )
 	fields[6] = bz_variants_kv( "taken", plan.taken );
 	fields[7] = bz_variants_kv( "refund", plan.refund );
 	fields[8] = bz_variants_kv( "health", Int( zombie.health ) );
+	if ( !armoured )
+	{
+		weapon = "none";
+		if ( IsDefined( ctx.weapon ) )
+		{
+			weapon = ctx.weapon;
+		}
+		fields[9] = bz_variants_kv( "weapon", weapon );
+	}
 	bz_variants_emit( fields );
 }
 
 // An Elite's death: the bounty and the in-cap drop (bz_variants_elite_reward_plan), then event=death and
-// event=reward.
+// event=reward, then a Volatile's burst (or event=burst;state=defused).
 bz_variants_elite_on_death( rec, attacker, origin )
 {
+	// Read in the death frame, before the corpse thaws.
+	chilled = bz_variants_elite_chilled( rec.ai, GetTime() );
 	killer_kind = bz_variants_elite_killer_kind( attacker );
 	if ( IsDefined( level.intermission ) && level.intermission )
 	{
@@ -2228,6 +2400,148 @@ bz_variants_elite_on_death( rec, attacker, origin )
 		fields[9] = bz_variants_kv( "origin", bz_variants_vec( spot.origin ) );
 	}
 	bz_variants_emit( fields );
+
+	if ( IsDefined( rec.v.burst_radius ) && rec.v.burst_radius > 0 )
+	{
+		skip = bz_variants_elite_burst_skips( chilled, attacker );
+		if ( skip == "" && IsDefined( level.intermission ) && level.intermission )
+		{
+			skip = "end_game";
+		}
+		if ( skip != "" )
+		{
+			fields = [];
+			fields[0] = bz_variants_kv( "id", rec.v.id );
+			fields[1] = bz_variants_kv( "event", "burst" );
+			fields[2] = bz_variants_kv( "state", "defused" );
+			fields[3] = bz_variants_kv( "round", rec.round );
+			fields[4] = bz_variants_kv( "reason", skip );
+			fields[5] = bz_variants_kv( "origin", bz_variants_vec( origin ) );
+			bz_variants_emit( fields );
+		}
+		else
+		{
+			// Credited to a player or a Companion; any other attacker deals it with none.
+			credit = undefined;
+			if ( killer_kind == "player" || killer_kind == "companion" )
+			{
+				credit = attacker;
+			}
+			level thread bz_variants_elite_burst( rec, credit, killer_kind, origin, GetTime() );
+		}
+	}
+}
+
+// The Volatile's burst, burst_delay_ms after its death at origin: the pulse effect five times over (no new effect)
+// and the stock grenade explosion sound, then within burst_radius every live, standing player takes a flat
+// burst_player_dmg and every live zombie burst_zombie_mult x the round's zombie health, dealt by its killer
+// (credit) so that killer earns those kills. Emits event=burst;state=burst with after_ms, the game time since its
+// death (died_ms). Returns the zombies it hit.
+bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
+{
+	level endon( "end_game" );
+
+	wait( rec.v.burst_delay_ms * 0.001 );
+	if ( IsDefined( level.intermission ) && level.intermission )
+	{
+		return 0;
+	}
+	radius = rec.v.burst_radius;
+	center = origin + ( 0, 0, 36 );
+	fx = undefined;
+	if ( IsDefined( level._effect ) )
+	{
+		fx = level._effect[rec.v.fx_name];
+	}
+	if ( IsDefined( fx ) )
+	{
+		PlayFx( fx, center );
+		ring = radius * 0.4;
+		PlayFx( fx, center + ( ring, 0, 0 ) );
+		PlayFx( fx, center + ( 0 - ring, 0, 0 ) );
+		PlayFx( fx, center + ( 0, ring, 0 ) );
+		PlayFx( fx, center + ( 0, 0 - ring, 0 ) );
+	}
+	PlaySoundAtPosition( "grenade_explode_default", center );
+
+	players = GetPlayers();
+	hit_players = "";
+	player_hits = 0;
+	for ( i = 0; i < players.size; i++ )
+	{
+		p = players[i];
+		if ( !bz_variants_player_alive( p ) || IsDefined( p.revivetrigger ) || !IsDefined( p.origin ) )
+		{
+			continue;
+		}
+		if ( Distance( p.origin, origin ) > radius )
+		{
+			continue;
+		}
+		p DoDamage( rec.v.burst_player_dmg, center );
+		if ( player_hits > 0 )
+		{
+			hit_players = hit_players + ",";
+		}
+		hit_players = hit_players + [[ level.bz_variants_api.player_label ]]( p );
+		player_hits++;
+	}
+
+	zombie_dmg = Int( bz_variants_round_zombie_health( rec.round ) * rec.v.burst_zombie_mult );
+	ai = GetAiSpeciesArray( "axis", "all" );
+	zombie_hits = 0;
+	killed = 0;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		z = ai[i];
+		if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.origin ) || ( IsDefined( rec.ai ) && z == rec.ai ) )
+		{
+			continue;
+		}
+		if ( Distance( z.origin, origin ) > radius )
+		{
+			continue;
+		}
+		// The mod's own scripted damage: the actor_damage dispatch leaves it as dealt (maps\_bz_hooks).
+		z.bz_in_damage_dispatch = true;
+		z.bz_damage_dispatch_time = GetTime();
+		if ( IsDefined( credit ) )
+		{
+			z DoDamage( zombie_dmg, center, credit );
+		}
+		else
+		{
+			z DoDamage( zombie_dmg, center );
+		}
+		zombie_hits++;
+		if ( !IsDefined( z ) || !IsAlive( z ) )
+		{
+			killed++;
+		}
+	}
+	if ( player_hits == 0 )
+	{
+		hit_players = "none";
+	}
+
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "burst" );
+	fields[2] = bz_variants_kv( "state", "burst" );
+	fields[3] = bz_variants_kv( "round", rec.round );
+	fields[4] = bz_variants_kv( "radius", radius );
+	fields[5] = bz_variants_kv( "delay_ms", rec.v.burst_delay_ms );
+	fields[6] = bz_variants_kv( "players", player_hits );
+	fields[7] = bz_variants_kv( "player_dmg", rec.v.burst_player_dmg );
+	fields[8] = bz_variants_kv( "hit_players", hit_players );
+	fields[9] = bz_variants_kv( "zombies", zombie_hits );
+	fields[10] = bz_variants_kv( "killed", killed );
+	fields[11] = bz_variants_kv( "zombie_dmg", zombie_dmg );
+	fields[12] = bz_variants_kv( "killer_kind", killer_kind );
+	fields[13] = bz_variants_kv( "origin", bz_variants_vec( origin ) );
+	fields[14] = bz_variants_kv( "after_ms", GetTime() - died_ms );
+	bz_variants_emit( fields );
+	return zombie_hits;
 }
 
 bz_variants_int_or( value, fallback )

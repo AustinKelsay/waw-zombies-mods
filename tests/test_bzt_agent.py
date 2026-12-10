@@ -398,6 +398,17 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(10, "e10", bridge.validate_command("fill_powerup_cap 1"))
         self.assertIn(";ok=1;round_drops=1", self._event())
 
+        # #363: "plan" pins the round schedule's kind instead of promoting now; "any" lifts the pin.
+        self._send(31, "e31", bridge.validate_command("force_elite volatile plan"))
+        self.assertIn(";ok=1;plan=elite_volatile", self._event())
+        self.assertEqual(self.rt.level.get_field("bz_variants_elite_plan_kind"), "elite_volatile")
+        self._send(32, "e32", bridge.validate_command("force_elite any plan"))
+        self.assertIn(";ok=1;plan=any", self._event())
+        self.assertIs(self.rt.level.get_field("bz_variants_elite_plan_kind"), UNDEFINED)
+        self._send(33, "e33", "force_elite volatile later")
+        self.assertIn(";ok=0;err=usage_force_elite_kind", self._event())
+        self.assertEqual(kinds, ["brute", "charger"])
+
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
 
