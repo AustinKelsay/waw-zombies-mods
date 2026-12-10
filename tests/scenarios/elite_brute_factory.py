@@ -75,19 +75,13 @@ def run(ctx) -> None:
         ctx.require("hud_lane_y_132", hud.fields.get("y") == "132" and hud.fields.get("text") == "BRUTE", hud.raw)
         spawn_origin = state["origin"]
 
-    with ctx.step("capture_readable"):
-        # Pinned 160 units ahead, turned to face the host, for the spark pulse and the HUD line.
-        ctx.send("move_variant {} {} {} {} 0 180".format(el.BRUTE, *el.SHOT_TARGET))
-        pl.stand(ctx, el.FLOOR, el.SHOT_YAW)
-        ctx.send(f"face {el.SHOT_YAW} 5")
-        time.sleep(1.0)
-        ctx.capture_burst("brute_sparks", 4, 0.4)
-
     with ctx.step("act_run"):
+        # Free from where it was promoted (outside a window), it runs to the window, tears in and hunts the
+        # (invulnerable) host, on its run cycle among a sprinting round-12 horde.
         ctx.send("freeze_ai 0")
         start = pl.vec(pl.variant(ctx)["origin"])
         moved, state, samples = 0.0, {}, 0
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             time.sleep(1.0)
             state = pl.variant(ctx)
@@ -95,10 +89,21 @@ def run(ctx) -> None:
             moved = max(moved, sum((a - b) ** 2 for a, b in zip(pl.vec(state["origin"]), start)) ** 0.5)
             ctx.require("never_sprints", state.get("move") == "run" and state.get("sprint_anim") == "0", str(state))
             samples += 1
-            if moved >= 100 and samples >= 8:
+            if moved >= 100 and state.get("hunting") == "1" and samples >= 8:
                 break
+        ctx.send("freeze_ai 1")
         common.record(ctx, "run_units", round(moved))
         ctx.require("runs", moved >= 100, f"moved {moved:.0f}u: {state}")
+        ctx.require("past_the_window", state.get("hunting") == "1", str(state))
+        ctx.capture("brute_running")
+
+    with ctx.step("capture_readable"):
+        # Pinned 160 units ahead, turned to face the host, for the spark pulse and the HUD line.
+        ctx.send("move_variant {} {} {} {} 0 180".format(el.BRUTE, *el.SHOT_TARGET))
+        pl.stand(ctx, el.FLOOR, el.SHOT_YAW)
+        ctx.send(f"face {el.SHOT_YAW} 5")
+        time.sleep(1.0)
+        ctx.capture_burst("brute_sparks", 12, 0.15)
 
     with ctx.step("act_melee_hit"):
         # invuln 2: the hits reach the damage hooks (the Brute's logs each one), then the mod's own post-revive
