@@ -3,13 +3,13 @@ Der Riese, Enhanced Mode (Base Zombies ADR-0015, #106, operator decision 3 of 20
 
 Arrange as ``elite_volatile_factory`` (see ``_elite``): invulnerable host, AI pinned, round 12 after round 1 with the
 round schedule's Elite pinned to the Volatile, and the Assassin Class bought at the Class Altar with a real click.
-Once the Volatile is promoted and has come into play:
+Once the Volatile is promoted and has come into play, and the rest of round 12 is knifed:
   - War Club: a real swing (V) damages it and knocks back only the regular zombie beside it
     (``SPECIAL_WAR_CLUB_SMASH;knockbacks=1``);
   - Assassin: a real run (W) slips through a pinned regular zombie (``ghost=1``) but never starts a slip-through on
     the Elite (``ghost=0`` throughout, the host reaching its body);
   - Wunderwaffe: a real shot kills it at full health, a player kill (200 bounty);
-  - Insta-Kill: a second Volatile (``force_elite volatile``) dies to one real pistol body shot at full health while
+  - Insta-Kill: in round 13, a second Volatile (``force_elite volatile``) dies to one real pistol body shot at full health while
     Insta-Kill is on, a player kill (200 bounty);
   - Nuke: a third Volatile dies to a grabbed Nuke with no attacker: no bounty, no drop, and no burst
     (``event=burst;state=defused;reason=no_attacker``).
@@ -63,6 +63,21 @@ def force_volatile(ctx) -> None:
     ctx.require("force_elite_promoted", forced is not None, str(pl.variant(ctx)))
 
 
+def next_round(ctx, round_num: int) -> None:
+    """The round's last zombies knifed (the Elite already dead) until round_num starts, bringing fresh zombies."""
+    cursor = ctx.tail.cursor()
+    deadline = time.monotonic() + 180
+    started = None
+    while started is None and time.monotonic() < deadline:
+        if pl.variant(ctx).get("zombies", "0") != "0":
+            el.knife_one(ctx, mode="")
+        time.sleep(1.0)
+        ctx.tail.poll()
+        started = ctx.tail.first_since(cursor, "BZ_EVENT", "ROUND_START", round=str(round_num))
+    ctx.require(f"round_{round_num}_started", started is not None, str(pl.variant(ctx)))
+    pl.stand(ctx, FLOOR, el.SHOT_YAW)
+
+
 def run(ctx) -> None:
     with ctx.step("arrange"):
         since = el.arrange_round_12(ctx, "volatile")
@@ -97,6 +112,13 @@ def run(ctx) -> None:
             ctx.send("freeze_ai 1")
         ctx.require("volatile_hunting", bool(hunting), str(pl.variant(ctx)))
         kit.hold_weapon(ctx, PISTOL)
+
+    with ctx.step("act_knife_the_rest"):
+        # Every other zombie of round 12 knifed: the horde otherwise fills the AI cap and the arranged zombies
+        # below cannot spawn.
+        parker = el.Parker(ctx, vid=VOLATILE)
+        parker.tick(force=True)
+        el.knife_the_rest(ctx, parker)
 
     with ctx.step("act_war_club_no_knockback"):
         ctx.send("spawn_zombie_at {} {} {} target0 5000".format(*kit.at(FLOOR, 44, 28)))
@@ -161,6 +183,9 @@ def run(ctx) -> None:
                     death.fields.get("points") == "200", death.raw)
         kit.hold_weapon(ctx, PISTOL)
 
+    with ctx.step("act_next_round"):
+        next_round(ctx, 13)
+
     with ctx.step("act_insta_kill_kills_it"):
         force_volatile(ctx)
         ctx.send("fill_powerup_cap 0")
@@ -194,5 +219,6 @@ def run(ctx) -> None:
         ctx.require("nuke_kill_no_attacker", death.fields.get("killer_kind") == "none" and death.fields.get("points") == "0", death.raw)
         ctx.require("nuke_kill_no_drop", reward.fields.get("drop") == "none" and reward.fields.get("points") == "0", reward.raw)
         ctx.require("nuke_defuses", burst.fields.get("state") == "defused" and burst.fields.get("reason") == "no_attacker", burst.raw)
-        ctx.require("no_burst", len(bursts) == 1, str(bursts))
+        # Round 13's own scheduled Volatile may be up too: the Nuke kills every one, and none bursts.
+        ctx.require("no_burst", bursts and all("state=defused" in b and "reason=no_attacker" in b for b in bursts), str(bursts))
         pl.no_missing_assets(ctx)
