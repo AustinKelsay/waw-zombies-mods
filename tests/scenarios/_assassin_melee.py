@@ -15,6 +15,9 @@ STAND = (-40, -200, 1)
 FACE_YAW = 90
 HP = 10000
 HIT_SPREAD = 15
+# #356: a level Bowie lunge can land on the head of the target ahead (Brawler II Bowie: a 10000 HP
+# one-hit kill in the v0.12.0 soak); aim about 15 degrees down so every lunge lands on the body.
+BOWIE_SWING_PITCH = 15
 
 # Der Riese's stock Bowie wall buy (its knife hangs at (224,-2368,160) on the y=-2369 wall); no mod
 # Bowie wall is added on Der Riese (ADR-0011).
@@ -106,8 +109,8 @@ def samples(ctx, locations):
     return result
 
 
-def swing(ctx, locations):
-    common.stand_at(ctx, STAND, FACE_YAW)
+def swing(ctx, locations, pitch=0):
+    common.stand_at(ctx, STAND, FACE_YAW, pitch)
     for slot, spot in enumerate(locations.values()):
         arrange_target(ctx, spot, slot)
     common.settle(ctx)
@@ -149,13 +152,14 @@ def buy_assassin(ctx):
 def run_variant(ctx, variant):
     locations = spots(variant)
     club = "war_club" in variant
+    pitch = BOWIE_SWING_PITCH if "bowie" in variant else 0
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         for purchase in PURCHASES[variant]:
             purchase(ctx)
 
     with ctx.step("control_without_class"):
-        control, _, events, smashes = swing(ctx, locations)
+        control, _, events, smashes = swing(ctx, locations, pitch)
         # Continue to the Assassin trial even if the underlying stock/Brawler
         # swing is broken; the report must distinguish a bad forward swing.
         ctx.check("control_hits_ahead", control["ahead"] > 0, str(control))
@@ -168,7 +172,7 @@ def run_variant(ctx, variant):
         buy_assassin(ctx)
 
     with ctx.step("act_assassin_swing"):
-        lost, pushes, events, smashes = swing(ctx, locations)
+        lost, pushes, events, smashes = swing(ctx, locations, pitch)
         ctx.capture("after_backstab")
 
     with ctx.step("assert_backstab"):

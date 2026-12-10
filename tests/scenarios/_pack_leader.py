@@ -220,14 +220,33 @@ def shoot_pack_leader(ctx, hp_before: int, health: int | None = None, layout: La
     for pitch in (round(math.degrees(math.atan2(20, layout.shot_range))), 4, 11, 7, 2, 14):
         stand(ctx, layout.shot_stand, layout.shot_yaw)
         ctx.send(f"face {layout.shot_yaw} {pitch}")
-        ctx.refocus()
-        with ctx.input.hold_button(1):
-            time.sleep(0.08)
-        time.sleep(0.6)
+        # #356: an 80 ms click could be dropped under load and miss the aim; hold 0.3 s (one round from
+        # the semi-auto pistol) and pull again if the clip did not drop.
+        for pull in range(2):
+            before = held_clip(ctx)
+            ctx.refocus()
+            with ctx.input.hold_button(1):
+                time.sleep(0.3)
+            time.sleep(0.6)
+            after = held_clip(ctx)
+            if before is None or after is None or after < before:
+                break
+            common.record(ctx, f"shot_not_fired_pitch_{pitch}_{pull}", {"clip_before": before, "clip_after": after})
         state = variant(ctx)
         if state.get("count") != "1" or int(state.get("health", hp_before)) < hp_before:
             return state
     return state
+
+
+def held_clip(ctx) -> int | None:
+    """The held weapon's clip from the weapons probe, or None when it is not listed."""
+    weapons = ctx.probe("weapons")
+    current = weapons.get("current", "").lower()
+    for item in weapons.get("clips", "-").split(","):
+        name, _, count = item.rpartition(":")
+        if name.lower() == current and count.lstrip("-").isdigit():
+            return int(count)
+    return None
 
 
 # Retail Shi No Numa logs this zombie traverse xanim as missing on every boot, Classic Mode included

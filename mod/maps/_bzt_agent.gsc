@@ -439,6 +439,9 @@ bzt_agent_health( p, toks )
 	}
 	p.maxhealth = n;
 	p.health = n;
+	p.maxhealth = n;
+	// The max-health watchdog (_bz_hooks) skips a player whose maxhealth still equals this pin.
+	p.bzt_health_pinned = n;
 	return bzt_agent_result( true, "", "health=" + p.health + ";maxhealth=" + p.maxhealth );
 }
 
@@ -476,8 +479,9 @@ bzt_agent_give_weapon( p, toks )
 		return bzt_agent_result( false, "usage_give_weapon_name", "" );
 	}
 	name = ToLower( toks[1] );
-	// Only weapons the map already precached: stock zombie weapons or the mod's bz_* clones.
-	known = IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[name] );
+	// Only weapons the map already precached: stock zombie weapons, the mod's bz_* clones, or the
+	// starting pistol (every map gives zombie_colt, but Nacht does not list it in zombie_weapons).
+	known = name == "zombie_colt" || ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[name] ) );
 	if ( !known && GetSubStr( name, 0, 3 ) != "bz_" )
 	{
 		return bzt_agent_result( false, "weapon_not_precached", "weapon=" + name );

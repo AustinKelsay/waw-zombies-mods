@@ -49,7 +49,8 @@ def scenario(short: str) -> Scenario:
         title=f"Companion pack acceptance on {_matrix.PLANS[short].map_name}",
         map_name=_matrix.PLANS[short].map_name,
         tiers=("nightly",),
-        dvars=dvars,
+        # #356: the crosshair can cover the 500u marker in the pack-gate frames.
+        dvars=dvars + (("cg_drawCrosshair", "0"),),
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=660.0 if short == "sumpf" else 240.0,

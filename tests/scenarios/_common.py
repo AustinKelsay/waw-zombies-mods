@@ -98,12 +98,12 @@ def arrange_solo(ctx, *, points: int, invuln: bool = True, freeze: bool = True) 
     return hud
 
 
-def stand_at(ctx, spot: StationSpot | tuple[int, int, int], yaw: int | None = None) -> dict[str, str]:
+def stand_at(ctx, spot: StationSpot | tuple[int, int, int], yaw: int | None = None, pitch: int = 0) -> dict[str, str]:
     if isinstance(spot, StationSpot):
         (x, y, z), yaw = spot.stand, spot.yaw
     else:
         x, y, z = spot
-    ctx.send(f"teleport {x} {y} {z} {yaw or 0} 0")
+    ctx.send(f"teleport {x} {y} {z} {yaw or 0} {pitch}")
     player = ctx.probe("players")
     ctx.require("arranged_origin", player.get("origin", "").startswith(f"{x},{y},"), player.get("origin", ""))
     return player

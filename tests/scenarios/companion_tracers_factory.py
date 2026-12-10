@@ -80,7 +80,7 @@ def run(ctx) -> None:
         ctx.send(f"teleport {' '.join(map(str, camera))} {yaw} {pitch}")
         point = f"stage_companion 0 {x} {y} {z}"
         ctx.send(point)
-        tiers._place(ctx, (x, y + 200, z), firing_target=True)
+        tiers._place(ctx, (x, y + 200, z), mode="firing_target")
         ctx.send("face_companions 90")
         time.sleep(0.3)
         player = ctx.probe("players")

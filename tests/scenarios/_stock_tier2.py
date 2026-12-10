@@ -138,6 +138,12 @@ def run(ctx, short):
         ctx.require("tier1_without_tier2", "juggernog" in perks.get("t1", "").split(",") and
                     "juggernog" not in perks.get("t2", "").split(","), str(perks))
         native_debit = before - world.score(ctx)
+        if short != "factory":
+            # #356: on Shi No Numa the perk can register before stock's score/HUD debit; poll about 2 s.
+            deadline = time.monotonic() + 2.0
+            while native_debit < 2500 and time.monotonic() < deadline:
+                time.sleep(0.25)
+                native_debit = before - world.score(ctx)
         common.record(ctx, "native_tier1_purchase", {"player": ctx.probe("stock_jugg")["player"], "debit": native_debit, "perks": perks})
         ctx.require("native_tier1_debit", native_debit == 2500 if short == "factory" else native_debit >= 2500,
                     str(native_debit))

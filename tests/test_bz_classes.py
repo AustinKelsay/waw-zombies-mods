@@ -320,6 +320,18 @@ class TestBzClassesLifecycleHudAndCompliance(unittest.TestCase):
         self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
         self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
 
+        # #356: a pool the test agent pinned is left alone while maxhealth still equals the pin...
+        self.p1.set_field("bzt_health_pinned", 100000)
+        self.p1.set_field("health", 100000)
+        self.p1.set_field("maxhealth", 100000)
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (100000, 100000))
+        # ...and enforced again once anything else rewrites maxhealth (an engine reset on revive).
+        self.p1.set_field("health", 100)
+        self.p1.set_field("maxhealth", 100)
+        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_enforce_player_max_health", self.p1))
+        self.assertEqual((self.p1.get_field("health"), self.p1.get_field("maxhealth")), (200, 200))
+
     def test_stock_jugg_heal_clamp_is_a_noop_in_classic_mode(self) -> None:
         self.dvars.set("bz_enabled", "0")
         self.p1.set_field("health", 160)

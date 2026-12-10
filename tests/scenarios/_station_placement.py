@@ -9,6 +9,9 @@ from waw_harness.scenarios import Scenario, wait_rendered
 
 # Front and oblique evidence uses the spawn's actual snapped origin and facing.
 STATIONS = ("perks", "class")
+# Shi No Numa's intro fade usually lifts within 2 min of spawn. A boot that stays black past that
+# can stay black for over 6 min (#356 re-run), so fail and let the nightly retry reboot instead.
+SUMPF_RENDER_WAIT_S = 180.0
 
 
 def scenario(short: str) -> Scenario:
@@ -20,7 +23,7 @@ def scenario(short: str) -> Scenario:
         dvars=common.ENHANCED_DVARS,
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=300.0,
+        timeout_s=480.0 if short == "sumpf" else 300.0,
         render_timeout_s=0.0 if short == "sumpf" else 150.0,
     )
 
@@ -53,8 +56,11 @@ def run_survey(ctx, short: str) -> None:
         }
     with ctx.step("photograph_stations"):
         if short == "sumpf":
-            # The Shi No Numa intro can be black even after the HUD appears.
-            time.sleep(25)
+            # The Shi No Numa intro can stay black long after the HUD appears (#356: still black
+            # 85 s in on both v0.12.0 soak attempts).
+            lit = wait_rendered(ctx.display, ctx.window, ctx.evidence.ensure() / ".placement_render.png",
+                                timeout_s=SUMPF_RENDER_WAIT_S, min_variance=4.0)
+            common.record(ctx, "intro_render_variance", round(lit, 1))
         for sid in STATIONS:
             ctx.require(f"{sid}_spawned", sid in spawns, str(spawns.keys()))
             event = spawns[sid]
