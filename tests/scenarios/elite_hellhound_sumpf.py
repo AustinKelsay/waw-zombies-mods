@@ -6,15 +6,18 @@ director logs ``id=elite;event=skip;reason=dog_round`` for it and plans nothing;
 variant is the Pack Leader and no Elite HUD line is up.
 """
 
+import dataclasses
+
 import _common as common
 import _pack_leader as pl
 
-SCENARIO = pl.scenario(
+# Shi No Numa's black intro fade can outlast the non-blank wait on the rig (see the matrix notes).
+SCENARIO = dataclasses.replace(pl.scenario(
     "elite_hellhound_sumpf",
     "Shi No Numa: a forced round-12 Hellhound Round brings its Pack Leader and no Elite (#361)",
     timeout_s=900.0,
     map_name="nazi_zombie_sumpf",
-)
+), render_timeout_s=0.0)
 
 
 def run(ctx) -> None:
