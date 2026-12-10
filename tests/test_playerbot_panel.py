@@ -63,6 +63,71 @@ class UseVetoTests(unittest.TestCase):
         self.assertIsNone(panel.use_veto(panel_open=None, station_prompt=None))
 
 
+TAKE13_WALL_PROMPT = FIXTURES / "playerbot_panel" / "take13_wall_prompt_bright_scene.png"
+# take13 journal, verbatim: the certified frame read kar98k:gun and the veto said panel_open (the frame is the
+# bright spawn wall with the buy prompt on screen; the Specialty Perk Station never opened in that take).
+TAKE13_FRAME_T = 1806231.2891774178
+TAKE13_LAST_EDGE = 1806230.871644947
+
+
+class Take13WallPromptReplayTests(unittest.TestCase):
+    """#289 take 13 (main 8b2db48): a certified kar98k:gun frame was vetoed as an open panel, so the buy never pressed.
+
+    The pixel guess reads the bright spawn wall as the panel (two of three static regions pass the luminance floor),
+    but the HUD prompt is drawn over gameplay and the open panel covers the HUD. A frame that still reads the wall
+    prompt is therefore not a panel frame, and the guess must not veto it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from waw_harness.playerbot_hud import load_exemplars, read_prompt
+        cls.read_prompt = staticmethod(read_prompt)
+        cls.exemplars = load_exemplars()[1]
+
+    def test_the_take13_frame_reads_the_kar98k_wall_prompt(self):
+        frame = load_frame(TAKE13_WALL_PROMPT, t=TAKE13_FRAME_T)
+        self.assertEqual(self.read_prompt(frame, self.exemplars), "kar98k:gun")
+
+    def test_the_pixel_guess_reads_that_bright_frame_as_an_open_panel(self):
+        """The documented false positive: the static regions pass on gameplay (the reason the veto needs the prompt)."""
+        self.assertIs(panel.station_panel_open(load_frame(TAKE13_WALL_PROMPT)), True)
+
+    def test_a_certified_wall_prompt_frame_is_not_vetoed_by_the_pixel_guess(self):
+        frame = load_frame(TAKE13_WALL_PROMPT, t=TAKE13_FRAME_T)
+        label = self.read_prompt(frame, self.exemplars)
+        self.assertIsNone(panel.frame_veto(panel_open=panel.station_panel_open(frame), station_prompt=None,
+                                           prompt_label=label, expected="kar98k:gun"))
+
+    def test_the_take13_certified_frame_presses_once(self):
+        frame = load_frame(TAKE13_WALL_PROMPT, t=TAKE13_FRAME_T)
+        pressed = []
+        result = buy_wall(
+            "kar98k:gun",
+            next_frame=lambda: frame,
+            log=[(TAKE13_LAST_EDGE, "key_up", "w")],
+            read_prompt=lambda f: self.read_prompt(f, self.exemplars),
+            press=lambda f: pressed.append(f) or True,
+            back_up=lambda: None,
+            veto=lambda f: panel.frame_veto(panel_open=panel.station_panel_open(f), station_prompt=None,
+                                            prompt_label=self.read_prompt(f, self.exemplars),
+                                            expected="kar98k:gun"),
+        )
+        self.assertEqual(result.outcome, "pressed")
+        self.assertEqual(len(pressed), 1)
+
+    def test_the_take10_open_panel_still_vetoes_when_the_wall_prompt_is_gone(self):
+        """Keeps the #289 take 10 guard: the open panel hides the prompt, so the pixel guess is trusted."""
+        frame = load_frame(OPEN_PANEL)
+        label = self.read_prompt(frame, self.exemplars)
+        self.assertNotEqual(label, "kar98k:gun")
+        self.assertEqual(panel.frame_veto(panel_open=panel.station_panel_open(frame), station_prompt=None,
+                                          prompt_label=label, expected="kar98k:gun"), "panel_open")
+
+    def test_a_station_prompt_still_vetoes_a_frame_that_reads_the_wall_prompt(self):
+        self.assertEqual(panel.frame_veto(panel_open=False, station_prompt="arsenal",
+                                          prompt_label="kar98k:gun", expected="kar98k:gun"), "station_prompt")
+
+
 class PanelGuardTests(unittest.TestCase):
     def test_an_open_panel_is_escaped_once_then_logged_closed(self):
         guard = panel.PanelGuard()

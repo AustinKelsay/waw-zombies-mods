@@ -7,8 +7,9 @@ hold ran to its bound, and the combat feed went dark for the rest of the take.
 
 This module reads only rendered pixels and labels:
 
-* ``use_veto``: a Station prompt or an open panel vetoes any Use (checked before the press and
-  during the held Use, which is released on the veto).
+* ``use_veto``: a Station prompt, or an open panel on a frame that does not read the wall prompt, vetoes any Use
+  (checked before the press and during the held Use, which is released on the veto). The pixel guess is not
+  trusted on a frame that shows the buy prompt (#289 take 13).
 * ``station_panel_open``: the static regions of the SPECIALTY PERK STATION panel, read from a
   fixed 1280x720 client frame. An unreadable or differently sized frame is ``None``, which is
   never read as "closed".
@@ -38,13 +39,23 @@ MAX_ESCAPES = 3
 ACK_MISS_LIMIT = 3
 
 
-def use_veto(*, panel_open, station_prompt) -> str | None:
-    """The reason a Use is vetoed, or None. A Station prompt or an open panel always vetoes Use."""
-    if panel_open is True:
+def use_veto(*, panel_open, station_prompt, wall_prompt_read=False) -> str | None:
+    """The reason a Use is vetoed, or None. A Station prompt always vetoes Use.
+
+    The pixel guess vetoes Use only on a frame that does not read the wall prompt. The open panel covers the HUD,
+    so a frame that still shows the buy prompt is gameplay, whatever the static regions read. On the main build the
+    guess read the bright spawn wall as an open panel and vetoed a certified kar98k:gun frame (#289 take 13).
+    """
+    if panel_open is True and not wall_prompt_read:
         return "panel_open"
     if station_prompt not in (None, "none"):
         return "station_prompt"
     return None
+
+
+def frame_veto(*, panel_open, station_prompt, prompt_label, expected) -> str | None:
+    """The veto for one rendered frame: the wall prompt label read on it is compared with the expected purchase."""
+    return use_veto(panel_open=panel_open, station_prompt=station_prompt, wall_prompt_read=prompt_label == expected)
 
 
 def _mean_luminance(pixels, width: int, channels: int, box) -> float:

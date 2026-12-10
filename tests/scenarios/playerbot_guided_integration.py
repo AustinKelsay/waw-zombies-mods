@@ -31,7 +31,7 @@ from waw_harness import playerbot_panel as panel
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
-                                            departure_deadline, transaction_state)
+                                            departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
 
 
@@ -368,11 +368,16 @@ def _run(ctx):
                 wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
 
                 def veto_on(frame):
-                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10)."""
+                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10).
+
+                    The wall prompt is read on this same frame: a frame that still shows the purchase prompt is not a
+                    panel frame, so the pixel guess cannot veto it (#289 take 13).
+                    """
                     reading = wall_scene.observe(frame)
                     labels = reading.labels if reading is not None else {}
-                    return panel.use_veto(panel_open=panel.station_panel_open(frame),
-                                          station_prompt=labels.get("station_prompt"))
+                    return panel.frame_veto(panel_open=panel.station_panel_open(frame),
+                                            station_prompt=labels.get("station_prompt"),
+                                            prompt_label=read_prompt(frame, prompt_exemplars), expected=view.prompt)
 
                 def close_open_panel():
                     """Release every key and close an open panel with bounded Escape presses (#289 take 10).
@@ -463,6 +468,8 @@ def _run(ctx):
         """
         player.set_phase("navigation")
         plan = SpawnApproach(time.monotonic())
+        # Only a press made inside this approach resolves it (#289 take 13): earlier presses in the take do not.
+        presses_at_start = wall_transactions
         while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
@@ -474,7 +481,7 @@ def _run(ctx):
             outline = bool(wall is not None and wall.recognized)
             # A forward piece is decided only from a settled reading (#289 pass 4): no movement on an unread scene.
             action = plan.step(time.monotonic(), outline=outline,
-                               transaction=transaction_state(shop, wall_transactions > 0),
+                               transaction=spawn_transaction(shop, wall_transactions, presses_at_start),
                                center=wall.center if outline else None,
                                reading_t=reading.t_mono if reading is not None else None)
             if action == END:

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from waw_harness.playerbot_approach import (  # noqa: E402
     APPROACH_S, COMBAT, COMBAT_EVERY_S, COMBAT_WINDOW_S, END, NO_TRANSACTION, OUTLINE, OUTLINE_GIVE_UP_S,
-    PENDING, RESOLVED, SHOP_WAIT, SpawnApproach, transaction_state,
+    PENDING, RESOLVED, SHOP_WAIT, SpawnApproach, spawn_transaction, transaction_state,
 )
 from waw_harness.playerbot_shop import ShopPolicy, ShopView  # noqa: E402
 
@@ -148,6 +148,50 @@ class SpawnApproachTests(unittest.TestCase):
         approach = SpawnApproach(0.)
         actions = {approach.step(now, outline=True, transaction=NO_TRANSACTION) for now in (0.2, 0.4, 0.6)}
         self.assertEqual(actions, {OUTLINE})
+
+
+class Take13RetryReplayTests(unittest.TestCase):
+    """#289 take 13 (main 8b2db48): the first Kar98k press was vetoed and abandoned, then all three spawn retries and
+    both resupply trips ended on their first step with ``purchase_resolved``: no walk and no new prompt sighting.
+
+    The approach compared the take-level press count with zero, so any press earlier in the take made every later
+    approach start RESOLVED. A retry must judge only the presses made inside its own approach.
+    """
+
+    def abandoned_veto(self):
+        """The take-13 shop after its first press was vetoed: the policy holds no pending purchase."""
+        shop = ShopPolicy(500)
+        view = ShopView(10.0, "spawn", 500, "kar98k:gun", "colt", 8, None, primaries=("colt",))
+        self.assertEqual(shop.decide(view, 10.0).reason, "wall")
+        shop.press_started(10.0)
+        shop.abandon(view, "vetoed")
+        self.assertIsNone(shop.pending)
+        return shop
+
+    def test_a_retry_with_no_press_of_its_own_is_not_resolved(self):
+        shop = self.abandoned_veto()
+        self.assertEqual(spawn_transaction(shop, presses_now=1, presses_at_start=1), NO_TRANSACTION)
+
+    def test_the_retry_walks_on_its_first_fresh_reading_instead_of_ending(self):
+        shop = self.abandoned_veto()
+        approach = SpawnApproach(30.0)
+        action = approach.step(30.0, outline=False,
+                               transaction=spawn_transaction(shop, presses_now=1, presses_at_start=1),
+                               reading_t=29.95)
+        self.assertNotEqual(action, END)
+        self.assertIsNone(approach.end_reason)
+
+    def test_a_press_made_inside_this_approach_still_ends_it_once_resolved(self):
+        shop = self.abandoned_veto()
+        self.assertEqual(spawn_transaction(shop, presses_now=2, presses_at_start=1), RESOLVED)
+        approach = SpawnApproach(30.0)
+        self.assertEqual(approach.step(30.0, outline=True, transaction=RESOLVED, center=.5, reading_t=29.95), END)
+        self.assertEqual(approach.end_reason, "purchase_resolved")
+
+    def test_the_old_take_level_comparison_is_what_ended_every_retry(self):
+        """Documents the bug: with any earlier press in the take, the take-level flag is RESOLVED on the first step."""
+        shop = self.abandoned_veto()
+        self.assertEqual(transaction_state(shop, wall_dispatched=True), RESOLVED)
 
 
 if __name__ == "__main__":
