@@ -1,6 +1,6 @@
-# Playtest Guide: v0.12.0 (Playtest 5 batch)
+# Playtest Guide: v0.13.0 (Elites batch)
 
-What changed in recent builds, up to v0.12.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.13.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -26,6 +26,18 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 6. With a second player: go down, get revived, bleed out, drop and rejoin, with guns and equipment held.
 
 If you lose something, note the map, the round, and what you were holding.
+
+## Elites batch (v0.13.0, new)
+
+Everything here is in Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite. Classic Mode has none of it. Spec: #106.
+
+- **What they are:** from round 12, some of the round's own zombies are promoted to **Elites**. Each Elite has a pulse effect on its body and its own line in the top-right HUD.
+- **How many:** 1 a round at round 12, 2 at round 18 and 3 at round 24. That caps at 3, or 4 with 3–4 players. Elite health goes up 25% for each extra player. There are no Elites in Hellhound Rounds (the Pack Leader's), and a Stage Clear removes any still alive.
+- **Brute:** 4x a regular zombie's health. Body shots do half damage, headshots full. It never sprints, and it hits 1.5x as hard. Electrical sparks. Counter: aim for the head.
+- **Charger:** 2x health and runs 25% faster. Slows stack with that (the Cryo Cannon halves it). Blood mist. Counter: slow it down or crowd-control it.
+- **Volatile:** 3x health and takes only 25% from fire and acid. When it dies it bursts 0.75 s later: 40 damage to players and heavy damage to zombies within about 4 metres. A kill while it's chilled by the Cryo Cannon, or a Nuke kill, stops the burst. Green pulse. Counter: kill it at range, or chill it first.
+- **Rewards:** 200 points to the killer plus one random Power-up, inside the normal limit of 4 drops a round. Insta-Kill, the Nuke and the Wunderwaffe all work on Elites, but a Nuke kill gives no reward. A Companion's kill pays its owner.
+- **What to try:** reach round 12 on any map in Enhanced or a Gauntlet Run. Say whether each kind is readable, whether its counter feels fair, and whether the reward feels worth it.
 
 ## Playtest 4 batch (new)
 
