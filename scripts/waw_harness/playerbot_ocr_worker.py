@@ -38,6 +38,8 @@ PHASE_KEYS = {
 INFORMATIONAL = ("clip", "reserve")
 DECISION_KEYS = ("prompt", "panel", "score", "name")
 MAX_ERRORS = 20
+# How often a pumped certificate wait services its pump (seconds).
+PUMP_SLICE_S = 0.02
 
 
 @dataclass(frozen=True)
@@ -154,25 +156,29 @@ class OcrWorker:
                     out[key] = {"value": reading.value, "frame_t": reading.frame_t, "done_t": reading.done_t}
         return out
 
-    def wait_for(self, key: str, frame, *, timeout: float = 0.6) -> object:
+    def wait_for(self, key: str, frame, *, timeout: float = 0.6, pump=None) -> object:
         """The value ``key`` reads on exactly ``frame``, or None after ``timeout``. Certification only.
 
         A reading from any other frame, however fresh, is not this frame's reading and is never returned.
-        This blocks the caller for up to ``timeout``, so it is never called on the look tick.
+        This blocks the caller for up to ``timeout``, so it is only called on the purchase path. ``pump()``, when
+        given, runs every ``PUMP_SLICE_S`` while waiting (outside the lock), so the caller keeps consuming frames
+        for the whole certificate (#289 take 14: a parked consumer is a frame gap).
         """
         if frame is None:
             return None
         deadline = self._clock() + timeout
         self.request(frame, keys=(key,))
-        with self._cond:
-            while True:
+        while True:
+            with self._cond:
                 reading = self._results.get(key)
                 if reading is not None and reading.frame_t == frame.t_mono:
                     return reading.value
                 remaining = deadline - self._clock()
                 if remaining <= 0 or self._closed:
                     return None
-                self._cond.wait(timeout=remaining)
+                self._cond.wait(timeout=remaining if pump is None else min(remaining, PUMP_SLICE_S))
+            if pump is not None:
+                pump()
 
     # ----- worker thread ---------------------------------------------------------------------------
 

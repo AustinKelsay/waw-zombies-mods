@@ -488,7 +488,8 @@ class ObserverPort:
     measure: Callable[[str], ProbeSample | None] | None = None
 
 
-def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None, frame_source=None) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
+def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None, frame_source=None,
+          hold_pump=None) -> tuple[PlayerPort, ObserverPort, Callable[[], None]]:
     """Adapt the one attached input owner without exposing it to the Player."""
     from waw_harness import capture
 
@@ -704,7 +705,11 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             if action.name != "menu_click" and combat is None:
                 ctx.input.focus(ctx.window)
             if action.name in KEY_ACTIONS and action.point is None:
-                ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
+                # ``hold_pump`` keeps frames and scene readings flowing for the whole held piece (#289 take 14).
+                if hold_pump is None:
+                    ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s)
+                else:
+                    ctx.input.press(KEY_ACTIONS[action.name][0], action.duration_s, pump=hold_pump)
             elif action.name == "menu_click" and action.point is not None:
                 x, y = action.point
                 ox, oy = ctx.window.client_origin

@@ -56,6 +56,13 @@ class FrameMailbox:
             self.error = error
             self.condition.notify_all()
 
+    def poll(self):
+        """The newest fresh frame not yet delivered, or None at once. Never waits (#289 take 14 hold pump)."""
+        try:
+            return self.take(timeout=0)
+        except TimeoutError:
+            return None
+
     def take(self, *, timeout=.3):
         def ready():
             return (self.error is not None or (self.latest is not None
@@ -147,6 +154,14 @@ class RenderedClip:
     def frame(self):
         frame = self.mailbox.take(timeout=4 if self.mailbox.latest is None else .3)
         self.delivery_times.append((frame.t_mono, time.monotonic()))
+        return frame
+
+    def pump(self):
+        """The newest fresh frame if one is ready, else None. Used while the control thread holds a key or waits on
+        an OCR certificate, so the frame stream keeps being consumed (a delivery is a consumer take, as in frame())."""
+        frame = self.mailbox.poll()
+        if frame is not None:
+            self.delivery_times.append((frame.t_mono, time.monotonic()))
         return frame
 
     def close(self):
