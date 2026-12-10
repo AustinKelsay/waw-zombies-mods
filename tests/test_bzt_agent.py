@@ -389,6 +389,14 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual((list(teleport[0]), list(teleport[1])), ([12, 22, 32], [0, 90, 0]))
         self._send(8, "e8", bridge.validate_command("move_variant elite_brute 12 22 32"))
         self.assertFalse(brute.get_field("bzt_hold"))
+        # fill_powerup_cap n sets the round's drop count (0 gives the round its drops back).
+        zv = GscArray()
+        zv.set_item("zombie_powerup_drop_max_per_round", 4)
+        self.rt.level.set_field("zombie_vars", zv)
+        self._send(9, "e9", bridge.validate_command("fill_powerup_cap"))
+        self.assertIn(";ok=1;round_drops=4", self._event())
+        self._send(10, "e10", bridge.validate_command("fill_powerup_cap 1"))
+        self.assertIn(";ok=1;round_drops=1", self._event())
 
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray

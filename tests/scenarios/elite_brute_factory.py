@@ -132,6 +132,11 @@ def run(ctx) -> None:
 
     parker = el.Parker(ctx)
     with ctx.step("act_knife_the_rest"):
+        # A knifed zombie's stock drop lands 48 units from the host, inside grab range: a Nuke grabbed there
+        # kills the Brute with no attacker (no bounty, no drop, as designed). Hold stock drops off meanwhile.
+        drops = pl.variant(ctx).get("round_drops", "0")
+        common.record(ctx, "round_drops_before_knifing", drops)
+        ctx.send("fill_powerup_cap")
         parker.tick(force=True)
         el.knife_the_rest(ctx, parker)
 
@@ -200,6 +205,7 @@ def run(ctx) -> None:
         common.record(ctx, "unstuck", unstuck.raw)
 
     with ctx.step("act_kill_brute"):
+        ctx.send(f"fill_powerup_cap {drops}")  # the round's own drops back, under the cap
         cursor = ctx.tail.cursor()
         score_before = int(ctx.probe("hud")["score"])
         el.shoot_brute(ctx, BODY_PITCHES, health=1, stop=lambda s: el.BRUTE not in s.get("variants", ""))

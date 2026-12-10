@@ -42,8 +42,9 @@
 // progress to the anti-stall, so an anti-stall check moves it without hold),
 // force_elite kind (#360: promotes the first fresh stock zombie up now into that Elite through the production
 // promote path, outside the round's schedule; brute is the only kind so far),
-// fill_powerup_cap (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
-// still lands is one outside the cap),
+// fill_powerup_cap [n] (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
+// still lands is one outside the cap; #360: n sets the count instead, so a scenario can hold stock drops off
+// while it knifes a round and give them back after),
 // show_model name x y z yaw [pitch roll] (a mod bz_ model already precached by the map, as a plain
 // script_model for art captures; show_model clear removes every one),
 // face_companions yaw (turns every idle Companion to that heading, so a capture can see their backs;
@@ -311,7 +312,7 @@ bzt_agent_dispatch( seq, verb, toks )
 	}
 	if ( verb == "fill_powerup_cap" )
 	{
-		return bzt_agent_fill_powerup_cap();
+		return bzt_agent_fill_powerup_cap( toks );
 	}
 	if ( verb == "force_elite" )
 	{
@@ -1158,13 +1159,17 @@ bzt_agent_force_elite( toks )
 }
 
 // The round's Power-up drop count at the stock per-round cap: stock powerup_drop() drops nothing more.
-bzt_agent_fill_powerup_cap()
+bzt_agent_fill_powerup_cap( toks )
 {
 	if ( !IsDefined( level.zombie_vars ) || !IsDefined( level.zombie_vars["zombie_powerup_drop_max_per_round"] ) )
 	{
 		return bzt_agent_result( false, "no_cap", "" );
 	}
 	level.powerup_drop_count = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	if ( toks.size >= 2 )
+	{
+		level.powerup_drop_count = Int( toks[1] );
+	}
 	return bzt_agent_result( true, "", "round_drops=" + level.powerup_drop_count );
 }
 
