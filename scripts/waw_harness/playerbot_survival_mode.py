@@ -175,13 +175,13 @@ class SurvivalPilot:
             return None
         return self.kite.decide(now, scene=scene, hud_healthy=hud_healthy, busy=busy).maneuver
 
-    def purchase_plan(self, view, now: float):
-        """Refill a partly loaded gun only in a lull. A dry gun may always walk back to the wall."""
+    def purchase_plan(self, view, now: float, **trip):
+        """A trip waits for a lull unless the gun is dry; a dry gun may always walk back to the wall (#289)."""
         if self.resupply is None:
             raise ValueError("Resupply requires the spawn balance observed at the wall")
         if not view.depleted and not self.lull.between_waves(now):
             return self.resupply.shop.decision(view, "skip", "combat_active")
-        return self.resupply.decide(view, now)
+        return self.resupply.decide(view, now, **trip)
 
     def repair_plan(self, *, t: float, window: str, prompt, balance, board, now: float):
         view = RepairView(t, window, prompt, balance, board, not self.lull.between_waves(now))
@@ -280,18 +280,20 @@ def frame_inputs(reading, *, log_text: str):
     return scene, healthy, log_text
 
 
-def resupply_request(pilot, view, now: float, *, kar98k_owned: bool = False):
-    """The resupply decision for a non-spawn-room HUD view when it asks for the walk back, else None.
+def resupply_request(pilot, view, now: float, *, kar98k_owned: bool = False, kar98k_tries: int = 0,
+                     may_have_debited: bool = False):
+    """The walk-back decision for a non-spawn-room view when it asks for a trip, else None.
 
-    An unread loadout never asks for a gun purchase. A Kar98k bought and confirmed at spawn counts as
-    owned even when the HUD primaries read is absent (#289 take 1: four wasted trips for a second gun).
+    The live view is ``playerbot_resupply.loadout_view``: its primaries come from confirmed purchases, so
+    an unread HUD loadout never blocks a trip there. A bare HUD view with unread primaries still asks for
+    nothing, and a Kar98k bought and confirmed at spawn counts as owned (#289 take 1: four wasted trips).
     """
     if view.primaries is None:
         if not kar98k_owned:
             return None
         view = dataclasses.replace(view, primaries=("kar98k",))
-    decision = pilot.purchase_plan(view, now)
-    if decision.action == "seek" and decision.target == "kar98k":
+    decision = pilot.purchase_plan(view, now, kar98k_tries=kar98k_tries, may_have_debited=may_have_debited)
+    if decision.action == "seek" and decision.target in ("kar98k", "carbine"):
         return decision
     return None
 

@@ -1,0 +1,355 @@
+{
+ "source": "289-night-p3/take5 combat-private.json (engine-guided samples, transitions only); t is seconds from combat start",
+ "round_starts": [
+  {
+   "t": 0.0,
+   "round": 1
+  },
+  {
+   "t": 210.5,
+   "round": 2
+  },
+  {
+   "t": 495.0,
+   "round": 3
+  }
+ ],
+ "track": [
+  {
+   "t": 0.0,
+   "weapon": "zombie_colt",
+   "clip": 8,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 13.708,
+   "weapon": "zombie_colt",
+   "clip": 7,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 14.322,
+   "weapon": "zombie_colt",
+   "clip": 6,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 14.601,
+   "weapon": "zombie_colt",
+   "clip": 5,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 15.203,
+   "weapon": "zombie_colt",
+   "clip": 4,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 15.635,
+   "weapon": "zombie_colt",
+   "clip": 3,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 15.949,
+   "weapon": "zombie_colt",
+   "clip": 2,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 16.571,
+   "weapon": "zombie_colt",
+   "clip": 1,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 17.208,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 32,
+   "round": 1
+  },
+  {
+   "t": 20.369,
+   "weapon": "zombie_colt",
+   "clip": 8,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 23.146,
+   "weapon": "zombie_colt",
+   "clip": 7,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 23.564,
+   "weapon": "zombie_colt",
+   "clip": 6,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 23.971,
+   "weapon": "zombie_colt",
+   "clip": 5,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 24.385,
+   "weapon": "zombie_colt",
+   "clip": 4,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 24.686,
+   "weapon": "zombie_colt",
+   "clip": 3,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 25.113,
+   "weapon": "zombie_colt",
+   "clip": 2,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 25.437,
+   "weapon": "zombie_colt",
+   "clip": 1,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 25.854,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 24,
+   "round": 1
+  },
+  {
+   "t": 29.087,
+   "weapon": "zombie_colt",
+   "clip": 8,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 31.771,
+   "weapon": "zombie_colt",
+   "clip": 7,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 32.185,
+   "weapon": "zombie_colt",
+   "clip": 6,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 32.588,
+   "weapon": "zombie_colt",
+   "clip": 5,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 32.91,
+   "weapon": "zombie_colt",
+   "clip": 4,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 33.319,
+   "weapon": "zombie_colt",
+   "clip": 3,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 33.758,
+   "weapon": "zombie_colt",
+   "clip": 2,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 34.199,
+   "weapon": "zombie_colt",
+   "clip": 1,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 34.609,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 16,
+   "round": 1
+  },
+  {
+   "t": 37.836,
+   "weapon": "zombie_colt",
+   "clip": 8,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 42.65,
+   "weapon": "zombie_colt",
+   "clip": 7,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 43.017,
+   "weapon": "zombie_colt",
+   "clip": 6,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 43.423,
+   "weapon": "zombie_colt",
+   "clip": 5,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 43.82,
+   "weapon": "zombie_colt",
+   "clip": 4,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 44.349,
+   "weapon": "zombie_colt",
+   "clip": 3,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 44.948,
+   "weapon": "zombie_colt",
+   "clip": 2,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 45.583,
+   "weapon": "zombie_colt",
+   "clip": 1,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 46.215,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 8,
+   "round": 1
+  },
+  {
+   "t": 49.489,
+   "weapon": "zombie_colt",
+   "clip": 8,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 55.871,
+   "weapon": "zombie_colt",
+   "clip": 7,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 56.396,
+   "weapon": "zombie_colt",
+   "clip": 6,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 59.666,
+   "weapon": "zombie_colt",
+   "clip": 5,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 71.157,
+   "weapon": "zombie_colt",
+   "clip": 4,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 71.63,
+   "weapon": "zombie_colt",
+   "clip": 3,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 72.578,
+   "weapon": "zombie_colt",
+   "clip": 2,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 73.64,
+   "weapon": "zombie_colt",
+   "clip": 1,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 74.357,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 0,
+   "round": 1
+  },
+  {
+   "t": 210.53,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 0,
+   "round": 2
+  },
+  {
+   "t": 494.98,
+   "weapon": "zombie_colt",
+   "clip": 0,
+   "stock": 0,
+   "round": 3
+  },
+  {
+   "t": 600.148,
+   "weapon": "none",
+   "clip": -1,
+   "stock": -1,
+   "round": 3
+  }
+ ]
+}
