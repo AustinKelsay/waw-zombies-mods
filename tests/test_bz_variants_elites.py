@@ -1,4 +1,5 @@
-"""Offline contracts for Elites: the Brute tracer and the director (Base Zombies ADR-0015, #106, #360, #361).
+"""Offline contracts for Elites: the Brute tracer, the director and the Charger (Base Zombies ADR-0015, #106, #360,
+#361, #362).
 
 Worked examples come from the approved spec (#106, operator decisions 2026-12-10), not from the module.
 """
@@ -32,6 +33,7 @@ from tests.waw_sim import BuiltinRegistry, BzGscRuntime, FakeEntity
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRUTE = "elite_brute"
+CHARGER = "elite_charger"
 
 # Solo Brute health at rounds 12 / 18 / 24 / 30 from the spec's table (4x stock round health).
 BRUTE_SOLO_HEALTH = {12: 5052, 18: 8932, 24: 15812, 30: 28000}
@@ -102,7 +104,7 @@ class TestEliteSchedule(EliteCase):
 
     def test_kinds_differ_while_they_last(self) -> None:
         ids = self.call("bz_variants_elite_ids").to_list()
-        self.assertEqual(ids, [BRUTE])
+        self.assertEqual(ids, [BRUTE, CHARGER])
         for seed in (0, 1, 7, 65536, 123456):
             for n in range(1, 5):
                 kinds = self.call("bz_variants_elite_kinds", n, seed).to_list()
@@ -110,7 +112,11 @@ class TestEliteSchedule(EliteCase):
                 self.assertTrue(set(kinds) <= set(ids))
                 first = kinds[: len(ids)]
                 self.assertEqual(len(set(first)), len(first), (seed, n, kinds))
-        self.assertEqual(self.call("bz_variants_elite_kinds", 1, 99).to_list(), [BRUTE])
+        # Two kinds: a round of two Elites has one of each; a third repeats one.
+        for seed in range(40):
+            self.assertEqual(sorted(self.call("bz_variants_elite_kinds", 2, seed).to_list()), [BRUTE, CHARGER])
+        drawn = {self.call("bz_variants_elite_kinds", 1, seed).to_list()[0] for seed in range(40)}
+        self.assertEqual(drawn, {BRUTE, CHARGER})
         self.assertEqual(self.call("bz_variants_elite_kinds", 3, 5).to_list(), self.call("bz_variants_elite_kinds", 3, 5).to_list())
 
     def test_thresholds_spread_through_the_round(self) -> None:
@@ -344,6 +350,8 @@ class TestEliteDirector(EliteCase):
         self.assertEqual(self.planned(), [])
 
     def test_director_promotes_the_next_fresh_zombie_after_mid_round(self) -> None:
+        # The test agent's pin_elite brute: the kind is drawn at random otherwise (#362).
+        self.level.set_field("bz_variants_elite_pin", BRUTE)
         # Round 12, solo: 36 zombies. At the round_start hook stock's first zombie is up, but stock lowers
         # level.zombie_total only after spawn_failed() waits a frame, so it still reads 36 (live, #360).
         self.ordinary_round(12, 36)
@@ -465,7 +473,10 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         promotes = self.run_round(24, 36, 3)
         self.assertEqual(self.events("plan")[-1]["thresholds"], "9,18,27")
         self.assertEqual([int(e["spawned"]) for e in promotes], [9, 18, 27])
-        self.assertEqual([e["health"] for e in promotes], ["15812"] * 3)  # 4 x stock round-24 health 3,953
+        # 4x (Brute) or 2x (Charger) stock round-24 health 3,953; the first two are different kinds.
+        want = {"elite_brute": "15812", "elite_charger": "7906"}
+        self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
+        self.assertEqual(len({e["id"] for e in promotes[:2]}), 2)
         shows = [e for e in self.events("hud") if e["state"] == "show"]
         self.assertEqual([(e["slot"], e["y"]) for e in shows], [("0", "132"), ("1", "146"), ("2", "160")])
         self.assertEqual(len(self.gsc.live_hud_elems), 3)
@@ -475,8 +486,9 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         self.dvars.set("gauntlet_enabled", "1")
         promotes = self.run_round(30, 50, 4)
         self.assertEqual([int(e["spawned"]) for e in promotes], [10, 20, 30, 40])
-        # +25% per player past the first: 28,000 x 1.75.
-        self.assertEqual({e["health"] for e in promotes}, {"49000"})
+        # +25% per player past the first: 28,000 x 1.75 (Brute), 14,000 x 1.75 (Charger).
+        want = {"elite_brute": "49000", "elite_charger": "24500"}
+        self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
         self.assertEqual({e["players"] for e in promotes}, {"4"})
         shows = [e for e in self.events("hud") if e["state"] == "show"]
         # Zombie Gauntlet moves the lane down 18, under its badge.
@@ -518,13 +530,18 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         for name in ("walk1", "run1", "run2", "run3", "sprint1", "sprint2"):
             zombie_set.set_item(name, f"%{name}")
         self.level.get_field("scr_anim").set_item("zombie", zombie_set)
-        self.assertEqual(self.call("bz_variants_run_anim_count", "zombie"), 3)
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "run", 5), 3)
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "sprint", 3), 2)
         self.level.set_field("script", NACHT)
         self.ordinary_round(12, 10)
         for i in range(40):
             z = self.fresh_zombie((i, 0, 0))
             self.call("bz_variants_promote", z, BRUTE, 12)
             self.assertIn(z.get_field("run_combatanim"), ("%run1", "%run2", "%run3"))
+            # The Charger sprints, on one of Nacht's two sprint cycles.
+            c = self.fresh_zombie((i, 1, 0))
+            self.call("bz_variants_promote", c, "elite_charger", 12)
+            self.assertIn(c.get_field("run_combatanim"), ("%sprint1", "%sprint2"))
         # Verruckt's has a sprint4; stock's last-zombie sprint can pick it.
         zombie_set.set_item("sprint4", "%sprint4")
         z = self.fresh_zombie()
@@ -536,9 +553,9 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         self.assertTrue(z.get_field("run_combatanim").startswith("%run"))
 
     def test_run_anim_count_on_a_five_run_table_and_without_one(self) -> None:
-        self.assertEqual(self.call("bz_variants_run_anim_count", "zombie"), 5)
-        self.assertEqual(self.call("bz_variants_run_anim_count", "nothing"), 1)
-        self.assertEqual(self.call("bz_variants_run_anim_count", UNDEFINED), 1)
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "run", 5), 5)
+        self.assertEqual(self.call("bz_variants_anim_count", "nothing", "run", 5), 1)
+        self.assertEqual(self.call("bz_variants_anim_count", UNDEFINED, "run", 5), 1)
 
     def start_spots(self, *origins) -> None:
         names = GscArray()
@@ -659,6 +676,254 @@ class TestBruteReward(EliteCase):
         self.assertEqual(self.gsc.live_hud_elems, [])
 
 
+# Solo Charger health at rounds 12 / 18 / 24 / 30 from the spec's table (2x stock round health).
+CHARGER_SOLO_HEALTH = {12: 2526, 18: 4466, 24: 7906, 30: 14000}
+
+
+class ChargerCase(EliteCase):
+    def charger(self):
+        return self.call("bz_variants_get", CHARGER)
+
+    def promote_charger(self, round_num: int = 12, origin=(400, 0, 0)):
+        self.init()
+        self.ordinary_round(round_num, 10)
+        z = self.fresh_zombie(origin)
+        rec = self.call("bz_variants_promote", z, CHARGER, round_num)
+        return z, rec
+
+
+class TestChargerRow(ChargerCase):
+    def test_charger_row(self) -> None:
+        v = self.charger()
+        want = {
+            "id": CHARGER, "tier": "elite", "kind": "charger", "animname": "zombie", "move": "sprint", "min_round": 12,
+            "count_step": 6, "health_mult": 2, "extra_player_pct": 25, "min_health": 1000, "hit_mult": 1,
+            "armour_body_pct": 100, "rate_mult": 1.25, "burst_radius": 0, "burst_player_dmg": 0,
+            "resist_fire_acid_pct": 100, "bounty": 200, "kill_points": 200, "stall_ms": 20000, "callout": "CHARGER",
+            "reward": "random_in_cap", "fx_name": "bz_elite_charger", "fx_path": "misc/fx_zombie_bloodsplat",
+            "fx_tag": "J_Head", "fx_period_ms": 1000,
+        }
+        for field, value in want.items():
+            with self.subTest(field=field):
+                self.assertEqual(v.get_field(field), value)
+        self.assertTrue(self.call("bz_variants_is_elite", v))
+        self.assertTrue(self.call("bz_variants_sprints", v))
+        self.assertFalse(self.call("bz_variants_sprints", self.brute()))
+        self.assertFalse(self.call("bz_variants_sprints", self.pack_leader()))
+
+    def test_health_per_round_and_players(self) -> None:
+        v = self.charger()
+        for round_num, hp in CHARGER_SOLO_HEALTH.items():
+            with self.subTest(round=round_num):
+                self.assertEqual(self.call("bz_variants_calc_health", v, round_num, 1), hp)
+        # +25% per player past the first: 2,526 x 1.25 / 1.5 / 1.75.
+        self.assertEqual(self.call("bz_variants_calc_health", v, 12, 2), 3157)
+        self.assertEqual(self.call("bz_variants_calc_health", v, 12, 3), 3789)
+        self.assertEqual(self.call("bz_variants_calc_health", v, 12, 4), 4420)
+        # At least 1,000, and never past 2^31.
+        self.assertEqual(self.call("bz_variants_calc_health", v, 1, 1), 1000)
+        self.assertLess(self.call("bz_variants_calc_health", v, 200, 4), 2 ** 31)
+
+
+class TestChargerRate(ChargerCase):
+    """The Charger's 1.25x is its base rate, so the mod's slows (bz_recompute_zombie_move_rate) scale from it."""
+
+    def recompute(self, z) -> float:
+        return self.gsc.call(HOOKS, "bz_recompute_zombie_move_rate", z)
+
+    def test_base_rate_rule(self) -> None:
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.charger()), 1.25)
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.brute()), 1.0)
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.pack_leader()), 1.0)
+
+    def test_promote_sprints_at_one_and_a_quarter(self) -> None:
+        z, rec = self.promote_charger(12)
+        self.assertEqual(z.get_field("bz_variant_id"), CHARGER)
+        self.assertEqual(z.get_field("animname"), "zombie")
+        self.assertEqual((z.get_field("health"), z.get_field("maxhealth")), (2526, 2526))
+        self.assertEqual(z.get_field("zombie_move_speed"), "sprint")
+        self.assertIn(z.get_field("run_combatanim"), ("%sprint1", "%sprint2", "%sprint3"))
+        self.assertEqual(z.get_field("a").get_field("combatrunanim"), z.get_field("run_combatanim"))
+        self.assertAlmostEqual(z.get_field("moveplaybackrate"), 1.25)
+        self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.25)
+        self.assertAlmostEqual(rec.get_field("base_rate"), 1.25)
+        self.assertFalse(rec.get_field("holds_round"))
+        self.assertEqual(self.level.get_field("zombie_total"), 10)
+        promote = self.events("promote")[-1]
+        self.assertEqual((promote["id"], promote["kind"], promote["move"], promote["health"], promote["rate"]),
+                         (CHARGER, "charger", "sprint", "2526", "1.25"))
+        # The Brute and the Pack Leader keep the stock rate and log none.
+        b, brec = self.promote(12)
+        self.assertIs(b.get_field("bz_base_moveplaybackrate"), UNDEFINED)
+        self.assertIs(brec.get_field("base_rate"), UNDEFINED)
+        self.assertNotIn("rate", self.events("promote")[-1])
+
+    def test_base_is_1_25_whatever_the_zombie_moves_at_when_promoted(self) -> None:
+        # Live, #362: freeze_ai held the promoted zombie at 0.01, and a base read from it came out 0.0125. A slow,
+        # a stun or a base the composer saved earlier must not shrink the Charger's own base either.
+        for live, saved in ((0.01, None), (0.6, 1.0), (0.8, 0.8), (1.0, None)):
+            with self.subTest(live=live, saved=saved):
+                self.init()
+                self.ordinary_round(12, 10)
+                z = self.fresh_zombie()
+                z.set_field("moveplaybackrate", live)
+                if saved is not None:
+                    z.set_field("bz_base_moveplaybackrate", saved)
+                rec = self.call("bz_variants_promote", z, CHARGER, 12)
+                self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.25)
+                self.assertAlmostEqual(z.get_field("moveplaybackrate"), 1.25)
+                self.assertAlmostEqual(rec.get_field("base_rate"), 1.25)
+        self.assertEqual(self.events("promote")[0]["rate"], "1.25")
+
+    def test_it_keeps_the_sprint_where_the_brute_falls_back_to_a_run(self) -> None:
+        z, rec = self.promote_charger(12)
+        # The anti-stall tick reverts a run-cycle variant's sprint (bz_variants_keep_run); the Charger skips it.
+        self.assertTrue(self.call("bz_variants_sprints", rec.get_field("v")))
+        anim = z.get_field("run_combatanim")
+        z.set_field("bz_base_moveplaybackrate", 1.0)  # something reset the base
+        self.call("bz_variants_think_tick", z, rec)
+        self.assertEqual(z.get_field("zombie_move_speed"), "sprint")
+        self.assertEqual(z.get_field("run_combatanim"), anim)
+        self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.25)
+        # The same tick takes a sprint off the Brute.
+        b, brec = self.promote(12)
+        b.set_field("zombie_move_speed", "sprint")
+        self.call("bz_variants_think_tick", b, brec)
+        self.assertEqual(b.get_field("zombie_move_speed"), "run")
+
+    def test_keep_rate_restores_a_reset_base(self) -> None:
+        z, rec = self.promote_charger(12)
+        self.assertFalse(self.call("bz_variants_keep_rate", z, rec))
+        z.set_field("bz_base_moveplaybackrate", 1.0)
+        self.assertTrue(self.call("bz_variants_keep_rate", z, rec))
+        self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.25)
+        # A slow in force keeps its own rate until the composer's next pass.
+        z.set_field("moveplaybackrate", 0.75)
+        z.set_field("bz_base_moveplaybackrate", UNDEFINED)
+        self.assertTrue(self.call("bz_variants_keep_rate", z, rec))
+        self.assertAlmostEqual(z.get_field("moveplaybackrate"), 0.75)
+        b, brec = self.promote(12)
+        self.assertFalse(self.call("bz_variants_keep_rate", b, brec))
+
+    def test_mod_slows_scale_from_the_faster_base(self) -> None:
+        z, _ = self.promote_charger(12)
+        self.gsc.sim_time_ms = 1000
+        self.assertAlmostEqual(self.recompute(z), 1.25)
+        # Cryo Cannon: a Zombie Variant is slowed to half its base, never frozen (#270): 0.625 (#106).
+        z.set_field("bz_is_frozen", True)
+        z.set_field("bz_cryo_frozen_until", 5000)
+        self.assertAlmostEqual(self.recompute(z), 0.625)
+        self.assertAlmostEqual(z.get_field("moveplaybackrate"), 0.625)
+        self.assertFalse(z.get_field("ignoreall") is True)
+        # Crossbow pin outranks Cryo: 0.30 of the base.
+        z.set_field("bz_crossbow_pin_until", 5000)
+        self.assertAlmostEqual(self.recompute(z), 0.375)
+        z.set_field("bz_crossbow_pin_until", 0)
+        z.set_field("bz_is_frozen", False)
+        # Acid Sprayer slow (0.60) and Flame DoT (0.80).
+        z.set_field("bz_acid_slow_until", 5000)
+        self.assertAlmostEqual(self.recompute(z), 0.75)
+        z.set_field("bz_acid_slow_until", 0)
+        z.set_field("bz_flame_dot_active", True)
+        self.assertAlmostEqual(self.recompute(z), 1.0)
+        z.set_field("bz_flame_dot_active", False)
+        # Every slow ends: back to its own 1.25, not stock 1.0.
+        self.gsc.sim_time_ms = 6000
+        self.assertAlmostEqual(self.recompute(z), 1.25)
+        # A regular zombie on the same Cryo hit freezes solid (0.01): the Charger only slows.
+        plain = self.fresh_zombie()
+        plain.set_field("bz_is_frozen", True)
+        plain.set_field("bz_cryo_frozen_until", 9000)
+        self.assertAlmostEqual(self.recompute(plain), 0.01)
+
+
+class TestChargerHooks(ChargerCase):
+    def test_no_armour_every_hit_deals_full_damage(self) -> None:
+        z, _ = self.promote_charger(12)
+        hit = TestBruteDamage.hit
+        self.assertEqual(hit(self, z, "MOD_PISTOL_BULLET", "torso_upper", 100), 2526 - 100)
+        self.assertEqual(hit(self, z, "MOD_RIFLE_BULLET", "left_leg_upper", 100), 2526 - 200)
+        self.assertEqual(self.events("armour"), [])
+        self.assertEqual(self.call("bz_variants_elite_damage_mult", self.charger(), "MOD_RIFLE_BULLET", "torso_upper", "x"), 100)
+
+    def test_hits_like_a_regular_zombie(self) -> None:
+        z, _ = self.promote_charger(12)
+        ctx = GscStruct()
+        ctx.set_field("attacker", z)
+        ctx.set_field("damage", 60)
+        self.call("bz_variants_on_player_damage", self.p1, ctx)
+        self.assertEqual(ctx.get_field("damage"), 60)
+        self.assertEqual(self.events("hit")[-1]["id"], CHARGER)
+
+    def test_hud_line(self) -> None:
+        z, rec = self.promote_charger(12)
+        hud = rec.get_field("hud")
+        self.assertEqual(hud.current_text, "CHARGER")
+        self.assertEqual(hud.get_field("y"), 132)
+        self.assertEqual(self.events("hud")[-1]["text"], "CHARGER")
+        # A Brute up in the same round takes the next line.
+        _, brec = self.promote(12)
+        self.assertEqual(brec.get_field("hud").get_field("y"), 146)
+
+    def test_pulse_plays_blood_mist_at_the_head_every_second(self) -> None:
+        self.gsc.call(HOOKS, "bz_pre_init")
+        self.gsc.call(HOOKS, "bz_init")
+        self.assertEqual(self.level.get_field("_effect").get_item("bz_elite_charger"), "fx:misc/fx_zombie_bloodsplat")
+        z, rec = self.promote_charger(12)
+        z.tag_origins = {"J_Head": vec(400, 0, 64)}
+        waits = []
+
+        def tick(receiver, name, args):
+            if name == "wait":
+                waits.append(args[0])
+                if len(waits) == 3:
+                    rec.set_field("released", True)
+
+        self.gsc.async_driver = tick
+        self.gsc.call_on(z, VARIANTS, "bz_variants_elite_pulse", rec)
+        self.assertEqual(self.world.fx, [("playfx", "fx:misc/fx_zombie_bloodsplat", (400, 0, 64))] * 3)
+        self.assertEqual(waits, [1.0, 1.0, 1.0])
+        fx = self.events("fx")[-1]
+        self.assertEqual((fx["id"], fx["tag"], fx["period_ms"], fx["loaded"]), (CHARGER, "J_Head", "1000", "1"))
+
+    def test_force_elite_charger(self) -> None:
+        self.init()
+        self.ordinary_round(13, 20)
+        z = self.fresh_zombie()
+        self.assertIs(self.call("bz_variants_force_elite", "charger"), z)
+        promote = self.events("promote")[-1]
+        self.assertEqual((promote["id"], promote["forced"], promote["move"], promote["rate"]), (CHARGER, "1", "sprint", "1.25"))
+
+    def test_pin_kinds(self) -> None:
+        kinds = GscArray([BRUTE, CHARGER, BRUTE])
+        self.assertEqual(self.call("bz_variants_elite_pin_kinds", kinds, CHARGER).to_list(), [CHARGER] * 3)
+        self.assertEqual(self.call("bz_variants_elite_pin_kinds", kinds, UNDEFINED).to_list(), [BRUTE, CHARGER, BRUTE])
+        self.assertEqual(self.call("bz_variants_elite_pin_kinds", kinds, "pack_leader").to_list(), [BRUTE, CHARGER, BRUTE])
+        self.assertEqual(self.call("bz_variants_elite_pin_kinds", kinds, "elite_nothing").to_list(), [BRUTE, CHARGER, BRUTE])
+
+
+class TestChargerReward(TestBruteReward):
+    """The Charger pays the Brute's bounty and in-cap drop: the same plan, its own id (#106)."""
+
+    def promote(self, round_num: int = 12, origin=(400, 0, 0)):
+        self.init()
+        self.ordinary_round(round_num, 10)
+        z = self.fresh_zombie(origin)
+        return z, self.call("bz_variants_promote", z, CHARGER, round_num)
+
+    def test_reward_events_name_the_charger(self) -> None:
+        death, reward = self.kill(self.p1)
+        self.assertEqual((death["id"], reward["id"]), (CHARGER, CHARGER))
+
+    def test_removal_pays_nothing(self) -> None:
+        z, rec = self.promote(12)
+        rec.set_field("ai", UNDEFINED)
+        self.call("bz_variants_watch_removed", rec)
+        self.assertEqual(self.events("reward"), [])
+        self.assertEqual(self.events("removed")[-1]["id"], CHARGER)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+
+
 class TestEliteClassicAndBudgets(unittest.TestCase):
     def test_classic_mode_registers_nothing(self) -> None:
         dvars = FakeDvarStore()
@@ -669,14 +934,16 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         self.assertIs(gsc.level.get_field("bz_variants_registered"), UNDEFINED)
         self.assertIs(gsc.level.get_field("bz_variants_force_elite_fn"), UNDEFINED)
         effects = gsc.level.get_field("_effect")
-        self.assertTrue(effects is UNDEFINED or effects.get_item("bz_elite_brute") is UNDEFINED)
+        for key in ("bz_elite_brute", "bz_elite_charger"):
+            self.assertTrue(effects is UNDEFINED or effects.get_item(key) is UNDEFINED)
         self.assertFalse(any(e.startswith("BZ_EVENT|VARIANT|") for e in gsc.emitted_events))
 
     def test_loadfx_only_verified_all_4_map_paths_and_rows_match(self) -> None:
         source = (MOD_ROOT / "maps" / "_bz_variants.gsc").read_text(encoding="latin1")
         code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         loads = dict(re.findall(r'_effect\["(\w+)"\]\s*=\s*LoadFX\(\s*"([^"]+)"\s*\)', code))
-        self.assertEqual(loads, {"bz_elite_brute": "env/electrical/fx_elec_short_oneshot"})
+        self.assertEqual(loads, {"bz_elite_brute": "env/electrical/fx_elec_short_oneshot",
+                                 "bz_elite_charger": "misc/fx_zombie_bloodsplat"})
         self.assertTrue(set(loads.values()) <= build_mod.VERIFIED_ALL_4_MAP_FX)
         # Every LoadFX sits in the pre_init hook (before the first wait).
         pre_init = re.search(r"(?ms)^bz_variants_on_pre_init\(\)\n\{\n(.*?)^\}", code).group(1)
@@ -692,6 +959,18 @@ class TestEliteClassicAndBudgets(unittest.TestCase):
         # No sound alias or model of its own (the spawn cue is the first pulse).
         elite = code[code.index("bz_variants_elite_map( map_name )"):]
         self.assertNotRegex(elite, r"(?i)\b(?:playsound\w*|PlayLoopSound|SetModel|Spawn)\s*\(")
+
+    def test_live_checks_pin_the_kind_they_check(self) -> None:
+        # #362: the scheduled kind is drawn from every shipped Elite, so the Brute's check pins it.
+        scenarios = REPO_ROOT / "tests" / "scenarios"
+        brute = (scenarios / "elite_brute_factory.py").read_text()
+        self.assertLess(brute.index('"pin_elite brute"'), brute.index("el.clear_round_one"))
+        charger = (scenarios / "elite_charger_sumpf.py").read_text()
+        for needle in ('"pin_elite charger"', '"force_elite charger"', '"elite_charger_sumpf"', "CRYO_RATE = RATE * 0.5",
+                       "RATE = 1.25", 'SOLO_ROUND_12_HEALTH = "2526"'):
+            self.assertIn(needle, charger)
+        self.assertEqual(bridge.validate_command("pin_elite charger"), "pin_elite charger")
+        self.assertIn("pin_elite", bridge.ARRANGE_VERBS)
 
     def test_force_elite_is_in_the_bridge_vocabulary(self) -> None:
         self.assertIn("force_elite", bridge.ARRANGE_VERBS)

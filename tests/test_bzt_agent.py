@@ -398,6 +398,34 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(10, "e10", bridge.validate_command("fill_powerup_cap 1"))
         self.assertIn(";ok=1;round_drops=1", self._event())
 
+    def test_pin_elite_and_unfreeze_keeps_a_variants_base_rate(self) -> None:
+        from tests.waw_sim import UNDEFINED, GscArray
+
+        self._start()
+        # #362: pin_elite <kind> makes every scheduled Elite that kind; any restores the random draw.
+        self._send(1, "p1", bridge.validate_command("pin_elite brute"))
+        self.assertIn(";ok=1;pin=elite_brute", self._event())
+        self.assertEqual(self.rt.level.get_field("bz_variants_elite_pin"), "elite_brute")
+        self._send(2, "p2", bridge.validate_command("pin_elite any"))
+        self.assertIn(";ok=1;pin=any", self._event())
+        self.assertIs(self.rt.level.get_field("bz_variants_elite_pin"), UNDEFINED)
+        self._send(3, "p3", "pin_elite")
+        self.assertIn(";ok=0;err=usage_pin_elite_kind", self._event())
+        # A Charger promoted while pinned: freeze_ai 0 gives it its own 1.25 base, a plain zombie its saved rate.
+        charger, plain = FakePlayer("Charger"), FakePlayer("Plain")
+        for z in (charger, plain):
+            z.set_field("origin", GscArray([0, 0, 0]))
+            z.set_field("moveplaybackrate", 1.0)
+        self.rt.test_dogs = [charger, plain]
+        self._send(4, "p4", bridge.validate_command("freeze_ai 1"))
+        self._event()
+        self.assertEqual((charger.get_field("moveplaybackrate"), plain.get_field("moveplaybackrate")), (0.01, 0.01))
+        charger.set_field("bz_variant_id", "elite_charger")
+        charger.set_field("bz_base_moveplaybackrate", 1.25)
+        self._send(5, "p5", bridge.validate_command("freeze_ai 0"))
+        self._event()
+        self.assertEqual((charger.get_field("moveplaybackrate"), plain.get_field("moveplaybackrate")), (1.25, 1.0))
+
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
 
@@ -430,7 +458,7 @@ class TestAgentRuntime(unittest.TestCase):
         # #360: every live variant, the Elite HUD lines, the live stock zombies and the round's drop count.
         self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;variants=pack_leader/8000/1,2,3;elite_hud=-;zombies=0;"
                       "round_drops=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
-                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;cryo=1", probe)
+                      "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;base_rate=-;cryo=1", probe)
 
         # #269: the Pack Leader's HUD and its health bar's fill width.
         from tests.waw_sim import GscStruct

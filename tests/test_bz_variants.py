@@ -717,7 +717,7 @@ class TestVariantModuleBudget(unittest.TestCase):
         self.assertNotRegex(code, r"maps\\[A-Za-z0-9_]+::")
         self.assertNotRegex(code, r"(?i)\bPrecache\w*\s*\(")
         # #360: the only LoadFX are the Elite pulses' verified all-4-map stock paths (tests/test_bz_variants_elites.py).
-        self.assertEqual(re.findall(r'(?i)\bLoadFX\(\s*"([^"]+)"\s*\)', code), ["env/electrical/fx_elec_short_oneshot"])
+        self.assertEqual(re.findall(r'(?i)\bLoadFX\(\s*"([^"]+)"\s*\)', code), ["env/electrical/fx_elec_short_oneshot", "misc/fx_zombie_bloodsplat"])
         # #269 plays only effects the stock Hellhound scripts already loaded, through level._effect.
         fx_names = set(re.findall(r'bz_variants_stock_fx\(\s*"(\w+)"\s*\)', code))
         self.assertEqual(fx_names, {"lightning_dog_spawn", "dog_eye_glow", "dog_trail_fire"})

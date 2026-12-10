@@ -94,8 +94,10 @@ def hud_y(slot: int, gauntlet: bool) -> int:
 
 
 def arrange(ctx, floor: Floor, *, set_round: int | None = None) -> int:
-    """Invulnerable host on the open floor, AI pinned; optionally ``set_round`` during the first round."""
+    """Invulnerable host on the open floor, AI pinned, every scheduled Elite a Brute (``pin_elite brute``: the
+    round draws among the shipped kinds); optionally ``set_round`` during the first round."""
     common.arrange_solo(ctx, points=FUNDS)
+    ctx.send("pin_elite brute")
     ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=120.0)
     if set_round is not None:
         ctx.send(f"set_round {set_round}")

@@ -43,6 +43,8 @@ def armour_events(ctx, since: int) -> list:
 def run(ctx) -> None:
     with ctx.step("arrange"):
         since = el.arrange_round_12(ctx)
+        # #362: the round's kind is drawn from every shipped Elite; this check needs the Brute.
+        ctx.send("pin_elite brute")
 
     with ctx.step("act_clear_round_one"):
         el.clear_round_one(ctx, since)

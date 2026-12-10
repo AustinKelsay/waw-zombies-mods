@@ -153,7 +153,7 @@ The armoured Elite: 4x the round's zombie health, the stock run cycle (never a s
 _Avoid_: Tank, Heavy, Juggernaut (Juggernog is a Perk)
 
 **Charger**:
-The fast Elite (planned, #362): fragile, sprinting at 1.25x playback, answered by slows and distance. Blood mist pulses on its head (ADR-0015).
+The fast Elite: 2x the round's zombie health, the stock sprint cycle at 1.25x playback and regular hits. The 1.25x is its base speed, so every slow scales from it (Cryo brings it to 0.625). Answered by slows and distance. Blood mist pulses on its head and a `CHARGER` line shows in the HUD (ADR-0015).
 _Avoid_: Runner, Sprinter
 
 **Volatile**:
