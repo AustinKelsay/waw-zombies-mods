@@ -278,6 +278,11 @@ class TestVolatileBurst(VolatileCase):
         self.assertEqual(skips(True, self.p1), "cryo")
         self.assertEqual(skips(True, UNDEFINED), "cryo")
         self.assertEqual(skips(False, UNDEFINED), "no_attacker")
+        # Live (#363): the stock Nuke's death notify names a non-player attacker; only a player or Companion bursts it.
+        self.assertEqual(skips(False, entity("world", (0, 0, 0))), "no_attacker")
+        comp = entity("companion", (0, 0, 0))
+        comp.set_field("bz_companion_id", "squad_1")
+        self.assertEqual(skips(False, comp), "")
 
     def test_chilled_means_frozen_now_or_in_the_last_250_ms(self) -> None:
         now = self.gsc.sim_time_ms
@@ -381,14 +386,17 @@ class TestVolatileBurst(VolatileCase):
         self.assertEqual([(d, a) for d, _, a in near.damage_events], [(ROUND_12_HEALTH, comp)])
         self.assertEqual(self.events("burst")[-1]["killer_kind"], "companion")
 
-    def test_any_other_attacker_bursts_with_no_credit(self) -> None:
-        trap = entity("trap", (0, 0, 0))
+    def test_a_nuke_death_naming_a_non_player_attacker_defuses_it(self) -> None:
+        # Live (#363): the stock Nuke DoDamages with no attacker, but the death notify names one that is neither a
+        # player nor a Companion (killer_kind none). It must not burst.
+        world = entity("world", (0, 0, 0))
         near = self.fresh_zombie((450, 0, 0), health=ROUND_12_HEALTH)
-        self.die(trap)
-        (_, args), = self.threads("bz_variants_elite_burst")
-        self.assertIs(args[1], UNDEFINED)
-        self.run_burst()
-        self.assertEqual([(d, a) for d, _, a in near.damage_events], [(ROUND_12_HEALTH, UNDEFINED)])
+        self.die(world)
+        self.assertEqual(self.threads("bz_variants_elite_burst"), [])
+        burst = self.events("burst")[-1]
+        self.assertEqual((burst["state"], burst["reason"]), ("defused", "no_attacker"))
+        self.assertEqual((self.events("reward")[-1]["points"], self.events("reward")[-1]["drop"]), ("0", "none"))
+        self.assertFalse(getattr(near, "damage_events", []))
 
     def test_no_burst_at_end_of_game(self) -> None:
         self.die(self.p1)

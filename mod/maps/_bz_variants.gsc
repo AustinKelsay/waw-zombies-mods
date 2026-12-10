@@ -1995,14 +1995,16 @@ bz_variants_elite_armour_plan( pct, base, stock, final_dmg )
 }
 
 // Why a dying Volatile does not burst ("" when it bursts): "cryo" when Cryo had chilled it (Cryo defuses it), or
-// "no_attacker" for a kill with no attacker (the stock Nuke, the stock stuck-zombie failsafe).
+// "no_attacker" for a kill with no player or Companion behind it (bz_variants_elite_killer_kind "none": the stock
+// Nuke, the stock stuck-zombie failsafe). The stock Nuke's DoDamage passes no attacker, yet its "death" notify
+// names a non-player one, so a defined attacker is not enough (live, #363: a Nuke kill burst).
 bz_variants_elite_burst_skips( frozen, attacker )
 {
 	if ( IsDefined( frozen ) && frozen )
 	{
 		return "cryo";
 	}
-	if ( !IsDefined( attacker ) )
+	if ( bz_variants_elite_killer_kind( attacker ) == "none" )
 	{
 		return "no_attacker";
 	}
@@ -2624,13 +2626,8 @@ bz_variants_elite_on_death( rec, attacker, origin )
 		}
 		else
 		{
-			// Credited to a player or a Companion; any other attacker deals it with none.
-			credit = undefined;
-			if ( killer_kind == "player" || killer_kind == "companion" )
-			{
-				credit = attacker;
-			}
-			level thread bz_variants_elite_burst( rec, credit, killer_kind, origin, GetTime() );
+			// Credited to the player or Companion that killed it.
+			level thread bz_variants_elite_burst( rec, attacker, killer_kind, origin, GetTime() );
 		}
 	}
 }
