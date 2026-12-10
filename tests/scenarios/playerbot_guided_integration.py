@@ -896,8 +896,9 @@ def _run(ctx):
             if survival_pilot is not None:
                 (directory / "survival.json").write_text(json.dumps(
                     {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
-                     "repair": repair_log, "lull": {"round_at": survival_pilot.lull.round_at,
-                                                    "cleared_at": survival_pilot.lull.cleared_at},
+                     "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
+                     "lull": {"round_at": survival_pilot.lull.round_at,
+                              "cleared_at": survival_pilot.lull.cleared_at},
                      "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
                      "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
                                                               if e.get("advance_gate"))),
