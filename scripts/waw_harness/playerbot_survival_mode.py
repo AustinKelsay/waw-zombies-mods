@@ -128,6 +128,8 @@ class SurvivalPilot:
         self.last_walk_end = None
         self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
         self.repair = RepairPolicy()
+        # One record per between-waves repair trip (playerbot_repair_trip), skipped trips included (#289 evidence).
+        self.repair_trips = []
         self.lull = RoundLull()
         self._log_offset = 0
         self.round_number = None

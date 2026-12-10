@@ -130,6 +130,20 @@ class BoardRepairTests(unittest.TestCase):
         self.assertEqual((done.action, done.reason), ("continue", "repair_confirmed"))
         self.assertEqual(done.delta, 10)
 
+    def test_a_positive_score_delta_during_the_hold_confirms_without_a_board_read(self):
+        # No board-state reader exists yet (#345): the score delta during the hold is the confirmation (#289).
+        policy = repair.RepairPolicy()
+        policy.decide(repair.RepairView(10.0, "window_a", "board:repair", 500, "open", False), now=10.05)
+        done = policy.decide(repair.RepairView(10.4, "window_a", "board:repair", 510, None, False), now=10.42)
+        self.assertEqual((done.action, done.reason, done.delta), ("continue", "repair_confirmed", 10))
+
+    def test_zero_delta_without_a_restored_board_is_not_a_capped_award(self):
+        # A zero award is logged as capped only once the board is read as restored, never on silence.
+        policy = repair.RepairPolicy()
+        policy.decide(repair.RepairView(10.0, "window_a", "board:repair", 500, "open", False), now=10.05)
+        waiting = policy.decide(repair.RepairView(10.4, "window_a", "board:repair", 500, None, False), now=10.42)
+        self.assertEqual(waiting.action, "wait")
+
     def test_capped_repair_is_logged_at_its_actual_zero_award(self):
         policy = repair.RepairPolicy()
         policy.decide(repair.RepairView(10.0, "window_a", "board:repair", 500, "open", False), now=10.05)
