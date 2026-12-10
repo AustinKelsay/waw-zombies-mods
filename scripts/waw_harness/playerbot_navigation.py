@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from waw_harness.capture import Image
 from waw_harness.playerbot import FRESH_FRAME_S, ROUTE_PHASES, VisibleFrame
-from waw_harness.playerbot_calibration import recognize_station_landmark
+from waw_harness.playerbot_calibration import WIDE_REGION, WIDE_TOLERANCE, recognize_station_landmark
 from waw_harness.playerbot_controls import Chord
 from waw_harness.playerbot_motion import ManeuverCursor, NavigationCue, NavigationPolicy
 
@@ -32,17 +32,21 @@ def station_visible(frame: VisibleFrame) -> bool:
 
 
 def station_scene(frame: VisibleFrame, *, wide=False):
-    """Recognize the fixed facade using the same calibrated shape thresholds.
+    """Recognize the fixed facade using the calibrated shape thresholds.
 
-    The wider search is only a navigation cue. Recovery certification still
-    requires the calibrated narrow facade to be recognized in a fresh frame.
+    The wide cue (#344) searches WIDE_REGION and accepts the facade over the
+    distance range measured on the #289 labelled set (WIDE_TOLERANCE). It is only
+    a navigation cue. Recovery certification still requires the calibrated narrow
+    facade to be recognized in a fresh frame.
     """
     if not valid_frame(frame):
         return {"recognized": False, "lit_pixels": 0}
     stride = frame.width * frame.channels
     rows = [frame.pixels[i:i + stride] for i in range(0, len(frame.pixels), stride)]
     image = Image(frame.width, frame.height, frame.channels, rows)
-    return recognize_station_landmark(image, region=(.04, .16, .96, .85) if wide else None)
+    if wide:
+        return recognize_station_landmark(image, region=WIDE_REGION, tolerance=WIDE_TOLERANCE)
+    return recognize_station_landmark(image)
 
 
 def station_approach_cue(scene):
