@@ -145,7 +145,7 @@ The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No
 _Avoid_: Boss dog, Mini-boss, Elite (an Elite is #106's ordinary-round variant)
 
 **Elite**:
-An ordinary-round Zombie Variant: a promoted stock zombie with one readable rule. From round 12, outside Classic Mode and never in a Hellhound Round, the round promotes some of its own fresh zombies into Elites, so no AI is added and the round ends as stock does. Each pulses a stock effect and has a line in the top-right HUD lane. Killing one pays a 200-point bounty and one random Power-up inside the stock per-round drop cap (ADR-0015). The first release has the Brute on Der Riese, one a round.
+An ordinary-round Zombie Variant: a promoted stock zombie with one readable rule. From round 12, outside Classic Mode and never in a Hellhound Round, the round promotes some of its own fresh zombies into Elites, so no AI is added and the round ends as stock does. Each pulses a stock effect and has a line in the top-right HUD lane. Killing one pays a 200-point bounty and one random Power-up inside the stock per-round drop cap (ADR-0015). The first release has the Brute and the Charger on Der Riese, one a round.
 _Avoid_: Mini-boss, Special zombie, Boss (a Boss is the Pack Leader)
 
 **Brute**:
@@ -153,7 +153,7 @@ The armoured Elite: 4x the round's zombie health, the stock run cycle (never a s
 _Avoid_: Tank, Heavy, Juggernaut (Juggernog is a Perk)
 
 **Charger**:
-The fast Elite (planned, #362): fragile, sprinting at 1.25x playback, answered by slows and distance. Blood mist pulses on its head (ADR-0015).
+The fast Elite: 2x the round's zombie health, the stock sprint cycle at 1.25x playback and regular hits. The 1.25x is its base speed, so every slow scales from it (Cryo brings it to 0.625). Answered by slows and distance. Blood mist pulses on its head and a `CHARGER` line shows in the HUD (ADR-0015).
 _Avoid_: Runner, Sprinter
 
 **Volatile**:

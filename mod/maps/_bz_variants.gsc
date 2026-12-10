@@ -46,6 +46,11 @@
 //     melee and headshots deal full damage.
 //   - Readable: electrical short sparks pulsed on J_SpineUpper every 1.5 s (an all-4-map stock effect that
 //     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane. No health bar.
+//   - Charger (#362): 2x round health (+25% per player past the first, at least 1,000), the stock sprint cycle
+//     at a 1.25x playback rate, 1x hits. 1.25 is its bz_base_moveplaybackrate, so every mod slow
+//     (maps\_bz_hooks bz_recompute_zombie_move_rate: Crossbow pin 0.30, Variant Cryo 0.50, Acid, Flame 0.80)
+//     scales from the faster base: Cryo brings it to 0.625. Blood mist pulsed on J_Head every 1.0 s (the
+//     all-4-map misc/fx_zombie_bloodsplat, also loaded by _bz_elem_new) and a "CHARGER" line.
 //   - Round: it keeps the stock "zombie" animname, so stock get_enemy_count() counts it and the ordinary
 //     round stays open while it lives; Insta-Kill, the Nuke and the Wunderwaffe treat it as a zombie.
 //   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
@@ -92,6 +97,10 @@ bz_variants_on_pre_init()
 	if ( !IsDefined( level._effect["bz_elite_brute"] ) )
 	{
 		level._effect["bz_elite_brute"] = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+	}
+	if ( !IsDefined( level._effect["bz_elite_charger"] ) )
+	{
+		level._effect["bz_elite_charger"] = LoadFX( "misc/fx_zombie_bloodsplat" );
 	}
 }
 
@@ -185,6 +194,10 @@ bz_variants_get( id )
 	{
 		return bz_variants_get_brute();
 	}
+	if ( id == "elite_charger" )
+	{
+		return bz_variants_get_charger();
+	}
 	if ( id != "pack_leader" )
 	{
 		return undefined;
@@ -237,11 +250,46 @@ bz_variants_get_brute()
 	return v;
 }
 
-// Every Elite row this build ships. #362 (Charger) and #363 (Volatile) add theirs.
+// The Charger (ADR-0015, #362; starting tuning from #106, expected to change after playtests): fragile and very
+// fast. The stock sprint cycle, with rate_mult as its base playback rate, so the mod's slows scale from it.
+bz_variants_get_charger()
+{
+	v = SpawnStruct();
+	v.id = "elite_charger";
+	v.tier = "elite";
+	v.kind = "charger";
+	v.animname = "zombie";
+	v.move = "sprint";
+	v.min_round = 12;
+	v.count_step = 6;
+	v.health_mult = 2;
+	v.extra_player_pct = 25;
+	v.min_health = 1000;
+	v.hit_mult = 1;
+	v.armour_body_pct = 100;
+	v.rate_mult = 1.25;
+	v.burst_radius = 0;
+	v.burst_player_dmg = 0;
+	v.resist_fire_acid_pct = 100;
+	v.bounty = 200;
+	v.kill_points = v.bounty;
+	v.stall_ms = 20000;
+	v.callout = "CHARGER";
+	v.hud_color = ( 1.0, 0.42, 0.32 );
+	v.reward = "random_in_cap";
+	v.fx_name = "bz_elite_charger";
+	v.fx_path = "misc/fx_zombie_bloodsplat";
+	v.fx_tag = "J_Head";
+	v.fx_period_ms = 1000;
+	return v;
+}
+
+// Every Elite row this build ships. #363 (Volatile) adds its own.
 bz_variants_elite_ids()
 {
 	ids = [];
 	ids[0] = "elite_brute";
+	ids[1] = "elite_charger";
 	return ids;
 }
 
@@ -555,8 +603,17 @@ bz_variants_apply( ai, v, round_num, player_count )
 	ai.animname = v.animname;
 	ai.maxhealth = hp;
 	ai.health = hp;
-	ai.zombie_move_speed = "run";
-	bz_variants_set_run_anim( ai, RandomIntRange( 1, 6 ) );
+	if ( bz_variants_sprints( v ) )
+	{
+		ai.zombie_move_speed = "sprint";
+		bz_variants_set_sprint_anim( ai, RandomIntRange( 1, 4 ) );
+	}
+	else
+	{
+		ai.zombie_move_speed = "run";
+		bz_variants_set_run_anim( ai, RandomIntRange( 1, 6 ) );
+	}
+	base_rate = bz_variants_apply_rate( ai, v );
 
 	rec = SpawnStruct();
 	rec.v = v;
@@ -568,6 +625,7 @@ bz_variants_apply( ai, v, round_num, player_count )
 	rec.progress_ms = GetTime();
 	rec.fx_ents = [];
 	rec.pulses = 0;
+	rec.base_rate = base_rate;
 
 	// Stock round_wait() and dog_death() read level.zombie_total: the Pack Leader is one enemy still to come.
 	rec.holds_round = !bz_variants_is_elite( v ) && IsDefined( level.zombie_total );
@@ -605,6 +663,10 @@ bz_variants_apply( ai, v, round_num, player_count )
 		fields[7] = bz_variants_kv( "kind", v.kind );
 		fields[8] = bz_variants_kv( "spawned", spawned );
 		fields[9] = bz_variants_kv( "forced", Int( IsDefined( ai.bz_elite_forced ) && ai.bz_elite_forced ) );
+		if ( IsDefined( base_rate ) )
+		{
+			fields[10] = bz_variants_kv( "rate", base_rate );
+		}
 	}
 	bz_variants_emit( fields );
 	return rec;
@@ -679,11 +741,27 @@ bz_variants_alias_anims( name )
 // Stock maps\_utility::set_run_anim( "run" + n ), plus the zombie's run_combatanim.
 bz_variants_set_run_anim( ai, n )
 {
+	if ( !bz_variants_set_move_anim( ai, "run" + n ) )
+	{
+		return false;
+	}
+	ai.bz_variant_run_n = n;
+	return true;
+}
+
+// Stock zombie_spawn_init()'s "sprint" case: set_run_anim( "sprint" + n ), n in 1-3 (#362, the Charger).
+bz_variants_set_sprint_anim( ai, n )
+{
+	return bz_variants_set_move_anim( ai, "sprint" + n );
+}
+
+bz_variants_set_move_anim( ai, name )
+{
 	if ( !IsDefined( level.scr_anim ) || !IsDefined( level.scr_anim[ai.animname] ) )
 	{
 		return false;
 	}
-	run = level.scr_anim[ai.animname]["run" + n];
+	run = level.scr_anim[ai.animname][name];
 	if ( !IsDefined( run ) )
 	{
 		return false;
@@ -698,7 +776,55 @@ bz_variants_set_run_anim( ai, n )
 	ai.walk_noncombatanim = run;
 	ai.preCombatRunEnabled = false;
 	ai.run_combatanim = run;
-	ai.bz_variant_run_n = n;
+	return true;
+}
+
+// A variant that moves on the stock sprint cycle (the Charger); every other keeps the run cycle.
+bz_variants_sprints( v )
+{
+	return IsDefined( v ) && IsDefined( v.move ) && v.move == "sprint";
+}
+
+// The base playback rate a variant moves at: rate_mult over the stock 1 (stock zombie_spawn_init() never sets a
+// rate), 1 without one. Never read from the zombie's live moveplaybackrate: a slow, a stun or the test agent's pin
+// can hold that at 0.01 when it is promoted (live, #362: 1.25 x a pinned 0.01). Pure.
+bz_variants_base_rate( v )
+{
+	if ( IsDefined( v ) && IsDefined( v.rate_mult ) && v.rate_mult > 0 )
+	{
+		return v.rate_mult;
+	}
+	return 1.0;
+}
+
+// Sets moveplaybackrate and the mod's composed base (bz_base_moveplaybackrate, which every mod slow scales from)
+// to the variant's base rate. A slow in force is re-applied from the new base by the composer's next pass. A
+// variant without a rate_mult other than 1 keeps the stock rate untouched. Returns the base rate, or undefined.
+bz_variants_apply_rate( ai, v )
+{
+	if ( !IsDefined( v ) || !IsDefined( v.rate_mult ) || v.rate_mult == 1 )
+	{
+		return undefined;
+	}
+	rate = bz_variants_base_rate( v );
+	ai.bz_base_moveplaybackrate = rate;
+	ai.moveplaybackrate = rate;
+	return rate;
+}
+
+// The anti-stall tick's guard: a base rate something else reset is put back. A slow in force keeps its own
+// moveplaybackrate (the composer's next pass scales it from the restored base).
+bz_variants_keep_rate( ai, rec )
+{
+	if ( !IsDefined( rec.base_rate ) )
+	{
+		return false;
+	}
+	if ( IsDefined( ai.bz_base_moveplaybackrate ) && ai.bz_base_moveplaybackrate == rec.base_rate )
+	{
+		return false;
+	}
+	ai.bz_base_moveplaybackrate = rec.base_rate;
 	return true;
 }
 
@@ -963,9 +1089,20 @@ bz_variants_think( rec )
 	for ( ;; )
 	{
 		wait( 1 );
-		bz_variants_keep_run( self );
-		bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points( self ) );
+		bz_variants_think_tick( self, rec );
 	}
+}
+
+// One anti-stall tick: a run-cycle variant drops any sprint stock gave it, a sprinting one (the Charger) keeps its
+// own, a reset base rate comes back, then the stall check.
+bz_variants_think_tick( ai, rec )
+{
+	if ( !bz_variants_sprints( rec.v ) )
+	{
+		bz_variants_keep_run( ai );
+	}
+	bz_variants_keep_rate( ai, rec );
+	bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points( ai ) );
 }
 
 // Where a stalled variant goes back into play. One that is past a window (hunting: stock cleared
@@ -1621,6 +1758,22 @@ bz_variants_elite_kinds( n, seed )
 	return out;
 }
 
+// The round's kinds, or every one the pinned id when pin names a shipped Elite. Only the test agent's pin_elite
+// verb sets level.bz_variants_elite_pin, so a scenario can count on the kind it checks; a release never does.
+bz_variants_elite_pin_kinds( kinds, pin )
+{
+	if ( !IsDefined( pin ) || !bz_variants_is_elite( bz_variants_get( pin ) ) )
+	{
+		return kinds;
+	}
+	out = [];
+	for ( i = 0; i < kinds.size; i++ )
+	{
+		out[i] = pin;
+	}
+	return out;
+}
+
 // How many of the round's zombies have spawned when the i-th of n Elites is promoted: ceil( i x total / ( n + 1 ) ),
 // at least 1. One Elite comes mid-round; three at about 25%, 50% and 75%.
 bz_variants_elite_thresholds( total, n )
@@ -1844,7 +1997,7 @@ bz_variants_elite_round( round_num, n )
 	}
 	alive = bz_variants_stock_zombie_count( GetAiSpeciesArray( "axis", "all" ) );
 	total = zombie_total;
-	kinds = bz_variants_elite_kinds( n, RandomInt( 65537 ) );
+	kinds = bz_variants_elite_pin_kinds( bz_variants_elite_kinds( n, RandomInt( 65537 ) ), level.bz_variants_elite_pin );
 	thresholds = bz_variants_elite_thresholds( total, n );
 
 	kinds_csv = "";
@@ -2103,7 +2256,7 @@ bz_variants_on_actor_damage( zombie, ctx )
 		return;
 	}
 	v = bz_variants_get( zombie.bz_variant_id );
-	if ( !bz_variants_is_elite( v ) || !IsDefined( v.armour_body_pct ) )
+	if ( !bz_variants_is_elite( v ) || !IsDefined( v.armour_body_pct ) || v.armour_body_pct >= 100 )
 	{
 		return;
 	}
