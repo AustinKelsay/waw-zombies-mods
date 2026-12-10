@@ -120,12 +120,13 @@ class World:
         self.sampled = sampled
         self.observations = 0
         self.captured = []
+        self.eye = None
 
     def observe(self):
         self.observations += 1
         return trip.TripObservation(t=self.clock.t, prompt=self.prompt, balance=self.balance,
                                     nearest_units=self.nearest, facade=self.facade, sampled=self.sampled,
-                                    frame=("frame", round(self.clock.t, 3)))
+                                    frame=("frame", round(self.clock.t, 3)), eye=self.eye)
 
     def read_frame(self):
         return trip.TripObservation(t=self.clock.t, prompt=None, balance=self.balance, nearest_units=None,
@@ -347,6 +348,35 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(self.world.captured), trip.CAPTURE_MAX_FRAMES)
         self.assertEqual(record["captured_frames"], trip.CAPTURE_MAX_FRAMES)
         self.assertTrue(all(frame is not None for frame in self.world.captured))
+
+    def test_arrival_captures_up_to_eight_frames_even_when_the_prompt_reads_none(self):
+        # #289 take 7: the HUD read "none" (a matched label, not None) at arrival, so the old gate never captured.
+        self.world.prompt = "none"
+        owner = Owner(self.clock)
+        record = self.run_trip(owner)
+        self.assertEqual(record["prompt_read"], "none")
+        self.assertEqual(record["outcome"], "no_repair_prompt")
+        self.assertEqual(len(self.world.captured), trip.CAPTURE_MAX_FRAMES)
+        self.assertEqual(record["captured_frames"], trip.CAPTURE_MAX_FRAMES)
+
+    def test_arrival_logs_the_bot_eye_distance_to_the_board_and_to_the_stand(self):
+        self.world.prompt = "none"
+        self.world.eye = (-40.0, 470.0, 61.0)
+        owner = Owner(self.clock)
+        record = self.run_trip(owner)
+        trip_obj = make_trip()
+        expected_board = math.dist(self.world.eye[:2], trip_obj.target)
+        expected_stand = math.dist(self.world.eye[:2], trip_obj.stand[:2])
+        self.assertEqual(record["arrival_eye"], [-40.0, 470.0, 61.0])
+        self.assertAlmostEqual(record["arrival_units"], round(expected_board, 1), places=1)
+        self.assertAlmostEqual(record["arrival_stand_units"], round(expected_stand, 1), places=1)
+
+    def test_an_arrival_without_an_engine_sample_records_no_distance(self):
+        self.world.prompt = "none"
+        self.world.eye = None
+        record = self.run_trip(Owner(self.clock))
+        self.assertIsNone(record["arrival_eye"])
+        self.assertIsNone(record["arrival_units"])
 
     def test_a_different_prompt_never_presses_use(self):
         owner = Owner(self.clock)

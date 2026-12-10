@@ -64,11 +64,10 @@ def pilot(round_number=3):
     return p
 
 
-def tick(p, s, decision_action, *, now, owner=None, scene=False, hud=True, busy=False, sleep=lambda _: None):
+def tick(p, s, decision_action, *, now, owner=None, scene=False, hud=True, busy=False):
     owner = owner or FakeOwner()
     return mode.survival_tick(p, sample=s, decision=CombatDecision(decision_action), now=now,
-                              inputs=(scene, hud, ""), owner=owner, allowed=lambda: True, busy=busy,
-                              sleep=sleep), owner
+                              inputs=(scene, hud, ""), owner=owner, allowed=lambda: True, busy=busy), owner
 
 
 class ConstantsTests(unittest.TestCase):
@@ -152,34 +151,27 @@ class EmergencyPolicyTests(unittest.TestCase):
         self.assertTrue(self.decide(p, 10.0, last_walk_end=9.5))
 
 
-class DispatchEmergencyTests(unittest.TestCase):
-    def test_one_piece_holds_s_for_its_duration_and_releases(self):
+class EmergencyPieceTests(unittest.TestCase):
+    """The piece is a tick-driven hold of s: it is pressed on one tick and released when due, never slept through."""
+
+    def test_one_piece_holds_s_for_its_duration_and_is_released_at_the_deadline(self):
         from waw_harness import playerbot_emergency as emergency
+        from waw_harness import playerbot_survival_mode as survival_mode
         owner = FakeOwner()
-        slept = []
-        self.assertTrue(emergency.dispatch_emergency(owner, allowed=lambda: True, sleep=slept.append))
+        hold = survival_mode.PieceHold()
+        self.assertTrue(hold.begin(owner, emergency.EMERGENCY_KEY, emergency.EMERGENCY_PIECE_S, now=3.0,
+                                   allowed=lambda: True))
+        self.assertEqual(owner.edges, [("down", "s")])
+        self.assertFalse(hold.service(3.0 + emergency.EMERGENCY_PIECE_S - .01, allowed=lambda: True))
+        self.assertTrue(hold.service(3.0 + emergency.EMERGENCY_PIECE_S, allowed=lambda: True))
         self.assertEqual(owner.edges, [("down", "s"), ("up", "s")])
-        self.assertAlmostEqual(sum(slept), emergency.EMERGENCY_PIECE_S, places=6)
         self.assertEqual(owner.held, set())
 
     def test_a_refused_key_down_is_never_followed_by_a_held_key(self):
-        from waw_harness import playerbot_emergency as emergency
+        from waw_harness import playerbot_survival_mode as survival_mode
         owner = FakeOwner(refuse={"s"})
-        self.assertFalse(emergency.dispatch_emergency(owner, allowed=lambda: True, sleep=lambda _: None))
+        self.assertFalse(survival_mode.PieceHold().begin(owner, "s", 0.4, now=3.0, allowed=lambda: True))
         self.assertEqual(owner.held, set())
-
-    def test_the_gate_closing_mid_piece_releases_the_key(self):
-        from waw_harness import playerbot_emergency as emergency
-        owner = FakeOwner()
-        ticks = {"n": 0}
-
-        def allowed():
-            ticks["n"] += 1
-            return ticks["n"] < 3
-
-        emergency.dispatch_emergency(owner, allowed=allowed, sleep=lambda _: None)
-        self.assertEqual(owner.held, set())
-        self.assertEqual(owner.edges[-1], ("up", "s"))
 
 
 class SurvivalTickEmergencyTests(unittest.TestCase):
@@ -189,7 +181,7 @@ class SurvivalTickEmergencyTests(unittest.TestCase):
         result, owner = tick(p, s, "reload", now=10.0)
         self.assertEqual(result["movement"], "emergency_retreat")
         self.assertTrue(result["movement_dispatched"])
-        self.assertEqual(owner.edges, [("down", "s"), ("up", "s")])
+        self.assertEqual(owner.edges, [("down", "s")], "the piece is released by a later tick")
 
     def test_the_kite_policy_is_not_consulted_for_an_emergency_piece(self):
         p = pilot()
@@ -253,6 +245,7 @@ class RecordedFinalThirtySecondsReplayTests(unittest.TestCase):
         p = mode.SurvivalPilot(combat)
         p.observe_round(3, self.rows[0]["decision_at"])
         out = []
+        owner = FakeOwner()
         for row in self.rows:
             s = row["sample"]
             sample_ = CombatSample(seq=s["seq"], epoch=s["epoch"], generation=s["generation"],
@@ -263,12 +256,10 @@ class RecordedFinalThirtySecondsReplayTests(unittest.TestCase):
                                    weapon_busy=s["weapon_busy"], ack_offset=s["ack_offset"])
             now = row["decision_at"]
             decision = combat.decide(sample_, now=now, enabled=True)
-            owner = FakeOwner()
-            steps = []
             result = mode.survival_tick(p, sample=sample_, decision=decision, now=now,
-                                        inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False,
-                                        sleep=steps.append)
-            out.append((sample_, decision, result, owner, steps))
+                                        inputs=(False, True, ""), owner=owner, allowed=lambda: True,
+                                        busy=bool(owner.held))
+            out.append((sample_, decision, result, owner, now))
         return p, out
 
     def test_the_recorded_final_window_has_close_zombies_and_no_scenery(self):
@@ -289,13 +280,15 @@ class RecordedFinalThirtySecondsReplayTests(unittest.TestCase):
             if result["movement"] == "emergency_retreat":
                 self.assertNotIn(decision.action, {"fire", "knife"})
 
-    def test_every_piece_is_one_s_hold_of_the_piece_length_and_always_released(self):
+    def test_every_piece_is_pressed_once_and_released_by_a_later_tick(self):
         _, out = self.replay()
-        for _, _, result, owner, steps in out:
-            if result["movement"] == "emergency_retreat":
-                self.assertEqual(owner.edges, [("down", "s"), ("up", "s")])
-                self.assertEqual(owner.held, set())
-                self.assertAlmostEqual(sum(steps), self.emergency.EMERGENCY_PIECE_S, places=6)
+        owner = out[0][3]
+        presses = [now for _, _, result, _, now in out if result["movement"] == "emergency_retreat"]
+        downs = [edge for edge in owner.edges if edge == ("down", "s")]
+        ups = [edge for edge in owner.edges if edge == ("up", "s")]
+        self.assertEqual(len(downs), len(presses), "a piece is pressed only on its own tick")
+        self.assertGreaterEqual(len(ups), len(downs) - 1, "only the last piece may still be held at the replay's end")
+        self.assertLessEqual(len(downs) - len(ups), 1)
 
     def test_no_walk_key_other_than_the_backpedal_is_ever_pressed(self):
         _, out = self.replay()

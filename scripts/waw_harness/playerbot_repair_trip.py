@@ -202,6 +202,8 @@ class TripObservation:
     facade: bool = False
     sampled: bool = False
     frame: object = None
+    # The engine sample's eye position, read only as arrival evidence (never a decision input). None without a sample.
+    eye: tuple | None = None
 
 
 def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservation:
@@ -215,7 +217,8 @@ def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservatio
     return TripObservation(t=reading.t_mono if reading is not None else frame.t_mono,
                            prompt=labels.get("shop_prompt"), balance=labels.get("visible_score"),
                            nearest_units=distance, facade=bool(recognized and reading is not None),
-                           sampled=sample is not None, frame=frame)
+                           sampled=sample is not None, frame=frame,
+                           eye=tuple(sample.eye) if sample is not None else None)
 
 
 def _threat(observation: TripObservation) -> bool:
@@ -253,7 +256,8 @@ class RepairTrip:
         return {"window": self.window, "round": self.round_number, "stand": [round(v, 3) for v in self.stand],
                 "anchor": [round(v, 3) for v in self.anchor], "route_pieces": len(self.route),
                 "route_units": round(route_length(self.route), 2),
-                "gate": None, "start": None, "arrival": None, "prompt_read": None, "captured_frames": 0,
+                "gate": None, "start": None, "arrival": None, "arrival_eye": None, "arrival_units": None,
+                "arrival_stand_units": None, "prompt_read": None, "captured_frames": 0,
                 "use_hold_ms": 0, "balance_before": None, "balance_after": None, "score_delta": None,
                 "outcome": None, "abort_reason": None, "return": None, "end": None}
 
@@ -329,12 +333,19 @@ class RepairTrip:
 
     def _look(self, pilot, *, observe, clock, sleep, capture, rec):
         deadline = clock() + LOOK_MAX_S
+        arriving = True
         while True:
             obs = observe()
             reason = _unsafe(obs)
             if reason:
                 return reason, None, None
-            if obs.prompt is None and capture is not None and self.captured < CAPTURE_MAX_FRAMES:
+            if arriving:
+                # The first observation after the walk is the arrival: log where the engine put the bot.
+                arriving = False
+                self._log_arrival(rec, obs.eye)
+            # Every arrival frame is saved (up to CAPTURE_MAX_FRAMES) whatever the prompt reads: "none" is a matched
+            # label, not an unread one, and a board:repair exemplar can only be labelled from a saved frame (#289 take 7).
+            if capture is not None and self.captured < CAPTURE_MAX_FRAMES:
                 capture(obs)
                 self.captured += 1
             rec["prompt_read"] = obs.prompt
@@ -343,6 +354,14 @@ class RepairTrip:
             if decision.action == "use" or clock() >= deadline:
                 return None, decision, obs
             sleep(LOOK_STEP_S)
+
+    def _log_arrival(self, rec, eye):
+        """Evidence only: the bot's distance to the board origin and to the stand point at arrival, when sampled."""
+        if eye is None:
+            return
+        rec["arrival_eye"] = [round(v, 1) for v in eye]
+        rec["arrival_units"] = round(math.dist(eye[:2], self.target), 1)
+        rec["arrival_stand_units"] = round(math.dist(eye[:2], self.stand[:2]), 1)
 
     def _repair(self, pilot, owner, *, observe, read_frame, clock, sleep, rec, press):
         before = press.balance

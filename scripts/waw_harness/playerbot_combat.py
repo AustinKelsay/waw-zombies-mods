@@ -623,6 +623,9 @@ class GuidedGameCombat:
     def reset(self):
         if self.policy is not None:
             self.policy.reset()
+        if self.survival is not None:
+            # A piece pressed on a tick is lifted here, whatever took over the loop (#289 take 7 hold model).
+            self.survival.hold.release()
         if self.track and not self.track[-1].get("reset"):
             self.track.append({"reset": True, "decision_at": self.clock()})
 
@@ -676,10 +679,14 @@ class GuidedGameCombat:
         if self.survival is not None and self.survival_inputs is not None:
             from waw_harness.playerbot_survival_mode import survival_tick
             movement_first = len(self.ctx.input.log)
-            entry.update(survival_tick(self.survival, sample=sample, decision=decision, now=now,
-                                       inputs=self.survival_inputs(), owner=self.ctx.input,
-                                       allowed=allowed,
-                                       busy=bool(self.ctx.input.held or self.ctx.input.held_buttons)))
+            try:
+                entry.update(survival_tick(self.survival, sample=sample, decision=decision, now=now,
+                                           inputs=self.survival_inputs(), owner=self.ctx.input,
+                                           allowed=allowed,
+                                           busy=bool(self.ctx.input.held or self.ctx.input.held_buttons)))
+            except BaseException:
+                self.survival.hold.release()
+                raise
             entry["movement_input"] = self.ctx.input.log[movement_first:]
 
 

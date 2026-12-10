@@ -15,8 +15,6 @@ Every emergency piece is recorded as ``emergency_retreat``. It is not a kite man
 
 from __future__ import annotations
 
-import time
-
 from .playerbot_advance import ADVANCE_PIECE_S
 from .playerbot_motion import REVERSAL_DWELL_S
 
@@ -26,7 +24,6 @@ EMERGENCY_PIECE_S = ADVANCE_PIECE_S
 EMERGENCY_REST_S = 0.8
 EMERGENCY_MAX_PIECES_PER_ROUND = 12
 EMERGENCY_KEY = "s"
-DISPATCH_STEP_S = .05
 MANEUVER = "emergency_retreat"
 
 
@@ -71,23 +68,3 @@ class EmergencyPolicy:
         if last_walk_end is not None and now - last_walk_end < REVERSAL_DWELL_S:
             return "walk_dwell"
         return "emergency"
-
-
-def dispatch_emergency(owner, *, allowed, sleep=time.sleep) -> bool:
-    """Hold the back key for one piece; the key is always released if it was pressed."""
-    attempted = False
-    try:
-        if not allowed():
-            return False
-        attempted = True
-        if not owner.key_down(EMERGENCY_KEY):
-            return False
-        # Counted in whole steps: a float accumulator reaches 0.4 as 0.39999... and would sleep one step too many.
-        for _ in range(round(EMERGENCY_PIECE_S / DISPATCH_STEP_S)):
-            if not allowed():
-                break
-            sleep(DISPATCH_STEP_S)
-        return True
-    finally:
-        if attempted:
-            owner.key_up(EMERGENCY_KEY)

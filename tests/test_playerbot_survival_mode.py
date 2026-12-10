@@ -196,19 +196,17 @@ class SurvivalTickTests(unittest.TestCase):
         pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
         owner = FakeOwner()
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
-                                    inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False,
-                                    sleep=lambda _: None)
+                                    inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False)
         self.assertEqual(result["movement"], "strafe_left")
         self.assertTrue(result["movement_dispatched"])
-        self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
+        self.assertEqual(owner.edges, [("down", "a")], "the piece is released on a later tick, not this one")
 
     def test_tick_without_scenery_moves_nothing(self):
         from waw_harness.playerbot_combat import CombatDecision
         pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
         owner = FakeOwner()
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
-                                    inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False,
-                                    sleep=lambda _: None)
+                                    inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False)
         self.assertEqual(result, {"movement": None, "movement_dispatched": False, "advance_gate": "not_considered:wait",
                                   "emergency_gate": "no_zombie"})
         self.assertEqual(owner.edges, [])
@@ -220,8 +218,7 @@ class SurvivalTickTests(unittest.TestCase):
         owner = FakeOwner()
         dry = CombatSample(1, 1, 0, 100, 0, .1, (0, 0, 60), 0, 0, "zombie_colt", 0, 0, (ZombieTarget(1, (60, 0, 60)),))
         result = mode.survival_tick(pilot, sample=dry, decision=CombatDecision("look"), now=1.0,
-                                    inputs=(False, False, ""), owner=owner, allowed=lambda: True, busy=False,
-                                    sleep=lambda _: None)
+                                    inputs=(False, False, ""), owner=owner, allowed=lambda: True, busy=False)
         self.assertIsNone(result["movement"])
         self.assertEqual(result["emergency_gate"], "no_hud")
         self.assertEqual(owner.edges, [])
@@ -286,30 +283,49 @@ class EvidenceEventTests(unittest.TestCase):
         self.assertEqual([w.reason for w in witnesses], ["no_walking_input"])
 
 
-class KiteDispatchTests(unittest.TestCase):
-    def test_kite_plan_is_dispatched_as_one_key_press_and_release(self):
+class PieceHoldTests(unittest.TestCase):
+    """A bounded key piece runs across combat ticks, so it never blocks the look cadence (#289 take 7)."""
+
+    def test_begin_presses_the_key_and_returns_without_waiting(self):
         owner = FakeOwner()
-        mode.dispatch_kite(owner, "strafe_left", allowed=lambda: True, sleep=lambda _: None)
-        self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
+        hold = mode.PieceHold()
+        self.assertTrue(hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: True))
+        self.assertEqual(owner.edges, [("down", "s")])
+        self.assertTrue(hold.active)
+
+    def test_the_key_is_released_at_its_deadline_not_before(self):
+        owner = FakeOwner()
+        hold = mode.PieceHold()
+        hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: True)
+        self.assertFalse(hold.service(10.39, allowed=lambda: True))
+        self.assertEqual(owner.held, {"s"})
+        self.assertTrue(hold.service(10.4, allowed=lambda: True))
+        self.assertEqual(owner.edges, [("down", "s"), ("up", "s")])
+        self.assertFalse(hold.active)
+
+    def test_a_closed_gate_releases_the_key_before_the_deadline(self):
+        owner = FakeOwner()
+        hold = mode.PieceHold()
+        hold.begin(owner, "d", 0.4, now=10.0, allowed=lambda: True)
+        self.assertTrue(hold.service(10.05, allowed=lambda: False))
         self.assertEqual(owner.held, set())
 
-    def test_refused_key_down_is_never_followed_by_a_held_key(self):
+    def test_no_second_piece_starts_while_one_is_held_or_the_gate_is_closed(self):
+        owner = FakeOwner()
+        hold = mode.PieceHold()
+        self.assertFalse(hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: False))
+        self.assertEqual(owner.edges, [])
+        hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: True)
+        self.assertFalse(hold.begin(owner, "a", 0.4, now=10.1, allowed=lambda: True))
+        self.assertEqual(owner.edges, [("down", "s")])
+
+    def test_a_refused_key_down_is_never_followed_by_a_held_key(self):
         owner = FakeOwner(refuse={"s"})
-        self.assertFalse(mode.dispatch_kite(owner, "retreat", allowed=lambda: True, sleep=lambda _: None))
+        hold = mode.PieceHold()
+        self.assertFalse(hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: True))
         self.assertEqual(owner.held, set())
+        self.assertFalse(hold.active)
         self.assertEqual(owner.edges[-1], ("up", "s"), "an attempted key is always released")
-
-    def test_gate_closing_mid_maneuver_releases_the_held_key(self):
-        owner = FakeOwner()
-        state = {"ticks": 0}
-
-        def allowed():
-            state["ticks"] += 1
-            return state["ticks"] < 2
-
-        mode.dispatch_kite(owner, "strafe_right", allowed=allowed, sleep=lambda _: None)
-        self.assertEqual(owner.held, set())
-        self.assertEqual(owner.edges[-1], ("up", "d"))
 
     def test_a_raising_owner_still_releases_before_the_error_propagates(self):
         class Broken(FakeOwner):
@@ -318,13 +334,68 @@ class KiteDispatchTests(unittest.TestCase):
                 raise RuntimeError("bridge fault")
 
         owner = Broken()
+        hold = mode.PieceHold()
         with self.assertRaises(RuntimeError):
-            mode.dispatch_kite(owner, "retreat", allowed=lambda: True, sleep=lambda _: None)
+            hold.begin(owner, "s", 0.4, now=10.0, allowed=lambda: True)
+        self.assertEqual(owner.held, set())
+        self.assertFalse(hold.active)
+
+    def test_release_is_idempotent_and_lifts_the_key_on_the_owner_that_pressed_it(self):
+        owner = FakeOwner()
+        hold = mode.PieceHold()
+        hold.begin(owner, "w", 0.4, now=10.0, allowed=lambda: True)
+        hold.release()
+        hold.release()
+        self.assertEqual(owner.edges, [("down", "w"), ("up", "w")])
+
+    def test_a_kite_piece_is_one_key_for_its_plan_duration(self):
+        key, duration = mode.kite_piece("strafe_left")
+        self.assertEqual(key, "a")
+        self.assertAlmostEqual(duration, mode.kite_plan("strafe_left")[-1][0] / 1000)
+
+
+class TickHoldTests(unittest.TestCase):
+    def test_a_kite_piece_started_on_one_tick_is_still_held_on_the_next_and_released_when_due(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        owner = FakeOwner()
+        first = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
+                                   inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False)
+        self.assertEqual(first["movement"], "strafe_left")
+        self.assertTrue(first["movement_dispatched"])
+        self.assertEqual(owner.edges, [("down", "a")], "the tick returns while the key is still held")
+        mid = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.4,
+                                 inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=True)
+        self.assertIsNone(mid["movement"], "a held key is never a second piece")
+        self.assertEqual(owner.edges, [("down", "a")])
+        mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0 + mode.kite_piece("strafe_left")[1] + .01,
+                           inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=True)
+        self.assertEqual(owner.edges, [("down", "a"), ("up", "a")])
+        self.assertEqual(owner.held, set())
+
+    def test_a_tick_run_with_the_gate_closed_releases_a_held_piece(self):
+        from waw_harness.playerbot_combat import CombatDecision
+        pilot = mode.SurvivalPilot(CombatPolicy(AimSettings(), AXES), spawn_balance=500)
+        owner = FakeOwner()
+        mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
+                           inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=False)
+        mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.05,
+                           inputs=(True, True, ""), owner=owner, allowed=lambda: False, busy=True)
         self.assertEqual(owner.held, set())
 
 
-if __name__ == "__main__":
-    unittest.main()
+class GuidedAdapterHoldReleaseTests(unittest.TestCase):
+    def test_resetting_the_adapter_lifts_a_piece_pressed_on_an_earlier_tick(self):
+        from types import SimpleNamespace
+        from waw_harness.playerbot_combat import GuidedGameCombat
+        owner = FakeOwner()
+        pilot = mode.SurvivalPilot(None)
+        adapter = GuidedGameCombat(SimpleNamespace(input=owner), None, survival=pilot,
+                                   survival_inputs=lambda: (True, True, ""))
+        self.assertTrue(pilot.hold.begin(owner, "s", 0.4, now=1.0, allowed=lambda: True))
+        adapter.reset()
+        self.assertEqual(owner.held, set())
+        self.assertFalse(pilot.hold.active)
 
 
 class FrameFedInputsTests(unittest.TestCase):
