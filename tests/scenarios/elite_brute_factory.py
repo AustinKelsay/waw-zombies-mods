@@ -99,7 +99,7 @@ def run(ctx) -> None:
 
     with ctx.step("capture_readable"):
         # Pinned 160 units ahead, turned to face the host, for the spark pulse and the HUD line.
-        ctx.send("move_variant {} {} {} {} 0 180".format(el.BRUTE, *el.SHOT_TARGET))
+        ctx.send("move_variant {} {} {} {} 0 180 hold".format(el.BRUTE, *el.SHOT_TARGET))
         pl.stand(ctx, el.FLOOR, el.SHOT_YAW)
         ctx.send(f"face {el.SHOT_YAW} 5")
         time.sleep(1.0)

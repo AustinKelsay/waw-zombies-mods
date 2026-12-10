@@ -7,7 +7,8 @@ of the round's own zombies; its other zombies are given 1 health with ``zombie_h
 theirs), moved into knife range and knifed. The Brute is moved with ``move_variant`` and shot with real shots.
 
 A promoted zombie keeps stock ``round_spawn_failsafe()``, which kills a zombie that moves less than 24 units in
-30 s of game time. While the Brute is pinned for long, ``park_brute`` moves it between two spots 80 units apart.
+30 s of game time, and reads freeze_ai's pin as stuck: every pinned move uses ``move_variant ... hold``, except the
+anti-stall check's.
 """
 
 from __future__ import annotations
@@ -67,9 +68,11 @@ def arrange_round_12(ctx) -> int:
     return ctx.tail.cursor()
 
 
-def knife_one(ctx) -> None:
+def knife_one(ctx, mode: str = "firing_target") -> None:
+    """One zombie moved into knife range and knifed. In a round where zombies are already fighting the host, the
+    plain move keeps its enemy: firing_target's ClearEnemy() mid-swing trips stock animscripts\\melee.gsc."""
     ctx.send("zombie_health 1")
-    ctx.send("spawn_zombie_at {} {} {} firing_target".format(*KNIFE_TARGET))
+    ctx.send("spawn_zombie_at {} {} {} {}".format(*KNIFE_TARGET, mode).rstrip())
     ctx.send("freeze_ai 1")
     pl.stand(ctx, FLOOR, KNIFE_YAW)
     ctx.refocus()
@@ -105,7 +108,7 @@ class Parker:
         self.last = now
         spot = PARK_SPOTS[self.k % 2]
         self.k += 1
-        self.ctx.send("move_variant {} {} {} {}".format(BRUTE, *spot))
+        self.ctx.send("move_variant {} {} {} {} hold".format(BRUTE, *spot))
 
 
 def knife_the_rest(ctx, parker: Parker, timeout_s: float = 600.0) -> dict[str, str]:
@@ -125,7 +128,7 @@ def knife_the_rest(ctx, parker: Parker, timeout_s: float = 600.0) -> dict[str, s
             continue
         settled = 0
         if int(state.get("zombies", "0")) > 0:
-            knife_one(ctx)
+            knife_one(ctx, mode="")
         time.sleep(0.8)
     ctx.require("round_cleared_but_the_brute", False, str(state))
     return state
@@ -163,7 +166,7 @@ def shoot_brute(ctx, pitches, *, health: int | None = None, ads: bool = False, s
     _next_spot[0] += 1
     yaw = PARK_YAWS[k]
     extra = f" {health}" if health is not None else ""
-    ctx.send("move_variant {} {} {} {}{}".format(BRUTE, *PARK_SPOTS[k], extra))
+    ctx.send("move_variant {} {} {} {}{} hold".format(BRUTE, *PARK_SPOTS[k], extra or " 0"))
     ctx.send("freeze_ai 1")
     pl.reload(ctx)
     state = pl.variant(ctx)

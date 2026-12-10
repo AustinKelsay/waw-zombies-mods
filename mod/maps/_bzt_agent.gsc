@@ -37,7 +37,9 @@
 // stock powerup_drop(), as the stock last hound drops its Max Ammo),
 // move_variant [id] x y z [health [yaw]] (#267: moves the live Pack Leader, optionally setting its health and
 // maxhealth; #269: health 0 keeps both, and yaw turns it to face that heading for a capture; #360: a leading
-// variant id such as elite_brute picks that variant when several are up),
+// variant id such as elite_brute picks that variant when several are up, and a trailing hold keeps a pinned
+// promoted Elite from stock round_spawn_failsafe(), which reads freeze_ai's pin as stuck; it also reads as
+// progress to the anti-stall, so an anti-stall check moves it without hold),
 // force_elite kind (#360: promotes the first fresh stock zombie up now into that Elite through the production
 // promote path, outside the round's schedule; brute is the only kind so far),
 // fill_powerup_cap (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
@@ -917,7 +919,7 @@ bzt_agent_apply_freeze()
 			continue;
 		}
 		bzt_agent_freeze_one( z );
-		if ( IsDefined( z.bzt_firing_target ) && z.bzt_firing_target )
+		if ( ( IsDefined( z.bzt_firing_target ) && z.bzt_firing_target ) || ( IsDefined( z.bzt_hold ) && z.bzt_hold ) )
 		{
 			// Keep the round spawner's stuck-zombie timer from despawning the stationary target.
 			z.lastchunk_destroy_time = GetTime();
@@ -1070,6 +1072,17 @@ bzt_agent_live_variant( id )
 // variant id (#360) picks that variant.
 bzt_agent_move_variant( toks )
 {
+	hold = false;
+	if ( toks.size >= 2 && toks[toks.size - 1] == "hold" )
+	{
+		hold = true;
+		kept = [];
+		for ( i = 0; i < toks.size - 1; i++ )
+		{
+			kept[kept.size] = toks[i];
+		}
+		toks = kept;
+	}
 	id = undefined;
 	if ( toks.size >= 2 && bzt_agent_is_variant_id( toks[1] ) )
 	{
@@ -1111,6 +1124,11 @@ bzt_agent_move_variant( toks )
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
+	}
+	z.bzt_hold = hold;
+	if ( hold )
+	{
+		z.lastchunk_destroy_time = GetTime();
 	}
 	return bzt_agent_result( true, "", "origin=" + bzt_agent_vec( z.origin ) + ";health=" + z.health );
 }

@@ -380,6 +380,15 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual((brute.get_field("health"), boss.get_field("health")), (1, 7))
         self._send(6, "e6", bridge.validate_command("move_variant elite_charger 10 20 30"))
         self.assertIn(";ok=0;err=no_variant", self._event())
+        # A trailing hold keeps stock round_spawn_failsafe() off a pinned Elite; a later move without it clears it.
+        self._send(7, "e7", bridge.validate_command("move_variant elite_brute 12 22 32 0 90 hold"))
+        self.assertIn(";ok=1;origin=", self._event())
+        self.assertTrue(brute.get_field("bzt_hold"))
+        self.assertIsNot(brute.get_field("lastchunk_destroy_time"), UNDEFINED)
+        teleport = [args for name, args in self.calls if name == "forceteleport"][-1]
+        self.assertEqual((list(teleport[0]), list(teleport[1])), ([12, 22, 32], [0, 90, 0]))
+        self._send(8, "e8", bridge.validate_command("move_variant elite_brute 12 22 32"))
+        self.assertFalse(brute.get_field("bzt_hold"))
 
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
