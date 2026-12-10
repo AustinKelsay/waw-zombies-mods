@@ -21,7 +21,12 @@ OPPOSITE = {"w": "s", "s": "w", "a": "d", "d": "a"}
 # player_strafeSpeedScale 0.8 (left and right symmetric). Recorded in retrace.json as evidence.
 SPEED_SCALE = {"w": 1.0, "s": 0.7, "a": 0.8, "d": 0.8}
 AXIS_OF = {"w": "fwd", "s": "fwd", "a": "lat", "d": "lat"}
+# One action may not exceed the port's bound (playerbot.ACTION_MAX_S; a test asserts they agree). An inverse
+# hold longer than this is replayed as consecutive pieces of the same key, never as one refused action.
 MAX_HOLD_S = .5
+# The longest walk key hold recorded from the route's own input: the kite retreat holds s for 650 ms, so the
+# record must not cut it to MAX_HOLD_S, or its inverse would undo only part of the walk. A stuck key is still bounded.
+MAX_RECORDED_HOLD_S = 1.0
 # Hard caps: total replay time (dwell included) and total walking time. Take 2's approach was 18.6 s of
 # walking and turning (6.0 s of walk holds), so the time cap must cover that after idle compression.
 MAX_RETRACE_S = 24.0
@@ -51,7 +56,7 @@ def walk_history(entries, *, since=-math.inf, until=math.inf):
             held.setdefault(detail, at)
         elif op == "key_up" and detail in held:
             start = held.pop(detail)
-            out.append((start, "hold", detail, min(MAX_HOLD_S, at - start)))
+            out.append((start, "hold", detail, min(MAX_RECORDED_HOLD_S, at - start)))
         elif op == "move_relative":
             dx, dy = (int(v) for v in str(detail).split(","))
             out.append((at, "look", (dx, dy), 0.0))
@@ -113,9 +118,14 @@ def replay_schedule(history):
                 gap = cursor - previous[1]
                 if gap < REVERSAL_DWELL_S:
                     cursor += REVERSAL_DWELL_S - gap
-            out.append((cursor, "hold", key, replay))
-            axis_last[axis] = (key, cursor + replay)
-            cursor += replay
+            # Equal pieces of the same key, each within the action bound: the total distance is unchanged and the
+            # pieces follow each other with no gap, so no reversal (and no dwell) happens between them.
+            count = max(1, math.ceil(replay / MAX_HOLD_S - 1e-9))
+            piece = replay / count
+            for _ in range(count):
+                out.append((cursor, "hold", key, piece))
+                axis_last[axis] = (key, cursor + piece)
+                cursor += piece
         else:
             out.append((cursor, "look", (-arg[0], -arg[1]), 0.0))
     return out
