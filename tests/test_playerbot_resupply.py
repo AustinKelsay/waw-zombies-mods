@@ -38,12 +38,16 @@ class ResupplyWalkBackTests(unittest.TestCase):
         decision = policy.decide(view(10.0, weapon="colt", primaries=("colt",), balance=250), now=10.1)
         self.assertEqual((decision.action, decision.reason, decision.target), ("seek", "wall_gun_affordable", "kar98k"))
 
-    def test_owned_kar98k_or_short_funds_never_walks_back_for_a_gun(self):
+    def test_owned_kar98k_held_as_the_colt_never_walks_back_for_a_gun(self):
         policy = resupply.ResupplyPolicy(spawn_balance=500)
         self.assertEqual(policy.decide(view(10.0, weapon="colt", primaries=("kar98k",), balance=250),
                                        now=10.1).reason, "not_wall_gun")
+
+    def test_a_colt_with_too_few_points_for_the_kar98k_is_short_funds(self):
+        # #289 blocker 4: the Kar98k gun trip is a Colt-only decision and is funded at 200 (was reason not_wall_gun).
+        policy = resupply.ResupplyPolicy(spawn_balance=500)
         self.assertEqual(policy.decide(view(10.0, weapon="colt", primaries=("colt",), balance=150),
-                                       now=10.1).reason, "not_wall_gun")
+                                       now=10.1).reason, "short_funds")
 
     def test_healthy_stock_needs_no_refill(self):
         policy = resupply.ResupplyPolicy(spawn_balance=500)
@@ -56,9 +60,10 @@ class ResupplyWalkBackTests(unittest.TestCase):
         self.assertEqual((decision.action, decision.reason), ("skip", "short_funds"))
 
     def test_other_guns_are_not_refilled_from_the_kar98k_wall(self):
+        # A Colt with no wall gun owned is a gun trip (or short of funds), never a refill: no target is a refill.
         policy = resupply.ResupplyPolicy(spawn_balance=500)
         decision = policy.decide(view(10.0, weapon="colt", primaries=()), now=10.1)
-        self.assertEqual(decision.reason, "not_wall_gun")
+        self.assertEqual((decision.action, decision.reason), ("skip", "short_funds"))
 
     def test_stale_or_unhealthy_hud_waits(self):
         policy = resupply.ResupplyPolicy(spawn_balance=500)

@@ -26,6 +26,7 @@ from waw_harness.playerbot_scene import SceneReader, analyze_frame
 from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
+from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
 from waw_harness.scenarios import Scenario
@@ -250,15 +251,22 @@ def _run(ctx):
         if spawn_room_for_prompt(view) != room:
             room = spawn_room_for_prompt(view)
             view = view_for(room)
+        if survival_pilot is not None:
+            # HUD-first loadout (#289 blocker 4): owned guns come from confirmed buys, and a field the HUD cannot
+            # read (a dry clip or reserve, the equipped name) is filled from the engine-guided combat sample.
+            view = resupply_mod.loadout_view(view, resupply_mod.latest_sample(combat.track),
+                                             guns_owned=resupply_mod.confirmed_guns(shop.journal))
         decision = shop.decide(view, time.monotonic())
         if survival_pilot is not None and room is None:
-            # Away from the spawn wall a dry or low Kar98k asks for the walk back (#289 resupply).
-            owned = any(e.get("reason") == "wall_hud_confirmed" and (e.get("before") or {}).get("prompt") == "kar98k:gun"
-                        for e in shop.journal)
-            request = survival_mode.resupply_request(survival_pilot, view, time.monotonic(), kar98k_owned=owned)
+            # Away from the spawn wall a low or dry gun asks for a trip: the Kar98k, its refill or the Carbine (#289).
+            request = survival_mode.resupply_request(
+                survival_pilot, view, time.monotonic(),
+                kar98k_tries=resupply_mod.gun_presses(shop.journal, "kar98k:gun"),
+                may_have_debited=wall_press_may_have_debited(shop.journal))
             if request is not None and resupply["pending"] is None and resupply["trips"] < RESUPPLY_TRIPS_MAX:
-                resupply["pending"] = {"at": visible.t_mono, "reason": request.reason,
-                                       "balance": view.balance, "clip": view.clip, "reserve": view.reserve}
+                resupply["pending"] = {"at": visible.t_mono, "reason": request.reason, "target": request.target,
+                                       "balance": view.balance, "weapon": view.weapon,
+                                       "clip": view.clip, "reserve": view.reserve}
         if decision.reason == "wall_hud_confirmed":
             # Private corroboration (#253), recorded at every HUD-confirmed purchase whichever path
             # confirmed the debit (the hold or the post-hold window). The bot never reads it.
@@ -777,6 +785,9 @@ def _run(ctx):
                     confirmed_before = sum(1 for e in (shop.journal if shop is not None else [])
                                            if e.get("reason") == "wall_hud_confirmed")
                     spawn_approach()
+                    if not (scene and scene[-1]["recognized"]):
+                        # Back to where the facade was last seen, as after the spawn purchase, so the trip returns (#289).
+                        trip["return"] = retrace_to_facade(phase="resupply_retrace")["outcome"]
                     confirmed_after = sum(1 for e in (shop.journal if shop is not None else [])
                                           if e.get("reason") == "wall_hud_confirmed")
                     trip.update(ended=time.monotonic(), ended_reason=approach.get("end_reason"),
