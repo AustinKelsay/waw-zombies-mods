@@ -190,3 +190,25 @@ class HeldUseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PanelGuardLiveWiringTests(unittest.TestCase):
+    """take11 (2026-12-10): the guard pressed Escape on a detector false positive with no panel open, and without a
+    fresh frame after the paused phase change, so the port rejected 'menu_back' and the take aborted."""
+
+    def _guard_source(self):
+        import pathlib
+        source = (pathlib.Path(__file__).resolve().parent / "scenarios" / "playerbot_guided_integration.py").read_text()
+        start = source.index("def close_open_panel():")
+        return source[start:source.index("return verdict", start)]
+
+    def test_escape_requires_a_native_station_open(self):
+        guard = self._guard_source()
+        self.assertIn('event_type="STATION_OPEN"', guard)
+        self.assertLess(guard.index('event_type="STATION_OPEN"'), guard.index('GameplayAction("menu_back"'))
+
+    def test_escape_follows_a_fresh_frame_after_the_phase_change(self):
+        guard = self._guard_source()
+        paused = guard.index('player.set_phase("paused")')
+        escape = guard.index('GameplayAction("menu_back"')
+        self.assertIn("player.frame()", guard[paused:escape])
