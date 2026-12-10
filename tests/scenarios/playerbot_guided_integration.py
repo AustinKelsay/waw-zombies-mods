@@ -28,6 +28,7 @@ from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness import playerbot_panel as panel
+from waw_harness import playerbot_evidence_writer as evidence_writer
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
 from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
@@ -1048,21 +1049,12 @@ def _run(ctx):
                              for event in ctx.tail.events_since(cursor, family="BZ_EVENT", event_type="STATION_OPEN")]
             arbitration = station_arbitration_verdict(use_windows, station_opens, audit.records, combat.track)
             journal = shop.journal if shop is not None else []
-            shop_evidence = {
-                "enabled": shop is not None,
-                "spawn_balance": shop.spawn_balance if shop is not None else None,
-                "exemplar_labels": {"name": sorted({item.label for item in weapon_exemplars}),
-                                    "prompt": sorted({item.label for item in prompt_exemplars})},
-                "wall_cues": shop_wall_cues,
-                "ticks": shop_log,
-                "dispatched_use": shop_dispatches,
-                "purchases": [entry for entry in journal if entry.get("reason") == "wall_hud_confirmed"],
-                "journal": journal,
-            }
-            shop_evidence["spawn_approach"] = approach
-            shop_evidence["purchase_corroboration"] = purchase_corroboration
-            shop_evidence["dispatched_use"] = shop_dispatches
-            (directory / "shop.json").write_text(json.dumps(shop_evidence, indent=2, allow_nan=False))
+            shop_evidence = evidence_writer.shop_evidence(
+                enabled=shop is not None, spawn_balance=shop.spawn_balance if shop is not None else None,
+                name_labels=sorted({item.label for item in weapon_exemplars}),
+                prompt_labels=sorted({item.label for item in prompt_exemplars}),
+                wall_cues=shop_wall_cues, ticks=shop_log, dispatched_use=shop_dispatches, journal=journal,
+                spawn_approach=approach, purchase_corroboration=purchase_corroboration)
             all_losses = (seq.losses + ([seq.loss] if seq.loss is not None else [])) if seq is not None else []
             report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
                           loss_at=(all_losses[-1].at if all_losses else None),
@@ -1087,30 +1079,20 @@ def _run(ctx):
             motion["passed"] = bool(motion["envelope_passed"] and certification["passed"]
                                     and not motion["frame_gaps"] and not motion["scene_label_gaps"]
                                     and not motion["capture"]["capture_pts_gaps"])
-            (directory / "combat-private.json").write_text(json.dumps(
-                {"samples": combat.track, "events": events, "report": report}, indent=2, allow_nan=False))
-            (directory / "combat-metrics.json").write_text(json.dumps(report, indent=2, allow_nan=False))
-            (directory / "motion.json").write_text(json.dumps(motion, indent=2, allow_nan=False))
-            if survival_pilot is not None:
-                (directory / "survival.json").write_text(json.dumps(
-                    {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
-                     "navigation_trips": survival_pilot.navigation_trips,
-                     "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
-                     "repair_frames": repair_frames,
-                     "lull": {"wave_active": survival_pilot.lull.wave_active,
-                              "cleared_at": survival_pilot.lull.cleared_at},
-                     "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
-                     "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
-                                                              if e.get("advance_gate"))),
-                     "emergency_gates": dict(collections.Counter(e.get("emergency_gate") for e in combat.track
-                                                                 if e.get("emergency_gate"))),
-                     "scene_status": dict(scene_status),
-                     "spawn_gun_tries": spawn_gun["tries"],
-                     "run_s": run_s, "finished": survival_pilot.finished()},
-                    indent=2, allow_nan=False))
-            (directory / "input_log.json").write_text(json.dumps(ctx.input.log, indent=2, allow_nan=False))
-            (directory / "input_attempt_log.json").write_text(json.dumps(ctx.input.attempt_log, indent=2, allow_nan=False))
-            (directory / "audit.json").write_text(json.dumps(audit.report(), indent=2, allow_nan=False))
+            evidence_writer.write_evidence_files(directory, {
+                "shop.json": shop_evidence,
+                "combat-private.json": {"samples": combat.track, "events": events, "report": report},
+                "combat-metrics.json": report,
+                "motion.json": motion,
+                **({"survival.json": evidence_writer.survival_evidence(
+                    pilot=survival_pilot, resupply_log=resupply["log"], resupply_pending=resupply["pending"],
+                    repair_log=repair_log, repair_frames=repair_frames, track=combat.track,
+                    scene_status=scene_status, spawn_gun_tries=spawn_gun["tries"], run_s=run_s)}
+                   if survival_pilot is not None else {}),
+                "input_log.json": ctx.input.log,
+                "input_attempt_log.json": ctx.input.attempt_log,
+                "audit.json": audit.report(),
+            })
             ctx.input.motion = None
     finally:
         reader.close()
@@ -1124,16 +1106,9 @@ def _run(ctx):
                   str({"purchases": shop_evidence["purchases"], "engine_after": engine,
                        "outcome": shop_dispatches[-1:]}))
         return
-    ctx.check("real_shots", report["shots"] > 0)
-    ctx.check("real_hit_awards", report["hit_awards"] > 0)
-    ctx.check("real_kills", report["kills"] > 0)
-    ctx.check("real_reload", report["reload_completions"] > 0)
-    ctx.check("close_knife_attempt", report["knife_attempts"] > 0)
-    ctx.check("combat_displacement_and_recovery", any(row["passed"] for row in recoveries))
-    ctx.check("single_match_continuity", continuity["passed"])
-    ctx.check("motion_envelope", motion["passed"])
-    ctx.check("walk_reload_overlap", motion["maneuver_dwell"].get("reload_walk", {}).get("reload_overlap_s", 0) > 0)
-    ctx.check("shot_notification_pose", report["angular_error_denominator"] == report["shots"] and report["shots"] > 0)
+    for name, passed, detail in evidence_writer.report_checks(report, continuity=continuity, motion=motion,
+                                                              recoveries=recoveries):
+        ctx.check(name, passed, detail)
     if survival_mode.station_checks_applicable(game_mode):
         ctx.check("live_interaction_arbitration", bool(interaction and any(window["passed"] for window in arbitration)))
     ctx.check("video_complete", video.process.returncode == 0 and not video.errors and clip.is_file() and clip.stat().st_size > 0)

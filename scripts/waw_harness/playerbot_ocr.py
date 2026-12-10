@@ -16,10 +16,8 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import Path
 
 from .capture import Image, encode_png
 
@@ -154,22 +152,20 @@ def _words(image: Image, psm: int, whitelist: str | None = None) -> list[tuple[s
     binary = tesseract_binary()
     if binary is None:
         raise OcrUnavailable("tesseract is not installed")
-    with tempfile.TemporaryDirectory(prefix="waw-ocr-") as tmp:
-        path = Path(tmp) / "band.png"
-        path.write_bytes(encode_png(image))
-        cmd = [binary, str(path), "stdout", "--psm", str(psm), "-l", "eng"]
-        if whitelist:
-            cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
-        cmd += ["tsv"]
-        try:
-            done = subprocess.run(cmd, capture_output=True, text=True, timeout=TESSERACT_TIMEOUT_S,
-                                  env={**os.environ, "OMP_THREAD_LIMIT": "1"})
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise OcrUnavailable(f"tesseract failed: {exc}") from exc
+    # The band goes through stdin: no frame is ever staged on disk (and /tmp is RAM-backed on this machine).
+    cmd = [binary, "stdin", "stdout", "--psm", str(psm), "-l", "eng"]
+    if whitelist:
+        cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
+    cmd += ["tsv"]
+    try:
+        done = subprocess.run(cmd, input=encode_png(image), capture_output=True, text=False,
+                              timeout=TESSERACT_TIMEOUT_S, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OcrUnavailable(f"tesseract failed: {exc}") from exc
     if done.returncode != 0:
         raise OcrUnavailable(f"tesseract exited {done.returncode}")
     words = []
-    for line in done.stdout.splitlines()[1:]:
+    for line in done.stdout.decode("utf-8", "replace").splitlines()[1:]:
         parts = line.split("\t")
         if len(parts) == 12 and parts[11].strip():
             words.append((parts[11].strip(), float(parts[10])))
