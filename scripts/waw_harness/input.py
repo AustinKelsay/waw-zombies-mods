@@ -178,13 +178,18 @@ class XInput:
         finally:
             self.key_up(key)
 
-    def press(self, key: str, duration_s: float = 0.08) -> None:
+    def press(self, key: str, duration_s: float = 0.08, *, pump=None) -> None:
+        """Hold ``key`` for ``duration_s``. ``pump()`` runs every few ms while the key is down (#289 take 14).
+
+        A blocking sleep here stopped the frame consumer for the whole piece (0.5 s walk pieces produced the
+        take's 0.55 s frame gaps). ``pump`` keeps frames and scene readings flowing for the same duration.
+        """
         if not 0 <= duration_s <= MAX_HOLD_S:
             raise InputError(f"press duration must be within [0, {MAX_HOLD_S}]s")
         with self.hold(key):
-            time.sleep(duration_s)
+            _hold_for(duration_s, pump)
 
-    def press_chord(self, keys, duration_s, *, allowed=lambda: True):
+    def press_chord(self, keys, duration_s, *, allowed=lambda: True, pump=None):
         """Bounded concurrent keyboard chord at the existing input owner."""
         if not 0 <= duration_s <= MAX_HOLD_S:
             raise InputError(f"press duration must be within [0, {MAX_HOLD_S}]s")
@@ -196,7 +201,7 @@ class XInput:
                     return
                 releases.enter_context(self.hold(key))
             if allowed():
-                time.sleep(duration_s)
+                _hold_for(duration_s, pump)
 
     def hold_until(self, key: str, predicate, max_s: float, poll_s: float = 0.05):
         """Hold ``key`` until ``predicate()`` is truthy or ``max_s`` passes; returns its last value."""
@@ -412,3 +417,18 @@ class XInput:
 
     def __exit__(self, *_exc) -> None:
         self.close()
+
+
+HOLD_PUMP_SLICE_S = .01
+
+
+def _hold_for(duration_s: float, pump) -> None:
+    """Sleep ``duration_s`` in short slices, calling ``pump()`` between them when given."""
+    end = time.monotonic() + duration_s
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return
+        if pump is not None:
+            pump()
+        time.sleep(min(HOLD_PUMP_SLICE_S, remaining))
