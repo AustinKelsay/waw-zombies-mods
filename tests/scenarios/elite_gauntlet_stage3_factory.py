@@ -43,6 +43,7 @@ def run(ctx) -> None:
         promotes = ed.wait_promotions(ctx, floor, plan.offset, 13, 1)
         ed.check_promotions(ctx, promotes, health=SOLO_ROUND_13_HEALTH, plan=plan)
         ed.check_readable(ctx, plan.offset, floor, 1, gauntlet=True)
+        ed.let_in(ctx)
         ed.capture_elite(ctx, floor, "stage_3_brute")
         pl.no_missing_assets(ctx)
         errors = ctx.tail.fatal_errors(0)

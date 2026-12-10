@@ -6,8 +6,11 @@ theirs), moved into knife range and knifed, never extra spawns. ``set_round n`` 
 round_think() raises level.round_number when a round ends); it is sent only once the round's Elites are promoted,
 because the director stops planning a round whose number has changed.
 
-Each promoted Elite is held (``move_variant elite_<kind> ... hold``): stock round_spawn_failsafe() reads the pin
-as stuck and would kill it with no attacker. Elites are killed by real knife kills at 1 health.
+Each promoted Elite is held where it stands (``move_variant elite_<kind> <its origin> 0 hold``, refreshed every few
+seconds): stock round_spawn_failsafe() reads the pin as stuck and would kill it with no attacker. An Elite is moved
+only once it is past its window (``hunting=1``, let in with ``freeze_ai 0``): on Nacht der Untoten, one teleported
+inside while still seeking its entrance gets a bad path, and stock zombie_assure_node() kills it with no attacker
+(seen live, #361). Elites are killed by real knife kills at 1 health.
 """
 
 from __future__ import annotations
@@ -155,21 +158,35 @@ def check_plan(ctx, plan, *, count: int, mode: str) -> None:
     ctx.require(f"plan_{f['round']}_thresholds_spread", f.get("thresholds") == want and total > 0, f"{plan.raw} want {want}")
 
 
+def first_elite_origin(ctx) -> tuple[int, int, int] | None:
+    for item in pl.variant(ctx).get("variants", "-").split("|"):
+        parts = item.split("/")
+        if parts[0].startswith("elite_") and len(parts) >= 3:
+            x, y, z = (int(float(v)) for v in parts[2].split(","))
+            return (x, y, z)
+    return None
+
+
+def hold_in_place(ctx) -> None:
+    """Refresh the first live Elite's hold where it stands (the stock failsafe skips it for 5 s after)."""
+    spot = first_elite_origin(ctx)
+    if spot is not None:
+        ctx.send("move_variant {} {} {} {} 0 hold".format(BRUTE, *spot))
+
+
 def wait_promotions(ctx, floor: Floor, since: int, round_num: int, n: int, *, timeout_s: float = 420.0) -> list:
-    """Knife the round's other zombies (keeping the spawns coming) until its n Elites are promoted. Each Elite is
-    held as soon as it is promoted (only the first live one can be addressed by id, so each is held in turn)."""
-    held = 0
+    """Knife the round's other zombies (keeping the spawns coming) until its n Elites are promoted, holding the
+    first live one in place meanwhile (only the first can be addressed by id; the last is checked at once)."""
     promotes: list = []
+    last_hold = 0.0
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         promotes = elite_events(ctx, since, "promote", round_num)
-        if len(promotes) > held:
-            # The newest is the one move_variant may not reach; hold the first live one, which pins it for the
-            # stock failsafe, and the next promotion comes well inside the failsafe's 30 s.
-            ctx.send("move_variant {} {} {} {} 0 {} hold".format(BRUTE, *floor.park, (floor.yaw + 180) % 360))
-            held = len(promotes)
         if len(promotes) >= n:
             break
+        if promotes and time.monotonic() - last_hold >= 3.0:
+            hold_in_place(ctx)
+            last_hold = time.monotonic()
         state = pl.variant(ctx)
         if int(state.get("zombies", "0")) > 0:
             knife_one(ctx, floor)
@@ -211,8 +228,25 @@ def check_readable(ctx, since: int, floor: Floor, n: int, *, gauntlet: bool) -> 
     return state
 
 
+def let_in(ctx, timeout_s: float = 150.0) -> dict[str, str]:
+    """AI free until the (first) Elite is past its window and hunting the invulnerable host, then pinned again."""
+    ctx.send("freeze_ai 0")
+    state = pl.variant(ctx)
+    deadline = time.monotonic() + timeout_s
+    try:
+        while time.monotonic() < deadline and state.get("hunting") != "1":
+            time.sleep(1.0)
+            state = pl.variant(ctx)
+            ctx.require("elite_alive_while_let_in", bool(live_elites(ctx)), str(state))
+    finally:
+        ctx.send("freeze_ai 1")
+    ctx.require("elite_past_its_window", state.get("hunting") == "1", str(state))
+    common.record(ctx, "let_in", state)
+    return state
+
+
 def capture_elite(ctx, floor: Floor, label: str) -> None:
-    """The held Elite parked 160 units ahead, facing the host, for its pulse and HUD line."""
+    """The held (hunting) Elite parked 160 units ahead, facing the host, for its pulse and HUD line."""
     ctx.send("move_variant {} {} {} {} 0 {} hold".format(BRUTE, *floor.park, (floor.yaw + 180) % 360))
     pl.stand(ctx, floor.spot, floor.yaw)
     ctx.send(f"face {floor.yaw} 5")

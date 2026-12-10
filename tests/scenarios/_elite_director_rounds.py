@@ -44,6 +44,7 @@ def run(ctx, floor: ed.Floor, *, gauntlet: bool) -> None:
         promotes = ed.wait_promotions(ctx, floor, r12.offset, 12, 1)
         ed.check_promotions(ctx, promotes, health=SOLO_HEALTH[12], plan=plan)
         ed.check_readable(ctx, r12.offset, floor, 1, gauntlet=gauntlet)
+        ed.let_in(ctx)
         ed.capture_elite(ctx, floor, "round_12_brute")
 
     with ctx.step("round_12_knife_kill_pays"):
@@ -68,7 +69,7 @@ def run(ctx, floor: ed.Floor, *, gauntlet: bool) -> None:
         promotes = ed.wait_promotions(ctx, floor, r18.offset, 18, 2)
         ed.check_promotions(ctx, promotes, health=SOLO_HEALTH[18], plan=plan)
         ed.check_readable(ctx, r18.offset, floor, 2, gauntlet=gauntlet)
-        ed.capture_elite(ctx, floor, "round_18_two_lines")
+        ctx.capture("round_18_two_lines")  # the two HUD lines (the Elites stay where they were promoted)
         pl.no_missing_assets(ctx)
         errors = ctx.tail.fatal_errors(since)
         ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))
