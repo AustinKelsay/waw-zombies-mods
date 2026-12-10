@@ -10,15 +10,12 @@ the body. The per-round piece budget bounds the total walk.
 
 from __future__ import annotations
 
-import time
-
 # Beyond this the Kar98k's aim solution cannot land without a long look; kiting or fire owns the body inside it.
 ADVANCE_RANGE_UNITS = 700
 ADVANCE_AIM_DEG = 20.0
 ADVANCE_PIECE_S = 0.4
 ADVANCE_REST_S = 0.8
 ADVANCE_MAX_PIECES_PER_ROUND = 12
-DISPATCH_STEP_S = .05
 
 
 class AdvancePolicy:
@@ -60,22 +57,3 @@ class AdvancePolicy:
         if self.last is not None and now - self.last < ADVANCE_REST_S + ADVANCE_PIECE_S:
             return "rest"
         return "advance"
-
-
-def dispatch_advance(owner, *, allowed, sleep=time.sleep) -> bool:
-    """Hold forward for one piece; the key is always released if it was pressed."""
-    attempted = False
-    try:
-        if not allowed():
-            return False
-        attempted = True
-        if not owner.key_down("w"):
-            return False
-        elapsed = 0.0
-        while elapsed < ADVANCE_PIECE_S and allowed():
-            sleep(DISPATCH_STEP_S)
-            elapsed += DISPATCH_STEP_S
-        return True
-    finally:
-        if attempted:
-            owner.key_up("w")

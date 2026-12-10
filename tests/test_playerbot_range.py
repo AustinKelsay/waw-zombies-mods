@@ -124,7 +124,7 @@ class AdvancePolicyTests(unittest.TestCase):
         policy.observe_round(2)
         self.assertEqual(policy.decide(now + 5, **kw), "advance", "a new round refreshes the budget")
 
-    def test_dispatch_holds_w_for_one_piece_and_always_releases(self):
+    def test_a_piece_holds_w_for_its_duration_and_is_released_by_its_deadline(self):
         class Owner:
             def __init__(self):
                 self.edges = []
@@ -133,7 +133,9 @@ class AdvancePolicyTests(unittest.TestCase):
             def key_up(self, key):
                 self.edges.append(("up", key))
         owner = Owner()
-        advance.dispatch_advance(owner, allowed=lambda: True, sleep=lambda s: None)
+        hold = mode.PieceHold()
+        self.assertTrue(hold.begin(owner, "w", advance.ADVANCE_PIECE_S, now=0.0, allowed=lambda: True))
+        self.assertTrue(hold.service(advance.ADVANCE_PIECE_S, allowed=lambda: True))
         self.assertEqual(owner.edges, [("down", "w"), ("up", "w")])
         self.assertAlmostEqual(advance.ADVANCE_PIECE_S, 0.4)
 
@@ -154,9 +156,12 @@ class AdvanceTickWiringTests(unittest.TestCase):
         target = far_target(3.0)
         result = mode.survival_tick(pilot, sample=sample(target, t=5.0), decision=CombatDecision("wait"),
                                     now=5.0, inputs=(True, True, ""), owner=owner,
-                                    allowed=lambda: True, busy=False, sleep=lambda s: None)
+                                    allowed=lambda: True, busy=False)
         self.assertEqual(result["movement"], "advance")
         self.assertTrue(result["movement_dispatched"])
+        self.assertEqual(owner.edges, [("down", "w")], "the piece is still held when the tick returns")
+        mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=5.0 + advance.ADVANCE_PIECE_S,
+                           inputs=(True, True, ""), owner=owner, allowed=lambda: True, busy=True)
         self.assertEqual(owner.edges, [("down", "w"), ("up", "w")])
 
     def test_advance_is_not_a_kite_witness_in_the_grader_events(self):

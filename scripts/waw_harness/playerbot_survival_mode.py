@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import time
 
 from .playerbot_grader import Event
-from .playerbot_advance import ADVANCE_PIECE_S, AdvancePolicy, dispatch_advance
-from .playerbot_emergency import EMERGENCY_PIECE_S, MANEUVER as EMERGENCY_MANEUVER, EmergencyPolicy, dispatch_emergency
+from .playerbot_advance import ADVANCE_PIECE_S, AdvancePolicy
+from .playerbot_emergency import EMERGENCY_KEY, EMERGENCY_PIECE_S, MANEUVER as EMERGENCY_MANEUVER, EmergencyPolicy
 from .playerbot_kite import KITE_MANEUVERS, KitePolicy, kite_plan
 from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
@@ -27,7 +26,6 @@ SURVIVAL_RUN_S = 25 * 60
 TARGET_ROUND = 6
 # A round-start window with no zombie sighting closes after this long.
 LULL_MAX_S = 8.0
-DISPATCH_STEP_S = .05
 
 
 def station_terminus_enabled(mode: str) -> bool:
@@ -90,26 +88,59 @@ class RoundLull:
         return self.round_at is not None and now - self.round_at <= self.max_s
 
 
-def dispatch_kite(owner, maneuver: str, *, allowed, sleep=time.sleep) -> bool:
-    """Press and hold one kite key for its planned duration, always releasing what was attempted."""
+def kite_piece(maneuver: str) -> tuple[str, float]:
+    """The one key and the duration of a kite maneuver, from its plan (the plan holds a single key)."""
     plan = kite_plan(maneuver)
-    key = plan[0][2]
-    duration = plan[-1][0] / 1000
-    attempted = False
-    try:
-        if not allowed():
+    return plan[0][2], plan[-1][0] / 1000
+
+
+class PieceHold:
+    """One bounded key piece that runs across combat ticks instead of sleeping through one (#289 take 7).
+
+    The synchronous holds this replaces slept for the whole piece inside a single tick. Take 7 showed that
+    stall in 11 of 13 active-look gaps: no camera packet, fire decision or fresh frame could land while the
+    key was down. ``begin`` presses the key and sets its deadline; ``service`` releases it at the start of a
+    later tick, once the deadline passes or the gate closes. ``release`` always lifts the key and is the
+    failure path. At most one piece is held at a time.
+    """
+
+    def __init__(self):
+        self.key = None
+        self.owner = None
+        self.release_at = None
+
+    @property
+    def active(self) -> bool:
+        return self.key is not None
+
+    def begin(self, owner, key: str, duration_s: float, now: float, *, allowed) -> bool:
+        if self.active or not allowed():
             return False
-        attempted = True
-        if not owner.key_down(key):
+        self.key, self.owner, self.release_at = key, owner, now + duration_s
+        try:
+            pressed = owner.key_down(key)
+        except BaseException:
+            self.release()
+            raise
+        if not pressed:
+            # A refused key is never held, but an attempted key is always released.
+            self.release()
             return False
-        elapsed = 0.0
-        while elapsed < duration and allowed():
-            sleep(DISPATCH_STEP_S)
-            elapsed += DISPATCH_STEP_S
         return True
-    finally:
-        if attempted:
-            owner.key_up(key)
+
+    def service(self, now: float, *, allowed) -> bool:
+        """Release the held key once its deadline passes or the gate closes. True when it was released."""
+        if not self.active or (now < self.release_at and allowed()):
+            return False
+        self.release()
+        return True
+
+    def release(self) -> None:
+        if not self.active:
+            return
+        key, owner = self.key, self.owner
+        self.key = self.owner = self.release_at = None
+        owner.key_up(key)
 
 
 class SurvivalPilot:
@@ -124,6 +155,7 @@ class SurvivalPilot:
         self.kite = KitePolicy()
         self.advance = AdvancePolicy()
         self.emergency = EmergencyPolicy()
+        self.hold = PieceHold()
         # End of the last walk piece of any kind, so a reversal waits out the motion dwell (#289 envelope).
         self.last_walk_end = None
         self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
@@ -220,7 +252,7 @@ def cannot_engage(sample, decision, distance, aim_error) -> bool:
     return distance * math.radians(aim_error) > fire_miss_units(sample.weapon, CONTROLLER_VERSION)
 
 
-def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy, sleep=time.sleep) -> dict:
+def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy) -> dict:
     """One combat tick under survival: lull evidence, then at most one bounded body move.
 
     A far target with the camera on it earns a forward advance. A close zombie that this tick cannot fire
@@ -232,6 +264,9 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
     pilot.observe_log(log_text, now)
     if sample is not None:
         pilot.observe_targets(len(sample.targets), now)
+    # A piece pressed on an earlier tick is released here, when due, before any new decision is made.
+    pilot.hold.service(now, allowed=allowed)
+    busy = busy or pilot.hold.active
     distance, aim_error = nearest_aim(sample)
     maneuver = None
     gate = "not_considered:" + str(decision.action)
@@ -251,15 +286,18 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
             maneuver = EMERGENCY_MANEUVER
     if maneuver is None:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
+    nominal = 0.0
+    dispatched = False
     if maneuver == "advance":
-        dispatched = dispatch_advance(owner, allowed=allowed, sleep=sleep)
+        dispatched = pilot.hold.begin(owner, "w", ADVANCE_PIECE_S, now, allowed=allowed)
         nominal = ADVANCE_PIECE_S
     elif maneuver == EMERGENCY_MANEUVER:
-        dispatched = dispatch_emergency(owner, allowed=allowed, sleep=sleep)
+        dispatched = pilot.hold.begin(owner, EMERGENCY_KEY, EMERGENCY_PIECE_S, now, allowed=allowed)
         nominal = EMERGENCY_PIECE_S
-    else:
-        dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
-        nominal = KITE_MANEUVERS[maneuver][1] / 1000 if maneuver in KITE_MANEUVERS else 0.0
+    elif maneuver:
+        key, duration = kite_piece(maneuver)
+        dispatched = pilot.hold.begin(owner, key, duration, now, allowed=allowed)
+        nominal = duration
     if dispatched and maneuver is not None:
         pilot.last_walk_end = now + nominal
     return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate,
