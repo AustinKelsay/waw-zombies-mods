@@ -1,0 +1,4859 @@
+{
+ "source": "#289 take2r (e92bfdb, run 20261210T064956Z-2962448-aa8d79820a85): combat-private.json samples at engine 218.9-222.9 s; the Kar98k ran dry at 219.4 s with a zombie 77-91 units away and the first reload decision came at 222.55 s",
+ "axes": {
+  "yaw": {
+   "small_step_median": -0.11,
+   "max_count_supported": 512
+  },
+  "pitch": {
+   "small_step_median": 0.109765625,
+   "max_count_supported": 256
+  }
+ },
+ "rows": [
+  {
+   "decision_at": 1761021.486166566,
+   "decision": {
+    "action": "look",
+    "look": [
+     3,
+     33
+    ],
+    "entity": 293,
+    "reaction_ms": 4741.3110041525215,
+    "angular_error_deg": 3.655310036065799
+   },
+   "sample": {
+    "seq": 3202,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 218900,
+    "started": 1761021.399261773,
+    "ended": 1761021.486166566,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.04,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       99,
+       198,
+       50
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       102,
+       366,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       97,
+       193,
+       48
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       364,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2498075
+   }
+  },
+  {
+   "decision_at": 1761021.579599344,
+   "decision": {
+    "action": "look",
+    "look": [
+     4,
+     28
+    ],
+    "entity": 293,
+    "reaction_ms": 4834.744188003242,
+    "angular_error_deg": 3.0695292418255664
+   },
+   "sample": {
+    "seq": 3203,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 218950,
+    "started": 1761021.514007131,
+    "ended": 1761021.579599344,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.04,
+    "pitch": 4.91,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       101,
+       200,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       104,
+       368,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       98,
+       195,
+       48
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       367,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2498987
+   }
+  },
+  {
+   "decision_at": 1761021.670484026,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 293,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3204,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219000,
+    "started": 1761021.601192237,
+    "ended": 1761021.670484026,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.15,
+    "pitch": 6.33,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       103,
+       203,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       106,
+       370,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       99,
+       196,
+       48
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       370,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2499899
+   }
+  },
+  {
+   "decision_at": 1761021.760908942,
+   "decision": {
+    "action": "look",
+    "look": [
+     2,
+     -23
+    ],
+    "entity": 293,
+    "reaction_ms": 5016.050643986091,
+    "angular_error_deg": 0.3799370022648583
+   },
+   "sample": {
+    "seq": 3205,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219050,
+    "started": 1761021.687826926,
+    "ended": 1761021.760908942,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.26,
+    "pitch": 7.77,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       104,
+       205,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       108,
+       372,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       100,
+       197,
+       49
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       373,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2500812
+   }
+  },
+  {
+   "decision_at": 1761021.862129932,
+   "decision": {
+    "action": "look",
+    "look": [
+     3,
+     -27
+    ],
+    "entity": 293,
+    "reaction_ms": 5117.297302000225,
+    "angular_error_deg": 0.5933443412787275
+   },
+   "sample": {
+    "seq": 3206,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219100,
+    "started": 1761021.769416946,
+    "ended": 1761021.862129932,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.26,
+    "pitch": 7.77,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       106,
+       207,
+       47
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       110,
+       374,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       101,
+       199,
+       49
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       375,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2501725
+   }
+  },
+  {
+   "decision_at": 1761021.960407036,
+   "decision": {
+    "action": "look",
+    "look": [
+     2,
+     -18
+    ],
+    "entity": 293,
+    "reaction_ms": 5215.617099078372,
+    "angular_error_deg": 0.6591962422402348
+   },
+   "sample": {
+    "seq": 3207,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219150,
+    "started": 1761021.880149067,
+    "ended": 1761021.960407036,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.37,
+    "pitch": 6.33,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       107,
+       209,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       111,
+       375,
+       46
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       101,
+       200,
+       49
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       377,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2502638
+   }
+  },
+  {
+   "decision_at": 1761022.056078009,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 293,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3208,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219200,
+    "started": 1761021.969753797,
+    "ended": 1761022.056078009,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.48,
+    "pitch": 4.91,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       108,
+       211,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       112,
+       377,
+       46
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       102,
+       201,
+       49
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       159,
+       379,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2503551
+   }
+  },
+  {
+   "decision_at": 1761022.155479977,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 293,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3209,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219250,
+    "started": 1761022.076262047,
+    "ended": 1761022.155479977,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       109,
+       213,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       113,
+       378,
+       46
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       103,
+       203,
+       50
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       160,
+       381,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2504464
+   }
+  },
+  {
+   "decision_at": 1761022.254202846,
+   "decision": {
+    "action": "fire",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 293,
+    "reaction_ms": 5509.350358042866,
+    "angular_error_deg": 3.201821376176635
+   },
+   "sample": {
+    "seq": 3210,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219300,
+    "started": 1761022.163475541,
+    "ended": 1761022.254202846,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 1,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       110,
+       215,
+       50
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       114,
+       379,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       103,
+       204,
+       50
+      ]
+     },
+     {
+      "entity": 293,
+      "position": [
+       160,
+       383,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2505377
+   }
+  },
+  {
+   "decision_at": 1761022.442399386,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 275,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3211,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219400,
+    "started": 1761022.333843495,
+    "ended": 1761022.442399386,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       111,
+       219,
+       50
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       116,
+       382,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       104,
+       207,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       103,
+       212,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2506997
+   }
+  },
+  {
+   "decision_at": 1761022.529886457,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 275,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3212,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219450,
+    "started": 1761022.448329571,
+    "ended": 1761022.529886457,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       222,
+       50
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       116,
+       383,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       105,
+       209,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       104,
+       214,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2508017
+   }
+  },
+  {
+   "decision_at": 1761022.636852722,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 275,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3213,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219500,
+    "started": 1761022.558310121,
+    "ended": 1761022.636852722,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       224,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       117,
+       384,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       106,
+       211,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       105,
+       215,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2508930
+   }
+  },
+  {
+   "decision_at": 1761022.739973597,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     4
+    ],
+    "entity": 275,
+    "reaction_ms": 297.77734400704503,
+    "angular_error_deg": 29.59908860891082
+   },
+   "sample": {
+    "seq": 3214,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219550,
+    "started": 1761022.642682625,
+    "ended": 1761022.739973597,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       227,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       117,
+       386,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       107,
+       213,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       107,
+       217,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2509843
+   }
+  },
+  {
+   "decision_at": 1761022.839577703,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     5
+    ],
+    "entity": 275,
+    "reaction_ms": 397.30265690013766,
+    "angular_error_deg": 29.40544634190726
+   },
+   "sample": {
+    "seq": 3215,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219600,
+    "started": 1761022.757292265,
+    "ended": 1761022.839577703,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -92.59,
+    "pitch": 3.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       229,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       118,
+       387,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       107,
+       215,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       109,
+       220,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2510756
+   }
+  },
+  {
+   "decision_at": 1761022.933439025,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     5
+    ],
+    "entity": 275,
+    "reaction_ms": 491.1645839456469,
+    "angular_error_deg": 28.707018173754083
+   },
+   "sample": {
+    "seq": 3216,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219650,
+    "started": 1761022.847430263,
+    "ended": 1761022.933439025,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -94.02,
+    "pitch": 3.59,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       231,
+       47
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       118,
+       389,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       109,
+       217,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       110,
+       222,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2511669
+   }
+  },
+  {
+   "decision_at": 1761023.03943895,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     4
+    ],
+    "entity": 275,
+    "reaction_ms": 597.160582896322,
+    "angular_error_deg": 26.992366714333208
+   },
+   "sample": {
+    "seq": 3217,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219700,
+    "started": 1761022.956143487,
+    "ended": 1761023.03943895,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -95.44,
+    "pitch": 3.7,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       232,
+       47
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       119,
+       390,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       110,
+       219,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       112,
+       225,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2512582
+   }
+  },
+  {
+   "decision_at": 1761023.135050126,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     4
+    ],
+    "entity": 275,
+    "reaction_ms": 692.9144428577274,
+    "angular_error_deg": 25.93162393046358
+   },
+   "sample": {
+    "seq": 3218,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219750,
+    "started": 1761023.050936326,
+    "ended": 1761023.135050126,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -96.88,
+    "pitch": 3.81,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       233,
+       47
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       119,
+       391,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       111,
+       221,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       113,
+       227,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2513568
+   }
+  },
+  {
+   "decision_at": 1761023.23262115,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     5
+    ],
+    "entity": 275,
+    "reaction_ms": 790.3431279119104,
+    "angular_error_deg": 25.00488853982007
+   },
+   "sample": {
+    "seq": 3219,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219800,
+    "started": 1761023.17658473,
+    "ended": 1761023.23262115,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -98.31,
+    "pitch": 3.92,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       233,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       119,
+       392,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       113,
+       224,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       115,
+       230,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2514481
+   }
+  },
+  {
+   "decision_at": 1761023.32366432,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     6
+    ],
+    "entity": 275,
+    "reaction_ms": 881.3963190186769,
+    "angular_error_deg": 23.406845442434076
+   },
+   "sample": {
+    "seq": 3220,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219850,
+    "started": 1761023.253566399,
+    "ended": 1761023.32366432,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -99.73,
+    "pitch": 4.03,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       233,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       120,
+       393,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       115,
+       226,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       116,
+       233,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2515394
+   }
+  },
+  {
+   "decision_at": 1761023.445944644,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     5
+    ],
+    "entity": 275,
+    "reaction_ms": 1003.7149689160287,
+    "angular_error_deg": 21.64879942047355
+   },
+   "sample": {
+    "seq": 3221,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219900,
+    "started": 1761023.389283806,
+    "ended": 1761023.445944644,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -101.17,
+    "pitch": 4.14,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       112,
+       233,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       121,
+       394,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       117,
+       228,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -76,
+       -618,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       117,
+       235,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2516417
+   }
+  },
+  {
+   "decision_at": 1761023.51430354,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     6
+    ],
+    "entity": 275,
+    "reaction_ms": 1072.1031629946083,
+    "angular_error_deg": 20.41574329496318
+   },
+   "sample": {
+    "seq": 3222,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 219950,
+    "started": 1761023.455369247,
+    "ended": 1761023.51430354,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -102.6,
+    "pitch": 4.36,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       113,
+       234,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       122,
+       396,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       119,
+       229,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -74,
+       -617,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       118,
+       237,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2517440
+   }
+  },
+  {
+   "decision_at": 1761023.629203763,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     6
+    ],
+    "entity": 275,
+    "reaction_ms": 1186.9131790008396,
+    "angular_error_deg": 18.804395810533702
+   },
+   "sample": {
+    "seq": 3223,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220000,
+    "started": 1761023.575151885,
+    "ended": 1761023.629203763,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -104.02,
+    "pitch": 4.47,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       113,
+       235,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       123,
+       397,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       120,
+       231,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -73,
+       -615,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       120,
+       239,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2518463
+   }
+  },
+  {
+   "decision_at": 1761023.708200466,
+   "decision": {
+    "action": "look",
+    "look": [
+     36,
+     7
+    ],
+    "entity": 275,
+    "reaction_ms": 1266.0064660012722,
+    "angular_error_deg": 17.581783727548174
+   },
+   "sample": {
+    "seq": 3224,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220050,
+    "started": 1761023.659803534,
+    "ended": 1761023.708200466,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -105.46,
+    "pitch": 4.69,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       114,
+       237,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       124,
+       399,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       121,
+       232,
+       47
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -72,
+       -613,
+       46
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       121,
+       241,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2519486
+   }
+  },
+  {
+   "decision_at": 1761023.830280204,
+   "decision": {
+    "action": "look",
+    "look": [
+     35,
+     9
+    ],
+    "entity": 275,
+    "reaction_ms": 1388.030343921855,
+    "angular_error_deg": 16.601330111818044
+   },
+   "sample": {
+    "seq": 3225,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220100,
+    "started": 1761023.772447886,
+    "ended": 1761023.830280204,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -106.89,
+    "pitch": 4.91,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       114,
+       238,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       125,
+       401,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       122,
+       233,
+       47
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -71,
+       -612,
+       46
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       122,
+       242,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2520509
+   }
+  },
+  {
+   "decision_at": 1761023.905893367,
+   "decision": {
+    "action": "look",
+    "look": [
+     35,
+     11
+    ],
+    "entity": 275,
+    "reaction_ms": 1463.6090868152678,
+    "angular_error_deg": 14.544792477956388
+   },
+   "sample": {
+    "seq": 3226,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220150,
+    "started": 1761023.86364109,
+    "ended": 1761023.905893367,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -108.31,
+    "pitch": 5.13,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       115,
+       240,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       126,
+       401,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       123,
+       235,
+       48
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -70,
+       -610,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       123,
+       244,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2521532
+   }
+  },
+  {
+   "decision_at": 1761024.081220216,
+   "decision": {
+    "action": "knife",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 275,
+    "reaction_ms": 1639.036366948858,
+    "angular_error_deg": 12.737173886930433
+   },
+   "sample": {
+    "seq": 3227,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220250,
+    "started": 1761023.979915,
+    "ended": 1761024.081220216,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -111.18,
+    "pitch": 5.89,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       116,
+       242,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       130,
+       408,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       124,
+       238,
+       49
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -69,
+       -607,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       126,
+       247,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2522592
+   }
+  },
+  {
+   "decision_at": 1761024.194527215,
+   "decision": {
+    "action": "look",
+    "look": [
+     32,
+     18
+    ],
+    "entity": 275,
+    "reaction_ms": 1752.2331508807838,
+    "angular_error_deg": 13.138372588176182
+   },
+   "sample": {
+    "seq": 3228,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220300,
+    "started": 1761024.150873458,
+    "ended": 1761024.194527215,
+    "eye": [
+     163,
+     460,
+     61
+    ],
+    "yaw": -111.18,
+    "pitch": 5.89,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       117,
+       244,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       131,
+       410,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       125,
+       240,
+       49
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -68,
+       -605,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       127,
+       248,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2523615
+   }
+  },
+  {
+   "decision_at": 1761024.259346297,
+   "decision": {
+    "action": "look",
+    "look": [
+     29,
+     22
+    ],
+    "entity": 275,
+    "reaction_ms": 1817.078563850373,
+    "angular_error_deg": 15.11516196286084
+   },
+   "sample": {
+    "seq": 3229,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220350,
+    "started": 1761024.202691005,
+    "ended": 1761024.259346297,
+    "eye": [
+     159,
+     453,
+     61
+    ],
+    "yaw": -111.18,
+    "pitch": 5.89,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       117,
+       245,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       132,
+       412,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       126,
+       242,
+       49
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -67,
+       -603,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       128,
+       250,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2524638
+   }
+  },
+  {
+   "decision_at": 1761024.36046509,
+   "decision": {
+    "action": "look",
+    "look": [
+     -36,
+     -7
+    ],
+    "entity": 275,
+    "reaction_ms": 1918.1902999989688,
+    "angular_error_deg": 3.0495493895115025
+   },
+   "sample": {
+    "seq": 3230,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220400,
+    "started": 1761024.302153023,
+    "ended": 1761024.36046509,
+    "eye": [
+     154,
+     445,
+     61
+    ],
+    "yaw": -127.16,
+    "pitch": 18.99,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       118,
+       246,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       133,
+       414,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       127,
+       244,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       129,
+       251,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2525553
+   }
+  },
+  {
+   "decision_at": 1761024.464570148,
+   "decision": {
+    "action": "look",
+    "look": [
+     -14,
+     34
+    ],
+    "entity": 275,
+    "reaction_ms": 2022.27398683317,
+    "angular_error_deg": 5.594715176045838
+   },
+   "sample": {
+    "seq": 3231,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220450,
+    "started": 1761024.407103372,
+    "ended": 1761024.464570148,
+    "eye": [
+     147,
+     434,
+     61
+    ],
+    "yaw": -127.58,
+    "pitch": 24.1,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       247,
+       48
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       133,
+       416,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       128,
+       246,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       130,
+       253,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2526468
+   }
+  },
+  {
+   "decision_at": 1761024.548557053,
+   "decision": {
+    "action": "look",
+    "look": [
+     -2,
+     32
+    ],
+    "entity": 275,
+    "reaction_ms": 2106.262753950432,
+    "angular_error_deg": 4.994210437421905
+   },
+   "sample": {
+    "seq": 3232,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220500,
+    "started": 1761024.504738471,
+    "ended": 1761024.548557053,
+    "eye": [
+     142,
+     427,
+     61
+    ],
+    "yaw": -127.89,
+    "pitch": 32.92,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       249,
+       49
+      ]
+     },
+     {
+      "entity": 275,
+      "position": [
+       132,
+       415,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       129,
+       248,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       132,
+       255,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2527383
+   }
+  },
+  {
+   "decision_at": 1761024.653978074,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3233,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220550,
+    "started": 1761024.612044993,
+    "ended": 1761024.653978074,
+    "eye": [
+     143,
+     426,
+     61
+    ],
+    "yaw": -136.08,
+    "pitch": 30.64,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       250,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       130,
+       250,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       133,
+       258,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2528301
+   }
+  },
+  {
+   "decision_at": 1761024.725134134,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3234,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220600,
+    "started": 1761024.660797309,
+    "ended": 1761024.725134134,
+    "eye": [
+     147,
+     429,
+     61
+    ],
+    "yaw": -136.08,
+    "pitch": 32.06,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       251,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       132,
+       252,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       134,
+       261,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2529208
+   }
+  },
+  {
+   "decision_at": 1761024.819313907,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3235,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220650,
+    "started": 1761024.731028579,
+    "ended": 1761024.819313907,
+    "eye": [
+     149,
+     429,
+     61
+    ],
+    "yaw": -136.08,
+    "pitch": 32.06,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       252,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       134,
+       254,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       134,
+       263,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2530015
+   }
+  },
+  {
+   "decision_at": 1761024.920602619,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 266.7510760948062,
+    "angular_error_deg": 50.08703686512136
+   },
+   "sample": {
+    "seq": 3236,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220700,
+    "started": 1761024.839246388,
+    "ended": 1761024.920602619,
+    "eye": [
+     148,
+     426,
+     61
+    ],
+    "yaw": -136.08,
+    "pitch": 32.06,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       254,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       136,
+       256,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       135,
+       266,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2530822
+   }
+  },
+  {
+   "decision_at": 1761025.020329254,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 366.47029500454664,
+    "angular_error_deg": 48.62829083149683
+   },
+   "sample": {
+    "seq": 3237,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220750,
+    "started": 1761024.927370366,
+    "ended": 1761025.020329254,
+    "eye": [
+     152,
+     428,
+     61
+    ],
+    "yaw": -136.08,
+    "pitch": 32.06,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       256,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       138,
+       258,
+       48
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -55,
+       -588,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       135,
+       270,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2531738
+   }
+  },
+  {
+   "decision_at": 1761025.1088986,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 455.1353110000491,
+    "angular_error_deg": 46.06868345927752
+   },
+   "sample": {
+    "seq": 3238,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220800,
+    "started": 1761025.045811956,
+    "ended": 1761025.1088986,
+    "eye": [
+     155,
+     429,
+     61
+    ],
+    "yaw": -134.87,
+    "pitch": 31.3,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       257,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       140,
+       259,
+       47
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -53,
+       -586,
+       46
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       135,
+       272,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2532654
+   }
+  },
+  {
+   "decision_at": 1761025.188461546,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 534.6770589239895,
+    "angular_error_deg": 44.53448624451375
+   },
+   "sample": {
+    "seq": 3239,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220850,
+    "started": 1761025.129973129,
+    "ended": 1761025.188461546,
+    "eye": [
+     156,
+     430,
+     61
+    ],
+    "yaw": -133.67,
+    "pitch": 30.53,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       259,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       141,
+       261,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -52,
+       -585,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       136,
+       275,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2533570
+   }
+  },
+  {
+   "decision_at": 1761025.284899008,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 631.2163849361241,
+    "angular_error_deg": 42.61954592492157
+   },
+   "sample": {
+    "seq": 3240,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220900,
+    "started": 1761025.233791289,
+    "ended": 1761025.284899008,
+    "eye": [
+     157,
+     430,
+     61
+    ],
+    "yaw": -132.45,
+    "pitch": 29.75,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       118,
+       260,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       143,
+       262,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -50,
+       -583,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       136,
+       278,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2534486
+   }
+  },
+  {
+   "decision_at": 1761025.376558342,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 722.6965820882469,
+    "angular_error_deg": 40.9898321628605
+   },
+   "sample": {
+    "seq": 3241,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 220950,
+    "started": 1761025.334031293,
+    "ended": 1761025.376558342,
+    "eye": [
+     158,
+     430,
+     61
+    ],
+    "yaw": -131.24,
+    "pitch": 28.98,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       118,
+       261,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       144,
+       263,
+       46
+      ]
+     },
+     {
+      "entity": 288,
+      "position": [
+       -49,
+       -582,
+       45
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       136,
+       280,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2535402
+   }
+  },
+  {
+   "decision_at": 1761025.525346542,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -23
+    ],
+    "entity": 277,
+    "reaction_ms": 871.5498950332403,
+    "angular_error_deg": 39.241137226667426
+   },
+   "sample": {
+    "seq": 3242,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221050,
+    "started": 1761025.447571232,
+    "ended": 1761025.525346542,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -130.03,
+    "pitch": 28.21,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       263,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       146,
+       266,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       137,
+       284,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2536246
+   }
+  },
+  {
+   "decision_at": 1761025.621998108,
+   "decision": {
+    "action": "look",
+    "look": [
+     -28,
+     -23
+    ],
+    "entity": 277,
+    "reaction_ms": 968.1696330662817,
+    "angular_error_deg": 38.187595955245946
+   },
+   "sample": {
+    "seq": 3243,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221100,
+    "started": 1761025.535697624,
+    "ended": 1761025.621998108,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -128.94,
+    "pitch": 27.33,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       119,
+       265,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       146,
+       267,
+       47
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       138,
+       287,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2537053
+   }
+  },
+  {
+   "decision_at": 1761025.731811151,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 1077.9616560321301,
+    "angular_error_deg": 37.01759142856418
+   },
+   "sample": {
+    "seq": 3244,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221150,
+    "started": 1761025.644996686,
+    "ended": 1761025.731811151,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -127.83,
+    "pitch": 26.46,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       266,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       147,
+       268,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       139,
+       288,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2537860
+   }
+  },
+  {
+   "decision_at": 1761025.83424844,
+   "decision": {
+    "action": "look",
+    "look": [
+     -28,
+     -23
+    ],
+    "entity": 277,
+    "reaction_ms": 1180.3905151318759,
+    "angular_error_deg": 36.290247174751194
+   },
+   "sample": {
+    "seq": 3245,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221200,
+    "started": 1761025.737587047,
+    "ended": 1761025.83424844,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -126.73,
+    "pitch": 25.58,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       120,
+       268,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       147,
+       270,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       140,
+       290,
+       54
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2538667
+   }
+  },
+  {
+   "decision_at": 1761025.938615679,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 1284.7988051362336,
+    "angular_error_deg": 34.87758670555256
+   },
+   "sample": {
+    "seq": 3246,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221250,
+    "started": 1761025.857251409,
+    "ended": 1761025.938615679,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -125.63,
+    "pitch": 24.69,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       122,
+       269,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       148,
+       271,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       141,
+       291,
+       53
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2539474
+   }
+  },
+  {
+   "decision_at": 1761026.050593685,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 1396.7714780010283,
+    "angular_error_deg": 33.676836128178685
+   },
+   "sample": {
+    "seq": 3247,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221300,
+    "started": 1761025.944672058,
+    "ended": 1761026.050593685,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -124.54,
+    "pitch": 23.81,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       123,
+       271,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       148,
+       272,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       142,
+       293,
+       53
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2540281
+   }
+  },
+  {
+   "decision_at": 1761026.163120564,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 1509.332126006484,
+    "angular_error_deg": 31.951605365274258
+   },
+   "sample": {
+    "seq": 3248,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221350,
+    "started": 1761026.07403316,
+    "ended": 1761026.163120564,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -123.43,
+    "pitch": 22.93,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       124,
+       273,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       149,
+       274,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       142,
+       294,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": true,
+    "ack_offset": 2541088
+   }
+  },
+  {
+   "decision_at": 1761026.267668999,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 1613.8316569849849,
+    "angular_error_deg": 30.509672328811575
+   },
+   "sample": {
+    "seq": 3249,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221400,
+    "started": 1761026.169346406,
+    "ended": 1761026.267668999,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -122.33,
+    "pitch": 22.06,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       126,
+       275,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       149,
+       276,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       143,
+       296,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2541895
+   }
+  },
+  {
+   "decision_at": 1761026.371622573,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 1717.8606980014592,
+    "angular_error_deg": 29.31752326897099
+   },
+   "sample": {
+    "seq": 3250,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221450,
+    "started": 1761026.290501779,
+    "ended": 1761026.371622573,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -121.23,
+    "pitch": 21.18,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       127,
+       278,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       150,
+       276,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       144,
+       298,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2542702
+   }
+  },
+  {
+   "decision_at": 1761026.467090828,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 1813.2911690045148,
+    "angular_error_deg": 27.76079988740112
+   },
+   "sample": {
+    "seq": 3251,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221500,
+    "started": 1761026.377991571,
+    "ended": 1761026.467090828,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -120.03,
+    "pitch": 20.4,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       128,
+       280,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       150,
+       277,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       144,
+       300,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2543509
+   }
+  },
+  {
+   "decision_at": 1761026.566120267,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 1912.2615021187812,
+    "angular_error_deg": 26.48005607004931
+   },
+   "sample": {
+    "seq": 3252,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221550,
+    "started": 1761026.49574967,
+    "ended": 1761026.566120267,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -118.81,
+    "pitch": 19.63,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       130,
+       282,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       150,
+       278,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       145,
+       303,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2544316
+   }
+  },
+  {
+   "decision_at": 1761026.65716591,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 2003.4308040048927,
+    "angular_error_deg": 24.848988760916118
+   },
+   "sample": {
+    "seq": 3253,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221600,
+    "started": 1761026.58103403,
+    "ended": 1761026.65716591,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -117.6,
+    "pitch": 18.86,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       131,
+       284,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       151,
+       279,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       145,
+       306,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2545123
+   }
+  },
+  {
+   "decision_at": 1761026.759552204,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 2105.696377111599,
+    "angular_error_deg": 23.592410367122017
+   },
+   "sample": {
+    "seq": 3254,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221650,
+    "started": 1761026.69530113,
+    "ended": 1761026.759552204,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -116.4,
+    "pitch": 18.09,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       132,
+       286,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       152,
+       281,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       146,
+       309,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2545930
+   }
+  },
+  {
+   "decision_at": 1761026.858579091,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 2204.7997410409153,
+    "angular_error_deg": 21.955905814937733
+   },
+   "sample": {
+    "seq": 3255,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221700,
+    "started": 1761026.78397794,
+    "ended": 1761026.858579091,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -115.19,
+    "pitch": 17.33,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       133,
+       288,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       153,
+       282,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       146,
+       312,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2546737
+   }
+  },
+  {
+   "decision_at": 1761026.958807856,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -20
+    ],
+    "entity": 277,
+    "reaction_ms": 2305.0589489284903,
+    "angular_error_deg": 19.747144017339114
+   },
+   "sample": {
+    "seq": 3256,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221750,
+    "started": 1761026.895788275,
+    "ended": 1761026.958807856,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -113.97,
+    "pitch": 16.55,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       134,
+       291,
+       51
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       155,
+       284,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       146,
+       315,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2547544
+   }
+  },
+  {
+   "decision_at": 1761027.050212109,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -20
+    ],
+    "entity": 277,
+    "reaction_ms": 2396.35741407983,
+    "angular_error_deg": 17.655553180411214
+   },
+   "sample": {
+    "seq": 3257,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221800,
+    "started": 1761026.986852463,
+    "ended": 1761027.050212109,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -112.76,
+    "pitch": 15.78,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       134,
+       293,
+       51
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       156,
+       286,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       145,
+       318,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2548351
+   }
+  },
+  {
+   "decision_at": 1761027.149670676,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -20
+    ],
+    "entity": 277,
+    "reaction_ms": 2495.900849113241,
+    "angular_error_deg": 15.961312713140204
+   },
+   "sample": {
+    "seq": 3258,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221850,
+    "started": 1761027.09720814,
+    "ended": 1761027.149670676,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -111.56,
+    "pitch": 15.01,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       296,
+       51
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       157,
+       287,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       145,
+       321,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2549158
+   }
+  },
+  {
+   "decision_at": 1761027.24726367,
+   "decision": {
+    "action": "look",
+    "look": [
+     -30,
+     -21
+    ],
+    "entity": 277,
+    "reaction_ms": 2593.422311125323,
+    "angular_error_deg": 15.049048360160155
+   },
+   "sample": {
+    "seq": 3259,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221900,
+    "started": 1761027.190892815,
+    "ended": 1761027.24726367,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -110.34,
+    "pitch": 14.24,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       299,
+       51
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       160,
+       289,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       146,
+       323,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2549965
+   }
+  },
+  {
+   "decision_at": 1761027.34811164,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 2694.2771659232676,
+    "angular_error_deg": 13.656901366980593
+   },
+   "sample": {
+    "seq": 3260,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 221950,
+    "started": 1761027.29189788,
+    "ended": 1761027.34811164,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -109.13,
+    "pitch": 13.48,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       301,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       162,
+       291,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       146,
+       326,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2550772
+   }
+  },
+  {
+   "decision_at": 1761027.439465995,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 2785.6539029162377,
+    "angular_error_deg": 12.801046290918231
+   },
+   "sample": {
+    "seq": 3261,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222000,
+    "started": 1761027.39496171,
+    "ended": 1761027.439465995,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -107.92,
+    "pitch": 12.71,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       303,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       164,
+       292,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       147,
+       328,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2551652
+   }
+  },
+  {
+   "decision_at": 1761027.549621826,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 2895.7869459409267,
+    "angular_error_deg": 11.216302823511823
+   },
+   "sample": {
+    "seq": 3262,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222050,
+    "started": 1761027.501012133,
+    "ended": 1761027.549621826,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -106.83,
+    "pitch": 11.82,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       306,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       165,
+       294,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       147,
+       330,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2552459
+   }
+  },
+  {
+   "decision_at": 1761027.637719283,
+   "decision": {
+    "action": "look",
+    "look": [
+     -29,
+     -22
+    ],
+    "entity": 277,
+    "reaction_ms": 2983.837766107172,
+    "angular_error_deg": 10.407825104787662
+   },
+   "sample": {
+    "seq": 3263,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222100,
+    "started": 1761027.596119474,
+    "ended": 1761027.637719283,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -105.72,
+    "pitch": 10.94,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       135,
+       308,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       296,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       148,
+       332,
+       53
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2553266
+   }
+  },
+  {
+   "decision_at": 1761027.799711113,
+   "decision": {
+    "action": "look",
+    "look": [
+     -31,
+     -20
+    ],
+    "entity": 277,
+    "reaction_ms": 3145.861643133685,
+    "angular_error_deg": 7.291960878270987
+   },
+   "sample": {
+    "seq": 3264,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222200,
+    "started": 1761027.720199051,
+    "ended": 1761027.799711113,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -103.52,
+    "pitch": 9.19,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       136,
+       313,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       168,
+       299,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       149,
+       337,
+       52
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2554109
+   }
+  },
+  {
+   "decision_at": 1761027.877887775,
+   "decision": {
+    "action": "look",
+    "look": [
+     -32,
+     -17
+    ],
+    "entity": 277,
+    "reaction_ms": 3224.0971019491553,
+    "angular_error_deg": 7.35495386505345
+   },
+   "sample": {
+    "seq": 3265,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222250,
+    "started": 1761027.808079952,
+    "ended": 1761027.877887775,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -103.52,
+    "pitch": 9.19,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       137,
+       315,
+       51
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       169,
+       301,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       150,
+       339,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2554915
+   }
+  },
+  {
+   "decision_at": 1761027.979996547,
+   "decision": {
+    "action": "look",
+    "look": [
+     -33,
+     -14
+    ],
+    "entity": 277,
+    "reaction_ms": 3326.1753260158002,
+    "angular_error_deg": 5.652012472286867
+   },
+   "sample": {
+    "seq": 3266,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222300,
+    "started": 1761027.921594965,
+    "ended": 1761027.979996547,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -102.32,
+    "pitch": 8.42,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       137,
+       317,
+       52
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       169,
+       302,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       150,
+       340,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2555721
+   }
+  },
+  {
+   "decision_at": 1761028.058157229,
+   "decision": {
+    "action": "look",
+    "look": [
+     -35,
+     -9
+    ],
+    "entity": 277,
+    "reaction_ms": 3404.3800281360745,
+    "angular_error_deg": 4.58069265287911
+   },
+   "sample": {
+    "seq": 3267,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222350,
+    "started": 1761028.010141802,
+    "ended": 1761028.058157229,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -100.99,
+    "pitch": 7.75,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       138,
+       319,
+       52
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       169,
+       305,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       151,
+       342,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2556527
+   }
+  },
+  {
+   "decision_at": 1761028.178168548,
+   "decision": {
+    "action": "look",
+    "look": [
+     -36,
+     -7
+    ],
+    "entity": 277,
+    "reaction_ms": 3524.2990169208497,
+    "angular_error_deg": 3.115087852999483
+   },
+   "sample": {
+    "seq": 3268,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222400,
+    "started": 1761028.128206797,
+    "ended": 1761028.178168548,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -99.67,
+    "pitch": 7.2,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       139,
+       321,
+       52
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       168,
+       308,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       151,
+       345,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2557332
+   }
+  },
+  {
+   "decision_at": 1761028.254446138,
+   "decision": {
+    "action": "look",
+    "look": [
+     -36,
+     -4
+    ],
+    "entity": 277,
+    "reaction_ms": 3600.6805300712585,
+    "angular_error_deg": 2.455801363615671
+   },
+   "sample": {
+    "seq": 3269,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222450,
+    "started": 1761028.212351021,
+    "ended": 1761028.254446138,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -98.25,
+    "pitch": 6.87,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       140,
+       323,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       167,
+       310,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       152,
+       347,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2558137
+   }
+  },
+  {
+   "decision_at": 1761028.416758532,
+   "decision": {
+    "action": "reload",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": 3762.932303128764,
+    "angular_error_deg": 2.4626377534601116
+   },
+   "sample": {
+    "seq": 3270,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222550,
+    "started": 1761028.317710992,
+    "ended": 1761028.416758532,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -95.38,
+    "pitch": 6.54,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       143,
+       328,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       314,
+       50
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       152,
+       353,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2558979
+   }
+  },
+  {
+   "decision_at": 1761028.525915052,
+   "decision": {
+    "action": "look",
+    "look": [
+     -14,
+     7
+    ],
+    "entity": 277,
+    "reaction_ms": 3872.0478140749037,
+    "angular_error_deg": 2.598318673887618
+   },
+   "sample": {
+    "seq": 3271,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222600,
+    "started": 1761028.484242792,
+    "ended": 1761028.525915052,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -95.38,
+    "pitch": 6.54,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       144,
+       331,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       316,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       153,
+       356,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2559784
+   }
+  },
+  {
+   "decision_at": 1761028.601755178,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3272,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222650,
+    "started": 1761028.551870978,
+    "ended": 1761028.601755178,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -95.38,
+    "pitch": 6.54,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       145,
+       333,
+       47
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       318,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       152,
+       359,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2560589
+   }
+  },
+  {
+   "decision_at": 1761028.686101568,
+   "decision": {
+    "action": "look",
+    "look": [
+     10,
+     15
+    ],
+    "entity": 277,
+    "reaction_ms": 4032.2994079906493,
+    "angular_error_deg": 4.768469004456078
+   },
+   "sample": {
+    "seq": 3273,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222700,
+    "started": 1761028.608634898,
+    "ended": 1761028.686101568,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -94.07,
+    "pitch": 7.2,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       146,
+       335,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       165,
+       320,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       152,
+       362,
+       48
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2561394
+   }
+  },
+  {
+   "decision_at": 1761028.782189304,
+   "decision": {
+    "action": "look",
+    "look": [
+     13,
+     12
+    ],
+    "entity": 277,
+    "reaction_ms": 4129.112003138289,
+    "angular_error_deg": 4.7674423142034845
+   },
+   "sample": {
+    "seq": 3274,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222750,
+    "started": 1761028.692417666,
+    "ended": 1761028.782189304,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -94.07,
+    "pitch": 7.2,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       146,
+       337,
+       48
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       322,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       152,
+       365,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2562199
+   }
+  },
+  {
+   "decision_at": 1761028.873424075,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3275,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222800,
+    "started": 1761028.803124241,
+    "ended": 1761028.873424075,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -94.83,
+    "pitch": 8.42,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       147,
+       340,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       324,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       153,
+       368,
+       49
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2563004
+   }
+  },
+  {
+   "decision_at": 1761028.970458551,
+   "decision": {
+    "action": "wait",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": null,
+    "angular_error_deg": null
+   },
+   "sample": {
+    "seq": 3276,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222850,
+    "started": 1761028.880014753,
+    "ended": 1761028.970458551,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -95.93,
+    "pitch": 9.4,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       148,
+       342,
+       49
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       166,
+       327,
+       49
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       153,
+       370,
+       50
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2563809
+   }
+  },
+  {
+   "decision_at": 1761029.064166667,
+   "decision": {
+    "action": "knife",
+    "look": [
+     0,
+     0
+    ],
+    "entity": 277,
+    "reaction_ms": 4410.305913072079,
+    "angular_error_deg": 0.8502320003911881
+   },
+   "sample": {
+    "seq": 3277,
+    "epoch": 1,
+    "generation": 1,
+    "engine_ms": 222900,
+    "started": 1761028.981134263,
+    "ended": 1761029.064166667,
+    "eye": [
+     161,
+     431,
+     61
+    ],
+    "yaw": -95.93,
+    "pitch": 9.4,
+    "weapon": "kar98k",
+    "clip": 0,
+    "stock": 30,
+    "targets": [
+     {
+      "entity": 292,
+      "position": [
+       148,
+       344,
+       50
+      ]
+     },
+     {
+      "entity": 282,
+      "position": [
+       167,
+       330,
+       48
+      ]
+     },
+     {
+      "entity": 277,
+      "position": [
+       154,
+       372,
+       51
+      ]
+     }
+    ],
+    "weapon_busy": false,
+    "ack_offset": 2564614
+   }
+  }
+ ]
+}
