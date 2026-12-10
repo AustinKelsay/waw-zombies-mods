@@ -95,6 +95,7 @@ class TestVolatileResistance(VolatileCase):
                 self.assertEqual(self.pct(mod, weapon, loc), 100)
         # The Brute is not fire resistant, and the Volatile has no armour.
         self.assertEqual(self.pct("MOD_BURNED", "m2_flamethrower_zombie", v=self.brute()), 100)
+        self.assertEqual(self.pct("MOD_BURNED", "m2_flamethrower_zombie", v=self.call("bz_variants_get", "elite_charger")), 100)
         self.assertEqual(self.pct("MOD_RIFLE_BULLET", "kar98k", "torso_lower"), 100)
 
     def hit(self, z, mod, weapon, base, bonus=0, loc="torso_upper"):
@@ -222,16 +223,18 @@ class TestVolatilePromotion(VolatileCase):
     def test_plan_pin_and_force_elite(self) -> None:
         self.init()
         self.ordinary_round(12, 36)
-        self.level.set_field("bz_variants_elite_plan_kind", VOLATILE)
+        self.level.set_field("bz_variants_elite_pin", VOLATILE)
         self.gsc.async_driver = lambda receiver, name, args: (_ for _ in ()).throw(StopIteration) if name == "wait" else None
         with self.assertRaises(StopIteration):
             self.call("bz_variants_elite_round", 12, 3)
         self.assertEqual(self.events("plan")[-1]["kinds"], ",".join([VOLATILE] * 3))
         # An unknown pinned id is ignored.
-        self.level.set_field("bz_variants_elite_plan_kind", "elite_nothing")
+        self.level.set_field("bz_variants_elite_pin", "elite_nothing")
         with self.assertRaises(StopIteration):
             self.call("bz_variants_elite_round", 12, 2)
-        self.assertEqual(sorted(self.events("plan")[-1]["kinds"].split(",")), [BRUTE, VOLATILE])
+        kinds = self.events("plan")[-1]["kinds"].split(",")
+        self.assertEqual(len(set(kinds)), 2)
+        self.assertTrue(set(kinds) <= {BRUTE, "elite_charger", VOLATILE})
         z = self.fresh_zombie((5, 0, 0))
         self.assertIs(self.call("bz_variants_force_elite", "volatile"), z)
         self.assertEqual(z.get_field("bz_variant_id"), VOLATILE)

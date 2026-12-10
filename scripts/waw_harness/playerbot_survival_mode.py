@@ -20,6 +20,7 @@ from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
 
 MODES = ("standard", "survival")
+NAVIGATION_SOURCE = "engine_guided"
 # The aided diagnostic keeps its 245 s bound. Survival has to reach round 6 (#289 take 1 stopped in round 2).
 STANDARD_RUN_S = 245
 SURVIVAL_RUN_S = 25 * 60
@@ -43,7 +44,11 @@ def station_checks_applicable(mode: str) -> bool:
 def launch_fields(mode: str) -> dict:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
-    return {"mode": mode, "invulnerability": False}
+    fields = {"mode": mode, "invulnerability": False}
+    if mode == "survival":
+        # Survival trips (spawn, resupply, repair, return) steer from the engine pose (playerbot_navigate, #289).
+        fields["navigation_source"] = NAVIGATION_SOURCE
+    return fields
 
 
 def audit_launch(launch: dict) -> None:
@@ -54,6 +59,8 @@ def audit_launch(launch: dict) -> None:
         raise ValueError("Survival refuses any invulnerability aid")
     if launch.get("aim_source") != "engine_guided":
         raise ValueError("Survival requires engine-guided aim")
+    if launch.get("navigation_source") != NAVIGATION_SOURCE:
+        raise ValueError("Survival requires engine-guided navigation")
 
 
 class RoundLull:
@@ -157,6 +164,8 @@ class SurvivalPilot:
         self.repair = RepairPolicy()
         # One record per between-waves repair trip (playerbot_repair_trip), skipped trips included (#289 evidence).
         self.repair_trips = []
+        # One record per engine-guided navigation (spawn, resupply, repair and return), aborts included (#289).
+        self.navigation_trips = []
         self.lull = RoundLull()
         self._log_offset = 0
         self.round_number = None

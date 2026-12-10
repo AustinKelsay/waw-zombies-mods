@@ -41,8 +41,8 @@
 // promoted Elite from stock round_spawn_failsafe(), which reads freeze_ai's pin as stuck; it also reads as
 // progress to the anti-stall, so an anti-stall check moves it without hold),
 // force_elite kind (#360: promotes the first fresh stock zombie up now into that Elite through the production
-// promote path, outside the round's schedule: brute or volatile; #363: force_elite kind plan instead pins the kind
-// of the round schedule's Elites, and force_elite any plan lifts the pin),
+// promote path, outside the round's schedule; brute, charger or volatile),
+// pin_elite kind|any (#362: every Elite the round's schedule promotes is that kind; any restores the random draw),
 // fill_powerup_cap [n] (#269: fills the round's Power-up drop count to the stock cap, so a later drop that
 // still lands is one outside the cap; #360: n sets the count instead, so a scenario can hold stock drops off
 // while it knifes a round and give them back after),
@@ -318,6 +318,10 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( verb == "force_elite" )
 	{
 		return bzt_agent_force_elite( toks );
+	}
+	if ( verb == "pin_elite" )
+	{
+		return bzt_agent_pin_elite( toks );
 	}
 	if ( verb == "show_model" )
 	{
@@ -885,6 +889,11 @@ bzt_agent_freeze_ai( toks )
 		else if ( IsDefined( z.bzt_saved_rate ) )
 		{
 			z.moveplaybackrate = z.bzt_saved_rate;
+			// #362: a variant promoted while pinned (the Charger's 1.25) moves at its own base rate.
+			if ( IsDefined( z.bz_variant_id ) && IsDefined( z.bz_base_moveplaybackrate ) )
+			{
+				z.moveplaybackrate = z.bz_base_moveplaybackrate;
+			}
 			z.bzt_saved_rate = undefined;
 			z.bzt_frozen_origin = undefined;
 		}
@@ -1141,11 +1150,9 @@ bzt_agent_is_variant_id( tok )
 }
 
 // #360: one Elite promoted now through the production path (level.bz_variants_force_elite_fn).
-// #363: "force_elite <kind> plan" pins the kind of every Elite the round schedule promotes from now on ("any" lifts
-// the pin), so a scenario's scheduled Elite is the kind it tests while the kinds are drawn at random.
 bzt_agent_force_elite( toks )
 {
-	if ( toks.size != 2 && !( toks.size == 3 && ToLower( toks[2] ) == "plan" ) )
+	if ( toks.size != 2 )
 	{
 		return bzt_agent_result( false, "usage_force_elite_kind", "" );
 	}
@@ -1153,23 +1160,30 @@ bzt_agent_force_elite( toks )
 	{
 		return bzt_agent_result( false, "no_elites", "" );
 	}
-	if ( toks.size == 3 )
-	{
-		want = ToLower( toks[1] );
-		if ( want == "any" )
-		{
-			level.bz_variants_elite_plan_kind = undefined;
-			return bzt_agent_result( true, "", "plan=any" );
-		}
-		level.bz_variants_elite_plan_kind = "elite_" + want;
-		return bzt_agent_result( true, "", "plan=" + level.bz_variants_elite_plan_kind );
-	}
 	z = [[ level.bz_variants_force_elite_fn ]]( ToLower( toks[1] ) );
 	if ( !IsDefined( z ) )
 	{
 		return bzt_agent_result( false, "no_fresh_zombie", "kind=" + toks[1] );
 	}
 	return bzt_agent_result( true, "", "id=" + z.bz_variant_id + ";health=" + z.health + ";origin=" + bzt_agent_vec( z.origin ) );
+}
+
+// #362: the round's scheduled Elites are all elite_<kind> (level.bz_variants_elite_pin, read by the director);
+// "any" clears the pin.
+bzt_agent_pin_elite( toks )
+{
+	if ( toks.size != 2 )
+	{
+		return bzt_agent_result( false, "usage_pin_elite_kind", "" );
+	}
+	pin = ToLower( toks[1] );
+	if ( pin == "any" )
+	{
+		level.bz_variants_elite_pin = undefined;
+		return bzt_agent_result( true, "", "pin=any" );
+	}
+	level.bz_variants_elite_pin = "elite_" + pin;
+	return bzt_agent_result( true, "", "pin=" + level.bz_variants_elite_pin );
 }
 
 // The round's Power-up drop count at the stock per-round cap: stock powerup_drop() drops nothing more.
@@ -2446,7 +2460,7 @@ bzt_agent_probe_variant()
 		";move=" + move + ";run=" + run + ";legs=" + bzt_agent_bool( !IsDefined( z.has_legs ) || z.has_legs ) +
 		";hunting=" + bzt_agent_bool( IsDefined( z.ignoreall ) && !z.ignoreall ) +
 		";stall_ms=" + bzt_agent_age_ms( z.bz_variant_progress_ms ) + ";tick_ms=" + bzt_agent_age_ms( z.bz_variant_ticks ) +
-		";origin=" + bzt_agent_vec( z.origin ) + ";rate=" + bzt_agent_move_rate( z ) +
+		";origin=" + bzt_agent_vec( z.origin ) + ";rate=" + bzt_agent_move_rate( z ) + ";base_rate=" + bzt_agent_base_rate( z ) +
 		";cryo=" + bzt_agent_bool( IsDefined( z.bz_is_frozen ) && z.bz_is_frozen && IsDefined( z.bz_cryo_frozen_until ) && GetTime() < z.bz_cryo_frozen_until ) +
 		";sprint_anim=" + bzt_agent_bool( bzt_agent_has_sprint_anim( z ) );
 }
@@ -2543,6 +2557,16 @@ bzt_agent_move_rate( z )
 		return "-";
 	}
 	return z.moveplaybackrate;
+}
+
+// #362: the mod's composed base rate (bz_base_moveplaybackrate) every slow scales from, "-" when unset.
+bzt_agent_base_rate( z )
+{
+	if ( !IsDefined( z.bz_base_moveplaybackrate ) )
+	{
+		return "-";
+	}
+	return z.bz_base_moveplaybackrate;
 }
 
 // The Pack Leader health bar's fill width (#269), or -1 with no variant HUD.

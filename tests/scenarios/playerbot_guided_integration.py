@@ -29,6 +29,7 @@ from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness import playerbot_panel as panel
 from waw_harness import playerbot_repair_trip as repair_trip
+from waw_harness import playerbot_navigate as navigate
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
                                             departure_deadline, transaction_state)
@@ -43,6 +44,8 @@ RESUPPLY_TRIPS_MAX = 4
 SPAWN_GUN_TRIES = 3
 SPAWN_GUN_RETRY_S = 20.0
 REPAIR_POLL_S = 2.0
+# The frame-driven spawn approach has no zombie distance of its own, so survival samples the engine this often.
+APPROACH_THREAT_CHECK_S = 0.5
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -451,6 +454,38 @@ def _run(ctx):
         repair_frames.append({"file": name, "t": round(observation.t, 3), "round": survival_pilot.round_number,
                               "window": window, "prompt": observation.prompt})
 
+    def navigate_to(name, *, reason):
+        """One engine-guided navigation to a fixed Nacht target between dispatches (#289, playerbot_navigate).
+
+        Survival only. Each piece is one bounded walk or look after a fresh observation, and a zombie inside the threat
+        radius aborts it so combat resumes. Nothing here presses Use: buys and repairs stay behind the rendered prompt.
+        Every navigation is recorded in the survival evidence with its start pose, path, arrival and abort reason.
+        """
+        # A phase change clears the port's fresh frame, and a recovery or menu phase refuses walks: navigation owns its own.
+        player.set_phase("navigation")
+        navigator = navigate.Navigator(navigate.target(name), started=time.monotonic())
+        evidence = navigate.drive(navigator, repair_port, observe=repair_observe, clock=time.monotonic,
+                                  sleep=time.sleep)
+        survival_pilot.navigation_trips.append({"reason": reason,
+                                                "navigation_source": survival_mode.NAVIGATION_SOURCE, **evidence})
+        return evidence
+
+    def approach_wall(wall_name, reason):
+        """Survival: navigate to a wall, then hand off to the certified approach (#289). Standard: the approach alone.
+
+        The hand-off happens only after an arrival. A navigation that a zombie or a blocked path ended skips it, so
+        the approach never walks toward a wall with a zombie inside the threat radius; the loop retries the spawn buy.
+        """
+        if survival_pilot is None:
+            spawn_approach()
+            return True
+        if navigate_to(wall_name, reason=reason)["outcome"] != "arrived":
+            approach["ended_at"] = time.monotonic()
+            approach["end_reason"] = "navigation_not_arrived"
+            return False
+        spawn_approach()
+        return True
+
     def spawn_approach():
         """Bounded frame-driven walk from spawn to the spawn-room wall (#253).
 
@@ -463,9 +498,19 @@ def _run(ctx):
         """
         player.set_phase("navigation")
         plan = SpawnApproach(time.monotonic())
+        threat_check_at = 0.0
+        threat_ended = False
         while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
+            if survival_pilot is not None and time.monotonic() >= threat_check_at:
+                # A zombie inside the threat radius ends the approach, so combat owns the body (#289). Every piece
+                # below is one bounded action, so no key is held here and the engine probe is safe to read.
+                threat_check_at = time.monotonic() + APPROACH_THREAT_CHECK_S
+                distance, _ = survival_mode.nearest_aim(sample_game(ctx, clock=time.monotonic))
+                if distance is not None and distance <= navigate.THREAT_UNITS:
+                    threat_ended = True
+                    break
             visible = player.frame()
             record_scene(visible, "approach")
             shop_step(visible)
@@ -504,7 +549,7 @@ def _run(ctx):
                 player.maneuver_tick(action)
                 approach["turns"] += 1
         approach["ended_at"] = time.monotonic()
-        approach["end_reason"] = plan.end_reason
+        approach["end_reason"] = "zombie_closed" if threat_ended else plan.end_reason
         approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
                                     for entry in (shop.journal if shop is not None else []))
         player.set_phase("navigation")
@@ -828,11 +873,20 @@ def _run(ctx):
             reader.read_through(first)
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
-            spawn_approach()
+            if survival_pilot is not None:
+                # The spawn HUD baseline is read within five seconds of the start (shop_step), so it is read from this
+                # first frame before the engine-guided walk to the Kar98k wall (#289). The buy path that follows is
+                # the same certified one, and it stays gated by the rendered prompt.
+                shop_step(first)
+            approach_wall("kar98k_wall", "spawn_kar98k")
             facade_at_approach_end = bool(scene and scene[-1]["recognized"])
             if not facade_at_approach_end:
-                # Take 2: the wall purchase ended with the facade out of view; replay back to where it was seen.
-                retrace_to_facade()
+                if survival_pilot is not None:
+                    # Survival returns to the fighting spot by navigation, not by replaying the approach (#289).
+                    navigate_to("fighting_spot", reason="spawn_return")
+                else:
+                    # Take 2: the wall purchase ended with the facade out of view; replay back to where it was seen.
+                    retrace_to_facade()
             # The spawn HUD balance is the observed funds baseline. An unreadable
             # score disables shopping for the take rather than assuming 500.
             # Shopping baseline: see shop_step (first readable spawn balance).
@@ -892,7 +946,9 @@ def _run(ctx):
                     # single-debit rules still apply inside shop_step.
                     spawn_gun["tries"] += 1
                     spawn_gun["last"] = now
-                    spawn_approach()
+                    approach_wall("kar98k_wall", "spawn_kar98k_retry")
+                    if survival_pilot is not None:
+                        navigate_to("fighting_spot", reason="spawn_kar98k_retry_return")
                     continue
                 if survival_pilot is not None and resupply["pending"] is not None and not spawn_only:
                     # Walk back to the spawn wall and let the shop loop see the refill prompt on a fresh frame.
@@ -901,8 +957,11 @@ def _run(ctx):
                     trip = {**request, "started": time.monotonic()}
                     confirmed_before = sum(1 for e in (shop.journal if shop is not None else [])
                                            if e.get("reason") == "wall_hud_confirmed")
-                    spawn_approach()
-                    if not (scene and scene[-1]["recognized"]):
+                    wall = "m1carbine_wall" if request.target == "carbine" else "kar98k_wall"
+                    trip["wall_arrived"] = approach_wall(wall, "resupply")
+                    if survival_pilot is not None:
+                        trip["return"] = navigate_to("fighting_spot", reason="resupply_return")["outcome"]
+                    elif not (scene and scene[-1]["recognized"]):
                         # Back to where the facade was last seen, as after the spawn purchase, so the trip returns (#289).
                         trip["return"] = retrace_to_facade(phase="resupply_retrace")["outcome"]
                     confirmed_after = sum(1 for e in (shop.journal if shop is not None else [])
@@ -1023,6 +1082,7 @@ def _run(ctx):
             if survival_pilot is not None:
                 (directory / "survival.json").write_text(json.dumps(
                     {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
+                     "navigation_trips": survival_pilot.navigation_trips,
                      "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
                      "repair_frames": repair_frames,
                      "lull": {"wave_active": survival_pilot.lull.wave_active,

@@ -62,12 +62,12 @@ _next_spot = [0]
 
 def arrange_round_12(ctx, kind: str | None = None) -> int:
     """Invulnerable host on the open floor, AI pinned; the round after this one is round 12. With kind, the round
-    schedule's Elites are all that kind (force_elite <kind> plan): the kinds are otherwise drawn at random."""
+    schedule's Elites are all that kind (pin_elite <kind>, #362): the kinds are otherwise drawn at random."""
     common.arrange_solo(ctx, points=FUNDS)
     ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=60.0)
     if kind is not None:
-        pin = ctx.send(f"force_elite {kind} plan")
-        ctx.require("elite_kind_pinned", f"plan=elite_{kind}" in pin.ack.raw, pin.ack.raw)
+        pin = ctx.send(f"pin_elite {kind}")
+        ctx.require("elite_kind_pinned", f"pin=elite_{kind}" in pin.ack.raw, pin.ack.raw)
     ctx.send("set_round 11")
     pl.stand(ctx, FLOOR, KNIFE_YAW)
     return ctx.tail.cursor()
