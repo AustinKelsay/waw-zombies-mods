@@ -715,11 +715,13 @@ class TestVariantModuleBudget(unittest.TestCase):
         code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
         self.assertTrue(source.isascii())
         self.assertNotRegex(code, r"maps\\[A-Za-z0-9_]+::")
-        self.assertNotRegex(code, r"(?i)\b(?:LoadFX|Precache\w*)\s*\(")
+        self.assertNotRegex(code, r"(?i)\bPrecache\w*\s*\(")
+        # #360: the only LoadFX are the Elite pulses' verified all-4-map stock paths (tests/test_bz_variants_elites.py).
+        self.assertEqual(re.findall(r'(?i)\bLoadFX\(\s*"([^"]+)"\s*\)', code), ["env/electrical/fx_elec_short_oneshot"])
         # #269 plays only effects the stock Hellhound scripts already loaded, through level._effect.
         fx_names = set(re.findall(r'bz_variants_stock_fx\(\s*"(\w+)"\s*\)', code))
         self.assertEqual(fx_names, {"lightning_dog_spawn", "dog_eye_glow", "dog_trail_fire"})
-        self.assertEqual(re.findall(r"(?i)\bPlayFx\w*\(\s*(\w+)", code), ["fx", "eye_fx", "trail_fx"])
+        self.assertEqual(re.findall(r"(?i)\bPlayFx\w*\(\s*(\w+)", code), ["fx", "eye_fx", "trail_fx", "fx"])
         self.assertEqual(re.findall(r"(?i)\bSetModel\(\s*([^)]*?)\s*\)", code), ['"tag_origin"'])
         # Stock Hellhound sound aliases only.
         sounds = re.findall(r'(?i)\b(?:playsoundatposition|PlayLoopSound)\(\s*"(\w+)"', code)

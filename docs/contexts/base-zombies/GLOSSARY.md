@@ -137,12 +137,28 @@ The stock special round on Shi No Numa and Der Riese where Hellhounds replace zo
 _Avoid_: Dog round (fine in speech, not in docs), Special round
 
 **Zombie Variant**:
-A stock zombie actor that the mod respawns with its own health, tag FX, HUD callout and rules, keyed by a variant id. It uses no new AI, animations or FX. The Pack Leader is the first; #106's Elites are planned as more (ADR-0013).
+A stock zombie actor that the mod respawns or promotes with its own health, readable FX, HUD callout and rules, keyed by a variant id. It uses no new AI, animations or FX. The Pack Leader is the first; Elites are more (ADR-0013, ADR-0015).
 _Avoid_: Custom zombie, New enemy type, Special zombie
 
 **Pack Leader**:
 The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No Numa and Der Riese, outside Classic Mode. It is a very tough zombie that hits like a regular one, with Hellhound eye glow and fire trail. It uses the stock `boss_zombie` path, so Nuke and Insta-Kill don't kill it. It holds the round open until killed and always drops Bonus Points (ADR-0013).
 _Avoid_: Boss dog, Mini-boss, Elite (an Elite is #106's ordinary-round variant)
+
+**Elite**:
+An ordinary-round Zombie Variant: a promoted stock zombie with one readable rule. From round 12, outside Classic Mode and never in a Hellhound Round, the round promotes some of its own fresh zombies into Elites, so no AI is added and the round ends as stock does. Each pulses a stock effect and has a line in the top-right HUD lane. Killing one pays a 200-point bounty and one random Power-up inside the stock per-round drop cap (ADR-0015). The first release has the Brute on Der Riese, one a round.
+_Avoid_: Mini-boss, Special zombie, Boss (a Boss is the Pack Leader)
+
+**Brute**:
+The armoured Elite: 4x the round's zombie health, the stock run cycle (never a sprint) and 1.5x hits. Bullets anywhere but the head or neck deal half damage; headshots, explosives and melee deal full. Electrical sparks pulse on its back and a `BRUTE` line shows in the HUD (ADR-0015).
+_Avoid_: Tank, Heavy, Juggernaut (Juggernog is a Perk)
+
+**Charger**:
+The fast Elite (planned, #362): fragile, sprinting at 1.25x playback, answered by slows and distance. Blood mist pulses on its head (ADR-0015).
+_Avoid_: Runner, Sprinter
+
+**Volatile**:
+The bursting Elite (planned, #363): it bursts 0.75 s after death and shrugs off fire and acid; a Cryo-chilled or Nuked one does not burst. A green pulse marks it (ADR-0015).
+_Avoid_: Exploder, Bomber
 
 **Power-up**:
 A glowing drop from a killed zombie that the first player to touch it grabs for the squad: the stock Max Ammo, Insta-Kill, Double Points, Nuke and Carpenter, plus the mod's Bonus Points.

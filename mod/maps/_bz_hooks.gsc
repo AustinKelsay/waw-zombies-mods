@@ -395,7 +395,15 @@ bz_variants_api()
 	api.emit = ::bz_log_emit;
 	api.points_modify = ::bz_points_modify;
 	api.hud_lane_y = ::bz_get_hud_lane_y;
+	api.gauntlet_enabled = ::bz_gauntlet_dvar_enabled;
 	return api;
+}
+
+// Zombie Gauntlet or Gauntlet Roguelite is running (gauntlet_enabled), for modules that hold a feature back
+// from it (Elites, Base Zombies ADR-0015).
+bz_gauntlet_dvar_enabled()
+{
+	return GetDvarInt( "gauntlet_enabled" ) == 1;
 }
 
 // Canonical Phase 2 zero-FX cloned primary weapon names (ADR-0003).

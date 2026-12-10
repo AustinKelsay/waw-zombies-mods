@@ -53,7 +53,7 @@ From a Playtest 4 player: "Boss zombies [should] be included in variant work. Co
    - **Kill reward:** a guaranteed Bonus Points Power-up (ADR-0014) where it dies, plus 500 kill points to the killer.
 7. **Anti-stall.** If it makes no progress toward any player for 20 s, it is moved to the nearest active zombie spawn point. A stuck Pack Leader therefore cannot hold the round open forever.
    - _Refined by the #267 tracer:_ "nearest" means nearest the closest player. Once the Pack Leader is past a window it goes to the nearest active Hellhound spawn point instead (Der Riese's zone-managed hound spots, inside the open zones). A window spawner is outside the barriers, and a zombie already hunting cannot path back in from there. A Pack Leader still outside goes to a window spawner.
-8. **The Zombie Variant seam.** Spawning, the animname alias, the health formula, the tag FX and the HUD callout live in one Zombie Variant module keyed by variant id (`pack_leader` first). #106's Elites become more variants on that module, not a second system.
+8. **The Zombie Variant seam.** Spawning, the animname alias, the health formula, the tag FX and the HUD callout live in one Zombie Variant module keyed by variant id (`pack_leader` first). #106's Elites become more variants on that module, not a second system. They are recorded in [ADR-0015](0015-elites-promoted-ordinary-round-variants.md).
 
 ## Considered and rejected
 

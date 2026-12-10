@@ -38,6 +38,23 @@
 // through level.next_dog_round on both maps; a Stage Clear, a team wipe or end_game removes any live
 // variant, so none outlives its Stage (bz_variants_watch_end).
 //
+// Elites (Base Zombies ADR-0015, #106, tracer #360) are ordinary-round Zombie Variants: from round 12 the round
+// promotes one of its own fresh stock zombies (no extra AI, no spawn, no level.zombie_total change) into an
+// Elite with one readable rule. The tracer ships the Brute on Der Riese in Enhanced Mode, one a round:
+//   - Brute: 4x round health (+25% per player past the first, at least 2,000), the stock run cycle (never
+//     sprint), 1.5x hits, and armour: a bullet hit anywhere but the head or neck deals 50%. Explosives,
+//     melee and headshots deal full damage.
+//   - Readable: electrical short sparks pulsed on J_SpineUpper every 1.5 s (an all-4-map stock effect that
+//     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane. No health bar.
+//   - Round: it keeps the stock "zombie" animname, so stock get_enemy_count() counts it and the ordinary
+//     round stays open while it lives; Insta-Kill, the Nuke and the Wunderwaffe treat it as a zombie.
+//   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
+//     stock per-round drop cap (event=reward;drop=capped once the round reached it). A kill with no
+//     attacker (the stock Nuke, the stock stuck-zombie failsafe) pays nothing and drops nothing.
+//   - Telemetry: BZ_EVENT|VARIANT|id=elite|elite_<kind>;event=plan|promote|fx|hud|hit|armour|death|reward|
+//     unstuck|removed|skip;...
+// Never in a Hellhound Round (the Pack Leader keeps those), never in Classic Mode.
+//
 // Classic Mode never reaches this module: the hooks are registered through maps\_bz_hooks, which only
 // runs them while bz_enabled() is true.
 //
@@ -57,8 +74,25 @@ bz_variants_register( api )
 	level.bz_variants_registered = true;
 	level.bz_variants_api = api;
 
+	[[ api.register_hook ]]( "pre_init", ::bz_variants_on_pre_init, "core" );
 	[[ api.register_hook ]]( "init", ::bz_variants_init, "core" );
 	[[ api.register_hook ]]( "player_damage", ::bz_variants_on_player_damage, "core" );
+	[[ api.register_hook ]]( "round_start", ::bz_variants_on_round_start, "core" );
+}
+
+// The Elite pulse effects, loaded before the first wait as LoadFX requires. Each path is a verified all-4-map
+// stock effect that maps\_bz_elem_new also loads (VERIFIED_ALL_4_MAP_FX in scripts/build_mod.py), so this adds
+// no FX slot on any map. The key and path match each row's fx_name and fx_path (tests/test_bz_variants_elites.py).
+bz_variants_on_pre_init()
+{
+	if ( !IsDefined( level._effect ) )
+	{
+		level._effect = [];
+	}
+	if ( !IsDefined( level._effect["bz_elite_brute"] ) )
+	{
+		level._effect["bz_elite_brute"] = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+	}
 }
 
 bz_variants_init()
@@ -69,6 +103,15 @@ bz_variants_init()
 	}
 	level.bz_variants_started = true;
 	level.bz_variants_live = [];
+	level.bz_variants_elite_hud = [];
+	// Registered here, after every module's pre_init registration, so the Elite armour sees the hit's final
+	// damage once every other actor_damage hook has scaled it.
+	if ( IsDefined( level.bz_variants_api ) )
+	{
+		[[ level.bz_variants_api.register_hook ]]( "actor_damage", ::bz_variants_on_actor_damage, "core" );
+	}
+	// The test agent's force_elite verb (test profile only) promotes through this pointer.
+	level.bz_variants_force_elite_fn = ::bz_variants_force_elite;
 	level thread bz_variants_watch_hellhound_rounds();
 	level thread bz_variants_watch_end( "gauntlet_stage_clear" );
 	level thread bz_variants_watch_end( "gauntlet_run_wipe" );
@@ -134,12 +177,21 @@ bz_variants_closed()
 // change after playtests.
 bz_variants_get( id )
 {
-	if ( !IsDefined( id ) || id != "pack_leader" )
+	if ( !IsDefined( id ) )
+	{
+		return undefined;
+	}
+	if ( id == "elite_brute" )
+	{
+		return bz_variants_get_brute();
+	}
+	if ( id != "pack_leader" )
 	{
 		return undefined;
 	}
 	v = SpawnStruct();
 	v.id = "pack_leader";
+	v.tier = "boss";
 	v.animname = "boss_zombie";
 	v.min_round = 10;
 	v.health_mult = 8;
@@ -151,6 +203,51 @@ bz_variants_get( id )
 	v.callout = "PACK LEADER";
 	v.reward = "bonus_points";
 	return v;
+}
+
+// The Brute (ADR-0015; starting tuning from #106, expected to change after playtests).
+bz_variants_get_brute()
+{
+	v = SpawnStruct();
+	v.id = "elite_brute";
+	v.tier = "elite";
+	v.kind = "brute";
+	v.animname = "zombie";
+	v.min_round = 12;
+	v.count_step = 6;
+	v.health_mult = 4;
+	v.extra_player_pct = 25;
+	v.min_health = 2000;
+	v.hit_mult = 1.5;
+	v.armour_body_pct = 50;
+	v.rate_mult = 1;
+	v.burst_radius = 0;
+	v.burst_player_dmg = 0;
+	v.resist_fire_acid_pct = 100;
+	v.bounty = 200;
+	v.kill_points = v.bounty;
+	v.stall_ms = 20000;
+	v.callout = "BRUTE";
+	v.hud_color = ( 0.55, 0.78, 1.0 );
+	v.reward = "random_in_cap";
+	v.fx_name = "bz_elite_brute";
+	v.fx_path = "env/electrical/fx_elec_short_oneshot";
+	v.fx_tag = "J_SpineUpper";
+	v.fx_period_ms = 1500;
+	return v;
+}
+
+// Every Elite row this build ships. #362 (Charger) and #363 (Volatile) add theirs.
+bz_variants_elite_ids()
+{
+	ids = [];
+	ids[0] = "elite_brute";
+	return ids;
+}
+
+bz_variants_is_elite( v )
+{
+	return IsDefined( v ) && IsDefined( v.tier ) && v.tier == "elite";
 }
 
 // Stock WaW 1.7 zombie health for a round: 150, +100 a round to round 9, then +10% a round
@@ -263,6 +360,15 @@ bz_variants_map_name()
 		return "";
 	}
 	return [[ level.bz_variants_api.map_name ]]();
+}
+
+bz_variants_gauntlet()
+{
+	if ( !IsDefined( level.bz_variants_api ) || !IsDefined( level.bz_variants_api.gauntlet_enabled ) )
+	{
+		return false;
+	}
+	return [[ level.bz_variants_api.gauntlet_enabled ]]();
 }
 
 bz_variants_kv( key, value )
@@ -437,7 +543,8 @@ bz_variants_spawn( id, round_num )
 	return ai;
 }
 
-// Turns a freshly initialised stock zombie into the variant and holds the Hellhound Round open.
+// Turns a freshly initialised stock zombie into the variant. A Boss (the Pack Leader) holds its Hellhound Round
+// open; an Elite is one of its ordinary round's own zombies, which stock get_enemy_count() already counts.
 // Returns the variant record the watchers share.
 bz_variants_apply( ai, v, round_num, player_count )
 {
@@ -460,9 +567,10 @@ bz_variants_apply( ai, v, round_num, player_count )
 	rec.anchor = ai.origin;
 	rec.progress_ms = GetTime();
 	rec.fx_ents = [];
+	rec.pulses = 0;
 
 	// Stock round_wait() and dog_death() read level.zombie_total: the Pack Leader is one enemy still to come.
-	rec.holds_round = IsDefined( level.zombie_total );
+	rec.holds_round = !bz_variants_is_elite( v ) && IsDefined( level.zombie_total );
 	if ( rec.holds_round )
 	{
 		level.zombie_total++;
@@ -474,14 +582,30 @@ bz_variants_apply( ai, v, round_num, player_count )
 	}
 	level.bz_variants_live[level.bz_variants_live.size] = rec;
 
+	event = "spawn";
+	if ( bz_variants_is_elite( v ) )
+	{
+		event = "promote";
+	}
 	fields = [];
 	fields[0] = bz_variants_kv( "id", v.id );
-	fields[1] = bz_variants_kv( "event", "spawn" );
+	fields[1] = bz_variants_kv( "event", event );
 	fields[2] = bz_variants_kv( "health", hp );
 	fields[3] = bz_variants_kv( "round", rec.round );
 	fields[4] = bz_variants_kv( "players", player_count );
 	fields[5] = bz_variants_kv( "origin", bz_variants_vec( ai.origin ) );
 	fields[6] = bz_variants_kv( "move", ai.zombie_move_speed );
+	if ( bz_variants_is_elite( v ) )
+	{
+		spawned = -1;
+		if ( IsDefined( ai.bz_elite_spawned ) )
+		{
+			spawned = ai.bz_elite_spawned;
+		}
+		fields[7] = bz_variants_kv( "kind", v.kind );
+		fields[8] = bz_variants_kv( "spawned", spawned );
+		fields[9] = bz_variants_kv( "forced", Int( IsDefined( ai.bz_elite_forced ) && ai.bz_elite_forced ) );
+	}
 	bz_variants_emit( fields );
 	return rec;
 }
@@ -659,7 +783,9 @@ bz_variants_on_player_damage( player, ctx )
 bz_variants_watch_death( rec )
 {
 	self waittill( "death", attacker );
-	if ( !IsDefined( attacker ) && IsDefined( self ) && IsDefined( self.attacker ) )
+	// An Elite's killer is only the attacker the death names: the stock Nuke and the stock stuck-zombie
+	// failsafe kill with none, and must not be credited to whoever last hit it (ADR-0015).
+	if ( !IsDefined( attacker ) && !bz_variants_is_elite( rec.v ) && IsDefined( self ) && IsDefined( self.attacker ) )
 	{
 		attacker = self.attacker;
 	}
@@ -696,6 +822,11 @@ bz_variants_on_death( rec, attacker )
 	if ( IsDefined( rec.ai ) && IsDefined( rec.ai.origin ) )
 	{
 		origin = rec.ai.origin;
+	}
+	if ( bz_variants_is_elite( rec.v ) )
+	{
+		bz_variants_elite_on_death( rec, attacker, origin );
+		return;
 	}
 	points = bz_variants_award_kill( rec.v, attacker );
 	last = bz_variants_release_round_hold( rec, origin );
@@ -1266,6 +1397,10 @@ bz_variants_hud_update( rec, health )
 
 bz_variants_hud_clear( rec, reason )
 {
+	if ( bz_variants_is_elite( rec.v ) )
+	{
+		return bz_variants_elite_hud_clear( rec, reason );
+	}
 	hud = level.bz_variants_hud;
 	if ( !IsDefined( hud ) || hud.rec != rec )
 	{
@@ -1373,4 +1508,770 @@ bz_variants_in_playable_area( origin, areas )
 	}
 	probe Delete();
 	return inside;
+}
+
+// ---------------------------------------------------------------------------
+// Elites: ordinary-round Zombie Variants (Base Zombies ADR-0015, #106, tracer #360)
+// ---------------------------------------------------------------------------
+
+// The tracer's maps: Der Riese only. #361 opens Nacht der Untoten, Verruckt and Shi No Numa.
+bz_variants_elite_map( map_name )
+{
+	return IsDefined( map_name ) && map_name == "nazi_zombie_factory";
+}
+
+// The tracer's schedule promotes one Elite a round; #361 lifts this to the full count table.
+bz_variants_elite_round_cap()
+{
+	return 1;
+}
+
+// Why a round has no Elites ("" when it may have them). The tracer leaves Zombie Gauntlet and Gauntlet
+// Roguelite (gauntlet_enabled) to #361. A Hellhound Round belongs to the Pack Leader.
+bz_variants_elite_skip_reason( enabled, round_num, map_name, gauntlet, dog_round )
+{
+	if ( !IsDefined( enabled ) || !enabled )
+	{
+		return "classic";
+	}
+	if ( IsDefined( gauntlet ) && gauntlet )
+	{
+		return "mode";
+	}
+	if ( !bz_variants_elite_map( map_name ) )
+	{
+		return "map";
+	}
+	if ( !IsDefined( round_num ) || Int( round_num ) < bz_variants_elite_min_round() )
+	{
+		return "round";
+	}
+	if ( IsDefined( dog_round ) && dog_round )
+	{
+		return "dog_round";
+	}
+	return "";
+}
+
+bz_variants_elite_min_round()
+{
+	return 12;
+}
+
+// Elites in an ordinary round (#106): min( cap, 1 + floor( ( round - 12 ) / 6 ) ) from round 12, where the
+// cap is 3 for 1-2 players and 4 for 3-4. None in a Hellhound Round or outside Base Zombies.
+bz_variants_elite_count( round_num, players, dog_round, enabled )
+{
+	if ( !IsDefined( enabled ) || !enabled || ( IsDefined( dog_round ) && dog_round ) || !IsDefined( round_num ) )
+	{
+		return 0;
+	}
+	r = Int( round_num );
+	if ( r < bz_variants_elite_min_round() )
+	{
+		return 0;
+	}
+	n = 1 + Int( ( r - bz_variants_elite_min_round() ) / 6 );
+	cap = 3;
+	if ( IsDefined( players ) && Int( players ) >= 3 )
+	{
+		cap = 4;
+	}
+	if ( n > cap )
+	{
+		return cap;
+	}
+	return n;
+}
+
+// n Elite ids, different kinds while the shipped kinds last (only a kind past the last repeats one), in an
+// order drawn from seed. Pure: the same seed gives the same kinds.
+bz_variants_elite_kinds( n, seed )
+{
+	ids = bz_variants_elite_ids();
+	out = [];
+	pool = [];
+	s = 0;
+	if ( IsDefined( seed ) && Int( seed ) > 0 )
+	{
+		s = Int( seed ) % 65537;
+	}
+	for ( i = 0; i < n; i++ )
+	{
+		if ( pool.size == 0 )
+		{
+			for ( k = 0; k < ids.size; k++ )
+			{
+				pool[k] = ids[k];
+			}
+		}
+		s = ( s * 75 + 74 ) % 65537;
+		pick = s % pool.size;
+		out[out.size] = pool[pick];
+		rest = [];
+		for ( k = 0; k < pool.size; k++ )
+		{
+			if ( k != pick )
+			{
+				rest[rest.size] = pool[k];
+			}
+		}
+		pool = rest;
+	}
+	return out;
+}
+
+// How many of the round's zombies have spawned when the i-th of n Elites is promoted: ceil( i x total / ( n + 1 ) ),
+// at least 1. One Elite comes mid-round; three at about 25%, 50% and 75%.
+bz_variants_elite_thresholds( total, n )
+{
+	out = [];
+	for ( i = 1; i <= n; i++ )
+	{
+		t = Int( ( i * total + n ) / ( n + 1 ) );
+		if ( t < 1 )
+		{
+			t = 1;
+		}
+		out[out.size] = t;
+	}
+	return out;
+}
+
+// The share (percent) of a hit an Elite takes. The Brute's armour: a bullet anywhere but the head or neck
+// deals armour_body_pct. Explosives, melee, headshots and everything else deal full damage.
+bz_variants_elite_damage_mult( v, mod, hit_loc, weapon )
+{
+	if ( !IsDefined( v ) || !IsDefined( v.armour_body_pct ) || !IsDefined( mod ) )
+	{
+		return 100;
+	}
+	m = ToLower( "" + mod );
+	if ( m != "mod_pistol_bullet" && m != "mod_rifle_bullet" )
+	{
+		return 100;
+	}
+	if ( IsDefined( hit_loc ) )
+	{
+		loc = ToLower( "" + hit_loc );
+		if ( loc == "head" || loc == "helmet" || loc == "neck" )
+		{
+			return 100;
+		}
+	}
+	return v.armour_body_pct;
+}
+
+// Applies an armour share to a hit that the engine and stock have already dealt (stock) and that the
+// actor_damage dispatch will top up by final - base. Returns a struct: dealt (the unarmoured hit), taken
+// (the armoured hit), bonus_delta (added to ctx.bonus_damage so the top-up deals the rest) and refund (health
+// given back when the armoured hit is less than what already landed).
+bz_variants_elite_armour_plan( pct, base, stock, final_dmg )
+{
+	plan = SpawnStruct();
+	extra = final_dmg - base;
+	if ( extra < 0 )
+	{
+		extra = 0;
+	}
+	plan.dealt = stock + extra;
+	plan.taken = Int( plan.dealt * pct / 100 );
+	if ( plan.taken >= stock )
+	{
+		plan.bonus_delta = base + plan.taken - stock - final_dmg;
+		plan.refund = 0;
+	}
+	else
+	{
+		plan.bonus_delta = base - final_dmg;
+		plan.refund = stock - plan.taken;
+	}
+	return plan;
+}
+
+// Who killed it: "player" (a player, and a Companion, whose MagicBullet and impact damage credit its owner),
+// "companion" (a Companion actor itself), or "none" (no attacker: the stock Nuke and stuck-zombie failsafe).
+bz_variants_elite_killer_kind( attacker )
+{
+	if ( !IsDefined( attacker ) )
+	{
+		return "none";
+	}
+	if ( IsPlayer( attacker ) )
+	{
+		return "player";
+	}
+	if ( IsDefined( attacker.bz_companion_id ) )
+	{
+		return "companion";
+	}
+	return "none";
+}
+
+// The kill reward: a bounty for a player killer; one Power-up for a player or Companion kill while the round's
+// drops are under the stock cap ("capped" at it); nothing for a kill with no attacker. Returns a struct:
+// bounty (bool) and drop ("drop", "capped" or "none").
+bz_variants_elite_reward_plan( drops, cap, killer_kind )
+{
+	plan = SpawnStruct();
+	plan.bounty = IsDefined( killer_kind ) && killer_kind == "player";
+	plan.drop = "none";
+	if ( IsDefined( killer_kind ) && ( killer_kind == "player" || killer_kind == "companion" ) )
+	{
+		plan.drop = "drop";
+		if ( IsDefined( cap ) && IsDefined( drops ) && Int( drops ) >= Int( cap ) )
+		{
+			plan.drop = "capped";
+		}
+	}
+	return plan;
+}
+
+// A zombie the director may promote: a live stock "zombie" (not a Hellhound or a Zombie Variant) that stock
+// zombie_spawn_init() has finished (it picked a move speed), with its legs and its full health.
+bz_variants_elite_candidate( ai )
+{
+	if ( !IsDefined( ai ) || !IsAlive( ai ) || IsDefined( ai.bz_variant_id ) )
+	{
+		return false;
+	}
+	if ( !IsDefined( ai.animname ) || ai.animname != "zombie" || !IsDefined( ai.zombie_move_speed ) )
+	{
+		return false;
+	}
+	if ( IsDefined( ai.has_legs ) && !ai.has_legs )
+	{
+		return false;
+	}
+	if ( IsDefined( ai.maxhealth ) && IsDefined( ai.health ) && ai.health < ai.maxhealth )
+	{
+		return false;
+	}
+	return true;
+}
+
+// The first candidate the director has not seen before this round's threshold, or (any_ok, once the round has
+// spawned all its zombies) the first candidate at all.
+bz_variants_elite_pick( ai, round_num, any_ok )
+{
+	fallback = undefined;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( !bz_variants_elite_candidate( ai[i] ) )
+		{
+			continue;
+		}
+		if ( !IsDefined( ai[i].bz_elite_seen_round ) || ai[i].bz_elite_seen_round != round_num )
+		{
+			return ai[i];
+		}
+		if ( !IsDefined( fallback ) )
+		{
+			fallback = ai[i];
+		}
+	}
+	if ( any_ok )
+	{
+		return fallback;
+	}
+	return undefined;
+}
+
+// Live stock zombies (Hellhounds and Zombie Variants left out).
+bz_variants_stock_zombie_count( ai )
+{
+	count = 0;
+	for ( i = 0; i < ai.size; i++ )
+	{
+		if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) && !IsDefined( ai[i].bz_variant_id ) &&
+			( !IsDefined( ai[i].animname ) || ai[i].animname != "zombie_dog" ) )
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
+// round_start hook (maps\_bz_hooks bz_on_round_start, threaded just before stock round_wait()). Stock
+// round_think() threads round_spawning() first, which sets level.zombie_total to the round's count before
+// its first wait, so the total is readable here: level.zombie_total plus the zombies already spawned.
+bz_variants_on_round_start( round_num )
+{
+	reason = bz_variants_elite_skip_reason( bz_variants_enabled(), round_num, bz_variants_map_name(), bz_variants_gauntlet(), bz_variants_dog_round_active() );
+	if ( reason == "" && bz_variants_closed() )
+	{
+		reason = "closed";
+	}
+	if ( reason != "" )
+	{
+		// Only a round that would otherwise have Elites logs why it has none.
+		if ( reason == "dog_round" || reason == "closed" )
+		{
+			fields = [];
+			fields[0] = bz_variants_kv( "id", "elite" );
+			fields[1] = bz_variants_kv( "event", "skip" );
+			fields[2] = bz_variants_kv( "round", Int( round_num ) );
+			fields[3] = bz_variants_kv( "reason", reason );
+			bz_variants_emit( fields );
+		}
+		return false;
+	}
+	n = bz_variants_elite_count( round_num, GetPlayers().size, false, true );
+	if ( n > bz_variants_elite_round_cap() )
+	{
+		n = bz_variants_elite_round_cap();
+	}
+	if ( n <= 0 )
+	{
+		return false;
+	}
+	level thread bz_variants_elite_round( Int( round_num ), n );
+	return true;
+}
+
+// Plans the round's Elites and promotes each at its threshold. Ends with the round.
+bz_variants_elite_round( round_num, n )
+{
+	level endon( "end_game" );
+	level endon( "intermission" );
+
+	zombie_total = 0;
+	if ( IsDefined( level.zombie_total ) )
+	{
+		zombie_total = level.zombie_total;
+	}
+	alive = bz_variants_stock_zombie_count( GetAiSpeciesArray( "axis", "all" ) );
+	total = zombie_total + alive;
+	kinds = bz_variants_elite_kinds( n, RandomInt( 65537 ) );
+	thresholds = bz_variants_elite_thresholds( total, n );
+
+	kinds_csv = "";
+	thresholds_csv = "";
+	for ( i = 0; i < kinds.size; i++ )
+	{
+		if ( i > 0 )
+		{
+			kinds_csv = kinds_csv + ",";
+			thresholds_csv = thresholds_csv + ",";
+		}
+		kinds_csv = kinds_csv + kinds[i];
+		thresholds_csv = thresholds_csv + thresholds[i];
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", "elite" );
+	fields[1] = bz_variants_kv( "event", "plan" );
+	fields[2] = bz_variants_kv( "round", round_num );
+	fields[3] = bz_variants_kv( "count", n );
+	fields[4] = bz_variants_kv( "kinds", kinds_csv );
+	fields[5] = bz_variants_kv( "thresholds", thresholds_csv );
+	fields[6] = bz_variants_kv( "total", total );
+	fields[7] = bz_variants_kv( "zombie_total", zombie_total );
+	fields[8] = bz_variants_kv( "alive", alive );
+	bz_variants_emit( fields );
+
+	next_i = 0;
+	while ( next_i < kinds.size )
+	{
+		if ( bz_variants_closed() || !IsDefined( level.round_number ) || Int( level.round_number ) != round_num )
+		{
+			fields = [];
+			fields[0] = bz_variants_kv( "id", kinds[next_i] );
+			fields[1] = bz_variants_kv( "event", "skip" );
+			fields[2] = bz_variants_kv( "round", round_num );
+			fields[3] = bz_variants_kv( "reason", "no_candidate" );
+			bz_variants_emit( fields );
+			return;
+		}
+		left = 0;
+		if ( IsDefined( level.zombie_total ) )
+		{
+			left = level.zombie_total;
+		}
+		spawned = total - left;
+		ai = GetAiSpeciesArray( "axis", "all" );
+		if ( spawned < thresholds[next_i] )
+		{
+			// Everyone up before the threshold is not "the next_i zombie" after it.
+			for ( i = 0; i < ai.size; i++ )
+			{
+				if ( IsDefined( ai[i] ) && IsAlive( ai[i] ) )
+				{
+					ai[i].bz_elite_seen_round = round_num;
+				}
+			}
+		}
+		else
+		{
+			z = bz_variants_elite_pick( ai, round_num, left <= 0 );
+			if ( IsDefined( z ) )
+			{
+				z.bz_elite_spawned = spawned;
+				bz_variants_promote( z, kinds[next_i], round_num );
+				next_i++;
+				continue;
+			}
+		}
+		wait( 0.25 );
+	}
+}
+
+// Turns a live stock zombie into the Elite id and starts its watchers. Returns the record.
+bz_variants_promote( ai, id, round_num )
+{
+	v = bz_variants_get( id );
+	rec = bz_variants_apply( ai, v, round_num, GetPlayers().size );
+	ai thread bz_variants_watch_death( rec );
+	ai thread bz_variants_think( rec );
+	ai thread bz_variants_elite_keep_run( rec );
+	level thread bz_variants_watch_removed( rec );
+	ai thread bz_variants_elite_pulse( rec );
+	if ( bz_variants_elite_hud_show( rec ) )
+	{
+		level thread bz_variants_elite_hud_think( rec );
+	}
+	return rec;
+}
+
+// From round 4 stock round_spawning() switches the round's last zombie to a sprint every 0.5 s once all its
+// zombies are up, and an Elite is often that last zombie (it holds the round). It goes back to its run cycle
+// the next frame, so it never sprints.
+bz_variants_elite_keep_run( rec )
+{
+	self endon( "death" );
+
+	while ( !rec.released )
+	{
+		bz_variants_keep_run( self );
+		wait( 0.05 );
+	}
+}
+
+// The test agent's force_elite verb: promotes the first fresh stock zombie up now into elite_<kind>, outside
+// the round's schedule. Returns it, or undefined when the kind is unknown or no fresh zombie is up.
+bz_variants_force_elite( kind )
+{
+	if ( !IsDefined( kind ) || bz_variants_closed() )
+	{
+		return undefined;
+	}
+	v = bz_variants_get( "elite_" + kind );
+	if ( !bz_variants_is_elite( v ) )
+	{
+		return undefined;
+	}
+	z = bz_variants_elite_pick( GetAiSpeciesArray( "axis", "all" ), -1, true );
+	if ( !IsDefined( z ) )
+	{
+		return undefined;
+	}
+	z.bz_elite_forced = true;
+	round_num = 0;
+	if ( IsDefined( level.round_number ) )
+	{
+		round_num = Int( level.round_number );
+	}
+	bz_variants_promote( z, v.id, round_num );
+	return z;
+}
+
+// The kind's one-shot stock effect at its tag every fx_period_ms while it lives; the first plays at once as the
+// promotion cue. One-shot PlayFx at the tag origin: no linked model. Emits event=fx once.
+bz_variants_elite_pulse( rec )
+{
+	self endon( "death" );
+
+	fx = undefined;
+	if ( IsDefined( level._effect ) )
+	{
+		fx = level._effect[rec.v.fx_name];
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "fx" );
+	fields[2] = bz_variants_kv( "round", rec.round );
+	fields[3] = bz_variants_kv( "fx", rec.v.fx_path );
+	fields[4] = bz_variants_kv( "tag", rec.v.fx_tag );
+	fields[5] = bz_variants_kv( "period_ms", rec.v.fx_period_ms );
+	fields[6] = bz_variants_kv( "loaded", Int( IsDefined( fx ) ) );
+	bz_variants_emit( fields );
+	if ( !IsDefined( fx ) )
+	{
+		return;
+	}
+	period = rec.v.fx_period_ms * 0.001;
+	while ( !rec.released )
+	{
+		PlayFx( fx, self GetTagOrigin( rec.v.fx_tag ) );
+		rec.pulses++;
+		wait( period );
+	}
+}
+
+// One line per live Elite in the North Star top-right lane at lane y 132, 146, 160 and 174 (+18 in Zombie
+// Gauntlet), in the kind's colour. A Pack Leader never shares a round with an Elite, so never its lane.
+bz_variants_elite_hud_y( slot )
+{
+	return bz_variants_hud_y( 132 + 14 * slot );
+}
+
+bz_variants_elite_hud_show( rec )
+{
+	if ( !IsDefined( level.bz_variants_elite_hud ) )
+	{
+		level.bz_variants_elite_hud = [];
+	}
+	slot = -1;
+	for ( i = 0; i < 4; i++ )
+	{
+		if ( !IsDefined( level.bz_variants_elite_hud[i] ) )
+		{
+			slot = i;
+			break;
+		}
+	}
+	if ( slot < 0 )
+	{
+		return false;
+	}
+	hud = bz_variants_hud_elem( bz_variants_elite_hud_y( slot ), 6 );
+	hud.fontScale = 1.35;
+	hud.color = rec.v.hud_color;
+	hud.alpha = 1;
+	hud SetText( rec.v.callout );
+	level.bz_variants_elite_hud[slot] = rec;
+	rec.hud = hud;
+	rec.hud_slot = slot;
+
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "hud" );
+	fields[2] = bz_variants_kv( "state", "show" );
+	fields[3] = bz_variants_kv( "round", rec.round );
+	fields[4] = bz_variants_kv( "y", hud.y );
+	fields[5] = bz_variants_kv( "slot", slot );
+	fields[6] = bz_variants_kv( "text", rec.v.callout );
+	bz_variants_emit( fields );
+	return true;
+}
+
+// Every 0.25 s: the line clears once the Elite is gone or the game ends.
+bz_variants_elite_hud_think( rec )
+{
+	for ( ;; )
+	{
+		if ( !IsDefined( rec.hud ) )
+		{
+			return;
+		}
+		if ( rec.released || !IsDefined( rec.ai ) || !IsAlive( rec.ai ) )
+		{
+			bz_variants_elite_hud_clear( rec, "death" );
+			return;
+		}
+		if ( IsDefined( level.intermission ) && level.intermission )
+		{
+			bz_variants_elite_hud_clear( rec, "end_game" );
+			return;
+		}
+		wait( 0.25 );
+	}
+}
+
+bz_variants_elite_hud_clear( rec, reason )
+{
+	if ( !IsDefined( rec.hud ) )
+	{
+		return false;
+	}
+	rec.hud Destroy();
+	rec.hud = undefined;
+	if ( IsDefined( level.bz_variants_elite_hud ) && IsDefined( rec.hud_slot ) )
+	{
+		level.bz_variants_elite_hud[rec.hud_slot] = undefined;
+	}
+
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "hud" );
+	fields[2] = bz_variants_kv( "state", "clear" );
+	fields[3] = bz_variants_kv( "round", rec.round );
+	fields[4] = bz_variants_kv( "reason", reason );
+	bz_variants_emit( fields );
+	return true;
+}
+
+// actor_damage hook (maps\_bz_hooks bz_actor_damage_dispatch), registered after every other module's so it sees
+// the hit's final damage. The dispatch runs after the engine and stock have dealt the hit and can only top it
+// up, so the armour sets the top-up to the armoured share and gives back any health already taken past it.
+// A body shot that kills outright never reaches the dispatch. Logs event=armour for each hit it sees.
+bz_variants_on_actor_damage( zombie, ctx )
+{
+	if ( !IsDefined( zombie ) || !IsDefined( zombie.bz_variant_id ) || !IsAlive( zombie ) )
+	{
+		return;
+	}
+	v = bz_variants_get( zombie.bz_variant_id );
+	if ( !bz_variants_is_elite( v ) || !IsDefined( v.armour_body_pct ) )
+	{
+		return;
+	}
+	if ( IsDefined( ctx.instant_kill ) && ctx.instant_kill )
+	{
+		return;
+	}
+	pct = bz_variants_elite_damage_mult( v, ctx.mod, ctx.hit_loc, ctx.weapon );
+	base = Int( ctx.base_damage );
+	final_dmg = Int( ( ctx.damage * ctx.damage_mult ) + ctx.bonus_damage );
+	stock = base;
+	if ( IsDefined( zombie.bz_stock_dealt ) && Int( zombie.bz_stock_dealt ) > 0 )
+	{
+		stock = Int( zombie.bz_stock_dealt );
+	}
+	plan = bz_variants_elite_armour_plan( pct, base, stock, final_dmg );
+	ctx.bonus_damage = ctx.bonus_damage + plan.bonus_delta;
+	if ( plan.refund > 0 )
+	{
+		hp = zombie.health + plan.refund;
+		if ( IsDefined( zombie.maxhealth ) && hp > zombie.maxhealth )
+		{
+			hp = zombie.maxhealth;
+		}
+		zombie.health = hp;
+	}
+
+	loc = "none";
+	if ( IsDefined( ctx.hit_loc ) )
+	{
+		loc = ctx.hit_loc;
+	}
+	mod = "none";
+	if ( IsDefined( ctx.mod ) )
+	{
+		mod = ctx.mod;
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", v.id );
+	fields[1] = bz_variants_kv( "event", "armour" );
+	fields[2] = bz_variants_kv( "pct", pct );
+	fields[3] = bz_variants_kv( "loc", loc );
+	fields[4] = bz_variants_kv( "mod", mod );
+	fields[5] = bz_variants_kv( "dealt", plan.dealt );
+	fields[6] = bz_variants_kv( "taken", plan.taken );
+	fields[7] = bz_variants_kv( "refund", plan.refund );
+	fields[8] = bz_variants_kv( "health", Int( zombie.health ) );
+	bz_variants_emit( fields );
+}
+
+// An Elite's death: the bounty and the in-cap drop (bz_variants_elite_reward_plan), then event=death and
+// event=reward.
+bz_variants_elite_on_death( rec, attacker, origin )
+{
+	killer_kind = bz_variants_elite_killer_kind( attacker );
+	if ( IsDefined( level.intermission ) && level.intermission )
+	{
+		killer_kind = "none";
+	}
+	drops = 0;
+	if ( IsDefined( level.powerup_drop_count ) )
+	{
+		drops = level.powerup_drop_count;
+	}
+	cap = undefined;
+	if ( IsDefined( level.zombie_vars ) )
+	{
+		cap = level.zombie_vars["zombie_powerup_drop_max_per_round"];
+	}
+	plan = bz_variants_elite_reward_plan( drops, cap, killer_kind );
+	points = 0;
+	if ( plan.bounty )
+	{
+		points = bz_variants_award_kill( rec.v, attacker );
+	}
+	bz_variants_release_round_hold( rec, origin );
+	bz_variants_fx_clear( rec );
+	bz_variants_hud_clear( rec, "death" );
+
+	killer = "none";
+	if ( IsDefined( attacker ) && IsPlayer( attacker ) )
+	{
+		killer = [[ level.bz_variants_api.player_label ]]( attacker );
+	}
+	mod = "none";
+	if ( IsDefined( rec.ai ) && IsDefined( rec.ai.damagemod ) )
+	{
+		mod = rec.ai.damagemod;
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "death" );
+	fields[2] = bz_variants_kv( "round", rec.round );
+	fields[3] = bz_variants_kv( "killer", killer );
+	fields[4] = bz_variants_kv( "killer_kind", killer_kind );
+	fields[5] = bz_variants_kv( "points", points );
+	fields[6] = bz_variants_kv( "mod", mod );
+	fields[7] = bz_variants_kv( "pulses", rec.pulses );
+	fields[8] = bz_variants_kv( "origin", bz_variants_vec( origin ) );
+	bz_variants_emit( fields );
+
+	drop = plan.drop;
+	spot = undefined;
+	if ( plan.drop == "drop" )
+	{
+		res = bz_variants_elite_drop( origin );
+		drop = res.name;
+		spot = res.spot;
+	}
+	fields = [];
+	fields[0] = bz_variants_kv( "id", rec.v.id );
+	fields[1] = bz_variants_kv( "event", "reward" );
+	fields[2] = bz_variants_kv( "round", rec.round );
+	fields[3] = bz_variants_kv( "points", points );
+	fields[4] = bz_variants_kv( "drop", drop );
+	fields[5] = bz_variants_kv( "killer_kind", killer_kind );
+	fields[6] = bz_variants_kv( "drops", drops );
+	fields[7] = bz_variants_kv( "cap", bz_variants_int_or( cap, -1 ) );
+	if ( IsDefined( spot ) )
+	{
+		fields[8] = bz_variants_kv( "moved", Int( spot.moved ) );
+		fields[9] = bz_variants_kv( "origin", bz_variants_vec( spot.origin ) );
+	}
+	bz_variants_emit( fields );
+}
+
+bz_variants_int_or( value, fallback )
+{
+	if ( !IsDefined( value ) )
+	{
+		return fallback;
+	}
+	return Int( value );
+}
+
+// One Power-up drawn at equal weight from the map's live pool (level.zombie_powerup_array), dropped through the
+// patched stock powerups module (level.bz_powerup_force_drop_fn) at bz_variants_reward_spot( origin ), and
+// counted in the round's stock drop count. Returns a struct: name (the Power-up, or "none") and spot.
+bz_variants_elite_drop( origin )
+{
+	res = SpawnStruct();
+	res.name = "none";
+	res.spot = undefined;
+	if ( !IsDefined( origin ) || !IsDefined( level.bz_powerup_force_drop_fn ) || !IsDefined( level.zombie_powerup_array ) ||
+		level.zombie_powerup_array.size == 0 )
+	{
+		return res;
+	}
+	name = level.zombie_powerup_array[RandomInt( level.zombie_powerup_array.size )];
+	res.spot = bz_variants_reward_spot( origin );
+	drop = [[ level.bz_powerup_force_drop_fn ]]( res.spot.origin, name );
+	if ( !IsDefined( drop ) )
+	{
+		return res;
+	}
+	if ( !IsDefined( level.powerup_drop_count ) )
+	{
+		level.powerup_drop_count = 0;
+	}
+	level.powerup_drop_count++;
+	res.name = name;
+	return res;
 }

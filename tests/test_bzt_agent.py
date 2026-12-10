@@ -344,6 +344,43 @@ class TestAgentRuntime(unittest.TestCase):
         self.player.set_field("bz_assassin_ghosting", True)
         self.assertTrue(rt.call(AGENT_MODULE, "bzt_agent_probe_player", self.player).endswith(";ghost=1"))
 
+    def test_force_elite_and_move_variant_by_id(self) -> None:
+        from tests.waw_sim import UNDEFINED, GscArray
+
+        self._start()
+        self._send(1, "e1", bridge.validate_command("force_elite brute"))
+        self.assertIn(";ok=0;err=no_elites", self._event())
+        brute = FakePlayer("Brute")
+        for key, value in (("bz_variant_id", "elite_brute"), ("health", 5052), ("maxhealth", 5052),
+                           ("angles", GscArray([0, 0, 0])), ("origin", GscArray([4, 5, 6]))):
+            brute.set_field(key, value)
+        kinds = []
+
+        def force(_self, kind):
+            kinds.append(kind)
+            return brute if kind == "brute" else UNDEFINED
+
+        self.rt.level.set_field("bz_variants_force_elite_fn", self.rt.register_py_callback("force", force))
+        self._send(2, "e2", bridge.validate_command("force_elite brute"))
+        self.assertIn(";ok=1;id=elite_brute;health=5052;origin=4,5,6", self._event())
+        self._send(3, "e3", "force_elite charger")
+        self.assertIn(";ok=0;err=no_fresh_zombie;kind=charger", self._event())
+        self.assertEqual(kinds, ["brute", "charger"])
+
+        boss = FakePlayer("Boss")
+        for key, value in (("bz_variant_id", "pack_leader"), ("health", 8360), ("maxhealth", 8360),
+                           ("angles", GscArray([0, 0, 0])), ("origin", GscArray([0, 0, 0]))):
+            boss.set_field(key, value)
+        self.rt.test_dogs = [boss, brute]
+        # A leading variant id picks that variant; without one the first live variant moves.
+        self._send(4, "e4", bridge.validate_command("move_variant elite_brute 10 20 30 1"))
+        self.assertIn(";ok=1;origin=", self._event())
+        self.assertEqual((brute.get_field("health"), boss.get_field("health")), (1, 8360))
+        self._send(5, "e5", bridge.validate_command("move_variant 10 20 30 7"))
+        self.assertEqual((brute.get_field("health"), boss.get_field("health")), (1, 7))
+        self._send(6, "e6", bridge.validate_command("move_variant elite_charger 10 20 30"))
+        self.assertIn(";ok=0;err=no_variant", self._event())
+
     def test_probe_variant_reports_the_pack_leader_and_round_state(self) -> None:
         from tests.waw_sim import GscArray
 
@@ -373,7 +410,9 @@ class TestAgentRuntime(unittest.TestCase):
             self.dvars.set = original
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
-        self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
+        # #360: every live variant, the Elite HUD lines, the live stock zombies and the round's drop count.
+        self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;variants=pack_leader/8000/1,2,3;elite_hud=-;zombies=0;"
+                      "round_drops=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
                       "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;cryo=1", probe)
 
         # #269: the Pack Leader's HUD and its health bar's fill width.
@@ -388,7 +427,7 @@ class TestAgentRuntime(unittest.TestCase):
         finally:
             self.dvars.set = original
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
-        self.assertIn(";t=1000;hud=1;bar_w=60;id=pack_leader;", probe)
+        self.assertIn(";t=1000;hud=1;bar_w=60;variants=pack_leader/8000/1,2,3;elite_hud=-;", probe)
 
     def test_named_melee_target_can_be_reset_and_probed_independent_of_ai_order(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
