@@ -22,15 +22,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 
 from . import playerbot_retrace as retrace
 from .playerbot_motion import REVERSAL_DWELL_S
-
-REPO = Path(__file__).resolve().parents[2]
-FIXTURE = REPO / "tests" / "fixtures" / "stock_map_entities.json"
-STATIONS_SCRIPT = REPO / "mod" / "maps" / "_bz_stations.gsc"
-MAP_NAME = "nazi_zombie_prototype"
 
 # Signed look calibration (take 2): degrees of yaw per mouse count. The sign is part of the contract (see
 # playerbot_repair_trip, which uses the same constant for its own turns).
@@ -63,6 +57,8 @@ TICK_MAX = 2000
 PATH_MAX = 200
 TURN_REISSUE_MAX = 80
 LOOK_REFUSALS_MAX = 3
+# A refused look waits one envelope slot before it is asked again, so a busy camera is not spun on.
+REFUSED_LOOK_S = .1
 OPPOSITE = {"w": "s", "s": "w", "a": "d", "d": "a"}
 
 
@@ -92,6 +88,8 @@ class Target:
     z: float | None
     radius: float
     face: bool = False
+    # "ground" is the spawn floor, where this navigation is defined. "upper" targets are refused: the walk is 2D only.
+    floor: str = "ground"
 
     @property
     def xy(self) -> tuple[float, float]:
@@ -112,7 +110,7 @@ NACHT_TARGETS = {
     "help_door": Target("help_door", 177.0, 590.5, 51.0, INTERACT_REACH_UNITS),
     "mystery_box": Target("mystery_box", -118.0, 694.0, 38.0, INTERACT_REACH_UNITS),
     "station_perks": Target("station_perks", -188.0, 330.0, 24.0, INTERACT_REACH_UNITS, face=True),
-    "station_class": Target("station_class", 148.0, 594.0, 153.0, INTERACT_REACH_UNITS, face=True),
+    "station_class": Target("station_class", 148.0, 594.0, 153.0, INTERACT_REACH_UNITS, face=True, floor="upper"),
     "station_squad": Target("station_squad", 860.0, 993.0, 9.0, INTERACT_REACH_UNITS, face=True),
     "fighting_spot": Target("fighting_spot", 49.5, 455.5, None, FIGHTING_REACH_UNITS),
 }
@@ -169,6 +167,8 @@ class Navigator:
             return Command("done", reason=self.abort_reason)
         if eye is None or yaw is None:
             return self._abort("no_engine_sample")
+        if self.target.floor != "ground":
+            return self._abort("other_floor")
         x, y = float(eye[0]), float(eye[1])
         if self.start is None:
             self.start = [round(x, 1), round(y, 1), round(float(yaw), 2)]
@@ -228,6 +228,8 @@ class Navigator:
         counts = round(err / self.yaw_per_count)
         if counts == 0:
             return Command("wait")
+        # Turning in place is not walking: a turn restarts the stall window, so it is never read as a blocked path.
+        self._anchor = None
         if self._prev_err is not None and abs(err) >= abs(self._prev_err) - 1.0:
             self._turn_stalls += 1
         else:
@@ -275,10 +277,11 @@ def _clamp(seconds: float) -> float:
     return min(PIECE_MAX_S, max(PIECE_MIN_S, seconds))
 
 
-def turn_to(owner, counts: int, *, max_reissue: int = TURN_REISSUE_MAX) -> int:
+def turn_to(owner, counts: int, *, sleep=None, max_reissue: int = TURN_REISSUE_MAX) -> int:
     """Request ``counts`` from the owner until the plan is applied; the envelope paces each packet.
 
-    Returns the applied total. A sign change or an overshoot stops it, and three refusals in a row stop it too.
+    Returns the applied total. A sign change or an overshoot stops it, and three refusals in a row stop it too; each
+    refusal waits one envelope slot first when ``sleep`` is given.
     """
     remaining, total, refusals = counts, 0, 0
     for _ in range(max_reissue):
@@ -289,6 +292,8 @@ def turn_to(owner, counts: int, *, max_reissue: int = TURN_REISSUE_MAX) -> int:
             refusals += 1
             if refusals >= LOOK_REFUSALS_MAX:
                 break
+            if sleep is not None:
+                sleep(REFUSED_LOOK_S)
             continue
         refusals = 0
         if applied * remaining < 0 or abs(applied) > abs(remaining):
@@ -312,7 +317,7 @@ def drive(navigator: Navigator, owner, *, observe, clock, sleep, poll_s: float =
             if command.kind == "done":
                 break
             if command.kind == "turn":
-                navigator.note_turn(command.counts, turn_to(owner, command.counts))
+                navigator.note_turn(command.counts, turn_to(owner, command.counts, sleep=sleep))
             elif command.kind == "walk":
                 if not owner.walk(command.key, command.seconds):
                     navigator.fail("input_refused")

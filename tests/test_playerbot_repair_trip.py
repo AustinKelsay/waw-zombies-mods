@@ -349,6 +349,15 @@ class RunTests(unittest.TestCase):
         self.assertFalse(record["outcome"].startswith("skipped"), record["outcome"])
         self.assertIsNotNone(record["navigation"])
 
+    def test_the_trip_time_budget_is_shared_by_its_navigations_and_an_exhausted_budget_walks_nothing(self):
+        self.addCleanup(setattr, trip, "TRIP_MAX_S", trip.TRIP_MAX_S)
+        trip.TRIP_MAX_S = 0.0
+        owner = TripOwner(self.world)
+        record = self.run_trip(owner)
+        self.assertEqual(record["abort_reason"], "time_cap")
+        self.assertEqual(record["navigation"]["abort_reason"], "time_cap")
+        self.assertEqual(owner.walks(), [], "no walk once the trip budget is spent")
+
     def test_a_turn_to_the_board_is_reissued_until_the_planned_turn_is_applied(self):
         # Facing away from the board, the first navigation piece is a large turn. The envelope applies at most one
         # packet per request, so the trip reissues the planned turn until it is applied in full.

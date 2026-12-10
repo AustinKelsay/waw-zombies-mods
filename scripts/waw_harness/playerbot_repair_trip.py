@@ -53,6 +53,9 @@ LOOK_STEP_S = .1
 LOOK_MAX_S = 3.0
 CAPTURE_MAX_FRAMES = 8
 DISPATCH_STEP_S = .05
+# The whole trip's time budget: the outbound navigation, the look and the repair hold, then the return navigation.
+# Each navigation draws on what is left, so no trip runs unbounded because its legs each had their own clock.
+TRIP_MAX_S = 60.0
 
 
 def load_barricades(map_name: str = MAP_NAME, fixture: Path = FIXTURE) -> list[dict]:
@@ -239,8 +242,12 @@ class RepairTrip:
         return rec
 
     def _navigate(self, owner, target, *, observe, clock, sleep) -> dict:
-        """One engine-guided navigation to ``target`` (playerbot_navigate); its evidence is the trip record."""
-        navigator = navigate.Navigator(target, started=clock())
+        """One engine-guided navigation to ``target`` (playerbot_navigate), within what is left of the trip budget."""
+        remaining = TRIP_MAX_S - (clock() - self.started)
+        navigator = navigate.Navigator(target, started=clock(), max_s=min(navigate.NAV_MAX_S, remaining))
+        if remaining <= 0:
+            navigator.fail("time_cap")
+            return navigator.evidence()
         return navigate.drive(navigator, owner, observe=observe, clock=clock, sleep=sleep)
 
     def _look(self, pilot, *, observe, clock, sleep, capture, rec):

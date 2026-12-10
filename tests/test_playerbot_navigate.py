@@ -239,6 +239,24 @@ class NavigatorTickTests(unittest.TestCase):
         self.assertLessEqual(nav.PIECE_MAX_S, retrace.MAX_HOLD_S)
         self.assertLessEqual(nav.SIDE_STEP_S, nav.PIECE_MAX_S)
 
+    def test_a_long_turn_after_a_forward_piece_is_not_read_as_an_obstacle(self):
+        # Walk forward once, then turn in place for longer than the stall window: that is not a blocked path.
+        navigator = nav.Navigator(target_at(300.0, 0.0), started=0.0)
+        self.assertEqual(navigator.tick(10.0, (0.0, 0.0, 0.0), 0.0).kind, "walk")
+        for t in (10.5, 11.2, 11.9):
+            command = navigator.tick(t, (0.0, 0.0, 0.0), 90.0)
+            self.assertEqual(command.kind, "turn", t)
+        self.assertIsNone(navigator.outcome)
+        self.assertEqual(navigator.side_steps, 0)
+
+    def test_a_target_on_another_floor_is_refused_without_a_walk(self):
+        navigator = nav.Navigator(nav.target("station_class"), started=0.0)
+        command = navigator.tick(1.0, (148.0, 500.0, 0.0), 0.0)
+        self.assertEqual(command.kind, "done")
+        self.assertEqual(navigator.abort_reason, "other_floor")
+        self.assertEqual(nav.target("station_class").floor, "upper")
+        self.assertEqual(nav.target("kar98k_wall").floor, "ground")
+
     def test_a_large_bearing_error_turns_before_walking(self):
         navigator = nav.Navigator(target_at(-300.0, 0.0), started=0.0)
         command = navigator.tick(1.0, (0.0, 0.0, 0.0), 0.0)

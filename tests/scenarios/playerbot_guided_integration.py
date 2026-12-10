@@ -44,6 +44,8 @@ RESUPPLY_TRIPS_MAX = 4
 SPAWN_GUN_TRIES = 3
 SPAWN_GUN_RETRY_S = 20.0
 REPAIR_POLL_S = 2.0
+# The frame-driven spawn approach has no zombie distance of its own, so survival samples the engine this often.
+APPROACH_THREAT_CHECK_S = 0.5
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -459,6 +461,8 @@ def _run(ctx):
         radius aborts it so combat resumes. Nothing here presses Use: buys and repairs stay behind the rendered prompt.
         Every navigation is recorded in the survival evidence with its start pose, path, arrival and abort reason.
         """
+        # A phase change clears the port's fresh frame, and a recovery or menu phase refuses walks: navigation owns its own.
+        player.set_phase("navigation")
         navigator = navigate.Navigator(navigate.target(name), started=time.monotonic())
         evidence = navigate.drive(navigator, repair_port, observe=repair_observe, clock=time.monotonic,
                                   sleep=time.sleep)
@@ -494,9 +498,19 @@ def _run(ctx):
         """
         player.set_phase("navigation")
         plan = SpawnApproach(time.monotonic())
+        threat_check_at = 0.0
+        threat_ended = False
         while True:
             if not ctx.session.alive() or not ctx.input.is_focused(ctx.window):
                 break
+            if survival_pilot is not None and time.monotonic() >= threat_check_at:
+                # A zombie inside the threat radius ends the approach, so combat owns the body (#289). Every piece
+                # below is one bounded action, so no key is held here and the engine probe is safe to read.
+                threat_check_at = time.monotonic() + APPROACH_THREAT_CHECK_S
+                distance, _ = survival_mode.nearest_aim(sample_game(ctx, clock=time.monotonic))
+                if distance is not None and distance <= navigate.THREAT_UNITS:
+                    threat_ended = True
+                    break
             visible = player.frame()
             record_scene(visible, "approach")
             shop_step(visible)
@@ -535,7 +549,7 @@ def _run(ctx):
                 player.maneuver_tick(action)
                 approach["turns"] += 1
         approach["ended_at"] = time.monotonic()
-        approach["end_reason"] = plan.end_reason
+        approach["end_reason"] = "zombie_closed" if threat_ended else plan.end_reason
         approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
                                     for entry in (shop.journal if shop is not None else []))
         player.set_phase("navigation")
