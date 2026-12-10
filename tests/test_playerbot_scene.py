@@ -136,6 +136,21 @@ class FreshnessTests(unittest.TestCase):
         finally:
             reader.close()
 
+    def test_age_reports_the_newest_reading_even_when_it_is_too_old_to_use(self):
+        # Staleness is measured, not hidden: the survival evidence counts stale frames separately from none.
+        reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {}, {}, None, {}))
+        try:
+            self.assertIsNone(reader.age(now=10.0))
+            reader.offer(frame_at(10.0))
+            deadline = time.monotonic() + 2
+            while reader.age(now=10.0) is None and time.monotonic() < deadline:
+                time.sleep(.005)
+            self.assertAlmostEqual(reader.age(now=10.2), .2, places=6)
+            self.assertIsNone(reader.latest(now=10.0 + scene.SCENE_MAX_AGE_S + .01))
+            self.assertGreater(reader.age(now=10.0 + scene.SCENE_MAX_AGE_S + .01), scene.SCENE_MAX_AGE_S)
+        finally:
+            reader.close()
+
     def test_a_failing_analysis_is_recorded_and_never_becomes_a_reading(self):
         def bad(frame):
             raise ValueError("unreadable frame")
