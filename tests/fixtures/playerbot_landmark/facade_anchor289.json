@@ -1,0 +1,155 @@
+{
+ "schema": "playerbot-facade-anchor-v1",
+ "issue": "#289",
+ "description": "Bot standing pose at each rising edge of a narrow facade recognition (rows), from the four eval289 takes. Positions are engine units (eye x, y); yaw is engine degrees (0 along +x, facing = atan2(y, x)).",
+ "source": {
+  "takes": {
+   "take3": "289-night-p2/take3",
+   "take5": "289-night-p3/take5",
+   "take6": "289-night-p3/take6",
+   "take2r": "289-night1-e92bfdb/take2r"
+  },
+  "clock": "combat-metrics scene 'at' and combat-private sample 'ended' share the monotonic clock"
+ },
+ "method": "Rising edges of the narrow recognizer (scene.recognized False -> True). Pose linearly interpolated between the two bracketing engine samples (x, y; yaw circular), both within 0.25 s of the reading. Stationary: bracketing samples moved <= 8 units. Recognitions with no bracketing samples (spawn approach, shop, wall) are not paired.",
+ "rows": [
+  {
+   "take": "take3",
+   "phase": "engagement",
+   "x": -61.2,
+   "y": 424.5,
+   "yaw": -148.76
+  },
+  {
+   "take": "take3",
+   "phase": "engagement",
+   "x": -36.4,
+   "y": 410.9,
+   "yaw": -166.8
+  },
+  {
+   "take": "take5",
+   "phase": "engagement",
+   "x": -72.7,
+   "y": 367.2,
+   "yaw": -154.26
+  },
+  {
+   "take": "take5",
+   "phase": "engagement",
+   "x": -56.0,
+   "y": 428.0,
+   "yaw": -152.83
+  },
+  {
+   "take": "take6",
+   "phase": "engagement",
+   "x": -77.4,
+   "y": 412.6,
+   "yaw": -149.64
+  },
+  {
+   "take": "take6",
+   "phase": "engagement",
+   "x": -78.0,
+   "y": 379.1,
+   "yaw": -156.24
+  },
+  {
+   "take": "take6",
+   "phase": "engagement",
+   "x": -69.0,
+   "y": 355.0,
+   "yaw": 172.59
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": -115.2,
+   "y": 472.3,
+   "yaw": -152.51
+  },
+  {
+   "take": "take2r",
+   "phase": "retrace",
+   "x": -117.0,
+   "y": 476.0,
+   "yaw": -159.74
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": -73.7,
+   "y": 493.7,
+   "yaw": -158.88
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 19.8,
+   "y": 491.6,
+   "yaw": -164.6
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 30.1,
+   "y": 494.7,
+   "yaw": -173.11
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 72.1,
+   "y": 561.9,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 86.0,
+   "y": 562.0,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 89.0,
+   "y": 526.4,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 83.0,
+   "y": 562.0,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 86.0,
+   "y": 562.0,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 90.3,
+   "y": 515.3,
+   "yaw": -173.18
+  },
+  {
+   "take": "take2r",
+   "phase": "engagement",
+   "x": 134.0,
+   "y": 517.6,
+   "yaw": -173.18
+  }
+ ],
+ "geometric_median": [
+  -6.5,
+  473.2
+ ],
+ "circular_mean_yaw": -165.1
+}

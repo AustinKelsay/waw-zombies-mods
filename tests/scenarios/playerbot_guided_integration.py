@@ -16,7 +16,7 @@ from waw_harness import playerbot_sequence as sequence_mod
 from waw_harness.playerbot import AttemptAudit, GameplayAction, ports
 from waw_harness.playerbot_recorder import digest, read_json
 from waw_harness.playerbot_capture import RenderedClip
-from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, summarize_combat
+from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
 from waw_harness.playerbot_hud import load_exemplars, read_prompt
@@ -27,6 +27,7 @@ from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
+from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
 from waw_harness.scenarios import Scenario
@@ -47,6 +48,34 @@ SCENARIO = Scenario(
     map_name="nazi_zombie_prototype", dvars=common.ENHANCED_DVARS, launch_cmd="+map",
     fresh_boot=True, explicit_only=True, tiers=(), timeout_s=1560,  # survival bound 25 min plus boot and teardown
 )
+
+
+class RepairPort:
+    """The repair trip's one input path (#289): the shared player port, one bounded action or look at a time.
+
+    Walks go through ``act`` (fresh-frame and phase gates, one press released on exit) and looks through the port's
+    own look gate. Each look request takes a fresh frame first, because the port consumes its frame.
+    """
+
+    NAMES = {"w": "forward", "s": "back", "a": "left", "d": "right"}
+
+    def __init__(self, player, input_owner):
+        self.player = player
+        self.input_owner = input_owner
+
+    def walk(self, key, seconds):
+        self.player.act(GameplayAction(self.NAMES[key], seconds))
+        return True
+
+    def look(self, counts):
+        self.player.frame()
+        return self.player.look((counts, 0))[0]
+
+    def hold_use(self, max_s, confirmed):
+        return self.player.hold_use(max_s, confirmed)
+
+    def release(self):
+        self.input_owner.release_all()
 
 
 def enable_declared_aid(ctx, audit) -> dict:
@@ -111,6 +140,8 @@ def _run(ctx):
     if game_mode not in ("standard", "survival"):
         ctx.fail(f"Unknown guided mode declaration {game_mode!r}")
     survival_pilot = None
+    # Between-waves board repair (#289): built in survival only; the aided Station diagnostic never reaches it.
+    repair_loop = None
     if game_mode == "survival":
         if aid_mode != "none":
             ctx.fail("Survival mode refuses the invulnerability aid")
@@ -118,6 +149,8 @@ def _run(ctx):
         # The frame-fed inputs for kiting are attached once the scene reader exists (below).
         survival_pilot = survival_mode.SurvivalPilot(combat.policy)
         combat.survival = survival_pilot
+        repair_loop = repair_trip.RepairLoop(survival_pilot, barricades=repair_trip.load_barricades(),
+                                             spawn=repair_trip.load_spawn())
     station_allowed = survival_mode.station_terminus_enabled(game_mode)
     wall_limit = SURVIVAL_WALL_TRANSACTIONS if survival_pilot is not None else WALL_TRANSACTIONS
     # The loop bound: 245 s for the aided diagnostic, a long bound for survival (ends on round 6 or game over).
@@ -127,6 +160,8 @@ def _run(ctx):
     resupply = {"pending": None, "trips": 0, "log": []}
     repair_log = []
     repair_next = 0.0
+    repair_frames = []
+    gun_state = {"dry": False}
     envelope = ctx.input.motion
     x, y, width, height = ctx.client_region()
 
@@ -256,6 +291,8 @@ def _run(ctx):
             # read (a dry clip or reserve, the equipped name) is filled from the engine-guided combat sample.
             view = resupply_mod.loadout_view(view, resupply_mod.latest_sample(combat.track),
                                              guns_owned=resupply_mod.confirmed_guns(shop.journal))
+            # Resupply has priority over a repair trip while the gun is dry (#289): the repair waits.
+            gun_state["dry"] = view.depleted
         decision = shop.decide(view, time.monotonic())
         if survival_pilot is not None and room is None:
             # Away from the spawn wall a low or dry gun asks for a trip: the Kar98k, its refill or the Carbine (#289).
@@ -336,6 +373,34 @@ def _run(ctx):
             else:
                 player.act(decision.gameplay_action())
             entry["input"] = ctx.input.log[first_edge:]
+
+    repair_port = RepairPort(player, ctx.input)
+
+    def repair_observe():
+        """One fresh observation between dispatches: a frame, its scene reading and an engine sample (#289).
+
+        Called only between dispatches: the engine probe may press a key, so it never runs while a walk key or
+        the held Use is down.
+        """
+        frame = player.frame()
+        recognized = record_scene(frame, "repair")
+        return repair_trip.observe_frame(frame, reader.latest(), sample_game(ctx, clock=time.monotonic),
+                                         recognized=recognized)
+
+    def repair_read():
+        """A balance-only observation for the held Use's confirmation. No engine probe while Use is held."""
+        frame = player.frame()
+        reader.offer(frame)
+        return repair_trip.observe_frame(frame, reader.latest(), None, recognized=False)
+
+    def repair_capture(observation):
+        """Unread prompt frames near the window, saved for a labelled board:repair exemplar (#289)."""
+        index = len(repair_frames) + 1
+        window = repair_loop.window["targetname"]
+        name = f"repair-capture-{index:02d}-round{survival_pilot.round_number}-{window}.png"
+        snapshots.append((observation.frame, name))
+        repair_frames.append({"file": name, "t": round(observation.t, 3), "round": survival_pilot.round_number,
+                              "window": window, "prompt": observation.prompt})
 
     def spawn_approach():
         """Bounded frame-driven walk from spawn to the spawn-room wall (#253).
@@ -794,6 +859,16 @@ def _run(ctx):
                                 purchases_confirmed_on_trip=confirmed_after - confirmed_before)
                     resupply["log"].append(trip)
                     continue
+                if repair_loop is not None and not spawn_only:
+                    # Between-waves board repair (#289): one trip at a time, never beside a pending resupply or a dry gun.
+                    repair_record = repair_loop.step(time.monotonic(), owner=repair_port, observe=repair_observe,
+                                                     read_frame=repair_read, clock=time.monotonic, sleep=time.sleep,
+                                                     capture=repair_capture,
+                                                     resupply_busy=resupply["pending"] is not None,
+                                                     gun_dry=gun_state["dry"])
+                    if repair_record is not None:
+                        combat.reset()
+                        continue
                 kind = action.kind
                 if kind == "station" and not station_allowed:
                     # Survival never enters the Station terminus (#225): the combat tick runs instead.
@@ -897,6 +972,7 @@ def _run(ctx):
                 (directory / "survival.json").write_text(json.dumps(
                     {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
                      "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
+                     "repair_frames": repair_frames,
                      "lull": {"round_at": survival_pilot.lull.round_at,
                               "cleared_at": survival_pilot.lull.cleared_at},
                      "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
