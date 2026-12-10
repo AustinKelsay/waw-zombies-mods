@@ -78,7 +78,9 @@ def gauntlet_scenario(sid: str, title: str, floor: Floor, *, cycle: int, stage: 
     if roguelite:
         extra.append(("gauntlet_roguelite", "1"))
     # One value per name: WaW's startup command buffer is bounded (see _hellhound_round).
-    dvars = dict(ws.run_dvars(cycle, stage, [*others, short], *extra))
+    # The Run only resumes when the booted map sits at its Stage's place in the Cycle order.
+    order = [*others[: stage - 1], short, *others[stage - 1 :]]
+    dvars = dict(ws.run_dvars(cycle, stage, order, *extra))
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
                  gauntlet_target_round=str(target_round))
     return Scenario(
