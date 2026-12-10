@@ -18,6 +18,21 @@ CLIENT_HEIGHT = playerbot_ocr.CLIENT_SIZE[1]
 WEAPON_KEYS = {"Colt M1911": "colt", "Kar98k": "kar98k", "M1 Carbine": "carbine"}
 
 
+def labels_from_readings(prompt, score, weapon):
+    """The decision labels for one set of OCR readings (prompt label, HUD points, weapon name)."""
+    labels = {}
+    if prompt is not None:
+        labels["shop_prompt"] = prompt
+        if prompt.startswith("station:"):
+            labels["station_prompt"] = prompt
+    if score is not None:
+        labels["visible_score"] = score
+    key = WEAPON_KEYS.get(weapon)
+    if key is not None:
+        labels["equipped"] = key
+    return labels
+
+
 def read_prompt(frame, exemplars=()):
     """The rendered interaction prompt label (``kar98k:gun``, ``station:perk``, ``none``), or ``None`` when unknown."""
     return playerbot_ocr.read_prompt(frame)
@@ -29,14 +44,6 @@ def read_score(frame):
 
 def read_weapon(frame, exemplars=()):
     return playerbot_ocr.read_weapon(frame)
-
-
-def read_clip(frame):
-    return playerbot_ocr.read_clip(frame)
-
-
-def read_reserve(frame):
-    return playerbot_ocr.read_reserve(frame)
 
 
 def shop_labels(frame, *, weapon_exemplars=(), prompt_exemplars=(), room=None, crossed=False):
@@ -53,9 +60,7 @@ def shop_labels(frame, *, weapon_exemplars=(), prompt_exemplars=(), room=None, c
             labels["station_prompt"] = prompt  # a Station prompt vetoes Use (#289 take 10)
     weapon = read_weapon(frame)
     for key, value in (("visible_score", read_score(frame)),
-                       ("equipped", WEAPON_KEYS.get(weapon)),
-                       ("clip", read_clip(frame)),
-                       ("reserve", read_reserve(frame))):
+                       ("equipped", WEAPON_KEYS.get(weapon))):
         if value is not None:
             labels[key] = value
-    return labels
+    return labels  # clip and reserve are never decision labels (informational evidence only)

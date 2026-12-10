@@ -226,8 +226,9 @@ class RenderedFrameViewTests(unittest.TestCase):
         # The composed canvas carries the score, name, pips and reserve bands; its prompt band is flat, so the
         # prompt is unreadable, not "none". The clip digit is not in these crops (the pips row is not a digit),
         # so clip is not asserted here: real frames carry the digit (see test_playerbot_hud).
-        self.assertEqual((view.room, view.balance, view.weapon, view.reserve, view.prompt),
-                         ("spawn", 500, "colt", 32, None))
+        self.assertEqual((view.room, view.balance, view.weapon, view.prompt), ("spawn", 500, "colt", None))
+        # Clip and reserve are informational OCR evidence only: no decision label carries them (#289 2026-12-10).
+        self.assertIsNone(view.reserve)
 
     def test_unknown_frame_gives_a_view_that_does_not_act(self):
         from waw_harness.playerbot_shop import ShopPolicy, view_from_frame

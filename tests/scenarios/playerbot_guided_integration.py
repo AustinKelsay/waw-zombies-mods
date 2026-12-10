@@ -19,7 +19,10 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_hud import read_prompt
+from waw_harness.playerbot_ocr_worker import OcrWorker
+
+# A certified frame's prompt read may wait this long for its own OCR reading (off the look tick, in the purchase path).
+WALL_OCR_WAIT_S = .6
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
@@ -189,8 +192,12 @@ def _run(ctx):
     weapon_exemplars, prompt_exemplars = (), ()
     # Every scenery and HUD reading runs on this worker, never on the control loop:
     # a 150 ms reading on the loop is the #252 active-look gap (see playerbot_scene).
+    # Text (prompt, panel, HUD points, weapon name) is read by the OCR worker on its own thread (#289 2026-12-10,
+    # about 0.9 s a frame): the scene reader only takes its latest fresh results, and the control loop never waits.
+    ocr = OcrWorker()
+    ocr.set_phase("shop")
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
-                                                     prompt_exemplars=prompt_exemplars))
+                                                     prompt_exemplars=prompt_exemplars, ocr=ocr))
     scene_status = collections.Counter()
     if survival_pilot is not None:
         # Kiting scenery and HUD freshness come only from the newest completed rendered reading;
@@ -378,15 +385,17 @@ def _run(ctx):
                 wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
 
                 def veto_on(frame):
-                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10).
+                    """The reason Use is forbidden now: a Station prompt or an open panel (#289 take 10).
 
-                    A wall-buy prompt on the frame is never a panel (panel.panel_state), so a bright
-                    wall cannot veto a real Kar98k prompt (#289 take 13).
+                    The hold polls every tick, so this reads only the worker's latest fresh results and never waits.
+                    A wall-buy prompt is never a panel (panel.panel_from_results), so a bright wall cannot veto a
+                    real Kar98k prompt (#289 take 13).
                     """
                     wall_scene.observe(frame)
-                    prompt = read_prompt(frame)
+                    prompt = ocr.value("prompt")
                     station = prompt if prompt is not None and prompt.startswith("station:") else None
-                    return panel.use_veto(panel_open=panel.panel_state(frame, prompt), station_prompt=station)
+                    return panel.use_veto(panel_open=panel.panel_from_results(ocr.value("panel"), prompt),
+                                          station_prompt=station)
 
                 def close_open_panel():
                     """Release every key and close an open panel with bounded Escape presses (#289 take 10).
@@ -397,7 +406,8 @@ def _run(ctx):
                     guard = panel.PanelGuard()
                     verdict, paused = "clear", False
                     for _ in range(panel.MAX_ESCAPES + 1 + panel.CONFIRM_FRAMES):
-                        verdict = guard.observe(panel.station_panel_open(player.frame()), at=time.monotonic())
+                        frame = player.frame()
+                        verdict = guard.observe(ocr.wait_for("panel", frame), at=time.monotonic())
                         if verdict == "confirming":
                             continue  # a second fresh frame must agree before any Escape (#289 take 13)
                         if verdict != "escape":
@@ -425,8 +435,17 @@ def _run(ctx):
 
                 ctx.tail.poll()
                 panel_offset = ctx.tail.cursor()
-                outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                   read_prompt=read_prompt, press=press, back_up=back_up, veto=veto_on)
+                # Certification reads the prompt on each certified frame itself (exact frame, bounded wait); the
+                # hold and the debit poll run at the fast score cadence (#289 item 4).
+                ocr.set_phase("wall_buy")
+                ocr.set_fast_score(True)
+                try:
+                    outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
+                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S),
+                                       press=press, back_up=back_up, veto=veto_on)
+                finally:
+                    ocr.set_fast_score(False)
+                    ocr.set_phase("shop")
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
@@ -1054,7 +1073,8 @@ def _run(ctx):
                 name_labels=sorted({item.label for item in weapon_exemplars}),
                 prompt_labels=sorted({item.label for item in prompt_exemplars}),
                 wall_cues=shop_wall_cues, ticks=shop_log, dispatched_use=shop_dispatches, journal=journal,
-                spawn_approach=approach, purchase_corroboration=purchase_corroboration)
+                spawn_approach=approach, purchase_corroboration=purchase_corroboration,
+                ocr_informational=ocr.informational())
             all_losses = (seq.losses + ([seq.loss] if seq.loss is not None else [])) if seq is not None else []
             report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
                           loss_at=(all_losses[-1].at if all_losses else None),
@@ -1096,6 +1116,7 @@ def _run(ctx):
             ctx.input.motion = None
     finally:
         reader.close()
+        ocr.close()
         if video.process.poll() is None:
             video.close()
     if spawn_only:

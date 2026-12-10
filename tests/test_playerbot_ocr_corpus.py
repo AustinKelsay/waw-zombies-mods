@@ -5,7 +5,9 @@ frames at 10 s, 31 from full-frame captures), each with the labels read by eye. 
 
 * zero false positives: no canonical prompt where the frame has none, and no panel where it is closed;
 * at least 95% exact on prompts and on the panel;
-* at least 90% exact on the score, weapon name, clip and reserve where the label is legible.
+* at least 90% exact on the score and the weapon name where the label is legible.
+* clip and reserve are INFORMATIONAL (#289 2026-12-10): no decision reads them, so the gate asserts zero
+  readings where the label is not legible (the HUD hidden, or no weapon name), and only reports their accuracy.
 
 It skips loudly, and only, when the tesseract binary is missing.
 """
@@ -82,27 +84,42 @@ class OcrCorpusGateTests(unittest.TestCase):
             self.assertGreaterEqual(s["exact"] / s["n"], PROMPT_EXACT, f"{key}: {self.misses.get(key)}")
 
     def test_digit_and_weapon_readers_meet_the_gate(self):
+        informational_false = {"clip": [], "reserve": []}
         for entry in self.labels:
+            name = ocr.read_name_band(self._band(entry, "name"))
             if entry["score"] is not None:
                 self._score("score", ocr.read_score_band(self._band(entry, "score")) == entry["score"],
                             entry["score"], None, entry["id"])
-                name = ocr.read_name_band(self._band(entry, "name"))
                 self._score("weapon", name == entry["weapon"], entry["weapon"], name, entry["id"])
-            if entry["clip"] is not None:
-                ammo = self._band(entry, "ammo")
-                clip = ocr.read_clip_band(ammo)
-                reserve = ocr.read_reserve_band(ammo)
-                self._score("clip", clip == entry["clip"], entry["clip"], clip, entry["id"])
-                self._score("reserve", reserve == entry["reserve"], entry["reserve"], reserve, entry["id"])
-        report = []
-        for key in ("score", "weapon", "clip", "reserve", "prompt", "panel"):
-            s = self.stats.get(key, {"n": 0, "exact": 0})
-            if s["n"]:
-                report.append(f"{key:8} {s['exact']:3d}/{s['n']:<3d} {100 * s['exact'] / s['n']:5.1f}%")
-        print("\nOCR corpus accuracy (exact):\n  " + "\n  ".join(report), file=sys.stderr)
-        for key in ("score", "weapon", "clip", "reserve"):
+            # The informational rule of the production reader: no clip or reserve without a legible HUD.
+            legible = ocr.ammo_legible(name, panel_open=entry["panel_open"])
+            ammo = self._band(entry, "ammo")
+            readings = {"clip": ocr.read_clip_band(ammo) if legible else None,
+                        "reserve": ocr.read_reserve_band(ammo) if legible else None}
+            for key in ("clip", "reserve"):
+                gold = entry[key]
+                if gold is None:
+                    if readings[key] is not None:
+                        informational_false[key].append((entry["id"], readings[key]))
+                else:
+                    self._score(key, readings[key] == gold, gold, readings[key], entry["id"])
+        for key in ("score", "weapon"):
             s = self.stats[key]
             self.assertGreaterEqual(s["exact"] / s["n"], DIGIT_EXACT, f"{key}: {self.misses.get(key)}")
+        for key in ("clip", "reserve"):
+            self.assertEqual(informational_false[key], [], f"{key}: false readings where not legible")
+
+    @classmethod
+    def tearDownClass(cls):
+        stats = getattr(cls, "stats", {})
+        report = []
+        for key in ("score", "weapon", "clip", "reserve", "prompt", "panel"):
+            s = stats.get(key)
+            if s and s["n"]:
+                tag = " (informational)" if key in ("clip", "reserve") else ""
+                report.append(f"{key:8} {s['exact']:3d}/{s['n']:<3d} {100 * s['exact'] / s['n']:5.1f}%{tag}")
+        if report:
+            print("\nOCR corpus accuracy (exact):\n  " + "\n  ".join(report), file=sys.stderr)
 
 
 if __name__ == "__main__":

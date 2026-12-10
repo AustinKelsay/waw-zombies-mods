@@ -18,8 +18,11 @@ ERRORS_FILE = "evidence-errors.json"
 
 
 def shop_evidence(*, enabled, spawn_balance, name_labels, prompt_labels, wall_cues, ticks,
-                  dispatched_use, journal, spawn_approach, purchase_corroboration) -> dict:
-    """The shop.json payload. ``name_labels`` and ``prompt_labels`` are the sorted exemplar labels in use."""
+                  dispatched_use, journal, spawn_approach, purchase_corroboration, ocr_informational=None) -> dict:
+    """The shop.json payload. ``name_labels`` and ``prompt_labels`` are the sorted exemplar labels in use.
+
+    ``ocr_informational`` (clip and reserve readings) is evidence only: no decision reads it.
+    """
     evidence = {
         "enabled": enabled,
         "spawn_balance": spawn_balance,
@@ -33,6 +36,7 @@ def shop_evidence(*, enabled, spawn_balance, name_labels, prompt_labels, wall_cu
     evidence["spawn_approach"] = spawn_approach
     evidence["purchase_corroboration"] = purchase_corroboration
     evidence["dispatched_use"] = dispatched_use
+    evidence["ocr_informational"] = dict(ocr_informational or {})
     return evidence
 
 

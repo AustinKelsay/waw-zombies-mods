@@ -1,0 +1,263 @@
+"""Off-path OCR worker: the look tick never waits, and stale readings never certify (#289, 2026-12-10).
+
+Fake OCR readers stand in for tesseract, so the tests are fast and offline. The slow reader sleeps 0.9 s,
+the cost of a whole frame, to prove the control tick is unaffected.
+"""
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from waw_harness import playerbot_hud  # noqa: E402
+from waw_harness import playerbot_ocr_worker as worker_mod  # noqa: E402
+from waw_harness.playerbot_ocr_worker import OcrWorker  # noqa: E402
+from waw_harness.playerbot_wallbuy import debit_confirmed  # noqa: E402
+
+
+def frame(t):
+    return SimpleNamespace(t_mono=t, width=1280, height=720, channels=3, pixels=b"")
+
+
+def constant_readers(**values):
+    return {key: (lambda f, v=value: v) for key, value in values.items()}
+
+
+def slow(seconds, value):
+    def read(_frame):
+        time.sleep(seconds)
+        return value
+    return read
+
+
+class FakeClock:
+    def __init__(self, t=100.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class LookTickTests(unittest.TestCase):
+    def test_a_900_ms_ocr_never_delays_the_10_hz_look_tick(self):
+        readers = {"prompt": slow(.9, "kar98k:gun"), "panel": slow(.9, False), "score": slow(.9, 500),
+                   "name": slow(.9, "Colt M1911"), "clip": slow(.9, 2), "reserve": slow(.9, 32)}
+        ocr = OcrWorker(readers)
+        ocr.set_phase("shop")
+        try:
+            durations = []
+            ticks = 0
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                start = time.monotonic()
+                f = frame(start)
+                ocr.request(f)              # the scene reader's per-frame call
+                ocr.snapshot_labels()        # the control tick's read of the latest result
+                durations.append(time.monotonic() - start)
+                ticks += 1
+                time.sleep(max(0.0, .1 - (time.monotonic() - start)))
+            self.assertGreaterEqual(ticks, 15)
+            self.assertLess(max(durations), .05, f"a tick waited for OCR: {max(durations):.3f}s")
+        finally:
+            ocr.close(timeout=5)
+
+    def test_a_request_returns_at_once_even_while_a_read_is_in_progress(self):
+        gate = threading.Event()
+        ocr = OcrWorker({"prompt": lambda f: (gate.wait(5), "none")[1]})
+        ocr.set_phase("shop")
+        try:
+            start = time.monotonic()
+            ocr.request(frame(1.0))
+            ocr.request(frame(1.1))  # a newer frame while the first is still being read
+            self.assertLess(time.monotonic() - start, .05)
+        finally:
+            gate.set()
+            ocr.close(timeout=5)
+
+    def test_the_newest_frame_wins_and_bands_merge_while_a_read_is_pending(self):
+        seen = []
+        ocr = OcrWorker({"prompt": lambda f: seen.append(("prompt", f.t_mono)) or "none",
+                         "score": lambda f: seen.append(("score", f.t_mono)) or 500}, cadence={"score": 0.0})
+        ocr.set_phase("shop")
+        try:
+            ocr.request(frame(1.0), keys=("prompt",))
+            ocr.request(frame(2.0), keys=("score",))
+            deadline = time.monotonic() + 2
+            while ocr.completed < 2 and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIn(("score", 2.0), seen)
+            self.assertNotIn(("prompt", 1.0), seen[1:], "a merged key must read the newest frame")
+        finally:
+            ocr.close()
+
+
+class CertificationTests(unittest.TestCase):
+    def test_a_press_is_certified_only_by_a_reading_on_that_exact_frame(self):
+        ocr = OcrWorker(constant_readers(prompt="kar98k:gun"))
+        ocr.set_phase("wall_buy")
+        try:
+            certified = frame(5.0)
+            self.assertEqual(ocr.wait_for("prompt", certified, timeout=2), "kar98k:gun")
+        finally:
+            ocr.close()
+
+    def test_a_fresh_reading_from_another_frame_never_certifies_a_press(self):
+        gate = threading.Event()
+
+        def prompt_reader(f):
+            if f.t_mono == 2.0:
+                gate.wait(5)  # the certified frame's read is still in progress
+            return "kar98k:gun" if f.t_mono == 1.0 else "none"
+
+        ocr = OcrWorker({"prompt": prompt_reader})
+        ocr.set_phase("wall_buy")
+        try:
+            self.assertEqual(ocr.wait_for("prompt", frame(1.0), timeout=2), "kar98k:gun")
+            # A fresh kar98k reading exists, but it is frame 1.0's, not the certified frame's 2.0.
+            self.assertIsNone(ocr.wait_for("prompt", frame(2.0), timeout=.2))
+        finally:
+            gate.set()
+            ocr.close()
+
+    def test_a_reading_older_than_its_freshness_bound_is_unknown_to_every_caller(self):
+        clock = FakeClock(100.0)
+        ocr = OcrWorker(constant_readers(prompt="kar98k:gun"), clock=clock)
+        ocr.set_phase("shop")
+        try:
+            ocr.request(frame(100.0))
+            deadline = time.monotonic() + 2
+            while ocr.completed < 1 and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(ocr.value("prompt"), "kar98k:gun")
+            clock.t += worker_mod.MAX_AGE_S["prompt"] + .01
+            self.assertIsNone(ocr.value("prompt"))
+            self.assertNotIn("shop_prompt", ocr.snapshot_labels())
+        finally:
+            ocr.close()
+
+    def test_an_unknown_wait_is_none_not_a_guess(self):
+        ocr = OcrWorker(constant_readers(prompt=None))
+        ocr.set_phase("wall_buy")
+        try:
+            self.assertIsNone(ocr.wait_for("prompt", frame(3.0), timeout=2))
+        finally:
+            ocr.close()
+
+
+class DebitFreshnessTests(unittest.TestCase):
+    def test_a_score_read_from_before_the_press_never_confirms_a_debit(self):
+        clock = FakeClock(10.0)
+        ocr = OcrWorker(constant_readers(score=300, prompt="none"), clock=clock)
+        ocr.set_phase("wall_buy")
+        try:
+            ocr.request(frame(10.0))
+            deadline = time.monotonic() + 2
+            while ocr.completed < 2 and time.monotonic() < deadline:
+                time.sleep(.01)
+            labels = ocr.snapshot_labels()
+            self.assertEqual(labels["score_t"], 10.0)
+            # The press began at 10.5: a score captured at 10.0 cannot show that debit.
+            self.assertFalse(debit_confirmed(labels, before=500, price=200, frame_t=labels["score_t"], since=10.5))
+        finally:
+            ocr.close()
+
+
+class CadenceTests(unittest.TestCase):
+    def test_score_is_read_at_1_hz_and_at_the_fast_rate_during_a_wall_buy(self):
+        clock = FakeClock(0.0)
+        ocr = OcrWorker(constant_readers(score=500), clock=clock)
+        ocr.set_phase("shop")
+        try:
+            self.assertIn("score", ocr.request(frame(0.0), now=0.0))
+            self.assertNotIn("score", ocr.request(frame(0.5), now=0.5))
+            self.assertIn("score", ocr.request(frame(1.0), now=1.0))
+            ocr.set_phase("wall_buy")
+            ocr.set_fast_score(True)
+            self.assertIn("score", ocr.request(frame(1.25), now=1.25))
+        finally:
+            ocr.close()
+
+    def test_an_idle_worker_requests_nothing(self):
+        ocr = OcrWorker(constant_readers(prompt="none"))
+        try:
+            self.assertEqual(ocr.request(frame(1.0), now=1.0), ())
+        finally:
+            ocr.close()
+
+    def test_a_reader_failure_reads_unknown_and_the_worker_keeps_running(self):
+        def broken(_frame):
+            raise RuntimeError("tesseract glitch")
+        ocr = OcrWorker({"prompt": broken, "score": constant_readers(score=500)["score"]})
+        ocr.set_phase("shop")
+        try:
+            ocr.request(frame(1.0), keys=("prompt", "score"))
+            deadline = time.monotonic() + 2
+            while ocr.completed < 2 and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIsNone(ocr.value("prompt"))
+            self.assertEqual(ocr.value("score"), 500)
+            self.assertTrue(any("tesseract glitch" in e for e in ocr.errors))
+        finally:
+            ocr.close()
+
+    def test_close_stops_the_worker_thread(self):
+        ocr = OcrWorker(constant_readers(prompt="none"))
+        ocr.close(timeout=2)
+        self.assertFalse(ocr.thread.is_alive())
+
+
+class DecisionPathTests(unittest.TestCase):
+    """Clip and reserve are informational evidence only (#289 2026-12-10): no decision path consumes them."""
+
+    def test_decision_labels_never_carry_clip_or_reserve(self):
+        ocr = OcrWorker(constant_readers(prompt="kar98k:gun", score=500, name="Colt M1911", clip=2, reserve=32))
+        ocr.set_phase("shop")
+        try:
+            ocr.request(frame(1.0))
+            deadline = time.monotonic() + 2
+            while ocr.completed < 5 and time.monotonic() < deadline:
+                time.sleep(.01)
+            labels = ocr.snapshot_labels()
+            self.assertNotIn("clip", labels)
+            self.assertNotIn("reserve", labels)
+            self.assertEqual(labels["equipped"], "colt")
+            self.assertEqual(ocr.informational()["clip"]["value"], 2)  # recorded for evidence
+        finally:
+            ocr.close()
+
+    def test_the_hud_decision_labels_exclude_ammo(self):
+        self.assertFalse(hasattr(playerbot_hud, "read_clip"))
+        self.assertFalse(hasattr(playerbot_hud, "read_reserve"))
+
+    def test_only_the_ocr_modules_call_the_ammo_readers(self):
+        allowed = {"playerbot_ocr.py", "playerbot_ocr_worker.py"}
+        callers = set()
+        for path in (ROOT / "scripts" / "waw_harness").glob("*.py"):
+            text = path.read_text()
+            if "read_clip(" in text or "read_reserve(" in text or "read_clip_band(" in text:
+                callers.add(path.name)
+        self.assertLessEqual(callers, allowed, f"an ammo reader is consumed outside OCR: {callers - allowed}")
+
+    def test_the_scene_reader_takes_text_from_the_worker_without_synchronous_ocr(self):
+        from waw_harness import playerbot_scene
+        blank = SimpleNamespace(t_mono=2.0, width=1280, height=720, channels=3, pixels=bytes(1280 * 720 * 3))
+        ocr = OcrWorker(constant_readers(prompt="none", score=500))
+        ocr.set_phase("shop")
+        try:
+            original = playerbot_hud.shop_labels
+            playerbot_hud.shop_labels = lambda *a, **k: (_ for _ in ()).throw(AssertionError("sync OCR on scene path"))
+            try:
+                reading = playerbot_scene.analyze_frame(blank, ocr=ocr)
+            finally:
+                playerbot_hud.shop_labels = original
+            self.assertIsNotNone(reading)
+        finally:
+            ocr.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

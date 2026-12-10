@@ -156,8 +156,10 @@ class WallHoldScene:
         """The frame that shows the debit after ``since``, or None while it does not."""
         frame = next_frame()
         reading = self.observe(frame)
+        # The debit is judged on the score's own frame when the scene carries one (#289 OCR worker).
         if reading is None or not debit_confirmed(reading.labels, before=before, price=price,
-                                                  frame_t=reading.t_mono, since=since):
+                                                  frame_t=reading.labels.get("score_t", reading.t_mono),
+                                                  since=since):
             return None
         self.confirmed = frame
         return frame

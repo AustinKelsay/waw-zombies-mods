@@ -380,6 +380,17 @@ def _hud_visible(frame) -> bool:
     return station_panel_open(frame) is False
 
 
+def ammo_legible(name_value, panel_open) -> bool:
+    """The clip and reserve readings are informational and trusted only where the HUD is legible:
+    no Station panel, and the equipped weapon name read. Corpus: this rule removes every false clip or
+    reserve reading on a frame labelled as not legible."""
+    return panel_open is False and name_value is not None
+
+
+def _ammo_legible(frame) -> bool:
+    return _hud_visible(frame) and read_weapon(frame) is not None
+
+
 def read_score(frame) -> int | None:
     return _read(frame, "score", "score", read_score_band) if _hud_visible(frame) else None
 
@@ -389,8 +400,10 @@ def read_weapon(frame) -> str | None:
 
 
 def read_clip(frame) -> int | None:
-    return _read(frame, "clip", "ammo", read_clip_band) if _hud_visible(frame) else None
+    """INFORMATIONAL ONLY (evidence): no decision path may read it (#289 2026-12-10)."""
+    return _read(frame, "clip", "ammo", read_clip_band) if _ammo_legible(frame) else None
 
 
 def read_reserve(frame) -> int | None:
-    return _read(frame, "reserve", "ammo", read_reserve_band) if _hud_visible(frame) else None
+    """INFORMATIONAL ONLY (evidence): no decision path may read it (#289 2026-12-10)."""
+    return _read(frame, "reserve", "ammo", read_reserve_band) if _ammo_legible(frame) else None

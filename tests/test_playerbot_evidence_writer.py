@@ -136,8 +136,10 @@ class ShopEvidenceTests(unittest.TestCase):
         payload = writer.shop_evidence(
             enabled=True, spawn_balance=500, name_labels=["colt"], prompt_labels=["kar98k:gun"],
             wall_cues=[], ticks=[{"tick": 1}], dispatched_use=[{"reason": "wall"}], journal=journal,
-            spawn_approach={"tries": 1}, purchase_corroboration=[])
+            spawn_approach={"tries": 1}, purchase_corroboration=[],
+            ocr_informational={"clip": {"value": 2, "frame_t": 4.0, "done_t": 4.1}})
         self.assertEqual(payload["purchases"], [{"reason": "wall_hud_confirmed", "balance": 300}])
+        self.assertEqual(payload["ocr_informational"]["clip"]["value"], 2)  # evidence only
         self.assertEqual(payload["exemplar_labels"], {"name": ["colt"], "prompt": ["kar98k:gun"]})
         self.assertEqual(payload["spawn_approach"], {"tries": 1})
 

@@ -36,6 +36,13 @@ WALL_BUY_PREFIXES = ("kar98k:", "carbine:")
 station_panel_open = playerbot_ocr.station_panel_open
 
 
+def panel_from_results(panel_value, prompt=None):
+    """The panel reading from an OCR result (``panel_value``) and the frame's prompt: a wall buy is never a panel."""
+    if isinstance(prompt, str) and prompt.startswith(WALL_BUY_PREFIXES):
+        return False
+    return panel_value
+
+
 def panel_state(frame, prompt=None):
     """True (open), False (closed) or None (unknown) for one frame.
 
