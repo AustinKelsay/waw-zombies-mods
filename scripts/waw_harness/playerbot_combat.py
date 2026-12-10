@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 7
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3))
+CONTROLLER_VERSION = 8
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -32,6 +32,11 @@ IDLE_RELOAD_S = 2.0
 # units at a 40+ unit miss; a 10 unit bound starved the take to 8 rounds, so
 # the bound sits where it removes that waste and keeps mid-range fire.
 FIRE_MISS_UNITS = 20.0
+# v8 (#289 round 3, grading-only evidence, 29 Kar98k shots): a shot whose pre-shot lateral error was under 5
+# units hit 6 of 7 times; none of 9 shots at 5-10 units hit. The rifle therefore gets its own 5 unit gate.
+# The pistol keeps FIRE_MISS_UNITS. One take, so the constant is a measured starting point to re-check live.
+RIFLE_FIRE_MISS_UNITS = 5.0
+RIFLE_WEAPONS = frozenset({"kar98k"})
 # Close knife (v5): the existing 64-unit knife range, and a lateral-offset cone
 # (distance x sin(aim error)) instead of the 1.5 degree firing gate. Policy
 # constants, not measured melee geometry: the live take must confirm them.
@@ -48,6 +53,13 @@ KNIFE_HOLD_MAX_S = 3.0
 KNIFE_CLOSING_UNITS = 1.0
 CLOSING_WINDOW_S = .6
 CLOSING_MIN_SPAN_S = .2
+
+
+def fire_miss_units(weapon, controller_version):
+    """Lateral-error bound for a fire decision. Only controller v8 and later gate rifles separately."""
+    if controller_version >= 8 and weapon in RIFLE_WEAPONS:
+        return RIFLE_FIRE_MISS_UNITS
+    return FIRE_MISS_UNITS
 
 
 def _int(fields, key, lo, hi):
@@ -202,7 +214,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -378,8 +390,9 @@ class CombatPolicy:
         # v6 (#289 take 1): the fire gate tests the raw angle, the look gate the noisy one. Between them a
         # 1.6 degree raw error at 1370 units sat in a dead band (139 waits, zero shots). When the fire gate
         # refuses, steer the raw error instead of stopping inside the noisy tolerance.
+        miss_units = fire_miss_units(sample.weapon, self.controller_version)
         refused = (self.controller_version >= 6 and sample.clip > 0
-                   and distance * math.radians(angular_error) > FIRE_MISS_UNITS)
+                   and distance * math.radians(angular_error) > miss_units)
         if math.hypot(*errors) > 1.5 or refused:
             steer = errors if math.hypot(*errors) > 1.5 else (yaw, pitch)
             # A conservative per-sample step, additionally subject to the
@@ -401,7 +414,7 @@ class CombatPolicy:
             action, cooldown = "knife", .75
         elif sample.clip > 0:
             if (self.controller_version >= 4
-                    and math.dist(target.position, sample.eye) * math.radians(angular_error) > FIRE_MISS_UNITS):
+                    and math.dist(target.position, sample.eye) * math.radians(angular_error) > miss_units):
                 # Keep tracking the acquisition, but do not spend a round the
                 # current aim solution cannot land at this distance.
                 return CombatDecision(entity=target.entity)

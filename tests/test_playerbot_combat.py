@@ -407,7 +407,7 @@ class ReloadEvidenceTests(unittest.TestCase):
         self.assertEqual(AimSettings().provenance(None, controller_version=5, probe_version=3)["combat_controller_version"], 5)
         self.assertEqual(AimSettings().provenance(None, controller_version=6, probe_version=3)["combat_controller_version"], 6)
         self.assertEqual(AimSettings().provenance(None, controller_version=7, probe_version=3)["combat_controller_version"], 7)
-        for controller, probe in ((8, 3), (4, 2), (5, 2), (6, 2), (7, 2), (4, 4)):
+        for controller, probe in ((9, 3), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (4, 4)):
             with self.subTest(controller=controller), self.assertRaises(ValueError):
                 AimSettings().provenance(None, controller_version=controller, probe_version=probe)
 
@@ -426,6 +426,44 @@ class ReloadEvidenceTests(unittest.TestCase):
         legacy = self.policy(3)
         self.assertEqual(legacy.decide(far, now=.1, enabled=True).action, "fire")
         self.assertEqual(FIRE_MISS_UNITS, 20.)
+
+
+class WeaponFireGateTests(unittest.TestCase):
+    """v8 (#289 round 3): the Kar98k fire gate is 5 units of lateral error; the pistol keeps 20."""
+
+    axes = {"yaw": {"small_step_median": -.1, "max_count_supported": 64},
+            "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+
+    def decide(self, version, weapon, lateral, distance=600):
+        from dataclasses import replace
+        from waw_harness.playerbot_combat import AimSettings, CombatPolicy, CombatSample, ZombieTarget
+        policy = CombatPolicy(AimSettings(0, 0, 1), self.axes, controller_version=version)
+        sample = CombatSample(1, 1, 0, 100, 0, .1, (0, 0, 0), 0, 0, weapon, 8, 40,
+                              (ZombieTarget(1, (distance, lateral, 0)),))
+        return policy.decide(sample, now=.1, enabled=True).action
+
+    def test_kar98k_round_is_withheld_when_its_lateral_error_is_outside_the_measured_hit_window(self):
+        # Round 3 of #289 take 2: 6 of 7 Kar98k shots with pre-shot lateral error under 5 units hit;
+        # none of 9 shots between 5 and 10 units did. A 6 unit miss at 600 units is steered, not fired.
+        self.assertEqual(self.decide(8, "kar98k", 6), "look")
+
+    def test_kar98k_fires_inside_the_measured_hit_window(self):
+        self.assertEqual(self.decide(8, "kar98k", 4), "fire")
+
+    def test_pistol_keeps_the_twenty_unit_gate(self):
+        self.assertEqual(self.decide(8, "zombie_colt", 6), "fire")
+        self.assertEqual(self.decide(8, "zombie_colt", 25), "look")
+
+    def test_archived_controller_versions_keep_the_single_gate(self):
+        self.assertEqual(self.decide(7, "kar98k", 6), "fire")
+
+    def test_rifle_gate_constant_and_guidance_version(self):
+        from waw_harness.playerbot_combat import AimSettings, FIRE_MISS_UNITS, RIFLE_FIRE_MISS_UNITS, CONTROLLER_VERSION
+        self.assertEqual((RIFLE_FIRE_MISS_UNITS, FIRE_MISS_UNITS), (5., 20.))
+        self.assertEqual(CONTROLLER_VERSION, 8)
+        self.assertEqual(AimSettings().provenance(None, controller_version=8, probe_version=3)["combat_controller_version"], 8)
+        with self.assertRaises(ValueError):
+            AimSettings().provenance(None, controller_version=8, probe_version=2)
 
 
 class ReleaseArtifactTests(unittest.TestCase):
