@@ -9,7 +9,7 @@ first Stage, ``gauntlet_test_next_cycle_order``).
 Assert: the schedule (``HIGH_ROUND_APPLIED next_dog_round``) is the target round and that round is a
 Hellhound Round with live stock hounds; exactly one Pack Leader spawns there with the solo health for the
 round and dies before the Stage clears; after the Stage Transition, Nacht has no Pack Leader through its
-prep phase and first round, and no variant event at all.
+prep phase and first round, and no Pack Leader event (from round 12 its ordinary rounds may promote Elites, #361).
 """
 
 from __future__ import annotations
@@ -96,11 +96,12 @@ def run(ctx, *, health: str) -> None:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             state = pl.variant(ctx)
-            ctx.require("no_pack_leader", state.get("count") == "0", str(state))
+            # Nacht's Stage starts past round 12, so it may promote Elites (#361); only the Pack Leader is barred.
+            ctx.require("no_pack_leader", "pack_leader" not in state.get("variants", "-"), str(state))
             time.sleep(1.0)
         ctx.tail.poll()
-        events = ctx.tail.events_since(cursor, "BZ_EVENT", "VARIANT")
-        ctx.require("no_variant_events", events == [], "; ".join(e.raw for e in events[:3]))
+        events = [e for e in ctx.tail.events_since(cursor, "BZ_EVENT", "VARIANT") if e.fields.get("id") == "pack_leader"]
+        ctx.require("no_pack_leader_events", events == [], "; ".join(e.raw for e in events[:3]))
         common.record(ctx, "next_map", {"stage": stage.raw, "first_round": first.raw})
         ctx.capture("next_map_no_pack_leader")
         errors = ctx.tail.fatal_errors(stage.offset)
