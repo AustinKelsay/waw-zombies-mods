@@ -513,12 +513,10 @@ class ChargerCase(EliteCase):
     def charger(self):
         return self.call("bz_variants_get", CHARGER)
 
-    def promote_charger(self, round_num: int = 12, origin=(400, 0, 0), stock_rate=None):
+    def promote_charger(self, round_num: int = 12, origin=(400, 0, 0)):
         self.init()
         self.ordinary_round(round_num, 10)
         z = self.fresh_zombie(origin)
-        if stock_rate is not None:
-            z.set_field("moveplaybackrate", stock_rate)
         rec = self.call("bz_variants_promote", z, CHARGER, round_num)
         return z, rec
 
@@ -563,12 +561,9 @@ class TestChargerRate(ChargerCase):
         return self.gsc.call(HOOKS, "bz_recompute_zombie_move_rate", z)
 
     def test_base_rate_rule(self) -> None:
-        rate = lambda stock: self.call("bz_variants_base_rate", self.charger(), stock)  # noqa: E731
-        self.assertAlmostEqual(rate(UNDEFINED), 1.25)
-        self.assertAlmostEqual(rate(0), 1.25)
-        self.assertAlmostEqual(rate(1.0), 1.25)
-        self.assertAlmostEqual(rate(0.8), 1.0)
-        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.brute(), 1.0), 1.0)
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.charger()), 1.25)
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.brute()), 1.0)
+        self.assertAlmostEqual(self.call("bz_variants_base_rate", self.pack_leader()), 1.0)
 
     def test_promote_sprints_at_one_and_a_quarter(self) -> None:
         z, rec = self.promote_charger(12)
@@ -592,16 +587,22 @@ class TestChargerRate(ChargerCase):
         self.assertIs(brec.get_field("base_rate"), UNDEFINED)
         self.assertNotIn("rate", self.events("promote")[-1])
 
-    def test_rate_scales_from_the_stock_base(self) -> None:
-        # The composer saved a base before the promotion: the Charger multiplies it, never stacks on its own.
-        self.init()
-        self.ordinary_round(12, 10)
-        z = self.fresh_zombie()
-        z.set_field("bz_base_moveplaybackrate", 0.8)
-        z.set_field("moveplaybackrate", 0.8)
-        self.call("bz_variants_promote", z, CHARGER, 12)
-        self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.0)
-        self.assertAlmostEqual(z.get_field("moveplaybackrate"), 1.0)
+    def test_base_is_1_25_whatever_the_zombie_moves_at_when_promoted(self) -> None:
+        # Live, #362: freeze_ai held the promoted zombie at 0.01, and a base read from it came out 0.0125. A slow,
+        # a stun or a base the composer saved earlier must not shrink the Charger's own base either.
+        for live, saved in ((0.01, None), (0.6, 1.0), (0.8, 0.8), (1.0, None)):
+            with self.subTest(live=live, saved=saved):
+                self.init()
+                self.ordinary_round(12, 10)
+                z = self.fresh_zombie()
+                z.set_field("moveplaybackrate", live)
+                if saved is not None:
+                    z.set_field("bz_base_moveplaybackrate", saved)
+                rec = self.call("bz_variants_promote", z, CHARGER, 12)
+                self.assertAlmostEqual(z.get_field("bz_base_moveplaybackrate"), 1.25)
+                self.assertAlmostEqual(z.get_field("moveplaybackrate"), 1.25)
+                self.assertAlmostEqual(rec.get_field("base_rate"), 1.25)
+        self.assertEqual(self.events("promote")[0]["rate"], "1.25")
 
     def test_it_keeps_the_sprint_where_the_brute_falls_back_to_a_run(self) -> None:
         z, rec = self.promote_charger(12)

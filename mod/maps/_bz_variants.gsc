@@ -47,7 +47,7 @@
 //   - Readable: electrical short sparks pulsed on J_SpineUpper every 1.5 s (an all-4-map stock effect that
 //     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane. No health bar.
 //   - Charger (#362): 2x round health (+25% per player past the first, at least 1,000), the stock sprint cycle
-//     at a 1.25x playback rate, 1x hits. The rate is its bz_base_moveplaybackrate, so every mod slow
+//     at a 1.25x playback rate, 1x hits. 1.25 is its bz_base_moveplaybackrate, so every mod slow
 //     (maps\_bz_hooks bz_recompute_zombie_move_rate: Crossbow pin 0.30, Variant Cryo 0.50, Acid, Flame 0.80)
 //     scales from the faster base: Cryo brings it to 0.625. Blood mist pulsed on J_Head every 1.0 s (the
 //     all-4-map misc/fx_zombie_bloodsplat, also loaded by _bz_elem_new) and a "CHARGER" line.
@@ -785,36 +785,28 @@ bz_variants_sprints( v )
 	return IsDefined( v ) && IsDefined( v.move ) && v.move == "sprint";
 }
 
-// The base playback rate a variant moves at: the zombie's stock rate (1 when unset) x rate_mult. Pure.
-bz_variants_base_rate( v, stock_rate )
+// The base playback rate a variant moves at: rate_mult over the stock 1 (stock zombie_spawn_init() never sets a
+// rate), 1 without one. Never read from the zombie's live moveplaybackrate: a slow, a stun or the test agent's pin
+// can hold that at 0.01 when it is promoted (live, #362: 1.25 x a pinned 0.01). Pure.
+bz_variants_base_rate( v )
 {
-	rate = 1.0;
-	if ( IsDefined( stock_rate ) && stock_rate > 0 )
+	if ( IsDefined( v ) && IsDefined( v.rate_mult ) && v.rate_mult > 0 )
 	{
-		rate = stock_rate;
+		return v.rate_mult;
 	}
-	if ( IsDefined( v ) && IsDefined( v.rate_mult ) )
-	{
-		rate = rate * v.rate_mult;
-	}
-	return rate;
+	return 1.0;
 }
 
 // Sets moveplaybackrate and the mod's composed base (bz_base_moveplaybackrate, which every mod slow scales from)
-// to the variant's base rate. A variant without a rate_mult other than 1 keeps the stock rate untouched.
-// Returns the base rate, or undefined.
+// to the variant's base rate. A slow in force is re-applied from the new base by the composer's next pass. A
+// variant without a rate_mult other than 1 keeps the stock rate untouched. Returns the base rate, or undefined.
 bz_variants_apply_rate( ai, v )
 {
 	if ( !IsDefined( v ) || !IsDefined( v.rate_mult ) || v.rate_mult == 1 )
 	{
 		return undefined;
 	}
-	stock = ai.bz_base_moveplaybackrate;
-	if ( !IsDefined( stock ) )
-	{
-		stock = ai.moveplaybackrate;
-	}
-	rate = bz_variants_base_rate( v, stock );
+	rate = bz_variants_base_rate( v );
 	ai.bz_base_moveplaybackrate = rate;
 	ai.moveplaybackrate = rate;
 	return rate;
