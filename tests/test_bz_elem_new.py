@@ -182,7 +182,9 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
 
         self.assertEqual(len(gsc.emitted_events), before_events)
         self.assertEqual(len(gsc.spawned_entities), before_entities)
-        self.assertEqual(gsc.loaded_fx, [])
+        # The only effect left is the Elite Brute's pulse, which maps\_bz_variants loads under the core gate
+        # (Base Zombies ADR-0015): a verified all-4-map stock path, not an Elemental Weapon effect.
+        self.assertEqual(gsc.loaded_fx, ["env/electrical/fx_elec_short_oneshot"])
         self.assertEqual(gsc.played_fx, [])
         self.assertEqual(float(zombie.get_field("moveplaybackrate")), 1.0)
 
