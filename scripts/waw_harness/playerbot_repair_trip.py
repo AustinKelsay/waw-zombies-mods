@@ -177,6 +177,8 @@ def trip_gate(*, lull_between: bool, nearest_units, trips_this_round: int, windo
 
     A board trip needs evidence that the boards were attacked: a lull after a cleared wave (RoundLull), and never in
     round 1, where no board has had a wave against it yet (#289 pass 4; no board-state reader exists to test it).
+    The trip starts only from a fresh narrow facade recognition (``facade``), so its route is dead-reckoned from the
+    scenery-confirmed FACADE_ANCHOR pose, never from engine positions.
     """
     if round_number is not None and round_number < REPAIR_FIRST_ROUND:
         return "round_one"
@@ -210,8 +212,8 @@ class TripObservation:
     facade: bool = False
     sampled: bool = False
     frame: object = None
-    # The engine sample's eye position and yaw. The start pose plans the outbound route (#289 pass 4); the arrival
-    # eye is evidence only. None without a sample.
+    # The engine sample's eye and yaw. Grading evidence only (start pose and arrival): never a route or gate input.
+    # None without a sample.
     eye: tuple | None = None
     yaw: float | None = None
 
@@ -265,17 +267,18 @@ class RepairTrip:
         self.captured = 0
         self.started = None
 
-    def adopt_start_pose(self, eye, yaw: float) -> None:
-        """Plan the outbound route from the measured pose, not the constant anchor (#289 pass 4).
+    def record_start_evidence(self, observation) -> None:
+        """Grading evidence only (#289 pass 4): the engine pose at trip start and its offset from the anchor.
 
-        Take 8 planned from FACADE_ANCHOR, whose median miss is ~109 units, and arrived 101 units from the board.
-        The engine sample's eye and yaw are the bot's own pose when the trip starts, so the dead-reckoned walk begins
-        where the bot stands. The anchor stays as the route for a take with no sample.
+        Live private positions must not steer a trip, so this never changes the route. The route is always planned
+        from FACADE_ANCHOR, the facade pose the trip starts from once the facade is recognized in the scene. The
+        offset shows how far the actual start was from that anchor when the arrival miss is read later.
         """
-        start = (float(eye[0]), float(eye[1]), float(yaw))
+        if observation.eye is None or observation.yaw is None:
+            return
+        start = (float(observation.eye[0]), float(observation.eye[1]), float(observation.yaw))
         self.start_pose = [round(v, 3) for v in start]
         self.start_units_from_anchor = round(math.dist(start[:2], self.anchor[:2]), 1)
-        self.route = plan_route(start, self.target, self.stand[2])
 
     def _record(self) -> dict:
         return {"window": self.window, "round": self.round_number, "stand": [round(v, 3) for v in self.stand],
@@ -302,8 +305,7 @@ class RepairTrip:
         gate = trip_gate(lull_between=pilot.lull.between_waves(clock()), nearest_units=first.nearest_units,
                          trips_this_round=trips, window_attempted=self.window in pilot.repair.attempted,
                          facade=first.facade, sampled=first.sampled, round_number=self.round_number)
-        if first.eye is not None and first.yaw is not None:
-            self.adopt_start_pose(first.eye, first.yaw)
+        self.record_start_evidence(first)
         rec = self._record()
         rec["start"] = round(self.started, 3)
         pilot.repair_trips.append(rec)
