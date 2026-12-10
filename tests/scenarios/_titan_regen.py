@@ -36,6 +36,8 @@ def scenario(short: str) -> Scenario:
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=300.0,
+        # Shi No Numa may stay black for minutes on the rig; the Class buy and regen checks are probes only.
+        render_timeout_s=0.0 if short == "sumpf" else None,
     )
 
 

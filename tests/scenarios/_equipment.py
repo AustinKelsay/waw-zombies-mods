@@ -110,9 +110,12 @@ def arrive(ctx, *expected: str) -> None:
 def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
     """One real throw at the feet; the frozen tough zombie beside it must lose health."""
     x, y, z = THROW_SPOT[short]
+    # #356: a Molotov burns out in a few seconds, so its target must stay put: a firing target is
+    # pinned to its spot and kept clear of the stock stuck-zombie cleanup that recycles it on Nacht.
+    spawn = f"spawn_zombie_at {x} {y + 60} {z}" + (" firing_target" if weapon == MOLOTOV else "")
     ctx.send("freeze_ai 1")
     ctx.send(f"teleport {x} {y} {z} 90 70")
-    ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
+    ctx.send(spawn)
     ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
     before = clips(ctx).get(weapon, 0)
     cursor = ctx.tail.cursor()
@@ -124,7 +127,9 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         after = clips(ctx).get(weapon, 0)
     ctx.require(f"{weapon}_thrown", after == before - 1, f"{before} -> {after}")
     hurt: list = []
-    for i in range(6 if weapon == MONKEY else 14):
+    if weapon == MOLOTOV:  # probe while the fire is still burning, before the first one-second wait
+        hurt = [s for s in oracles.parse_ai(ctx.probe("ai")) if 0 < s.health < ZOMBIE_HEALTH]
+    for i in range(0 if hurt else 6 if weapon == MONKEY else 14):
         time.sleep(1.0)
         if i in (0, 2, 5):
             ctx.capture(f"{weapon}_{i}s")
@@ -133,8 +138,10 @@ def throw(ctx, short: str, weapon: str, *, hurts: bool) -> int:
         if hurt:
             break
         if not zombies:  # on Nacht a spawned test zombie dies by itself within about 4 s
-            ctx.send(f"spawn_zombie_at {x} {y + 60} {z}")
+            ctx.send(spawn)
             ctx.send(f"zombie_health {ZOMBIE_HEALTH}")
+    if hurt and weapon == MOLOTOV:
+        ctx.capture(f"{weapon}_burning")
     if weapon == MONKEY and not hurt:
         # Stock resets the monkey's 8s fuse after it lands. Under load even
         # 14 wall-clock polls covered only 6.7 engine seconds. After the visual

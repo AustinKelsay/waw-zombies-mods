@@ -848,6 +848,12 @@ bz_enforce_player_max_health( player )
 		return false;
 	}
 
+	// Test-only pin (set by the test agent's health verb): leave a harness-arranged pool alone until
+	// something else rewrites maxhealth (a revive, a Class buy). Never set in a release build.
+	if ( IsDefined( player.bzt_health_pinned ) && IsDefined( player.maxhealth ) && Int( player.maxhealth ) == player.bzt_health_pinned )
+	{
+		return false;
+	}
 	want = bz_compute_player_max_health( player );
 	if ( IsDefined( player.maxhealth ) && Int( player.maxhealth ) == want )
 	{

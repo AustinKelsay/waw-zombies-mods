@@ -234,6 +234,8 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn("origin=-245,-140,1;yaw=180;pitch=5", self._event())
         self._send(3, "a3", "health 250")
         self.assertEqual((self.player.get_field("health"), self.player.get_field("maxhealth")), (250, 250))
+        # #356: the max-health watchdog skips a pinned pool.
+        self.assertEqual(self.player.get_field("bzt_health_pinned"), 250)
         self._send(4, "a4", "invuln 1")
         self.assertIn(("enableinvulnerability", ()), self.calls)
         self.assertIn("invuln=1", self._event())
@@ -519,6 +521,9 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(";ok=0;err=weapon_not_precached", self._event())
         self._send(4, "b4", "damage_from_zombie 50")
         self.assertIn(";ok=0;err=no_zombie", self._event())
+        # #356: Nacht leaves the starting pistol out of level.zombie_weapons; it is always loaded.
+        self._send(5, "b5", "give_weapon zombie_colt")
+        self.assertIn(";ok=1;weapon=zombie_colt", self._event())
 
     def _dog(self, **fields):
         from tests.waw_sim import FakeEntity, GscArray
