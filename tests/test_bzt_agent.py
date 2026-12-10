@@ -43,6 +43,10 @@ ALLOWED_EXTERNAL_CALLS = {
     "maps/_bz_hooks::bz_get_revive_time",
     "maps/_bzt_menu_lab::bzt_menu_lab_open",
     "maps/_bzt_menu_lab::bzt_menu_lab_dvars",
+    # #127 Medic cadence check: grant a Class with no Station (set_class), and drain the held reserve (drain_reserve).
+    "maps/_bz_classes::bz_class_apply",
+    "maps/_bz_rules::bz_is_valid_class",
+    "maps/_bz_rules::bz_normalize_id",
 }
 
 

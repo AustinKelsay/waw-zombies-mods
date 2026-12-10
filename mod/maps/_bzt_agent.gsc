@@ -240,6 +240,14 @@ bzt_agent_dispatch( seq, verb, toks )
 	{
 		return bzt_agent_refill_ammo( p );
 	}
+	if ( verb == "drain_reserve" )
+	{
+		return bzt_agent_drain_reserve( p );
+	}
+	if ( verb == "set_class" )
+	{
+		return bzt_agent_set_class( p, toks );
+	}
 	if ( verb == "spawn_zombie_at" )
 	{
 		return bzt_agent_spawn_zombie_at( toks );
@@ -477,6 +485,59 @@ bzt_agent_give_weapon( p, toks )
 	p GiveWeapon( name );
 	p SwitchToWeapon( name );
 	return bzt_agent_result( true, "", "weapon=" + name );
+}
+
+// Test-only (this file never ships in the release build): empty the held gun's reserve, and any overflow
+// the Medic regen parked for it, so the next regen tick has room to add a magazine.
+bzt_agent_drain_reserve( p )
+{
+	if ( !IsDefined( p ) )
+	{
+		return bzt_agent_result( false, "no_player", "" );
+	}
+	weapon = p GetCurrentWeapon();
+	if ( !IsDefined( weapon ) || weapon == "none" || weapon == "" )
+	{
+		return bzt_agent_result( false, "no_weapon", "" );
+	}
+	p SetWeaponAmmoStock( weapon, 0 );
+	if ( IsDefined( p.bz_overflow_reserve ) )
+	{
+		norm_w = maps\_bz_rules::bz_normalize_id( weapon );
+		p.bz_overflow_reserve[norm_w] = 0;
+	}
+	return bzt_agent_result( true, "", "weapon=" + weapon + ";stock=" + Int( p GetWeaponAmmoStock( weapon ) ) );
+}
+
+// Test-only Class grant with no Station and no points. It sets the Class and applies its loops, as a
+// purchase does, but skips the purchase hook (no teardown, ledger or CLASS_EQUIPPED). Only a player
+// with no Class yet can be granted one, so no swap path is bypassed.
+bzt_agent_set_class( p, toks )
+{
+	if ( !IsDefined( p ) )
+	{
+		return bzt_agent_result( false, "no_player", "" );
+	}
+	if ( toks.size != 2 )
+	{
+		return bzt_agent_result( false, "usage_set_class_id", "" );
+	}
+	id = maps\_bz_rules::bz_normalize_id( ToLower( toks[1] ) );
+	if ( !maps\_bz_rules::bz_is_valid_class( id ) )
+	{
+		return bzt_agent_result( false, "invalid_class", "class=" + toks[1] );
+	}
+	if ( IsDefined( p.bz_class ) && p.bz_class != "" )
+	{
+		return bzt_agent_result( false, "class_already_set", "class=" + p.bz_class );
+	}
+	p.bz_class = id;
+	if ( !maps\_bz_classes::bz_class_apply( p, id ) )
+	{
+		p.bz_class = "";
+		return bzt_agent_result( false, "class_apply_refused", "class=" + id );
+	}
+	return bzt_agent_result( true, "", "class=" + id + ";applied=" + id );
 }
 
 bzt_agent_refill_ammo( p )

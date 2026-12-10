@@ -1452,6 +1452,8 @@ bz_medic_ammo_regen_tick( medic )
 		fields[0] = bz_log_kv( "player", bz_get_player_label( medic ) );
 		fields[1] = bz_log_kv( "added", summary.self_added );
 		fields[2] = bz_log_kv( "allies", summary.allies_helped );
+		// Game time (ms) so the #127 cadence check measures the 23 s interval on the game clock, not the wall clock.
+		fields[3] = bz_log_kv( "t", GetTime() );
 		bz_log_emit( "MEDIC_AMMO_REGEN", bz_log_join( fields ) );
 	}
 
