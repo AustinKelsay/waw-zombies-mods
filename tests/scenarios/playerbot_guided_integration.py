@@ -386,8 +386,18 @@ def _run(ctx):
                         verdict = guard.observe(panel.station_panel_open(player.frame()), at=time.monotonic())
                         if verdict != "escape":
                             break
+                        # Escape with no panel open would open the game menu: the frame detector alone is not
+                        # enough (take 11 pressed Escape on a false positive), so require the native open too.
+                        ctx.tail.poll()
+                        if not ctx.tail.events_since(panel_offset, family="BZ_EVENT", event_type="STATION_OPEN"):
+                            shop_log.append({"at": time.monotonic(), "event": "panel_escape_vetoed",
+                                             "reason": "no_native_station_open"})
+                            verdict = "no_native_open"
+                            break
                         player.set_phase("paused")  # releases every key and resets the combat owner
                         paused = True
+                        # A phase change clears the port's fresh frame; take one before any input (take 11).
+                        player.frame()
                         player.act(GameplayAction("menu_back", .08))  # Escape, the one bounded close
                         time.sleep(panel.FRAME_LAG_S)
                     shop_log.extend(guard.evidence)
@@ -397,6 +407,8 @@ def _run(ctx):
                         shop_log.append({"at": time.monotonic(), "event": "panel_not_closed", "verdict": verdict})
                     return verdict
 
+                ctx.tail.poll()
+                panel_offset = ctx.tail.cursor()
                 outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
                                    read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
                                    press=press, back_up=back_up, veto=veto_on)
