@@ -1794,7 +1794,9 @@ bz_variants_stock_zombie_count( ai )
 
 // round_start hook (maps\_bz_hooks bz_on_round_start, threaded just before stock round_wait()). Stock
 // round_think() threads round_spawning() first, which sets level.zombie_total to the round's count before
-// its first wait, so the total is readable here: level.zombie_total plus the zombies already spawned.
+// its first wait, so the total is readable here, in the same frame. Its first zombie is already up, but
+// stock lowers level.zombie_total only after spawn_failed() has waited a frame, so level.zombie_total is
+// still the whole count (measured live on Der Riese, #360: 36 at solo round 12, with 1 zombie up).
 bz_variants_on_round_start( round_num )
 {
 	reason = bz_variants_elite_skip_reason( bz_variants_enabled(), round_num, bz_variants_map_name(), bz_variants_gauntlet(), bz_variants_dog_round_active() );
@@ -1841,7 +1843,7 @@ bz_variants_elite_round( round_num, n )
 		zombie_total = level.zombie_total;
 	}
 	alive = bz_variants_stock_zombie_count( GetAiSpeciesArray( "axis", "all" ) );
-	total = zombie_total + alive;
+	total = zombie_total;
 	kinds = bz_variants_elite_kinds( n, RandomInt( 65537 ) );
 	thresholds = bz_variants_elite_thresholds( total, n );
 

@@ -346,10 +346,11 @@ class TestEliteDirector(EliteCase):
         self.assertFalse(any("bz_variants_elite_round" in name for _, name, _ in self.gsc.thread_intents))
 
     def test_director_promotes_the_next_fresh_zombie_after_mid_round(self) -> None:
-        # Round 12, solo: 36 zombies. At the round_start hook stock has spawned the first (zombie_total 35).
-        self.ordinary_round(12, 35)
+        # Round 12, solo: 36 zombies. At the round_start hook stock's first zombie is up, but stock lowers
+        # level.zombie_total only after spawn_failed() waits a frame, so it still reads 36 (live, #360).
+        self.ordinary_round(12, 36)
         early = self.fresh_zombie((1, 0, 0))
-        spawned = {"n": 1}
+        spawned = {"n": 0}
         late = {}
 
         def tick(receiver, name, args):
@@ -371,7 +372,7 @@ class TestEliteDirector(EliteCase):
         self.call("bz_variants_elite_round", 12, 1)
         plan = self.events("plan")
         self.assertEqual(plan, [{"id": "elite", "event": "plan", "round": "12", "count": "1", "kinds": BRUTE,
-                                 "thresholds": "18", "total": "36", "zombie_total": "35", "alive": "1"}])
+                                 "thresholds": "18", "total": "36", "zombie_total": "36", "alive": "1"}])
         self.assertIs(early.get_field("bz_variant_id"), UNDEFINED)
         self.assertEqual(late["z"].get_field("bz_variant_id"), BRUTE)
         promote = self.events("promote")[0]
