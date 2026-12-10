@@ -38,14 +38,19 @@
 // through level.next_dog_round on both maps; a Stage Clear, a team wipe or end_game removes any live
 // variant, so none outlives its Stage (bz_variants_watch_end).
 //
-// Elites (Base Zombies ADR-0015, #106, tracer #360) are ordinary-round Zombie Variants: from round 12 the round
-// promotes one of its own fresh stock zombies (no extra AI, no spawn, no level.zombie_total change) into an
-// Elite with one readable rule. The tracer ships the Brute on Der Riese in Enhanced Mode, one a round:
+// Elites (Base Zombies ADR-0015, #106, tracer #360, director #361) are ordinary-round Zombie Variants: from round 12
+// the round promotes some of its own fresh stock zombies (no extra AI, no spawn, no level.zombie_total change)
+// into Elites with one readable rule each, on all four Stock Maps, in Enhanced Mode, Zombie Gauntlet and Gauntlet
+// Roguelite alike (keyed on the round number, no Stage rule):
+//   - Count: min( cap, 1 + floor( ( round - 12 ) / 6 ) ), the cap 3 for 1-2 players and 4 for 3-4; each Elite's
+//     health is +25% per player past the first. The i-th of n is promoted once ceil( i x total / ( n + 1 ) ) of
+//     the round's zombies have spawned, so they spread through the round.
 //   - Brute: 4x round health (+25% per player past the first, at least 2,000), the stock run cycle (never
 //     sprint), 1.5x hits, and armour: a bullet hit anywhere but the head or neck deals 50%. Explosives,
 //     melee and headshots deal full damage.
 //   - Readable: electrical short sparks pulsed on J_SpineUpper every 1.5 s (an all-4-map stock effect that
-//     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane. No health bar.
+//     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane (one line per live Elite,
+//     up to four). No health bar.
 //   - Round: it keeps the stock "zombie" animname, so stock get_enemy_count() counts it and the ordinary
 //     round stays open while it lives; Insta-Kill, the Nuke and the Wunderwaffe treat it as a zombie.
 //   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
@@ -53,7 +58,8 @@
 //     attacker (the stock Nuke, the stock stuck-zombie failsafe) pays nothing and drops nothing.
 //   - Telemetry: BZ_EVENT|VARIANT|id=elite|elite_<kind>;event=plan|promote|fx|hud|hit|armour|death|reward|
 //     unstuck|removed|skip;...
-// Never in a Hellhound Round (the Pack Leader keeps those), never in Classic Mode.
+// Never in a Hellhound Round (the Pack Leader keeps those), never in Classic Mode. A Stage Clear, a team wipe or
+// end_game removes any live Elite with its HUD line (bz_variants_watch_end): no points, no drop.
 //
 // Classic Mode never reaches this module: the hooks are registered through maps\_bz_hooks, which only
 // runs them while bz_enabled() is true.
@@ -556,7 +562,7 @@ bz_variants_apply( ai, v, round_num, player_count )
 	ai.maxhealth = hp;
 	ai.health = hp;
 	ai.zombie_move_speed = "run";
-	bz_variants_set_run_anim( ai, RandomIntRange( 1, 6 ) );
+	bz_variants_set_run_anim( ai, RandomIntRange( 1, bz_variants_run_anim_count( v.animname ) + 1 ) );
 
 	rec = SpawnStruct();
 	rec.v = v;
@@ -676,6 +682,30 @@ bz_variants_alias_anims( name )
 	}
 }
 
+// How many stock run cycles ("run1", "run2", ...) the animname's table has, up to 5, at least 1. Nacht der Untoten
+// has 3; the other maps 5 or more (#361).
+bz_variants_run_anim_count( name )
+{
+	if ( !IsDefined( name ) || !IsDefined( level.scr_anim ) || !IsDefined( level.scr_anim[name] ) )
+	{
+		return 1;
+	}
+	n = 0;
+	for ( i = 1; i <= 5; i++ )
+	{
+		if ( !IsDefined( level.scr_anim[name]["run" + i] ) )
+		{
+			break;
+		}
+		n = i;
+	}
+	if ( n < 1 )
+	{
+		return 1;
+	}
+	return n;
+}
+
 // Stock maps\_utility::set_run_anim( "run" + n ), plus the zombie's run_combatanim.
 bz_variants_set_run_anim( ai, n )
 {
@@ -713,7 +743,8 @@ bz_variants_keep_run( ai )
 	sprinting = IsDefined( ai.zombie_move_speed ) && ai.zombie_move_speed == "sprint";
 	if ( !sprinting && IsDefined( ai.run_combatanim ) && IsDefined( level.scr_anim ) && IsDefined( level.scr_anim[ai.animname] ) )
 	{
-		for ( i = 1; i <= 3; i++ )
+		// Verruckt and Der Riese define sprint4.
+		for ( i = 1; i <= 4; i++ )
 		{
 			sprint = level.scr_anim[ai.animname]["sprint" + i];
 			if ( IsDefined( sprint ) && ai.run_combatanim == sprint )
@@ -972,15 +1003,20 @@ bz_variants_think( rec )
 // ignoreall) goes to an active Hellhound spawn point, else an open zone's rise spot: a window spawner is
 // outside the barriers, and a hunting zombie cannot path back in from there. The Hellhound spawn points are
 // Der Riese's zone-managed level.enemy_dog_locations, or on Shi No Numa (which has none) its
-// level.enemy_dog_spawns, the hound spawners stock adds as each area opens. One still outside goes to an
-// open zone's window spawner.
+// level.enemy_dog_spawns, the hound spawners stock adds as each area opens. Nacht der Untoten and Verruckt have
+// neither (nor rise spots), so a hunting Elite there goes to the players' start spots (the stock
+// "initial_spawn_points" structs), which are inside (#361). One still outside goes to an open zone's window spawner.
 bz_variants_spawn_points( ai )
 {
 	hunting = IsDefined( ai ) && IsDefined( ai.ignoreall ) && !ai.ignoreall;
 	points = [];
 	if ( hunting )
 	{
-		if ( IsDefined( level.enemy_dog_locations ) )
+		if ( !bz_variants_pack_leader_map( bz_variants_map_name() ) )
+		{
+			points = bz_variants_add_points( points, bz_variants_start_spots() );
+		}
+		else if ( IsDefined( level.enemy_dog_locations ) )
 		{
 			points = bz_variants_add_points( points, level.enemy_dog_locations );
 		}
@@ -995,6 +1031,17 @@ bz_variants_spawn_points( ai )
 		}
 	}
 	return bz_variants_add_points( points, level.enemy_spawns );
+}
+
+// The stock player start structs (common_scripts\utility getstructarray( "initial_spawn_points", "targetname" ),
+// read straight from level.struct_class_names so this adds no cross-file reference).
+bz_variants_start_spots()
+{
+	if ( !IsDefined( level.struct_class_names ) || !IsDefined( level.struct_class_names["targetname"] ) )
+	{
+		return undefined;
+	}
+	return level.struct_class_names["targetname"]["initial_spawn_points"];
 }
 
 bz_variants_add_points( points, list )
@@ -1514,29 +1561,26 @@ bz_variants_in_playable_area( origin, areas )
 // Elites: ordinary-round Zombie Variants (Base Zombies ADR-0015, #106, tracer #360)
 // ---------------------------------------------------------------------------
 
-// The tracer's maps: Der Riese only. #361 opens Nacht der Untoten, Verruckt and Shi No Numa.
+// Elites run on all four Stock Maps (#361). They keep the stock "zombie" animname, so Nacht der Untoten and
+// Verruckt need no backport.
 bz_variants_elite_map( map_name )
 {
-	return IsDefined( map_name ) && map_name == "nazi_zombie_factory";
+	if ( !IsDefined( map_name ) )
+	{
+		return false;
+	}
+	return map_name == "nazi_zombie_prototype" || map_name == "nazi_zombie_asylum" || map_name == "nazi_zombie_sumpf" ||
+		map_name == "nazi_zombie_factory";
 }
 
-// The tracer's schedule promotes one Elite a round; #361 lifts this to the full count table.
-bz_variants_elite_round_cap()
-{
-	return 1;
-}
-
-// Why a round has no Elites ("" when it may have them). The tracer leaves Zombie Gauntlet and Gauntlet
-// Roguelite (gauntlet_enabled) to #361. A Hellhound Round belongs to the Pack Leader.
-bz_variants_elite_skip_reason( enabled, round_num, map_name, gauntlet, dog_round )
+// Why a round has no Elites ("" when it may have them). Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite share
+// one rule, keyed on the round number: there is no Stage rule (#106, operator decision 2). A Hellhound Round
+// belongs to the Pack Leader.
+bz_variants_elite_skip_reason( enabled, round_num, map_name, dog_round )
 {
 	if ( !IsDefined( enabled ) || !enabled )
 	{
 		return "classic";
-	}
-	if ( IsDefined( gauntlet ) && gauntlet )
-	{
-		return "mode";
 	}
 	if ( !bz_variants_elite_map( map_name ) )
 	{
@@ -1799,7 +1843,7 @@ bz_variants_stock_zombie_count( ai )
 // still the whole count (measured live on Der Riese, #360: 36 at solo round 12, with 1 zombie up).
 bz_variants_on_round_start( round_num )
 {
-	reason = bz_variants_elite_skip_reason( bz_variants_enabled(), round_num, bz_variants_map_name(), bz_variants_gauntlet(), bz_variants_dog_round_active() );
+	reason = bz_variants_elite_skip_reason( bz_variants_enabled(), round_num, bz_variants_map_name(), bz_variants_dog_round_active() );
 	if ( reason == "" && bz_variants_closed() )
 	{
 		reason = "closed";
@@ -1819,16 +1863,22 @@ bz_variants_on_round_start( round_num )
 		return false;
 	}
 	n = bz_variants_elite_count( round_num, GetPlayers().size, false, true );
-	if ( n > bz_variants_elite_round_cap() )
-	{
-		n = bz_variants_elite_round_cap();
-	}
 	if ( n <= 0 )
 	{
 		return false;
 	}
 	level thread bz_variants_elite_round( Int( round_num ), n );
 	return true;
+}
+
+// "gauntlet" in Zombie Gauntlet and Gauntlet Roguelite, else "enhanced" (telemetry only: the rule is the same).
+bz_variants_mode_label()
+{
+	if ( bz_variants_gauntlet() )
+	{
+		return "gauntlet";
+	}
+	return "enhanced";
 }
 
 // Plans the round's Elites and promotes each at its threshold. Ends with the round.
@@ -1869,6 +1919,8 @@ bz_variants_elite_round( round_num, n )
 	fields[6] = bz_variants_kv( "total", total );
 	fields[7] = bz_variants_kv( "zombie_total", zombie_total );
 	fields[8] = bz_variants_kv( "alive", alive );
+	fields[9] = bz_variants_kv( "players", GetPlayers().size );
+	fields[10] = bz_variants_kv( "mode", bz_variants_mode_label() );
 	bz_variants_emit( fields );
 
 	next_i = 0;

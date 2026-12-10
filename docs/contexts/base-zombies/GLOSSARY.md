@@ -145,7 +145,7 @@ The Boss Zombie Variant: one per Hellhound Round at round 10 or later, on Shi No
 _Avoid_: Boss dog, Mini-boss, Elite (an Elite is #106's ordinary-round variant)
 
 **Elite**:
-An ordinary-round Zombie Variant: a promoted stock zombie with one readable rule. From round 12, outside Classic Mode and never in a Hellhound Round, the round promotes some of its own fresh zombies into Elites, so no AI is added and the round ends as stock does. Each pulses a stock effect and has a line in the top-right HUD lane. Killing one pays a 200-point bounty and one random Power-up inside the stock per-round drop cap (ADR-0015). The first release has the Brute on Der Riese, one a round.
+An ordinary-round Zombie Variant: a promoted stock zombie with one readable rule. From round 12, outside Classic Mode and never in a Hellhound Round, the round promotes some of its own fresh zombies into Elites, so no AI is added and the round ends as stock does. Each pulses a stock effect and has a line in the top-right HUD lane. Killing one pays a 200-point bounty and one random Power-up inside the stock per-round drop cap (ADR-0015). They run on all four Stock Maps, in Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite alike, keyed on the round number: `min( cap, 1 + floor( ( round - 12 ) / 6 ) )` a round, the cap 3 for 1–2 players and 4 for 3–4, each with +25% health per player past the first.
 _Avoid_: Mini-boss, Special zombie, Boss (a Boss is the Pack Leader)
 
 **Brute**:

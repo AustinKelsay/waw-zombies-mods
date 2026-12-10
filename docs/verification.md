@@ -521,6 +521,13 @@ Shi No Numa, Zombie Gauntlet and Gauntlet Roguelite (`#268`). Offline, `tests/te
 - `pack_leader_readable_sumpf`: `pack_leader_readable_factory`'s checks (shared in `_pack_leader_readable.py`) in Shi No Numa's starting hut.
 - `pack_leader_gauntlet_factory` (Gauntlet, Der Riese, start round 16) and `pack_leader_roguelite_sumpf` (Roguelite, Shi No Numa, start round 9): the target round is one above the start, so `compute_next_dog_round` puts the Hellhound Round on it (`HIGH_ROUND_APPLIED next_dog_round`). One Pack Leader spawns there with live hounds (`health=16240` and `8360`). The Stage clears on that round with no `event=removed` (a Stage Clear, team wipe or `end_game` would remove a live one with its HUD and FX), and after the Stage Transition, Nacht has no Pack Leader and no `VARIANT` event through its first round.
 
+Elites (`#360`, `#361`, ADR-0015). Offline, `tests/test_bz_variants_elites.py` covers the count table (rounds 1–40, 1–4 players), all four maps, Zombie Gauntlet and Roguelite keyed on the round number, Hellhound Round skips, the director's thresholds and HUD slots (lane y 132/146/160/174, +18 in the Gauntlet), co-op health, Stage Clear removal, Nacht der Untoten's three run cycles and the start-spot anti-stall on Nacht and Verruckt. On the rig, all `nightly` (shared steps in `_elite.py`, `_elite_director.py` and `_elite_director_rounds.py`):
+
+- `elite_brute_factory` (tracer): one Brute in round 12 on Der Riese, its armour, run cycle, 1.5x hit, round hold, anti-stall, bounty and in-cap drop.
+- `elite_director_prototype` (Enhanced, Nacht) and `elite_director_asylum` (Gauntlet, Verruckt, booted as Stage 2 from round 11): no `event=plan` in round 11; in round 12 `event=plan;count=1` (threshold half the round's total) and one `event=promote;health=5052` from the round's own zombies, its pulse `loaded=1` on a map with no Hellhound FX, its `BRUTE` line at lane y 132 (150 in the Gauntlet), a run cycle the map defines and no sprint; its knife kill pays 200; `set_round 17`, then round 18 plans two (`health=8932`) on two lines.
+- `elite_gauntlet_stage3_factory` (Roguelite, Der Riese, Cycle 1 Stage 3 from round 13): round 13 plans and promotes one Brute (`health=5556`, `mode=gauntlet`), its line at lane y 150.
+- `elite_hellhound_sumpf` (Enhanced, Shi No Numa): `dog_round 12`; the Hellhound Round has its Pack Leader, `id=elite;event=skip;reason=dog_round`, no plan or promotion, and no Elite line for 20 game seconds.
+
 ### Nightly 4-map x mode matrix (`#143`)
 
 `tests/scenarios/matrix_<classic|enhanced|gauntlet>_<prototype|asylum|sumpf|factory>.py` (shared steps in `_matrix.py`): 12 boots with real held F and real clicks, all `nightly` only.

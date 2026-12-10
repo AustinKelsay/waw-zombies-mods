@@ -2438,13 +2438,14 @@ bzt_agent_probe_variant()
 }
 
 // #360: the actor's run animation is one of its stock sprints (stock sets a sprint without zombie_move_speed).
+// Verruckt and Der Riese define sprint4 (#361).
 bzt_agent_has_sprint_anim( z )
 {
 	if ( !IsDefined( z.run_combatanim ) || !IsDefined( z.animname ) || !IsDefined( level.scr_anim ) || !IsDefined( level.scr_anim[z.animname] ) )
 	{
 		return false;
 	}
-	for ( i = 1; i <= 3; i++ )
+	for ( i = 1; i <= 4; i++ )
 	{
 		sprint = level.scr_anim[z.animname]["sprint" + i];
 		if ( IsDefined( sprint ) && z.run_combatanim == sprint )
