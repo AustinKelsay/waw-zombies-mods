@@ -461,11 +461,39 @@ class WeaponFireGateTests(unittest.TestCase):
     def test_rifle_gate_constant_and_guidance_version(self):
         from waw_harness.playerbot_combat import AimSettings, FIRE_MISS_UNITS, RIFLE_FIRE_MISS_UNITS, CONTROLLER_VERSION
         self.assertEqual((RIFLE_FIRE_MISS_UNITS, FIRE_MISS_UNITS), (5., 20.))
-        self.assertEqual(CONTROLLER_VERSION, 11)
+        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertEqual(AimSettings().provenance(None, controller_version=11, probe_version=3)["combat_controller_version"], 11)
         self.assertEqual(AimSettings().provenance(None, controller_version=10, probe_version=3)["combat_controller_version"], 10)
         self.assertEqual(AimSettings().provenance(None, controller_version=9, probe_version=3)["combat_controller_version"], 9)
         with self.assertRaises(ValueError):
             AimSettings().provenance(None, controller_version=8, probe_version=2)
+
+
+class LookStepVersionTests(unittest.TestCase):
+    """v12 (#289 take 7): the policy requests the whole aim error and the envelope owns the turn speed.
+
+    v11 and older kept the 4 degree per-sample step, so their recorded decisions still replay exactly.
+    """
+    axes = {"yaw": {"small_step_median": .1, "max_count_supported": 64},
+            "pitch": {"small_step_median": .1, "max_count_supported": 64}}
+
+    def look_degrees(self, version):
+        from waw_harness.playerbot_combat import AimSettings, CombatPolicy, CombatSample, ZombieTarget
+        policy = CombatPolicy(AimSettings(reaction_delay_ms=0, aim_error_sd_deg=0), self.axes,
+                              controller_version=version)
+        # A zombie 300 units out at 30 degrees to the left of the view: a 30 degree yaw error.
+        sample = CombatSample(1, 3, 0, 100, 0, .1, (0, 0, 60), 0, 0, "kar98k", 4, 20,
+                              (ZombieTarget(5, (260, 150, 60)),))
+        decision = policy.decide(sample, now=.1, enabled=True)
+        self.assertEqual(decision.action, "look")
+        return max(abs(count) for count in decision.look) * self.axes["yaw"]["small_step_median"]
+
+    def test_v12_requests_the_whole_error_capped_only_by_the_calibrated_count_range(self):
+        self.assertGreater(self.look_degrees(12), 4.0)  # clipped at 64 counts (6.4 deg), not at 4 deg
+
+    def test_v11_keeps_its_four_degree_per_sample_step(self):
+        self.assertLessEqual(self.look_degrees(11), 4.0 + 1e-9)
+        self.assertGreater(self.look_degrees(11), 3.9)
 
 
 class FarAcquisitionSettlesTests(unittest.TestCase):
@@ -509,11 +537,12 @@ class FarAcquisitionSettlesTests(unittest.TestCase):
         # The take 6 evidence was made by v10; its decisions stay reproducible for replay, cycle and all.
         self.assertIsNone(self.shot_tick(400, 0, controller_version=10))
 
-    def test_registration_admits_v11_with_the_rifle_probe(self):
+    def test_registration_admits_v12_with_the_rifle_probe_and_keeps_v11_archived(self):
         from waw_harness.playerbot_combat import AimSettings, CONTROLLER_VERSION, GUIDANCE_VERSIONS
-        self.assertEqual(CONTROLLER_VERSION, 11)
+        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertIn((12, 3), GUIDANCE_VERSIONS)
         self.assertIn((11, 3), GUIDANCE_VERSIONS)
-        self.assertEqual(AimSettings().provenance(None, controller_version=11, probe_version=3)["combat_controller_version"], 11)
+        self.assertEqual(AimSettings().provenance(None, controller_version=12, probe_version=3)["combat_controller_version"], 12)
 
 
 class ReleaseArtifactTests(unittest.TestCase):

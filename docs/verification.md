@@ -980,7 +980,7 @@ test-only symbols.
 
 ### Player Bot cinematic movement diagnostic (#252)
 
-Motion envelope version `movement-v1` is enabled at the leased XTest input
+Motion envelope version `movement-v2` is enabled at the leased XTest input
 owner for calibrated agent recordings and the explicit movement diagnostic;
 unfiltered human recording and the raw camera calibration remain unchanged.
 Both the socket pilot (`{"kind":"maneuver","name":"strafe_left"}`) and the
@@ -1034,13 +1034,25 @@ use the keyboard-only frontend controls rather than treating unknown as menu.
 
 The input owner uses the largest absolute measured signed yaw/pitch response
 from #222 for each axis. It truncates relative counts toward zero. Each shared
-camera slot is at least 100 ms apart, with conservatively at most 1.5 degrees
-per packet (15 degrees/s). Even two opposite adjacent single-packet velocities
-then differ by at most 30 degrees/s, including a transition to zero; the
-named plans ramp counts up and down. There is no accumulated turn credit.
-The 100 degrees/s rolling combined cap is measured independently of this more
-conservative dispatch setting. Direction reversal down requests within 400 ms
-are suppressed, never delaying a key-up or watchdog release.
+camera slot is at least 100 ms apart. The top look speed is one constant,
+`MAX_TURN_DEG_PER_S` (60 degrees/s, 6 degrees per packet). A look request is
+the angle still to cover: the envelope ramps its speed toward the top speed and
+brakes so it stops on that angle. It never moves more than 3 degrees between
+adjacent packets (the 30 degrees/s change limit over one bin), and the speed
+it leaves when the caller settles (inside 1.5 degrees) is within that limit
+too. The named plans are unchanged and still pass as authored. There is no
+accumulated turn credit. The 100 degrees/s rolling combined cap is measured
+independently. Direction reversal down requests within 400 ms are suppressed,
+never delaying a key-up or watchdog release.
+
+Caveat (#289 take 7): a 100 ms bin that dispatch timing skips turns one
+6-degree packet into a 60 degrees/s bin change. The offline jitter study
+(90 degree slew, 200 trials, bin phase randomized) passes 81% at the paced
+101 ms cadence, 67% at 2 ms extra dispatch jitter and 48% at 5 ms, against
+100% for the old 1.5 degree packets and 100% at 30 degrees/s. Take 6's real
+cadence is a median 101.2 ms with 8.6% of spacings above 105 ms. Do not trust
+`MAX_TURN_DEG_PER_S` above 30 without a live motion certification; setting it to
+30.0 is the aliasing-safe fallback.
 
 Measurements use host monotonic dispatch timestamps, half-open 100 ms bins
 anchored at the gameplay segment start, and signed count-to-angle calibration.
