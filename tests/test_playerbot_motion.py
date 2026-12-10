@@ -85,6 +85,107 @@ class MotionTest(unittest.TestCase):
             self.assertEqual(self.owner.held, ["d"])
         self.assertEqual(self.commands, [["keydown", "a"], ["keyup", "a"], ["keydown", "d"]])
 
+class TopLookSpeedTest(unittest.TestCase):
+    """#289 take 6: the look turn cap rises to 60 deg/s, ramped inside the contract's change limit.
+
+    Seams: MotionEnvelope.look (what the camera receives) and measure_motion (the contract). The slew
+    is closed-loop like the combat controller: each 100 ms slot requests the angle still to cover.
+    """
+    SCALE = .11
+
+    def run_slew(self, envelope, clock, start, degrees):
+        """Return (dispatch rows, time of the last packet, angle left) for one slew from ``start``."""
+        dispatch, remaining, at, last = [], degrees, start, start
+        for slot in range(200):
+            if abs(remaining) <= 1.5:
+                break
+            clock.now = start + slot * .1
+            delivered = envelope.look(round(remaining / self.SCALE), 0)
+            if any(delivered):
+                dispatch.append((clock.now, "move_relative", f"{delivered[0]},{delivered[1]}"))
+                remaining -= delivered[0] * self.SCALE
+                last = clock.now
+        return dispatch, last, remaining
+
+    def envelope(self):
+        clock = Clock()
+        return MotionEnvelope((self.SCALE, self.SCALE), clock=clock), clock
+
+    def test_top_look_speed_is_one_tunable_and_packets_never_exceed_it(self):
+        from waw_harness import playerbot_motion as motion
+
+        self.assertEqual(motion.MAX_TURN_DEG_PER_S, 60.0)
+        self.assertEqual(motion.PACKET_DEGREES, 6.0)  # 60 deg/s over one 100 ms packet
+        envelope, clock = self.envelope()
+        dispatch, _, _ = self.run_slew(envelope, clock, 0.0, 180)
+        packets = [abs(int(counts.split(",")[0])) * self.SCALE for _, _, counts in dispatch]
+        self.assertLessEqual(max(packets), 6.0 + 1e-9)
+        self.assertGreater(max(packets), 5.5)
+
+    def test_slews_reach_the_top_speed_faster_and_stay_inside_the_contract(self):
+        # Budgets are literal: at 6 deg/packet plus a 3 deg/packet ramp, 45/90/180 deg finish in ~0.8/1.5/3.0 s.
+        for degrees, budget_s in ((45, 1.0), (90, 1.8), (180, 3.6)):
+            with self.subTest(degrees=degrees):
+                envelope, clock = self.envelope()
+                dispatch, last, remaining = self.run_slew(envelope, clock, 0.0, degrees)
+                self.assertLessEqual(last, budget_s)
+                self.assertLessEqual(abs(remaining), 1.5)
+                report = measure_motion(dispatch, (self.SCALE, self.SCALE), start=0.0, end=last + .1)
+                self.assertTrue(report["passed"], report)
+                self.assertLessEqual(report["peak_turn_deg_s"], 100)
+                self.assertLessEqual(report["p95_velocity_change_deg_s"], 30)
+                self.assertGreaterEqual(report["peak_turn_deg_s"], 55)
+
+    def test_a_caller_that_settles_leaves_the_camera_inside_the_change_limit(self):
+        # The combat gate stops asking inside 1.5 deg. Whatever speed the last packet left must already be
+        # within the change limit, or the stop itself is a bin change above 30 deg/s. Sweep many distances.
+        for degrees in range(5, 140, 3):
+            envelope, clock = self.envelope()
+            dispatch, last, remaining = self.run_slew(envelope, clock, 0.0, degrees)
+            self.assertLessEqual(abs(remaining), 1.5, degrees)
+            # Coming to rest is a bin change from the final speed to zero. measure_motion closes a segment at its
+            # last bin, so the stop is checked here directly, not left to the segment window.
+            final_deg = abs(int(dispatch[-1][2].split(",")[0])) * self.SCALE
+            self.assertLessEqual(final_deg, 3.0 + 1e-9, degrees)
+            report = measure_motion(dispatch, (self.SCALE, self.SCALE), start=0.0, end=last + .1)
+            self.assertLessEqual(report["p95_velocity_change_deg_s"], 30, degrees)
+            self.assertTrue(report["passed"], (degrees, report))
+
+    def test_a_look_reversal_passes_through_rest_inside_the_change_limit(self):
+        envelope, clock = self.envelope()
+        first, last, _ = self.run_slew(envelope, clock, 0.0, 45)
+        second, last_back, remaining = self.run_slew(envelope, clock, last + .1, -45)
+        self.assertLessEqual(abs(remaining), 1.5)
+        report = measure_motion(first + second, (self.SCALE, self.SCALE), start=0.0, end=last_back + .1)
+        self.assertTrue(report["passed"], report)
+        self.assertLessEqual(report["p95_velocity_change_deg_s"], 30)
+
+    def test_named_scene_search_turns_are_delivered_unchanged(self):
+        # The authored maneuver profiles (<= 1.2 deg per packet) stay below the ramp: the new envelope passes them as before.
+        from waw_harness.playerbot_motion import MANEUVERS, maneuver_plan
+        for name, (_, turn, _) in MANEUVERS.items():
+            if not turn:
+                continue
+            envelope, clock = self.envelope()
+            for offset, op, counts in maneuver_plan(name):
+                if op != "move_relative":
+                    continue
+                clock.now = offset / 1000
+                self.assertEqual(envelope.look(*counts), tuple(counts), name)
+
+    def test_certification_flags_a_turn_above_the_cap_or_a_change_above_the_limit(self):
+        scales = (self.SCALE, self.SCALE)
+        # 91 counts = 10 deg in one packet: 100 deg/s over the rolling bin, one tick past the cap.
+        self.assertFalse(measure_motion([(0.0, "move_relative", "91,0")], scales, start=0, end=.2)["passed"])
+        # 55 counts = 6.05 deg per packet, starting after one silent bin: that first bin change is 60.5 deg/s,
+        # far above the 30 deg/s limit. (Steady motion alone has no change, so it is legal at any speed under the cap.)
+        jump = [((i + 1) * .1, "move_relative", "55,0") for i in range(9)]
+        self.assertFalse(measure_motion(jump, scales, start=0, end=1.0)["passed"])
+        # Control: 27 counts = 2.97 deg per packet is inside every limit, so the check is not vacuous.
+        steady = [(i * .1, "move_relative", "27,0") for i in range(10)]
+        self.assertTrue(measure_motion(steady, scales, start=0, end=1.0)["passed"])
+
+
 class ManeuverTest(unittest.TestCase):
     def test_named_maneuvers_are_shared_and_bounded(self):
         from waw_harness.playerbot_motion import maneuver_plan

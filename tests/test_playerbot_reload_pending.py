@@ -61,9 +61,10 @@ def dry_steps(t0, times, **kwargs):
 
 
 class RegistrationTests(unittest.TestCase):
-    def test_controller_v11_is_registered_with_the_rifle_probe(self):
-        self.assertEqual(CONTROLLER_VERSION, 11)
-        self.assertIn((11, 3), GUIDANCE_VERSIONS)
+    def test_controller_v12_is_registered_with_the_rifle_probe(self):
+        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertIn((12, 3), GUIDANCE_VERSIONS)
+        self.assertIn((11, 3), GUIDANCE_VERSIONS, "archived v11 evidence must still validate")
         self.assertIn((10, 3), GUIDANCE_VERSIONS, "archived v10 evidence (take 6) must still validate")
         self.assertIn((9, 3), GUIDANCE_VERSIONS, "archived v9 evidence must still validate")
 

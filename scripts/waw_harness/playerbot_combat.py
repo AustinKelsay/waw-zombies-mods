@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 11
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3))
+CONTROLLER_VERSION = 12
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3), (12, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -219,7 +219,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -428,10 +428,10 @@ class CombatPolicy:
         aim_offset = errors if noisy_landable else (yaw, pitch)
         if math.hypot(*aim_offset) > 1.5 or refused:
             steer = aim_offset if math.hypot(*aim_offset) > 1.5 else (yaw, pitch)
-            # A conservative per-sample step, additionally subject to the
-            # input owner's shared navigation/combat camera budget. From v4 the
+            # v11 and older asked for at most 4 degrees per sample (a turn cap in disguise). v12 (#289 take 7) asks for
+            # the whole error: the shared motion envelope owns the turn speed and brakes onto the target. From v4 the
             # camera keeps tracking the acquisition while a reload is pending.
-            scale = min(1, 4/max(math.hypot(*steer), .01))
+            scale = 1 if self.controller_version >= 12 else min(1, 4/max(math.hypot(*steer), .01))
             counts = tuple(max(-axis["max_count_supported"], min(axis["max_count_supported"],
                                round(error*scale/axis["small_step_median"])))
                            for axis, error in zip(self.axes, steer))

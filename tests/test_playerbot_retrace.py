@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from waw_harness import playerbot, playerbot_retrace as retrace
-from waw_harness.playerbot_motion import BIN_S, PACKET_DEGREES, REVERSAL_DWELL_S
+from waw_harness.playerbot_motion import BIN_S, PACKET_DEGREES, REVERSAL_DWELL_S, STEP_DEGREES
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_retrace" / "take2_post_recognition.json"
 SPEED = 190.0  # g_speed from the take dvars: units/s for a forward hold
@@ -108,6 +108,9 @@ class FixtureTests(unittest.TestCase):
         self.assertTrue(report["reversal_ok"], report)
         self.assertLessEqual(max(abs(row[2][0]) for row in schedule if row[1] == "look") * abs(self.scale),
                              PACKET_DEGREES)
+        looks = [row[2][0] for row in schedule if row[1] == "look"]
+        steps = [abs(b - a) * abs(self.scale) for a, b in zip(looks, looks[1:])]
+        self.assertLessEqual(max(steps, default=0.), STEP_DEGREES + 1e-9)  # the change limit between packets
         self.assertGreater(report["look_packets"], 0)
         self.assertGreaterEqual(report["min_look_spacing_s"], BIN_S - 1e-9)
 

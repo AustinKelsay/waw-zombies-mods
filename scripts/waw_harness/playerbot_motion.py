@@ -10,19 +10,73 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-MOTION_VERSION = "movement-v1"
+MOTION_VERSION = "movement-v2"
 BIN_S = .1
+# Contract limits checked by measure_motion. Nothing the bot does may exceed them.
 TURN_CAP_DEG_S = 100
 REVERSAL_DWELL_S = .4
 CHANGE_CAP_DEG_S = 30
-# Conservative per-packet bound: even two opposite adjacent single-packet
-# velocities differ by at most 30 deg/s, including quantization and idle bins.
-PACKET_DEGREES = CHANGE_CAP_DEG_S * BIN_S / 2
+# The one tunable: the bot's top look speed. Every per-packet cap derives from it, so stepping
+# to 90 deg/s is a one-constant change; the contract limits above never move.
+MAX_TURN_DEG_PER_S = 60.0
+if not 0 < MAX_TURN_DEG_PER_S <= TURN_CAP_DEG_S:
+    raise RuntimeError("MAX_TURN_DEG_PER_S must stay within the TURN_CAP_DEG_S contract")
+PACKET_DEGREES = MAX_TURN_DEG_PER_S * BIN_S
+# The most adjacent packets may differ: the change limit over one bin. The small margin keeps float
+# rounding in measure_motion from landing one ulp over the contract.
+STEP_DEGREES = CHANGE_CAP_DEG_S * BIN_S * (1 - 1e-9)
+# Speed carries over only from the slot just before. A slipped slot starts again from rest.
+CONTINUITY_S = BIN_S + .02
+# The angle inside which a caller stops asking for look (the combat aim gate). A packet that leaves less than
+# this to go must already be within the change limit, because the stop after it is a bin change too.
+SETTLE_DEG = 1.5
 AXES = (("a", "d"), ("w", "s"))
 
 
+def _stop_distance(speed):
+    """Angle covered braking from ``speed`` to rest, shedding one change-limit step per packet."""
+    total, step = 0., speed - STEP_DEGREES
+    while step > 0:
+        total += step
+        step -= STEP_DEGREES
+    return total
+
+
+def _packet_speed(remaining, speed, slack):
+    """Speed for one packet: as fast as allowed, but the angle left must still cover the stop.
+
+    ``slack`` is one whole count: a caller's request is rounded to counts, so its angle can exceed the true remainder.
+    """
+    cap = max(remaining - SETTLE_DEG - slack, STEP_DEGREES)
+    low, high = 0., min(remaining, PACKET_DEGREES, speed + STEP_DEGREES, cap)
+    for _ in range(60):
+        mid = (low + high) / 2
+        if remaining - mid >= _stop_distance(mid):
+            low = mid
+        else:
+            high = mid
+    # If the request is already shorter than the braking the last packet needs, the change limit wins.
+    return max(low, speed - STEP_DEGREES)
+
+
+def _truncate(count):
+    return int(count + math.copysign(1e-9, count))
+
+
+def _within_bounds(counts, before, scales):
+    """The contract's own arithmetic for one packet: the speed cap and the change limit from ``before``."""
+    now = counts[0] * scales[0], counts[1] * scales[1]
+    return (math.hypot(*now) <= PACKET_DEGREES
+            and math.hypot(now[0] - before[0], now[1] - before[1]) <= STEP_DEGREES)
+
+
 class MotionEnvelope:
-    """One envelope per active input owner; requests never accumulate credit."""
+    """One envelope per active input owner; requests never accumulate credit.
+
+    A look request is the angle the caller still wants to turn. The envelope ramps its speed toward the top
+    look speed and brakes early enough to stop on that angle, never moving more than STEP_DEGREES between
+    packets. Requests are rounded to counts by the caller, so an angle a few counts short is normal.
+    """
 
     def __init__(self, signed_scales, *, clock=time.monotonic):
         if len(signed_scales) != 2 or any(not math.isfinite(s) or not s for s in signed_scales):
@@ -30,6 +84,7 @@ class MotionEnvelope:
         self.scales = tuple(signed_scales)
         self.clock = clock
         self.last_packet = -math.inf
+        self.last_counts = (0, 0)
         self.direction = {}
         self.events = []
 
@@ -47,18 +102,47 @@ class MotionEnvelope:
 
     def look(self, dx, dy):
         now = self.clock()
-        magnitude = math.hypot(dx * self.scales[0], dy * self.scales[1])
         if now - self.last_packet + 1e-9 < BIN_S:
             self.events.append((now, "look_suppressed", "shared camera tick"))
             return (0, 0)
-        # Truncation toward zero cannot exceed the calibrated angular bound.
-        factor = min(1., PACKET_DEGREES / magnitude) if magnitude else 0.
-        counts = int(dx * factor), int(dy * factor)
+        counts = self._packet(dx, dy, now)
         if any(counts):
             self.last_packet = now
+            self.last_counts = counts
         if counts != (dx, dy):
             self.events.append((now, "look_limited", {"requested": [dx, dy], "effective": list(counts)}))
         return counts
+
+    def _packet(self, dx, dy, now):
+        """Counts for one packet: the request as far as the top speed and the change limit allow.
+
+        The request is the angle still to cover, so the speed ramps up toward the top speed and brakes
+        early enough to stop on the request. Whole-count rounding can break a bound by one count, so the
+        result backs off toward the previous packet, which already satisfies every bound.
+        """
+        sx, sy = self.scales
+        previous = self.last_counts if now - self.last_packet <= CONTINUITY_S else (0, 0)
+        before = (previous[0] * sx, previous[1] * sy)
+        want = (dx * sx, dy * sy)
+        remaining = math.hypot(*want)
+        speed = math.hypot(*before)
+        if remaining:
+            heading = (want[0] / remaining, want[1] / remaining)
+        elif speed:
+            heading = (before[0] / speed, before[1] / speed)
+        else:
+            return (0, 0)
+        aim_speed = _packet_speed(remaining, speed, max(abs(sx), abs(sy)))
+        delta = (heading[0] * aim_speed - before[0], heading[1] * aim_speed - before[1])
+        reach = math.hypot(*delta)
+        if reach > STEP_DEGREES:
+            delta = (delta[0] * STEP_DEGREES / reach, delta[1] * STEP_DEGREES / reach)
+        # Truncate toward zero, so a quantized packet never grows past the bound. The float nudge keeps an exact
+        # whole count (0.44 deg / 0.11) from dropping one count to rounding.
+        counts = [_truncate((before[0] + delta[0]) / sx), _truncate((before[1] + delta[1]) / sy)]
+        while not _within_bounds(counts, before, self.scales):
+            counts = [c - (c > p) + (c < p) for c, p in zip(counts, previous)]
+        return tuple(counts)
 
     def safety_release(self, held, reason="owner release"):
         if held:
