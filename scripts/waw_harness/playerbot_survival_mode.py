@@ -14,8 +14,9 @@ import math
 import time
 
 from .playerbot_grader import Event
-from .playerbot_advance import AdvancePolicy, dispatch_advance
-from .playerbot_kite import KitePolicy, kite_plan
+from .playerbot_advance import ADVANCE_PIECE_S, AdvancePolicy, dispatch_advance
+from .playerbot_emergency import EMERGENCY_PIECE_S, MANEUVER as EMERGENCY_MANEUVER, EmergencyPolicy, dispatch_emergency
+from .playerbot_kite import KITE_MANEUVERS, KitePolicy, kite_plan
 from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
 
@@ -122,6 +123,9 @@ class SurvivalPilot:
         self.combat = combat
         self.kite = KitePolicy()
         self.advance = AdvancePolicy()
+        self.emergency = EmergencyPolicy()
+        # End of the last walk piece of any kind, so a reversal waits out the motion dwell (#289 envelope).
+        self.last_walk_end = None
         self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
         self.repair = RepairPolicy()
         self.lull = RoundLull()
@@ -132,6 +136,7 @@ class SurvivalPilot:
     def observe_round(self, number: int, t: float) -> None:
         self.lull.observe_round(number, t)
         self.advance.observe_round(number)
+        self.emergency.observe_round(number)
         self.round_number = number
 
     def finished(self) -> bool:
@@ -196,12 +201,30 @@ def nearest_aim(sample):
     return math.dist(target.position, sample.eye), math.hypot(*offset)
 
 
+def cannot_engage(sample, decision, distance, aim_error) -> bool:
+    """True when this tick cannot fire or knife the nearest zombie: dry, reloading, busy, or aimed too far off.
+
+    The fire gate is the controller's own lateral test (distance x aim error against the weapon's miss bound), so
+    the emergency and the rifle agree on what a landed shot needs.
+    """
+    from .playerbot_combat import fire_miss_units, CONTROLLER_VERSION
+
+    if sample is None or decision.action in {"fire", "knife"}:
+        return False
+    if sample.clip <= 0 or sample.weapon_busy or decision.action == "reload":
+        return True
+    if aim_error is None or distance is None:
+        return True
+    return distance * math.radians(aim_error) > fire_miss_units(sample.weapon, CONTROLLER_VERSION)
+
+
 def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy, sleep=time.sleep) -> dict:
     """One combat tick under survival: lull evidence, then at most one bounded body move.
 
-    A far target with the camera on it earns a forward advance; otherwise kiting or nothing.
-    ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the
-    caller from frames or the log; never from private zombie positions.
+    A far target with the camera on it earns a forward advance. A close zombie that this tick cannot fire
+    or knife earns one emergency backpedal piece, with or without scenery. Otherwise kiting (scenery only)
+    or nothing. ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the
+    caller from frames or the log; zombie range and aim come from the engine-guided sample only.
     """
     scene, hud_healthy, log_text = inputs
     pilot.observe_log(log_text, now)
@@ -215,12 +238,23 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy,
                                 hud_healthy=hud_healthy, busy=busy):
             maneuver = "advance"
         gate = pilot.advance.reason
+    if maneuver is None and pilot.emergency.decide(
+            now, distance=distance, cannot_engage=cannot_engage(sample, decision, distance, aim_error),
+            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end):
+        maneuver = EMERGENCY_MANEUVER
     if maneuver is None:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     if maneuver == "advance":
         dispatched = dispatch_advance(owner, allowed=allowed, sleep=sleep)
+        nominal = ADVANCE_PIECE_S
+    elif maneuver == EMERGENCY_MANEUVER:
+        dispatched = dispatch_emergency(owner, allowed=allowed, sleep=sleep)
+        nominal = EMERGENCY_PIECE_S
     else:
         dispatched = dispatch_kite(owner, maneuver, allowed=allowed, sleep=sleep) if maneuver else False
+        nominal = KITE_MANEUVERS[maneuver][1] / 1000 if maneuver in KITE_MANEUVERS else 0.0
+    if dispatched and maneuver is not None:
+        pilot.last_walk_end = now + nominal
     return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate}
 
 
@@ -274,7 +308,9 @@ def evidence_events(track, *, origin: float) -> list[Event]:
         t_ms = (now - origin) * 1000 if now is not None else None
         if (entry.get("movement_dispatched") and entry.get("movement") not in (None, "advance")
                 and t_ms is not None):
-            events.append(Event(t_ms, "kite", {"maneuver": entry["movement"]}, source))
+            # An emergency piece is its own kind: the kite witnesses (landmark kiting, #289) never read it.
+            kind = "emergency_retreat" if entry["movement"] == EMERGENCY_MANEUVER else "kite"
+            events.append(Event(t_ms, kind, {"maneuver": entry["movement"]}, source))
         sample = entry.get("sample")
         if sample and t_ms is not None:
             eye = tuple(sample["eye"])

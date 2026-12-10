@@ -24,6 +24,16 @@ class IntegrityError(RuntimeError):
     pass
 
 
+# The longest single gameplay action act() accepts. Every longer back/forward hold must be split into pieces
+# before it reaches the port (playerbot_retrace does this for the inverse of a walk; #289 take 4 crashed here).
+ACTION_MAX_S = 0.5
+
+
+def action_duration_ok(duration_s) -> bool:
+    """True for a finite duration in (0, ACTION_MAX_S]; the only test act() applies to a duration."""
+    return isinstance(duration_s, (int, float)) and math.isfinite(duration_s) and 0 < duration_s <= ACTION_MAX_S
+
+
 # Ordinary bindings, not console, scripting, or menu shortcuts.
 NORMAL_BINDINGS = frozenset({
     "+scores", "togglemenu", "+gostand", "+moveleft", "+moveright",
@@ -653,7 +663,7 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
         nonlocal last_visible, maneuver_cursor
         audit.record("gameplay_requested", action=action.name, duration=action.duration_s,
                      point=action.point)
-        if not math.isfinite(action.duration_s) or not 0 < action.duration_s <= 0.5:
+        if not action_duration_ok(action.duration_s):
             audit.reject("gameplay", action.name, "invalid action duration")
         with lock:
             ensure_active()

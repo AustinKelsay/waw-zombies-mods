@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from waw_harness import playerbot_retrace as retrace
+from waw_harness import playerbot, playerbot_retrace as retrace
 from waw_harness.playerbot_motion import BIN_S, PACKET_DEGREES, REVERSAL_DWELL_S
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_retrace" / "take2_post_recognition.json"
@@ -248,10 +248,73 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual([row[:3] for row in history], [(2.1, "hold", "w"), (2.4, "look", (-10, 0))])
         self.assertAlmostEqual(history[0][3], .1)
 
-    def test_hold_duration_is_capped(self):
+    def test_a_stuck_key_is_capped_at_the_recorded_bound(self):
         entries = [(0.0, "key_down", "w"), (3.0, "key_up", "w")]
         (_, _, _, dur), = retrace.walk_history(entries)
-        self.assertEqual(dur, retrace.MAX_HOLD_S)
+        self.assertEqual(dur, retrace.MAX_RECORDED_HOLD_S)
+
+
+class BackCallerPathTests(unittest.TestCase):
+    """Every path that issues a back (or retreat) hold, checked against the one action bound (#289 take 4).
+
+    Take 4 crashed at 73 s: the retrace inverse of a 0.459 s forward hold is a back hold of 0.459 / 0.7 = 0.656 s,
+    and ``PlayerPort.act`` refuses any duration above ``ACTION_MAX_S``. The inverse is split into pieces, never refused.
+    """
+
+    def assert_pieces_within_bound(self, schedule):
+        for _, kind, key, dur in schedule:
+            if kind == "hold":
+                self.assertTrue(playerbot.action_duration_ok(dur), (key, dur))
+
+    def test_action_bound_is_the_one_playerbot_enforces(self):
+        self.assertEqual(retrace.MAX_HOLD_S, playerbot.ACTION_MAX_S)
+        self.assertTrue(playerbot.action_duration_ok(playerbot.ACTION_MAX_S))
+        self.assertFalse(playerbot.action_duration_ok(playerbot.ACTION_MAX_S + 1e-6))
+        self.assertFalse(playerbot.action_duration_ok(float("nan")))
+
+    def test_take4_forward_hold_inverts_to_pieces_that_all_pass_the_bound(self):
+        schedule = retrace.replay_schedule([(37.41, "hold", "w", 0.4593)])
+        self.assert_pieces_within_bound(schedule)
+        self.assertGreaterEqual(len(schedule), 2)
+        self.assertTrue(all(row[2] == "s" for row in schedule))
+        self.assertAlmostEqual(sum(row[3] for row in schedule), 0.4593 / 0.7, places=9)
+
+    def test_take4_inverse_still_restores_the_pose_after_the_split(self):
+        forward = kinematic_pose([("hold", "w", 0.4593)])
+        back = kinematic_pose([(k, a, d) for _, k, a, d in retrace.replay_schedule([(0.0, "hold", "w", 0.4593)])],
+                              start=forward)
+        self.assertAlmostEqual(back[0], 0.0, places=9)
+        self.assertAlmostEqual(back[1], 0.0, places=9)
+
+    def test_a_kite_retreat_hold_is_recorded_whole_so_its_inverse_is_exact(self):
+        # dispatch_kite("retreat") holds s for 650 ms through the owner, not through act().
+        (row,) = retrace.walk_history([(0.0, "key_down", "s"), (0.65, "key_up", "s")])
+        self.assertAlmostEqual(row[3], 0.65)
+        forward = kinematic_pose([("hold", "s", 0.65)])
+        schedule = retrace.replay_schedule([row])
+        back = kinematic_pose([(k, a, d) for _, k, a, d in schedule], start=forward)
+        self.assertAlmostEqual(back[0], 0.0, places=9)
+        self.assertAlmostEqual(back[1], 0.0, places=9)
+        self.assert_pieces_within_bound(schedule)
+
+    def test_every_replayed_piece_maps_to_a_gameplay_action_within_the_bound(self):
+        history = [(i * .9, "hold", key, dur) for i, (key, dur) in enumerate(
+            [("w", .49), ("a", .45), ("s", .65), ("d", .80), ("w", .30), ("s", .58)])]
+        schedule = retrace.replay_schedule(history)
+        self.assert_pieces_within_bound(schedule)
+        names = {"w": "forward", "s": "back", "a": "left", "d": "right"}  # the guided route's own mapping
+        for _, kind, key, _ in schedule:
+            if kind == "hold":
+                self.assertIn(names[key], playerbot.KEY_ACTIONS)
+
+    def test_wallbuy_back_up_piece_is_within_the_bound(self):
+        from waw_harness.playerbot_wallbuy import BACK_PIECE_S
+        self.assertTrue(playerbot.action_duration_ok(BACK_PIECE_S))
+
+    def test_take2_stream_pieces_all_pass_the_bound(self):
+        data, entries = load_fixture()
+        history = retrace.walk_history(entries, until=data["approach_ended"])
+        self.assert_pieces_within_bound(retrace.replay_schedule(history))
 
 
 if __name__ == "__main__":

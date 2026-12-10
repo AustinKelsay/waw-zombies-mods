@@ -407,7 +407,8 @@ class ReloadEvidenceTests(unittest.TestCase):
         self.assertEqual(AimSettings().provenance(None, controller_version=5, probe_version=3)["combat_controller_version"], 5)
         self.assertEqual(AimSettings().provenance(None, controller_version=6, probe_version=3)["combat_controller_version"], 6)
         self.assertEqual(AimSettings().provenance(None, controller_version=7, probe_version=3)["combat_controller_version"], 7)
-        for controller, probe in ((10, 3), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (9, 2), (4, 4)):
+        self.assertEqual(AimSettings().provenance(None, controller_version=10, probe_version=3)["combat_controller_version"], 10)
+        for controller, probe in ((10, 2), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (9, 2), (4, 4)):
             with self.subTest(controller=controller), self.assertRaises(ValueError):
                 AimSettings().provenance(None, controller_version=controller, probe_version=probe)
 
@@ -460,7 +461,8 @@ class WeaponFireGateTests(unittest.TestCase):
     def test_rifle_gate_constant_and_guidance_version(self):
         from waw_harness.playerbot_combat import AimSettings, FIRE_MISS_UNITS, RIFLE_FIRE_MISS_UNITS, CONTROLLER_VERSION
         self.assertEqual((RIFLE_FIRE_MISS_UNITS, FIRE_MISS_UNITS), (5., 20.))
-        self.assertEqual(CONTROLLER_VERSION, 9)
+        self.assertEqual(CONTROLLER_VERSION, 10)
+        self.assertEqual(AimSettings().provenance(None, controller_version=10, probe_version=3)["combat_controller_version"], 10)
         self.assertEqual(AimSettings().provenance(None, controller_version=9, probe_version=3)["combat_controller_version"], 9)
         with self.assertRaises(ValueError):
             AimSettings().provenance(None, controller_version=8, probe_version=2)

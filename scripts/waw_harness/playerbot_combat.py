@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 9
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3))
+CONTROLLER_VERSION = 10
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -25,6 +25,11 @@ COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT
 # shows the clip restored, otherwise allow one more tap after RELOAD_RETRY_S.
 RELOAD_RETRY_S = .6
 IDLE_RELOAD_S = 2.0
+# v10 (#289 take 3): one reload per dry clip. Take 3 pressed r 25 times for 6 completions: in the four dry bursts with a
+# recorded restore, the clip came back 2.87, 2.98, 2.86 and 3.93 s after the first press, and v9 re-pressed every
+# 0.6-0.7 s meanwhile (21 dry presses for 4 reloads). A reload stays pending until the clip is restored or this window
+# passes without a restore, so a dropped first press is still retried, once per window, and never sooner.
+RELOAD_PENDING_S = 4.0
 # v4: a round is only spent when the current aim solution can plausibly land.
 # The per-acquisition error is fixed, so this bounds the useful engagement
 # distance instead of emptying a clip into a zombie 800 units away. Measured
@@ -214,7 +219,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -251,7 +256,10 @@ class CombatPolicy:
 
     def reset(self):
         self.target = self.acquired = None
-        self.reload_at = None
+        # v10: a reload in flight belongs to the weapon, not to the target. A target lost for one sample must not
+        # forget it, or the next dry tick presses r again (#289 take 3). Only a new epoch or generation clears it.
+        if self.controller_version < 10:
+            self.reload_at = None
 
     @staticmethod
     def wrap(angle):
@@ -310,6 +318,10 @@ class CombatPolicy:
         started = self.hold_started.setdefault(target.entity, now)
         return now - started <= KNIFE_HOLD_MAX_S
 
+    def _reload_pending(self):
+        """v10: a reload press is still in flight, so no further ``r`` press is issued until it lands or times out."""
+        return self.controller_version >= 10 and self.reload_at is not None
+
     def _reload_evidence(self, sample, now):
         """Re-arm a pending reload from the observed clip, not a blind timer."""
         if self.controller_version < 4 or self.reload_at is None:
@@ -318,7 +330,7 @@ class CombatPolicy:
             # The transfer landed (or the held weapon changed): act immediately.
             self.next_action = min(self.next_action, now)
             self.reload_at = None
-        elif now - self.reload_at >= RELOAD_RETRY_S:
+        elif now - self.reload_at >= (RELOAD_PENDING_S if self.controller_version >= 10 else RELOAD_RETRY_S):
             # A dropped tap is retried once the bounded retry window elapses.
             self.reload_at = None
 
@@ -333,6 +345,8 @@ class CombatPolicy:
                     or identity[2] <= self.last_identity[2]
                     or sample.engine_ms <= self.last_engine_ms):
                 self.reset()
+                if identity[:2] != self.last_identity[:2]:
+                    self.reload_at = None
                 if identity[:2] > self.last_identity[:2]:
                     self.max_clip.clear()
                     self.last_identity = identity
@@ -347,7 +361,7 @@ class CombatPolicy:
             self.reset()
             if (self.controller_version >= 3 and not sample.weapon_busy and sample.stock > 0
                     and (sample.clip == 0 or 0 < sample.clip <= self.max_clip.get(sample.weapon, 0) - 2)
-                    and now >= self.next_action):
+                    and now >= self.next_action and not self._reload_pending()):
                 self.next_action = now + IDLE_RELOAD_S
                 if self.controller_version >= 4:
                     self.reload_at, self.reload_clip = now, sample.clip
@@ -391,7 +405,7 @@ class CombatPolicy:
         # 30 degree slew to a new zombie 80 units out held the reload for 3.15 s while the zombie closed. A reload
         # needs no aim, and the look branch below keeps tracking the acquisition while the reload runs.
         if (self.controller_version >= 9 and sample.clip == 0 and sample.stock > 0
-                and not sample.weapon_busy and now >= self.next_action):
+                and not sample.weapon_busy and now >= self.next_action and not self._reload_pending()):
             self.next_action = now + RELOAD_RETRY_S
             self.reload_at, self.reload_clip = now, sample.clip
             self.reload_weapon = sample.weapon
@@ -429,6 +443,8 @@ class CombatPolicy:
                 return CombatDecision(entity=target.entity)
             action, cooldown = "fire", .16
         elif sample.clip == 0 and sample.stock > 0:
+            if self._reload_pending():
+                return CombatDecision(entity=target.entity)
             action, cooldown = "reload", RELOAD_RETRY_S if self.controller_version >= 4 else 2.0
         else:
             return CombatDecision(entity=target.entity)
