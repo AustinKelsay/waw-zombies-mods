@@ -27,6 +27,7 @@ from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
+from waw_harness import playerbot_panel as panel
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
@@ -344,7 +345,9 @@ def _run(ctx):
                     def debited():
                         return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
 
-                    held = player.hold_use(decision.hold_ms / 1000, debited)
+                    # A Station prompt or an open panel ends the hold at once (#289 take 10): the debit
+                    # is hidden under an open panel, so the debit alone never ends the hold there.
+                    held = player.hold_use(decision.hold_ms / 1000, debited, vetoed=lambda: veto_on(player.frame()))
                     entry["held_s"] = held
                     entry["debit_confirmed"] = held is not None
                     if held is not None:
@@ -363,14 +366,47 @@ def _run(ctx):
                     approach["backups"] = approach.get("backups", 0) + 1
 
                 wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
+
+                def veto_on(frame):
+                    """The reason this frame forbids Use: a Station prompt or an open panel (#289 take 10)."""
+                    reading = wall_scene.observe(frame)
+                    labels = reading.labels if reading is not None else {}
+                    return panel.use_veto(panel_open=panel.station_panel_open(frame),
+                                          station_prompt=labels.get("station_prompt"))
+
+                def close_open_panel():
+                    """Release every key and close an open panel with bounded Escape presses (#289 take 10).
+
+                    Each Escape follows a fresh frame and the phase gate. A closure is logged as ``panel_closed``.
+                    An unreadable frame is never read as closed, so a guard that cannot read the panel does nothing.
+                    """
+                    guard = panel.PanelGuard()
+                    verdict, paused = "clear", False
+                    for _ in range(panel.MAX_ESCAPES + 1):
+                        verdict = guard.observe(panel.station_panel_open(player.frame()), at=time.monotonic())
+                        if verdict != "escape":
+                            break
+                        player.set_phase("paused")  # releases every key and resets the combat owner
+                        paused = True
+                        player.act(GameplayAction("menu_back", .08))  # Escape, the one bounded close
+                        time.sleep(panel.FRAME_LAG_S)
+                    shop_log.extend(guard.evidence)
+                    if paused and verdict == "clear":
+                        player.set_phase("navigation")
+                    elif paused:
+                        shop_log.append({"at": time.monotonic(), "event": "panel_not_closed", "verdict": verdict})
+                    return verdict
+
                 outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
                                    read_prompt=lambda frame: read_prompt(frame, prompt_exemplars),
-                                   press=press, back_up=back_up)
+                                   press=press, back_up=back_up, veto=veto_on)
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
                     shop.abandon(view, outcome.outcome)
                     entry.update(abandoned=True, reason=outcome.outcome)
+                # The panel check runs after every wall transaction, whatever it resolved as.
+                entry["panel_after"] = close_open_panel()
             else:
                 player.act(decision.gameplay_action())
             entry["input"] = ctx.input.log[first_edge:]

@@ -737,12 +737,14 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             audit.record("retrace_look", owner="navigation", requested=list(counts), effective=list(effective))
             return effective
 
-    def hold_use(max_s, confirmed):
+    def hold_use(max_s, confirmed, vetoed=None):
         """Hold Use until the caller's rendered confirmation or a bounded time (#253).
 
         The hold is the only action that may exceed the one-tap cap, and only here:
         it is bounded by ``HOLD_USE_MAX_S`` and released on every exit. ``confirmed``
         must read fresh rendered evidence (the HUD debit); it is polled between frames.
+        ``vetoed()`` returns a reason (a Station prompt or open panel, #289 take 10) or None;
+        a veto ends the hold on the same poll, so Use is never held into an open panel.
         """
         nonlocal maneuver_cursor, last_visible
         with lock:
@@ -758,12 +760,22 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             ctx.input.focus(ctx.window)
             started = time.monotonic()
             audit.record("gameplay_requested", action="use_hold", duration=max_s, point=None)
-            value = ctx.input.hold_until(KEY_ACTIONS["use"][0], confirmed, max_s)
+            veto_reasons = []
+
+            def done():
+                reason = vetoed() if vetoed is not None else None
+                if reason:
+                    veto_reasons.append(reason)
+                    return True
+                return confirmed()
+
+            value = ctx.input.hold_until(KEY_ACTIONS["use"][0], done, max_s)
             held = time.monotonic() - started
+            vetoed_by = veto_reasons[0] if veto_reasons else None
             audit.record("gameplay_executed", action="use_hold", duration=round(held, 3), point=None,
-                         confirmed=bool(value))
+                         confirmed=bool(value) and vetoed_by is None, **({"vetoed": vetoed_by} if vetoed_by else {}))
             recent.append((started, GameplayAction("use", min(.5, held))))
-            return held if value else None
+            return held if (value and vetoed_by is None) else None
 
     def request(command: str):
         with lock:

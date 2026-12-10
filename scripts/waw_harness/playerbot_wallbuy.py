@@ -70,17 +70,19 @@ def certify_post_stop_frame(next_frame, log, read_prompt, *, max_frames=POST_STO
 
 @dataclass
 class WallBuy:
-    outcome: str  # "pressed" | "prompt_lost" | "no_post_stop_frame"
+    outcome: str  # "pressed" | "vetoed" | "prompt_lost" | "no_post_stop_frame"
     trace: list = field(default_factory=list)
 
 
-def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES):
+def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES, veto=None):
     """Stop, certify, then press only on a certified frame that still reads ``expected``.
 
     ``press(frame)`` holds Use and returns whether the HUD confirmed the purchase; it is
     called at most once. ``back_up()`` dispatches one bounded back-up; it runs only after a
     certified frame that reads a different, labelled prompt. The loop is bounded by
     ``retries`` certifications, so an overshoot that never recovers ends the purchase.
+    ``veto(frame)`` returns a reason when the certified frame shows a Station prompt or an open
+    panel (#289 take 10); a vetoed frame never presses and ends the transaction as ``vetoed``.
     """
     trace = []
     for round_number in range(1, retries + 1):
@@ -92,6 +94,10 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
                  "last_edge": last_movement_edge(log)}
         trace.append(entry)
         if label == expected:
+            reason = veto(frame) if veto is not None else None
+            if reason:
+                entry["vetoed"] = reason
+                return WallBuy("vetoed", trace)
             entry["confirmed_by_hud"] = bool(press(frame))
             entry["pressed"] = True
             return WallBuy("pressed", trace)
