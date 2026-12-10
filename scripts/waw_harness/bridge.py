@@ -55,7 +55,7 @@ ARRANGE_VERBS = (
     "roll_drops", "zombie_health", "round_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
     "wallscan", "drop_bonus_points", "dog_round", "drop_powerup", "move_variant", "fill_powerup_cap",
     "play_sound",
-    "refill_ammo",
+    "refill_ammo", "drain_reserve", "set_class",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "walls", "box", "box_draw", "powerups", "variant", "perks_owned", "stock_jugg")
 COMBAT_COMMAND = "probe combat_sample"
