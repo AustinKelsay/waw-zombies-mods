@@ -54,6 +54,8 @@ SPAWN_FLOOR_UNITS = 40.0
 # A zombie this close ends the lull for a trip: no trip starts with one inside it, and a walk aborts to combat.
 REPAIR_THREAT_UNITS = 400.0
 MAX_TRIPS_PER_ROUND = 1
+# Board trips start from round 2: round 1's boards have not yet been attacked by a wave (#289 pass 4).
+REPAIR_FIRST_ROUND = 2
 # Seconds between trip checks in a lull (the loop never checks more often than this).
 REPAIR_CHECK_S = 2.0
 LOOK_STEP_S = .1
@@ -170,8 +172,14 @@ def schedule_pieces(rows) -> list[tuple]:
 
 
 def trip_gate(*, lull_between: bool, nearest_units, trips_this_round: int, window_attempted: bool,
-              facade: bool = False, sampled: bool = False):
-    """None when a trip may start, else the reason it may not. Unknown inputs fail closed (no facade, no sample)."""
+              facade: bool = False, sampled: bool = False, round_number: int | None = None):
+    """None when a trip may start, else the reason it may not. Unknown inputs fail closed (no facade, no sample).
+
+    A board trip needs evidence that the boards were attacked: a lull after a cleared wave (RoundLull), and never in
+    round 1, where no board has had a wave against it yet (#289 pass 4; no board-state reader exists to test it).
+    """
+    if round_number is not None and round_number < REPAIR_FIRST_ROUND:
+        return "round_one"
     if not lull_between:
         return "combat_active"
     if nearest_units is not None and nearest_units <= REPAIR_THREAT_UNITS:
@@ -202,8 +210,10 @@ class TripObservation:
     facade: bool = False
     sampled: bool = False
     frame: object = None
-    # The engine sample's eye position, read only as arrival evidence (never a decision input). None without a sample.
+    # The engine sample's eye position and yaw. The start pose plans the outbound route (#289 pass 4); the arrival
+    # eye is evidence only. None without a sample.
     eye: tuple | None = None
+    yaw: float | None = None
 
 
 def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservation:
@@ -218,7 +228,8 @@ def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservatio
                            prompt=labels.get("shop_prompt"), balance=labels.get("visible_score"),
                            nearest_units=distance, facade=bool(recognized and reading is not None),
                            sampled=sample is not None, frame=frame,
-                           eye=tuple(sample.eye) if sample is not None else None)
+                           eye=tuple(sample.eye) if sample is not None else None,
+                           yaw=float(sample.yaw) if sample is not None else None)
 
 
 def _threat(observation: TripObservation) -> bool:
@@ -249,13 +260,28 @@ class RepairTrip:
         self.target = (board["origin"][0], board["origin"][1])
         self.route = plan_route(anchor, self.target, self.stand[2])
         self.anchor = anchor
+        self.start_pose = None
+        self.start_units_from_anchor = None
         self.captured = 0
         self.started = None
+
+    def adopt_start_pose(self, eye, yaw: float) -> None:
+        """Plan the outbound route from the measured pose, not the constant anchor (#289 pass 4).
+
+        Take 8 planned from FACADE_ANCHOR, whose median miss is ~109 units, and arrived 101 units from the board.
+        The engine sample's eye and yaw are the bot's own pose when the trip starts, so the dead-reckoned walk begins
+        where the bot stands. The anchor stays as the route for a take with no sample.
+        """
+        start = (float(eye[0]), float(eye[1]), float(yaw))
+        self.start_pose = [round(v, 3) for v in start]
+        self.start_units_from_anchor = round(math.dist(start[:2], self.anchor[:2]), 1)
+        self.route = plan_route(start, self.target, self.stand[2])
 
     def _record(self) -> dict:
         return {"window": self.window, "round": self.round_number, "stand": [round(v, 3) for v in self.stand],
                 "anchor": [round(v, 3) for v in self.anchor], "route_pieces": len(self.route),
                 "route_units": round(route_length(self.route), 2),
+                "start_pose": self.start_pose, "start_units_from_anchor": self.start_units_from_anchor,
                 "gate": None, "start": None, "arrival": None, "arrival_eye": None, "arrival_units": None,
                 "arrival_stand_units": None, "prompt_read": None, "captured_frames": 0,
                 "use_hold_ms": 0, "balance_before": None, "balance_after": None, "score_delta": None,
@@ -275,7 +301,9 @@ class RepairTrip:
         first = observe()
         gate = trip_gate(lull_between=pilot.lull.between_waves(clock()), nearest_units=first.nearest_units,
                          trips_this_round=trips, window_attempted=self.window in pilot.repair.attempted,
-                         facade=first.facade, sampled=first.sampled)
+                         facade=first.facade, sampled=first.sampled, round_number=self.round_number)
+        if first.eye is not None and first.yaw is not None:
+            self.adopt_start_pose(first.eye, first.yaw)
         rec = self._record()
         rec["start"] = round(self.started, 3)
         pilot.repair_trips.append(rec)

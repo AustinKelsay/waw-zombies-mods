@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .playerbot_wallbuy import FRAME_LAG_S
+
 APPROACH_S = 60
 # Bounded natural engagement before the first landmark search while the facade is in view (#252).
 ENGAGEMENT_S = 85
@@ -44,6 +46,13 @@ END = "end"
 SHOP_WAIT = "shop_wait"
 COMBAT = "combat"
 OUTLINE = "outline"
+# A forward piece is held, not taken, until the newest scene reading shows the previous piece (#289 pass 4).
+READING_WAIT = "reading_wait"
+FORWARD_LAG_S = FRAME_LAG_S
+# Longest continuous hold for a settled reading before the approach ends rather than walk on an unread scene.
+READING_WAIT_S = 1.0
+# An outline centre inside this band is aimed: the approach steps forward there and turns outside it.
+CENTRE_BAND = (.42, .58)
 
 
 @dataclass
@@ -59,6 +68,8 @@ class SpawnApproach:
     _combat_until: float = 0.
     _next_combat: float | None = None
     _outline_since: float | None = None
+    _last_forward: float | None = None
+    _unread_since: float | None = None
 
     def __post_init__(self):
         self.bound = self.started + self.bound_s
@@ -68,12 +79,17 @@ class SpawnApproach:
         self.end_reason = reason
         return END
 
-    def step(self, now, *, outline, transaction=NO_TRANSACTION):
-        """Next action for this frame: END, SHOP_WAIT, COMBAT, OUTLINE, or a sweep move.
+    def step(self, now, *, outline, transaction=NO_TRANSACTION, center=None, reading_t=None):
+        """Next action for this frame: END, SHOP_WAIT, COMBAT, READING_WAIT, OUTLINE, or a sweep move.
 
         ``transaction`` is NO_TRANSACTION before a wall press, PENDING while the press is
         awaiting its HUD reading, and RESOLVED once the policy has finished it (confirmed,
         unresolved, or abandoned).
+
+        ``reading_t`` is the capture time of the newest completed scene reading, or None when there is none
+        fresh. A forward piece (an aimed outline step, or the sweep's forward move) is taken only from a reading
+        captured at least FORWARD_LAG_S after the previous forward piece, so the approach never walks on a frame
+        that does not show its last step. Until then it returns READING_WAIT and does not move.
         """
         if self.end_reason is None:
             if transaction == RESOLVED:
@@ -96,9 +112,33 @@ class SpawnApproach:
                 self._combat_until = now + COMBAT_WINDOW_S
                 self._next_combat = now + COMBAT_EVERY_S
                 return self._record(COMBAT)
+            if _aimed(center) and not self._take_step(now, reading_t):
+                return self._record(self._hold(now))
+            self._unread_since = None
             return self._record(OUTLINE)
         self._outline_since = None
-        return self._record(self._sweep(now))
+        action = self._sweep(now)
+        if action == "forward" and not self._take_step(now, reading_t):
+            return self._record(self._hold(now))
+        self._unread_since = None
+        return self._record(action)
+
+    def _take_step(self, now, reading_t) -> bool:
+        """Claim one forward piece: False (no movement) unless the newest reading is later than the last piece's lag."""
+        if reading_t is None:
+            return False
+        if self._last_forward is not None and reading_t < self._last_forward + FORWARD_LAG_S:
+            return False
+        self._last_forward = now
+        return True
+
+    def _hold(self, now):
+        """No movement this frame. A continuous hold past READING_WAIT_S ends the approach (no blind walking)."""
+        if self._unread_since is None:
+            self._unread_since = now
+        if now - self._unread_since >= READING_WAIT_S:
+            return self.end("no_fresh_reading")
+        return READING_WAIT
 
     def _sweep(self, now):
         if now >= self._sweep_until:
@@ -112,6 +152,11 @@ class SpawnApproach:
     def _record(self, action):
         self.steps.append(action)
         return action
+
+
+def _aimed(center) -> bool:
+    """True when an outline centre is inside CENTRE_BAND, the aimed case where the approach steps forward."""
+    return center is not None and CENTRE_BAND[0] <= center <= CENTRE_BAND[1]
 
 
 def departure_deadline(start: float, approach_ended: float, *, facade_visible: bool) -> float:

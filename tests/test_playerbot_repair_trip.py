@@ -137,8 +137,11 @@ class World:
 
 
 def pilot_in_round(round_number=2, at=100.0):
+    """A pilot in a round whose wave has spawned and cleared: the lull a board trip needs (#289 pass 4)."""
     pilot = mode.SurvivalPilot(None)
     pilot.observe_round(round_number, at)
+    pilot.observe_targets(3, at + 1.0)
+    pilot.observe_targets(0, at + 2.0)
     return pilot
 
 
@@ -473,13 +476,13 @@ class LoopFakeRunTests(unittest.TestCase):
         kwargs.update(overrides)
         return self.loop.step(self.clock.t, **kwargs)
 
-    def test_no_check_runs_before_the_round_starts_or_outside_a_lull(self):
+    def test_no_check_runs_before_a_round_or_while_a_wave_is_active(self):
         fresh = trip.RepairLoop(mode.SurvivalPilot(None), barricades=trip.load_barricades(PROTOTYPE),
                                 spawn=spawn_point())
         self.assertIsNone(fresh.step(self.clock.t, owner=self.owner, observe=self.world.observe,
                                      read_frame=self.world.read_frame, clock=self.clock, sleep=self.clock.sleep,
                                      capture=self.world.capture))
-        self.clock.t += mode.LULL_MAX_S + 1
+        self.pilot.observe_targets(4, self.clock.t)  # the next wave is active: the lull has ended
         self.assertIsNone(self.step())
         self.assertEqual(self.world.observations, 0)
 

@@ -24,8 +24,6 @@ MODES = ("standard", "survival")
 STANDARD_RUN_S = 245
 SURVIVAL_RUN_S = 25 * 60
 TARGET_ROUND = 6
-# A round-start window with no zombie sighting closes after this long.
-LULL_MAX_S = 8.0
 
 
 def station_terminus_enabled(mode: str) -> bool:
@@ -59,16 +57,17 @@ def audit_launch(launch: dict) -> None:
 
 
 class RoundLull:
-    """Between-waves evidence from round transitions and zombie sightings, never from a timer alone."""
+    """Between-waves evidence: a zombie wave was seen this round and has cleared (#289 pass 4).
 
-    def __init__(self, max_s: float = LULL_MAX_S):
-        self.max_s = max_s
-        self.round_at = None
+    A round change alone is not a lull. Take 8 opened a board trip 7.4 s into round 1, before any zombie had
+    attacked the boards, so the lull opens only once a wave has spawned and cleared.
+    """
+
+    def __init__(self):
         self.wave_active = False
         self.cleared_at = None
 
     def observe_round(self, number: int, t: float) -> None:
-        self.round_at = t
         self.wave_active = False
         self.cleared_at = None
 
@@ -81,11 +80,7 @@ class RoundLull:
             self.cleared_at = t
 
     def between_waves(self, now: float) -> bool:
-        if self.wave_active:
-            return False
-        if self.cleared_at is not None:
-            return True
-        return self.round_at is not None and now - self.round_at <= self.max_s
+        return not self.wave_active and self.cleared_at is not None
 
 
 def kite_piece(maneuver: str) -> tuple[str, float]:

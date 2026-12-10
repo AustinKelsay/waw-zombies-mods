@@ -29,7 +29,8 @@ from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness.playerbot_wallbuy import BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, WallHoldScene, buy_wall
-from waw_harness.playerbot_approach import COMBAT, END, OUTLINE, SHOP_WAIT, SpawnApproach, departure_deadline, transaction_state
+from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
+                                            departure_deadline, transaction_state)
 from waw_harness.scenarios import Scenario
 
 
@@ -423,11 +424,14 @@ def _run(ctx):
             reading = reading_for(visible)
             wall = reading.wall if reading is not None else None
             outline = bool(wall is not None and wall.recognized)
+            # A forward piece is decided only from a settled reading (#289 pass 4): no movement on an unread scene.
             action = plan.step(time.monotonic(), outline=outline,
-                               transaction=transaction_state(shop, wall_transactions > 0))
+                               transaction=transaction_state(shop, wall_transactions > 0),
+                               center=wall.center if outline else None,
+                               reading_t=reading.t_mono if reading is not None else None)
             if action == END:
                 break
-            if action == SHOP_WAIT:
+            if action in (SHOP_WAIT, READING_WAIT):
                 time.sleep(.02)
             elif action == COMBAT:
                 # Combat keeps running while the outline is stepped into (#253 no-shooting fix).
