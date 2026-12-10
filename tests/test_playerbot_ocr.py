@@ -1,0 +1,147 @@
+"""OCR readers for the rendered Player Bot UI: geometry, text classification and fail-closed reads (#289).
+
+The golden-corpus acceptance gate lives in tests/test_playerbot_ocr_corpus.py. These tests pin the
+rules the readers apply to OCR words and to frames, with worked examples rather than the readers' own
+formulas.
+"""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from waw_harness import playerbot_ocr as ocr  # noqa: E402
+
+
+def frame(width=1280, height=720, channels=3, fill=0):
+    return SimpleNamespace(t_mono=1.0, width=width, height=height, channels=channels,
+                           pixels=bytes([fill]) * (width * height * channels))
+
+
+def words(*texts, conf=90):
+    return [(t, conf) for t in texts]
+
+
+class GeometryTests(unittest.TestCase):
+    def test_bands_are_inside_the_client_frame_and_nonempty(self):
+        for name, (x0, y0, x1, y1) in ocr.BANDS.items():
+            self.assertTrue(0 <= x0 < x1 <= 1280 and 0 <= y0 < y1 <= 720, name)
+
+    def test_crop_returns_the_band_size_and_the_band_pixels(self):
+        f = frame()
+        pixels = bytearray(f.pixels)
+        x0, y0, x1, y1 = ocr.BANDS["prompt"]
+        # mark the band's first sample so the crop must start exactly at its origin
+        i = (y0 * 1280 + x0) * 3
+        pixels[i:i + 3] = bytes([9, 8, 7])
+        f = SimpleNamespace(t_mono=1.0, width=1280, height=720, channels=3, pixels=bytes(pixels))
+        picture = ocr.crop(f, ocr.BANDS["prompt"])
+        self.assertEqual((picture.width, picture.height), (x1 - x0, y1 - y0))
+        self.assertEqual(picture.rows()[0][:3], bytes([9, 8, 7]))
+
+    def test_a_frame_that_is_not_the_client_size_is_unreadable_not_guessed(self):
+        self.assertIsNone(ocr.crop(frame(width=1024, height=576), ocr.BANDS["prompt"]))
+        self.assertIsNone(ocr.crop(None, ocr.BANDS["prompt"]))
+
+    def test_sub_crops_an_existing_picture_relative_to_the_band(self):
+        picture = ocr.crop(frame(), ocr.BANDS["ammo"])
+        clip = ocr.sub(picture, ocr.AMMO_SPLIT["clip"])
+        self.assertEqual((clip.width, clip.height), (18, 20))
+
+
+class PromptClassificationTests(unittest.TestCase):
+    def test_the_wall_buy_for_the_kar98k_reads_kar98k_gun(self):
+        text = words("Press", "&", "hold", "F", "or", "O", "to", "buy", "Kar98k", "[Cost:", "200]")
+        self.assertEqual(ocr.classify_prompt(text), "kar98k:gun")
+
+    def test_an_ocr_damaged_kar98k_prompt_still_reads_kar98k_gun(self):
+        text = words("Press", "&", "hold", "F", "or", "O", "to", "buy", "Kar28lk", "[Cost:", "200]", conf=70)
+        self.assertEqual(ocr.classify_prompt(text), "kar98k:gun")
+
+    def test_a_wall_buy_whose_weapon_name_is_dropped_still_reads_kar98k_gun_on_price(self):
+        text = words("Press", "Hold", "buy", "[Cost:", "200]")
+        self.assertEqual(ocr.classify_prompt(text), "kar98k:gun")
+
+    def test_the_station_prompt_reads_station_perk(self):
+        text = words("Hold", "F", "or", "O", "to", "open", "the", "Specialty", "Perk", "Station")
+        self.assertEqual(ocr.classify_prompt(text), "station:perk")
+
+    def test_the_combined_wall_string_is_real_text_and_abstains(self):
+        text = words("For", "Weapon", "[Cost:", "200],", "For", "Ammo", "[Cost:", "100]")
+        self.assertEqual(ocr.classify_prompt(text), "unknown")
+
+    def test_a_door_prompt_is_real_text_and_abstains(self):
+        text = words("Press", "&", "hold", "F", "or", "O", "to", "Open", "Door", "[Cost:", "1000]")
+        self.assertEqual(ocr.classify_prompt(text), "unknown")
+
+    def test_no_text_reads_none(self):
+        self.assertEqual(ocr.classify_prompt([]), "none")
+
+    def test_low_confidence_noise_reads_none_not_a_prompt(self):
+        self.assertEqual(ocr.classify_prompt([("sEE", 0.0), ("-", 95)]), "none")
+
+    def test_text_that_is_not_a_known_prompt_is_unknown_not_none(self):
+        self.assertEqual(ocr.classify_prompt(words("Grenadier")), "unknown")
+
+
+class PanelAndWeaponTests(unittest.TestCase):
+    def test_the_panel_title_and_close_text_are_recognised(self):
+        self.assertTrue(ocr.has_title(words("SPECIALTY", "PERK", "STATION")))
+        self.assertTrue(ocr.has_close(words("CLOSE", "[ESC]")))
+
+    def test_gameplay_text_is_not_the_panel(self):
+        self.assertFalse(ocr.has_title(words("Colt", "M1911")))
+        self.assertFalse(ocr.has_close(words("Hold", "F", "or", "O")))
+
+    def test_weapon_names_match_with_ocr_damage(self):
+        self.assertEqual(ocr.match_weapon(words("Colt", "M1911")), "Colt M1911")
+        self.assertEqual(ocr.match_weapon(words("Ka98k")), "Kar98k")
+        self.assertIsNone(ocr.match_weapon(words("Grenadier")))
+
+    def test_digits_parse_and_reject_noise(self):
+        self.assertEqual(ocr.parse_digits(words("500")), 500)
+        self.assertEqual(ocr.parse_digits(words("1O")), 1)
+        self.assertIsNone(ocr.parse_digits([]))
+        self.assertIsNone(ocr.parse_digits(words("123456")))
+
+
+class FailClosedTests(unittest.TestCase):
+    def setUp(self):
+        ocr._cache.clear()
+
+    def test_without_tesseract_every_reading_is_unknown(self):
+        with mock.patch.object(ocr, "tesseract_binary", return_value=None):
+            f = frame()
+            self.assertIsNone(ocr.read_prompt(f))
+            self.assertIsNone(ocr.station_panel_open(f))
+            self.assertIsNone(ocr.read_score(f))
+            self.assertIsNone(ocr.read_weapon(f))
+            self.assertIsNone(ocr.read_clip(f))
+            self.assertIsNone(ocr.read_reserve(f))
+
+    def test_a_tesseract_crash_on_a_band_is_unknown_for_that_reading_only(self):
+        def crash(picture):
+            raise ocr.OcrUnavailable("tesseract exited -8")
+        with mock.patch.object(ocr, "read_prompt_band", side_effect=crash):
+            self.assertIsNone(ocr.read_prompt(frame()))
+
+    def test_a_frame_is_read_once_and_then_served_from_the_cache(self):
+        f = frame()
+        with mock.patch.object(ocr, "read_prompt_band", return_value="none") as band:
+            self.assertEqual(ocr.read_prompt(f), "none")
+            self.assertEqual(ocr.read_prompt(f), "none")
+        self.assertEqual(band.call_count, 1)
+
+    def test_no_hud_value_is_read_under_an_open_station_panel(self):
+        f = frame()
+        with mock.patch.object(ocr, "station_panel_open", return_value=True), \
+                mock.patch.object(ocr, "read_score_band", side_effect=AssertionError("must not OCR under a panel")):
+            self.assertIsNone(ocr.read_score(f))
+            self.assertIsNone(ocr.read_clip(f))
+
+
+if __name__ == "__main__":
+    unittest.main()

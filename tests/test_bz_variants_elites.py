@@ -1,4 +1,5 @@
-"""Offline contracts for Elites: the Brute tracer and the Charger (Base Zombies ADR-0015, #106, #360, #362).
+"""Offline contracts for Elites: the Brute tracer, the director and the Charger (Base Zombies ADR-0015, #106, #360,
+#361, #362).
 
 Worked examples come from the approved spec (#106, operator decisions 2026-12-10), not from the module.
 """
@@ -91,15 +92,16 @@ class TestEliteSchedule(EliteCase):
 
     def test_skip_reasons(self) -> None:
         reason = lambda *a: self.call("bz_variants_elite_skip_reason", *a)  # noqa: E731
-        self.assertEqual(reason(True, 12, DER_RIESE, False, False), "")
-        self.assertEqual(reason(True, 30, DER_RIESE, False, False), "")
-        self.assertEqual(reason(False, 12, DER_RIESE, False, False), "classic")
-        self.assertEqual(reason(True, 11, DER_RIESE, False, False), "round")
-        self.assertEqual(reason(True, 12, DER_RIESE, False, True), "dog_round")
-        # The tracer: Der Riese only, Enhanced Mode only (#361 opens the rest).
-        for other in (NACHT, VERRUCKT, SHI_NO_NUMA):
-            self.assertEqual(reason(True, 12, other, False, False), "map")
-        self.assertEqual(reason(True, 12, DER_RIESE, True, False), "mode")
+        # All four Stock Maps (#361); the mode never matters (Gauntlet keys on the round number too).
+        for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA, DER_RIESE):
+            with self.subTest(map=map_name):
+                self.assertEqual(reason(True, 12, map_name, False), "")
+                self.assertEqual(reason(True, 30, map_name, False), "")
+                self.assertEqual(reason(False, 12, map_name, False), "classic")
+                self.assertEqual(reason(True, 11, map_name, False), "round")
+                self.assertEqual(reason(True, 12, map_name, True), "dog_round")
+        self.assertEqual(reason(True, 12, "nazi_zombie_custom", False), "map")
+        self.assertEqual(reason(True, 12, UNDEFINED, False), "map")
 
     def test_kinds_differ_while_they_last(self) -> None:
         ids = self.call("bz_variants_elite_ids").to_list()
@@ -320,30 +322,34 @@ class TestEliteDirector(EliteCase):
         entries = self.level.get_field("bz_hooks").get_item("round_start").to_list()
         self.assertIn("bz_variants_on_round_start", [e.get_field("fn").func_name for e in entries])
 
-    def test_round_start_plans_one_brute_from_round_12_on_der_riese(self) -> None:
+    def planned(self) -> list:
+        return [args for _, name, args in self.gsc.thread_intents if "bz_variants_elite_round" in name]
+
+    def test_round_start_plans_the_count_table_from_round_12(self) -> None:
         self.ordinary_round(11, 30)
         self.assertFalse(self.call("bz_variants_on_round_start", 11))
-        self.ordinary_round(12, 35)
-        self.assertTrue(self.call("bz_variants_on_round_start", 12))
-        self.assertEqual([args for _, name, args in self.gsc.thread_intents if "bz_variants_elite_round" in name], [[12, 1]])
-        # Round 30 still promotes one: the tracer's schedule (#361 lifts it to the count table).
-        self.ordinary_round(30, 35)
-        self.assertTrue(self.call("bz_variants_on_round_start", 30))
-        self.assertEqual([args for _, name, args in self.gsc.thread_intents if "bz_variants_elite_round" in name][-1], [30, 1])
+        for round_num, n in ((12, 1), (17, 1), (18, 2), (24, 3), (30, 3), (40, 3)):
+            self.ordinary_round(round_num, 35)
+            self.assertTrue(self.call("bz_variants_on_round_start", round_num))
+            self.assertEqual(self.planned()[-1], [round_num, n])
         self.assertEqual(self.events("skip"), [])
 
-    def test_no_elite_in_a_hellhound_round_or_off_der_riese(self) -> None:
-        self.dog_round(12, 8)
-        self.assertFalse(self.call("bz_variants_on_round_start", 12))
-        self.assertEqual(self.events("skip"), [{"id": "elite", "event": "skip", "round": "12", "reason": "dog_round"}])
-        self.level.set_field("script", SHI_NO_NUMA)
-        self.ordinary_round(12, 30)
-        self.assertFalse(self.call("bz_variants_on_round_start", 12))
-        self.level.set_field("script", DER_RIESE)
-        self.dvars.set("gauntlet_enabled", "1")
-        self.assertFalse(self.call("bz_variants_on_round_start", 12))
-        self.assertEqual(len(self.events("skip")), 1)
-        self.assertFalse(any("bz_variants_elite_round" in name for _, name, _ in self.gsc.thread_intents))
+    def test_the_cap_is_four_with_three_or_four_players(self) -> None:
+        for count, want in ((2, 3), (3, 4), (4, 4)):
+            self.gsc.players[:] = [self.p1] + [entity(f"Player{i}", (i, 0, 0), player=True) for i in range(1, count)]
+            self.ordinary_round(30, 60)
+            self.assertTrue(self.call("bz_variants_on_round_start", 30))
+            self.assertEqual(self.planned()[-1], [30, want], count)
+
+    def test_no_elite_in_a_hellhound_round(self) -> None:
+        for map_name in (SHI_NO_NUMA, DER_RIESE):
+            for gauntlet in ("0", "1"):
+                self.level.set_field("script", map_name)
+                self.dvars.set("gauntlet_enabled", gauntlet)
+                self.dog_round(12, 8)
+                self.assertFalse(self.call("bz_variants_on_round_start", 12))
+        self.assertEqual(self.events("skip"), [{"id": "elite", "event": "skip", "round": "12", "reason": "dog_round"}] * 4)
+        self.assertEqual(self.planned(), [])
 
     def test_director_promotes_the_next_fresh_zombie_after_mid_round(self) -> None:
         # The test agent's pin_elite brute: the kind is drawn at random otherwise (#362).
@@ -374,7 +380,8 @@ class TestEliteDirector(EliteCase):
         self.call("bz_variants_elite_round", 12, 1)
         plan = self.events("plan")
         self.assertEqual(plan, [{"id": "elite", "event": "plan", "round": "12", "count": "1", "kinds": BRUTE,
-                                 "thresholds": "18", "total": "36", "zombie_total": "36", "alive": "1"}])
+                                 "thresholds": "18", "total": "36", "zombie_total": "36", "alive": "1",
+                                 "players": "1", "mode": "enhanced"}])
         self.assertIs(early.get_field("bz_variant_id"), UNDEFINED)
         self.assertEqual(late["z"].get_field("bz_variant_id"), BRUTE)
         promote = self.events("promote")[0]
@@ -416,6 +423,170 @@ class TestEliteDirector(EliteCase):
         self.assertEqual(z.get_field("bz_variant_id"), BRUTE)
         self.assertEqual(self.events("promote")[0]["forced"], "1")
         self.assertEqual(self.level.get_field("bz_variants_force_elite_fn").func_name, "bz_variants_force_elite")
+
+
+class TestEliteDirectorEveryMapAndMode(EliteCase):
+    """#361: the full count table, every Stock Map, Zombie Gauntlet and Roguelite, the four-line HUD, Stage Clear."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.init()
+
+    def run_round(self, round_num: int, total: int, n: int) -> list:
+        """Drives bz_variants_elite_round: one fresh zombie spawns per wait, as stock round_spawning() does."""
+        self.ordinary_round(round_num, total)
+        spawned = {"n": 0}
+
+        def tick(receiver, name, args):
+            if name != "wait" or spawned["n"] >= total:
+                return
+            spawned["n"] += 1
+            self.fresh_zombie((spawned["n"], 0, 0))
+            self.level.set_field("zombie_total", total - spawned["n"])
+
+        self.gsc.async_driver = tick
+        self.call("bz_variants_elite_round", round_num, n)
+        self.gsc.async_driver = None
+        return self.events("promote")
+
+    def test_every_stock_map_plans_and_promotes(self) -> None:
+        for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA, DER_RIESE):
+            with self.subTest(map=map_name):
+                self.level.set_field("script", map_name)
+                self.ordinary_round(12, 24)
+                self.assertTrue(self.call("bz_variants_on_round_start", 12))
+        self.assertEqual([a for _, name, a in self.gsc.thread_intents if "bz_variants_elite_round" in name], [[12, 1]] * 4)
+
+    def test_gauntlet_and_roguelite_key_on_the_round_number(self) -> None:
+        self.dvars.set("gauntlet_enabled", "1")
+        for roguelite in ("0", "1"):
+            self.dvars.set("gauntlet_roguelite", roguelite)
+            # Stage 1 (rounds 1-6) never has one; Stage 3 (from round 13) always does; Cycle 2 (25+) has 3 solo.
+            for round_num, want in ((6, False), (11, False), (12, True), (13, True), (25, True)):
+                self.ordinary_round(round_num, 24)
+                self.assertEqual(bool(self.call("bz_variants_on_round_start", round_num)), want, (roguelite, round_num))
+        planned = [a for _, name, a in self.gsc.thread_intents if "bz_variants_elite_round" in name]
+        self.assertEqual(planned, [[12, 1], [13, 1], [25, 3]] * 2)
+        promotes = self.run_round(13, 24, 1)
+        self.assertEqual(len(promotes), 1)
+        self.assertEqual(self.events("plan")[-1]["mode"], "gauntlet")
+
+    def test_three_elites_spread_through_the_round_with_three_hud_lines(self) -> None:
+        promotes = self.run_round(24, 36, 3)
+        self.assertEqual(self.events("plan")[-1]["thresholds"], "9,18,27")
+        self.assertEqual([int(e["spawned"]) for e in promotes], [9, 18, 27])
+        # 4x (Brute), 2x (Charger) or 3x (Volatile) stock round-24 health 3,953; three Elites are the three kinds.
+        want = {"elite_brute": "15812", "elite_charger": "7906", "elite_volatile": "11859"}
+        self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
+        self.assertEqual(len({e["id"] for e in promotes}), 3)
+        shows = [e for e in self.events("hud") if e["state"] == "show"]
+        self.assertEqual([(e["slot"], e["y"]) for e in shows], [("0", "132"), ("1", "146"), ("2", "160")])
+        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+
+    def test_four_players_get_four_elites_four_lines_and_co_op_health(self) -> None:
+        self.gsc.players[:] = [self.p1] + [entity(f"Player{i}", (i, 0, 0), player=True) for i in range(1, 4)]
+        self.dvars.set("gauntlet_enabled", "1")
+        promotes = self.run_round(30, 50, 4)
+        self.assertEqual([int(e["spawned"]) for e in promotes], [10, 20, 30, 40])
+        # +25% per player past the first: 28,000 x 1.75 (Brute), 14,000 x 1.75 (Charger), 21,000 x 1.75 (Volatile).
+        want = {"elite_brute": "49000", "elite_charger": "24500", "elite_volatile": "36750"}
+        self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
+        self.assertEqual({e["players"] for e in promotes}, {"4"})
+        shows = [e for e in self.events("hud") if e["state"] == "show"]
+        # Zombie Gauntlet moves the lane down 18, under its badge.
+        self.assertEqual([e["y"] for e in shows], ["150", "164", "178", "192"])
+        self.assertEqual(len(self.gsc.live_hud_elems), 4)
+
+    def test_a_freed_line_is_reused(self) -> None:
+        self.ordinary_round(18, 10)
+        recs = [self.call("bz_variants_promote", self.fresh_zombie((i, 0, 0)), BRUTE, 18) for i in range(2)]
+        recs[0].get_field("ai").set_field("health", 0)
+        self.call("bz_variants_elite_hud_think", recs[0])
+        rec = self.call("bz_variants_promote", self.fresh_zombie((9, 0, 0)), BRUTE, 18)
+        self.assertEqual((rec.get_field("hud_slot"), rec.get_field("hud").get_field("y")), (0, 132))
+        self.assertEqual(len(self.gsc.live_hud_elems), 2)
+
+    def test_stage_clear_removes_every_live_elite_and_its_line(self) -> None:
+        watched = [a for _, name, a in self.gsc.thread_intents if "bz_variants_watch_end" in name]
+        self.assertIn(["gauntlet_stage_clear"], watched)
+        self.assertIn(["gauntlet_run_wipe"], watched)
+        self.dvars.set("gauntlet_enabled", "1")
+        self.ordinary_round(24, 10)
+        zombies = [self.fresh_zombie((i, 0, 0)) for i in range(3)]
+        for z in zombies:
+            self.call("bz_variants_promote", z, BRUTE, 24)
+        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+        self.assertEqual(self.call("bz_variants_remove_all", "gauntlet_stage_clear"), 3)
+        self.assertTrue(all(getattr(z, "deleted", False) for z in zombies))
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertEqual([e["reason"] for e in self.events("removed")], ["gauntlet_stage_clear"] * 3)
+        self.assertEqual(self.events("reward"), [])
+        # Nothing is planned after it.
+        self.ordinary_round(25, 24)
+        self.assertFalse(self.call("bz_variants_on_round_start", 25))
+        self.assertEqual(self.events("skip")[-1]["reason"], "closed")
+
+    def test_nacht_has_three_run_cycles_and_verruckt_a_fourth_sprint(self) -> None:
+        # Nacht der Untoten's stock table (_zombiemode.gsc init_animsets): run1-3, sprint1-2.
+        zombie_set = GscArray()
+        for name in ("walk1", "run1", "run2", "run3", "sprint1", "sprint2"):
+            zombie_set.set_item(name, f"%{name}")
+        self.level.get_field("scr_anim").set_item("zombie", zombie_set)
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "run", 5), 3)
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "sprint", 3), 2)
+        self.level.set_field("script", NACHT)
+        self.ordinary_round(12, 10)
+        for i in range(40):
+            z = self.fresh_zombie((i, 0, 0))
+            self.call("bz_variants_promote", z, BRUTE, 12)
+            self.assertIn(z.get_field("run_combatanim"), ("%run1", "%run2", "%run3"))
+            # The Charger sprints, on one of Nacht's two sprint cycles.
+            c = self.fresh_zombie((i, 1, 0))
+            self.call("bz_variants_promote", c, "elite_charger", 12)
+            self.assertIn(c.get_field("run_combatanim"), ("%sprint1", "%sprint2"))
+        # Verruckt's has a sprint4; stock's last-zombie sprint can pick it.
+        zombie_set.set_item("sprint4", "%sprint4")
+        z = self.fresh_zombie()
+        self.call("bz_variants_promote", z, BRUTE, 12)
+        z.set_field("zombie_move_speed", "walk")
+        z.set_field("run_combatanim", "%sprint4")
+        self.assertTrue(self.call("bz_variants_keep_run", z))
+        self.assertEqual(z.get_field("zombie_move_speed"), "run")
+        self.assertTrue(z.get_field("run_combatanim").startswith("%run"))
+
+    def test_run_anim_count_on_a_five_run_table_and_without_one(self) -> None:
+        self.assertEqual(self.call("bz_variants_anim_count", "zombie", "run", 5), 5)
+        self.assertEqual(self.call("bz_variants_anim_count", "nothing", "run", 5), 1)
+        self.assertEqual(self.call("bz_variants_anim_count", UNDEFINED, "run", 5), 1)
+
+    def start_spots(self, *origins) -> None:
+        names = GscArray()
+        names.set_item("initial_spawn_points", GscArray([entity("start", o) for o in origins]))
+        classes = GscArray()
+        classes.set_item("targetname", names)
+        self.level.set_field("struct_class_names", classes)
+
+    def test_a_hunting_elite_on_nacht_or_verruckt_goes_back_to_a_start_spot(self) -> None:
+        # Neither map has hound or rise spots: a window spawner is outside the barriers.
+        self.start_spots((0, 424, 17), (72, 240, 17))
+        self.level.set_field("enemy_spawns", GscArray([entity("window", (900, 900, 0))]))
+        for map_name in (NACHT, VERRUCKT):
+            self.level.set_field("script", map_name)
+            z = self.fresh_zombie()
+            z.set_field("ignoreall", False)
+            pts = self.call("bz_variants_spawn_points", z).to_list()
+            self.assertEqual([tuple(p.get_field("origin").to_list()) for p in pts], [(0, 424, 17), (72, 240, 17)])
+            # One still outside goes to a window spawner, as before.
+            z.set_field("ignoreall", True)
+            pts = self.call("bz_variants_spawn_points", z).to_list()
+            self.assertEqual([tuple(p.get_field("origin").to_list()) for p in pts], [(900, 900, 0)])
+        # Der Riese and Shi No Numa keep their hound and rise spots (the Pack Leader's).
+        self.level.set_field("script", DER_RIESE)
+        self.level.set_field("enemy_dog_locations", GscArray([entity("dog", (5, 5, 5))]))
+        z = self.fresh_zombie()
+        z.set_field("ignoreall", False)
+        pts = self.call("bz_variants_spawn_points", z).to_list()
+        self.assertEqual([tuple(p.get_field("origin").to_list()) for p in pts], [(5, 5, 5)])
 
 
 class TestBruteReward(EliteCase):
