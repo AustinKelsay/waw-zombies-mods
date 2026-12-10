@@ -383,6 +383,55 @@ class RunTests(unittest.TestCase):
         self.assertEqual(gate, "round_cap")
 
 
+class EvidenceSerialisationTests(unittest.TestCase):
+    """The trip records written to survival.json serialise with realistic values and every new field present (#289)."""
+
+    NAV_KEYS = ("target", "outcome", "abort_reason", "start", "arrival", "pieces", "side_steps",
+                "turn_applied_counts", "path", "path_truncated")
+
+    def serialise(self, payload):
+        import json
+        return json.loads(json.dumps(payload, indent=2, allow_nan=False))
+
+    def check_trip(self, record):
+        for key in ("navigation_source", "start_pose", "start_units_from_board", "target", "navigation", "return",
+                    "outcome", "abort_reason"):
+            self.assertIn(key, record)
+        self.assertEqual(record["navigation_source"], "engine_guided")
+        for leg in (record["navigation"], record["return"]):
+            if leg is None:
+                continue
+            for key in self.NAV_KEYS:
+                self.assertIn(key, leg)
+            self.assertIsInstance(leg["path"], list)
+
+    def test_completed_trip_serialises_with_realistic_values(self):
+        spawn = spawn_point()
+        clock = MovingWorld(x=spawn[0], y=spawn[1], yaw=0.0, prompt="none", balance=500)
+        pilot = pilot_in_round(2, at=clock.t)
+        owner = TripOwner(clock)
+        record = make_trip().run(pilot, owner, observe=clock.observe, read_frame=clock.read_frame, clock=clock,
+                                 sleep=clock.sleep, capture=clock.capture)
+        self.check_trip(record)
+        self.assertEqual(record["navigation"]["outcome"], "arrived")
+        self.assertGreater(len(record["navigation"]["path"]), 1)
+        stored = self.serialise({"repair_trips": pilot.repair_trips,
+                                 "navigation_trips": [{"reason": "repair", "navigation_source": "engine_guided",
+                                                       **record["navigation"]}]})
+        self.assertEqual(stored["repair_trips"][0]["navigation_source"], "engine_guided")
+        self.assertEqual(stored["navigation_trips"][0]["target"], record["navigation"]["target"])
+
+    def test_aborted_trip_without_an_engine_sample_still_serialises(self):
+        clock = MovingWorld(x=0.0, y=0.0, sampled=False)
+        pilot = pilot_in_round(2, at=clock.t)
+        record = make_trip().run(pilot, TripOwner(clock), observe=clock.observe, read_frame=clock.read_frame,
+                                 clock=clock, sleep=clock.sleep, capture=clock.capture)
+        self.assertEqual(record["outcome"], "skipped:no_engine_sample")
+        stored = self.serialise({"repair_trips": pilot.repair_trips})
+        self.assertIsNone(stored["repair_trips"][0]["start_pose"])
+        self.assertIsNone(stored["repair_trips"][0]["start_units_from_board"])
+
+
 class LoopFakeRunTests(unittest.TestCase):
     """The survival loop's entry point, driven as the scenario drives it: repeated checks, one trip at a time."""
 
