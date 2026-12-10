@@ -31,6 +31,10 @@ PACK_HEIGHT = 46
 # Require a small patch at 500u and record the art target independently.
 DETECTABLE_CONTRAST = 1.5
 TARGET_CONTRAST = 3.0
+# A rear capture whose acceptance reading misses is re-staged and taken again, once (#195). The thresholds
+# are unchanged: every attempt is recorded, and only a reading that passes them counts.
+CAPTURE_ATTEMPTS = 2
+POSE_ATTEMPTS = 3
 NEAR_PIXELS = tuple((dx, dy) for dy in range(-3, 4) for dx in range(-3, 4) if 2 <= math.hypot(dx, dy) <= 3)
 
 
@@ -75,6 +79,32 @@ def camera_at(ctx, stand, yaw, pitch):
             return origin
         previous = origin
     ctx.fail(f"Player origin kept moving after teleport to {stand}, last at {previous}")
+
+
+def face_squad(ctx, yaw, slots):
+    """Turn the staged Companions to ``yaw`` and confirm it in the probe before a rear capture (#195).
+
+    A Companion caught facing the camera hides its rear pack, so a capture taken on a stale pose reads
+    as a missing IFF. Re-sends the turn until every listed slot reports the heading; returns the pose.
+    """
+    pose = {}
+    for _ in range(POSE_ATTEMPTS):
+        ctx.send(f"face_companions {yaw}")
+        time.sleep(0.3)
+        pose = ctx.probe("companions")
+        if all(int(pose[f"c{slot}"].split("/")[2]) % 360 == yaw % 360 for slot in slots):
+            return pose
+    return pose
+
+
+def settled_capture(ctx, label):
+    """Capture once two consecutive grabs of the client area match: the frame pipeline lags a
+    teleport or a re-stage by a few hundred ms, so an early grab can still show the old pose (#195)."""
+    try:
+        ctx.wait_region_stable(ctx.client_region(), timeout_s=3.0)
+    except ScenarioFailure as exc:
+        common.record(ctx, f"{label}_unsettled", str(exc))
+    return ctx.capture(label)
 
 
 def rgb_luminance(pixel):
@@ -151,32 +181,51 @@ def capture_fog(ctx, short):
                 stage(ctx, slot, offset(parking, yaw, 0, slot * 32))
             time.sleep(0.65)
             control = read_png(ctx.capture(f"fog_{distance}u_empty").path)
-            for slot, pos in enumerate(positions):
-                stage(ctx, slot, pos)
-            ctx.send(f"face_companions {heading}")
-            time.sleep(0.8)
-            pose = ctx.probe("companions")
-            frame = read_png(ctx.capture(f"fog_{distance}u_back").path)
-            focal = frame.height * 0.71  # 1280x720 cg_fov 90, measured against the squad's spacing
-            marks = []
-            direction = math.radians(heading)
-            for slot in range(visuals.SQUAD):
-                _, origin, facing, model, _, _ = pose[f"c{slot}"].split("/")
-                origin = oracles.parse_vec(origin)
-                lateral = (origin[1] - camera[1]) * math.cos(direction) - (origin[0] - camera[0]) * math.sin(direction)
-                x = round(frame.width / 2 - lateral * focal / distance)
-                y = round(frame.height / 2 + (positions[0][2] - origin[2]) * focal / distance)
-                reading = measure_iff(frame, control, x, y, max(8, round(15 * focal / distance)))
-                marks.append(dict(reading, hits_art_target=(reading["contrast"] or 0) >= TARGET_CONTRAST,
-                                  model=model, origin=origin, yaw=int(facing),
-                                  distance=round(math.dist(camera, origin), 1)))
-            readings.append({"nominal_distance": distance, "camera": camera, "yaw": heading, "pitch": pitch, "packs": marks})
+            retries = []
+            for attempt in range(CAPTURE_ATTEMPTS):
+                for slot, pos in enumerate(positions):
+                    stage(ctx, slot, pos)
+                time.sleep(0.5)
+                pose = face_squad(ctx, heading, range(visuals.SQUAD))
+                label = f"fog_{distance}u_back" + (f"_retry{attempt}" if attempt else "")
+                frame = read_png(settled_capture(ctx, label).path)
+                marks = rear_marks(frame, control, pose, camera, heading, distance, positions[0][2])
+                if distance != 500 or iff_detectable(marks, yaw):
+                    break
+                retries.append(marks)
+            readings.append({"nominal_distance": distance, "camera": camera, "yaw": heading, "pitch": pitch,
+                             "packs": marks, "earlier_attempts": retries})
         at_500 = readings[1]["packs"]
-        ctx.require("rear_iff_detectable_at_500u", all(
-            m["amber_px"] >= 4 and (m["contrast"] or 0) >= DETECTABLE_CONTRAST
-            and abs(m["distance"] - 500) <= 12 and m["yaw"] % 360 == yaw
-            for m in at_500
-        ), f"500u readings {at_500}; detection floor {DETECTABLE_CONTRAST}:1; art target {TARGET_CONTRAST}:1")
+        ctx.require("rear_iff_detectable_at_500u", iff_detectable(at_500, yaw),
+                    f"500u readings {at_500}; earlier attempts {readings[1]['earlier_attempts']}; "
+                    f"detection floor {DETECTABLE_CONTRAST}:1; art target {TARGET_CONTRAST}:1")
+
+
+def rear_marks(frame, control, pose, camera, heading, distance, squad_z):
+    """One IFF reading per Companion, projected from its probed origin into the frame."""
+    focal = frame.height * 0.71  # 1280x720 cg_fov 90, measured against the squad's spacing
+    marks = []
+    direction = math.radians(heading)
+    for slot in range(visuals.SQUAD):
+        _, origin, facing, model, _, _ = pose[f"c{slot}"].split("/")
+        origin = oracles.parse_vec(origin)
+        lateral = (origin[1] - camera[1]) * math.cos(direction) - (origin[0] - camera[0]) * math.sin(direction)
+        x = round(frame.width / 2 - lateral * focal / distance)
+        y = round(frame.height / 2 + (squad_z - origin[2]) * focal / distance)
+        reading = measure_iff(frame, control, x, y, max(8, round(15 * focal / distance)))
+        marks.append(dict(reading, hits_art_target=(reading["contrast"] or 0) >= TARGET_CONTRAST,
+                          model=model, origin=origin, yaw=int(facing),
+                          distance=round(math.dist(camera, origin), 1)))
+    return marks
+
+
+def iff_detectable(marks, yaw):
+    """The 500u acceptance bar: every pack shows an amber patch over the detection floor, from behind."""
+    return all(
+        m["amber_px"] >= 4 and (m["contrast"] or 0) >= DETECTABLE_CONTRAST
+        and abs(m["distance"] - 500) <= 12 and m["yaw"] % 360 == yaw
+        for m in marks
+    )
 
 
 def clip(ctx):
@@ -231,12 +280,17 @@ def shoot_through(ctx, short):
         camera_at(ctx, stand, yaw, pitch)
         empty = read_png(ctx.capture("aim_empty").path)
         stage(ctx, 0, actor)
-        ctx.send(f"face_companions {yaw}")
-        time.sleep(0.65)
-        frame = read_png(ctx.capture("aim_pack").path)
-        x, y = frame.width // 2, frame.height // 2
-        box = measure_iff(frame, empty, x, y, 115)["bbox"]
-        ctx.require("rear_pack_visible_for_aim", box is not None, str(box))
+        misses = []
+        for attempt in range(CAPTURE_ATTEMPTS):
+            pose = face_squad(ctx, yaw, (0,))
+            frame = read_png(settled_capture(ctx, "aim_pack" + (f"_retry{attempt}" if attempt else "")).path)
+            x, y = frame.width // 2, frame.height // 2
+            box = measure_iff(frame, empty, x, y, 115)["bbox"]
+            if box is not None:
+                break
+            misses.append(pose.get("c0"))
+        common.record(ctx, "aim_pack_attempts", {"misses": misses, "bbox": box})
+        ctx.require("rear_pack_visible_for_aim", box is not None, f"{box}; poses on missed captures {misses}")
         focal = frame.height * 0.71
         shot_yaw = yaw - round(math.degrees(math.atan2((box[0] + box[2]) / 2 - x, focal)))
         pitch += round(math.degrees(math.atan2((box[1] + box[3]) / 2 - y, focal)))

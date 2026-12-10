@@ -285,6 +285,10 @@ def jump_trace_complete(trace: dict) -> bool:
 JUMP_ENGINE_UP_CAP = 300
 JUMP_MAX_FIXES = 12  # the shipped correction bound
 JUMP_APEX_SHORTFALL = 2  # 154u of 156u counts as reached (measured 154-155u)
+# #195: the script's ``vz1`` read can land one 0.05 s tick late when the agent's loop misses a frame, so it
+# reads one more tick of gravity (40 u/s at 800). That late read is tolerated only when the apex still
+# reached the target; a boost that never applied also leaves the apex near the stock 39u, so it still fails.
+JUMP_LATE_READ_TICKS = 1
 
 
 def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list[str]:
@@ -292,7 +296,8 @@ def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list
 
     ``vz1`` is the speed the script read one 0.05 s tick after its ``SetVelocity``: a boost reads
     ``min(boost, engine cap) - gravity * 0.05``. Corrections of a capped boost are expected, and are
-    a finding only when the apex is still too low.
+    a finding only when the apex is still too low. A ``vz1`` read one tick late (one more tick of
+    gravity) is no finding when the apex reached the target (``JUMP_LATE_READ_TICKS``, #195).
     """
     value = {k: int(fields.get(k, "0")) for k in ("apex", "target", "rise0", "boost", "vz1", "fixes", "air_tick", "gravity")}
     gravity = value["gravity"] or 800
@@ -302,7 +307,10 @@ def diagnose_jump(fields: dict, trace_apex: int, *, tolerance: int = 12) -> list
     if value["air_tick"] > 2 or value["rise0"] > 24:
         out.append("late_application")
     too_low = value["apex"] < value["target"] - JUMP_APEX_SHORTFALL
-    lost_at_once = value["vz1"] < min(value["boost"], JUMP_ENGINE_UP_CAP) - gravity * TICK_MS / 1000 - 30
+    tick_loss = gravity * TICK_MS / 1000
+    floor = min(value["boost"], JUMP_ENGINE_UP_CAP) - tick_loss - 30
+    late_read = not too_low and value["vz1"] >= floor - JUMP_LATE_READ_TICKS * tick_loss
+    lost_at_once = value["vz1"] < floor and not late_read
     if lost_at_once:
         out.append("setvelocity_lost_at_once")
     elif value["fixes"] > 0 and (too_low or value["boost"] <= JUMP_ENGINE_UP_CAP):

@@ -132,7 +132,7 @@ class TestTraceOracles(unittest.TestCase):
         self.assertEqual(oracles.diagnose_jump(ok, trace_apex=154), [])
         cases = {
             "late_application": dict(ok, air_tick="4", rise0="30"),
-            "setvelocity_lost_at_once": dict(ok, vz1="200"),
+            "setvelocity_lost_at_once": dict(ok, vz1="180"),
             "boost_lost_later": dict(ok, boost="290", vz1="250", fixes="3"),
             "gravity_not_800": dict(ok, gravity="600"),
             "apex_below_target": dict(ok, apex="66"),
@@ -144,6 +144,22 @@ class TestTraceOracles(unittest.TestCase):
         # Low with a clean boost: the engine ended the climb (ceiling, clip), not the script.
         self.assertIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66"), trace_apex=66))
         self.assertNotIn("clean_boost_but_low", oracles.diagnose_jump(dict(ok, apex="66", fixes="5"), trace_apex=66))
+
+    def test_jump_diagnosis_tolerates_one_late_vz1_read_only_at_the_target(self) -> None:
+        """#195: ``vz1`` read one tick late (capped 300 less two ticks of gravity) with the apex reached."""
+        late = {"apex": "154", "target": "156", "rise0": "6", "vz0": "230", "boost": "487", "vz1": "220", "fixes": "8",
+                "air_tick": "1", "gravity": "800"}
+        for vz1 in ("230", "220", "190"):  # one tick late, one tick late at the 30 u/s margin
+            self.assertEqual(oracles.diagnose_jump(dict(late, vz1=vz1), trace_apex=154), [], vz1)
+        # Two dropped ticks is no longer one late read.
+        self.assertIn("setvelocity_lost_at_once", oracles.diagnose_jump(dict(late, vz1="189"), trace_apex=154))
+        # The same late read with a low apex stays a finding: a boost that never applied cannot reach 156u.
+        for apex in ("153", "39"):
+            found = oracles.diagnose_jump(dict(late, apex=apex), trace_apex=int(apex))
+            self.assertIn("setvelocity_lost_at_once", found, apex)
+            self.assertIn("apex_below_target", found, apex)
+        never = dict(late, apex="39", boost="487", vz1="150", fixes="0")
+        self.assertEqual(oracles.diagnose_jump(never, trace_apex=39), ["setvelocity_lost_at_once", "apex_below_target"])
 
     def test_jump_diagnosis_allows_the_engine_upward_speed_cap(self) -> None:
         """Measured: an upward 487 reads at most 290 a tick later, so corrections are the normal way up."""
@@ -160,8 +176,9 @@ class TestTraceOracles(unittest.TestCase):
             self.assertEqual(found, ["boost_lost_later", "apex_below_target"], apex)
         self.assertIn("corrections_exhausted",
                       oracles.diagnose_jump(dict(capped, apex="130", fixes="12"), trace_apex=130))
-        # Below what the cap explains, the boost really was lost.
-        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="210"), trace_apex=154), ["setvelocity_lost_at_once"])
+        # Below what the cap and one late read explain, the boost really was lost (#195 allows the late read).
+        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="210"), trace_apex=154), [])
+        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="180"), trace_apex=154), ["setvelocity_lost_at_once"])
         # The trace must agree: a script that only says 154 is not proof.
         self.assertIn("trace_disagrees_with_script", oracles.diagnose_jump(capped, trace_apex=130))
 
