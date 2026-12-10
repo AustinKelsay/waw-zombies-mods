@@ -25,7 +25,8 @@ FLOOR = common.FACTORY_OPEN_FLOOR
 KNIFE_YAW = 90
 SHOT_YAW = 0
 SHOT_RANGE = 160
-PARK_SHIFT = 80  # far enough that the stock failsafe sees it move, and the anti-stall sees progress
+PARK_YAW = 25  # the second spot, 160 units out at yaw 25: 69 units from the first, so the stock failsafe
+# sees it move (24) and the anti-stall sees progress (64)
 ROUND_ONE_TIMEOUT_S = 240.0
 BRUTE = "elite_brute"
 
@@ -51,7 +52,10 @@ def ahead(spot, yaw: int, units: int) -> tuple[int, int, int]:
 
 KNIFE_TARGET = ahead(FLOOR, KNIFE_YAW, 48)
 SHOT_TARGET = ahead(FLOOR, SHOT_YAW, SHOT_RANGE)
-PARK_SPOTS = (SHOT_TARGET, ahead(SHOT_TARGET, SHOT_YAW + 90, -PARK_SHIFT))
+# Both SHOT_RANGE from FLOOR, so the same pitches reach the Brute at either; the host turns to face it.
+PARK_YAWS = (SHOT_YAW, PARK_YAW)
+PARK_SPOTS = tuple(ahead(FLOOR, yaw, SHOT_RANGE) for yaw in PARK_YAWS)
+_next_spot = [0]
 
 
 def arrange_round_12(ctx) -> int:
@@ -152,17 +156,20 @@ def fire(ctx, ads: bool) -> bool:
     return before is None or after is None or after < before
 
 
-def shoot_brute(ctx, pitches, *, spot=SHOT_TARGET, health: int | None = None, ads: bool = False,
-                stop=None) -> dict[str, str]:
-    """Real shots at the pinned Brute SHOT_RANGE units ahead, one per pitch, until stop(state) is true."""
+def shoot_brute(ctx, pitches, *, health: int | None = None, ads: bool = False, stop=None) -> dict[str, str]:
+    """Real shots at the pinned Brute SHOT_RANGE units out, one per pitch, until stop(state) is true. Each call
+    parks it at the other of PARK_SPOTS, so a long run of shots never leaves it on one spot."""
+    k = _next_spot[0] % 2
+    _next_spot[0] += 1
+    yaw = PARK_YAWS[k]
     extra = f" {health}" if health is not None else ""
-    ctx.send("move_variant {} {} {} {}{}".format(BRUTE, *spot, extra))
+    ctx.send("move_variant {} {} {} {}{}".format(BRUTE, *PARK_SPOTS[k], extra))
     ctx.send("freeze_ai 1")
     pl.reload(ctx)
     state = pl.variant(ctx)
     for pitch in pitches:
-        pl.stand(ctx, FLOOR, SHOT_YAW)
-        ctx.send(f"face {SHOT_YAW} {pitch}")
+        pl.stand(ctx, FLOOR, yaw)
+        ctx.send(f"face {yaw} {pitch}")
         for pull in range(2):
             if fire(ctx, ads):
                 break

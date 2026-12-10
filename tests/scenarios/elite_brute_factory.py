@@ -32,7 +32,7 @@ SCENARIO = el.scenario(
 SOLO_ROUND_12_TOTAL = "36"  # stock round_spawning(): 24 + int( 0.5 x 6 x 2.4 x 1.8 )
 SOLO_ROUND_12_HEALTH = "5052"  # 4 x stock round-12 zombie health 1,263
 BODY_PITCHES = (7, 4, 11, 9, 2, 13)  # eye 60 above the floor, torso about 40 up at 160 units: atan( 20 / 160 )
-HEAD_PITCHES = (0, -1, 1, -2, 2, -3, -1, 0, 1, -2)
+HEAD_PITCHES = (0, -1, 1, -2, 2, -3, -1)  # seven aims: the Colt holds 8, and each attempt reloads first
 HEAD_LOCS = {"head", "helmet", "neck"}
 
 
@@ -110,7 +110,7 @@ def run(ctx) -> None:
         # shield cancels them.
         cursor = ctx.tail.cursor()
         pl.stand(ctx, el.FLOOR, el.KNIFE_YAW)
-        ctx.send("move_variant {} {} {} {}".format(el.BRUTE, *el.ahead(el.FLOOR, el.KNIFE_YAW + 180, 64)))
+        ctx.send("move_variant {} {} {} {}".format(el.BRUTE, *el.ahead(el.FLOOR, el.KNIFE_YAW, 56)))
         ctx.send("invuln 2")
         ctx.send("freeze_ai 0")
         hit = None
@@ -156,9 +156,7 @@ def run(ctx) -> None:
     with ctx.step("act_body_shot_armour"):
         cursor = ctx.tail.cursor()
         hp = el.brute_health(ctx)
-        el.shoot_brute(ctx, BODY_PITCHES,
-                       spot=el.PARK_SPOTS[parker.k % 2], stop=lambda s: bool(armour_events(ctx, cursor)))
-        parker.k += 1
+        el.shoot_brute(ctx, BODY_PITCHES, stop=lambda s: bool(armour_events(ctx, cursor)))
         body = [e for e in armour_events(ctx, cursor) if e.fields.get("loc") not in HEAD_LOCS]
         common.record(ctx, "body_armour", [e.raw for e in body])
         ctx.require("body_shot_armoured", bool(body), str(pl.variant(ctx)))
@@ -174,9 +172,8 @@ def run(ctx) -> None:
             head[:] = [e for e in armour_events(ctx, cursor) if e.fields.get("loc") in HEAD_LOCS]
             return bool(head)
 
-        for attempt in range(3):
-            el.shoot_brute(ctx, HEAD_PITCHES, spot=el.PARK_SPOTS[parker.k % 2], ads=True, stop=landed)
-            parker.k += 1
+        for attempt in range(4):
+            el.shoot_brute(ctx, HEAD_PITCHES, ads=True, stop=landed)
             if landed(None):
                 break
         common.record(ctx, "head_armour", [e.raw for e in head])
