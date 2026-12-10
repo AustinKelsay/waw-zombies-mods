@@ -542,3 +542,16 @@ class UnknownLoadoutResupplyTests(unittest.TestCase):
         pilot.set_spawn_balance(500)
         view = ShopView(10.0, None, 300, "none", None, 0, 0, ammo_full=False, primaries=("kar98k",))
         self.assertIsNone(mode.resupply_request(pilot, view, 10.0))
+
+
+class SurvivalEvidenceLullFieldsTests(unittest.TestCase):
+    """take9 (2026-12-10) crashed writing survival.json: the scenario read RoundLull.round_at, removed in #359."""
+
+    def test_scenario_lull_evidence_reads_only_existing_fields(self):
+        import pathlib
+        import re
+        from waw_harness.playerbot_survival_mode import RoundLull
+        source = (pathlib.Path(__file__).resolve().parent / "scenarios" / "playerbot_guided_integration.py").read_text()
+        lull = RoundLull()
+        for field in set(re.findall(r"survival_pilot\.lull\.(\w+)", source)):
+            self.assertTrue(hasattr(lull, field), field)

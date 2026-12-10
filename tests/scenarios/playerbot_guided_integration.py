@@ -977,7 +977,7 @@ def _run(ctx):
                     {"resupply_trips": resupply["log"], "resupply_pending": resupply["pending"],
                      "repair": repair_log, "repair_trips": survival_pilot.repair_trips,
                      "repair_frames": repair_frames,
-                     "lull": {"round_at": survival_pilot.lull.round_at,
+                     "lull": {"wave_active": survival_pilot.lull.wave_active,
                               "cleared_at": survival_pilot.lull.cleared_at},
                      "kite_decisions": [e.get("movement") for e in combat.track if e.get("movement")],
                      "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in combat.track
