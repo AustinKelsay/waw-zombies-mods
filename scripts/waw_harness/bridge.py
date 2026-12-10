@@ -54,6 +54,7 @@ ARRANGE_VERBS = (
     "spawn_zombie_at", "freeze_ai", "set_round", "damage_from_zombie", "override_hit", "spawn_dog_at", "glide_dog_model", "trace",
     "roll_drops", "zombie_health", "round_health", "show_model", "face_companions", "stage_companion", "show_tracers", "menu_lab",
     "wallscan", "drop_bonus_points", "dog_round", "drop_powerup", "move_variant", "fill_powerup_cap",
+    "force_elite",
     "play_sound",
     "refill_ammo", "drain_reserve", "set_class",
 )
