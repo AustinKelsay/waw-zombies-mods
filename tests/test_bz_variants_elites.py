@@ -241,29 +241,22 @@ class TestBrutePromotion(EliteCase):
         self.assertEqual(self.events("spawn"), [])
         # Threads: death watch, anti-stall (keeps the run cycle), removal watch, the pulse and the HUD line.
         threads = [name for _, name, _ in self.gsc.thread_intents]
-        for name in ("bz_variants_watch_death", "bz_variants_think", "bz_variants_elite_keep_run", "bz_variants_watch_removed", "bz_variants_elite_pulse",
+        for name in ("bz_variants_watch_death", "bz_variants_think", "bz_variants_watch_removed", "bz_variants_elite_pulse",
                      "bz_variants_elite_hud_think"):
             self.assertTrue(any(name in t for t in threads), (name, threads))
 
-    def test_last_zombie_sprint_is_undone_the_next_frame(self) -> None:
-        z, rec = self.promote(12)
-        run = z.get_field("run_combatanim")
-        waits = []
-
-        def tick(receiver, name, args):
-            if name != "wait":
-                return
-            waits.append(args[0])
-            if len(waits) == 1:
-                # Stock round_spawning(): the round's last zombie gets set_run_anim( "sprint" + n ).
-                z.set_field("run_combatanim", "%sprint3")
-            else:
-                rec.set_field("released", True)
-
-        self.gsc.async_driver = tick
-        self.gsc.call_on(z, VARIANTS, "bz_variants_elite_keep_run", rec)
-        self.assertEqual(waits, [0.05, 0.05])
-        self.assertEqual(z.get_field("run_combatanim"), run)
+    def test_stock_last_zombie_sprint_skips_it_but_it_keeps_its_legs(self) -> None:
+        z, _ = self.promote(12)
+        legs = z.get_field("has_legs")
+        # Stock round_spawning(): "zombies.size == 1 && zombies[0].has_legs == true" picks the sprinter.
+        self.assertNotEqual(legs, True)
+        self.assertNotEqual(legs, 1)
+        self.assertTrue(legs)
+        # Still a legged zombie to the mod's own tests, and stock losing its legs still makes it crawl.
+        self.assertFalse(self.call("bz_variants_keep_run", z))
+        z.set_field("has_legs", False)
+        z.set_field("run_combatanim", "%sprint1")
+        self.assertFalse(self.call("bz_variants_keep_run", z))
 
     def test_hud_line_in_the_top_right_lane(self) -> None:
         z, rec = self.promote(12)

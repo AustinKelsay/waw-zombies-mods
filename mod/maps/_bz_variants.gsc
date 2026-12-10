@@ -1923,8 +1923,12 @@ bz_variants_promote( ai, id, round_num )
 	v = bz_variants_get( id );
 	rec = bz_variants_apply( ai, v, round_num, GetPlayers().size );
 	ai thread bz_variants_watch_death( rec );
+	// Once all its zombies are up, stock round_spawning() switches the round's last zombie to a sprint every 0.5 s
+	// (rounds 4+), and an Elite is often that zombie (it holds the round). Stock tests that zombie with
+	// "has_legs == true", while every other has_legs test (stock and mod) is a truth test, so 2 keeps the legs and
+	// the run cycle. Losing its legs (stock sets false) still makes it a crawler. Live, #360.
+	ai.has_legs = 2;
 	ai thread bz_variants_think( rec );
-	ai thread bz_variants_elite_keep_run( rec );
 	level thread bz_variants_watch_removed( rec );
 	ai thread bz_variants_elite_pulse( rec );
 	if ( bz_variants_elite_hud_show( rec ) )
@@ -1932,20 +1936,6 @@ bz_variants_promote( ai, id, round_num )
 		level thread bz_variants_elite_hud_think( rec );
 	}
 	return rec;
-}
-
-// From round 4 stock round_spawning() switches the round's last zombie to a sprint every 0.5 s once all its
-// zombies are up, and an Elite is often that last zombie (it holds the round). It goes back to its run cycle
-// the next frame, so it never sprints.
-bz_variants_elite_keep_run( rec )
-{
-	self endon( "death" );
-
-	while ( !rec.released )
-	{
-		bz_variants_keep_run( self );
-		wait( 0.05 );
-	}
 }
 
 // The test agent's force_elite verb: promotes the first fresh stock zombie up now into elite_<kind>, outside
