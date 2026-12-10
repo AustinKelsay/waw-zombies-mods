@@ -118,7 +118,14 @@ def run(ctx) -> None:
         ctx.send("spawn_zombie_at {} {} {} target1 5000".format(*kit.at(LANE, SLIP_AHEAD)))
         lane = kit.at(LANE, 0, -240)
         ctx.send("move_variant {} {} {} {} 0 180 hold".format(VOLATILE, *kit.at(lane, SLIP_AHEAD)))
-        control = kit.run_into(ctx, LANE)
+        # The slip-through shows in the probe for only a sample or two before the host stops (the passing
+        # pack_leader_kit_factory run caught 2): up to three runs at it.
+        control = []
+        for attempt in range(3):
+            run = kit.run_into(ctx, LANE)
+            control.extend(run)
+            if any(g for _, _, g in run):
+                break
         common.record(ctx, "slip_control", control)
         ctx.require("slips_through_a_regular_zombie", any(g for _, _, g in control), str(control))
         elite = pl.vec(pl.variant(ctx)["origin"])
