@@ -108,6 +108,13 @@ class ShopPolicy:
         self.last_t = -math.inf
         self.blocked_prompt = None
         self.press_t = None
+        # {"before", "price"} while an unconfirmed wall press may still debit (#289 take 15: the -200 landed after the
+        # poll window). The next fresh balance settles it before any new purchase is decided.
+        self.doubt = None
+        # Wall prompts this shop has bought (confirmed, or a late debit settled). A wall gun is offered only while not owned,
+        # and the HUD's weapon list can lag a purchase (take 15 kept primaries == ["colt"] after the debit), so it cannot
+        # be the only evidence that the gun is owned.
+        self.purchased = set()
 
     def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
@@ -138,8 +145,33 @@ class ShopPolicy:
         self.press_t = None
         if phase.startswith("box"):
             self.box_done = True
+        if phase == "wall" and reason == "wall_unresolved":
+            self._doubt_from(before)
+        if phase == "wall" and reason == "wall_hud_confirmed":
+            self.purchased.add(before.prompt)
         self.blocked_prompt = before.prompt
         return self._decision(view, "continue", reason, before=asdict(before), **fields)
+
+    def _doubt_from(self, before):
+        if type(before.balance) is int and before.prompt in SHOP_PRICES:
+            self.doubt = {"before": before.balance, "price": SHOP_PRICES[before.prompt], "prompt": before.prompt}
+
+    def _resolve_doubt(self, view):
+        """Settle an unconfirmed wall press by the next fresh balance: a late debit, no debit, or still unknown.
+
+        The balance that reads the price below the pre-press balance is the late debit: the purchase happened and is
+        not repeated. The balance still at the pre-press level means nothing was charged. Any other reading (a count in
+        progress, or none) keeps the shop waiting, never buying.
+        """
+        before, price, prompt = self.doubt["before"], self.doubt["price"], self.doubt["prompt"]
+        if type(view.balance) is int and view.balance == before - price:
+            self.doubt = None
+            self.purchased.add(prompt)
+            return self._decision(view, "skip", "wall_debit_late", before=before, price=price)
+        if view.balance == before:
+            self.doubt = None
+            return None
+        return self._decision(view, "skip", "debit_in_doubt", before=before, price=price)
 
     def _pending(self, view):
         phase, before = self.pending
@@ -194,14 +226,20 @@ class ShopPolicy:
                 return self._finish(view, "trade_unresolved")
         return ShopDecision("wait", "await_fresh_result")
 
-    def abandon(self, view, reason):
-        """Cancel a pending purchase that the newest frame no longer supports; nothing is dispatched."""
+    def abandon(self, view, reason, *, in_doubt=False):
+        """Cancel a pending purchase that the newest frame no longer supports; nothing is dispatched.
+
+        ``in_doubt`` says a tap of this purchase was made and not confirmed: its debit is unsettled until a later
+        balance reads it (``decide`` resolves it before any new purchase).
+        """
         if self.pending is None:
             return self._decision(view, "skip", reason)
         phase, before = self.pending
         self.pending = None
         self.press_t = None
         self.blocked_prompt = None
+        if in_doubt and phase == "wall":
+            self._doubt_from(before)
         return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
 
     def decide(self, view: ShopView, now: float) -> ShopDecision:
@@ -215,6 +253,10 @@ class ShopPolicy:
                 return self._finish(view, "wall_unresolved")
             return ShopDecision("wait", "stale_or_unknown_hud")
         self.last_t = view.t
+        if self.doubt is not None:
+            settled = self._resolve_doubt(view)
+            if settled is not None:
+                return settled
         if self.pending:
             return self._pending(view)
         if view.prompt != self.blocked_prompt:
@@ -239,7 +281,7 @@ class ShopPolicy:
             # The first Kar98k is bought at spawn (#253) whatever the clip: the gun offer
             # is rendered only while the gun is not owned, so a recognized offer, its
             # funds and the spawn room are the evidence. A known owned gun is never re-bought.
-            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon == gun):
+            if kind == "gun" and (gun in (view.primaries or ()) or view.weapon == gun or view.prompt in self.purchased):
                 return self._decision(view, "skip", "loadout_not_depleted")
             if view.balance < SHOP_PRICES[view.prompt]:
                 return self._decision(view, "skip", "short_funds")
@@ -291,6 +333,8 @@ def wall_press_may_have_debited(journal) -> bool:
     healthy frame, and the spawn gun was never retried. An unreadable or lower balance may be the debit.
     """
     for entry in journal:
+        if entry.get("reason") == "wall_debit_late":
+            return True
         if entry.get("action") != "continue" or entry.get("reason") not in ("wall_hud_confirmed", "wall_unresolved"):
             continue
         if entry["reason"] == "wall_hud_confirmed":

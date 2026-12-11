@@ -259,5 +259,78 @@ class DecisionPathTests(unittest.TestCase):
             ocr.close()
 
 
+class CertifiedReadUnderSceneLoadTests(unittest.TestCase):
+    """Real threads. A certificate is never overwritten by background scene requests (#289 take 15).
+
+    The scene reader offers its newest frame every 0.1 s, and every offer used to replace the one pending frame. Take 15
+    certified 0 of 60 prompt frames after the purchase that way and ended ``no_post_stop_frame``.
+    """
+
+    def scene_stream(self, ocr, stop):
+        def run():
+            while not stop.is_set():
+                ocr.request(frame(time.monotonic()))  # what analyze_frame does for every scene reading
+                time.sleep(.1)
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    def test_certified_prompts_are_read_while_the_scene_stream_offers_frames(self):
+        readers = {"prompt": slow(.27, "kar98k:gun"), "panel": slow(.1, False), "score": slow(.1, 300),
+                   "name": slow(.1, "Kar98k"), "clip": slow(.1, 5), "reserve": slow(.1, 20)}
+        ocr = OcrWorker(readers)
+        ocr.set_phase("wall_buy")
+        stop = threading.Event()
+        self.scene_stream(ocr, stop)
+        try:
+            time.sleep(.3)
+            values = [ocr.wait_for("prompt", frame(time.monotonic()), timeout=.6) for _ in range(5)]
+        finally:
+            stop.set()
+            ocr.close()
+        self.assertEqual(values, ["kar98k:gun"] * 5)
+
+    def test_a_certified_score_is_read_while_the_scene_stream_offers_frames(self):
+        readers = {"prompt": slow(.27, "kar98k:gun"), "panel": slow(.1, False), "score": slow(.2, 300),
+                   "name": slow(.1, "Kar98k"), "clip": slow(.1, 5), "reserve": slow(.1, 20)}
+        ocr = OcrWorker(readers)
+        ocr.set_phase("wall_buy")
+        stop = threading.Event()
+        self.scene_stream(ocr, stop)
+        try:
+            time.sleep(.3)
+            value = ocr.wait_for("score", frame(time.monotonic()), timeout=.6)
+        finally:
+            stop.set()
+            ocr.close()
+        self.assertEqual(value, 300)
+
+    def test_a_certificate_returns_the_reading_of_its_own_frame_only(self):
+        ocr = OcrWorker({"prompt": lambda f: f"prompt@{f.t_mono:.1f}"})
+        try:
+            a, b = frame(10.0), frame(20.0)
+            self.assertEqual(ocr.wait_for("prompt", a, timeout=1.0), "prompt@10.0")
+            self.assertEqual(ocr.wait_for("prompt", b, timeout=1.0), "prompt@20.0")
+            self.assertEqual(ocr.wait_for("prompt", a, timeout=1.0), "prompt@10.0")  # its own frame, kept
+        finally:
+            ocr.close()
+
+    def test_a_certificate_waits_at_most_one_band_behind_a_background_batch(self):
+        # A six-band batch of 0.2 s bands was in flight. The certificate goes after the band in progress, not after the batch.
+        readers = {key: slow(.2, key) for key in ("clip", "name", "panel", "prompt", "reserve", "score")}
+        ocr = OcrWorker(readers)
+        ocr.set_phase("shop")
+        try:
+            ocr.request(frame(time.monotonic()))
+            time.sleep(.05)
+            start = time.monotonic()
+            value = ocr.wait_for("prompt", frame(start), timeout=.6)
+            elapsed = time.monotonic() - start
+        finally:
+            ocr.close()
+        self.assertEqual(value, "prompt")
+        self.assertLess(elapsed, .5)
+
+
 if __name__ == "__main__":
     unittest.main()

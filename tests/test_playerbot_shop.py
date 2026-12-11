@@ -305,3 +305,48 @@ class SpawnRetryEvidenceTests(unittest.TestCase):
                      "before": {"balance": 500, "prompt": "kar98k:gun"}, "view": {"balance": 500, "prompt": "kar98k:gun"}}
         self.assertFalse(wall_press_may_have_debited([abandoned]))
         self.assertFalse(wall_press_may_have_debited([]))
+
+    def test_a_late_debit_seen_by_the_shop_counts_as_a_debit(self):
+        from waw_harness.playerbot_shop import wall_press_may_have_debited
+        self.assertTrue(wall_press_may_have_debited([{"action": "skip", "reason": "wall_debit_late"}]))
+
+
+class UnsettledPressDoubtTests(unittest.TestCase):
+    """Take 15: the -200 landed after the poll window, and the press was reported unconfirmed. Until a fresh balance
+    settles it, the shop must not decide a second purchase: a late debit is recorded, never repeated."""
+
+    def unconfirmed_wall_press(self):
+        shop = ShopPolicy(500)
+        shop.decide(view(1.0, balance=500, prompt="kar98k:gun"), now=1.0)
+        self.assertIsNotNone(shop.pending)
+        shop.abandon(view(1.5, balance=500, prompt="kar98k:gun"), "unconfirmed", in_doubt=True)
+        return shop
+
+    def test_a_late_debit_is_recorded_and_the_gun_is_not_bought_again(self):
+        shop = self.unconfirmed_wall_press()
+        decision = shop.decide(view(2.0, balance=300, prompt="kar98k:gun", weapon="Kar98k"), now=2.0)
+        self.assertEqual((decision.action, decision.reason), ("skip", "wall_debit_late"))
+        # take 15's HUD still listed colt as the only primary after the debit: the bought gun must still not be re-bought.
+        again = shop.decide(view(2.2, balance=300, prompt="kar98k:gun", weapon="colt", primaries=("colt",)), now=2.2)
+        self.assertEqual((again.action, again.reason), ("skip", "loadout_not_depleted"))
+
+    def test_a_count_in_progress_keeps_the_shop_waiting_and_never_buys(self):
+        shop = self.unconfirmed_wall_press()
+        # take 15's rolling count, before it settles at 300: each is a fresh frame, so each is decided on its own time.
+        for t, balance in ((2.0, 318), (2.1, 310), (2.2, 304)):
+            with self.subTest(balance=balance):
+                decision = shop.decide(view(t, balance=balance, prompt="kar98k:gun"), now=t)
+                self.assertEqual((decision.action, decision.reason), ("skip", "debit_in_doubt"))
+
+    def test_a_balance_still_at_the_pre_press_level_settles_as_no_debit(self):
+        shop = self.unconfirmed_wall_press()
+        decision = shop.decide(view(2.0, balance=500, prompt="kar98k:gun"), now=2.0)
+        self.assertEqual(decision.action, "use")  # no debit landed: the shop may decide a buy again
+        self.assertIsNone(shop.doubt)
+
+    def test_a_purchase_that_was_never_pressed_leaves_no_doubt(self):
+        shop = ShopPolicy(500)
+        shop.decide(view(1.0, balance=500, prompt="kar98k:gun"), now=1.0)
+        shop.abandon(view(1.1, balance=500, prompt="kar98k:gun"), "vetoed", in_doubt=False)
+        self.assertIsNone(shop.doubt)
+        self.assertEqual(shop.decide(view(1.2, balance=500, prompt="kar98k:gun"), now=1.2).action, "use")

@@ -129,15 +129,20 @@ class WallHandoff:
 
 
 def run_handoff(plan: WallHandoff, *, next_frame, log, read_prompt, shop_step, sweep, clock, active, threat,
-                pending) -> str:
+                pending, refresh=None) -> str:
     """Drive one handoff until it ends and return its reason.
 
     Each pass: one post-stop frame, one OCR prompt read on that frame, one shop decision (``shop_step(frame, label)``
     returns the ShopDecision it made, or None before the baseline exists), then:
 
     * a dispatched purchase (``use``) waits for the shop to resolve it on fresh frames, never a sweep;
-    * a wall prompt the shop refused ends the handoff with the refusal's reason;
+    * a wall prompt the shop refused ends the handoff with the refusal's reason (no decision at all ends it as
+      ``no_shop_decision``, so a shop that stops returning its decision cannot pass for a refusal);
     * anything else (no prompt, another prompt, a stale wall read) takes one bounded sweep piece and re-reads.
+
+    ``refresh()``, when given, takes a fresh frame from the port before each sweep piece. The read above waited on OCR
+    (up to ~0.6 s), so the frame it read is past a port's fresh-frame bound, and a piece acting on it is refused
+    (#289 take 15: the first ``forward`` after an unread prompt raised ``lacks fresh focused frame``).
     """
     while True:
         if not active():
@@ -166,8 +171,10 @@ def run_handoff(plan: WallHandoff, *, next_frame, log, read_prompt, shop_step, s
         if plan.attempted:
             continue
         if classify_read(label) == "wall" and action != "wait":
-            return plan.end(reason or "refused")
+            return plan.end(reason or ("no_shop_decision" if decision is None else "refused"))
         if plan.expired(clock()):
             return plan.end("no_wall_prompt")
         sweep_piece = plan.piece()
+        if refresh is not None:
+            refresh()
         sweep(sweep_piece)

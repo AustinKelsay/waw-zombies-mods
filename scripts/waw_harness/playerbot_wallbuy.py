@@ -22,7 +22,10 @@ an input-log timestamp.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
+
+from .playerbot_scene import SceneTimeline
 
 # Rendered frames lag input by about this much (tests/scenarios/_common.py settle()).
 FRAME_LAG_S = .4
@@ -38,7 +41,10 @@ BACK_PIECES = 2
 WALL_RETRIES = 3
 # Use is tapped, not held: pressed this long, released, then the HUD debit is polled (#289 item 4).
 TAP_HOLD_S = .35
-TAP_POLL_S = 1.5
+# The rendered score counts down from the pre-press balance to the price below it. In take 15's video, read with the
+# score OCR, the count began at the press and first read exactly 300 about 2.1 s after it (about 1.75 s after the
+# release), passing 318, 310 and 304 on the way. The old 1.5 s window closed about 0.25 s before that (#289 take 15).
+TAP_POLL_S = 2.5
 # Presses per purchase. A re-press needs a fresh frame whose OCR prompt reads the expected wall buy again.
 WALL_PRESSES = 3
 # Frames read before a certified one is found; a frame source that never yields one ends the buy.
@@ -80,12 +86,14 @@ class WallBuy:
 
 
 def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES, veto=None,
-             presses=WALL_PRESSES):
+             presses=WALL_PRESSES, debit_absent=None):
     """Stop, certify, then tap Use only on a certified frame whose OCR prompt reads ``expected``.
 
-    ``press(frame)`` taps Use, polls the HUD debit, and returns whether the purchase was confirmed. After
-    an unconfirmed tap the next press needs a new certified frame that reads ``expected`` again, so each
-    re-press has a fresh OCR-confirmed prompt. At most ``presses`` taps are made. ``back_up()`` runs only
+    ``press(frame)`` taps Use, polls the HUD debit, and returns whether the purchase was confirmed. A re-press
+    after an unconfirmed tap needs two things on its own certified frame: the prompt reads ``expected`` again, and
+    ``debit_absent(frame)`` is true, so the rendered score still reads the pre-press balance. The debit can land
+    after the poll window (#289 take 15), so an unconfirmed tap is not evidence that nothing was charged: without
+    ``debit_absent`` there is no re-press. At most ``presses`` taps are made. ``back_up()`` runs only
     after a certified frame that reads a different, labelled prompt. ``veto(frame)`` returns a reason when
     the certified frame shows a Station prompt or an open panel (#289 take 10); a vetoed frame never presses.
     """
@@ -100,6 +108,9 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
                  "last_edge": last_movement_edge(log)}
         trace.append(entry)
         if label == expected:
+            if pressed and not (debit_absent is not None and debit_absent(frame)):
+                entry["repress_blocked"] = "debit_not_shown_absent"
+                return WallBuy("unconfirmed", trace)
             reason = veto(frame) if veto is not None else None
             if reason:
                 entry["vetoed"] = reason
@@ -124,26 +135,34 @@ class WallHoldScene:
     """The predicate polled while Use is held for a wall purchase (#253).
 
     Each poll takes one rendered frame, offers it to the off-loop scene/HUD worker, and
-    appends every newly completed reading to the scene timeline. The worker keeps its
+    records every completed reading on the timeline (``timeline``, when given). The worker keeps its
     10 Hz cadence through the hold, so the timeline has no gap across a blocking purchase.
-    The debit check itself reads only the newest fresh reading.
+    The debit is read on the polled frame itself by ``read_score`` (an exact-frame certificate), never
+    from the newest background snapshot, which can be older than the debit (#289 take 15).
     """
 
-    def __init__(self, reader, scene_log, *, phase="wall_hold"):
+    def __init__(self, reader, scene_log, *, phase="wall_hold", timeline=None):
         self.reader = reader
         self.scene_log = scene_log
         self.phase = phase
+        # The completion timeline, when the caller keeps one. It is separate from the sampled scene_log rows.
+        self.timeline = timeline
         self.confirmed = None
+        # Each certified score read on a polled frame: frame time and the exact rendered value (evidence).
+        self.reads = []
         self._last_t = None
 
     def observe(self, frame):
-        """Offer one rendered frame to the worker; record the newest completed reading if it is new."""
+        """Offer one rendered frame to the worker; record the newest completed reading if it is new (as before),
+        and every completion on the timeline when one is given."""
         self.reader.offer(frame)
         reading = self.reader.latest()
         if reading is not None and reading.t_mono != self._last_t:
             self._last_t = reading.t_mono
             self.scene_log.append({"at": reading.t_mono, "phase": self.phase,
                                    "recognized": bool(reading.station.get("recognized"))})
+        if self.timeline is not None:
+            self.timeline.drain(self.phase)
         return reading
 
     def frame(self, next_frame):
@@ -152,17 +171,37 @@ class WallHoldScene:
         self.observe(frame)
         return frame
 
-    def poll(self, next_frame, *, before, price, since):
-        """The frame that shows the debit after ``since``, or None while it does not."""
+    def poll(self, next_frame, *, before, price, since, read_score):
+        """The frame on which the score certifies the debit after ``since``, or None while it does not.
+
+        The score is read on the polled frame itself (``read_score(frame)``, an exact-frame OCR certificate), never
+        from the background snapshot: a background reading can be older than the debit it should show, and the take
+        15 poll never saw the final 300 for that reason.
+        """
         frame = next_frame()
-        reading = self.observe(frame)
-        # The debit is judged on the score's own frame when the scene carries one (#289 OCR worker).
-        if reading is None or not debit_confirmed(reading.labels, before=before, price=price,
-                                                  frame_t=reading.labels.get("score_t", reading.t_mono),
-                                                  since=since):
+        if frame is None:
+            return None
+        self.observe(frame)
+        value = read_score(frame)
+        self.reads.append({"t": round(frame.t_mono, 3), "score": value})
+        if not debit_confirmed({"visible_score": value}, before=before, price=price,
+                               frame_t=frame.t_mono, since=since):
             return None
         self.confirmed = frame
         return frame
+
+
+def await_debit(scene, next_frame, *, until, before, price, since, read_score, clock=time.monotonic,
+                pause=lambda: None):
+    """Poll fresh frames until the certified score shows the debit, or ``clock()`` reaches ``until``.
+
+    Returns the confirming frame, or None. The caller bounds the window; each poll takes its own fresh frame.
+    """
+    while clock() < until:
+        if scene.poll(next_frame, before=before, price=price, since=since, read_score=read_score) is not None:
+            return scene.confirmed
+        pause()
+    return None
 
 
 def debit_confirmed(labels, *, before, price, frame_t, since) -> bool:

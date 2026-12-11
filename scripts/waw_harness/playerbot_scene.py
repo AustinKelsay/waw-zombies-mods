@@ -71,6 +71,11 @@ class SceneReader:
             return None
         return reading
 
+    def newest(self):
+        """The newest completed reading whatever its age: evidence only, never a decision input."""
+        with self._condition:
+            return self._latest
+
     def age(self, now=None):
         """Seconds since the newest completed reading's frame, fresh or not; None when there is none.
 
@@ -122,6 +127,31 @@ class SceneReader:
                 if self._latest is None or reading.t_mono >= self._latest.t_mono:
                     self._latest = reading
                 self.completed += 1
+
+
+class SceneTimeline:
+    """Every completed reading, once and in completion order: the scene evidence the gap check reads.
+
+    The timeline records what the worker completed, not what the control loop happened to sample. Take 15
+    sampled the reader only once per handoff pass, and each pass waits 0.6 to 0.9 s on OCR, so its timeline
+    showed 92 gaps the reader never had. ``drain`` is called wherever the control loop pumps frames, so every
+    completion is recorded at its own time, whichever phase (certificate wait, hold, decision) was running.
+    """
+
+    def __init__(self, reader, log):
+        self.reader = reader
+        self.log = log
+        self._last = None
+
+    def drain(self, phase):
+        """Append the newest completed reading if it is new; return it (or None when there is none yet)."""
+        reading = self.reader.newest()
+        if reading is None or reading.t_mono == self._last:
+            return reading
+        self._last = reading.t_mono
+        self.log.append({"at": reading.t_mono, "phase": phase,
+                         "recognized": bool(reading.station.get("recognized"))})
+        return reading
 
 
 def analyze_frame(frame, *, weapon_exemplars=(), prompt_exemplars=(), ocr=None) -> SceneReading:
