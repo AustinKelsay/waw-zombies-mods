@@ -242,7 +242,7 @@
     </div>
     <div class="pp-items">
       <div class="pp-it"><div class="pr">12+</div><div><h3>When they come</h3><p>One a round from round 12, two from 18, three from 24. At most three, or four with 3–4 players, and +25% health for each extra player. None in Hellhound Rounds; a Stage Clear removes any still alive.</p></div></div>
-      <div class="pp-it"><div class="pr">+200</div><div><h3>Worth the trouble</h3><p>The killer gets 200 points and the Elite drops a random Power-up, within the usual limit of 4 drops a round. A Companion's kill pays its owner.</p></div></div>
+      <div class="pp-it"><div class="pr">+200</div><div><h3>Worth the trouble</h3><p>The killer gets 200 points and the Elite drops a random Power-up, within the usual limit of 4 drops a round. A Companion's kill still drops the Power-up, but pays no points.</p></div></div>
       <div class="pp-it"><div class="pr">Nuke</div><div><h3>No boss rules</h3><p>Insta-Kill, the Nuke and the Wunderwaffe work on Elites as on any zombie. A Nuke kill pays nothing, though.</p></div></div>
     </div>
   </div>
@@ -483,10 +483,10 @@
   <div class="cp-copy">
     <div class="kicker" style="color:var(--xbow)">Part III <span class="dim">· Companions</span></div>
     <h2 style="margin-top:14px">Hire the squad.</h2>
-    <p class="lede" style="margin-top:18px;font-size:17px"><b>Companions</b> are AI soldiers you hire, in amber backpacks. They follow you, shoot past you without blocking, and every kill they make earns you points. Players plus Companions never top four.</p>
+    <p class="lede" style="margin-top:18px;font-size:17px"><b>Companions</b> are AI soldiers you hire, in amber backpacks. They follow you and shoot past you without blocking. They miss now and then, and their hits and kills earn you no points: they fight for you, not for your score. Players plus Companions never top four.</p>
   </div>
   <div class="cp-chart">
-    <div class="cap" style="margin-bottom:10px"><b>Damage per second</b> · one Companion, as you upgrade its gun</div>
+    <div class="cap" style="margin-bottom:10px"><b>Damage per second</b> · one Companion, as you upgrade its gun, misses included</div>
     <svg width="560" height="150" viewBox="0 0 560 150" style="font-family:'Barlow Condensed'">
       <g font-weight="700" letter-spacing="1">
         <text x="0" y="22" fill="#e9e2cf" font-size="15">RIFLE</text><text x="0" y="36" fill="#8a8578" font-size="11">HIRE · 5,000</text>
@@ -494,13 +494,13 @@
         <text x="0" y="98" fill="#e9e2cf" font-size="15">LMG</text><text x="0" y="112" fill="#8a8578" font-size="11">+5,000</text>
         <text x="0" y="136" fill="#ffb020" font-size="15">RAY GUN</text><text x="0" y="150" fill="#8a8578" font-size="11">+10,000</text>
       </g>
-      <rect x="130" y="14" width="66" height="16" fill="#6a6250"/>
-      <rect x="130" y="52" width="93" height="16" fill="#8a7a50"/>
-      <rect x="130" y="90" width="133" height="16" fill="#b08d48"/>
-      <rect x="130" y="128" width="350" height="16" fill="#ffb020"/>
-      <g font-weight="800" font-size="16" fill="#e9e2cf"><text x="204" y="27">~215</text><text x="231" y="65">300</text><text x="271" y="103">~430</text><text x="488" y="141" fill="#ffb020">~1,140</text></g>
+      <rect x="130" y="14" width="52" height="16" fill="#6a6250"/>
+      <rect x="130" y="52" width="69" height="16" fill="#8a7a50"/>
+      <rect x="130" y="90" width="93" height="16" fill="#b08d48"/>
+      <rect x="130" y="128" width="280" height="16" fill="#ffb020"/>
+      <g font-weight="800" font-size="16" fill="#e9e2cf"><text x="190" y="27">~170</text><text x="207" y="65">~225</text><text x="231" y="103">~300</text><text x="418" y="141" fill="#ffb020">~910</text></g>
     </svg>
-    <p style="font-size:12.5px;margin-top:8px">The top upgrade carries a Ray Gun that looks and sounds like one: green blasts, 20 shots, then a reload. 23,000 points for a fully upgraded Companion.</p>
+    <p style="font-size:12.5px;margin-top:8px">The top upgrade carries a Ray Gun that looks and sounds like one: green blasts, 20 shots, then a reload. 23,000 points for a fully upgraded Companion. <b>New in 0.14.0:</b> 1 shot in 5 misses (Rifle, Ray Gun), 1 in 4 (SMG), 3 in 10 (LMG).</p>
   </div>
   <div class="cp-orders">
     <div class="cap"><b>Orders</b> · look at a Companion and hold Use to switch the whole squad</div>

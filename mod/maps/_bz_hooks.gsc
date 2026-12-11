@@ -1937,6 +1937,10 @@ bz_points_modify( player, amount, source )
 	{
 		return amount;
 	}
+	if ( bz_points_companion_muted( player, source ) )
+	{
+		return 0;
+	}
 
 	ctx = SpawnStruct();
 	ctx.player = player;
@@ -1964,6 +1968,50 @@ bz_points_modify( player, amount, source )
 		final_amount = 0;
 	}
 	return final_amount;
+}
+
+// Companions pay no points (#397, Base Zombies ADR-0002): a stock hit ("damage", "damage_ads") or kill ("death")
+// award to a Companion's owner is muted while _bz_companions has a blow open on the owner (bz_companion_blow,
+// counted in bz_companion_blow_hits / _kills), or when it pays off a debt that blow left (bz_companion_debt_hits /
+// _kills, stamped bz_companion_debt_ms, kept 250 ms). Any other award (repairs, Power-ups, Bonus Points) is paid.
+bz_points_companion_muted( player, source )
+{
+	if ( !IsDefined( player ) || !IsDefined( source ) )
+	{
+		return false;
+	}
+	is_kill = source == "death";
+	if ( !is_kill && source != "damage" && source != "damage_ads" )
+	{
+		return false;
+	}
+	if ( IsDefined( player.bz_companion_blow ) && player.bz_companion_blow )
+	{
+		if ( is_kill )
+		{
+			player.bz_companion_blow_kills++;
+		}
+		else
+		{
+			player.bz_companion_blow_hits++;
+		}
+		return true;
+	}
+	if ( !IsDefined( player.bz_companion_debt_ms ) || GetTime() - player.bz_companion_debt_ms > 250 )
+	{
+		return false;
+	}
+	if ( is_kill && player.bz_companion_debt_kills > 0 )
+	{
+		player.bz_companion_debt_kills--;
+		return true;
+	}
+	if ( !is_kill && player.bz_companion_debt_hits > 0 )
+	{
+		player.bz_companion_debt_hits--;
+		return true;
+	}
+	return false;
 }
 
 // One plan per stock powerup_drop() call. Stock decides a drop like this (all four Stock Maps):

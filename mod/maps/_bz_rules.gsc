@@ -2200,6 +2200,9 @@ bz_get_portal_max_charges( has_grenadier )
 // MagicBullet(), which refuses projectile-class weapons (Ray Gun). impact_damage (the target) and
 // splash_damage (zombies within splash_radius of it) are scripted on top of the bullet; 0 = none.
 // fire_sound, flash_fx, impact_fx, impact_sound and reload_sound (Wonder only) replace the bullet tracer.
+// Accuracy (#396): miss_pct is each shot's chance to miss, aimed clear of every zombie so it deals nothing;
+// spread is how far (units, each way, across the shot and up or down) a shot that hits may land from the
+// aim point. A miss still spends the shot, so the sustained rates below fall by miss_pct.
 // Undefined outside tiers 0..3.
 bz_get_companion_tier( tier, map_name )
 {
@@ -2209,6 +2212,8 @@ bz_get_companion_tier( tier, map_name )
 	spec.splash_radius = 0;
 	spec.pause_per_round_ms = 0;
 	spec.long_pause_ms = 0;
+	spec.miss_pct = 0;
+	spec.spread = 0;
 	has_zombie_variants = map_name == "nazi_zombie_sumpf" || map_name == "nazi_zombie_factory";
 	// Rates describe sustained direct damage with a clear lane after initial acquisition.
 	// An uninterrupted supply of visible targets uses the same schedule as a durable target.
@@ -2232,6 +2237,9 @@ bz_get_companion_tier( tier, map_name )
 			spec.shot_ms = 500;
 			spec.pause_ms = 1300;
 		}
+		// Aimed semi-auto: the steadiest gun. 20% misses: about 170/s (175/s on Shi No Numa and Der Riese).
+		spec.miss_pct = 20;
+		spec.spread = 3;
 		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
@@ -2253,6 +2261,9 @@ bz_get_companion_tier( tier, map_name )
 		{
 			spec.weapon = "zombie_thompson";
 		}
+		// Bursts climb off the aim point. 25% misses: about 225/s.
+		spec.miss_pct = 25;
+		spec.spread = 5;
 		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
@@ -2275,6 +2286,9 @@ bz_get_companion_tier( tier, map_name )
 		{
 			spec.weapon = "zombie_mg42";
 		}
+		// Long bursts from the hip spray the most. 30% misses: about 303/s.
+		spec.miss_pct = 30;
+		spec.spread = 6;
 		spec.fire_weapon = spec.weapon;
 		return spec;
 	}
@@ -2297,6 +2311,9 @@ bz_get_companion_tier( tier, map_name )
 		spec.impact_damage = 420;
 		spec.splash_damage = 240;
 		spec.splash_radius = 128;
+		// A slow aimed bolt. 20% misses, and a miss has no impact or splash: about 912/s direct, 398/s splash.
+		spec.miss_pct = 20;
+		spec.spread = 3;
 		// It looks and sounds like the Ray Gun (#390), from the stock ray_gun weapon file every map links:
 		// no new FX or sounds. The FX are loaded by _bz_companions at pre_init, keyed by these paths.
 		spec.fire_sound = "weap_rgun_fire";
