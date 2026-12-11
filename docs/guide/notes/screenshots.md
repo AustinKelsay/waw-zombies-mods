@@ -23,4 +23,5 @@ v0.9.9-082 Arsenal & Squad station "hire here" (Verrückt)
 v0.9.9-083 War Club swing
 v0.10.0-001 Bonus Points Power-up drop with the stock glow, Verrückt courtyard (bonus_points_asylum, #266); 002 "BONUS POINTS +1000" in the Power-up text slot after a round-20 grab, Nacht (bonus_points_prototype)
 v0.10.0-003 Pack Leader face-on with the stock Hellhound eye glow and fire trail, PACK LEADER callout and a part-drained health bar top right, Der Riese courtyard (pack_leader_readable_factory, #269; FPS overlay cropped); 004 its guaranteed Bonus Points where it fell, HUD cleared
+v0.13.0-001 Brute among round-12 zombies, BRUTE line top right, Shi No Numa (elite_captures_sumpf, v0.13.0 gate); 002 Brute, Nacht (elite_captures_prototype); 003 Charger with its blood mist on the stairs, Der Riese (elite_captures_factory); 004 Volatile, Shi No Numa (elite_captures_sumpf)
 older (v0.9.3/v0.9.7): companions early, old menus (outdated) 
