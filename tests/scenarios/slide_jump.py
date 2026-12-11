@@ -3,12 +3,12 @@
 WaW stands a crouched player up on Jump instead of jumping, and gives script no jump-button read it
 allows in Co-op, so the Slide turns a grounded stand-up into the stock jump launch.
 
-Arrange: invulnerable host, AI pinned, 20000 points, on the open courtyard lane the held-sprint checks use.
+Arrange: invulnerable host, AI pinned, 20000 points, on the flat courtyard lane the Slide scenario uses.
 Control: a real sprint jump (Shift + W, Space, no crouch): its press-to-air latency in trace ticks.
 Act: real Shift + W, real C into a Slide, then ONE real Space press mid-Slide.
-Assert: SLIDE_END reason=jump and one SLIDE_JUMP; the player leaves the ground no more than 2 ticks
-later than the control jump does; the flat speed in the air is at least 90% of the Slide's; the apex is
-a stock jump's.
+Assert: SLIDE_END reason=jump and one SLIDE_JUMP; the player leaves the ground within 2 ticks of the
+engine standing them up on the press (the trace's ``stand_up``); the flat speed in the air is at least
+90% of the Slide's; the apex is a stock jump's.
 Act: buy Lightweight and Lightweight II, then the same Slide Jump.
 Assert: the Slide Jump reaches Lightweight II's own apex (LIGHTWEIGHT_JUMP, 117u).
 """
@@ -33,12 +33,33 @@ SCENARIO = Scenario(
 )
 
 FUNDS = 20000
-SPOT = common.FACTORY_OPEN_FLOOR  # northbound: the lane lightweight_fall_sprint sprints 1.7 s along
-FACE_YAW = 90
+# Eastbound along the flat courtyard lane slide_sprint_crouch slides on (z stays -2 to about x=+170).
+# The northbound FACTORY_OPEN_FLOOR lane climbs a ramp and stairs, which spoils the apex and air speed.
+SPOT = slide.SPOT
+FACE_YAW = slide.FACE_YAW
 SLIDE_BEFORE_JUMP_S = 0.1  # after the 0.15 s crouch press: the jump lands early in the 0.9 s Slide
 JUMP_TICKS = 40  # 2.0 s: input latency plus a Lightweight II flight (about 1.1 s)
-LAUNCH_LAG_TICKS = 2  # the Slide Jump may leave the ground at most this much later than a plain jump
+# The engine stands the crouched player up on the press (trace ``stand_up``); the Slide Jump must leave the
+# ground at most this many 50 ms ticks later. Press-to-stand is input latency, the same as a plain jump's.
+LAUNCH_TICKS = 2
 SPEED_KEPT = 0.9
+# The flat speed is the mean of the flight's first samples, at most 10 (0.5 s of a stock jump's 0.62 s
+# flight). The lane ends in a wall about 210u past the jump, which a flight at Slide speed can reach, so the
+# window stops at the first sample under WALL_SPEED. Single samples alternate high/low with the host's frame
+# timing (e.g. 565, 125, 493, 118), so the window is always an even count, and at least AIR_WINDOW_MIN.
+AIR_WINDOW = 10
+AIR_WINDOW_MIN = 6
+WALL_SPEED = 60
+
+
+def air_window(prof: list[int]) -> list[int]:
+    """The flight's leading samples up to the wall (if any), cut to an even count of at most AIR_WINDOW."""
+    window = []
+    for v in prof[:AIR_WINDOW]:
+        if v < WALL_SPEED:
+            break
+        window.append(v)
+    return window[:len(window) - len(window) % 2]
 STOCK_APEX_TOLERANCE = 8
 
 
@@ -75,6 +96,8 @@ def jump_run(ctx, label: str, *, crouch: bool) -> dict:
         "air_first": int(profile.get("air_first", "-1")),
         "air_ticks": int(profile.get("air_ticks", "0")),
         "air_speed": int(profile.get("air_speed", "0")),
+        "stand_up": int(profile.get("stand_up", "-1")),
+        "air_prof": [int(v) for v in profile.get("air_prof", "").split(",") if v.isdigit()],
         "apex": int(profile["zmax"]) - int(profile["z0"]),
         "starts": fields("SLIDE_START"),
         "ends": fields("SLIDE_END"),
@@ -109,12 +132,16 @@ def run(ctx) -> None:
         result = jump_run(ctx, "slide_jump", crouch=True)
         jump = check_slide_jump(ctx, "slide", result)
         slide_speed = int(jump.get("speed", "0"))
-        detail = f"slide jump air_first {result['air_first']} vs control {control['air_first']}; {jump}"
+        detail = (f"stand-up tick {result['stand_up']}, air tick {result['air_first']} "
+                  f"(control jump's air tick {control['air_first']}); {jump}")
+        ctx.require("engine_stood_up_on_the_press", result["stand_up"] >= 0, detail)
         ctx.check("leaves_ground_within_two_ticks",
-                  result["air_first"] <= control["air_first"] + LAUNCH_LAG_TICKS, detail)
+                  0 <= result["air_first"] - result["stand_up"] <= LAUNCH_TICKS, detail)
         ctx.check("slide_was_fast", slide_speed >= 210, str(jump))
-        ctx.check("keeps_slide_speed_in_the_air", result["air_speed"] >= SPEED_KEPT * slide_speed,
-                  f"air {result['air_speed']} u/s vs slide {slide_speed} u/s")
+        window = air_window(result["air_prof"])
+        air_speed = sum(window) / len(window) if window else 0
+        ctx.check("keeps_slide_speed_in_the_air", len(window) >= AIR_WINDOW_MIN and air_speed >= SPEED_KEPT * slide_speed,
+                  f"air {air_speed:.0f} u/s over {window} vs slide {slide_speed} u/s")
         ctx.check("stock_jump_height", abs(result["apex"] - stock_apex) <= STOCK_APEX_TOLERANCE,
                   f"apex {result['apex']}u vs control {stock_apex}u")
         ctx.check("no_lightweight_boost", not result["lightweight"], str(result["lightweight"]))

@@ -307,6 +307,15 @@ class TestSlideJump(SlideBase):
         self.gsc.sim_time_ms += 500
         self.assertEqual(self.sprint_then_crouch(), "start")
 
+    def test_landing_into_a_crouch_slides_again_once_cooled_down(self) -> None:
+        self.sprint_then_crouch()
+        self.tick(stance="stand", speed=300.0)
+        for _ in range(12):
+            self.tick(stance="stand", speed=300.0, ground=False)
+        self.tick(stance="stand", speed=300.0)
+        self.assertEqual(self.tick(stance="crouch", speed=280.0), "start")
+        self.assertAlmostEqual(self.applied_scale(), 3.0)
+
     def test_coop_players_jump_out_of_their_own_slides(self) -> None:
         p2 = self.make_player("PlayerTwo", 1)
         self.sprint_then_crouch()
