@@ -14,8 +14,8 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from waw_harness.playerbot_wallbuy import (  # noqa: E402
-    BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, FRAME_LAG_S, TAP_HOLD_S, TAP_POLL_S, WALL_PRESSES, WALL_RETRIES,
-    WallHoldScene, await_debit, buy_wall, debit_confirmed, last_movement_edge,
+    BACK_PIECE_S, BACK_PIECES, DEBIT_SETTLE_MAX_S, FORWARD_PIECE_S, FRAME_LAG_S, TAP_HOLD_S, WALL_PRESSES, WALL_RETRIES,
+    DebitSettle, WallHoldScene, await_debit, buy_wall, debit_confirmed, last_movement_edge,
 )
 
 # attempt-6 input_log.json tail, verbatim (monotonic seconds, action, detail).
@@ -176,7 +176,7 @@ class TapAndRepressTests(unittest.TestCase):
 
     def test_a_tap_is_short_and_the_debit_is_polled_after_it(self):
         self.assertEqual(TAP_HOLD_S, .35)
-        self.assertGreater(TAP_POLL_S, TAP_HOLD_S)
+        self.assertGreater(DEBIT_SETTLE_MAX_S, TAP_HOLD_S)
 
     def test_a_confirmed_first_tap_is_the_only_press(self):
         result, tapped, _ = self.scripted(["kar98k:gun"], [True])
@@ -285,9 +285,10 @@ class WallHoldSceneTests(unittest.TestCase):
         hold = WallHoldScene(reader, scene)
         since = time.monotonic()
         held = None
+        settle = DebitSettle(before=500, price=200, since=since)
         try:
             while time.monotonic() < since + 2.0:
-                if hold.poll(next_frame, before=500, price=200, since=since, read_score=lambda f: 500) is not None:
+                if hold.poll(next_frame, settle=settle, read_score=lambda f: 500) is not None:
                     held = True
                     break
                 time.sleep(.05)  # hold_until's poll interval
@@ -348,11 +349,11 @@ class WallHoldSceneTests(unittest.TestCase):
         scene = []
         hold = WallHoldScene(reader, scene)
         since = time.monotonic()
+        settle = DebitSettle(before=500, price=200, since=since)
         try:
             confirmed = None
             while time.monotonic() < since + 2.0 and confirmed is None:
-                confirmed = hold.poll(next_frame, before=500, price=200, since=since,
-                                      read_score=lambda f: score["value"])
+                confirmed = hold.poll(next_frame, settle=settle, read_score=lambda f: score["value"])
                 time.sleep(.05)
         finally:
             reader.close()
@@ -406,29 +407,29 @@ class TakeFifteenDebitReplay(unittest.TestCase):
         def read_score(frame):
             return self.score_at(frame.t_mono - origin)
 
-        confirmed = await_debit(scene, next_frame, until=origin + self.RELEASE + window_s, before=500, price=200,
-                                since=origin + self.KEY_DOWN, read_score=read_score, clock=lambda: clock["t"])
-        return confirmed, scene, origin
+        settle = await_debit(scene, next_frame, until=origin + self.KEY_DOWN + window_s, before=500, price=200,
+                             since=origin + self.KEY_DOWN, read_score=read_score, clock=lambda: clock["t"])
+        return settle, scene, origin
 
     def test_the_window_confirms_the_exact_300_that_take_15_showed_after_the_count(self):
-        confirmed, scene, origin = self.replay(TAP_POLL_S)
-        self.assertIsNotNone(confirmed)
-        self.assertAlmostEqual(confirmed.t_mono - origin, 14.4, delta=.06)
+        settle, scene, origin = self.replay(DEBIT_SETTLE_MAX_S)
+        self.assertTrue(settle.confirmed)
+        self.assertAlmostEqual(settle.confirmed_t - origin, 14.45, delta=.06)  # the second 300: a settled pair
         self.assertEqual([r["score"] for r in scene.reads][-1], 300)
 
     def test_the_window_covers_the_settled_debit_with_margin(self):
-        self.assertGreater(self.RELEASE + TAP_POLL_S, 14.4 + .3)
+        self.assertGreater(self.KEY_DOWN + DEBIT_SETTLE_MAX_S, 14.4 + .3)
 
     def test_take_15s_old_window_closed_before_the_debit_settled(self):
-        confirmed, _, _ = self.replay(1.5)
-        self.assertIsNone(confirmed)
+        settle, _, _ = self.replay(1.5)
+        self.assertFalse(settle.confirmed)
 
     def test_an_intermediate_count_is_never_a_confirmation(self):
-        confirmed, scene, origin = self.replay(TAP_POLL_S)
+        settle, scene, origin = self.replay(DEBIT_SETTLE_MAX_S)
         seen = [r["score"] for r in scene.reads]
         self.assertIn(318, seen)
         self.assertIn(304, seen)
-        self.assertLess(confirmed.t_mono - origin, 14.5)  # confirmed only at 300, never at 318/310/304
+        self.assertLess(settle.confirmed_t - origin, 14.5)  # confirmed only at 300, never at 318/310/304
 
 
 if __name__ == "__main__":

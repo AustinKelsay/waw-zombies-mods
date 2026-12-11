@@ -16,7 +16,7 @@ from waw_harness.playerbot_approach import (  # noqa: E402
     APPROACH_S, COMBAT, COMBAT_EVERY_S, COMBAT_WINDOW_S, END, NO_TRANSACTION, OUTLINE, OUTLINE_GIVE_UP_S,
     PENDING, RESOLVED, SHOP_WAIT, SpawnApproach, spawn_transaction, transaction_state,
 )
-from waw_harness.playerbot_shop import ShopPolicy, ShopView  # noqa: E402
+from waw_harness.playerbot_shop import WALL_CONFIRM_S, ShopPolicy, ShopView  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "playerbot_approach" / "take1_wallbuy_timeline.json"
 
@@ -41,10 +41,12 @@ class Take1ReplayTests(unittest.TestCase):
         self.assertEqual(approach.step(press["press_at"] + 2.0, outline=True,
                                        transaction=transaction_state(shop, True)), SHOP_WAIT)
         post = timeline["post_press_frame"]
-        fresh = ShopView(post["at"], post["room"], post_balance, None, None, post["clip"], None)
-        shop.decide(fresh, post["at"] + .01)
-        action = approach.step(post["at"] + .01, outline=True, transaction=transaction_state(shop, True))
-        return approach, shop, action, post["at"], start
+        # An unreadable HUD resolves the purchase only once the settle window has closed (WALL_CONFIRM_S from the press).
+        when = post["at"] if post_balance is not None else max(post["at"], press["at"] + WALL_CONFIRM_S + .1)
+        fresh = ShopView(when, post["room"], post_balance, None, None, post["clip"], None)
+        shop.decide(fresh, when + .01)
+        action = approach.step(when + .01, outline=True, transaction=transaction_state(shop, True))
+        return approach, shop, action, when, start
 
     def test_the_approach_ends_on_take1s_post_press_frame_and_control_returns(self):
         # The take's HUD debit read 300 on that frame. The buy is confirmed on the debit alone.
