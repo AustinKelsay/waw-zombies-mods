@@ -114,6 +114,68 @@ limitation stays.
 
 Registered weapons (the 127 cap): the union precaches 5 more on Nacht, 4 on Verruckt, 4 on Shi No Numa and 8 on Der Riese (the imports and Der Riese's three `_upgraded` guns), in Enhanced Mode and Gauntlet only; no map hit a weapon limit in the smoke or the scenarios. Weapon assets in `mod.ff`: 18 `bz_*` plus 14 linked (11 imports and the BAR bipod's three mounted weapdefs), of a 256 pool.
 
+### December 11 amendment (#398): Monkey Bombs on every map
+
+The operator decided (#383, Design Question 4) to port Monkey Bombs to Nacht, Verruckt and Shi No Numa,
+so Gauntlet carryover hands them out there instead of parking them. They are **equipment, not box guns**:
+Enhanced Mode and Zombie Gauntlet precache and register `zombie_cymbal_monkey` on the three maps with
+`is_in_box` false (`maps\_bz_box`, `bz_box_equipment_rows`). Classic precaches and registers nothing; it still
+loads the assets with `mod.ff`. Der Riese keeps its own weapon copy and its own stock scripts.
+
+**What the port needs (measured against the stock 1.7 zones, `box_weapons.py --report`).** The three maps lack the same
+set; Der Riese has all of it.
+
+| Asset | Each port map lacks | How it ships | Pool cost |
+|---|---|---|---|
+| Weapon | `zombie_cymbal_monkey` | linked zero-FX copy (its `projExplosionEffect`, the satchel blast, is Der Riese-only, so it is cleared and the grenade-type explosion draws the frag grenade's native `grenadeexp_*` impact effects) | `mod.ff` weapon assets 27 -> 28 of 256; one more registered weapon on Nacht, Verruckt and Shi No Numa in Enhanced and Gauntlet (127 cap) |
+| xmodels | `viewmodel_zombie_cymbal_monkey`, `weapon_zombie_monkey_bomb` | `mod.csv` | +2 in `mod.ff` (stock maps load 272-354 of 1,000) |
+| xanims | the three viewmodel anims and `o_monkey_bomb` (the cymbal clap) | `mod.csv` | +4 of 4,096 |
+| HUD material | `hud_icon_monkey` | `mod.csv` | +1 |
+| Animtree | `zombie_cymbal_monkey` | `mod.csv` rawfile; the Mod Tools `raw/` copy is a bad extract (the 13-byte tree, a NUL, then 4.8 KB of zone), so the clean tree is staged and overlays `raw/` for the link | none |
+| FX | `maps/zombie/fx_zombie_monkey_light` (`monkey_glow`; no sub-effects) | **not shipped**: it overflowed Der Riese live (below) | none: the landed monkey does not glow off Der Riese |
+| Sound aliases | 46 (weapon sounds and notetracks, the 28 `monkey_land_<surface>` bounce variants, the song, explosion vox and zombie groans, and two secondaries) | `soundaliases/bz_monkey.csv` (built from the stock `dlc_share.csv`, `dlc2_share.csv`, `weapons.csv` rows) | 61 wavs **streamed** from `waw_gauntlet.iwd`, cut to their RIFF length; `monkey_song`'s 3 wavs are WMA, which the engine never streams, so it stays **loaded**: +3 `loaded_sound` on all four maps. Five WMA variant rows (two zombie ambients, two monkey groans, one raise vox) are dropped; each alias keeps its other variants |
+
+Not shipped: `satchel_click`, `satchel_click_plr` and the `satchel_detonate_plr` notetrack, which the weapon names but
+never plays (it has no detonator; the Mod Tools have no `satchel_detonator.wav`), and Der Riese's furnace Easter-egg
+audio (`monkey_scream_vox`, `sam_furnace_*`).
+
+**Der Riese's FX pool is full: measured 2026-12-11.** With the glow linked (8 FX in `mod.ff`), Der Riese refused to boot
+in Gauntlet with `Exceeded limit of 400 'fx' assets` (`equipment_gauntlet_monkey`). Without it (7 FX) the same scenario
+and Classic `matrix_classic_factory` boot. That closes the bracket above: Der Riese's stock zones take exactly **393**
+slots, and the seven tesla FX fill it to **400 of 400**. `mod.ff` has no FX slot left for any map, since every FX it
+carries also lands on Der Riese. The glow is therefore not shipped. The three port maps load no FX that looks like
+it (the closest native ones all four maps share are the power-up glow and the Molotov's napalm light). Using one of
+those, or freeing a slot, is an operator decision.
+
+**Budgets before -> after (`python3 scripts/box_weapons.py --pool-counts`, the release build's audits).**
+
+| Map | FX allocation | `loaded_sound` (of 1,600) |
+|---|---:|---:|
+| Nacht | 313-330 (unchanged) | 1,264 -> 1,267 |
+| Verruckt | 345-362 (unchanged) | 1,590 -> 1,593 |
+| Shi No Numa | 343-368 (unchanged) | 1,472 -> 1,475 |
+| Der Riese | **400 of 400** (393 stock + 7; unchanged) | 1,588 -> 1,591 |
+
+**Script.** `maps\_bz_monkey` ports Der Riese's throw watcher (model, clap, song, explosion vox, zombie groans; no glow)
+and the point-of-interest code from Der Riese's `_zombiemode_utility`. `build_mod.inject_monkey_poi_spawner_hooks`
+makes Der Riese's three spawner edits in each port map's staged `_zombiemode_spawner`: `find_flesh()` asks for a lure
+before it picks a player and keeps it as `self.enemyoverride`, `zombie_pathing()` hands back a spot the zombie cannot
+reach, and `zombie_follow_enemy()` walks to the spot facing the monkey with `ignoreall` set (and gives it back only to
+a zombie the lure took it from). The spawner reaches the port only through `level.bz_monkey_poi_fn` and
+`level.bz_monkey_invalidate_fn`; without them every branch is stock. The module has no cross-file reference, and only
+the level script's gated `bz_late_compiled_init()` names it, so its mod-only animtree registers after every stock one
+(#123). Script references in `_bz_*` stay 497 of 499. Gauntlet carryover gives it through
+`level.gauntlet_give_monkeys_fn`, as on Der Riese. The stock copy's `monitor_zombie_groans` error (Playtest 6,
+`_zombiemode_cymbal_monkey.gsc:217`) is guarded in the port; Der Riese's own copy is unchanged.
+
+**Live verification (2026-12-11, test build).** `equipment_gauntlet_monkey_lure_prototype`, `_asylum` and `_sumpf`
+pass. Each throws a carried Monkey Bomb at round 16 once a zombie has reached the player, and `MONKEY_LURE` reports
+19, 1 and 13 zombies drawn, with no script error. `equipment_gauntlet_monkey` (Der Riese, Gauntlet) and
+`matrix_classic_factory` (Der Riese, Classic) boot and pass.
+
+Not in this amendment: Monkey Bombs in the box off Der Riese (the stock give on those maps would treat it as a
+primary) and any other source there. They arrive by Gauntlet carryover only.
+
 ### Inventory: every gun family on every Stock Map
 
 Box and wall guns from each map's `include_weapons()`, its wall-buy entities, and its `_zombiemode_weapons` registration. One row is one gun; Nacht and Verruckt name it one way, Shi No Numa and Der Riese another (Gauntlet family codes, Zombie Gauntlet ADR-0003). "imp" marks a gun this ADR adds to that map's box. PaP = the stock `_upgraded` weapon (all are Der Riese guns).
@@ -147,7 +209,7 @@ Box and wall guns from each map's `include_weapons()`, its wall-buy entities, an
 | `pz` Panzerschreck | `panzerschrek` | `panzerschrek_zombie` | `panzerschrek_zombie` | `panzerschrek_zombie` | `panzerschrek_zombie_upgraded` |
 | `rg` Ray Gun | `ray_gun` | `ray_gun` | `ray_gun` | `ray_gun` | `ray_gun_upgraded` |
 | `tg` Wunderwaffe DG-2 | imp `tesla_gun` | imp | `tesla_gun` | `tesla_gun` | `tesla_gun_upgraded` |
-| Cymbal Monkey (equipment) | not shipped | not shipped | not shipped | `zombie_cymbal_monkey` | none |
+| Cymbal Monkey (equipment, #398) | imp, not in the box | imp, not in the box | imp, not in the box | `zombie_cymbal_monkey` | none |
 
 Not in the union: the starting M1911 (`zombie_colt`, never a box gun in stock), grenades, Molotovs and Bouncing Betties (wall equipment; each map keeps its stock box and walls for these).
 
@@ -169,7 +231,7 @@ Original union shipped in `mod.ff`: 14 linked **zero-FX** weapon copies (every i
 - **Wunderwaffe on Nacht and Verruckt.** The chain lives in `_zombiemode_tesla.gsc`, which only Shi No Numa and Der Riese load, and their spawner calls it from `zombie_damage()`. Nacht and Verruckt have neither the script, its FX keys, nor the `ai_zombie_tesla_death_*` animations in their `generic_human` tree. `maps\_bz_box` runs a port of the stock chain on those two maps from the shared actor-damage hook: the same constants (5 arcs, 20 kills, 300u radius decaying 20u per hop, 0.5 s arc travel, the 4-per-frame death choke), native stock bolt, primary and secondary shock FX (#310, `BOX_CHAIN_FX`, under the port's own `bz_box_tesla_*` keys; previously stock electrical stand-ins), and a lethal `DoDamage`. Zombies die with the ordinary death animation instead of the tesla one (the animations need the map's animtree). The view-model tube glow is client script (`_zombiemode_tesla.csc`) and does not run there. Self-shock (`tesla_pvp_thread`) does not exist on those maps, so firing at your feet does not hurt.
 - **Flamethrower.** Precached by all four maps (`m2_flamethrower_zombie` is in every stock box), and each map's own spawner runs the burn (`zombie_flame_damage`). Nothing to ship.
 - **Nacht** has no `_zombiemode_perks` and no Pack-a-Punch machine. Its guns are Pack-a-Punched at the mod's Pack-a-Punch Station, as before.
-- **Cymbal Monkey.** Not shipped off Der Riese. It is equipment, not a gun, and its whole effect is Der Riese's point-of-interest zombie AI (`create_zombie_point_of_interest` in Der Riese's `_zombiemode_utility` and the matching `find_flesh()`); the other maps' spawners have no such hook. This is a script dependency, not an engine limit, so it is listed as a known gap for the operator, not an exclusion. Gauntlet keeps parking it (Zombie Gauntlet ADR-0003).
+- **Cymbal Monkey.** Its whole effect is Der Riese's point-of-interest zombie AI (`create_zombie_point_of_interest` in Der Riese's `_zombiemode_utility` and the matching `find_flesh()`); the other maps' spawners have no such hook. This was a script dependency, not an engine limit. Ported to the other three maps by the December 11 amendment (#398) below.
 
 ### Streamed wavs (#281)
 

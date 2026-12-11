@@ -11,6 +11,9 @@
 //     treasure_chest_give_weapon() call (level.bz_box_choose_fn, level.bz_box_on_give_fn).
 //   - On Nacht and Verruckt, whose scripts have no Wunderwaffe, a port of the stock chain runs from the
 //     shared actor-damage hook.
+//   - #398: on Nacht, Verruckt and Shi No Numa the same hooks precache and register Der Riese's Monkey Bomb
+//     (bz_box_equipment_rows) as equipment, never a box gun, so Gauntlet carryover hands it out there.
+//     maps\_bz_monkey runs its throw and lure.
 // Classic Mode never reaches any of this: the hooks are gated, the pointers stay undefined, and the
 // stock list, limits and odds stay.
 //
@@ -145,6 +148,18 @@ bz_box_import_rows( map_name )
 		rows[rows.size] = "zombie_type99_rifle|t9|zombie_type99_rifle_upgraded";
 		rows[rows.size] = "zombie_doublebarrel_sawed|ds|zombie_doublebarrel_sawed_upgraded";
 		rows[rows.size] = "bar_bipod|bb|-";
+	}
+	return rows;
+}
+
+// #398: equipment a map imports (mirrors box_weapons.equipment_imports): precached and registered, never
+// offered by the box. Der Riese registers its own Monkey Bomb.
+bz_box_equipment_rows( map_name )
+{
+	rows = [];
+	if ( map_name == "nazi_zombie_prototype" || map_name == "nazi_zombie_asylum" || map_name == "nazi_zombie_sumpf" )
+	{
+		rows[rows.size] = "zombie_cymbal_monkey";
 	}
 	return rows;
 }
@@ -316,6 +331,11 @@ bz_box_precache()
 			PrecacheItem( rec.upgraded );
 		}
 	}
+	equipment = bz_box_equipment_rows( map_name );
+	for ( i = 0; i < equipment.size; i++ )
+	{
+		PrecacheItem( equipment[i] );
+	}
 
 	if ( bz_box_needs_tesla_port( map_name ) )
 	{
@@ -407,6 +427,17 @@ bz_box_register_imports()
 			{
 				level.zombie_include_weapons[rec.upgraded] = false;
 			}
+		}
+	}
+
+	// Equipment: in level.zombie_weapons (Gauntlet carryover checks it) but out of the box and its tables.
+	equipment = bz_box_equipment_rows( map_name );
+	for ( i = 0; i < equipment.size; i++ )
+	{
+		if ( !IsDefined( level.zombie_weapons[equipment[i]] ) )
+		{
+			level.zombie_weapons[equipment[i]] = bz_box_make_entry( equipment[i], false );
+			added = bz_box_csv_add( added, equipment[i] );
 		}
 	}
 

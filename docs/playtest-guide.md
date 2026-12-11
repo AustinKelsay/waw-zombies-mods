@@ -220,7 +220,7 @@ Hire Companions at the Squad Station for 5,000 each; players and Companions toge
 
 Every Stock Map's Mystery Box now offers every gun from all four maps' boxes and walls, one copy of each, plus the Acid Sprayer, Cryo Cannon and Multi-Crossbow. With the Station rework in this batch the box is the only place to get those three. Classic Mode keeps each map's stock box.
 
-- **On every map:** .357 Magnum, Kar98k, Springfield, Arisaka, Scoped Kar98k, M1 Carbine, M1 Garand, M1 Garand with launcher, Gewehr 43, STG-44, Thompson, MP40, Type 100, PPSh-41, PTRS-41, Flamethrower, Double-Barrel, Sawed-Off, Trench Gun, FG42, MG42, .30 cal, BAR, Deployable BAR, Panzerschreck, and the Wonder Weapons: Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon, Multi-Crossbow. Molotovs stay where the map's stock box had them, and Monkey Bombs stay on Der Riese only.
+- **On every map:** .357 Magnum, Kar98k, Springfield, Arisaka, Scoped Kar98k, M1 Carbine, M1 Garand, M1 Garand with launcher, Gewehr 43, STG-44, Thompson, MP40, Type 100, PPSh-41, PTRS-41, Flamethrower, Double-Barrel, Sawed-Off, Trench Gun, FG42, MG42, .30 cal, BAR, Deployable BAR, Panzerschreck, and the Wonder Weapons: Ray Gun, Wunderwaffe DG-2, Acid Sprayer, Cryo Cannon, Multi-Crossbow. Molotovs stay where the map's stock box had them, and Monkey Bombs come out of Der Riese's box only (they carry over to every map, #398).
 - **New on each map:**
 
 | Map | Guns its stock box and walls lacked |
@@ -243,7 +243,8 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Every gun exists on every map now** (Mystery Box, above), so your gun arrives as that map's copy of itself, Wunderwaffe and PPSh included, with its Pack-a-Punch. On Der Riese a Pack-a-Punched gun becomes the real upgraded gun where one exists.
 - **Stand-in:** only a fallback now, if a map cannot register your gun: you hold a similar one and a message says so. The real gun returns on the next map that has it.
 - **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
-- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them. A message at spawn-in and the STATUS line under the Gauntlet badge show the count and where they come back ("2 Monkey Bombs kept for Der Riese", "2 Bouncing Betties kept for the next map"). Picking up Molotovs trades parked Monkey Bombs away.
+- **Monkey Bombs on every map (#398):** carried Monkey Bombs arrive on Nacht, Verruckt and Shi No Numa too, and work as on Der Riese: the zombies walk to the monkey while it claps and sings, then it blows up. Check that zombies are drawn to it on each map and that you hear the song. Off Der Riese it does not glow: Der Riese's 400-FX pool has no slot for the glow.
+- **Parked Equipment:** Nacht has no Betties. Yours are kept, unusable, until a map that has them. A message at spawn-in and the STATUS line under the Gauntlet badge show the count ("2 Bouncing Betties kept for the next map").
 - **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.
 - **Pack-a-Punch machine:** take your gun out of Der Riese's machine before the Stage clears. A gun still inside is lost.
 

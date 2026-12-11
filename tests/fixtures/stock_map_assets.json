@@ -418,6 +418,56 @@
         "weapon_usa_tesla"
       ]
     },
+    "zombie_cymbal_monkey": {
+      "engine_material": [],
+      "fx": [],
+      "material": [
+        "hud_icon_monkey"
+      ],
+      "sound": [
+        "ammo_pickup",
+        "ammo_pickup_plr",
+        "bowie_pull",
+        "bowie_stab",
+        "bowie_swing",
+        "knife_pull_plr",
+        "knife_slash_plr",
+        "knife_stab_plr",
+        "melee_swing_small",
+        "melee_swing_small_plr",
+        "monk_cymb_1",
+        "monk_cymb_2",
+        "monk_cymb_3",
+        "monk_cymb_4",
+        "monk_cymb_5",
+        "monk_push_fez",
+        "monk_turn_key",
+        "monkey_land_default",
+        "monkey_raise",
+        "monkey_raise_plr",
+        "monkey_raise_vox_plr",
+        "monkey_throw",
+        "mortar_dirt",
+        "weap_pickup",
+        "weap_pickup_plr",
+        "weap_putaway",
+        "weap_putaway_plr",
+        "weap_raise",
+        "weap_raise_plr"
+      ],
+      "xanim": [
+        "viewmodel_zombie_monkeybomb_idle",
+        "viewmodel_zombie_monkeybomb_pullpin",
+        "viewmodel_zombie_monkeybomb_throw"
+      ],
+      "xmodel": [
+        "viewmodel_hands_no_model",
+        "viewmodel_usa_kbar_knife",
+        "viewmodel_zombie_cymbal_monkey",
+        "weapon_usa_kbar_knife",
+        "weapon_zombie_monkey_bomb"
+      ]
+    },
     "zombie_doublebarrel_sawed": {
       "engine_material": [
         "ammo_counter_beltbullet",
@@ -1125,6 +1175,9 @@
         "melee_hit",
         "melee_swing",
         "melee_swing_plr",
+        "melee_swing_small",
+        "melee_swing_small_plr",
+        "mortar_dirt",
         "weap_arisaka_fire",
         "weap_arisaka_fire_plr",
         "weap_bar_fire",
@@ -1595,6 +1648,7 @@
       "animtree": [
         "dog",
         "generic_human",
+        "zombie_cymbal_monkey",
         "zombie_factory"
       ],
       "animtree_nodes": {
@@ -1761,6 +1815,13 @@
           ],
           "zone": "nazi_zombie_factory_patch.ff"
         },
+        "zombie_cymbal_monkey": {
+          "branches": [],
+          "leaves": [
+            "o_monkey_bomb"
+          ],
+          "zone": "nazi_zombie_factory_patch.ff"
+        },
         "zombie_factory": {
           "branches": [],
           "leaves": [
@@ -1793,6 +1854,7 @@
         "maps/zombie/fx_zombie_dog_eyes",
         "maps/zombie/fx_zombie_dog_fire_trail",
         "maps/zombie/fx_zombie_dog_lightning_buildup",
+        "maps/zombie/fx_zombie_monkey_light",
         "maps/zombie/fx_zombie_packapunch",
         "maps/zombie/fx_zombie_tesla_bolt_secondary",
         "maps/zombie/fx_zombie_tesla_electric_bolt",
@@ -1874,6 +1936,7 @@
         "lght_marker",
         "lght_marker_flare",
         "lightning_dog_spawn",
+        "monkey_glow",
         "packapunch_fx",
         "poltergeist",
         "powerup_grabbed",
@@ -1917,6 +1980,7 @@
         "hud_icon_bar",
         "hud_icon_double_barrel",
         "hud_icon_kar98k",
+        "hud_icon_monkey",
         "hud_icon_ppsh",
         "hud_icon_type_100_smg",
         "logo_cod2",
@@ -1996,6 +2060,21 @@
         "melee_hit",
         "melee_swing",
         "melee_swing_plr",
+        "melee_swing_small",
+        "melee_swing_small_plr",
+        "monk_cymb_1",
+        "monk_cymb_2",
+        "monk_cymb_3",
+        "monk_cymb_4",
+        "monk_cymb_5",
+        "monk_push_fez",
+        "monk_turn_key",
+        "monkey_land_default",
+        "monkey_raise",
+        "monkey_raise_plr",
+        "monkey_raise_vox_plr",
+        "monkey_throw",
+        "mortar_dirt",
         "tesla_clip_in",
         "tesla_foley",
         "tesla_handle_pullback",
@@ -2111,6 +2190,7 @@
         "maps/zombie/fx_zombie_dog_eyes",
         "maps/zombie/fx_zombie_dog_fire_trail",
         "maps/zombie/fx_zombie_dog_lightning_buildup",
+        "maps/zombie/fx_zombie_monkey_light",
         "maps/zombie/fx_zombie_packapunch",
         "maps/zombie/fx_zombie_tesla_bolt_secondary",
         "maps/zombie/fx_zombie_tesla_neck_spurt",
@@ -2191,10 +2271,12 @@
         "type99_rifle_bayonet",
         "type99_rifle_scoped_bayonet_zombie",
         "type99_rifle_scoped_zombie",
+        "viewmodel_zombie_cymbal_monkey",
         "walther",
         "weapon/muzzleflashes/standardflashworld",
         "weapon_ger_kar98_rifle",
         "weapon_usa_kbar_knife",
+        "weapon_zombie_monkey_bomb",
         "weapon_zombie_type100_smg",
         "white",
         "zombie_30cal",
@@ -2512,6 +2594,7 @@
         "ch_dazed_b_death",
         "ch_dazed_c_death",
         "ch_dazed_d_death",
+        "o_monkey_bomb",
         "o_zombie_difference_engine_ani",
         "o_zombie_lattice_gate_full",
         "o_zombie_lattice_gate_half",
@@ -2596,7 +2679,10 @@
         "viewmodel_type100_smg_putaway_empty",
         "viewmodel_type100_smg_putaway_fast",
         "viewmodel_type100_smg_reload",
-        "viewmodel_type100_smg_reload_empty"
+        "viewmodel_type100_smg_reload_empty",
+        "viewmodel_zombie_monkeybomb_idle",
+        "viewmodel_zombie_monkeybomb_pullpin",
+        "viewmodel_zombie_monkeybomb_throw"
       ],
       "xmodel": [
         "char_ger_honorgd_zomb_behead",
@@ -2616,11 +2702,13 @@
         "viewmodel_hands_no_model",
         "viewmodel_usa_kbar_knife",
         "viewmodel_usa_tesla_gun",
+        "viewmodel_zombie_cymbal_monkey",
         "viewmodel_zombie_ppsh_smg",
         "viewmodel_zombie_type100_smg",
         "weapon_ger_kar98_rifle",
         "weapon_usa_kbar_knife",
         "weapon_usa_tesla",
+        "weapon_zombie_monkey_bomb",
         "weapon_zombie_ppsh_smg",
         "weapon_zombie_type100_smg",
         "zombie_teddybear",
@@ -2840,6 +2928,9 @@
         "melee_hit",
         "melee_swing",
         "melee_swing_plr",
+        "melee_swing_small",
+        "melee_swing_small_plr",
+        "mortar_dirt",
         "weap_arisaka_fire",
         "weap_arisaka_fire_plr",
         "weap_bar_fire",
@@ -3570,6 +3661,9 @@
         "melee_hit",
         "melee_swing",
         "melee_swing_plr",
+        "melee_swing_small",
+        "melee_swing_small_plr",
+        "mortar_dirt",
         "tesla_clip_in",
         "tesla_foley",
         "tesla_handle_pullback",
