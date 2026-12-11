@@ -1,24 +1,24 @@
 """Off-path OCR worker for the guided Player Bot (#289, 2026-12-10 latency requirement).
 
 One band read costs about 100 to 270 ms and a full frame about 0.9 s, so OCR never runs on the look
-or combat tick. The worker runs on its own thread:
+or combat tick. Two threads do the reading:
 
-* ``request(frame)`` never blocks. It schedules only the bands due now (see ``due_keys``) and merges
-  them with what is pending, so the newest frame is read for every band still wanted.
-* ``result(key)`` returns the newest completed reading if it is fresh (``MAX_AGE_S``), else ``None``.
-* ``snapshot_labels()`` builds the decision labels from fresh readings only.
-* ``wait_for(key, frame)`` is the certification path: the value that ``key`` reads on exactly this frame,
-  or ``None`` after a bound. It is only used on the purchase, hold and escape paths, never on the look tick.
+* the background thread runs the scene's decision bands. ``request(frame)`` never blocks. It schedules only the bands
+  due now (see ``due_keys``) and merges them with what is pending, so the newest frame is read for every band still
+  wanted. ``result(key)`` returns the newest completed reading if it is fresh (``MAX_AGE_S``), else ``None``.
+  ``snapshot_labels()`` builds the decision labels from fresh readings only.
+* the certificate thread runs certificates only. ``wait_for(key, frame)`` is the certification path: the value that
+  ``key`` reads on exactly this frame, or ``None`` after a bound. It is used on the purchase, hold and escape paths,
+  never on the look tick.
 
-Certification has its own slot. A background ``request`` replaces the pending frame each time the scene reader
-offers one (every 0.1 s), so a certificate queued as background work was overwritten before the worker reached it:
-take 15 certified 0 of 60 prompt frames after the purchase and ended ``no_post_stop_frame`` (#289 take 15). A
-certificate is served before any background batch and between two bands of one, and its result is kept for the
-caller's exact frame only. Background readings stay latest-only and are re-requested on the next frame.
+Certificates never queue behind background work (#289 take 17). A background batch is scheduled a scene reading at a
+time, so a certificate that waited for it behind a three-band prompt read took 8 to 16 s after the stop. A certificate's
+wait is bounded by its own read, ``CERTIFY_WAIT_S``. A caller that gives up cancels its queued job, so a stale frame
+never holds the worker, and a read that finishes after its caller left is kept only for that exact frame.
 
-Certification stays strict: a press needs ``wait_for("prompt", certified_frame)`` to read the expected
-label on that frame, and a debit needs a score reading captured after the press. A stale reading is never
-used to certify. An exception in a reader reads ``None`` (unknown) and the worker keeps running.
+Certification stays strict: a press needs ``wait_for("prompt", certified_frame)`` to read the expected label on that
+frame, and a debit needs a score reading captured after the press. A stale reading is never used to certify. An
+exception in a reader reads ``None`` (unknown) and the worker keeps running.
 """
 from __future__ import annotations
 
@@ -47,6 +47,9 @@ DECISION_KEYS = ("prompt", "panel", "score", "name")
 MAX_ERRORS = 20
 # How often a pumped certificate wait services its pump (seconds).
 PUMP_SLICE_S = 0.02
+# How long a certificate may take from its request to its reading: one prompt certificate reads three bands (about
+# 0.45 s at 150 ms a band) and a certificate never waits behind background work, so this is the bound a caller sees.
+CERTIFY_WAIT_S = 1.0
 # Certified readings kept until their caller collects them, and certificates queued at once (a bound, never a backlog).
 CERTIFY_KEEP = 32
 CERTIFY_QUEUE_MAX = 8
@@ -58,6 +61,17 @@ class Reading:
     value: object
     frame_t: float  # the rendered frame's capture time
     done_t: float   # when the reading completed (worker clock)
+
+
+class _Certificate:
+    """One queued certificate. ``cancelled`` is set by a caller that gave up, so the worker never reads it."""
+
+    __slots__ = ("key", "frame", "cancelled")
+
+    def __init__(self, key, frame):
+        self.key = key
+        self.frame = frame
+        self.cancelled = False
 
 
 def default_readers():
@@ -74,16 +88,19 @@ class OcrWorker:
         self._cond = threading.Condition()
         self._phase = "idle"
         self._fast = False
-        self._pending = None          # (frame, set of keys)
+        self._pending = None          # (frame, set of keys): background work only
         self._results: dict[str, Reading] = {}
         self._last_due: dict[str, float] = {}
-        self._certify_queue: deque = deque()          # (key, frame) certificates, served before any background batch
-        self._certified: OrderedDict = OrderedDict()  # (key, frame capture time) -> value, exact frames only
+        self._certify_queue: deque[_Certificate] = deque()  # certificates, served by their own thread
+        self._certified: OrderedDict = OrderedDict()        # (key, frame capture time) -> value, exact frames only
         self._closed = False
         self.completed = 0
+        self.dropped = 0              # certificates refused because the queue was full (evidence, never a reading)
         self.errors: list[str] = []
         self.thread = threading.Thread(target=self._run, name="playerbot-ocr", daemon=True)
+        self.certify_thread = threading.Thread(target=self._run_certify, name="playerbot-ocr-certify", daemon=True)
         self.thread.start()
+        self.certify_thread.start()
 
     # ----- control (never blocks on OCR) ---------------------------------------------------------
 
@@ -168,34 +185,47 @@ class OcrWorker:
                     out[key] = {"value": reading.value, "frame_t": reading.frame_t, "done_t": reading.done_t}
         return out
 
-    def wait_for(self, key: str, frame, *, timeout: float = 0.6, pump=None) -> object:
+    def wait_for(self, key: str, frame, *, timeout: float = CERTIFY_WAIT_S, pump=None) -> object:
         """The value ``key`` reads on exactly ``frame``, or None after ``timeout``. Certification only.
 
-        A reading from any other frame, however fresh, is not this frame's reading and is never returned.
-        This blocks the caller for up to ``timeout``, so it is only called on the purchase path. ``pump()``, when
-        given, runs every ``PUMP_SLICE_S`` while waiting (outside the lock), so the caller keeps consuming frames
-        for the whole certificate (#289 take 14: a parked consumer is a frame gap).
+        A reading from any other frame, however fresh, is not this frame's reading and is never returned. A caller that
+        gives up cancels its queued certificate, so no stale frame delays the next wait. ``pump()``, when given, runs
+        every ``PUMP_SLICE_S`` while waiting (outside the lock), so the caller keeps consuming frames for the whole
+        certificate (#289 take 14: a parked consumer is a frame gap).
         """
         if frame is None:
             return None
-        deadline = self._clock() + timeout
         token = (key, frame.t_mono)
+        deadline = self._clock() + timeout
         with self._cond:
-            if len(self._certify_queue) < CERTIFY_QUEUE_MAX:
-                self._certify_queue.append((key, frame))
+            if token in self._certified:
+                return self._certified[token]
+            certificate = _Certificate(key, frame)
+            if len(self._certify_queue) < CERTIFY_QUEUE_MAX and not self._closed:
+                self._certify_queue.append(certificate)
                 self._cond.notify_all()
-        while True:
+            else:
+                self.dropped += 1
+        try:
+            while True:
+                with self._cond:
+                    if token in self._certified:
+                        return self._certified[token]
+                    remaining = deadline - self._clock()
+                    if remaining <= 0 or self._closed:
+                        return None
+                    self._cond.wait(timeout=remaining if pump is None else min(remaining, PUMP_SLICE_S))
+                if pump is not None:
+                    pump()
+        finally:
             with self._cond:
-                if token in self._certified:
-                    return self._certified[token]
-                remaining = deadline - self._clock()
-                if remaining <= 0 or self._closed:
-                    return None
-                self._cond.wait(timeout=remaining if pump is None else min(remaining, PUMP_SLICE_S))
-            if pump is not None:
-                pump()
+                certificate.cancelled = True
+                try:
+                    self._certify_queue.remove(certificate)
+                except ValueError:
+                    pass  # already taken by the certificate thread
 
-    # ----- worker thread ---------------------------------------------------------------------------
+    # ----- worker threads --------------------------------------------------------------------------
 
     def _read(self, key, frame):
         try:
@@ -205,35 +235,37 @@ class OcrWorker:
                 self.errors.append(f"{key}: {type(exc).__name__}: {exc}")
             return None
 
-    def _certify(self, key, frame):
-        value = self._read(key, frame)
+    def _certify(self, certificate):
+        value = self._read(certificate.key, certificate.frame)
         with self._cond:
-            self._certified[(key, frame.t_mono)] = value
+            self._certified[(certificate.key, certificate.frame.t_mono)] = value
             while len(self._certified) > CERTIFY_KEEP:
                 self._certified.popitem(last=False)
             self.completed += 1
             self._cond.notify_all()
 
+    def _run_certify(self):
+        while True:
+            with self._cond:
+                while not self._certify_queue and not self._closed:
+                    self._cond.wait()
+                if not self._certify_queue:
+                    return
+                certificate = self._certify_queue.popleft()
+                if certificate.cancelled:
+                    continue
+            self._certify(certificate)
+
     def _run(self):
         while True:
             with self._cond:
-                while not self._certify_queue and self._pending is None and not self._closed:
+                while self._pending is None and not self._closed:
                     self._cond.wait()
-                if self._certify_queue:
-                    job, batch = self._certify_queue.popleft(), None
-                elif self._pending is not None:
-                    job, batch = None, self._pending
-                    self._pending = None
-                else:
+                if self._pending is None:
                     return
-            if job is not None:
-                self._certify(*job)
-                continue
-            frame, keys = batch
+                frame, keys = self._pending
+                self._pending = None
             for key in sorted(keys):
-                with self._cond:
-                    if self._certify_queue:
-                        break  # a certificate waits: it goes first; the dropped bands are re-requested next frame
                 value = self._read(key, frame)
                 reading = Reading(key, value, frame.t_mono, self._clock())
                 with self._cond:
@@ -246,3 +278,4 @@ class OcrWorker:
             self._closed = True
             self._cond.notify_all()
         self.thread.join(timeout)
+        self.certify_thread.join(timeout)

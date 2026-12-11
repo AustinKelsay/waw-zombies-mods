@@ -21,7 +21,7 @@ from waw_harness import playerbot_ocr as ocr  # noqa: E402
 from waw_harness.playerbot import FRESH_FRAME_S, IntegrityError  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
 from waw_harness.playerbot_shop import ShopDecision, ShopPolicy, ShopView  # noqa: E402
-from waw_harness.playerbot_wallbuy import buy_wall  # noqa: E402
+from waw_harness.playerbot_wallbuy import DebitSettle, buy_wall  # noqa: E402
 
 CORPUS = ROOT / "tests" / "fixtures" / "playerbot_ocr" / "frames"
 
@@ -106,12 +106,14 @@ class WallHandoffPlannerTests(unittest.TestCase):
                                   pending=lambda: pending["left"] > 0)
         return plan, end, seen, sweeps
 
-    def test_unread_and_empty_reads_sweep_then_the_wall_prompt_buys_once(self):
+    def test_unread_and_empty_reads_reread_in_the_arrival_burst_then_the_wall_prompt_buys_once(self):
+        # #289 take 17: an unread prompt is a read that has not finished. The burst re-reads on fresh frames, so the
+        # wall prompt is read inside it and no sweep moves the bot off the wall first.
         buy = ShopDecision("use", "wall", 2500, "kar98k:gun")
         plan, end, seen, sweeps = self.run_with([None, "none", "none", "kar98k:gun"],
                                                 decisions={"kar98k:gun": buy})
         self.assertEqual(seen, [None, "none", "none", "kar98k:gun"])  # every read reaches the shop
-        self.assertEqual(sweeps, ["reacquire", "forward", "reacquire_right"])  # three bounded pieces before the buy
+        self.assertEqual(sweeps, [])
         self.assertTrue(plan.attempted)
         self.assertEqual([r["kind"] for r in plan.reads], ["unread", "none", "none", "wall"])
         self.assertEqual(plan.reads[-1]["action"], "use")
@@ -224,7 +226,7 @@ class TakeFourteenReplayTests(unittest.TestCase):
         self.assertEqual(state["presses"], 1)  # one tap for one rendered prompt
         self.assertEqual([r["kind"] for r in plan.reads][:4], ["unread", "none", "none", "wall"])
         self.assertEqual(plan.reads[3]["action"], "use")
-        self.assertEqual(plan.sweeps, ["reacquire", "forward", "reacquire_right"])  # three bounded pieces, then the buy
+        self.assertEqual(plan.sweeps, [])  # the arrival burst re-reads inside its window; the buy comes before any sweep
         journal = policy["shop"].journal
         self.assertTrue(any(e.get("reason") == "wall" and e.get("action") == "use" for e in journal))
         self.assertTrue(any(e.get("reason") == "wall_hud_confirmed" for e in journal))
@@ -280,8 +282,9 @@ class TakeFifteenSweepOrderTests(unittest.TestCase):
     def test_a_refresh_before_each_sweep_piece_acts_on_a_fresh_frame(self):
         end, port, plan = self.run_handoff_with(refresh=True)
         self.assertEqual(end, "no_wall_prompt")
-        self.assertEqual(port.acts[:3], ["reacquire", "forward", "reacquire_right"])
-        self.assertEqual(plan.sweeps[:3], ["reacquire", "forward", "reacquire_right"])
+        # The burst's reads spend part of the bound first, so fewer pieces run; each one that does acts on a fresh frame.
+        self.assertGreaterEqual(len(port.acts), 1)
+        self.assertEqual(port.acts, plan.sweeps)
 
 
 class DispatchedUseIsNeverARefusalTests(unittest.TestCase):
@@ -314,6 +317,152 @@ class DispatchedUseIsNeverARefusalTests(unittest.TestCase):
                                   pending=lambda: False)
         self.assertEqual(end, "no_shop_decision")
         self.assertFalse(plan.attempted)
+
+
+class Replay:
+    """A scripted handoff on a fake clock. Each post-stop frame is 0.45 s after the last (one certificate's cost), each
+    read returns the next scripted prompt (``none`` once the script ends), a sweep takes 0.3 s and a fight 0.5 s."""
+
+    def __init__(self, labels, *, threat_window=None, pending_checks=2):
+        self.now = 100.0
+        self.labels = list(labels)
+        self.threat_window = threat_window
+        self.pending_checks = pending_checks
+        self.pending_left = 0
+        self.bought = False
+        self.fights = 0
+        self.sweeps = []
+
+    def clock(self):
+        return self.now
+
+    def next_frame(self):
+        self.now += .45
+        return SimpleNamespace(t_mono=self.now)
+
+    def read_prompt(self, frame):
+        return self.labels.pop(0) if self.labels else "none"
+
+    def shop_step(self, frame, label):
+        if label == "kar98k:gun" and not self.bought:
+            self.bought = True
+            self.pending_left = self.pending_checks
+            return SimpleNamespace(action="use", reason="wall")
+        return SimpleNamespace(action="skip", reason="unknown_or_absent_prompt")
+
+    def pending(self):
+        if self.pending_left <= 0:
+            return False
+        self.pending_left -= 1
+        return True
+
+    def threat(self):
+        return self.threat_window is not None and self.threat_window[0] <= self.now < self.threat_window[1]
+
+    def fight(self):
+        self.fights += 1
+        self.now += .5
+
+    def sweep(self, piece):
+        self.sweeps.append(piece)
+        self.now += .3
+
+    def run(self, *, effort=None, fight=True):
+        plan = handoff.WallHandoff(self.now)
+        reason = handoff.run_handoff(plan, next_frame=self.next_frame, log=[], read_prompt=self.read_prompt,
+                                     shop_step=self.shop_step, sweep=self.sweep, clock=self.clock,
+                                     active=lambda: True, threat=self.threat, pending=self.pending,
+                                     fight=self.fight if fight else None, effort=effort)
+        return reason, plan
+
+
+class ArrivalBurstTests(unittest.TestCase):
+    """Fast arrival reads: unread re-reads on fresh post-stop frames before any sweep (#289 take 17, item 2)."""
+
+    def test_unread_arrival_reads_repeat_before_any_sweep(self):
+        replay = Replay([None, None, None, "kar98k:gun"])
+        reason, plan = replay.run()
+        self.assertEqual(reason, "purchase_resolved")
+        self.assertEqual(replay.sweeps, [])
+        self.assertEqual([r["prompt"] for r in plan.reads][:3], [None, None, None])
+
+    def test_a_burst_that_never_reads_a_prompt_still_sweeps_inside_the_bound(self):
+        replay = Replay([None] * 40)
+        reason, plan = replay.run()
+        self.assertEqual(reason, "no_wall_prompt")
+        self.assertGreater(len(replay.sweeps), 0)
+        self.assertGreater(len(plan.reads), 3)  # the burst re-read before the first sweep
+
+
+class FightInPlaceTests(unittest.TestCase):
+    """A zombie inside the threat radius is fought where the bot stands, then the buy resumes (#289 take 17, item 1)."""
+
+    def test_a_zombie_closing_mid_burst_is_fought_in_place_and_the_buy_resumes_without_a_return(self):
+        # Take 17: arrival read unread, a zombie closes during the handoff. Replay: the fight takes three combat ticks,
+        # then the reads on the same spot read none, then the wall prompt buys and the purchase resolves.
+        replay = Replay([None, None, "none", None, "kar98k:gun"], threat_window=(100.9, 102.0))
+        reason, plan = replay.run(effort=handoff.SpawnBuyEffort())
+        self.assertEqual(reason, "purchase_resolved")
+        self.assertEqual(plan.fights, 3)
+        self.assertEqual(replay.fights, 3)
+        self.assertEqual(replay.sweeps, [])  # no walk back toward the fighting spot, no shuttle back for retries
+
+    def test_without_a_fight_callable_the_threat_still_ends_the_handoff(self):
+        replay = Replay([None], threat_window=(100.0, 200.0))
+        reason, _ = replay.run(fight=False)
+        self.assertEqual(reason, "zombie_closed")
+
+
+class SpawnBuyEffortTests(unittest.TestCase):
+    """The spawn-buy effort is capped across the take; fights never count against it (#289 take 17, item 1)."""
+
+    def test_reads_spend_the_cap_and_then_the_handoff_ends_so_the_bot_fights_from_where_it_stands(self):
+        replay = Replay([None] * 40)
+        reason, plan = replay.run(effort=handoff.SpawnBuyEffort(cap_s=1.0))
+        self.assertEqual(reason, "effort_exhausted")
+        self.assertEqual(replay.fights, 0)
+
+    def test_fight_time_is_not_charged_to_the_buy_effort(self):
+        replay = Replay([None] * 40, threat_window=(100.9, 102.0))
+        reason, plan = replay.run(effort=handoff.SpawnBuyEffort(cap_s=1.0))
+        self.assertGreater(replay.fights, 0)
+        self.assertEqual(reason, "effort_exhausted")  # the buy reads spent the cap; the fight spent none of it
+
+    def test_a_spent_cap_stays_spent_across_handoffs(self):
+        effort = handoff.SpawnBuyEffort(cap_s=1.0)
+        effort.charge(1.2)
+        self.assertLessEqual(effort.remaining(), 0.0)
+
+
+class TakeReplayTests(unittest.TestCase):
+    """The evidence sequences, replayed offline. Times are the take's own monotonic clock, re-based to zero."""
+
+    def test_take_16_success_path_reads_the_prompt_arrives_and_resolves_the_purchase(self):
+        # Take 16 (shop.json): arrival reads 613.81 unread, 614.86 unread, 615.96 kar98k:gun; the purchase is dispatched
+        # from the wall read and its debit settles at 310 from a pre-press 510.
+        replay = Replay([None, None, "kar98k:gun"])
+        reason, plan = replay.run()
+        self.assertEqual(reason, "purchase_resolved")
+        self.assertEqual([r["prompt"] for r in plan.reads][:3], [None, None, "kar98k:gun"])
+        self.assertEqual(replay.sweeps, [])
+
+    def test_take_16_debit_settles_at_310_from_its_presses_510_balance(self):
+        # The debit reads in take 16 were 440, unread, 4, unread and 310; the settle needs two accepted 310s.
+        settle = DebitSettle(before=510, price=200, since=0.0)
+        for t, value in ((3.4, 440), (3.8, None), (4.5, 4), (5.0, None), (5.6, 310), (6.1, 310)):
+            if settle.offer(t, value):
+                break
+        self.assertTrue(settle.confirmed)
+        self.assertEqual(settle.settled, 310)
+
+    def test_take_17_zombie_then_unread_frames_never_walk_back_and_resolve_on_the_wall_prompt(self):
+        # Take 17 (shop.json): unread at arrival, a zombie closes, then unread and none frames. The replay fights where it
+        # stands, reads again on fresh frames, and buys on the wall prompt with no navigation back to the fighting spot.
+        replay = Replay([None, None, None, None, "kar98k:gun"], threat_window=(100.9, 102.0))
+        reason, plan = replay.run(effort=handoff.SpawnBuyEffort())
+        self.assertEqual(reason, "purchase_resolved")
+        self.assertGreater(plan.fights, 0)
+        self.assertEqual(replay.sweeps, [])
 
 
 if __name__ == "__main__":
