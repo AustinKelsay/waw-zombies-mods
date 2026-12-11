@@ -836,6 +836,24 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity):
                 receiver.set_field("allow_melee", bool(args[0]) if args else True)
             return UNDEFINED
+        if method in ("allowlean", "allowads", "allowsprint", "allowprone"):
+            # Recorded as allow_lean / allow_ads / allow_sprint / allow_prone (the stock perk-bottle lock).
+            if isinstance(receiver, FakeEntity):
+                receiver.set_field("allow_" + method[len("allow"):], bool(args[0]) if args else True)
+            return UNDEFINED
+        if method in ("disableoffhandweapons", "enableoffhandweapons", "disableweaponcycling", "enableweaponcycling"):
+            if isinstance(receiver, FakeEntity):
+                field = "offhand_enabled" if "offhand" in method else "weapon_cycling_enabled"
+                receiver.set_field(field, method.startswith("enable"))
+            return UNDEFINED
+        if method == "getstance":
+            if isinstance(receiver, FakeEntity):
+                return receiver.__dict__.get("stance", "stand")
+            return "stand"
+        if method == "setstance":
+            if isinstance(receiver, FakeEntity) and args:
+                receiver.stance = _waw_to_str(args[0])
+            return UNDEFINED
         if method in ("hideviewmodel", "showviewmodel"):
             if isinstance(receiver, FakeEntity):
                 receiver.set_field("viewmodel_hidden", method == "hideviewmodel")
@@ -940,11 +958,16 @@ class GscRuntime:
         if method == "getweaponslistprimaries":
             if isinstance(receiver, FakeEntity):
                 item_only = {"bz_portal_grenade", "bz_blade_boomerang", "bz_war_club", "bz_war_club_pap", "mine_bouncing_betty", "zombie_bowie_flourish"}
+
+                def is_item(w: Any) -> bool:
+                    # Stock perk bottles are inventoryType item: never a primary.
+                    return str(w).lower() in item_only or str(w).lower().startswith("zombie_perk_bottle_")
+
                 primaries = receiver.__dict__.get("primary_weapons")
                 if isinstance(primaries, (list, tuple, set)):
-                    return GscArray([w for w in primaries if str(w).lower() not in item_only])
+                    return GscArray([w for w in primaries if not is_item(w)])
                 if receiver.weapons:
-                    return GscArray(sorted(w for w in receiver.weapons if str(w).lower() not in item_only))
+                    return GscArray(sorted(w for w in receiver.weapons if not is_item(w)))
                 if receiver.current_weapon and receiver.current_weapon != "none" and receiver.current_weapon.lower() not in item_only:
                     return GscArray([receiver.current_weapon])
             return GscArray([])
@@ -981,6 +1004,9 @@ class GscRuntime:
             if isinstance(receiver, FakeEntity) and args:
                 w = _waw_to_str(args[0]).lower()
                 receiver.weapons.discard(w)
+                if w.startswith("zombie_perk_bottle_") and receiver.current_weapon == w:
+                    # Taking the held bottle leaves empty hands (the engine raises nothing by itself).
+                    receiver.current_weapon = "none"
             return UNDEFINED
         if method == "switchtoweapon":
             if isinstance(receiver, FakeEntity) and args:

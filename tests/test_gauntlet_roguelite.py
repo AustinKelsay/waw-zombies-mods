@@ -93,6 +93,17 @@ class RogueliteCase(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
+    def finish_drinks(self) -> int:
+        """Runs each perk-bottle drink (#394) started so far: the simulator only records threads."""
+        done = self.gsc.__dict__.setdefault("_drinks_run", set())
+        ran = 0
+        for index, (receiver, fn, args) in enumerate(list(self.gsc.thread_intents)):
+            if fn.lower() == "roguelite_drink_think" and index not in done:
+                done.add(index)
+                self.gsc.call_on(receiver, RL_MOD, "roguelite_drink_think", *args)
+                ran += 1
+        return ran
+
 
 class TestCatalogPool(RogueliteCase):
     def test_pool_is_every_mod_added_standard_perk_then_every_apex_perk(self) -> None:
@@ -446,9 +457,11 @@ class TestMachinesInMatch(RogueliteCase):
         self.player.set_field("score", 10000)
         self.assertTrue(self._buy("lightweight"))
         self.assertEqual(self.player.get_field("score"), 7500)
+        self.assertEqual(self.finish_drinks(), 1)  # Der Riese: the perk applies after the bottle (#394)
         self.assertTrue(self.player.get_field("bz_perks").get_item("lightweight"))
         self.assertTrue(self._buy("lightweight"))
         self.assertEqual(self.player.get_field("score"), 2500)
+        self.assertEqual(self.finish_drinks(), 1)
         self.assertTrue(self.player.get_field("bz_perks_t2").get_item("lightweight"))
         self.assertFalse(self._buy("lightweight"))  # Lightweight II owned: nothing left to buy.
         buys = _events(self.gsc, "ROGUELITE_BUY")
@@ -465,6 +478,7 @@ class TestMachinesInMatch(RogueliteCase):
         self.player.set_field("score", 10000)
         self.assertTrue(self._buy("lucky"))
         self.assertEqual(self.player.get_field("score"), 0)
+        self.assertEqual(self.finish_drinks(), 1)
         self.assertEqual(self.gsc.call(RL_MOD, "roguelite_next_purchase", self.player, "lucky", True), "")
         statuses = [b["status"] for b in _events(self.gsc, "ROGUELITE_BUY")]
         self.assertEqual(statuses, ["insufficient_points", "ok"])
@@ -530,6 +544,8 @@ class TestPlayerWatch(RogueliteCase):
         self.assertEqual(self.prompt(), ("Press [{+activate}] to buy Lightweight [2500]", 1))
         self.assertEqual(self.tick(pressed=True), "bought")
         self.assertEqual(self.player.get_field("score"), 17500)
+        self.assertEqual(self.tick(pressed=True), "none")  # mid-drink: the prompt hides (#394)
+        self.assertEqual(self.finish_drinks(), 1)
         self.assertEqual(self.tick(pressed=True), "idle")  # still held: no new press
         self.assertEqual(self.prompt()[0], "Press [{+activate}] for Lightweight II [5000]")
         self.assertEqual(self.tick(pressed=False), "idle")
@@ -824,8 +840,304 @@ class TestStockMachines(RogueliteCase):
         self.assertEqual(self.player.get_field("score"), 15000)
         self.player.use_pressed = False
         self.gsc.sim_time_ms += 800
+        # Der Riese: the Juggernog bottle first (#394), then Juggernog II is owned.
+        self.assertEqual(self.finish_drinks(), 1)
+        self.assertEqual(self.player.weapons, set())
+        self.assertTrue(self.player.get_field("bz_perks_t2").get_item("juggernog"))
+        self.assertEqual(_events(self.gsc, "PERK_DRINK")[0]["bottle"], "zombie_perk_bottle_jugg")
         # Juggernog II owned: the stock machine offers nothing more.
         self.assertEqual(self.gsc.call(RL_MOD, "roguelite_watch_tick", self.player), "none")
+
+
+# #394: the stock machines' colours (hue in degrees) behind the four stock perk bottles.
+STOCK_BOTTLE_HUES = {
+    "zombie_perk_bottle_jugg": 0.0,        # Juggernog red
+    "zombie_perk_bottle_sleight": 125.0,   # Speed Cola green
+    "zombie_perk_bottle_doubletap": 38.0,  # Double Tap amber
+    "zombie_perk_bottle_revive": 205.0,    # Quick Revive pale blue
+}
+STOCK_PERK_BOTTLES = {
+    "juggernog": "zombie_perk_bottle_jugg",
+    "speed_cola": "zombie_perk_bottle_sleight",
+    "double_tap": "zombie_perk_bottle_doubletap",
+    "quick_revive": "zombie_perk_bottle_revive",
+}
+BOTTLE_MAPS = ("nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory")
+
+
+def _nearest_hue_bottle(rgb) -> str:
+    import colorsys
+
+    hue = colorsys.rgb_to_hsv(*(c / 255.0 for c in rgb))[0] * 360.0
+
+    def dist(bottle: str) -> float:
+        d = abs(hue - STOCK_BOTTLE_HUES[bottle]) % 360.0
+        return min(d, 360.0 - d)
+
+    return min(STOCK_BOTTLE_HUES, key=dist)
+
+
+class TestPerkDrinkTable(RogueliteCase):
+    """#394: which stock bottle each perk drinks, and only on the three maps that load the bottles."""
+
+    def bottle(self, perk: str, map_name: str) -> str:
+        return self.gsc.call(RULES_MOD, "bz_get_perk_bottle", perk, map_name)
+
+    def test_each_mod_perk_drinks_the_stock_bottle_nearest_its_machine_paint(self) -> None:
+        import bz_vending_reskin
+
+        paint = {spec.perk_id: spec.rgb for spec in bz_vending_reskin.VENDING_MACHINE_SPECS}
+        for perk in POOL:
+            for map_name in BOTTLE_MAPS:
+                with self.subTest(perk=perk, map=map_name):
+                    self.assertEqual(self.bottle(perk, map_name), _nearest_hue_bottle(paint[perk]))
+        # The operator-facing table (Zombie Gauntlet ADR-0004 and the guide) as shipped.
+        self.assertEqual(
+            {perk: self.bottle(perk, "nazi_zombie_factory").removeprefix("zombie_perk_bottle_") for perk in POOL},
+            {"staminup": "doubletap", "mule_kick": "sleight", "ap": "revive", "lightweight": "revive",
+             "brawler": "doubletap", "double_ammo": "revive", "lightweight_heavy": "revive",
+             "second_chance": "jugg", "blast_shield": "revive", "grenadier": "doubletap", "lucky": "doubletap"},
+        )
+
+    def test_stock_perks_and_their_tier_two_drink_their_own_bottle(self) -> None:
+        for perk, bottle in STOCK_PERK_BOTTLES.items():
+            for map_name in BOTTLE_MAPS:
+                with self.subTest(perk=perk, map=map_name):
+                    self.assertEqual(self.bottle(perk.upper(), map_name.upper()), bottle)
+
+    def test_nacht_and_any_other_map_or_id_have_no_bottle(self) -> None:
+        for perk in [*POOL, *STOCK_PERK_BOTTLES]:
+            for map_name in ("nazi_zombie_prototype", "", "nazi_zombie_theater"):
+                with self.subTest(perk=perk, map=map_name):
+                    self.assertEqual(self.bottle(perk, map_name), "")
+        self.assertEqual(self.bottle("not_a_perk", "nazi_zombie_factory"), "")
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.assertEqual(self.gsc.call(RL_MOD, "roguelite_drink_bottle", "juggernog"), "")
+
+    def test_no_script_names_a_bottle_where_the_build_audit_or_nacht_could_reach_it(self) -> None:
+        bottle_call = re.compile(r'(?i)\b(?:GiveWeapon|SwitchToWeapon|TakeWeapon|PrecacheItem)\s*\(\s*"zombie_perk_bottle_')
+        for path in sorted((MOD_ROOT / "maps").glob("*.gsc")):
+            with self.subTest(path.name):
+                self.assertNotRegex(path.read_text(encoding="latin1"), bottle_call)
+        rules = (MOD_ROOT / "maps" / "_bz_rules.gsc").read_text(encoding="latin1")
+        body = re.search(r"(?ms)^bz_get_perk_bottle\( perk_id, map_name \)\n\{\n(.*?)^\}", rules).group(1)
+        guard = body.index('m == "nazi_zombie_asylum" || m == "nazi_zombie_sumpf" || m == "nazi_zombie_factory"')
+        self.assertLess(guard, body.index("zombie_perk_bottle_"))
+        outside = rules.replace(body, "")
+        self.assertNotIn('"zombie_perk_bottle_', outside)
+
+
+class TestPerkDrink(RogueliteCase):
+    """#394: a buy on Verruckt, Shi No Numa or Der Riese plays the stock drink, then applies the perk."""
+
+    SPOTS = {
+        "nazi_zombie_prototype": "n_spawn_west,n_help_west,n_upstairs_south",
+        "nazi_zombie_asylum": "a_north_spawn,a_upstairs_north,a_upstairs_south",
+        "nazi_zombie_sumpf": "s_hut_ground,s_porch,s_doctor_hut",
+        "nazi_zombie_factory": "f_courtyard,f_garage,f_thompson_room",
+    }
+    LOCKS = ("allow_lean", "allow_ads", "allow_sprint", "allow_prone", "allow_melee", "offhand_enabled", "weapon_cycling_enabled")
+
+    def arrange(self, map_name: str, perks: str = "lightweight,lucky,ap") -> None:
+        self.roguelite_on(map_name)
+        self.dvars.set("gauntlet_test_roguelite_perks", perks)
+        self.dvars.set("gauntlet_test_roguelite_spots", self.SPOTS[map_name])
+        self.boot()
+        self.player.set_field("score", 20000)
+        # Mule Kick's third gun in hand: a Wonder Weapon.
+        for gun in ("thompson", "kar98k", "ray_gun"):
+            self.player.give_weapon(gun)
+        self.player.current_weapon = "ray_gun"
+
+    def buy(self, perk: str) -> bool:
+        return TestMachinesInMatch._buy(self, perk)
+
+    _machine = TestMachinesInMatch._machine
+
+    def drive(self, on_bottle) -> list[dict]:
+        """Async driver: each wait while the bottle is held calls on_bottle(player) once and snapshots the hands."""
+        seen: list[dict] = []
+
+        def driver(receiver, name, args):
+            player = self.player
+            held = [w for w in player.weapons if w.startswith("zombie_perk_bottle_")]
+            if name == "wait" and held and not seen:
+                seen.append({"current": player.current_weapon, "held": held[0],
+                             **{k: player.get_field(k) for k in self.LOCKS}})
+                on_bottle(player)
+            return ()
+
+        self.gsc.async_driver = driver
+        return seen
+
+    def test_the_drink_holds_the_perk_then_applies_it_and_returns_the_exact_gun_on_every_bottle_map(self) -> None:
+        for map_name in BOTTLE_MAPS:
+            with self.subTest(map_name):
+                self.setUp()
+                self.arrange(map_name)
+                self.assertTrue(self.buy("lightweight"))
+                self.assertEqual(self.player.get_field("score"), 17500)
+                # Paid, but nothing of the perk works until the bottle is drunk.
+                self.assertIs(self.player.get_field("bz_perks").get_item("lightweight"), UNDEFINED)
+                self.assertNotIn("PERK_APPLIED", "\n".join(self.gsc.emitted_events))
+                self.assertNotIn("blur_calls", self.player.__dict__)
+                self.assertIn((self.player, "cha_ching"), self.gsc.played_local_sounds)
+                # No other buy while drinking: another machine, or the Perk Station.
+                self.assertFalse(self.buy("ap"))
+                self.assertEqual(_events(self.gsc, "ROGUELITE_BUY")[-1]["status"], "unavailable")
+                self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_is_drinking_perk", self.player))
+
+                seen = self.drive(lambda p: p.set_field("bz_drink_raised", True))  # the bottle's raise completes
+                self.assertEqual(self.finish_drinks(), 1)
+                self.assertEqual(seen[0]["current"], "zombie_perk_bottle_revive")
+                self.assertEqual([seen[0][k] for k in self.LOCKS], [False] * len(self.LOCKS))
+                # Back to the Wonder Weapon, every gun kept, the bottle gone, the hands unlocked.
+                self.assertEqual(self.player.current_weapon, "ray_gun")
+                self.assertEqual(self.player.weapons, {"thompson", "kar98k", "ray_gun"})
+                self.assertEqual([self.player.get_field(k) for k in self.LOCKS], [True] * len(self.LOCKS))
+                self.assertIs(self.player.get_field("is_drinking"), UNDEFINED)
+                self.assertIs(self.player.get_field("bz_drink"), UNDEFINED)
+                self.assertTrue(self.player.get_field("bz_perks").get_item("lightweight"))
+                self.assertIn("PERK_APPLIED", "\n".join(self.gsc.emitted_events))
+                self.assertEqual(self.player.blur_calls[0], (4.0, 0.1))
+                drink = _events(self.gsc, "PERK_DRINK")
+                self.assertEqual([(d["perk"], d["bottle"], d["result"], d["cost"]) for d in drink],
+                                 [("lightweight", "zombie_perk_bottle_revive", "applied", "2500")])
+                self.assertEqual(self.player.get_field("score"), 17500)
+
+    def test_tier_two_and_apex_hold_their_own_flags_until_the_drink_ends(self) -> None:
+        self.arrange("nazi_zombie_asylum", "lightweight,second_chance,ap")
+        self.assertTrue(self.buy("ap"))
+        self.finish_drinks()
+        self.assertTrue(self.buy("ap"))
+        self.assertIs(self.player.get_field("bz_perks_t2").get_item("ap"), UNDEFINED)
+        self.assertTrue(self.player.get_field("bz_perks").get_item("ap"))  # Tier 1 is kept
+        self.finish_drinks()
+        self.assertTrue(self.player.get_field("bz_perks_t2").get_item("ap"))
+        self.assertTrue(self.buy("second_chance"))
+        self.assertIs(self.player.get_field("bz_apex_perks").get_item("second_chance"), UNDEFINED)
+        self.assertFalse(self.player.get_field("bz_second_chance_ready"))
+        self.finish_drinks()
+        self.assertTrue(self.player.get_field("bz_apex_perks").get_item("second_chance"))
+        self.assertTrue(self.player.get_field("bz_second_chance_ready"))
+        self.assertEqual([(d["category"], d["bottle"]) for d in _events(self.gsc, "PERK_DRINK")],
+                         [("perk", "zombie_perk_bottle_revive"), ("perk_t2", "zombie_perk_bottle_revive"),
+                          ("apex", "zombie_perk_bottle_jugg")])
+
+    def test_a_down_mid_drink_takes_the_bottle_applies_nothing_and_refunds(self) -> None:
+        self.arrange("nazi_zombie_sumpf")
+        self.assertTrue(self.buy("lightweight"))
+
+        def last_stand(player) -> None:
+            # Stock Last Stand: snapshot the guns (it forgets the gun of a drinking player), take them all,
+            # then the pistol.
+            player.set_field("weaponInventory", GscArray(sorted(player.weapons)))
+            player.set_field("lastActiveWeapon", "none")
+            player.weapons.clear()
+            player.give_weapon("colt", make_current=True)
+            player.set_field("revivetrigger", FakeEntity("revive_trigger", ent_num=90, is_player=False))
+
+        self.drive(last_stand)
+        self.finish_drinks()
+        self.assertEqual(self.player.get_field("score"), 20000)
+        self.assertIs(self.player.get_field("bz_perks").get_item("lightweight"), UNDEFINED)
+        self.assertNotIn("PERK_APPLIED", "\n".join(self.gsc.emitted_events))
+        # Last Stand keeps its pistol in hand; a revive returns the exact gun.
+        self.assertEqual((self.player.current_weapon, self.player.weapons), ("colt", {"colt"}))
+        self.assertEqual(self.player.get_field("lastActiveWeapon"), "ray_gun")
+        self.assertEqual([self.player.get_field(k) for k in self.LOCKS], [True] * len(self.LOCKS))
+        self.assertEqual([(d["result"], d["cost"], d["score"]) for d in _events(self.gsc, "PERK_DRINK")],
+                         [("refunded", "2500", "20000")])
+
+    def test_stage_clear_mid_drink_applies_the_perk_before_the_stage_is_saved(self) -> None:
+        self.arrange("nazi_zombie_factory")
+        self.assertTrue(self.buy("lightweight"))
+        watchers = [args for _, fn, args in self.gsc.thread_intents if fn.lower() == "roguelite_drink_watch_stage_clear"]
+        self.assertEqual(len(watchers), 1)
+        self.gsc.call_on(self.player, RL_MOD, "roguelite_drink_watch_stage_clear", *watchers[0])
+        self.assertTrue(self.player.get_field("bz_perks").get_item("lightweight"))
+        self.finish_drinks()  # the drink still ends, and applies nothing twice
+        self.assertEqual(self.player.current_weapon, "ray_gun")
+        self.assertEqual([d["result"] for d in _events(self.gsc, "PERK_DRINK")], ["stage_clear"])
+
+    def test_the_gun_to_return_to(self) -> None:
+        self.arrange("nazi_zombie_factory")
+        back = lambda gun: self.gsc.call(RL_MOD, "roguelite_drink_return_weapon", self.player, gun)  # noqa: E731
+        self.assertEqual(back("ray_gun"), "ray_gun")  # Wonder Weapon / Mule Kick's third gun
+        for gun in ("none", "mine_bouncing_betty", "zombie_knuckle_crack", "syrette", "zombie_perk_bottle_jugg", "m1garand"):
+            with self.subTest(gun):
+                self.assertEqual(back(gun), "kar98k")  # the first primary
+        # A Melee Slot loan (War Club swing) is handed back through the stock handoff pointer first.
+        handoff = []
+        self.gsc.level.set_field("bz_laststand_fn", self.gsc.register_py_callback(
+            "handoff", lambda _recv, event, player, cur: (handoff.append((event, cur)), "thompson")[1]))
+        self.player.give_weapon("bz_war_club")
+        self.player.current_weapon = "bz_war_club"
+        self.assertTrue(self.buy("lightweight"))
+        self.drive(lambda p: p.set_field("bz_drink_raised", True))
+        self.finish_drinks()
+        self.assertEqual(handoff, [("weapon_handoff", "bz_war_club")])
+        self.assertEqual(self.player.current_weapon, "thompson")
+
+    def test_nacht_keeps_cha_ching_and_the_blur_with_no_drink(self) -> None:
+        self.arrange("nazi_zombie_prototype")
+        self.assertTrue(self.buy("lightweight"))
+        self.assertEqual(self.finish_drinks(), 0)
+        self.assertTrue(self.player.get_field("bz_perks").get_item("lightweight"))
+        self.assertEqual(self.player.blur_calls[0], (4.0, 0.1))
+        self.assertIn((self.player, "cha_ching"), self.gsc.played_local_sounds)
+        self.assertEqual((self.player.current_weapon, self.player.weapons), ("ray_gun", {"thompson", "kar98k", "ray_gun"}))
+        self.assertEqual(_events(self.gsc, "PERK_DRINK"), [])
+
+    def station_ui(self, response: str):
+        return self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response_from_ui", self.player, "bz_station_perks", response)
+
+    def at_perk_station(self, map_name: str) -> None:
+        """Plain Zombie Gauntlet (the Perk Station sells), the player at the Station with its menu open."""
+        self.roguelite_on(map_name)
+        self.dvars.set("gauntlet_roguelite", "0")
+        self.boot()
+        self.player.set_field("score", 20000)
+        for gun in ("thompson", "kar98k", "ray_gun"):
+            self.player.give_weapon(gun)
+        self.player.current_weapon = "ray_gun"
+        o = self.gsc.level.get_field("bz_stations")["perks"].get_field("origin")
+        self.player.set_field("origin", GscArray([o[0] + 40, o[1], o[2]]))
+        self.player.set_field("angles", GscArray([0, 180, 0]))
+        self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks", "ui"))
+
+    def test_the_perk_station_drinks_too_and_closes_its_menu(self) -> None:
+        for map_name, drinks in (("nazi_zombie_factory", True), ("nazi_zombie_prototype", False)):
+            with self.subTest(map_name):
+                self.setUp()
+                self.at_perk_station(map_name)
+                self.assertTrue(self.station_ui("buy_perk:staminup"))
+                self.assertEqual(self.player.get_field("score"), 18000)
+                self.assertEqual(self.player.closed_menus, 1 if drinks else 0)
+                self.assertEqual(self.player.get_field("bz_perks").get_item("staminup"), UNDEFINED if drinks else True)
+                closes = [e for e in self.gsc.emitted_events if "|STATION_CLOSE|" in e]
+                self.assertEqual(closes, [f"BZ_EVENT|STATION_CLOSE|player=HostPlayer;menu=bz_station_perks;reason=drink"] if drinks else [])
+                if not drinks:
+                    continue
+                # No second buy, Apex included, until the bottle is drunk.
+                self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks", "ui"))
+                self.station_ui("buy_apex:lucky")
+                self.assertEqual(self.player.get_field("score"), 18000)
+                self.drive(lambda p: p.set_field("bz_drink_raised", True))
+                self.assertEqual(self.finish_drinks(), 1)
+                self.assertTrue(self.player.get_field("bz_perks").get_item("staminup"))
+                self.assertEqual(self.player.current_weapon, "ray_gun")
+                self.assertEqual([(d["perk"], d["bottle"]) for d in _events(self.gsc, "PERK_DRINK")],
+                                 [("staminup", "zombie_perk_bottle_doubletap")])
+
+    def test_scripted_station_buys_apply_at_once(self) -> None:
+        # The selftest and harness arrangements buy through the API entry point (source=api): no drink.
+        self.at_perk_station("nazi_zombie_factory")
+        self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, "bz_station_perks", "buy_perk:staminup")
+        self.gsc.call(STATIONS_MOD, "bz_stations_on_menu_response", self.player, "bz_station_perks", "buy_t2:staminup")
+        self.assertTrue(self.player.get_field("bz_perks_t2").get_item("staminup"))
+        self.assertEqual((self.player.get_field("score"), self.player.closed_menus), (14000, 0))
+        self.assertEqual(self.finish_drinks(), 0)
 
 
 class TestStageRoundTrip(RogueliteCase):

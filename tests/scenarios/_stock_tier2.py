@@ -56,8 +56,12 @@ def open_double_door(ctx, door, label):
 
 
 def power_on(ctx, short):
-    if short == "factory":
-        world.flip_power(ctx, world.PLANS["factory"])
+    if short in ("factory", "asylum"):
+        world.flip_power(ctx, world.PLANS[short])
+        # Verrueckt powers its machines about 6 s after the switch (stock juggernog_on).
+        deadline = time.monotonic() + 20
+        while ctx.probe("stock_jugg").get("powered") != "1" and time.monotonic() < deadline:
+            time.sleep(1)
         return
     # The first outer gate actually rolls/relocates vending machines. The first
     # inner hut can swap Juggernog for Speed Cola, and the lottery animation
@@ -163,12 +167,15 @@ def run(ctx, short):
         ctx.require("tier2_price_hint", "Juggernog II [5000]" in info.get("prompt", ""), str(info))
         ctx.capture("tier2_offer")
         before_t2 = world.score(ctx)
+        gun = rl.held_gun(ctx)
         cursor = ctx.tail.cursor()
         ctx.refocus()
         ctx.input.press("f", 0.3)
         buy = ctx.wait_event("GAUNTLET_EVENT", "ROGUELITE_BUY", since=cursor, timeout_s=10,
                              perk="juggernog", category="perk_t2", machine="stock")
         ctx.require("tier2_purchase", buy.fields["status"] == "ok" and buy.fields["cost"] == "5000", buy.raw)
+        # #394: the machine's own Juggernog bottle first, then Juggernog II and the same gun.
+        rl.follow_drink(ctx, short, "juggernog", cursor, gun, "tier2")
         ctx.require("tier2_exact_debit", world.score(ctx) == before_t2 - 5000, str(before_t2))
         perks = ctx.probe("perks")
         ctx.require("tier2_owned", "juggernog" in perks.get("t2", "").split(","), str(perks))

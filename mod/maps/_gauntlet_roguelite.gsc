@@ -482,6 +482,8 @@ roguelite_pre_init()
 	maps\_bz_hooks::bz_register_hook( "player_spawned", ::roguelite_on_player_spawned, "perks" );
 	maps\_bz_hooks::bz_register_hook( "player_downed", ::roguelite_on_player_downed, "perks" );
 	maps\_bz_hooks::bz_register_hook( "end_game", ::roguelite_cleanup, "perks" );
+	// The Specialty Perk Station starts its drink here, through a level pointer (no cross-file reference).
+	level.bz_perk_drink_fn = ::roguelite_drink_start;
 }
 
 // Rolls this map's perks and precaches only their machine models (runs before _load).
@@ -952,6 +954,11 @@ roguelite_can_shop( player )
 	{
 		return false;
 	}
+	if ( IsDefined( player.bz_drink ) )
+	{
+		// Mid-drink (#394): the prompt hides until the bottle is put away.
+		return false;
+	}
 	if ( roguelite_is_match_locked() )
 	{
 		return false;
@@ -974,6 +981,10 @@ roguelite_is_match_locked()
 
 roguelite_is_drinking( player )
 {
+	if ( IsDefined( player.bz_drink ) )
+	{
+		return true;
+	}
 	weapons = player GetWeaponsList();
 	for ( i = 0; IsDefined( weapons ) && i < weapons.size; i++ )
 	{
@@ -1329,15 +1340,31 @@ roguelite_try_buy( player, target, category )
 		return false;
 	}
 	player PlayLocalSound( "cha_ching" );
+	roguelite_refresh_score_hud( player );
+	weapon = player GetCurrentWeapon();
+	if ( roguelite_drink_start( player, category, target.perk_id, res, weapon ) )
+	{
+		// The perk applies when the bottle is finished (#394).
+		return true;
+	}
+	roguelite_apply_purchase( player, category, target.perk_id, res, weapon );
+	return true;
+}
+
+roguelite_refresh_score_hud( player )
+{
 	if ( IsDefined( player.old_score ) )
 	{
 		player maps\_zombiemode_score::set_player_score_hud();
 	}
-	weapon = player GetCurrentWeapon();
-	maps\_bz_hooks::bz_on_item_purchased( player, category, target.perk_id, res, weapon );
+}
+
+// Applies a paid perk, Perk Tier 2 or Apex buy exactly as the Perk Station does, then the blur.
+roguelite_apply_purchase( player, category, perk_id, res, weapon )
+{
+	maps\_bz_hooks::bz_on_item_purchased( player, category, perk_id, res, weapon );
 	player SetBlur( 4, 0.1 );
 	player thread roguelite_clear_blur();
-	return true;
 }
 
 roguelite_clear_blur()
@@ -1345,6 +1372,282 @@ roguelite_clear_blur()
 	self endon( "disconnect" );
 	wait( 0.1 );
 	self SetBlur( 0, 0.1 );
+}
+
+// ---------------------------------------------------------------------------
+// Perk-bottle drink (#394)
+// ---------------------------------------------------------------------------
+// Verruckt, Shi No Numa and Der Riese load the four stock perk bottles, so a paid perk, Perk Tier 2 or
+// Apex buy there (Perk Machine, stock-machine Tier 2 or the Specialty Perk Station) plays the stock
+// drink: the stock perk_give_bottle_begin / perk_give_bottle_end flow, inlined with builtins only.
+// The bottle is the perk's own (stock perks) or the stock bottle nearest its machine's colour
+// (maps\_bz_rules::bz_get_perk_bottle); Nacht has none and keeps cha_ching and the blur.
+// The purchase is paid at once but held (owned flag unset) until the drink ends, then applied. A down
+// or death mid-drink takes the bottle, applies nothing and refunds the cost. A Stage Clear mid-drink
+// applies it at once, before the Stage's perks are saved. Telemetry:
+//   GAUNTLET_EVENT|PERK_DRINK|player=;perk=;category=;bottle=;result=applied|refunded|stage_clear;cost=;score=
+
+// The bottle a buy of perk_id drinks on this map, or "" where there is none.
+roguelite_drink_bottle( perk_id )
+{
+	if ( !IsDefined( level.script ) )
+	{
+		return "";
+	}
+	rules = rules_api();
+	return [[ rules.bz_get_perk_bottle ]]( perk_id, tolower( level.script ) );
+}
+
+// Starts the drink for a paid buy (res.status "ok"). Returns false where there is no bottle, so the
+// caller applies the purchase at once as before. Also level.bz_perk_drink_fn for the Perk Station.
+roguelite_drink_start( player, category, perk_id, res, weapon )
+{
+	if ( !IsDefined( player ) || !IsDefined( res ) || ( category != "perk" && category != "perk_t2" && category != "apex" ) )
+	{
+		return false;
+	}
+	id = perk_id;
+	if ( IsDefined( res.item_id ) && res.item_id != "" )
+	{
+		id = res.item_id;
+	}
+	bottle = roguelite_drink_bottle( id );
+	if ( bottle == "" )
+	{
+		return false;
+	}
+	drink = SpawnStruct();
+	drink.category = category;
+	drink.perk_id = id;
+	drink.res = res;
+	drink.weapon = weapon;
+	drink.bottle = bottle;
+	roguelite_drink_hold( player, category, id );
+	player.bz_drink = drink;
+	player thread roguelite_drink_think( drink );
+	if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
+	{
+		player thread roguelite_drink_watch_stage_clear( drink );
+	}
+	return true;
+}
+
+// The buy set its owned flag; unset it until the drink ends so nothing of the perk works yet.
+roguelite_drink_hold( player, category, id )
+{
+	if ( category == "apex" )
+	{
+		player.bz_apex_perks[id] = undefined;
+		if ( id == "second_chance" )
+		{
+			player.bz_second_chance_ready = false;
+		}
+	}
+	else if ( category == "perk_t2" )
+	{
+		player.bz_perks_t2[id] = undefined;
+	}
+	else
+	{
+		player.bz_perks[id] = undefined;
+	}
+}
+
+roguelite_drink_grant( player, drink )
+{
+	id = drink.perk_id;
+	if ( drink.category == "apex" )
+	{
+		player.bz_apex_perks[id] = true;
+		if ( id == "second_chance" )
+		{
+			player.bz_second_chance_ready = true;
+		}
+	}
+	else if ( drink.category == "perk_t2" )
+	{
+		player.bz_perks_t2[id] = true;
+	}
+	else
+	{
+		player.bz_perks[id] = true;
+	}
+}
+
+roguelite_drink_think( drink )
+{
+	self endon( "disconnect" );
+	gun = roguelite_drink_begin( self, drink.bottle );
+	drank = roguelite_drink_wait( self );
+	self.bz_drink_raised = undefined;
+	self.is_drinking = undefined;
+	roguelite_drink_end( self, gun, drink.bottle );
+	if ( !drank && IsDefined( gun ) && IsDefined( self.weaponInventory ) && array_has( self.weaponInventory, gun ) )
+	{
+		// Stock Last Stand forgets the gun of a player downed mid-drink; a revive returns that gun.
+		self.lastActiveWeapon = gun;
+	}
+	roguelite_drink_settle( self, drink, drank );
+	// Last: ends this drink's raise and Stage Clear watchers.
+	self notify( "bz_drink_over" );
+}
+
+// Stock perk_give_bottle_begin: lock the hands, give the bottle and raise it. Returns the gun to go back
+// to; a Melee Slot loan (War Club, Boomerang) is handed back first, as the patched stock bottle does.
+roguelite_drink_begin( player, bottle )
+{
+	player DisableOffhandWeapons();
+	player DisableWeaponCycling();
+	player AllowLean( false );
+	player AllowAds( false );
+	player AllowSprint( false );
+	player AllowProne( false );
+	player AllowMelee( false );
+	wait( 0.05 );
+	if ( player GetStance() == "prone" )
+	{
+		player SetStance( "crouch" );
+	}
+	gun = player GetCurrentWeapon();
+	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) )
+	{
+		// Downed in the first frame: Last Stand has the hands, so no bottle.
+		return gun;
+	}
+	if ( IsDefined( level.bz_laststand_fn ) )
+	{
+		gun = [[ level.bz_laststand_fn ]]( "weapon_handoff", player, gun );
+	}
+	player.is_drinking = 1;
+	player.bz_drink_raised = undefined;
+	player thread roguelite_drink_watch_raise( bottle );
+	player GiveWeapon( bottle );
+	player SwitchToWeapon( bottle );
+	return gun;
+}
+
+// The stock drink ends on the bottle's weapon_change_complete: its raise is the drink animation.
+roguelite_drink_watch_raise( bottle )
+{
+	self endon( "disconnect" );
+	self endon( "bz_drink_over" );
+	level endon( "end_game" );
+	for ( ;; )
+	{
+		self waittill( "weapon_change_complete" );
+		if ( self GetCurrentWeapon() == bottle )
+		{
+			self.bz_drink_raised = true;
+			return;
+		}
+	}
+}
+
+// True once the bottle is drunk; false on a down or death first. A raise that never completes
+// (6 s; the first raise takes 2.8 s after the gun's drop) counts as drunk: the player has paid.
+roguelite_drink_wait( player )
+{
+	for ( i = 0; i < 120; i++ )
+	{
+		wait( 0.05 );
+		if ( !IsAlive( player ) || roguelite_is_player_downed( player ) )
+		{
+			return false;
+		}
+		if ( IsDefined( player.bz_drink_raised ) && player.bz_drink_raised )
+		{
+			return true;
+		}
+	}
+	return true;
+}
+
+// Stock perk_give_bottle_end: unlock the hands, go back to the gun and take the bottle. A downed
+// player is in Last Stand with its pistol, so only the bottle is taken.
+roguelite_drink_end( player, gun, bottle )
+{
+	player EnableOffhandWeapons();
+	player EnableWeaponCycling();
+	player AllowLean( true );
+	player AllowAds( true );
+	player AllowSprint( true );
+	player AllowProne( true );
+	player AllowMelee( true );
+	if ( !roguelite_is_player_downed( player ) )
+	{
+		back = roguelite_drink_return_weapon( player, gun );
+		if ( back != "none" )
+		{
+			player SwitchToWeapon( back );
+		}
+	}
+	player TakeWeapon( bottle );
+}
+
+// The exact gun the player held (a Wonder Weapon or Mule Kick's third gun included), or the first
+// primary when that was no gun (none, Bouncing Betty, a stock animation item) or is gone.
+roguelite_drink_return_weapon( player, gun )
+{
+	if ( IsDefined( gun ) && gun != "" && gun != "none" && gun != "mine_bouncing_betty" && gun != "syrette" &&
+		gun != "zombie_knuckle_crack" && gun != "zombie_bowie_flourish" && !IsSubStr( gun, "zombie_perk_bottle_" ) &&
+		player HasWeapon( gun ) )
+	{
+		return gun;
+	}
+	primaries = player GetWeaponsListPrimaries();
+	if ( IsDefined( primaries ) && primaries.size > 0 )
+	{
+		return primaries[0];
+	}
+	return "none";
+}
+
+// The Stage's perks are saved synchronously after this notify, so apply a drink still in progress now.
+roguelite_drink_watch_stage_clear( drink )
+{
+	self endon( "disconnect" );
+	self endon( "bz_drink_over" );
+	level waittill( "gauntlet_stage_clear" );
+	roguelite_drink_settle( self, drink, true, "stage_clear" );
+}
+
+// Applies (drank) or refunds a held drink purchase, once.
+roguelite_drink_settle( player, drink, drank, result )
+{
+	if ( !IsDefined( player.bz_drink ) || player.bz_drink != drink )
+	{
+		return;
+	}
+	player.bz_drink = undefined;
+	cost = 0;
+	if ( IsDefined( drink.res.cost ) )
+	{
+		cost = Int( drink.res.cost );
+	}
+	if ( drank )
+	{
+		roguelite_drink_grant( player, drink );
+		roguelite_apply_purchase( player, drink.category, drink.perk_id, drink.res, drink.weapon );
+		if ( !IsDefined( result ) )
+		{
+			result = "applied";
+		}
+	}
+	else
+	{
+		player.score = player.score + cost;
+		roguelite_refresh_score_hud( player );
+		result = "refunded";
+	}
+	fields = [];
+	fields[0] = kv( "player", player_label( player ) );
+	fields[1] = kv( "perk", drink.perk_id );
+	fields[2] = kv( "category", drink.category );
+	fields[3] = kv( "bottle", drink.bottle );
+	fields[4] = kv( "result", result );
+	fields[5] = kv( "cost", cost );
+	fields[6] = kv( "score", player.score );
+	emit( "PERK_DRINK", fields );
 }
 
 // ---------------------------------------------------------------------------
