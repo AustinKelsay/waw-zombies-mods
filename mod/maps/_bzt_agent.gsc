@@ -2608,6 +2608,12 @@ bzt_agent_trace_origin( p, seq, ticks )
 	prof = "";
 	acc = 0.0;
 	cnt = 0;
+	air_acc = 0.0;
+	air_cnt = 0;
+	air_landed = false;
+	air_prof = "";
+	stand_up = -1;
+	prev_stance = undefined;
 	t0 = GetTime();
 	for ( i = 0; i < ticks; i++ )
 	{
@@ -2615,6 +2621,7 @@ bzt_agent_trace_origin( p, seq, ticks )
 		{
 			break;
 		}
+		step = -1.0;
 		// Sprint ticks: flat speed over 240 u/s (walk 190, sprint 285). A teleport tick (over 800 u/s) is not one.
 		flat = ( p.origin[0], p.origin[1], 0 );
 		if ( IsDefined( prev ) )
@@ -2673,12 +2680,40 @@ bzt_agent_trace_origin( p, seq, ticks )
 				air_first = i;
 			}
 			air_last = i;
+			// Flat speed in the first flight (#391): the move into each of its airborne samples, teleport
+			// ticks left out. Later airborne ticks (a ledge, a wall scrape) do not count.
+			if ( !air_landed && step >= 0.0 && step < 40.0 )
+			{
+				air_acc = air_acc + step;
+				air_cnt++;
+				if ( air_prof != "" )
+				{
+					air_prof = air_prof + ",";
+				}
+				air_prof = air_prof + Int( step * 20.0 );
+			}
 		}
+		else if ( air_first >= 0 )
+		{
+			air_landed = true;
+		}
+		// First crouch -> stand sample (#391): when the engine stood a crouched player up (on Jump).
+		stance = p GetStance();
+		if ( stand_up < 0 && IsDefined( prev_stance ) && prev_stance != "stand" && stance == "stand" )
+		{
+			stand_up = i;
+		}
+		prev_stance = stance;
 		wait( 0.05 );
+	}
+	air_speed = 0;
+	if ( air_cnt > 0 )
+	{
+		air_speed = Int( ( air_acc / air_cnt ) * 20.0 );
 	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=origin;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
 		";z0=" + z0 + ";zmax=" + zmax + ";zmax_tick=" + zmax_tick + ";zmin=" + zmin + ";apex_xy=" + xy +
-		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last + ";fast_ticks=" + fast + ";speed_prof=" + prof );
+		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last + ";fast_ticks=" + fast + ";speed_prof=" + prof + ";air_speed=" + air_speed + ";stand_up=" + stand_up + ";air_prof=" + air_prof );
 }
 
 bzt_agent_probe_player( p )

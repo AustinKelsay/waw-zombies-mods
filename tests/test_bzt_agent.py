@@ -721,6 +721,7 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.weapon_seq: list[str] = []
         self.ground_seq: list[bool] = []
         self.z_seq: list[int] = []
+        self.stance_seq: list[str] = []
         self.power_switch = None
 
         def methods(rt, receiver, method, args, line):
@@ -731,6 +732,8 @@ class TestAgentTh4Probes(unittest.TestCase):
                 if self.z_seq:  # advance to the next tick's origin
                     receiver.set_field("origin", GscArray([10, 20, self.z_seq.pop(0)]))
                 return True, on
+            if method == "getstance":
+                return True, (self.stance_seq.pop(0) if self.stance_seq else "stand")
             return False, None
 
         def functions(rt, name, args, line):
@@ -998,6 +1001,38 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 6)
         event = self.dvars.get("bzt_event")
         self.assertIn(";z0=1;zmax=117;zmax_tick=2;zmin=1;apex_xy=10,20;air_ticks=3;air_first=1;air_last=3", event)
+        self.assertTrue(event.endswith(";air_speed=0;stand_up=-1;air_prof=0,0,0"), event)
+
+    def test_trace_origin_reports_flat_speed_in_the_air(self) -> None:
+        """#391: mean flat speed over the moves into the first flight's samples (15u a tick = 300 u/s)."""
+        from tests.waw_sim import GscArray
+
+        # x for ticks 1..7: three 15u air moves, a landing, then a slow airborne scrape that is not the jump.
+        xs = iter([15, 30, 45, 60, 62, 64, 66])
+        self.player.set_field("origin", GscArray([0, 20, 1]))
+
+        def methods(rt, receiver, method, args, line):
+            if method == "isonground":
+                on = self.ground_seq.pop(0) if self.ground_seq else True
+                receiver.set_field("origin", GscArray([next(xs, 66), 20, 1]))
+                return True, on
+            return False, None
+
+        self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
+        self.ground_seq = [True, False, False, False, True, False, False]
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 7)
+        event = self.dvars.get("bzt_event")
+        self.assertIn(";air_ticks=5;air_first=1;air_last=6;", event)
+        self.assertTrue(event.endswith(";air_speed=300;stand_up=-1;air_prof=300,300,300"), event)
+
+    def test_trace_origin_reports_the_first_stand_up_from_a_crouch(self) -> None:
+        """#391: the tick the engine stood a crouched player up, to time a Slide Jump from it."""
+        from tests.waw_sim import GscArray
+
+        self.player.set_field("origin", GscArray([10, 20, 1]))
+        self.stance_seq = ["crouch", "crouch", "stand", "crouch", "stand"]
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 5)
+        self.assertTrue(self.dvars.get("bzt_event").endswith(";stand_up=2;air_prof="), self.dvars.get("bzt_event"))
 
 
 def _check_labels(code: str) -> set[str]:

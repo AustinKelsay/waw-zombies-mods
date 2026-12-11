@@ -2806,6 +2806,7 @@ bz_draw_after_spawn_in( carried, weapon )
 // Every player in Enhanced Mode and Zombie Gauntlet: crouching from a grounded sprint starts one
 // slide. The engine keeps doing the moving (and so the collision): the first slide tick writes the
 // sprint's velocity back once, then a crouched move-speed multiplier decays to 1.0 over the slide.
+// One jump press mid-slide jumps out of it with the slide's speed (#391).
 // Off in Classic Mode (bz_enabled 0) and when bz_slide_enabled is "0".
 // ---------------------------------------------------------------------------
 
@@ -2843,6 +2844,7 @@ bz_slide_reset_fields( player )
 	player.bz_slide_prev_hspeed = 0.0;
 	player.bz_slide_prev_vx = 0.0;
 	player.bz_slide_prev_vy = 0.0;
+	bz_slide_keep_velocity( player, 0.0, 0.0, 0.0 );
 	if ( !IsDefined( player.bz_slide_ready_ms ) )
 	{
 		player.bz_slide_ready_ms = 0;
@@ -2913,25 +2915,13 @@ bz_slide_tick( player )
 	if ( player.bz_slide_active )
 	{
 		elapsed = now - player.bz_slide_start_ms;
-		reason = undefined;
-		if ( !on_ground )
+		reason = maps\_bz_rules::bz_slide_end_reason( on_ground, stance, elapsed, hspeed );
+		if ( IsDefined( reason ) && reason == "jump" )
 		{
-			reason = "airborne";
+			bz_slide_jump( player, elapsed );
+			result = reason;
 		}
-		else if ( stance != "crouch" )
-		{
-			reason = "stance";
-		}
-		else if ( elapsed >= maps\_bz_rules::bz_get_slide_duration_ms() )
-		{
-			reason = "done";
-		}
-		else if ( elapsed >= maps\_bz_rules::bz_get_slide_grace_ms() && hspeed < maps\_bz_rules::bz_get_slide_min_speed() )
-		{
-			reason = "blocked";
-		}
-
-		if ( IsDefined( reason ) )
+		else if ( IsDefined( reason ) )
 		{
 			bz_slide_end( player, reason );
 			result = reason;
@@ -2940,6 +2930,7 @@ bz_slide_tick( player )
 		{
 			player.bz_slide_mult = maps\_bz_rules::bz_calc_slide_mult( elapsed );
 			bz_recompute_player_speed( player );
+			bz_slide_keep_velocity( player, vx, vy, hspeed );
 			result = "slide";
 		}
 	}
@@ -2978,7 +2969,12 @@ bz_slide_start( player, vz, now )
 	if ( sprint_speed > 0 )
 	{
 		k = maps\_bz_rules::bz_get_slide_kick_mult();
-		player SetVelocity( ( player.bz_slide_prev_vx * k, player.bz_slide_prev_vy * k, vz ) );
+		bz_slide_keep_velocity( player, player.bz_slide_prev_vx * k, player.bz_slide_prev_vy * k, sprint_speed * k );
+		player SetVelocity( ( player.bz_slide_vx, player.bz_slide_vy, vz ) );
+	}
+	else
+	{
+		bz_slide_keep_velocity( player, 0.0, 0.0, 0.0 );
 	}
 	bz_recompute_player_speed( player );
 
@@ -2989,6 +2985,32 @@ bz_slide_start( player, vz, now )
 	fields[3] = bz_log_kv( "count", player.bz_slide_count );
 	fields[4] = bz_log_kv( "map", bz_get_map_name() );
 	bz_log_emit( "SLIDE_START", bz_log_join( fields ) );
+}
+
+// The slide's own flat velocity, as of its latest tick: what a jump out of the slide keeps.
+bz_slide_keep_velocity( player, vx, vy, hspeed )
+{
+	player.bz_slide_vx = vx;
+	player.bz_slide_vy = vy;
+	player.bz_slide_hspeed = hspeed;
+}
+
+// One jump press mid-slide (#391): WaW has already stood the player up instead of jumping, so launch
+// the stock jump here with the slide's flat velocity (the stand-up tick's own velocity is not the
+// slide's). The engine leaves the ground on the next move; Lightweight II's loop boosts it like any jump.
+bz_slide_jump( player, elapsed )
+{
+	vz = maps\_bz_rules::bz_calc_slide_jump_vz( GetDvarInt( "g_gravity" ) );
+	player SetVelocity( ( player.bz_slide_vx, player.bz_slide_vy, vz ) );
+	bz_slide_end( player, "jump" );
+
+	fields = [];
+	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	fields[1] = bz_log_kv( "vz", Int( vz ) );
+	fields[2] = bz_log_kv( "speed", Int( player.bz_slide_hspeed ) );
+	fields[3] = bz_log_kv( "ms", elapsed );
+	fields[4] = bz_log_kv( "map", bz_get_map_name() );
+	bz_log_emit( "SLIDE_JUMP", bz_log_join( fields ) );
 }
 
 bz_slide_end( player, reason )

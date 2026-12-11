@@ -989,6 +989,46 @@ bz_calc_slide_mult( elapsed_ms )
 	return start - ( start - 1.0 ) * ( elapsed_ms / duration );
 }
 
+// Why an active slide ends on this tick, or undefined while it goes on. WaW stands a crouched player
+// up on Jump instead of jumping, and gives script no jump-button read it allows in Co-op (#391), so a
+// grounded crouch -> stand change is the jump. Prone is an ordinary stance exit.
+bz_slide_end_reason( on_ground, stance, elapsed_ms, hspeed )
+{
+	if ( !on_ground )
+	{
+		return "airborne";
+	}
+	if ( stance == "stand" )
+	{
+		return "jump";
+	}
+	if ( stance != "crouch" )
+	{
+		return "stance";
+	}
+	if ( elapsed_ms >= bz_get_slide_duration_ms() )
+	{
+		return "done";
+	}
+	if ( elapsed_ms >= bz_get_slide_grace_ms() && hspeed < bz_get_slide_min_speed() )
+	{
+		return "blocked";
+	}
+	return undefined;
+}
+
+// Upward speed of a jump out of a slide: the stock jump's, sqrt( 2 x gravity x 39 ) = 249.8 u/s at the
+// stock gravity 800. Lightweight II's own loop lifts it to its apex like any other jump.
+bz_calc_slide_jump_vz( gravity )
+{
+	g = 800.0;
+	if ( IsDefined( gravity ) && gravity > 0 )
+	{
+		g = gravity;
+	}
+	return bz_calc_sqrt( 2.0 * g * bz_get_stock_jump_rise() );
+}
+
 // True when "hspeed" is a sprint for a player whose composed move-speed scale is "base_scale".
 bz_slide_is_sprint_speed( hspeed, base_scale )
 {

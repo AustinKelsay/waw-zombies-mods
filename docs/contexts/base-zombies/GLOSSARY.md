@@ -57,7 +57,7 @@ A Standard Perk (2,500) for melee: every melee hit (knife, Bowie, War Club smash
 _Avoid_: Melee perk, PaP melee, Knife upgrade
 
 **Slide**:
-A Base Zombies Enhancement for every player in Enhanced Mode and Zombie Gauntlet: crouching during a grounded sprint carries the sprint's speed into a short crouched slide that slows to an ordinary crouch. The `bz_slide_enabled 0` Feature Gate turns it off.
+A Base Zombies Enhancement for every player in Enhanced Mode and Zombie Gauntlet: crouching during a grounded sprint carries the sprint's speed into a short crouched slide that slows to an ordinary crouch. One jump press during a Slide jumps out of it with the Slide's speed (a Slide Jump; Lightweight II makes it its own higher jump). WaW gives script no Co-op jump-button read, so any grounded stand-up during a Slide, the crouch key included, is the jump. The `bz_slide_enabled 0` Feature Gate turns it off.
 _Avoid_: Dive, Dolphin dive, Knee slide
 
 **Assassin**:
