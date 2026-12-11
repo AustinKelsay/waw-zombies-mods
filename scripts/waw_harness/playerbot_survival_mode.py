@@ -16,6 +16,7 @@ from .playerbot_grader import Event
 from .playerbot_advance import ADVANCE_PIECE_S, AdvancePolicy
 from .playerbot_emergency import EMERGENCY_KEY, EMERGENCY_PIECE_S, MANEUVER as EMERGENCY_MANEUVER, EmergencyPolicy
 from .playerbot_kite import KITE_MANEUVERS, KitePolicy, kite_plan
+from .playerbot_kite_engine import ENGINE_SOURCE, EngineKitePolicy, backpedal_blocked
 from .playerbot_repair import RepairPolicy, RepairView
 from .playerbot_resupply import ResupplyPolicy
 
@@ -155,6 +156,8 @@ class SurvivalPilot:
     def __init__(self, combat, *, spawn_balance=None):
         self.combat = combat
         self.kite = KitePolicy()
+        # Engine-guided kiting (#289 take 19): triggers from the zombie feed, planned against the window walls.
+        self.engine = EngineKitePolicy()
         self.advance = AdvancePolicy()
         self.emergency = EmergencyPolicy()
         self.hold = PieceHold()
@@ -174,6 +177,7 @@ class SurvivalPilot:
     def observe_round(self, number: int, t: float) -> None:
         self.lull.observe_round(number, t)
         self.advance.observe_round(number)
+        self.engine.observe_round(number)
         self.emergency.observe_round(number)
         self.round_number = number
 
@@ -256,13 +260,21 @@ def cannot_engage(sample, decision, distance, aim_error) -> bool:
     return distance * math.radians(aim_error) > fire_miss_units(sample.weapon, CONTROLLER_VERSION)
 
 
+def engine_record(plan) -> dict:
+    return {"maneuver": plan.maneuver, "key": plan.key, "heading_deg": plan.heading_deg,
+            "relative_heading_deg": plan.relative_heading_deg, "gain_units": plan.gain_units,
+            "trigger": plan.trigger}
+
+
 def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy) -> dict:
     """One combat tick under survival: lull evidence, then at most one bounded body move.
 
-    A far target with the camera on it earns a forward advance. A close zombie that this tick cannot fire
-    or knife earns one emergency backpedal piece, with or without scenery. Otherwise kiting (scenery only)
-    or nothing. ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the
-    caller from frames or the log; zombie range and aim come from the engine-guided sample only.
+    Order: a far target with the camera on it earns a forward advance; a close zombie that this tick cannot fire
+    or knife earns one emergency backpedal piece, unless a window board blocks the backpedal; otherwise the
+    engine-guided kite plans a retreat or strafe from the zombie feed and the window walls. A cornered bot stops
+    all body movement. Only when the engine declines for another reason does the landmark kite (scenery only) run.
+    ``inputs`` is ``(scene_recognized, hud_fresh_and_healthy, bz_log_text)`` supplied by the caller from frames or
+    the log; zombie range, aim and the walls come from the engine-guided sample only.
     """
     scene, hud_healthy, log_text = inputs
     pilot.observe_log(log_text, now)
@@ -281,14 +293,34 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy)
         gate = pilot.advance.reason
     emergency_gate = None
     if maneuver is None:
+        blocked = (sample is not None
+                   and backpedal_blocked(sample.eye, sample.yaw, EMERGENCY_PIECE_S, pilot.engine.walls) is not None)
         emergency = pilot.emergency.decide(
             now, distance=distance, cannot_engage=cannot_engage(sample, decision, distance, aim_error),
-            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end)
+            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end, wall_blocked=blocked)
         # The refusal reason is recorded per tick: take 5's last 30 s could not be attributed without it.
         emergency_gate = pilot.emergency.reason
         if emergency:
             maneuver = EMERGENCY_MANEUVER
+    engine = None
+    engine_gate = None
+    cornered = False
     if maneuver is None:
+        if sample is None:
+            engine_gate = "no_sample"
+        elif decision.action in {"fire", "knife"}:
+            # Fire and knife ticks own the body, as they do for the landmark kite: no piece starts on them.
+            engine_gate = "owned_by_" + decision.action
+        else:
+            engine = pilot.engine.decide(
+                now, eye=sample.eye, yaw=sample.yaw, zombies=[t.position for t in sample.targets],
+                cannot_engage=cannot_engage(sample, decision, distance, aim_error),
+                hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end)
+            engine_gate = pilot.engine.reason
+            cornered = engine_gate == "cornered"
+            if engine is not None:
+                maneuver = engine.maneuver
+    if maneuver is None and not cornered:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     nominal = 0.0
     dispatched = False
@@ -304,8 +336,11 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy)
         nominal = duration
     if dispatched and maneuver is not None:
         pilot.last_walk_end = now + nominal
+    # Provenance: an engine piece is recorded as engine_guided only when it was actually pressed.
+    source = ENGINE_SOURCE if (engine is not None and dispatched) else None
     return {"movement": maneuver, "movement_dispatched": dispatched, "advance_gate": gate,
-            "emergency_gate": emergency_gate}
+            "emergency_gate": emergency_gate, "engine_gate": engine_gate, "kite_source": source,
+            "engine": engine_record(engine) if engine is not None else None}
 
 
 def frame_inputs(reading, *, log_text: str):
@@ -360,9 +395,18 @@ def evidence_events(track, *, origin: float) -> list[Event]:
         t_ms = (now - origin) * 1000 if now is not None else None
         if (entry.get("movement_dispatched") and entry.get("movement") not in (None, "advance")
                 and t_ms is not None):
-            # An emergency piece is its own kind: the kite witnesses (landmark kiting, #289) never read it.
-            kind = "emergency_retreat" if entry["movement"] == EMERGENCY_MANEUVER else "kite"
-            events.append(Event(t_ms, kind, {"maneuver": entry["movement"]}, source))
+            # An emergency piece and an engine-guided piece are their own kinds: the landmark kite witnesses (#289)
+            # never read either. The engine kind keeps its provenance so the evidence can name the heading and gain.
+            fields = {"maneuver": entry["movement"]}
+            if entry["movement"] == EMERGENCY_MANEUVER:
+                kind = "emergency_retreat"
+            elif entry.get("kite_source") == ENGINE_SOURCE and entry.get("engine"):
+                kind = "engine_kite"
+                fields.update(kite_source=ENGINE_SOURCE, heading_deg=entry["engine"]["heading_deg"],
+                              gain_units=entry["engine"]["gain_units"], trigger=entry["engine"]["trigger"])
+            else:
+                kind = "kite"
+            events.append(Event(t_ms, kind, fields, source))
         sample = entry.get("sample")
         if sample and t_ms is not None:
             eye = tuple(sample["eye"])

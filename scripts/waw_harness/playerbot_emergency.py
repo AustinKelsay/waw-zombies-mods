@@ -41,16 +41,16 @@ class EmergencyPolicy:
             self.last = None
 
     def decide(self, now: float, *, distance: float | None, cannot_engage: bool, hud_healthy: bool,
-               busy: bool, last_walk_end: float | None) -> bool:
+               busy: bool, last_walk_end: float | None, wall_blocked: bool = False) -> bool:
         self.reason = self._reason(now, distance=distance, cannot_engage=cannot_engage, hud_healthy=hud_healthy,
-                                   busy=busy, last_walk_end=last_walk_end)
+                                   busy=busy, last_walk_end=last_walk_end, wall_blocked=wall_blocked)
         if self.reason != "emergency":
             return False
         self.pieces += 1
         self.last = now
         return True
 
-    def _reason(self, now, *, distance, cannot_engage, hud_healthy, busy, last_walk_end):
+    def _reason(self, now, *, distance, cannot_engage, hud_healthy, busy, last_walk_end, wall_blocked):
         if distance is None:
             return "no_zombie"
         if distance > EMERGENCY_RANGE_UNITS:
@@ -61,6 +61,9 @@ class EmergencyPolicy:
             return "no_hud"
         if busy:
             return "busy"
+        # A backpedal into a window board does nothing but stall: the engine-guided kite plans a sidestep instead.
+        if wall_blocked:
+            return "wall_blocked"
         if self.pieces >= EMERGENCY_MAX_PIECES_PER_ROUND:
             return "budget"
         if self.last is not None and now - self.last < EMERGENCY_PIECE_S + EMERGENCY_REST_S:
