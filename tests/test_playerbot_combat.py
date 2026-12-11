@@ -461,7 +461,7 @@ class WeaponFireGateTests(unittest.TestCase):
     def test_rifle_gate_constant_and_guidance_version(self):
         from waw_harness.playerbot_combat import AimSettings, FIRE_MISS_UNITS, RIFLE_FIRE_MISS_UNITS, CONTROLLER_VERSION
         self.assertEqual((RIFLE_FIRE_MISS_UNITS, FIRE_MISS_UNITS), (5., 20.))
-        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertEqual(CONTROLLER_VERSION, 13)
         self.assertEqual(AimSettings().provenance(None, controller_version=11, probe_version=3)["combat_controller_version"], 11)
         self.assertEqual(AimSettings().provenance(None, controller_version=10, probe_version=3)["combat_controller_version"], 10)
         self.assertEqual(AimSettings().provenance(None, controller_version=9, probe_version=3)["combat_controller_version"], 9)
@@ -537,12 +537,13 @@ class FarAcquisitionSettlesTests(unittest.TestCase):
         # The take 6 evidence was made by v10; its decisions stay reproducible for replay, cycle and all.
         self.assertIsNone(self.shot_tick(400, 0, controller_version=10))
 
-    def test_registration_admits_v12_with_the_rifle_probe_and_keeps_v11_archived(self):
+    def test_registration_admits_v13_with_the_rifle_probe_and_keeps_v12_and_v11_archived(self):
         from waw_harness.playerbot_combat import AimSettings, CONTROLLER_VERSION, GUIDANCE_VERSIONS
-        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertEqual(CONTROLLER_VERSION, 13)
+        self.assertIn((13, 3), GUIDANCE_VERSIONS)
         self.assertIn((12, 3), GUIDANCE_VERSIONS)
         self.assertIn((11, 3), GUIDANCE_VERSIONS)
-        self.assertEqual(AimSettings().provenance(None, controller_version=12, probe_version=3)["combat_controller_version"], 12)
+        self.assertEqual(AimSettings().provenance(None, controller_version=13, probe_version=3)["combat_controller_version"], 13)
 
 
 class ReleaseArtifactTests(unittest.TestCase):

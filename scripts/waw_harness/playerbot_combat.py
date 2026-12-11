@@ -14,8 +14,8 @@ import time
 from waw_harness.bridge import COMBAT_COMMAND, BridgeError
 
 PROBE_VERSION = 3
-CONTROLLER_VERSION = 12
-GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3), (12, 3))
+CONTROLLER_VERSION = 13
+GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3), (12, 3), (13, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
 COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
@@ -58,6 +58,12 @@ KNIFE_HOLD_MAX_S = 3.0
 KNIFE_CLOSING_UNITS = 1.0
 CLOSING_WINDOW_S = .6
 CLOSING_MIN_SPAN_S = .2
+# v13 (#289 take 19): the camera realises a look about two samples late. Take 19 round 2 issued a look on 195 of its 353
+# look ticks while the previous look was still in flight (take 18: 703 of 1205; take 5 on the v10 stack: 270 of 503), so
+# the same error was steered twice and the camera overshot into a limit cycle the 5-unit rifle gate rarely caught. A new
+# look waits until the last one has landed (commanded yaw and pitch realised within LOOK_LANDED_DEG) or LOOK_SETTLE_S passes.
+LOOK_SETTLE_S = .35
+LOOK_LANDED_DEG = .5
 
 
 def fire_miss_units(weapon, controller_version):
@@ -219,7 +225,7 @@ class CombatPolicy:
 
     def __init__(self, settings, axes, *, controller_version=CONTROLLER_VERSION):
         import random
-        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        if controller_version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             raise ValueError("Unsupported private game controller version")
         self.controller_version = controller_version
         self.max_clip = {}
@@ -248,6 +254,8 @@ class CombatPolicy:
         self.hold_started = {}
         self.last_distance = {}  # entity -> [(t, distance)] over CLOSING_WINDOW_S
         self.last_hold = False
+        # v13: (time, yaw, pitch, commanded yaw, commanded pitch) of the last look, until it has landed.
+        self.look_flight = None
 
     @classmethod
     def calibrated(cls, settings, root, effective):
@@ -323,6 +331,22 @@ class CombatPolicy:
     def _reload_pending(self):
         """v10: a reload press is still in flight, so no further ``r`` press is issued until it lands or times out."""
         return self.controller_version >= 10 and self.reload_at is not None
+
+    def _look_in_flight(self, sample, now):
+        """v13: whether the last look is still landing. It is in flight until the camera has realised its commanded
+        yaw and pitch (within LOOK_LANDED_DEG) or LOOK_SETTLE_S has passed; a look that has landed clears the flight."""
+        if self.look_flight is None:
+            return False
+        started, yaw_at, pitch_at, yaw_cmd, pitch_cmd = self.look_flight
+        if now - started > LOOK_SETTLE_S:
+            self.look_flight = None
+            return False
+        pending_yaw = yaw_cmd - self.wrap(sample.yaw - yaw_at)
+        pending_pitch = pitch_cmd - (sample.pitch - pitch_at)
+        if abs(pending_yaw) <= LOOK_LANDED_DEG and abs(pending_pitch) <= LOOK_LANDED_DEG:
+            self.look_flight = None
+            return False
+        return True
 
     def _reload_evidence(self, sample, now):
         """Re-arm a pending reload from the observed clip, not a blind timer."""
@@ -427,6 +451,9 @@ class CombatPolicy:
                           or distance * math.radians(math.hypot(*self.error) + self.aim_quantum_deg) <= miss_units)
         aim_offset = errors if noisy_landable else (yaw, pitch)
         if math.hypot(*aim_offset) > 1.5 or refused:
+            if self.controller_version >= 13 and self._look_in_flight(sample, now):
+                # v13: the last look has not landed yet; steering the same error again would double count it.
+                return CombatDecision(entity=target.entity)
             steer = aim_offset if math.hypot(*aim_offset) > 1.5 else (yaw, pitch)
             # v11 and older asked for at most 4 degrees per sample (a turn cap in disguise). v12 (#289 take 7) asks for
             # the whole error: the shared motion envelope owns the turn speed and brakes onto the target. From v4 the
@@ -435,6 +462,10 @@ class CombatPolicy:
             counts = tuple(max(-axis["max_count_supported"], min(axis["max_count_supported"],
                                round(error*scale/axis["small_step_median"])))
                            for axis, error in zip(self.axes, steer))
+            if self.controller_version >= 13:
+                self.look_flight = (now, sample.yaw, sample.pitch,
+                                    counts[0] * self.axes[0]["small_step_median"],
+                                    counts[1] * self.axes[1]["small_step_median"])
             return CombatDecision("look", counts, target.entity, age, angular_error)
         if self.controller_version >= 2 and sample.weapon_busy:
             return CombatDecision(entity=target.entity)

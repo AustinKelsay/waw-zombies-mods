@@ -125,7 +125,7 @@ class DryRifleDecisionTests(unittest.TestCase):
     def test_v9_is_registered_with_the_rifle_probe_version(self):
         # The live version is v12 (test_playerbot_combat LookStepVersionTests); v9 to v11 stay archived.
         from waw_harness.playerbot_combat import AimSettings, CONTROLLER_VERSION
-        self.assertEqual(CONTROLLER_VERSION, 12)
+        self.assertEqual(CONTROLLER_VERSION, 13)
         self.assertIn((9, 3), GUIDANCE_VERSIONS)
         self.assertIn((8, 3), GUIDANCE_VERSIONS)
         self.assertEqual(AimSettings().provenance(None, controller_version=9, probe_version=3)["combat_controller_version"], 9)
