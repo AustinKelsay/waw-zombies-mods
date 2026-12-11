@@ -15,6 +15,7 @@ BIN_S = .1
 # Contract limits checked by measure_motion. Nothing the bot does may exceed them.
 TURN_CAP_DEG_S = 100
 REVERSAL_DWELL_S = .4
+
 CHANGE_CAP_DEG_S = 30
 # The one tunable: the bot's top look speed. Every per-packet cap derives from it, so stepping
 # to 90 deg/s is a one-constant change; the contract limits above never move.
@@ -68,6 +69,20 @@ def _within_bounds(counts, before, scales):
     now = counts[0] * scales[0], counts[1] * scales[1]
     return (math.hypot(*now) <= PACKET_DEGREES
             and math.hypot(now[0] - before[0], now[1] - before[1]) <= STEP_DEGREES)
+
+
+def dwell_clear(key: str, now: float, last_walk) -> bool:
+    """May a walk piece press ``key`` now, after the last walk piece ``last_walk`` = ``(key, end)``?
+
+    The previous piece must be up. The same key is no reversal, so it may follow at once. A key change waits the
+    reversal dwell after the previous piece ends. ``None`` means no earlier walk piece.
+    """
+    if last_walk is None:
+        return True
+    last_key, end = last_walk
+    if now < end:
+        return False
+    return key == last_key or now - end >= REVERSAL_DWELL_S
 
 
 class MotionEnvelope:

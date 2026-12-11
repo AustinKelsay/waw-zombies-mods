@@ -32,9 +32,6 @@ MAP_NAME = "nazi_zombie_prototype"
 
 # Signed look calibration (take 2). The navigator owns the constant; the trip re-exports it for its evidence.
 YAW_DEG_PER_COUNT = navigate.YAW_DEG_PER_COUNT
-# The stand point: this far inside the board origin, on the side away from the exterior goal. Evidence only: the trip
-# navigates to the board origin itself and stops inside the wall-buy reach.
-STAND_INSET_UNITS = 24.0
 # Boards on the spawn floor are within this height of the spawn point (the upstairs board sits 100+ units above it).
 SPAWN_FLOOR_UNITS = 40.0
 # The bot's usual standing area: the centre of PR #345's round-3 track bounds (x -88..187, y 394..517). It is also the
@@ -79,12 +76,16 @@ def choose_window(barricades, *, spawn, centre=STANDING_CENTRE) -> dict:
 
 
 def stand_point(board) -> tuple[float, float, float]:
-    """Where the bot would stand to repair: inside the board on the side away from its exterior goal, facing it."""
+    """Where the bot would stand to repair: on the repair trigger's edge, on the side away from the exterior goal.
+
+    The bot walks to the trigger's edge (playerbot_navigate.board_target), so the stand is the edge: evidence only.
+    """
     ox, oy, _ = board["origin"]
     ex, ey, _ = board["barricade_footprint"]["exterior_goal"]
     length = math.hypot(ox - ex, oy - ey)
     ux, uy = (ox - ex) / length, (oy - ey) / length
-    sx, sy = ox + ux * STAND_INSET_UNITS, oy + uy * STAND_INSET_UNITS
+    inset = float(board["barricade_footprint"]["radius"])
+    sx, sy = ox + ux * inset, oy + uy * inset
     return sx, sy, math.degrees(math.atan2(oy - sy, ox - sx))
 
 

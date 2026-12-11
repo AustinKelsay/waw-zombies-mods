@@ -155,12 +155,13 @@ class TargetTableTests(unittest.TestCase):
     def test_fighting_spot_is_the_standing_centre_the_repair_trip_already_uses(self):
         self.assertEqual(nav.target("fighting_spot").xy, repair_trip.STANDING_CENTRE)
 
-    def test_a_board_target_is_its_barricade_origin_within_wall_buy_reach(self):
+    def test_a_board_target_is_its_barricade_origin_within_the_repair_trigger(self):
         barricades = repair_trip.load_barricades()
         board = repair_trip.choose_window(barricades, spawn=repair_trip.load_spawn())
         target = nav.board_target(board)
         self.assertEqual(target.xyz, tuple(board["origin"]))
-        self.assertEqual(target.radius, nav.INTERACT_REACH_UNITS)
+        self.assertEqual(target.radius, board["barricade_footprint"]["radius"])
+        self.assertGreater(target.radius, nav.INTERACT_REACH_UNITS, "the walk must reach the 36-unit trigger, not 28")
         self.assertTrue(target.face)
 
     def test_every_target_has_a_positive_radius_and_an_unknown_name_is_refused(self):

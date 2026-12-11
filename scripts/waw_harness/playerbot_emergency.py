@@ -16,7 +16,7 @@ Every emergency piece is recorded as ``emergency_retreat``. It is not a kite man
 from __future__ import annotations
 
 from .playerbot_advance import ADVANCE_PIECE_S
-from .playerbot_motion import REVERSAL_DWELL_S
+from .playerbot_motion import dwell_clear
 
 # Inside this the zombie can reach the bot before the rifle or the knife can land (the knife range is 64 units).
 EMERGENCY_RANGE_UNITS = 90.0
@@ -41,16 +41,19 @@ class EmergencyPolicy:
             self.last = None
 
     def decide(self, now: float, *, distance: float | None, cannot_engage: bool, hud_healthy: bool,
-               busy: bool, last_walk_end: float | None, wall_blocked: bool = False) -> bool:
+               busy: bool, last_walk_end: float | None, wall_blocked: bool = False,
+               last_walk_key: str | None = None) -> bool:
         self.reason = self._reason(now, distance=distance, cannot_engage=cannot_engage, hud_healthy=hud_healthy,
-                                   busy=busy, last_walk_end=last_walk_end, wall_blocked=wall_blocked)
+                                   busy=busy, last_walk_end=last_walk_end, wall_blocked=wall_blocked,
+                                   last_walk_key=last_walk_key)
         if self.reason != "emergency":
             return False
         self.pieces += 1
         self.last = now
         return True
 
-    def _reason(self, now, *, distance, cannot_engage, hud_healthy, busy, last_walk_end, wall_blocked):
+    def _reason(self, now, *, distance, cannot_engage, hud_healthy, busy, last_walk_end, wall_blocked,
+                last_walk_key):
         if distance is None:
             return "no_zombie"
         if distance > EMERGENCY_RANGE_UNITS:
@@ -68,6 +71,7 @@ class EmergencyPolicy:
             return "budget"
         if self.last is not None and now - self.last < EMERGENCY_PIECE_S + EMERGENCY_REST_S:
             return "rest"
-        if last_walk_end is not None and now - last_walk_end < REVERSAL_DWELL_S:
+        # A backpedal may follow a same-key piece at once (no reversal); any other walk waits the reversal dwell.
+        if not dwell_clear(EMERGENCY_KEY, now, None if last_walk_end is None else (last_walk_key, last_walk_end)):
             return "walk_dwell"
         return "emergency"

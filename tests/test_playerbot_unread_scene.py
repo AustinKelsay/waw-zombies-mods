@@ -21,7 +21,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from waw_harness import playerbot_navigate as navigate  # noqa: E402
 from waw_harness import playerbot_repair_trip as trip  # noqa: E402
 from waw_harness import playerbot_survival_mode as mode  # noqa: E402
 from waw_harness.playerbot_approach import NO_TRANSACTION, READING_WAIT, READING_WAIT_S, SpawnApproach  # noqa: E402
@@ -118,15 +117,15 @@ class RepairRoutePoseTests(unittest.TestCase):
     """The trip steers by the engine pose toward the board (playerbot_navigate). Dead reckoning is gone (#289)."""
 
     BOARD = {"targetname": "pf587_auto1", "origin": [-30.0, 470.0, 0.0],
-             "barricade_footprint": {"exterior_goal": [-30.0, 520.0, 0.0]}}
+             "barricade_footprint": {"radius": 36.0, "exterior_goal": [-30.0, 520.0, 0.0]}}
 
     def test_an_observation_without_a_sample_carries_no_yaw(self):
         self.assertIsNone(trip.TripObservation(t=0., prompt=None, balance=None, nearest_units=None).yaw)
 
-    def test_the_trip_navigates_to_the_board_origin_within_the_wall_buy_reach(self):
+    def test_the_trip_navigates_to_the_board_origin_within_the_repair_trigger(self):
         rt = trip.RepairTrip(self.BOARD, round_number=2)
         self.assertEqual(rt.target.xy, (-30.0, 470.0))
-        self.assertEqual(rt.target.radius, navigate.INTERACT_REACH_UNITS)
+        self.assertEqual(rt.target.radius, 36.0)
         self.assertTrue(rt.target.face)
 
     def test_the_engine_pose_is_recorded_as_the_start_evidence_of_the_navigation(self):

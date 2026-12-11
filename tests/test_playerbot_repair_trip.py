@@ -165,14 +165,14 @@ class WindowChoiceTests(unittest.TestCase):
         upstairs = next(b for b in self.boards if b["targetname"] == "pf549_auto2")
         self.assertGreater(abs(upstairs["origin"][2] - self.spawn[2]), trip.SPAWN_FLOOR_UNITS)
 
-    def test_stand_point_is_inside_the_board_reach_on_the_room_side_facing_the_board(self):
+    def test_stand_point_is_on_the_trigger_edge_on_the_room_side_facing_the_board(self):
         window = trip.choose_window(self.boards, spawn=self.spawn)
         sx, sy, syaw = trip.stand_point(window)
         ox, oy, _ = window["origin"]
-        self.assertAlmostEqual(sx, -196.0)
+        self.assertAlmostEqual(sx, -184.0)
         self.assertAlmostEqual(sy, 487.0)
         self.assertAlmostEqual(syaw, 180.0)
-        self.assertLessEqual(((sx - ox) ** 2 + (sy - oy) ** 2) ** .5, REACH - 8.0)
+        self.assertAlmostEqual(((sx - ox) ** 2 + (sy - oy) ** 2) ** .5, REACH)
         # The room side is the opposite side from the exterior goal (the outside, where zombies stand).
         self.assertGreater(sx, window["barricade_footprint"]["exterior_goal"][0])
 
@@ -233,7 +233,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(record["navigation_source"], "engine_guided")
         self.assertEqual(record["navigation"]["outcome"], "arrived")
         self.assertIsNotNone(record["arrival"])
-        self.assertLessEqual(record["arrival_units"], navigate.INTERACT_REACH_UNITS)
+        self.assertLessEqual(record["arrival_units"], REACH)
 
     def test_a_zombie_closing_on_the_walk_stops_before_the_next_piece_and_aborts_to_combat(self):
         owner = TripOwner(self.world)
