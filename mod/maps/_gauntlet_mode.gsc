@@ -130,6 +130,12 @@ resolve_prep_phase_duration( stage_info )
 		return override_prep;
 	}
 
+	// A Directive may set its own Prep Phase length (Gauntlet ADR-0005); the tracer's Headhunter does not.
+	if ( IsDefined( level.gauntlet_directive_prep_s ) && Int( level.gauntlet_directive_prep_s ) > 0 )
+	{
+		return Int( level.gauntlet_directive_prep_s );
+	}
+
 	return base_duration;
 }
 
@@ -216,7 +222,6 @@ on_pre_zombiemode_init()
 	}
 
 	maps\_bz_hooks::ensure_bz_dvars();
-	maps\_gauntlet_hud::on_pre_zombiemode_init();
 	maps\_gauntlet_perks::precache_perk_shaders();
 }
 
@@ -283,6 +288,10 @@ on_stage_init()
 	init_payload = maps\_gauntlet_log::join_fields( init_fields );
 	maps\_gauntlet_log::emit( "STAGE_INIT", init_payload );
 	maps\_bz_test_seam::bz_test_publish_client_stage( init_payload );
+
+	// Directives (Gauntlet ADR-0005): the host rolls this Stage's rule twist before the badge and the Prep
+	// Phase read it. This call replaced the no-op _gauntlet_hud pre-init call: 0 net script references.
+	maps\_gauntlet_directives::gauntlet_directives_stage_init( state, stage_info );
 
 	// Map World State (#128): replay this map's saved doors, debris and power on a revisit. Runs
 	// beside the players' point restore, and on_stage_ready() waits for it.
@@ -497,11 +506,18 @@ run_prep_phase( state, stage_info, duration )
 	start_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	start_fields[3] = maps\_gauntlet_log::kv( "duration", duration );
 	maps\_gauntlet_log::emit( "PREP_PHASE_START", maps\_gauntlet_log::join_fields( start_fields ) );
+	// maps\_gauntlet_directives announces the Stage's Directive on this notify.
+	level notify( "gauntlet_prep_phase_start" );
 
 	// #384: one HUD element for the countdown and the round, not two. Every all-client element counts
 	// against each client's 31-element cap, and the Prep Phase is when a carried full kit arrives.
 	title_hud = create_prep_hud_line( 24, 1.6, ( 1.0, 0.85, 0.25 ) );
 	gear_up = " - Gear up for Round " + stage_info.start_round;
+	// A Directive replaces the tail: "PREP PHASE: 30s - Round 13 - BARGAIN BIN" (still one string a second).
+	if ( IsDefined( level.gauntlet_directive_prep_text ) && level.gauntlet_directive_prep_text != "" )
+	{
+		gear_up = " - Round " + stage_info.start_round + " - " + level.gauntlet_directive_prep_text;
+	}
 
 	level thread destroy_prep_huds_on_end_game( title_hud );
 

@@ -300,7 +300,9 @@ ensure_hook_registry()
 	}
 }
 
-bz_register_hook( hook_name, fn, gate )
+// first: run before every hook already registered (a Gauntlet Directive registers at Stage init, after the
+// Elite armour, which must still see the Directive's scaling; Gauntlet ADR-0005).
+bz_register_hook( hook_name, fn, gate, first )
 {
 	if ( !IsDefined( hook_name ) || !IsDefined( fn ) )
 	{
@@ -319,6 +321,13 @@ bz_register_hook( hook_name, fn, gate )
 	entry.gate = gate;
 
 	idx = level.bz_hooks[key].size;
+	if ( IsDefined( first ) && first )
+	{
+		for ( ; idx > 0; idx-- )
+		{
+			level.bz_hooks[key][idx] = level.bz_hooks[key][idx - 1];
+		}
+	}
 	level.bz_hooks[key][idx] = entry;
 	return true;
 }
@@ -346,6 +355,9 @@ bz_ensure_default_modules_registered()
 		return;
 	}
 	level.bz_default_modules_registered = true;
+	// Gauntlet modules (maps\_gauntlet_directives) register hooks through this local pointer, so they
+	// add no cross-file reference to _bz_hooks (WaW 1.7 MAX_PRECACHE_ENTRIES; Gauntlet ADR-0005).
+	level.bz_register_hook_fn = ::bz_register_hook;
 
 	// Zombie Variants first, so a variant's hit multiplier applies before Class and Perk damage saves.
 	maps\_bz_variants::bz_variants_register( bz_variants_api() );
@@ -1787,6 +1799,22 @@ bz_handle_global_actor_damage( prev_cb, mod, hit_location, hit_origin, player, i
 	final_dmg = bz_actor_damage_dispatch( self, player, player, base_dmg, 0, mod, weap, origin, ( 0, 0, 0 ), hit_location, 0 );
 	self.bz_in_post_hit_dispatch = false;
 	extra = Int( final_dmg ) - Int( base_dmg );
+	if ( extra < 0 && IsDefined( self ) && IsAlive( self ) )
+	{
+		// A hook scaled the hit down (Headhunter's 0.7x body shots, Gauntlet ADR-0005). The engine and stock
+		// have already dealt it in full, so give the difference back. No other hook scales a hit below 1x.
+		refund = 0 - extra;
+		if ( refund > stock_dealt )
+		{
+			refund = stock_dealt;
+		}
+		hp = Int( self.health ) + refund;
+		if ( IsDefined( self.maxhealth ) && hp > Int( self.maxhealth ) )
+		{
+			hp = Int( self.maxhealth );
+		}
+		self.health = hp;
+	}
 	if ( extra > 0 && IsDefined( self ) && IsAlive( self ) )
 	{
 		// An Assassin's forward melee bonus re-deals like the Backstab, so both directions match (ADR-0009).

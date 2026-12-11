@@ -174,6 +174,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ("set gauntlet_roguelite 1", "Gauntlet Roguelite mode enable"),
             ("set gauntlet_roguelite 0", "Gauntlet Roguelite reset on every other mode"),
             ('setdvar gauntlet_roguelite_last ""', "Gauntlet Roguelite previous-roll ledger reset"),
+            ('setdvar gauntlet_directive_last ""', "Gauntlet Directive previous-roll ledger reset"),
             ("GAUNTLET_COOP_FRESH_LOCK_ACTION", "Co-op fresh Run Start Map macro"),
             ("set ui_mapname nazi_zombie_prototype", "Co-op default Start Map"),
             ("GAUNTLET_COOP_QUEUED_START_ACTION", "Co-op queued Stage launch macro"),

@@ -141,6 +141,21 @@ build_wipe_summary( state, stage_info, final_round, current_map )
 	return summary;
 }
 
+// "headhunter" (or "a,b"), "none" when the final Stage had no Directive.
+run_summary_directives()
+{
+	if ( !IsDefined( level.gauntlet_directives ) || level.gauntlet_directives.size == 0 )
+	{
+		return "none";
+	}
+	out = level.gauntlet_directives[0];
+	for ( i = 1; i < level.gauntlet_directives.size; i++ )
+	{
+		out = out + "," + level.gauntlet_directives[i];
+	}
+	return out;
+}
+
 create_summary_hud_line( y_offset, font_scale, color )
 {
 	hud = NewHudElem();
@@ -168,6 +183,8 @@ show_run_summary_overlay( summary, duration )
 	summary_fields[3] = maps\_gauntlet_log::kv( "display", summary.display_name );
 	summary_fields[4] = maps\_gauntlet_log::kv( "final_round", summary.final_round );
 	summary_fields[5] = maps\_gauntlet_log::kv( "total_rounds", summary.total_rounds_cleared );
+	// The final Stage's Directives (Gauntlet ADR-0005); built inline to add no script reference.
+	summary_fields[6] = "directives=" + run_summary_directives();
 	maps\_gauntlet_log::emit( "RUN_SUMMARY", maps\_gauntlet_log::join_fields( summary_fields ) );
 
 	huds = [];

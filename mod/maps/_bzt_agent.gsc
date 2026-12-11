@@ -56,7 +56,9 @@
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
 // whole round).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg|directive.
+// probe directive (#426): this Stage's Directive ids, the badge and Prep texts, the saved last roll and the
+// Headhunter hit counters. The roll knob is the dvar gauntlet_test_directive <id[,id]|none> (set at boot).
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
@@ -1366,6 +1368,11 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_variant() );
 		return bzt_agent_result( true, "", "kind=variant" );
 	}
+	if ( kind == "directive" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_directive() );
+		return bzt_agent_result( true, "", "kind=directive" );
+	}
 	if ( kind == "ai" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_ai() );
@@ -1486,6 +1493,37 @@ bzt_agent_probe( seq, toks, p )
 
 // ADR-0010: the Class and every piece of ability state an engine reset could take away.
 // beats lists each Class loop's heartbeat age in ms (a live loop stays under 600).
+bzt_agent_probe_directive()
+{
+	ids = "";
+	if ( IsDefined( level.gauntlet_directives ) )
+	{
+		for ( i = 0; i < level.gauntlet_directives.size; i++ )
+		{
+			ids = bzt_agent_csv_add( ids, level.gauntlet_directives[i] );
+		}
+	}
+	badge = "";
+	if ( IsDefined( level.gauntlet_hud_text ) )
+	{
+		badge = level.gauntlet_hud_text;
+	}
+	suffix = "";
+	if ( IsDefined( level.gauntlet_directive_badge ) )
+	{
+		suffix = level.gauntlet_directive_badge;
+	}
+	prep = "";
+	if ( IsDefined( level.gauntlet_directive_prep_text ) )
+	{
+		prep = level.gauntlet_directive_prep_text;
+	}
+	return "ids=" + bzt_agent_dash( ids ) + ";badge=" + bzt_agent_dash( badge ) + ";suffix=" + bzt_agent_dash( suffix ) +
+		";prep=" + bzt_agent_dash( prep ) + ";last=" + bzt_agent_dash( GetDvar( "gauntlet_directive_last" ) ) +
+		";hits=" + bzt_agent_int_field( level.gauntlet_directive_hits ) +
+		";head=" + bzt_agent_int_field( level.gauntlet_directive_hits_head ) + ";body=" + bzt_agent_int_field( level.gauntlet_directive_hits_body );
+}
+
 bzt_agent_probe_class( p )
 {
 	cls = "none";
