@@ -32,6 +32,7 @@ FUNDS = 60000
 TARGET_HEALTH = 100000
 TARGET_DISTANCE = 80
 SHOTS = 6
+TESLA_CLIP = 3
 PLACE_TOLERANCE = 12
 # "Could not load material" too: the engine names the Wunderwaffe's ammo counter itself (#286).
 MISSING_RE = re.compile(r"(?i)(couldn't find|can't find|could not find|could not load|missing asset|unable to load|default ?model)")
@@ -166,14 +167,38 @@ def require_box_list(ctx, short: str) -> None:
     ctx.require("wonder_weapons_rare", int(draw.get("wonder", "0")) <= int(draw.get("draws", "0")) // 4, str(draw))
 
 
+def held_clip(ctx) -> int:
+    weapons = ctx.probe("weapons")
+    clips = dict(item.rsplit(":", 1) for item in weapons.get("clips", "-").split(",") if ":" in item)
+    return int(clips.get(weapons.get("current", ""), "-1"))
+
+
+def reload_tesla_clip(ctx) -> int:
+    """Reload with a real R; returns the clip once it refills (or after reloadTime and a margin)."""
+    ctx.refocus()
+    ctx.input.press("r", 0.1)
+    deadline = time.monotonic() + 10.0  # reloadTime 6 s
+    clip = held_clip(ctx)
+    while time.monotonic() < deadline and (clip := held_clip(ctx)) != TESLA_CLIP:
+        time.sleep(0.4)
+    time.sleep(1.0)  # the last notetrack (back to idle)
+    return clip
+
+
 def wunderwaffe_chain(ctx, short: str, lane: Lane) -> None:
     common.stand_at(ctx, lane.stand, lane.yaw)
+    # The preceding viewmodel check has already spent part of this clip.
+    # Finish the stock reload animation before staging the three live targets.
+    hold_weapon(ctx, "tesla_gun")
+    if held_clip(ctx) != TESLA_CLIP:
+        count = reload_tesla_clip(ctx)
+        ctx.require("chain_reload_complete", count == TESLA_CLIP, f"clip {count}")
+        ctx.capture(f"{short}_tesla_reloaded")
     names = ("target1", "target2", "target3")
     for name, side in zip(names, (0, -40, 40)):
         place(ctx, name, ahead(lane, 130, side), None)
-    hold_weapon(ctx, "tesla_gun")
     chain = None
-    for _shot in range(3):  # a clip of 3; a projectile can pass between the pinned targets
+    for _shot in range(TESLA_CLIP):  # a clip of 3; a projectile can pass between the pinned targets
         cursor = ctx.tail.cursor()
         fire(ctx, lane, 0.2)
         try:

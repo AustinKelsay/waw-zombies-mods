@@ -1363,8 +1363,24 @@ class TestVendingReskin(unittest.TestCase):
         self.assertEqual(len({spec.rgb for spec in vending.VENDING_MACHINE_SPECS}), len(ids))
         for spec in vending.VENDING_MACHINE_SPECS:
             self.assertTrue(all(vending.can_letter(line) for line in spec.lines), spec.lines)
+            if spec.perk_id != vending.GENERIC_PERK_ID:
+                self.assertIsNotNone(spec.icon, spec.perk_id)
+                self.assertEqual(len(vending.render_named_hud_icon(spec.icon, 16)), 16 * 16 * 4)
         self.assertEqual(len(vending.VENDING_XMODELS), 12)
         self.assertEqual(len(vending.VENDING_MATERIALS), 36)
+
+    def test_machine_label_rows_clear_each_other_and_the_coin_slot(self) -> None:
+        import bz_vending_reskin as vending
+
+        size = 512
+        for spec in vending.VENDING_MACHINE_SPECS:
+            with self.subTest(machine=spec.perk_id):
+                blank = bytearray([255]) * (size * size * 4)
+                px = vending.compose_body(blank, size, spec, mask=[])
+                rows = [px[y * size * 4:(y + 1) * size * 4] != blank[:size * 4] for y in range(size)]
+                starts = sum(lit and not rows[y - 1] for y, lit in enumerate(rows))
+                self.assertEqual(starts, len(spec.lines))
+                self.assertFalse(any(rows[int(0.39 * size):]))
 
     def test_texture_cache_digest_covers_the_stock_images(self) -> None:
         import zipfile

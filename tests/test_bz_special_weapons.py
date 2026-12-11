@@ -1350,6 +1350,23 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         self.assertEqual(gsc.played_sounds_at_pos, [])
         self.assertEqual(gsc.played_local_sounds, [])
 
+    def test_one_portal_model_flies_then_settles_on_the_anchor(self) -> None:
+        _, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
+        _wall_buy(gsc, player, "portal_grenade")
+        portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
+        orb = portal.get_field("bz_anchor_model")
+        args = next(t[2] for t in gsc._threads if t[1] == "bz_special_portal_orb_arc")
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_portal_orb_arc", *args)
+        self.assertEqual([e for e in gsc.spawned_entities if e.get_field("model") == "bz_portal_orb_air"], [orb])
+        self.assertTrue(orb.move_calls)
+        x, y, z = portal.get_pos()
+        self.assertEqual(orb.get_pos(), (x, y, z + 44))
+        self.assertGreater(max(pt[2] for pt, _ in orb.move_calls), z + 44)
+        self.assertFalse(orb.get_field("bz_in_flight"))
+        self.assertEqual(orb.rotate_yaw_calls[-1], (12, 0.05))
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_close_portal", portal)
+        self.assertTrue(orb.get_field("bz_special_deleted"))
+
     def test_portal_binds_actionslot2_enforces_cooldown_teleports_squad_excludes_zombies_and_cleans_up(self) -> None:
         _dvars, gsc, p1 = _setup_special_env(map_name="nazi_zombie_factory")
         p1.set_pos(500.0, 500.0, 0.0)
@@ -1534,6 +1551,9 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         portal2_anchor = portal2.get_field("bz_anchor_model")
         self.assertIsNot(portal2_fx_ent, UNDEFINED)
         self.assertIsNot(portal2_anchor, UNDEFINED)
+        self.assertFalse(portal2_anchor.get_field("bz_in_flight"))
+        x, y, z = portal2.get_pos()
+        self.assertEqual(portal2_anchor.get_pos(), (x, y, z + 44))
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_portal_charges", p1), 1)
 
         # Close portal1 explicitly (deletes portal, bz_fx_ent, AND bz_anchor_model cleanly),

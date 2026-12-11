@@ -275,6 +275,31 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(comp.anim_log[-3:], ["%pb_combatrun_forward_loop_rifles", "%bz_companion_torso", "%pt_stand_shoot_ads"])
         self.assertEqual(comp.method_log.count("setanimknobrestart"), 3)
 
+    def test_run_stride_changes_with_catchup_without_restarting_the_torso(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        for x in range(40, 481, 40):
+            player.set_pos(x, 0, 0)
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
+        comp.set_field("bz_last_shot_ms", 1000)
+        comp.set_field("bz_reload_until", 4000)
+        for now in range(1200, 2800, 100):
+            follow = gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1)
+            self._tick(gsc, comp, follow, now)
+        rates = [args[3] for args in comp.anim_calls if str(args[0]) == "%pb_combatrun_forward_loop_rifles"]
+        self.assertEqual(len(rates), 2, rates)
+        self.assertAlmostEqual(rates[0] / rates[1], 1.45, places=2)
+        self.assertEqual(comp.anim_log.count("%pt_reload_stand_rifle"), 1)
+
+    def test_reload_reaches_the_end_of_the_clip_before_the_next_shot(self) -> None:
+        for until, seconds_left in ((2200, 1.0), (4200, 3.0)):
+            gsc, _, comp = self._comp()
+            comp.set_field("bz_last_shot_ms", 1000)
+            comp.set_field("bz_reload_until", until)
+            self.assertEqual(self._tick(gsc, comp, "hold", 1200), "reload")
+            self.assertAlmostEqual(3.0 / comp.anim_calls[-1][3], seconds_left)
+            self.assertEqual(self._tick(gsc, comp, "hold", until), "idle")
+
     def test_faces_movement_direction_then_target(self) -> None:
         gsc, player, comp = self._comp()
         comp.set_pos(0.0, 0.0, 0.0)

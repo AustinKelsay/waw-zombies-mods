@@ -10,6 +10,8 @@ The guide is a living document. **Every release that adds, removes or changes so
 python3 scripts/build_guide.py --check     # assets present, versions match (no browser needed)
 python3 scripts/build_guide.py             # -> dist/guide/WaW_Zombies_v<version>_Guide.pdf
 python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG per page (needs pdftoppm)
+python3 scripts/build_guide.py --art --check
+python3 scripts/build_guide.py --art --previews dist/guide/art-previews  # companion Concept_Art.pdf
 ```
 
 - **Requirements:** Python 3 (standard library only) and a Chromium or Chrome on `PATH`, or set `$CHROMIUM`.
@@ -25,7 +27,8 @@ python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG p
 | `base.css` | Design tokens (palette, type), grain overlay, shared components |
 | `pages.css` | Per-page layouts |
 | `fonts/` | Bundled web fonts and `fonts.css` (see [Fonts](#fonts)) |
-| `img/g/` | In-game screenshots, brightened (see [Images](#images)). The pages use 38 of the 60; the rest are a library for future pages. |
+| `img/g/` | In-game screenshots, brightened (see [Images](#images)). The v0.14.0 folder includes captures and frames from the motion checks. |
+| [Art book](../art/field.html) | Six paintings and three model studies. Both books use the same artwork in [field/](../art/field/). |
 | `img/f/` | Concept renders with a faded edge, for full-bleed backgrounds |
 | `img/plates/` | Concept art crops from the North Star sheets in `docs/art/`, plus `menus/` captures |
 | `img/icons/` | The mod's real HUD icons at 256 px |
@@ -41,9 +44,9 @@ python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG p
 | 5–14 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
 | 15–21 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
 | 22–24 | III · Squad and Movement: Companions, movement | "Bring backup." |
-| 25–28 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite | "One run. Four maps." |
-| 29–33 | V · The Workshop: art direction, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 34 | Back cover: install and get started | |
+| 25–29 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite, Perk Machine signs | "One run. Four maps." |
+| 30–35 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 36 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);
@@ -68,10 +71,10 @@ The guide is for players who know WaW zombies but have never seen this mod.
 
 Do this in the release PR, before tagging:
 
-1. **Version:** set `<meta name="guide-version">` in `guide.html` to the new `BZ_BUILD_VERSION`, and update the cover ("Version X · Month YYYY") and the back-cover fine print ("· vX"). `tests/test_guide.py` fails until all three match.
+1. **Version:** set `<meta name="guide-version">` in `guide.html` and [field.html](../art/field.html) to the new `BZ_BUILD_VERSION`, and update the cover ("Version X · Month YYYY") and the back-cover and art book folios ("· vX"). `tests/test_guide.py` fails until the versions match.
 2. **Feature pages:** update every page whose facts changed (prices, perks, weapons, modes, maps). Add pages for new features, and remove anything retired.
 3. **Glossary:** add any new term to the Contents page.
-4. **Timeline** (Part V, "Eighteen days"): add the release to the `items` list in the timeline script, and update the headline, the lede, the Part V opener and Contents wording, the release and playtest counts, and `DAYS` (the scale) if the span grew. Labels alternate above and below the line; check the last few do not touch.
+4. **Timeline** (Part V, "Nineteen days"): add the release to the `items` list in the timeline script, and update the headline, the lede, the Part V opener and Contents wording, the day and playtest counts, and `DAYS` (the scale) if the span grew. Labels alternate above and below the line; check the last few do not touch.
 5. **What's Cooking:** move shipped items out, and refresh in-progress and next items from the issue tracker. The intro line names the current version and what it brings; keep it free of a ship date until the release is published.
 6. **Briefing stats** (page 2): recount perks, weapons, Companions and so on.
 7. **Build and review:** run `python3 scripts/build_guide.py --previews dist/guide/previews` and look at every changed page for overflow, clipped text, or a HUD fragment showing in a crop.
@@ -79,14 +82,14 @@ Do this in the release PR, before tagging:
 
 ## Images
 
-- **In-game screenshots** in `img/g/` are 1280×720 JPEGs from the mod's own test runs and earlier release guides, named `<build>-<nnn>.jpg`; `notes/screenshots.md` says what each shows. Before adding a capture, brighten it the same way (CSS brightness 1.22, contrast 1.07, saturation 1.05, JPEG quality 90):
+- **In-game screenshots** in `img/g/` are 1280×720 JPEGs from the mod's own test runs and earlier release guides, named `<build>-<nnn>.jpg` or `<build>/<capture>.jpg`. For video stills the number after the hyphen is the zero-based frame at 30 fps. See [capture notes](notes/screenshots.md). Before adding a capture, brighten it the same way (CSS brightness 1.22, contrast 1.07, saturation 1.05, JPEG quality 90):
 
   ```sh
   magick in.png -evaluate multiply 1.22 -function polynomial 1.07,-0.035 -modulate 100,105 -quality 90 img/g/<build>-<nnn>.jpg
   ```
 
   Crop out debug text and the build string. Don't use captures that show retired content.
-- **Concept art** comes from the North Star sheets in `docs/art/`. Crop what you need into `img/plates/`.
+- **Concept art** comes from the North Star sheets in `docs/art/`. Use the shared paintings and transparent model studies directly. Frame each view with CSS. See [the art book notes](../art/README.md#field-paintings-and-model-studies) for the render command.
 - **HUD icons:** after adding or changing a HUD icon in the mod, run `python3 docs/guide/tools/render_hud_icons.py`.
 
 ## Fonts

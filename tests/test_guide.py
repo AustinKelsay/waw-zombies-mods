@@ -18,6 +18,29 @@ class GuideContractTests(unittest.TestCase):
     def test_every_referenced_asset_exists(self) -> None:
         self.assertEqual(build_guide.missing_assets(), [])
 
+    def test_art_book_assets_and_version(self) -> None:
+        source = build_guide.ART_HTML
+        self.assertEqual(build_guide.static_problems(source), [])
+        text = source.read_text(encoding="utf-8")
+        self.assertEqual(text.count(f"· v{build_guide.mod_version()}</span>"), build_guide.html_page_count(source))
+
+    def test_field_paintings_appear_in_both_books(self) -> None:
+        paintings = set((build_guide.ART_HTML.parent / "field").glob("*.jpg"))
+        self.assertTrue(paintings)
+        for book in (build_guide.GUIDE_HTML, build_guide.ART_HTML):
+            refs = {(src.parent / ref).resolve() for src, ref in build_guide.asset_refs(book)}
+            self.assertFalse(paintings - refs, f"Unused paintings in {book.name}: {paintings - refs}")
+
+    def test_opener_lists_cover_the_pages_before_the_next_part(self) -> None:
+        text = build_guide.GUIDE_HTML.read_text(encoding="utf-8")
+        sections = re.findall(r'<section class="page .*?</section>', text, re.S)
+        parts = [index for index, section in enumerate(sections) if section.startswith('<section class="page dv ')]
+        self.assertEqual(len(parts), text.count('class="toc-r"'))
+        for start, end in zip(parts, parts[1:] + [len(sections) - 1]):
+            listing = sections[start].split('class="dv-list">', 1)[1]
+            entries = re.findall(r"<div>\s*<b>\d+</b>", listing)
+            self.assertEqual(len(entries), end - start - 1, f"Part opener on page {start + 1}")
+
     def test_guide_version_matches_mod_version(self) -> None:
         # Every release bumps BZ_BUILD_VERSION; the guide must be updated in the same change.
         self.assertEqual(build_guide.guide_version(), build_guide.mod_version())

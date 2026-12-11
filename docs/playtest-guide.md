@@ -1,6 +1,6 @@
-# Playtest Guide: v0.14.0 (Playtest 6 features)
+# Playtest Guide: v0.15.0 (art, movement and Headhunter)
 
-What changed in recent builds, up to v0.14.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.15.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -10,7 +10,14 @@ What changed in recent builds, up to v0.14.0, and what to try. For a plain-langu
 
 ## What to try
 
-New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
+New in v0.15.0
+
+- Follow a Companion through a turn and watch it catch up. Check that its stride changes with speed and the reload ends as it resumes firing.
+- Follow the violet crystal from the throw to the open portal. Look for a single crystal all the way to the light.
+- Compare the Station colours, Roguelite signs and upgrade finishes with the player guide. Check the two amber chevrons in fog.
+- On Der Riese from Stage 2 in Zombie Gauntlet, watch for [Headhunter](#directives-zombie-gauntlet-first-slice). Check the new one-line squad and Elite displays with a full loadout.
+
+Earlier playtest checks
 
 - Fight a **Pack Leader**: reach round 10 on Shi No Numa or Der Riese and wait for a Hellhound Round, or play a Zombie Gauntlet Run there.
 - Grab **Bonus Points** drops on any map, and judge whether the payout feels right.

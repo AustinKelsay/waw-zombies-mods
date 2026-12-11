@@ -45,7 +45,9 @@ STOCK_MATERIAL_ROLES: dict[str, str | None] = {
 
 # Body atlas regions in 0..1 UV of the 1024px stock atlas.
 NAME_FILL = (0.520, 0.272, 0.848, 0.416)     # "Drink Speed Cola" lettering on the front panel
-NAME_REGION = (0.530, 0.286, 0.838, 0.398)   # where the perk name is lettered
+# The right side of the panel wraps behind the coin slot. Leave clearance for
+# the outline on two-line labels as well as the painted ICE COLD stencil.
+NAME_REGION = (0.535, 0.284, 0.812, 0.369)
 BADGE_CENTER = (0.7227, 0.5762)              # top badge (logo atlas) disc centre
 BADGE_RING = (0.168, 0.196)                  # inner/outer radius of the coloured ring
 BADGE_DISC = 0.168                           # icon disc radius
@@ -73,8 +75,7 @@ VENDING_MACHINE_SPECS: tuple[VendingSpec, ...] = (
     VendingSpec("second_chance", ("SECOND", "CHANCE"), (208, 74, 140), "bz_icon_apex_secondchance"),
     VendingSpec("blast_shield", ("BLAST", "SHIELD"), (112, 124, 136), "bz_icon_apex_blastshield"),
     VendingSpec("grenadier", ("GRENADIER",), (139, 90, 43), "bz_icon_apex_grenadier"),
-    # Brawler (melee rework, PR #236) has no HUD icon on this branch: its badge is lettered.
-    VendingSpec("brawler", ("BRAWLER",), (150, 160, 30), None),
+    VendingSpec("brawler", ("BRAWLER",), (150, 160, 30), "bz_icon_perk_brawler"),
     VendingSpec(GENERIC_PERK_ID, ("PERK",), (220, 220, 215), None),
 )
 
@@ -401,10 +402,10 @@ def draw_text(
     x0, y0, x1, y1 = box[0] * size, box[1] * size, box[2] * size, box[3] * size
     bw, bh = x1 - x0, y1 - y0
     longest = max(len(line) for line in lines)
-    line_gap = 0.22
+    line_gap = 0.55
     h = min(bh / (len(lines) + line_gap * (len(lines) - 1)), bw / (longest * GLYPH_ADVANCE - (GLYPH_ADVANCE - GLYPH_WIDTH)))
     stroke = 0.15 * h
-    edge = edge_scale * h + 1.0
+    edge = edge_scale * h + 0.5
     total_h = h * len(lines) + h * line_gap * (len(lines) - 1)
     top = y0 + (bh - total_h) / 2
     segments: list[tuple[float, float, float, float]] = []
@@ -458,7 +459,7 @@ def erase_lettering(px: bytearray, size: int, box: tuple[float, float, float, fl
     avg = tuple(sum(c[i] for c in clean) // len(clean) for i in range(3))
     lettered = [(y * size + x) * 4 for (x, y) in sorted(mask)]
     for o in lettered:
-        grain = int((((o * 2654435761) >> 7) & 15) - 7)
+        grain = int((((o * 2654435761) >> 24) & 15) - 7)
         for c in range(3):
             px[o + c] = max(0, min(255, avg[c] + grain))
 
@@ -478,7 +479,7 @@ def compose_body(
     recolor_paint(px, spec.rgb, mask)
     erase_lettering(px, size, NAME_FILL)
     # Light lettering in a thick near-black outline stays legible on a dimly lit machine.
-    draw_text(px, size, spec.lines, NAME_REGION, _lighten(spec.rgb, 0.45), (16, 14, 12), edge_scale=0.11)
+    draw_text(px, size, spec.lines, NAME_REGION, _lighten(spec.rgb, 0.66), (16, 14, 12), edge_scale=0.095)
     return px
 
 
@@ -498,9 +499,14 @@ def compose_logo(
         for x in range(int(cx - r_out - 2), int(cx + r_out + 3)):
             d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5
             if d <= disc:
-                _blend(px, size, x, y, (238, 234, 222), 1.0)
+                # Cream enamel with a recessed rim. Keep the centre bright
+                # behind the same icon that appears on the player's HUD.
+                shade = 1.0 - 0.17 * (d / disc) ** 4 - 0.045 * (y - cy) / disc
+                _blend(px, size, x, y, _darken((245, 239, 215), shade), 1.0)
             elif d <= r_out:
-                _blend(px, size, x, y, ring, min(1.0, r_out - d + 0.5))
+                bevel = max(0.0, 1.0 - abs(d - r_out + 2) * 0.55)
+                paint = _lighten(ring, bevel * 0.45) if y < cy else _darken(ring, 1 - bevel * 0.42)
+                _blend(px, size, x, y, paint, min(1.0, r_out - d + 0.5))
                 _blend(px, size, x, y, (30, 26, 22), max(0.0, 1.0 - abs(d - r_in) * 0.9))
     if icon_rgba is not None:
         left = int(cx - icon_size / 2)

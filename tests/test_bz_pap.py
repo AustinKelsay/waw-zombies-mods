@@ -447,6 +447,10 @@ class TestBzPapMeleeUpgrades(unittest.TestCase):
         self.assertEqual(res1.get_field("primary_damage"), 6550)
         self.assertEqual(res1.get_field("mini_damage"), 3406)
         self.assertEqual(res1.get_field("mini_count"), 4)
+        pieces = [e for e in gsc.spawned_entities if e.get_field("model") == "bz_pap_cluster_sub"]
+        self.assertEqual(len(pieces), 4)
+        self.assertTrue(all(e.deleted and e.rotate_roll_calls == [(132.0, 0.12)] for e in pieces))
+        self.assertEqual(len({e.get_field("angles")[1] for e in pieces}), 4)
         self.assertEqual(res1.get_field("primary_radius"), 256)
         self.assertEqual(res1.get_field("mini_radius"), 160)
         self.assertEqual(z_center.get_field("health"), 0)  # killed lethally

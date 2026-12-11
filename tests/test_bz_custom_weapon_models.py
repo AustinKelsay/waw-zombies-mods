@@ -21,10 +21,23 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import build_mod  # noqa: E402
 import generate_bz_weapon_models as bz_models  # noqa: E402
+import preview_bz_models as preview  # noqa: E402
 
 
 class TestCustomWeaponModelGenerator(unittest.TestCase):
-    def test_all_10_custom_meshes_are_valid_xmodel_export_v6(self) -> None:
+    def test_preview_textures_are_scoped_to_the_render_directory(self) -> None:
+        name = "mtl_bz_cryo_hull"
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp) / "tex"
+                path = preview._color_map(name, directory, size=32)
+                self.assertEqual(path, directory / "bz_cryo_hull_c.tga")
+                self.assertTrue(path.is_file())
+                with patch.object(bz_models, "generate_material_textures") as generate:
+                    self.assertEqual(preview._color_map(name, directory, size=32), path)
+                    generate.assert_not_called()
+
+    def test_all_custom_meshes_are_valid_xmodel_export_v6(self) -> None:
         meshes = bz_models.build_all_meshes()
         self.assertEqual([m.name for m in meshes], list(bz_models.ALL_CUSTOM_XMODELS))
 
@@ -60,6 +73,58 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertIn(f"NUMVERTS {len(mesh.verts)}\n", exported)
             self.assertIn(f"NUMFACES {len(mesh.faces)}\n", exported)
             self.assertIn(f"NUMMATERIALS {len(mesh.materials)}\n", exported)
+
+    def test_mesh_complexity_and_material_mix(self) -> None:
+        material_types = {s.name: s.material_type for s in bz_models.MATERIAL_SPECS}
+        limits = {
+            "bz_crossbow_bolt": 250,
+            "bz_boomerang_blade_air": 500,
+            "bz_portal_orb_air": 700,
+            "viewmodel_bz_pap_cluster": 1100,
+            "world_bz_pap_cluster": 650,
+            "bz_pap_cluster_sub": 220,
+            "bz_companion_rig": 650,
+        }
+        for mesh in bz_models.build_all_meshes():
+            with self.subTest(mesh=mesh.name):
+                types = [material_types[m] for m in mesh.materials]
+                self.assertLessEqual(types.count("model phong"), 3)
+                self.assertLessEqual(types.count("model unlit"), 1)
+                self.assertEqual({f.mat_idx for f in mesh.faces}, set(range(len(types))))
+                if mesh.name in limits:
+                    self.assertLessEqual(len(mesh.faces), limits[mesh.name])
+                elif mesh.name.startswith("viewmodel_"):
+                    self.assertLessEqual(len(mesh.faces), 2400)
+                elif mesh.name.startswith("world_"):
+                    self.assertLessEqual(len(mesh.faces), 1400)
+
+    def test_exported_uvs_and_shading_frames(self) -> None:
+        # The converter computes a tangent basis after six-decimal export.
+        for mesh in bz_models.build_all_meshes():
+            with self.subTest(mesh=mesh.name):
+                for f in mesh.faces:
+                    (u, v), (x, y), (a, b) = [
+                        (round(s, 6), round(t, 6)) for s, t in (f.uv0, f.uv1, f.uv2)
+                    ]
+                    self.assertGreater(abs((x - u) * (b - v) - (a - u) * (y - v)), 1e-12, f)
+                    p, q, r = [mesh.verts[i][0] for i in (f.v0, f.v1, f.v2)]
+                    cross = bz_models.v_cross(bz_models.v_sub(q, p), bz_models.v_sub(r, p))
+                    for normal in (f.n0, f.n1, f.n2):
+                        self.assertGreater(bz_models.v_dot(cross, normal), 0.0, f)
+
+    def test_tapered_oval_normals_follow_the_surface(self) -> None:
+        mesh = bz_models.MeshBuilder("oval", bz_models.BONES_RIGID)
+        mesh.add_tapered_prism("metal", (0, 0, 0), (2, 0, 0), 2, 1, sides=8, scale_y=2)
+        # At 45 degrees both tangents of the elliptical frustum must lie in the shading plane.
+        n = mesh.faces[0].n1
+        self.assertAlmostEqual(bz_models.v_dot(n, (0, -2, 1)), 0.0)
+        self.assertAlmostEqual(bz_models.v_dot(n, (2, -math.sqrt(2), -math.sqrt(0.5))), 0.0)
+
+    def test_station_silhouettes_keep_the_three_unit_overhang(self) -> None:
+        for mesh in bz_models.build_all_meshes():
+            if mesh.name.endswith("_kiosk"):
+                foot = max(p[0] for p, _ in mesh.verts if p[2] < 5)
+                self.assertLessEqual(max(p[0] for p, _ in mesh.verts), foot + 3, mesh.name)
 
     def test_viewmodel_bone_hierarchies_match_exact_waw_donors(self) -> None:
         by_name = {m.name: m for m in bz_models.build_all_meshes()}

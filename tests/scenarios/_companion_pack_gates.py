@@ -175,7 +175,11 @@ def capture_fog(ctx, short):
             height = stand[2] + 110 if short == "factory" and distance == 750 else stand[2] + 20
             camera = camera_at(ctx, (*stand[:2], height), heading, 0)
             if short == "sumpf" and distance == DISTANCES[0]:
+                # The stock intro can stay black at spawn or stop halfway
+                # through the fade if AI is frozen before the camera moves.
                 visuals.wait_for_picture(ctx, timeout_s=360.0)
+                time.sleep(2.0)
+                ctx.send("freeze_ai 1")
             pitch = round(math.degrees(math.atan2(camera[2] + EYE_HEIGHT - positions[0][2] - PACK_HEIGHT, distance)))
             ctx.send(f"face {heading} {pitch}")
             for slot in range(visuals.SQUAD):
@@ -184,6 +188,10 @@ def capture_fog(ctx, short):
             control = read_png(ctx.capture(f"fog_{distance}u_empty").path)
             retries = []
             for attempt in range(CAPTURE_ATTEMPTS):
+                if attempt and short == "asylum":
+                    # One courtyard dust burst can obscure both back-to-back
+                    # exposures. Keep the same stand, poses and visibility bar.
+                    time.sleep(5.0)
                 for slot, pos in enumerate(positions):
                     stage(ctx, slot, pos)
                 time.sleep(0.5)
@@ -293,8 +301,13 @@ def shoot_through(ctx, short):
         common.record(ctx, "aim_pack_attempts", {"misses": misses, "bbox": box})
         ctx.require("rear_pack_visible_for_aim", box is not None, f"{box}; poses on missed captures {misses}")
         focal = frame.height * 0.71
-        shot_yaw = yaw - round(math.degrees(math.atan2((box[0] + box[2]) / 2 - x, focal)))
-        pitch += round(math.degrees(math.atan2((box[1] + box[3]) / 2 - y, focal)))
+        # The alert idle leans sideways and back while the target is staged.
+        # Aim midway between the neutral spine and the measured pose. The
+        # actual shot frame below still has to show the plate on the aim line.
+        dx = (box[0] + box[2]) / 2 - x
+        dy = (box[1] + box[3]) / 2 - y
+        shot_yaw = yaw - round(math.degrees(math.atan2(dx / 2, focal)))
+        pitch += round(math.degrees(math.atan2(dy / 2, focal)))
         target = offset(stand, shot_yaw, 112)
         pack_frame, through = shoot(ctx, "through", stand, shot_yaw, pitch, target)
         stage(ctx, 0, parking)
@@ -364,7 +377,7 @@ def run(ctx, short: str) -> None:
     spots = plan.stations
     with ctx.step("hire_squad"):
         _matrix.require_companions_gate(ctx, plan, "1")
-        common.arrange_solo(ctx, points=visuals.FUNDS)
+        common.arrange_solo(ctx, points=visuals.FUNDS, freeze=short != "sumpf")
         if short == "sumpf":
             ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=ctx.start_cursor, map=plan.map_name)
         common.open_station(ctx, "arsenal", spots=spots)

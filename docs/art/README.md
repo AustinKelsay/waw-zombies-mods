@@ -8,9 +8,43 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
-> **Retired by [ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md):** the Sheet 09 Sapper traps and the Sheet 11 Sapper and Assassin Class Shields no longer ship. The sheets stay as design records. Shipped now: `7` Sheet 09 XMODELs and the HUD icons (`4` Class Shields; Daredevil's shield is now `bz_icon_class_assassin` and Lightweight adds a Tier I and Tier II icon, [ADR-0009](../contexts/base-zombies/docs/adr/0009-assassin-class-and-lightweight-perk.md)) plus Lucky II and, since v0.10.0, Brawler I and II, so `26` HUD icons (`HUD_ICON_MATERIALS`). The art-gap pass also ships the Sheet 10 `bz_companion_rig` and the War Club Pack-a-Punch pair (`viewmodel_bz_war_club_pap`, `world_bz_war_club_pap`). Its oxblood grip and brass shaft ring share one atlas material, `mtl_bz_club_pap_trim` (leather on the left half of U, brass on the right), so the club stays within the 4-slot cap.
+## Field paintings and model studies
 
-> **Added by [Base Zombies ADR-0014](../contexts/base-zombies/docs/adr/0014-bonus-points-power-up.md):** the Bonus Points Power-up model `bz_powerup_bonus_points`, a banded stack of field scrip with no concept sheet of its own. Three fanned bundles of pale Olivgruen scrip (`mtl_bz_scrip_paper`, one atlas: the note face with a "935" medallion on the left half of U, stacked page edges on the right) bound by a stitched leather strap (`mtl_bz_blade_leather`) with a small brass buckle (`mtl_bz_kiosk_brass`, about 1.5% of the surface). Rigid `tag_origin` at the stack's centre, 3 opaque `model phong` slots, `0` FX: it spins and glows with the stock `powerup_wobble()` and `powerup_on`.
+[The companion art book](field.html) pairs six paintings with three studies of the current models. Build it with `python3 scripts/build_guide.py --art`. The [player guide](../guide/guide.html) shares the same images and pairs them with captures from WaW. The paintings interpret lighting and atmosphere. Use the specifications for dimensions and materials, and the live captures for what appears in play.
+
+| Plate | Subject | Visual cue |
+|---|---|---|
+| [14 · Night watch](field/14-watch.jpg) | Companion | Two amber chevrons with a gap between them |
+| [15 · Four Stations](field/15-stations.jpg) | The four shops | Green tubes, blue map, amber workbench and violet press |
+| [16 · A share for everyone](field/16-scrip.jpg) | Bonus Points and a Perk Machine | Leather strap, brass buckle and illuminated sign |
+| [17 · The anchor](field/17-portal.jpg) | Portal Grenade | Violet crystal and a pool of light |
+| [18 · The crossing](field/18-crossing.jpg) | Gauntlet | Factory yard and teleporter |
+| [19 · Swamp patrol](field/19-patrol.jpg) | Companions | Pack markings seen at a distance in fog |
+
+The studies show the six silhouettes, the three finishes on each eligible primary, and the field kit. To regenerate all 17 cutouts with Blender, run these commands from the repository root in Bash. The pack uses a rear view because its attachment has its own orientation.
+
+```bash
+python3 scripts/preview_bz_models.py --transparent --out docs/art/field/studies --size 960 --views three_quarter \
+  world_bz_{acid_sprayer,cryo_cannon,multi_crossbow}{,_pap1,_pap2} bz_boomerang_blade_air bz_portal_orb_air \
+  world_bz_war_club world_bz_pap_cluster world_bz_bowie_knife bz_powerup_bonus_points bz_station_arsenal_kiosk
+python3 scripts/preview_bz_models.py --transparent --out docs/art/field/studies --size 960 --views back_three_quarter bz_companion_rig
+```
+
+## Current build inventory
+
+The sheets include earlier designs. For the current roster, see [the mesh generator](../../scripts/generate_bz_weapon_models.py) and [the Perk Machine generator](../../scripts/bz_vending_reskin.py). The build links **37 original meshes and 12 Perk Machine reskins**. The 26 HUD icons are separate.
+
+| Group | Count | What ships |
+|---|---:|---|
+| Core | 19 | Six first-person and six world models, three airborne forms, four Stations |
+| Arsenal | 4 | Cluster Grenade first-person, world and detached models, plus the Bowie Knife wall display |
+| Pack-a-Punch | 12 | Acid Sprayer, Cryo Cannon and Multi-Crossbow, two upgrades each in both perspectives |
+| Other | 2 | Companion pack and Bonus Points |
+| Roguelite | 12 | Eleven named Perk Machines with their perk icons, plus the generic fallback |
+
+[ADR-0008](../contexts/base-zombies/docs/adr/0008-four-class-roster-daredevil-absorbs-assassin-sapper-retired.md) retired the Sapper traps. [ADR-0011](../contexts/base-zombies/docs/adr/0011-melee-wall-buys-brawler-perk-and-squad-station.md) retired the melee finishes, including the Blade Boomerang tiers and the War Club finish on Sheet 13.
+
+> **Added by [Base Zombies ADR-0014](../contexts/base-zombies/docs/adr/0014-bonus-points-power-up.md):** the Bonus Points Power-up model `bz_powerup_bonus_points`, a banded stack of field scrip shown in [Painting 16](field/16-scrip.jpg). Three fanned bundles of pale Olivgruen scrip (`mtl_bz_scrip_paper`, one atlas: the note face with a "935" medallion on the left half of U, stacked page edges on the right) bound by a stitched leather strap (`mtl_bz_blade_leather`) with a small brass buckle (`mtl_bz_kiosk_brass`, about 1.5% of the surface). Rigid `tag_origin` at the stack's centre, 3 opaque `model phong` slots, `0` FX: it spins and glows with the stock `powerup_wobble()` and `powerup_on`.
 
 ## Core Visual Pillar & Governing Rules
 
@@ -23,9 +57,9 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ---
 
-## Complete Asset Index (Sheets 01–13)
+## Design history (Sheets 01–13)
 
-| Sheet | Scope | Deliverables / XMODELs / Materials | Spec Section |
+| Sheet | Scope | Original design scope | Spec Section |
 |---|---|---|---|
 | **01** | [Core Lineup & Silhouettes](sheets/01_lineup_northstar.png) | Master 10-design silhouette & unified palette check (`19` core XMODELs) | [Core §1](NORTHSTAR_SPEC.md) |
 | **02** | [Acid Sprayer](sheets/02_acid_sprayer_northstar.png) | `viewmodel_bz_acid_sprayer`, `world_bz_acid_sprayer` (`#68f030`) | [Core §3.1](NORTHSTAR_SPEC.md#31-acid-sprayer-viewmodel_bz_acid_sprayer--world_bz_acid_sprayer) |
@@ -45,13 +79,17 @@ Canonical visual target, material/shader rules, and Blender/Asset-Manager/HUD ha
 
 ## Previewing Generated Models
 
-`scripts/generate_bz_weapon_models.py` builds every custom XMODEL in code. To see a model without launching the game, render it with headless Blender:
+`scripts/generate_bz_weapon_models.py` builds the original meshes. To see a model without launching the game, render it with headless Blender:
 
 ```sh
 python3 scripts/preview_bz_models.py --out /tmp/previews --views left_three_quarter,side world_bz_war_club bz_companion_rig
 ```
 
-The previews show shape and proportion only, with flat material colours and studio lights, not WaW textures or lighting. For an in-game check, the test agent's `show_model` command places any mod model in the map, and `face_companions` turns idle Companions so a capture can see the pack on their backs.
+Use `--all` in place of names to review all generated meshes. The previews use the generated colour maps under studio lights. Use `--flat` for silhouettes. Check fog, viewmodel framing and motion in WaW.
+
+Run `python3 scripts/verify_e2e.py --scenario art_capture roguelite_art_prototype` for first-person finishes, aimed views, world models, Stations, the pack on a hired squad and every playable Perk Machine under the same lighting. Inspect each run's `frames/` folder under `.smoke_logs/scenarios/`. The reloads, portal throw and War Club swing use 30 fps MP4 clips (ffmpeg with x11grab and libx264) to catch movement between stills. The automated checks verify staging and events. A passing scenario alone cannot establish that the art looks right.
+
+For placement on each map use `roguelite_spot_survey_*`. For motion and distance checks use `boomerang_throw_fx`, `war_club_swing`, `equipment_gauntlet_cluster`, `client_visual_calibration` and `companion_pack_gates_*`.
 
 ## Visual Reference Gallery
 

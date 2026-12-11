@@ -1121,14 +1121,16 @@ bz_pap_detonate_cluster( player, origin, weapon_name )
 				orig_trace[2] + ( ( m_pos[2] - orig_trace[2] ) * sfrac )
 			);
 		}
-		// Spawn non-solid 3D submunition canister arcing outward to m_pos, deleting cleanly on blast (0 FX!)
+		// Tumble each canister along its own diagonal during the existing stagger.
 		sub_ent = Spawn( "script_model", orig_trace );
 		if ( IsDefined( sub_ent ) )
 		{
 			sub_ent SetModel( "bz_pap_cluster_sub" );
 			sub_ent SetContents( 0 );
 			sub_ent NotSolid();
+			sub_ent.angles = ( 0, 135 + i * 90, 12 );
 			sub_ent MoveTo( m_pos, 0.12 );
+			sub_ent RotateRoll( 132.0, 0.12 );
 		}
 		wait( 0.12 );
 		if ( IsDefined( sub_ent ) )

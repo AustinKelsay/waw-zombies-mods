@@ -18,13 +18,12 @@ from __future__ import annotations
 import re
 import time
 
-import _box_union
+from _box_union import LANES, TESLA_CLIP as CLIP, held_clip, reload_tesla_clip
 import _common as common
 import _matrix
 import box_weapons
 from waw_harness.scenarios import Scenario
 
-CLIP = 3
 FIRST_RAISE_S = 2.6  # tesla_gun firstRaiseTime 2.5
 # "### Invalid file (incorrect length) sound/...wav" (#281) and "... (bad header) ...", plus the missing-sound shapes.
 SOUND_ERROR_RE = re.compile(
@@ -53,12 +52,6 @@ def scenario(mode: str, short: str) -> Scenario:
         timeout_s=600.0 if short == "sumpf" else 420.0,
         render_timeout_s=0.0 if short == "sumpf" else None,  # sounds and probes need no faded-in world
     )
-
-
-def held_clip(ctx) -> int:
-    weapons = ctx.probe("weapons")
-    clips = dict(item.rsplit(":", 1) for item in weapons.get("clips", "-").split(",") if ":" in item)
-    return int(clips.get(weapons.get("current", ""), "-1"))
 
 
 def ready_wunderwaffe(ctx, max_s: float = 300.0) -> None:
@@ -91,18 +84,6 @@ def empty_clip(ctx) -> int:
     return clip
 
 
-def reload_clip(ctx) -> int:
-    """Reload with a real R; returns the clip once it refills (or after reloadTime and a margin)."""
-    ctx.refocus()
-    ctx.input.press("r", 0.1)
-    deadline = time.time() + 10.0  # reloadTime 6 s
-    clip = held_clip(ctx)
-    while time.time() < deadline and (clip := held_clip(ctx)) != CLIP:
-        time.sleep(0.4)
-    time.sleep(1.0)  # the last notetrack (back to idle)
-    return clip
-
-
 def sound_errors(ctx, start: int) -> list[str]:
     ctx.tail.poll()
     return [line.strip() for line in ctx.tail.text[start:].splitlines() if SOUND_ERROR_RE.search(line)]
@@ -112,7 +93,7 @@ def arrange(ctx, mode: str, short: str) -> int:
     """Booted, bridged, invulnerable, AI frozen, at the map's lane facing the ground ahead, the Wunderwaffe in hand
     with a full clip. Returns the console offset from just before the gun was given."""
     plan = _matrix.PLANS[short]
-    lane = _box_union.LANES[short]
+    lane = LANES[short]
     if mode == "gauntlet":
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=60.0, map=plan.map_name)
         common.record(ctx, "stage_init", stage.fields)
@@ -139,7 +120,7 @@ def runner(mode: str, short: str):
             ctx.require("clip_emptied", clip == 0, f"clip {clip}")
 
         with ctx.step("reload"):
-            clip = reload_clip(ctx)
+            clip = reload_tesla_clip(ctx)
             common.record(ctx, "clip_after_reload", clip)
             ctx.require("reloaded", clip == CLIP, f"clip {clip}")
 

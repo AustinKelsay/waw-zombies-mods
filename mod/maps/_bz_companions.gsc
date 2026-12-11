@@ -1414,6 +1414,9 @@ bz_companions_tick_follow( comp, dt )
 	{
 		speed = bz_companions_get_catchup_speed();
 	}
+	// The stock combat run travels about 114.5 units over 19 frames at 30 fps.
+	// Use the commanded pace so a short last step at a crumb does not reset the stride.
+	comp.bz_run_rate = speed / 181.0;
 	step = speed * dt;
 	dist = Distance( comp.origin, crumb.pos );
 	dest = crumb.pos;
@@ -2478,12 +2481,15 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 {
 	prev = comp.bz_anim_state;
 	prev_torso = comp.bz_torso_anim;
-	if ( IsDefined( prev ) && prev == state && !shot && torso == prev_torso )
+	pace_changed = state == "run" && IsDefined( comp.bz_run_rate ) &&
+		( !IsDefined( comp.bz_anim_run_rate ) || comp.bz_anim_run_rate != comp.bz_run_rate );
+	if ( IsDefined( prev ) && prev == state && !shot && torso == prev_torso && !pace_changed )
 	{
 		return;
 	}
-	if ( !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
+	if ( pace_changed || !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
 	{
+		comp.bz_anim_run_rate = comp.bz_run_rate;
 		bz_companions_anim( "legs", comp, state );
 	}
 	if ( torso != "" && ( torso != prev_torso || shot ) )
@@ -2520,6 +2526,12 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	reload = IsDefined( comp.bz_last_shot_ms ) && now_ms >= comp.bz_last_shot_ms + 150 && now_ms < comp.bz_reload_until;
 	if ( reload )
 	{
+		// Fit the 90-frame, 30 fps torso clip to this actual pause, including
+		// shot recovery and jitter. Keep its rate when the legs change pose.
+		if ( comp.bz_torso_anim != "reload" )
+		{
+			comp.bz_reload_rate = 3000.0 / ( comp.bz_reload_until - now_ms );
+		}
 		torso = "reload";
 	}
 	else if ( IsDefined( comp.bz_fire_anim_until ) && now_ms < comp.bz_fire_anim_until )

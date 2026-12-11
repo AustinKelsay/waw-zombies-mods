@@ -1,9 +1,9 @@
 """Render generated Base Zombies models to PNG previews with Blender (offline art iteration aid).
 
-Builds each named mesh with ``generate_bz_weapon_models``, writes it as an OBJ with flat material colours
-(unlit glow materials become emissive), and renders a contact sheet of views with headless Blender.
+Builds each named mesh with ``generate_bz_weapon_models``, writes a textured OBJ, and renders each
+requested view with headless Blender. Unlit materials become emissive.
 
-    python3 scripts/preview_bz_models.py --out /tmp/previews viewmodel_bz_war_club world_bz_war_club
+    python3 scripts/preview_bz_models.py --out /tmp/previews --all
     python3 scripts/preview_bz_models.py --out /tmp/previews --views side,three_quarter --size 900 bz_companion_rig
 
 Materials use the generated colour maps (``--flat`` for plain colours). WaW lighting, fog and the
@@ -35,9 +35,10 @@ scene = bpy.context.scene
 scene.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items] else "BLENDER_EEVEE_NEXT"
 scene.render.resolution_x = args["size"]
 scene.render.resolution_y = args["size"]
-scene.render.film_transparent = False
+scene.render.film_transparent = args["transparent"]
 world = bpy.data.worlds.new("w"); scene.world = world
-world.use_nodes = True
+if world.node_tree is None:
+    world.use_nodes = True
 world.node_tree.nodes["Background"].inputs[0].default_value = (0.035, 0.038, 0.045, 1)
 world.node_tree.nodes["Background"].inputs[1].default_value = 1.0
 bpy.ops.wm.obj_import(filepath=args["obj"], forward_axis="Y", up_axis="Z")
@@ -46,7 +47,8 @@ for o in objs:
     for slot in o.material_slots:
         mat = slot.material
         info = args["mats"].get(mat.name, {"rgb": [128, 128, 128], "glow": False})
-        mat.use_nodes = True
+        if mat.node_tree is None:
+            mat.use_nodes = True
         nt = mat.node_tree
         bsdf = nt.nodes.get("Principled BSDF")
         rgb = [c / 255.0 for c in info["rgb"]]
@@ -144,20 +146,18 @@ def write_obj(mesh: bz_models.MeshBuilder, obj_path: Path, tex_dir: Path | None 
     return infos
 
 
-_TEX_CACHE: dict[str, Path] = {}
-
-
 def _color_map(name: str, tex_dir: Path, size: int = 256) -> Path | None:
     """Generate (once per run) the material's real colour map so previews show the shipped textures."""
-    if name in _TEX_CACHE:
-        return _TEX_CACHE[name]
+    # Each render owns a temporary texture directory. A process-wide cache
+    # would point at deleted files on the next render.
+    color = tex_dir / f"{name.removeprefix('mtl_')}_c.tga"
+    if color.is_file():
+        return color
     spec = next((s for s in bz_models.MATERIAL_SPECS if s.name == name), None)
     if spec is None or spec.material_type not in ("model phong", "model unlit"):
         return None
     tex_dir.mkdir(parents=True, exist_ok=True)
-    paths = bz_models.generate_material_textures(spec, tex_dir, size=size)
-    color = tex_dir / Path(paths["colorMap"].replace("\\\\", "/").replace("\\", "/")).name
-    _TEX_CACHE[name] = color
+    bz_models.generate_material_textures(spec, tex_dir, size=size)
     return color
 
 
@@ -165,11 +165,15 @@ def mesh_by_name() -> dict[str, bz_models.MeshBuilder]:
     return {m.name: m for m in bz_models.build_all_meshes()}
 
 
-def render(names: list[str], out_dir: Path, views: list[str], size: int, blender: str, flat: bool = False) -> list[Path]:
+def render(
+    names: list[str], out_dir: Path, views: list[str], size: int, blender: str,
+    flat: bool = False, transparent: bool = False,
+) -> list[Path]:
     meshes = mesh_by_name()
     missing = [n for n in names if n not in meshes]
     if missing:
         raise SystemExit(f"unknown model(s): {', '.join(missing)}")
+    out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -179,11 +183,11 @@ def render(names: list[str], out_dir: Path, views: list[str], size: int, blender
             obj = Path(tmp) / f"{name}.obj"
             mats = write_obj(meshes[name], obj, None if flat else Path(tmp) / "tex")
             args = {"obj": str(obj), "mats": mats, "views": views, "size": size, "out_prefix": str(out_dir / name)}
+            args["transparent"] = transparent
             subprocess.run(
-                [blender, "-b", "--factory-startup", "-P", str(script), "--", json.dumps(args)],
+                [blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(script), "--", json.dumps(args)],
                 check=True,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
             )
             written.extend(out_dir / f"{name}_{v}.png" for v in views)
     return written
@@ -191,18 +195,27 @@ def render(names: list[str], out_dir: Path, views: list[str], size: int, blender
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("models", nargs="+", help="XMODEL names from generate_bz_weapon_models.build_all_meshes()")
+    parser.add_argument("--all", action="store_true", help="render every generated XMODEL")
+    parser.add_argument("models", nargs="*", help="XMODEL names from generate_bz_weapon_models.build_all_meshes()")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--views", default="side,three_quarter,top", help=f"comma list of {', '.join(VIEWS)}")
     parser.add_argument("--size", type=int, default=700)
     parser.add_argument("--blender", default=shutil.which("blender") or "blender")
     parser.add_argument("--flat", action="store_true", help="flat material colours instead of the generated textures")
+    parser.add_argument("--transparent", action="store_true", help="render cutouts for the illustrated guide")
     args = parser.parse_args(argv)
     views = [v.strip() for v in args.views.split(",") if v.strip()]
+    if args.all == bool(args.models):
+        parser.error("provide model names or --all")
+    if not views or args.size <= 0:
+        parser.error("provide at least one view and a positive size")
     bad = [v for v in views if v not in VIEWS]
     if bad:
         raise SystemExit(f"unknown view(s): {', '.join(bad)}")
-    for path in render(args.models, args.out, views, args.size, args.blender, flat=args.flat):
+    names = list(bz_models.ALL_CUSTOM_XMODELS) if args.all else args.models
+    for path in render(
+        names, args.out, views, args.size, args.blender, flat=args.flat, transparent=args.transparent
+    ):
         print(path)
     return 0
 

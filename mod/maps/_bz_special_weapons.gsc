@@ -2409,29 +2409,19 @@ bz_special_switch_back_to_primary( player )
 	}
 }
 
-bz_special_portal_orb_arc( start_pos, land_pos )
+// Animate the tracked anchor itself. The portal logic and stock FX start at
+// the original time, and closing a portal also cancels its visual in flight.
+bz_special_portal_orb_arc( orb, start_pos, land_pos )
 {
 	level endon( "end_game" );
-
-	if ( !IsDefined( start_pos ) || !IsDefined( land_pos ) )
+	if ( !IsDefined( orb ) || !orb.bz_in_flight )
 	{
 		return;
 	}
+
 	dist = Distance( start_pos, land_pos );
-	if ( dist < 24.0 )
-	{
-		return;
-	}
-
-	orb = Spawn( "script_model", start_pos );
-	orb SetModel( "bz_portal_orb_air" );
-	orb SetContents( 0 );
-	orb NotSolid();
-	orb.bz_special_kind = "portal_orb_arc";
-	bz_special_track_entity( orb );
-
 	steps = 6;
-	step_dt = 0.04;
+	step_dt = 0.05;
 	arc_lift = dist * 0.22;
 	if ( arc_lift > 64.0 )
 	{
@@ -2456,11 +2446,15 @@ bz_special_portal_orb_arc( start_pos, land_pos )
 			start_pos[2] + ( ( land_pos[2] - start_pos[2] ) * t ) + lift
 		);
 		orb MoveTo( pt, step_dt );
-		orb RotateYaw( 120.0, step_dt );
+		// Ease down to the same 240 degrees/second as the idle spin.
+		orb RotateYaw( 12.0 + ( steps - s ) * 9.0, step_dt );
 		wait( step_dt );
 	}
 
-	bz_special_untrack_and_delete_entity( orb );
+	if ( IsDefined( orb ) && ( !IsDefined( orb.bz_special_deleted ) || !orb.bz_special_deleted ) )
+	{
+		orb.bz_in_flight = false;
+	}
 }
 
 bz_special_try_activate_portal( player )
@@ -2549,7 +2543,14 @@ bz_special_try_activate_portal( player )
 	// Distinct glowing 3D violet-blue Portal Orb anchor hovering above the portal center
 	// so portals look unmistakable across all 4 Stock Maps (never confused with Acid Puddles or Power-Ups).
 	anchor_pos = ( land_pos[0], land_pos[1], land_pos[2] + 44.0 );
-	anchor_orb = Spawn( "script_model", anchor_pos );
+	// Start clear of the camera. A point-blank throw simply appears at rest.
+	launch_pos = anchor_pos;
+	if ( Distance( eye, anchor_pos ) > 52.0 )
+	{
+		launch_pos = eye + ( VectorNormalize( anchor_pos - eye ) * 28.0 );
+	}
+	anchor_orb = Spawn( "script_model", launch_pos );
+	anchor_orb.bz_in_flight = Distance( launch_pos, anchor_pos ) > 0;
 	anchor_orb SetModel( "bz_portal_orb_air" );
 	anchor_orb SetContents( 0 );
 	anchor_orb NotSolid();
@@ -2575,7 +2576,7 @@ bz_special_try_activate_portal( player )
 	portal.bz_fx_ent = fx_ent;
 	PlaySoundAtPosition( "spawn_powerup", land_pos );
 
-	level thread bz_special_portal_orb_arc( eye, anchor_pos );
+	level thread bz_special_portal_orb_arc( anchor_orb, launch_pos, anchor_pos );
 
 	charges_left = maps\_bz_state::bz_state_get_portal_charges( player );
 	fields = [];
@@ -2718,7 +2719,8 @@ bz_special_portal_think( portal, owner )
 	while ( elapsed < duration && IsDefined( portal ) && IsDefined( portal.bz_active ) && portal.bz_active )
 	{
 		bz_special_portal_tick( portal, owner );
-		if ( IsDefined( portal.bz_anchor_model ) && ( !IsDefined( portal.bz_anchor_model.bz_special_deleted ) || !portal.bz_anchor_model.bz_special_deleted ) )
+		if ( IsDefined( portal.bz_anchor_model ) && !portal.bz_anchor_model.bz_in_flight &&
+			( !IsDefined( portal.bz_anchor_model.bz_special_deleted ) || !portal.bz_anchor_model.bz_special_deleted ) )
 		{
 			portal.bz_anchor_model RotateYaw( 24.0, 0.1 );
 		}
