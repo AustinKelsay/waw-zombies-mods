@@ -283,11 +283,21 @@ headhunter_mult( mod, hit_loc, animname, weapon )
 	{
 		return 1.0;
 	}
-	if ( !IsDefined( mod ) || ( mod != "MOD_PISTOL_BULLET" && mod != "MOD_RIFLE_BULLET" ) )
+	if ( !IsDefined( mod ) )
 	{
 		return 1.0;
 	}
-	if ( !IsDefined( hit_loc ) || hit_loc == "" || hit_loc == "none" )
+	m = ToLower( "" + mod );
+	if ( m != "mod_pistol_bullet" && m != "mod_rifle_bullet" )
+	{
+		return 1.0;
+	}
+	if ( !IsDefined( hit_loc ) )
+	{
+		return 1.0;
+	}
+	loc = ToLower( "" + hit_loc );
+	if ( loc == "" || loc == "none" )
 	{
 		return 1.0;
 	}
@@ -295,7 +305,7 @@ headhunter_mult( mod, hit_loc, animname, weapon )
 	{
 		return 1.0;
 	}
-	if ( hit_loc == "head" || hit_loc == "helmet" || hit_loc == "neck" )
+	if ( loc == "head" || loc == "helmet" || loc == "neck" )
 	{
 		return 2.0;
 	}

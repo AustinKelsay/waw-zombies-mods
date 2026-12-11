@@ -35,7 +35,7 @@ def run(ctx) -> None:
         hit, before, after = dv.shot_until(ctx, dv.BODY_PITCHES, want_head=False, ads=False)
         ctx.require("body_hit_logged", hit is not None, str(ctx.probe("ai")))
         common.record(ctx, "body_hit", {"event": hit.raw, "before": before, "after": after})
-        ctx.require("body_mult", hit.fields.get("mult") == "0.7", hit.raw)
+        ctx.require("body_mult", abs(float(hit.fields.get("mult", "0")) - 0.7) < 1e-3, hit.raw)
         dealt = int(hit.fields["damage"])
         ctx.require("body_lost_0_7_of_the_hit", abs((before - after) - int(dealt * 0.7)) <= 1, f"{before}->{after}, hit {dealt}")
 
@@ -43,7 +43,7 @@ def run(ctx) -> None:
         hit, before, after = dv.shot_until(ctx, dv.HEAD_PITCHES, want_head=True, ads=True)
         ctx.require("head_hit_logged", hit is not None, str(ctx.probe("ai")))
         common.record(ctx, "head_hit", {"event": hit.raw, "before": before, "after": after})
-        ctx.require("head_mult", hit.fields.get("mult") == "2", hit.raw)
+        ctx.require("head_mult", abs(float(hit.fields.get("mult", "0")) - 2.0) < 1e-3, hit.raw)
         dealt = int(hit.fields["damage"])
         ctx.require("head_lost_twice_the_hit", abs((before - after) - 2 * dealt) <= 1, f"{before}->{after}, hit {dealt}")
         probe = ctx.probe("directive")

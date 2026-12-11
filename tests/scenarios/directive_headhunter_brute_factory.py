@@ -46,11 +46,11 @@ def run(ctx) -> None:
         hits = dv.effects(ctx, cursor, "hit")
         common.record(ctx, "armour", body[0].raw)
         common.record(ctx, "headhunter_hits", [h.raw for h in hits])
-        ctx.require("headhunter_0_7_first", any(h.fields.get("mult") == "0.7" for h in hits), str([h.raw for h in hits]))
+        ctx.require("headhunter_0_7_first", any(abs(float(h.fields.get("mult", "0")) - 0.7) < 1e-3 for h in hits), str([h.raw for h in hits]))
         f = body[0].fields
         dealt, taken = int(f["dealt"]), int(f["taken"])
         ctx.require("armour_on_the_scaled_hit", f.get("pct") == "50" and taken == dealt // 2, body[0].raw)
-        hit = next(h for h in hits if h.fields.get("mult") == "0.7")
+        hit = next(h for h in hits if abs(float(h.fields.get("mult", "0")) - 0.7) < 1e-3)
         base = int(hit.fields["damage"])
         ctx.require("brute_takes_0_35x", abs(taken - int(base * 0.35)) <= 1, f"base {base}, taken {taken}")
         errors = ctx.tail.fatal_errors(0)
