@@ -26,7 +26,7 @@ WALL_OCR_WAIT_S = .6
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, analyze_frame
-from waw_harness.playerbot_shop import (SHOP_PRICES, ShopPolicy, ShopView, spawn_room_for_prompt,
+from waw_harness.playerbot_shop import (SHOP_PRICES, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
@@ -34,6 +34,7 @@ from waw_harness import playerbot_panel as panel
 from waw_harness import playerbot_evidence_writer as evidence_writer
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
+from waw_harness import playerbot_handoff as handoff_mod
 from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
                                            WallHoldScene, buy_wall)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
@@ -51,6 +52,8 @@ SPAWN_GUN_RETRY_S = 20.0
 REPAIR_POLL_S = 2.0
 # The frame-driven spawn approach has no zombie distance of its own, so survival samples the engine this often.
 APPROACH_THREAT_CHECK_S = 0.5
+# The survival spawn baseline is read this long at most before the first move (#289 take 14: it never was).
+SPAWN_BALANCE_WAIT_S = 2.0
 
 SCENARIO = Scenario(
     id="playerbot_guided_integration",
@@ -185,7 +188,18 @@ def _run(ctx):
     recoveries = []
     clip = directory / "integration.mp4"
     video = RenderedClip(ctx.display, (x, y, width, height), clip, directory / "capture.log")
-    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame)
+    def pump_frames():
+        """Keep frames and scene readings flowing while the control thread holds a key or waits on OCR (#289 take 14).
+
+        A held walk piece or a certificate wait used to park the frame consumer for its whole length: the take's
+        15 frame gaps of 0.55 s each overlapped one 0.5 s walk piece. Pumping consumes the newest fresh frame and
+        offers it to the scene reader, and never waits.
+        """
+        frame = video.pump()
+        if frame is not None:
+            reader.offer(frame)
+
+    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame, hold_pump=pump_frames)
     # #253 shopping from rendered frames only. Labels are the committed visual
     # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
     # OCR reads the rendered text: no labelled exemplars (playerbot_ocr).
@@ -218,6 +232,7 @@ def _run(ctx):
         combat.survival_inputs = survival_scene_inputs
     approach = {"outline_frames": 0, "turns": 0, "steps": 0, "ended_at": None, "purchased": False}
     shop = None
+    last_decision = None
     wall_transactions = 0
     shop_log = []
     shop_wall_cues = []
@@ -263,29 +278,42 @@ def _run(ctx):
         # capture have stopped; evidence writing must not delay camera slots.
         snapshots.append((visible, name))
 
-    def shop_step(visible):
+    def open_shop(balance, t):
+        """The spawn baseline: the first readable HUD balance before any purchase (#289 take 14).
+
+        Take 14 read its balance only inside a 5 s window from the start, and navigation to the wall took 6.4 s, so
+        the shop never opened and every later decision was missing. Nothing is spent before the first purchase.
+        """
+        nonlocal shop
+        shop = handoff_mod.open_spawn_policy(balance, purchases=wall_transactions)
+        shop_log.append({"at": t, "event": "spawn_balance", "balance": balance})
+        if survival_pilot is not None:
+            survival_pilot.set_spawn_balance(balance)
+
+    def shop_step(visible, certified_prompt=handoff_mod.NO_CERTIFICATE):
         """One rendered-frame shopping decision (#253); journaled, never invented.
 
         Only ``use`` is dispatched, and only when the policy has an exact,
         recognized prompt. ``reload`` and ``switch`` stay advisory: the combat
         controller owns reloads and weapon selection, so they are not sent twice.
+        ``certified_prompt`` is the OCR prompt read on this exact post-stop frame (the wall handoff); without it the
+        prompt is the newest snapshot. Returns the ShopDecision made, or None before the baseline exists.
         """
-        nonlocal shop, wall_transactions
+        nonlocal shop, wall_transactions, last_decision
+        last_decision = None
         reading = reading_for(visible)
         if reading is None:
-            return
+            return last_decision
         if shop is None:
-            # The spawn baseline is the first readable HUD balance in the first
-            # five seconds, before any income or spend, not one unlucky frame.
-            if visible.t_mono - start > 5:
-                return
+            if wall_transactions:
+                return last_decision
             balance = reading.labels.get("visible_score")
             if balance is None:
-                return
-            shop = ShopPolicy(balance)
-            shop_log.append({"at": visible.t_mono, "event": "spawn_balance", "balance": balance})
-            if survival_pilot is not None:
-                survival_pilot.set_spawn_balance(balance)
+                if not shop_log or shop_log[-1].get("event") != "spawn_balance_unread":
+                    shop_log.append({"at": visible.t_mono, "event": "spawn_balance_unread"})
+                return last_decision
+            open_shop(balance, visible.t_mono)
+        labels = handoff_mod.decision_labels(reading.labels, certified=certified_prompt)
         wall = reading.wall
         if wall.recognized and len(shop_wall_cues) < 6:
             shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
@@ -293,7 +321,7 @@ def _run(ctx):
             screenshot(visible, f"wall-cue-{len(shop_wall_cues)}.png")
 
         def view_for(room):
-            return ShopView.from_labels(reading.t_mono, reading.labels or {"clip": None}, room=room)
+            return ShopView.from_labels(reading.t_mono, labels or {"clip": None}, room=room)
 
         room = "spawn" if wall.recognized else None
         view = view_for(room)
@@ -308,7 +336,11 @@ def _run(ctx):
                                              guns_owned=resupply_mod.confirmed_guns(shop.journal))
             # Resupply has priority over a repair trip while the gun is dry (#289): the repair waits.
             gun_state["dry"] = view.depleted
+        if certified_prompt is not handoff_mod.NO_CERTIFICATE:
+            # Every certified read is journaled before the decision it leads to, whatever the decision (#289).
+            shop.decision(view, "read", "certified_prompt", prompt=certified_prompt, frame_t=visible.t_mono)
         decision = shop.decide(view, time.monotonic())
+        last_decision = decision
         if survival_pilot is not None and room is None:
             # Away from the spawn wall a low or dry gun asks for a trip: the Kar98k, its refill or the Carbine (#289).
             request = survival_mode.resupply_request(
@@ -325,7 +357,7 @@ def _run(ctx):
             purchase_corroboration.append({"at": visible.t_mono,
                                            "engine_weapons_private": ctx.probe("weapons").get("weapons")})
         if decision.action == "wait":
-            return
+            return last_decision
         if not shop_log or shop_log[-1].get("reason") != decision.reason:
             shop_log.append({"at": visible.t_mono, "action": decision.action, "reason": decision.reason,
                              "balance": view.balance, "weapon": view.weapon, "clip": view.clip,
@@ -344,7 +376,7 @@ def _run(ctx):
                     shop.abandon(view, "wall_transactions_exhausted")
                     entry.update(abandoned=True, reason="wall_transactions_exhausted")
                     entry["input"] = []
-                    return
+                    return last_decision
                 wall_transactions += 1
                 before, price = view.balance, SHOP_PRICES[view.prompt]
 
@@ -407,7 +439,7 @@ def _run(ctx):
                     verdict, paused = "clear", False
                     for _ in range(panel.MAX_ESCAPES + 1 + panel.CONFIRM_FRAMES):
                         frame = player.frame()
-                        verdict = guard.observe(ocr.wait_for("panel", frame), at=time.monotonic())
+                        verdict = guard.observe(ocr.wait_for("panel", frame, pump=pump_frames), at=time.monotonic())
                         if verdict == "confirming":
                             continue  # a second fresh frame must agree before any Escape (#289 take 13)
                         if verdict != "escape":
@@ -441,7 +473,7 @@ def _run(ctx):
                 ocr.set_fast_score(True)
                 try:
                     outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S),
+                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
                                        press=press, back_up=back_up, veto=veto_on)
                 finally:
                     ocr.set_fast_score(False)
@@ -502,10 +534,11 @@ def _run(ctx):
         return evidence
 
     def approach_wall(wall_name, reason):
-        """Survival: navigate to a wall, then hand off to the certified approach (#289). Standard: the approach alone.
+        """Survival: navigate to a wall, then the OCR-certified wall handoff (#289). Standard: the pixel approach alone.
 
         The hand-off happens only after an arrival. A navigation that a zombie or a blocked path ended skips it, so
-        the approach never walks toward a wall with a zombie inside the threat radius; the loop retries the spawn buy.
+        nothing walks toward a wall with a zombie inside the threat radius; the loop retries the spawn buy.
+        The standard path is the aided diagnostic, which keeps the outline approach (survival retired it).
         """
         if survival_pilot is None:
             spawn_approach()
@@ -514,11 +547,11 @@ def _run(ctx):
             approach["ended_at"] = time.monotonic()
             approach["end_reason"] = "navigation_not_arrived"
             return False
-        spawn_approach()
+        wall_handoff(wall_name, reason)
         return True
 
     def spawn_approach():
-        """Bounded frame-driven walk from spawn to the spawn-room wall (#253).
+        """Bounded frame-driven walk from spawn to the spawn-room wall (#253). Standard (aided diagnostic) only.
 
         The planner (waw_harness.playerbot_approach) picks every step from the newest
         rendered frame and the wall transaction state: a recognized outline is centred by
@@ -584,6 +617,50 @@ def _run(ctx):
         approach["end_reason"] = "zombie_closed" if threat_ended else plan.end_reason
         approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
                                     for entry in (shop.journal if shop is not None else []))
+        player.set_phase("navigation")
+
+    def wall_handoff(wall_name, reason):
+        """Survival arrival at a wall: the OCR-certified buy, with no pixel outline approach (#289 contract 2026-12-10).
+
+        The planner and its journal live in waw_harness.playerbot_handoff. Each pass reads the rendered prompt on one
+        post-stop frame through the OCR worker; shop_step journals that read and its decision, and buys only through the
+        certified tap and debit poll (#375). With no wall prompt read, one bounded piece (a look or a short step) moves
+        the bot, and the next pass re-reads. A zombie inside the threat radius, a lost session or the bound ends it.
+        """
+        player.set_phase("navigation")
+        plan = handoff_mod.WallHandoff(time.monotonic())
+        threat_next = [0.0]
+
+        def threat():
+            if time.monotonic() < threat_next[0]:
+                return False
+            threat_next[0] = time.monotonic() + APPROACH_THREAT_CHECK_S
+            distance, _ = survival_mode.nearest_aim(sample_game(ctx, clock=time.monotonic))
+            return distance is not None and distance <= navigate.THREAT_UNITS
+
+        def read_certified(frame):
+            return ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames)
+
+        def shop_on(frame, label):
+            record_scene(frame, "handoff")
+            return shop_step(frame, certified_prompt=label)
+
+        def sweep(piece):
+            if piece == "forward":
+                player.act(GameplayAction("forward", FORWARD_PIECE_S))
+            else:
+                player.maneuver_tick(piece)
+
+        outcome = handoff_mod.run_handoff(
+            plan, next_frame=player.frame, log=ctx.input.log, read_prompt=read_certified, shop_step=shop_on,
+            sweep=sweep, clock=time.monotonic,
+            active=lambda: ctx.session.alive() and ctx.input.is_focused(ctx.window),
+            threat=threat, pending=lambda: shop is not None and shop.pending is not None)
+        approach["ended_at"] = time.monotonic()
+        approach["end_reason"] = outcome
+        approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
+                                    for entry in (shop.journal if shop is not None else []))
+        approach["handoff"] = {"wall": wall_name, "reason": reason, **plan.summary()}
         player.set_phase("navigation")
 
     def search():
@@ -905,11 +982,12 @@ def _run(ctx):
             reader.read_through(first)
             initial = record_scene(first, "engagement")
             ctx.require("initial_static_landmark", initial)
-            if survival_pilot is not None:
-                # The spawn HUD baseline is read within five seconds of the start (shop_step), so it is read from this
-                # first frame before the engine-guided walk to the Kar98k wall (#289). The buy path that follows is
-                # the same certified one, and it stays gated by the rendered prompt.
-                shop_step(first)
+            if survival_pilot is not None and shop is None:
+                # The spawn HUD baseline is certified from this first frame before the engine-guided walk (#289 take 14:
+                # a 5 s window from the start closed during navigation). Nothing is spent yet, so it is the true baseline.
+                balance = ocr.wait_for("score", first, timeout=SPAWN_BALANCE_WAIT_S, pump=pump_frames)
+                if balance is not None:
+                    open_shop(balance, first.t_mono)
             approach_wall("kar98k_wall", "spawn_kar98k")
             facade_at_approach_end = bool(scene and scene[-1]["recognized"])
             if not facade_at_approach_end:
