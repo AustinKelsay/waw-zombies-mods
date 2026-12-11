@@ -1,7 +1,9 @@
 """Companion weapon tiers: confirmed damage per tier on one stock map (#115).
 
-A tier passes only when a zombie really loses health and the owner is credited. ``COMPANION_FIRE``
-alone is not proof: the engine refuses some weapons and carries on.
+A tier passes only when a zombie really loses health. ``COMPANION_FIRE`` alone is not proof: the engine
+refuses some weapons and carries on. Each tier misses a share of its shots (#396): the measured miss rate is
+checked against the tier's, and the fire profile's damage rate is compared on the shots that were not misses.
+The owner's score never moves while the Companion fights (#397).
 """
 
 from __future__ import annotations
@@ -75,6 +77,18 @@ NEW_TIERS = (
     ("WONDER", 10000, "ray_gun", "zombie_mg42"),
 )
 TIERS = {"prototype": OLD_TIERS, "asylum": OLD_TIERS, "sumpf": NEW_TIERS, "factory": NEW_TIERS}
+# Each tier's miss chance (#396, _bz_rules bz_get_companion_tier miss_pct): Rifle, SMG, LMG, Wonder.
+MISS_PCT = (20, 25, 30, 20)
+# Binomial standard deviations allowed between the measured miss rate and the tier's.
+MISS_SIGMAS = 3.5
+
+
+def miss_rate_ok(misses: int, shots: int, pct: int) -> tuple[bool, float, float]:
+    """(within tolerance, measured rate, tolerance) for ``misses`` of ``shots`` against ``pct``."""
+    p = pct / 100
+    rate = misses / shots if shots else 0.0
+    tolerance = MISS_SIGMAS * math.sqrt(p * (1 - p) / shots) if shots else 0.0
+    return shots > 0 and abs(rate - p) <= tolerance, rate, tolerance
 
 
 def scenario(short: str) -> Scenario:
@@ -93,7 +107,7 @@ def scenario(short: str) -> Scenario:
 
 
 def _buy(ctx, item: str, price: int, spots) -> None:
-    """Real F and click. No exact debit: Companions score hits for the owner in the meantime."""
+    """Real F and click."""
     common.open_station(ctx, "arsenal", spots=spots)
     event = common.click_item(ctx, "arsenal", f"btn_companion_{item}", item, spots=spots)
     common.close_station(ctx)
@@ -213,9 +227,14 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
     kept = [(cycle, gap) for (cycle, _), gap in zip(cycles, gaps) if gap[-1] <= STALL_GAP_MS]
     hit_shots = [shot for cycle, _ in kept for shot in cycle]
     body, head = BULLET_DAMAGE[short][tier]
-    bullet_damage = [int(shot["dmg"]) for shot in hit_shots]
+    # A miss (#396) still spends the shot: the rate is compared on the shots that were not misses.
+    aimed = [shot for shot in hit_shots if shot.get("miss") != "1"]
+    common.record(ctx, "cycle_misses", {"shots": len(hit_shots), "misses": len(hit_shots) - len(aimed)})
+    ctx.require("misses_deal_nothing", all(shot["dmg"] == "0" for shot in hit_shots if shot.get("miss") == "1"),
+                str([shot for shot in hit_shots if shot.get("miss") == "1"][:2]))
+    bullet_damage = [int(shot["dmg"]) for shot in aimed]
     head_hits = bullet_damage.count(head)
-    impact_damage = sum(impacts.get(shot["ms"], 0) for shot in hit_shots)
+    impact_damage = sum(impacts.get(shot["ms"], 0) for shot in aimed)
     raw_dealt = sum(bullet_damage) + impact_damage
     # Compare with the v0.9.6 body-hit baseline. Only recognized headshot values
     # are converted, so misses and unrecognized damage still affect the check.
@@ -224,12 +243,17 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
     elapsed_ms = sum(sum(gap) for _, gap in kept)
     actual = 1000 * dealt / elapsed_ms
     baseline = BASELINE_DPS[short][tier]
-    common.record(ctx, "sustained_direct_dps", {"observed": round(actual, 2), "v0.9.6": round(baseline, 2),
-                                                "shots": len(hit_shots), "damage": dealt, "raw_damage": raw_dealt,
+    # The profile's rate on the aimed shots: what the observed rate would be with no misses.
+    aimed_rate = actual * len(hit_shots) / len(aimed) if aimed else 0.0
+    common.record(ctx, "sustained_direct_dps", {"observed": round(actual, 2), "aimed_shots_rate": round(aimed_rate, 2),
+                                                "v0.9.6": round(baseline, 2), "shots": len(hit_shots),
+                                                "aimed_shots": len(aimed), "damage": dealt, "raw_damage": raw_dealt,
                                                 "head_hits": head_hits, "elapsed_ms": elapsed_ms})
-    ctx.require("sustained_direct_dps_within_ten_percent", abs(actual / baseline - 1) <= 0.10,
-                f"{dealt} damage in {elapsed_ms}ms = {actual:.1f}/s, previous {baseline:.1f}/s")
-    return actual
+    ctx.require("aimed_shot_dps_within_ten_percent", abs(aimed_rate / baseline - 1) <= 0.10,
+                f"{dealt} damage from {len(aimed)} of {len(hit_shots)} shots in {elapsed_ms}ms = {actual:.1f}/s "
+                f"({aimed_rate:.1f}/s per aimed shot), previous {baseline:.1f}/s")
+    # Ranked on aimed shots: the miss rates are checked on their own.
+    return aimed_rate
 
 
 def run(ctx, short: str) -> None:
@@ -241,6 +265,7 @@ def run(ctx, short: str) -> None:
     target = (round(x - TARGET_DISTANCE * math.cos(yaw)), round(y - TARGET_DISTANCE * math.sin(yaw)), z)
     dealt: dict[str, int] = {}
     measured_rates = []
+    miss_rates: dict[str, dict] = {}
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
 
@@ -276,7 +301,17 @@ def run(ctx, short: str) -> None:
             ctx.send("invuln 1")
             common.record(ctx, "dealt", dealt[label])
             ctx.require("zombie_lost_health", dealt[label] > 0, str(dealt[label]))
-            ctx.require("owner_credited", score_after > score_before, f"{score_before} -> {score_after}")
+            # Companions pay their owner no points (#397).
+            ctx.require("owner_paid_nothing", score_after == score_before, f"{score_before} -> {score_after}")
+            ctx.tail.poll()
+            shots = [e.fields for e in ctx.tail.events_since(cadence_start, "BZ_EVENT", "COMPANION_FIRE",
+                                                             id=fire.fields["id"], held=held)]
+            misses = sum(1 for shot in shots if shot.get("miss") == "1")
+            ok, rate, tolerance = miss_rate_ok(misses, len(shots), MISS_PCT[row])
+            miss_rates[label] = {"shots": len(shots), "misses": misses, "rate": round(rate, 3),
+                                 "tier_pct": MISS_PCT[row], "tolerance": round(tolerance, 3)}
+            common.record(ctx, "miss_rate", miss_rates[label])
+            ctx.require("miss_rate_near_tier", ok, str(miss_rates[label]))
             ctx.require("player_unhurt", player.get("health") == str(PLAYER_HEALTH), player.get("health", ""))
             ctx.capture(f"{short}_{label.lower()}")
             if row == 0:
@@ -286,6 +321,7 @@ def run(ctx, short: str) -> None:
     with ctx.step("assert_tiers_rank"):
         common.record(ctx, "dealt_by_tier", dealt)
         common.record(ctx, "measured_rates", measured_rates)
+        common.record(ctx, "miss_rates_by_tier", miss_rates)
         rifle, smg, lmg, wonder = measured_rates
         ctx.require("rifle_smg_lmg_rank", rifle < smg < lmg, str(measured_rates))
         ctx.require("wonder_beats_lmg", wonder > 1.5 * lmg, str(measured_rates))

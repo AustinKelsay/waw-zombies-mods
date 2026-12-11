@@ -481,6 +481,9 @@ class TestCompanionCombat(unittest.TestCase):
         _hire(gsc, player)
         (comp,) = _companions(gsc)
         comp.set_pos(0.0, 0.0, 0.0)
+        # No miss roll and no spread (#396): this is the hit contract.
+        comp.set_field("bz_miss_pct", 0)
+        comp.set_field("bz_spread", 0)
         far = _zombie("Far", 700.0, 0.0)
         near = _zombie("Near", 0.0, 300.0)
         gsc.ai_enemies.extend([far, near])

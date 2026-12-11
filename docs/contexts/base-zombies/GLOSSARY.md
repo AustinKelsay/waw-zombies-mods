@@ -107,11 +107,11 @@ A weapon or item bought from a wall: its model hangs on the wall, a hint shows i
 _Avoid_: Chalk buy, Wall weapon station
 
 **Companion**:
-A hireable AI squad ally, available in Enhanced Mode and Zombie Gauntlet (never in Classic Mode), that follows its owner, keeps purchased weapons permanently, feeds kill points to its owner, respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
+A hireable AI squad ally, available in Enhanced Mode and Zombie Gauntlet (never in Classic Mode), that follows its owner, keeps purchased weapons permanently, misses some of its shots, earns its owner no points (its kills still count as the owner's for drops and Insta-Kill), respawns each round if killed, and never blocks player movement or gunfire (capped at 4 total squad members including human players).
 _Avoid_: Bot, Mercenary, Turret
 
 **Companion Weapon Tier**:
-One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought in order per Companion at the Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies, with the Ray Gun's own flash, sounds, impact and cadence.
+One step of a Companion's weapon progression (Rifle, SMG, LMG, Wonder), bought in order per Companion at the Squad Station and kept across rounds. Each tier fires a stock bullet weapon of the current Stock Map; the Wonder tier holds the Ray Gun, fires the LMG weapon, and adds scripted impact damage to zombies, with the Ray Gun's own flash, sounds, impact and cadence. Each tier has its own miss chance and spread (Rifle 20%/3u, SMG 25%/5u, LMG 30%/6u, Wonder 20%/3u).
 _Avoid_: Companion level, Loadout, Companion gun
 
 **Squad Order**:

@@ -74,6 +74,12 @@ def _feedback(gsc, player) -> str:
     return player.client_dvars.get("ui_bz_feedback", "")
 
 
+def _perfect_aim(comp) -> None:
+    """No miss roll and no spread (#396), for contracts about what a hit does."""
+    comp.set_field("bz_miss_pct", 0)
+    comp.set_field("bz_spread", 0)
+
+
 def _squad_huds(gsc) -> list:
     return [h for h in gsc.live_hud_elems if h.current_text.startswith("SQUAD")]
 
@@ -268,7 +274,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
 
 
 class TestCompanionTierCombat(unittest.TestCase):
-    def _armed(self, tier: int, map_name: str = "nazi_zombie_factory", player_count: int = 1):
+    def _armed(self, tier: int, map_name: str = "nazi_zombie_factory", player_count: int = 1, perfect_aim: bool = True):
         _, gsc, players = _setup(map_name, player_count=player_count)
         _hire(gsc, players[0])
         (comp,) = _companions(gsc)
@@ -277,6 +283,8 @@ class TestCompanionTierCombat(unittest.TestCase):
         comp.set_pos(0.0, 0.0, 0.0)
         for p in players:
             p.set_pos(-2000.0, 0.0, 0.0)
+        if perfect_aim:
+            _perfect_aim(comp)
         return gsc, players, comp
 
     def _tick(self, gsc, comp, now: int):
@@ -728,6 +736,7 @@ class TestCompanionTierCombat(unittest.TestCase):
         for tier in range(4):
             if tier:
                 _upgrade(gsc, player)
+                _perfect_aim(comp)
             self._fire(gsc, comp, 10000 * (tier + 1), 10000 * (tier + 1) + 100)
         self.assertEqual(
             [(h["held"], h["src"]) for h in self._events(gsc, "COMPANION_HIT")],

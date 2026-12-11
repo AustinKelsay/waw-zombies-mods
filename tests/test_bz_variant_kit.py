@@ -374,6 +374,9 @@ class TestCompanionsTargetAndDamageIt(unittest.TestCase):
                 companion_tests._hire(gsc, players[0])
                 (comp,) = companion_tests._companions(gsc)
                 comp.set_pos(0.0, 0.0, 0.0)
+                # No miss roll and no spread (#396): this is the hit contract.
+                comp.set_field("bz_miss_pct", 0)
+                comp.set_field("bz_spread", 0)
                 players[0].set_pos(-2000.0, 0.0, 0.0)
                 leader = pack_leader(companion_tests._zombie("Leader", 600.0, 0.0, health=PACK_LEADER_HP))
 

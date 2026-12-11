@@ -60,7 +60,8 @@
 //     round stays open while it lives; Insta-Kill, the Nuke and the Wunderwaffe treat it as a zombie.
 //   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
 //     stock per-round drop cap (event=reward;drop=capped once the round reached it). A kill with no
-//     attacker (the stock Nuke, the stock stuck-zombie failsafe) pays nothing and drops nothing.
+//     attacker (the stock Nuke, the stock stuck-zombie failsafe) pays nothing and drops nothing. A Companion's
+//     kill (killer_kind=companion) drops the Power-up but pays no bounty (#397).
 //   - Volatile (#363): 3x round health (at least 1,500), stock movement, 1x hits. Fire and acid deal 25%
 //     (the Flamethrower and its DoT, the Acid Sprayer stream, splash and puddles; their slows still apply). 0.75 s
 //     after it dies it bursts within 160 units: players take a flat 40, zombies 1x round health credited to its
@@ -1052,7 +1053,12 @@ bz_variants_on_death( rec, attacker )
 		bz_variants_elite_on_death( rec, attacker, origin );
 		return;
 	}
-	points = bz_variants_award_kill( rec.v, attacker );
+	// A Companion's kill pays no kill points (#397); its drop still comes.
+	points = 0;
+	if ( !bz_variants_companion_kill( rec.ai, attacker ) )
+	{
+		points = bz_variants_award_kill( rec.v, attacker );
+	}
 	last = bz_variants_release_round_hold( rec, origin );
 	bz_variants_fx_clear( rec );
 	bz_variants_hud_clear( rec, "death" );
@@ -2026,9 +2032,10 @@ bz_variants_elite_chilled( ai, now )
 	return IsDefined( ai.bz_cryo_chill_ms ) && now - Int( ai.bz_cryo_chill_ms ) <= 250;
 }
 
-// Who killed it: "player" (a player, and a Companion, whose MagicBullet and impact damage credit its owner),
-// "companion" (a Companion actor itself), or "none" (no attacker: the stock Nuke and stuck-zombie failsafe).
-bz_variants_elite_killer_kind( attacker )
+// Who killed it: "player", "companion" (a Companion actor itself, or a Companion's blow, which credits its owner:
+// bz_variants_companion_kill) or "none" (no attacker: the stock Nuke and stuck-zombie failsafe). ai is the dying
+// zombie, when known.
+bz_variants_elite_killer_kind( attacker, ai )
 {
 	if ( !IsDefined( attacker ) )
 	{
@@ -2036,6 +2043,10 @@ bz_variants_elite_killer_kind( attacker )
 	}
 	if ( IsPlayer( attacker ) )
 	{
+		if ( bz_variants_companion_kill( ai, attacker ) )
+		{
+			return "companion";
+		}
 		return "player";
 	}
 	if ( IsDefined( attacker.bz_companion_id ) )
@@ -2043,6 +2054,22 @@ bz_variants_elite_killer_kind( attacker )
 		return "companion";
 	}
 	return "none";
+}
+
+// A kill a Companion made for its owner (#397): its MagicBullet and impact DoDamage name the owner, so the attacker
+// is a player. _bz_companions holds bz_companion_blow on the owner while the blow is dealt (a death it reports at
+// once) and stamps the zombie it killed with bz_companion_kill_ms (a death reported later in that frame).
+bz_variants_companion_kill( ai, attacker )
+{
+	if ( !IsDefined( attacker ) || !IsPlayer( attacker ) )
+	{
+		return false;
+	}
+	if ( IsDefined( attacker.bz_companion_blow ) && attacker.bz_companion_blow )
+	{
+		return true;
+	}
+	return IsDefined( ai ) && IsDefined( ai.bz_companion_kill_ms ) && ai.bz_companion_kill_ms == GetTime();
 }
 
 // The kill reward: a bounty for a player killer; one Power-up for a player or Companion kill while the round's
@@ -2535,7 +2562,7 @@ bz_variants_elite_on_death( rec, attacker, origin )
 {
 	// Read in the death frame, before the corpse thaws.
 	chilled = bz_variants_elite_chilled( rec.ai, GetTime() );
-	killer_kind = bz_variants_elite_killer_kind( attacker );
+	killer_kind = bz_variants_elite_killer_kind( attacker, rec.ai );
 	if ( IsDefined( level.intermission ) && level.intermission )
 	{
 		killer_kind = "none";
@@ -2694,6 +2721,12 @@ bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
 	ai = GetAiSpeciesArray( "axis", "all" );
 	zombie_hits = 0;
 	killed = 0;
+	// After a Companion kill the burst is that Companion's blow too, and pays its owner nothing (#397).
+	blow = killer_kind == "companion" && IsDefined( credit ) && IsPlayer( credit ) && IsDefined( level.bz_companions_blow_begin_fn );
+	if ( blow )
+	{
+		[[ level.bz_companions_blow_begin_fn ]]( credit );
+	}
 	for ( i = 0; i < ai.size; i++ )
 	{
 		z = ai[i];
@@ -2720,7 +2753,15 @@ bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
 		if ( !IsDefined( z ) || !IsAlive( z ) )
 		{
 			killed++;
+			if ( blow && IsDefined( z ) )
+			{
+				z.bz_companion_kill_ms = GetTime();
+			}
 		}
+	}
+	if ( blow )
+	{
+		[[ level.bz_companions_blow_end_fn ]]( credit, 0, killed );
 	}
 	if ( player_hits == 0 )
 	{
