@@ -6,6 +6,7 @@ Arrange: invulnerable host with AI pinned, a Companion hired and upgraded to the
   - a named zombie (``target0``, 600 health) on the lane, killed by the Companion;
   - a Charger forced up (``force_elite charger``) and held on the lane, killed by the Companion:
     ``event=death;killer_kind=companion;points=0`` and ``event=reward;points=0`` with a real drop;
+  - a durable named zombie (``target1``) on the lane for at least 120 shots;
   - the host's score never moves: no stock hit or kill points and no bounty;
   - ``COMPANION_FIRE`` (per-shot test log) shows misses at about the LMG's 30%, each dealing nothing.
 """
@@ -27,6 +28,9 @@ SCORE = 12345
 LMG_MISS_PCT = 30
 BUYS = (("hire", 5000), ("upgrade_1", 3000), ("upgrade_1", 5000))
 KILL_TIMEOUT_S = 90.0
+# Sustained fire at a durable zombie, for the miss rate: about 3.5 standard deviations is under 15 points here.
+MISS_SAMPLE_SHOTS = 120
+TOUGH_HEALTH = 5000000
 
 SCENARIO = Scenario(
     id="companion_points_factory",
@@ -109,6 +113,23 @@ def run(ctx) -> None:
         ctx.require("elite_dropped_a_powerup", reward.fields.get("drop") not in (None, "none", "capped"), reward.raw)
         ctx.require("elite_kill_paid_nothing", after == SCORE, f"{SCORE} -> {after}")
 
+    with ctx.step("act_sustained_fire"):
+        cursor = ctx.tail.cursor()
+        # Moved 40 units every few seconds, so the stock stuck-zombie failsafe (24 units in 30 s) never removes it.
+        spots = (target, (target[0], target[1] + 40, target[2]))
+        deadline = time.monotonic() + 240.0
+        k = 0
+        while time.monotonic() < deadline:
+            ctx.send("spawn_zombie_at {} {} {} target1 {}".format(*spots[k % 2], TOUGH_HEALTH))
+            k += 1
+            time.sleep(6.0)
+            ctx.tail.poll()
+            if len(ctx.tail.events_since(cursor, "BZ_EVENT", "COMPANION_FIRE")) >= MISS_SAMPLE_SHOTS:
+                break
+        after = _score(ctx)
+        common.record(ctx, "score_after_sustained_fire", after)
+        ctx.require("sustained_fire_paid_nothing", after == SCORE, f"{SCORE} -> {after}")
+
     with ctx.step("assert_misses"):
         ctx.tail.poll()
         shots = [e.fields for e in ctx.tail.events_since(start, "BZ_EVENT", "COMPANION_FIRE")]
@@ -121,7 +142,7 @@ def run(ctx) -> None:
         common.record(ctx, "lmg_miss_rate", {"shots": len(shots), "misses": len(misses), "rate": round(rate, 3),
                                              "tier_pct": LMG_MISS_PCT, "tolerance": round(tolerance, 3)})
         common.record(ctx, "late_awards_as_debt", {"shots_with_debt": sum(1 for d in debts if d), "debt": sum(debts)})
-        ctx.require("enough_shots", len(shots) >= 20, str(len(shots)))
+        ctx.require("enough_shots", len(shots) >= MISS_SAMPLE_SHOTS, str(len(shots)))
         ctx.require("misses_deal_nothing", all(s.get("dmg") == "0" for s in misses), str(misses[:2]))
         ctx.require("miss_rate_near_tier", abs(rate - p) <= tolerance, f"{len(misses)}/{len(shots)} = {rate:.3f}")
         pl.no_missing_assets(ctx)
