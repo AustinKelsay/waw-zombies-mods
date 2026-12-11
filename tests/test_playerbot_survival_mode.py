@@ -223,7 +223,8 @@ class SurvivalTickTests(unittest.TestCase):
         result = mode.survival_tick(pilot, sample=None, decision=CombatDecision("wait"), now=1.0,
                                     inputs=(False, True, ""), owner=owner, allowed=lambda: True, busy=False)
         self.assertEqual(result, {"movement": None, "movement_dispatched": False, "advance_gate": "not_considered:wait",
-                                  "emergency_gate": "no_zombie"})
+                                  "emergency_gate": "no_zombie", "engine_gate": "no_sample", "kite_source": None,
+                                  "engine": None})
         self.assertEqual(owner.edges, [])
 
     def test_tick_reports_why_the_emergency_was_refused(self):

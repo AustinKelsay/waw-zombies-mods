@@ -194,9 +194,17 @@ class SurvivalTickEmergencyTests(unittest.TestCase):
         self.assertIsNone(result["movement"])
         self.assertEqual(owner.edges, [])
 
-    def test_a_far_zombie_without_scenery_gets_no_movement(self):
+    def test_a_zombie_beyond_the_emergency_range_while_reloading_earns_an_engine_retreat_without_scenery(self):
+        # #289 take 19: the engine-guided trigger replaces the scenery gate. The emergency range (90) is unchanged.
         p = pilot()
         result, owner = tick(p, sample(10.0, clip=0, distance=120), "reload", now=10.0)
+        self.assertEqual(result["movement"], "retreat")
+        self.assertEqual(result["kite_source"], "engine_guided")
+        self.assertEqual(owner.edges, [("down", "s")])
+
+    def test_a_zombie_beyond_the_engine_range_gets_no_movement_without_scenery(self):
+        p = pilot()
+        result, owner = tick(p, sample(10.0, clip=0, distance=320), "reload", now=10.0)
         self.assertIsNone(result["movement"])
         self.assertEqual(owner.edges, [])
 
@@ -281,19 +289,24 @@ class RecordedFinalThirtySecondsReplayTests(unittest.TestCase):
                 self.assertNotIn(decision.action, {"fire", "knife"})
 
     def test_every_piece_is_pressed_once_and_released_by_a_later_tick(self):
+        # Every dispatched piece counts: emergency backpedals and engine-guided pieces alike (#289 take 19).
         _, out = self.replay()
         owner = out[0][3]
-        presses = [now for _, _, result, _, now in out if result["movement"] == "emergency_retreat"]
-        downs = [edge for edge in owner.edges if edge == ("down", "s")]
-        ups = [edge for edge in owner.edges if edge == ("up", "s")]
+        presses = [now for _, _, result, _, now in out if result["movement_dispatched"]]
+        downs = [edge for edge in owner.edges if edge[0] == "down"]
+        ups = [edge for edge in owner.edges if edge[0] == "up"]
         self.assertEqual(len(downs), len(presses), "a piece is pressed only on its own tick")
         self.assertGreaterEqual(len(ups), len(downs) - 1, "only the last piece may still be held at the replay's end")
         self.assertLessEqual(len(downs) - len(ups), 1)
 
-    def test_no_walk_key_other_than_the_backpedal_is_ever_pressed(self):
+    def test_every_strafe_in_the_replay_is_an_engine_guided_piece_and_no_other_key_is_pressed(self):
+        # Without scenery the landmark kite is silent, so a strafe can only come from the engine's planned piece.
         _, out = self.replay()
         keys = {key for _, _, _, owner, _ in out for _, key in owner.edges}
-        self.assertLessEqual(keys, {"s"})
+        self.assertLessEqual(keys, {"s", "a", "d"})
+        for _, _, result, _, _ in out:
+            if result["movement"] in ("strafe_left", "strafe_right"):
+                self.assertEqual(result["kite_source"], "engine_guided")
 
 
 if __name__ == "__main__":
