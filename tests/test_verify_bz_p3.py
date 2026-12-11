@@ -31,7 +31,7 @@ Loading fastfile 'mod'
       dvar set bz_event BZ_EVENT|COMPANION_DOWN|id=1;tier=SMG;reason=selftest
       dvar set bz_event BZ_EVENT|COMPANION_RESPAWN|id=1;tier=SMG;weapon=zombie_thompson;dist=62
       dvar set bz_event BZ_EVENT|COMPANION_REMOVE|id=1;reason=selftest
-      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=17;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1;staged=0;upgrade=zombie_thompson;down=1;respawn=1
+      dvar set bz_event BZ_EVENT|BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=18;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=0;cleanup=1;staged=0;upgrade=zombie_thompson;down=1;respawn=1;kills=1
 """
 
 
@@ -52,11 +52,13 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
         fixed = fixed.replace("zombie_thompson", "thompson")
         self.assertEqual(vb3.analyze_bz_p3_log(fixed, map_name="nazi_zombie_prototype")[1], [])
 
-    def test_rejects_closed_gate_missing_fire_or_zero_points(self) -> None:
+    def test_rejects_closed_gate_missing_fire_or_paid_points(self) -> None:
         for broken, needle in (
             (VALID_P3_FACTORY_LOG.replace("companions=1", "companions=0"), "companions"),
             (VALID_P3_FACTORY_LOG.replace("COMPANION_FIRE", "COMPANION_IDLE"), "COMPANION_FIRE"),
-            (VALID_P3_FACTORY_LOG.replace("points=40", "points=0"), "points"),
+            # Companions pay no points (#397).
+            (VALID_P3_FACTORY_LOG.replace("points=0;", "points=40;"), "points='40'"),
+            (VALID_P3_FACTORY_LOG.replace("points=0;", ""), "points=None"),
             (VALID_P3_FACTORY_LOG.replace("status=ok;cost=5000", "status=gate_disabled;cost=0"), "5000-point"),
         ):
             with self.subTest(needle=needle):
@@ -155,9 +157,21 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
                 self.assertIn("BZ_P3_SELFTEST_PASS upgrade=", errors[0])
 
     def test_rejects_stale_selftest(self) -> None:
-        log = VALID_P3_FACTORY_LOG.replace("checks=17;", "checks=16;")
+        log = VALID_P3_FACTORY_LOG.replace("checks=18;", "checks=17;")
         _, errors = vb3.analyze_bz_p3_log(log, "nazi_zombie_factory")
-        self.assertTrue(any("checks='16'" in e for e in errors), errors)
+        self.assertTrue(any("checks='17'" in e for e in errors), errors)
+        # The pre-#397 self-test: owner-credited points and no Companion kill.
+        stale = VALID_P3_FACTORY_LOG.replace("points=0;", "points=40;").replace(";kills=1", "")
+        _, errors = vb3.analyze_bz_p3_log(stale, "nazi_zombie_factory")
+        self.assertTrue(any("points='40'" in e for e in errors), errors)
+        self.assertTrue(any("kills=''" in e for e in errors), errors)
+
+    def test_requires_a_companion_kill_credited_to_its_owner(self) -> None:
+        for new in (";kills=0", ";kills=", ""):
+            with self.subTest(new=new):
+                errors = self._errors_after(";kills=1", new)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("BZ_P3_SELFTEST_PASS kills=", errors[0])
 
     def test_requires_idle_run_fire_animation_and_rejects_xanim_errors(self) -> None:
         no_fire = VALID_P3_FACTORY_LOG.replace("state=fire;anim=pb_stand_ads+pt_stand_shoot_ads", "state=aim;anim=pb_stand_ads")
@@ -176,7 +190,7 @@ class TestVerifyBaseZombiesP3LogAnalyzer(unittest.TestCase):
 
     def test_rejects_selftest_fail_fatal_errors_and_missing_pass(self) -> None:
         failed = VALID_P3_FACTORY_LOG.replace(
-            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=17;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=40;cleanup=1;staged=0;upgrade=zombie_thompson;down=1;respawn=1",
+            "BZ_P3_SELFTEST_PASS|map=nazi_zombie_factory;checks=18;model=char_rus_guard_chernova_zomb;cap=3;follow_dist=62;points=0;cleanup=1;staged=0;upgrade=zombie_thompson;down=1;respawn=1;kills=1",
             "BZ_P3_SELFTEST_FAIL|map=nazi_zombie_factory;passed=7;failed=1;reasons=teleport_catch_up",
         )
         _, errors = vb3.analyze_bz_p3_log(failed)
