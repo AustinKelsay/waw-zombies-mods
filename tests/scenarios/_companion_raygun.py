@@ -15,7 +15,7 @@ import _common as common
 import _companion_tiers as tiers
 import _matrix
 from waw_harness import capture, oracles
-from waw_harness.scenarios import Scenario
+from waw_harness.scenarios import Scenario, ScenarioFailure
 
 WONDER_BUYS = (("hire", 5000), ("upgrade_1", 3000), ("upgrade_1", 5000), ("upgrade_1", 10000))
 # The Companion stands this far down the lane and to the side of the camera, so its barrel and the target
@@ -28,9 +28,15 @@ BURST = (56, 0.055)
 GREEN_MIN = 110
 GREEN_LEAD = 40
 GREEN_RISE = 40
-WINDOW = 28
-MIN_GREEN_PIXELS = 12
+# The flash sits on the barrel; the impact burst blooms around and behind the target's body (first rig
+# run, Der Riese: up to 1,589 barrel and 5,132 impact pixels, against 0 and 22 in the paused control,
+# where the 22 are a HUD ring beside the target).
+BARREL_WINDOW = 28
+IMPACT_WINDOW = 60
+MIN_GREEN_PIXELS = 150
 # Console lines that would mean a Ray Gun alias or effect did not resolve.
+# Shi No Numa can still be in its intro with no zombie to place after the four quick purchases.
+TARGET_WAIT_S = 60.0
 MISSING = ("missing soundalias", "unknown sound", "couldn't find", "could not load", "cannot find")
 
 
@@ -68,7 +74,7 @@ def _project(point, eye, yaw, pitch, image):
             round(image.height / 2 - focal * sum(a * b for a, b in zip(delta, up)) / depth))
 
 
-def green_pixels(image, control, centre, window: int = WINDOW) -> int:
+def green_pixels(image, control, centre, window: int) -> int:
     """Ray Gun green pixels around ``centre`` that the paused control frame does not have."""
     if centre is None:
         return 0
@@ -80,6 +86,18 @@ def green_pixels(image, control, centre, window: int = WINDOW) -> int:
             if green >= GREEN_MIN and green - max(red, blue) >= GREEN_LEAD and green - control.pixel(x, y)[1] >= GREEN_RISE:
                 count += 1
     return count
+
+
+def _place_target(ctx, target) -> None:
+    deadline = time.monotonic() + TARGET_WAIT_S
+    while True:
+        try:
+            tiers._place(ctx, target, mode="firing_target")
+            return
+        except ScenarioFailure as exc:
+            if "no_zombie" not in str(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(2.0)
 
 
 def _lane(short: str):
@@ -108,8 +126,9 @@ def run(ctx, short: str) -> None:
     with ctx.step("stage"):
         point = "stage_companion 0 {} {} {}".format(*comp)
         ctx.send(point)
-        tiers._place(ctx, target, mode="firing_target")
+        # Stand on the lane first: Shi No Numa only spawns zombies in the zones around the player.
         ctx.send("teleport {} {} {} {} {}".format(*camera, view_yaw, PITCH))
+        _place_target(ctx, target)
         time.sleep(0.3)
         player = ctx.probe("players")
         eye = oracles.parse_vec(player["eye"])
@@ -142,17 +161,17 @@ def run(ctx, short: str) -> None:
         common.record(ctx, "projected", {"muzzles": sorted(muzzles), "aims": sorted(aims)})
         ctx.require("barrel_and_target_in_view", bool(muzzles) and bool(aims), "projected behind the camera")
 
-        def best(image, points) -> int:
-            return max((green_pixels(image, control, p) for p in points), default=0)
+        def best(image, points, window) -> int:
+            return max((green_pixels(image, control, p, window) for p in points), default=0)
 
-        quiet = (best(negative, muzzles), best(negative, aims))
+        quiet = (best(negative, muzzles, BARREL_WINDOW), best(negative, aims, IMPACT_WINDOW))
         common.record(ctx, "negative_control_green", {"barrel": quiet[0], "impact": quiet[1]})
         ctx.require("negative_control_is_not_green", max(quiet) < MIN_GREEN_PIXELS, str(quiet))
         flash = impact = (0, "")
         for frame in frames:
             image = capture.read_png(frame.path)
-            flash = max(flash, (best(image, muzzles), frame.label))
-            impact = max(impact, (best(image, aims), frame.label))
+            flash = max(flash, (best(image, muzzles, BARREL_WINDOW), frame.label))
+            impact = max(impact, (best(image, aims, IMPACT_WINDOW), frame.label))
         common.record(ctx, "ray_gun_flash", {"green": flash[0], "frame": flash[1]})
         common.record(ctx, "ray_gun_impact", {"green": impact[0], "frame": impact[1]})
         ctx.require("green_flash_at_the_barrel", flash[0] >= MIN_GREEN_PIXELS, str(flash))
