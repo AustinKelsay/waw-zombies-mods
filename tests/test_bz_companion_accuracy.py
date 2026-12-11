@@ -202,8 +202,11 @@ class TestMisses(unittest.TestCase):
                 _fire_shots(gsc, comp, 200)
                 ends = [_vec(s["end"]) for s in gsc.magic_bullets]
                 # Across the shot (x here) and up or down, never along it.
-                self.assertTrue(all(abs(x) <= spread and y == 600.0 and abs(z - 44) <= spread for x, y, z in ends))
-                self.assertGreater(len({(round(x), round(z)) for x, _, z in ends}), spread)
+                # Up or down by the spread, across (x here) by a third of it, never along it.
+                across = spread // 3
+                self.assertTrue(all(abs(x) <= across and y == 600.0 and abs(z - 44) <= spread for x, y, z in ends))
+                self.assertEqual({round(z) - 44 for _, _, z in ends}, set(range(-spread, spread + 1)))
+                self.assertEqual({round(x) for x, _, _ in ends}, set(range(-across, across + 1)))
 
 
 class TestCompanionPoints(unittest.TestCase):

@@ -2246,8 +2246,8 @@ bz_get_portal_max_charges( has_grenadier )
 // splash_damage (zombies within splash_radius of it) are scripted on top of the bullet; 0 = none.
 // fire_sound, flash_fx, impact_fx, impact_sound and reload_sound (Wonder only) replace the bullet tracer.
 // Accuracy (#396): miss_pct is each shot's chance to miss, aimed clear of every zombie so it deals nothing;
-// spread is how far (units, each way, across the shot and up or down) a shot that hits may land from the
-// aim point. A miss still spends the shot, so the sustained rates below fall by miss_pct.
+// spread is how far (units, each way, up or down, and a third of that across the shot) a shot that hits may land
+// from the aim point. A miss still spends the shot, so the sustained rates below fall by miss_pct.
 // Undefined outside tiers 0..3.
 bz_get_companion_tier( tier, map_name )
 {

@@ -1555,15 +1555,17 @@ bz_companions_get_aim_point( target )
 	return target.origin + ( 0, 0, 44 );
 }
 
-// A shot that hits (#396) lands up to `spread` units from the aim point: across the shot and up or down.
+// A shot that hits (#396) lands up to `spread` units above or below the aim point, and a third of that across the
+// shot: live on Verruckt (#396), a full `spread` across put Rifle rounds into the zombie's raised arms for part damage.
 bz_companions_get_spread_aim( chest, centre, spread )
 {
 	if ( spread <= 0 )
 	{
 		return centre;
 	}
+	across = Int( spread / 3 );
 	side = bz_companions_get_side( chest, centre );
-	return centre + side * RandomIntRange( 0 - spread, spread + 1 ) + ( 0, 0, RandomIntRange( 0 - spread, spread + 1 ) );
+	return centre + side * RandomIntRange( 0 - across, across + 1 ) + ( 0, 0, RandomIntRange( 0 - spread, spread + 1 ) );
 }
 
 // The level unit vector across a shot from `from` to `to` (+x for a shot straight down).
