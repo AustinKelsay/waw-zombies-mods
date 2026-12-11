@@ -698,14 +698,14 @@ class TestAgentRuntime(unittest.TestCase):
         status = GscStruct()
         status.set_field("alpha", 0.92)
         self.player.set_field("bz_perks_hud", status)
-        self.player.set_field("bz_perks_hud_text", "STATUS: 2 Monkey Bombs kept for Der Riese")
+        self.player.set_field("bz_perks_hud_text", "STATUS: 2 Monkey Bombs kept for the next map")
         emitted.clear()
         self._send(3, "p3", "probe hud")
         probe = [e for e in emitted if e.startswith("BZT|PROBE|")][0]
-        self.assertIn(";status=STATUS: 2 Monkey Bombs kept for Der Riese;icons=", probe)
+        self.assertIn(";status=STATUS: 2 Monkey Bombs kept for the next map;icons=", probe)
         from waw_harness.logtail import parse_fields
 
-        self.assertEqual(parse_fields(probe.split("|", 2)[2])["status"], "STATUS: 2 Monkey Bombs kept for Der Riese")
+        self.assertEqual(parse_fields(probe.split("|", 2)[2])["status"], "STATUS: 2 Monkey Bombs kept for the next map")
         status.set_field("alpha", 0)
         emitted.clear()
         self._send(4, "p4", "probe hud")

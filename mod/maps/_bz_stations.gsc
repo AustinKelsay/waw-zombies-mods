@@ -1229,6 +1229,11 @@ bz_stations_sync_stock_perks( player )
 
 bz_stations_is_drinking_perk( player )
 {
+	if ( IsDefined( player.bz_drink ) )
+	{
+		// A mod drink (#394) is paid but held until the bottle is finished.
+		return true;
+	}
 	// Searched as a list: the current weapon lags the switch, and HasWeapon() needs a precached name.
 	weapons = player GetWeaponsList();
 	for ( i = 0; IsDefined( weapons ) && i < weapons.size; i++ )
@@ -2274,7 +2279,7 @@ bz_stations_on_menu_response( player, menu, response )
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 	res = undefined;
 
-	if ( ( category == "perk" || category == "perk_t2" ) && bz_stations_is_drinking_perk( player ) )
+	if ( ( category == "perk" || category == "perk_t2" || category == "apex" ) && bz_stations_is_drinking_perk( player ) )
 	{
 		// A stock machine is mid-purchase: it has charged the player but not set the perk or
 		// drawn its icon yet, so buying now would charge twice and orphan an icon.
@@ -2337,6 +2342,19 @@ bz_stations_on_menu_response( player, menu, response )
 		{
 			player maps\_zombiemode_score::set_player_score_hud();
 		}
+		if ( source == "ui" && bz_stations_start_perk_drink( player, category, item_id, res, weapon_name ) )
+		{
+			// The perk applies when the bottle is finished; close the menu so the drink is seen.
+			if ( bz_stations_close_for_player( player ) )
+			{
+				cfields = [];
+				cfields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+				cfields[1] = bz_log_kv( "menu", norm_menu );
+				cfields[2] = bz_log_kv( "reason", "drink" );
+				bz_log_emit( "STATION_CLOSE", bz_log_join( cfields ) );
+			}
+			return true;
+		}
 		maps\_bz_hooks::bz_on_item_purchased( player, category, item_id, res, weapon_name );
 	}
 	else
@@ -2346,6 +2364,19 @@ bz_stations_on_menu_response( player, menu, response )
 
 	bz_stations_sync_player_ui( player, feedback );
 	return true;
+}
+
+// #394: on a map with the stock perk bottles a player's perk, Perk Tier 2 or Apex buy from the menu
+// (source=ui) drinks first. The Roguelite module owns the drink and applies the purchase when it ends
+// (level pointer, no cross-file reference). Scripted buys (source=api: the selftest and harness
+// arrangements) apply at once, as before.
+bz_stations_start_perk_drink( player, category, item_id, res, weapon_name )
+{
+	if ( ( category != "perk" && category != "perk_t2" && category != "apex" ) || !IsDefined( level.bz_perk_drink_fn ) )
+	{
+		return false;
+	}
+	return [[ level.bz_perk_drink_fn ]]( player, category, item_id, res, weapon_name );
 }
 
 // ---------------------------------------------------------------------------

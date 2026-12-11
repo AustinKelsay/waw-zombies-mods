@@ -171,6 +171,51 @@ bz_get_roguelite_perk_pool()
 	return pool;
 }
 
+// #394: the stock perk bottle a perk, Perk Tier 2 or Apex buy drinks (Zombie Gauntlet ADR-0004).
+// Only Verruckt, Shi No Numa and Der Riese load the four stock bottles; every other map (Nacht has
+// none) gets "" and keeps cha_ching and the blur. A stock perk drinks its own bottle. A mod perk
+// drinks the stock bottle whose machine hue is nearest its own machine's paint
+// (scripts/bz_vending_reskin.py; operator decision 2026-12-11):
+//   perk               paint               bottle
+//   staminup           orange              doubletap (amber)
+//   mule_kick          green               sleight (Speed Cola green)
+//   ap                 blue                revive (Quick Revive blue)
+//   lightweight        cyan                revive
+//   brawler            olive               doubletap
+//   double_ammo        purple              revive
+//   lightweight_heavy  navy                revive
+//   second_chance      pink                jugg (Juggernog red)
+//   blast_shield       steel blue-grey     revive
+//   grenadier          brown               doubletap
+//   lucky              yellow              doubletap
+bz_get_perk_bottle( perk_id, map_name )
+{
+	m = tolower( "" + map_name );
+	if ( !( m == "nazi_zombie_asylum" || m == "nazi_zombie_sumpf" || m == "nazi_zombie_factory" ) )
+	{
+		return "";
+	}
+	id = bz_normalize_id( perk_id );
+	if ( id == "juggernog" || id == "second_chance" )
+	{
+		return "zombie_perk_bottle_jugg";
+	}
+	if ( id == "speed_cola" || id == "mule_kick" )
+	{
+		return "zombie_perk_bottle_sleight";
+	}
+	if ( id == "double_tap" || id == "staminup" || id == "brawler" || id == "grenadier" || id == "lucky" )
+	{
+		return "zombie_perk_bottle_doubletap";
+	}
+	if ( id == "quick_revive" || id == "ap" || id == "lightweight" || id == "double_ammo" ||
+		id == "lightweight_heavy" || id == "blast_shield" )
+	{
+		return "zombie_perk_bottle_revive";
+	}
+	return "";
+}
+
 // ---------------------------------------------------------------------------
 // Catalog Validation
 // ---------------------------------------------------------------------------
@@ -2352,5 +2397,6 @@ bz_rules_get_stations_api()
 	api.bz_get_custom_pap_tier_from_weapon = ::bz_get_custom_pap_tier_from_weapon;
 	api.bz_is_valid_apex_perk = ::bz_is_valid_apex_perk;
 	api.bz_get_roguelite_perk_pool = ::bz_get_roguelite_perk_pool;
+	api.bz_get_perk_bottle = ::bz_get_perk_bottle;
 	return api;
 }

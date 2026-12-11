@@ -574,6 +574,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
                 "bar_bipod", "bar_bipod_stand", "bar_bipod_crouch", "bar_bipod_prone", "tesla_gun",
                 "kar98k_scoped_zombie", "kar98k_scoped_zombie_upgraded", "springfield",
                 "zombie_doublebarrel_sawed", "zombie_doublebarrel_sawed_upgraded",
+                "zombie_cymbal_monkey",  # #398: equipment for Nacht, Verruckt and Shi No Numa
             )),
         )
         self.assertNotIn("weapon,sp/kar98k", lines)  # Shi No Numa's own zone carries it
@@ -592,11 +593,16 @@ class TestBoxBuildAndAudit(unittest.TestCase):
             "weapon/muzzleflashes/fx_tesla_world",
         }
         self.assertEqual(set(box_weapons.BOX_STOCK_FX), expected_fx)
+        # #398 adds none: the Monkey Bomb's glow overflowed Der Riese's 400-FX pool live (stock 393 + these 7 = 400).
+        self.assertEqual(box_weapons.MONKEY_FX, ())
         self.assertEqual({line.removeprefix("fx,") for line in lines if line.startswith("fx,")}, expected_fx)
         self.assertEqual(build_mod.MOD_FF_FX_ALLOWLIST, expected_fx)
-        self.assertEqual([line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp"])
-        self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23)
-        self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78)
+        self.assertEqual(
+            [line for line in lines if line.startswith("sound,")], ["sound,bz_box_weapons,,all_sp", "sound,bz_monkey,,all_sp"]
+        )
+        self.assertEqual(len([line for line in lines if line.startswith("xmodel,")]), 23 + 2)
+        self.assertEqual(len([line for line in lines if line.startswith("xanim,")]), 78 + 4)
+        self.assertIn("rawfile,animtrees/zombie_cymbal_monkey.atr", lines)
         self.assertEqual(len(set(lines)), len(lines))
 
     def test_sound_alias_file_forces_all_sp_and_keeps_column_order(self) -> None:
@@ -662,7 +668,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
     def test_closure_audit_checks_in_zone_imports_and_trusts_the_linker_for_linked_ones(self) -> None:
         inventory = build_audit.load_stock_inventory()
         refs = inventory["box_weapon_refs"]
-        self.assertEqual(set(refs), set(box_weapons.all_import_weapons()))
+        self.assertEqual(set(refs), {*box_weapons.all_import_weapons(), box_weapons.MONKEY_WEAPON})
         mod_assets = build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines())))
         result = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory)
         self.assertEqual(result["status"], "pass", result["missing"][:5])
@@ -704,7 +710,7 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         shipped = [line for line in box_weapons.mod_csv_lines()]
         self.assertIn("material,ammo_counter_tesla", shipped)
         without = [line for line in shipped if line != "material,ammo_counter_tesla"]
-        sounds = set(box_weapons.BOX_SOUND_ALIASES)
+        sounds = {*box_weapons.BOX_SOUND_ALIASES, *box_weapons.MONKEY_SOUND_ALIASES}
         failed = build_audit.audit_box_weapon_closure(
             refs, build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(without))), inventory, mod_sound_aliases=sounds
         )
@@ -730,14 +736,15 @@ class TestBoxBuildAndAudit(unittest.TestCase):
         refs = {k: dict(v) for k, v in inventory["box_weapon_refs"].items()}
         mod_assets = build_audit.mod_csv_assets(build_audit.parse_mod_csv("\n".join(box_weapons.mod_csv_lines())))
         # Unstaging the Wunderwaffe aliases leaves them on Shi No Numa and Der Riese (their own zones) only.
-        unstaged = set(box_weapons.BOX_SOUND_ALIASES) - {"tesla_clip_in"}
+        unstaged = {*box_weapons.BOX_SOUND_ALIASES, *box_weapons.MONKEY_SOUND_ALIASES} - {"tesla_clip_in"}
         failed = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory, mod_sound_aliases=unstaged)
         self.assertEqual(
             {(m["map"], m["name"]) for m in failed["missing"]},
             {(NACHT, "tesla_clip_in"), (VERRUCKT, "tesla_clip_in")},
         )
         refs["zombie_ppsh"] = {**refs["zombie_ppsh"], "sound": [*refs["zombie_ppsh"]["sound"], "not_a_stock_alias"]}
-        failed = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory, mod_sound_aliases=set(box_weapons.BOX_SOUND_ALIASES))
+        staged = {*box_weapons.BOX_SOUND_ALIASES, *box_weapons.MONKEY_SOUND_ALIASES}
+        failed = build_audit.audit_box_weapon_closure(refs, mod_assets, inventory, mod_sound_aliases=staged)
         self.assertEqual({(m["map"], m["weapon"], m["name"]) for m in failed["missing"]}, {(NACHT, "zombie_ppsh", "not_a_stock_alias")})
 
     def test_staged_sound_aliases_read_the_alias_files_first_column(self) -> None:
@@ -1059,7 +1066,7 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
                 f"\\worldFlashEffect\\misc/fx_zombie_bloodsplat\\viewModel\\viewmodel_{weapon}",
                 encoding="latin1",
             )
-        for name in (*box_weapons.BOX_XMODELS, *bz_models.ALL_CUSTOM_XMODELS):
+        for name in (*box_weapons.BOX_XMODELS, *box_weapons.MONKEY_XMODELS, *bz_models.ALL_CUSTOM_XMODELS):
             (raw / "xmodel" / name).write_bytes(b"x")
         # The staged Gauntlet Roguelite script needs its Perk Machine xmodels and images (stand-ins here).
         for name in build_mod.bz_vending_reskin.VENDING_XMODELS:
@@ -1067,20 +1074,24 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
         (raw / "images").mkdir(parents=True, exist_ok=True)
         for img in build_mod.bz_vending_reskin.VENDING_IMAGES:
             (raw / "images" / f"{img}.iwi").write_bytes(b"IWi")
-        for name in box_weapons.BOX_XANIMS:
+        for name in (*box_weapons.BOX_XANIMS, *box_weapons.MONKEY_XANIMS):
             (raw / "xanim" / name).write_bytes(b"x")
-        for name in box_weapons.BOX_MATERIALS:
+        for name in (*box_weapons.BOX_MATERIALS, *box_weapons.MONKEY_MATERIALS):
             (raw / "materials" / name).write_bytes(b"x")
-        for name in box_weapons.BOX_STOCK_FX:
+        for name in (*box_weapons.BOX_STOCK_FX, *box_weapons.MONKEY_FX):
             fx = raw / "fx" / f"{name}.efx"
             fx.parent.mkdir(parents=True, exist_ok=True)
             fx.write_text("stock fx")
-        rows = "".join(f"{a},SFX\\box\\{a}.wav,,all_sp\n" for a in box_weapons.BOX_SOUND_ALIASES)
+        aliases = (*box_weapons.BOX_SOUND_ALIASES, *box_weapons.MONKEY_SOUND_ALIASES)
+        rows = "".join(f"{a},SFX\\box\\{a}.wav,,all_sp\n" for a in aliases)
         (raw / "soundaliases" / "dlc_share.csv").write_text("name,file,type,loadspec\n" + rows, encoding="latin1")
-        for alias in box_weapons.BOX_SOUND_ALIASES:
+        for alias in aliases:
             wav = raw / "sound" / "SFX" / "box" / f"{alias}.wav"
             wav.parent.mkdir(parents=True, exist_ok=True)
             wav.write_bytes(riff_wav(tail=b"\xff" * 7))  # the Mod Tools copies carry junk (#281)
+        # #398: the Mod Tools' bad extract of the Monkey Bomb animtree (the tree, a NUL, then zone bytes).
+        (raw / "animtrees").mkdir(parents=True, exist_ok=True)
+        (raw / "animtrees" / "zombie_cymbal_monkey.atr").write_bytes(b"o_monkey_bomb\x00\xff\xff\xffmp/zombiemode.csv")
 
     def _stage(self, root: Path, element_weapons: list[str]) -> Path:
         from contextlib import ExitStack
@@ -1165,6 +1176,16 @@ class TestStageModFilesKeepsTheIwdWeapons(unittest.TestCase):
             staged_csv = (stage / "mod.csv").read_text(encoding="latin1")
             for weapon in box_weapons.linked_weapons():
                 self.assertIn(f"weapon,sp/{weapon}", staged_csv)
+            # #398: the Monkey Bomb's own alias file and the clean animtree are staged; its song stays loaded.
+            self.assertIn("sound,bz_monkey,,all_sp", staged_csv)
+            self.assertIn("rawfile,animtrees/zombie_cymbal_monkey.atr", staged_csv)
+            self.assertEqual((stage / "animtrees" / "zombie_cymbal_monkey.atr").read_bytes(), b"o_monkey_bomb")
+            self.assertEqual(
+                (stage / box_weapons.BOX_LINK_DIR / "sound" / "SFX" / "box" / "monkey_song.wav").read_bytes(), riff_wav()
+            )
+            monkey_csv = (stage / "soundaliases" / "bz_monkey.csv").read_text(encoding="latin1")
+            self.assertIn("monkey_song,SFX\\box\\monkey_song.wav,,all_sp", monkey_csv)
+            self.assertIn("monk_cymb_1,SFX\\box\\monk_cymb_1.wav,streamed,all_sp", monkey_csv)
             # #281: every streamed wav ships cut to its RIFF length, stored, and passes the pre-link audit.
             self.assertEqual(build_audit.audit_streamed_sounds(stage)["status"], "pass")
             with ZipFile(iwd) as archive:

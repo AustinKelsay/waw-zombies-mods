@@ -865,8 +865,10 @@ parse_weapons_record( raw )
 // Equipment and Grenades
 //
 // "<code>:<count>" per item (all of them are clip-only weapons). Bouncing Betties and Monkey Bombs need the arriving map's own scripts,
-// which the build installs as level function pointers on the maps that have them. Elsewhere the item is
-// parked: kept in the ledger untouched, and handed back on the next map that has it.
+// which the build installs as level function pointers on the maps that have them: Der Riese's stock Monkey
+// Bomb script, and maps\_bz_monkey's port of it on the other three maps (#398). Elsewhere (Betties on Nacht,
+// or a level the port never set up) the item is parked: kept in the ledger untouched, and handed back on the
+// next map that has it.
 // ---------------------------------------------------------------------------
 
 bz_gauntlet_gear_to_code( weapon )
@@ -1147,8 +1149,9 @@ bz_gauntlet_give_gear( player, rec, carries_frags )
 	player SetWeaponAmmoClip( rec.weapon, rec.clip );
 }
 
-// "2 Monkey Bombs kept for Der Riese": what is parked, how many, and where it comes back (#388).
-// Monkey Bombs exist only on Der Riese. Betties are parked only on Nacht, and every other map has them.
+// "2 Monkey Bombs kept for the next map": what is parked, how many, and that it comes back (#388).
+// Every map has Monkey Bombs since #398, so they park only on a level the port never set up. Betties are
+// parked only on Nacht, and every other map has them.
 bz_gauntlet_parked_label( code, count )
 {
 	if ( code == "mk" )
@@ -1158,7 +1161,7 @@ bz_gauntlet_parked_label( code, count )
 		{
 			name = "Monkey Bomb";
 		}
-		return count + " " + name + " kept for Der Riese";
+		return count + " " + name + " kept for the next map";
 	}
 	if ( code == "bt" )
 	{

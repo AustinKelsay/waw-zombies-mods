@@ -32,17 +32,22 @@ give_monkeys() { self GiveWeapon( "zombie_cymbal_monkey" ); self.monkey_watch = 
 
 
 class TestEquipmentCarryover(unittest.TestCase):
+    # #398: Monkey Bombs are on every map (Der Riese's own scripts, maps\_bz_monkey's port elsewhere). A test
+    # sets this False for a level the port never set up, where they are still parked.
+    monkey_port = True
+
     def make_stage(self, dvars, map_name):
         runtime = stock.TestStockWeaponCarryover.make_stage(self, dvars, map_name)
         items = ["stielhandgranate", "molotov"]
         if map_name in BETTY_MAPS:
             items.append(BETTY)
-        if map_name == stock.DER_RIESE:
+        monkeys = map_name == stock.DER_RIESE or self.monkey_port
+        if monkeys:
             items.append(MONKEY)
         for item in items:
             runtime.level.get_field("zombie_weapons").set_item(item, GscStruct())
         runtime.load_source_module("maps/test_gear", STOCK_GEAR)
-        runtime.call("maps/test_gear", "install", map_name in BETTY_MAPS, map_name == stock.DER_RIESE)
+        runtime.call("maps/test_gear", "install", map_name in BETTY_MAPS, monkeys)
         return runtime
 
     def add_player(self, runtime, guid="1"):
@@ -99,12 +104,29 @@ class TestEquipmentCarryover(unittest.TestCase):
                 self.assertEqual(len([1 for who, name, _a in runtime.thread_intents if who is player and "betty_setup" in name]), 1)
                 self.assertEqual(player.weapon_clips[BETTY], 2)
 
-    def test_monkeys_come_back_with_their_throw_watcher(self) -> None:
-        _dvars, _runtime, player = self.seeded("mk:2", stock.DER_RIESE)
-        self.assertIn(MONKEY, player.weapons)
-        self.assertTrue(player.get_field("monkey_watch"))
+    def test_monkeys_come_back_with_their_throw_watcher_on_every_map(self) -> None:
+        # #398: no longer parked off Der Riese.
+        for map_name in (stock.NACHT, stock.VERRUCKT, stock.SHI_NO, stock.DER_RIESE):
+            with self.subTest(map_name):
+                _dvars, _runtime, player = self.seeded("mk:2", map_name)
+                self.assertIn(MONKEY, player.weapons)
+                self.assertEqual(player.weapon_clips[MONKEY], 2)
+                self.assertTrue(player.get_field("monkey_watch"))
+                self.assertIn(self.status_line(player), (UNDEFINED, ""))
 
     def test_what_a_map_lacks_is_parked_and_returned_unchanged(self) -> None:
+        dvars, runtime, player = self.seeded("mk:2,bt:1,fr:2", stock.NACHT)
+        self.assertIn(MONKEY, player.weapons)
+        self.assertNotIn(BETTY, player.weapons)
+        self.assertIs(player.get_field("has_betties"), UNDEFINED)
+        self.assertLessEqual({"mk:2", "bt:1"}, self.record(runtime, player))
+        runtime.call(BRIDGE_MOD, "save_all_players_bz_state", stock.NACHT)
+        _runtime, player = self.arrive(dvars, stock.SHI_NO)
+        self.assertIn(BETTY, player.weapons)
+        self.assertEqual(player.weapon_clips[MONKEY], 2)
+
+    def test_without_the_port_monkeys_are_parked_and_returned_unchanged(self) -> None:
+        self.monkey_port = False
         dvars, runtime, player = self.seeded("mk:2,bt:1,fr:2", stock.NACHT)
         self.assertEqual(player.weapons & {MONKEY, BETTY}, set())
         self.assertIs(player.get_field("has_betties"), UNDEFINED)
@@ -121,15 +143,19 @@ class TestEquipmentCarryover(unittest.TestCase):
     def test_the_player_is_told_what_is_parked(self) -> None:
         _dvars, runtime, player = self.seeded("mk:2,bt:1", stock.NACHT)
         told = [args[0] for who, name, args in runtime.thread_intents if who is player and "bz_tell_after_spawn_in" in name]
-        self.assertEqual(told, ["Not on this map: 2 Monkey Bombs kept for Der Riese",
+        self.assertEqual(told, ["Not on this map: 1 Bouncing Betty kept for the next map"])
+        self.monkey_port = False
+        _dvars, runtime, player = self.seeded("mk:2,bt:1", stock.NACHT)
+        told = [args[0] for who, name, args in runtime.thread_intents if who is player and "bz_tell_after_spawn_in" in name]
+        self.assertEqual(told, ["Not on this map: 2 Monkey Bombs kept for the next map",
                                 "Not on this map: 1 Bouncing Betty kept for the next map"])
 
     def test_the_parked_label_carries_the_count_and_where_it_comes_back(self) -> None:
         runtime = self.make_stage(_make_enhanced_dvars(), stock.NACHT)
         for code, count, label in (
-            ("mk", 3, "3 Monkey Bombs kept for Der Riese"),
-            ("mk", 1, "1 Monkey Bomb kept for Der Riese"),
-            ("mk", 0, "0 Monkey Bombs kept for Der Riese"),
+            ("mk", 3, "3 Monkey Bombs kept for the next map"),
+            ("mk", 1, "1 Monkey Bomb kept for the next map"),
+            ("mk", 0, "0 Monkey Bombs kept for the next map"),
             ("bt", 2, "2 Bouncing Betties kept for the next map"),
             ("fr", 3, ""),
         ):
@@ -142,16 +168,20 @@ class TestEquipmentCarryover(unittest.TestCase):
     def test_the_status_line_shows_parked_equipment(self) -> None:
         # #388: the spawn-in line alone was easy to miss, so the STATUS line under the badge keeps it on screen.
         _dvars, _runtime, player = self.seeded("bt:1,mk:2,fr:2", stock.NACHT)
+        self.assertEqual(self.status_line(player), "STATUS: 1 Bouncing Betty kept for the next map")
+        self.monkey_port = False
+        _dvars, _runtime, player = self.seeded("bt:1,mk:2,fr:2", stock.NACHT)
         self.assertEqual(self.status_line(player),
-                         "STATUS: 2 Monkey Bombs kept for Der Riese | 1 Bouncing Betty kept for the next map")
+                         "STATUS: 2 Monkey Bombs kept for the next map | 1 Bouncing Betty kept for the next map")
         _dvars, _runtime, player = self.seeded("mk:3", stock.SHI_NO)
-        self.assertEqual(self.status_line(player), "STATUS: 3 Monkey Bombs kept for Der Riese")
+        self.assertEqual(self.status_line(player), "STATUS: 3 Monkey Bombs kept for the next map")
 
     def test_the_status_line_is_quiet_where_everything_came_back(self) -> None:
         _dvars, _runtime, player = self.seeded("mk:2,bt:1", stock.DER_RIESE)
         self.assertIn(self.status_line(player), (UNDEFINED, ""))
 
     def test_the_status_line_drops_what_is_gone(self) -> None:
+        self.monkey_port = False
         _dvars, runtime, player = self.seeded("mk:2", stock.NACHT)
         player.give_weapon("molotov")
         self.assertEqual(runtime.call(BRIDGE_MOD, "bz_gauntlet_parked_labels", player).to_list(), [])
@@ -161,7 +191,7 @@ class TestEquipmentCarryover(unittest.TestCase):
         self.assertEqual(self.status_line(player), "")
 
     def test_one_monkey_thrown_of_three_carries_two_round_the_cycle(self) -> None:
-        # #388: Der Riese -> Nacht (parked, labelled) -> Der Riese (given back), with the count read from the clip.
+        # #388, #398: Der Riese -> Nacht (handed out, no parked line) -> Der Riese, with the count read from the clip.
         dvars = _make_enhanced_dvars()
         source = self.make_stage(dvars, stock.DER_RIESE)
         player = self.add_player(source)
@@ -170,14 +200,15 @@ class TestEquipmentCarryover(unittest.TestCase):
         source.call(BRIDGE_MOD, "save_all_players_bz_state", stock.DER_RIESE)
         self.assertIn("mk:2", dvars.get(LEDGER).partition("=")[2].split(","))
         runtime, player = self.arrive(dvars, stock.NACHT)
-        self.assertNotIn(MONKEY, player.weapons)
-        self.assertEqual(self.status_line(player), "STATUS: 2 Monkey Bombs kept for Der Riese")
+        self.assertEqual(player.weapon_clips[MONKEY], 2)
+        self.assertIn(self.status_line(player), (UNDEFINED, ""))
         runtime.call(BRIDGE_MOD, "save_all_players_bz_state", stock.NACHT)
         self.assertIn("mk:2", dvars.get(LEDGER).partition("=")[2].split(","))
         _runtime, player = self.arrive(dvars, stock.DER_RIESE)
         self.assertEqual(player.weapon_clips[MONKEY], 2)
 
     def test_molotovs_trade_parked_monkeys_away(self) -> None:
+        self.monkey_port = False
         _dvars, runtime, player = self.seeded("mk:2", stock.NACHT)
         player.give_weapon("molotov")
         record = self.record(runtime, player)
@@ -225,6 +256,7 @@ class TestEquipmentCarryover(unittest.TestCase):
         self.assertEqual(self.record(runtime, player), set())
 
     def test_parked_gear_is_lost_to_a_bleed_out_but_not_to_the_restore_frame(self) -> None:
+        self.monkey_port = False
         _dvars, runtime, player = self.seeded("mk:2", stock.NACHT)
         runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)  # same frame as the restore
         self.assertIn("mk:2", self.record(runtime, player))
@@ -296,6 +328,12 @@ class TestEquipmentBuildHooks(unittest.TestCase):
                     self.assertIn(r"if ( maps\_bz_hooks::bz_enabled() )", line)
                 if betty:
                     self.assertIn(betty, betty_lines[0])
+                # #398: the other three maps run maps\_bz_monkey's port, named only from the gated late init.
+                text = "\n".join(lines)
+                late = text[text.index("bz_late_compiled_init()\n{"):]
+                self.assertEqual(text.count(r"maps\_bz_monkey::"), 0 if monkey else 1)
+                if not monkey:
+                    self.assertIn(r"maps\_bz_monkey::bz_monkey_init();", late)
 
 
 if __name__ == "__main__":

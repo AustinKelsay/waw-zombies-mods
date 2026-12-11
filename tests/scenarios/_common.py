@@ -138,6 +138,7 @@ def settle(ctx, region: tuple[int, int, int, int] | None = None, *, strict: bool
 
 def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str, StationSpot] | None = None):
     """Teleport in front of ``station`` and hold real F until ``STATION_OPEN|source=ui``."""
+    _DRINK_CLOSED.discard(id(ctx))
     spot = (spots or FACTORY_STATIONS)[station]
     stand_at(ctx, spot)
     settle(ctx)
@@ -157,10 +158,32 @@ def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str,
     return opened
 
 
+# #394: on Verruckt, Shi No Numa and Der Riese a perk, Perk Tier 2 or Apex buy by real click closes the
+# Station (STATION_CLOSE|reason=drink) and plays the perk-bottle drink; the perk applies when it ends.
+DRINK_CATEGORIES = ("perk", "perk_t2", "apex")
+_DRINK_CLOSED: set[int] = set()
+
+
+def await_drink(ctx, since: int, perk: str, *, label: str | None = None, timeout_s: float = 12.0):
+    """The ``PERK_DRINK`` for ``perk`` after ``since`` (one mid-drink frame first); requires it applied."""
+    if label:
+        time.sleep(0.8)
+        weapons = ctx.probe("weapons")
+        ctx.require(f"{perk}_bottle_in_hand", "zombie_perk_bottle_" in weapons.get("weapons", ""), str(weapons))
+        ctx.capture_burst(label, 4, 0.6)  # the gun's drop, then the bottle's raise: the drink
+    drink = ctx.wait_event("GAUNTLET_EVENT", "PERK_DRINK", since=since, timeout_s=timeout_s, perk=perk)
+    ctx.require(f"{perk}_drink_applied", drink.fields.get("result") == "applied", drink.raw)
+    time.sleep(0.5)  # the switch back to the gun
+    return drink
+
+
 def click_item(
     ctx, station: str, button: str, item: str, *, timeout_s: float = 4.0, spots: dict[str, StationSpot] | None = None,
 ):
-    """Real click on a Station button; returns the ``STATION_PURCHASE`` event for ``item``."""
+    """Real click on a Station button; returns the ``STATION_PURCHASE`` event for ``item``.
+
+    A buy that starts a perk-bottle drink (#394) is followed to its end, so the perk is owned on return.
+    """
     spot = (spots or FACTORY_STATIONS)[station]
     cursor = ctx.tail.cursor()
     point = ctx.input.click_menu_item(ctx.menu_rects, ctx.window, spot.menu, button)
@@ -168,10 +191,24 @@ def click_item(
         ctx.evidence.steps[-1].data.setdefault("clicks", []).append({"button": button, "screen": list(point)})
     event = ctx.wait_event("BZ_EVENT", "STATION_PURCHASE", since=cursor, timeout_s=timeout_s, item=item)
     ctx.require(f"purchase_{item}_source_ui", event.fields.get("source") == "ui", event.raw)
+    if event.fields.get("status") == "ok" and event.fields.get("category") in DRINK_CATEGORIES:
+        closed = None
+        deadline = time.monotonic() + 1.0
+        while closed is None and time.monotonic() < deadline:
+            ctx.tail.poll()
+            closed = ctx.tail.first_since(cursor, "BZ_EVENT", "STATION_CLOSE", reason="drink")
+            if closed is None:
+                time.sleep(0.1)
+        if closed is not None:
+            _DRINK_CLOSED.add(id(ctx))
+            await_drink(ctx, cursor, item, label=f"{item}_station_drink")
     return event
 
 
 def close_station(ctx) -> None:
+    if id(ctx) in _DRINK_CLOSED:
+        _DRINK_CLOSED.discard(id(ctx))  # the drink already closed the menu
+        return
     cursor = ctx.tail.cursor()
     ctx.input.press("Escape")
     ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=cursor, timeout_s=4.0)

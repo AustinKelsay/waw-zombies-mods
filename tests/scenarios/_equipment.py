@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 
 import _common as common
@@ -164,3 +165,74 @@ def grenade_total(ctx, pool: str, weapon: str) -> int:
     raw = ctx.probe("weapons").get("grenade_reserve", "-")
     reserve = {} if raw == "-" else {k: int(v) for k, v in (item.rsplit(":", 1) for item in raw.split(","))}
     return clips(ctx).get(weapon, 0) + reserve.get(pool, 0)
+
+
+# #398: Monkey Bombs on every map. Where the throw happens on each map (open floor near the start).
+LURE_SPOT = {"prototype": THROW_SPOT["prototype"], "asylum": MINE_STAND["asylum"], "sumpf": MINE_STAND["sumpf"],
+             "factory": THROW_SPOT["factory"]}
+LURE_PREP_S = 10  # a short Prep, so the round's own zombies come in through the windows to find_flesh()
+LURE_WAIT_S = 180.0
+LURE_NEAR_U = 250  # at the player: through its window and on find_flesh() (barriers are ~700+ u out on Nacht)
+
+
+def lure_scenario(short: str) -> Scenario:
+    return Scenario(
+        id=f"equipment_gauntlet_monkey_lure_{short}",
+        title=f"#398: a carried Monkey Bomb is thrown on nazi_zombie_{short} and lures the round's zombies",
+        map_name=f"nazi_zombie_{short}",
+        tiers=("nightly",),
+        dvars=ws.run_dvars(
+            1, 1, [short, *ws.other_maps(short)],
+            ("gauntlet_test_prep_duration", str(LURE_PREP_S)), ("gauntlet_bz_gear", f"{OWNER}=mk:3"),
+        ),
+        launch_cmd="+map",
+        fresh_boot=True,
+        timeout_s=420.0,
+        render_timeout_s=0.0 if short == "sumpf" else None,
+    )
+
+
+def run_lure(ctx, short: str) -> None:
+    """Real round zombies in play, one real throw at the feet: the monkey lands, plays its song, and the
+    point-of-interest code claims spots for zombies (``MONKEY_LURE attracted``) that walk to it."""
+    with ctx.step("arrive"):
+        arrive(ctx, "mk:3")
+        ctx.require("three_held", clips(ctx).get(MONKEY) == 3, str(clips(ctx)))
+        ctx.send("invuln 1")
+        x, y, z = LURE_SPOT[short]
+        ctx.send(f"teleport {x} {y} {z} 90 70")
+    with ctx.step("zombies_in_play"):
+        # The monkey draws within 1,536 u, and only zombies already through their window (on find_flesh()):
+        # wait for one chasing the invulnerable player, well inside that radius.
+        zombies: list = []
+        close: list = []
+        deadline = time.monotonic() + LURE_WAIT_S
+        while not close and time.monotonic() < deadline:
+            time.sleep(2.0)
+            zombies = oracles.parse_ai(ctx.probe("ai"))
+            close = [s for s in zombies if math.hypot(s.x - x, s.y - y) < LURE_NEAR_U]
+        common.record(ctx, "zombies_before", [s.__dict__ for s in zombies])
+        ctx.require("zombie_in_range", bool(close), f"no zombie within {LURE_NEAR_U} u of the player: {zombies}")
+    with ctx.step("throw_and_lure"):
+        cursor = ctx.tail.cursor()
+        before = clips(ctx).get(MONKEY, 0)
+        ctx.refocus()
+        ctx.input.press(THROW_KEYS[MONKEY], 0.3)
+        landed = ctx.wait_event("BZ_EVENT", "MONKEY_LANDED", since=cursor, timeout_s=20.0)
+        common.record(ctx, "landed", landed.fields)
+        ctx.require("one_thrown", clips(ctx).get(MONKEY, 0) == before - 1, f"{before} -> {clips(ctx)}")
+        mx, my, _mz = (int(v) for v in landed.fields["origin"].split(","))
+        near: list = []
+        for i in range(6):
+            time.sleep(1.0)
+            if i in (1, 4):
+                ctx.capture(f"lure_{i}s")
+            zombies = oracles.parse_ai(ctx.probe("ai"))
+            near = [s for s in zombies if math.hypot(s.x - mx, s.y - my) < 300]
+        common.record(ctx, "zombies_at_monkey", [s.__dict__ for s in near])
+        lure = ctx.wait_event("BZ_EVENT", "MONKEY_LURE", since=landed.offset, timeout_s=30.0)
+        common.record(ctx, "lure", lure.fields)
+        ctx.require("zombies_lured", int(lure.fields.get("attracted", "0")) >= 1, lure.raw)
+        ctx.require("zombies_walk_to_it", bool(near), "no zombie within 300 u of the monkey")
+        errors = ctx.tail.fatal_errors(0)
+        ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))

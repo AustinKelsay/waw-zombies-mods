@@ -1,8 +1,9 @@
 """Equipment and grenades cross three real Gauntlet Stage Transitions. RUN ON THE RIG.
 
 Der Riese -> Nacht -> Shi No Numa -> Verruckt, one round per Stage, starting with a seeded ledger of
-frags, Monkey Bombs and Bouncing Betties. Each map gives what it has through its own stock script and
-parks the rest. ``equipment_gauntlet_mine_*`` prove the mines a map hands back really go off.
+frags, Monkey Bombs and Bouncing Betties. Each map gives what it has through its own stock script (or, for
+Monkey Bombs off Der Riese, maps\_bz_monkey's port, #398) and parks the rest: only Nacht's missing Betties.
+``equipment_gauntlet_mine_*`` prove the mines a map hands back really go off.
 """
 
 import _common as common
@@ -16,9 +17,9 @@ ORDER = ("factory", "prototype", "sumpf", "asylum")
 # map -> (held, parked)
 ARRIVALS = {
     "factory": ({BETTY, MONKEY}, set()),
-    "prototype": (set(), {"bt", "mk"}),
-    "sumpf": ({BETTY}, {"mk"}),
-    "asylum": ({BETTY}, {"mk"}),
+    "prototype": ({MONKEY}, {"bt"}),
+    "sumpf": ({BETTY, MONKEY}, set()),
+    "asylum": ({BETTY, MONKEY}, set()),
 }
 
 SCENARIO = Scenario(
