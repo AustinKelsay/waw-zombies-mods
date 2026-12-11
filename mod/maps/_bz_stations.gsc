@@ -481,6 +481,20 @@ bz_stations_init()
 		}
 	}
 	bz_wallbuy_spawn_all( map_name );
+
+	// A press spent on a stock Use trigger must not also open an overlapping Station (#371).
+	// Cleanup keeps the stock triggers, so they are watched once per map.
+	if ( !IsDefined( level.bz_stock_use_watched ) )
+	{
+		level.bz_stock_use_watched = true;
+		stock_uses = GetEntArray( "trigger_use", "classname" );
+		for ( i = 0; i < stock_uses.size; i++ )
+		{
+			watch = SpawnStruct();
+			watch.trigger = stock_uses[i];
+			watch thread bz_stations_watch_stock_use();
+		}
+	}
 }
 
 bz_stations_get_model_for_station( map_name, station_id )
@@ -815,10 +829,60 @@ bz_station_trigger_think()
 		{
 			continue;
 		}
-		player.bz_station_next_use_time = now + 450;
+		is_wallbuy = bz_wallbuy_is_id( target_id );
+		if ( !is_wallbuy )
+		{
+			// A stock Use trigger can take this same press, as the Nacht spawn Kar98k does (#371).
+			// Give its notify a frame to land, then refuse a press that already bought something.
+			wait( 0.05 );
+			if ( !IsDefined( player ) || IsDefined( player.bz_station_use_consumed ) )
+			{
+				continue;
+			}
+		}
+		player.bz_station_next_use_time = GetTime() + 450;
 
 		// A held +activate on the kiosk trigger is real player input (#141).
-		bz_stations_open_for_player( player, target_id, "ui" );
+		opened = bz_stations_open_for_player( player, target_id, "ui" );
+		if ( is_wallbuy && IsDefined( opened ) && opened )
+		{
+			player thread bz_stations_consume_held_use();
+		}
+	}
+}
+
+// Every stock trigger_use (wall buys, perk machines, the Box, doors) spends the press that fires it.
+bz_stations_watch_stock_use()
+{
+	level endon( "end_game" );
+	self.trigger endon( "death" );
+
+	for ( ;; )
+	{
+		self.trigger waittill( "trigger", player );
+		if ( IsDefined( player ) && IsPlayer( player ) )
+		{
+			player thread bz_stations_consume_held_use();
+		}
+	}
+}
+
+// A spent press opens no Station menu for 0.5 s, nor until Use is released (#371).
+// A later press restamps the field, so only the newest timer clears it.
+bz_stations_consume_held_use()
+{
+	self endon( "disconnect" );
+
+	stamp = GetTime();
+	self.bz_station_use_consumed = stamp;
+	wait( 0.5 );
+	while ( IsDefined( self ) && self UseButtonPressed() )
+	{
+		wait( 0.05 );
+	}
+	if ( IsDefined( self.bz_station_use_consumed ) && self.bz_station_use_consumed == stamp )
+	{
+		self.bz_station_use_consumed = undefined;
 	}
 }
 
