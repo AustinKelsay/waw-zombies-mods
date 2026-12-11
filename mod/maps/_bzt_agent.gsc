@@ -1405,6 +1405,11 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_walls( p.origin, p ) );
 		return bzt_agent_result( true, "", "kind=walls" );
 	}
+	if ( kind == "melee_slot" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_melee_slot( p ) );
+		return bzt_agent_result( true, "", "kind=melee_slot" );
+	}
 	if ( kind == "wallbuys" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wallbuys( p ) );
@@ -1839,6 +1844,31 @@ bzt_agent_wallscan( seq, toks, p )
 
 // ADR-0011 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
 // on, the model, and the prompt this player sees. list=<id>/<x,y,z>/<wall x,y,z>/<model>,...
+// #386: the Melee Slot as the player sees it. hud is the Special Weapons lane text (spaces as "_",
+// "-" when hidden), locked is the War Club/Boomerang melee-input lock, out a Boomerang in flight.
+bzt_agent_probe_melee_slot( p )
+{
+	slot = "knife";
+	if ( IsDefined( p.bz_melee_slot ) && p.bz_melee_slot != "" )
+	{
+		slot = p.bz_melee_slot;
+	}
+	hud = "-";
+	if ( IsDefined( p.bz_special_hud ) && p.bz_special_hud.alpha > 0 && IsDefined( p.bz_special_hud_text ) && p.bz_special_hud_text != "" )
+	{
+		words = StrTok( p.bz_special_hud_text, " " );
+		hud = words[0];
+		for ( i = 1; i < words.size; i++ )
+		{
+			hud = hud + "_" + words[i];
+		}
+	}
+	return "slot=" + slot + ";hud=" + hud + ";locked=" + bzt_agent_bool( p.bz_war_club_melee_suppressed ) +
+		";out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) + ";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) +
+		";has_altmelee=" + bzt_agent_bool( p.has_altmelee ) + ";downed=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
+		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";current=" + p GetCurrentWeapon();
+}
+
 bzt_agent_probe_wallbuys( p )
 {
 	list = "";

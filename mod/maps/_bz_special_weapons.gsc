@@ -303,8 +303,9 @@ bz_special_sync_war_club_melee_lock( player )
 	}
 	slot = maps\_bz_state::bz_state_get_melee_slot( player );
 	// Der Riese's stock wall Bowie bought while the club or Boomerang fills the slot: the Bowie replaces
-	// it here, since the suppressed native melee can no longer reach the MOD_MELEE handoff.
-	if ( bz_elements_enabled() && ( slot == "war_club" || slot == "boomerang" ) && player HasPerk( "specialty_altmelee" ) )
+	// it here, since the suppressed native melee can no longer reach the MOD_MELEE handoff. Bought over
+	// the knife, it is recorded here too, not at its first hit (#386).
+	if ( bz_elements_enabled() && slot != "bowie" && player HasPerk( "specialty_altmelee" ) )
 	{
 		bz_special_take_stock_bowie( player );
 		slot = "bowie";
