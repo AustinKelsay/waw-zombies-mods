@@ -2159,6 +2159,7 @@ bz_get_portal_max_charges( has_grenadier )
 // Nacht and Verruckt ship no zombie_* variants. weapon is the one in hand, fire_weapon the one given to
 // MagicBullet(), which refuses projectile-class weapons (Ray Gun). impact_damage (the target) and
 // splash_damage (zombies within splash_radius of it) are scripted on top of the bullet; 0 = none.
+// fire_sound, flash_fx, impact_fx, impact_sound and reload_sound (Wonder only) replace the bullet tracer.
 // Undefined outside tiers 0..3.
 bz_get_companion_tier( tier, map_name )
 {
@@ -2244,16 +2245,25 @@ bz_get_companion_tier( tier, map_name )
 		spec.weapon = "ray_gun";
 		lmg = bz_get_companion_tier( 2, map_name );
 		spec.fire_weapon = lmg.weapon;
-		// One shot per second on average: (130 + 1000) / 1 = 1130/s on all maps, plus splash.
-		spec.burst_min = 1;
-		spec.burst_max = 1;
-		spec.shot_ms = 0;
+		// The Ray Gun's own cadence (#390): fireTime .33 on the 50ms frame, a 20-round clip, then its 3s reload.
+		// (130 + 420) * 20 / (19 * .35 + 3) = 1140/s on all maps, about the old 1130/s. Splash per zombie:
+		// 240 * 20 / 9.65 = 497/s, about the old 500/s.
+		spec.burst_min = 20;
+		spec.burst_max = 20;
+		spec.shot_ms = 350;
 		spec.shot_jitter_ticks = 0;
-		spec.pause_ms = 1000;
-		spec.pause_jitter_ticks = 3;
-		spec.impact_damage = 1000;
-		spec.splash_damage = 500;
+		spec.pause_ms = 3000;
+		spec.pause_jitter_ticks = 2;
+		spec.impact_damage = 420;
+		spec.splash_damage = 240;
 		spec.splash_radius = 128;
+		// It looks and sounds like the Ray Gun (#390), from the stock ray_gun weapon file every map links:
+		// no new FX or sounds. The FX are loaded by _bz_companions at pre_init, keyed by these paths.
+		spec.fire_sound = "weap_rgun_fire";
+		spec.flash_fx = "weapon/muzzleflashes/fx_raygun_world";
+		spec.impact_fx = "misc/fx_exp_raygun_impact";
+		spec.impact_sound = "weap_rgun_exp";
+		spec.reload_sound = "gr_raygun_reload";
 		return spec;
 	}
 	return undefined;

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from itertools import product
+import re
 import unittest
 from unittest.mock import patch
 
@@ -872,12 +873,17 @@ class TestCompanionTeardown(unittest.TestCase):
 
 
 class TestCompanionWaw17Compliance(unittest.TestCase):
-    def test_module_is_ascii_without_foreach_or_loadfx(self) -> None:
+    def test_module_is_ascii_without_foreach_and_loads_only_the_ray_gun_fx(self) -> None:
         raw = BZ_COMPANIONS_PATH.read_bytes()
         self.assertTrue(raw.isascii())
         code = "\n".join(line.split("//", 1)[0] for line in raw.decode("ascii").splitlines())
         self.assertNotIn("foreach", code)
-        self.assertNotIn("LoadFX", code)
+        # The Wonder tier's two Ray Gun effects (#390), which every Stock Map's own zone loads for the stock ray_gun.
+        self.assertEqual(
+            sorted(re.findall(r'LoadFX\(\s*"([^"]+)"\s*\)', code)),
+            ["misc/fx_exp_raygun_impact", "weapon/muzzleflashes/fx_raygun_world"],
+        )
+        self.assertEqual(code.count("LoadFX"), 2)
         # The only model the module precaches is its own pack; the bodies are the maps' stock characters.
         self.assertEqual(code.count("PrecacheModel"), 1)
         self.assertIn("PrecacheModel( bz_companions_rig_model() );", code)

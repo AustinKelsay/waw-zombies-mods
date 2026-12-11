@@ -7,6 +7,8 @@ date: 2026-11-23
 
 > **Amended by [ADR-0011](0011-melee-wall-buys-brawler-perk-and-squad-station.md):** the Blade Boomerang is a Melee Slot item, not a primary or box weapon; the PaP War Club is retired; no Station sells the special primaries.
 
+_Amended 2026-12-11 (#390): script may also `LoadFX()` and play an effect that a stock weapon file names, when every Stock Map's own zone already loads it. The stock zone inventory proves it and the build's asset-closure audit checks it. That takes no FX slot, and such an effect never goes into `mod.ff`. The Wonder-tier Companion's Ray Gun flash and impact are the first, see [ADR-0002](0002-scripted-companions-over-ally-spawners.md)._
+
 _Extended by [ADR-0012](0012-mystery-box-weapon-union.md): the Mystery Box union links stock guns into `mod.ff` under their stock names, as FX-filtered copies made with this ADR's `clone_zero_fx_weapon_file`. `mod.ff` carries only the explicit stock Wunderwaffe allowlist from #310, and the build refuses one that carries any other FX: every FX in `mod.ff` takes a slot on every map, even one the map already loads._
 
 ## Context

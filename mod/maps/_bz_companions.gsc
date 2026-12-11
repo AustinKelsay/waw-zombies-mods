@@ -10,6 +10,8 @@
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner. Bullet-class weapons
 //     only: the engine refuses projectile classes, so the Wonder tier holds the Ray Gun, fires the LMG's
 //     weapon and adds scripted owner-credited impact damage to zombies (players are never touched).
+//     It looks and sounds like the Ray Gun (#390): the stock ray_gun's flash, fire sound, impact FX and
+//     impact sound in place of the bullet tracer, at the Ray Gun's cadence, clip and reload.
 //   - Squad cap: active players + active Companions <= 4.
 //   - Zero entities left behind on owner disconnect or end_game.
 //   - Stock player-body xanims on the script_model (#114) through the mod.ff "bz_companion" animtree:
@@ -30,7 +32,8 @@
 // Strictly WaW 1.7 GSC compliant:
 //   - Indexed for-loops only (zero foreach).
 //   - Zero endon() inside synchronous hooks or tick helpers; waits live in child threads.
-//   - Zero LoadFX() calls and zero custom models.
+//   - Zero custom models. LoadFX() only for the Wonder tier's two Ray Gun effects, which every Stock Map's
+//     own zone already loads for the stock ray_gun (0 FX slots, Base Zombies ADR-0002).
 //   - Cross-file references kept minimal (forwarding helpers at the bottom of the file).
 
 // ---------------------------------------------------------------------------
@@ -269,6 +272,20 @@ bz_companions_ensure_level_tables()
 bz_companions_on_pre_init()
 {
 	PrecacheModel( bz_companions_rig_model() );
+	// The Wonder tier's Ray Gun effects (#390), keyed by the tier spec's flash_fx and impact_fx paths. The
+	// stock ray_gun weapon file names both, so every Stock Map's own zone loads them and these take no FX slot.
+	level.bz_companion_fx = [];
+	level.bz_companion_fx["weapon/muzzleflashes/fx_raygun_world"] = LoadFX( "weapon/muzzleflashes/fx_raygun_world" );
+	level.bz_companion_fx["misc/fx_exp_raygun_impact"] = LoadFX( "misc/fx_exp_raygun_impact" );
+}
+
+// Plays a Wonder tier effect loaded at pre_init. Nothing plays for a path that was never loaded.
+bz_companions_play_fx( path, origin, forward )
+{
+	if ( IsDefined( path ) && IsDefined( level.bz_companion_fx ) && IsDefined( level.bz_companion_fx[path] ) )
+	{
+		PlayFX( level.bz_companion_fx[path], origin, forward );
+	}
 }
 
 // The Sheet 10 field-relay pack every Companion wears on j_spine4 (ADR-0007).
@@ -1774,6 +1791,13 @@ bz_companions_tick_impact( comp, now_ms )
 	{
 		return;
 	}
+	profile = comp.bz_fire_profile;
+	if ( IsDefined( profile.impact_fx ) )
+	{
+		// The Ray Gun's own impact burst and sound where the scripted damage lands (#390).
+		bz_companions_play_fx( profile.impact_fx, point, ( 0, 0, 1 ) );
+		PlaySoundAtPosition( profile.impact_sound, point );
+	}
 
 	zombies = GetAiSpeciesArray( "axis", "all" );
 	order = bz_companions_get_order( owner );
@@ -1956,15 +1980,30 @@ bz_companions_tick_combat( comp, now_ms )
 	}
 	health_before = bz_companions_get_health( target );
 	MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
-	// Broadcast one tracer event with explicit endpoints for each scripted shot.
-	// MagicBullet supplies the hit and owner credit without a player fire event.
-	BulletTracer( muzzle.origin, aim, true );
+	profile = comp.bz_fire_profile;
+	if ( IsDefined( profile.fire_sound ) )
+	{
+		// The Wonder tier shows the Ray Gun's flash and plays its fire sound instead of the bullet's tracer (#390).
+		bz_companions_play_fx( profile.flash_fx, muzzle.origin, VectorNormalize( aim - muzzle.origin ) );
+		PlaySoundAtPosition( profile.fire_sound, muzzle.origin );
+	}
+	else
+	{
+		// Broadcast one tracer event with explicit endpoints for each scripted shot.
+		// MagicBullet supplies the hit and owner credit without a player fire event.
+		BulletTracer( muzzle.origin, aim, true );
+	}
 	bz_companions_advance_fire( comp, now_ms );
-	if ( comp.bz_tier == 0 && comp.bz_burst_left == 0 )
+	if ( comp.bz_burst_left == 0 && ( comp.bz_tier == 0 || IsDefined( profile.reload_sound ) ) )
 	{
 		comp.bz_reload_until = comp.bz_next_fire_ms;
-		// The world's Garand clip alias is shipped by all four stock Zombie maps.
-		PlaySoundAtPosition( "weap_m1garand_clip", muzzle.origin );
+		// The world's Garand clip alias is shipped by all four stock Zombie maps; the Wonder tier names its own.
+		reload_sound = "weap_m1garand_clip";
+		if ( IsDefined( profile.reload_sound ) )
+		{
+			reload_sound = profile.reload_sound;
+		}
+		PlaySoundAtPosition( reload_sound, muzzle.origin );
 	}
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;
