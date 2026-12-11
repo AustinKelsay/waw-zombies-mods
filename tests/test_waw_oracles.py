@@ -522,6 +522,45 @@ class TestCompanionTiersScenario(unittest.TestCase):
         self.assertEqual(tiers.complete_cycles(shots[:2] + shots[3:]), [(shots[4:7], shots[7])])
 
 
+    def test_a_target_replacement_stall_inside_a_clip_is_not_measured(self) -> None:
+        """#399: on Verruckt stock zombie_assure_node() kills the arranged target about 42 s after it spawns.
+
+        The Companion has nothing to shoot until the harness places it again, so one Ray Gun clip shows a
+        26-29 s gap mid-clip. That clip measures the harness: it is dropped, the clips either side still count.
+        """
+        scenarios.discover()
+        import _companion_tiers as tiers
+
+        shots, ms, shot = [], 0, 1
+        for clip in range(6):
+            for left in range(19, -1, -1):
+                shots.append({"ms": str(ms), "burst_left": str(left), "shot": str(shot)})
+                shot += 1
+                # The third measured clip loses its target after its 11th shot (live: 28,750 ms).
+                ms += 3000 if left == 0 else (28750 if (clip, left) == (3, 9) else 350)
+        cycles = tiers.complete_cycles(shots)
+        self.assertEqual(len(cycles), 4)
+        self.assertEqual([tiers.mid_cycle_stall(c) for c, _ in cycles], [0, 0, 28750, 0])
+        measured = tiers.measured_cycles(shots)
+        self.assertEqual(measured, [cycles[0], cycles[1], cycles[3]])
+        self.assertTrue(all(len(c) == tiers.RAY_GUN_CLIP for c, _ in measured))
+        # A rest the fire profile schedules (the Ray Gun's reload, the LMG's longest pause) is not a stall.
+        self.assertEqual(tiers.mid_cycle_stall(shots[:2]), 0)
+        self.assertLess(3600, tiers.STALL_GAP_MS)
+
+    def test_the_arranged_target_is_recognised_by_its_health_and_spot(self) -> None:
+        scenarios.discover()
+        import _companion_tiers as tiers
+
+        spot = (1003, 329, 65)
+        sample = oracles.ZombieSample
+        self.assertTrue(tiers.target_present([sample(1003, 329, 65, tiers.ZOMBIE_HEALTH - 30000)], spot))
+        # Gone: only fresh stock zombies, or the raised-health target somewhere else.
+        self.assertFalse(tiers.target_present([sample(1003, 329, 65, 150)], spot))
+        self.assertFalse(tiers.target_present([sample(931, -142, 64, tiers.ZOMBIE_HEALTH)], spot))
+        self.assertFalse(tiers.target_present([], spot))
+
+
 class TestCompanionVisualsScenario(unittest.TestCase):
     def setUp(self) -> None:
         scenarios.discover()

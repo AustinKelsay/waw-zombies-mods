@@ -59,6 +59,12 @@ CADENCE_TIMEOUT_S = 120
 CADENCE_IDLE_S = 25
 # Longest rest any profile schedules is the LMG's ~3.6s (the Wonder's reload: 3.1s at most).
 STALL_GAP_MS = 5000
+# Wall time without a shot before the sample checks that the arranged target is still there (#399).
+# The target lane on Verruckt is off the stock zombie path grid: stock zombie_assure_node() finds no
+# entrance node from it and kills the target with DoDamage( health + 10 ) about 42 s after it spawned,
+# which can land in the middle of a Ray Gun clip.
+TARGET_CHECK_IDLE_S = 6
+TARGET_REPLACEMENTS = 2
 # The Ray Gun's cadence (#390): .33s fire time on the 50ms frame, a 20-round clip and a 3s reload.
 RAY_GUN_CLIP = 20
 RAY_GUN_SHOT_MS = 350
@@ -160,34 +166,62 @@ def complete_cycles(shots):
             if int(shots[b]["shot"]) - int(shots[a]["shot"]) == b - a]
 
 
+def mid_cycle_stall(cycle) -> int:
+    """The longest gap inside a clip or burst when it is longer than any the fire profile schedules, else 0.
+
+    Such a gap is the harness, not the Companion: its target was lost and placed again mid-clip (#399).
+    """
+    gaps = [int(b["ms"]) - int(a["ms"]) for a, b in zip(cycle, cycle[1:])]
+    longest = max(gaps, default=0)
+    return longest if longest > STALL_GAP_MS else 0
+
+
+def measured_cycles(shots):
+    """Complete cycles with no target-replacement stall inside them: the ones that measure the fire profile."""
+    return [(cycle, following) for cycle, following in complete_cycles(shots) if not mid_cycle_stall(cycle)]
+
+
+def target_present(zombies, target) -> bool:
+    """The arranged target (raised health) still stands at its spot."""
+    return any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies)
+
+
 def _check_cadence(ctx, short, tier, ident, held, target, cursor):
     def read_shots(tail):
         return [e.fields for e in tail.events_since(cursor, "BZ_EVENT", "COMPANION_FIRE", id=ident, held=held)]
 
-    for attempt in range(2):
-        count = 0
-        last_shot = time.monotonic()
+    count = 0
+    last_shot = last_check = time.monotonic()
+    deadline = last_shot + CADENCE_TIMEOUT_S
+    replacements = 0
 
-        def ready(tail):
-            nonlocal count, last_shot
-            shots = read_shots(tail)
-            if len(shots) > count:
-                count, last_shot = len(shots), time.monotonic()
-            return len(complete_cycles(shots)) >= MIN_CYCLES[tier] or time.monotonic() - last_shot >= CADENCE_IDLE_S
+    def ready(tail):
+        nonlocal count, last_shot
+        shots = read_shots(tail)
+        if len(shots) > count:
+            count, last_shot = len(shots), time.monotonic()
+        quiet = time.monotonic() - max(last_shot, last_check)
+        return len(measured_cycles(shots)) >= MIN_CYCLES[tier] or quiet >= TARGET_CHECK_IDLE_S
 
-        ctx.tail.wait_until(ready, CADENCE_TIMEOUT_S, poll_s=0.2, alive=ctx.session.alive)
+    while True:
+        ctx.tail.wait_until(ready, max(0.0, deadline - time.monotonic()), poll_s=0.2, alive=ctx.session.alive)
         shots = read_shots(ctx.tail)
-        cycles = complete_cycles(shots)
-        if len(cycles) >= MIN_CYCLES[tier] or attempt == 1:
+        if len(measured_cycles(shots)) >= MIN_CYCLES[tier] or time.monotonic() >= deadline:
             break
-        # The stock stuck-zombie failsafe can remove the frozen actor during this longer
-        # sample. Retry only after confirming the arranged target is actually gone.
-        zombies = oracles.parse_ai(ctx.probe("ai"))
-        if any(z.health > HEALTH_FLOOR and math.dist((z.x, z.y, z.z), target) <= 8 for z in zombies):
+        # Quiet: the stock failsafes can remove the frozen target during this longer sample (on Verruckt, stock
+        # zombie_assure_node() about 42 s after it spawned). Place it again at once rather than after a long idle.
+        last_check = time.monotonic()
+        if not target_present(oracles.parse_ai(ctx.probe("ai")), target):
+            if replacements == TARGET_REPLACEMENTS:
+                break
+            replacements += 1
+            common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
+            _place(ctx, target, mode="walker")
+            # Keep the shots from before the replacement: measured_cycles() drops the cycle the stall split.
+            last_shot = time.monotonic()
+        elif time.monotonic() - last_shot >= CADENCE_IDLE_S:
             break
-        common.record(ctx, "arranged_target_replaced", f"{len(shots)} shots before it disappeared")
-        _place(ctx, target, mode="walker")
-        # Keep the shots from before the replacement: STALL_GAP_MS drops the gap the replacement left.
+    cycles = measured_cycles(shots)
 
     impacts = {e.fields["ms"]: int(e.fields["direct_dmg"])
                for e in ctx.tail.events_since(cursor, "BZ_EVENT", "COMPANION_IMPACT", id=ident)}
@@ -220,10 +254,12 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
                     and inside.count(RAY_GUN_SHOT_MS) >= 0.8 * len(inside) and max(inside) < lo
                     and all(lo <= pause <= hi or pause > STALL_GAP_MS for pause in pauses), str(gaps))
 
-    # A cycle that ends in a target-replacement stall measures the harness, not the fire profile.
-    stalls = [cycle[-1] for cycle in gaps if cycle[-1] > STALL_GAP_MS]
+    # A cycle that ends in a target-replacement stall measures the harness, not the fire profile. One split by a
+    # stall inside it was dropped by measured_cycles(); both count against the replacements allowed.
+    split = [stall for stall in (mid_cycle_stall(cycle) for cycle, _ in complete_cycles(shots)) if stall]
+    stalls = [cycle[-1] for cycle in gaps if cycle[-1] > STALL_GAP_MS] + split
     common.record(ctx, "target_replacement_stalls_ms", stalls)
-    ctx.require("at_most_one_target_stall", len(stalls) <= 1, str(stalls))
+    ctx.require("at_most_one_stall_per_replacement", len(stalls) <= 1 + replacements, f"{stalls}, {replacements} replaced")
     kept = [(cycle, gap) for (cycle, _), gap in zip(cycles, gaps) if gap[-1] <= STALL_GAP_MS]
     hit_shots = [shot for cycle, _ in kept for shot in cycle]
     body, head = BULLET_DAMAGE[short][tier]
