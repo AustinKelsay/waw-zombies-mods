@@ -1,0 +1,213 @@
+"""Offline contracts for #386: a co-op guest's Melee Slot weapon survives a down, a teammate revive, a
+bleed-out and the round-end respawn (ADR-0010, ADR-0011).
+
+The playtest 6 host's War Club survived three downs and a bleed-out; no log covered a guest's Melee Slot
+through either. Every case below drives the guest (the joining client, entity 1) while the host stands
+by, through the stock event order:
+
+- down: stock ``PlayerLastStand`` raises the revive trigger, then notifies ``player_downed``;
+- teammate revive: ``revive_success`` notifies ``player_revived`` (the trigger is still up), calls
+  ``reviveplayer()``, the patched ``revive_completed``, deletes the trigger, gives the weapons back, and
+  the patched ``revived`` event runs;
+- bleed-out: ``spawnSpectator`` deletes the revive trigger and spawns the player as a spectator;
+- round-end respawn: ``spectator_respawn`` calls ``Spawn()`` (which resets the player's engine perks),
+  ``RevivePlayer()``, notifies ``spawned_player``; Der Riese then re-sets ``specialty_altmelee`` when
+  ``has_altmelee`` is set (``_zombiemode.gsc`` round respawn loop).
+
+The 0.05 s War Club/Boomerang watcher is a thread, so the simulator runs its first statement, the lock
+sync, by hand where the engine would tick it.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.test_bz_special_weapons import BZ_SPECIAL_MOD, BZ_STATE_MOD, _setup_special_env, _wall_buy
+from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD
+from tests.gsc_runtime import UNDEFINED
+from tests.waw_sim.domains.special_weapons import SpecialFakeEntity
+
+# Worked examples (independent literals): the HUD lane text per Melee Slot weapon (ADR-0011).
+HUD = {
+    "war_club": "MELEE: WAR CLUB",
+    "boomerang": "MELEE: BOOMERANG",
+    "bowie": "",
+}
+BOOMERANG_OUT = "MELEE: BOOMERANG (OUT)"
+WALL_ITEM = {"war_club": "war_club", "boomerang": "blade_boomerang", "bowie": "equip_bowie"}
+
+
+class GuestMeleeSlotCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dvars, self.gsc, self.host = _setup_special_env(map_name="nazi_zombie_factory")
+        self.guest = SpecialFakeEntity("PlayerTwo", ent_num=1, is_player=True)
+        self.guest.set_field("score", 50000)
+        self.guest.set_pos(120.0, 0.0, 0.0)
+        self.guest.give_weapon("zombie_colt", make_current=True)
+        for p in (self.host, self.guest):
+            p.set_field("sessionstate", "playing")
+            p.set_field("health", 100)
+            p.set_field("maxhealth", 100)
+        self.gsc.players.append(self.guest)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", self.guest)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.guest)
+        self.gsc.sim_time_ms = 10000
+
+    # ---- stock event order ----
+
+    def tick(self, player) -> None:
+        """One pass of the 0.05 s melee watcher: re-assert (or release) the melee-input lock."""
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_sync_war_club_melee_lock", player)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_ensure_boomerang_recovered", player, False)
+
+    def down(self, player) -> None:
+        player.set_field("health", 1)
+        player.set_field("revivetrigger", SpecialFakeEntity("revive_trigger", ent_num=90, is_player=False))
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "weapon_handoff", player, player.current_weapon)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", player)
+        self.tick(player)
+
+    def teammate_revive(self, player, reviver) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", player, reviver)
+        player.set_field("health", 100)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", reviver, player)
+        player.set_field("revivetrigger", UNDEFINED)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", player, reviver)
+        self.tick(player)
+
+    def bleed_out(self, player) -> None:
+        player.set_field("revivetrigger", UNDEFINED)
+        player.set_field("sessionstate", "spectator")
+        player.set_field("health", 0)
+        player.clear_perks()
+        self.tick(player)
+
+    def respawn(self, player, map_name: str = "nazi_zombie_factory") -> None:
+        player.clear_perks()  # Spawn() starts the player with no engine perks
+        player.set_field("sessionstate", "playing")
+        player.set_field("health", 100)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
+        if map_name == "nazi_zombie_factory" and player.get_field("has_altmelee") is True:
+            player.give_perk("specialty_altmelee")
+        self.tick(player)
+
+    # ---- what the player sees and can do ----
+
+    def slot(self, player) -> str:
+        return self.gsc.call(BZ_STATE_MOD, "bz_state_get_melee_slot", player)
+
+    def hud(self, player) -> str:
+        hud = player.get_field("bz_special_hud")
+        if hud is UNDEFINED or float(hud.get_field("alpha")) <= 0:
+            return ""
+        return hud.current_text
+
+    def assert_ready(self, player, slot: str, label: str) -> None:
+        with self.subTest(label=label):
+            self.assertEqual(self.slot(player), slot)
+            self.assertEqual(self.hud(player), HUD[slot])
+            if slot == "bowie":
+                self.assertTrue(player.has_perk("specialty_altmelee"), "the Bowie is the engine's alt melee")
+                self.assertIn(player.get_field("allow_melee"), (True, UNDEFINED), "the Bowie uses the native knife")
+            else:
+                self.assertFalse(player.has_perk("specialty_altmelee"))
+                self.assertIs(player.get_field("allow_melee"), False, "Melee swings/throws the Slot weapon")
+                self.assertIs(player.get_field("bz_war_club_melee_suppressed"), True)
+
+    def melee_press(self, player, slot: str) -> None:
+        """The watcher's melee press: the War Club swings, the Boomerang throws."""
+        self.gsc.sim_time_ms += 2000
+        if slot == "war_club":
+            self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", player, True)
+            self.assertIs(player.get_field("bz_war_club_swinging"), True)
+            self.assertIn("bz_war_club", player.weapons)
+        elif slot == "boomerang":
+            self.assertTrue(self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_boomerang_throw", player))
+            self.assertIn("bz_blade_boomerang", player.weapons)
+        # Settle the borrowed viewmodel the way its restore thread does.
+        for item in ("bz_war_club", "bz_blade_boomerang"):
+            player.weapons.discard(item)
+        player.set_field("bz_war_club_swinging", False)
+        player.set_field("bz_boomerang_throwing", False)
+
+    def buy(self, player, slot: str) -> None:
+        self.assertTrue(_wall_buy(self.gsc, player, WALL_ITEM[slot]))
+        self.tick(player)
+        self.assert_ready(player, slot, f"bought_{slot}")
+
+
+class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
+    def test_each_melee_slot_weapon_survives_a_teammate_revive(self) -> None:
+        for slot in ("war_club", "boomerang", "bowie"):
+            with self.subTest(slot=slot):
+                self.buy(self.guest, slot)
+                self.down(self.guest)
+                self.assertEqual(self.slot(self.guest), slot, "a down keeps the Melee Slot")
+                if slot != "bowie":
+                    self.assertIs(self.guest.get_field("allow_melee"), True, "downed: the lock is released")
+                self.teammate_revive(self.guest, self.host)
+                self.assert_ready(self.guest, slot, f"{slot}_revived")
+                self.melee_press(self.guest, slot)
+
+    def test_each_melee_slot_weapon_survives_a_bleed_out_and_the_round_end_respawn(self) -> None:
+        for map_name in ("nazi_zombie_factory", "nazi_zombie_sumpf"):
+            for slot in ("war_club", "boomerang", "bowie"):
+                with self.subTest(map=map_name, slot=slot):
+                    self.gsc.level.set_field("script", map_name)
+                    self.buy(self.guest, slot)
+                    self.down(self.guest)
+                    self.bleed_out(self.guest)
+                    self.assertEqual(self.slot(self.guest), slot, "a spectator keeps the Melee Slot")
+                    self.respawn(self.guest, map_name)
+                    self.assert_ready(self.guest, slot, f"{map_name}_{slot}_respawned")
+                    self.melee_press(self.guest, slot)
+
+    def test_boomerang_in_flight_at_the_down_comes_back_after_a_revive_and_after_a_respawn(self) -> None:
+        self.buy(self.guest, "boomerang")
+        for ending in ("revive", "respawn"):
+            with self.subTest(ending=ending):
+                self.gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", self.guest, "bz_blade_boomerang")
+                self.assertIs(self.guest.get_field("bz_boomerang_in_flight"), True)
+                self.assertEqual(self.hud(self.guest), BOOMERANG_OUT)
+                self.down(self.guest)
+                if ending == "revive":
+                    self.teammate_revive(self.guest, self.host)
+                    # The flight thread died with the down: the 2.5 s failsafe hands the blade back.
+                    self.gsc.sim_time_ms += 2600
+                    self.tick(self.guest)
+                else:
+                    self.bleed_out(self.guest)
+                    self.respawn(self.guest)
+                self.assertIs(self.guest.get_field("bz_boomerang_in_flight"), False)
+                self.assert_ready(self.guest, "boomerang", f"boomerang_out_{ending}")
+                self.melee_press(self.guest, "boomerang")
+
+    def test_der_riese_stock_bowie_over_the_knife_is_in_the_slot_at_once_and_survives_both(self) -> None:
+        """The stock wall Bowie only sets specialty_altmelee and has_altmelee (_zombiemode_bowie.gsc). Before
+        #386 a Bowie bought over the knife reached the Melee Slot only at its first hit or the next Station
+        UI sync, so the slot (and the wall-buy prompt's "replaces ...") still read the knife."""
+        self.assertEqual(self.slot(self.guest), "knife")
+        self.guest.give_perk("specialty_altmelee")
+        self.guest.set_field("has_altmelee", True)
+        self.tick(self.guest)
+        self.assert_ready(self.guest, "bowie", "stock_bowie_bought")
+        self.down(self.guest)
+        self.teammate_revive(self.guest, self.host)
+        self.assert_ready(self.guest, "bowie", "stock_bowie_revived")
+        self.down(self.guest)
+        self.bleed_out(self.guest)
+        self.respawn(self.guest)
+        self.assert_ready(self.guest, "bowie", "stock_bowie_respawned")
+
+    def test_the_host_keeps_its_own_slot_while_the_guest_goes_through_it(self) -> None:
+        self.buy(self.host, "war_club")
+        self.buy(self.guest, "boomerang")
+        self.down(self.guest)
+        self.bleed_out(self.guest)
+        self.respawn(self.guest)
+        self.assert_ready(self.host, "war_club", "host_untouched")
+        self.assert_ready(self.guest, "boomerang", "guest_respawned")
+
+
+if __name__ == "__main__":
+    unittest.main()
