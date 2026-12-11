@@ -998,6 +998,28 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 6)
         event = self.dvars.get("bzt_event")
         self.assertIn(";z0=1;zmax=117;zmax_tick=2;zmin=1;apex_xy=10,20;air_ticks=3;air_first=1;air_last=3", event)
+        self.assertTrue(event.endswith(";air_speed=0"), event)
+
+    def test_trace_origin_reports_flat_speed_in_the_air(self) -> None:
+        """#391: mean flat speed over the moves into airborne samples (15u a tick = 300 u/s)."""
+        from tests.waw_sim import GscArray
+
+        xs = iter([15, 30, 45, 60, 70, 75])  # x for ticks 1..6: three 15u air moves, then landing
+        self.player.set_field("origin", GscArray([0, 20, 1]))
+
+        def methods(rt, receiver, method, args, line):
+            if method == "isonground":
+                on = self.ground_seq.pop(0) if self.ground_seq else True
+                receiver.set_field("origin", GscArray([next(xs, 75), 20, 1]))
+                return True, on
+            return False, None
+
+        self.rt.registries = (BuiltinRegistry(methods=methods), *self.rt.registries)
+        self.ground_seq = [True, False, False, False, True, True, True]
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 7)
+        event = self.dvars.get("bzt_event")
+        self.assertIn(";air_ticks=3;air_first=1;air_last=3;", event)
+        self.assertTrue(event.endswith(";air_speed=300"), event)
 
 
 def _check_labels(code: str) -> set[str]:

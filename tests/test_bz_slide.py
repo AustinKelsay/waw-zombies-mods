@@ -3,7 +3,7 @@
 Runs the real slide tick in ``_bz_hooks.gsc`` on a fake player whose stance, ground state and
 velocity the test sets each 0.05 s tick. Speeds are worked-example literals from the rig's measured
 movement (walking 170-195 u/s, sprinting about 250-265 u/s); the engine's own movement is only
-proven live by ``tests/scenarios/slide_sprint_crouch.py``.
+proven live by ``tests/scenarios/slide_sprint_crouch.py`` and ``slide_jump.py`` (#391).
 """
 
 from __future__ import annotations
@@ -37,6 +37,24 @@ class TestSlideRules(unittest.TestCase):
         self.assertAlmostEqual(self.rule("bz_calc_slide_mult", 900), 1.0)
         self.assertAlmostEqual(self.rule("bz_calc_slide_mult", 5000), 1.0)
         self.assertAlmostEqual(self.rule("bz_calc_slide_mult", -10), 3.0)
+
+    def test_a_grounded_stand_up_is_the_jump_and_every_other_exit_keeps_its_reason(self) -> None:
+        # WaW stands a crouched player up on Jump (#391): on the ground, crouch -> stand is the jump.
+        self.assertEqual(self.rule("bz_slide_end_reason", True, "stand", 300, 250.0), "jump")
+        self.assertEqual(self.rule("bz_slide_end_reason", True, "stand", 50, 5.0), "jump")
+        self.assertEqual(self.rule("bz_slide_end_reason", False, "stand", 300, 250.0), "airborne")
+        self.assertEqual(self.rule("bz_slide_end_reason", False, "crouch", 300, 250.0), "airborne")
+        self.assertEqual(self.rule("bz_slide_end_reason", True, "prone", 300, 250.0), "stance")
+        self.assertEqual(self.rule("bz_slide_end_reason", True, "crouch", 900, 250.0), "done")
+        self.assertEqual(self.rule("bz_slide_end_reason", True, "crouch", 250, 10.0), "blocked")
+        self.assertIs(self.rule("bz_slide_end_reason", True, "crouch", 150, 10.0), UNDEFINED)
+        self.assertIs(self.rule("bz_slide_end_reason", True, "crouch", 850, 250.0), UNDEFINED)
+
+    def test_slide_jump_launches_at_the_stock_jump_speed(self) -> None:
+        # sqrt(2 x 800 x 39) = 249.8 u/s: the stock 39u apex. Unknown gravity falls back to 800.
+        self.assertAlmostEqual(self.rule("bz_calc_slide_jump_vz", 800), 249.8, delta=0.1)
+        self.assertAlmostEqual(self.rule("bz_calc_slide_jump_vz", 0), 249.8, delta=0.1)
+        self.assertAlmostEqual(self.rule("bz_calc_slide_jump_vz", 400), 176.6, delta=0.1)
 
     def test_sprint_speed_sits_between_measured_walk_and_sprint(self) -> None:
         self.assertFalse(self.rule("bz_slide_is_sprint_speed", 195.0, 1.0))
@@ -161,10 +179,12 @@ class TestSlideEnds(SlideBase):
         self.assertEqual(self.tick(stance="crouch", speed=250.0, ground=False), "airborne")
         self.assertAlmostEqual(self.applied_scale(), 1.0)
 
-    def test_standing_up_ends_the_slide(self) -> None:
+    def test_going_prone_ends_the_slide_without_a_jump(self) -> None:
         self.sprint_then_crouch()
-        self.assertEqual(self.tick(stance="stand", speed=250.0), "stance")
+        self.assertEqual(self.tick(stance="prone", speed=250.0), "stance")
         self.assertAlmostEqual(self.applied_scale(), 1.0)
+        self.assertEqual(len(self.p1.velocity_calls), 1)  # the kick only
+        self.assertEqual(self.events("SLIDE_JUMP"), [])
 
     def test_going_down_ends_the_slide_and_revive_moves_normally(self) -> None:
         self.sprint_then_crouch()
@@ -180,11 +200,122 @@ class TestSlideEnds(SlideBase):
 
     def test_a_new_slide_waits_for_the_cooldown(self) -> None:
         self.sprint_then_crouch()
-        self.assertEqual(self.tick(stance="stand", speed=SPRINT), "stance")
+        self.assertEqual(self.tick(stance="stand", speed=SPRINT), "jump")
         # 50 ms after the end: still cooling down.
         self.assertIsNone(self.tick(stance="crouch", speed=SPRINT))
         self.gsc.sim_time_ms += 500
         self.assertEqual(self.sprint_then_crouch(), "start")
+
+
+class TestSlideJump(SlideBase):
+    """One jump press mid-slide (#391): WaW stands the player up, the slide turns that into a jump."""
+
+    def launch(self):
+        return self.p1.velocity_calls[-1]
+
+    def test_one_jump_press_launches_with_the_slides_flat_velocity(self) -> None:
+        self.sprint_then_crouch()
+        for _ in range(5):
+            self.assertEqual(self.tick(stance="crouch", speed=300.0), "slide")
+        # The stand-up tick's own speed (the slide multiplier on a standing move) is not the slide's.
+        self.assertEqual(self.tick(stance="stand", speed=420.0), "jump")
+        self.assertEqual(len(self.p1.velocity_calls), 2)  # the kick, then the jump
+        vx, vy, vz = self.launch()
+        self.assertAlmostEqual(vx, 300.0, places=3)
+        self.assertAlmostEqual(vy, 0.0, places=3)
+        self.assertAlmostEqual(vz, 249.8, delta=0.1)
+        self.assertAlmostEqual(self.applied_scale(), 1.0)
+        ends = self.events("SLIDE_END")
+        self.assertEqual(len(ends), 1)
+        self.assertIn("reason=jump", ends[0])
+        self.assertIn("ms=300", ends[0])
+        jumps = self.events("SLIDE_JUMP")
+        self.assertEqual(len(jumps), 1)
+        for field in ("player=PlayerOne", "vz=249", "speed=300", "ms=300"):
+            self.assertIn(field, jumps[0])
+
+    def test_a_jump_on_the_first_tick_keeps_the_kicked_sprint(self) -> None:
+        self.sprint_then_crouch()
+        self.assertEqual(self.tick(stance="stand", speed=150.0), "jump")
+        vx, _, vz = self.launch()
+        self.assertAlmostEqual(vx, SPRINT * 1.1, places=3)
+        self.assertAlmostEqual(vz, 249.8, delta=0.1)
+        self.assertIn("speed=283", self.events("SLIDE_JUMP")[0])
+
+    def test_the_jump_keeps_the_slides_direction(self) -> None:
+        self.sprint_then_crouch()
+        self.p1.stance = "crouch"
+        self.p1.set_velocity(-120.0, 160.0, 0.0)
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_slide_tick", self.p1), "slide")
+        self.gsc.sim_time_ms += TICK_MS
+        self.assertEqual(self.tick(stance="stand", speed=90.0), "jump")
+        vx, vy, _ = self.launch()
+        self.assertAlmostEqual(vx, -120.0, places=3)
+        self.assertAlmostEqual(vy, 160.0, places=3)
+        self.assertIn("speed=200", self.events("SLIDE_JUMP")[0])
+
+    def test_the_launch_follows_the_servers_gravity(self) -> None:
+        self.dvars.set("g_gravity", "400")
+        self.sprint_then_crouch()
+        self.tick(stance="stand", speed=250.0)
+        self.assertAlmostEqual(self.launch()[2], 176.6, delta=0.1)
+
+    def test_no_launch_outside_an_active_slide(self) -> None:
+        # A walk crouch, then standing up: an ordinary stand.
+        self.tick(stance="stand", speed=WALK)
+        self.tick(stance="crouch", speed=WALK * 0.8)
+        self.assertIsNone(self.tick(stance="stand", speed=WALK))
+        # A finished slide, then standing up.
+        self.sprint_then_crouch()
+        for _ in range(18):
+            self.tick(stance="crouch", speed=200.0)
+        self.assertIn("reason=done", self.events("SLIDE_END")[-1])
+        self.assertIsNone(self.tick(stance="stand", speed=150.0))
+        # A slide that hit a wall, then standing up.
+        self.gsc.sim_time_ms += 1000
+        self.sprint_then_crouch()
+        for _ in range(4):
+            self.tick(stance="crouch", speed=10.0)
+        self.assertIn("reason=blocked", self.events("SLIDE_END")[-1])
+        self.assertIsNone(self.tick(stance="stand", speed=0.0))
+        self.assertEqual(len(self.p1.velocity_calls), 2)  # the two kicks only
+        self.assertEqual(self.events("SLIDE_JUMP"), [])
+
+    def test_a_stand_in_the_air_is_not_a_second_jump(self) -> None:
+        self.sprint_then_crouch()
+        self.assertEqual(self.tick(stance="stand", speed=250.0, ground=False), "airborne")
+        self.assertEqual(len(self.p1.velocity_calls), 1)
+        self.assertEqual(self.events("SLIDE_JUMP"), [])
+
+    def test_a_downed_or_gated_player_never_jumps(self) -> None:
+        self.sprint_then_crouch()
+        self.p1.set_field("revivetrigger", self.p1)
+        self.assertEqual(self.tick(stance="stand", speed=250.0), "downed")
+        self.p1.set_field("revivetrigger", UNDEFINED)
+        self.gsc.sim_time_ms += 1000
+        self.sprint_then_crouch()
+        self.dvars.set("bz_slide_enabled", "0")
+        self.assertEqual(self.tick(stance="stand", speed=250.0), "gate")
+        self.assertEqual(len(self.p1.velocity_calls), 2)  # the two kicks only
+        self.assertEqual(self.events("SLIDE_JUMP"), [])
+
+    def test_a_new_slide_after_a_slide_jump_waits_for_the_cooldown(self) -> None:
+        self.sprint_then_crouch()
+        self.assertEqual(self.tick(stance="stand", speed=250.0), "jump")
+        self.tick(stance="stand", speed=SPRINT, ground=False)
+        self.assertIsNone(self.tick(stance="crouch", speed=SPRINT))
+        self.gsc.sim_time_ms += 500
+        self.assertEqual(self.sprint_then_crouch(), "start")
+
+    def test_coop_players_jump_out_of_their_own_slides(self) -> None:
+        p2 = self.make_player("PlayerTwo", 1)
+        self.sprint_then_crouch()
+        self.tick(p2, stance="stand", speed=WALK, advance=False)
+        self.tick(p2, stance="crouch", speed=WALK * 0.8, advance=False)
+        self.assertIsNone(self.tick(p2, stance="stand", speed=WALK, advance=False))
+        self.assertEqual(self.tick(stance="stand", speed=250.0), "jump")
+        self.assertEqual(p2.velocity_calls, [])
+        self.assertIn("player=PlayerOne", self.events("SLIDE_JUMP")[0])
 
 
 class TestSlideComposes(SlideBase):

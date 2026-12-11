@@ -414,6 +414,52 @@ class TestJumpHeight(MovementBase):
         # One tick after SetVelocity an unclamped boost reads 40 u/s lower (800 u/s^2 * 0.05 s).
         self.assertAlmostEqual(int(jump["boost"]) - int(jump["vz1"]), 40, delta=2)
 
+class TestSlideJumpStacks(MovementBase):
+    """A jump out of a Slide (#391) is the stock 250 u/s launch, so Lightweight II boosts it to its own apex."""
+
+    def slide_jump(self, phase: float) -> tuple[float, float, float]:
+        """Sprint, crouch into a Slide, slide 3 ticks, then the stand-up that WaW makes of a jump press."""
+        p = self.p1
+        p.on_ground = True
+        for stance, speed in (("stand", 258.0), ("stand", 258.0), ("crouch", 206.0),
+                              ("crouch", 300.0), ("crouch", 290.0), ("crouch", 280.0), ("stand", 420.0)):
+            p.stance = stance
+            p.set_origin(self.x, 0, self.z)
+            p.set_velocity(speed, 0, 0)
+            self.gsc.call(HOOKS_MOD, "bz_slide_tick", p)
+            self.gsc.call(PERKS_MOD, "bz_lightweight_movement_tick", p)
+            self.gsc.sim_time_ms += TICK_MS
+        launch = p.velocity_calls[-1]
+        p.on_ground = False
+        self.vz = launch[2]
+        self.physics(phase)
+        return launch
+
+    def test_slide_jump_reaches_the_lightweight_ii_apex(self) -> None:
+        for phase in (0.001, 0.025, 0.05):
+            for cap in (float("inf"), ENGINE_UP_CAP):
+                with self.subTest(phase=phase, cap=cap):
+                    self.setUp()
+                    self.up_cap = cap
+                    launch = self.slide_jump(phase)
+                    self.assertAlmostEqual(launch[0], 280.0, places=3)
+                    self.assertAlmostEqual(launch[2], 249.8, delta=0.1)
+                    apex = self.fly()
+                    self.assertGreaterEqual(apex, 114)
+                    self.assertLessEqual(apex, TARGET_3X + 0.5)
+                    self.assertEqual(len(self.events("SLIDE_JUMP")), 1)
+                    jumps = self.events("LIGHTWEIGHT_JUMP")
+                    self.assertEqual(len(jumps), 1)
+                    self.assertEqual(jumps[0]["target"], str(TARGET_3X))
+
+    def test_tier_one_alone_keeps_the_stock_slide_jump(self) -> None:
+        self.p1.set_field("bz_perks_t2", GscArray())
+        self.slide_jump(0.025)
+        apex = self.fly()
+        self.assertAlmostEqual(apex, 39.0, delta=1.5)
+        self.assertEqual(self.events("LIGHTWEIGHT_JUMP"), [])
+
+
 class TestAirborneWarp(MovementBase):
     """SetOrigin in mid-air (Portal Grenade, Der Riese teleporter): the take-off floor is gone."""
 

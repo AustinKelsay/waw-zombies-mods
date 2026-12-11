@@ -2608,6 +2608,8 @@ bzt_agent_trace_origin( p, seq, ticks )
 	prof = "";
 	acc = 0.0;
 	cnt = 0;
+	air_acc = 0.0;
+	air_cnt = 0;
 	t0 = GetTime();
 	for ( i = 0; i < ticks; i++ )
 	{
@@ -2615,6 +2617,7 @@ bzt_agent_trace_origin( p, seq, ticks )
 		{
 			break;
 		}
+		step = -1.0;
 		// Sprint ticks: flat speed over 240 u/s (walk 190, sprint 285). A teleport tick (over 800 u/s) is not one.
 		flat = ( p.origin[0], p.origin[1], 0 );
 		if ( IsDefined( prev ) )
@@ -2673,12 +2676,23 @@ bzt_agent_trace_origin( p, seq, ticks )
 				air_first = i;
 			}
 			air_last = i;
+			// Flat speed in the air (#391): the move into each airborne sample, teleport ticks left out.
+			if ( step >= 0.0 && step < 40.0 )
+			{
+				air_acc = air_acc + step;
+				air_cnt++;
+			}
 		}
 		wait( 0.05 );
 	}
+	air_speed = 0;
+	if ( air_cnt > 0 )
+	{
+		air_speed = Int( ( air_acc / air_cnt ) * 20.0 );
+	}
 	bzt_agent_emit( "TRACE", "seq=" + seq + ";kind=origin;ticks=" + ticks + ";t0=" + t0 + ";t1=" + GetTime() +
 		";z0=" + z0 + ";zmax=" + zmax + ";zmax_tick=" + zmax_tick + ";zmin=" + zmin + ";apex_xy=" + xy +
-		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last + ";fast_ticks=" + fast + ";speed_prof=" + prof );
+		";air_ticks=" + air + ";air_first=" + air_first + ";air_last=" + air_last + ";fast_ticks=" + fast + ";speed_prof=" + prof + ";air_speed=" + air_speed );
 }
 
 bzt_agent_probe_player( p )
