@@ -209,6 +209,68 @@ class TestMisses(unittest.TestCase):
                 self.assertEqual({round(x) for x, _, _ in ends}, set(range(-across, across + 1)))
 
 
+def _torso(zombie, lower, upper, root) -> None:
+    """The zombie's animated spine joints, as GetTagOrigin reads them."""
+    zombie.tag_origins = {
+        "J_SpineLower": GscArray(list(lower)),
+        "J_SpineUpper": GscArray(list(upper)),
+        "J_MainRoot": GscArray(list(root)),
+    }
+
+
+class TestTorsoAim(unittest.TestCase):
+    """#399: a shot that is not a miss lands on the torso, so the only misses are the tier's own."""
+
+    # A zombie leaning to its left mid-stride: the spine is not straight above origin + 44.
+    LOWER, UPPER, ROOT = (6.0, 600.0, 38.0), (10.0, 598.0, 50.0), (4.0, 601.0, 33.0)
+
+    def test_hits_aim_at_the_animated_lower_spine(self) -> None:
+        gsc, player, comp = _armed(0)
+        _perfect_aim(comp)
+        target = _zombie("Z", 0.0, 600.0, health=10**9)
+        _torso(target, self.LOWER, self.UPPER, self.ROOT)
+        gsc.ai_enemies.append(target)
+        _fire_shots(gsc, comp, 5)
+        self.assertTrue(all(_vec(s["end"]) == self.LOWER for s in gsc.magic_bullets))
+
+    def test_spread_stays_on_the_spine_between_its_joints(self) -> None:
+        for tier, (_, spread) in enumerate(ACCURACY):
+            with self.subTest(tier=tier):
+                gsc, player, comp = _armed(tier)
+                comp.set_field("bz_miss_pct", 0)
+                target = _zombie("Z", 0.0, 600.0, health=10**9)
+                _torso(target, self.LOWER, self.UPPER, self.ROOT)
+                gsc.ai_enemies.append(target)
+                _fire_shots(gsc, comp, 300)
+                # At most half way up to J_SpineUpper or down to J_MainRoot, and a third of the spread across.
+                top = tuple((a + b) / 2 for a, b in zip(self.LOWER, self.UPPER))
+                bottom = tuple((a + b) / 2 for a, b in zip(self.LOWER, self.ROOT))
+                ends = [_vec(s["end"]) for s in gsc.magic_bullets]
+                across = spread // 3
+                for end in ends:
+                    off_spine = min(_seg_dist(end, self.LOWER, top), _seg_dist(end, self.LOWER, bottom))
+                    self.assertLessEqual(off_spine, across + 1e-6)
+                # The tier's spread still shows: shots land both above and below the lower spine.
+                self.assertTrue(any(z > self.LOWER[2] + 1 for _, _, z in ends))
+                self.assertTrue(any(z < self.LOWER[2] - 1 for _, _, z in ends))
+                self.assertTrue(all(bottom[2] - 1e-6 <= z <= top[2] + 1e-6 for _, _, z in ends))
+
+    def test_hellhounds_and_crawlers_keep_their_low_aim(self) -> None:
+        for kind in ("dog", "crawler"):
+            with self.subTest(kind=kind):
+                gsc, player, comp = _armed(0)
+                _perfect_aim(comp)
+                target = _zombie("Z", 0.0, 600.0, health=10**9)
+                _torso(target, self.LOWER, self.UPPER, self.ROOT)
+                if kind == "dog":
+                    target.set_field("animname", "zombie_dog")
+                else:
+                    target.set_field("has_legs", False)
+                gsc.ai_enemies.append(target)
+                _fire_shots(gsc, comp, 3)
+                self.assertTrue(all(_vec(s["end"]) == (0.0, 600.0, 20.0) for s in gsc.magic_bullets))
+
+
 class TestCompanionPoints(unittest.TestCase):
     """The owner's score only moves through stock awards, which run bz_points_modify."""
 
@@ -290,6 +352,58 @@ class TestCompanionPoints(unittest.TestCase):
         # The owner's own hit and kill in the same frame as a Companion blow still pay.
         gsc.sim_time_ms = deaths[0]
         self.assertEqual((self.award("damage"), self.award("death", 60)), (10, 60))
+
+    def _armed_owner(self):
+        gsc, player = self.gsc, self.player
+        player.set_field("score", 50000)
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        _perfect_aim(comp)
+        comp.set_pos(0.0, 0.0, 0.0)
+        player.set_pos(-2000.0, 0.0, 0.0)
+        gsc.level.set_field("bz_companion_fire_log", True)
+        player.set_field("score", 1000)
+        return comp
+
+    def test_a_round_stopped_by_a_zombie_in_front_of_the_target_pays_nothing(self) -> None:
+        """Stock pays the owner for whichever zombie the round hits, not only the Companion's target (#399)."""
+        gsc, player = self.gsc, self.player
+        comp = self._armed_owner()
+        target = _zombie("Target", 600.0, 0.0, health=10**6)
+        # Close enough to stop the round, not to take the Companion off its target.
+        front = _zombie("Front", 450.0, 0.0, health=100)
+        gsc.ai_enemies.extend([target, front])
+        comp.set_field("bz_target", target)
+        gsc.magic_bullet_fn = lambda shot: front.set_field("health", 0)
+        _fire_shots(gsc, comp, 1)
+        fire = _events(gsc, "COMPANION_FIRE")[-1]
+        self.assertEqual((fire["dmg"], fire["debt"]), ("0", "2"))
+        self.assertEqual(front.get_field("bz_companion_kill_ms"), gsc.sim_time_ms)
+        self.assertEqual(comp.get_field("bz_kills"), 1)
+        gsc.sim_time_ms += 50
+        self.assertEqual((self.award("damage"), self.award("death", 60)), (0, 0))
+        self.assertEqual(player.get_field("score"), 1000)
+
+    def test_a_round_through_the_target_into_another_zombie_pays_nothing(self) -> None:
+        gsc, player = self.gsc, self.player
+        comp = self._armed_owner()
+        target = _zombie("Target", 600.0, 0.0, health=10**6)
+        behind = _zombie("Behind", 700.0, 0.0, health=10**6)
+        gsc.ai_enemies.extend([target, behind])
+
+        def through(shot):
+            for z in (target, behind):
+                z.set_field("health", int(z.get_field("health")) - 100)
+
+        gsc.magic_bullet_fn = through
+        _fire_shots(gsc, comp, 1)
+        fire = _events(gsc, "COMPANION_FIRE")[-1]
+        self.assertEqual((fire["dmg"], fire["debt"]), ("100", "2"))
+        gsc.sim_time_ms += 50
+        self.assertEqual((self.award("damage"), self.award("damage")), (0, 0))
+        # Both paid off: the owner's own next hit pays.
+        self.assertEqual(self.award("damage"), 10)
+        self.assertEqual(comp.get_field("bz_kills"), 0)
 
     def test_wonder_impact_kills_pay_nothing(self) -> None:
         gsc, player = self.gsc, self.player

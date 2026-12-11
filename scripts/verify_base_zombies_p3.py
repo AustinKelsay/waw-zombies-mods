@@ -6,7 +6,7 @@ Verifies real Steam/Proton CoD:WaW 1.7 execution across three live runs:
      bz_companions_enabled=1 and bz_test_p3_selftest=1. The self-test hires through the
      Squad Station menu response, buys the SMG weapon tier there, checks the
      squad HUD line, the upgraded weapon firing, the per-map stock character model, the 4-member squad cap,
-     teleport catch-up, owner-attributed MagicBullet points, a forced down, a round-start respawn with the
+     teleport catch-up, a Companion kill credited to its owner with no points paid (#397), a forced down, a round-start respawn with the
      SMG tier intact, and release cleanup, then emits BZ_P3_SELFTEST_PASS.
   2. Run B (Nacht der Untoten, US Marine player bodies): the same self-test on the map
      that does not precache the Ultimis Heroes.
@@ -173,11 +173,14 @@ def analyze_bz_p3_log(
             if pev.fields.get(key) != exp:
                 errors.append(f"BZ_P3_SELFTEST_PASS {key}={pev.fields.get(key)!r}, expected {exp!r} ({pev.raw})")
         checks_raw = pev.fields.get("checks", "0")
-        if not checks_raw.isdigit() or int(checks_raw) < 17:
-            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 17 ({pev.raw})")
-        points_raw = pev.fields.get("points", "0")
-        if not points_raw.lstrip("-").isdigit() or int(points_raw) <= 0:
-            errors.append(f"BZ_P3_SELFTEST_PASS points={points_raw!r}, expected owner-credited points > 0 ({pev.raw})")
+        if not checks_raw.isdigit() or int(checks_raw) < 18:
+            errors.append(f"BZ_P3_SELFTEST_PASS checks={checks_raw!r}, expected >= 18 ({pev.raw})")
+        # Companions pay no points (#397): the owner is credited with a Companion's kill, and paid nothing for it.
+        if pev.fields.get("points") != "0":
+            errors.append(f"BZ_P3_SELFTEST_PASS points={pev.fields.get('points')!r}, expected 0: Companions pay no points ({pev.raw})")
+        kills_raw = pev.fields.get("kills", "")
+        if not kills_raw.isdigit() or int(kills_raw) < 1:
+            errors.append(f"BZ_P3_SELFTEST_PASS kills={kills_raw!r}, expected a Companion kill credited to its owner >= 1 ({pev.raw})")
 
     return events, errors
 
