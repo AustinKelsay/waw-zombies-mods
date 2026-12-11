@@ -151,6 +151,16 @@ def held_gun(ctx) -> str:
     return ctx.probe("weapons").get("current", "")
 
 
+def wait_current(ctx, gun: str, timeout_s: float = 4.0) -> dict[str, str]:
+    """``probe weapons`` once ``gun`` is in hand (its raise takes a moment), or at the timeout."""
+    deadline = time.monotonic() + timeout_s
+    weapons = ctx.probe("weapons")
+    while weapons.get("current") != gun and time.monotonic() < deadline:
+        time.sleep(0.25)
+        weapons = ctx.probe("weapons")
+    return weapons
+
+
 def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str) -> None:
     """On a bottle map, the drink plays (frame), applies the perk and returns the held gun; on Nacht, none."""
     if short not in DRINK_MAPS:
@@ -159,19 +169,19 @@ def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str) -
         ctx.require(f"{label}_no_drink", ctx.tail.first_since(since, "GAUNTLET_EVENT", "PERK_DRINK") is None, "Nacht drank")
         ctx.require(f"{label}_no_bottle", not any("perk_bottle" in w for w in ctx.probe("weapons").get("weapons", "").split(",")), "")
         return
-    time.sleep(1.2)
+    time.sleep(1.0)  # past the held gun's drop, inside the bottle's raise (2.1-2.8 s): the drink
+    # Probe both before the (slow) frame capture, while the bottle is still up.
     weapons = ctx.probe("weapons")
-    ctx.capture(f"{label}_drink")
+    perks = ctx.probe("perks")
+    ctx.capture_burst(f"{label}_drink", 4, 0.5)  # the gun's drop, then the bottle
     common.record(ctx, f"{label}_mid_drink", weapons)
     ctx.require(f"{label}_bottle_in_hand", f"zombie_perk_bottle_{BOTTLE[perk]}" in weapons.get("weapons", "").split(","), str(weapons))
-    perks = ctx.probe("perks")
     ctx.require(f"{label}_held_until_drunk", perk not in perks.get("t1" if label.endswith("1") else "t2", "").split(","), str(perks))
     drink = ctx.wait_event("GAUNTLET_EVENT", "PERK_DRINK", since=since, timeout_s=12.0, perk=perk)
     common.record(ctx, f"{label}_drink_event", dict(drink.fields))
     ctx.require(f"{label}_drink_applied", (drink.fields.get("result"), drink.fields.get("bottle")) ==
                 ("applied", f"zombie_perk_bottle_{BOTTLE[perk]}"), drink.raw)
-    time.sleep(0.8)
-    after = ctx.probe("weapons")
+    after = wait_current(ctx, gun)
     ctx.require(f"{label}_gun_restored", after.get("current") == gun, f"{gun} -> {after}")
     ctx.require(f"{label}_bottle_gone", "perk_bottle" not in after.get("weapons", ""), str(after))
     ctx.capture(f"{label}_after_drink")

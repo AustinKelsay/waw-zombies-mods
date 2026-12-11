@@ -14,8 +14,11 @@ cha-ching and blur by ``roguelite_machines_prototype``.
 
 from __future__ import annotations
 
+import time
+
 import _common as common
 import _matrix
+import _roguelite as rl
 import _stock_tier2 as stock_tier2
 from waw_harness.scenarios import Scenario
 
@@ -40,11 +43,18 @@ def scenario(short: str) -> Scenario:
 
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
+    # The stock machine's Tier 2: power, native Tier 1 (the stock drink), then Tier 2 with its own bottle.
+    # First, so Shi No Numa's view is lit by the Station frame.
+    stock_tier2.run(ctx, short)
     with ctx.step("station_buy_drinks"):
         common.arrange_solo(ctx, points=FUNDS)
         ctx.send(f"give_weapon {WONDER_WEAPON}")
         common.stand_at(ctx, plan.stations["perks"])
+        deadline = time.monotonic() + 4.0
         before = ctx.probe("weapons")
+        while before.get("current") != WONDER_WEAPON and time.monotonic() < deadline:
+            time.sleep(0.25)  # the Ray Gun's raise
+            before = ctx.probe("weapons")
         common.record(ctx, "before", before)
         ctx.require("wonder_weapon_in_hand", before.get("current") == WONDER_WEAPON, str(before))
         since = ctx.tail.cursor()
@@ -59,13 +69,11 @@ def run(ctx, short: str) -> None:
                     drink.raw if drink else "-")
         perks = ctx.probe("perks")
         ctx.require("staminup_owned_after_drink", "staminup" in perks.get("t1", "").split(","), str(perks))
-        after = ctx.probe("weapons")
+        after = rl.wait_current(ctx, WONDER_WEAPON)
         common.record(ctx, "after", after)
         ctx.require("wonder_weapon_restored", after.get("current") == WONDER_WEAPON, str(after))
         ctx.require("every_gun_kept", set(before.get("weapons", "").split(",")) == set(after.get("weapons", "").split(",")),
                     f"{before.get('weapons')} -> {after.get('weapons')}")
         ctx.require("final_score", int(ctx.probe("hud")["score"]) == score, str(score))
         ctx.capture("after_station_drink")
-    # The stock machine's Tier 2: power, native Tier 1 (the stock drink), then Tier 2 with its own bottle.
-    stock_tier2.run(ctx, short)
     ctx.require("no_script_errors_end", not ctx.tail.fatal_errors(0), str(ctx.tail.fatal_errors(0)[:3]))

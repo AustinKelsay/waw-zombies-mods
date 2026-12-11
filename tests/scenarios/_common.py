@@ -167,10 +167,10 @@ _DRINK_CLOSED: set[int] = set()
 def await_drink(ctx, since: int, perk: str, *, label: str | None = None, timeout_s: float = 12.0):
     """The ``PERK_DRINK`` for ``perk`` after ``since`` (one mid-drink frame first); requires it applied."""
     if label:
-        time.sleep(1.2)  # the gun's drop, then the bottle's 2.8 s raise is the drink
-        ctx.capture(label)
+        time.sleep(0.8)
         weapons = ctx.probe("weapons")
         ctx.require(f"{perk}_bottle_in_hand", "zombie_perk_bottle_" in weapons.get("weapons", ""), str(weapons))
+        ctx.capture_burst(label, 4, 0.6)  # the gun's drop, then the bottle's raise: the drink
     drink = ctx.wait_event("GAUNTLET_EVENT", "PERK_DRINK", since=since, timeout_s=timeout_s, perk=perk)
     ctx.require(f"{perk}_drink_applied", drink.fields.get("result") == "applied", drink.raw)
     time.sleep(0.5)  # the switch back to the gun
