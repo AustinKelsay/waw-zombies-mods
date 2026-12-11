@@ -117,7 +117,8 @@ def claw_save(ctx, item: str) -> dict[str, str]:
 
 def place_target(ctx) -> None:
     x, y, z = STAND
-    common.stand_at(ctx, STAND, FACE_YAW)
+    # A courtyard zombie can push the player 1-3u before the probe (v0.13.1 gate, War Club case).
+    common.stand_at(ctx, STAND, FACE_YAW, tolerance=8)
     for attempt in range(4):
         try:
             ctx.send(f"spawn_zombie_at {x} {y + REACH} {z} target0 {TARGET_HP}")

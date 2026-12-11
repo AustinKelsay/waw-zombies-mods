@@ -98,14 +98,25 @@ def arrange_solo(ctx, *, points: int, invuln: bool = True, freeze: bool = True) 
     return hud
 
 
-def stand_at(ctx, spot: StationSpot | tuple[int, int, int], yaw: int | None = None, pitch: int = 0) -> dict[str, str]:
+def stand_at(ctx, spot: StationSpot | tuple[int, int, int], yaw: int | None = None, pitch: int = 0,
+             tolerance: int = 0) -> dict[str, str]:
+    """Teleport and check the origin. ``tolerance`` allows a few units of drift (a nearby zombie's push)."""
     if isinstance(spot, StationSpot):
         (x, y, z), yaw = spot.stand, spot.yaw
     else:
         x, y, z = spot
     ctx.send(f"teleport {x} {y} {z} {yaw or 0} {pitch}")
     player = ctx.probe("players")
-    ctx.require("arranged_origin", player.get("origin", "").startswith(f"{x},{y},"), player.get("origin", ""))
+    origin = player.get("origin", "")
+    if tolerance <= 0:
+        ok = origin.startswith(f"{x},{y},")
+    else:
+        try:
+            ox, oy = (float(v) for v in origin.split(",")[:2])
+            ok = abs(ox - x) <= tolerance and abs(oy - y) <= tolerance
+        except ValueError:
+            ok = False
+    ctx.require("arranged_origin", ok, origin)
     return player
 
 
