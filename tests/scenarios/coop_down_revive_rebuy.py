@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 
-from waw_harness import capture, menu_rects
+from waw_harness import capture, menu_rects, oracles
 from waw_harness.coop import arrange, player_probe, start_map, wait_parity
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
@@ -148,6 +148,20 @@ def exercise_revive(pair, map_name, role, label):
     arrange(pair, name, f"teleport {x} {y} {z} {yaw} 0")
     rebought = buy_perk(pair, role, name, f"{label}_rebuy")
     verify_icon_frames(pair, role, empty, original, lost, rebought)
+    assert_row_and_hud_peak(pair, role, name)
+
+
+def assert_row_and_hud_peak(pair, role, name):
+    """#384: after the down and the re-buy, the row holds exactly the owned icon at slot 0, and this
+    client's HUD census peak (counted on the host) stays two under WaW's 31-element cap."""
+    row = player_probe(pair, name, "perk_row")
+    icons = [(i.key, i.x, i.y) for i in oracles.parse_icon_list(row.get("icon_list", "-"))]
+    if icons != [("bz_perk_staminup", 0, -70)]:
+        raise ScenarioFailure(f"{name} row after the re-buy: {icons}")
+    census = player_probe(pair, name, "hud_census")
+    pair.bundles[role].meta.setdefault("hud_census", []).append(census)
+    if not 0 < int(census.get("peak", "-1")) <= 29:
+        raise ScenarioFailure(f"{name} HUD element peak over 29: {census}")
 
 
 def run(pair):

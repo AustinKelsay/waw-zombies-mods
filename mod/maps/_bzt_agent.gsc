@@ -86,6 +86,7 @@ bzt_agent_start_enabled()
 	level.bzt_last_seq = GetDvarInt( "bzt_seq" );
 	level.bzt_ai_frozen = false;
 	level thread bzt_agent_poll_loop();
+	level thread bzt_agent_hud_census_loop();
 	level thread bzt_agent_report_end_scores();
 }
 
@@ -209,6 +210,17 @@ bzt_agent_dispatch( seq, verb, toks )
 	if ( index < players.size )
 	{
 		p = players[index];
+	}
+	if ( verb == "hud_peak_reset" )
+	{
+		level.bzt_hud_peak = [];
+		level.bzt_hud_peak_mix = [];
+		level.bzt_hud_peak_ms = [];
+		return bzt_agent_result( true, "", "" );
+	}
+	if ( verb == "hud_fill" )
+	{
+		return bzt_agent_hud_fill( toks );
 	}
 	if ( verb == "ping" )
 	{
@@ -1391,6 +1403,22 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_hud( p ) );
 		return bzt_agent_result( true, "", "kind=hud" );
 	}
+	if ( kind == "perk_row" )
+	{
+		// The icon list alone, with the HUD census: a full 15-icon row overruns "probe hud" (#384).
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_perk_icons( p ) );
+		return bzt_agent_result( true, "", "kind=perk_row" );
+	}
+	if ( kind == "hud_census" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_hud_census( p ) );
+		return bzt_agent_result( true, "", "kind=hud_census" );
+	}
+	if ( kind == "hud_now" )
+	{
+		bzt_agent_emit( "PROBE", head + "elems=" + bzt_agent_hud_count( p ) + ";mix=" + bzt_agent_hud_mix( p ) );
+		return bzt_agent_result( true, "", "kind=hud_now" );
+	}
 	if ( kind == "stock_jugg" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_stock_jugg( p ) );
@@ -1677,8 +1705,261 @@ bzt_agent_probe_perk_icons( p )
 			count++;
 		}
 	}
-	return ";icons=" + count + ";icon_list=" + bzt_agent_dash( list );
+	return ";icons=" + count + ";icon_list=" + bzt_agent_dash( list ) + ";hud_elems=" + bzt_agent_hud_count( p ) +
+		";hud_peak=" + bzt_agent_hud_peak( p );
 }
+
+// ---------------------------------------------------------------------------
+// HUD census (#384)
+// ---------------------------------------------------------------------------
+
+// A test build records every HUD element a staged script makes in level.bzt_hud_elem/_owner/_site
+// (build_mod.inject_hud_census): owner is the client for a client element, level for an element every
+// client gets. Each client is sent its own live elements plus every live all-client element, and WaW
+// sends at most 31. Destroyed elements read as undefined.
+bzt_agent_hud_sent_to( i, p )
+{
+	if ( !IsDefined( level.bzt_hud_elem[i] ) || !IsDefined( level.bzt_hud_owner[i] ) )
+	{
+		return false;
+	}
+	owner = level.bzt_hud_owner[i];
+	return owner == level || owner == p;
+}
+
+bzt_agent_hud_count( p )
+{
+	if ( !IsDefined( p ) )
+	{
+		return 0;
+	}
+	n = bzt_agent_hud_stock_notify( p );
+	if ( !IsDefined( level.bzt_hud_n ) )
+	{
+		return n;
+	}
+	for ( i = 0; i < level.bzt_hud_n; i++ )
+	{
+		if ( bzt_agent_hud_sent_to( i, p ) )
+		{
+			n++;
+		}
+	}
+	return n;
+}
+
+// Stock _load runs _hud_message::init, which gives every player 5 notify-message elements (challenge
+// popups) from a script the build does not stage. They are always allocated; the on-screen fill check
+// (hud_cap_calibration_factory) showed the census 5 short without them.
+bzt_agent_hud_stock_notify( p )
+{
+	n = 0;
+	if ( IsDefined( p.notifyTitle ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.notifyText ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.notifyText2 ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.notifyIcon ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.notifyText3 ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.lowerMessage ) )
+	{
+		n++;
+	}
+	if ( IsDefined( p.lowerTimer ) )
+	{
+		n++;
+	}
+	return n;
+}
+
+// The live elements p is sent, as site:count ("<script>@<line>" in the staged script, "b" for a bar's fill).
+bzt_agent_hud_mix( p )
+{
+	if ( !IsDefined( level.bzt_hud_n ) || !IsDefined( p ) )
+	{
+		return "-";
+	}
+	counts = [];
+	for ( i = 0; i < level.bzt_hud_n; i++ )
+	{
+		if ( !bzt_agent_hud_sent_to( i, p ) )
+		{
+			continue;
+		}
+		site = level.bzt_hud_site[i];
+		if ( !IsDefined( counts[site] ) )
+		{
+			counts[site] = 0;
+		}
+		counts[site]++;
+	}
+	out = "";
+	stock = bzt_agent_hud_stock_notify( p );
+	if ( stock > 0 )
+	{
+		out = "hud_message:" + stock;
+	}
+	keys = GetArrayKeys( counts );
+	for ( i = 0; i < keys.size; i++ )
+	{
+		out = bzt_agent_csv_add( out, keys[i] + ":" + counts[keys[i]] );
+	}
+	return bzt_agent_dash( out );
+}
+
+bzt_agent_hud_peak( p )
+{
+	if ( !IsDefined( p ) || !IsDefined( level.bzt_hud_peak ) )
+	{
+		return 0;
+	}
+	key = p GetEntityNumber();
+	if ( !IsDefined( level.bzt_hud_peak[key] ) )
+	{
+		return 0;
+	}
+	return level.bzt_hud_peak[key];
+}
+
+bzt_agent_probe_hud_census( p )
+{
+	key = p GetEntityNumber();
+	mix = "-";
+	ms = -1;
+	if ( IsDefined( level.bzt_hud_peak_mix ) && IsDefined( level.bzt_hud_peak_mix[key] ) )
+	{
+		mix = level.bzt_hud_peak_mix[key];
+		ms = level.bzt_hud_peak_ms[key];
+	}
+	return "elems=" + bzt_agent_hud_count( p ) + ";peak=" + bzt_agent_hud_peak( p ) + ";peak_ms=" + ms + ";peak_mix=" + mix;
+}
+
+// #384 cap check: n all-client archived number elements in a grid at the screen centre ("hud_fill 0" removes
+// them). Filling the archived array past 31 shows on screen which elements a client is still sent.
+bzt_agent_hud_fill( toks )
+{
+	if ( toks.size != 2 )
+	{
+		return bzt_agent_result( false, "usage_hud_fill_n", "" );
+	}
+	n = Int( toks[1] );
+	if ( n < 0 || n > 40 )
+	{
+		return bzt_agent_result( false, "n_0_40", "" );
+	}
+	if ( IsDefined( level.bzt_hud_fill ) )
+	{
+		for ( i = 0; i < level.bzt_hud_fill.size; i++ )
+		{
+			if ( IsDefined( level.bzt_hud_fill[i] ) )
+			{
+				level.bzt_hud_fill[i] Destroy();
+			}
+		}
+	}
+	level.bzt_hud_fill = [];
+	if ( !IsDefined( level.bzt_hud_n ) )
+	{
+		level.bzt_hud_n = 0;
+		level.bzt_hud_elem = [];
+		level.bzt_hud_owner = [];
+		level.bzt_hud_site = [];
+	}
+	for ( i = 0; i < n; i++ )
+	{
+		hud = NewHudElem();
+		hud.alignX = "center";
+		hud.alignY = "middle";
+		hud.horzAlign = "center";
+		hud.vertAlign = "middle";
+		hud.x = -180 + ( i % 10 ) * 40;
+		hud.y = -150 + Int( i / 10 ) * 30;
+		hud.foreground = true;
+		hud.sort = 20;
+		hud.fontScale = 1.6;
+		hud.color = ( 1, 0.2, 1 );
+		hud.alpha = 1;
+		hud SetValue( 10 + i );
+		level.bzt_hud_fill[i] = hud;
+		// Counted like any other element (the build census only instruments staged scripts).
+		k = level.bzt_hud_n;
+		level.bzt_hud_elem[k] = hud;
+		level.bzt_hud_owner[k] = level;
+		level.bzt_hud_site[k] = "bzt_fill";
+		level.bzt_hud_n = k + 1;
+	}
+	return bzt_agent_result( true, "", "filled=" + n );
+}
+
+// Drop destroyed elements so the census stays short.
+bzt_agent_hud_compact()
+{
+	elems = [];
+	owners = [];
+	sites = [];
+	for ( i = 0; i < level.bzt_hud_n; i++ )
+	{
+		if ( IsDefined( level.bzt_hud_elem[i] ) && IsDefined( level.bzt_hud_owner[i] ) )
+		{
+			k = elems.size;
+			elems[k] = level.bzt_hud_elem[i];
+			owners[k] = level.bzt_hud_owner[i];
+			sites[k] = level.bzt_hud_site[i];
+		}
+	}
+	level.bzt_hud_elem = elems;
+	level.bzt_hud_owner = owners;
+	level.bzt_hud_site = sites;
+	level.bzt_hud_n = elems.size;
+}
+
+// Each server frame: every client's live count, and its peak with the mix at that peak. A HUD element
+// made and destroyed inside one frame is never sent, so one sample a frame sees every sent peak.
+bzt_agent_hud_census_loop()
+{
+	level endon( "end_game" );
+	level.bzt_hud_peak = [];
+	level.bzt_hud_peak_mix = [];
+	level.bzt_hud_peak_ms = [];
+	for ( ;; )
+	{
+		if ( IsDefined( level.bzt_hud_n ) )
+		{
+			if ( level.bzt_hud_n > 160 )
+			{
+				bzt_agent_hud_compact();
+			}
+			players = GetPlayers();
+			for ( i = 0; i < players.size; i++ )
+			{
+				p = players[i];
+				key = p GetEntityNumber();
+				n = bzt_agent_hud_count( p );
+				if ( !IsDefined( level.bzt_hud_peak[key] ) || n > level.bzt_hud_peak[key] )
+				{
+					level.bzt_hud_peak[key] = n;
+					level.bzt_hud_peak_mix[key] = bzt_agent_hud_mix( p );
+					level.bzt_hud_peak_ms[key] = GetTime();
+				}
+			}
+		}
+		wait( 0.05 );
+	}
+}
+
 
 // Read-only stock Juggernog geometry, power and custom prompt (no purchase calls).
 bzt_agent_probe_stock_jugg( p )

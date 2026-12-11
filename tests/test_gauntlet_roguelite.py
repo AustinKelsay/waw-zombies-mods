@@ -359,9 +359,11 @@ class TestMachinesInMatch(RogueliteCase):
         self.assertTrue(stations)
         self.assertFalse([line for line in stations if "station=perks" in line])
         hud_texts = [h.text for h in self.gsc.live_hud_elems]
-        self.assertIn("PERK MACHINES", hud_texts)
         names = [self.gsc.call(RL_MOD, "roguelite_display_name", p) for p in perks]
-        self.assertTrue(all(n in hud_texts for n in names), (names, hud_texts))
+        # #384: one HUD element for the whole list.
+        lists = [t for t in hud_texts if str(t).startswith("PERK MACHINES")]
+        self.assertEqual(lists, ["PERK MACHINES: " + ", ".join(names)], hud_texts)
+        self.assertEqual(len(self.gsc.level.get_field("gauntlet_rl_list_huds").to_list()), 1)
 
     def test_plain_gauntlet_keeps_the_perk_station_and_spawns_no_machine(self) -> None:
         self.dvars.set("gauntlet_enabled", "1")
@@ -472,7 +474,7 @@ class TestMachinesInMatch(RogueliteCase):
         models = [e for e in self.gsc.spawned_entities if str(e.get_field("model")).startswith("bz_vending_")]
         self.assertTrue(models)
         self.assertTrue(all(e.deleted for e in models))
-        self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text) == "PERK MACHINES"])
+        self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text).startswith("PERK MACHINES")])
         self.assertEqual(self.gsc.level.get_field("gauntlet_rl_list_huds").to_list(), [])
 
 
@@ -586,7 +588,7 @@ class TestPlayerWatch(RogueliteCase):
         self.gsc.call(RL_MOD, "roguelite_watch_hud_cleanup", "gauntlet_stage_clear")
         self.assertNotIn(hud, self.gsc.live_hud_elems)
         self.assertIs(self.player.get_field("gauntlet_rl_prompt"), UNDEFINED)
-        self.assertFalse([h for h in self.gsc.live_hud_elems if h.text == "PERK MACHINES"])
+        self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text).startswith("PERK MACHINES")])
         self.gsc.level.set_field("gauntlet_stage_cleared", True)
         self.assertEqual(self.tick(pressed=True), "none")  # locked: nothing is made again
         self.assertIs(self.player.get_field("gauntlet_rl_prompt"), UNDEFINED)

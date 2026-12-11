@@ -16,6 +16,7 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 - Grab **Bonus Points** drops on any map, and judge whether the payout feels right.
 - Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
 - Carry a full kit (many perks, Pack-a-Punched guns, Companions) into the next Gauntlet Stage. v0.11.1 fixes the arrival that dropped the host to the main menu with a server command overflow (#294).
+- Own lots of perks, go down, and buy some back: every perk icon should show bottom-left, always in the same order (stock perks, then the other perks, then Apex Perks), with no gaps or overlaps (#384). The Roguelite machine list is now one line, and the Prep Phase banner reads `PREP PHASE: 45s - Gear up for Round N`.
 - Use the **Flamethrower** and **Acid Sprayer** after their 30% damage cut ([Weapon balance](#weapon-balance)), and say whether they now sit with the other Wonder Weapons.
 
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.

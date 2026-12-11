@@ -1299,51 +1299,42 @@ roguelite_clear_blur()
 // HUD: this map's machines under the Gauntlet badge
 // ---------------------------------------------------------------------------
 
-// One line per machine under a "PERK MACHINES" header, right-aligned under the Gauntlet badge
-// (short lines stay clear of the centred Prep Phase banner).
-roguelite_list_lines( perks )
+// This map's machines as one line under the Gauntlet badge: "PERK MACHINES: Stamin-Up, Mule Kick, Lucky",
+// below the Prep Phase banner. #384: one HUD element, not one per line. Every all-client element counts against each client's
+// 31-element cap, and a full kit already fills most of it.
+roguelite_list_text( perks )
 {
-	lines = [];
-	lines[0] = "PERK MACHINES";
 	if ( perks.size == 0 )
 	{
-		lines[1] = "none";
-		return lines;
+		return "PERK MACHINES: none";
 	}
-	for ( i = 0; i < perks.size; i++ )
+	text = "PERK MACHINES: " + roguelite_display_name( perks[0] );
+	for ( i = 1; i < perks.size; i++ )
 	{
-		lines[lines.size] = roguelite_display_name( perks[i] );
+		text = text + ", " + roguelite_display_name( perks[i] );
 	}
-	return lines;
+	return text;
 }
 
 roguelite_create_list_hud( perks )
 {
-	lines = roguelite_list_lines( perks );
 	level.gauntlet_rl_list_huds = [];
-	for ( i = 0; i < lines.size; i++ )
-	{
-		hud = NewHudElem();
-		hud.alignX = "right";
-		hud.alignY = "top";
-		hud.horzAlign = "right";
-		hud.vertAlign = "top";
-		hud.x = -12;
-		hud.y = 32 + i * 12;
-		hud.foreground = true;
-		hud.sort = 5;
-		hud.hidewheninmenu = true;
-		hud.fontScale = 1.0;
-		hud.color = ( 0.95, 0.85, 0.45 );
-		hud.alpha = 0.85;
-		if ( i == 0 )
-		{
-			hud.alpha = 0.7;
-		}
-		hud SetText( lines[i] );
-		level.gauntlet_rl_list_huds[i] = hud;
-	}
-	level.gauntlet_rl_list_hud = level.gauntlet_rl_list_huds[0];
+	hud = NewHudElem();
+	hud.alignX = "right";
+	hud.alignY = "top";
+	hud.horzAlign = "right";
+	hud.vertAlign = "top";
+	hud.x = -12;
+	hud.y = 44;
+	hud.foreground = true;
+	hud.sort = 5;
+	hud.hidewheninmenu = true;
+	hud.fontScale = 1.0;
+	hud.color = ( 0.95, 0.85, 0.45 );
+	hud.alpha = 0.85;
+	hud SetText( roguelite_list_text( perks ) );
+	level.gauntlet_rl_list_huds[0] = hud;
+	level.gauntlet_rl_list_hud = hud;
 }
 
 roguelite_watch_hud_cleanup( event_name )

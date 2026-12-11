@@ -476,7 +476,7 @@ create_prep_hud_line( y_offset, font_scale, color )
 	return hud;
 }
 
-destroy_prep_huds_on_end_game( title_hud, hint_hud )
+destroy_prep_huds_on_end_game( title_hud )
 {
 	level endon( "gauntlet_prep_phase_done" );
 	level waittill( "end_game" );
@@ -484,10 +484,6 @@ destroy_prep_huds_on_end_game( title_hud, hint_hud )
 	if ( IsDefined( title_hud ) )
 	{
 		title_hud Destroy();
-	}
-	if ( IsDefined( hint_hud ) )
-	{
-		hint_hud Destroy();
 	}
 }
 
@@ -502,11 +498,12 @@ run_prep_phase( state, stage_info, duration )
 	start_fields[3] = maps\_gauntlet_log::kv( "duration", duration );
 	maps\_gauntlet_log::emit( "PREP_PHASE_START", maps\_gauntlet_log::join_fields( start_fields ) );
 
-	title_hud = create_prep_hud_line( 24, 2.2, ( 1.0, 0.85, 0.25 ) );
-	hint_hud = create_prep_hud_line( 52, 1.4, ( 0.9, 0.95, 1.0 ) );
-	hint_hud SetText( "Gear up for Round " + stage_info.start_round );
+	// #384: one HUD element for the countdown and the round, not two. Every all-client element counts
+	// against each client's 31-element cap, and the Prep Phase is when a carried full kit arrives.
+	title_hud = create_prep_hud_line( 24, 1.6, ( 1.0, 0.85, 0.25 ) );
+	gear_up = " - Gear up for Round " + stage_info.start_round;
 
-	level thread destroy_prep_huds_on_end_game( title_hud, hint_hud );
+	level thread destroy_prep_huds_on_end_game( title_hud );
 
 	for ( remaining = duration; remaining > 0; remaining-- )
 	{
@@ -516,7 +513,7 @@ run_prep_phase( state, stage_info, duration )
 		}
 		if ( IsDefined( title_hud ) )
 		{
-			title_hud SetText( "PREP PHASE: " + remaining + "s" );
+			title_hud SetText( "PREP PHASE: " + remaining + "s" + gear_up );
 		}
 		wait( 1.0 );
 	}
@@ -526,10 +523,6 @@ run_prep_phase( state, stage_info, duration )
 	if ( IsDefined( title_hud ) )
 	{
 		title_hud Destroy();
-	}
-	if ( IsDefined( hint_hud ) )
-	{
-		hint_hud Destroy();
 	}
 
 	if ( IsDefined( level.intermission ) && level.intermission )

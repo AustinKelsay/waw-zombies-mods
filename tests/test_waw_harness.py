@@ -302,7 +302,7 @@ class TestBuildSideFiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             written = build_mod.write_test_side_files(REPO_ROOT / "mod", root / "test", build_mod.owned_mod_relpaths("test"))
-            self.assertEqual(sorted(p.name for p in written), ["bzt_binds.cfg", "menu_rects.json"])
+            self.assertEqual(sorted(p.name for p in written), ["bzt_binds.cfg", "bzt_hud_census.json", "menu_rects.json"])
             self.assertEqual((root / "test" / "bzt_binds.cfg").read_text(), 'bind F11 "exec bzt_next.cfg"\nbind F3 "+smoke"\n')
             release = root / "release"
             (release / build_mod.MOD_NAME).mkdir(parents=True)

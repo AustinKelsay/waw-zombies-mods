@@ -203,6 +203,8 @@ bz_perks_init()
 	}
 	level.bz_perks_initialized = true;
 	level.bz_perks_hud_elems = [];
+	// #384: stock _zombiemode_perks and _gauntlet_perks lay out the shared perk row through this pointer.
+	level.bz_perk_row_layout_fn = ::bz_perks_layout_perk_row;
 }
 
 bz_perks_on_player_connect( player )
@@ -2077,22 +2079,89 @@ bz_perks_untrack_hud_elem( hud )
 	}
 }
 
-bz_perks_count_active_perk_hud_slots( player )
+// #384: the perk row's fixed order, as player.perk_hud keys: the 4 stock perks by machine order, then the
+// other Standard Perks in catalog order, then the Apex Perks. Built once per map; the Standard and Apex id
+// lists are kept beside it for bz_perks_sync_perk_icons.
+bz_perks_get_perk_row_order()
+{
+	if ( IsDefined( level.bz_perk_row_order ) )
+	{
+		return level.bz_perk_row_order;
+	}
+	order = [];
+	stock_ids = [];
+	stock_ids[0] = "juggernog";
+	stock_ids[1] = "speed_cola";
+	stock_ids[2] = "double_tap";
+	stock_ids[3] = "quick_revive";
+	for ( i = 0; i < stock_ids.size; i++ )
+	{
+		order[order.size] = bz_perks_get_stock_perk_key( stock_ids[i] );
+	}
+	std_ids = maps\_bz_rules::bz_get_standard_perk_ids();
+	for ( i = 0; i < std_ids.size; i++ )
+	{
+		if ( bz_perks_get_stock_perk_key( std_ids[i] ) == "" )
+		{
+			order[order.size] = "bz_perk_" + std_ids[i];
+		}
+	}
+	apex_ids = maps\_bz_rules::bz_get_apex_perk_ids();
+	for ( i = 0; i < apex_ids.size; i++ )
+	{
+		order[order.size] = "bz_apex_" + apex_ids[i];
+	}
+	level.bz_perk_row_stock_ids = stock_ids;
+	level.bz_perk_row_standard_ids = std_ids;
+	level.bz_perk_row_apex_ids = apex_ids;
+	level.bz_perk_row_order = order;
+	return order;
+}
+
+// #384: the one layout pass for the shared bottom-left row. Stock machines, Gauntlet carryover and Base
+// Zombies each add and remove player.perk_hud icons. After any add or remove, every live icon is placed
+// again: fixed order, 30u apart from x = 0, so a gap never puts a new icon on top of an old one. A key
+// outside the order (none today) goes after it. Stock _zombiemode_perks and _gauntlet_perks call this
+// through level.bz_perk_row_layout_fn, so neither adds a cross-file reference. Returns the icon count.
+bz_perks_layout_perk_row( player )
 {
 	if ( !IsDefined( player ) || !IsDefined( player.perk_hud ) )
 	{
 		return 0;
 	}
-	keys = GetArrayKeys( player.perk_hud );
-	cnt = 0;
-	for ( i = 0; i < keys.size; i++ )
+	order = bz_perks_get_perk_row_order();
+	placed = [];
+	slot = 0;
+	for ( i = 0; i < order.size; i++ )
 	{
-		if ( IsDefined( player.perk_hud[keys[i]] ) )
+		hud = player.perk_hud[order[i]];
+		if ( IsDefined( hud ) )
 		{
-			cnt = cnt + 1;
+			bz_perks_place_perk_row_icon( hud, slot );
+			placed[order[i]] = true;
+			slot++;
 		}
 	}
-	return cnt;
+	keys = GetArrayKeys( player.perk_hud );
+	for ( i = 0; i < keys.size; i++ )
+	{
+		hud = player.perk_hud[keys[i]];
+		if ( IsDefined( hud ) && !IsDefined( placed[keys[i]] ) )
+		{
+			bz_perks_place_perk_row_icon( hud, slot );
+			slot++;
+		}
+	}
+	return slot;
+}
+
+bz_perks_place_perk_row_icon( hud, slot )
+{
+	x = slot * 30;
+	if ( !IsDefined( hud.x ) || hud.x != x )
+	{
+		hud.x = x;
+	}
 }
 
 bz_perks_ensure_perk_icon_slot( player, slot_key, shader )
@@ -2121,7 +2190,6 @@ bz_perks_ensure_perk_icon_slot( player, slot_key, shader )
 		return existing;
 	}
 
-	slot_idx = bz_perks_count_active_perk_hud_slots( player );
 	hud = NewClientHudElem( player );
 	hud.foreground = true;
 	hud.sort = 1;
@@ -2130,7 +2198,7 @@ bz_perks_ensure_perk_icon_slot( player, slot_key, shader )
 	hud.alignY = "bottom";
 	hud.horzAlign = "left";
 	hud.vertAlign = "bottom";
-	hud.x = slot_idx * 30;
+	hud.x = 0;
 	hud.y = -70;
 	hud.alpha = 1;
 	hud SetShader( shader, 24, 24 );
@@ -2139,6 +2207,7 @@ bz_perks_ensure_perk_icon_slot( player, slot_key, shader )
 	player.perk_hud[slot_key] = hud;
 	player.bz_perk_icon_keys[slot_key] = true;
 	bz_perks_track_hud_elem( hud );
+	bz_perks_layout_perk_row( player );
 	return hud;
 }
 
@@ -2159,6 +2228,7 @@ bz_perks_remove_owned_perk_icon( player, slot_key )
 		player.perk_hud[slot_key] = undefined;
 		bz_perks_untrack_hud_elem( elem );
 		elem Destroy();
+		bz_perks_layout_perk_row( player );
 		return true;
 	}
 	return false;
@@ -2171,13 +2241,12 @@ bz_perks_sync_perk_icons( player )
 		return;
 	}
 
+	// The row order also caches the catalog's id lists (#384).
+	bz_perks_get_perk_row_order();
+
 	// 1. Stock perks: Station Tier 1 draws the stock icon; Tier 2 upgrades player.perk_hud[stock_key]
 	// in-place (0 extra elems!)
-	stock_ids = [];
-	stock_ids[0] = "juggernog";
-	stock_ids[1] = "speed_cola";
-	stock_ids[2] = "double_tap";
-	stock_ids[3] = "quick_revive";
+	stock_ids = level.bz_perk_row_stock_ids;
 	for ( i = 0; i < stock_ids.size; i++ )
 	{
 		pid = stock_ids[i];
@@ -2207,7 +2276,7 @@ bz_perks_sync_perk_icons( player )
 
 	// 2. Mod Standard Perks (Beveled Steel Square -> Baked Gold T2 Square in-place): every catalog perk
 	// that is not one of the four stock perks, in catalog order.
-	new_ids = maps\_bz_rules::bz_get_standard_perk_ids();
+	new_ids = level.bz_perk_row_standard_ids;
 	for ( i = 0; i < new_ids.size; i++ )
 	{
 		pid = new_ids[i];
@@ -2228,7 +2297,7 @@ bz_perks_sync_perk_icons( player )
 	}
 
 	// 3. Apex Perks (Circular Antique-Bronze Medallions)
-	apex_ids = maps\_bz_rules::bz_get_apex_perk_ids();
+	apex_ids = level.bz_perk_row_apex_ids;
 	for ( i = 0; i < apex_ids.size; i++ )
 	{
 		aid = apex_ids[i];

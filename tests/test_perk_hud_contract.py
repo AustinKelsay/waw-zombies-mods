@@ -170,3 +170,172 @@ class TestPerkHudLayoutContract(unittest.TestCase):
         self.runtime.call(CARRYOVER, "handle_carried_perk_lost", next_stage, JUGGERNOG)
         self.assertEqual(self.runtime.live_hud_elems, [])
         self.assertEqual([hud.destroy_count for hud in self.runtime.hud_elems], [1, 1, 1, 1])
+
+
+# #384: a stock-shaped perk_hud_create()/perk_hud_destroy(), patched the way the build patches the real
+# _zombiemode_perks.gsc (running-count x, then the level pointer re-packs the row).
+STOCK_PERK_HUD = """perk_hud_create( perk )
+{
+	if ( !IsDefined( self.perk_hud ) )
+	{
+		self.perk_hud = [];
+	}
+	hud = NewClientHudElem( self );
+	hud.foreground = true;
+	hud.alignX = "left";
+	hud.alignY = "bottom";
+	hud.x = self.perk_hud.size * 30;
+	hud.y = -70;
+	hud SetShader( "specialty_juggernaut_zombies", 24, 24 );
+	self.perk_hud[ perk ] = hud;
+}
+
+perk_hud_destroy( perk )
+{
+	self.perk_hud[ perk ] Destroy();
+	self.perk_hud[ perk ] = undefined;
+}
+"""
+STOCK_ROW = (("juggernog", "specialty_armorvest"), ("speed_cola", "specialty_fastreload"),
+             ("double_tap", "specialty_rof"), ("quick_revive", "specialty_quickrevive"))
+STANDARD_ROW = ("staminup", "mule_kick", "ap", "lightweight", "brawler")
+APEX_ROW = ("double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky")
+# The fixed order: stock 4 by machine order, then Standard Perks in catalog order, then Apex Perks.
+ROW_ORDER = (*(key for _, key in STOCK_ROW), *(f"bz_perk_{p}" for p in STANDARD_ROW),
+             *(f"bz_apex_{a}" for a in APEX_ROW))
+
+
+class TestPerkRowLayout(unittest.TestCase):
+    """#384: every owned icon gets its own x, in the fixed order, after any add or remove."""
+
+    def setUp(self) -> None:
+        import sys
+        scripts = Path(__file__).resolve().parent.parent / "scripts"
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import build_mod
+
+        self.runtime = GscRuntime(MOD_ROOT)
+        for key in ("bz_enabled", "bz_perks_enabled", "gauntlet_enabled"):
+            self.runtime.dvars.set(key, "1")
+        self.runtime.call(PERKS, "bz_perks_register")
+        self.runtime.call(HOOKS, "bz_pre_init")
+        self.runtime.call(HOOKS, "bz_init")
+        self.runtime.load_source_module("stock_perks", build_mod.inject_perk_row_layout_hooks(STOCK_PERK_HUD, "\n"))
+
+    def make_player(self, name: str) -> FakePlayer:
+        player = FakePlayer(name)
+        player.set_field("sessionstate", "playing")
+        self.runtime.players.append(player)
+        self.runtime.call("maps\\_bz_state", "bz_state_ensure_init", player)
+        return player
+
+    def row(self, player: FakePlayer) -> list[tuple[str, int]]:
+        slots = player.perk_hud
+        if slots is UNDEFINED:
+            return []
+        live = [(key, slots[key]) for key in slots.keys()
+                if isinstance(slots[key], FakeHudElem) and not slots[key].destroyed]
+        return sorted(((key, hud.x) for key, hud in live), key=lambda item: item[1])
+
+    def assert_packed(self, player: FakePlayer, owned: set[str], label: str) -> None:
+        want = [(key, 30 * i) for i, key in enumerate(k for k in ROW_ORDER if k in owned)]
+        self.assertEqual(self.row(player), want, label)
+        live = [h for h in self.runtime.live_hud_elems if h.owner is player]
+        self.assertEqual(len(live), len(owned), label)
+        self.assertTrue(all(h.y == -70 for h in live), label)
+
+    def set_state(self, player: FakePlayer, table: str, item: str, value: bool) -> None:
+        player.get_field(table).set_item(item, value)
+        self.runtime.call(PERKS, "bz_perks_sync_perk_icons", player)
+
+    def add(self, player: FakePlayer, key: str, source: str) -> None:
+        if key.startswith("bz_apex_"):
+            self.set_state(player, "bz_apex_perks", key[len("bz_apex_"):], True)
+        elif key.startswith("bz_perk_"):
+            self.set_state(player, "bz_perks", key[len("bz_perk_"):], True)
+        elif source == "stock":
+            self.runtime.call_on(player, "stock_perks", "perk_hud_create", key)
+        else:
+            self.runtime.call(CARRYOVER, "create_perk_hud_icon", player, key)
+
+    def remove(self, player: FakePlayer, key: str, source: str) -> None:
+        if key.startswith("bz_apex_"):
+            self.set_state(player, "bz_apex_perks", key[len("bz_apex_"):], False)
+        elif key.startswith("bz_perk_"):
+            self.set_state(player, "bz_perks", key[len("bz_perk_"):], False)
+        elif source == "stock":
+            self.runtime.call_on(player, "stock_perks", "perk_hud_destroy", key)
+        else:
+            self.runtime.call(CARRYOVER, "destroy_perk_hud_icon", player, key)
+
+    def test_issue_384_full_row_is_fifteen_unique_slots_in_the_fixed_order(self) -> None:
+        player = self.make_player("full row")
+        owned: set[str] = set()
+        # Bought back to front: Apex first, stock last, so a running count would put each one elsewhere.
+        for key in reversed(ROW_ORDER):
+            self.add(player, key, "stock")
+            owned.add(key)
+            self.assert_packed(player, owned, f"after adding {key}")
+        self.assertEqual([x for _, x in self.row(player)], [30 * i for i in range(15)])
+
+    def test_issue_384_any_owned_set_after_adds_and_removes_from_every_source(self) -> None:
+        import random
+
+        rng = random.Random(384)
+        for trial in range(60):
+            with self.subTest(trial=trial):
+                player = self.make_player(f"trial {trial}")
+                sources = {key: rng.choice(("stock", "carryover")) for _, key in STOCK_ROW}
+                owned: set[str] = set()
+                for step in range(rng.randint(4, 30)):
+                    key = rng.choice(ROW_ORDER)
+                    if key in owned:
+                        self.remove(player, key, sources.get(key, ""))
+                        owned.discard(key)
+                    else:
+                        self.add(player, key, sources.get(key, ""))
+                        owned.add(key)
+                    self.assert_packed(player, owned, f"step {step} {key}")
+
+    def test_issue_384_a_gap_left_by_one_source_is_closed_for_the_next_icon(self) -> None:
+        # The Playtest 6 shape: stock Juggernog and Speed Cola, a carried Double Tap, and Stamin-Up.
+        player = self.make_player("gap")
+        self.add(player, "specialty_armorvest", "stock")
+        self.add(player, "specialty_fastreload", "stock")
+        self.add(player, "specialty_rof", "carryover")
+        self.add(player, "bz_perk_staminup", "")
+        # Stock loses Speed Cola on its own (a running count would now draw the next icon at x = 90,
+        # on top of Stamin-Up).
+        self.remove(player, "specialty_fastreload", "stock")
+        self.assert_packed(player, {"specialty_armorvest", "specialty_rof", "bz_perk_staminup"}, "after the gap")
+        self.add(player, "bz_apex_lucky", "")
+        self.add(player, "specialty_fastreload", "stock")
+        self.assertEqual(self.row(player), [("specialty_armorvest", 0), ("specialty_fastreload", 30),
+                                            ("specialty_rof", 60), ("bz_perk_staminup", 90), ("bz_apex_lucky", 120)])
+
+    def test_issue_384_a_down_and_rebuy_repacks_the_row(self) -> None:
+        player = self.make_player("down")
+        for key in ROW_ORDER:
+            self.add(player, key, "carryover")
+        player.set_field("in_last_stand", True)
+        self.runtime.call(HOOKS, "bz_on_player_downed", player)
+        for _, key in STOCK_ROW:
+            self.runtime.call(CARRYOVER, "handle_carried_perk_lost", player, key)
+        player.set_field("in_last_stand", False)
+        self.runtime.call(HOOKS, "bz_on_player_revived", player, player)
+        self.assertEqual(self.row(player), [])
+        owned = set()
+        for key in ("bz_apex_grenadier", "bz_perk_brawler", "bz_perk_staminup", "bz_apex_double_ammo"):
+            self.add(player, key, "")
+            owned.add(key)
+            self.assert_packed(player, owned, f"re-buy {key}")
+
+    def test_issue_384_without_base_zombies_the_carried_icon_keeps_the_stock_running_count(self) -> None:
+        runtime = GscRuntime(MOD_ROOT)
+        runtime.dvars.set("gauntlet_enabled", "1")
+        player = FakePlayer("classic")
+        runtime.players.append(player)
+        runtime.call(CARRYOVER, "create_perk_hud_icon", player, JUGGERNOG)
+        second = runtime.call(CARRYOVER, "create_perk_hud_icon", player, "specialty_rof")
+        self.assertEqual(second.x, 30)

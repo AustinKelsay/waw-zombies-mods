@@ -463,6 +463,7 @@ create_perk_hud_icon( player, perk )
 	hud SetShader( shader, 24, 24 );
 
 	player.perk_hud[perk] = hud;
+	layout_perk_row( player );
 	return hud;
 }
 
@@ -480,7 +481,19 @@ destroy_perk_hud_icon( player, perk )
 
 	player.perk_hud[perk] Destroy();
 	player.perk_hud[perk] = undefined;
+	layout_perk_row( player );
 	return true;
+}
+
+// #384: Base Zombies re-packs the shared perk row in its fixed order after any add or remove. It is
+// reached through a level pointer (no cross-file reference); without Base Zombies the stock running
+// count above stays.
+layout_perk_row( player )
+{
+	if ( IsDefined( level.bz_perk_row_layout_fn ) )
+	{
+		[[ level.bz_perk_row_layout_fn ]]( player );
+	}
 }
 
 handle_carried_perk_lost( player, perk )
