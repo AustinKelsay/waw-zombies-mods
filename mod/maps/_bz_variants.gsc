@@ -1983,12 +1983,14 @@ bz_variants_starts_with( str, prefix )
 bz_variants_elite_armour_plan( pct, base, stock, final_dmg )
 {
 	plan = SpawnStruct();
+	// A hit scaled below 1x (Headhunter's 0.7x body shots, Gauntlet ADR-0005) arms on the scaled hit, so a
+	// Brute body shot takes 0.5 x 0.7 = 0.35x.
 	extra = final_dmg - base;
-	if ( extra < 0 )
-	{
-		extra = 0;
-	}
 	plan.dealt = stock + extra;
+	if ( plan.dealt < 0 )
+	{
+		plan.dealt = 0;
+	}
 	plan.taken = Int( plan.dealt * pct / 100 );
 	if ( plan.taken >= stock )
 	{

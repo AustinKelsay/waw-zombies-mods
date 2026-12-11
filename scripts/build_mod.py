@@ -6212,6 +6212,10 @@ def _build_profile_locked(
     audits["animtree_order"] = animtree_order.audit_stage(stage_dir, steam_game, tools_root)
     if audits["animtree_order"]["status"] == "fail":
         audits["status"] = "fail"
+    # #426: the engine's real script-reference limit is a per-root load stack of 1,024 (MAX_PRECACHE_ENTRIES).
+    audits["precache_entries"] = build_audit.audit_precache_entries(stage_dir, steam_game, tools_root)
+    if audits["precache_entries"]["status"] == "fail":
+        audits["status"] = "fail"
     if audits["status"] != "pass":
         raise RuntimeError(
             f"{profile} build audit failed before linking:\n{build_audit.audit_failure_summary(audits)}"

@@ -150,6 +150,7 @@ class GscRuntime:
         self.players: list[FakeEntity] = []
         self.emitted_events: list[str] = []
         self.player_prints: list[tuple[FakeEntity, str]] = []
+        self.player_bold_prints: list[tuple[FakeEntity, str]] = []
         self.played_local_sounds: list[tuple[FakeEntity, str]] = []
         self._py_callbacks: dict[str, Callable[..., Any]] = {}
         self._current_self: Any = self.level
@@ -905,6 +906,11 @@ class GscRuntime:
             if not isinstance(receiver, FakeEntity) or not receiver.is_player:
                 raise GscRuntimeError(f"line {line}: IPrintLn on non-player {receiver!r}")
             self.player_prints.append((receiver, _waw_to_str(args[0])))
+            return UNDEFINED
+        if method == "iprintlnbold":
+            if not isinstance(receiver, FakeEntity) or not receiver.is_player:
+                raise GscRuntimeError(f"line {line}: IPrintLnBold on non-player {receiver!r}")
+            self.player_bold_prints.append((receiver, _waw_to_str(args[0])))
             return UNDEFINED
         if method == "playlocalsound":
             if not isinstance(receiver, FakeEntity) or not receiver.is_player:

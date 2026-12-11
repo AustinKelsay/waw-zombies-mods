@@ -878,6 +878,18 @@ def run_staged_audits(
     }
 
 
+def audit_precache_entries(stage_dir: Path, steam_game: Path | None, tools_root: Path | None) -> dict:
+    """Per-root ``MAX_PRECACHE_ENTRIES`` stack audit of one staged profile on all four maps (#426).
+
+    ``status`` is ``fail`` when a map's simulated peak passes ``precache_stack.AUDIT_PEAK_MAX`` (896) or a
+    staged script compiled under a stock root references a ``_bz_*`` / ``_gauntlet_*`` module, and
+    ``not_applicable`` without the installed stock zones. See ``scripts/precache_stack.py``.
+    """
+    import precache_stack
+
+    return precache_stack.audit_stage(stage_dir, steam_game, tools_root)
+
+
 def audit_failure_summary(audits: dict, limit: int = 12) -> str:
     lines: list[str] = []
     for item in audits["forbidden_symbols"]["findings"][:limit]:
@@ -893,6 +905,8 @@ def audit_failure_summary(audits: dict, limit: int = 12) -> str:
         lines.append(f"  box weapon {item['weapon']} on {item['map']}: missing {item['kind']} {item['name']!r}")
     for item in audits.get("streamed_sounds", {}).get("findings", [])[:limit]:
         lines.append(f"  streamed wav {item['file']}: {'; '.join(item['problems'])}")
+    for item in audits.get("precache_entries", {}).get("findings", [])[:limit]:
+        lines.append(f"  precache stack: {item}")
     return "\n".join(lines)
 
 

@@ -13,6 +13,7 @@ import re
 import sys
 from typing import Any
 import unittest
+import warnings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
@@ -1870,7 +1871,10 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         self.assertTrue(build_item.endswith(", COLOR_TEXT, 1 )"))
 
     def test_bz_hooks_cross_file_ref_budget_prevents_max_precache_entries(self) -> None:
-        # Leave room for stock and Gauntlet scripts in WaW 1.7's 1,024-entry table.
+        # The engine's real limit is a per-root load stack of 1,024 (MAX_PRECACHE_ENTRIES), audited on every
+        # build and in tests/test_precache_stack.py (#426). The 499 _bz_* total below was a stand-in picked
+        # after the 2026-11-24 overflow: it is not what the engine charges and it leaves out _gauntlet_mode, so
+        # it only warns now. The per-module budgets still hold.
         sources = {}
         for path in (MOD_ROOT / "maps").glob("_bz_*.gsc"):
             source = path.read_text(encoding="latin1")
@@ -1886,7 +1890,8 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             self.assertIn(name, counts)
             with self.subTest(module=name):
                 self.assertLessEqual(counts[name], budget)
-        self.assertLessEqual(sum(counts.values()), 499, counts)
+        if sum(counts.values()) > 499:
+            warnings.warn(f"_bz_* cross-file references total {sum(counts.values())} > 499 (soft; see #426)", stacklevel=1)
 
         selftest_path = MOD_ROOT / "maps" / "_bz_selftest.gsc"
         selftest_code = sources[selftest_path.name]

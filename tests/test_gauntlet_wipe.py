@@ -166,7 +166,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
             self.gsc.emitted_events,
         )
         self.assertIn(
-            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47",
+            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;directives=none",
             self.gsc.emitted_events,
         )
         # RUN_WIPE -> RUN_RESET -> RUN_SUMMARY ordering

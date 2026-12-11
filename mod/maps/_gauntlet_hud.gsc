@@ -15,8 +15,8 @@
 
 // Pure helper: formats an ASCII-safe badge string for WaW 1.7 bitmap fonts.
 // Intentionally hides the rolled Target Round for Hellhound-style suspense
-// (Zombie Gauntlet ADR-0001).
-format_gauntlet_badge_text( cycle, stage, target_round, mode_label, next_display )
+// (Zombie Gauntlet ADR-0001). directive_suffix (" HEADHUNTER", Gauntlet ADR-0005) follows the Stage.
+format_gauntlet_badge_text( cycle, stage, target_round, mode_label, next_display, directive_suffix )
 {
 	label = "GAUNTLET";
 	if ( IsDefined( mode_label ) && mode_label != "" )
@@ -37,6 +37,10 @@ format_gauntlet_badge_text( cycle, stage, target_round, mode_label, next_display
 	}
 
 	text = label + " - C" + c + " S" + s;
+	if ( IsDefined( directive_suffix ) && directive_suffix != "" )
+	{
+		text += directive_suffix;
+	}
 	if ( IsDefined( next_display ) && next_display != "" )
 	{
 		text += " | Next: " + next_display;
@@ -52,15 +56,6 @@ gauntlet_badge_mode_label()
 		return "ROGUELITE";
 	}
 	return "GAUNTLET";
-}
-
-// Mode-gated pre-init seam (text-only HUD needs zero custom shader/FX assets).
-on_pre_zombiemode_init()
-{
-	if ( GetDvarInt( "gauntlet_enabled" ) != 1 )
-	{
-		return;
-	}
 }
 
 // Registers an auxiliary Gauntlet HUD element so destroy_gauntlet_hud()
@@ -131,7 +126,7 @@ init_gauntlet_hud( state, stage_info, effective_target_round )
 	{
 		level.gauntlet_hud_next_display = stage_info.next_display;
 	}
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display );
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display, level.gauntlet_directive_badge );
 
 	hud = NewHudElem();
 	hud.alignX = "right";
@@ -183,7 +178,7 @@ update_gauntlet_hud( cycle, stage, target_round )
 		return false;
 	}
 
-	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display );
+	badge_text = format_gauntlet_badge_text( cycle, stage, target_round, gauntlet_badge_mode_label(), level.gauntlet_hud_next_display, level.gauntlet_directive_badge );
 	if ( IsDefined( level.gauntlet_hud_text ) && level.gauntlet_hud_text == badge_text )
 	{
 		return true;

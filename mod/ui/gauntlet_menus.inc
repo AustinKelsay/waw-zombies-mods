@@ -36,7 +36,8 @@
 	setdvar gauntlet_lobby_status ""; \
 	setdvar gauntlet_lobby_arrival "idle"; \
 	setdvar gauntlet_world_state ""; \
-	setdvar gauntlet_roguelite_last "";
+	setdvar gauntlet_roguelite_last ""; \
+	setdvar gauntlet_directive_last "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped
 // Enhanced Mode (Base Zombies) gates, clears stale Run state before the chosen Start Map launches.

@@ -83,3 +83,32 @@ _Avoid_: Stored, Banked, Stashed
 **Run Summary**:
 The end-of-Run overlay displayed on team wipe reporting the final Cycle, Stage and map reached, final round, and total rounds cleared across the Run.
 _Avoid_: Game over screen, Scoreboard, End card
+
+### Directives, Bounties and Requisitions (Gauntlet ADR-0005)
+
+**Directive**:
+A rule twist the host rolls for each Stage from Stage 2 and announces in the Prep Phase. It lasts the whole Stage and is named on the Gauntlet badge. One per Stage in Cycles 1–2, two from Cycle 3; never the previous Stage's while two others remain.
+_Avoid_: Mutator, Modifier
+
+**Headhunter**:
+The Directive in which bullet hits on zombies and Elites deal 2x to the head, helmet or neck and 0.7x anywhere else. Explosives, melee, fire, Wonder Weapons, Hellhounds and the Pack Leader are unaffected.
+
+**Blitz**:
+The Directive in which zombies move faster, spawn faster and pay 25% more points.
+
+**Bargain Bin**:
+The Directive in which the Mystery Box costs 475, mod prices are cut by a quarter and the Prep Phase lasts 30 seconds.
+
+**Marked**:
+The Directive in which Elites start at round 8 and come one more per round, up to the usual cap, for a 400-point bounty.
+
+**Blackout**:
+The Directive in which fog closes in and a Max Ammo drops every second round. It runs only on maps where the fog renders cleanly.
+
+**Bounty**:
+An optional per-Stage squad challenge with a flat reward: points for every player plus a Max Ammo. Failing it costs nothing.
+_Avoid_: Challenge, Quest
+
+**Requisition**:
+A one-Stage Cycle 2+ buy at the Squad Station: Supply Drop, Adrenaline or Apex Insurance.
+_Avoid_: Overclock (Base Zombies lists it under Avoid for Double Pack-a-Punch)

@@ -279,6 +279,14 @@ The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Do
 - **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
 
+## Directives (Zombie Gauntlet, first slice)
+
+A **Directive** is a rule twist for one Stage ([Gauntlet ADR-0005](contexts/zombie-gauntlet/docs/adr/0005-directives-bounties-and-requisitions.md), spec #107). This build ships the first one, **Headhunter**, and only on **Der Riese** in Zombie Gauntlet, from Stage 2. Gauntlet Roguelite, the other maps, Classic and Enhanced have none yet.
+
+- **Headhunter:** bullet hits on zombies and Elites deal **2x** to the head, helmet or neck and **0.7x** anywhere else. Explosives, the knife and other melee, fire, Wonder Weapons, Hellhounds and the Pack Leader are unaffected, and Insta-Kill still kills at once. A Brute's body shots drop to 0.35x.
+- **Where you see it:** the Gauntlet badge reads `GAUNTLET - C1 S2 HEADHUNTER | Next: ...` for the whole Stage, the Prep Phase banner reads `PREP PHASE: 45s - Round N - HEADHUNTER`, and a bold message (`DIRECTIVE: HEADHUNTER - headshots 2x, body shots 0.7x`) shows at Prep Phase start and again when the first round starts. A guest who joins late sees the message once on spawn.
+- **What to try:** a Der Riese Stage after Stage 1. Say whether aiming for heads feels rewarding or just punishing, and how Assassin (5x headshots, so 10x) feels.
+
 ## Gauntlet Roguelite
 
 Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zombie-gauntlet/docs/adr/0004-gauntlet-roguelite-per-map-perk-machines.md)). Start it from **GAUNTLET ROGUELITE** in the Solo menu or the Solo map list, or pick **Gauntlet Roguelite** in Co-op setup. Everything else is Zombie Gauntlet: Stages, carryover, Classes, Pack-a-Punch, the Squad Station and the Mystery Box.

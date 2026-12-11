@@ -448,6 +448,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_lobby_arrival",
             "gauntlet_world_state",
             "gauntlet_roguelite_last",
+            "gauntlet_directive_last",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
         self.assertIsNotNone(clear_m)
@@ -629,7 +630,9 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     self.assertEqual(info.next_display, displays[announced])
                     # The global HUD (visible to host and guest) uses the same stored roll.
                     badge = rt.level.get_field("gauntlet_hud_text")
-                    self.assertEqual(badge, f"GAUNTLET - C{state.cycle} S{number} | Next: {displays[announced]}")
+                    # The Directives tracer (#426) rolls Headhunter on Der Riese from Stage 2.
+                    directive = " HEADHUNTER" if current == "nazi_zombie_factory" and number >= 2 else ""
+                    self.assertEqual(badge, f"GAUNTLET - C{state.cycle} S{number}{directive} | Next: {displays[announced]}")
                     rt.call(GAUNTLET_MODE_MOD, "on_stage_init")  # accidental second init must not re-roll
                     self.assertEqual(dvars.get("gauntlet_announced_map"), announced)
                     next_state = rt.call(GAUNTLET_STATE_MOD, "advance_run_state", state,

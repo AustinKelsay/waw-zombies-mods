@@ -162,6 +162,9 @@ bz_test_start_agent()
 // each real client's console and keep the guest's frontend handoff readable.
 bz_test_publish_client_stage( payload )
 {
+	// Directive knob (Gauntlet ADR-0005): gauntlet_test_directive <id[,id]|none> forces this Stage's roll.
+	// The release seam publishes nothing.
+	level.gauntlet_test_directive = GetDvar( "gauntlet_test_directive" );
 	if ( GetDvarInt( "bzt_agent" ) != 1 )
 	{
 		return;
