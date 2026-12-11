@@ -456,7 +456,7 @@ class TestAgentRuntime(unittest.TestCase):
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn("kind=variant;count=1;round=10;zombie_total=1;dog_round=0;dogs=1;dogs_ready=1;", probe)
         # #360: every live variant, the Elite HUD lines, the live stock zombies and the round's drop count.
-        self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;variants=pack_leader/8000/1,2,3;elite_hud=-;zombies=0;"
+        self.assertIn(";melee_range=100;drops=-;t=1000;hud=0;bar_w=-1;variants=pack_leader/8000/1,2,3;elite_hud=-;elite_line=-;zombies=0;"
                       "round_drops=-1;id=pack_leader;animname=boss_zombie;health=8000;maxhealth=8360;"
                       "move=run;run=run3;legs=1;hunting=1;stall_ms=-1;tick_ms=-1;origin=1,2,3;rate=0.5;base_rate=-;cryo=1", probe)
 

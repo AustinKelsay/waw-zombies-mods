@@ -280,14 +280,19 @@ class TestBrutePromotion(EliteCase):
         self.assertEqual(self.gsc.live_hud_elems, [])
         self.assertEqual(self.events("hud")[-1]["reason"], "death")
 
-    def test_hud_lines_stack_and_move_down_in_gauntlet(self) -> None:
+    def test_every_elite_shares_one_line_that_moves_down_in_gauntlet(self) -> None:
+        # #407: one HUD element for every live Elite (up to four listed), not one each.
         self.init()
         self.ordinary_round(12, 10)
-        ys = []
+        huds = []
         for i in range(5):
             rec = self.call("bz_variants_promote", self.fresh_zombie((i, 0, 0)), BRUTE, 12)
-            ys.append(rec.get_field("hud").get_field("y") if rec.get_field("hud") is not UNDEFINED else None)
-        self.assertEqual(ys, [132, 146, 160, 174, None])
+            huds.append(rec.get_field("hud") if rec.get_field("hud") is not UNDEFINED else None)
+        self.assertIsNone(huds[4])
+        self.assertTrue(all(h is huds[0] for h in huds[:4]))
+        self.assertEqual(huds[0].get_field("y"), 132)
+        self.assertEqual(huds[0].current_text, "BRUTE x4")
+        self.assertEqual(len(self.gsc.live_hud_elems), 1)
         self.dvars.set("gauntlet_enabled", "1")
         self.assertEqual(self.call("bz_variants_elite_hud_y", 0), 150)
 
@@ -480,8 +485,12 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
         self.assertEqual(len({e["id"] for e in promotes}), 3)
         shows = [e for e in self.events("hud") if e["state"] == "show"]
-        self.assertEqual([(e["slot"], e["y"]) for e in shows], [("0", "132"), ("1", "146"), ("2", "160")])
-        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+        self.assertEqual([(e["slot"], e["y"]) for e in shows], [("0", "132"), ("1", "132"), ("2", "132")])
+        # #407: one line, the kinds in their shipped order, each name in its kind's colour code.
+        (hud,) = self.gsc.live_hud_elems
+        self.assertEqual(hud.current_text, "^5BRUTE^7 / ^1CHARGER^7 / ^2VOLATILE")
+        self.assertEqual(self.level.get_field("bz_variants_elite_line_plain"), "BRUTE / CHARGER / VOLATILE")
+        self.assertEqual(tuple(hud.get_field("color").to_list()), (1, 1, 1))
 
     def test_four_players_get_four_elites_four_lines_and_co_op_health(self) -> None:
         self.gsc.players[:] = [self.p1] + [entity(f"Player{i}", (i, 0, 0), player=True) for i in range(1, 4)]
@@ -493,18 +502,25 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         self.assertEqual([e["health"] for e in promotes], [want[e["id"]] for e in promotes])
         self.assertEqual({e["players"] for e in promotes}, {"4"})
         shows = [e for e in self.events("hud") if e["state"] == "show"]
-        # Zombie Gauntlet moves the lane down 18, under its badge.
-        self.assertEqual([e["y"] for e in shows], ["150", "164", "178", "192"])
-        self.assertEqual(len(self.gsc.live_hud_elems), 4)
+        # Zombie Gauntlet moves the lane down 18, under its badge; all four share the one line.
+        self.assertEqual([e["y"] for e in shows], ["150"] * 4)
+        self.assertEqual(len(self.gsc.live_hud_elems), 1)
+        # Three kinds, then a fourth repeats one: "<KIND> x2".
+        plain = self.level.get_field("bz_variants_elite_line_plain")
+        self.assertEqual(plain.count(" / "), 2, plain)
+        self.assertEqual(plain.count(" x2"), 1, plain)
 
     def test_a_freed_line_is_reused(self) -> None:
         self.ordinary_round(18, 10)
         recs = [self.call("bz_variants_promote", self.fresh_zombie((i, 0, 0)), BRUTE, 18) for i in range(2)]
         recs[0].get_field("ai").set_field("health", 0)
         self.call("bz_variants_elite_hud_think", recs[0])
+        self.assertEqual(recs[1].get_field("hud").current_text, "BRUTE")
         rec = self.call("bz_variants_promote", self.fresh_zombie((9, 0, 0)), BRUTE, 18)
         self.assertEqual((rec.get_field("hud_slot"), rec.get_field("hud").get_field("y")), (0, 132))
-        self.assertEqual(len(self.gsc.live_hud_elems), 2)
+        self.assertIs(rec.get_field("hud"), recs[1].get_field("hud"))
+        self.assertEqual(rec.get_field("hud").current_text, "BRUTE x2")
+        self.assertEqual(len(self.gsc.live_hud_elems), 1)
 
     def test_stage_clear_removes_every_live_elite_and_its_line(self) -> None:
         watched = [a for _, name, a in self.gsc.thread_intents if "bz_variants_watch_end" in name]
@@ -515,7 +531,7 @@ class TestEliteDirectorEveryMapAndMode(EliteCase):
         zombies = [self.fresh_zombie((i, 0, 0)) for i in range(3)]
         for z in zombies:
             self.call("bz_variants_promote", z, BRUTE, 24)
-        self.assertEqual(len(self.gsc.live_hud_elems), 3)
+        self.assertEqual(len(self.gsc.live_hud_elems), 1)
         self.assertEqual(self.call("bz_variants_remove_all", "gauntlet_stage_clear"), 3)
         self.assertTrue(all(getattr(z, "deleted", False) for z in zombies))
         self.assertEqual(self.gsc.live_hud_elems, [])
@@ -863,9 +879,26 @@ class TestChargerHooks(ChargerCase):
         self.assertEqual(hud.current_text, "CHARGER")
         self.assertEqual(hud.get_field("y"), 132)
         self.assertEqual(self.events("hud")[-1]["text"], "CHARGER")
-        # A Brute up in the same round takes the next line.
-        _, brec = self.promote(12)
-        self.assertEqual(brec.get_field("hud").get_field("y"), 146)
+        self.assertEqual(tuple(hud.get_field("color").to_list()), (1.0, 0.42, 0.32))
+        # #407: a Brute up in the same round joins the same line, each name in its kind's colour code.
+        bz, brec = self.promote(12)
+        self.assertIs(brec.get_field("hud"), hud)
+        self.assertEqual(brec.get_field("hud_slot"), 1)
+        self.assertEqual(self.events("hud")[-1]["y"], "132")
+        self.assertEqual(hud.current_text, "^5BRUTE^7 / ^1CHARGER")
+        self.assertEqual(tuple(hud.get_field("color").to_list()), (1, 1, 1))
+        self.assertEqual(len(self.gsc.live_hud_elems), 1)
+        # The Charger's death leaves the Brute alone on the line, in its own colour.
+        z.set_field("health", 0)
+        self.call("bz_variants_elite_hud_think", rec)
+        self.assertEqual(hud.current_text, "BRUTE")
+        self.assertEqual(tuple(hud.get_field("color").to_list()), (0.55, 0.78, 1.0))
+        self.assertEqual(self.level.get_field("bz_variants_elite_line_plain"), "BRUTE")
+        # The Brute's takes the line down.
+        bz.set_field("health", 0)
+        self.call("bz_variants_elite_hud_think", brec)
+        self.assertEqual(self.gsc.live_hud_elems, [])
+        self.assertTrue(hud.destroyed)
 
     def test_pulse_plays_blood_mist_at_the_head_every_second(self) -> None:
         self.gsc.call(HOOKS, "bz_pre_init")

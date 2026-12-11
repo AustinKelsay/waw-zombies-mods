@@ -3486,7 +3486,13 @@ bz_companions_get_hud_text( player )
 	return text;
 }
 
-// Right-hand lane below the Double-PaP badge (28 high at 68).
+// Right-hand lane below the Double-PaP badge (28 high at 68): the squad and its order on one line,
+// "SQUAD 2: RIFLE LMG - FIRE AT WILL" (#407: one client HUD element, not two, under the 31-element cap).
+bz_companions_squad_line( text, order_label )
+{
+	return text + " - " + order_label;
+}
+
 bz_companions_update_hud( player )
 {
 	text = bz_companions_get_hud_text( player );
@@ -3497,19 +3503,14 @@ bz_companions_update_hud( player )
 	}
 	if ( !IsDefined( player.bz_companion_hud ) )
 	{
-		lane = bz_get_hud_lane_y( 100 );
-		player.bz_companion_hud = bz_companions_new_squad_hud( player, lane );
-		player.bz_companion_order_hud = bz_companions_new_squad_hud( player, lane + 14 );
-	}
-	if ( !IsDefined( player.bz_companion_hud_text ) || player.bz_companion_hud_text != text )
-	{
-		player.bz_companion_hud SetText( text );
-		player.bz_companion_hud_text = text;
+		player.bz_companion_hud = bz_companions_new_squad_hud( player, bz_get_hud_lane_y( 100 ) );
 	}
 	order_label = bz_companions_order_label( bz_companions_get_order( player ) );
-	if ( !IsDefined( player.bz_companion_order_text ) || player.bz_companion_order_text != order_label )
+	if ( !IsDefined( player.bz_companion_hud_text ) || player.bz_companion_hud_text != text ||
+		!IsDefined( player.bz_companion_order_text ) || player.bz_companion_order_text != order_label )
 	{
-		player.bz_companion_order_hud SetText( order_label );
+		player.bz_companion_hud SetText( bz_companions_squad_line( text, order_label ) );
+		player.bz_companion_hud_text = text;
 		player.bz_companion_order_text = order_label;
 	}
 }
@@ -3540,11 +3541,9 @@ bz_companions_destroy_hud( player )
 		return;
 	}
 	bz_companions_untrack_hud( player.bz_companion_hud );
-	bz_companions_untrack_hud( player.bz_companion_order_hud );
 	bz_companions_untrack_hud( player.bz_companion_prompt );
 	player.bz_companion_hud = undefined;
 	player.bz_companion_hud_text = undefined;
-	player.bz_companion_order_hud = undefined;
 	player.bz_companion_order_text = undefined;
 	player.bz_companion_prompt = undefined;
 	player.bz_companion_prompt_text = undefined;
