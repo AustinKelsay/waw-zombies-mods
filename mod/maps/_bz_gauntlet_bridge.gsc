@@ -1069,6 +1069,8 @@ restore_gear_record( player, raw )
 	records = parse_gear_record( raw );
 	player.gauntlet_parked_gear = [];
 	player.gauntlet_parked_time = GetTime();
+	// The STATUS line reads Parked Equipment through this pointer (zero cross-file refs).
+	level.bz_gauntlet_parked_labels_fn = ::bz_gauntlet_parked_labels;
 	carries_frags = false;
 	for ( i = 0; i < records.size; i++ )
 	{
@@ -1084,7 +1086,7 @@ restore_gear_record( player, raw )
 		if ( !bz_gauntlet_gear_on_this_map( rec.code ) )
 		{
 			player.gauntlet_parked_gear[rec.code] = rec.code + ":" + rec.clip;
-			bz_gauntlet_tell_parked( player, rec.code );
+			bz_gauntlet_tell_parked( player, rec.code, rec.clip );
 			continue;
 		}
 		bz_gauntlet_give_gear( player, rec, carries_frags );
@@ -1145,18 +1147,74 @@ bz_gauntlet_give_gear( player, rec, carries_frags )
 	player SetWeaponAmmoClip( rec.weapon, rec.clip );
 }
 
-bz_gauntlet_tell_parked( player, code )
+// "2 Monkey Bombs kept for Der Riese": what is parked, how many, and where it comes back (#388).
+// Monkey Bombs exist only on Der Riese. Betties are parked only on Nacht, and every other map has them.
+bz_gauntlet_parked_label( code, count )
 {
-	label = "Monkey Bombs";
+	if ( code == "mk" )
+	{
+		name = "Monkey Bombs";
+		if ( count == 1 )
+		{
+			name = "Monkey Bomb";
+		}
+		return count + " " + name + " kept for Der Riese";
+	}
 	if ( code == "bt" )
 	{
-		label = "Bouncing Betties";
+		name = "Bouncing Betties";
+		if ( count == 1 )
+		{
+			name = "Bouncing Betty";
+		}
+		return count + " " + name + " kept for the next map";
 	}
-	else if ( code != "mk" )
+	return "";
+}
+
+// The player's Parked Equipment labels, Monkey Bombs first, for the STATUS line.
+bz_gauntlet_parked_labels( player )
+{
+	labels = [];
+	if ( !IsDefined( player ) || !IsDefined( player.gauntlet_parked_gear ) )
+	{
+		return labels;
+	}
+	codes = [];
+	codes[0] = "mk";
+	codes[1] = "bt";
+	for ( i = 0; i < codes.size; i++ )
+	{
+		if ( !IsDefined( player.gauntlet_parked_gear[codes[i]] ) )
+		{
+			continue;
+		}
+		if ( codes[i] == "mk" && bz_gauntlet_holds_gear( player, "mo" ) )
+		{
+			continue; // traded away for Molotovs, as encode_gear_record does
+		}
+		parts = StrTok( player.gauntlet_parked_gear[codes[i]], ":" );
+		if ( parts.size != 2 )
+		{
+			continue;
+		}
+		label = bz_gauntlet_parked_label( codes[i], Int( parts[1] ) );
+		if ( label != "" )
+		{
+			labels[labels.size] = label;
+		}
+	}
+	return labels;
+}
+
+bz_gauntlet_tell_parked( player, code, count )
+{
+	label = bz_gauntlet_parked_label( code, count );
+	if ( label == "" )
 	{
 		return;
 	}
-	player thread maps\_bz_hooks::bz_tell_after_spawn_in( label + " are not on this map: yours are kept for the next one that has them" );
+	player thread maps\_bz_hooks::bz_tell_after_spawn_in( "Not on this map: " + label );
 }
 
 // Squad Companions as <tier>:<hire id> ("0:1,3:4"). The Companions module installs the pointer at
@@ -1713,13 +1771,13 @@ restore_player_bz_state( player, current_map )
 			maps\_bz_perks::bz_perks_apply_apex_perk( player, aid );
 			apex_restored++;
 		}
-
-		maps\_bz_perks::bz_perks_update_hud( player );
 	}
 
 	// 3. Restore primaries after Mule Kick sets the slot cap and Double Ammo is active.
 	applied_loadout = restore_weapons_record( player, weapons_raw );
 	restore_gear_record( player, gear_raw );
+	// After the gear: the STATUS line shows what was parked (#388). A no-op with perks off.
+	maps\_bz_perks::bz_perks_update_hud( player );
 
 	// The spawn sync ran before ownership was restored. Without this the Portal Grenade is
 	// missing until the next round start, so not held in the Prep Phase.

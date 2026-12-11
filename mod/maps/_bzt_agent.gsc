@@ -1622,10 +1622,16 @@ bzt_agent_probe_hud( p )
 		menu = p.bz_active_station_menu;
 	}
 	prompt_hud = IsDefined( p.bz_station_prompt_hud );
+	// The STATUS line under the badge, as drawn (#388: Parked Equipment shows there).
+	status = "";
+	if ( IsDefined( p.bz_perks_hud ) && p.bz_perks_hud.alpha > 0 && IsDefined( p.bz_perks_hud_text ) )
+	{
+		status = p.bz_perks_hud_text;
+	}
 	return "score=" + bzt_agent_int_field( p.score ) + ";round=" + bzt_agent_int_field( level.round_number ) +
 		";prompt=" + prompt + ";prompt_hud=" + bzt_agent_bool( prompt_hud ) +
 		";station_open=" + bzt_agent_bool( open ) + ";station=" + station + ";menu=" + menu +
-		bzt_agent_probe_perk_icons( p );
+		";status=" + bzt_agent_dash( status ) + bzt_agent_probe_perk_icons( p );
 }
 
 // Bottom-left perk icon slots (shared stock/BZ player.perk_hud): ";icons=<n>;icon_list=key:shader:x:y,..."

@@ -121,8 +121,61 @@ class TestEquipmentCarryover(unittest.TestCase):
     def test_the_player_is_told_what_is_parked(self) -> None:
         _dvars, runtime, player = self.seeded("mk:2,bt:1", stock.NACHT)
         told = [args[0] for who, name, args in runtime.thread_intents if who is player and "bz_tell_after_spawn_in" in name]
-        self.assertEqual(told, ["Monkey Bombs are not on this map: yours are kept for the next one that has them",
-                                "Bouncing Betties are not on this map: yours are kept for the next one that has them"])
+        self.assertEqual(told, ["Not on this map: 2 Monkey Bombs kept for Der Riese",
+                                "Not on this map: 1 Bouncing Betty kept for the next map"])
+
+    def test_the_parked_label_carries_the_count_and_where_it_comes_back(self) -> None:
+        runtime = self.make_stage(_make_enhanced_dvars(), stock.NACHT)
+        for code, count, label in (
+            ("mk", 3, "3 Monkey Bombs kept for Der Riese"),
+            ("mk", 1, "1 Monkey Bomb kept for Der Riese"),
+            ("mk", 0, "0 Monkey Bombs kept for Der Riese"),
+            ("bt", 2, "2 Bouncing Betties kept for the next map"),
+            ("fr", 3, ""),
+        ):
+            with self.subTest(code=code, count=count):
+                self.assertEqual(runtime.call(BRIDGE_MOD, "bz_gauntlet_parked_label", code, count), label)
+
+    def status_line(self, player) -> str:
+        return player.get_field("bz_perks_hud_text")
+
+    def test_the_status_line_shows_parked_equipment(self) -> None:
+        # #388: the spawn-in line alone was easy to miss, so the STATUS line under the badge keeps it on screen.
+        _dvars, _runtime, player = self.seeded("bt:1,mk:2,fr:2", stock.NACHT)
+        self.assertEqual(self.status_line(player),
+                         "STATUS: 2 Monkey Bombs kept for Der Riese | 1 Bouncing Betty kept for the next map")
+        _dvars, _runtime, player = self.seeded("mk:3", stock.SHI_NO)
+        self.assertEqual(self.status_line(player), "STATUS: 3 Monkey Bombs kept for Der Riese")
+
+    def test_the_status_line_is_quiet_where_everything_came_back(self) -> None:
+        _dvars, _runtime, player = self.seeded("mk:2,bt:1", stock.DER_RIESE)
+        self.assertIn(self.status_line(player), (UNDEFINED, ""))
+
+    def test_the_status_line_drops_what_is_gone(self) -> None:
+        _dvars, runtime, player = self.seeded("mk:2", stock.NACHT)
+        player.give_weapon("molotov")
+        self.assertEqual(runtime.call(BRIDGE_MOD, "bz_gauntlet_parked_labels", player).to_list(), [])
+        player.weapons.discard("molotov")
+        player.set_field("gauntlet_parked_time", -1)  # a bleed-out respawn, a later frame
+        runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
+        self.assertEqual(self.status_line(player), "")
+
+    def test_one_monkey_thrown_of_three_carries_two_round_the_cycle(self) -> None:
+        # #388: Der Riese -> Nacht (parked, labelled) -> Der Riese (given back), with the count read from the clip.
+        dvars = _make_enhanced_dvars()
+        source = self.make_stage(dvars, stock.DER_RIESE)
+        player = self.add_player(source)
+        player.give_weapon(MONKEY)
+        player.weapon_clips = {**player.__dict__.get("weapon_clips", {}), MONKEY: 2}
+        source.call(BRIDGE_MOD, "save_all_players_bz_state", stock.DER_RIESE)
+        self.assertIn("mk:2", dvars.get(LEDGER).partition("=")[2].split(","))
+        runtime, player = self.arrive(dvars, stock.NACHT)
+        self.assertNotIn(MONKEY, player.weapons)
+        self.assertEqual(self.status_line(player), "STATUS: 2 Monkey Bombs kept for Der Riese")
+        runtime.call(BRIDGE_MOD, "save_all_players_bz_state", stock.NACHT)
+        self.assertIn("mk:2", dvars.get(LEDGER).partition("=")[2].split(","))
+        _runtime, player = self.arrive(dvars, stock.DER_RIESE)
+        self.assertEqual(player.weapon_clips[MONKEY], 2)
 
     def test_molotovs_trade_parked_monkeys_away(self) -> None:
         _dvars, runtime, player = self.seeded("mk:2", stock.NACHT)
