@@ -87,6 +87,19 @@ bzt_agent_start_enabled()
 	level.bzt_ai_frozen = false;
 	level thread bzt_agent_poll_loop();
 	level thread bzt_agent_hud_census_loop();
+	level thread bzt_agent_report_end_scores();
+}
+
+// Read-only (#385): every player's points once the game ends. The command loop ends on "end_game",
+// so the score after a stock down that ends a solo game can be read only here.
+bzt_agent_report_end_scores()
+{
+	level waittill( "end_game" );
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		bzt_agent_emit( "END_SCORE", "index=" + i + ";player=" + bzt_agent_label( players[i] ) + ";score=" + players[i].score + ";t=" + GetTime() );
+	}
 }
 
 bzt_agent_poll_loop()
@@ -1433,6 +1446,11 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_walls( p.origin, p ) );
 		return bzt_agent_result( true, "", "kind=walls" );
 	}
+	if ( kind == "melee_slot" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_melee_slot( p ) );
+		return bzt_agent_result( true, "", "kind=melee_slot" );
+	}
 	if ( kind == "wallbuys" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_wallbuys( p ) );
@@ -1650,10 +1668,16 @@ bzt_agent_probe_hud( p )
 		menu = p.bz_active_station_menu;
 	}
 	prompt_hud = IsDefined( p.bz_station_prompt_hud );
+	// The STATUS line under the badge, as drawn (#388: Parked Equipment shows there).
+	status = "";
+	if ( IsDefined( p.bz_perks_hud ) && p.bz_perks_hud.alpha > 0 && IsDefined( p.bz_perks_hud_text ) )
+	{
+		status = p.bz_perks_hud_text;
+	}
 	return "score=" + bzt_agent_int_field( p.score ) + ";round=" + bzt_agent_int_field( level.round_number ) +
 		";prompt=" + prompt + ";prompt_hud=" + bzt_agent_bool( prompt_hud ) +
 		";station_open=" + bzt_agent_bool( open ) + ";station=" + station + ";menu=" + menu +
-		bzt_agent_probe_perk_icons( p );
+		";status=" + bzt_agent_dash( status ) + bzt_agent_probe_perk_icons( p );
 }
 
 // Bottom-left perk icon slots (shared stock/BZ player.perk_hud): ";icons=<n>;icon_list=key:shader:x:y,..."
@@ -2120,6 +2144,31 @@ bzt_agent_wallscan( seq, toks, p )
 
 // ADR-0011 wall buys (read-only): each spawned wall buy's floor spot, the wall point its model hangs
 // on, the model, and the prompt this player sees. list=<id>/<x,y,z>/<wall x,y,z>/<model>,...
+// #386: the Melee Slot as the player sees it. hud is the Special Weapons lane text (spaces as "_",
+// "-" when hidden), locked is the War Club/Boomerang melee-input lock, out a Boomerang in flight.
+bzt_agent_probe_melee_slot( p )
+{
+	slot = "knife";
+	if ( IsDefined( p.bz_melee_slot ) && p.bz_melee_slot != "" )
+	{
+		slot = p.bz_melee_slot;
+	}
+	hud = "-";
+	if ( IsDefined( p.bz_special_hud ) && p.bz_special_hud.alpha > 0 && IsDefined( p.bz_special_hud_text ) && p.bz_special_hud_text != "" )
+	{
+		words = StrTok( p.bz_special_hud_text, " " );
+		hud = words[0];
+		for ( i = 1; i < words.size; i++ )
+		{
+			hud = hud + "_" + words[i];
+		}
+	}
+	return "slot=" + slot + ";hud=" + hud + ";locked=" + bzt_agent_bool( p.bz_war_club_melee_suppressed ) +
+		";out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) + ";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) +
+		";has_altmelee=" + bzt_agent_bool( p.has_altmelee ) + ";downed=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
+		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";current=" + p GetCurrentWeapon();
+}
+
 bzt_agent_probe_wallbuys( p )
 {
 	list = "";

@@ -35,8 +35,8 @@ from waw_harness import playerbot_evidence_writer as evidence_writer
 from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
 from waw_harness import playerbot_handoff as handoff_mod
-from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
-                                           WallHoldScene, await_debit, buy_wall)
+from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, DEBIT_SETTLE_MAX_S, FORWARD_PIECE_S, TAP_HOLD_S,
+                                           WallHoldScene, await_debit, buy_wall, repress_allowed, weapon_corroboration)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
                                             departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
@@ -388,26 +388,39 @@ def _run(ctx):
                     entry["input"] = []
                     return last_decision
                 wall_transactions += 1
-                before, price = view.balance, SHOP_PRICES[view.prompt]
+                price = SHOP_PRICES[view.prompt]
+                # The purchase is judged against the balance certified on the frame read just before the press, not the
+                # decision read, which can be seconds older (#289 take 16: decided at 500, pressed at 510, settled at 310).
+                debit_state = {}
 
-                def press(_certified):
+                def press(certified):
+                    pre = certified_score(certified)
+                    before_press = pre if pre is not None else view.balance
                     since = time.monotonic()
-                    shop.press_started(since)
+                    shop.press_started(since, balance=before_press)
                     # One tap: Use is held TAP_HOLD_S and released (a Station prompt or an open panel ends
-                    # it at once, #289 take 10), then the rendered -price debit is polled on frames captured
-                    # after the press (#253: the debit alone confirms the buy). The tap is released before the poll.
+                    # it at once, #289 take 10), then the rendered debit settles on frames captured after the press
+                    # (#289 take 16: the count takes about 2.2 s; the debit is judged by DebitSettle, not one read).
                     tap_started = time.monotonic()
                     player.hold_use(TAP_HOLD_S, lambda: False, vetoed=lambda: veto_on(player.frame()))
                     tapped_s = round(time.monotonic() - tap_started, 3)
-                    # The window runs from the release; each poll certifies the score on its own fresh frame (#289 take 15).
-                    await_debit(wall_scene, player.frame, until=time.monotonic() + TAP_POLL_S, before=before,
-                                price=price, since=since, read_score=certified_score, pause=lambda: time.sleep(.05))
-                    confirmed = wall_scene.confirmed is not None
+                    # The window runs from the PRESS (DEBIT_SETTLE_MAX_S); each poll certifies the score on its own fresh frame.
+                    settle = await_debit(wall_scene, player.frame, until=since + DEBIT_SETTLE_MAX_S, before=before_press,
+                                         price=price, since=since, read_score=certified_score, pause=lambda: time.sleep(.05))
+                    debit_state.update(settle=settle, before=before_press)
+                    confirmed = settle.confirmed
                     entry["held_s"] = tapped_s
                     entry["debit_confirmed"] = confirmed
+                    entry["pre_press_balance"] = {"balance": before_press,
+                                                  "source": "certified_frame" if pre is not None else "decision"}
+                    entry["debit"] = settle.summary()
                     entry["debit_reads"] = list(wall_scene.reads)
                     if confirmed:
                         screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
+                        # Corroboration only (#289 take 16): the equipped-weapon name band after the settle, never a gate.
+                        band = ocr.wait_for("name", player.frame(), timeout=WALL_OCR_WAIT_S, pump=pump_frames)
+                        entry["weapon_band"] = band
+                        entry["weapon_corroboration"] = weapon_corroboration(view.prompt, band)
                         # Private corroboration (#253): the engine's own weapon list after the debit.
                         # Recorded as purchase evidence only; the bot never reads it to decide.
                         entry["engine_weapons_private"] = ctx.probe("weapons").get("weapons")
@@ -482,7 +495,9 @@ def _run(ctx):
                     outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
                                        read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
                                        press=press, back_up=back_up, veto=veto_on,
-                                       debit_absent=lambda frame: certified_score(frame) == before)
+                                       debit_absent=lambda frame: repress_allowed(debit_state.get("settle"),
+                                                                                  certified_score(frame),
+                                                                                  debit_state.get("before")))
                 finally:
                     ocr.set_fast_score(False)
                     ocr.set_phase("shop")
@@ -490,7 +505,8 @@ def _run(ctx):
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
                     # A tap that was made and not confirmed leaves its debit unsettled until a later balance reads it.
-                    shop.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace))
+                    shop.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace),
+                                 debit=debit_state["settle"].summary() if "settle" in debit_state else None)
                     entry.update(abandoned=True, reason=outcome.outcome)
                 # The panel check runs after every wall transaction, whatever it resolved as.
                 entry["panel_after"] = close_open_panel()

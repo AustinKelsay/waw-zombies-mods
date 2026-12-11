@@ -28,6 +28,14 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 
 If you lose something, note the map, the round, and what you were holding.
 
+## Points through downs (v0.13.1, new)
+
+- In Enhanced Mode and the Gauntlet, going down, being revived, bleeding out and respawning no longer cost anyone points. The original game took 5% from a downed player, and 10% from every teammate when someone bled out.
+- On Der Riese a reviver used to get the downed player's lost points back (up to 300). Nothing is lost now, so a revive pays nothing.
+- A player who bleeds out still respawns with at least 1,500 points after round 6, as in the original game.
+- Classic Mode keeps the original penalties.
+- Try it in co-op: note both players' points before and after a down, a revive, and a bleed-out with respawn.
+
 ## Elites batch (v0.13.0, new)
 
 Everything here is in Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite. Classic Mode has none of it. Spec: #106.
@@ -183,7 +191,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 ## New perks
 
 - **Lightweight** (Standard Perk, 2,500): a longer sprint and no fall damage. Solo: 6 s against 4 s stock (Stamin-Up still wins when you own both), measured at 6-7 s with the key-down lead-in. Co-op: the 6 s is not applied (it rides on a shared server setting that Co-op leaves alone), so Lightweight gives only the stock longer-sprint perk, the same one Stamin-Up gives, and its length is the game's own and has not been measured. It gives no extra sprint speed.
-- **Lightweight II** (5,000): adds the 4x jump (the old Daredevil jump, no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
+- **Lightweight II** (5,000): adds the 3x jump, a 117 u apex against the 39 u stock jump (the old Daredevil jump was 4x; this one has no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
 - **Lucky** (Apex Perk, 10,000): each powerup dropped by your kills has a 33% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad. No Tier 2; lost on a down.
 - **Grenadier** (Apex Perk, 10,000):
   - Doubles capacity: 8 frags, 8 Cluster Grenades, 8 Molotovs, 6 Monkey Bombs, 4 Portal Grenade charges.
@@ -235,7 +243,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Every gun exists on every map now** (Mystery Box, above), so your gun arrives as that map's copy of itself, Wunderwaffe and PPSh included, with its Pack-a-Punch. On Der Riese a Pack-a-Punched gun becomes the real upgraded gun where one exists.
 - **Stand-in:** only a fallback now, if a map cannot register your gun: you hold a similar one and a message says so. The real gun returns on the next map that has it.
 - **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
-- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them, and a message says so. Picking up Molotovs trades parked Monkey Bombs away.
+- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them. A message at spawn-in and the STATUS line under the Gauntlet badge show the count and where they come back ("2 Monkey Bombs kept for Der Riese", "2 Bouncing Betties kept for the next map"). Picking up Molotovs trades parked Monkey Bombs away.
 - **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.
 - **Pack-a-Punch machine:** take your gun out of Der Riese's machine before the Stage clears. A gun still inside is lost.
 

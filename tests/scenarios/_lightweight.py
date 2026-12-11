@@ -7,7 +7,7 @@ import time
 import _common as common
 from waw_harness import oracles
 
-TARGET_RISE = 156  # 4x the 39u stock jump
+TARGET_RISE = 117  # 3x the 39u stock jump (#387; was 4x, 156u)
 APEX_TOLERANCE = 12
 APEX_SHORTFALL = 4  # oracles.JUMP_APEX_SHORTFALL plus 2u: the trace samples just beside the script's apex
 TRACE_TICKS = 60  # 3.0 s: take-off latency plus a 1.25 s flight

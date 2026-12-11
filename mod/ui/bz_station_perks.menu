@@ -292,7 +292,7 @@
 		PERK_STATES("stat_t2_lightweight", 249 315 189 31, 27, "ui_bz_t2_lightweight", "ui_bz_t2_lightweight_state")
 		BZ_ST_ROW_LOCKED(249 315 189 31, -7, 27, text "GET TIER I", "ui_bz_t2_lightweight_state")
 		BZ_ST_ICON(255 316 17 17, "bz_icon_perk_lightweight_t2")
-		PERK_EFFECT(255 315 79 31, "4x jump", 27, 0.30)
+		PERK_EFFECT(255 315 79 31, "3x jump", 27, 0.30)
 		itemDef
 		{
 			name			"btn_t2_lightweight"

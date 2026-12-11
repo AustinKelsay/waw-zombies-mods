@@ -1,0 +1,234 @@
+"""#386: every Melee Slot weapon through a real teammate revive and a bleed-out and round-end respawn,
+for the guest (the joining client) and the host. Needs a LAN peer (``WAW_COOP_CONFIG``); without one it
+reports BLOCKED.
+
+Der Riese, for each of the War Club and the Blade Boomerang (wall buys) and the Bowie (Der Riese's stock
+wall), each bought with real F:
+
+- Enhanced, ``teammate_revive``: a real zombie claw downs the owner, the teammate holds real F to revive.
+  For the Boomerang the owner keeps throwing it until the claw lands, so the down comes with the blade
+  out (``probe melee_slot out=1`` at the down is recorded).
+- Gauntlet, ``bleed_out_respawn``, one fresh Run per owner and weapon (Stage 1 on Der Riese, autoclear,
+  an 8 s bleed-out): the same down in the Prep Phase, no revive, a bleed-out to spectator, and the stock
+  round-end respawn inside the same Stage. Autoclear kills every zombie in a round, so after the respawn
+  the Bowie is read from the probe (``specialty_altmelee``) instead of a measured hit.
+
+After each, ``probe melee_slot`` must show the weapon in the slot, its HUD lane text and the melee-input
+lock (the Bowie: ``specialty_altmelee``), and the owner's real melee key must swing it
+(``SPECIAL_WAR_CLUB_SMASH``), throw it (``SPECIAL_BOOMERANG_THROW`` and a catch) or land the Bowie's hit
+on a 10,000-health target.
+
+Solo equivalents that run on any rig: ``melee_slot_solo_save_*``; offline: ``tests/test_bz_melee_slot_lifecycle.py``.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+from waw_harness.coop import arrange, player_probe, start_map, wait_parity
+from waw_harness.scenarios import Scenario, ScenarioFailure
+
+FACTORY = "nazi_zombie_factory"
+SCENARIO = Scenario(
+    id="coop_melee_slot_revive",
+    title="#386: host and guest keep each Melee Slot weapon through a teammate revive and a bleed-out respawn",
+    map_name=FACTORY,
+    tiers=("nightly",),
+    requires_peer=True,
+    timeout_s=4800,
+)
+
+FLOOR = (-40, -260, 1, 90)  # Der Riese courtyard (coop_class_persistence)
+TARGET_AT = (-40, -152, 1)  # 48u ahead of STAND, facing +y
+STAND = (-40, -200, 1, 90)
+STOCK_BOWIE_STAND = (226, -2330, 96)  # _assassin_melee.STOCK_BOWIE_STAND
+TARGET_HP = 10000
+BOWIE_MIN_HIT = 900  # Bowie 1,000; the knife 150 (ADR-0011)
+# item -> (probe slot, HUD lane text as probed, melee locked)
+ITEMS = {
+    "war_club": ("war_club", "MELEE:_WAR_CLUB", "1"),
+    "blade_boomerang": ("boomerang", "MELEE:_BOOMERANG", "1"),
+    "bowie": ("bowie", "-", "0"),
+}
+GAUNTLET_DVARS = (
+    ("gauntlet_test_cycle_order", f"{FACTORY},nazi_zombie_prototype,nazi_zombie_asylum,nazi_zombie_sumpf"),
+    ("gauntlet_test_target_round", "4"),
+    ("gauntlet_test_autoclear", "1"),
+    ("gauntlet_test_prep_duration", "75"),
+    ("player_lastStandBleedoutTime", "8"),
+)
+
+
+def melee_state(pair, name, item, label, *, wait_out=True):
+    slot, hud, locked = ITEMS[item]
+    state = player_probe(pair, name, "melee_slot")
+    deadline = time.monotonic() + 8.0
+    while wait_out and (state.get("out") == "1" or state.get("slot") != slot) and time.monotonic() < deadline:
+        time.sleep(0.25)
+        state = player_probe(pair, name, "melee_slot")
+    pair.bundles["host"].meta.setdefault("melee_states", {})[label] = state
+    want = {"slot": slot, "hud": hud, "locked": locked, "alive": "1", "downed": "0",
+            "altmelee": "1" if item == "bowie" else "0"}
+    wrong = {k: state.get(k) for k, v in want.items() if state.get(k) != v}
+    if wrong:
+        raise ScenarioFailure(f"{label}: {name} {wrong} (want {want}) in {state}")
+    return state
+
+
+def buy(pair, role, name, item):
+    arrange(pair, name, "points 60000")
+    since = pair.cursors()["host"]
+    if item == "bowie":
+        arrange(pair, name, "teleport {} {} {} 270 -10".format(*STOCK_BOWIE_STAND))
+        time.sleep(0.6)
+        pair.endpoints[role].press("f", 0.7)
+        time.sleep(1.8)  # the stock Bowie flourish
+    else:
+        walls = player_probe(pair, name, "wallbuys")["list"]
+        rec = next(r for r in walls.split(",") if r.startswith("wb_" + item + "/"))
+        _, stand, wall, _ = rec.split("/")
+        x, y, z = map(int, stand.split())
+        wx, wy, _ = map(int, wall.split())
+        yaw = round(math.degrees(math.atan2(wy - y, wx - x))) % 360
+        arrange(pair, name, f"teleport {x} {y} {z} {yaw} 8")
+        time.sleep(0.6)
+        pair.endpoints[role].press("f", 0.7)
+        bought = pair.wait_host(since, "BZ_EVENT", "WALLBUY_PURCHASE", player=name, item=item)
+        if bought.fields.get("status") != "ok":
+            raise ScenarioFailure(bought.raw)
+    melee_state(pair, name, item, f"{role}_{item}_bought")
+
+
+def down_by_claw(pair, role, name, other, item):
+    """A real claw downs ``name``; a Boomerang owner keeps the blade out until it lands."""
+    x, y, z, yaw = FLOOR
+    pair.send("freeze_ai 1")
+    for player in (name, other):
+        arrange(pair, player, "invuln 1")
+    # Face away from the zombie (it stands behind), so a throw never kills the clawing zombie.
+    arrange(pair, name, f"teleport {x} {y} {z} {yaw} 0")
+    arrange(pair, other, f"teleport {x - 42} {y} {z} 0 20")
+    arrange(pair, name, "health 1")
+    pair.send(f"spawn_zombie_at {x} {y - 35} {z} victim_claw 10000")
+    since = pair.cursors()["host"]
+    arrange(pair, name, "invuln 0")
+    pair.send("freeze_ai 0")
+    deadline = time.monotonic() + 40
+    out_at_down = None
+    while time.monotonic() < deadline:
+        players = pair.players()
+        if players[name]["revivetrigger"] == "1":
+            break
+        if item == "blade_boomerang":
+            state = player_probe(pair, name, "melee_slot")
+            out_at_down = state.get("out")
+            if out_at_down == "0":
+                pair.endpoints[role].press("v", 0.1)
+        arrange(pair, name, "health 1")
+        time.sleep(0.3)
+    pair.wait_host(since, "BZ_EVENT", "PLAYER_DOWNED", timeout=20, player=name)
+    pair.send("freeze_ai 1")
+    arrange(pair, other, "invuln 1")
+    state = player_probe(pair, name, "melee_slot")
+    pair.bundles["host"].meta.setdefault("down_states", {})[f"{role}_{item}"] = dict(state, out_before_down=out_at_down)
+    if state.get("slot") != ITEMS[item][0]:
+        raise ScenarioFailure(f"{name} lost the {item} at the down: {state}")
+    return since
+
+
+def teammate_revive(pair, name, reviver_role):
+    reviver = pair.config[f"{reviver_role}_name"]
+    hold = float(player_probe(pair, reviver, "perks")["revive_time"]) + 0.7
+    pair.endpoints[reviver_role].press("f", hold)
+    pair.poll(lambda: pair.players()[name]["revivetrigger"] == "0" and pair.players()[name]["downed"] == "0",
+              8, f"{name} revived")
+    time.sleep(1.0)
+
+
+def bleed_out_and_respawn(pair, name):
+    pair.poll(lambda: pair.players()[name]["alive"] == "0", 30, f"{name} bled out")
+    pair.send("freeze_ai 0")
+    # Autoclear ends the round; the stock round-end loop respawns the spectator.
+    pair.poll(lambda: pair.players()[name]["alive"] == "1" and pair.players()[name]["downed"] == "0",
+              240, f"{name} respawned at the round end")
+    pair.send("freeze_ai 1")
+    arrange(pair, name, "invuln 1")
+    time.sleep(1.5)
+
+
+def target_health(pair):
+    records = pair.send("probe ai").probe_records()
+    raw = records[0].get("target0", "-") if records else "-"
+    return 0 if raw == "-" else int(raw.split("/")[1])
+
+
+def melee_works(pair, role, name, item, label, *, measure=True):
+    """The owner's real melee key swings the War Club or throws the Boomerang; measured, a 10,000-health
+    target takes the hit (for the Bowie, its 1,000 and not the knife's 150)."""
+    x, y, z, yaw = STAND
+    arrange(pair, name, f"teleport {x} {y} {z} {yaw} 0")
+    before = TARGET_HP
+    if measure:
+        pair.send("freeze_ai 1")
+        tx, ty, tz = TARGET_AT
+        pair.send(f"spawn_zombie_at {tx} {ty} {tz} target0 {TARGET_HP}")
+        time.sleep(1.5)
+        before = target_health(pair)
+        if before != TARGET_HP:
+            raise ScenarioFailure(f"{label}: target not placed: {before}")
+    else:
+        time.sleep(1.0)
+    since = pair.cursors()["host"]
+    pair.endpoints[role].press("v", 0.1)
+    if item == "war_club":
+        pair.wait_host(since, "BZ_EVENT", "SPECIAL_WAR_CLUB_SMASH", timeout=4, player=name)
+    elif item == "blade_boomerang":
+        pair.wait_host(since, "BZ_EVENT", "SPECIAL_BOOMERANG_THROW", timeout=4, player=name)
+        back = pair.wait_host(since, "BZ_EVENT", "SPECIAL_BOOMERANG_RETURN", timeout=6)
+        if back.fields.get("caught") != "1":
+            raise ScenarioFailure(f"{label}: {back.raw}")
+    time.sleep(1.2)
+    pair.frames(f"{label}_melee")
+    if measure:
+        damage = before - target_health(pair)
+        pair.bundles["host"].meta.setdefault("melee_damage", {})[label] = damage
+        if damage < (BOWIE_MIN_HIT if item == "bowie" else 1):
+            raise ScenarioFailure(f"{label}: melee hit for {damage}")
+
+
+def exercise(pair, role, item, *, bleed_out):
+    other_role = "guest" if role == "host" else "host"
+    name, other = (pair.config[f"{who}_name"] for who in (role, other_role))
+    label = f"{role}_{item}_{'respawned' if bleed_out else 'revived'}"
+    buy(pair, role, name, item)
+    down_by_claw(pair, role, name, other, item)
+    if bleed_out:
+        bleed_out_and_respawn(pair, name)
+    else:
+        teammate_revive(pair, name, other_role)
+    melee_state(pair, name, item, label)
+    pair.frames(label)
+    melee_works(pair, role, name, item, label, measure=not bleed_out)
+
+
+def run(pair):
+    with pair.match((), variant="enhanced_teammate_revive"):
+        pair.setup_lobby("enhanced", FACTORY)
+        boot = start_map(pair, FACTORY)
+        wait_parity(pair, boot["host"])
+        for role in ("guest", "host"):
+            for item in ITEMS:
+                exercise(pair, role, item, bleed_out=False)
+
+    # One fresh Run each: the round-end respawn comes once per round, and autoclear ends the Stage.
+    for role in ("guest", "host"):
+        for item in ITEMS:
+            with pair.match(GAUNTLET_DVARS, variant=f"gauntlet_bleed_out_{role}_{item}"):
+                pair.setup_lobby("gauntlet", FACTORY)
+                boot = start_map(pair, FACTORY)
+                wait_parity(pair, boot["host"])
+                exercise(pair, role, item, bleed_out=True)
+                errors = pair.host.tail.fatal_errors(boot["host"])
+                if errors:
+                    raise ScenarioFailure("; ".join(errors[:3]))

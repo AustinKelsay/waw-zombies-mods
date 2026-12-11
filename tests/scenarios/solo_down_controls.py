@@ -10,6 +10,11 @@
     ``player_laststand()`` then parks on ``level waittill("forever")`` (``_zombiemode.gsc``)
     ahead of ``notify("player_downed")``. The chain needs a second standing player.
 
+Points (#385): Enhanced Mode zeroes the stock down penalty, so neither the save nor the final down
+changes the score. Stock ``player_laststand()`` takes 5% (rounded up to 10) before it parks, so on
+stock rules the game-over score would be lower. The agent's command loop ends with the game; its
+``BZT|END_SCORE`` line reports the score at ``end_game``.
+
 The agent's ``damage_from_zombie`` is deliberately not used: ``DoDamage`` is not a claw, so its
 means of death is not ``MOD_MELEE``. Health 1 is arranged; the hit itself is the engine's.
 The game ends, so this scenario always gets its own boot (``fresh_boot``).
@@ -73,6 +78,8 @@ def run(ctx) -> None:
         ctx.require("qr_t1_icon_present", any(i.key == "specialty_quickrevive" for i in icons),
                     f"icon_list={[(i.key, i.shader, i.x, i.y) for i in icons]}")
         icons_before = [(i.key, i.shader, i.x, i.y) for i in icons]
+        score_before_save = int(ctx.probe("hud")["score"])
+        ctx.require("qr_debited", score_before_save == FUNDS - common.QUICK_REVIVE_COST, str(score_before_save))
         common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
 
     with ctx.step("b_qr_saves_lethal_claw"):
@@ -93,12 +100,17 @@ def run(ctx) -> None:
         problems = common.oracles.icon_layout_problems(icons)
         ctx.require("qr_save_no_duplicate_icons", not problems, "; ".join(problems))
         ctx.require("qr_save_icons_unchanged", [(i.key, i.shader, i.x, i.y) for i in icons] == icons_before, str(icons_before))
+        score_after_save = int(ctx.probe("hud")["score"])
+        common.record(ctx, "score_through_save", {"before": score_before_save, "after": score_after_save})
+        ctx.require("qr_save_keeps_points", score_after_save == score_before_save,
+                    f"before={score_before_save} after={score_after_save}")
         ctx.capture("after_qr_save")
         time.sleep(2.0)  # let the post-revive invulnerability window lapse
 
     with ctx.step("a_unprotected_claw_downs_and_ends_game"):
         perks = ctx.probe("perks")
         ctx.require("unprotected", perks.get("solo_charges") == "0" and perks.get("apex") == "-", str(perks))
+        score_before_down = int(ctx.probe("hud")["score"])
         cursor = ctx.tail.cursor()
         ended = claw_until(
             ctx, lambda: (ctx.tail.poll(), ctx.tail.first_since(cursor, "BZ_EVENT", "END_GAME"))[1], "unprotected down")
@@ -113,3 +125,8 @@ def run(ctx) -> None:
         ctx.require("last_player_death_goes_straight_to_end_game", [e.event_type for e in seen] == ["END_GAME"],
                     str([e.raw for e in seen]))
         ctx.require("end_game_map", ended.fields.get("map") == "nazi_zombie_factory", ended.raw)
+        end_scores = [e for e in ctx.tail.events_since(cursor, "BZT") if e.event_type == "END_SCORE"]
+        common.record(ctx, "score_through_down", {"before": score_before_down, "end": [e.raw for e in end_scores]})
+        ctx.require("down_keeps_points",
+                    [e.fields.get("score") for e in end_scores] == [str(score_before_down)],
+                    f"before={score_before_down} end={[e.raw for e in end_scores]}")

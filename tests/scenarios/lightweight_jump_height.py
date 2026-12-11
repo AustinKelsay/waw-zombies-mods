@@ -1,9 +1,9 @@
-"""Lightweight II: the 4x jump by a real Space press, and none with Tier I alone (ADR-0009, #121).
+"""Lightweight II: the 3x jump by a real Space press, and none with Tier I alone (ADR-0009, #121, #387).
 
 Arrange: invulnerable host, AI pinned, 20000 points, a frozen zombie 64u ahead on the open courtyard floor.
 Control: the stock jump with no perk.
 Act: buy Lightweight (Tier I) and jump: still the stock height. Buy Lightweight II and jump: the apex
-must reach the 4x target (156u), clear the zombie's head, and leave ``oracles.diagnose_jump`` nothing to
+must reach the 3x target (117u), clear the zombie's head, and leave ``oracles.diagnose_jump`` nothing to
 report for the ``LIGHTWEIGHT_JUMP`` telemetry.
 """
 
@@ -14,7 +14,7 @@ from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
     id="lightweight_jump_height",
-    title="Lightweight II: 4x jump by real Space press clears a zombie's head; Tier I alone does not",
+    title="Lightweight II: 3x jump by real Space press clears a zombie's head; Tier I alone does not",
     map_name="nazi_zombie_factory",
     tiers=("pr", "nightly"),
     dvars=common.ENHANCED_DVARS,
