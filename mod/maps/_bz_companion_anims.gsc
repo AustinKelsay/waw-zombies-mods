@@ -29,7 +29,12 @@ bz_companion_anim_event( event, comp, arg )
 	}
 	if ( event == "legs" )
 	{
-		comp SetAnimKnob( bz_companion_legs_anim( arg ), 1.0, 0.2, 1.0 );
+		rate = 1.0;
+		if ( arg == "run" && IsDefined( comp.bz_anim_run_rate ) )
+		{
+			rate = comp.bz_anim_run_rate;
+		}
+		comp SetAnimKnob( bz_companion_legs_anim( arg ), 1.0, 0.2, rate );
 		return;
 	}
 	if ( event == "torso" )
@@ -37,7 +42,7 @@ bz_companion_anim_event( event, comp, arg )
 		comp SetAnim( %bz_companion_torso, 1.0, 0.05, 1.0 );
 		if ( arg == "reload" )
 		{
-			comp SetAnimKnobRestart( %pt_reload_stand_rifle, 1.0, 0.1, 1.75 );
+			comp SetAnimKnobRestart( %pt_reload_stand_rifle, 1.0, 0.1, comp.bz_reload_rate );
 		}
 		else
 		{

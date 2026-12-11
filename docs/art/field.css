@@ -1,0 +1,35 @@
+/* Each painting runs to the edge. Keep type in the quiet part of the composition. */
+.painting > img { width: 100%; height: 100%; object-fit: cover; }
+.painting header { position: absolute; left: 56px; bottom: 76px; width: 460px; text-shadow: 0 2px 10px #000; }
+.painting.right header { left: auto; right: 58px; text-align: right; }
+.painting.top header { top: 44px; bottom: auto; width: auto; }
+.painting h1, .painting h2 { margin: 14px 0 18px; font-size: 86px; line-height: .9; }
+.painting h1 { font: 900 115px/.85 var(--stencil); }
+.painting.top h2 { font-size: 58px; margin-top: 10px; }
+.painting strong { color: var(--brass-hi); }
+.painting p { font: italic 23px/1.28 var(--serif); color: var(--paper); }
+.painting small, .study small, .tiers b, .paint-labels { font: 700 15px/1.15 var(--din); text-transform: uppercase; letter-spacing: .18em; color: var(--gold); }
+.paint-labels { position: absolute; bottom: 53px; width: 100%; display: grid; grid-template-columns: 26% 17% 33% 24%; text-align: center; color: var(--paper); text-shadow: 0 2px 5px #000; }
+.study { padding: 44px 54px; }
+.study h2 { font-size: 64px; margin: 12px 0 26px; }
+.study header p { position: absolute; top: 72px; right: 54px; width: 445px; font: italic 20px/1.35 var(--serif); }
+.objects, .tiers { display: grid; grid-template-columns: repeat(3,1fr); gap: 15px 18px; }
+.study figure { height: 241px; position: relative; overflow: hidden; background: radial-gradient(ellipse, #3c434b, #181e24 84%); border-top: 2px solid var(--hue,var(--brass)); }
+.study img { position: absolute; left: 50%; top: 45%; width: 117%; transform: translate(-50%,-50%); filter: drop-shadow(0 6px 8px #0008); }
+.study .short img { width: 85%; }
+.study .slim img { width: 64%; transform: translate(-50%,-50%) rotate(30deg); }
+.study .radio img { width: 68%; transform: translate(-50%,-50%) rotate(-90deg); }
+.study figcaption { position: absolute; left: 0; bottom: 0; width: 100%; padding: 9px 14px; background: #10151ac4; text-transform: uppercase; font: 700 18px/1 var(--din); letter-spacing: .06em; }
+.tiers { gap: 8px 18px; text-align: center; }
+.tiers figure { height: 150px; }
+.tiers img { top: 50%; width: 110%; }
+.tiers b { padding-bottom: 4px; }
+.tiers figure:nth-child(3n+1) { --hue: #7d868e; }
+.tiers figure:nth-child(3n) { --hue: #d3dfec; }
+.kit { grid-template-columns: repeat(6,1fr); }
+.kit figure { grid-column: span 2; }
+.kit figure:nth-child(n+4) { grid-column: span 3; }
+.kit figure:first-child img { width: 96%; }
+.kit figure:nth-child(3) img { transform: translate(-50%,-50%); }
+.kit figure:nth-child(4) img { width: 43%; }
+.kit figure:nth-child(5) img { width: 42%; }

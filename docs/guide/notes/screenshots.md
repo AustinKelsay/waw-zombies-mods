@@ -25,3 +25,13 @@ v0.10.0-001 Bonus Points Power-up drop with the stock glow, Verrückt courtyard 
 v0.10.0-003 Pack Leader face-on with the stock Hellhound eye glow and fire trail, PACK LEADER callout and a part-drained health bar top right, Der Riese courtyard (pack_leader_readable_factory, #269; FPS overlay cropped); 004 its guaranteed Bonus Points where it fell, HUD cleared
 v0.13.0-001 Brute among round-12 zombies, BRUTE line top right, Shi No Numa (elite_captures_sumpf, v0.13.0 gate); 002 Brute, Nacht (elite_captures_prototype); 003 Charger with its blood mist on the stairs, Der Riese (elite_captures_factory); 004 Volatile, Shi No Numa (elite_captures_sumpf)
 older (v0.9.3/v0.9.7): companions early, old menus (outdated) 
+
+
+## v0.14.0 field art refresh
+
+The [new captures](../img/g/v0.14.0/) come from local WaW test runs on Nacht der Untoten. The game supplies the image and HUD. The guide adjusts exposure and frames the pictures with CSS.
+
+- `art_capture` supplied the four Stations, first-person and world views, Companion packs, the settled portal and the reload, swing and portal videos. The Acid Sprayer view shows its first upgrade.
+- `roguelite_art_prototype` staged the eleven playable Perk Machines individually. Page 29 shows their round signs at the same scale.
+- `bonus_points_prototype` supplied the spinning stack of notes in the fog.
+- `boomerang_throw_fx` supplied the airborne blade. For video stills, the suffix is the zero-based frame at 30 fps. The guide uses Cryo Cannon 114, Multi-Crossbow 82, War Club 48 and 56, Portal Grenade 24 and Blade Boomerang 60.

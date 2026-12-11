@@ -687,7 +687,10 @@ class MeshBuilder:
             ang = math.radians(angle_offset_deg + (360.0 * s / sides))
             ca, sa = math.cos(ang), math.sin(ang)
             radial = v_add(v_scale(right, ca * scale_y), v_scale(up, sa * scale_z))
-            ring_dirs.append(v_norm(radial))
+            # The surface gradient uses inverse ellipse scales and the axial
+            # slope. A radial normal alone makes every bevel shade like a tube.
+            gradient = v_add(v_scale(right, ca / scale_y), v_scale(up, sa / scale_z))
+            ring_dirs.append(v_norm(v_add(gradient, v_scale(fwd, (r_start - r_end) / length))))
             ring0_pts.append(v_add(p_start, v_scale(radial, r_start)))
             ring1_pts.append(v_add(p_end, v_scale(radial, r_end)))
             ring_cap_uvs.append((0.5 + 0.45 * ca, 0.5 + 0.45 * sa))
@@ -1757,6 +1760,11 @@ def build_blade_boomerang_held(name: str, is_world: bool = False) -> MeshBuilder
     scale = 2.45 if is_world else 1.0
     hub = v_scale(_BOOMERANG_HELD_HUB, scale)
     hub_axis = _BOOMERANG_HELD_AXIS
+    if not is_world:
+        # The grenade wind-up takes the top of the stirrup past the camera.
+        # Extend the mount away from the lens while keeping the palm rail
+        # on the hand and the full 3.52u blade radius.
+        hub = v_sub(hub, v_scale(hub_axis, 1.65))
     _add_boomerang_stirrup(m, hub, hub_axis, scale)
     _add_boomerang_hub(m, hub, hub_axis, scale, sides=12 if is_world else 16)
 
@@ -2061,31 +2069,32 @@ def _add_gyro_ring(
             m.add_tri(mat_name, i0, i2, i3, (u0, v0), (u1, v1), (u0, v1), ring_ns[s][k], ring_ns[sn][kn], ring_ns[s][kn])
 
 
-def _add_octa_sphere_core(
-    m: MeshBuilder,
-    mat_name: str,
-    center: Vec3,
-    radius: float,
-    bone_idx: int = 0,
-    sides: int = 8,
-) -> None:
-    # Faceted raw Element-115 crystal shard (asymmetric mineral facets, watertight)
-    z_bands = (-1.0, -0.62, -0.18, 0.26, 0.72, 1.0)
-    r_bands = (0.06, 0.62, 0.96, 0.92, 0.58, 0.06)
-    for i in range(len(z_bands) - 1):
-        p0 = (center[0], center[1], center[2] + z_bands[i] * radius)
-        p1 = (center[0], center[1], center[2] + z_bands[i + 1] * radius)
-        m.add_tapered_prism(
-            mat_name,
-            p0,
-            p1,
-            r_bands[i] * radius,
-            r_bands[i + 1] * radius,
-            sides=sides,
-            bone_idx=bone_idx,
-            cap_start=(i == 0),
-            cap_end=(i == len(z_bands) - 2),
-        )
+def _add_portal_crystal(m: MeshBuilder, center: Vec3, radius: float, half_height: float, sides: int) -> None:
+    """A single UV wrap from pole to pole. Stagger the cuts to break up the rotating silhouette."""
+    core = "mtl_bz_portal_core"
+    rings = []
+    for height, width, phase in ((-0.67, 0.62, 0.24), (-0.18, 0.96, 0.0),
+                                 (0.26, 0.92, 0.33), (0.68, 0.57, 0.12)):
+        ring = []
+        for i in range(sides):
+            angle = math.tau * (i + phase) / sides
+            r = radius * width * (0.96 + 0.04 * math.cos(3 * angle))
+            offset = (r * math.cos(angle), r * math.sin(angle),
+                      half_height * (height + 0.055 * math.sin(2 * angle)))
+            ring.append(m.add_vert(v_add(center, offset)))
+        rings.append(ring)
+    bottom = m.add_vert(v_sub(center, (0, 0, half_height)))
+    top = m.add_vert(v_add(center, (0, 0, half_height)))
+    for i in range(sides):
+        j = (i + 1) % sides
+        u, w = i / sides, (i + 1) / sides
+        mid = (u + w) / 2
+        m.add_tri(core, bottom, rings[0][j], rings[0][i], (mid, 1), (w, 0.84), (u, 0.84))
+        for k, (lower, upper) in enumerate(zip(rings, rings[1:])):
+            v0, v1 = 0.84 - k * 0.23, 0.84 - (k + 1) * 0.23
+            m.add_tri(core, lower[i], lower[j], upper[i], (u, v0), (w, v0), (u, v1))
+            m.add_tri(core, upper[i], lower[j], upper[j], (u, v1), (w, v0), (w, v1))
+        m.add_tri(core, top, rings[-1][i], rings[-1][j], (mid, 0), (u, 0.15), (w, 0.15))
 
 
 def build_portal_grenade_held(name: str, is_world: bool = False) -> MeshBuilder:
@@ -2095,12 +2104,11 @@ def build_portal_grenade_held(name: str, is_world: bool = False) -> MeshBuilder:
     b_gun = 0
 
     ring = "mtl_bz_portal_ring"  # Blued steel / dark iron
-    core = "mtl_bz_portal_core"  # Dark faceted obsidian-violet Element-115 shard (#8e22da veins)
     trim = "mtl_bz_portal_trim"  # Riveted weathered brass collar & prongs
 
     scale = 1.65 if is_world else 1.0
     center: Vec3 = (1.5 * scale, 0.0, 2.15 * scale)
-    segs = 14 if is_world else 20
+    segs = 16 if is_world else 24
 
     # Knurled dark-iron Stielhandgranate stick handle w/ bottom pommel cap + cord-wrap ribs + riveted brass collar
     m.add_tapered_prism(ring, (-0.06 * scale, 0.0, -2.25 * scale), (0.02 * scale, 0.0, -1.92 * scale), 0.44 * scale, 0.40 * scale, sides=10, bone_idx=b_gun)
@@ -2109,8 +2117,8 @@ def build_portal_grenade_held(name: str, is_world: bool = False) -> MeshBuilder:
         for rz in (-1.4, -0.95, -0.50, -0.05):
             u = (rz + 1.95) / 2.10
             rx = u * 0.35 * scale
-            m.add_tapered_prism(trim, (rx, 0.0, (rz - 0.08) * scale), (rx, 0.0, (rz + 0.08) * scale), 0.42 * scale, 0.42 * scale, sides=10, bone_idx=b_gun)
-    m.add_tapered_prism(trim, (0.32 * scale, 0.0, 0.10 * scale), (center[0] * 0.72, 0.0, center[2] - 1.30 * scale), 0.58 * scale, 0.80 * scale, sides=10, bone_idx=b_gun)
+            m.add_tapered_prism(ring, (rx, 0.0, (rz - 0.08) * scale), (rx, 0.0, (rz + 0.08) * scale), 0.42 * scale, 0.42 * scale, sides=10, bone_idx=b_gun)
+    m.add_tapered_prism(ring, (0.32 * scale, 0.0, 0.10 * scale), (center[0] * 0.72, 0.0, center[2] - 1.30 * scale), 0.58 * scale, 0.80 * scale, sides=10, bone_idx=b_gun)
 
     # Visible 4-prong forged steel/brass chalice cradling the raw Element-115 shard
     chalice_base = (center[0] * 0.75, 0.0, center[2] - 1.25 * scale)
@@ -2124,11 +2132,16 @@ def build_portal_grenade_held(name: str, is_world: bool = False) -> MeshBuilder:
         m.add_tapered_prism(ring, p1, p2, 0.12 * scale, 0.08 * scale, sides=6, bone_idx=b_gun)
 
     # Faceted dark-violet Element-115 crystal shard (core radius 1.38u held / 2.28u world)
-    _add_octa_sphere_core(m, core, center, 1.38 * scale, bone_idx=b_gun, sides=8)
+    _add_portal_crystal(m, center, 1.38 * scale, 1.60 * scale, sides=8)
 
     # EXACTLY ONE thick rectangular-section blued-steel meridian hoop + ONE equatorial brass clamp ring (ZERO top pole spire!)
     _add_gyro_ring(m, ring, center, 2.04 * scale, 0.19 * scale, (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), segs=segs, bone_idx=b_gun)
-    _add_gyro_ring(m, trim, center, 1.74 * scale, 0.14 * scale, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), segs=segs, bone_idx=b_gun)
+    _add_gyro_ring(m, ring, center, 1.98 * scale, 0.14 * scale, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), segs=segs, bone_idx=b_gun)
+    for side in (-1, 1):
+        mount = v_add(center, (side * 2.02 * scale, 0, 0))
+        m.add_beveled_box(trim, mount, v_scale((0.46, 0.62, 0.54), scale), bevel=0.08 * scale)
+        m.add_tapered_prism(ring, v_add(mount, (0, -0.37 * scale, 0)),
+                            v_add(mount, (0, 0.37 * scale, 0)), 0.14 * scale, 0.14 * scale, sides=6)
     return m
 
 
@@ -2136,26 +2149,20 @@ def build_portal_orb_air() -> MeshBuilder:
     """Deployed Portal Anchor (25u exact tip-to-tip height +-12.5u, full 360-deg equatorial + meridian hoop, <=900v)."""
     m = MeshBuilder("bz_portal_orb_air", BONES_RIGID, model_type="rigid")
     ring = "mtl_bz_portal_ring"
-    core = "mtl_bz_portal_core"
     trim = "mtl_bz_portal_trim"
-
     center: Vec3 = (0.0, 0.0, 0.0)
-    # Elongated faceted Element-115 crystal shard (matches Sheet 06 deployed hero!)
-    z_bands = (-1.15, -0.70, -0.18, 0.28, 0.74, 1.15)
-    r_bands = (0.08, 0.56, 0.88, 0.84, 0.52, 0.08)
-    for i in range(len(z_bands) - 1):
-        p0 = (0.0, 0.0, z_bands[i] * 5.6)
-        p1 = (0.0, 0.0, z_bands[i + 1] * 5.6)
-        m.add_tapered_prism(core, p0, p1, r_bands[i] * 5.6, r_bands[i + 1] * 5.6, sides=6, bone_idx=0, cap_start=(i == 0), cap_end=(i == len(z_bands) - 2))
+    _add_portal_crystal(m, center, 5.2, 6.44, sides=8)
     # 1 elongated vertical oval blued-steel meridian hoop + 1 full 360-deg brass equatorial clamp ring (mitered, ZERO gaps!)
     _add_gyro_ring(m, ring, center, 7.2, 0.78, (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), segs=16, bone_idx=0, radius_v=9.5)
-    _add_gyro_ring(m, trim, center, 7.6, 0.62, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), segs=16, bone_idx=0)
+    _add_gyro_ring(m, ring, center, 7.6, 0.62, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), segs=16, bone_idx=0)
     # 4 riveted equatorial clamp lugs
     for deg in (0.0, 90.0, 180.0, 270.0):
         rad = math.radians(deg)
         p0 = (math.cos(rad) * 6.8, math.sin(rad) * 6.8, 0.0)
         p1 = (math.cos(rad) * 9.2, math.sin(rad) * 9.2, 0.0)
-        m.add_tapered_prism(ring, p0, p1, 0.70, 0.42, sides=4, bone_idx=0)
+        m.add_tapered_prism(trim, p0, p1, 0.96, 0.62, sides=5)
+        stud = (math.cos(rad) * 9.45, math.sin(rad) * 9.45, 0.0)
+        m.add_tapered_prism(ring, p1, stud, 0.38, 0.32, sides=4)
     # Twin stepped pole emitter collars + sharp tapered spires spanning exact +/-12.5u (25.0u tip-to-tip!)
     m.add_tapered_prism(ring, (0.0, 0.0, 8.8), (0.0, 0.0, 10.1), 1.32, 0.94, sides=6, bone_idx=0)
     m.add_tapered_prism(trim, (0.0, 0.0, 10.0), (0.0, 0.0, 12.5), 0.76, 0.12, sides=6, bone_idx=0)
@@ -2268,8 +2275,9 @@ def build_war_club_held(name: str, is_world: bool) -> MeshBuilder:
         m.add_tapered_prism(iron, pt(prev_t), pt(t_i), prev_r * s, r_i * s, sides=10, bone_idx=b_gun,
                             cap_start=(i == 1), cap_end=False)
         prev_t, prev_r = t_i, r_i
-    m.add_tapered_prism(iron, pt(dome_c), pt(-0.37), 0.88 * s, 0.86 * s, sides=10, bone_idx=b_gun, cap_start=False)
-    m.add_tapered_prism(iron, pt(-0.37), pt(-0.32), 0.86 * s, 0.66 * s, sides=10, bone_idx=b_gun)
+    m.add_tapered_prism(iron, pt(dome_c), pt(-0.37), 0.88 * s, 0.86 * s, sides=10, bone_idx=b_gun,
+                        cap_start=False, cap_end=False)
+    m.add_tapered_prism(iron, pt(-0.37), pt(-0.32), 0.86 * s, 0.66 * s, sides=10, bone_idx=b_gun, cap_start=False)
 
     # 2. Stitched leather grip with two binding rings, inside a flat forged D-guard bow.
     grip_first = len(m.faces)
@@ -2493,6 +2501,12 @@ def build_companion_rig() -> MeshBuilder:
         for dx in (-1.6, 1.0):
             m.add_box(steel, (dx, y, 1.2), (0.5, 0.3, 8.6), bone_idx=0)
 
+    # Reinforced side rails and short rain louvres below the side markers.
+    for side in (-1, 1):
+        m.add_beveled_box(steel, (-3.08, side * 5.05, 0.6), (0.62, 0.88, 11.5), bevel=0.14)
+        for z in (-4.75, -3.92, -3.09):
+            m.add_box(steel, (0, side * 6.04, z), (3.8, 0.35, 0.39), rot_xyz=(-side * 22, 0, 0))
+
     # Amber parts sample the bright half of the IFF atlas, the backing plate the dark half.
     amber_idx = m.materials.index(amber)
     for i, f in enumerate(m.faces):
@@ -2562,13 +2576,18 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         add_aabb(frame, 7.0, -11.6, 8.4, 9.6, -8.8, 58.6, bevel=0.3)
         add_aabb(frame, 7.0, 8.8, 8.4, 9.6, 11.6, 58.6, bevel=0.3)
         add_aabb(frame, 7.0, -11.6, 8.4, 9.8, 11.6, 25.0, bevel=0.35)
-        # Smooth 12-segment curved arch crown molding around top!
-        for s in range(12):
-            a0 = math.radians(180.0 * s / 12.0)
-            a1 = math.radians(180.0 * (s + 1) / 12.0)
-            p0 = (8.4, math.cos(a0) * 10.6, 58.6 + math.sin(a0) * 10.6)
-            p1 = (8.4, math.cos(a1) * 10.6, 58.6 + math.sin(a1) * 10.6)
-            m.add_tapered_prism(frame, p0, p1, 1.10, 1.10, sides=5, bone_idx=0, cap_start=False, cap_end=False)
+        # A continuous curved moulding shares each section across adjacent spans.
+        sections = []
+        for i in range(13):
+            angle = math.pi * i / 12
+            section = []
+            for x, r in ((7.0, 9.4), (9.1, 9.4), (9.6, 9.9), (9.6, 11.1), (9.1, 11.6), (7.0, 11.6)):
+                section.append((x, r * math.cos(angle), 58.6 + r * math.sin(angle)))
+            sections.append(section)
+        for left, right in zip(sections, sections[1:]):
+            for j in range(len(left)):
+                k = (j + 1) % len(left)
+                m.add_quad(frame, left[j], left[k], right[k], right[j])
         # Continuous seamless 12-segment narrow curved arched emerald transom strip following the arch (Sheet 08 / O13!)
         r_in, r_out = 6.8, 8.3
         for s in range(12):
@@ -2596,6 +2615,10 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             add_aabb(frame, 8.8, ty + 0.68, 28.0, 9.65, ty + 1.15, 52.8)
             m.add_tapered_prism(brass, (7.7, ty, 25.6), (7.7, ty, 27.6), 1.94, 1.94, sides=8, bone_idx=0)
             m.add_tapered_prism(brass, (7.7, ty, 53.2), (7.7, ty, 55.2), 1.94, 1.94, sides=8, bone_idx=0)
+        # Strainer slots and a spindle joining the tap to its crossbar.
+        for y in (-4, -2, 0, 2, 4):
+            add_aabb(frame, 10.0, y - 0.28, 13.35, 11.7, y + 0.28, 13.49)
+        m.add_tapered_prism(brass, (10.7, 0, 21.5), (10.7, 0, 22.65), 0.42, 0.33, sides=8)
         # Genuine recessed cast-iron drip catch basin (4 rim walls + recessed floor) + protruding curved brass gooseneck tap! (O13)
         add_aabb(frame, 9.4, -7.2, 11.4, 12.6, 7.2, 13.0, bevel=0.25)        # basin floor
         add_aabb(frame, 12.0, -7.2, 13.0, 12.7, 7.2, 15.2)                    # front lip wall
@@ -2639,6 +2662,11 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         p_tr = (sc_c[0] - dx_h * cp, sc_c[1] + dy_h, sc_c[2] + dx_h * sp)
         p_tl = (sc_c[0] - dx_h * cp, sc_c[1] - dy_h, sc_c[2] + dx_h * sp)
         m.add_quad_uv(glow, p_bl, p_br, p_tr, p_tl, bone_idx=0)
+        # A raised rim follows the map glass pitch, closing the gap to the desk.
+        for dx, dy, length, width in ((-7.8, 0, 0.84, 21.2), (7.8, 0, 0.84, 21.2),
+                                      (0, -10.2, 14.8, 0.84), (0, 10.2, 14.8, 0.84)):
+            pos = v_add(sc_c, rot_y((dx, dy, -0.14), 20))
+            m.add_beveled_box(frame, pos, (length, width, 0.88), bevel=0.16, rot_xyz=(0, 20, 0))
         # Tactile brass rotary dials & toggle switches mounted on left/right control cheeks & lower rail!
         for dy in (-12.8, +12.8):
             for rx_off, rz_off in ((-3.5, 40.8), (1.0, 39.2), (5.5, 37.6)):
@@ -2681,7 +2709,11 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         for dy in (-15.5, 0.0, +15.5):
             for dz in (10.0, 17.5, 24.8):
                 add_aabb(iron, 11.1, dy - 6.8, dz - 2.6, 12.1, dy + 6.8, dz + 2.6)
-                m.add_tapered_prism(brass, (12.6, dy - 3.4, dz), (12.6, dy + 3.4, dz), 0.38, 0.38, sides=5, bone_idx=0)
+                # The folded return at each end anchors the pull to the drawer.
+                m.add_tapered_prism(brass, (12.6, dy - 3.4, dz), (12.6, dy + 3.4, dz), 0.38, 0.38,
+                                    sides=5, cap_start=False, cap_end=False)
+                for y in (dy - 3.4, dy + 3.4):
+                    m.add_box(brass, (12.45, y, dz), (0.88, 0.74, 0.90))
         # Thick dark forged-iron armored benchtop slab (z=30.2..33.0) with lighter steel front edge trim!
         add_aabb(iron, -13.8, -26.8, 30.2, 13.8, 26.8, 33.0, bevel=0.40)
         # BOLD sculpted heavy machinist's bench vise on PLAYER'S FRONT-LEFT (y = -22..-12, high-contrast steel jaw plates!)
@@ -2691,8 +2723,8 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         add_aabb(frame, 11.4, -20.8, 34.6, 15.2, -13.6, 40.2, bevel=0.40)     # tall sliding front jaw
         add_aabb(iron, 10.8, -20.6, 38.2, 11.6, -13.8, 40.0)                  # contrasting front jaw face
         add_aabb(iron, 8.6, -19.0, 34.6, 12.2, -15.4, 37.2)                   # forged slide beam
-        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (17.6, -17.2, 36.8), 0.72, 0.72, sides=6, bone_idx=0)
-        m.add_tapered_prism(brass, (17.1, -22.2, 36.8), (17.1, -12.2, 36.8), 0.36, 0.36, sides=6, bone_idx=0)
+        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, bone_idx=0)
+        m.add_tapered_prism(brass, (16.6, -22.2, 36.8), (16.6, -12.2, 36.8), 0.36, 0.36, sides=6, bone_idx=0)
         # Rear armored tool wall + single [0,1]-mapped warm dark-amber perforated pegboard panel (outward +X CCW: -Y -> +Y!)
         add_aabb(frame, -13.6, -26.2, 33.0, -5.6, 26.2, 57.5, bevel=0.4)
         m.add_quad_uv(
@@ -2750,6 +2782,11 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Angled lighter-steel weapon-intake feed lip & upper baffle so intake mouth reads clearly in dark maps (G14/O10!)
         add_aabb(frame, 3.4, -11.0, 20.8, 14.4, 11.0, 23.0)
         add_aabb(iron, 3.4, -11.0, 41.4, 13.6, 11.0, 43.8)
+        # Deep louvres break up the blank apron under the intake.
+        for z in (8.4, 11.4, 14.4, 17.4):
+            m.add_beveled_box(iron, (13.18, 0, z), (1.45, 22.0, 1.55), bevel=0.32, rot_xyz=(0, 18, 0))
+        for y in (-13.5, 13.5):
+            add_aabb(frame, 12.8, y - 0.85, 6.8, 14.0, y + 0.85, 19.0, bevel=0.28)
         # Bold 12-sided grooved forged-iron roller pack w/ 4 machined steel traction ribs per drum (A7/S7/O10/F24!)
         for rz in (26.2, 38.4):
             m.add_tapered_prism(iron, (8.6, -10.8, rz), (8.6, +10.8, rz), 3.12, 3.12, sides=12, bone_idx=0)
@@ -2817,7 +2854,7 @@ def build_pap_cluster_grenade(name: str, is_world: bool = False) -> MeshBuilder:
     glow = "mtl_bz_pap_cluster_glow"
 
     s = 1.0 if not is_world else 1.15
-    sides = 6 if is_world else 8
+    sides = 8 if is_world else 12
 
     # Turned oiled walnut M24 stick handle + screwed bottom steel fuse cap (14.5u overall length!)
     m.add_tapered_prism(steel, (0.0, 0.0, -5.8 * s), (0.0, 0.0, -4.9 * s), 0.56 * s, 0.58 * s, sides=sides, bone_idx=b_gun)
@@ -2834,6 +2871,10 @@ def build_pap_cluster_grenade(name: str, is_world: bool = False) -> MeshBuilder:
         cy = math.cos(ang) * 1.92 * s
         cz_x = math.sin(ang) * 1.92 * s
         m.add_tapered_prism(steel, (cz_x, cy, 4.1 * s), (cz_x, cy, 8.3 * s), 0.88 * s, 0.88 * s, sides=sides, bone_idx=b_gun)
+        # Rolled rims catch light above and below the painted band.
+        for z in (4.14, 8.09):
+            m.add_tapered_prism(steel, (cz_x, cy, z * s), (cz_x, cy, (z + 0.17) * s),
+                                0.91 * s, 0.91 * s, sides=sides)
         m.add_tapered_prism(glow, (cz_x, cy, 5.95 * s), (cz_x, cy, 6.45 * s), 0.91 * s, 0.91 * s, sides=sides, bone_idx=b_gun, cap_start=False, cap_end=False)
     m.add_tapered_prism(brass, (0.0, 0.0, 5.0 * s), (0.0, 0.0, 5.45 * s), 2.80 * s, 2.80 * s, sides=8, bone_idx=b_gun, cap_start=False, cap_end=False)
     m.add_tapered_prism(brass, (0.0, 0.0, 7.15 * s), (0.0, 0.0, 7.55 * s), 2.80 * s, 2.80 * s, sides=8, bone_idx=b_gun, cap_start=False, cap_end=False)
@@ -2846,6 +2887,8 @@ def build_pap_cluster_submunition() -> MeshBuilder:
     steel = "mtl_bz_pap_cluster_steel"
     glow = "mtl_bz_pap_cluster_glow"
     m.add_tapered_prism(steel, (0.0, 0.0, -2.25), (0.0, 0.0, +2.25), 1.0, 1.0, sides=8, bone_idx=0)
+    for z in (-2.20, 1.98):
+        m.add_tapered_prism(steel, (0, 0, z), (0, 0, z + 0.18), 1.06, 1.06, sides=8)
     m.add_tapered_prism(glow, (0.0, 0.0, -0.35), (0.0, 0.0, +0.35), 1.04, 1.04, sides=8, bone_idx=0, cap_start=False, cap_end=False)
     m.add_tapered_prism(steel, (0.0, 0.0, +2.20), (0.0, 0.0, +2.55), 0.42, 0.36, sides=6, bone_idx=0)
     return m
@@ -2865,8 +2908,24 @@ def build_bowie_knife(name: str, is_world: bool = False) -> MeshBuilder:
     m.add_tapered_prism(steel, (-0.5 * s, 0.0, -3.1 * s), (-0.2 * s, 0.0, -2.4 * s), 0.48 * s, 0.56 * s, sides=sides, bone_idx=b_gun)
     m.add_tapered_prism(leather, (-0.2 * s, 0.0, -2.4 * s), (0.3 * s, 0.0, 1.3 * s), 0.48 * s, 0.52 * s, sides=sides, bone_idx=b_gun)
     m.add_box(steel, (0.45 * s, 0.0, 1.45 * s), (2.45 * s, 0.72 * s, 0.38 * s), bone_idx=b_gun)
-    m.add_box(steel, (1.95 * s, 0.0, 5.2 * s), (1.72 * s, 0.26 * s, 7.2 * s), bone_idx=b_gun, rot_xyz=(0.0, 16.0, 0.0))
-    m.add_tapered_prism(steel, (2.95 * s, 0.0, 8.6 * s), (4.15 * s, 0.0, 11.8 * s), 0.86 * s, 0.05 * s, sides=4, bone_idx=b_gun, scale_y=0.22)
+    # A single clipped silhouette with a raised central flat and two bevels.
+    # Keep the old wall mount, tip position and overall length.
+    sections = []
+    for z, left, right, depth in ((1.50, 0.05, 1.54, 0.15), (2.15, 0.20, 1.94, 0.17),
+                                   (7.8, 1.82, 3.61, 0.16), (9.3, 2.36, 3.68, 0.13),
+                                   (10.6, 3.18, 3.82, 0.09)):
+        span = right - left
+        sections.append([(x * s, y * s, z * s) for x, y in (
+            (left, 0), (left + span * 0.32, -depth), (right - span * 0.12, -depth),
+            (right, 0), (right - span * 0.12, depth), (left + span * 0.32, depth))])
+    tip = m.add_vert(v_scale((4.15, 0, 11.8), s))
+    for i in range(6):
+        j = (i + 1) % 6
+        for lower, upper in zip(sections, sections[1:]):
+            m.add_quad(steel, lower[i], lower[j], upper[j], upper[i])
+        m.add_tri(steel, m.add_vert(sections[-1][i]), m.add_vert(sections[-1][j]), tip)
+    for i in range(1, 5):
+        m.add_tri(steel, *(m.add_vert(sections[0][j]) for j in (0, i + 1, i)))
     return m
 
 
@@ -2912,19 +2971,21 @@ def build_bonus_points_powerup() -> MeshBuilder:
         _add_scrip_bundle(m, (dx, dy, cz), bundle, rz, paper)
 
     # Strap: one closed band around the stack (it clears the fanned bundles' corners), 1.8u wide.
-    strap_y, strap_z, strap_w, t = 3.75, 2.75, 1.8, 0.22
-    m.add_box(leather, (0.0, 0.0, strap_z + t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
-    m.add_box(leather, (0.0, 0.0, -strap_z - t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
+    # Offset toward the short end to leave the central 935 medallion legible.
+    strap_x = -3.85
+    strap_y, strap_z, strap_w, t = 3.85, 2.65, 1.8, 0.22
+    m.add_box(leather, (strap_x, 0.0, strap_z + t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
+    m.add_box(leather, (strap_x, 0.0, -strap_z - t * 0.5), (strap_w, 2.0 * strap_y + 2.0 * t, t), uv_scale=0.12)
     for side in (-1.0, 1.0):
-        m.add_box(leather, (0.0, side * (strap_y + t * 0.5), 0.0), (strap_w, t, 2.0 * strap_z), uv_scale=0.12)
+        m.add_box(leather, (strap_x, side * (strap_y + t * 0.5), 0.0), (strap_w, t, 2.0 * strap_z), uv_scale=0.12)
 
     # Brass buckle frame and tongue on top of the strap.
     top = strap_z + t
-    m.add_box(brass, (0.0, -1.0, top + 0.15), (2.3, 0.28, 0.3))
-    m.add_box(brass, (0.0, 1.0, top + 0.15), (2.3, 0.28, 0.3))
+    m.add_box(brass, (strap_x, -1.0, top + 0.15), (2.3, 0.28, 0.3))
+    m.add_box(brass, (strap_x, 1.0, top + 0.15), (2.3, 0.28, 0.3))
     for side in (-1.0, 1.0):
-        m.add_box(brass, (side * 1.01, 0.0, top + 0.15), (0.28, 1.72, 0.3))
-    m.add_box(brass, (0.0, 0.0, top + 0.12), (0.22, 1.72, 0.24))
+        m.add_box(brass, (strap_x + side * 1.01, 0.0, top + 0.15), (0.28, 1.72, 0.3))
+    m.add_box(brass, (strap_x, 0.0, top + 0.12), (0.22, 1.72, 0.24))
     return m
 
 
@@ -3046,8 +3107,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("mtl_bz_pap2_trim", "model phong", "metal", "pap2_crystalline", (138, 146, 156), (82, 90, 98), (66, 70, 72), 215),
     MaterialSpec("mtl_bz_acid_glow_pap1", "model unlit", "glass", "acid_glow", (114, 245, 61), (198, 255, 152)),
     MaterialSpec("mtl_bz_acid_glow_pap2", "model unlit", "glass", "acid_glow", (152, 255, 110), (226, 255, 196)),
-    MaterialSpec("mtl_bz_cryo_glow_pap1", "model unlit", "glass", "cryo_glow", (56, 196, 255), (186, 244, 255)),
-    MaterialSpec("mtl_bz_cryo_glow_pap2", "model unlit", "glass", "cryo_glow", (138, 226, 255), (228, 250, 255)),
+    MaterialSpec("mtl_bz_cryo_glow_pap1", "model unlit", "glass", "cryo_frost_slit", (56, 196, 255), (186, 244, 255)),
+    MaterialSpec("mtl_bz_cryo_glow_pap2", "model unlit", "glass", "cryo_frost_slit", (138, 226, 255), (228, 250, 255)),
     MaterialSpec("mtl_bz_xbow_glow_pap1", "model unlit", "glass", "amber_glow", (255, 196, 72), (255, 234, 160)),
     MaterialSpec("mtl_bz_xbow_glow_pap2", "model unlit", "glass", "amber_glow", (255, 220, 130), (255, 246, 206)),
     # Sheet 13 — War Club PaP: hotter red-orange solenoid coil (#ff3008)
@@ -3819,6 +3880,12 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.86 + turning * 0.12 - patina * 0.20 + band * 0.13
                 h = 0.50 + (turning - 0.5) * 0.06 + (nb - 0.5) * 0.12
                 spec_mult = 0.96 - patina * 0.28
+                ar, ag, ab = spec.accent_rgb
+                if band > 0.9:
+                    # Chipped yellow identification paint on the wrapped blade only.
+                    ar, ag, ab = (215, 158, 48)
+                    mix = 0.94 - 0.66 * clamp01((0.34 - nc) * 10)
+                    spec_mult *= 0.58
             elif style == "boomerang_crimson":
                 mix = 0.20 + na * 0.18
                 shade = 0.80 + nb * 0.09
@@ -3925,7 +3992,13 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 seam = diag < 0.065
                 stitch = (0.09 < diag < 0.14) and (((u * 26.0 - v * 26.0) % 1.0) < 0.42)
                 pebble = (nb - 0.5) * 0.32 + (nc - 0.5) * 0.18
-                if seam:
+                if math.hypot(u - 0.103, v - 0.103) < 0.018:
+                    # Dark inset sampled by the rotor circles, even after mip filtering.
+                    mix = 0.94
+                    shade = 0.24
+                    h = 0.20
+                    spec_mult = 0.16
+                elif seam:
                     mix = 0.88
                     shade = 0.55
                     h = 0.16
@@ -4187,12 +4260,16 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                     shade = (0.48 + 0.50 * wrap) * edge_shadow
             elif style == "portal_glow":
                 # Dark faceted obsidian-violet Element-115 mineral crystal w/ glowing #8e22da energy fracture veins!
-                vein1 = abs(na - 0.50)
-                vein2 = abs(nb - 0.52)
-                crack = clamp01(1.0 - min(vein1, vein2) * 14.0)
-                facet = 0.22 + 0.26 * nc
-                mix = clamp01(crack * 0.92 + facet * 0.22)
-                shade = 0.32 + 0.68 * crack + 0.14 * nc
+                # Cut planes give the opaque unlit shard depth. The irregular
+                # vein network crosses the cuts without restarting at each ring.
+                sector = u * 8
+                slope = (sector % 1.0) + 0.32 * math.sin(v * math.tau * 2)
+                facet = (int(sector) * 3 + int(v * 4) + (slope > 0.54)) % 5
+                seam = min(abs(na - 0.50), abs(nb - 0.54) + 0.013)
+                vein = clamp01(1.0 - seam * 32.0)
+                rim = clamp01((abs(v - 0.5) - 0.27) * 4)
+                mix = 0.08 + 0.68 * vein ** 2 + 0.09 * rim
+                shade = 0.25 + 0.065 * facet + 0.10 * nc + 0.57 * vein + 0.14 * rim
             elif style == "iff_atlas":
                 # Companion IFF atlas (one unlit, noFog slot): flat bright amber for u < 0.5, near-black backing
                 # for u >= 0.5. The dark plate behind the chevrons keeps luminance contrast in any map's fog/grade.
@@ -4458,6 +4535,7 @@ def _clone_mesh_for_pap_tier(
     """Clone one of the 4 custom primary meshes into a Stage-1 or Stage-2 PaP finish (<=4 material slots)."""
     m = MeshBuilder(new_name, base_mesh.bones, model_type=base_mesh.model_type)
     m.verts = list(base_mesh.verts)
+    m._vert_map = base_mesh._vert_map.copy()
     for face in base_mesh.faces:
         orig_mat = base_mesh.materials[face.mat_idx]
         mapped_mat = mat_remap.get(orig_mat, orig_mat)
@@ -4480,6 +4558,21 @@ def _clone_mesh_for_pap_tier(
     accent = "mtl_bz_pap1_brass" if pap_tier == 1 else "mtl_bz_pap2_trim"
     glow = f"mtl_bz_{weapon_key}_glow_pap{pap_tier}"
     if weapon_key == "acid":
+        # Restrict etching to the uninterrupted rear sleeve. Repeating it
+        # across each narrow rib, inner lip and end cap produced broken stamps.
+        steel = m.mat(mat_remap["mtl_bz_acid_metal"])
+        cell = 1.0 / (4 if pap_tier == 1 else 6)
+        for i, face in enumerate(m.faces):
+            if face.mat_idx != steel:
+                continue
+            xs = [m.verts[j][0][0] for j in (face.v0, face.v1, face.v2)]
+            uvs = (face.uv0, face.uv1, face.uv2)
+            if min(xs) == -5.37 and max(xs) == -0.98:
+                uvs = tuple((u * 2 * cell, 0.5 * cell + (x + 3.175) * cell / 4.39)
+                            for (u, _), x in zip(uvs, xs))
+            else:
+                uvs = tuple((cell * (0.045 + 0.08 * u), cell * (0.055 + 0.08 * v)) for u, v in uvs)
+            m.faces[i] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2])
         if pap_tier == 1:
             m.add_tapered_prism(accent, (1.6, 0.0, -0.29), (2.2, 0.0, -0.29), 1.16, 1.16,
                                 sides=8 if is_world else 12, bone_idx=0)
@@ -4517,7 +4610,19 @@ def _clone_mesh_for_pap_tier(
             for y in (-0.28, 0.28):
                 m.add_quad(accent, (4.40, y - 0.09, 3.33), (5.78, y - 0.09, 3.33), (5.78, y + 0.09, 3.33), (4.40, y + 0.09, 3.33))
     elif weapon_key == "xbow":
-        if pap_tier == 2:
+        if pap_tier == 1:
+            # Reserve the brass pattern for the two broad side panels.
+            steel = m.materials.index("mtl_bz_pap1_steel")
+            for i, face in enumerate(m.faces):
+                if face.mat_idx != steel:
+                    continue
+                uvs = (face.uv0, face.uv1, face.uv2)
+                if all(0.028 <= u <= 0.750 and 0.753 <= v <= 0.877 for u, v in uvs):
+                    uvs = tuple((u * 1.5, (v - 0.754) * 2.1) for u, v in uvs)
+                else:
+                    uvs = tuple((0.012 + 0.019 * u, 0.012 + 0.019 * v) for u, v in uvs)
+                m.faces[i] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2])
+        else:
             # Leave the gunmetal in the dark field. The stamped receiver web
             # and waxed string sample the shared atlas's brighter cut steel.
             steel = m.materials.index("mtl_bz_pap2_steel")
@@ -4532,7 +4637,8 @@ def _clone_mesh_for_pap_tier(
                 if all(0.028 <= u <= 0.750 and 0.753 <= v <= 0.877 for u, v in uvs):
                     uvs = tuple((u, 0.024 + (v - 0.754) * 2.1) for u, v in uvs)
                 elif all(0.459 <= u <= 0.732 and v >= 0.891 for u, v in uvs):
-                    uvs = tuple((0.0833, 0.045 + (v - 0.89) * 0.84) for _, v in uvs)
+                    # Give the bright line a finite width so its tangent frame survives export.
+                    uvs = tuple((0.0833 + (u - 0.595) * 0.025, 0.045 + (v - 0.89) * 0.84) for u, v in uvs)
                 else:
                     uvs = tuple(obsidian_uv(uv) for uv in uvs)
                 m.faces[i] = replace(face, uv0=uvs[0], uv1=uvs[1], uv2=uvs[2])

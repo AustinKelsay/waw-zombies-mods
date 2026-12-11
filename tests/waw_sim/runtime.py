@@ -827,6 +827,7 @@ class GscRuntime:
             return UNDEFINED
         if method in ("setanim", "setanimknob", "setanimknobrestart"):
             if isinstance(receiver, FakeEntity):
+                receiver.__dict__.setdefault("anim_calls", []).append(tuple(args))
                 receiver.__dict__.setdefault("anim_log", []).append(_waw_to_str(args[0]) if args else "")
             return UNDEFINED
         if method == "setmodel":
@@ -871,6 +872,9 @@ class GscRuntime:
                 receiver.set_field("shader", shader)
                 receiver.set_field("shader_w", w)
                 receiver.set_field("shader_h", h)
+            return UNDEFINED
+        if method == "rotateroll":
+            receiver.__dict__.setdefault("rotate_roll_calls", []).append(tuple(args))
             return UNDEFINED
         if method == "moveto":
             if isinstance(receiver, FakeEntity) and args:
