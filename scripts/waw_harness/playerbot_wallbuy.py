@@ -41,10 +41,15 @@ BACK_PIECES = 2
 WALL_RETRIES = 3
 # Use is tapped, not held: pressed this long, released, then the HUD debit is polled (#289 item 4).
 TAP_HOLD_S = .35
-# The rendered score counts down from the pre-press balance to the price below it. In take 15's video, read with the
-# score OCR, the count began at the press and first read exactly 300 about 2.1 s after it (about 1.75 s after the
-# release), passing 318, 310 and 304 on the way. The old 1.5 s window closed about 0.25 s before that (#289 take 15).
-TAP_POLL_S = 2.5
+# The debit is judged on the score that settles after the press. Take 16's integration.mp4, read at 20 fps with the score
+# OCR, puts the count's start .32 s after the press, the first read at its floor 2.17 s after it, and the first stable pair
+# at that floor (310 from a pre-press 510) at 2.22 s after it; the count then holds 310 until 88.75 s of the clip. Take 15
+# measured the same shape (300 at about 2.1 s). Live polls were .4-.65 s apart, so a settled pair can need two polls after
+# that. The window runs from the PRESS, not the release, and is pinned at 5 s: about twice the measured settle plus margin.
+DEBIT_SETTLE_MAX_S = 5.0
+# A read is a count value only if it is no lower than ``price * (1 + DEBIT_OVERSHOOT_PRICES)`` below the pre-press balance:
+# the score OCR misreads a settled count as 4, 37, 7 or 0 mid-animation (take 16, take 16's video at 82.4-82.6 s).
+DEBIT_OVERSHOOT_PRICES = 1
 # Presses per purchase. A re-press needs a fresh frame whose OCR prompt reads the expected wall buy again.
 WALL_PRESSES = 3
 # Frames read before a certified one is found; a frame source that never yields one ends the buy.
@@ -171,8 +176,8 @@ class WallHoldScene:
         self.observe(frame)
         return frame
 
-    def poll(self, next_frame, *, before, price, since, read_score):
-        """The frame on which the score certifies the debit after ``since``, or None while it does not.
+    def poll(self, next_frame, *, settle, read_score):
+        """The frame on which the settle confirms the debit, or None while it does not.
 
         The score is read on the polled frame itself (``read_score(frame)``, an exact-frame OCR certificate), never
         from the background snapshot: a background reading can be older than the debit it should show, and the take
@@ -184,8 +189,7 @@ class WallHoldScene:
         self.observe(frame)
         value = read_score(frame)
         self.reads.append({"t": round(frame.t_mono, 3), "score": value})
-        if not debit_confirmed({"visible_score": value}, before=before, price=price,
-                               frame_t=frame.t_mono, since=since):
+        if not settle.offer(frame.t_mono, value):
             return None
         self.confirmed = frame
         return frame
@@ -193,15 +197,114 @@ class WallHoldScene:
 
 def await_debit(scene, next_frame, *, until, before, price, since, read_score, clock=time.monotonic,
                 pause=lambda: None):
-    """Poll fresh frames until the certified score shows the debit, or ``clock()`` reaches ``until``.
+    """Poll fresh frames until the debit settles, or ``clock()`` reaches ``until``; then close the window.
 
-    Returns the confirming frame, or None. The caller bounds the window; each poll takes its own fresh frame.
+    ``before`` is the balance read at the press and ``since`` the press time. Returns the finished DebitSettle: its
+    ``state`` is the verdict (confirmed, no_debit, wrong_amount, in_progress or unread). The caller bounds the window
+    with ``until``, normally ``settle.deadline``; each poll takes its own fresh frame.
     """
-    while clock() < until:
-        if scene.poll(next_frame, before=before, price=price, since=since, read_score=read_score) is not None:
-            return scene.confirmed
+    settle = DebitSettle(before=before, price=price, since=since)
+    while clock() < until and not settle.confirmed:
+        scene.poll(next_frame, settle=settle, read_score=read_score)
+        if settle.confirmed:
+            break
         pause()
-    return None
+    settle.finish()
+    return settle
+
+
+class DebitSettle:
+    """The wall debit, judged from certified score reads taken after the press (#289 take 16).
+
+    ``before`` is the balance read at the press, never an older decision read, and ``price`` the published price. A read
+    is accepted as a count value when it is at most ``before`` (a rise is never a debit) and at least
+    ``before - price * (1 + DEBIT_OVERSHOOT_PRICES)``. Unreadable reads are neither accepted nor counted. Two consecutive
+    accepted reads at ``before - price`` settle the debit as confirmed, at once.
+
+    When the window closes, the last two accepted reads give the verdict: equal at ``before`` is ``no_debit``, equal at
+    another value is ``wrong_amount`` (recorded, never confirmed), and anything else is ``in_progress``. With no accepted
+    read it is ``unread``. Only ``no_debit`` lets a press be repeated.
+    """
+
+    def __init__(self, *, before, price, since):
+        self.before = before
+        self.price = price
+        self.since = since
+        self.floor = before - price
+        self.low = before - price * (1 + DEBIT_OVERSHOOT_PRICES)
+        self.reads = []
+        self.confirmed_t = None
+        self.state = None
+        self.settled = None
+        self._valid = []
+
+    @property
+    def confirmed(self) -> bool:
+        return self.confirmed_t is not None
+
+    @property
+    def deadline(self) -> float:
+        return self.since + DEBIT_SETTLE_MAX_S
+
+    def valid_values(self) -> list:
+        return [value for _, value in self._valid]
+
+    def offer(self, t, value) -> bool:
+        """Judge one certified read taken at monotonic time ``t``. True when it settles the debit as confirmed."""
+        if self.confirmed or t <= self.since:
+            return self.confirmed
+        if type(value) is not int:
+            self.reads.append({"t": round(t, 3), "score": None, "accepted": False, "why": "unreadable"})
+            return False
+        if value > self.before:
+            why = "above_pre_press"
+        elif value < self.low:
+            why = "implausibly_low"
+        else:
+            why = None
+        self.reads.append({"t": round(t, 3), "score": value, "accepted": why is None, "why": why})
+        if why is not None:
+            return False
+        self._valid.append((t, value))
+        if self.valid_values()[-2:] == [self.floor, self.floor]:
+            self.confirmed_t, self.state, self.settled = t, "confirmed", self.floor
+            return True
+        return False
+
+    def finish(self) -> str:
+        """Close the window and return the verdict; a confirmed debit stays confirmed."""
+        if self.confirmed:
+            return self.state
+        last = self.valid_values()[-2:]
+        if not last:
+            self.state = "unread"
+        elif len(last) == 2 and last[0] == last[1]:
+            self.settled = last[0]
+            self.state = "no_debit" if last[0] == self.before else "wrong_amount"
+        else:
+            self.state = "in_progress"
+        return self.state
+
+    def summary(self) -> dict:
+        return {"before": self.before, "price": self.price, "state": self.state, "settled": self.settled,
+                "confirmed": self.confirmed, "reads": list(self.reads)}
+
+
+WALL_WEAPON_NAMES = {"kar98k:gun": "Kar98k", "carbine:gun": "M1 Carbine"}
+
+
+def repress_allowed(settle, frame_score, before) -> bool:
+    """A press may be repeated only after the window closed with no debit (``no_debit``) and the certified frame still
+    reads the pre-press balance. A count in progress, a wrong amount, an unread score or a confirmed debit never allows it."""
+    return settle is not None and settle.state == "no_debit" and type(frame_score) is int and frame_score == before
+
+
+def weapon_corroboration(prompt, band) -> str:
+    """The equipped-weapon name band as evidence for the bought wall gun. Recorded beside the debit, never a gate."""
+    name = WALL_WEAPON_NAMES.get(prompt)
+    if name is None or band is None:
+        return "unreadable"
+    return "corroborated" if band == name else "conflict"
 
 
 def debit_confirmed(labels, *, before, price, frame_t, since) -> bool:

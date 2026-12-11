@@ -675,7 +675,7 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual(
             probe[0],
             "BZT|PROBE|seq=1;kind=hud;score=1234;round=3;prompt=none;prompt_hud=0;"
-            "station_open=1;station=perks;menu=bz_station_perks;icons=0;icon_list=-",
+            "station_open=1;station=perks;menu=bz_station_perks;status=-;icons=0;icon_list=-",
         )
         self.assertTrue(emitted[-1].startswith("BZT|ACK|seq=1;cmd=probe;"))
         if before is not None:
@@ -691,6 +691,26 @@ class TestAgentRuntime(unittest.TestCase):
         self._send(2, "p2", "probe perks")
         probe = [e for e in emitted if e.startswith("BZT|PROBE|")][0]
         self.assertIn(";t1=juggernog;t2=-;apex=-;stock=specialty_armorvest;", probe)
+
+        # #388: the STATUS line as drawn, so a live check can read Parked Equipment off it.
+        from tests.waw_sim import GscStruct
+
+        status = GscStruct()
+        status.set_field("alpha", 0.92)
+        self.player.set_field("bz_perks_hud", status)
+        self.player.set_field("bz_perks_hud_text", "STATUS: 2 Monkey Bombs kept for Der Riese")
+        emitted.clear()
+        self._send(3, "p3", "probe hud")
+        probe = [e for e in emitted if e.startswith("BZT|PROBE|")][0]
+        self.assertIn(";status=STATUS: 2 Monkey Bombs kept for Der Riese;icons=", probe)
+        from waw_harness.logtail import parse_fields
+
+        self.assertEqual(parse_fields(probe.split("|", 2)[2])["status"], "STATUS: 2 Monkey Bombs kept for Der Riese")
+        status.set_field("alpha", 0)
+        emitted.clear()
+        self._send(4, "p4", "probe hud")
+        probe = [e for e in emitted if e.startswith("BZT|PROBE|")][0]
+        self.assertIn(";status=-;icons=", probe)
 
 
 class TestAgentTh4Probes(unittest.TestCase):

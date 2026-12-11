@@ -905,7 +905,7 @@ bz_get_item_info( category, item_id )
 // Lightweight II jump height as a multiple of the stock jump. THE tuning knob (#121): 5x is 5.0 here.
 bz_get_lightweight_jump_mult()
 {
-	return 4.0;
+	return 3.0;
 }
 
 // Stock WaW jump apex in units (stock dvar default; never read or written per map).
@@ -1004,7 +1004,7 @@ bz_slide_is_sprint_speed( hspeed, base_scale )
 	return hspeed >= bz_get_slide_sprint_speed() * scale;
 }
 
-// Hard ceiling on the launch speed (4x needs 500 u/s, 5x needs 559 u/s).
+// Hard ceiling on the launch speed (3x needs 433 u/s, 5x needs 559 u/s).
 bz_get_lightweight_launch_vz_cap()
 {
 	return 650.0;
@@ -2045,7 +2045,7 @@ bz_get_war_club_landing_min_air_ms()
 }
 
 // A swing pressed in the air waits this long (ms) for touchdown before falling back to the frontal hit.
-// Long enough for any jump (the 4x Lightweight jump included), so only a long fall gets the frontal hit (#184).
+// Long enough for any jump (the 3x Lightweight jump included), so only a long fall gets the frontal hit (#184).
 bz_get_war_club_landing_air_wait_ms()
 {
 	return 2000;

@@ -127,9 +127,9 @@ class TestTraceOracles(unittest.TestCase):
             self.assertFalse(oracles.jump_trace_complete(dict(whole, **cut)), cut)
 
     def test_jump_diagnosis_separates_the_121_hypotheses(self) -> None:
-        ok = {"apex": "155", "target": "156", "rise0": "6", "vz0": "230", "boost": "489", "vz1": "449", "fixes": "0",
+        ok = {"apex": "116", "target": "117", "rise0": "6", "vz0": "230", "boost": "433", "vz1": "393", "fixes": "0",
               "air_tick": "1", "gravity": "800"}
-        self.assertEqual(oracles.diagnose_jump(ok, trace_apex=154), [])
+        self.assertEqual(oracles.diagnose_jump(ok, trace_apex=115), [])
         cases = {
             "late_application": dict(ok, air_tick="4", rise0="30"),
             "setvelocity_lost_at_once": dict(ok, vz1="180"),
@@ -147,40 +147,40 @@ class TestTraceOracles(unittest.TestCase):
 
     def test_jump_diagnosis_tolerates_one_late_vz1_read_only_at_the_target(self) -> None:
         """#195: ``vz1`` read one tick late (capped 300 less two ticks of gravity) with the apex reached."""
-        late = {"apex": "154", "target": "156", "rise0": "6", "vz0": "230", "boost": "487", "vz1": "220", "fixes": "8",
+        late = {"apex": "115", "target": "117", "rise0": "6", "vz0": "230", "boost": "433", "vz1": "220", "fixes": "8",
                 "air_tick": "1", "gravity": "800"}
         for vz1 in ("230", "220", "190"):  # one tick late, one tick late at the 30 u/s margin
-            self.assertEqual(oracles.diagnose_jump(dict(late, vz1=vz1), trace_apex=154), [], vz1)
+            self.assertEqual(oracles.diagnose_jump(dict(late, vz1=vz1), trace_apex=115), [], vz1)
         # Two dropped ticks is no longer one late read.
-        self.assertIn("setvelocity_lost_at_once", oracles.diagnose_jump(dict(late, vz1="189"), trace_apex=154))
-        # The same late read with a low apex stays a finding: a boost that never applied cannot reach 156u.
-        for apex in ("153", "39"):
+        self.assertIn("setvelocity_lost_at_once", oracles.diagnose_jump(dict(late, vz1="189"), trace_apex=115))
+        # The same late read with a low apex stays a finding: a boost that never applied cannot reach 117u.
+        for apex in ("114", "39"):
             found = oracles.diagnose_jump(dict(late, apex=apex), trace_apex=int(apex))
             self.assertIn("setvelocity_lost_at_once", found, apex)
             self.assertIn("apex_below_target", found, apex)
-        never = dict(late, apex="39", boost="487", vz1="150", fixes="0")
+        never = dict(late, apex="39", boost="433", vz1="150", fixes="0")
         self.assertEqual(oracles.diagnose_jump(never, trace_apex=39), ["setvelocity_lost_at_once", "apex_below_target"])
 
     def test_jump_diagnosis_allows_the_engine_upward_speed_cap(self) -> None:
         """Measured: an upward 487 reads at most 290 a tick later, so corrections are the normal way up."""
-        capped = {"apex": "154", "target": "156", "rise0": "6", "vz0": "230", "boost": "487", "vz1": "290", "fixes": "8",
+        capped = {"apex": "115", "target": "117", "rise0": "6", "vz0": "230", "boost": "433", "vz1": "290", "fixes": "8",
                   "air_tick": "1", "gravity": "800"}
         for vz1 in ("290", "260", "240"):
             for fixes in ("1", "8", "12"):
-                for apex in (154, 156):
+                for apex in (115, 117):
                     fields = dict(capped, vz1=vz1, fixes=fixes, apex=str(apex))
                     self.assertEqual(oracles.diagnose_jump(fields, trace_apex=apex), [], fields)
-        # The 5-correction build: 126-153u is still a failure, and so is one unit under the bar.
-        for apex in (126, 138, 144, 153):
+        # The 5-correction build: 96-114u is still a failure, and so is one unit under the bar.
+        for apex in (96, 104, 110, 114):
             found = oracles.diagnose_jump(dict(capped, apex=str(apex)), trace_apex=apex)
             self.assertEqual(found, ["boost_lost_later", "apex_below_target"], apex)
         self.assertIn("corrections_exhausted",
-                      oracles.diagnose_jump(dict(capped, apex="130", fixes="12"), trace_apex=130))
+                      oracles.diagnose_jump(dict(capped, apex="100", fixes="12"), trace_apex=100))
         # Below what the cap and one late read explain, the boost really was lost (#195 allows the late read).
-        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="210"), trace_apex=154), [])
-        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="180"), trace_apex=154), ["setvelocity_lost_at_once"])
-        # The trace must agree: a script that only says 154 is not proof.
-        self.assertIn("trace_disagrees_with_script", oracles.diagnose_jump(capped, trace_apex=130))
+        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="210"), trace_apex=115), [])
+        self.assertEqual(oracles.diagnose_jump(dict(capped, vz1="180"), trace_apex=115), ["setvelocity_lost_at_once"])
+        # The trace must agree: a script that only says 115 is not proof.
+        self.assertIn("trace_disagrees_with_script", oracles.diagnose_jump(capped, trace_apex=100))
 
     def test_jump_fix_bound_matches_the_shipped_script(self) -> None:
         source = (REPO_ROOT / "mod/maps/_bz_perks.gsc").read_text(encoding="ascii")
@@ -584,7 +584,7 @@ class TestLightweightScenarios(unittest.TestCase):
         import _lightweight
 
         clears = jump.pop("clears", True)
-        result = dict({"apex": 155, "findings": [], "jump": {"apex": "155"}}, **jump)
+        result = dict({"apex": 117, "findings": [], "jump": {"apex": "117"}}, **jump)
         with tempfile.TemporaryDirectory() as tmp:
             spec = scenarios.discover()["lightweight_jump_height"].spec
             bundle = evidence.EvidenceBundle("x", Path(tmp))
@@ -599,10 +599,10 @@ class TestLightweightScenarios(unittest.TestCase):
     def test_plain_run_fails_on_low_apex_head_and_every_finding(self) -> None:
         self.assertEqual(self.height_run(), [])
         for label, jump in {
-            "apex_reaches_target": {"apex": 140},
+            "apex_reaches_target": {"apex": 100},
             "apex_clears_zombie_head": {"clears": False},
             "jump_findings_empty": {"findings": ["boost_lost_later"]},
-            "apex_not_above_target": {"apex": 170},
+            "apex_not_above_target": {"apex": 140},
         }.items():
             with self.subTest(label):
                 errors = self.height_run(**dict(jump))

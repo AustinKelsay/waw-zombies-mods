@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from waw_harness import playerbot_repair as repair
 from waw_harness import playerbot_resupply as resupply
-from waw_harness.playerbot_shop import ShopView
+from waw_harness.playerbot_shop import WALL_CONFIRM_S, ShopView
 
 
 def view(t, *, room="field", prompt="none", weapon="kar98k", clip=0, reserve=0, balance=150,
@@ -91,11 +91,13 @@ class ResupplyAtTheWallTests(unittest.TestCase):
     def test_unresolved_purchase_is_not_retried_at_the_same_prompt(self):
         policy = resupply.ResupplyPolicy(spawn_balance=500)
         policy.decide(view(20.0, room="spawn", prompt="kar98k:ammo", clip=0, reserve=0, balance=150), now=20.05)
-        unresolved = policy.decide(view(24.0, room="spawn", prompt="kar98k:ammo", clip=0, reserve=0, balance=150),
-                                   now=24.02)
+        # Unresolved only once the settle window (WALL_CONFIRM_S from the decision's press) has closed: 20.0 + 5 s.
+        late = 20.0 + WALL_CONFIRM_S + .1
+        unresolved = policy.decide(view(late, room="spawn", prompt="kar98k:ammo", clip=0, reserve=0, balance=150),
+                                   now=late + .02)
         self.assertEqual(unresolved.reason, "wall_unresolved")
-        self.assertNotEqual(policy.decide(view(24.1, room="spawn", prompt="kar98k:ammo", clip=0, reserve=0,
-                                               balance=150), now=24.12).action, "use")
+        self.assertNotEqual(policy.decide(view(late + .1, room="spawn", prompt="kar98k:ammo", clip=0, reserve=0,
+                                               balance=150), now=late + .12).action, "use")
         self.assertEqual(len([j for j in policy.journal if j.get("action") == "use"]), 1)
 
 

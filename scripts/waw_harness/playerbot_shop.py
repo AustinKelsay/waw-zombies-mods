@@ -7,10 +7,11 @@ not merely an outline, location, or a substring of the prompt.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import math
 
 from waw_harness.playerbot_hud import shop_labels
+from waw_harness.playerbot_wallbuy import DEBIT_SETTLE_MAX_S
 
 
 HELP_COST = 1000
@@ -35,9 +36,9 @@ USE_MS = 80
 # or this bound (playerbot.HOLD_USE_MAX_S); a shorter hold is never assumed. The
 # measured requirement is the held time to the observed debit (the PR's hold table).
 WALL_HOLD_MS = 2500
-# The rendered debit is read this long after the press at most (measured: 2.09 s in the spawn-only
-# confirmation, about 2.3 s in take 1). The window runs from the press, not the decision.
-WALL_CONFIRM_S = 3.0
+# The rendered debit is read this long after the press at most: the settle window of playerbot_wallbuy (take 16 measured
+# the settled pair 2.22 s after the press). The window runs from the press, not the decision.
+WALL_CONFIRM_S = DEBIT_SETTLE_MAX_S
 LOW_AMMO = 8
 
 
@@ -131,9 +132,16 @@ class ShopPolicy:
         return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),
                               selected_slot=view.weapon)
 
-    def press_started(self, t):
-        """The monotonic time the Use press began; the wall confirmation window runs from here."""
+    def press_started(self, t, balance=None):
+        """The monotonic time the Use press began; the wall confirmation window runs from here.
+
+        ``balance`` is the score certified on the frame read just before the press. The purchase is judged against it:
+        the decision read can be seconds older (take 16 decided at 500, then pressed at 510, and the -200 settled at 310).
+        """
         self.press_t = t
+        if self.pending is not None and self.pending[0] == "wall" and type(balance) is int:
+            phase, view = self.pending
+            self.pending = (phase, replace(view, balance=balance))
 
     def _wall_elapsed(self, view):
         since = self.press_t if self.press_t is not None else self.pending[1].t
@@ -226,11 +234,12 @@ class ShopPolicy:
                 return self._finish(view, "trade_unresolved")
         return ShopDecision("wait", "await_fresh_result")
 
-    def abandon(self, view, reason, *, in_doubt=False):
+    def abandon(self, view, reason, *, in_doubt=False, debit=None):
         """Cancel a pending purchase that the newest frame no longer supports; nothing is dispatched.
 
         ``in_doubt`` says a tap of this purchase was made and not confirmed: its debit is unsettled until a later
-        balance reads it (``decide`` resolves it before any new purchase).
+        balance reads it (``decide`` resolves it before any new purchase). ``debit`` is the press's settled verdict
+        (``DebitSettle.summary()``): a verdict other than ``no_debit`` keeps the doubt open against the press-time balance.
         """
         if self.pending is None:
             return self._decision(view, "skip", reason)
@@ -238,9 +247,12 @@ class ShopPolicy:
         self.pending = None
         self.press_t = None
         self.blocked_prompt = None
-        if in_doubt and phase == "wall":
+        if in_doubt and phase == "wall" and (debit is None or debit.get("state") != "no_debit"):
             self._doubt_from(before)
-        return self._decision(view, "skip", reason, before=asdict(before), phase=phase)
+        fields = {"before": asdict(before), "phase": phase, "in_doubt": in_doubt}
+        if debit is not None:
+            fields["debit"] = debit
+        return self._decision(view, "skip", reason, **fields)
 
     def decide(self, view: ShopView, now: float) -> ShopDecision:
         if not view.healthy or not 0 <= now - view.t <= FRESH_S or view.t <= self.last_t:
@@ -330,10 +342,15 @@ def wall_press_may_have_debited(journal) -> bool:
 
     A confirmed press may have debited. An unconfirmed press whose resolving frame still reads the pre-press balance
     or higher shows no debit, so a bounded retry is safe: take 5 pressed at 500 and resolved unconfirmed at 500 on a
-    healthy frame, and the spawn gun was never retried. An unreadable or lower balance may be the debit.
+    healthy frame, and the spawn gun was never retried. An unreadable or lower balance may be the debit. A tap that was
+    made is in doubt until its settle verdict is ``no_debit`` (take 16: prompt_lost while the count was still moving).
     """
     for entry in journal:
         if entry.get("reason") == "wall_debit_late":
+            return True
+        # A tap that was made and not confirmed may still be debited until its settle verdict says no debit (take 16:
+        # prompt_lost with the count still in progress, and the spawn retry re-approached the wall).
+        if entry.get("in_doubt") and (entry.get("debit") or {}).get("state") != "no_debit":
             return True
         if entry.get("action") != "continue" or entry.get("reason") not in ("wall_hud_confirmed", "wall_unresolved"):
             continue

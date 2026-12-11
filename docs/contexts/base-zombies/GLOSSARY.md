@@ -49,7 +49,7 @@ A 10,000-point Apex Perk: a Power-up dropped by the owner's kill has a flat 33% 
 _Avoid_: Luck perk, Drop perk
 
 **Lightweight**:
-A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 adds a 4x jump (the jump the Daredevil Class used to have).
+A Standard Perk (2,500) giving a longer sprint and no fall damage; Perk Tier 2 adds a 3x jump (117 u apex, from the 39 u stock jump).
 _Avoid_: Jump perk, Feather perk
 
 **Brawler**:
