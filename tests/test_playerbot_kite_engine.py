@@ -39,7 +39,8 @@ class PlannerDirectionTests(unittest.TestCase):
         plan, refusals = engine.plan_piece((0, 0, 64), 0.0, [(-400, 0, 64)], (), trigger="swarm")
         self.assertIn(plan.key, ("a", "d"))
         self.assertGreater(plan.gain_units, 0.0)
-        self.assertEqual(refusals["s"], "no_gain")
+        # Behind the view the backpedal either closes on the zombie (no_gain) or leaves the front cone (off_front).
+        self.assertIn(refusals["s"], ("no_gain", "off_front"))
 
     def test_the_backpedal_follows_the_view_not_the_world_axes(self):
         # Facing -y (yaw -90) with the zombies south of the bot: the backpedal walks north, 180 deg from the view.
@@ -111,10 +112,9 @@ class EnginePolicyGateTests(unittest.TestCase):
         p.observe_round(2)
         return p
 
-    def decide(self, p, now, *, zombies=None, cannot_engage=False, hud_healthy=True, busy=False, last_walk_end=None):
+    def decide(self, p, now, *, zombies=None, cannot_engage=False, hud_healthy=True, busy=False, last_walk=None):
         return p.decide(now, eye=(0, 0, 64), yaw=0.0, zombies=self.SWARM if zombies is None else zombies,
-                        cannot_engage=cannot_engage, hud_healthy=hud_healthy, busy=busy,
-                        last_walk_end=last_walk_end)
+                        cannot_engage=cannot_engage, hud_healthy=hud_healthy, busy=busy, last_walk=last_walk)
 
     def test_a_swarm_earns_one_piece_and_its_plan_is_the_backpedal(self):
         p = self.policy()
@@ -122,12 +122,22 @@ class EnginePolicyGateTests(unittest.TestCase):
         self.assertEqual(p.reason, "kite")
         self.assertEqual((plan.key, plan.trigger), ("s", "swarm"))
 
-    def test_the_rest_between_pieces_is_the_kite_interval(self):
+    def test_a_same_key_piece_follows_the_previous_one_as_soon_as_it_is_up(self):
+        # The backpedal after a backpedal is no reversal: nothing overlaps, so there is no rest (take 20: 66 strafes
+        # in a row were each held back for 1.2 s).
         p = self.policy()
-        self.decide(p, 10.0)
-        self.assertIsNone(self.decide(p, 10.0 + KITE_INTERVAL_S - .01))
-        self.assertEqual(p.reason, "rest")
-        self.assertIsNotNone(self.decide(p, 10.0 + KITE_INTERVAL_S + .01))
+        self.assertIsNotNone(self.decide(p, 10.0, last_walk=None))
+        self.assertIsNone(self.decide(p, 10.0 + 0.5, last_walk=("s", 10.0 + 0.65))); self.assertEqual(p.reason, "walk_dwell")
+        self.assertIsNotNone(self.decide(p, 10.0 + 0.65, last_walk=("s", 10.0 + 0.65)))
+        self.assertEqual(p.reason, "kite")
+
+    def test_a_key_change_waits_the_reversal_dwell_after_the_previous_piece_ends(self):
+        p = self.policy()
+        end = 10.0 + 0.8
+        self.assertIsNone(self.decide(p, end + REVERSAL_DWELL_S - .01, last_walk=("a", end)))
+        self.assertEqual(p.reason, "walk_dwell")
+        self.assertIsNotNone(self.decide(p, end + REVERSAL_DWELL_S + .01, last_walk=("a", end)))
+        self.assertEqual(p.reason, "kite")
 
     def test_a_held_piece_or_an_unhealthy_hud_or_no_trigger_is_refused_by_name(self):
         p = self.policy()
@@ -135,11 +145,30 @@ class EnginePolicyGateTests(unittest.TestCase):
         self.assertIsNone(self.decide(p, 10.0, hud_healthy=False)); self.assertEqual(p.reason, "no_hud")
         self.assertIsNone(self.decide(p, 10.0, zombies=[(400.0, 0.0, 64.0)])); self.assertEqual(p.reason, "no_trigger")
 
-    def test_a_walk_from_any_maneuver_must_be_over_its_reversal_dwell(self):
+    def test_a_walk_piece_still_down_blocks_any_new_piece_even_for_the_same_key(self):
         p = self.policy()
-        self.assertIsNone(self.decide(p, 10.0, last_walk_end=10.0 - .05))
+        self.assertIsNone(self.decide(p, 10.0, last_walk=("s", 10.0 + .3)))
         self.assertEqual(p.reason, "walk_dwell")
-        self.assertIsNotNone(self.decide(p, 10.0, last_walk_end=10.0 - REVERSAL_DWELL_S))
+
+    def test_a_backpedal_is_refused_while_the_nearest_zombie_is_off_the_front_cone(self):
+        # 70 degrees off the view centre (yaw 0): a backpedal would take it out of the aim. Strafes are unaffected.
+        off = [(400.0 * math.cos(math.radians(70)), 400.0 * math.sin(math.radians(70)), 64.0)]
+        plan, refusals = engine.plan_piece((0, 0, 64), 0.0, off, (), trigger="swarm")
+        self.assertEqual(refusals["s"], "off_front")
+        self.assertIsNotNone(plan)
+        self.assertNotEqual(plan.key, "s")
+        front = [(400.0 * math.cos(math.radians(50)), 400.0 * math.sin(math.radians(50)), 64.0)]
+        plan, refusals = engine.plan_piece((0, 0, 64), 0.0, front, (), trigger="swarm")
+        self.assertNotIn("s", refusals)
+        self.assertEqual(plan.key, "s")
+
+    def test_the_shared_dwell_rule_lets_only_a_same_key_piece_skip_the_dwell(self):
+        from waw_harness.playerbot_motion import dwell_clear
+        self.assertTrue(dwell_clear("s", 1.0, None))
+        self.assertTrue(dwell_clear("s", 1.0, ("s", 1.0)))
+        self.assertFalse(dwell_clear("s", 0.9, ("s", 1.0)))
+        self.assertFalse(dwell_clear("a", 1.0 + REVERSAL_DWELL_S - .01, ("s", 1.0)))
+        self.assertTrue(dwell_clear("a", 1.0 + REVERSAL_DWELL_S + 1e-9, ("s", 1.0)))
 
     def test_the_piece_budget_is_per_round_and_resets_with_the_round(self):
         p = self.policy()
@@ -270,8 +299,10 @@ class SurvivalEngineTickTests(unittest.TestCase):
         run_tick(p, swarm, "wait", now=10.0 + duration / 2, owner=owner)
         self.assertEqual(owner.edges, [("down", "s")], "the key stays down across ticks until its deadline")
         run_tick(p, swarm, "wait", now=10.0 + duration + .01, owner=owner)
-        self.assertEqual(owner.edges, [("down", "s"), ("up", "s")])
-        self.assertEqual(owner.held, set())
+        # The deadline lifts the key; the still-running swarm earns a same-key piece on the same tick (no rest).
+        self.assertEqual(owner.edges[:2], [("down", "s"), ("up", "s")])
+        self.assertEqual(owner.edges[2:], [("down", "s")])
+        self.assertEqual(owner.held, {"s"})
 
 
 class EnvelopeAndProvenanceTests(unittest.TestCase):
@@ -284,7 +315,7 @@ class EnvelopeAndProvenanceTests(unittest.TestCase):
         self.assertGreaterEqual(KITE_INTERVAL_S, REVERSAL_DWELL_S)
         self.assertLessEqual(max(duration for _, duration in KITE_MANEUVERS.values()), 800)
 
-    def test_a_random_engine_run_is_one_key_at_a_time_rested_and_dwelled_and_never_looks(self):
+    def test_a_random_engine_run_is_one_key_at_a_time_dwelled_on_reversal_and_never_looks(self):
         import random
         from waw_harness import playerbot_survival_mode as mode
         rng = random.Random(289)
@@ -302,8 +333,11 @@ class EnvelopeAndProvenanceTests(unittest.TestCase):
             now += .05
         self.assertGreater(len(starts), 20)
         self.assertLessEqual({key for _, key in owner.edges}, {"s", "a", "d"}, "no look and no other walk key")
-        for (t0, _), (t1, _) in zip(starts, starts[1:]):
-            self.assertGreaterEqual(t1 - t0, KITE_INTERVAL_S - 1e-9, "a rest separates engine pieces")
+        for (t0, m0), (t1, m1) in zip(starts, starts[1:]):
+            end0 = t0 + KITE_MANEUVERS[m0][1] / 1000
+            self.assertGreaterEqual(t1, end0 - 1e-9, "no piece overlaps the one before it")
+            if KITE_MANEUVERS[m0][0] != KITE_MANEUVERS[m1][0]:
+                self.assertGreaterEqual(t1 - end0, REVERSAL_DWELL_S - 1e-9, "a key change waits its dwell")
         strafes = [(t, m) for t, m in starts if m in ("strafe_left", "strafe_right")]
         for (t0, m0), (t1, m1) in zip(strafes, strafes[1:]):
             if m0 != m1:
@@ -396,7 +430,7 @@ class Take19ReplayTests(unittest.TestCase):
                       if abs((math.degrees(math.atan2(z.position[1] - sample.eye[1], z.position[0] - sample.eye[0]))
                               - sample.yaw + 180) % 360 - 180) > 90]
             self.assertTrue(behind, "a strafe needs a zombie behind the view")
-            self.assertIn(refusals.get("s"), (None, "no_gain"))
+            self.assertIn(refusals.get("s"), (None, "no_gain", "off_front"))
 
     def test_the_recorded_positions_are_clear_of_every_board_so_the_replay_tests_the_swarm_response(self):
         out, _ = self.replay()

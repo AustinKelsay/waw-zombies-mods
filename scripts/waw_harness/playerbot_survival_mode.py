@@ -161,7 +161,8 @@ class SurvivalPilot:
         self.advance = AdvancePolicy()
         self.emergency = EmergencyPolicy()
         self.hold = PieceHold()
-        # End of the last walk piece of any kind, so a reversal waits out the motion dwell (#289 envelope).
+        # Key and end of the last walk piece of any kind: a key change waits out the motion dwell (#289 envelope).
+        self.last_walk_key = None
         self.last_walk_end = None
         self.resupply = None if spawn_balance is None else ResupplyPolicy(spawn_balance)
         self.repair = RepairPolicy()
@@ -225,6 +226,10 @@ class SurvivalPilot:
             return self.resupply.shop.decision(view, "skip", "combat_active")
         return self.resupply.decide(view, now, **trip)
 
+    def last_walk(self):
+        """``(key, end)`` of the last walk piece of any kind, or None before the first one."""
+        return None if self.last_walk_end is None else (self.last_walk_key, self.last_walk_end)
+
     def repair_plan(self, *, t: float, window: str, prompt, balance, board, now: float):
         view = RepairView(t, window, prompt, balance, board, not self.lull.between_waves(now))
         return self.repair.decide(view, now)
@@ -258,6 +263,18 @@ def cannot_engage(sample, decision, distance, aim_error) -> bool:
     if aim_error is None or distance is None:
         return True
     return distance * math.radians(aim_error) > fire_miss_units(sample.weapon, CONTROLLER_VERSION)
+
+
+def combat_arbitration_blocks(*, allowed: bool, held, held_buttons, owned_key) -> bool:
+    """True when this combat tick yields the input owner (playerbot.py releases every key then).
+
+    A survival piece holds its own key across combat ticks (PieceHold), so that key is not a foreign hold: the tick
+    goes on, and PieceHold lifts the key at its deadline or when the gate closes. Any other held key, a held button or
+    a closed gate still yields the tick. Before this, any held key yielded, so every piece was cut on the next tick
+    (#289 take 20: all 97 engine pieces lasted about 0.1 s and the eye did not move).
+    """
+    foreign = [key for key in held if key != owned_key]
+    return (not allowed) or bool(foreign) or bool(held_buttons)
 
 
 def engine_record(plan) -> dict:
@@ -297,7 +314,8 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy)
                    and backpedal_blocked(sample.eye, sample.yaw, EMERGENCY_PIECE_S, pilot.engine.walls) is not None)
         emergency = pilot.emergency.decide(
             now, distance=distance, cannot_engage=cannot_engage(sample, decision, distance, aim_error),
-            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end, wall_blocked=blocked)
+            hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end, wall_blocked=blocked,
+            last_walk_key=pilot.last_walk_key)
         # The refusal reason is recorded per tick: take 5's last 30 s could not be attributed without it.
         emergency_gate = pilot.emergency.reason
         if emergency:
@@ -315,26 +333,27 @@ def survival_tick(pilot, *, sample, decision, now, inputs, owner, allowed, busy)
             engine = pilot.engine.decide(
                 now, eye=sample.eye, yaw=sample.yaw, zombies=[t.position for t in sample.targets],
                 cannot_engage=cannot_engage(sample, decision, distance, aim_error),
-                hud_healthy=hud_healthy, busy=busy, last_walk_end=pilot.last_walk_end)
+                hud_healthy=hud_healthy, busy=busy, last_walk=pilot.last_walk())
             engine_gate = pilot.engine.reason
-            cornered = engine_gate == "cornered"
+            # A cornered bot, or one that must wait out a reversal dwell, starts no other piece on this tick either.
+            cornered = engine_gate in ("cornered", "walk_dwell")
             if engine is not None:
                 maneuver = engine.maneuver
     if maneuver is None and not cornered:
         maneuver = pilot.movement(decision, now, scene=scene, hud_healthy=hud_healthy, busy=busy)
     nominal = 0.0
     dispatched = False
+    key = None
     if maneuver == "advance":
-        dispatched = pilot.hold.begin(owner, "w", ADVANCE_PIECE_S, now, allowed=allowed)
-        nominal = ADVANCE_PIECE_S
+        key, nominal = "w", ADVANCE_PIECE_S
     elif maneuver == EMERGENCY_MANEUVER:
-        dispatched = pilot.hold.begin(owner, EMERGENCY_KEY, EMERGENCY_PIECE_S, now, allowed=allowed)
-        nominal = EMERGENCY_PIECE_S
+        key, nominal = EMERGENCY_KEY, EMERGENCY_PIECE_S
     elif maneuver:
-        key, duration = kite_piece(maneuver)
-        dispatched = pilot.hold.begin(owner, key, duration, now, allowed=allowed)
-        nominal = duration
+        key, nominal = kite_piece(maneuver)
+    if key is not None:
+        dispatched = pilot.hold.begin(owner, key, nominal, now, allowed=allowed)
     if dispatched and maneuver is not None:
+        pilot.last_walk_key = key
         pilot.last_walk_end = now + nominal
     # Provenance: an engine piece is recorded as engine_guided only when it was actually pressed.
     source = ENGINE_SOURCE if (engine is not None and dispatched) else None

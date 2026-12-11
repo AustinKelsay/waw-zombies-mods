@@ -122,9 +122,15 @@ def target(name: str) -> Target:
 
 
 def board_target(board) -> Target:
-    """A stock barricade as a target: its origin, reached within the wall-buy reach and faced."""
+    """A stock barricade as a target: its origin, reached within the repair trigger and faced.
+
+    The repair trigger is a circle of the footprint radius about the origin (refresh_barricade_footprints spawns it
+    there), not the 28-unit wall-buy prompt reach. The board's own collision stops the walk about 34 units out on
+    Nacht (take 20's two aborted:blocked walks), so a 28-unit arrival could never pass.
+    """
     ox, oy, oz = board["origin"]
-    return Target(board["targetname"], float(ox), float(oy), float(oz), INTERACT_REACH_UNITS, face=True)
+    radius = float(board["barricade_footprint"]["radius"])
+    return Target(board["targetname"], float(ox), float(oy), float(oz), radius, face=True)
 
 
 @dataclass(frozen=True)

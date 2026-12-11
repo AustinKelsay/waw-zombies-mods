@@ -590,7 +590,10 @@ def ports(ctx, audit: AttemptAudit, hud_reader=lambda frame: (), *, combat=None,
             def allowed():
                 return navigation_allowed(visible)
 
-            if not allowed() or ctx.input.held or ctx.input.held_buttons:
+            from waw_harness.playerbot_survival_mode import combat_arbitration_blocks
+            owned = combat.survival.hold.key if combat is not None and combat.survival is not None else None
+            if combat_arbitration_blocks(allowed=allowed(), held=ctx.input.held, held_buttons=ctx.input.held_buttons,
+                                         owned_key=owned):
                 if phase != "navigation":
                     audit.record("combat_arbitration", owner="engine_guided", phase=phase, blocked=True, at=time.monotonic())
                 combat.reset()
