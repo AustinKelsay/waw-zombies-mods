@@ -234,7 +234,7 @@ Your guns, their Pack-a-Punch, equipment and grenades come with you at every Sta
 - **Every gun exists on every map now** (Mystery Box, above), so your gun arrives as that map's copy of itself, Wunderwaffe and PPSh included, with its Pack-a-Punch. On Der Riese a Pack-a-Punched gun becomes the real upgraded gun where one exists.
 - **Stand-in:** only a fallback now, if a map cannot register your gun: you hold a similar one and a message says so. The real gun returns on the next map that has it.
 - **Equipment and grenades:** frags, Cluster Grenades, Molotovs, Bouncing Betties and Monkey Bombs arrive with the count you held. Grenadier fills its grenade types to the doubled cap.
-- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them, and a message says so. Picking up Molotovs trades parked Monkey Bombs away.
+- **Parked Equipment:** Nacht has no Betties and only Der Riese has Monkey Bombs. Yours are kept, unusable, until a map that has them. A message at spawn-in and the STATUS line under the Gauntlet badge show the count and where they come back ("2 Monkey Bombs kept for Der Riese", "2 Bouncing Betties kept for the next map"). Picking up Molotovs trades parked Monkey Bombs away.
 - **Who keeps what:** you keep everything if you are alive, or down but not bled out, when the Stage clears. If you bled out, you start the next Stage with a pistol and lose your guns, equipment and grenades. A player who drops in the middle of a Stage keeps their record.
 - **Pack-a-Punch machine:** take your gun out of Der Riese's machine before the Stage clears. A gun still inside is lost.
 

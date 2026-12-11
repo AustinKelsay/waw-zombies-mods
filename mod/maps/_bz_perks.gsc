@@ -2286,6 +2286,17 @@ bz_perks_collect_hud_tokens( player )
 		tokens[tokens.size] = "INVULN";
 	}
 
+	// 7. Zombie Gauntlet Parked Equipment with its count and where it comes back (#388), through the
+	//    bridge's pointer (zero cross-file refs).
+	if ( IsDefined( player.gauntlet_parked_gear ) && IsDefined( level.bz_gauntlet_parked_labels_fn ) )
+	{
+		parked = [[ level.bz_gauntlet_parked_labels_fn ]]( player );
+		for ( i = 0; i < parked.size; i++ )
+		{
+			tokens[tokens.size] = parked[i];
+		}
+	}
+
 	return tokens;
 }
 

@@ -1134,6 +1134,13 @@ bz_on_player_spawned( player )
 	ensure_player_modifier_tables( player );
 	bz_install_player_damage_hook( player );
 
+	// A bled-out player loses parked Gauntlet equipment too. A restore in this same frame has just parked it.
+	// Before the spawn hooks, so the STATUS line they refresh drops it as well (#388).
+	if ( IsDefined( player.gauntlet_parked_time ) && player.gauntlet_parked_time != GetTime() )
+	{
+		player.gauntlet_parked_gear = undefined;
+	}
+
 	entries = get_hook_entries( "player_spawned" );
 	if ( IsDefined( entries ) )
 	{
@@ -1150,12 +1157,6 @@ bz_on_player_spawned( player )
 	bz_recompute_player_speed( player );
 	bz_recompute_player_max_health( player );
 	player thread bz_apply_player_fov();
-
-	// A bled-out player loses parked Gauntlet equipment too. A restore in this same frame has just parked it.
-	if ( IsDefined( player.gauntlet_parked_time ) && player.gauntlet_parked_time != GetTime() )
-	{
-		player.gauntlet_parked_gear = undefined;
-	}
 
 	if ( IsDefined( player.gauntlet_bz_restore_pending ) && player.gauntlet_bz_restore_pending && IsDefined( player.bz_deferred_restore_fn ) )
 	{
