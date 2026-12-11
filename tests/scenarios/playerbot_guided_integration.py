@@ -1109,7 +1109,7 @@ def _run(ctx):
                     trip = {**request, "started": time.monotonic()}
                     confirmed_before = sum(1 for e in (shop.journal if shop is not None else [])
                                            if e.get("reason") == "wall_hud_confirmed")
-                    wall = "m1carbine_wall" if request.target == "carbine" else "kar98k_wall"
+                    wall = "m1carbine_wall" if request.get("target") == "carbine" else "kar98k_wall"
                     trip["wall_arrived"] = approach_wall(wall, "resupply")
                     if survival_pilot is not None:
                         trip["return"] = navigate_to("fighting_spot", reason="resupply_return")["outcome"]

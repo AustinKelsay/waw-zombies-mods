@@ -562,3 +562,17 @@ class SurvivalEvidenceLullFieldsTests(unittest.TestCase):
         lull = RoundLull()
         for field in set(re.findall(r"survival_pilot\.lull\.(\w+)", source)):
             self.assertTrue(hasattr(lull, field), field)
+
+
+class ResupplyPendingIsADictTests(unittest.TestCase):
+    """take18 (2026-12-10): the first live resupply trip crashed with ``'dict' object has no attribute 'target'``.
+    ``resupply["pending"]`` is stored as a plain dict, so the trip block must index it, never read attributes."""
+
+    def test_the_trip_block_never_reads_attributes_off_the_pending_dict(self):
+        import pathlib
+        import re
+        source = (pathlib.Path(__file__).resolve().parent / "scenarios" / "playerbot_guided_integration.py").read_text()
+        self.assertIn('resupply["pending"] = {', source)
+        start = source.index('request, resupply["pending"] = resupply["pending"], None')
+        block = source[start:source.index('resupply["log"].append(trip)', start)]
+        self.assertEqual(re.findall(r"\brequest\.(?!get\b)\w+", block), [])
