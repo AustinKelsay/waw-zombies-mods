@@ -281,10 +281,10 @@ def jump_trace_complete(trace: dict) -> bool:
 
 
 # Measured on the rig (2026-11-30): the next move cuts an upward SetVelocity to about 300 u/s, so a
-# 4x jump needs several corrections. Downward speed is not cut.
+# 3x jump (launch 433 u/s, #387) needs corrections. Downward speed is not cut.
 JUMP_ENGINE_UP_CAP = 300
 JUMP_MAX_FIXES = 12  # the shipped correction bound
-JUMP_APEX_SHORTFALL = 2  # 154u of 156u counts as reached (measured 154-155u)
+JUMP_APEX_SHORTFALL = 2  # 115u of the 117u target counts as reached (a 4x build measured 154-155u of 156u)
 # #195: the script's ``vz1`` read can land one 0.05 s tick late when the agent's loop misses a frame, so it
 # reads one more tick of gravity (40 u/s at 800). That late read is tolerated only when the apex still
 # reached the target; a boost that never applied also leaves the apex near the stock 39u, so it still fails.
