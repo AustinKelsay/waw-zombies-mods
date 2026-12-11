@@ -32,23 +32,33 @@ SCENARIO = Scenario(
 )
 
 
-def buy_perk(pair, role, name, label):
+def buy_perk(pair, role, name, label, map_name):
     endpoint = pair.endpoints[role]
-    since = pair.cursors()["host"]
-    endpoint.press("f", 0.7)
-    pair.wait_host(since, "BZ_EVENT", "STATION_OPEN", player=name, station="perks")
-    pair.capture(f"{label}_station", role)
     rects = menu_rects.load_menu_rects(pair.host.config.dist_test_dir / "menu_rects.json")
+    closed = True
     for item, category in (("btn_perk_staminup", "perk"), ("btn_t2_staminup", "perk_t2")):
+        if closed:
+            since = pair.cursors()["host"]
+            endpoint.press("f", 0.7)
+            pair.wait_host(since, "BZ_EVENT", "STATION_OPEN", player=name, station="perks")
+            pair.capture(f"{label}_{category}_station", role)
+            time.sleep(0.6)
         x, y, width, height = rects["menus"][MENU]["items"][item]["rect"]
         since = pair.cursors()["host"]
         endpoint.click(x + width / 2, y + height / 2)
         bought = pair.wait_host(since, "BZ_EVENT", "STATION_PURCHASE", player=name, category=category, item=PERK)
         if bought.fields.get("status") != "ok":
             raise ScenarioFailure(bought.raw)
-    since = pair.cursors()["host"]
-    endpoint.press("Escape")
-    pair.wait_host(since, "BZ_EVENT", "STATION_CLOSE", player=name)
+        # #394: off Nacht the buy closes the Station and drinks a bottle; the perk applies after it.
+        drink = pair.wait_host(since, "GAUNTLET_EVENT", "PERK_DRINK", timeout=12, player=name, perk=PERK) \
+            if map_name != NACHT else None
+        closed = drink is not None
+        if drink is not None and drink.fields.get("result") != "applied":
+            raise ScenarioFailure(drink.raw)
+    if not closed:
+        since = pair.cursors()["host"]
+        endpoint.press("Escape")
+        pair.wait_host(since, "BZ_EVENT", "STATION_CLOSE", player=name)
     assert_slot(pair, name, present=True)
     time.sleep(0.45)
     return capture.read_png(pair.capture(f"{label}_icon", role))
@@ -110,7 +120,7 @@ def exercise_revive(pair, map_name, role, label):
     assert_slot(pair, name, present=False)
     time.sleep(0.45)
     empty = capture.read_png(pair.capture(f"{label}_empty", role))
-    original = buy_perk(pair, role, name, label)
+    original = buy_perk(pair, role, name, label, map_name)
     arrange(pair, name, f"give_weapon {GIVEBACK_WEAPON}")
     weapons = set(player_probe(pair, name, "weapons")["weapons"].split(","))
     if GIVEBACK_WEAPON not in weapons:
@@ -146,7 +156,7 @@ def exercise_revive(pair, map_name, role, label):
     pair.frames(f"{label}_revived")
     arrange(pair, reviver, f"teleport {x - 2 * dx} {y - 2 * dy} {z} {yaw} 0")
     arrange(pair, name, f"teleport {x} {y} {z} {yaw} 0")
-    rebought = buy_perk(pair, role, name, f"{label}_rebuy")
+    rebought = buy_perk(pair, role, name, f"{label}_rebuy", map_name)
     verify_icon_frames(pair, role, empty, original, lost, rebought)
     assert_row_and_hud_peak(pair, role, name)
 

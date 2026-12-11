@@ -17,6 +17,7 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 - Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
 - Carry a full kit (many perks, Pack-a-Punched guns, Companions) into the next Gauntlet Stage. v0.11.1 fixes the arrival that dropped the host to the main menu with a server command overflow (#294).
 - Own lots of perks, go down, and buy some back: every perk icon should show bottom-left, always in the same order (stock perks, then the other perks, then Apex Perks), with no gaps or overlaps (#384). The Roguelite machine list is now one line, and the Prep Phase banner reads `PREP PHASE: 45s - Gear up for Round N`.
+- On Verrückt, Shi No Numa and Der Riese, buy a perk at a Roguelite Perk Machine, at the Specialty Perk Station and as a Tier 2 at a stock machine: each plays the perk-bottle drink first (a stock bottle; see the table below), then the perk works and you are back on the gun you held (#394). Try it holding a Wonder Weapon, mid War Club swing, and with Mule Kick's third gun. Go down mid-drink: the points come back. Nacht still has the cha-ching and blur.
 - Use the **Flamethrower** and **Acid Sprayer** after their 30% damage cut ([Weapon balance](#weapon-balance)), and say whether they now sit with the other Wonder Weapons.
 
 1. Start a Zombie Gauntlet Run and buy guns. They come with you to the next Stage.
@@ -283,6 +284,15 @@ Zombie Gauntlet with no Specialty Perk Station ([Gauntlet ADR-0004](contexts/zom
 - **Buying:** face a machine and press Use (a fresh press each time; a double tap buys only once). The first press buys the perk at its normal price (Stamin-Up 2,000; Armor Piercing 3,000; Mule Kick 4,000; Lightweight and Brawler 2,500; an Apex Perk 10,000) and the second its Perk Tier 2 (2x). An Apex Perk has one tier. Perks work, are lost on a down and carry over exactly as from the Perk Station. Pressing Use to revive a teammate next to a machine never buys from it.
 - **Power (v0.14.0, #392):** on Verrückt and Der Riese the Perk Machines need the power on, like the stock machines. Before the switch is thrown the prompt reads `You must turn on the power first`, Use buys nothing and costs nothing, and the list reads `PERK MACHINES (no power): ...` until the power comes on. Nacht has no power and Shi No Numa no switch, so their machines always work. Try a machine before and after the switch on both maps.
 - **Stock machines** still work. Once you own a stock perk and its machine has power, the same machine sells its Perk Tier 2.
+- **Perk-bottle drink (v0.14.0, #394):** on Verrückt, Shi No Numa and Der Riese every perk, Perk Tier 2 and Apex Perk buy (Perk Machine, stock machine Tier 2 and Specialty Perk Station) plays the stock drink. The perk works only once the bottle is finished, and you go back to the exact gun you held. No other perk sells while you drink, and the Station menu closes. A down mid-drink loses the bottle, gives nothing and refunds the points. Nacht has no bottles, so a buy there plays `cha_ching` and a blur as before. Stock perks and their Tier 2 drink their own bottle; the mod's perks drink the stock bottle nearest their machine's colour:
+
+  | Bottle | Perks |
+  | --- | --- |
+  | Juggernog (red) | Second Chance |
+  | Speed Cola (green) | Mule Kick |
+  | Double Tap (amber) | Stamin-Up, Brawler, Grenadier, Lucky |
+  | Quick Revive (blue) | Armor Piercing, Lightweight, Double Ammo, Lightweight Heavy, Blast Shield |
+
 - **The roll:** at most one Apex Perk per map, and none of the previous Stage's 3 perks.
 - **Nacht has no stock machines**, so a Nacht Stage only has its 3 Perk Machines.
 
