@@ -834,8 +834,10 @@ bz_station_trigger_think()
 		{
 			// A stock Use trigger can take this same press, as the Nacht spawn Kar98k does (#371).
 			// Give its notify a frame to land, then refuse a press that already bought something.
+			// Use must still be down: the spent press's timer clears on its release, which can land in
+			// this very frame, so a released press would otherwise open the menu (#399).
 			wait( 0.05 );
-			if ( !IsDefined( player ) || IsDefined( player.bz_station_use_consumed ) )
+			if ( !IsDefined( player ) || IsDefined( player.bz_station_use_consumed ) || !player UseButtonPressed() )
 			{
 				continue;
 			}
