@@ -175,6 +175,25 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .bp-shot { left: 48px; top: 186px; width: 610px; height: 420px; }
 .bp-right { position: absolute; left: 690px; top: 186px; width: 542px; }
 .bp-right .frame { position: relative; height: 200px; }
+/* Elite zombies */
+.el-spot { position: relative; height: 200px; border: 1px solid rgba(233,226,207,.18); background: linear-gradient(180deg, #1b1f22, #15181b); padding: 14px 18px 0 240px; }
+.el-spot .cap { position: absolute; left: 18px; top: 14px; }
+.el-hud { position: absolute; left: 18px; top: 44px; width: 196px; height: 138px; background: #0d0f10; border: 1px solid rgba(233,226,207,.12); display: flex; flex-direction: column; align-items: flex-end; padding: 14px 14px 0; gap: 4px; font-family: var(--din); font-weight: 700; font-size: 15px; letter-spacing: .04em; }
+.el-spot p { font-size: 13px; line-height: 1.45; margin-top: 8px; }
+.el-spot p:first-of-type { margin-top: 26px; }
+.el-row { position: absolute; left: 48px; right: 48px; top: 186px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
+.el .frame { position: relative; height: 230px; }
+.el .frame img { object-fit: cover; }
+.el-k { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; }
+.el-k h3 { font-size: 30px; color: var(--hue); }
+.el-k span { font-family: var(--din); font-weight: 700; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--paper-3); }
+.el .hue-bar { margin-top: 8px; width: 40px; }
+.el-st { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.el-st b { display: block; font-family: var(--din); font-weight: 800; font-size: 26px; line-height: 1; color: var(--paper); }
+.el-st span { display: block; margin-top: 3px; font-family: var(--din); font-weight: 600; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--paper-3); }
+.el p { font-size: 13.5px; line-height: 1.45; margin-top: 12px; min-height: 59px; }
+.el-ct { margin-top: 10px; border-left: 3px solid var(--hue); padding: 4px 0 4px 10px; font-size: 14px; color: var(--paper); }
+.el-ct b { display: block; font-family: var(--din); font-weight: 700; font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--hue); }
 
 /* ---------- 12 arsenal ---------- */
 .ar-row { position: absolute; left: 48px; right: 48px; top: 190px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
@@ -306,22 +325,19 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .ck-bot .tx { position: absolute; left: 22px; top: 20px; width: 370px; }
 .ck-bot h3 { font-size: 30px; margin-top: 10px; }
 .ck-bot p { font-size: 13.5px; line-height: 1.5; margin-top: 10px; }
-.ck-prog { margin-top: 16px; display: grid; grid-template-columns: repeat(18, 1fr); gap: 3px; }
-.ck-prog i { height: 10px; background: rgba(104,240,48,.14); border: 1px solid rgba(104,240,48,.35); }
-.ck-prog i.on { background: #68f030; border-color: #68f030; }
 .ck-next { position: absolute; left: 780px; top: 196px; width: 452px; }
 .ck-next .it { padding: 10px 0; border-top: 1px solid var(--rule-2); display: grid; grid-template-columns: 52px 1fr; gap: 10px; }
 .ck-next .it .no { font-family: var(--mono); font-size: 11px; color: var(--paper-3); padding-top: 3px; }
 .ck-next .it b { font-family: var(--din); font-weight: 700; font-size: 16px; color: var(--paper); display: block; text-transform: uppercase; letter-spacing: .02em; }
 .ck-next .it span { font-size: 12.5px; color: var(--paper-2); line-height: 1.4; display: block; margin-top: 2px; }
-.ck-hz { position: absolute; left: 48px; right: 48px; top: 520px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.ck-hz { position: absolute; left: 48px; right: 48px; top: 530px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; }
 .ck-hz .h { border-top: 2px solid var(--hue); padding-top: 10px; }
 .ck-hz h3 { font-size: 21px; margin-top: 8px; }
 .ck-hz p { font-size: 13px; line-height: 1.45; margin-top: 6px; }
 
 /* ---------- 23 timeline ---------- */
 .tl-copy { position: absolute; left: 48px; top: 44px; width: 640px; }
-.tl { position: absolute; left: 48px; right: 48px; top: 300px; height: 300px; }
+.tl { position: absolute; left: 48px; right: 48px; top: 262px; height: 360px; }
 .tl-stats { position: absolute; right: 48px; top: 60px; width: 440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .tl-stats .stat .v { font-size: 46px; }
 
@@ -356,6 +372,9 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .dv-list b { font-family: var(--din); font-weight: 700; font-size: 13px; letter-spacing: .1em; color: var(--hue); }
 .dv-list span { font-family: var(--din); font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--paper); }
 .dv-list span i { font-style: normal; font-family: var(--sans); font-weight: 400; font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--paper-2); margin-left: 8px; }
+/* A part opener with a long page list */
+.dv.tight .dv-num { font-size: 112px; }
+.dv.tight .dv-list div { padding: 4px 0 3px; }
 .dv-cap { position: absolute; right: 48px; bottom: 50px; z-index: 5; text-align: right; color: rgba(233,226,207,.72); text-shadow: 0 1px 6px #000; }
 .dv.r .dv-cap { right: auto; left: 48px; text-align: left; }
 .dv-obj { position: absolute; right: 70px; top: 120px; width: 600px; height: 420px; z-index: 1; }

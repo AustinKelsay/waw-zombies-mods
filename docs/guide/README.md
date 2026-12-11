@@ -25,7 +25,7 @@ python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG p
 | `base.css` | Design tokens (palette, type), grain overlay, shared components |
 | `pages.css` | Per-page layouts |
 | `fonts/` | Bundled web fonts and `fonts.css` (see [Fonts](#fonts)) |
-| `img/g/` | In-game screenshots, brightened (see [Images](#images)). The pages use about 30 of the 52; the rest are a library for future pages. |
+| `img/g/` | In-game screenshots, brightened (see [Images](#images)). The pages use 38 of the 60; the rest are a library for future pages. |
 | `img/f/` | Concept renders with a faded edge, for full-bleed backgrounds |
 | `img/plates/` | Concept art crops from the North Star sheets in `docs/art/`, plus `menus/` captures |
 | `img/icons/` | The mod's real HUD icons at 256 px |
@@ -38,12 +38,12 @@ python3 scripts/build_guide.py --previews dist/guide/previews   # also one PNG p
 | Pages | Part | Opener headline |
 |---|---|---|
 | 1–4 | Intro: cover, briefing, contents and glossary, the four modes | |
-| 5–12 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader | "Gear up." |
-| 13–19 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
-| 20–22 | III · Squad and Movement: Companions, movement | "Bring backup." |
-| 23–26 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite | "One run. Four maps." |
-| 27–31 | V · The Workshop: art direction, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 32 | Back cover: install and get started | |
+| 5–14 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
+| 15–21 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
+| 22–24 | III · Squad and Movement: Companions, movement | "Bring backup." |
+| 25–28 | IV · The Zombie Gauntlet: how a Run works, what you keep, Roguelite | "One run. Four maps." |
+| 29–33 | V · The Workshop: art direction, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 34 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);
@@ -71,7 +71,7 @@ Do this in the release PR, before tagging:
 1. **Version:** set `<meta name="guide-version">` in `guide.html` to the new `BZ_BUILD_VERSION`, and update the cover ("Version X · Month YYYY") and the back-cover fine print ("· vX"). `tests/test_guide.py` fails until all three match.
 2. **Feature pages:** update every page whose facts changed (prices, perks, weapons, modes, maps). Add pages for new features, and remove anything retired.
 3. **Glossary:** add any new term to the Contents page.
-4. **Timeline** (Part V, "Sixteen days"): add the release to the `items` list in the timeline script, and update the headline, the day count and the scale (`/ 16` and the tick loop) if the span grew.
+4. **Timeline** (Part V, "Eighteen days"): add the release to the `items` list in the timeline script, and update the headline, the lede, the Part V opener and Contents wording, the release and playtest counts, and `DAYS` (the scale) if the span grew. Labels alternate above and below the line; check the last few do not touch.
 5. **What's Cooking:** move shipped items out, and refresh in-progress and next items from the issue tracker. The intro line names the current version and what it brings; keep it free of a ship date until the release is published.
 6. **Briefing stats** (page 2): recount perks, weapons, Companions and so on.
 7. **Build and review:** run `python3 scripts/build_guide.py --previews dist/guide/previews` and look at every changed page for overflow, clipped text, or a HUD fragment showing in a crop.
