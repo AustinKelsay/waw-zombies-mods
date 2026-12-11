@@ -1197,6 +1197,79 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         self.assertNotIn("bz_pap_try_native_console_upgrade", asylum_patched)
         self.assertNotIn("bz_pap_on_native_weapon_taken", asylum_patched)
 
+    def test_issue_384_stock_perk_icon_create_and_destroy_repack_the_row_through_a_level_pointer(self) -> None:
+        stock = (
+            "perk_hud_create( perk )\r\n{\r\n\tif ( !IsDefined( self.perk_hud ) )\r\n\t{\r\n\t\tself.perk_hud = [];\r\n\t}\r\n"
+            "\t\thud = create_simple_hud( self );\r\n\t\thud.x = self.perk_hud.size * 30; \r\n"
+            "\t\tself.perk_hud[ perk ] = hud;\r\n}\r\n"
+            "perk_hud_destroy( perk )\r\n{\r\n\tself.perk_hud[ perk ] destroy_hud();\r\n"
+            "\tself.perk_hud[ perk ] = undefined;\r\n}\r\n"
+            "perk_think( perk )\r\n{\r\n\tself waittill( \"player_downed\" );\r\n\tself.maxhealth = 100;\r\n"
+            "\tself perk_hud_destroy( perk );\r\n}\r\n"
+        )
+        patched = self.bm.inject_zombiemode_perks_hooks(stock.encode("latin1")).decode("latin1")
+        call = self.bm.PERK_ROW_LAYOUT_CALL
+        self.assertIn("\t\tself.perk_hud[ perk ] = hud;\r\n\t\t" + call + "\r\n", patched)
+        self.assertIn("\tself.perk_hud[ perk ] = undefined;\r\n\t" + call + "\r\n", patched)
+        self.assertEqual(patched.count(call), 2)
+        # A level pointer, never a cross-file reference.
+        self.assertNotRegex(call, r"maps\\\w+::")
+        # A stock script without perk icons (synthetic fixtures) patches as before.
+        self.assertNotIn(call, self.bm.inject_zombiemode_perks_hooks(SYNTHETIC_ZOMBIEMODE_PERKS).decode("latin1"))
+        with self.assertRaises(ValueError):
+            self.bm.inject_zombiemode_perks_hooks(stock.replace("\t\tself.perk_hud[ perk ] = hud;", "").encode("latin1"))
+
+    def test_issue_384_hud_census_records_every_hud_element_with_its_client(self) -> None:
+        source = (
+            "a()\n{\n\thud = NewClientHudElem( player );\n\tlevel.banner = NewHudElem();\n"
+            "\tif( !isdefined(self.bar) )\n\t\tself.bar = self createPrimaryProgressBar();\n"
+            "\tself.perk_hud[ perk ] = create_simple_hud( self );\n\tlevel.powerup_hud[i] = create_simple_hud();\n"
+            "\ttext = maps\\_hud_util::createFontString( \"objective\", 2 );\n"
+            "\t// hud = NewHudElem();\n}\n"
+        )
+        patched, sites, braced = self.bm.inject_hud_census(source, "demo")
+        self.assertEqual(sites, 6)
+        self.assertEqual(braced, [6])
+        for lhs, owner, line in (("hud", "player", 3), ("level.banner", "level", 4), ("self.bar", "self", 6),
+                                 ("self.perk_hud[ perk ]", "self", 7), ("level.powerup_hud[i]", "level", 8),
+                                 ("text", "level", 9)):
+            with self.subTest(lhs=lhs):
+                self.assertIn(
+                    f"level.bzt_hud_elem[level.bzt_hud_n] = {lhs}; level.bzt_hud_owner[level.bzt_hud_n] = {owner}; "
+                    f'level.bzt_hud_site[level.bzt_hud_n] = "demo@{line}";', patched)
+        # A progress bar is two elements; the brace-less if keeps its one (now braced) statement.
+        self.assertIn('"demo@6b"', patched)
+        self.assertIn("\t\t{ self.bar = self createPrimaryProgressBar(); if ( GetDvarInt( \"bzt_agent\" ) == 1 )", patched)
+        self.assertIn("\t// hud = NewHudElem();\n", patched)
+        self.assertNotRegex(patched, r"maps\\_(?:bz|bzt|gauntlet)_\w+::")
+        self.assertEqual(self.bm.strip_hud_census(patched), source)
+
+    def test_issue_384_hud_census_covers_every_mod_hud_element_and_runs(self) -> None:
+        constructor = re.compile(r"(?i)\b(?:NewClientHudElem|NewHudElem|NewScoreHudElem|create_simple_hud)\s*\(")
+        for path in sorted((MOD_ROOT / "maps").glob("*.gsc")):
+            if path.name.startswith("_bzt_"):
+                continue
+            text = path.read_text(encoding="latin1")
+            code = "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+            with self.subTest(script=path.name):
+                patched, sites, braced = self.bm.inject_hud_census(text, path.stem.lstrip("_"))
+                self.assertEqual(sites, len(constructor.findall(code)))
+                self.assertEqual(braced, [])
+                self.assertEqual(self.bm.strip_hud_census(patched), text)
+        # The instrumented script still runs: a perk icon lands in the census with its client.
+        dvars = FakeDvarStore()
+        for key in ("bz_enabled", "bz_perks_enabled", "bzt_agent"):
+            dvars.set(key, "1")
+        gsc = BzGscRuntime(MOD_ROOT, dvars)
+        perks = (MOD_ROOT / "maps" / "_bz_perks.gsc").read_text(encoding="latin1")
+        gsc.load_source_module("maps\\_bz_perks", self.bm.inject_hud_census(perks, "bz_perks")[0])
+        player = FakeEntity("census", 0, is_player=True)
+        hud = gsc.call("maps\\_bz_perks", "bz_perks_ensure_perk_icon_slot", player, "bz_perk_staminup", "bz_icon_perk_staminup")
+        self.assertIs(gsc.level.get_field("bzt_hud_elem").get_item(0), hud)
+        self.assertIs(gsc.level.get_field("bzt_hud_owner").get_item(0), player)
+        self.assertRegex(gsc.level.get_field("bzt_hud_site").get_item(0), r"^bz_perks@\d+$")
+        self.assertEqual(gsc.level.get_field("bzt_hud_n"), 1)
+
     def test_inject_zombiemode_perks_hooks_patches_factory_vending_upgrade_and_pickup(self) -> None:
         factory_perks = (
             "vending_set_perk( perk )\n"
@@ -1589,6 +1662,8 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                 fp_patched,
             )
             self.assertIn("maps\\_bz_pap::bz_pap_on_native_weapon_taken(", fp_patched)
+            # #384: every stock perk icon add and remove re-packs the shared row.
+            self.assertEqual(fp_patched.count(self.bm.PERK_ROW_LAYOUT_CALL), 2)
             for non_factory in ("nazi_zombie_asylum", "nazi_zombie_sumpf"):
                 nfp = self.bm.try_extract_stock_script(
                     non_factory, "maps/_zombiemode_perks.gsc", self.bm.DEFAULT_STEAM_GAME, self.bm.DEFAULT_TOOLS_ROOT
@@ -1596,6 +1671,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                 if nfp is not None:
                     nfp_patched = self.bm.inject_zombiemode_perks_hooks(nfp).decode("latin1")
                     self.assertNotIn("bz_pap_try_native_console_upgrade", nfp_patched)
+                    self.assertEqual(nfp_patched.count(self.bm.PERK_ROW_LAYOUT_CALL), 2)
 
             # Verify stage_mod_files() stages patched _zombiemode_score.gsc and _laststand.gsc into mod.csv
             if (self.bm.DEFAULT_TOOLS_ROOT / "raw" / "ui" / "main.menu").is_file():

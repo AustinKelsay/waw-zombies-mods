@@ -675,7 +675,7 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertEqual(
             probe[0],
             "BZT|PROBE|seq=1;kind=hud;score=1234;round=3;prompt=none;prompt_hud=0;"
-            "station_open=1;station=perks;menu=bz_station_perks;icons=0;icon_list=-",
+            "station_open=1;station=perks;menu=bz_station_perks;icons=0;icon_list=-;hud_elems=0;hud_peak=0",
         )
         self.assertTrue(emitted[-1].startswith("BZT|ACK|seq=1;cmd=probe;"))
         if before is not None:
@@ -767,7 +767,47 @@ class TestAgentTh4Probes(unittest.TestCase):
         probe = self._probe(1, "hud")
         self.assertTrue(probe.endswith(
             ";icons=2;icon_list=specialty_armorvest:bz_icon_perk_jugg_t2:0:-70,specialty_quickrevive:stock:30:-70"
+            ";hud_elems=0;hud_peak=0"
         ), probe)
+
+    def test_issue_384_hud_census_counts_live_elements_each_client_is_sent(self) -> None:
+        from tests.waw_sim import UNDEFINED, FakeHudElem, GscArray
+
+        guest = FakePlayer("Guest", ent_num=1)
+        self.rt.players.append(guest)
+        mine, theirs, everyone, gone = (FakeHudElem(elem_id=i) for i in range(4))
+        rows = ((mine, self.player, "bz_perks@10"), (mine, self.player, "bz_perks@10"),
+                (theirs, guest, "bz_perks@10"), (everyone, self.rt.level, "zombiemode_powerups@69"),
+                (UNDEFINED, self.player, "gauntlet_hud@136"))
+        level = self.rt.level
+        level.set_field("bzt_hud_elem", GscArray([r[0] for r in rows]))
+        level.set_field("bzt_hud_owner", GscArray([r[1] for r in rows]))
+        level.set_field("bzt_hud_site", GscArray([r[2] for r in rows]))
+        level.set_field("bzt_hud_n", len(rows))
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_hud_count", self.player), 3)
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_hud_count", guest), 2)
+        self.assertEqual(sorted(self.rt.call(AGENT_MODULE, "bzt_agent_hud_mix", self.player).split(",")),
+                         ["bz_perks@10:2", "zombiemode_powerups@69:1"])
+        self.rt.call(AGENT_MODULE, "bzt_agent_hud_compact")
+        self.assertEqual(level.get_field("bzt_hud_n"), 4)
+        census = self._probe(1, "hud_census")
+        self.assertIn(";elems=3;peak=0;peak_ms=-1;peak_mix=-", census)
+        # Stock _hud_message's always-allocated notify elements are counted from their fields.
+        for field in ("notifyTitle", "notifyText", "notifyText2", "notifyIcon", "notifyText3"):
+            self.player.set_field(field, FakeHudElem())
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_hud_count", self.player), 8)
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_hud_count", guest), 2)
+        self.assertTrue(self.rt.call(AGENT_MODULE, "bzt_agent_hud_mix", self.player).startswith("hud_message:5,"))
+        self.assertIn(";elems=8;mix=hud_message:5,", self._probe(2, "hud_now"))
+
+    def test_issue_384_hud_fill_adds_and_removes_counted_all_client_elements(self) -> None:
+        self.assertIn("ok=1", self._send(1, "hud_fill 3"))
+        fill = [h for h in self.rt.live_hud_elems if h.get_field("sort") == 20]
+        self.assertEqual(len(fill), 3)
+        self.assertEqual(self.rt.call(AGENT_MODULE, "bzt_agent_hud_count", self.player), 3)
+        self.assertIn("ok=1", self._send(2, "hud_fill 0"))
+        self.assertTrue(all(h.destroyed for h in fill))
+        self.assertIn("ok=0", self._send(3, "hud_fill 41"))
 
     def test_probe_perks_reports_solo_revive_charges(self) -> None:
         self.assertIn(";solo_charges=-1", self._probe(1, "perks"))

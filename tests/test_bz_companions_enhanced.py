@@ -444,7 +444,11 @@ class TestProfilesShipTheSameGates(unittest.TestCase):
                         "maps/_bz_hooks.gsc", "maps/_bz_companions.gsc", "maps/_bz_stations.gsc", "maps/_bz_rules.gsc",
                         "animtrees/bz_companion.atr"):
                 with self.subTest(file=rel):
-                    self.assertEqual((release / rel).read_bytes(), (test / rel).read_bytes())
+                    tested = (test / rel).read_bytes()
+                    if rel.endswith(".gsc"):
+                        # The test build's HUD census (#384) is additive and test-only.
+                        tested = build_mod.strip_hud_census(tested.decode("latin1")).encode("latin1")
+                    self.assertEqual((release / rel).read_bytes(), tested)
             for stage in (release, test):
                 with self.subTest(stage=stage.name):
                     for mode, expected in ((CLASSIC, False), (ENHANCED, True), (GAUNTLET, True)):

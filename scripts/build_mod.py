@@ -159,6 +159,15 @@ PERK_RESET_HEALTH_RE = re.compile(
     r"^(?P<indent>[ \t]*)(?P<ent>[A-Za-z_][A-Za-z0-9_]*)\.maxhealth[ \t]*=[ \t]*100;(?P<trailing>[ \t]*)\r?$",
     re.MULTILINE,
 )
+# #384: stock perk_hud_create()/perk_hud_destroy() place an icon by a running count; after each one,
+# Base Zombies re-packs the shared row through a level pointer (no cross-file reference).
+PERK_HUD_CREATE_DEF_RE = re.compile(r"^perk_hud_create\([ \t]*perk[ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
+PERK_HUD_DESTROY_DEF_RE = re.compile(r"^perk_hud_destroy\([ \t]*perk[ \t]*\)[ \t]*\r?\n\{", re.MULTILINE)
+PERK_HUD_SET_RE = re.compile(
+    r"^(?P<indent>[ \t]*)self\.perk_hud\[[ \t]*perk[ \t]*\][ \t]*=[ \t]*(?:hud|undefined)[ \t]*;[ \t]*\r?$",
+    re.MULTILINE,
+)
+PERK_ROW_LAYOUT_CALL = "if ( IsDefined( level.bz_perk_row_layout_fn ) ) { [[ level.bz_perk_row_layout_fn ]]( self ); }"
 VENDING_UPGRADE_DEF_RE = re.compile(
     r"^vending_upgrade\([ \t]*\)[ \t]*\r?\n\{",
     re.MULTILINE,
@@ -1628,6 +1637,155 @@ def inject_zombiemode_bowie_hooks(script_bytes: bytes) -> bytes:
     return patched.encode("latin1")
 
 
+def inject_perk_row_layout_hooks(text: str, newline: str) -> str:
+    """#384: re-pack the shared perk row after stock perk_hud_create() and perk_hud_destroy()."""
+    for def_re in (PERK_HUD_CREATE_DEF_RE, PERK_HUD_DESTROY_DEF_RE):
+        match = def_re.search(text)
+        if match is None:
+            continue
+        next_fn = TOP_LEVEL_FUNC_DEF_RE.search(text, pos=match.end())
+        end = next_fn.start() if next_fn is not None else len(text)
+        body = text[match.start() : end]
+
+        def _inject(m: re.Match[str]) -> str:
+            orig = m.group(0).rstrip("\r")
+            ending = "\r" if m.group(0).endswith("\r") else ""
+            return f"{orig}{newline}{m['indent']}{PERK_ROW_LAYOUT_CALL}{ending}"
+
+        body, hits = PERK_HUD_SET_RE.subn(_inject, body)
+        if hits != 1:
+            raise ValueError(f"Expected one self.perk_hud[ perk ] assignment in {match.group(0).split('(')[0]}(), got {hits}")
+        text = text[: match.start()] + body + text[end:]
+    return text
+
+
+# #384 (test profile only): every staged script line that makes a HUD element also records it in a level-wide
+# census, so maps\_bzt_agent can count the live elements each client is sent against WaW's 31-element cap.
+# The census is inline (no function, no cross-file reference) so it also catches elements made before the
+# agent starts. Owner: the client for a client element, ``level`` for an element every client gets.
+HUD_CENSUS_REPORT_NAME = "bzt_hud_census.json"
+# Census sites of the last test-profile staging; dist/test/bzt_hud_census.json maps probe site labels to lines.
+LAST_HUD_CENSUS_REPORT: dict[str, dict[str, object]] = {}
+HUD_CENSUS_SITE_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<lhs>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[^\]\n;]*\])*)[ \t]*=[ \t]*"
+    r"(?:(?P<caller>[A-Za-z_][A-Za-z0-9_.]*)[ \t]+)?(?:maps\\_hud_util::)?"
+    r"(?P<fn>NewClientHudElem|NewHudElem|NewScoreHudElem|NewTeamHudElem|create_simple_hud|createFontString|createIcon"
+    r"|createBar|createPrimaryProgressBar|createPrimaryProgressBarText|createTimer)"
+    r"[ \t]*\((?P<args>[^;\n]*)\)[ \t]*;[^\r\n]*?(?P<cr>\r?)$",
+    re.MULTILINE | re.IGNORECASE,
+)
+HUD_CENSUS_BRACELESS_RE = re.compile(r"^\s*(?:if|else|for|while)\b")
+HUD_UTIL_BAR_FNS = frozenset({"createbar", "createprimaryprogressbar"})
+
+
+def _hud_census_args(args: str) -> list[str]:
+    out, depth, cur = [], 0, ""
+    for ch in args:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def _hud_census_owner(fn: str, caller: str | None, args: list[str]) -> str:
+    fn = fn.lower()
+    if fn in ("newclienthudelem", "newscorehudelem"):
+        return args[0] if args else "level"
+    if fn == "create_simple_hud":
+        return args[0] if args else "level"
+    if fn in ("newhudelem", "newteamhudelem"):
+        return "level"
+    # _hud_util helpers: an explicit player (3rd argument of createFontString), else the calling client,
+    # else every client (an upper bound).
+    if fn == "createfontstring" and len(args) >= 3:
+        return args[2]
+    if caller and caller.lower() != "level":
+        return caller
+    return "level"
+
+
+def _hud_census_record(elem: str, owner: str, site: str) -> str:
+    return (
+        f"level.bzt_hud_elem[level.bzt_hud_n] = {elem}; level.bzt_hud_owner[level.bzt_hud_n] = {owner}; "
+        f'level.bzt_hud_site[level.bzt_hud_n] = "{site}"; level.bzt_hud_n++;'
+    )
+
+
+def inject_hud_census(text: str, site_stem: str) -> tuple[str, int, list[int]]:
+    """Return (text, census sites, braced line numbers). A site that is the body of a brace-less
+    if/else/for/while becomes one braced block with its census, so the control flow is unchanged."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split("\n")
+    hits = 0
+    braced: list[int] = []
+
+    def _inject(m: re.Match[str]) -> str:
+        nonlocal hits
+        line_no = m.string.count("\n", 0, m.start()) + 1
+        prev = ""
+        for back in range(line_no - 2, -1, -1):
+            code = lines[back].split("//", 1)[0].strip()
+            if code:
+                prev = code
+                break
+        hits += 1
+        lhs = m["lhs"]
+        args = _hud_census_args(m["args"])
+        owner = _hud_census_owner(m["fn"], m["caller"], args)
+        site = f"{site_stem}@{line_no}"
+        record = _hud_census_record(lhs, owner, site)
+        if m["fn"].lower() in HUD_UTIL_BAR_FNS:
+            record += f" if ( IsDefined( {lhs}.bar ) ) {{ {_hud_census_record(lhs + '.bar', owner, site + 'b')} }}"
+        census = (
+            'if ( GetDvarInt( "bzt_agent" ) == 1 ) { if ( !IsDefined( level.bzt_hud_n ) ) { level.bzt_hud_n = 0; '
+            "level.bzt_hud_elem = []; level.bzt_hud_owner = []; level.bzt_hud_site = []; } "
+            f"if ( IsDefined( {lhs} ) ) {{ {record} }} }}"
+        )
+        orig = m.group(0)[: len(m.group(0)) - len(m["cr"])]
+        if HUD_CENSUS_BRACELESS_RE.match(prev) and not prev.endswith(("{", "}", ";")):
+            braced.append(line_no)
+            return f"{m['indent']}{{ {orig[len(m['indent']):]} {census} }}{m['cr']}"
+        return f"{orig}{newline}{m['indent']}{census}{m['cr']}"
+
+    return HUD_CENSUS_SITE_RE.sub(_inject, text), hits, braced
+
+
+HUD_CENSUS_PREFIX = 'if ( GetDvarInt( "bzt_agent" ) == 1 ) { if ( !IsDefined( level.bzt_hud_n ) )'
+HUD_CENSUS_LINE_RE = re.compile(r"\r?\n[ \t]*" + re.escape(HUD_CENSUS_PREFIX) + r"[^\r\n]*")
+HUD_CENSUS_BRACED_RE = re.compile(r"\{ (?P<stmt>[^{}\r\n]*;[ \t]*) " + re.escape(HUD_CENSUS_PREFIX) + r"[^\r\n]*\} \}(?=\r?$)",
+                                  re.MULTILINE)
+
+
+def strip_hud_census(text: str) -> str:
+    """The script as staged before inject_hud_census (profile comparisons ignore the test-only census)."""
+    text = HUD_CENSUS_BRACED_RE.sub(lambda m: m["stmt"], text)
+    return HUD_CENSUS_LINE_RE.sub("", text)
+
+
+def instrument_staged_hud_census(stage_dir: Path) -> dict[str, dict[str, object]]:
+    """Test profile only: add the HUD census to every staged maps/*.gsc. Returns per-file site counts."""
+    report: dict[str, dict[str, object]] = {}
+    for path in sorted((stage_dir / "maps").rglob("*.gsc")):
+        if path.name.startswith("_bzt_"):
+            continue
+        text = path.read_bytes().decode("latin1")
+        stem = path.stem.lstrip("_")
+        patched, hits, braced = inject_hud_census(text, stem)
+        if hits:
+            report[path.relative_to(stage_dir).as_posix()] = {"sites": hits, "braced": braced}
+        if patched != text:
+            path.write_bytes(patched.encode("latin1"))
+    return report
+
+
 def inject_zombiemode_perks_hooks(
     script_bytes: bytes,
     *,
@@ -1682,6 +1840,7 @@ def inject_zombiemode_perks_hooks(
         )
 
     text = _patch_stock_animation_gun_capture(text)
+    text = inject_perk_row_layout_hooks(text, newline)
 
     # Der Riese native Pack-a-Punch console hooks (only when vending_upgrade() exists,
     # so Verruckt & Shi No Numa _zombiemode_perks.gsc patch cleanly without error).
@@ -5032,6 +5191,10 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     # duplicating stock weapon FxEffectDef assets inside mod.ff (keeping Der Riese strictly at 329/400 FX).
     stage_bz_stock_3x_ammo_weapons(tools_root=tools_root, stage_dir=stage_dir, steam_game=steam_game)
 
+    if profile == PROFILE_TEST:
+        LAST_HUD_CENSUS_REPORT.clear()
+        LAST_HUD_CENSUS_REPORT.update(instrument_staged_hud_census(stage_dir))
+
     # Auto-register any tracked _bz_*.gsc, staged per-map BZ wrapper scripts, cloned bz_* weapons,
     # and Der Riese PTRS-41/Flamethrower compat xmodels (when raw xmodels exist).
     staged_mod_csv = stage_dir / "mod.csv"
@@ -5845,7 +6008,7 @@ def _refresh_compat_dist(test_out_dir: Path) -> None:
 
 # Harness side files a test build writes next to dist/test/manifest.json (never into the mod
 # folder and never for release): calibrated menu rects and the F11 bridge bind (TH-T3, #140).
-TEST_SIDE_FILES = ("menu_rects.json", harness_bridge.BINDS_CFG_NAME)
+TEST_SIDE_FILES = ("menu_rects.json", harness_bridge.BINDS_CFG_NAME, HUD_CENSUS_REPORT_NAME)
 
 
 def write_test_side_files(stage_dir: Path, profile_root: Path, owned: set[str]) -> list[Path]:
@@ -5855,7 +6018,9 @@ def write_test_side_files(stage_dir: Path, profile_root: Path, owned: set[str]) 
     )
     binds = profile_root / harness_bridge.BINDS_CFG_NAME
     binds.write_bytes(harness_bridge.binds_cfg_text().encode("ascii"))
-    return [rects, binds]
+    census = profile_root / HUD_CENSUS_REPORT_NAME
+    census.write_text(json.dumps(LAST_HUD_CENSUS_REPORT, indent=2, sort_keys=True) + "\n", encoding="ascii")
+    return [rects, binds, census]
 
 
 def release_side_file_leaks(profile_root: Path) -> list[str]:
