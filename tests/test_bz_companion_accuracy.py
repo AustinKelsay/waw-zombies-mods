@@ -167,6 +167,28 @@ class TestMisses(unittest.TestCase):
         self.assertEqual(_events(gsc, "COMPANION_FIRE")[-1]["miss"], "1")
         self.assertIs(comp.get_field("bz_shot_miss"), UNDEFINED)
 
+    def test_a_miss_held_past_its_hold_is_spent_as_a_dud(self) -> None:
+        """#399: a crowd that closes every lane for good no longer silences the Companion."""
+        gsc, player, comp = _armed(0)
+        comp.set_field("bz_miss_pct", 100)
+        target = _zombie("Z", 400.0, 0.0)
+        crowd = [_zombie(f"C{i}", 400.0, y) for i, y in enumerate((-36.0, 36.0))]
+        tall = _zombie("Tall", 400.0, 0.0, z=100.0)
+        gsc.ai_enemies.extend([target, *crowd, tall])
+        _tick(gsc, comp, 700)
+        for now in range(1000, 1500, 50):
+            _tick(gsc, comp, now)
+        self.assertEqual(_events(gsc, "COMPANION_FIRE"), [])
+        _tick(gsc, comp, 1500)
+        (fire,) = _events(gsc, "COMPANION_FIRE")
+        self.assertEqual((fire["miss"], fire["dmg"], fire["ms"]), ("1", "0", "1500"))
+        # No round: nothing can be hurt or credited. The tracer still shows the shot.
+        self.assertEqual(getattr(gsc, "magic_bullets", []), [])
+        self.assertEqual(len(getattr(gsc, "bullet_tracers", [])), 1)
+        self.assertEqual(comp.get_field("bz_misses"), 1)
+        self.assertIs(comp.get_field("bz_miss_held_ms"), UNDEFINED)
+        self.assertEqual(_events(gsc, "COMPANION_HIT"), [])
+
     def test_a_wonder_miss_has_no_impact_or_splash_but_bursts_on_the_world(self) -> None:
         gsc, player, comp = _armed(3)
         comp.set_field("bz_miss_pct", 100)

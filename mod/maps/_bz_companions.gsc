@@ -161,6 +161,12 @@ bz_companions_get_miss_overrun()
 	return 128;
 }
 
+// How long a miss waits for a lane clear of every zombie before it is spent without a round (#399).
+bz_companions_get_miss_hold_ms()
+{
+	return 500;
+}
+
 // How long a hit or kill stock reports after a Companion's blow returns is still taken as the Companion's (#397).
 bz_companions_get_debt_ms()
 {
@@ -1616,8 +1622,9 @@ bz_companions_get_side( from, to )
 
 // Where a missed shot (#396) is aimed: beside the target (a random side first, then the other) or over its head,
 // on the first lane that is clear of walls and passes clear of every zombie, the target included. Undefined
-// when none is: the shot is held, so a miss never hurts anything and credits nothing.
-bz_companions_get_miss_aim( comp, chest, centre, target )
+// when none is: the shot is held, so a miss never hurts anything and credits nothing. A `dud` (fired without a
+// round, #399) needs only a lane clear of walls.
+bz_companions_get_miss_aim( comp, chest, centre, target, dud )
 {
 	offset = bz_companions_get_miss_offset();
 	side = bz_companions_get_side( chest, centre );
@@ -1631,7 +1638,7 @@ bz_companions_get_miss_aim( comp, chest, centre, target )
 	cands[2] = ( centre[0], centre[1], target.origin[2] + 72 + offset );
 	for ( i = 0; i < cands.size; i++ )
 	{
-		if ( bz_companions_miss_lane_clear( chest, cands[i] ) && bz_companions_line_clear( chest, cands[i], comp ) )
+		if ( ( dud || bz_companions_miss_lane_clear( chest, cands[i] ) ) && bz_companions_line_clear( chest, cands[i], comp ) )
 		{
 			return cands[i];
 		}
@@ -2156,6 +2163,7 @@ bz_companions_reset_combat( comp )
 	comp.bz_impact_ms = undefined;
 	comp.bz_impact_target = undefined;
 	comp.bz_shot_miss = undefined;
+	comp.bz_miss_held_ms = undefined;
 }
 
 // Cadence rounds to the engine's 50ms server frame. Burst lengths and gap jitter are
@@ -2255,13 +2263,29 @@ bz_companions_tick_combat( comp, now_ms )
 		comp.bz_shot_miss = comp.bz_miss_pct > 0 && RandomInt( 100 ) < comp.bz_miss_pct;
 	}
 	miss = comp.bz_shot_miss;
+	dud = false;
 	if ( miss )
 	{
-		aim = bz_companions_get_miss_aim( comp, chest, centre, target );
+		aim = bz_companions_get_miss_aim( comp, chest, centre, target, false );
 		if ( !IsDefined( aim ) )
 		{
-			// No lane clear of every zombie: hold the miss for a later tick.
-			return undefined;
+			// No lane clear of every zombie: hold the miss for a later tick. A crowd can close every lane for
+			// as long as it stands there (#399: 29 s of a Ray Gun clip on Verruckt), so after a short hold the
+			// miss is spent as a dud instead: its tracer or Ray Gun flash and burst, with no round fired.
+			if ( !IsDefined( comp.bz_miss_held_ms ) )
+			{
+				comp.bz_miss_held_ms = now_ms;
+			}
+			if ( now_ms - comp.bz_miss_held_ms < bz_companions_get_miss_hold_ms() )
+			{
+				return undefined;
+			}
+			aim = bz_companions_get_miss_aim( comp, chest, centre, target, true );
+			if ( !IsDefined( aim ) )
+			{
+				return undefined;
+			}
+			dud = true;
 		}
 	}
 	else
@@ -2278,6 +2302,7 @@ bz_companions_tick_combat( comp, now_ms )
 		return undefined;
 	}
 	comp.bz_shot_miss = undefined;
+	comp.bz_miss_held_ms = undefined;
 	if ( comp.bz_impact_damage > 0 && !miss )
 	{
 		comp.bz_impact_ms = now_ms;
@@ -2289,7 +2314,10 @@ bz_companions_tick_combat( comp, now_ms )
 	snapshot = bz_companions_health_snapshot();
 	// The owner stays the attacker (kill credit, drops, Insta-Kill), but the shot pays no points (#397).
 	bz_companions_blow_begin( comp.bz_owner );
-	MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
+	if ( !dud )
+	{
+		MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
+	}
 	health_after = bz_companions_get_health( target );
 	tally = bz_companions_blow_tally( snapshot );
 	comp.bz_kills += tally.kills;
