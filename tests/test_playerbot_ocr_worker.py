@@ -332,5 +332,87 @@ class CertifiedReadUnderSceneLoadTests(unittest.TestCase):
         self.assertLess(elapsed, .5)
 
 
+class CertificateLatencyTests(unittest.TestCase):
+    """A certificate waits for its own read, never for a backlog (#289 take 17: certified 8 to 16 s after a stop).
+
+    Tesseract takes about 150 ms a band and a prompt certificate reads three bands (the panel title, the close text
+    and the prompt), so it costs about 0.45 s on an idle worker. A timed-out wait used to leave its job queued, so every
+    later certificate queued behind stale frames until the queue was full and new ones were dropped.
+    """
+
+    BAND_S = .15
+
+    def banded_ocr(self):
+        """The real OCR reader functions with every tesseract band faked at BAND_S: the prompt reads kar98k:gun."""
+        from unittest import mock
+        from waw_harness import playerbot_ocr as ocr_mod
+
+        def band(value):
+            def read(_picture):
+                time.sleep(self.BAND_S)
+                return value
+            return read
+
+        return mock.patch.multiple(ocr_mod, read_title_band=band(False), read_close_band=band(False),
+                                   read_prompt_band=band("kar98k:gun"), read_score_band=band(300),
+                                   read_name_band=band("Kar98k"), read_clip_band=band(5), read_reserve_band=band(20))
+
+    def test_a_certificate_is_read_within_one_second_of_a_stop_under_scene_load(self):
+        from waw_harness.playerbot_wallbuy import certify_post_stop_frame
+        blank = bytes(1280 * 720 * 3)
+
+        def picture(t):
+            return SimpleNamespace(t_mono=t, width=1280, height=720, channels=3, pixels=blank)
+
+        with self.banded_ocr():
+            ocr = OcrWorker()
+            ocr.set_phase("wall_buy")
+            ocr.set_fast_score(True)
+            stop = threading.Event()
+
+            def scene_stream():
+                while not stop.is_set():  # the scene reader offers its newest frame every 0.1 s
+                    ocr.request(picture(time.monotonic()))
+                    time.sleep(.1)
+            threading.Thread(target=scene_stream, daemon=True).start()
+            latencies = []
+            try:
+                time.sleep(.3)
+                for _ in range(4):
+                    stopped_at = time.monotonic()
+
+                    def next_frame():
+                        time.sleep(.05)  # 20 fps
+                        return picture(time.monotonic())
+                    frame_, label = certify_post_stop_frame(
+                        next_frame, [(stopped_at, "key_up", "s")],
+                        lambda f: ocr.wait_for("prompt", f, timeout=1.0))
+                    latencies.append((label, time.monotonic() - stopped_at))
+                    time.sleep(.3)
+            finally:
+                stop.set()
+                ocr.close()
+        for label, seconds in latencies:
+            self.assertEqual(label, "kar98k:gun")
+            self.assertLess(seconds, 1.0)
+
+    def test_a_timed_out_certificate_never_delays_the_next_one(self):
+        def slow_prompt(f):
+            time.sleep(.4)
+            return f"prompt@{f.t_mono:.2f}"
+
+        ocr = OcrWorker({"prompt": slow_prompt})
+        try:
+            for i in range(5):  # five waits that give up before their 0.4 s read finishes
+                self.assertIsNone(ocr.wait_for("prompt", frame(10.0 + i), timeout=.1))
+            start = time.monotonic()
+            value = ocr.wait_for("prompt", frame(20.0), timeout=1.0)
+            elapsed = time.monotonic() - start
+        finally:
+            ocr.close()
+        self.assertEqual(value, "prompt@20.00")
+        self.assertLess(elapsed, .9)  # at most the read in progress, then its own read: never the five stale frames
+
+
 if __name__ == "__main__":
     unittest.main()
