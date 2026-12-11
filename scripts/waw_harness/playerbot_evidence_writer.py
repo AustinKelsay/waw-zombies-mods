@@ -14,7 +14,18 @@ import collections
 import json
 from pathlib import Path
 
+from .playerbot_kite_engine import ENGINE_SOURCE
+
 ERRORS_FILE = "evidence-errors.json"
+
+
+def engine_kite_record(entry) -> dict:
+    """One pressed engine-guided piece: what it was, where it pointed and what it was predicted to gain (#289)."""
+    plan = entry["engine"]
+    return {"maneuver": entry["movement"], "kite_source": ENGINE_SOURCE, "key": plan["key"],
+            "heading_deg": plan["heading_deg"], "relative_heading_deg": plan["relative_heading_deg"],
+            "gain_units": plan["gain_units"], "trigger": plan["trigger"],
+            "round": entry.get("round"), "decision_at": entry.get("decision_at")}
 
 
 def shop_evidence(*, enabled, spawn_balance, name_labels, prompt_labels, wall_cues, ticks,
@@ -55,7 +66,11 @@ def survival_evidence(*, pilot, resupply_log, resupply_pending, repair_log, repa
         "repair_trips": pilot.repair_trips,
         "repair_frames": repair_frames,
         "lull": {"wave_active": pilot.lull.wave_active, "cleared_at": pilot.lull.cleared_at},
-        "kite_decisions": [e.get("movement") for e in track if e.get("movement")],
+        # Landmark kites and emergency pieces only: an engine plan (#289 take 19) is listed in engine_kites, never here.
+        "kite_decisions": [e.get("movement") for e in track if e.get("movement") and e.get("engine") is None],
+        "engine_kites": [engine_kite_record(e) for e in track
+                         if e.get("kite_source") == ENGINE_SOURCE and e.get("movement_dispatched")],
+        "engine_gates": dict(collections.Counter(e.get("engine_gate") for e in track if e.get("engine_gate"))),
         "advance_gates": dict(collections.Counter(e.get("advance_gate") for e in track if e.get("advance_gate"))),
         "emergency_gates": dict(collections.Counter(e.get("emergency_gate") for e in track if e.get("emergency_gate"))),
         "scene_status": dict(scene_status),

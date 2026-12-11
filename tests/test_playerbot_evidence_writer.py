@@ -98,6 +98,31 @@ class SurvivalEvidenceTests(unittest.TestCase):
         self.assertEqual(payload["kite_decisions"], ["kite_left", "retreat"])
         self.assertEqual([t["outcome"] for t in payload["repair_trips"]], ["repaired"])
         self.assertEqual(payload["spawn_gun_tries"], 2)
+
+    def test_engine_guided_pieces_carry_their_provenance_and_stay_out_of_the_landmark_decisions(self):
+        # #289 take 19: an engine piece records kite_source, heading and gain. Only pressed pieces are listed as kites.
+        engine_entry = {
+            "movement": "retreat", "movement_dispatched": True, "kite_source": "engine_guided",
+            "advance_gate": "hold", "emergency_gate": "far", "engine_gate": "kite", "round": 2, "decision_at": 150.25,
+            "engine": {"maneuver": "retreat", "key": "s", "heading_deg": 180.0, "relative_heading_deg": 180.0,
+                       "gain_units": 123.5, "trigger": "swarm"},
+            "sample": {"eye": [0.0, 0.0, 64.0]}}
+        refused_entry = {
+            "movement": "strafe_left", "movement_dispatched": False, "kite_source": None,
+            "advance_gate": "hold", "emergency_gate": "far", "engine_gate": "kite",
+            "engine": {"maneuver": "strafe_left", "key": "a", "heading_deg": 90.0, "relative_heading_deg": 90.0,
+                       "gain_units": 27.9, "trigger": "swarm"}, "sample": None}
+        cornered_entry = {"movement": None, "advance_gate": "hold", "emergency_gate": "far",
+                          "engine_gate": "cornered", "sample": None}
+        payload = writer.survival_evidence(
+            pilot=realistic_pilot(), resupply_log=[], resupply_pending=None, repair_log=[], repair_frames=0,
+            track=realistic_track() + [engine_entry, refused_entry, cornered_entry],
+            scene_status={}, spawn_gun_tries=0, run_s=412.5)
+        self.assertEqual(payload["kite_decisions"], ["kite_left", "retreat"])
+        self.assertEqual(payload["engine_kites"], [{
+            "maneuver": "retreat", "kite_source": "engine_guided", "key": "s", "heading_deg": 180.0,
+            "relative_heading_deg": 180.0, "gain_units": 123.5, "trigger": "swarm", "round": 2, "decision_at": 150.25}])
+        self.assertEqual(payload["engine_gates"], {"kite": 2, "cornered": 1})
         self.assertEqual(payload["run_s"], 412.5)
         self.assertFalse(payload["finished"])
 

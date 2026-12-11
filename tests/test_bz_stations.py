@@ -992,6 +992,23 @@ class TestBzStationSpentUse(unittest.TestCase):
 
         self.assertFalse(self.press_at_perks(during_frame=kar98k_fires))
 
+    def test_a_spent_press_released_during_the_station_frame_opens_nothing(self) -> None:
+        # #399 (v0.14.0 gate, flaky): the Station saw the held Use, waited its frame, and in that frame
+        # the release cleared the spent press's timer. Live, the menu came up 0.1 s after F was let go.
+        self.hold_use(release_at_ms=10_000, stop_at_ms=600)
+        self.assertIsNot(self.player.get_field("bz_station_use_consumed"), UNDEFINED)
+
+        def released() -> None:
+            # What bz_stations_consume_held_use does on its release tick (tested above).
+            self.player.use_pressed = False
+            self.player.set_field("bz_station_use_consumed", UNDEFINED)
+
+        self.assertFalse(self.press_at_perks(during_frame=released))
+
+        # A new press after the release still opens the Station.
+        self.player.use_pressed = True
+        self.assertTrue(self.press_at_perks())
+
 
 class TestBzStationUiSyncAndPurchases(unittest.TestCase):
     """Slice 2: Per-player UI dvar sync, Co-op isolation, scriptMenuResponse validation & item_purchased hook."""

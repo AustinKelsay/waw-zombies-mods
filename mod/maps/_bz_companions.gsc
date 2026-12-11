@@ -161,6 +161,12 @@ bz_companions_get_miss_overrun()
 	return 128;
 }
 
+// How long a miss waits for a lane clear of every zombie before it is spent without a round (#399).
+bz_companions_get_miss_hold_ms()
+{
+	return 500;
+}
+
 // How long a hit or kill stock reports after a Companion's blow returns is still taken as the Companion's (#397).
 bz_companions_get_debt_ms()
 {
@@ -895,6 +901,7 @@ bz_companions_spawn( owner, tier, id )
 	comp.bz_shots = 0;
 	comp.bz_bullet_hits = 0;
 	comp.bz_misses = 0;
+	comp.bz_kills = 0;
 	comp.bz_crumb_gen = bz_companions_get_crumb_gen( owner );
 	comp.bz_next_crumb_seq = bz_companions_get_latest_crumb_seq( owner );
 	comp.bz_warps = 0;
@@ -1552,12 +1559,21 @@ bz_companions_get_aim_point( target )
 	{
 		return target.origin + ( 0, 0, 20 );
 	}
+	// A standing zombie's animated lower spine (#399): origin + 44 leaves the body of a zombie that sways,
+	// flinches or lunges, and live a Rifle round aimed there hit nothing or an arm held across the chest.
+	spine = target GetTagOrigin( "J_SpineLower" );
+	if ( IsDefined( spine ) )
+	{
+		return spine;
+	}
 	return target.origin + ( 0, 0, 44 );
 }
 
 // A shot that hits (#396) lands up to `spread` units above or below the aim point, and a third of that across the
 // shot: live on Verruckt (#396), a full `spread` across put Rifle rounds into the zombie's raised arms for part damage.
-bz_companions_get_spread_aim( chest, centre, spread )
+// On a standing zombie the rise follows its spine and stays on the torso (#399): at most half way up to J_SpineUpper
+// or down to J_MainRoot, so a shot that is not a miss never passes over, under or beside the body.
+bz_companions_get_spread_aim( chest, centre, spread, target )
 {
 	if ( spread <= 0 )
 	{
@@ -1565,7 +1581,32 @@ bz_companions_get_spread_aim( chest, centre, spread )
 	}
 	across = Int( spread / 3 );
 	side = bz_companions_get_side( chest, centre );
-	return centre + side * RandomIntRange( 0 - across, across + 1 ) + ( 0, 0, RandomIntRange( 0 - spread, spread + 1 ) );
+	return centre + side * RandomIntRange( 0 - across, across + 1 ) + bz_companions_get_spread_rise( target, centre, RandomIntRange( 0 - spread, spread + 1 ) );
+}
+
+// `rise` units up (or down, when negative) from the aim point `centre` on `target`: straight up, or along its spine.
+bz_companions_get_spread_rise( target, centre, rise )
+{
+	if ( rise == 0 || !IsDefined( target ) || bz_is_dog_entity( target ) || ( IsDefined( target.has_legs ) && !target.has_legs ) )
+	{
+		return ( 0, 0, rise );
+	}
+	tag = "J_SpineUpper";
+	if ( rise < 0 )
+	{
+		tag = "J_MainRoot";
+	}
+	joint = target GetTagOrigin( tag );
+	if ( !IsDefined( joint ) || Distance( joint, centre ) < 1 )
+	{
+		return ( 0, 0, rise );
+	}
+	reach = Distance( joint, centre ) / 2;
+	if ( Abs( rise ) < reach )
+	{
+		reach = Abs( rise );
+	}
+	return VectorNormalize( joint - centre ) * reach;
 }
 
 // The level unit vector across a shot from `from` to `to` (+x for a shot straight down).
@@ -1581,8 +1622,9 @@ bz_companions_get_side( from, to )
 
 // Where a missed shot (#396) is aimed: beside the target (a random side first, then the other) or over its head,
 // on the first lane that is clear of walls and passes clear of every zombie, the target included. Undefined
-// when none is: the shot is held, so a miss never hurts anything and credits nothing.
-bz_companions_get_miss_aim( comp, chest, centre, target )
+// when none is: the shot is held, so a miss never hurts anything and credits nothing. A `dud` (fired without a
+// round, #399) needs only a lane clear of walls.
+bz_companions_get_miss_aim( comp, chest, centre, target, dud )
 {
 	offset = bz_companions_get_miss_offset();
 	side = bz_companions_get_side( chest, centre );
@@ -1596,7 +1638,7 @@ bz_companions_get_miss_aim( comp, chest, centre, target )
 	cands[2] = ( centre[0], centre[1], target.origin[2] + 72 + offset );
 	for ( i = 0; i < cands.size; i++ )
 	{
-		if ( bz_companions_miss_lane_clear( chest, cands[i] ) && bz_companions_line_clear( chest, cands[i], comp ) )
+		if ( ( dud || bz_companions_miss_lane_clear( chest, cands[i] ) ) && bz_companions_line_clear( chest, cands[i], comp ) )
 		{
 			return cands[i];
 		}
@@ -1709,6 +1751,49 @@ bz_companions_blow_end( owner, hits, kills )
 	return debt_hits + debt_kills;
 }
 
+// Every live zombie's health before a Companion's bullet. The round can stop in a zombie in front of the target
+// or pass through it into one behind, and stock pays the owner for those hits and kills too (#397, #399).
+bz_companions_health_snapshot()
+{
+	snapshot = SpawnStruct();
+	snapshot.zombies = GetAiSpeciesArray( "axis", "all" );
+	snapshot.health = [];
+	for ( i = 0; IsDefined( snapshot.zombies ) && i < snapshot.zombies.size; i++ )
+	{
+		snapshot.health[i] = bz_companions_get_health( snapshot.zombies[i] );
+	}
+	return snapshot;
+}
+
+// The stock hit and kill awards a bullet dealt since `snapshot`: one hit for each zombie that lost health, and a
+// kill (stamped for the Elite bounty rule) for each that died.
+bz_companions_blow_tally( snapshot )
+{
+	tally = SpawnStruct();
+	tally.hits = 0;
+	tally.kills = 0;
+	for ( i = 0; IsDefined( snapshot.zombies ) && i < snapshot.zombies.size; i++ )
+	{
+		before = snapshot.health[i];
+		if ( before <= 0 )
+		{
+			continue;
+		}
+		z = snapshot.zombies[i];
+		after = bz_companions_get_health( z );
+		if ( after < before )
+		{
+			tally.hits++;
+			if ( after <= 0 )
+			{
+				tally.kills++;
+				bz_companions_stamp_kill( z );
+			}
+		}
+	}
+	return tally;
+}
+
 // Marks a zombie a Companion killed, for the Elite bounty rule (_bz_variants reads it in the death frame).
 bz_companions_stamp_kill( z )
 {
@@ -1779,6 +1864,16 @@ bz_companions_is_bullet_transparent( ent )
 		return true;
 	}
 	return IsDefined( ent.classname ) && IsSubStr( ent.classname, "actor" ) && !IsAlive( ent );
+}
+
+// Self-test: the kills stock has credited `p` with (_zombiemode_score counts them before it pays the points).
+bz_companions_selftest_kill_count( p )
+{
+	if ( !IsDefined( p.kill_tracker ) )
+	{
+		return 0;
+	}
+	return Int( p.kill_tracker );
 }
 
 // Self-test staging: ForceTeleports the first live zombie to pos, facing look_at. Returns true if one moved.
@@ -2039,6 +2134,7 @@ bz_companions_tick_impact( comp, now_ms )
 			if ( bz_companions_get_health( z ) <= 0 )
 			{
 				killed++;
+				comp.bz_kills++;
 				bz_companions_stamp_kill( z );
 			}
 		}
@@ -2067,6 +2163,7 @@ bz_companions_reset_combat( comp )
 	comp.bz_impact_ms = undefined;
 	comp.bz_impact_target = undefined;
 	comp.bz_shot_miss = undefined;
+	comp.bz_miss_held_ms = undefined;
 }
 
 // Cadence rounds to the engine's 50ms server frame. Burst lengths and gap jitter are
@@ -2166,18 +2263,34 @@ bz_companions_tick_combat( comp, now_ms )
 		comp.bz_shot_miss = comp.bz_miss_pct > 0 && RandomInt( 100 ) < comp.bz_miss_pct;
 	}
 	miss = comp.bz_shot_miss;
+	dud = false;
 	if ( miss )
 	{
-		aim = bz_companions_get_miss_aim( comp, chest, centre, target );
+		aim = bz_companions_get_miss_aim( comp, chest, centre, target, false );
 		if ( !IsDefined( aim ) )
 		{
-			// No lane clear of every zombie: hold the miss for a later tick.
-			return undefined;
+			// No lane clear of every zombie: hold the miss for a later tick. A crowd can close every lane for
+			// as long as it stands there (#399: 29 s of a Ray Gun clip on Verruckt), so after a short hold the
+			// miss is spent as a dud instead: its tracer or Ray Gun flash and burst, with no round fired.
+			if ( !IsDefined( comp.bz_miss_held_ms ) )
+			{
+				comp.bz_miss_held_ms = now_ms;
+			}
+			if ( now_ms - comp.bz_miss_held_ms < bz_companions_get_miss_hold_ms() )
+			{
+				return undefined;
+			}
+			aim = bz_companions_get_miss_aim( comp, chest, centre, target, true );
+			if ( !IsDefined( aim ) )
+			{
+				return undefined;
+			}
+			dud = true;
 		}
 	}
 	else
 	{
-		aim = bz_companions_get_spread_aim( chest, centre, comp.bz_spread );
+		aim = bz_companions_get_spread_aim( chest, centre, comp.bz_spread, target );
 		if ( !bz_companions_line_clear( chest, aim, comp ) )
 		{
 			aim = centre;
@@ -2189,6 +2302,7 @@ bz_companions_tick_combat( comp, now_ms )
 		return undefined;
 	}
 	comp.bz_shot_miss = undefined;
+	comp.bz_miss_held_ms = undefined;
 	if ( comp.bz_impact_damage > 0 && !miss )
 	{
 		comp.bz_impact_ms = now_ms;
@@ -2197,22 +2311,17 @@ bz_companions_tick_combat( comp, now_ms )
 		comp.bz_impact_origin = target.origin;
 	}
 	health_before = bz_companions_get_health( target );
+	snapshot = bz_companions_health_snapshot();
 	// The owner stays the attacker (kill credit, drops, Insta-Kill), but the shot pays no points (#397).
 	bz_companions_blow_begin( comp.bz_owner );
-	MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
-	health_after = bz_companions_get_health( target );
-	hits = 0;
-	kills = 0;
-	if ( health_after < health_before )
+	if ( !dud )
 	{
-		hits = 1;
-		if ( health_after <= 0 )
-		{
-			kills = 1;
-			bz_companions_stamp_kill( target );
-		}
+		MagicBullet( comp.bz_fire_weapon, muzzle.origin, aim, comp.bz_owner );
 	}
-	debt = bz_companions_blow_end( comp.bz_owner, hits, kills );
+	health_after = bz_companions_get_health( target );
+	tally = bz_companions_blow_tally( snapshot );
+	comp.bz_kills += tally.kills;
+	debt = bz_companions_blow_end( comp.bz_owner, tally.hits, tally.kills );
 	profile = comp.bz_fire_profile;
 	if ( IsDefined( profile.fire_sound ) )
 	{
@@ -3759,38 +3868,46 @@ bz_companions_run_selftest()
 	}
 	bz_companions_selftest_check( st, warp_ok, "teleport_catch_up" );
 
-	// 5. Combat: Companions shoot live zombies with owner-credited MagicBullets that pay the owner no points (#397).
+	// 5. Combat: Companions shoot live zombies with owner-credited MagicBullets. The owner is credited with a
+	// Companion's kill (stock's kill count, so drops and Insta-Kill still work) but paid no points for it (#397).
 	p.score = 10000;
 	score_before = Int( p.score );
+	kills_before = bz_companions_selftest_kill_count( p );
 	shots_before = 0;
 	hits_before = 0;
+	comp_kills_before = 0;
 	for ( ci = 0; ci < level.bz_companions.size; ci++ )
 	{
 		shots_before = shots_before + level.bz_companions[ci].bz_shots;
 		hits_before = hits_before + level.bz_companions[ci].bz_bullet_hits;
+		comp_kills_before = comp_kills_before + level.bz_companions[ci].bz_kills;
 	}
 	fired = false;
 	hit = false;
+	killed = false;
 	waited = 0.0;
 	staged = false;
-	while ( waited < 45.0 && !( fired && hit ) )
+	while ( waited < 45.0 && !( fired && hit && killed ) )
 	{
 		total_shots = 0;
 		total_hits = 0;
+		total_kills = 0;
 		for ( ci = 0; ci < level.bz_companions.size; ci++ )
 		{
 			total_shots = total_shots + level.bz_companions[ci].bz_shots;
 			total_hits = total_hits + level.bz_companions[ci].bz_bullet_hits;
+			total_kills = total_kills + level.bz_companions[ci].bz_kills;
 		}
 		fired = total_shots > shots_before;
 		hit = total_hits > hits_before;
+		killed = total_kills > comp_kills_before;
 		if ( !fired && !staged && waited >= 15.0 && IsDefined( walk_dir ) )
 		{
 			// Round-1 pathing can keep every zombie behind walls (Nacht): stage one live zombie
 			// on the walk-checked open lane so the Companions' own targeting takes over.
 			staged = bz_companions_selftest_stage_zombie( start_org + ( walk_dir[0] * 200, walk_dir[1] * 200, 0 ), start_org );
 		}
-		if ( !( fired && hit ) )
+		if ( !( fired && hit && killed ) )
 		{
 			wait( 0.5 );
 			waited = waited + 0.5;
@@ -3811,7 +3928,11 @@ bz_companions_run_selftest()
 		}
 	}
 	bz_companions_selftest_check( st, upgraded_fired, "upgraded_weapon_fired" );
+	// Stock reports a kill on the zombie's own think, after the blow: let it land before reading the score.
+	wait( 0.5 );
+	kills_credited = bz_companions_selftest_kill_count( p ) - kills_before;
 	points_gained = Int( p.score ) - score_before;
+	bz_companions_selftest_check( st, killed && kills_credited > 0, "owner_credited_companion_kill" );
 	bz_companions_selftest_check( st, hit && points_gained == 0, "owner_paid_no_points" );
 
 	// 5b. Visual capture of the most recent shooter holding its stand-fire pose.
@@ -3889,6 +4010,7 @@ bz_companions_run_selftest()
 		fields[8] = bz_log_kv( "upgrade", smg.weapon );
 		fields[9] = bz_log_kv( "down", bz_bool_int( down_ok ) );
 		fields[10] = bz_log_kv( "respawn", bz_bool_int( respawn_ok ) );
+		fields[11] = bz_log_kv( "kills", kills_credited );
 		bz_log_emit( "BZ_P3_SELFTEST_PASS", bz_log_join( fields ) );
 	}
 	else
@@ -3898,6 +4020,8 @@ bz_companions_run_selftest()
 		ffields[1] = bz_log_kv( "passed", st.passed );
 		ffields[2] = bz_log_kv( "failed", st.failed );
 		ffields[3] = bz_log_kv( "reasons", st.fail_list );
+		ffields[4] = bz_log_kv( "points", points_gained );
+		ffields[5] = bz_log_kv( "kills", kills_credited );
 		bz_log_emit( "BZ_P3_SELFTEST_FAIL", bz_log_join( ffields ) );
 	}
 }
