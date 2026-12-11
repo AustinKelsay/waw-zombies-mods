@@ -568,7 +568,7 @@ class TestCompanionDamage(unittest.TestCase):
         gsc, (player,), comps = _squad(companions=3)
         _upgrade(gsc, player, 2)
         _down(gsc, comps[0])
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: DOWN SMG RIFLE"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: DOWN SMG RIFLE - FIRE AT WILL"])
         _hire(gsc, player)
         self.assertEqual(len(_companions(gsc)), 3)  # still 4/4
         self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: RIFLE to SMG (3000)")
@@ -855,7 +855,7 @@ class TestRoundStartRespawn(unittest.TestCase):
         self.assertLess(((cx - 4000.0) ** 2 + (cy - 300.0) ** 2) ** 0.5, 120.0)
         self.assertEqual((comp.contents, comp.not_solid), (0, True))
         self.assertEqual(player.get_field("score"), score)
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: LMG"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: LMG - FIRE AT WILL"])
         (ev,) = _events(gsc, "COMPANION_RESPAWN")
         for part in ("id=1", "tier=LMG", "weapon=zombie_mg42"):
             self.assertIn(part, ev)
@@ -1099,13 +1099,13 @@ class TestSquadCapReconciliation(unittest.TestCase):
                 _, gsc, (p1,) = _setup()
                 for _ in range(3):
                     _hire(gsc, p1)
-                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: RIFLE RIFLE RIFLE"])
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: RIFLE RIFLE RIFLE - FIRE AT WILL"])
                 gsc.players.append(SpecialFakeEntity("Late", ent_num=1, is_player=True))
                 if trigger == "round":
                     _round_start(gsc)
                 else:
                     _threat(gsc)
-                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE"])
+                self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE - FIRE AT WILL"])
                 self.assertEqual(p1.client_dvars["ui_bz_companion_up3"], "No Companion")
                 status = p1.client_dvars["ui_bz_companion_status"]
                 self.assertIn("Squad 4/4 - Your Companions: 2 - Squad full", status)
@@ -1115,7 +1115,7 @@ class TestSquadCapReconciliation(unittest.TestCase):
         for _ in range(3):
             _hire(gsc, p1)
         _join(gsc, "Player2", 1)
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 2: RIFLE RIFLE - FIRE AT WILL"])
         self.assertEqual(p1.client_dvars["ui_bz_companion_up3"], "No Companion")
         self.assertIn("Squad 4/4", p1.client_dvars["ui_bz_companion_status"])
         self.assertTrue(any(who is p1 and "Richtofen left the squad" in text for who, text in gsc.player_prints))

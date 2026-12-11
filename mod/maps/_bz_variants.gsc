@@ -49,13 +49,13 @@
 //     sprint), 1.5x hits, and armour: a bullet hit anywhere but the head or neck deals 50%. Explosives,
 //     melee and headshots deal full damage.
 //   - Readable: electrical short sparks pulsed on J_SpineUpper every 1.5 s (an all-4-map stock effect that
-//     _bz_elem_new also loads) and a "BRUTE" line in the North Star top-right lane (one line per live Elite,
-//     up to four). No health bar.
+//     _bz_elem_new also loads) and "BRUTE" on the Elite line in the North Star top-right lane (one line for
+//     every live Elite, up to four, each name in its kind's colour, #407). No health bar.
 //   - Charger (#362): 2x round health (+25% per player past the first, at least 1,000), the stock sprint cycle
 //     at a 1.25x playback rate, 1x hits. 1.25 is its bz_base_moveplaybackrate, so every mod slow
 //     (maps\_bz_hooks bz_recompute_zombie_move_rate: Crossbow pin 0.30, Variant Cryo 0.50, Acid, Flame 0.80)
 //     scales from the faster base: Cryo brings it to 0.625. Blood mist pulsed on J_Head every 1.0 s (the
-//     all-4-map misc/fx_zombie_bloodsplat, also loaded by _bz_elem_new) and a "CHARGER" line.
+//     all-4-map misc/fx_zombie_bloodsplat, also loaded by _bz_elem_new) and "CHARGER" on the Elite line.
 //   - Round: it keeps the stock "zombie" animname, so stock get_enemy_count() counts it and the ordinary
 //     round stays open while it lives; Insta-Kill, the Nuke and the Wunderwaffe treat it as a zombie.
 //   - Kill: a 200-point bounty to a player killer and one random Power-up from the live pool, inside the
@@ -67,7 +67,7 @@
 //     after it dies it bursts within 160 units: players take a flat 40, zombies 1x round health credited to its
 //     killer. A Cryo-chilled kill or a kill with no attacker (the Nuke) defuses it. A green pulse
 //     (misc/fx_exp_raygun_impact) on J_SpineUpper every 2.5 s, the same effect five times for the burst, the
-//     stock grenade explosion sound, and a "VOLATILE" line.
+//     stock grenade explosion sound, and "VOLATILE" on the Elite line.
 //   - Telemetry: BZ_EVENT|VARIANT|id=elite|elite_<kind>;event=plan|promote|fx|hud|hit|armour|resist|burst|death|
 //     reward|unstuck|removed|skip;...
 // Never in a Hellhound Round (the Pack Leader keeps those), never in Classic Mode. A Stage Clear, a team wipe or
@@ -263,6 +263,7 @@ bz_variants_get_brute()
 	v.stall_ms = 20000;
 	v.callout = "BRUTE";
 	v.hud_color = ( 0.55, 0.78, 1.0 );
+	v.hud_code = "^5";
 	v.reward = "random_in_cap";
 	v.fx_name = "bz_elite_brute";
 	v.fx_path = "env/electrical/fx_elec_short_oneshot";
@@ -297,6 +298,7 @@ bz_variants_get_charger()
 	v.stall_ms = 20000;
 	v.callout = "CHARGER";
 	v.hud_color = ( 1.0, 0.42, 0.32 );
+	v.hud_code = "^1";
 	v.reward = "random_in_cap";
 	v.fx_name = "bz_elite_charger";
 	v.fx_path = "misc/fx_zombie_bloodsplat";
@@ -334,6 +336,7 @@ bz_variants_get_volatile()
 	v.stall_ms = 20000;
 	v.callout = "VOLATILE";
 	v.hud_color = ( 0.55, 1.0, 0.35 );
+	v.hud_code = "^2";
 	v.reward = "random_in_cap";
 	v.fx_name = "bz_elite_volatile";
 	v.fx_path = "misc/fx_exp_raygun_impact";
@@ -1480,7 +1483,7 @@ bz_variants_fx_clear( rec )
 	rec.fx_ents = [];
 }
 
-// The North Star top-right lane (ADR-0007), below the Companion SQUAD lines at lane y 100 and 114 (+18 in
+// The North Star top-right lane (ADR-0007), below the Companion SQUAD line at lane y 100 (+18 in
 // Zombie Gauntlet, under its badge): the callout at lane y 132 and a 120 x 6 bar at lane y 150. The
 // Power-up timers sit at the bottom centre and the Bonus Points / Max Ammo text at the top centre, so
 // none of them share space. Three level HUD elements, one set at a time: the first live variant owns it.
@@ -2381,11 +2384,116 @@ bz_variants_elite_pulse( rec )
 	}
 }
 
-// One line per live Elite in the North Star top-right lane at lane y 132, 146, 160 and 174 (+18 in Zombie
-// Gauntlet), in the kind's colour. A Pack Leader never shares a round with an Elite, so never its lane.
+// All live Elites share one line in the North Star top-right lane at lane y 132 (+18 in Zombie Gauntlet), #407:
+// every all-client HUD element counts against each client's 31-element cap, so one element serves any number
+// of Elites. Up to four Elites are listed (four slots, the most the director plans). A Pack Leader never shares
+// a round with an Elite, so never its lane.
 bz_variants_elite_hud_y( slot )
 {
-	return bz_variants_hud_y( 132 + 14 * slot );
+	return bz_variants_hud_y( 132 );
+}
+
+// The line's text for the listed records, in the shipped kinds' order: "BRUTE / CHARGER / VOLATILE", a repeated
+// kind as "BRUTE x2". With more than one kind, each name carries its kind's colour code (^5, ^1, ^2: the stock
+// colour table's nearest to the kind's colour) and the separators are white. Returns a struct: text (as drawn),
+// plain (without codes), kinds (how many kinds), color (the element's colour). "" with none listed.
+bz_variants_elite_line( recs )
+{
+	ids = bz_variants_elite_ids();
+	line = SpawnStruct();
+	line.text = "";
+	line.plain = "";
+	line.kinds = 0;
+	line.color = ( 1, 1, 1 );
+	names = [];
+	codes = [];
+	for ( k = 0; k < ids.size; k++ )
+	{
+		n = 0;
+		v = undefined;
+		for ( i = 0; i < recs.size; i++ )
+		{
+			if ( IsDefined( recs[i] ) && recs[i].v.id == ids[k] )
+			{
+				n++;
+				v = recs[i].v;
+			}
+		}
+		if ( n == 0 )
+		{
+			continue;
+		}
+		name = v.callout;
+		if ( n > 1 )
+		{
+			name = name + " x" + n;
+		}
+		names[names.size] = name;
+		codes[codes.size] = v.hud_code;
+		line.color = v.hud_color;
+	}
+	line.kinds = names.size;
+	for ( i = 0; i < names.size; i++ )
+	{
+		if ( i > 0 )
+		{
+			line.plain = line.plain + " / ";
+			line.text = line.text + "^7 / ";
+		}
+		line.plain = line.plain + names[i];
+		if ( names.size > 1 )
+		{
+			line.text = line.text + codes[i];
+		}
+		line.text = line.text + names[i];
+	}
+	if ( names.size > 1 )
+	{
+		line.color = ( 1, 1, 1 );
+	}
+	return line;
+}
+
+// Redraws the shared line from the listed Elites: made with the first, destroyed with the last.
+bz_variants_elite_line_refresh()
+{
+	recs = [];
+	for ( i = 0; i < 4; i++ )
+	{
+		if ( IsDefined( level.bz_variants_elite_hud[i] ) )
+		{
+			recs[recs.size] = level.bz_variants_elite_hud[i];
+		}
+	}
+	line = bz_variants_elite_line( recs );
+	if ( line.kinds == 0 )
+	{
+		if ( IsDefined( level.bz_variants_elite_line_hud ) )
+		{
+			level.bz_variants_elite_line_hud Destroy();
+		}
+		level.bz_variants_elite_line_hud = undefined;
+		level.bz_variants_elite_line_text = undefined;
+		return undefined;
+	}
+	if ( !IsDefined( level.bz_variants_elite_line_hud ) )
+	{
+		hud = bz_variants_hud_elem( bz_variants_elite_hud_y( 0 ), 6 );
+		hud.fontScale = 1.35;
+		hud.alpha = 1;
+		level.bz_variants_elite_line_hud = hud;
+		level.bz_variants_elite_line_text = undefined;
+	}
+	hud = level.bz_variants_elite_line_hud;
+	hud.color = line.color;
+	// Only a changed line is sent (each new string is a config string).
+	if ( !IsDefined( level.bz_variants_elite_line_text ) || level.bz_variants_elite_line_text != line.text )
+	{
+		hud SetText( line.text );
+		level.bz_variants_elite_line_text = line.text;
+	}
+	level.bz_variants_elite_line_plain = line.plain;
+	return hud;
 }
 
 bz_variants_elite_hud_show( rec )
@@ -2407,28 +2515,23 @@ bz_variants_elite_hud_show( rec )
 	{
 		return false;
 	}
-	hud = bz_variants_hud_elem( bz_variants_elite_hud_y( slot ), 6 );
-	hud.fontScale = 1.35;
-	hud.color = rec.v.hud_color;
-	hud.alpha = 1;
-	hud SetText( rec.v.callout );
 	level.bz_variants_elite_hud[slot] = rec;
-	rec.hud = hud;
 	rec.hud_slot = slot;
+	rec.hud = bz_variants_elite_line_refresh();
 
 	fields = [];
 	fields[0] = bz_variants_kv( "id", rec.v.id );
 	fields[1] = bz_variants_kv( "event", "hud" );
 	fields[2] = bz_variants_kv( "state", "show" );
 	fields[3] = bz_variants_kv( "round", rec.round );
-	fields[4] = bz_variants_kv( "y", hud.y );
+	fields[4] = bz_variants_kv( "y", rec.hud.y );
 	fields[5] = bz_variants_kv( "slot", slot );
 	fields[6] = bz_variants_kv( "text", rec.v.callout );
 	bz_variants_emit( fields );
 	return true;
 }
 
-// Every 0.25 s: the line clears once the Elite is gone or the game ends.
+// Every 0.25 s: the Elite leaves the line once it is gone or the game ends.
 bz_variants_elite_hud_think( rec )
 {
 	for ( ;; )
@@ -2457,12 +2560,12 @@ bz_variants_elite_hud_clear( rec, reason )
 	{
 		return false;
 	}
-	rec.hud Destroy();
 	rec.hud = undefined;
 	if ( IsDefined( level.bz_variants_elite_hud ) && IsDefined( rec.hud_slot ) )
 	{
 		level.bz_variants_elite_hud[rec.hud_slot] = undefined;
 	}
+	bz_variants_elite_line_refresh();
 
 	fields = [];
 	fields[0] = bz_variants_kv( "id", rec.v.id );

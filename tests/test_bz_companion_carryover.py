@@ -132,7 +132,7 @@ class TestRoundTrip(unittest.TestCase):
                         self.assertLess(abs(float(comp.get_pos()[0]) - 900.0), 120.0)
                         self.assertEqual([m for m, tag in comp.attachments if tag == "tag_weapon_right"], [f"weapon_{weapon}"])
                         self.assertEqual((comp.contents, comp.not_solid), (0, True))
-                    self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER RIFLE SMG"])
+                    self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER RIFLE SMG - FIRE AT WILL"])
                     self.assertIn("Squad 4/4", player.client_dvars["ui_bz_companion_status"])
                     self.assertEqual(player.get_field("score"), 1234)  # nobody is hired twice
                     self.assertEqual(_carryovers(gsc), [{"player": "P7", "map": dest_map, "saved": "3:1,0:2,1:3", "restored": "WONDER,RIFLE,SMG", "dropped": "0"}])
@@ -174,7 +174,7 @@ class TestRoundTrip(unittest.TestCase):
         for p in (p2, p1):
             _restore(gsc, p, SUMPF)
         self.assertEqual((_tiers(gsc, p1), _tiers(gsc, p2)), ([0], [1]))
-        self.assertEqual(sorted(h.current_text for h in _squad_huds(gsc)), ["SQUAD 1: RIFLE", "SQUAD 1: SMG"])
+        self.assertEqual(sorted(h.current_text for h in _squad_huds(gsc)), ["SQUAD 1: RIFLE - FIRE AT WILL", "SQUAD 1: SMG - FIRE AT WILL"])
 
     def test_redeploys_once_per_stage(self) -> None:
         dvars = _dvars()

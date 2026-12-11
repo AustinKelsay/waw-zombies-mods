@@ -27,7 +27,7 @@ from waw_harness.scenarios import Scenario
 FUNDS = 20000
 BRUTE = "elite_brute"
 PREP_S = 8
-HUD_Y = (132, 146, 160, 174)  # lane y per HUD slot; +18 in Zombie Gauntlet (under its badge)
+HUD_Y = (132,)  # #407: every live Elite on one line at lane y 132; +18 in Zombie Gauntlet (under its badge)
 GAUNTLET_HUD_SHIFT = 18
 
 
@@ -89,8 +89,18 @@ def gauntlet_scenario(sid: str, title: str, floor: Floor, *, cycle: int, stage: 
     )
 
 
-def hud_y(slot: int, gauntlet: bool) -> int:
-    return HUD_Y[slot] + (GAUNTLET_HUD_SHIFT if gauntlet else 0)
+def hud_y(gauntlet: bool) -> int:
+    return HUD_Y[0] + (GAUNTLET_HUD_SHIFT if gauntlet else 0)
+
+
+def elite_line(kinds) -> str:
+    """The one Elite line's text without colour codes: the kinds in shipped order, a repeat as "<KIND> xN"."""
+    names = []
+    for kind in ("BRUTE", "CHARGER", "VOLATILE"):
+        n = sum(1 for k in kinds if k == kind)
+        if n:
+            names.append(kind if n == 1 else f"{kind} x{n}")
+    return " / ".join(names) or "-"
 
 
 def arrange(ctx, floor: Floor, *, set_round: int | None = None) -> int:
@@ -212,18 +222,19 @@ def check_promotions(ctx, promotes, *, health: int, plan) -> None:
 
 
 def check_readable(ctx, since: int, floor: Floor, n: int, *, gauntlet: bool) -> dict[str, str]:
-    """The pulse is loaded on this map, each Elite has a line in its slot, none sprints, and its run cycle is one
-    the map defines."""
+    """The pulse is loaded on this map, every Elite is on the one HUD line (#407), none sprints, and its run cycle is
+    one the map defines."""
     fx = [e for e in pl.variant_events(ctx, since, "fx") if e.fields.get("id") == BRUTE]
     ctx.require("pulse_logged", len(fx) >= n, str([e.raw for e in fx]))
     ctx.require("pulse_loaded_on_this_map", all(e.fields.get("loaded") == "1" for e in fx), str([e.raw for e in fx]))
     shows = [e for e in pl.variant_events(ctx, since, "hud") if e.fields.get("state") == "show"]
     ys = sorted(int(e.fields["y"]) for e in shows)
-    want_ys = [hud_y(i, gauntlet) for i in range(n)]
-    ctx.require("hud_lines_in_their_slots", ys[:n] == want_ys, f"{ys} want {want_ys}")
+    want_ys = [hud_y(gauntlet)] * n
+    ctx.require("hud_one_line", ys[:n] == want_ys, f"{ys} want {want_ys}")
     state = pl.variant(ctx)
     want_hud = "|".join(f"{i}:BRUTE" for i in range(n))
-    ctx.require("hud_lines_up", state.get("elite_hud") == want_hud, str(state))
+    ctx.require("hud_lists_every_elite", state.get("elite_hud") == want_hud, str(state))
+    ctx.require("hud_line_text", state.get("elite_line") == elite_line(["BRUTE"] * n), str(state))
     ctx.require("elites_alive", len(live_elites(ctx)) == n, str(state))
     ctx.require("never_sprints", state.get("move") == "run" and state.get("sprint_anim") == "0", str(state))
     run = state.get("run", "-")

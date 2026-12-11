@@ -2844,7 +2844,7 @@ bzt_agent_probe_variant()
 		";melee_range=" + GetDvar( "ai_meleeRange" ) + ";drops=" + bzt_agent_probe_powerup_drops() + ";t=" + GetTime() +
 		";hud=" + bzt_agent_bool( IsDefined( level.bz_variants_hud ) ) + ";bar_w=" + bzt_agent_variant_bar_w() +
 		";variants=" + bzt_agent_variant_list( ai ) + ";elite_hud=" + bzt_agent_elite_hud() +
-		";zombies=" + bzt_agent_stock_zombies( ai ) + ";round_drops=" + bzt_agent_int_field( level.powerup_drop_count );
+		";elite_line=" + bzt_agent_elite_line() + ";zombies=" + bzt_agent_stock_zombies( ai ) + ";round_drops=" + bzt_agent_int_field( level.powerup_drop_count );
 	if ( !IsDefined( z ) )
 	{
 		return out;
@@ -2911,7 +2911,7 @@ bzt_agent_variant_list( ai )
 	return out;
 }
 
-// #360: the Elite HUD lines up, as slot:text, "|"-separated ("-" for none).
+// #360: the Elites on the HUD line, as slot:text, "|"-separated ("-" for none).
 bzt_agent_elite_hud()
 {
 	out = "";
@@ -2936,6 +2936,16 @@ bzt_agent_elite_hud()
 		return "-";
 	}
 	return out;
+}
+
+// #407: the one Elite line as drawn, without its colour codes ("-" for none).
+bzt_agent_elite_line()
+{
+	if ( !IsDefined( level.bz_variants_elite_line_hud ) || !IsDefined( level.bz_variants_elite_line_plain ) )
+	{
+		return "-";
+	}
+	return level.bz_variants_elite_line_plain;
 }
 
 // Live stock zombies other than Zombie Variants and Hellhounds.
