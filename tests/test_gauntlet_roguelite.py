@@ -39,6 +39,8 @@ STOCK_MAPS = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"
 MOD_STANDARD = ["staminup", "mule_kick", "ap", "lightweight", "brawler"]
 APEX = ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky"]
 POOL = MOD_STANDARD + APEX
+# The stock power switch flag each map's Roguelite machines wait on (#392); the rest are always on.
+POWER_FLAG = {"nazi_zombie_asylum": "electric_switch_used", "nazi_zombie_factory": "electricity_on"}
 
 
 def _events(gsc, kind: str) -> list[dict[str, str]]:
@@ -68,10 +70,22 @@ class RogueliteCase(unittest.TestCase):
         self.player = FakeEntity("HostPlayer", ent_num=0)
         self.gsc.players.append(self.player)
 
-    def roguelite_on(self, map_name: str = "nazi_zombie_factory") -> None:
+    def roguelite_on(self, map_name: str = "nazi_zombie_factory", powered: bool = True) -> None:
+        """Roguelite on ``map_name``; ``powered`` sets the map's stock power flag (#392) if it has one."""
         self.dvars.set("gauntlet_enabled", "1")
         self.dvars.set("gauntlet_roguelite", "1")
         self.gsc.level.set_field("script", map_name)
+        self.set_power(map_name, powered)
+
+    def set_power(self, map_name: str, powered: bool) -> None:
+        flag = POWER_FLAG.get(map_name)
+        if flag is None:
+            return
+        flags = self.gsc.level.get_field("flag")
+        if flags is UNDEFINED:
+            flags = GscArray()
+            self.gsc.level.set_field("flag", flags)
+        flags.set_item(flag, powered)
 
     def boot(self) -> None:
         """Pre-zombiemode hook order: Gauntlet pre-init registers Roguelite, then bz_pre_init and bz_init."""
@@ -602,6 +616,113 @@ class TestPlayerWatch(RogueliteCase):
         self.assertEqual(self.tick(pressed=True), "refused")
         self.assertEqual(self.player.get_field("score"), 20000)
         self.assertEqual([b["status"] for b in _events(self.gsc, "ROGUELITE_BUY")], ["unavailable"])
+
+
+class TestMachinePower(RogueliteCase):
+    """#392: Roguelite machines on Verruckt and Der Riese sell only once the map's power is on."""
+
+    SPOTS = {
+        "nazi_zombie_prototype": "n_spawn_west,n_help_west,n_upstairs_south",
+        "nazi_zombie_asylum": "a_north_spawn,a_upstairs_north,a_upstairs_south",
+        "nazi_zombie_sumpf": "s_hut_ground,s_porch,s_doctor_hut",
+        "nazi_zombie_factory": "f_courtyard,f_garage,f_thompson_room",
+    }
+
+    stand_at_machine = TestPlayerWatch.stand_at_machine
+    tick = TestPlayerWatch.tick
+    prompt = TestPlayerWatch.prompt
+
+    def arrange(self, map_name: str, powered: bool) -> None:
+        self.roguelite_on(map_name, powered=powered)
+        self.dvars.set("gauntlet_test_roguelite_perks", "lightweight,lucky,ap")
+        self.dvars.set("gauntlet_test_roguelite_spots", self.SPOTS[map_name])
+        self.boot()
+        self.player.set_field("score", 20000)
+        self.stand_at_machine(self.player)
+
+    def list_text(self) -> str:
+        return self.gsc.level.get_field("gauntlet_rl_list_hud").text
+
+    def test_only_verruckt_and_der_riese_gate_on_their_switch_flag(self) -> None:
+        for map_name in STOCK_MAPS:
+            with self.subTest(map_name):
+                self.assertEqual(self.gsc.call(RL_MOD, "roguelite_power_flag", map_name), POWER_FLAG.get(map_name, ""))
+                self.gsc.level.set_field("script", map_name)
+                self.gsc.level.set_field("flag", GscArray())
+                self.assertEqual(self.gsc.call(RL_MOD, "roguelite_machines_powered"), map_name not in POWER_FLAG)
+
+    def test_before_power_use_refuses_at_no_charge_then_the_switch_unlocks_it(self) -> None:
+        for map_name in POWER_FLAG:
+            with self.subTest(map_name):
+                self.setUp()
+                self.arrange(map_name, powered=False)
+                self.assertEqual(self.tick(pressed=False), "idle")
+                self.assertEqual(self.prompt(), ("You must turn on the power first", 1))
+                self.assertEqual(self.tick(pressed=True), "refused")
+                self.assertEqual(self.player.get_field("score"), 20000)
+                self.assertIs(self.player.get_field("bz_perks").get_item("lightweight"), UNDEFINED)
+                (buy,) = _events(self.gsc, "ROGUELITE_BUY")
+                self.assertEqual((buy["category"], buy["status"], buy["cost"], buy["score"]), ("perk", "no_power", "0", "20000"))
+                self.assertIn((self.player, "no_cha_ching"), self.gsc.played_local_sounds)
+                self.assertNotIn("PERK_APPLIED", "\n".join(self.gsc.emitted_events))
+                # The real switch throws the stock flag: the next fresh press buys Tier 1.
+                self.set_power(map_name, True)
+                self.gsc.sim_time_ms += 800
+                self.assertEqual(self.tick(pressed=False), "idle")
+                self.assertEqual(self.prompt(), ("Press [{+activate}] to buy Lightweight [2500]", 1))
+                self.assertEqual(self.tick(pressed=True), "bought")
+                self.assertEqual(self.player.get_field("score"), 17500)
+
+    def test_a_flag_the_map_has_not_initialized_reads_as_no_power(self) -> None:
+        self.arrange("nazi_zombie_factory", powered=False)
+        self.gsc.level.set_field("flag", UNDEFINED)
+        self.tick(pressed=False)
+        self.assertEqual(self.tick(pressed=True), "refused")
+        self.assertEqual(self.player.get_field("score"), 20000)
+
+    def test_nacht_and_shi_no_numa_machines_are_always_on(self) -> None:
+        for map_name in ("nazi_zombie_prototype", "nazi_zombie_sumpf"):
+            with self.subTest(map_name):
+                self.setUp()
+                self.arrange(map_name, powered=False)
+                self.gsc.level.set_field("flag", GscArray())
+                self.tick(pressed=False)
+                self.assertEqual(self.prompt(), ("Press [{+activate}] to buy Lightweight [2500]", 1))
+                self.assertEqual(self.tick(pressed=True), "bought")
+                self.assertTrue(self.list_text().startswith("PERK MACHINES: "))
+
+    def test_machine_list_marks_no_power_until_the_switch(self) -> None:
+        self.arrange("nazi_zombie_asylum", powered=False)
+        names = ", ".join(self.gsc.call(RL_MOD, "roguelite_display_name", p) for p in ("lightweight", "lucky", "ap"))
+        self.assertEqual(self.list_text(), "PERK MACHINES (no power): " + names)
+        self.assertIn("roguelite_watch_list_power", [f for r, f, _ in self.gsc.thread_intents if r is self.gsc.level])
+        waits = []
+
+        def driver(receiver, name, args):
+            if name == "wait":
+                waits.append(args)
+                self.set_power("nazi_zombie_asylum", True)
+
+        self.gsc.async_driver = driver
+        perks = self.gsc.level.get_field("gauntlet_rl_spawned_perks")
+        self.gsc.call(RL_MOD, "roguelite_watch_list_power", perks)
+        self.assertEqual(len(waits), 1)
+        self.assertEqual(self.list_text(), "PERK MACHINES: " + names)
+
+    def test_powered_map_lists_without_the_marker_and_starts_no_watcher(self) -> None:
+        self.arrange("nazi_zombie_factory", powered=True)
+        self.assertTrue(self.list_text().startswith("PERK MACHINES: "))
+        self.assertNotIn("roguelite_watch_list_power", " ".join(f for _, f, _ in self.gsc.thread_intents))
+
+    def test_stock_machine_tier_two_keeps_its_own_power_notify(self) -> None:
+        self.arrange("nazi_zombie_factory", powered=False)
+        stock = self.gsc.call(RL_MOD, "roguelite_target_for_machine", self.gsc.level.get_field("gauntlet_rl_machines").to_list()[0])
+        stock.set_field("stock_only_t2", True)
+        stock.set_field("perk_id", "juggernog")
+        stock.set_field("is_apex", False)
+        self.player.give_perk("specialty_armorvest")
+        self.gsc.call(RL_MOD, "roguelite_sync_stock_perks", self.player)
+        self.assertTrue(self.gsc.call(RL_MOD, "roguelite_try_buy", self.player, stock, "perk_t2"))
 
 
 class TestStockMachines(RogueliteCase):

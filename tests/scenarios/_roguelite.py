@@ -7,6 +7,9 @@ and checks:
 - no Specialty Perk Station spawns, and the other Stations do;
 - the roll (``ROGUELITE_PERKS``) names exactly 3 perks, at most one Apex Perk, and matches the
   3 ``ROGUELITE_MACHINE`` spawns, each on a known candidate spot in its own zone;
+- on Verruckt and Der Riese (#392), real Use before the power is on refuses with
+  ``status=no_power`` at no charge, under the stock "You must turn on the power first" prompt and a
+  ``PERK MACHINES (no power)`` list, and the real power switch unlocks the machine;
 - real Use (held F) in front of a Standard Perk's machine buys Tier 1, then Perk Tier 2, at the
   catalog prices, and the perk shows in ``probe perks``;
 - a screenshot of every machine.
@@ -22,6 +25,7 @@ import time
 
 import _common as common
 import _matrix
+import _world_state as world
 from _station_placement import capture_placement, photo_views
 from waw_harness.scenarios import Scenario
 
@@ -41,6 +45,8 @@ OTHER_STATIONS = {
     "sumpf": ["arsenal", "class", "pap"],
     "factory": ["arsenal", "class"],
 }
+# Maps whose Roguelite machines wait on the stock power switch (#392); Nacht and Shi No Numa are always on.
+POWERED_MAPS = ("asylum", "factory")
 BUY_STAND_U = 44  # Use reaches 64 units from the machine origin
 PHOTO_STAND_U = 90
 
@@ -120,6 +126,20 @@ def require_roll(ctx, short: str, roll: dict[str, str], spawned: list[dict[str, 
     return perks
 
 
+def refuse_before_power(ctx, machine: dict[str, str]) -> None:
+    """#392: before the switch, a fresh Use is refused with status=no_power and costs nothing."""
+    score = int(ctx.probe("hud")["score"])
+    refused = use_machine(ctx, machine)
+    ctx.capture(f"{machine['perk']}_before_power")
+    ctx.require("no_power_refused", (refused.fields.get("category"), refused.fields.get("status")) == ("perk", "no_power"),
+                refused.raw)
+    ctx.require("no_power_free", refused.fields.get("cost") == "0", refused.raw)
+    ctx.require("no_power_no_debit", int(ctx.probe("hud")["score"]) == score, "")
+    perks = ctx.probe("perks")
+    ctx.require("no_power_not_owned", machine["perk"] not in perks.get("t1", "").split(","), str(perks))
+    time.sleep(0.8)  # past the 0.75 s Use cooldown
+
+
 def buy_tiers(ctx, machine: dict[str, str]) -> None:
     perk = machine["perk"]
     score = int(ctx.probe("hud")["score"])
@@ -159,6 +179,9 @@ def run_machines(ctx, short: str) -> None:
     with ctx.step("buy_tier1_then_tier2"):
         standard = [m for m in spawned if m["perk"] in STANDARD_PRICE]
         ctx.require("a_standard_perk_machine", bool(standard), str(spawned))
+        if short in POWERED_MAPS:
+            refuse_before_power(ctx, standard[0])
+            world.flip_power(ctx, world.PLANS[short])
         buy_tiers(ctx, standard[0])
     with ctx.step("no_script_errors"):
         errors = ctx.tail.fatal_errors(0)

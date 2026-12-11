@@ -11,6 +11,12 @@
 // stale gauntlet_roguelite 1 alone never changes Classic, Enhanced or plain Zombie Gauntlet.
 // Stock-machine Tier 2 uses the Base Zombies perk feature gate instead.
 //
+// Power (#392): on Verruckt and Der Riese a Roguelite machine sells only once the map's stock
+// power switch is thrown (the same flag the stock machines wait on); before that its prompt reads
+// the stock "You must turn on the power first" and Use refuses with status=no_power at no charge.
+// Nacht has no power and Shi No Numa has no switch (operator decision 2026-12-11), so their
+// machines are always on.
+//
 // Machines are server script_models, so every co-op client sees the host's roll. Telemetry:
 //   GAUNTLET_EVENT|ROGUELITE_PERKS|map=;perks=;spots=;previous=;pool=
 //   GAUNTLET_EVENT|ROGUELITE_MACHINE|map=;perk=;spot=;zone=;x=;y=;z=;yaw=;wall=;model=
@@ -833,6 +839,42 @@ roguelite_watch_stock_power( stock )
 	stock.powered = true;
 }
 
+// Stock level flag thrown by the map's power switch; "" when the map's Roguelite machines are
+// always on (Nacht has no power; Shi No Numa has no switch, operator decision 2026-12-11).
+roguelite_power_flag( map_name )
+{
+	if ( map_name == "nazi_zombie_asylum" )
+	{
+		return "electric_switch_used";
+	}
+	if ( map_name == "nazi_zombie_factory" )
+	{
+		return "electricity_on";
+	}
+	return "";
+}
+
+// Read level.flag directly rather than through common_scripts\utility::flag(), which would add a
+// cross-file script reference. A flag the map has not initialized yet reads as no power.
+roguelite_machines_powered()
+{
+	if ( !IsDefined( level.script ) )
+	{
+		return true;
+	}
+	name = roguelite_power_flag( tolower( level.script ) );
+	if ( name == "" )
+	{
+		return true;
+	}
+	return IsDefined( level.flag ) && IsDefined( level.flag[name] ) && level.flag[name];
+}
+
+roguelite_no_power_text()
+{
+	return "You must turn on the power first";
+}
+
 // ---------------------------------------------------------------------------
 // Player prompt and Use
 // ---------------------------------------------------------------------------
@@ -1201,7 +1243,12 @@ roguelite_watch_tick( player )
 		roguelite_hide_prompt( player );
 		return "none";
 	}
-	roguelite_show_prompt( player, roguelite_prompt_text( category, target.display_name, target.perk_id ) );
+	text = roguelite_prompt_text( category, target.display_name, target.perk_id );
+	if ( !target.stock_only_t2 && !roguelite_machines_powered() )
+	{
+		text = roguelite_no_power_text();
+	}
+	roguelite_show_prompt( player, text );
 	if ( !pressed || was_pressed || category == "" )
 	{
 		return "idle";
@@ -1243,7 +1290,12 @@ roguelite_watch_disconnect()
 roguelite_try_buy( player, target, category )
 {
 	state = state_api();
-	if ( roguelite_is_drinking( player ) )
+	if ( !target.stock_only_t2 && !roguelite_machines_powered() )
+	{
+		// Before the map's power: refuse at no charge (stock machines gate on their own notify).
+		res = [[ state.bz_make_purchase_result ]]( "no_power", target.perk_id, 0, [[ state.bz_state_get_score_safe ]]( player ) );
+	}
+	else if ( roguelite_is_drinking( player ) )
 	{
 		// A stock machine has charged the player but not set the perk yet.
 		res = [[ state.bz_make_purchase_result ]]( "unavailable", target.perk_id, 0, [[ state.bz_state_get_score_safe ]]( player ) );
@@ -1301,14 +1353,20 @@ roguelite_clear_blur()
 
 // This map's machines as one line under the Gauntlet badge: "PERK MACHINES: Stamin-Up, Mule Kick, Lucky",
 // below the Prep Phase banner. #384: one HUD element, not one per line. Every all-client element counts against each client's
-// 31-element cap, and a full kit already fills most of it.
-roguelite_list_text( perks )
+// 31-element cap, and a full kit already fills most of it. Before the map's power (#392) the
+// header reads "PERK MACHINES (no power):" and turns back to "PERK MACHINES:" once it is on.
+roguelite_list_text( perks, powered )
 {
+	header = "PERK MACHINES: ";
+	if ( !powered )
+	{
+		header = "PERK MACHINES (no power): ";
+	}
 	if ( perks.size == 0 )
 	{
-		return "PERK MACHINES: none";
+		return header + "none";
 	}
-	text = "PERK MACHINES: " + roguelite_display_name( perks[0] );
+	text = header + roguelite_display_name( perks[0] );
 	for ( i = 1; i < perks.size; i++ )
 	{
 		text = text + ", " + roguelite_display_name( perks[i] );
@@ -1332,9 +1390,29 @@ roguelite_create_list_hud( perks )
 	hud.fontScale = 1.0;
 	hud.color = ( 0.95, 0.85, 0.45 );
 	hud.alpha = 0.85;
-	hud SetText( roguelite_list_text( perks ) );
+	powered = roguelite_machines_powered();
+	hud SetText( roguelite_list_text( perks, powered ) );
 	level.gauntlet_rl_list_huds[0] = hud;
 	level.gauntlet_rl_list_hud = hud;
+	if ( !powered )
+	{
+		level thread roguelite_watch_list_power( perks );
+	}
+}
+
+// Relabels the list once the map's power is on; ends with the list (Stage Clear, Team Wipe).
+roguelite_watch_list_power( perks )
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_rl_list_destroyed" );
+	while ( !roguelite_machines_powered() )
+	{
+		wait( 0.25 );
+	}
+	if ( IsDefined( level.gauntlet_rl_list_hud ) )
+	{
+		level.gauntlet_rl_list_hud SetText( roguelite_list_text( perks, true ) );
+	}
 }
 
 roguelite_watch_hud_cleanup( event_name )
