@@ -25,12 +25,12 @@ ANNOUNCE = "DIRECTIVE: HEADHUNTER - headshots 2x, body shots 0.7x"
 
 
 def gauntlet_dvars(map_short: str, *, cycle: int, stage: int, start_round: int, target_round: int,
-                   extra: tuple[tuple[str, str], ...] = ()) -> tuple[tuple[str, str], ...]:
+                   prep_s: int = PREP_S, extra: tuple[tuple[str, str], ...] = ()) -> tuple[tuple[str, str], ...]:
     """Run dvars that resume ``map_short`` as ``stage`` from ``start_round`` (as _elite_director does)."""
     others = [m for m in ("prototype", "asylum", "sumpf", "factory") if m != map_short]
     order = [*others[: stage - 1], map_short, *others[stage - 1:]]
     dvars = dict(ws.run_dvars(cycle, stage, order, ("gauntlet_test_target_round", str(target_round)),
-                              ("gauntlet_test_prep_duration", str(PREP_S)), *extra))
+                              ("gauntlet_test_prep_duration", str(prep_s)), *extra))
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
                  gauntlet_target_round=str(target_round))
     return tuple(dvars.items())
@@ -54,7 +54,7 @@ def require_roll(ctx, *, stage: int, forced: bool):
     ctx.require("forced" if forced else "natural_roll", roll.fields.get("forced") == ("1" if forced else "0"), roll.raw)
     ctx.require("der_riese_pool", forced or roll.fields.get("pool") == "headhunter", roll.raw)
     apply = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=10.0, event="apply")
-    ctx.require("badge_suffix", apply.fields.get("badge") == " HEADHUNTER", apply.raw)
+    ctx.require("badge_suffix", apply.fields.get("badge") == "HEADHUNTER" and ";badge= HEADHUNTER" in apply.raw, apply.raw)
     return roll
 
 

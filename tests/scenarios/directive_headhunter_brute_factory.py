@@ -13,7 +13,7 @@ import _elite_director as ed
 SCENARIO = dv.scenario(
     "directive_headhunter_brute_factory",
     "Headhunter on Der Riese Stage 3: a forced roll, and a Brute's body shots take 0.35x (#426)",
-    dv.gauntlet_dvars("factory", cycle=1, stage=3, start_round=13, target_round=18,
+    dv.gauntlet_dvars("factory", cycle=1, stage=3, start_round=13, target_round=18, prep_s=15,
                       extra=(("gauntlet_test_directive", "headhunter"),)),
     timeout_s=1500.0,
 )
