@@ -638,6 +638,7 @@ bz_init()
 	// Patched stock powerup_drop() calls these pointers; Classic Mode never sets them.
 	level.bz_powerup_drop_plan_fn = ::bz_powerup_drop_plan;
 	level.bz_powerup_dropped_fn = ::bz_powerup_dropped;
+	bz_zero_stock_point_penalties();
 
 	fields = [];
 	fields[0] = bz_log_kv( "map", bz_get_map_name() );
@@ -677,6 +678,22 @@ bz_init()
 	}
 
 	maps\_bz_test_seam::bz_test_start_selftests();
+}
+
+// Players keep their points through a down, a revive and a bleed-out (system-wide ADR-0002, #385).
+// Stock player_reduce_points() takes penalty_downed_percent (5%) from a downed player and, when a
+// player bleeds out, penalty_no_revive_percent (10%) from every other living player. Stock
+// init_levelvars() sets both in _zombiemode main() before round_start() calls bz_init(). Der Riese's
+// reviver bonus is the downed player's loss (capped at 300), so it becomes 0 too. Only bz_init()
+// calls this, and Classic Mode never runs it, so Classic keeps the stock penalties.
+bz_zero_stock_point_penalties()
+{
+	if ( !IsDefined( level.zombie_vars ) )
+	{
+		return;
+	}
+	level.zombie_vars["penalty_downed_percent"] = 0;
+	level.zombie_vars["penalty_no_revive_percent"] = 0;
 }
 
 bz_watch_connecting_players()

@@ -1,8 +1,10 @@
 ---
-status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003, and the v0.9.12 Points Floor change
+status: amended by ADR-0004, ADR-0006, Zombie Gauntlet ADR-0002, Zombie Gauntlet ADR-0003, the v0.9.12 Points Floor change, and the v0.13.1 no-penalty rule (#385)
 ---
 
 > **Amended (v0.9.12, commit 7293564):** the Points Floor is now **100 x the Stage's starting round, clamped to 500–2,000** (`get_points_floor` in `mod/maps/_gauntlet_rules.gsc`), not `starting_round * 500`. It tops up a player who carries less; it never replaces carried points.
+
+> **Amended (v0.13.1, #385): no down or bleed-out penalty.** In Enhanced Mode and Zombie Gauntlet a down, a revive, a bleed-out and a respawn never lower anyone's points. Stock `player_reduce_points()` took 5% from a downed player (`penalty_downed_percent`) and, when a player bled out, 10% from every other living player (`penalty_no_revive_percent`, through `player_died_penalty()`). `bz_init()` sets both `level.zombie_vars` entries to 0 (`bz_zero_stock_point_penalties` in `mod/maps/_bz_hooks.gsc`), after stock `init_levelvars()` and before any player can go down. Der Riese pays a reviver the downed player's loss, capped at 300, so that bonus is now 0 as well. The stock respawn top-up to 1,500 after round 6 is unchanged. Classic Mode never runs `bz_init()` and keeps the stock penalties. Offline: `tests/test_bz_keep_points.py`; live: `solo_down_controls`.
 
 # Points-only cross-map carryover with Points Floor and Prep Phase
 

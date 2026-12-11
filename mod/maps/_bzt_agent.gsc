@@ -86,6 +86,19 @@ bzt_agent_start_enabled()
 	level.bzt_last_seq = GetDvarInt( "bzt_seq" );
 	level.bzt_ai_frozen = false;
 	level thread bzt_agent_poll_loop();
+	level thread bzt_agent_report_end_scores();
+}
+
+// Read-only (#385): every player's points once the game ends. The command loop ends on "end_game",
+// so the score after a stock down that ends a solo game can be read only here.
+bzt_agent_report_end_scores()
+{
+	level waittill( "end_game" );
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		bzt_agent_emit( "END_SCORE", "index=" + i + ";player=" + bzt_agent_label( players[i] ) + ";score=" + players[i].score + ";t=" + GetTime() );
+	}
 }
 
 bzt_agent_poll_loop()

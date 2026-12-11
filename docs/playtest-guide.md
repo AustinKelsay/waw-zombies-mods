@@ -27,6 +27,14 @@ New this batch (see [Playtest 4 batch](#playtest-4-batch-new)):
 
 If you lose something, note the map, the round, and what you were holding.
 
+## Points through downs (v0.13.1, new)
+
+- In Enhanced Mode and the Gauntlet, going down, being revived, bleeding out and respawning no longer cost anyone points. The original game took 5% from a downed player, and 10% from every teammate when someone bled out.
+- On Der Riese a reviver used to get the downed player's lost points back (up to 300). Nothing is lost now, so a revive pays nothing.
+- A player who bleeds out still respawns with at least 1,500 points after round 6, as in the original game.
+- Classic Mode keeps the original penalties.
+- Try it in co-op: note both players' points before and after a down, a revive, and a bleed-out with respawn.
+
 ## Elites batch (v0.13.0, new)
 
 Everything here is in Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite. Classic Mode has none of it. Spec: #106.
