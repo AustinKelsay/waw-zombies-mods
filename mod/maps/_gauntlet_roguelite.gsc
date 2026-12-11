@@ -1658,6 +1658,8 @@ roguelite_drink_settle( player, drink, drank, result )
 // below the Prep Phase banner. #384: one HUD element, not one per line. Every all-client element counts against each client's
 // 31-element cap, and a full kit already fills most of it. Before the map's power (#392) the
 // header reads "PERK MACHINES (no power):" and turns back to "PERK MACHINES:" once it is on.
+// #407: the list shows only during the Prep Phase (roguelite_list_prep_window), so it is gone before the
+// round's own HUD (an Elite, Power-ups, score popups) arrives.
 roguelite_list_text( perks, powered )
 {
 	header = "PERK MACHINES: ";
@@ -1701,6 +1703,57 @@ roguelite_create_list_hud( perks )
 	{
 		level thread roguelite_watch_list_power( perks );
 	}
+	level thread roguelite_list_prep_window();
+}
+
+// How long the list stays on a Stage with no Prep Phase (the opening Stage starts at round 1): as long as a
+// Prep Phase lasts (maps\_gauntlet_rules get_prep_phase_duration).
+roguelite_list_no_prep_s()
+{
+	return 45;
+}
+
+// True when this Stage runs a Prep Phase: maps\_gauntlet_mode sets level.gauntlet_stage_info (a field read, no
+// cross-file reference) before round 1, with prep_duration 0 on the opening Stage. Undefined (not yet set, or
+// no Gauntlet) counts as none.
+roguelite_stage_has_prep()
+{
+	info = level.gauntlet_stage_info;
+	return IsDefined( info ) && IsDefined( info.prep_duration ) && Int( info.prep_duration ) > 0;
+}
+
+// #407: the list comes down when the Prep Phase ends ("gauntlet_prep_phase_done", maps\_gauntlet_mode), or
+// after roguelite_list_no_prep_s() on a Stage without one. Stage Clear, Team Wipe and end_game still take
+// it down first (roguelite_watch_hud_cleanup).
+roguelite_list_prep_window()
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_rl_list_destroyed" );
+	// The Stage's info is set during the map's start-up; wait for it (bounded) before choosing.
+	for ( waited = 0; waited < 1200 && !IsDefined( level.gauntlet_stage_info ); waited++ )
+	{
+		wait( 0.05 );
+	}
+	reason = "prep_done";
+	if ( roguelite_stage_has_prep() )
+	{
+		level waittill( "gauntlet_prep_phase_done" );
+	}
+	else
+	{
+		reason = "no_prep";
+		wait( roguelite_list_no_prep_s() );
+	}
+	if ( !IsDefined( level.gauntlet_rl_list_hud ) )
+	{
+		return;
+	}
+	fields = [];
+	fields[0] = kv( "event", "list_hidden" );
+	fields[1] = kv( "reason", reason );
+	emit( "ROGUELITE_LIST", fields );
+	// Last: its notify ends this thread.
+	roguelite_destroy_list_hud();
 }
 
 // Relabels the list once the map's power is on; ends with the list (Stage Clear, Team Wipe).

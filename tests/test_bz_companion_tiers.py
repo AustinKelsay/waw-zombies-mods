@@ -971,7 +971,7 @@ class TestCompanionUpgradeRejectedModel(unittest.TestCase):
         # Paid, armed and shown: only the hand model is missing.
         self.assertEqual((player.get_field("score"), comp.get_field("bz_tier")), (42000, 1))
         self.assertEqual(comp.get_field("bz_weapon"), "zombie_thompson")
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: SMG"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 1: SMG - FIRE AT WILL"])
         self.assertEqual(player.client_dvars["ui_bz_companion_up1"], "Nikolai: SMG to LMG (5000)")
         self.assertTrue(any("|COMPANION_UPGRADE|" in e for e in gsc.emitted_events[before:]))
         self.assertEqual(comp.attachments, [("bz_companion_rig", "j_spine4")])
@@ -998,7 +998,7 @@ class TestCompanionTierPersistence(unittest.TestCase):
         comps = _companions(gsc)
         self.assertEqual([c.get_field("bz_tier") for c in comps], [3, 1, 0])
         self.assertEqual([c.get_field("bz_weapon") for c in comps], ["ray_gun", "zombie_thompson", "zombie_m1garand"])
-        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER SMG RIFLE"])
+        self.assertEqual([h.current_text for h in _squad_huds(gsc)], ["SQUAD 3: WONDER SMG RIFLE - FIRE AT WILL"])
 
     def test_released_companions_take_their_tier_with_them(self) -> None:
         _, gsc, (player,) = _setup()
@@ -1126,24 +1126,29 @@ class TestSquadHud(unittest.TestCase):
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sync_status_all")
         self.assertEqual(_squad_huds(gsc), [])
 
-    def test_squad_and_fixed_order_elements_updated_in_place(self) -> None:
+    def test_squad_and_order_share_one_element_updated_in_place(self) -> None:
+        # #407: the squad and its order are one client HUD element, not two.
         _, gsc, (p1, p2) = _setup(player_count=2)
         before = len(gsc.live_hud_elems)
         _hire(gsc, p1)
         (hud,) = _squad_huds(gsc)
         self.assertIs(hud.owner, p1)
-        self.assertEqual(hud.current_text, "SQUAD 1: RIFLE")
+        self.assertEqual(hud.current_text, "SQUAD 1: RIFLE - FIRE AT WILL")
         self.assertEqual((hud.get_field("x"), hud.get_field("y")), (-12, 100))
         self.assertTrue(hud.get_field("hidewheninmenu"))
         _hire(gsc, p1)
         _upgrade(gsc, p1, 2)
-        self.assertEqual(hud.current_text, "SQUAD 2: RIFLE SMG")
-        order = p1.get_field("bz_companion_order_hud")
+        self.assertEqual(hud.current_text, "SQUAD 2: RIFLE SMG - FIRE AT WILL")
+        self.assertIs(p1.get_field("bz_companion_order_hud"), UNDEFINED)
         for value in ("spare_crawlers", "hold_fire", "fire_at_will"):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_set_order", p1, value, "use")
-        self.assertEqual(order.set_text_calls, ["FIRE AT WILL", "SPARE CRAWLERS", "HOLD FIRE", "FIRE AT WILL"])
-        self.assertEqual(hud.set_text_calls, ["SQUAD 1: RIFLE", "SQUAD 2: RIFLE RIFLE", "SQUAD 2: RIFLE SMG"])
-        self.assertEqual(len(gsc.live_hud_elems) - before, 2)
+        self.assertEqual(hud.set_text_calls, ["SQUAD 1: RIFLE - FIRE AT WILL", "SQUAD 2: RIFLE RIFLE - FIRE AT WILL",
+                                              "SQUAD 2: RIFLE SMG - FIRE AT WILL", "SQUAD 2: RIFLE SMG - SPARE CRAWLERS",
+                                              "SQUAD 2: RIFLE SMG - HOLD FIRE", "SQUAD 2: RIFLE SMG - FIRE AT WILL"])
+        # The probe's squad and order fields stay apart.
+        self.assertEqual((p1.get_field("bz_companion_hud_text"), p1.get_field("bz_companion_order_text")),
+                         ("SQUAD 2: RIFLE SMG", "FIRE AT WILL"))
+        self.assertEqual(len(gsc.live_hud_elems) - before, 1)
         self.assertTrue(all(t.isascii() for t in hud.set_text_calls))
 
     def test_unchanged_text_is_not_reset(self) -> None:
@@ -1198,7 +1203,7 @@ class TestSquadHud(unittest.TestCase):
         (hud,) = _squad_huds(gsc)
         self.assertIs(hud.owner, p2)
         self.assertEqual([c.get_field("bz_owner") for c in _companions(gsc)], [p2])
-        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 2)
+        self.assertEqual(gsc.level.get_field("bz_companion_hud_elems").size, 1)
         self.assertIn("Squad 2/4", p2.client_dvars["ui_bz_companion_status"])
 
     def test_line_sits_18_lower_under_the_gauntlet_badge(self) -> None:
@@ -1213,7 +1218,7 @@ class TestSquadHud(unittest.TestCase):
         self.assertIs(gsc.level.get_field("bz_companion_hud_elems"), UNDEFINED)
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
         _hire(gsc, player)
-        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 2)
+        self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 1)
         gsc.call(BZ_COMPANIONS_MOD, "bz_companions_release_owner", player, "test")
         self.assertEqual(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_count_huds"), 0)
 

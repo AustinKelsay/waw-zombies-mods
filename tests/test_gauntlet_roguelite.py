@@ -23,7 +23,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from tests.gsc_runtime import FakeDvarStore, GscArray, UNDEFINED, parse_source  # noqa: E402
+from tests.gsc_runtime import FakeDvarStore, GscArray, GscStruct, UNDEFINED, parse_source  # noqa: E402
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, FakeEntity  # noqa: E402
 from tests.waw_sim.domains.stations import StationHudRuntime  # noqa: E402
 from tests.test_bz_companions_enhanced import GATES, LEAKS, MenuSession  # noqa: E402
@@ -729,6 +729,83 @@ class TestMachinePower(RogueliteCase):
         self.arrange("nazi_zombie_factory", powered=True)
         self.assertTrue(self.list_text().startswith("PERK MACHINES: "))
         self.assertNotIn("roguelite_watch_list_power", " ".join(f for _, f, _ in self.gsc.thread_intents))
+
+    def stage_info(self, prep_duration: int) -> None:
+        info = GscStruct()
+        info.set_field("prep_duration", prep_duration)
+        self.gsc.level.set_field("gauntlet_stage_info", info)
+
+    def run_prep_window(self, on_wait) -> list:
+        waits = []
+
+        def driver(receiver, name, args):
+            if name in ("wait", "waittill"):
+                waits.append((name, list(args)))
+                on_wait(name, args)
+
+        self.gsc.async_driver = driver
+        try:
+            self.gsc.call(RL_MOD, "roguelite_list_prep_window")
+        finally:
+            self.gsc.async_driver = None
+        return waits
+
+    def list_up(self) -> bool:
+        return any(str(h.text).startswith("PERK MACHINES") for h in self.gsc.live_hud_elems)
+
+    def test_the_list_shows_only_during_the_prep_phase(self) -> None:
+        # #407: up through the Prep Phase, gone once it ends (one all-client element back for the round).
+        self.arrange("nazi_zombie_factory", powered=True)
+        self.assertIn("roguelite_list_prep_window", [f for r, f, _ in self.gsc.thread_intents if r is self.gsc.level])
+        self.stage_info(45)
+
+        def on_wait(name, args):
+            self.assertTrue(self.list_up())
+
+        waits = self.run_prep_window(on_wait)
+        self.assertEqual(waits, [("waittill", ["gauntlet_prep_phase_done"])])
+        self.assertFalse(self.list_up())
+        self.assertIs(self.gsc.level.get_field("gauntlet_rl_list_hud"), UNDEFINED)
+        self.assertEqual(_events(self.gsc, "ROGUELITE_LIST"), [{"event": "list_hidden", "reason": "prep_done"}])
+        # The machines still sell after the list is gone.
+        self.tick(pressed=False)
+        self.assertEqual(self.tick(pressed=True), "bought")
+
+    def test_a_stage_without_a_prep_phase_shows_the_list_for_45_seconds(self) -> None:
+        self.arrange("nazi_zombie_factory", powered=True)
+        self.stage_info(0)
+        waits = self.run_prep_window(lambda name, args: None)
+        self.assertEqual(waits, [("wait", [45])])
+        self.assertFalse(self.list_up())
+        self.assertEqual(_events(self.gsc, "ROGUELITE_LIST"), [{"event": "list_hidden", "reason": "no_prep"}])
+
+    def test_the_window_waits_for_the_stage_info_before_choosing(self) -> None:
+        self.arrange("nazi_zombie_factory", powered=True)
+        self.assertIs(self.gsc.level.get_field("gauntlet_stage_info"), UNDEFINED)
+        polls = []
+
+        def on_wait(name, args):
+            if name == "wait" and args == [0.05]:
+                polls.append(args)
+                if len(polls) == 3:
+                    self.stage_info(45)
+
+        waits = self.run_prep_window(on_wait)
+        self.assertEqual(len(polls), 3)
+        self.assertEqual(waits[-1], ("waittill", ["gauntlet_prep_phase_done"]))
+        self.assertFalse(self.list_up())
+
+    def test_a_list_taken_down_first_ends_the_window(self) -> None:
+        # Stage Clear (or a Team Wipe) takes the list down during the Prep Phase: no second teardown, no event.
+        self.arrange("nazi_zombie_factory", powered=True)
+        self.stage_info(45)
+
+        def on_wait(name, args):
+            self.gsc.call(RL_MOD, "roguelite_destroy_list_hud")
+
+        self.run_prep_window(on_wait)
+        self.assertFalse(self.list_up())
+        self.assertEqual(_events(self.gsc, "ROGUELITE_LIST"), [])
 
     def test_stock_machine_tier_two_keeps_its_own_power_notify(self) -> None:
         self.arrange("nazi_zombie_factory", powered=False)
