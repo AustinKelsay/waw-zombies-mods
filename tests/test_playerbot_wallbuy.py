@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from waw_harness.playerbot_wallbuy import (  # noqa: E402
     BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, FRAME_LAG_S, TAP_HOLD_S, TAP_POLL_S, WALL_PRESSES, WALL_RETRIES,
-    buy_wall, debit_confirmed, last_movement_edge,
+    WallHoldScene, await_debit, buy_wall, debit_confirmed, last_movement_edge,
 )
 
 # attempt-6 input_log.json tail, verbatim (monotonic seconds, action, detail).
@@ -156,8 +156,11 @@ class OvershootTests(unittest.TestCase):
 class TapAndRepressTests(unittest.TestCase):
     """The wall purchase is a short tap, and a re-press needs its own fresh, OCR-confirmed prompt (#289 item 4)."""
 
-    def scripted(self, labels, taps):
-        """buy_wall over scripted frames: ``labels`` per frame, ``taps`` the HUD confirmation per tap."""
+    def scripted(self, labels, taps, debit_absent=lambda frame: True):
+        """buy_wall over scripted frames: ``labels`` per frame, ``taps`` the HUD confirmation per tap.
+
+        ``debit_absent`` is the certified evidence that the score still reads the pre-press balance (True: nothing was
+        charged, so a re-press is allowed); pass None to model a shop that cannot show it."""
         frames = iter(SimpleNamespace(t_mono=10.0 + i * .1, label=label) for i, label in enumerate(labels))
         tapped, backups = [], []
         tap_results = iter(taps)
@@ -168,7 +171,7 @@ class TapAndRepressTests(unittest.TestCase):
 
         result = buy_wall("kar98k:gun", next_frame=lambda: next(frames, None), log=[],
                           read_prompt=lambda frame: frame.label, press=press,
-                          back_up=lambda: backups.append(1))
+                          back_up=lambda: backups.append(1), debit_absent=debit_absent)
         return result, tapped, backups
 
     def test_a_tap_is_short_and_the_debit_is_polled_after_it(self):
@@ -185,6 +188,19 @@ class TapAndRepressTests(unittest.TestCase):
         self.assertEqual(result.outcome, "pressed")
         self.assertEqual(len(tapped), 3)
         self.assertLess(tapped[0], tapped[1])  # each re-press follows a newer frame
+
+    def test_an_unconfirmed_tap_is_not_repressed_without_evidence_the_debit_is_absent(self):
+        # Take 15: the -200 landed after the poll window. Without the certified score showing no debit, a re-press
+        # could buy the same gun twice, so the purchase stops unconfirmed after one tap.
+        result, tapped, _ = self.scripted(["kar98k:gun", "kar98k:gun"], [False, True], debit_absent=None)
+        self.assertEqual((result.outcome, len(tapped)), ("unconfirmed", 1))
+        self.assertEqual(result.trace[-1].get("repress_blocked"), "debit_not_shown_absent")
+
+    def test_a_late_debit_blocks_the_repress_even_when_the_prompt_still_reads(self):
+        # The score certified on the re-press frame reads the debit (300, not the pre-press 500): no second tap.
+        result, tapped, _ = self.scripted(["kar98k:gun", "kar98k:gun"], [False, True],
+                                          debit_absent=lambda frame: False)
+        self.assertEqual((result.outcome, len(tapped)), ("unconfirmed", 1))
 
     def test_no_re_press_without_the_prompt_on_a_fresh_frame(self):
         result, tapped, backups = self.scripted(["kar98k:gun", "none", "none", "none"], [False])
@@ -271,7 +287,7 @@ class WallHoldSceneTests(unittest.TestCase):
         held = None
         try:
             while time.monotonic() < since + 2.0:
-                if hold.poll(next_frame, before=500, price=200, since=since) is not None:
+                if hold.poll(next_frame, before=500, price=200, since=since, read_score=lambda f: 500) is not None:
                     held = True
                     break
                 time.sleep(.05)  # hold_until's poll interval
@@ -335,12 +351,84 @@ class WallHoldSceneTests(unittest.TestCase):
         try:
             confirmed = None
             while time.monotonic() < since + 2.0 and confirmed is None:
-                confirmed = hold.poll(next_frame, before=500, price=200, since=since)
+                confirmed = hold.poll(next_frame, before=500, price=200, since=since,
+                                      read_score=lambda f: score["value"])
                 time.sleep(.05)
         finally:
             reader.close()
         self.assertIsNotNone(confirmed)
         self.assertIs(hold.confirmed, confirmed)
+
+
+class TakeFifteenDebitReplay(unittest.TestCase):
+    """Take 15 (289-day-d9/take15, integration.mp4 read with the repo's score OCR): the -200 counted down over ~2 s.
+
+    Clip time is aligned on the tap: the input log's key_down f is clip 12.27 s, released 0.38 s later. The rendered
+    score read 500 through 12.0 s, then 5461 and 5347 (OCR over the red bar), 318, 310, 304 and exactly 300 from
+    14.4 s. The old 1.5 s poll window closed at 14.15 s, so the purchase was never confirmed. The replay drives the
+    real await_debit loop over those readings on a fake clock at 20 fps. It does not model OCR latency; certified
+    reads are tested against real threads in test_playerbot_ocr_worker.
+    """
+
+    KEY_DOWN = 12.27
+    RELEASE = KEY_DOWN + .38
+    # (clip time from which the score reads this value, the rendered value)
+    TIMELINE = [(0.0, 500), (12.4, 5461), (12.8, 5347), (13.2, 318), (13.6, 310), (14.0, 304), (14.4, 300)]
+
+    class StubReader:
+        """The scene reader's offer and newest, with no completed readings (this replay reads the score only)."""
+
+        def offer(self, frame):
+            pass
+
+        def latest(self, now=None):
+            return None
+
+        def newest(self):
+            return None
+
+    def score_at(self, t):
+        value = None
+        for start, reading in self.TIMELINE:
+            if t >= start:
+                value = reading
+        return value
+
+    def replay(self, window_s):
+        origin = 100.0  # clip time zero on the fake monotonic clock: every time below is clip seconds + origin
+        clock = {"t": origin + self.RELEASE}  # the poll starts at the tap's release (hold_use returns there)
+        scene = WallHoldScene(self.StubReader(), [], phase="wall_buy")
+
+        def next_frame():
+            clock["t"] += .05  # 20 fps: each frame is captured a frame period after the last
+            return SimpleNamespace(t_mono=clock["t"], label=None)
+
+        def read_score(frame):
+            return self.score_at(frame.t_mono - origin)
+
+        confirmed = await_debit(scene, next_frame, until=origin + self.RELEASE + window_s, before=500, price=200,
+                                since=origin + self.KEY_DOWN, read_score=read_score, clock=lambda: clock["t"])
+        return confirmed, scene, origin
+
+    def test_the_window_confirms_the_exact_300_that_take_15_showed_after_the_count(self):
+        confirmed, scene, origin = self.replay(TAP_POLL_S)
+        self.assertIsNotNone(confirmed)
+        self.assertAlmostEqual(confirmed.t_mono - origin, 14.4, delta=.06)
+        self.assertEqual([r["score"] for r in scene.reads][-1], 300)
+
+    def test_the_window_covers_the_settled_debit_with_margin(self):
+        self.assertGreater(self.RELEASE + TAP_POLL_S, 14.4 + .3)
+
+    def test_take_15s_old_window_closed_before_the_debit_settled(self):
+        confirmed, _, _ = self.replay(1.5)
+        self.assertIsNone(confirmed)
+
+    def test_an_intermediate_count_is_never_a_confirmation(self):
+        confirmed, scene, origin = self.replay(TAP_POLL_S)
+        seen = [r["score"] for r in scene.reads]
+        self.assertIn(318, seen)
+        self.assertIn(304, seen)
+        self.assertLess(confirmed.t_mono - origin, 14.5)  # confirmed only at 300, never at 318/310/304
 
 
 if __name__ == "__main__":

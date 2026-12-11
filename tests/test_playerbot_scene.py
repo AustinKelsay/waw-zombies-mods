@@ -31,6 +31,14 @@ def frame_at(t):
     return SimpleNamespace(t_mono=t)
 
 
+def slow(seconds, value):
+    """A fake OCR band reader that costs ``seconds`` (a whole frame is about 0.9 s on the rig)."""
+    def read(_frame):
+        time.sleep(seconds)
+        return value
+    return read
+
+
 def heavy_reading(frame):
     busy(.15)
     return scene.SceneReading(frame.t_mono, {}, {}, None, {})
@@ -165,6 +173,61 @@ class FreshnessTests(unittest.TestCase):
             self.assertIsNone(reader.latest(now=5.0))
         finally:
             reader.close()
+
+
+class SceneTimelineCadenceTests(unittest.TestCase):
+    """The scene timeline records what the reader completes, even while the control loop waits on OCR (#289 take 15).
+
+    Take 15's 92 scene-label gaps (0.5 to 0.9 s) were sampling gaps: the timeline was written only when the control loop
+    asked for a reading, once per handoff pass, and each pass waited on OCR. The reader itself kept completing.
+    """
+
+    def test_completed_readings_are_recorded_while_a_certificate_waits_on_ocr(self):
+        from waw_harness.playerbot_ocr_worker import OcrWorker
+        from waw_harness.playerbot_scene import SceneTimeline
+        ocr = OcrWorker({"prompt": slow(.9, "kar98k:gun"), "panel": slow(.9, False), "score": slow(.9, 500),
+                         "name": slow(.9, "Kar98k"), "clip": slow(.9, 5), "reserve": slow(.9, 20)})
+        ocr.set_phase("shop")
+        reader = scene.SceneReader(lambda f: (ocr.request(f), scene.SceneReading(f.t_mono, {"recognized": False}, {},
+                                                                              None, {}))[1])
+        log = []
+        timeline = SceneTimeline(reader, log)
+        pumped = []
+
+        def pump():
+            # The control loop's pump, every 20 ms: the camera's newest frame is offered and completions are drained.
+            reader.offer(frame_at(time.monotonic()))  # a new 20 fps camera frame on every pump
+            timeline.drain("pump")
+            pumped.append(1)
+
+        try:
+            end = time.monotonic() + 2.5
+            while time.monotonic() < end:
+                certified = frame_at(time.monotonic())
+                ocr.wait_for("prompt", certified, timeout=.6, pump=pump)  # a certificate: 0.6 s of pumped waiting
+                time.sleep(.01)
+        finally:
+            reader.close()
+            ocr.close()
+        self.assertGreater(len(pumped), 20)  # the loop kept pumping through every wait
+        gaps = [b["at"] - a["at"] for a, b in zip(log, log[1:])]
+        self.assertGreaterEqual(len(log), 12)  # the reader completed readings at its own cadence (about 10 Hz)
+        self.assertLess(max(gaps), .35)  # no gap that the reader itself would have left
+
+    def test_each_completed_reading_is_recorded_once(self):
+        from waw_harness.playerbot_scene import SceneTimeline
+        reader = scene.SceneReader(lambda frame: scene.SceneReading(frame.t_mono, {"recognized": True}, {}, None, {}))
+        log = []
+        timeline = SceneTimeline(reader, log)
+        try:
+            reader.offer(frame_at(time.monotonic()))
+            time.sleep(.2)
+            for _ in range(5):
+                timeline.drain("control")
+        finally:
+            reader.close()
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log[0]["recognized"], True)
 
 
 if __name__ == "__main__":

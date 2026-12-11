@@ -10,6 +10,12 @@ or combat tick. The worker runs on its own thread:
 * ``wait_for(key, frame)`` is the certification path: the value that ``key`` reads on exactly this frame,
   or ``None`` after a bound. It is only used on the purchase, hold and escape paths, never on the look tick.
 
+Certification has its own slot. A background ``request`` replaces the pending frame each time the scene reader
+offers one (every 0.1 s), so a certificate queued as background work was overwritten before the worker reached it:
+take 15 certified 0 of 60 prompt frames after the purchase and ended ``no_post_stop_frame`` (#289 take 15). A
+certificate is served before any background batch and between two bands of one, and its result is kept for the
+caller's exact frame only. Background readings stay latest-only and are re-requested on the next frame.
+
 Certification stays strict: a press needs ``wait_for("prompt", certified_frame)`` to read the expected
 label on that frame, and a debit needs a score reading captured after the press. A stale reading is never
 used to certify. An exception in a reader reads ``None`` (unknown) and the worker keeps running.
@@ -18,6 +24,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 
 from . import playerbot_hud
@@ -40,6 +47,9 @@ DECISION_KEYS = ("prompt", "panel", "score", "name")
 MAX_ERRORS = 20
 # How often a pumped certificate wait services its pump (seconds).
 PUMP_SLICE_S = 0.02
+# Certified readings kept until their caller collects them, and certificates queued at once (a bound, never a backlog).
+CERTIFY_KEEP = 32
+CERTIFY_QUEUE_MAX = 8
 
 
 @dataclass(frozen=True)
@@ -67,6 +77,8 @@ class OcrWorker:
         self._pending = None          # (frame, set of keys)
         self._results: dict[str, Reading] = {}
         self._last_due: dict[str, float] = {}
+        self._certify_queue: deque = deque()          # (key, frame) certificates, served before any background batch
+        self._certified: OrderedDict = OrderedDict()  # (key, frame capture time) -> value, exact frames only
         self._closed = False
         self.completed = 0
         self.errors: list[str] = []
@@ -167,12 +179,15 @@ class OcrWorker:
         if frame is None:
             return None
         deadline = self._clock() + timeout
-        self.request(frame, keys=(key,))
+        token = (key, frame.t_mono)
+        with self._cond:
+            if len(self._certify_queue) < CERTIFY_QUEUE_MAX:
+                self._certify_queue.append((key, frame))
+                self._cond.notify_all()
         while True:
             with self._cond:
-                reading = self._results.get(key)
-                if reading is not None and reading.frame_t == frame.t_mono:
-                    return reading.value
+                if token in self._certified:
+                    return self._certified[token]
                 remaining = deadline - self._clock()
                 if remaining <= 0 or self._closed:
                     return None
@@ -182,22 +197,44 @@ class OcrWorker:
 
     # ----- worker thread ---------------------------------------------------------------------------
 
+    def _read(self, key, frame):
+        try:
+            return self._readers[key](frame)
+        except Exception as exc:  # any reader failure reads unknown; the worker keeps running
+            if len(self.errors) < MAX_ERRORS:
+                self.errors.append(f"{key}: {type(exc).__name__}: {exc}")
+            return None
+
+    def _certify(self, key, frame):
+        value = self._read(key, frame)
+        with self._cond:
+            self._certified[(key, frame.t_mono)] = value
+            while len(self._certified) > CERTIFY_KEEP:
+                self._certified.popitem(last=False)
+            self.completed += 1
+            self._cond.notify_all()
+
     def _run(self):
         while True:
             with self._cond:
-                while self._pending is None and not self._closed:
+                while not self._certify_queue and self._pending is None and not self._closed:
                     self._cond.wait()
-                if self._pending is None:
+                if self._certify_queue:
+                    job, batch = self._certify_queue.popleft(), None
+                elif self._pending is not None:
+                    job, batch = None, self._pending
+                    self._pending = None
+                else:
                     return
-                frame, keys = self._pending
-                self._pending = None
+            if job is not None:
+                self._certify(*job)
+                continue
+            frame, keys = batch
             for key in sorted(keys):
-                try:
-                    value = self._readers[key](frame)
-                except Exception as exc:  # any reader failure reads unknown; the worker keeps running
-                    value = None
-                    if len(self.errors) < MAX_ERRORS:
-                        self.errors.append(f"{key}: {type(exc).__name__}: {exc}")
+                with self._cond:
+                    if self._certify_queue:
+                        break  # a certificate waits: it goes first; the dropped bands are re-requested next frame
+                value = self._read(key, frame)
                 reading = Reading(key, value, frame.t_mono, self._clock())
                 with self._cond:
                     self._results[key] = reading

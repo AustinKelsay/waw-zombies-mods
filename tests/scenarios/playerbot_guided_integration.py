@@ -25,7 +25,7 @@ from waw_harness.playerbot_ocr_worker import OcrWorker
 WALL_OCR_WAIT_S = .6
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
-from waw_harness.playerbot_scene import SceneReader, analyze_frame
+from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
 from waw_harness.playerbot_shop import (SHOP_PRICES, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
@@ -36,7 +36,7 @@ from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
 from waw_harness import playerbot_handoff as handoff_mod
 from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, FORWARD_PIECE_S, TAP_HOLD_S, TAP_POLL_S,
-                                           WallHoldScene, buy_wall)
+                                           WallHoldScene, await_debit, buy_wall)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
                                             departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
@@ -181,6 +181,8 @@ def _run(ctx):
     cursor = ctx.tail.cursor()
     start = None
     scene = []
+    # Every completed scene reading, in completion order (SceneTimeline). The gap check reads this, not the sampled rows.
+    scene_timeline = []
     error = None
     recovered = None
     seq = None
@@ -198,6 +200,8 @@ def _run(ctx):
         frame = video.pump()
         if frame is not None:
             reader.offer(frame)
+        # Completed readings are recorded as the worker completes them, even while a certificate waits (#289 take 15).
+        timeline.drain("pump")
 
     player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame, hold_pump=pump_frames)
     # #253 shopping from rendered frames only. Labels are the committed visual
@@ -212,7 +216,12 @@ def _run(ctx):
     ocr.set_phase("shop")
     reader = SceneReader(lambda frame: analyze_frame(frame, weapon_exemplars=weapon_exemplars,
                                                      prompt_exemplars=prompt_exemplars, ocr=ocr))
+    timeline = SceneTimeline(reader, scene_timeline)
     scene_status = collections.Counter()
+
+    def certified_score(frame):
+        """The rendered score certified on exactly this frame (#289 take 15). Never the background snapshot."""
+        return ocr.wait_for("score", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames)
     if survival_pilot is not None:
         # Kiting scenery and HUD freshness come only from the newest completed rendered reading;
         # an absent or stale reading fails closed inside frame_inputs.
@@ -254,6 +263,7 @@ def _run(ctx):
         Every reading that shows the static facade also refreshes the shared last-seen side (#252).
         """
         reader.offer(visible)
+        timeline.drain("control")
         current = reader.latest()
         bounds = (current.station_wide or {}).get("facade_bounds") if current is not None else None
         if bounds:
@@ -383,22 +393,19 @@ def _run(ctx):
                 def press(_certified):
                     since = time.monotonic()
                     shop.press_started(since)
-
-                    def debited():
-                        return wall_scene.poll(player.frame, before=before, price=price, since=since) is not None
-
                     # One tap: Use is held TAP_HOLD_S and released (a Station prompt or an open panel ends
                     # it at once, #289 take 10), then the rendered -price debit is polled on frames captured
                     # after the press (#253: the debit alone confirms the buy). The tap is released before the poll.
                     tap_started = time.monotonic()
                     player.hold_use(TAP_HOLD_S, lambda: False, vetoed=lambda: veto_on(player.frame()))
                     tapped_s = round(time.monotonic() - tap_started, 3)
-                    poll_end = time.monotonic() + TAP_POLL_S
-                    while time.monotonic() < poll_end and not debited():
-                        time.sleep(.05)
+                    # The window runs from the release; each poll certifies the score on its own fresh frame (#289 take 15).
+                    await_debit(wall_scene, player.frame, until=time.monotonic() + TAP_POLL_S, before=before,
+                                price=price, since=since, read_score=certified_score, pause=lambda: time.sleep(.05))
                     confirmed = wall_scene.confirmed is not None
                     entry["held_s"] = tapped_s
                     entry["debit_confirmed"] = confirmed
+                    entry["debit_reads"] = list(wall_scene.reads)
                     if confirmed:
                         screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
                         # Private corroboration (#253): the engine's own weapon list after the debit.
@@ -414,7 +421,7 @@ def _run(ctx):
                         player.act(GameplayAction("back", BACK_PIECE_S))
                     approach["backups"] = approach.get("backups", 0) + 1
 
-                wall_scene = WallHoldScene(reader, scene, phase="wall_buy")
+                wall_scene = WallHoldScene(reader, scene, phase="wall_buy", timeline=timeline)
 
                 def veto_on(frame):
                     """The reason Use is forbidden now: a Station prompt or an open panel (#289 take 10).
@@ -474,20 +481,24 @@ def _run(ctx):
                 try:
                     outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
                                        read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
-                                       press=press, back_up=back_up, veto=veto_on)
+                                       press=press, back_up=back_up, veto=veto_on,
+                                       debit_absent=lambda frame: certified_score(frame) == before)
                 finally:
                     ocr.set_fast_score(False)
                     ocr.set_phase("shop")
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
                 if outcome.outcome != "pressed":
-                    shop.abandon(view, outcome.outcome)
+                    # A tap that was made and not confirmed leaves its debit unsettled until a later balance reads it.
+                    shop.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace))
                     entry.update(abandoned=True, reason=outcome.outcome)
                 # The panel check runs after every wall transaction, whatever it resolved as.
                 entry["panel_after"] = close_open_panel()
             else:
                 player.act(decision.gameplay_action())
             entry["input"] = ctx.input.log[first_edge:]
+        # Every path returns its decision: the handoff reads a None as "no decision", never as a use (#289 take 15).
+        return decision
 
     repair_port = RepairPort(player, ctx.input)
 
@@ -655,7 +666,8 @@ def _run(ctx):
             plan, next_frame=player.frame, log=ctx.input.log, read_prompt=read_certified, shop_step=shop_on,
             sweep=sweep, clock=time.monotonic,
             active=lambda: ctx.session.alive() and ctx.input.is_focused(ctx.window),
-            threat=threat, pending=lambda: shop is not None and shop.pending is not None)
+            threat=threat, pending=lambda: shop is not None and shop.pending is not None,
+            refresh=player.frame)
         approach["ended_at"] = time.monotonic()
         approach["end_reason"] = outcome
         approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
@@ -1154,7 +1166,7 @@ def _run(ctx):
                 spawn_approach=approach, purchase_corroboration=purchase_corroboration,
                 ocr_informational=ocr.informational())
             all_losses = (seq.losses + ([seq.loss] if seq.loss is not None else [])) if seq is not None else []
-            report.update(guidance=guidance, scene=scene, reacquired_at=recovered,
+            report.update(guidance=guidance, scene=scene, scene_timeline=scene_timeline, reacquired_at=recovered,
                           loss_at=(all_losses[-1].at if all_losses else None),
                           sequence=(seq.log if seq is not None else []),
                           sequence_losses=[vars(item) for item in all_losses],
@@ -1169,7 +1181,7 @@ def _run(ctx):
             certification = certify_active_look(combat.track, audit.records)
             motion.update(envelope_passed=motion["passed"],
                           frame_gaps=video.report()["delivery_gaps"],
-                          scene_label_gaps=[(a["at"], b["at"]) for a,b in zip(scene, scene[1:])
+                          scene_label_gaps=[(a["at"], b["at"]) for a,b in zip(scene_timeline, scene_timeline[1:])
                                             if b["at"] - a["at"] >= .5],
                           clip=str(clip), exceptions=envelope.events, capture=video.report(),
                           maneuver_dwell=measure_maneuver_dwell(audit.records))

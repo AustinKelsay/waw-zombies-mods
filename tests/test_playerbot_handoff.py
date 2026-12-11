@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from waw_harness import playerbot_handoff as handoff  # noqa: E402
 from waw_harness import playerbot_ocr as ocr  # noqa: E402
+from waw_harness.playerbot import FRESH_FRAME_S, IntegrityError  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
 from waw_harness.playerbot_shop import ShopDecision, ShopPolicy, ShopView  # noqa: E402
 from waw_harness.playerbot_wallbuy import buy_wall  # noqa: E402
@@ -227,6 +228,92 @@ class TakeFourteenReplayTests(unittest.TestCase):
         journal = policy["shop"].journal
         self.assertTrue(any(e.get("reason") == "wall" and e.get("action") == "use" for e in journal))
         self.assertTrue(any(e.get("reason") == "wall_hud_confirmed" for e in journal))
+
+
+class FreshFramePort:
+    """The port's freshness rule (playerbot.ports.act): a frame older than FRESH_FRAME_S refuses the action, and
+    ``frame()`` takes the frame a following act needs. Time is the fake clock's."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.last = None
+        self.acts = []
+
+    def frame(self):
+        self.last = SimpleNamespace(t_mono=self.clock.now)
+        return self.last
+
+    def act(self, name):
+        if self.last is None or not 0 <= self.clock.now - self.last.t_mono < FRESH_FRAME_S:
+            raise IntegrityError("guided route lacks fresh focused frame: " + repr(name))
+        self.last = None
+        self.acts.append(name)
+
+
+class TakeFifteenSweepOrderTests(unittest.TestCase):
+    """Take 15 (289-day-d9/take15): the handoff read an unread prompt after an OCR wait of ~0.9 s, then its sweep
+    acted on the frame it had read, which was older than the port's fresh-frame bound. The run aborted with
+    ``IntegrityError: gameplay: guided route lacks fresh focused frame: 'forward'`` at 117 s."""
+
+    def run_handoff_with(self, *, refresh):
+        clock = FakeClock(0.0)
+        port = FreshFramePort(clock)
+
+        def read_prompt(frame):
+            clock.now += .9  # the certificate waited for OCR: a frame a whole OCR pass old when the sweep runs
+            return None
+
+        def shop_step(frame, label):
+            return ShopDecision("skip", "unknown_or_absent_prompt")
+
+        plan = handoff.WallHandoff(0.0, bound_s=3.0)
+        return handoff.run_handoff(
+            plan, next_frame=port.frame, log=[], read_prompt=read_prompt, shop_step=shop_step,
+            sweep=port.act, clock=lambda: clock.now, active=lambda: True, threat=lambda: False,
+            pending=lambda: False, refresh=port.frame if refresh else None), port, plan
+
+    def test_without_a_refresh_the_sweep_acts_on_a_stale_frame(self):
+        with self.assertRaises(IntegrityError) as raised:
+            self.run_handoff_with(refresh=False)
+        self.assertIn("'reacquire'", str(raised.exception))
+
+    def test_a_refresh_before_each_sweep_piece_acts_on_a_fresh_frame(self):
+        end, port, plan = self.run_handoff_with(refresh=True)
+        self.assertEqual(end, "no_wall_prompt")
+        self.assertEqual(port.acts[:3], ["reacquire", "forward", "reacquire_right"])
+        self.assertEqual(plan.sweeps[:3], ["reacquire", "forward", "reacquire_right"])
+
+
+class DispatchedUseIsNeverARefusalTests(unittest.TestCase):
+    """Take 15's shop returned None for the dispatched Use, so the handoff read it as a refusal and never attempted."""
+
+    def test_a_dispatched_use_is_attempted_and_resolved_not_refused(self):
+        clock = FakeClock(0.0)
+        feed = frames_from(0.0)
+        decided = [ShopDecision("use", "wall", 2500, "kar98k:gun")]
+        pending = {"open": True}
+
+        def shop_step(frame, label):
+            pending["open"] = False  # the buy resolved inside the step, as the scenario's purchase does
+            return decided.pop(0) if decided else None
+
+        plan = handoff.WallHandoff(0.0)
+        end = handoff.run_handoff(plan, next_frame=lambda: next(feed), log=[], read_prompt=lambda f: "kar98k:gun",
+                                  shop_step=shop_step, sweep=lambda piece: None, clock=lambda: clock.now,
+                                  active=lambda: True, threat=lambda: False, pending=lambda: pending["open"])
+        self.assertTrue(plan.attempted)
+        self.assertEqual(end, "purchase_resolved")
+
+    def test_a_wall_read_with_no_decision_ends_as_no_shop_decision(self):
+        clock = FakeClock(0.0)
+        feed = frames_from(0.0)
+        plan = handoff.WallHandoff(0.0)
+        end = handoff.run_handoff(plan, next_frame=lambda: next(feed), log=[], read_prompt=lambda f: "kar98k:gun",
+                                  shop_step=lambda frame, label: None, sweep=lambda piece: None,
+                                  clock=lambda: clock.now, active=lambda: True, threat=lambda: False,
+                                  pending=lambda: False)
+        self.assertEqual(end, "no_shop_decision")
+        self.assertFalse(plan.attempted)
 
 
 if __name__ == "__main__":
