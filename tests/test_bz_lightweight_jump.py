@@ -1,4 +1,4 @@
-"""Lightweight II 4x jump contracts (#121, ADR-0009; the jump the Daredevil Class used to own).
+"""Lightweight II 3x jump contracts (#121, #387, ADR-0009; the jump the Daredevil Class used to own).
 
 Runs the real GSC movement tick against a small 0.05 s jump integrator (stock gravity 800, stock
 250 u/s launch). ``self.up_cap`` adds the upward speed cap measured on the rig (2026-11-30): the next
@@ -31,7 +31,9 @@ RULES_MOD = "maps\\_bz_rules"
 
 FLOOR = 64.0
 GRAVITY = 800.0
-TARGET_4X = 156  # 4 x the 39u stock jump
+TARGET_3X = 117  # 3 x the 39u stock jump
+# "Recovered" bar for the model runs: 83% of the target (the old 130u of 156u), well clear of the 58-74u band.
+RECOVERED_APEX = 97
 TICK_MS = 50
 ENGINE_UP_CAP = 300.0  # measured: 300^2 / (2 * 800) = 56u per capped write
 MAX_FIXES = 12
@@ -46,24 +48,24 @@ class TestMovementRules(unittest.TestCase):
     def rule(self, name: str, *args):
         return self.gsc.call(RULES_MOD, name, *args)
 
-    def test_jump_is_four_times_stock_height_from_one_constant(self) -> None:
-        self.assertEqual(self.rule("bz_get_lightweight_jump_mult"), 4.0)
-        self.assertAlmostEqual(self.rule("bz_get_lightweight_jump_rise"), TARGET_4X)
+    def test_jump_is_three_times_stock_height_from_one_constant(self) -> None:
+        self.assertEqual(self.rule("bz_get_lightweight_jump_mult"), 3.0)
+        self.assertAlmostEqual(self.rule("bz_get_lightweight_jump_rise"), TARGET_3X)
         source = (MOD_ROOT / "maps" / "_bz_rules.gsc").read_text(encoding="ascii")
         self.assertEqual(len(re.findall(r"^bz_get_lightweight_jump_mult\(\)", source, re.M)), 1)
 
     def test_launch_speed_reaches_the_target_from_wherever_the_boost_lands(self) -> None:
-        # sqrt(2 * 800 * 156) = 499.6; 20u up only 136u remain: sqrt(2 * 800 * 136) = 466.5
-        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 0.0, GRAVITY), 499.6, delta=0.5)
-        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 20.0, GRAVITY), 466.5, delta=0.5)
-        self.assertEqual(self.rule("bz_calc_lightweight_launch_vz", 156.0, GRAVITY), 0.0)
+        # sqrt(2 * 800 * 117) = 432.7; 20u up only 97u remain: sqrt(2 * 800 * 97) = 394.0
+        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 0.0, GRAVITY), 432.7, delta=0.5)
+        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 20.0, GRAVITY), 394.0, delta=0.5)
+        self.assertEqual(self.rule("bz_calc_lightweight_launch_vz", 117.0, GRAVITY), 0.0)
         self.assertEqual(self.rule("bz_calc_lightweight_launch_vz", 400.0, GRAVITY), 0.0)
         # A take-off below the recorded floor never asks for more than the flat launch.
-        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", -50.0, GRAVITY), 499.6, delta=0.5)
+        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", -50.0, GRAVITY), 432.7, delta=0.5)
         # Unknown gravity falls back to stock 800.
-        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 0.0, 0), 499.6, delta=0.5)
+        self.assertAlmostEqual(self.rule("bz_calc_lightweight_launch_vz", 0.0, 0), 432.7, delta=0.5)
 
-    def test_cap_is_raised_above_4x_and_5x_but_still_bounds_the_launch(self) -> None:
+    def test_cap_is_raised_above_3x_and_5x_but_still_bounds_the_launch(self) -> None:
         cap = self.rule("bz_get_lightweight_launch_vz_cap")
         self.assertGreater(cap, 559.0)  # 5x needs 558.6 u/s
         self.assertLessEqual(cap, 700.0)
@@ -151,21 +153,21 @@ class MovementBase(unittest.TestCase):
 
 
 class TestJumpHeight(MovementBase):
-    def test_apex_is_4x_whatever_the_tick_phase(self) -> None:
+    def test_apex_is_3x_whatever_the_tick_phase(self) -> None:
         for phase in (0.001, 0.01, 0.025, 0.04, 0.05):
             with self.subTest(phase=phase):
                 self.setUp()
                 self.take_off(phase)
-                self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+                self.assertAlmostEqual(self.fly(), TARGET_3X, delta=4)
 
-    def test_apex_is_4x_when_the_boost_is_up_to_four_ticks_late(self) -> None:
+    def test_apex_is_3x_when_the_boost_is_up_to_four_ticks_late(self) -> None:
         for late in (1, 2, 3, 4):
             with self.subTest(late=late):
                 self.setUp()
                 self.take_off(0.025)
                 for _ in range(late):
                     self.physics()  # the engine still reports the ground / the loop did not run
-                self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+                self.assertAlmostEqual(self.fly(), TARGET_3X, delta=4)
 
     def test_apex_recovers_when_the_engine_drops_the_boost_once(self) -> None:
         def drop(i: int) -> None:
@@ -173,7 +175,7 @@ class TestJumpHeight(MovementBase):
                 self.vz = 100.0
 
         self.take_off()
-        self.assertAlmostEqual(self.fly(on_tick=drop), TARGET_4X, delta=6)
+        self.assertAlmostEqual(self.fly(on_tick=drop), TARGET_3X, delta=6)
         self.assertGreaterEqual(int(self.events("LIGHTWEIGHT_JUMP")[0]["fixes"]), 1)
 
     def test_apex_recovers_when_velocity_keeps_reverting_to_the_stock_curve(self) -> None:
@@ -184,7 +186,7 @@ class TestJumpHeight(MovementBase):
                 self.vz = min(self.vz, max(60.0, 250.0 - GRAVITY * (0.025 + 0.05 * i)))
 
         self.take_off()
-        self.assertGreaterEqual(self.fly(on_tick=revert), 130)
+        self.assertGreaterEqual(self.fly(on_tick=revert), RECOVERED_APEX)
 
     def test_corrections_stop_at_twelve_however_often_the_engine_eats_them(self) -> None:
         def starve(i: int) -> None:
@@ -196,7 +198,7 @@ class TestJumpHeight(MovementBase):
         apex = self.fly(on_tick=starve)
         self.assertEqual(int(self.events("LIGHTWEIGHT_JUMP")[0]["fixes"]), MAX_FIXES)
         self.assertEqual(len(self.p1.velocity_calls), 1 + MAX_FIXES)  # 1 boost + 12 corrections
-        self.assertLess(apex, TARGET_4X)
+        self.assertLess(apex, TARGET_3X)
 
     def test_correction_is_refused_clearly_below_the_take_off_floor(self) -> None:
         def dip(i: int) -> None:
@@ -218,21 +220,21 @@ class TestJumpHeight(MovementBase):
                     for _ in range(late):
                         self.physics()
                     apex = self.fly()
-                    self.assertGreaterEqual(apex, 154)
-                    self.assertLessEqual(apex, TARGET_4X + 0.5)
+                    self.assertGreaterEqual(apex, 115)
+                    self.assertLessEqual(apex, TARGET_3X + 0.5)
                     jump = self.events("LIGHTWEIGHT_JUMP")[0]
                     fixes = int(jump["fixes"])
                     self.assertTrue(1 <= fixes < MAX_FIXES, fixes)  # the bound is never what ends the climb
                     self.assertEqual(len(self.p1.velocity_calls), 1 + fixes)
                     self.assertTrue(all(v[2] > 40 for v in self.p1.velocity_calls))
-                    self.assertGreaterEqual(int(jump["apex"]), 154)
+                    self.assertGreaterEqual(int(jump["apex"]), 115)
                     found = oracles.diagnose_jump(jump, int(apex))
                     if late != 2:  # two ticks late is either side of the late_application line
                         self.assertEqual(found, ["late_application"] if late > 2 else [])
                     self.assertLessEqual(set(found), {"late_application"})
 
     def test_cap_model_matches_the_measured_single_write(self) -> None:
-        """One capped write lifts the player 56u, as measured; without corrections 4x is out of reach."""
+        """One capped write lifts the player 56u, as measured; without corrections 3x is out of reach."""
         self.take_off(0.001)
         self.z, self.vz, self.up_cap = FLOOR, 487.0, ENGINE_UP_CAP
         apex = 0.0
@@ -260,8 +262,8 @@ class TestJumpHeight(MovementBase):
                     self.physics(steps[i % len(steps)])
                     apex = max(apex, self.z - FLOOR)
                 self.assertTrue(self.p1.on_ground)
-                self.assertGreaterEqual(apex, 153)
-                self.assertLessEqual(apex, TARGET_4X + 0.5)
+                self.assertGreaterEqual(apex, 114)
+                self.assertLessEqual(apex, TARGET_3X + 0.5)
                 self.assertLessEqual(int(self.events("LIGHTWEIGHT_JUMP")[0]["fixes"]), MAX_FIXES)
 
     def test_a_shortfall_of_up_to_20_ups_is_left_alone(self) -> None:
@@ -307,7 +309,7 @@ class TestJumpHeight(MovementBase):
                         self.vz = 150.0
 
                 self.take_off()
-                self.assertLessEqual(self.fly(on_tick=knock), TARGET_4X + 0.5)
+                self.assertLessEqual(self.fly(on_tick=knock), TARGET_3X + 0.5)
                 self.assertEqual([len(self.p1.velocity_calls)], calls)
 
     def test_warp_ends_the_corrections_under_the_cap(self) -> None:
@@ -347,7 +349,7 @@ class TestJumpHeight(MovementBase):
             for _ in range(3):
                 self.physics()
         self.assertEqual(len(self.events("LIGHTWEIGHT_JUMP")), 1)
-        self.assertGreater(int(self.events("LIGHTWEIGHT_JUMP")[0]["apex"]), 130)
+        self.assertGreater(int(self.events("LIGHTWEIGHT_JUMP")[0]["apex"]), RECOVERED_APEX)
 
     def test_ceiling_hit_is_not_fought(self) -> None:
         def ceiling(_i: int) -> None:
@@ -366,7 +368,7 @@ class TestJumpHeight(MovementBase):
         self.gsc.call(PERKS_MOD, "bz_lightweight_movement_tick", self.p1)
         vx, vy, vz = self.p1.velocity_calls[0]
         self.assertEqual((vx, vy), (120.0, -30.0))
-        self.assertAlmostEqual(vz, 499.6, delta=1.0)
+        self.assertAlmostEqual(vz, 432.7, delta=1.0)
         for owned in ("none", "tier_1", "class_assassin"):
             mate = ClassFakeEntity("Mate", ent_num=1, origin=(0, 0, FLOOR))
             mate.set_field("score", 50000)
@@ -396,7 +398,7 @@ class TestJumpHeight(MovementBase):
         self.dvars.set("g_gravity", "400")
         self.take_off(0.001)
         self.tick()
-        self.assertAlmostEqual(self.p1.velocity_calls[0][2], 353.3, delta=2.0)  # sqrt(2 * 400 * 156)
+        self.assertAlmostEqual(self.p1.velocity_calls[0][2], 305.9, delta=2.0)  # sqrt(2 * 400 * 117)
 
     def test_landing_emits_one_jump_measurement(self) -> None:
         self.take_off()
@@ -405,8 +407,8 @@ class TestJumpHeight(MovementBase):
         self.assertEqual(len(jumps), 1)
         jump = jumps[0]
         self.assertEqual(jump["player"], "PlayerOne")
-        self.assertEqual(jump["target"], "156")
-        self.assertAlmostEqual(int(jump["apex"]), TARGET_4X, delta=4)
+        self.assertEqual(jump["target"], "117")
+        self.assertAlmostEqual(int(jump["apex"]), TARGET_3X, delta=4)
         for key in ("rise0", "vz0", "boost", "vz1", "fixes", "air_tick", "gravity"):
             self.assertIn(key, jump)
         # One tick after SetVelocity an unclamped boost reads 40 u/s lower (800 u/s^2 * 0.05 s).
@@ -469,7 +471,7 @@ class TestAirborneWarp(MovementBase):
     def test_jump_after_a_warp_landing_is_boosted_again(self) -> None:
         self.jump_and_warp(6, -300, floor=FLOOR - 300)
         self.take_off()
-        self.assertAlmostEqual(self.fly(), TARGET_4X, delta=4)
+        self.assertAlmostEqual(self.fly(), TARGET_3X, delta=4)
 
 
 class TestZombieHeads(MovementBase):
@@ -540,7 +542,7 @@ class TestZombieHeads(MovementBase):
                 self.vz = 250.0
                 self.physics(0.025)
                 self.floor = FLOOR
-                self.assertAlmostEqual(self.fly(), 156, delta=3)
+                self.assertAlmostEqual(self.fly(), TARGET_3X, delta=3)
 
     def test_floor_edge_out_of_the_hull_does_not_hide_a_head(self) -> None:
         # Floor 20u away from the centre: the player stands on the zombie only.

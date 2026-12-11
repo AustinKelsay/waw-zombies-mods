@@ -182,7 +182,7 @@ Sapper is retired and Daredevil was renamed Assassin. A carried-over Daredevil (
 ## New perks
 
 - **Lightweight** (Standard Perk, 2,500): a longer sprint and no fall damage. Solo: 6 s against 4 s stock (Stamin-Up still wins when you own both), measured at 6-7 s with the key-down lead-in. Co-op: the 6 s is not applied (it rides on a shared server setting that Co-op leaves alone), so Lightweight gives only the stock longer-sprint perk, the same one Stamin-Up gives, and its length is the game's own and has not been measured. It gives no extra sprint speed.
-- **Lightweight II** (5,000): adds the 4x jump (the old Daredevil jump, no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
+- **Lightweight II** (5,000): adds the 3x jump, a 117 u apex against the 39 u stock jump (the old Daredevil jump was 4x; this one has no ground pound, slam or burst). Lost on down like every perk, and carried through the Gauntlet like the others.
 - **Lucky** (Apex Perk, 10,000): each powerup dropped by your kills has a 33% chance to earn one bonus drop, paid out by a later kill of yours. It adds at most one bonus drop per round for the squad. No Tier 2; lost on a down.
 - **Grenadier** (Apex Perk, 10,000):
   - Doubles capacity: 8 frags, 8 Cluster Grenades, 8 Molotovs, 6 Monkey Bombs, 4 Portal Grenade charges.
