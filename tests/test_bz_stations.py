@@ -844,6 +844,155 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.assertEqual(self.gsc.level.get_field("bz_station_prompt_huds").size, 0)
 
 
+class TestBzStationSpentUse(unittest.TestCase):
+    """#371: one held Use at Nacht's spawn Kar98k bought it and opened the Perk Station beside it."""
+
+    class Stop(Exception):
+        pass
+
+    def setUp(self) -> None:
+        dvars = FakeDvarStore()
+        for gate in ("bz_enabled", "bz_perks_enabled", "bz_classes_enabled", "bz_pap_enabled", "bz_companions_enabled"):
+            dvars.set(gate, "1")
+        self.gsc = StationHudRuntime(MOD_ROOT, dvars)
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        # The stock Kar98k wall buy by the Nacht spawn (fixture: weapon_upgrade at -206, 242, 60).
+        self.kar98k = FakeEntity("weapon_upgrade", ent_num=40, is_player=False)
+        self.kar98k.set_field("origin", GscArray([-206, 242, 60]))
+        self.gsc.world_entities[("classname", "trigger_use")] = [self.kar98k]
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        self.player = FakeEntity("HostPlayer", ent_num=0)
+        self.gsc.players.append(self.player)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.player)
+        self.perks = self.gsc.level.get_field("bz_stations")["perks"]
+        # In the Perk Station's trigger, between it and the Kar98k, holding Use.
+        self.player.set_field("origin", GscArray([-170, 290, 24]))
+        self.player.use_pressed = True
+
+    def threads(self, receiver: Any, name: str) -> list[Any]:
+        return [t for t in self.gsc.thread_intents if t[0] is receiver and t[1] == name]
+
+    def press_at_perks(self, during_frame=None) -> bool:
+        """One Use press on the Perk Station trigger. Returns whether its menu opened."""
+        delivered = []
+
+        def drive(_receiver: Any, name: str, args: list[Any]) -> Any:
+            if name == "waittill" and args and args[0] == "trigger":
+                if delivered:
+                    raise self.Stop()
+                delivered.append(True)
+                return (self.player,)
+            if name == "wait":
+                self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+                if during_frame is not None:
+                    during_frame()
+            return None
+
+        self.player.set_field("bz_station_next_use_time", 0)
+        self.gsc.async_driver = drive
+        try:
+            with self.assertRaises(self.Stop):
+                self.gsc.call_on(self.perks, BZ_STATIONS_MOD, "bz_station_trigger_think")
+        finally:
+            self.gsc.async_driver = None
+        opened = self.player.get_field("bz_active_station_id") == "perks"
+        if opened:
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_perks", "close")
+        return opened
+
+    def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None) -> list[tuple[int, Any]]:
+        """Run the spent-press timer; returns (time, flag) at every wait."""
+        start = self.gsc.sim_time_ms
+        seen = []
+
+        def drive(_receiver: Any, name: str, args: list[Any]) -> Any:
+            if name == "wait":
+                seen.append((self.gsc.sim_time_ms - start, self.player.get_field("bz_station_use_consumed")))
+                self.gsc.sim_time_ms += round(float(args[0]) * 1000)
+                elapsed = self.gsc.sim_time_ms - start
+                if stop_at_ms is not None and elapsed >= stop_at_ms:
+                    raise self.Stop()
+                self.player.use_pressed = elapsed < release_at_ms
+            return None
+
+        self.gsc.async_driver = drive
+        try:
+            self.gsc.call_on(self.player, BZ_STATIONS_MOD, "bz_stations_consume_held_use")
+        except self.Stop:
+            pass
+        finally:
+            self.gsc.async_driver = None
+        return seen
+
+    def test_the_station_trigger_overlaps_the_nacht_kar98k_use_area(self) -> None:
+        station = tuple(float(v) for v in self.perks.get_field("origin").to_list())
+        self.assertAlmostEqual(math.hypot(station[0] + 206, station[1] - 242), 89.8, places=1)
+        # The Station's 64u cylinder reaches within 26u of the Kar98k. Live, the stock trigger sold the
+        # Kar98k from (-154, 282) facing 185, inside the Station prompt, 66u from the wall.
+        self.assertLess(math.hypot(station[0] + 206, station[1] - 242) - 64, 30)
+        self.assertLess(math.hypot(-154 - station[0], 282 - station[1]), 64)
+
+    def watchers(self) -> list[Any]:
+        return [t[0] for t in self.gsc.thread_intents if t[1] == "bz_stations_watch_stock_use"]
+
+    def test_every_stock_use_trigger_is_watched_once(self) -> None:
+        self.assertEqual([w.get_field("trigger") for w in self.watchers()], [self.kar98k])
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cleanup")
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_init")
+        self.assertEqual(len(self.watchers()), 1)
+
+    def test_a_stock_use_press_spends_that_press(self) -> None:
+        fired = []
+
+        def drive(_receiver: Any, name: str, args: list[Any]) -> Any:
+            if name == "waittill":
+                if fired:
+                    raise self.Stop()
+                fired.append(True)
+                return (self.player,)
+            return None
+
+        self.gsc.async_driver = drive
+        try:
+            with self.assertRaises(self.Stop):
+                self.gsc.call_on(self.watchers()[0], BZ_STATIONS_MOD, "bz_stations_watch_stock_use")
+        finally:
+            self.gsc.async_driver = None
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+
+    def test_a_held_press_stays_spent_until_released_and_for_at_least_half_a_second(self) -> None:
+        seen = self.hold_use(release_at_ms=1200)
+        self.assertTrue(seen and all(flag is not UNDEFINED for _, flag in seen), seen)
+        self.assertGreaterEqual(seen[-1][0], 1150)
+        self.assertIs(self.player.get_field("bz_station_use_consumed"), UNDEFINED)
+
+        # A quick tap still blocks the Station for the full 0.5 s.
+        self.player.use_pressed = False
+        seen = self.hold_use(release_at_ms=0)
+        self.assertEqual([t for t, _ in seen], [0])
+        self.assertIs(self.player.get_field("bz_station_use_consumed"), UNDEFINED)
+
+    def test_station_refuses_to_open_within_half_a_second_of_a_wall_buy(self) -> None:
+        self.assertTrue(self.press_at_perks(), "a fresh press opens the Station")
+
+        # The Kar98k took this press 300 ms ago and Use is still held.
+        self.hold_use(release_at_ms=10_000, stop_at_ms=300)
+        self.assertIsNot(self.player.get_field("bz_station_use_consumed"), UNDEFINED)
+        self.assertFalse(self.press_at_perks())
+
+        # Released and pressed again: the Station opens.
+        self.hold_use(release_at_ms=0)
+        self.player.use_pressed = True
+        self.assertTrue(self.press_at_perks())
+
+    def test_a_stock_press_in_the_same_frame_still_wins(self) -> None:
+        # The engine may deliver the Kar98k's notify after the Station's trigger on the press frame.
+        def kar98k_fires() -> None:
+            self.player.set_field("bz_station_use_consumed", self.gsc.sim_time_ms)
+
+        self.assertFalse(self.press_at_perks(during_frame=kar98k_fires))
+
+
 class TestBzStationUiSyncAndPurchases(unittest.TestCase):
     """Slice 2: Per-player UI dvar sync, Co-op isolation, scriptMenuResponse validation & item_purchased hook."""
 
