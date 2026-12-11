@@ -78,7 +78,8 @@ def open_spawn_policy(balance, *, purchases=0):
 
 def classify_read(label) -> str:
     """The kind of one certified prompt read: ``wall`` (a Kar98k/Carbine prompt), ``none``, ``unread`` or ``other``."""
-    if label is None or label == "unknown":
+    if label is None or label in ("unknown", "wall:combined"):
+        # The combined offer is not terminal here: only the shop resolves it, to kar98k:ammo, and then it is a wall.
         return "unread"
     if label == "none":
         return "none"

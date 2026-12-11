@@ -1,0 +1,29 @@
+{
+ "source": "take21 run 20261211T162330Z-473308-8f5acc45c6ab: survival.json resupply_trips[0], shop.json purchases, combat-private.json engine sample nearest the trip start",
+ "trip": {
+  "at": 1881906.6571893692,
+  "reason": "matching_wall_refill",
+  "target": "kar98k",
+  "balance": 1250,
+  "weapon": "kar98k",
+  "clip": 2,
+  "reserve": 0,
+  "wall_arrived": true,
+  "ended_reason": "no_wall_prompt",
+  "purchases_confirmed_on_trip": 0
+ },
+ "engine_sample": {
+  "engine_ms": 238250,
+  "ended": 1881906.667058555,
+  "weapon": "kar98k",
+  "clip": 2,
+  "stock": 0
+ },
+ "spawn_purchase": {
+  "prompt": "kar98k:gun",
+  "reason": "wall_hud_confirmed",
+  "balance_before": 500,
+  "balance_after": 300
+ },
+ "combined_offer_text": "For Weapon [Cost: 200], For Ammo [Cost: 100]"
+}

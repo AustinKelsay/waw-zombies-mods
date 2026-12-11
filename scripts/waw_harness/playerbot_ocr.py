@@ -224,13 +224,16 @@ def _alnum_words(words) -> int:
 
 
 def classify_prompt(words) -> str:
-    """One interaction-prompt band's OCR words to ``kar98k:gun``, ``station:perk``, ``none``, or ``unknown``.
+    """One interaction-prompt band's OCR words to ``kar98k:gun``, ``station:perk``, ``wall:combined``, ``none``,
+    or ``unknown``.
 
-    ``wall:combined`` and ``other:door`` read as ``unknown``: real text, but never a press.
+    ``wall:combined`` is the weapon and ammo offer together. It is a label, never a press here: the shop resolves it
+    to ``kar98k:ammo`` only when the Kar98k is owned and low on ammo (playerbot_shop.resolve_combined). ``other:door``
+    reads as ``unknown``: real text, but never a press.
     """
     tokens = _tokens(words)
     if _has(tokens, "for weapon") or _has(tokens, "for ammo"):
-        return "unknown"  # wall:combined: the weapon and ammo options together (abstain)
+        return "wall:combined"
     if _has(tokens, "open door"):
         return "unknown"  # other:door (abstain)
     if _has(tokens, STATION_NAMES["station:perk"], 0.8):
@@ -351,10 +354,10 @@ def _read(frame, key, band, fn):
 
 
 def read_prompt(frame) -> str | None:
-    """``kar98k:gun``, ``station:perk`` or ``none`` from the rendered prompt; ``None`` when unknown.
+    """``kar98k:gun``, ``station:perk``, ``wall:combined`` or ``none`` from the rendered prompt; ``None`` when unknown.
 
-    ``None`` covers real text that is not a purchase we make (the combined wall string, a door), a band
-    tesseract cannot read, and a frame without the HUD client size. Only ``none`` means "no prompt".
+    ``None`` covers real text that is not a purchase we make (a door), a band tesseract cannot read, and a frame
+    without the HUD client size. Only ``none`` means "no prompt".
     """
     if station_panel_open(frame) is True:
         return None  # an open panel covers the prompt band: the prompt is hidden, never "none"

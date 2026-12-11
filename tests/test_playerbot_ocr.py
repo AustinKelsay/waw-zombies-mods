@@ -69,9 +69,13 @@ class PromptClassificationTests(unittest.TestCase):
         text = words("Hold", "F", "or", "O", "to", "open", "the", "Specialty", "Perk", "Station")
         self.assertEqual(ocr.classify_prompt(text), "station:perk")
 
-    def test_the_combined_wall_string_is_real_text_and_abstains(self):
+    def test_the_combined_wall_string_reads_wall_combined_for_the_shop_to_resolve(self):
         text = words("For", "Weapon", "[Cost:", "200],", "For", "Ammo", "[Cost:", "100]")
-        self.assertEqual(ocr.classify_prompt(text), "unknown")
+        self.assertEqual(ocr.classify_prompt(text), "wall:combined")
+
+    def test_a_lone_for_ammo_offer_also_reads_wall_combined_never_a_purchase(self):
+        text = words("For", "Ammo", "[Cost:", "100]")
+        self.assertEqual(ocr.classify_prompt(text), "wall:combined")
 
     def test_a_door_prompt_is_real_text_and_abstains(self):
         text = words("Press", "&", "hold", "F", "or", "O", "to", "Open", "Door", "[Cost:", "1000]")

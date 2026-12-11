@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 import math
 
 from waw_harness.playerbot_hud import shop_labels
-from waw_harness.playerbot_wallbuy import DEBIT_SETTLE_MAX_S
+from waw_harness.playerbot_wallbuy import DEBIT_SETTLE_MAX_S, REBUY_DEBIT
 
 
 HELP_COST = 1000
@@ -28,6 +28,13 @@ PRIMARY_OFFERS = frozenset(("357", "kar98k", "kar98k_scoped", "springfield", "pt
     "deployable_bar", "wunderwaffe", "acid_sprayer", "cryo_cannon", "multi_crossbow"))
 OFFHAND_OFFERS = frozenset(("molotov", "stick_grenade"))
 VISUAL_PROMPTS = frozenset((*SHOP_PRICES, "box:trade", "box:spinning", "none"))
+# The combined wall offer ("For Weapon [Cost: 200], For Ammo [Cost: 100]") is a reader label only. It resolves to the
+# Kar98k refill when the gun is owned, low on ammo and the balance covers the refill (resolve_combined).
+COMBINED_WALL = "wall:combined"
+AMMO_REFILL = "kar98k:ammo"
+REFILL_PRICE = SHOP_PRICES[AMMO_REFILL]
+# A refill debit of exactly the gun's price means the wall sold the weapon again: unexpected, logged, never retried.
+WEAPON_REBOUGHT_DEBIT = REBUY_DEBIT
 FRESH_S = .5
 WALL_WAIT_S = 2
 BOX_WAIT_S = 20  # animation plus bounded offer wait; not engine-time measurement
@@ -90,6 +97,25 @@ class ShopDecision:
         return Chord((KEY_ACTIONS[self.action][0],), hold_s=self.hold_ms / 1000) if self.hold_ms else None
 
 
+def resolve_combined(label, *, owned: bool, engine_clip, engine_stock, balance):
+    """The purchase a rendered label means once the shop has its state, or None to abstain.
+
+    Only the combined wall offer is resolved. It is ``kar98k:ammo`` when the Kar98k is owned (a HUD-confirmed buy
+    earlier in the take), the engine sample shows the gun low (clip + reserve <= LOW_AMMO, #353) and the certified
+    balance covers the refill. Every other case abstains: a gun not owned, an unknown or high ammo count, or too few
+    points. Other labels pass through unchanged.
+    """
+    if label != COMBINED_WALL:
+        return label
+    if not owned:
+        return None
+    if type(engine_clip) is not int or type(engine_stock) is not int or engine_clip + engine_stock > LOW_AMMO:
+        return None
+    if type(balance) is not int or balance < REFILL_PRICE:
+        return None
+    return AMMO_REFILL
+
+
 class ShopPolicy:
     """Single bounded Use per transaction; fresh post-action HUD before advancing.
 
@@ -116,6 +142,8 @@ class ShopPolicy:
         # and the HUD's weapon list can lag a purchase (take 15 kept primaries == ["colt"] after the debit), so it cannot
         # be the only evidence that the gun is owned.
         self.purchased = set()
+        # Prompts whose purchase came back as a weapon rebuy: never pressed again in this take (weapon_rebought).
+        self.never_repress = set()
 
     def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
@@ -180,6 +208,12 @@ class ShopPolicy:
             self.doubt = None
             return None
         return self._decision(view, "skip", "debit_in_doubt", before=before, price=price)
+
+    def record_weapon_rebought(self, view, *, debit=None):
+        """A refill press debited the gun's price: the wall sold the weapon again. Logged, and never retried."""
+        self.never_repress.add(AMMO_REFILL)
+        self.blocked_prompt = AMMO_REFILL
+        return self._decision(view, "skip", "weapon_rebought", debit=debit)
 
     def _pending(self, view):
         phase, before = self.pending
@@ -247,7 +281,9 @@ class ShopPolicy:
         self.pending = None
         self.press_t = None
         self.blocked_prompt = None
-        if in_doubt and phase == "wall" and (debit is None or debit.get("state") != "no_debit"):
+        rebought = (debit is not None and before.prompt == AMMO_REFILL and type(before.balance) is int
+                    and debit.get("settled") == before.balance - WEAPON_REBOUGHT_DEBIT)
+        if in_doubt and phase == "wall" and (debit is None or debit.get("state") != "no_debit") and not rebought:
             self._doubt_from(before)
         fields = {"before": asdict(before), "phase": phase, "in_doubt": in_doubt}
         if debit is not None:
@@ -278,6 +314,8 @@ class ShopPolicy:
         if self.blocked_prompt is not None and view.prompt == self.blocked_prompt:
             # Only a readable prompt can be blocked: an unreadable one is unknown, never already attempted (#289 take 1).
             return ShopDecision("skip", "already_attempted")
+        if view.prompt in self.never_repress:
+            return self._decision(view, "skip", "weapon_rebought_no_retry")
         if view.prompt in SHOP_PRICES and view.prompt != "box:spin" and view.room == "spawn":
             gun, kind = view.prompt.split(":")
             ammo_known = (type(view.clip) is int and type(view.reserve) is int
