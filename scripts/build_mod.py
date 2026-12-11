@@ -102,6 +102,12 @@ BZ_POST_HOOK_CALL = "if ( maps\\_bz_hooks::bz_enabled() ) { level thread maps\\_
 BZ_LATE_INIT_FUNC = "bz_late_compiled_init"
 BZ_LATE_INIT_CALL = f"if ( maps\\_bz_hooks::bz_enabled() ) {{ {BZ_LATE_INIT_FUNC}(); }}"
 BZ_LATE_INIT_REFS = ("maps\\_bz_companion_anims::bz_companion_anims_init();",)
+# #398: the Monkey Bomb port, on the maps without Der Riese's stock _zombiemode_cymbal_monkey. Late for the
+# same reason: its zombie_cymbal_monkey animtree is mod-only on these maps and must register after the stock ones.
+BZ_MONKEY_LATE_INIT_REF = "maps\\_bz_monkey::bz_monkey_init();"
+BZ_LATE_INIT_MAP_REFS: dict[str, tuple[str, ...]] = {
+    map_name: (BZ_MONKEY_LATE_INIT_REF,) for map_name in box_weapons.MONKEY_PORT_MAPS
+}
 
 WEAPON_ARRAY_CAP_RE = re.compile(
     r"(?P<lhs>\b(?:primaries|primaryweapons|primary_weapons|weapons|weaponslist|weapon_list|current_weapons)\.size)[ \t]*>=[ \t]*2\b",
@@ -1061,7 +1067,7 @@ def inject_map_hooks(
         rewire_powerups_module=rewire_powerups_module,
         rewire_spawner_module=rewire_spawner_module,
     )
-    late_body = "".join(f"\t{ref}{newline}" for ref in BZ_LATE_INIT_REFS)
+    late_body = "".join(f"\t{ref}{newline}" for ref in (*BZ_LATE_INIT_REFS, *BZ_LATE_INIT_MAP_REFS.get(map_name, ())))
     patched = (
         patched.rstrip("\r\n")
         + f"{newline}{newline}// #123: defined last on purpose. The scripts named here compile after every stock{newline}"
@@ -2429,6 +2435,110 @@ def inject_spawner_drop_killer(text: str, map_name: str) -> str:
     if hits != 1:
         raise ValueError(f"Expected exactly 1 powerup_drop( origin ) in {map_name} _zombiemode_spawner.gsc, found {hits}")
     return text
+
+
+MONKEY_POI_FIND_FLESH_DEF_RE = re.compile(r"^find_flesh\(\s*\)[ \t]*\n\{", re.MULTILINE)
+MONKEY_POI_PATHING_DEF_RE = re.compile(r"^zombie_pathing\(\s*\)[ \t]*\n\{", re.MULTILINE)
+MONKEY_POI_FOLLOW_DEF_RE = re.compile(r"^zombie_follow_enemy\(\s*\)[ \t]*\n\{", re.MULTILINE)
+MONKEY_POI_MARK = "// #398: Monkey Bomb point of interest"
+
+
+def inject_monkey_poi_spawner_hooks(text: str, map_name: str) -> str:
+    """Port Der Riese's Monkey Bomb lure into a map's staged _zombiemode_spawner (#398).
+
+    Der Riese's find_flesh() asks get_zombie_point_of_interest() for a lure each pass and stores it in
+    ``self.enemyoverride`` ([ goal, poi ]); zombie_follow_enemy() then walks to the goal, facing the monkey,
+    with ignoreall set; and zombie_pathing() hands a goal it cannot reach back with invalidate_attractor_pos().
+    The same three edits go into Nacht's, Verruckt's and Shi No Numa's own spawners, calling maps\\_bz_monkey's
+    port of the point-of-interest code through level pointers (no cross-file reference). Without the pointers
+    (Classic, or a level the port never initialised) ``zombie_poi`` stays undefined and every branch is stock:
+    ``enemyoverride`` is never set, so the lured branches never run. Raises ValueError on stock drift.
+    """
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
+    if MONKEY_POI_MARK in text:
+        raise ValueError(f"{map_name} _zombiemode_spawner.gsc already carries the Monkey Bomb hooks")
+
+    def edit(definition: re.Pattern[str], name: str, edits) -> None:
+        nonlocal text
+        heads = list(definition.finditer(text))
+        if len(heads) != 1:
+            raise ValueError(f"Expected one {name}() in {map_name} _zombiemode_spawner.gsc, found {len(heads)}")
+        start = heads[0].end()
+        end = _find_matching_close_brace(text, start - 1)
+        body = text[start:end]
+        for pattern, repl, label in edits:
+            body, count = re.subn(pattern, repl, body, count=1, flags=re.MULTILINE)
+            if count != 1:
+                raise ValueError(f"No {label} in {name}() of {map_name} _zombiemode_spawner.gsc")
+        text = text[:start] + body + text[end:]
+
+    edit(MONKEY_POI_FIND_FLESH_DEF_RE, "find_flesh", (
+        (
+            r"^(?P<i>[ \t]+)players = get_players\(\);",
+            lambda m: (
+                f"{m['i']}{MONKEY_POI_MARK}: the lure Der Riese's find_flesh() reads before it picks a player.\n"
+                f"{m['i']}zombie_poi = undefined;\n"
+                f"{m['i']}if ( IsDefined( level.bz_monkey_poi_fn ) )\n{m['i']}{{\n"
+                f"{m['i']}\tzombie_poi = self [[ level.bz_monkey_poi_fn ]]( self.origin );\n{m['i']}}}\n"
+                f"{m[0]}"
+            ),
+            "players = get_players()",
+        ),
+        (r"if\(\s*!IsDefined\(\s*player\s*\)\s*\)", "if( !IsDefined( player ) && !IsDefined( zombie_poi ) )", "no-player check"),
+        (
+            r"^(?P<i>[ \t]+)self\.favoriteenemy = player;",
+            lambda m: f"{m['i']}self.enemyoverride = zombie_poi;\n{m[0]}",
+            "favoriteenemy assignment",
+        ),
+    ))
+    edit(MONKEY_POI_PATHING_DEF_RE, "zombie_pathing", (
+        (
+            r"\A(?P<lead>(?:[ \t]*\n|[ \t]*(?:self|level)[ \t]+(?:endon|notify)\([^\n]*\);[ \t]*\n)+)",
+            lambda m: (
+                f"{m['lead']}"
+                f"\t{MONKEY_POI_MARK}: Der Riese hands a goal it cannot reach back and picks again.\n"
+                "\tif ( IsDefined( self.enemyoverride ) && IsDefined( self.enemyoverride[1] ) )\n\t{\n"
+                "\t\tself thread zombie_follow_enemy();\n"
+                "\t\tself waittill( \"bad_path\" );\n"
+                "\t\tif ( IsDefined( self.enemyoverride ) && IsDefined( self.enemyoverride[1] ) && "
+                "IsDefined( level.bz_monkey_invalidate_fn ) )\n\t\t{\n"
+                "\t\t\tpoi = self.enemyoverride[1];\n"
+                "\t\t\tself.enemyoverride = poi [[ level.bz_monkey_invalidate_fn ]]( self.enemyoverride, self );\n"
+                "\t\t}\n"
+                "\t\tself.zombie_path_timer = 0;\n"
+                "\t\treturn;\n"
+                "\t}\n"
+            ),
+            "leading endon block",
+        ),
+    ))
+    edit(MONKEY_POI_FOLLOW_DEF_RE, "zombie_follow_enemy", (
+        (
+            r"^(?P<i>[ \t]+)if\(\s*IsDefined\(\s*self\.favoriteenemy\s*\)\s*\)\n(?P=i)\{\n"
+            r"(?P=i)\tself SetGoalPos\(\s*self\.favoriteenemy\.origin\s*\);\n(?P=i)\}",
+            lambda m: (
+                f"{m['i']}{MONKEY_POI_MARK}: walk to the lure facing the monkey, ignoring players, as Der Riese does.\n"
+                f"{m['i']}bz_lured = IsDefined( self.enemyoverride ) && IsDefined( self.enemyoverride[1] );\n"
+                f"{m['i']}if ( !bz_lured && IsDefined( self.bz_monkey_lured ) )\n{m['i']}{{\n"
+                f"{m['i']}\tself.bz_monkey_lured = undefined;\n"
+                f"{m['i']}\tself.ignoreall = false;\n"
+                f"{m['i']}\tself OrientMode( \"face default\" );\n{m['i']}}}\n"
+                f"{m['i']}if ( bz_lured )\n{m['i']}{{\n"
+                f"{m['i']}\tif ( DistanceSquared( self.origin, self.enemyoverride[0] ) > 1 )\n{m['i']}\t{{\n"
+                f"{m['i']}\t\tself OrientMode( \"face motion\" );\n{m['i']}\t}}\n"
+                f"{m['i']}\telse\n{m['i']}\t{{\n"
+                f"{m['i']}\t\tself OrientMode( \"face point\", self.enemyoverride[1].origin );\n{m['i']}\t}}\n"
+                f"{m['i']}\tself.ignoreall = true;\n"
+                f"{m['i']}\tself.bz_monkey_lured = true;\n"
+                f"{m['i']}\tself SetGoalPos( self.enemyoverride[0] );\n{m['i']}}}\n"
+                f"{m['i']}else if( IsDefined( self.favoriteenemy ) )\n{m['i']}{{\n"
+                f"{m['i']}\tself SetGoalPos( self.favoriteenemy.origin );\n{m['i']}}}"
+            ),
+            "favoriteenemy goal",
+        ),
+    ))
+    return text.replace("\n", newline)
 
 
 def inject_zombiemode_score_hooks(script_bytes: bytes, *, observe_combat: bool = False) -> bytes:
@@ -3838,6 +3948,11 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
     missing += [f"xanim {x}" for x in box_weapons.BOX_XANIMS if x.lower() not in xanim_case]
     missing += [f"material {x}" for x in box_weapons.BOX_MATERIALS if not (raw / "materials" / x).is_file()]
     missing += [f"fx {x}" for x in box_weapons.BOX_STOCK_FX if not (raw / "fx" / f"{x}.efx").is_file()]
+    # #398: the Monkey Bomb port's assets (its weapon is in linked_weapons()).
+    missing += [f"xmodel {x}" for x in box_weapons.MONKEY_XMODELS if not _is_nonempty_file(raw / "xmodel" / x)]
+    missing += [f"xanim {x}" for x in box_weapons.MONKEY_XANIMS if x.lower() not in xanim_case]
+    missing += [f"material {x}" for x in box_weapons.MONKEY_MATERIALS if not (raw / "materials" / x).is_file()]
+    missing += [f"fx {x}" for x in box_weapons.MONKEY_FX if not (raw / "fx" / f"{x}.efx").is_file()]
     alias_dir = raw / "soundaliases"
     alias_texts = {
         name: (alias_dir / name).read_text(encoding="latin1")
@@ -3845,17 +3960,26 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
         if (alias_dir / name).is_file()
     }
     missing += [f"weapon {w}" for w in box_weapons.linked_weapons() if not (raw / "weapons" / "sp" / w).is_file()]
-    alias_csv = box_weapons.build_sound_alias_csv(alias_texts)
-    wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv)}
+    alias_csvs = {
+        box_weapons.BOX_SOUND_ALIAS_FILE: box_weapons.build_sound_alias_csv(alias_texts),
+        box_weapons.MONKEY_SOUND_ALIAS_FILE: box_weapons.build_monkey_sound_alias_csv(alias_texts),
+    }
+    wavs: dict[str, Path | None] = {}
+    loaded_wavs: dict[str, Path | None] = {}
+    for alias_csv in alias_csvs.values():
+        for rel in box_weapons.sound_alias_files(alias_csv):
+            wavs.setdefault(rel, _find_case_insensitive(raw / "sound", rel))
+        # Loaded aliases (#281: their only wavs are XWMA, which the engine never streams): the linker reads them from raw/.
+        for rel in box_weapons.sound_alias_files(alias_csv, streamed=False):
+            loaded_wavs.setdefault(rel, _find_case_insensitive(raw / "sound", rel))
     missing += [f"sound {rel}" for rel, src in wavs.items() if src is None]
-    # Loaded aliases (#281: their only wavs are XWMA, which the engine never streams): the linker reads them from raw/.
-    loaded_wavs = {rel: _find_case_insensitive(raw / "sound", rel) for rel in box_weapons.sound_alias_files(alias_csv, streamed=False)}
     missing += [f"sound {rel}" for rel, src in loaded_wavs.items() if src is None]
     if missing:
         raise FileNotFoundError(f"Mystery Box union assets missing from {raw}: {', '.join(missing)}")
     out_dir = stage_dir / "soundaliases"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{box_weapons.BOX_SOUND_ALIAS_FILE}.csv").write_text(alias_csv, encoding="latin1")
+    for name, alias_csv in alias_csvs.items():
+        (out_dir / f"{name}.csv").write_text(alias_csv, encoding="latin1")
     # The link copies go to a link-only folder; stage_dir/weapons/sp (packed into waw_gauntlet.iwd)
     # keeps the ADR-0005 files stage_bz_stock_3x_ammo_weapons() staged there (3x maxAmmo, stock FX).
     link_dir = stage_dir / box_weapons.BOX_LINK_DIR / "weapons" / "sp"
@@ -3875,6 +3999,12 @@ def stage_box_union_assets(tools_root: Path, stage_dir: Path) -> list[str]:
         dst = stage_dir / box_weapons.BOX_LINK_DIR / src.relative_to(raw)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(streamed_wav.trim_to_riff_length(src.read_bytes()))
+    # #398: the Mod Tools raw/animtrees/zombie_cymbal_monkey.atr is a bad extract (the 13-byte tree, a NUL, then
+    # 4.8 KB of the zone that followed it). The clean tree Der Riese's own zone carries is staged, and, as the
+    # linker reads raw/ ahead of the mod folder, overlays raw/ for the link (_overlay_staged_ui_into_raw).
+    atr = stage_dir / box_weapons.MONKEY_ANIMTREE
+    atr.parent.mkdir(parents=True, exist_ok=True)
+    atr.write_bytes(box_weapons.MONKEY_ANIMTREE_TEXT.encode("ascii"))
     lines = []
     for line in box_weapons.mod_csv_lines():
         kind, _, name = line.partition(",")
@@ -5032,6 +5162,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             )
             spawner_text = inject_spawner_drop_killer(spawner_text, map_name)
             spawner_text = guard_spawner_stock_bugs(spawner_text)
+            if map_name in box_weapons.MONKEY_PORT_MAPS:
+                spawner_text = inject_monkey_poi_spawner_hooks(spawner_text, map_name)
             # Prevent stock orange flame ignition when sprayed by bz_acid_sprayer (or _pap1/_pap2) (ADR-0004/ADR-0007).
             spawner_text = re.sub(
                 r"(zombie_flame_damage\s*\(\s*mod\s*,\s*player\s*\)\s*\{)",
@@ -5342,6 +5474,8 @@ def _raw_ui_target(tools_root: Path, rel: str) -> Path:
         root = tools_root / "raw" / "ui"
     elif parts[0] == "sound" and len(parts) >= 2 and parts[-1].lower().endswith(".wav"):
         root = tools_root / "raw" / "sound"
+    elif len(parts) == 2 and parts[0] == "animtrees" and parts[1].lower().endswith(".atr"):
+        root = tools_root / "raw" / "animtrees"
     else:
         raise ValueError(f"path outside raw/ui and raw/weapons/sp: {rel!r}")
     if not target.parent.resolve().is_relative_to(root.resolve()):
@@ -5471,6 +5605,9 @@ def _overlay_staged_ui_into_raw(
     link_sound = link_root / "sound"
     if link_sound.is_dir():
         sources += [(p, p.relative_to(link_root).as_posix()) for p in sorted(link_sound.rglob("*")) if p.is_file()]
+    # #398: the clean Monkey Bomb animtree over the Mod Tools' bad extract.
+    if (stage_dir / box_weapons.MONKEY_ANIMTREE).is_file():
+        sources.append((stage_dir / box_weapons.MONKEY_ANIMTREE, box_weapons.MONKEY_ANIMTREE))
     if not sources:
         return backups
 
@@ -5524,7 +5661,8 @@ def _restore_raw_ui_overlay(backups: list[tuple[Path, bytes | None]]) -> list[st
 
 # Every FX in mod.ff consumes a slot on each map, including duplicate native FX.
 # ADR-0012 (#310) approves only this measured closure; never expand it implicitly.
-MOD_FF_FX_ALLOWLIST: frozenset[str] = frozenset(box_weapons.BOX_STOCK_FX)
+# #398 adds no FX (box_weapons.MONKEY_FX is empty: the glow overflowed Der Riese's pool live).
+MOD_FF_FX_ALLOWLIST: frozenset[str] = frozenset((*box_weapons.BOX_STOCK_FX, *box_weapons.MONKEY_FX))
 
 
 def audit_mod_ff_fx(mod_ff: Path, tools_root: Path) -> dict:

@@ -646,7 +646,7 @@ def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[st
     import box_weapons
 
     out: dict[str, dict[str, list[str]]] = {}
-    for weapon in box_weapons.all_import_weapons():
+    for weapon in (*box_weapons.all_import_weapons(), box_weapons.MONKEY_WEAPON):
         text = weapon_texts.get(weapon)
         if text is None:
             continue
@@ -655,6 +655,8 @@ def box_weapon_refs(weapon_texts: dict[str, str]) -> dict[str, dict[str, list[st
         refs["fx"] = {fx for fx in refs["fx"] if fx in _all_maps_fx()}
         refs["engine_material"] = box_weapons.engine_materials(weapon, text)
         refs["sound"] = box_weapons.weapon_runtime_sounds(text)
+        if weapon == box_weapons.MONKEY_WEAPON:
+            refs["sound"] -= set(box_weapons.MONKEY_UNPLAYED_SOUNDS)
         out[weapon] = {kind: sorted(refs[kind]) for kind in (*BOX_REF_KINDS, *BOX_RUNTIME_KINDS)}
     return out
 
@@ -669,7 +671,7 @@ def add_box_candidates(candidates: dict[str, set[str]], box_refs: dict[str, dict
     """Adds every import's references, and the approved stock FX, to the names the inventory probes."""
     import box_weapons
 
-    candidates.setdefault("fx", set()).update(box_weapons.BOX_STOCK_FX)
+    candidates.setdefault("fx", set()).update((*box_weapons.BOX_STOCK_FX, *box_weapons.MONKEY_FX))
     for refs in box_refs.values():
         for kind in BOX_REF_KINDS:
             candidates.setdefault(kind, set()).update(refs.get(kind, []))
@@ -705,7 +707,7 @@ def audit_box_weapon_closure(
     checked = 0
     for map_name in maps:
         stock = stock_maps.get(map_name, {})
-        for weapon in box_weapons.import_weapons(map_name):
+        for weapon in (*box_weapons.import_weapons(map_name), *box_weapons.equipment_imports(map_name)):
             refs = box_refs.get(weapon)
             if refs is None:
                 missing.append({"map": map_name, "weapon": weapon, "kind": "weapon", "name": weapon})
@@ -850,7 +852,7 @@ def run_staged_audits(
     # Linked weapons as the linker reads them: the box imports' link-only zero-FX copies win over the
     # .iwd copies of the same name in weapons/sp (Base Zombies ADR-0012).
     weapon_texts = {**staged_weapon_texts(stage_dir), **staged_weapon_texts(stage_dir / box_weapons.BOX_LINK_DIR)}
-    zero_fx = audit_zero_fx(entries, weapon_texts, allowed_fx, box_weapons.BOX_STOCK_FX)
+    zero_fx = audit_zero_fx(entries, weapon_texts, allowed_fx, (*box_weapons.BOX_STOCK_FX, *box_weapons.MONKEY_FX))
     box_refs = box_weapon_refs(weapon_texts) or stock_inventory.get("box_weapon_refs", {})
     box_closure = audit_box_weapon_closure(
         box_refs, mod_csv_assets(entries), stock_inventory, mod_sound_aliases=staged_sound_aliases(files)

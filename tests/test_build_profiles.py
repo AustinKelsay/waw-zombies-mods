@@ -522,7 +522,11 @@ class TestAssetClosure(unittest.TestCase):
             assets,
             set(),
             build_audit.load_stock_inventory(),
-            mod_animtrees={"bz_companion": (MOD_ROOT / "animtrees/bz_companion.atr").read_text()},
+            mod_animtrees={
+                "bz_companion": (MOD_ROOT / "animtrees/bz_companion.atr").read_text(),
+                # #398: staged by build_mod.stage_box_union_assets (the Mod Tools copy is a bad extract).
+                "zombie_cymbal_monkey": box_weapons.MONKEY_ANIMTREE_TEXT,
+            },
         )
         self.assertEqual(result["missing"], [], result["missing"][:5])
         self.assertGreater(result["counts"]["references"], 40)

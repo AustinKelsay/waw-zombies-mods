@@ -296,6 +296,104 @@ BOX_SOUND_LOADSPEC = "all_sp"
 BOX_SOUND_TYPE = "streamed"
 
 
+# --------------------------------------------------------------------------------------
+# Monkey Bombs on every Stock Map (#398, Base Zombies ADR-0012 "Monkey Bombs on every map")
+# --------------------------------------------------------------------------------------
+
+# Der Riese's Cymbal Monkey, ported to the maps that lack it. Equipment, not a box gun: precached and
+# registered (not in the box) in Enhanced Mode and Zombie Gauntlet, so Gauntlet carryover hands it out
+# there instead of parking it. Der Riese keeps its own copy and its own stock scripts.
+MONKEY_WEAPON = "zombie_cymbal_monkey"
+MONKEY_PORT_MAPS: tuple[str, ...] = ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf")
+# Measured against the stock 1.7 zones (the three maps lack every one; Der Riese loads them all).
+MONKEY_XMODELS: tuple[str, ...] = ("viewmodel_zombie_cymbal_monkey", "weapon_zombie_monkey_bomb")
+MONKEY_XANIMS: tuple[str, ...] = (
+    "o_monkey_bomb",  # the cymbal clap, played on the landed model through the zombie_cymbal_monkey animtree
+    "viewmodel_zombie_monkeybomb_idle",
+    "viewmodel_zombie_monkeybomb_pullpin",
+    "viewmodel_zombie_monkeybomb_throw",
+)
+MONKEY_MATERIALS: tuple[str, ...] = ("hud_icon_monkey",)
+MONKEY_ANIMTREE = "animtrees/zombie_cymbal_monkey.atr"
+# The tree exactly as Der Riese's nazi_zombie_factory_patch.ff carries it (a 13-byte rawfile).
+MONKEY_ANIMTREE_TEXT = "o_monkey_bomb"
+# The landed monkey's glow (stock level._effect["monkey_glow"], maps/zombie/fx_zombie_monkey_light) is NOT
+# shipped: like every FX mod.ff carries, it would take a slot in all four maps' 400-FX pools, Der Riese's
+# included, and Der Riese overflowed with it live ("Exceeded limit of 400 'fx' assets", 2026-12-11): its stock
+# zones load exactly 393 and the seven tesla FX fill it to 400. No native FX on the three port maps looks like
+# it, so the port runs without the glow there (ADR-0012 "December 11 amendment"). Zero FX added.
+MONKEY_FX: tuple[str, ...] = ()
+# The weapon file's projExplosionEffect (weapon/satchel/fx_explosion_satchel_generic) is on Der Riese only, so
+# the linked copy is zero-FX like the box imports; with the field empty the grenade-type explosion draws
+# from the impact table, the frag grenade's native grenadeexp_* effects, on every map.
+MONKEY_SOUND_ALIAS_FILE = "bz_monkey"
+# The aliases the three maps lack: the weapon file's sounds and notetracks, the bounce sound's surface
+# variants (bounceSound "monkey_land" plays "monkey_land_<surface>"), the throw watcher's song, explosion
+# vox and zombie groans, and the secondaries those rows name (monkey_raise_plr_vox, monkey_throw_vox).
+MONKEY_SOUND_ALIASES: tuple[str, ...] = (
+    "monk_cymb_1", "monk_cymb_2", "monk_cymb_3", "monk_cymb_4", "monk_cymb_5",
+    "monk_push_fez", "monk_turn_key",
+    "monkey_explo_vox",
+    *(
+        f"monkey_land_{surface}"
+        for surface in (
+            "asphalt", "bark", "brick", "carpet", "ceramic", "cloth", "concrete", "cushion", "default", "dirt",
+            "foliage", "fruit", "glass", "grass", "gravel", "ice", "metal", "mud", "paintedmetal", "paper",
+            "plaster", "plastic", "rock", "rubber", "sand", "snow", "water", "wood",
+        )
+    ),
+    "monkey_land_vox",
+    "monkey_raise", "monkey_raise_plr", "monkey_raise_plr_vox", "monkey_raise_vox_plr",
+    "monkey_song",
+    "monkey_throw", "monkey_throw_vox",
+    "zombie_groan_monkey",
+)
+# The song's three wavs are WMA (XWMA), which the engine never streams (#281), so it stays LOADED: three
+# 'loaded_sound' slots on every map, Der Riese's included. Everything else streams from waw_gauntlet.iwd.
+MONKEY_LOADED_SOUND_ALIASES: tuple[str, ...] = ("monkey_song",)
+# Variant rows dropped because their only wav is WMA: the alias keeps its other variants, and no loaded slot
+# is spent on a variant. build_mod refuses a streamed row whose wav is still XWMA.
+MONKEY_DROPPED_SOUND_FILES: tuple[str, ...] = (
+    "sfx/levels/zombie/new_zombie_vox/ambient/ambient_03.wav",
+    "sfx/levels/zombie/new_zombie_vox/ambient/ambient_04.wav",
+    "voiceovers/zombie/monkey/groan/groan_02.wav",
+    "voiceovers/zombie/monkey/groan/groan_05.wav",
+    "voiceovers/zombie/monkey/raise_vox/raise_vox_10.wav",
+)
+# Secondaries the staged rows name that every Stock Map's own zones carry (character foley).
+MONKEY_NATIVE_LINKED_ALIASES: tuple[str, ...] = ("gear_player",)
+# Names the weapon file gives that the throw never plays, so no map needs them: the detonator sounds (the
+# monkey has no detonator; the Mod Tools have no satchel_detonator.wav) and a notetrack no monkey xanim fires.
+MONKEY_UNPLAYED_SOUNDS: tuple[str, ...] = ("satchel_click", "satchel_click_plr", "satchel_detonate_plr")
+
+
+def equipment_imports(map_name: str) -> list[str]:
+    """Equipment a map imports (#398): precached and registered there, never offered by the box."""
+    return [MONKEY_WEAPON] if map_name in MONKEY_PORT_MAPS else []
+
+
+def monkey_mod_csv_lines() -> list[str]:
+    """mod.csv entries the Monkey Bomb port adds (#398)."""
+    lines = [f"xmodel,{x}" for x in MONKEY_XMODELS]
+    lines += [f"xanim,{x}" for x in MONKEY_XANIMS]
+    lines += [f"material,{x}" for x in MONKEY_MATERIALS]
+    lines += [f"fx,{x}" for x in MONKEY_FX]
+    lines.append(f"rawfile,{MONKEY_ANIMTREE}")
+    lines.append(f"sound,{MONKEY_SOUND_ALIAS_FILE},,{BOX_SOUND_LOADSPEC}")
+    return lines
+
+
+def build_monkey_sound_alias_csv(alias_files: dict[str, str]) -> str:
+    """The staged bz_monkey alias file (#398), built like the box's from the same stock alias files."""
+    return build_sound_alias_csv(
+        alias_files,
+        aliases=MONKEY_SOUND_ALIASES,
+        loaded=MONKEY_LOADED_SOUND_ALIASES,
+        dropped_files=MONKEY_DROPPED_SOUND_FILES,
+        native_links=MONKEY_NATIVE_LINKED_ALIASES,
+    )
+
+
 def import_weapons(map_name: str) -> list[str]:
     """Every weapon a map precaches for the box union (imports and their registered PaP guns)."""
     out: list[str] = []
@@ -340,9 +438,10 @@ BOX_LINK_DIR = ".bz_box_link"
 
 
 def linked_weapons() -> list[str]:
-    """The weapons linked into mod.ff as zero-FX copies: the imports and their mounted weapdefs."""
+    """The weapons linked into mod.ff as zero-FX copies: the imports, their mounted weapdefs, and the
+    Monkey Bomb (#398)."""
     out: list[str] = []
-    for weapon in all_import_weapons():
+    for weapon in (*all_import_weapons(), MONKEY_WEAPON):
         if weapon in BOX_IN_ZONE:
             continue
         for name in (weapon, *BOX_MOUNT_VARIANTS.get(weapon, ())):
@@ -384,22 +483,33 @@ def box_odds(candidates: list[str]) -> dict[str, float]:
 
 
 def mod_csv_lines() -> list[str]:
-    """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound and approved tesla FX)."""
+    """mod.csv entries the union adds (weapon, xmodel, xanim, material, sound and approved tesla FX), and the
+    Monkey Bomb port's (#398)."""
     lines = [f"weapon,sp/{w}" for w in linked_weapons()]
     lines += [f"xmodel,{x}" for x in BOX_XMODELS]
     lines += [f"xanim,{x}" for x in BOX_XANIMS]
     lines += [f"material,{x}" for x in BOX_MATERIALS]
     lines += [f"fx,{x}" for x in BOX_STOCK_FX]
     lines.append(f"sound,{BOX_SOUND_ALIAS_FILE},,{BOX_SOUND_LOADSPEC}")
-    return lines
+    return lines + monkey_mod_csv_lines()
 
 
-def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
+def build_sound_alias_csv(
+    alias_files: dict[str, str],
+    *,
+    aliases: tuple[str, ...] = BOX_SOUND_ALIASES,
+    loaded: tuple[str, ...] = BOX_LOADED_SOUND_ALIASES,
+    dropped_files: tuple[str, ...] = (),
+    native_links: tuple[str, ...] = (),
+) -> str:
     """The staged alias file: the header and each wanted alias's stock rows, loadspec forced to all_sp.
 
     ``alias_files`` maps an alias file name (``dlc_share.csv``) to its text, in priority order. An alias's
-    rows come from the first file that has it, so two files never both add it.
+    rows come from the first file that has it, so two files never both add it. A row whose file is in
+    ``dropped_files`` (lower case, forward slashes) is left out; an alias must keep at least one row. A row
+    may name a secondary or chain alias in ``native_links`` (every map's own zones carry it) without staging it.
     """
+    dropped = {f.replace("\\", "/").lower() for f in dropped_files}
     header: list[str] | None = None
     rows: list[str] = []
     found: set[str] = set()
@@ -419,17 +529,19 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
         for line in lines[1:]:
             fields = line.split(",")
             alias = fields[0].strip().lower()
-            if alias not in BOX_SOUND_ALIASES or alias in found:
+            if alias not in aliases or alias in found:
                 continue
             fields += [""] * (len(cols) - len(fields))
             by_col = {col: fields[i] for i, col in enumerate(cols) if col}
+            if by_col.get("file", "").strip().replace("\\", "/").lower() in dropped:
+                continue
             by_col["loadspec"] = BOX_SOUND_LOADSPEC
-            by_col["type"] = "" if alias in BOX_LOADED_SOUND_ALIASES else BOX_SOUND_TYPE
+            by_col["type"] = "" if alias in loaded else BOX_SOUND_TYPE
             # Stock files order their columns differently; write every row in the first file's order.
             rows.append(",".join(by_col.get(col, "") if col else "" for col in header))
             taken.add(alias)
         found |= taken
-    missing = sorted(set(BOX_SOUND_ALIASES) - found)
+    missing = sorted(set(aliases) - found)
     if missing:
         raise ValueError(f"Box sound aliases missing from {', '.join(BOX_SOUND_SOURCES)}: {', '.join(missing)}")
     if header is None or "type" not in header:
@@ -440,7 +552,7 @@ def build_sound_alias_csv(alias_files: dict[str, str]) -> str:
         for col in BOX_SOUND_LINK_COLUMNS
         if col in header
         for link in [(row.split(",") + [""] * len(header))[header.index(col)].strip().lower()]
-        if link and link not in BOX_SOUND_ALIASES
+        if link and link not in aliases and link not in native_links
     )
     if unstaged:
         raise ValueError(f"Box sound aliases name aliases that are not staged: {', '.join(unstaged)}")
@@ -507,11 +619,15 @@ def _weapon_fields(text: str) -> list[tuple[str, str]]:
     return [(parts[i].lower(), parts[i + 1].strip()) for i in range(0, len(parts) - 1, 2)]
 
 
+# The engine plays a bounce sound as "<alias>_<surface>"; "_default" stands for the set (#398: monkey_land).
+BOUNCE_SOUND_FIELD = "bouncesound"
+
+
 def weapon_file_sounds(text: str) -> set[str]:
     out: set[str] = set()
     for key, value in _weapon_fields(text):
         if value and "sound" in key and key != "notetracksoundmap":
-            out.add(value.lower())
+            out.add(f"{value.lower()}_default" if key == BOUNCE_SOUND_FIELD else value.lower())
     return out
 
 
@@ -568,7 +684,7 @@ def report(steam_game: Path, tools_root: Path, iwd: Path | None) -> dict:
         for zone in build_audit.stock_zone_names(map_name, zone_dir):
             tokens |= reader.tokens(zone)
         per: dict = {}
-        for weapon in import_weapons(map_name):
+        for weapon in (*import_weapons(map_name), *equipment_imports(map_name)):
             refs = weapon_file_refs(texts[weapon])
             refs["engine_material"] = engine_materials(weapon, texts[weapon])
             refs["sound"] = weapon_runtime_sounds(texts[weapon])

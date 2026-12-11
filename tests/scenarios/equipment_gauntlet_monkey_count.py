@@ -1,11 +1,10 @@
-"""#388: one Monkey Bomb thrown of three is saved as two, parked on Nacht, and handed back on Der Riese. RUN ON THE RIG.
+"""#388, #398: one Monkey Bomb thrown of three is saved as two, held on Nacht, and handed back on Der Riese. RUN ON THE RIG.
 
 Der Riese -> Nacht -> Der Riese (Cycle 1 Stages 3 and 4, then Cycle 2 Stage 1), one round per Stage. On
 Der Riese the Monkey Bombs are given as the stock Mystery Box gives them (one engine ``GiveWeapon``, with
 the weapon file's 3), so the ledger reads the clip the playtest's Box roll left. One goes with the real
-throw key, and the Stage Clear save must record ``mk:2``. Nacht has no Monkey Bombs: the ledger keeps
-``mk:2`` and the STATUS line under the Gauntlet badge says so, with the count and the map. Back on
-Der Riese the player holds 2.
+throw key, and the Stage Clear save must record ``mk:2``. Since #398 Nacht has Monkey Bombs too (the
+port): the player holds 2 there and no Parked Equipment line shows. Back on Der Riese the player holds 2.
 """
 
 import time
@@ -19,11 +18,10 @@ from waw_harness.scenarios import Scenario
 PREP_S = 90
 ORDER = ("asylum", "sumpf", "factory", "prototype")  # booted as Stage 3, Der Riese
 NEXT_CYCLE = ("factory", "asylum", "sumpf", "prototype")
-PARKED_LABEL = "2 Monkey Bombs kept for Der Riese"
 
 SCENARIO = Scenario(
     id="equipment_gauntlet_monkey_count",
-    title="#388: a Monkey Bomb thrown of three carries two, parked and labelled on Nacht, back on Der Riese",
+    title="#388/#398: a Monkey Bomb thrown of three carries two, held on Nacht, back on Der Riese",
     map_name="nazi_zombie_factory",
     tiers=("nightly",),
     dvars=ws.run_dvars(
@@ -88,16 +86,15 @@ def run(ctx) -> None:
         common.record(ctx, "factory_saved", saved.fields)
         ctx.require("saved_mk_2", gear(saved).get("mk") == 2, saved.raw)
 
-    with ctx.step("parked_and_shown_on_nacht"):
+    with ctx.step("held_on_nacht"):
         stage, restored = arrive(ctx, "prototype", saved.offset)
         ctx.require("nacht_keeps_mk_2", gear(restored).get("mk") == 2, restored.raw)
-        names = set(ctx.probe("weapons")["weapons"].split(","))
-        ctx.require("nacht_holds_no_monkey", MONKEY not in names, str(names))
-        time.sleep(9.0)  # the spawn-in line comes 8 s after the spawn
+        ctx.require("nacht_holds_2", equipment.clips(ctx).get(MONKEY) == 2, str(equipment.clips(ctx)))
+        time.sleep(9.0)  # a spawn-in line would come 8 s after the spawn
         hud = ctx.probe("hud")
         common.record(ctx, "nacht_hud", hud)
-        ctx.capture("nacht_parked_status")
-        ctx.require("nacht_status_shows_parked_count", PARKED_LABEL in hud.get("status", ""), str(hud))
+        ctx.capture("nacht_held")
+        ctx.require("nacht_status_has_no_parked_line", "Monkey" not in hud.get("status", ""), str(hud))
         no_script_errors(ctx, "prototype", stage.offset)
 
     with ctx.step("given_back_on_der_riese"):

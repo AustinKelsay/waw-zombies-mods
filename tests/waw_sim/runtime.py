@@ -398,6 +398,14 @@ class GscRuntime:
             if args and isinstance(args[0], FakeEntity):
                 args[0].set_field("triggered", True)
             return True, UNDEFINED
+        if name_lower == "distancesquared":
+            a, b = args[0], args[1]
+            return True, sum((float(a[i]) - float(b[i])) ** 2 for i in range(3))
+        if name_lower in ("cos", "sin"):
+            fn = math.cos if name_lower == "cos" else math.sin
+            return True, fn(math.radians(float(args[0])))  # WaW takes degrees
+        if name_lower == "abs":
+            return True, abs(args[0])
         if name_lower == "distance":
             a = args[0]
             b = args[1]
