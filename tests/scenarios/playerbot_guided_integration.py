@@ -19,10 +19,11 @@ from waw_harness.playerbot_capture import RenderedClip
 from waw_harness.playerbot_combat import COMBAT_EVIDENCE_EVENTS, AimSettings, GuidedGameCombat, sample_game, summarize_combat
 from waw_harness.playerbot_motion import certify_active_look, measure_motion
 from waw_harness.playerbot_integration_evidence import match_continuity, measure_maneuver_dwell, recovery_verdict, station_arbitration_verdict
-from waw_harness.playerbot_ocr_worker import OcrWorker
+from waw_harness.playerbot_ocr_worker import CERTIFY_WAIT_S, OcrWorker
 
 # A certified frame's prompt read may wait this long for its own OCR reading (off the look tick, in the purchase path).
-WALL_OCR_WAIT_S = .6
+# A certificate's own bound (#289 take 17): its read never waits behind background work.
+WALL_OCR_WAIT_S = CERTIFY_WAIT_S
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
@@ -169,6 +170,8 @@ def _run(ctx):
     # The loop bound: 245 s for the aided diagnostic, a long bound for survival (ends on round 6 or game over).
     run_s = survival_mode.run_seconds(game_mode)
     spawn_gun = {"tries": 0, "last": -math.inf}
+    # The spawn-buy effort across the whole take: reads, sweeps and certificates. A fight in place never counts (#289 take 17).
+    spawn_effort = handoff_mod.SpawnBuyEffort()
     # Survival evidence: resupply requests, walk-backs and repair decisions, all from frames.
     resupply = {"pending": None, "trips": 0, "log": []}
     repair_log = []
@@ -652,7 +655,8 @@ def _run(ctx):
         The planner and its journal live in waw_harness.playerbot_handoff. Each pass reads the rendered prompt on one
         post-stop frame through the OCR worker; shop_step journals that read and its decision, and buys only through the
         certified tap and debit poll (#375). With no wall prompt read, one bounded piece (a look or a short step) moves
-        the bot, and the next pass re-reads. A zombie inside the threat radius, a lost session or the bound ends it.
+        the bot, and the next pass re-reads. A zombie inside the threat radius is fought in place and the buy resumes on the
+        same spot (#289 take 17). A lost session, the spawn-buy effort cap or the bound ends it.
         """
         player.set_phase("navigation")
         plan = handoff_mod.WallHandoff(time.monotonic())
@@ -678,12 +682,19 @@ def _run(ctx):
             else:
                 player.maneuver_tick(piece)
 
+        def fight():
+            """One combat tick in place (#289 take 17): the combat controller owns the body while a zombie is near."""
+            player.frame()
+            player.combat_tick()
+            time.sleep(.01)
+
         outcome = handoff_mod.run_handoff(
             plan, next_frame=player.frame, log=ctx.input.log, read_prompt=read_certified, shop_step=shop_on,
             sweep=sweep, clock=time.monotonic,
             active=lambda: ctx.session.alive() and ctx.input.is_focused(ctx.window),
             threat=threat, pending=lambda: shop is not None and shop.pending is not None,
-            refresh=player.frame)
+            refresh=player.frame, fight=fight, effort=spawn_effort)
+        spawn_effort.charge(plan.effort_s(time.monotonic()))
         approach["ended_at"] = time.monotonic()
         approach["end_reason"] = outcome
         approach["purchased"] = any(entry.get("reason") == "wall_hud_confirmed"
@@ -1020,8 +1031,10 @@ def _run(ctx):
             facade_at_approach_end = bool(scene and scene[-1]["recognized"])
             if not facade_at_approach_end:
                 if survival_pilot is not None:
-                    # Survival returns to the fighting spot by navigation, not by replaying the approach (#289).
-                    navigate_to("fighting_spot", reason="spawn_return")
+                    # Survival returns to the fighting spot by navigation, not by replaying the approach (#289). Once the
+                    # spawn-buy effort is spent the bot fights from where it stands (#289 take 17).
+                    if approach.get("end_reason") != "effort_exhausted":
+                        navigate_to("fighting_spot", reason="spawn_return")
                 else:
                     # Take 2: the wall purchase ended with the facade out of view; replay back to where it was seen.
                     retrace_to_facade()
@@ -1078,14 +1091,15 @@ def _run(ctx):
                 pressed_wall = wall_press_may_have_debited(shop.journal if shop is not None else [])
                 if (survival_pilot is not None and shop is not None and not owned_gun and not pressed_wall
                         and shop.spawn_balance >= SHOP_PRICES["kar98k:gun"] and spawn_gun["tries"] < SPAWN_GUN_TRIES
-                        and now - spawn_gun["last"] >= SPAWN_GUN_RETRY_S and not spawn_only):
+                        and now - spawn_gun["last"] >= SPAWN_GUN_RETRY_S and not spawn_only
+                        and spawn_effort.remaining() > 0):
                     # The spawn Kar98k was never bought (take 1): re-approach the spawn wall, bounded, while no
                     # wall press has happened (a press may have debited, so it never retries). Fresh-offer and
                     # single-debit rules still apply inside shop_step.
                     spawn_gun["tries"] += 1
                     spawn_gun["last"] = now
                     approach_wall("kar98k_wall", "spawn_kar98k_retry")
-                    if survival_pilot is not None:
+                    if survival_pilot is not None and approach.get("end_reason") != "effort_exhausted":
                         navigate_to("fighting_spot", reason="spawn_kar98k_retry_return")
                     continue
                 if survival_pilot is not None and resupply["pending"] is not None and not spawn_only:
