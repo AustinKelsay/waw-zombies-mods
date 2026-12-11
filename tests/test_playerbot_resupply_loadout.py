@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from waw_harness import playerbot_resupply as resupply
 from waw_harness import playerbot_survival_mode as mode
-from waw_harness.playerbot_shop import ShopPolicy, ShopView
+from waw_harness.playerbot_shop import WALL_CONFIRM_S, ShopPolicy, ShopView
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_resupply" / "take5_ammo_track.json"
 
@@ -245,9 +245,11 @@ class WallPurchaseConfirmationTests(unittest.TestCase):
                                       sample(20.0, "kar98k", 0, 0), guns_owned=frozenset({"kar98k"}))
         policy.decide(offer, 20.05)
         policy.press_started(20.1)
-        stuck = resupply.loadout_view(hud(24.0, room="spawn", prompt="none", balance=50),
-                                      sample(24.0, "kar98k", 0, 0), guns_owned=frozenset({"kar98k"}))
-        self.assertEqual(policy.decide(stuck, 24.02).reason, "wall_unresolved")
+        # Unresolved only once the settle window (WALL_CONFIRM_S from the press) has closed.
+        late = 20.1 + WALL_CONFIRM_S + .1
+        stuck = resupply.loadout_view(hud(late, room="spawn", prompt="none", balance=50),
+                                      sample(late, "kar98k", 0, 0), guns_owned=frozenset({"kar98k"}))
+        self.assertEqual(policy.decide(stuck, late + .02).reason, "wall_unresolved")
 
     def test_an_owned_spawn_kar98k_is_never_bought_again_even_with_an_unread_hud(self):
         policy = ShopPolicy(500)

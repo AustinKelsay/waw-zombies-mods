@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from playerbot_hud_compose import FIXTURES, compose, manifest  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
-from waw_harness.playerbot_shop import USE_MS, WALL_HOLD_MS, ShopPolicy, ShopView  # noqa: E402
+from waw_harness.playerbot_shop import USE_MS, WALL_CONFIRM_S, WALL_HOLD_MS, ShopPolicy, ShopView  # noqa: E402
 
 
 def view(t, **kwargs):
@@ -127,7 +127,11 @@ class ShoppingTests(unittest.TestCase):
         shop.press_started(1.0)
         self.assertEqual(shop.decide(ShopView(2.5, "spawn", None, "none", None, None, None), 2.5).action, "wait")
         self.assertIsNotNone(shop.pending)
-        resolved = shop.decide(ShopView(4.1, "spawn", None, "none", None, None, None), 4.1)
+        # The window is the settle bound (playerbot_wallbuy.DEBIT_SETTLE_MAX_S, 5 s from the press): still pending at 4.1 s.
+        self.assertEqual(shop.decide(ShopView(4.1, "spawn", None, "none", None, None, None), 4.1).reason,
+                         "stale_or_unknown_hud")
+        resolved = shop.decide(ShopView(1.0 + WALL_CONFIRM_S + .1, "spawn", None, "none", None, None, None),
+                               1.0 + WALL_CONFIRM_S + .1)
         self.assertEqual(resolved.reason, "wall_unresolved")
         self.assertIsNone(shop.pending)
 
