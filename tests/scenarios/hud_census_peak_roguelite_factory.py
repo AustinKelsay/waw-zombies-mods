@@ -25,6 +25,8 @@ SQUAD_SEED = "3:1,0:2,1:3"  # <tier>:<hire id>, as companion_gauntlet_carryover 
 PREP_S = 20
 ORDER = ("prototype", "asylum", "sumpf", "factory")
 FORCE_TIMEOUT_S = 180.0
+# The 29-element budget waits on the operator's choice of which HUD lines to merge (#407).
+HUD_CAP_ISSUE = "#407"
 
 SCENARIO = Scenario(
     id="hud_census_peak_roguelite_factory",
@@ -42,6 +44,7 @@ SCENARIO = Scenario(
     launch_cmd="+map",
     fresh_boot=True,
     timeout_s=900.0,
+    known_issues=(HUD_CAP_ISSUE,),
 )
 
 
@@ -103,4 +106,5 @@ def run(ctx) -> None:
         ctx.require("census_counts_every_sent_element", result["uncounted"] == 0 or full, str(result))
 
     with ctx.step("assert_peak"):
-        ctx.require(f"hud_peak_at_most_{pr.HUD_BUDGET}", 0 < peak <= pr.HUD_BUDGET, str(census))
+        ctx.require("hud_peak_measured", peak > 0, str(census))
+        ctx.known_issue(f"hud_peak_at_most_{pr.HUD_BUDGET}", peak <= pr.HUD_BUDGET, HUD_CAP_ISSUE, str(census))
