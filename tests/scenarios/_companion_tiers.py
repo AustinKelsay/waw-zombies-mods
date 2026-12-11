@@ -32,7 +32,8 @@ FIRING_LANES = {
 FIRE_WINDOW_S = 2.5
 FIRE_WINDOWS = 3
 PLACE_TRIES = 5
-# v0.9.6 rates for close body hits, with the Wonder's direct impact and without splash.
+# v0.9.6 rates for close body hits, with the Wonder's direct impact and without splash. The Wonder's
+# Ray Gun cadence (#390) keeps about its old rate: (130 + 420) * 20 / 9.65 = 1140/s.
 BASELINE_DPS = {
     "prototype": (212.5, 300, 130 / 0.3, 1130),
     "asylum": (212.5, 300, 130 / 0.3, 1130),
@@ -48,13 +49,18 @@ BULLET_DAMAGE = {
     "factory": ((131, 315), (120, 480), (130, 390), (130, 390)),
 }
 # The SMG's short bursts make one hit reaction a large fraction of a short sample.
-MIN_CYCLES = (3, 12, 6, 8)
+# A Wonder cycle is a whole 20-round Ray Gun clip and its reload (#390), about 9.65 s.
+MIN_CYCLES = (3, 12, 6, 3)
 # The headless server clock can run at a fraction of wall time under load.
 # Cadence and DPS checks still use server timestamps.
 CADENCE_TIMEOUT_S = 120
 CADENCE_IDLE_S = 25
-# Longest rest any profile schedules is the LMG's ~3.6s.
+# Longest rest any profile schedules is the LMG's ~3.6s (the Wonder's reload: 3.1s at most).
 STALL_GAP_MS = 5000
+# The Ray Gun's cadence (#390): .33s fire time on the 50ms frame, a 20-round clip and a 3s reload.
+RAY_GUN_CLIP = 20
+RAY_GUN_SHOT_MS = 350
+RAY_GUN_RELOAD_MS = (2900, 3100)
 # (label, price, weapon in hand, weapon fired); Nacht and Verruckt ship no zombie_* variants.
 OLD_TIERS = (
     ("RIFLE", 5000, "m1garand", "m1garand"),
@@ -193,7 +199,12 @@ def _check_cadence(ctx, short, tier, ident, held, target, cursor):
                     all(lo <= count <= hi for count in lengths) and min(inside) == expected_ms
                     and min(pauses) > max(inside), str(gaps))
     else:
-        ctx.require("irregular_wonder_cadence", len(set(pauses)) >= 3, str(pauses))
+        # A late tick (a target re-scan) can stretch one gap by a frame or two; most are the Ray Gun's own.
+        lo, hi = RAY_GUN_RELOAD_MS
+        ctx.require("ray_gun_clip_and_reload",
+                    set(lengths) == {RAY_GUN_CLIP} and min(inside) == RAY_GUN_SHOT_MS
+                    and inside.count(RAY_GUN_SHOT_MS) >= 0.8 * len(inside) and max(inside) < lo
+                    and all(lo <= pause <= hi or pause > STALL_GAP_MS for pause in pauses), str(gaps))
 
     # A cycle that ends in a target-replacement stall measures the harness, not the fire profile.
     stalls = [cycle[-1] for cycle in gaps if cycle[-1] > STALL_GAP_MS]

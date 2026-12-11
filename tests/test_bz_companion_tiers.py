@@ -52,6 +52,12 @@ TIER_WEAPONS = {
 # Weapon each tier passes to MagicBullet(), which launches bullet-class weapons only: the Wonder tier
 # holds the Ray Gun and fires the map's LMG.
 FIRED_WEAPONS = {m: (*w[:3], w[2]) for m, w in TIER_WEAPONS.items()}
+# The Wonder tier's scripted damage on top of each bullet, retuned for the Ray Gun's cadence (#390).
+WONDER_IMPACT = 420
+WONDER_SPLASH = 240
+# The stock ray_gun weapon file's world flash, fire sound, impact and impact sound (#390).
+RAY_GUN_FLASH = "weapon/muzzleflashes/fx_raygun_world"
+RAY_GUN_IMPACT = "misc/fx_exp_raygun_impact"
 
 
 def _buy(gsc, player, item: str) -> list[str]:
@@ -79,8 +85,8 @@ class TestCompanionTierRules(unittest.TestCase):
         self.assertEqual([t.get_field("label") for t in tiers], ["RIFLE", "SMG", "LMG", "WONDER"])
         self.assertEqual([t.get_field("price") for t in tiers], [0, 3000, 5000, 10000])
         # Only the Wonder tier adds scripted impact damage.
-        self.assertEqual([t.get_field("impact_damage") for t in tiers], [0, 0, 0, 1000])
-        self.assertEqual([t.get_field("splash_damage") for t in tiers], [0, 0, 0, 500])
+        self.assertEqual([t.get_field("impact_damage") for t in tiers], [0, 0, 0, WONDER_IMPACT])
+        self.assertEqual([t.get_field("splash_damage") for t in tiers], [0, 0, 0, WONDER_SPLASH])
         self.assertEqual([t.get_field("splash_radius") for t in tiers], [0, 0, 0, 128])
         for bad in (-1, 4):
             self.assertIs(gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", bad, "nazi_zombie_factory"), UNDEFINED)
@@ -102,11 +108,41 @@ class TestCompanionTierRules(unittest.TestCase):
                 cycle_ms = ((shots - 1) * spec.get_field("shot_ms") + spec.get_field("pause_ms")
                             + (shots - spec.get_field("burst_min")) * spec.get_field("pause_per_round_ms")
                             + spec.get_field("long_pause_ms") / 4)
-                dps = 1000 * damage * shots / cycle_ms
+                # The Wonder tier's old 1000 impact is retuned for the Ray Gun's faster cadence (#390).
+                new_damage = damage - 1000 + spec.get_field("impact_damage") if tier == 3 else damage
+                dps = 1000 * new_damage * shots / cycle_ms
                 previous_dps = 1000 * damage / previous_ms
                 self.assertLessEqual(abs(dps / previous_dps - 1), 0.10, (map_name, far, tier, dps))
                 rates.append(dps)
             self.assertTrue(all(low < high for low, high in zip(rates, rates[1:])), (map_name, far, rates))
+
+    def test_wonder_tier_names_the_stock_ray_gun_sounds_and_fx(self) -> None:
+        stock = json.loads(STOCK_ASSETS.read_text(encoding="utf-8"))["maps"]
+        _, gsc, _ = _setup()
+        fields = ("fire_sound", "flash_fx", "impact_fx", "impact_sound", "reload_sound")
+        for map_name in TIER_WEAPONS:
+            with self.subTest(map=map_name):
+                tiers = [gsc.call(BZ_RULES_MOD, "bz_get_companion_tier", t, map_name) for t in range(4)]
+                for spec in tiers[:3]:
+                    self.assertEqual([spec.get_field(f) for f in fields], [UNDEFINED] * len(fields))
+                self.assertEqual(
+                    [tiers[3].get_field(f) for f in fields],
+                    ["weap_rgun_fire", RAY_GUN_FLASH, RAY_GUN_IMPACT, "weap_rgun_exp", "gr_raygun_reload"],
+                )
+                # Both effects come with the map's own ray_gun: no FX slot is added (#390).
+                self.assertLessEqual({RAY_GUN_FLASH, RAY_GUN_IMPACT}, set(stock[map_name]["fx"]))
+
+    def test_wonder_fx_are_loaded_once_at_pre_init(self) -> None:
+        # Other modules load their own effects at pre_init; the Companion gate adds exactly these two.
+        _, gsc, _ = _setup()
+        _, off, _ = _setup(companions_enabled="0")
+        added = list(gsc.load_fx_calls)
+        for path in off.load_fx_calls:
+            added.remove(path)
+        self.assertEqual(sorted(added), sorted([RAY_GUN_FLASH, RAY_GUN_IMPACT]))
+        fx = gsc.level.get_field("bz_companion_fx")
+        self.assertEqual((fx[RAY_GUN_FLASH], fx[RAY_GUN_IMPACT]), (f"fx:{RAY_GUN_FLASH}", f"fx:{RAY_GUN_IMPACT}"))
+        self.assertIs(off.level.get_field("bz_companion_fx"), UNDEFINED)
 
     def test_per_map_weapons_are_listed_in_the_stock_zone_inventory(self) -> None:
         stock = json.loads(STOCK_ASSETS.read_text(encoding="utf-8"))["maps"]
@@ -323,8 +359,10 @@ class TestCompanionTierCombat(unittest.TestCase):
                         self.assertTrue(rests and rests[0] < 4)
                         self.assertTrue(all(b - a == 4 for a, b in zip(rests, rests[1:])))
                     else:
-                        self.assertEqual(set(cycles), {1})
-                        self.assertTrue(all(850 <= g <= 1150 for g in gaps))
+                        # The Ray Gun: a 20-round clip at its .33s fire time (.35s on the 50ms frame), then a 3s reload.
+                        self.assertEqual(set(cycles), {20})
+                        self.assertEqual(gaps.count(350) + len(pauses), len(gaps))
+                        self.assertTrue(all(2900 <= g <= 3100 for g in pauses))
 
     def test_sustained_damage_against_durable_and_one_shot_lanes(self) -> None:
         # One map per stock weapon family. Damage amounts and v0.9.6 intervals are
@@ -332,13 +370,14 @@ class TestCompanionTierCombat(unittest.TestCase):
         for map_name, rifle_damage, rifle_interval in (
             ("nazi_zombie_prototype", 85, 0.4), ("nazi_zombie_factory", 131, 0.6),
         ):
+            # The Wonder tier keeps about its old 1130/s at the Ray Gun's cadence (#390).
             rates = (rifle_damage / rifle_interval, 300, 130 / 0.3, 1130)
             for tier, one_shot in product(range(4), (False, True)):
                 with self.subTest(map=map_name, tier=tier, one_shot=one_shot):
                     gsc, _, comp = self._armed(tier, map_name)
                     bullet_damage = (rifle_damage, 120, 130, 130)[tier]
                     self._bullets_hit(gsc, bullet_damage)
-                    health = bullet_damage + (1000 if tier == 3 else 0) if one_shot else 100000
+                    health = bullet_damage + (WONDER_IMPACT if tier == 3 else 0) if one_shot else 100000
                     # Both enemies stay visible. The 140u gap isolates direct Wonder damage.
                     positions = ((115, -70), (115, 70)) if one_shot else ((115, 0),)
                     gsc.ai_enemies.extend(_zombie("Target", *pos, health=health) for pos in positions)
@@ -555,7 +594,7 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertEqual(len(seen[0][1]), 8)
 
     def test_splash_reaches_a_zombie_past_a_corpse_and_not_past_a_wall(self) -> None:
-        for name, blocker, damage in (("corpse", self._corpse(), [500]), ("wall", UNDEFINED, [])):
+        for name, blocker, damage in (("corpse", self._corpse(), [WONDER_SPLASH]), ("wall", UNDEFINED, [])):
             with self.subTest(name):
                 near = _zombie("Near", 600.0, 100.0, health=100000)
                 gsc, _, comp = self._wonder(_zombie("Z", 600.0, 0.0, health=100000), near)
@@ -653,14 +692,14 @@ class TestCompanionTierCombat(unittest.TestCase):
                 self._fire(gsc, comp, 1000)
                 self.assertEqual(self._damage(z), [])
                 self._fire(gsc, comp, 1100)
-                self.assertEqual(self._damage(z), [1000])
+                self.assertEqual(self._damage(z), [WONDER_IMPACT])
                 self.assertIs(z.damage_events[0]["attacker"], player)
                 # One impact per shot.
                 self._fire(gsc, comp, 1200, 1300)
-                self.assertEqual(self._damage(z), [1000])
+                self.assertEqual(self._damage(z), [WONDER_IMPACT])
                 due = comp.get_field("bz_next_fire_ms")
                 self._fire(gsc, comp, due, due + 100)
-                self.assertEqual(self._damage(z), [1000, 1000])
+                self.assertEqual(self._damage(z), [WONDER_IMPACT, WONDER_IMPACT])
 
     def test_wonder_beats_the_lmg_more_than_twice_over(self) -> None:
         dealt = {}
@@ -679,7 +718,7 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc, _, comp = self._wonder(z)
         self._fire(gsc, comp, 1000, 1100, 2000, 2100)
         (hit,) = [h for h in self._events(gsc, "COMPANION_HIT") if h["src"] == "impact"]
-        self.assertEqual((hit["held"], hit["dmg"], hit["zombies"], hit["killed"]), ("ray_gun", "1000", "1", "0"))
+        self.assertEqual((hit["held"], hit["dmg"], hit["zombies"], hit["killed"]), ("ray_gun", str(WONDER_IMPACT), "1", "0"))
 
     def test_one_companion_logs_a_hit_per_tier_and_source(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
@@ -699,7 +738,8 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc, _, comp = self._wonder(_zombie("Z", 600.0, 0.0, health=300), _zombie("Near", 600.0, 50.0, health=200), _zombie("Tough", 600.0, 60.0, health=9000))
         self._fire(gsc, comp, 1000, 1100)
         (hit,) = self._events(gsc, "COMPANION_HIT")
-        self.assertEqual((hit["dmg"], hit["zombies"], hit["killed"]), ("1000", "3", "2"))
+        # 300 + 200 to kill the first two, then one splash on the tough one.
+        self.assertEqual((hit["dmg"], hit["zombies"], hit["killed"]), (str(300 + 200 + WONDER_SPLASH), "3", "2"))
 
     def test_impact_waits_for_a_later_tick(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
@@ -724,13 +764,13 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertEqual(self._events(gsc, "COMPANION_HIT"), [])
         # The owner's held weapon can scale the plain call to zero: the stock bypass is tried once.
         self.assertEqual([len(c) for c in calls], [3, 5])
-        self.assertEqual((calls[1][0], calls[1][4]), (1000, "riflebullet"))
+        self.assertEqual((calls[1][0], calls[1][4]), (WONDER_IMPACT, "riflebullet"))
 
     def test_bypass_is_not_used_when_the_plain_call_worked(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
         gsc, _, comp = self._wonder(z)
         self._fire(gsc, comp, 1000, 1100)
-        self.assertEqual(self._damage(z), [1000])
+        self.assertEqual(self._damage(z), [WONDER_IMPACT])
 
     def test_impact_marks_its_damage_as_scripted_so_owner_bonuses_do_not_stack(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
@@ -754,10 +794,10 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc, (player,), comp = self._wonder(target, near, far, walled, corpse, dog)
         gsc.trace_passed_fn = lambda start, end: float(end[0]) != 700.0
         self._fire(gsc, comp, 1000, 1100)
-        self.assertEqual([self._damage(z) for z in (target, near, far, walled, corpse, dog)], [[1000], [500], [], [], [], []])
+        self.assertEqual([self._damage(z) for z in (target, near, far, walled, corpse, dog)], [[WONDER_IMPACT], [WONDER_SPLASH], [], [], [], []])
         self.assertIs(near.damage_events[0]["attacker"], player)
         (hit,) = self._events(gsc, "COMPANION_HIT")
-        self.assertEqual((hit["dmg"], hit["zombies"]), ("1500", "2"))
+        self.assertEqual((hit["dmg"], hit["zombies"]), (str(WONDER_IMPACT + WONDER_SPLASH), "2"))
 
     def test_splash_is_traced_from_the_impact_to_each_zombie(self) -> None:
         target = _zombie("Target", 600.0, 0.0, health=100000)
@@ -777,14 +817,14 @@ class TestCompanionTierCombat(unittest.TestCase):
         gsc, _, comp = self._wonder(*crowd)
         self._fire(gsc, comp, 1000, 1100)
         hurt = [self._damage(z) for z in crowd if self._damage(z)]
-        self.assertEqual(sorted(hurt), [[500]] * 6 + [[1000]])
+        self.assertEqual(sorted(hurt), [[WONDER_SPLASH]] * 6 + [[WONDER_IMPACT]])
 
     def test_target_is_hit_even_when_listed_after_a_full_splash(self) -> None:
         crowd = [_zombie(f"Z{i}", 610.0, float(i), health=100000) for i in range(8)]
         target = _zombie("Target", 600.0, 0.0, health=100000)
         gsc, _, comp = self._wonder(*crowd, target)
         self._fire(gsc, comp, 1000, 1100)
-        self.assertEqual(self._damage(target), [1000])
+        self.assertEqual(self._damage(target), [WONDER_IMPACT])
 
     def test_impact_follows_a_target_that_moved_but_not_one_that_died(self) -> None:
         moved = _zombie("Moved", 600.0, 0.0, health=100000)
@@ -792,14 +832,14 @@ class TestCompanionTierCombat(unittest.TestCase):
         self._fire(gsc, comp, 1000)
         moved.set_pos(600.0, 300.0, 0.0)
         self._fire(gsc, comp, 1100)
-        self.assertEqual(self._damage(moved), [1000])
+        self.assertEqual(self._damage(moved), [WONDER_IMPACT])
         dead = _zombie("Dead", 600.0, 0.0, health=100)
         near = _zombie("Near", 600.0, 50.0, health=100000)
         gsc, _, comp = self._wonder(dead, near)
         self._fire(gsc, comp, 1000)
         dead.set_field("health", 0)
         self._fire(gsc, comp, 1100)
-        self.assertEqual((self._damage(dead), self._damage(near)), ([], [500]))
+        self.assertEqual((self._damage(dead), self._damage(near)), ([], [WONDER_SPLASH]))
 
     def test_wonder_never_hurts_players(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
@@ -811,7 +851,7 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertEqual(self._fire(gsc, comp, 1000, 1100), ["zombie_mg42"])
         self.assertEqual([p.get_field("health") for p in players], before)
         self.assertEqual([p.damage_events for p in players], [[], [], []])
-        self.assertEqual(self._damage(z), [1000])
+        self.assertEqual(self._damage(z), [WONDER_IMPACT])
 
     def test_bullet_tiers_have_no_impact(self) -> None:
         for tier in (0, 1, 2):
@@ -832,13 +872,67 @@ class TestCompanionTierCombat(unittest.TestCase):
         self.assertEqual(self._damage(z), [])
 
     def test_impact_is_dropped_when_it_was_not_resolved_in_time(self) -> None:
-        for resolved_at, expected in ((1500, [1000]), (1501, [])):
+        for resolved_at, expected in ((1500, [WONDER_IMPACT]), (1501, [])):
             with self.subTest(resolved_at=resolved_at):
                 z = _zombie("Z", 600.0, 0.0, health=100000)
                 gsc, _, comp = self._wonder(z)
                 self._fire(gsc, comp, 1000)
                 gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_impact", comp, resolved_at)
                 self.assertEqual(self._damage(z), expected)
+
+    def _ray_gun_effects(self, gsc) -> tuple[list[str], list[str]]:
+        fx = [str(f["fx"]) for f in gsc.played_fx]
+        sounds = [s["alias"] for s in gsc.played_sounds_at_pos]
+        return fx, sounds
+
+    def test_wonder_shot_shows_the_ray_gun_flash_and_sound_instead_of_a_tracer(self) -> None:
+        for map_name in TIER_WEAPONS:
+            with self.subTest(map=map_name):
+                z = _zombie("Z", 600.0, 0.0, health=100000)
+                gsc, _, comp = self._wonder(z, map_name=map_name)
+                gsc.played_fx.clear()
+                gsc.played_sounds_at_pos.clear()
+                self.assertEqual(self._fire(gsc, comp, 1000), [FIRED_WEAPONS[map_name][3]])
+                self.assertEqual(getattr(gsc, "bullet_tracers", []), [])
+                self.assertEqual(self._ray_gun_effects(gsc), ([f"fx:{RAY_GUN_FLASH}"], ["weap_rgun_fire"]))
+                muzzle = gsc.magic_bullets[0]["start"]
+                flash_pos = gsc.played_fx[0]["pos"]
+                self.assertEqual(flash_pos, tuple(float(muzzle[i]) for i in range(3)))
+                self.assertEqual(gsc.played_sounds_at_pos[0]["pos"], flash_pos)
+                # The impact burst and its sound land with the scripted impact, at the aim point.
+                self._fire(gsc, comp, 1100)
+                self.assertEqual(
+                    self._ray_gun_effects(gsc),
+                    ([f"fx:{RAY_GUN_FLASH}", f"fx:{RAY_GUN_IMPACT}"], ["weap_rgun_fire", "weap_rgun_exp"]),
+                )
+                impact_pos = gsc.played_fx[1]["pos"]
+                self.assertEqual(impact_pos[:2], (600.0, 0.0))
+                self.assertEqual(gsc.played_sounds_at_pos[1]["pos"], impact_pos)
+
+    def test_bullet_tiers_keep_the_tracer_and_play_no_ray_gun_effects(self) -> None:
+        for tier in (0, 1, 2):
+            with self.subTest(tier=tier):
+                gsc, _, comp = self._armed(tier)
+                gsc.ai_enemies.append(_zombie("Z", 600.0, 0.0, health=100000))
+                gsc.played_fx.clear()
+                gsc.played_sounds_at_pos.clear()
+                self._fire(gsc, comp, 1000, 1100)
+                self.assertEqual(len(gsc.bullet_tracers), len(gsc.magic_bullets))
+                fx, sounds = self._ray_gun_effects(gsc)
+                self.assertEqual(fx, [])
+                self.assertEqual([a for a in sounds if "rgun" in a or "raygun" in a], [])
+
+    def test_wonder_clip_ends_with_the_ray_gun_reload(self) -> None:
+        z = _zombie("Z", 600.0, 0.0, health=1000000)
+        gsc, _, comp = self._wonder(z)
+        gsc.played_sounds_at_pos.clear()
+        self._fire_rounds(gsc, comp, 19, 1000)
+        self.assertNotIn("gr_raygun_reload", self._ray_gun_effects(gsc)[1])
+        self.assertEqual(comp.get_field("bz_burst_left"), 1)
+        self._tick(gsc, comp, comp.get_field("bz_next_fire_ms"))
+        sounds = self._ray_gun_effects(gsc)[1]
+        self.assertEqual((sounds.count("weap_rgun_fire"), sounds[-1]), (20, "gr_raygun_reload"))
+        self.assertEqual(comp.get_field("bz_reload_until"), comp.get_field("bz_next_fire_ms"))
 
     def test_impact_is_dropped_when_the_owner_left(self) -> None:
         z = _zombie("Z", 600.0, 0.0, health=100000)
