@@ -14,11 +14,11 @@ It also records frames of the live puddles, so the glow stays visibly green on e
 
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import dataclass
 
 import _common as common
+from waw_harness.client_log import fx_limit_lines
 from waw_harness.capture import Image, read_png
 from waw_harness.scenarios import Scenario
 
@@ -35,7 +35,6 @@ FX_CLEAR_S = 7.0  # a puddle and its glow live 6 s
 GLOW_LUMA_RISE = 40.0
 GLOW_MIN_GAIN = 0.004  # share of the glow region; the puddle flares cover ~0.01-0.03 of it
 GLOW_AFTER_S = (3.0, 1.0)  # first frame 3 s after release, the second 1 s later
-FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
 # Lower middle of the view: the floor ahead of the host, above the HUD and left of the viewmodel.
 GLOW_REGION = (0.20, 0.45, 0.45, 0.35)
 
@@ -67,10 +66,6 @@ def scenario(map_key: str, tiers: tuple[str, ...] = ("nightly",)) -> Scenario:
         # Shi No Numa's intro fade can start minutes after spawn; its frames come long after that.
         render_timeout_s=0.0 if map_key == "sumpf" else None,
     )
-
-
-def fx_limit_lines(text: str) -> list[str]:
-    return FX_LIMIT_RE.findall(text)
 
 
 def green_fraction(image: Image, fractions: tuple[float, float, float, float] = GLOW_REGION, step: int = 2) -> float:

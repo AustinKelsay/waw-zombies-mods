@@ -537,9 +537,9 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.level.set_field("_effect", effects)
         p1.set_pos(10.0, 20.0, 64.0)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
-        # One impact puff plus a dotted debris edge marking the cone's reach (7 points, 112u out).
+        # One impact puff plus a dotted debris edge marking the cone's reach (5 points, 112u out).
         self.assertEqual({fx["fx"] for fx in gsc.played_fx}, {"fx:wood_chunk_destory"})
-        self.assertEqual(len(gsc.played_fx), 1 + 7)
+        self.assertEqual(len(gsc.played_fx), 1 + 5)
         # 56u ahead of the player and 20u above their feet, not at eye height.
         self.assertEqual(gsc.played_fx[0]["pos"], (66.0, 20.0, 84.0))
         for edge in gsc.played_fx[1:]:
@@ -586,7 +586,10 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
 
         def builtin(name, args, line):
             if name == "wait":
-                timeline.append((clock[0], bool(p1.get_field("viewmodel_hidden"))))
+                hidden = bool(p1.get_field("viewmodel_hidden"))
+                if not hidden:
+                    self.assertAlmostEqual(float(args[0]), 0.10)
+                timeline.append((clock[0], hidden))
                 clock[0] = round(clock[0] + float(args[0]), 3)
                 if pending and clock[0] >= switch_after:
                     p1.current_weapon = pending.pop()
@@ -614,7 +617,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 timeline = self.swing_timeline(gsc, p1, switch_after=switch_after)
                 self.assertTrue(all(hidden == (t < hidden_until - 0.001) for t, hidden in timeline), timeline)
                 self.assertAlmostEqual(timeline[-1][0], hidden_until, places=3)
-                self.assertFalse(timeline[-1][1])  # the 0.30 s hold itself is visible
+                self.assertFalse(timeline[-1][1])  # the swing itself is visible
 
     def test_issue_122_end_game_mid_swing_shows_the_viewmodel(self) -> None:
         _, gsc, p1 = _setup_special_env()
@@ -698,8 +701,9 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 hit = {n: len(z.damage_events) for n, z in zs.items()}
                 self.assertEqual(hit, {"behind_in": 1, "behind_out": 0, "side_in": 1, "side_out": 0})
                 # Damage is the normal smash's, not boosted.
-                # Impact puff plus an 11-point ring at the landing radius.
-                self.assertEqual(len(gsc.played_fx), 1 + 11)
+                # Impact puff plus an 8-point ring at the landing radius.
+                self.assertEqual(len(gsc.played_fx), 1 + 8)
+                self.assertEqual(len({fx["pos"] for fx in gsc.played_fx[1:]}), 8)
 
     def test_grounded_swing_stays_frontal_and_standing_still_never_triggers_landing(self) -> None:
         _, gsc, p1 = _setup_special_env()

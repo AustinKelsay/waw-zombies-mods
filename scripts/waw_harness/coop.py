@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from waw_harness import bridge, capture, evidence, menu_rects, scenarios, session
+from waw_harness.client_log import fx_limit_report
 from waw_harness.frontend import FRONTEND_DVARS, HANDOFF_KEYS, LOBBIES, MenuBeacon, parse_menu_beacons
 from waw_harness.logtail import LogTail, parse_events
 
@@ -363,6 +364,7 @@ class CoopSession:
         except (OSError, RuntimeError, ValueError, scenarios.ScenarioFailure):
             pass
         bundle.write_text(f"{variant}.console.log", endpoint.tail.text)
+        bundle.write_json(f"{variant}.fx_limits.json", fx_limit_report(endpoint.tail.text))
         bundle.write_json(f"{variant}.dvars.json", {
             **endpoint.tail.dvar_snapshot(),
             "menu_beacons": [asdict(b) for b in parse_menu_beacons(endpoint.tail.text)],

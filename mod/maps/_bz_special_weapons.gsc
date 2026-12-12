@@ -1028,8 +1028,8 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 		return;
 	}
 	self ShowViewModel();
-	// Match the 200 ms raise. The impact is halfway through the swing.
-	wait( 0.20 );
+	// Begin the return at contact. The engine still spends a tick lowering the club.
+	wait( bz_special_war_club_impact_delay_sec() );
 	if ( !IsDefined( self ) )
 	{
 		return;
@@ -1042,13 +1042,22 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 			if ( !IsDefined( cur ) || cur == club )
 			{
 				self SwitchToWeapon( prev_weap );
+				// Give the switch a frame before taking the held item, so the engine
+				// can go straight to the primary instead of exposing an empty slot.
+				if ( ( self GetCurrentWeapon() ) == club )
+				{
+					wait( 0.05 );
+				}
 			}
 		}
 		else if ( !IsDefined( cur ) || cur == club )
 		{
 			bz_special_switch_back_to_primary( self );
 		}
-		self TakeWeapon( club );
+		if ( self HasWeapon( club ) )
+		{
+			self TakeWeapon( club );
+		}
 	}
 	self.bz_war_club_swinging = false;
 }

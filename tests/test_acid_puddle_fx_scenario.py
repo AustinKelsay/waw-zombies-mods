@@ -21,6 +21,22 @@ def _image(width: int, height: int, paint) -> Image:
 
 
 class TestFxLimitLines(unittest.TestCase):
+    def test_coop_fx_report_keeps_line_numbers_and_limits_context(self) -> None:
+        from waw_harness.client_log import fx_limit_report
+
+        smash = "BZ_EVENT|SPECIAL_WAR_CLUB_SMASH|heavy=1;range_marks=5"
+        warning = "FX_ELEM_LIMIT(2048) exceeded - not spawning fx elem"
+        stage = "GAUNTLET_EVENT|STAGE_INIT|stage=2"
+        log = "BZ_EVENT|ELEM_ACID_PUDDLE|active=1\r\n" + stage + "\r\n" + smash + "\r\n" + "noise\r\n" * 200
+        self.assertEqual(fx_limit_report(log), {"count": 0, "samples": []})
+        report = fx_limit_report(log + (warning + "\r\n") * 20)
+        self.assertEqual(report["count"], 20)
+        self.assertEqual(len(report["samples"]), 12)
+        self.assertEqual(report["samples"][0], {
+            "line": 204, "warning": warning,
+            "events_before": [{"line": 2, "event": stage}, {"line": 3, "event": smash}],
+        })
+
     def test_counts_every_engine_fx_limit_line_and_nothing_else(self) -> None:
         log = (
             "      dvar set bz_event BZ_EVENT|ELEM_ACID_PUDDLE|player=Host;active=8\r\n"

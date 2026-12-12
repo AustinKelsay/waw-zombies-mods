@@ -77,6 +77,7 @@ def run(pair):
         for name in pair.players():
             arrange(pair, name, "points 6200")
         pair.frames("stage_1")
+        previous_bounty = ""
         for stage, next_map in enumerate(order[1:3], start=2):
             cursors = pair.cursors()
             clear = pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_CLEAR", timeout=210,
@@ -100,6 +101,15 @@ def run(pair):
             pair.frames(f"lobby_for_stage_{stage}")
             boot = start_map(pair, next_map)
             wait_stage(pair, boot, next_map, stage, run_id, start_round)
+
+            roll = pair.wait_host(boot["host"], "GAUNTLET_EVENT", "BOUNTY", stage=stage, players=2, event="roll")
+            targets = {"sharpshooter": "60", "close_quarters": "23", "untouchable": "1", "elite_hunter": "3"}
+            current = roll.fields["id"]
+            if (current == previous_bounty or roll.fields.get("previous", "") != previous_bounty
+                    or current not in targets or roll.fields["target"] != targets[current]
+                    or roll.fields["progress"] != "0" or roll.fields["reward"] != "1500"):
+                raise ScenarioFailure(f"Unexpected two-player bounty after {previous_bounty!r}: {roll.raw}")
+            previous_bounty = current
 
             def carried():
                 applied = pair.host.tail.events_since(boot["host"], "GAUNTLET_EVENT", "POINTS_APPLIED")

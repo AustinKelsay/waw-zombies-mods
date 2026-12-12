@@ -1037,6 +1037,17 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         self.bm = build_mod
         self.vhm = verify_hud_menus
 
+    def test_later_gauntlet_maps_use_the_stage_banner_in_place_of_the_stock_intro(self) -> None:
+        for name in ("nazi_zombie_asylum", "nazi_zombie_factory"):
+            for nl in ("\n", "\r\n"):
+                with self.subTest(name=name, nl=nl):
+                    intro = "level thread intro_screen();"
+                    src = nl.join(("main()", "{", "\tmaps\\_zombiemode::main();", "\t" + intro, "}", ""))
+                    result = self.bm.inject_map_hooks(src.encode("latin1"), name).decode("latin1")
+                    guard = 'if ( GetDvarInt( "gauntlet_enabled" ) != 1 || GetDvarInt( "gauntlet_stage" ) < 2 )'
+                    self.assertIn(nl.join(("\t" + guard, "\t{", "\t\t" + intro, "\t}")), result)
+                    self.assertEqual(result.count(intro), 1)
+
     def test_inject_map_hooks_stages_guarded_bz_pre_and_post_init(self) -> None:
         src = (
             "main()\n"

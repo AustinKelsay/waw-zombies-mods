@@ -94,6 +94,7 @@ def run(ctx) -> None:
 
     with ctx.step("assert_hit_and_recovery"):
         common.record(ctx, "smash", smash.fields)
+        ctx.require("range_marks", smash.fields.get("range_marks") == "5", smash.raw)
         ai_after = oracles.parse_ai(ctx.probe("ai"))
         hit = target not in ai_after  # killed, or its health dropped
         same = [z for z in ai_after if abs(z.x - target.x) <= 8 and abs(z.y - target.y) <= 8]

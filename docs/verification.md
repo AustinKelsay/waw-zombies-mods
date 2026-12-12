@@ -419,7 +419,7 @@ The release build has no force option. The host can disable the system with `gau
 | `directive_headhunter_factory` and `directive_headhunter_brute_factory` | Real shots measure 2× head and 0.7× body damage, 0.35× against Brute armour. The next map remembers and skips Headhunter. |
 | `directive_bargain_prototype` and `directive_bargain_sumpf` | 30 seconds of Prep. On Nacht the Box charges 475 and Broker costs 5,250 at the Class Altar. On Shi No Numa a Roguelite machine charges three quarters of the ordinary price. |
 | `directive_blitz_asylum` | On Verrückt in Roguelite, check round 13's initial spawn delay and a live zombie's base and effective speed. |
-| `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, the steady HUD peak must stay at or below 29. |
+| `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, Prep must fit in 31 HUD slots and the steady peak must stay at or below 29. |
 | `directive_stack_factory` | The host rolls two different rules for Stage 9 in Roguelite, skipping both previous rules. |
 
 For `directive_blackout_*`, inspect `blackout_fog.png` and `blackout_ammo.png` in each scenario bundle.
@@ -862,7 +862,15 @@ connected and received the handoff. It is a readout only: no client menu navigat
 partyless client. They prove the actual next-map load and Run/points continuity, not that a
 real party returns to its lobby. Offline tests exercise the stock-ordered lobby hand-back,
 explicit map override, and reset of the stock postgame state and transient arrival marker. The actual two-player acceptance scenario
-is `coop_gauntlet_transitions`. A same-account two-instance LAN browser did not discover the
+is `coop_gauntlet_transitions`. At Stages 2 and 3 it also checks the two-player Bounty target,
+fresh progress, payout amount and exclusion of the previous Stage’s Bounty.
+
+Each side of every co-op match saves a `*.fx_limits.json` beside the console log. The report counts all
+engine FX limit warnings and records the eight preceding game events for each of the first twelve warnings.
+These events help locate the burst in the original log. They cannot establish which effect caused it.
+`coop_client_visuals` fails on a limit warning from either player, even if both clients still draw the same colours.
+
+A same-account two-instance LAN browser did not discover the
 host on the development rig; a real one-player party reached Stage Init but the native engine
 rejected it before the first round ("There are not enough players to continue the game.").
 

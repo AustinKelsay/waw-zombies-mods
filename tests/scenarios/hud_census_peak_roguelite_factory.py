@@ -2,7 +2,7 @@
 
 A full 15-icon perk row, a squad of three Companions, the Gauntlet badge, a Brute Elite and an active
 Insta-Kill on Gauntlet Roguelite Der Riese (Cycle 1 Stage 4). The steady peak after the Prep Phase must be at
-most 29 (two spare under WaW's 31); the Stage-start peak is recorded. See ``_hud_census_roguelite``.
+most 29 (two spare under WaW's 31); the Stage-start peak must also fit the cap. See ``_hud_census_roguelite``.
 """
 
 import _hud_census_roguelite as census

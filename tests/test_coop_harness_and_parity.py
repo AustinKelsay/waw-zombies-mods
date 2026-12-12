@@ -286,4 +286,6 @@ class PairedSessionTests(unittest.TestCase):
                 folder = outcome.bundle_dir / manifest["meta"]["roles"][role]
                 self.assertIn(f"dvar set player {role}", (folder / "matched.console.log").read_text())
                 self.assertEqual(json.loads((folder / "matched.dvars.json").read_text())["player"], role)
+                self.assertEqual(json.loads((folder / "matched.fx_limits.json").read_text()),
+                                 {"count": 0, "samples": []})
                 self.assertTrue((folder / "frames/handoff.png").is_file())

@@ -1,6 +1,6 @@
-# Playtest Guide: v0.17.0 (Bounties and Requisitions)
+# Playtest Guide: v0.18.0 (Gauntlet polish)
 
-What changed in recent builds, up to v0.17.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.18.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -10,7 +10,14 @@ What changed in recent builds, up to v0.17.0, and what to try. For a plain-langu
 
 ## What to try
 
-New in v0.17.0
+New in v0.18.0
+
+- Bring a full perk row and three Companions into a later Stage on Der Riese or Verrückt. Check that the Prep timer, machine list in Roguelite and STATUS all stay visible.
+- Leave one kill on a Bounty, then have your teammate finish it. Check the last kill count and the points on both screens. For Untouchable, have one player take a hit and look for RETRY on both screens until the next round.
+- Try ground and landing swings with the War Club. Check that your previous weapon returns and that you can still see the edge of each hit.
+- On Shi No Numa, compare a round with the War Club alone to one with both players using effects at once. If any effect disappears, save both console logs and note the round and whether anyone was down.
+
+From v0.17.0
 
 - Check the [Bounty](#bounties-and-requisitions) on STATUS with a teammate. Take turns adding kills, compare the reward on both screens, and try a late join.
 - At Stage 5, buy each Requisition and try buying it twice. Check the shared Supply Drop limit and the personal limits after a revive and at Stage Clear.
