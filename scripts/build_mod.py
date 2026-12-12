@@ -31,7 +31,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.17.0"
+BZ_BUILD_VERSION = "0.18.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -536,11 +536,11 @@ BZ_SPECIAL_ITEM_WEAPON_SPECS: tuple[tuple[str, tuple[str, ...], dict[str, str]],
             "dropAmmoMax": "0",
             "moveSpeedScale": "1",
             "fireTime": "0.45",
-            "firstRaiseTime": "0.26",
-            "raiseTime": "0.26",
+            "firstRaiseTime": "0.20",
+            "raiseTime": "0.20",
             "quickRaiseTime": "0.20",
-            "dropTime": "0.18",
-            "quickDropTime": "0.14",
+            "dropTime": "0.05",
+            "quickDropTime": "0.05",
             "meleeTime": "0.40",
             "meleeChargeTime": "0.45",
             "reloadTime": "0.25",
@@ -1067,6 +1067,16 @@ def inject_map_hooks(
         rewire_powerups_module=rewire_powerups_module,
         rewire_spawner_module=rewire_spawner_module,
     )
+    # Later Gauntlet maps already have a Stage banner. The stock intro uses
+    # three HUD slots even where two of the location strings are blank.
+    if map_name in ("nazi_zombie_factory", "nazi_zombie_asylum"):
+        intro = "level thread intro_screen();"
+        patched = patched.replace(
+            f"\t{intro}",
+            f'\tif ( GetDvarInt( "gauntlet_enabled" ) != 1 || GetDvarInt( "gauntlet_stage" ) < 2 ){newline}'
+            f"\t{{{newline}\t\t{intro}{newline}\t}}",
+            1,
+        )
     late_body = "".join(f"\t{ref}{newline}" for ref in (*BZ_LATE_INIT_REFS, *BZ_LATE_INIT_MAP_REFS.get(map_name, ())))
     patched = (
         patched.rstrip("\r\n")

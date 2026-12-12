@@ -179,7 +179,11 @@ bounty_update( b )
 {
 	if ( b.done )
 	{
-		level.gauntlet_bounty_token = "BOUNTY DONE";
+		level.gauntlet_bounty_token = "BOUNTY DONE +" + b.reward;
+	}
+	else if ( b.hurt )
+	{
+		level.gauntlet_bounty_token = "BOUNTY HIT - RETRY NEXT ROUND";
 	}
 	else
 	{
@@ -209,7 +213,11 @@ bounty_round_start( round_num )
 		level.gauntlet_bounty_token = "";
 		bounty_refresh();
 	}
-	b.hurt = false;
+	if ( b.hurt )
+	{
+		b.hurt = false;
+		bounty_update( b );
+	}
 	b.started = round_num;
 }
 
@@ -217,13 +225,14 @@ bounty_hurt( player, ctx )
 {
 	b = level.gauntlet_bounty;
 	a = ctx.attacker;
-	if ( b.id != "untouchable" || b.done || !IsDefined( a ) || ctx.damage <= 0 )
+	if ( b.id != "untouchable" || b.done || b.hurt || !IsDefined( a ) || ctx.damage <= 0 )
 	{
 		return;
 	}
 	if ( ( IsDefined( a.animname ) && a.animname == "zombie" ) || [[ level.bz_is_dog_fn ]]( a ) )
 	{
 		b.hurt = true;
+		bounty_update( b );
 	}
 }
 
@@ -273,8 +282,8 @@ bounty_advance( b, player )
 	b.progress++;
 	if ( b.progress < b.target )
 	{
-		// At most ten distinct progress strings plus DONE per Stage.
-		if ( b.progress % b.step == 0 )
+		// Reserve the last of ten progress strings for the final kill.
+		if ( b.progress == b.target - 1 || ( b.progress % b.step == 0 && b.progress < 9 * b.step ) )
 		{
 			bounty_update( b );
 			bounty_event( b, "progress" );
@@ -284,6 +293,12 @@ bounty_advance( b, player )
 
 	b.done = true;
 	players = GetPlayers();
+	dropped = [[ level.bz_reward_ammo_fn ]]( player.origin );
+	message = "BOUNTY COMPLETE: +" + b.reward + " EACH";
+	if ( dropped )
+	{
+		message = message + " + MAX AMMO";
+	}
 	for ( i = 0; i < players.size; i++ )
 	{
 		p = players[i];
@@ -296,12 +311,11 @@ bounty_advance( b, player )
 		{
 			p [[ level.bz_powerup_score_hud_fn ]]();
 		}
-		p IPrintLnBold( "BOUNTY COMPLETE: +" + b.reward + " EACH" );
+		p IPrintLnBold( message );
 		p PlayLocalSound( "cha_ching" );
 		bounty_log( "BOUNTY_PAID", "slot=" + i + ";amount=" + b.reward + ";score=" + p.score );
 	}
 	bounty_update( b );
 	bounty_event( b, "complete" );
-	dropped = [[ level.bz_reward_ammo_fn ]]( player.origin );
 	bounty_log( "BOUNTY_COMPLETE", "id=" + b.id + ";players=" + players.size + ";amount=" + b.reward + ";ammo=" + dropped );
 }
