@@ -1267,6 +1267,9 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
             line for line in (ui / "bz_station_arsenal.menu").read_text(encoding="ascii").splitlines()
             if not line.lstrip().startswith("//")
         )
+        # Inline text rectangles need both alignment fields before the linker reads "type".
+        for rect in ("titleRect", "descRect"):
+            self.assertIn(f"rect {rect} HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT", arsenal)
         for stale in ("buy_element:", "buy_gear:", "buy_pap:", "Acid Sprayer", "War Club", "Portal Grenade"):
             self.assertNotIn(stale, arsenal)
         self.assertIn("buy_pap:pap_cluster", (ui / "bz_station_pap.menu").read_text(encoding="ascii"))
