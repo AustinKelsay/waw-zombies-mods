@@ -117,6 +117,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         state = self.gsc.call(STATE_MOD, "save_run_state", state)
         self.gsc.call(STATE_MOD, "record_player_points", 10001, "Dempsey", 18500)
         self.gsc.call(STATE_MOD, "record_player_points", 0, "Nikolai", 9200)
+        self.dvars.set("gauntlet_bounty_last", "untouchable")
         self.dvars.set("gauntlet_next_map", "nazi_zombie_sumpf")
         self.dvars.set("gauntlet_next_display", "Shi No Numa")
         self.dvars.set("gauntlet_lobby_status", "Next: Cycle 2 Stage 3 (Shi No Numa)")
@@ -137,6 +138,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.assertGreaterEqual(len(self.gsc.dvar_snapshots_at_wait), 1)
         snap_before_wait = self.gsc.dvar_snapshots_at_wait[0]
         self.assertEqual(snap_before_wait.get("gauntlet_active"), "0")
+        self.assertEqual(snap_before_wait.get("gauntlet_bounty_last"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_player_points"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_next_map"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_next_display"), "")
@@ -166,7 +168,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
             self.gsc.emitted_events,
         )
         self.assertIn(
-            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;directives=none",
+            "GAUNTLET_EVENT|RUN_SUMMARY|cycle=2;stage=6;map=nazi_zombie_asylum;display=Verruckt;final_round=12;total_rounds=47;directives=none;bounties=none",
             self.gsc.emitted_events,
         )
         # RUN_WIPE -> RUN_RESET -> RUN_SUMMARY ordering

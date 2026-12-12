@@ -1,9 +1,23 @@
 #include "ui/menudef.h"
 #include "ui/bz_station_theme.inc"
 
-// Squad Station (ADR-0011): Companion hire and upgrades only. Melee weapons and the Portal Grenade
+// Squad Station (ADR-0011): Companions and Gauntlet Requisitions. Melee weapons and the Portal Grenade
 // are wall buys, the special primaries come from the Mystery Box and the PaP Cluster Grenade from
 // the Pack-a-Punch Station. The menu name keeps its old "arsenal" id.
+
+#define REQUISITIONS_ENABLED dvarInt( "ui_bz_requisitions" ) == 1
+
+#define REQ_CARD(itemName, bounds, titleRect, descRect, title, description, valueDvar, stateDvar) \
+    BZ_ST_ROW_WHEN(itemName, group "bz_station_ready", bounds, -7, 42, BZ_ST_LIVE(valueDvar), \
+                   REQUISITIONS_ENABLED && dvarInt( stateDvar ) == BZ_ST_AVAILABLE, BZ_ST_ROW, BZ_ST_RULE, BZ_ST_BRASS) \
+    BZ_ST_ROW_WHEN("", group "bz_station_inactive", bounds, -7, 42, BZ_ST_LIVE(valueDvar), \
+                   REQUISITIONS_ENABLED && dvarInt( stateDvar ) == BZ_ST_SHORT, BZ_ST_ROW, BZ_ST_RULE, BZ_ST_SHORT_INK) \
+    BZ_ST_ROW_WHEN("", group "bz_station_inactive", bounds, -7, 42, BZ_ST_LIVE(valueDvar), \
+                   REQUISITIONS_ENABLED && dvarInt( stateDvar ) == BZ_ST_LOCKED, BZ_ST_LOCKED_FILL, BZ_ST_LOCKED_EDGE, BZ_ST_LOCKED_INK) \
+    itemDef { rect titleRect type ITEM_TYPE_TEXT text title decoration visible when( REQUISITIONS_ENABLED ); \
+              BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 16, BZ_ST_INK) } \
+    itemDef { rect descRect type ITEM_TYPE_TEXT text description decoration visible when( REQUISITIONS_ENABLED ); \
+              BZ_ST_TEXT(BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_LEFT, 0, 14, BZ_ST_SECONDARY) }
 
 #define ARSENAL_SQUAD_ENABLED dvarInt( "ui_bz_companions_enabled" ) == 1
 
@@ -189,6 +203,72 @@
 				play "mouse_click";
 				scriptMenuResponse "close";
 				close self;
+			}
+		}
+		// A separate shelf keeps the Enhanced layout and click targets unchanged.
+		itemDef
+		{
+			rect 18 302 604 78
+			style WINDOW_STYLE_FILLED
+			backcolor BZ_ST_PLATE
+			border WINDOW_BORDER_FULL
+			bordersize 1
+			bordercolor BZ_ST_RIM
+			visible when( REQUISITIONS_ENABLED );
+			decoration
+		}
+		itemDef
+		{
+			rect 30 306 580 16
+			type ITEM_TYPE_TEXT
+			text "REQUISITIONS   /   CYCLE 2+"
+			BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_MIDDLE_LEFT, 6, 0, BZ_ST_SQUAD_ENAMEL)
+			visible when( REQUISITIONS_ENABLED );
+			decoration
+		}
+
+		REQ_CARD("stat_req_supply_drop", 30 325 188 47, 37 325 174 19, 37 340 174 17, "Supply Drop", "Max Ammo once per round", "ui_bz_req_supply_drop", "ui_bz_req_supply_drop_state")
+		itemDef
+		{
+			name "btn_req_supply_drop"
+			type ITEM_TYPE_BUTTON
+			rect 30 325 188 47
+			BZ_ST_ROW_BUTTON("stat_req_supply_drop", " ", 7, 15)
+			visible when( REQUISITIONS_ENABLED );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_requisition:supply_drop";
+			}
+		}
+
+		REQ_CARD("stat_req_adrenaline", 226 325 188 47, 233 325 174 19, 233 340 174 17, "Adrenaline", "+25% damage this Stage", "ui_bz_req_adrenaline", "ui_bz_req_adrenaline_state")
+		itemDef
+		{
+			name "btn_req_adrenaline"
+			type ITEM_TYPE_BUTTON
+			rect 226 325 188 47
+			BZ_ST_ROW_BUTTON("stat_req_adrenaline", " ", 7, 15)
+			visible when( REQUISITIONS_ENABLED );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_requisition:adrenaline";
+			}
+		}
+
+		REQ_CARD("stat_req_apex_insurance", 422 325 188 47, 429 325 174 19, 429 340 174 17, "Apex Insurance", "Keep Apex on next down", "ui_bz_req_apex_insurance", "ui_bz_req_apex_insurance_state")
+		itemDef
+		{
+			name "btn_req_apex_insurance"
+			type ITEM_TYPE_BUTTON
+			rect 422 325 188 47
+			BZ_ST_ROW_BUTTON("stat_req_apex_insurance", " ", 7, 15)
+			visible when( REQUISITIONS_ENABLED );
+			action
+			{
+				play "mouse_click";
+				scriptMenuResponse "buy_requisition:apex_insurance";
 			}
 		}
 	}

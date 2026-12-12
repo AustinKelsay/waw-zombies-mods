@@ -371,6 +371,7 @@ clear_run_state()
 	SetDvar( "gauntlet_world_state", "" );
 	SetDvar( "gauntlet_roguelite_last", "" );
 	SetDvar( "gauntlet_directive_last", "" );
+	SetDvar( "gauntlet_bounty_last", "" );
 }
 
 sanitize_token( raw )

@@ -8,6 +8,8 @@ Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package an
 
 Both Gauntlet modes roll [Stage Directives](docs/playtest-guide.md#stage-directives) on all four maps. Stage 1 has none, Stages 2–8 have one each, and Stage 9 onward combines two. The host can disable them with `gauntlet_directives 0` before loading a map.
 
+From Stage 2, both Gauntlet modes give the squad a [Bounty](docs/playtest-guide.md#bounties-and-requisitions) for points and Max Ammo. From Stage 5, spend points on Supply Drop, Adrenaline or Apex Insurance at the Squad Station.
+
 Players: the **official player guide** (`WaW_Zombies_v<version>_Guide.pdf`, attached to every [release](https://github.com/AustinKelsay/waw-zombies-mods/releases)) explains every mode and feature in plain language; its source is [docs/guide/](docs/guide/README.md). The [playtest guide](docs/playtest-guide.md) covers what to test in the current batch and what is not verified live yet.
 
 See [GLOSSARY.md](GLOSSARY.md) for canonical terminology, [docs/adr/](docs/adr/) for architectural decisions, and [docs/art/](docs/art/) for the Council-locked **North Star Art Direction** (Sheets 01–13 covering all custom 3D weapons, stations, PaP finishes, Phase 3 Companion rig, and 2D HUD icons).
@@ -164,7 +166,7 @@ Apply in Enhanced Mode and Zombie Gauntlet. The [playtest guide](docs/playtest-g
 - **Lightweight:** a Standard Perk for a longer sprint and no fall damage; Lightweight II adds the 3x jump (a 117 u apex, against the 39 u stock jump).
 - **Brawler:** a Standard Perk for 1.5x melee damage (Brawler II: 2.5x and the heavy War Club smash).
 - **Wall buys:** the Bowie Knife, War Club, Blade Boomerang and Portal Grenade hang on walls on every Stock Map (Der Riese keeps its stock Bowie wall). Hold Use at the wall to buy.
-- **Squad Station:** hires and upgrades Companions only. It is not spawned when Companions are off.
+- **Squad Station:** hires and upgrades Companions. Both Gauntlet modes also sell Requisitions here from Cycle 2, even with Companions off.
 - **Bonus Points:** a Power-up the mod adds to the stock drop pool on all four Stock Maps, at the same odds as the others. Every player, downed included, gets 50 x the round in points (500 to 2,500), and no multiplier (Double Points, Broker) changes it ([ADR-0014](docs/contexts/base-zombies/docs/adr/0014-bonus-points-power-up.md)).
 - **Pack Leader:** on Shi No Numa and Der Riese, every Hellhound Round from round 10 brings one Boss zombie, in Enhanced Mode, Zombie Gauntlet and Roguelite. It has the Hellhound eye glow and fire trail, a `PACK LEADER` health bar, and 8x the round's zombie health (+50% per extra player, at least 4,000; 8,360 solo at round 10). It runs but never sprints and hits like a regular zombie. The Nuke and Insta-Kill don't kill it, the round stays open until it dies, and a Pack Leader stuck for 20 s is moved back into play. Its killer gets 500 points and it always drops Bonus Points ([ADR-0013](docs/contexts/base-zombies/docs/adr/0013-pack-leader-boss-in-hellhound-rounds.md)).
 - **Lucky:** a 10,000-point Apex Perk. Every powerup dropped by your kills has a 33% chance to earn an extra drop on a later kill of yours, capped at one bonus drop per round for the squad. No Tier 2; lost on a down.

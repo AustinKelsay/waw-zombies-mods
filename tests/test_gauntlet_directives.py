@@ -577,6 +577,16 @@ class Budgets(unittest.TestCase):
         self.assertNotIn(",fx,", (MOD_ROOT / "mod.csv").read_text(encoding="latin1"))
         self.assertIn("rawfile,maps/_gauntlet_directives.gsc", (MOD_ROOT / "mod.csv").read_text(encoding="latin1"))
 
+    def test_bounties_use_existing_assets_and_status_line(self) -> None:
+        path = MOD_ROOT / "maps" / "_gauntlet_bounties.gsc"
+        self.assertTrue(path.read_bytes().isascii())
+        code = _code(path)
+        self.assertNotRegex(code, r"(?i)\b(?:foreach|LoadFX|Precache\w*|PlaySound|PlayFX|New\w*HudElem|Spawn|SetModel)\s*\(")
+        self.assertEqual(re.findall(r'(?i)\bPlayLocalSound\s*\(\s*([^\)]+?)\s*\)', code), ['"cha_ching"'])
+        self.assertIn("rawfile,maps/_gauntlet_bounties.gsc", (MOD_ROOT / "mod.csv").read_text(encoding="latin1"))
+        release = MOD_ROOT / "profiles" / "release" / "maps" / "_bz_test_seam.gsc"
+        self.assertNotIn("gauntlet_test_bounty", release.read_text(encoding="latin1"))
+
     def test_no_foreach_and_ascii(self) -> None:
         self.assertTrue(DIR_PATH.read_bytes().isascii())
         self.assertNotRegex(_code(DIR_PATH), r"\bforeach\b")

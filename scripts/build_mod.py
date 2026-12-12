@@ -31,7 +31,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.16.0"
+BZ_BUILD_VERSION = "0.17.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -2578,7 +2578,7 @@ def inject_zombiemode_score_hooks(script_bytes: bytes, *, observe_combat: bool =
         return (
             f"{indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
             f"{indent}{{{newline}"
-            f"{indent}\tpoints = maps\\_bz_hooks::bz_points_modify( self, points, event );{newline}"
+            f"{indent}\tpoints = maps\\_bz_hooks::bz_points_modify( self, points, event, mod, hit_location );{newline}"
             f"{indent}}}{newline}"
             f"{orig}"
         )

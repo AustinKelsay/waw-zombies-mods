@@ -1752,11 +1752,18 @@ bz_elem_new_get_titan_mult( attacker )
 	{
 		return 1.0;
 	}
+	// Guarded scripted hits bypass the normal actor_damage dispatch.
+	mult = 1.0;
 	if ( IsDefined( attacker.bz_titan_dmg_mult ) && attacker.bz_titan_dmg_mult > 1.0 )
 	{
-		return attacker.bz_titan_dmg_mult;
+		mult = attacker.bz_titan_dmg_mult;
 	}
-	return 1.0;
+	if ( IsDefined( attacker.gauntlet_adrenaline ) && attacker.gauntlet_adrenaline &&
+		( !IsDefined( attacker.bz_companion_blow ) || !attacker.bz_companion_blow ) )
+	{
+		mult = mult * 1.25;
+	}
+	return mult;
 }
 
 // Shared helper for scripted damage sources (Multi-Crossbow, Blade Boomerang, PaP Cluster,

@@ -109,7 +109,10 @@ def arrange_target(ctx) -> None:
 
 
 def stage_scenario(kind, short, ids, *, rogue=False, start=7, prep=12, extra=(), stage=2, cycle=1):
-    options = [("gauntlet_roguelite", str(int(rogue))), *extra]
+    # WaW drops +map at 32 startup commands. Omit the disabled, non-archived default.
+    options = [*extra]
+    if rogue:
+        options.append(("gauntlet_roguelite", "1"))
     if ids:
         options.append(("gauntlet_test_directive", ids))
     return Scenario(id=f"directive_{kind}_{short}", title=f"{kind} on {short} in Gauntlet (Roguelite={rogue})",

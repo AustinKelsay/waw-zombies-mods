@@ -449,6 +449,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_world_state",
             "gauntlet_roguelite_last",
             "gauntlet_directive_last",
+            "gauntlet_bounty_last",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
         self.assertIsNotNone(clear_m)
@@ -614,6 +615,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     rt = StageRuntime(MOD_ROOT, dvars)
                     rt.level.set_field("script", current)
                     rt.level.set_field("zombie_vars", GscArray())
+                    rt.call(BZ_HOOKS_MOD, "bz_ensure_default_modules_registered")
                     rt.call(GAUNTLET_MODE_MOD, "on_stage_init")
                     state = rt.call(GAUNTLET_STATE_MOD, "load_run_state")
                     if run_id is None:
@@ -632,6 +634,12 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     badge = rt.level.get_field("gauntlet_hud_text")
                     directive = rt.level.get_field("gauntlet_directive_badge")
                     self.assertEqual(bool(directive), number >= 2)
+                    bounty = rt.level.get_field("gauntlet_bounty")
+                    self.assertEqual(bool(bounty), number >= 2)
+                    if number >= 2:
+                        self.assertNotEqual(bounty.id, dvars.get("gauntlet_bounty_last"))
+                        rt.call(r"maps\_gauntlet_bounties", "bounty_close")
+                        self.assertEqual(bounty.id, dvars.get("gauntlet_bounty_last"))
                     self.assertTrue(badge.endswith(f"C{state.cycle} S{number}{directive} | Next: {displays[announced]}"), badge)
                     self.assertLessEqual(len(badge), 48)
                     rt.call(GAUNTLET_MODE_MOD, "on_stage_init")  # accidental second init must not re-roll

@@ -1368,12 +1368,15 @@ EXPECTED_MENU_TOKENS: dict[str, set[str]] = {
         "buy_class:broker",
         "close",
     },
-    # The Squad Station sells Companions only (ADR-0011).
+    # Companions plus Gauntlet-only Requisitions (Gauntlet ADR-0005).
     "bz_station_arsenal": {
         "buy_companion:hire",
         "buy_companion:upgrade_1",
         "buy_companion:upgrade_2",
         "buy_companion:upgrade_3",
+        "buy_requisition:supply_drop",
+        "buy_requisition:adrenaline",
+        "buy_requisition:apex_insurance",
         "close",
     },
     "bz_station_pap": {
@@ -1497,9 +1500,11 @@ class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
                 handled = gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, menu_name, tok)
                 self.assertTrue(handled, f"Menu token {menu_name}/{tok} was not handled")
                 new_events = gsc.emitted_events[prev_len:]
+                # This fixture is Enhanced Mode. Even a forged Gauntlet click must be refused.
+                expected = "unavailable" if tok.startswith("buy_requisition:") else "ok"
                 self.assertTrue(
-                    any("status=ok;" in ev for ev in new_events),
-                    f"Menu token {menu_name}/{tok} did not succeed: {new_events}",
+                    any(f"status={expected};" in ev for ev in new_events),
+                    f"Menu token {menu_name}/{tok} expected {expected}: {new_events}",
                 )
 
     def test_mod_csv_and_patch_menus_register_all_station_menus_with_zero_fx_bloat(self) -> None:

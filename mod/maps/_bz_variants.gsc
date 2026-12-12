@@ -91,6 +91,7 @@ bz_variants_register( api )
 	}
 	level.bz_variants_registered = true;
 	level.bz_variants_api = api;
+	level.bz_reward_ammo_fn = ::bz_reward_ammo;
 
 	[[ api.register_hook ]]( "pre_init", ::bz_variants_on_pre_init, "core" );
 	[[ api.register_hook ]]( "init", ::bz_variants_init, "core" );
@@ -2721,6 +2722,10 @@ bz_variants_elite_on_death( rec, attacker, origin )
 	if ( plan.bounty )
 	{
 		points = bz_variants_award_kill( rec.v, attacker );
+		if ( IsDefined( level.gauntlet_bounty_elite_fn ) )
+		{
+			[[ level.gauntlet_bounty_elite_fn ]]( attacker );
+		}
 	}
 	bz_variants_release_round_hold( rec, origin );
 	bz_variants_fx_clear( rec );
@@ -2934,6 +2939,18 @@ bz_variants_int_or( value, fallback )
 		return fallback;
 	}
 	return Int( value );
+}
+
+// Bounties and Supply Drop use the shared playable-area rule, outside the random drop cap.
+bz_reward_ammo( origin )
+{
+	if ( !IsDefined( origin ) || !IsDefined( level.bz_powerup_force_drop_fn ) )
+	{
+		return false;
+	}
+	spot = bz_variants_reward_spot( origin );
+	drop = [[ level.bz_powerup_force_drop_fn ]]( spot.origin, "full_ammo" );
+	return IsDefined( drop );
 }
 
 // One Power-up drawn at equal weight from the map's live pool (level.zombie_powerup_array), dropped through the

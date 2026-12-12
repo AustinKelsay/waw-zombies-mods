@@ -1,8 +1,8 @@
-"""The Squad Station sells Companions only (ADR-0011): no weapon rows, and a real Companion hire.
+"""Enhanced Squad Station sells Companions only: no weapon rows, and a real Companion hire.
 
 Arrange: invulnerable host, AI pinned, 20000 points. Act: real F at the Squad Station (the old Arsenal
-kiosk), photograph the open menu, click Hire. Assert: the built menu has only the Companion hire and
-upgrade buttons and Close (no melee, special-primary, PaP or Portal Grenade rows), the menu opens as
+kiosk), photograph the open menu, click Hire. Assert: the built menu has Companion and gated Requisition buttons
+and Close (no melee, special-primary, PaP or Portal Grenade rows), the menu opens as
 ``bz_station_arsenal`` from a real Use, and the hire debits 5000 with ``source=ui``.
 """
 
@@ -24,7 +24,8 @@ SCENARIO = Scenario(
 
 MENU = "bz_station_arsenal"
 SQUAD_BUTTONS = {"btn_companion_hire", "btn_companion_upgrade_1", "btn_companion_upgrade_2",
-                 "btn_companion_upgrade_3", "btn_arsenal_close"}
+                 "btn_companion_upgrade_3", "btn_arsenal_close",
+                 "btn_req_supply_drop", "btn_req_adrenaline", "btn_req_apex_insurance"}
 HIRE_COST = 5000
 
 
@@ -33,7 +34,7 @@ def run(ctx) -> None:
         items = set(ctx.menu_rects["menus"][MENU]["items"])
         buttons = {name for name in items if name.startswith("btn_")}
         common.record(ctx, "squad_buttons", sorted(buttons))
-        ctx.require("only_companion_buttons", buttons == SQUAD_BUTTONS, str(sorted(buttons)))
+        ctx.require("expected_squad_buttons", buttons == SQUAD_BUTTONS, str(sorted(buttons)))
         retired = [name for name in items if name.startswith(("btn_gear_", "btn_elem_", "btn_pap_"))]
         ctx.require("no_weapon_rows", not retired, str(retired))
 

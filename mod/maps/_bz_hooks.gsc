@@ -358,6 +358,7 @@ bz_ensure_default_modules_registered()
 	// Gauntlet modules (maps\_gauntlet_directives) register hooks through this local pointer, so they
 	// add no cross-file reference to _bz_hooks (WaW 1.7 MAX_PRECACHE_ENTRIES; Gauntlet ADR-0005).
 	level.bz_register_hook_fn = ::bz_register_hook;
+	level.bz_is_dog_fn = ::bz_is_dog_entity;
 	level.bz_recompute_rate_fn = ::bz_recompute_zombie_move_rate;
 
 	// Zombie Variants first, so a variant's hit multiplier applies before Class and Perk damage saves.
@@ -1907,6 +1908,13 @@ bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMean
 	ctx.hit_loc = sHitLoc;
 	ctx.ps_offset_time = psOffsetTime;
 
+	// Apply before the Elite armour hook. Instant kills bypass multipliers below.
+	if ( IsDefined( eAttacker ) && IsDefined( eAttacker.gauntlet_adrenaline ) && eAttacker.gauntlet_adrenaline &&
+		( !IsDefined( eAttacker.bz_companion_blow ) || !eAttacker.bz_companion_blow ) )
+	{
+		ctx.damage_mult = 1.25;
+	}
+
 	entries = get_hook_entries( "actor_damage" );
 	if ( IsDefined( entries ) )
 	{
@@ -1956,7 +1964,7 @@ bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMean
 // Economy & Station Popup Seams (Broker Points/Box Discount, Menu Responses)
 // ---------------------------------------------------------------------------
 
-bz_points_modify( player, amount, source )
+bz_points_modify( player, amount, source, mod, hit_loc )
 {
 	if ( !IsDefined( amount ) )
 	{
@@ -1977,6 +1985,8 @@ bz_points_modify( player, amount, source )
 	ctx.amount = amount;
 	ctx.multiplier = 1.0;
 	ctx.source = source;
+	ctx.mod = mod;
+	ctx.hit_loc = hit_loc;
 
 	entries = get_hook_entries( "points_modify" );
 	if ( IsDefined( entries ) )

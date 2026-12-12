@@ -1407,8 +1407,11 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
 
         # The Squad Station's clickable buttons in bz_station_arsenal.menu
         found_tokens = set(re.findall(r'scriptMenuResponse\s+"([^"]+)"\s*;', arsenal_text))
-        # The Squad Station sells Companions only (ADR-0011).
+        # Gauntlet also exposes the three Requisitions (ADR-0005).
         expected_tokens = {
+            "buy_requisition:supply_drop",
+            "buy_requisition:adrenaline",
+            "buy_requisition:apex_insurance",
             "buy_companion:hire",
             "buy_companion:upgrade_1",
             "buy_companion:upgrade_2",

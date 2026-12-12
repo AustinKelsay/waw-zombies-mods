@@ -3,7 +3,7 @@
 //   - Specialty Perk Station (`perks` -> `bz_station_perks`)
 //   - Class Altar (`class` -> `bz_station_class`)
 //   - Squad Station (`arsenal` -> `bz_station_arsenal`; the id, menu and kiosk keep their old names,
-//     ADR-0011): Companion hire and upgrades only. Hidden when Companions are off.
+//     ADR-0011): Companions and Gauntlet Requisitions.
 //   - Wall buys (`wb_<item>`, ADR-0011): Melee Slot weapons, the Portal Grenade and, on Der Riese,
 //     the PaP Cluster Grenade. They share the Stations' prompt, range, facing and lifecycle.
 //   - Pack-a-Punch Station (`pap` -> `bz_station_pap` on Nacht, Verruckt, and Shi No Numa;
@@ -46,7 +46,7 @@ bz_stations_menu_sells_category( norm_menu, category )
 	}
 	if ( norm_menu == "bz_station_arsenal" )
 	{
-		return category == "companion";
+		return category == "companion" || category == "requisition";
 	}
 	return false;
 }
@@ -116,8 +116,7 @@ bz_stations_is_station_enabled( station_id )
 	}
 	if ( sid == "arsenal" )
 	{
-		// Squad Station: Companions only. With Companions off it is not spawned at all.
-		return maps\_bz_hooks::bz_companions_enabled();
+		return GetDvarInt( "gauntlet_enabled" ) == 1 || maps\_bz_hooks::bz_companions_enabled();
 	}
 	if ( sid == "pap" )
 	{
@@ -1138,6 +1137,12 @@ bz_stations_watch_player_prompt()
 	{
 		wait( 0.05 );
 		bz_stations_update_prompt_hud( self );
+		// A teammate can call a drop while this player has the Squad menu open.
+		if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id == "arsenal" &&
+			IsDefined( self.gauntlet_supply_used ) && self.gauntlet_supply_used != bz_stations_supply_used() )
+		{
+			bz_stations_sync_requisitions( self, bz_state_get_score_safe( self ) );
+		}
 		if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id == "pap" )
 		{
 			// The engine can finish a PaP variant switch after the purchase sync runs.
@@ -1541,6 +1546,10 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	bz_stations_sync_pap_ui( player, weapon_name, score );
 
 	arsenal_open = IsDefined( player.bz_active_station_id ) && player.bz_active_station_id == "arsenal";
+	if ( arsenal_open )
+	{
+		bz_stations_sync_requisitions( player, score );
+	}
 	if ( companions_ui && arsenal_open && IsDefined( level.bz_companions_sync_arsenal_ui_fn ) )
 	{
 		[[ level.bz_companions_sync_arsenal_ui_fn ]]( player );
@@ -1558,8 +1567,141 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	}
 }
 
-// The Squad Station sells Companions only (ADR-0011); _bz_companions fills those rows. This keeps the
-// Melee Slot readout in its header current.
+// One quote for both the client labels and the authoritative, no-wait transaction.
+bz_stations_supply_used()
+{
+	return IsDefined( level.gauntlet_supply_round ) && level.gauntlet_supply_round == level.round_number;
+}
+
+bz_stations_requisition_quote( player, id, score )
+{
+	q = bz_make_purchase_result( "unavailable", id, 0, score );
+	q.label = "UNAVAILABLE";
+	q.row_state = 0;
+	if ( GetDvarInt( "gauntlet_enabled" ) != 1 || !IsDefined( level.gauntlet_state ) )
+	{
+		return q;
+	}
+	if ( id == "supply_drop" )
+	{
+		base = 4000;
+		q.title = "Supply Drop";
+	}
+	else if ( id == "adrenaline" )
+	{
+		base = 7500;
+		q.title = "Adrenaline";
+	}
+	else if ( id == "apex_insurance" )
+	{
+		base = 5000;
+		q.title = "Apex Insurance";
+	}
+	else
+	{
+		q.status = "invalid_item";
+		return q;
+	}
+	if ( level.gauntlet_state.cycle < 2 )
+	{
+		q.status = "cycle_locked";
+		q.label = "Cycle 2+";
+		q.feedback = "Requisitions unlock in Cycle 2.";
+		return q;
+	}
+	if ( id == "supply_drop" && bz_stations_supply_used() )
+	{
+		q.status = "round_limit";
+		q.label = "NEXT ROUND";
+		q.feedback = "The squad already called a drop this round.";
+		return q;
+	}
+	if ( ( id == "adrenaline" && IsDefined( player.gauntlet_adrenaline ) && player.gauntlet_adrenaline ) ||
+		( id == "apex_insurance" && IsDefined( player.gauntlet_insurance_bought ) && player.gauntlet_insurance_bought ) )
+	{
+		q.status = "stage_limit";
+		q.label = "NEXT STAGE";
+		q.feedback = "Already purchased this Stage.";
+		return q;
+	}
+
+	rules = bz_stations_get_rules_api();
+	q.cost = [[ rules.bz_station_price ]]( base );
+	if ( score < q.cost )
+	{
+		q.status = "insufficient_points";
+		q.label = "NEED " + q.cost;
+		q.row_state = 2;
+		q.feedback = "Need " + q.cost + " pts for " + q.title;
+		return q;
+	}
+	q.ok = true;
+	q.status = "ok";
+	q.label = "" + q.cost + " PTS";
+	q.row_state = 1;
+	return q;
+}
+
+bz_stations_buy_requisition( player, id )
+{
+	q = bz_stations_requisition_quote( player, id, bz_state_get_score_safe( player ) );
+	if ( q.status != "ok" )
+	{
+		return q;
+	}
+	if ( id == "supply_drop" )
+	{
+		dropped = false;
+		if ( IsDefined( level.bz_reward_ammo_fn ) )
+		{
+			dropped = [[ level.bz_reward_ammo_fn ]]( player.origin );
+		}
+		if ( !dropped )
+		{
+			q.ok = false;
+			q.status = "unavailable";
+			q.feedback = "Drop unavailable. No charge.";
+			q.cost = 0;
+			return q;
+		}
+		level.gauntlet_supply_round = level.round_number;
+	}
+	else if ( id == "adrenaline" )
+	{
+		player.gauntlet_adrenaline = true;
+	}
+	else
+	{
+		player.gauntlet_insurance_bought = true;
+		player.gauntlet_insured = true;
+	}
+	player.score -= q.cost;
+	q.remaining_score = player.score;
+	q.feedback = "Purchased " + q.title + " (-" + q.cost + " pts)";
+	return q;
+}
+
+bz_stations_sync_requisitions( player, score )
+{
+	enabled = GetDvarInt( "gauntlet_enabled" ) == 1;
+	bz_stations_set_client_dvar_cached( player, "ui_bz_requisitions", Int( enabled ) );
+	if ( !enabled )
+	{
+		return;
+	}
+	player.gauntlet_supply_used = bz_stations_supply_used();
+	ids = [];
+	ids[0] = "supply_drop";
+	ids[1] = "adrenaline";
+	ids[2] = "apex_insurance";
+	for ( i = 0; i < ids.size; i++ )
+	{
+		q = bz_stations_requisition_quote( player, ids[i], score );
+		bz_stations_set_row_ui( player, "ui_bz_req_" + ids[i], q.label, q.row_state );
+	}
+}
+
+// Keep the Melee Slot readout in the Squad header current.
 bz_stations_sync_arsenal_ui( player, score, weapon_name, rules, state )
 {
 	melee_slot = [[ state.bz_state_get_melee_slot ]]( player );
@@ -1855,6 +1997,10 @@ bz_stations_open_for_player( player, station_id, source )
 	else if ( sid == "arsenal" )
 	{
 		help = "Hire Companions and upgrade their weapons.";
+		if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
+		{
+			help = "Manage Companions or buy Requisitions from Cycle 2.";
+		}
 	}
 	else if ( sid == "pap" )
 	{
@@ -2234,6 +2380,11 @@ bz_stations_on_menu_response( player, menu, response )
 		category = "pap";
 		gate = "pap";
 	}
+	else if ( action == "buy_requisition" )
+	{
+		category = "requisition";
+		gate = "core";
+	}
 	else if ( action == "buy_companion" )
 	{
 		category = "companion";
@@ -2320,6 +2471,15 @@ bz_stations_on_menu_response( player, menu, response )
 				has_prereq = bz_stations_is_held_primary( player, weapon_name ) && bz_stations_is_weapon_pap( player, weapon_name );
 			}
 			res = [[ state.bz_try_buy_pap_upgrade ]]( player, item_id, weapon_name, has_prereq );
+		}
+	}
+	else if ( category == "requisition" )
+	{
+		res = bz_stations_buy_requisition( player, item_id );
+		if ( IsDefined( level.gauntlet_economy_log_fn ) )
+		{
+			[[ level.gauntlet_economy_log_fn ]]( "REQUISITION", "player=" + bz_get_player_label( player ) + ";item=" + item_id +
+				";cost=" + res.cost + ";score=" + res.remaining_score + ";status=" + res.status );
 		}
 	}
 	else if ( category == "companion" )
