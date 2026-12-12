@@ -52,7 +52,8 @@ PHOTO_STAND_U = 90
 
 
 def roguelite_dvars(short: str, *extra: tuple[str, str]) -> tuple[tuple[str, str], ...]:
-    return _matrix.gauntlet_dvars(short) + (("gauntlet_roguelite", "1"),) + tuple(extra)
+    # The baseline price checks need a full-price Stage. Bargain Bin has its own real purchase scenario.
+    return _matrix.gauntlet_dvars(short) + (("gauntlet_roguelite", "1"), ("gauntlet_test_directive", "none")) + tuple(extra)
 
 
 def scenario(kind: str, short: str, *extra: tuple[str, str], tiers: tuple[str, ...] = ("nightly",)) -> Scenario:

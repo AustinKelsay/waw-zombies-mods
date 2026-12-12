@@ -1,4 +1,4 @@
-"""Offline contracts for Zombie Gauntlet Directives (Gauntlet ADR-0005, spec #107, tracer #426).
+"""Offline contracts for Zombie Gauntlet Directives (Gauntlet ADR-0005, spec #107).
 
 Runs the real ``mod/maps/_gauntlet_directives.gsc`` (roll, Headhunter, announcement, telemetry) with the
 real ``_bz_hooks`` damage dispatch, ``_gauntlet_hud`` badge and ``_gauntlet_mode`` Prep Phase through the
@@ -27,6 +27,10 @@ HUD_MOD = "maps\\_gauntlet_hud"
 MODE_MOD = "maps\\_gauntlet_mode"
 DIR_PATH = MOD_ROOT / "maps" / "_gauntlet_directives.gsc"
 FACTORY = "nazi_zombie_factory"
+MAPS = (FACTORY, "nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf")
+CORE = ["headhunter", "blitz", "bargain_bin", "marked"]
+VARIANTS = r"maps\_bz_variants"
+RULES = r"maps\_bz_rules"
 REF_RE = r"maps\\[a-zA-Z0-9_]+::[a-zA-Z0-9_]+"
 
 
@@ -78,11 +82,15 @@ class PureRules(unittest.TestCase):
         for stage in (9, 12, 13, 20):
             self.assertEqual(self.call("directive_count", stage, (stage - 1) // 4 + 1), 2, stage)
 
-    def test_tracer_pool_is_headhunter_on_der_riese_only(self) -> None:
-        self.assertEqual(_list(self.call("directive_pool", FACTORY, 13)), ["headhunter"])
-        for m in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"):
-            self.assertEqual(_list(self.call("directive_pool", m, 13)), [], m)
-        self.assertEqual(_list(self.call("directive_known_ids")), ["headhunter"])
+    def test_pool_on_every_stock_map(self):
+        for m in MAPS:
+            pool = _list(self.call("directive_pool", m, 13))
+            self.assertEqual(pool, CORE + ["blackout"], m)
+        self.assertEqual(_list(self.call("directive_pool", "unknown", 13)), [])
+        self.assertEqual(_list(self.call("directive_known_ids")), CORE + ["blackout"])
+
+    def test_blackout_rounds(self):
+        self.assertEqual([i for i in range(1, 13) if self.call("blackout_drop_round", i)], [2, 4, 6, 8])
 
     def test_blocklist(self) -> None:
         self.assertTrue(self.call("directive_blocked", "blitz", "blackout"))
@@ -154,16 +162,15 @@ class PureRules(unittest.TestCase):
         self.assertLessEqual(len(self.call("directive_display_name", "headhunter")), 11)
 
     def test_longest_badge_stays_within_48_characters(self) -> None:
-        suffix = self.call("badge_suffix", _arr(["headhunter"]))
-        longest = 0
-        for label in ("GAUNTLET", "ROGUELITE"):
-            for nxt in ("Nacht der Untoten", "Verruckt", "Shi No Numa", "Der Riese"):
-                text = self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", 2, 8, 40, label, nxt, suffix)
-                self.assertTrue(text.isascii())
-                self.assertIn(" C2 S8 HEADHUNTER | Next: ", text)
-                if nxt != "Nacht der Untoten":  # Nacht's name never follows a Der Riese Stage in the tracer
-                    longest = max(longest, len(text))
-        self.assertLessEqual(longest, 48)
+        for ids in (["headhunter"], ["headhunter", "bargain_bin"], ["blackout", "bargain_bin"]):
+            suffix = self.call("badge_suffix", _arr(ids))
+            for label in ("GAUNTLET", "ROGUELITE"):
+                for nxt in ("Nacht der Untoten", "Verruckt", "Shi No Numa", "Der Riese"):
+                    text = self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", 3, 12, 75, label, nxt, suffix)
+                    self.assertTrue(text.isascii())
+                    self.assertIn(f"C3 S12{suffix}", text)
+                    self.assertTrue(text.endswith(nxt) or (nxt == "Nacht der Untoten" and text.endswith("Nacht")))
+                    self.assertLessEqual(len(text), 48)
         self.assertEqual(self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", 1, 2, 9, "GAUNTLET", "Der Riese"),
                          "GAUNTLET - C1 S2 | Next: Der Riese")
 
@@ -189,34 +196,44 @@ class StageInit(unittest.TestCase):
         return [(name.split("::")[-1], args) for _, name, args in self.gsc.thread_intents]
 
     def test_stage_2_on_der_riese_rolls_headhunter(self) -> None:
+        self.gsc.level.set_field("gauntlet_test_directive", "headhunter")
         self.assertEqual(self.init(), ["headhunter"])
         self.assertEqual(self.gsc.level.get_field("gauntlet_directive_badge"), " HEADHUNTER")
         self.assertEqual(self.gsc.level.get_field("gauntlet_directive_prep_text"), "HEADHUNTER")
         self.assertIs(self.gsc.level.get_field("gauntlet_directive_prep_s"), UNDEFINED)
         self.assertEqual(_events(self.gsc, "DIRECTIVE"), [{
-            "stage": "2", "cycle": "1", "ids": "headhunter", "previous": "none", "pool": "headhunter",
-            "forced": "0", "map": FACTORY,
+            "stage": "2", "cycle": "1", "ids": "headhunter", "previous": "none", "pool": ",".join(_list(self.gsc.call(DIR_MOD, "directive_pool", FACTORY, 6))),
+            "forced": "1", "map": FACTORY,
         }])
         self.assertEqual(_events(self.gsc, "DIRECTIVE_EFFECT"),
                          [{"id": "headhunter", "event": "apply", "stage": "2", "badge": " HEADHUNTER"}])
         self.assertEqual(self.hooks, [("actor_damage", "core", True), ("round_start", "core", UNDEFINED),
-                                      ("player_spawned", "core", UNDEFINED)])
+                                      ("player_spawned", "core", UNDEFINED), ("points_modify", "core", UNDEFINED),
+                                      ("box_cost_modify", "core", UNDEFINED)])
         self.assertEqual(self.threads(), [("directive_save_on_stage_clear", ["headhunter"]),
                                           ("directive_announce_on_prep", [])])
         self.gsc.call(DIR_MOD, "gauntlet_directives_stage_init", _state(3), _info())
-        self.assertEqual(len(self.hooks), 3)  # registered once per map
+        self.assertEqual(len(self.hooks), 5)  # registered once per map
 
     def test_previous_comes_from_the_run_dvar(self) -> None:
         self.dvars.set("gauntlet_directive_last", "headhunter")
-        self.assertEqual(self.init(stage=3), ["headhunter"])
+        self.assertNotIn("headhunter", self.init(stage=3))
         self.assertEqual(_events(self.gsc, "DIRECTIVE")[0]["previous"], "headhunter")
 
-    def test_no_directive_on_stage_1_other_maps_roguelite_or_when_off(self) -> None:
+    def test_both_modes_and_stacked_rolls(self):
+        for m in MAPS:
+            for rogue in ("0", "1"):
+                self.dvars.set("gauntlet_roguelite", rogue)
+                self.assertEqual(len(self.init(2, 1, m)), 1)
+                self.dvars.set("gauntlet_directive_last", "blitz,marked")
+                ids = self.init(9, 3, m)
+                self.assertEqual(len(set(ids)), 2)
+                self.assertTrue(set(ids).isdisjoint({"blitz", "marked"}))
+
+    def test_no_directive_on_stage_1_or_when_off(self) -> None:
         cases = (
             ({}, 1, FACTORY),
-            ({}, 2, "nazi_zombie_prototype"),
-            ({}, 5, "nazi_zombie_sumpf"),
-            ({"gauntlet_roguelite": "1"}, 2, FACTORY),
+            ({"gauntlet_roguelite": "1"}, 1, FACTORY),
             ({"gauntlet_directives": "0"}, 2, FACTORY),
         )
         for dvars, stage, map_name in cases:
@@ -249,6 +266,7 @@ class StageInit(unittest.TestCase):
         self.assertEqual(self.gsc.thread_intents, [])
 
     def test_announcement_at_prep_first_round_and_late_join(self) -> None:
+        self.gsc.level.set_field("gauntlet_test_directive", "headhunter")
         self.init()
         text = "DIRECTIVE: HEADHUNTER - headshots 2x, body shots 0.7x"
         self.gsc.call(DIR_MOD, "directive_announce_all", "prep")
@@ -282,6 +300,7 @@ class HeadhunterDamage(unittest.TestCase):
         self.gsc = BzGscRuntime(MOD_ROOT, self.dvars)
         self.gsc.legacy_noop_async = True
         self.gsc.call(HOOKS_MOD, "bz_ensure_default_modules_registered")
+        self.gsc.level.set_field("gauntlet_test_directive", "headhunter")
         self.player = FakeEntity("Host", ent_num=0)
         self.gsc.players.append(self.player)
         self.zombie = FakeEntity("Zombie", ent_num=40, is_player=False)
@@ -362,6 +381,115 @@ class HeadhunterDamage(unittest.TestCase):
         self.assertAlmostEqual(ctx.get_field("damage_mult"), 0.35)  # a Brute's body shot
 
 
+class DirectiveEffects(unittest.TestCase):
+    def setUp(self):
+        self.dvars = FakeDvarStore()
+        for gate in ("gauntlet_enabled", "bz_enabled", "bz_classes"):
+            self.dvars.set(gate, "1")
+        self.gsc = BzGscRuntime(MOD_ROOT, self.dvars)
+        self.gsc.legacy_noop_async = True
+        self.gsc.call(HOOKS_MOD, "bz_ensure_default_modules_registered")
+        self.host = FakeEntity("Host", ent_num=0)
+        self.gsc.players.append(self.host)
+
+    def activate(self, ids):
+        self.gsc.level.set_field("gauntlet_test_directive", ids)
+        self.gsc.call(DIR_MOD, "gauntlet_directives_stage_init", _state(9, 3), _info())
+
+    def test_bargain_prices_prompt_debit_and_reset(self):
+        self.activate("bargain_bin")
+        self.assertEqual(self.gsc.level.get_field("gauntlet_directive_prep_s"), 30)
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_box_cost_modify", self.host, 950), 475)
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_box_cost_modify", self.host, 400), 400)
+        for fn, item, price in (("standard_perk", "juggernog", 1875), ("perk_t2", "juggernog", 3750),
+                                ("apex_perk", "lucky", 7500), ("class", "broker", 5250),
+                                ("pap_upgrade", "double_pap", 3750), ("pap_upgrade", "pap_cluster", 3750)):
+            self.assertEqual(self.gsc.call(RULES, "bz_get_" + fn + "_price", item), price, item)
+        self.assertEqual(self.gsc.call(r"maps\_bz_stations", "bz_stations_get_single_pap_price"), 3750)
+        self.assertEqual(self.gsc.call(r"maps\_bz_stations", "bz_wallbuy_price", "pap_cluster"), 5000)
+        self.assertEqual(self.gsc.call(r"maps\_bz_companions", "bz_companions_get_hire_price"), 3750)
+        self.assertEqual(self.gsc.call(RULES, "bz_get_companion_tier", 1, FACTORY).get_field("price"), 2250)
+        self.assertEqual(self.gsc.call(r"maps\_gauntlet_roguelite", "roguelite_price", "perk", "juggernog"), 1875)
+        self.host.set_field("score", 1875)
+        result = self.gsc.call(r"maps\_bz_state", "bz_try_buy_perk", self.host, "juggernog")
+        self.assertEqual((result.get_field("cost"), self.host.get_field("score")), (1875, 0))
+        self.host.set_field("bz_class", "broker")
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_box_cost_modify", self.host, 950), 475)
+        self.activate("none")
+        self.assertEqual(self.gsc.call(RULES, "bz_get_standard_perk_price", "juggernog"), 2500)
+        self.assertIs(self.gsc.level.get_field("gauntlet_directive_prep_s"), UNDEFINED)
+
+    def test_bargain_preserves_the_cluster_wall_price_on_both_paths(self):
+        self.activate("bargain_bin")
+        for wall, cost in ((True, 5000), (False, 3750)):
+            buyer = FakeEntity("Buyer", ent_num=1)
+            buyer.set_field("score", 4999)
+            result = self.gsc.call(r"maps\_bz_state", "bz_try_buy_pap_upgrade",
+                                   buyer, "pap_cluster", "", True, wall)
+            self.assertEqual(result.get_field("cost"), cost)
+            self.assertEqual(result.get_field("status"), "insufficient_points" if wall else "ok")
+            self.assertEqual(buyer.get_field("score"), 4999 if wall else 1249)
+
+    def test_blackout_drops_once_per_even_stage_round_and_outside_the_cap(self):
+        self.activate("blackout")
+        level = self.gsc.level
+        level.set_field("gauntlet_stage_info", _info(start_round=17))
+        level.set_field("powerup_drop_count", 5)
+        variables = GscArray()
+        variables.set_item("zombie_powerup_drop_max_per_round", 5)
+        level.set_field("zombie_vars", variables)
+        drops = []
+        def drop(_self, origin, name):
+            drops.append(name)
+            return GscStruct()
+
+        level.set_field("bz_powerup_force_drop_fn", self.gsc.register_py_callback("drop", drop))
+        for number in range(17, 25):
+            for _ in range(2):
+                self.gsc.call(DIR_MOD, "directive_on_round_start", number)
+        self.assertEqual(drops, ["full_ammo"] * 4)
+        self.assertEqual(level.get_field("powerup_drop_count"), 5)
+        emitted = _events(self.gsc, "DIRECTIVE_EFFECT")
+        self.assertEqual([e["ordinal"] for e in emitted if e["event"] == "full_ammo"], ["2", "4", "6", "8"])
+        self.activate("none")
+        self.gsc.call(DIR_MOD, "directive_on_round_start", 18)
+        self.assertEqual(len(drops), 4)
+
+    def test_blitz_scoring_and_promotions(self):
+        self.activate("blitz,marked")
+        self.assertEqual(self.gsc.level.get_field("gauntlet_spawn_delay_mult"), 0.75)
+        for src in ("damage", "damage_ads", "death", "bonus_points", "score"):
+            expected = 100 if src in ("bonus_points", "score") else 125
+            self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_points_modify", self.host, 100, src), expected)
+        self.host.set_field("bz_class", "broker")
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_points_modify", self.host, 400, "death"), 750)
+        z = FakeEntity("Zombie", ent_num=42, is_player=False)
+        z.set_field("animname", "zombie_dog")
+        self.gsc.call(DIR_MOD, "blitz_apply", z)
+        self.assertIs(z.get_field("bz_base_moveplaybackrate"), UNDEFINED)
+        z.set_field("animname", "zombie")
+        self.gsc.call(DIR_MOD, "blitz_apply", z)
+        self.assertAlmostEqual(z.get_field("moveplaybackrate"), 1.15)
+        z.set_field("bz_variant_id", "elite_brute")
+        self.gsc.call(VARIANTS, "bz_variants_apply_rate", z, self.gsc.call(VARIANTS, "bz_variants_get_brute"))
+        self.gsc.call(DIR_MOD, "blitz_apply", z)
+        self.assertEqual(z.get_field("bz_base_moveplaybackrate"), 1)
+
+    def test_marked_elite_schedule_caps_and_bounty(self):
+        self.activate("marked")
+        for players in range(1, 5):
+            for r in range(1, 41):
+                count = self.gsc.call(VARIANTS, "bz_variants_elite_count", r, players, False, True)
+                expected = 0 if r < 8 else 1 if r < 12 else 2 if r < 18 else 3 if r < 24 or players < 3 else 4
+                self.assertEqual(count, expected, (r, players))
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_elite_count", 19, 2, True, True), 0)
+        for kind in ("brute", "charger", "volatile"):
+            spec = self.gsc.call(VARIANTS, "bz_variants_get_" + kind)
+            self.assertEqual((spec.get_field("min_round"), spec.get_field("kill_points")), (8, 400))
+        self.activate("none")
+        self.assertEqual(self.gsc.call(VARIANTS, "bz_variants_elite_count", 8, 1, False, True), 0)
+
+
 class Integration(unittest.TestCase):
     def test_badge_reads_the_suffix(self) -> None:
         dvars = FakeDvarStore()
@@ -417,6 +545,10 @@ class Integration(unittest.TestCase):
         gsc = GscRuntime(MOD_ROOT, dvars)
         gsc.call("maps\\_bz_test_seam", "bz_test_publish_client_stage", "stage=2")
         self.assertEqual(gsc.level.get_field("gauntlet_test_directive"), "headhunter")
+        self.assertEqual(dvars.get("gauntlet_test_directive"), "")
+        dvars.set("gauntlet_test_directive", "none")
+        gsc.call("maps\\_bz_test_seam", "bz_test_publish_client_stage", "stage=3")
+        self.assertEqual(dvars.get("gauntlet_test_directive"), "none")
         release = (MOD_ROOT / "profiles" / "release" / "maps" / "_bz_test_seam.gsc").read_text(encoding="latin1")
         self.assertNotIn("gauntlet_test_directive", release)
         self.assertNotIn("gauntlet_test", _code(DIR_PATH).replace("level.gauntlet_test_directive", ""))

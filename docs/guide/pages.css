@@ -436,3 +436,12 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .motion figure:last-child div { height: 380px; border-color: #b46cf0; }
 .motion figure:last-child img { transform: scale(1.8); }
 .motion figure:last-child h3 { color: #c592f8; }
+
+/* Part IV. Stage Directives */
+.directives { position:absolute; inset:158px 48px 60px; }
+.dir-stages { display:grid; grid-template-columns:repeat(3, 1fr); padding:18px 0; border-block:1px solid var(--brass); font-size:16px; }
+.dir-stages b { margin-right:12px; font:700 18px var(--din); text-transform:uppercase; color:var(--gold); }
+.dir-rule { display:grid; grid-template-columns:260px 220px 1fr; align-items:center; min-height:86px; border-bottom:1px solid var(--rule); }
+.dir-rule h3 { font-size:34px; }
+.dir-rule strong { font:600 24px var(--din); color:var(--brass-hi); }
+.dir-rule p { font-size:16px; color:var(--paper-2); line-height:1.35; }

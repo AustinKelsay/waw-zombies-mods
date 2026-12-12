@@ -49,7 +49,7 @@ _Avoid_: Goal round, Cap round, End round
 ### Stage Lifecycle & Economy
 
 **Prep Phase**:
-A 45-second grace window at the start of any Stage that begins after Round 1 (every Stage except a Run's very first) during which zombies do not spawn, allowing players to open doors, acquire weapons, and buy perks before high-round combat begins.
+A 45-second grace window (30 seconds under Bargain Bin) at the start of any Stage that begins after Round 1 (every Stage except a Run's very first) during which zombies do not spawn, allowing players to open doors, acquire weapons, and buy perks before high-round combat begins.
 _Avoid_: Grace period, Warmup, Intermission
 
 **Points Floor**:

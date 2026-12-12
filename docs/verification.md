@@ -407,6 +407,35 @@ Wayland window focus and pointer capture during the human recording.
 - **Menu click approach:** right after a menu opens, WaW can drop the first pointer motion and click the item under the stale centre cursor (a Quick Revive click bought Tier 2), so `XInput.click` moves to a point 4 px away first, then onto the target.
 - **Frame timing:** frames record the real monotonic and wall time of each grab. The visual tour's `manifest.json` now also carries `captured_mono_s` / `captured_wall` next to the event's `game_t_ms`. The windowed frame pipeline trails input by roughly 0.4 s, so assert on pixels with `wait_region_change` rather than grabbing straight after an event.
 
+### Stage Directives in both Gauntlet modes (#107)
+
+Run `python3 scripts/run_scenarios.py --scenario 'directive_*' hud_census_three_elites_roguelite_factory`
+with the test build. The test-only `gauntlet_test_directive` forces one Stage, then the next Stage rolls
+normally. Set it to `none` to keep an entire baseline scenario at ordinary prices and spawn rates.
+The release build has no force option. The host can disable the system with `gauntlet_directives 0`.
+
+| Scenario | What to check |
+|---|---|
+| `directive_headhunter_factory` and `directive_headhunter_brute_factory` | Real shots measure 2× head and 0.7× body damage, 0.35× against Brute armour. The next map remembers and skips Headhunter. |
+| `directive_bargain_prototype` and `directive_bargain_sumpf` | 30 seconds of Prep. On Nacht the Box charges 475 and Broker costs 5,250 at the Class Altar. On Shi No Numa a Roguelite machine charges three quarters of the ordinary price. |
+| `directive_blitz_asylum` | On Verrückt in Roguelite, check round 13's initial spawn delay and a live zombie's base and effective speed. |
+| `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, the steady HUD peak must stay at or below 29. |
+| `directive_stack_factory` | The host rolls two different rules for Stage 9 in Roguelite, skipping both previous rules. |
+
+For `directive_blackout_*`, inspect `blackout_fog.png` and `blackout_ammo.png` in each scenario bundle.
+Check nearby cover and open paths as well as the badge. A frame with just the HUD or the loading
+screen is insufficient. The log must show a successful forced Max Ammo on the second local round
+and a shared drop cap of five. The drop is outside that cap.
+
+The December 11, 2026 Blackout checks used the isolated playtest profile.
+
+| Map | Mode | Fog review |
+|---|---|---|
+| Nacht der Untoten | Roguelite | Pass. The bars, machine and floor stay clear as the courtyard darkens. |
+| Verrückt | Zombie Gauntlet | Pass. The doorway and barricade remain distinct from the far wall. |
+| Der Riese | Roguelite | Pass. The raised platform edge and the two lit arches remain visible. |
+| Shi No Numa | Zombie Gauntlet | Pass at 1280×720. The hut beams, floor openings and barrel stay visible. Earlier 800×600 runs never cleared the intro, so those frames were discarded. |
+
 ### Map World State (`#128`, Gauntlet ADR-0002)
 
 - **Ledger:** host dvar `gauntlet_world_state` = `<slug>:<power 0|1>:<x>/<y>,<x>/<y>;<slug>:...`. A key is the bought trigger's origin rounded to integers, in purchase order. All 49 stock triggers on four maps fit in under 512 of the 1024 characters a dvar holds; a write over 1000 is refused and logged.

@@ -276,7 +276,22 @@ bz_is_valid_special_gear( item_id )
 // Pricing & Prerequisites
 // ---------------------------------------------------------------------------
 
+// Both the prompt and the debit use the same quote. Tier 2 doubles the already quoted Tier 1.
+bz_station_price( base )
+{
+	if ( IsDefined( level.bz_price_pct ) && IsDefined( base ) )
+	{
+		return Int( base * level.bz_price_pct / 100 );
+	}
+	return base;
+}
+
 bz_get_standard_perk_price( perk_id )
+{
+	return bz_station_price( bz_base_perk_price( perk_id ) );
+}
+
+bz_base_perk_price( perk_id )
 {
 	id = bz_normalize_id( perk_id );
 	if ( id == "juggernog" )
@@ -346,7 +361,7 @@ bz_get_apex_perk_price( apex_id )
 		return undefined;
 	}
 
-	return 10000;
+	return bz_station_price( 10000 );
 }
 
 bz_get_class_price( class_id )
@@ -356,20 +371,19 @@ bz_get_class_price( class_id )
 		return undefined;
 	}
 
-	return 7000;
+	return bz_station_price( 7000 );
 }
 
-bz_get_pap_upgrade_price( upgrade_id )
+bz_get_pap_upgrade_price( upgrade_id, wall_buy )
 {
 	id = bz_normalize_id( upgrade_id );
-	if ( id == "double_pap" )
+	if ( id == "double_pap" || id == "pap_cluster" )
 	{
-		// Double Pack-a-Punch uses the tuned 5,000-point cap.
-		return 5000;
-	}
-	if ( id == "pap_cluster" )
-	{
-		return 5000;
+		if ( IsDefined( wall_buy ) && wall_buy )
+		{
+			return 5000;
+		}
+		return bz_station_price( 5000 );
 	}
 
 	return undefined;
@@ -2291,7 +2305,7 @@ bz_get_companion_tier( tier, map_name )
 	if ( tier == 1 )
 	{
 		spec.label = "SMG";
-		spec.price = 3000;
+		spec.price = bz_station_price( 3000 );
 		spec.weapon = "thompson";
 		// Allow .3s more recovery for each round above three. At the mean burst of 4.5 rounds,
 		// 120 * 4.5 / (3.5 * .1 + 1.45) = 300/s on all maps (270/s at 1100u, 108 per shot).
@@ -2315,7 +2329,7 @@ bz_get_companion_tier( tier, map_name )
 	if ( tier == 2 )
 	{
 		spec.label = "LMG";
-		spec.price = 5000;
+		spec.price = bz_station_price( 5000 );
 		spec.weapon = "mg42_bipod";
 		// Allow .25s more recovery per round above seven, plus a longer rest every fourth burst.
 		// 130 * 9 / (8 * .05 + 2.1 + .8 / 4) = 433.3/s on all maps (426.7/s at 1100u).
@@ -2340,7 +2354,7 @@ bz_get_companion_tier( tier, map_name )
 	if ( tier == 3 )
 	{
 		spec.label = "WONDER";
-		spec.price = 10000;
+		spec.price = bz_station_price( 10000 );
 		spec.weapon = "ray_gun";
 		lmg = bz_get_companion_tier( 2, map_name );
 		spec.fire_weapon = lmg.weapon;
@@ -2386,6 +2400,7 @@ bz_rules_get_stations_api()
 	api.bz_get_element_weapon_name = ::bz_get_element_weapon_name;
 	api.bz_get_element_weapon_price = ::bz_get_element_weapon_price;
 	api.bz_get_item_display_name = ::bz_get_item_display_name;
+	api.bz_station_price = ::bz_station_price;
 	api.bz_get_pap_upgrade_price = ::bz_get_pap_upgrade_price;
 	api.bz_get_perk_t2_price = ::bz_get_perk_t2_price;
 	api.bz_get_special_gear_price = ::bz_get_special_gear_price;

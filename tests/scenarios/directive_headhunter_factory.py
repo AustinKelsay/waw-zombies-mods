@@ -1,7 +1,7 @@
-"""#426: the Directives tracer. Headhunter on Der Riese in Zombie Gauntlet, Stage 2 (Gauntlet ADR-0005, #107).
+"""#426. Headhunter on Der Riese in Zombie Gauntlet, Stage 2 (Gauntlet ADR-0005, #107).
 
-Boots Der Riese as Cycle 1 Stage 2 of a Run in progress from round 7, with a 120 s test Prep Phase. Asserts:
-  - the Stage's natural roll from the one-entry Der Riese pool is Headhunter (DIRECTIVE, then event=apply);
+Boots Der Riese as Cycle 1 Stage 2 of a Run in progress from round 7, with the ordinary 45 s Prep Phase. Asserts:
+  - the Stage's forced roll is Headhunter (DIRECTIVE, then event=apply);
   - Prep Phase start announces it in bold, and the badge and Prep banner carry it (frame-captured, and
     probe directive reads both);
   - real pistol shots at a pinned 5,000-health zombie: a body shot logs 0.7x and the zombie loses 0.7 of the
@@ -17,18 +17,20 @@ START_ROUND = 7
 
 SCENARIO = dv.scenario(
     "directive_headhunter_factory",
-    "Directives tracer: Headhunter on Der Riese Stage 2, announced, on the badge and Prep banner, 2x head and "
+    "Headhunter on Der Riese Stage 2, announced, on the badge and Prep banner, 2x head and "
     "0.7x body, and previous=headhunter on the next Stage (#426)",
     dv.gauntlet_dvars("factory", cycle=1, stage=2, start_round=START_ROUND, target_round=START_ROUND,
-                      extra=(("gauntlet_test_autoclear", "1"),)),
+                      extra=(("gauntlet_test_autoclear", "1"), ("gauntlet_test_directive", "headhunter"))),
     timeout_s=1200.0,
 )
 
 
 def run(ctx) -> None:
     with ctx.step("roll_and_prep_announcement"):
-        roll = dv.require_roll(ctx, stage=2, forced=False)
+        roll = dv.require_roll(ctx, stage=2, forced=True)
         dv.require_prep_announcement(ctx, roll)
+        prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=roll.offset, timeout_s=10)
+        ctx.require("ordinary_prep", prep.fields["duration"] == "45", prep.raw)
 
     with ctx.step("body_shot_0_7x"):
         dv.arrange_target(ctx)
@@ -52,7 +54,7 @@ def run(ctx) -> None:
         ctx.send("freeze_ai 0")
 
     with ctx.step("first_round_announcement"):
-        announce = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=dv.PREP_S + 60.0,
+        announce = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=180.0,
                                   event="announce", when="round")
         common.record(ctx, "announce_round", announce.raw)
         ctx.capture("first_round_announcement")
@@ -63,7 +65,9 @@ def run(ctx) -> None:
         nxt = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=clear.offset, timeout_s=240.0, stage="3")
         common.record(ctx, "next_directive", nxt.raw)
         ctx.require("previous_headhunter", nxt.fields.get("previous") == "headhunter", nxt.raw)
+        ctx.require("natural_no_repeat", nxt.fields["forced"] == "0" and
+                    nxt.fields["ids"] in nxt.fields["pool"].split(",") and nxt.fields["ids"] != "headhunter", nxt.raw)
         ctx.require("next_map_not_der_riese", nxt.fields.get("map") != "nazi_zombie_factory", nxt.raw)
-        ctx.require("other_maps_roll_none_in_the_tracer", nxt.fields.get("ids") == "none", nxt.raw)
+        ctx.require("next_map_has_pool", "blitz" in nxt.fields["pool"].split(","), nxt.raw)
         errors = ctx.tail.fatal_errors(0)
         ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))

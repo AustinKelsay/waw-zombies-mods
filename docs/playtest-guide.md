@@ -1,6 +1,6 @@
-# Playtest Guide: v0.15.0 (art, movement and Headhunter)
+# Playtest Guide: v0.16.0 (Stage Directives)
 
-What changed in recent builds, up to v0.15.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.16.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -10,12 +10,18 @@ What changed in recent builds, up to v0.15.0, and what to try. For a plain-langu
 
 ## What to try
 
-New in v0.15.0
+New in v0.16.0
+
+- Check the [Directives](#stage-directives) on arrival in both Gauntlet modes. Compare the badge with your teammate’s, including after a map change.
+- Reach Stage 9 with a full squad and check that you can see both rules, the next map and the Elite names.
+- Check your balance after shopping under Bargain Bin and on the next map when prices return to normal.
+
+From v0.15.0
 
 - Follow a Companion through a turn and watch it catch up. Check that its stride changes with speed and the reload ends as it resumes firing.
 - Follow the violet crystal from the throw to the open portal. Look for a single crystal all the way to the light.
 - Compare the Station colours, Roguelite signs and upgrade finishes with the player guide. Check the two amber chevrons in fog.
-- On Der Riese from Stage 2 in Zombie Gauntlet, watch for [Headhunter](#directives-zombie-gauntlet-first-slice). Check the new one-line squad and Elite displays with a full loadout.
+- Check the new one-line squad and Elite displays with a full loadout.
 
 Earlier playtest checks
 
@@ -23,7 +29,7 @@ Earlier playtest checks
 - Grab **Bonus Points** drops on any map, and judge whether the payout feels right.
 - Play the **Broker** after its retune, next to another Class, and say whether it still feels worth 7,000.
 - Carry a full kit (many perks, Pack-a-Punched guns, Companions) into the next Gauntlet Stage. v0.11.1 fixes the arrival that dropped the host to the main menu with a server command overflow (#294).
-- Own lots of perks, go down, and buy some back: every perk icon should show bottom-left, always in the same order (stock perks, then the other perks, then Apex Perks), with no gaps or overlaps (#384). The Roguelite machine list is now one line, and the Prep Phase banner reads `PREP PHASE: 45s - Gear up for Round N`.
+- Own lots of perks, go down, and buy some back: every perk icon should show bottom-left, always in the same order (stock perks, then the other perks, then Apex Perks), with no gaps or overlaps (#384). The Roguelite machine list is now one line, and the Prep Phase banner shows the round and the current Directives.
 - Play a late Gauntlet Roguelite Stage with a full kit, a squad and several Elites up, and check the top right (#407). Your squad and its order are one line, `SQUAD 3: SMG LMG WONDER - FIRE AT WILL`. Every live Elite shares one line, `BRUTE / CHARGER / VOLATILE`, each name in its kind's colour. The `PERK MACHINES` list shows only during the Prep Phase; on a Stage with no Prep Phase (the first), it shows for the first 45 seconds. Say whether anything on screen goes missing, and whether you miss the list later in the Stage.
 - On Verrückt, Shi No Numa and Der Riese, buy a perk at a Roguelite Perk Machine, at the Specialty Perk Station and as a Tier 2 at a stock machine: each plays the perk-bottle drink first (a stock bottle; see the table below), then the perk works and you are back on the gun you held (#394). Try it holding a Wonder Weapon, mid War Club swing, and with Mule Kick's third gun. Go down mid-drink: the points come back. Nacht still has the cha-ching and blur.
 - Use the **Flamethrower** and **Acid Sprayer** after their 30% damage cut ([Weapon balance](#weapon-balance)), and say whether they now sit with the other Wonder Weapons.
@@ -284,15 +290,17 @@ The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Do
 
 - **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Stage revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
 - **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
-- **Portal Grenade:** if you own it, you hold it with full charges from the start of the 45 s Prep Phase instead of getting it back at the next round start.
+- **Portal Grenade:** if you own it, you hold it with full charges from the start of the Prep Phase instead of getting it back at the next round start.
 
-## Directives (Zombie Gauntlet, first slice)
+## Stage Directives
 
-A **Directive** is a rule twist for one Stage ([Gauntlet ADR-0005](contexts/zombie-gauntlet/docs/adr/0005-directives-bounties-and-requisitions.md), spec #107). This build ships the first one, **Headhunter**, and only on **Der Riese** in Zombie Gauntlet, from Stage 2. Gauntlet Roguelite, the other maps, Classic and Enhanced have none yet.
+In Zombie Gauntlet and Gauntlet Roguelite, the host rolls the same rules for everyone on all four maps. Stage 1 has none. Stages 2–8 have one each. From Stage 9, two apply together. The badge and Prep Phase countdown name them. Each Stage skips the previous Stage’s rules.
 
-- **Headhunter:** bullet hits on zombies and Elites deal **2x** to the head, helmet or neck and **0.7x** anywhere else. Explosives, the knife and other melee, fire, Wonder Weapons, Hellhounds and the Pack Leader are unaffected, and Insta-Kill still kills at once. A Brute's body shots drop to 0.35x.
-- **Where you see it:** the Gauntlet badge reads `GAUNTLET - C1 S2 HEADHUNTER | Next: ...` for the whole Stage, the Prep Phase banner reads `PREP PHASE: 45s - Round N - HEADHUNTER`, and a bold message (`DIRECTIVE: HEADHUNTER - headshots 2x, body shots 0.7x`) shows at Prep Phase start and again when the first round starts. A guest who joins late sees the message once on spawn.
-- **What to try:** a Der Riese Stage after Stage 1. Say whether aiming for heads feels rewarding or just punishing, and how Assassin (5x headshots, so 10x) feels.
+- **Headhunter** doubles bullet damage to the head, helmet or neck and cuts body hits to 70% on zombies and Elites. Wonder Weapons, explosives, melee and Hellhounds are unchanged.
+- **Blitz** makes ordinary zombies move 15% faster and cuts the delay between spawns by 25%. Hits and kills pay 25% more. Check that Elites keep their own speeds.
+- **Bargain Bin** gives everyone the 475-point Mystery Box price, including the Broker. The stock Box prompt can still show 950. Stations, Roguelite machines and Tier II at stock machines cost 25% less. Stock Tier I, wall buys, doors and debris stay at full price. Prep lasts 30 seconds instead of 45.
+- **Marked** adds one Elite per ordinary round from round 8, up to the usual limit. Each pays 400 points before bonuses.
+- **Blackout** brings heavy fog and raises the normal Power-up limit to five. A free Max Ammo drops by a player on rounds 2, 4, 6 and 8 of the Stage. It never pairs with Blitz. Report any map or room where you can’t see an approaching zombie in time.
 
 ## Gauntlet Roguelite
 

@@ -578,7 +578,7 @@ bz_try_buy_class( player, class_id )
 	return res;
 }
 
-bz_try_buy_pap_upgrade( player, upgrade_id, weapon_name, has_prereq )
+bz_try_buy_pap_upgrade( player, upgrade_id, weapon_name, has_prereq, wall_buy )
 {
 	if ( !bz_state_ensure_init( player ) )
 	{
@@ -587,7 +587,7 @@ bz_try_buy_pap_upgrade( player, upgrade_id, weapon_name, has_prereq )
 
 	id = bz_state_norm( upgrade_id );
 	score = bz_state_get_score_safe( player );
-	cost = maps\_bz_rules::bz_get_pap_upgrade_price( id );
+	cost = maps\_bz_rules::bz_get_pap_upgrade_price( id, wall_buy );
 	if ( !IsDefined( cost ) )
 	{
 		return bz_make_purchase_result( "invalid_item", id, 0, score );
