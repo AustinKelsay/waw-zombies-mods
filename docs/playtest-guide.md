@@ -1,6 +1,6 @@
-# Playtest Guide: v0.19.0 (Gauntlet Boons)
+# Playtest Guide: v0.20.0 (Station and equipment visuals)
 
-What changed in recent builds, up to v0.19.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.20.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -9,6 +9,14 @@ What changed in recent builds, up to v0.19.0, and what to try. For a plain-langu
 - Enhanced Mode and Zombie Gauntlet set everyone to 90 FOV, as in the last playtest. The host can change it with `set bz_fov <65-120>` in the console before starting the map; any other value falls back to 90, and a later change shows at each player's next spawn or revive. Classic Mode keeps the stock FOV.
 
 ## What to try
+
+### Station and equipment visuals
+
+New in v0.20.0
+
+- On Nacht, Verrückt or Shi No Numa, buy a Pack-a-Punch upgrade. Leave the menu open for a few seconds, then close it. The two rollers should turn in opposite directions for three seconds. A declined purchase should leave them still. Der Riese keeps its original machine.
+- In Roguelite, check that the name on each Perk Machine matches its round sign. In a dark room, compare the one-bar and two-bar markings on the three custom primaries after each upgrade.
+- Watch the portal crystal rise, hover, then spin faster and sink before the portal closes. Check a Companion’s side lights from an angle in Verrückt’s courtyard, especially when dust blows through.
 
 ### Boons
 
