@@ -229,6 +229,20 @@ def parse_runs(runs: str) -> list[tuple[str, int, int]]:
     return out
 
 
+def gauntlet_badge(label: str, cycle: int, stage: int, directive_ids: str, destination: str) -> str:
+    """Predict the 48-character HUD badge from the separate Stage and Directive events."""
+    prefix = f"C{cycle} S{stage}"
+    if directive_ids != "none":
+        prefix += " " + directive_ids.replace("_", " ").replace(",", "+").upper()
+    if destination == "Nacht der Untoten" and len(f"{prefix} | Next: {destination}") > 48:
+        destination = "Nacht"
+    text = f"{prefix} | Next: {destination}"
+    if len(text) > 48:
+        text = f"{prefix} > {destination}"
+    full = f"{label} - {text}"
+    return full if len(full) <= 48 or directive_ids == "none" else text
+
+
 def weapon_swap_metrics(runs: str, primary: str, tick_ms: int = TICK_MS) -> dict:
     """Swaps and recovery for one melee: how long the held weapon was not ``primary``.
 

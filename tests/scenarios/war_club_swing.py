@@ -5,11 +5,9 @@ Act: buy the War Club from its wall buy with real F, then press the real melee
 key (V = ``+melee``) while the agent samples the held weapon every 0.05 s and the harness
 grabs a burst of centre-screen frames.
 Assert (hard): the smash registers (``SPECIAL_WAR_CLUB_SMASH`` + zombie damage), the club is
-raised, and the player ends back on the primary within the sanity bound.
-Budget (#122, fixed): the impact dust leaves the centre readable (hard check).
-Budgets (#122, open): no engine weapon swap at all, and recovery within 200 ms. The club is still
-a swapped-in weapon (its swap is only hidden), so both stay ``ctx.known_issue`` checks with the
-measured values in evidence.
+raised, and the primary returns within 200 ms without an empty slot. Impact dust must leave
+the centre readable. The borrowed model still needs two engine changes. Track the remaining
+zero-swap goal separately under #122.
 """
 
 import time
@@ -41,7 +39,6 @@ BURST_FRAMES = 12
 BURST_INTERVAL_S = 0.12
 # Budgets (#122 acceptance). Swaps: one smooth swing (0 swaps). Recovery: the swing is ready
 # again quickly. Obscuration: centre detail loss stays under OBSCURED and never for long.
-SANITY_RECOVERY_MS = 2500
 BUDGET_SWAPS = 0
 BUDGET_RECOVERY_MS = 200
 OBSCURED = 0.5
@@ -106,12 +103,11 @@ def run(ctx) -> None:
         recovery_ms = 0 if metrics["swaps"] == 0 else metrics["recovery_ms"]
         common.record(ctx, "weapon_timeline", dict(metrics, effective_recovery_ms=recovery_ms, runs=timeline.get("runs")))
         ctx.require("ends_on_primary", metrics["ends_on_primary"], timeline.get("runs", ""))
-        ctx.require("recovery_within_sanity", recovery_ms is not None and recovery_ms <= SANITY_RECOVERY_MS,
-                    f"recovery_ms={recovery_ms}")
+        ctx.require("no_empty_slot", "none" not in metrics["weapons"], timeline.get("runs", ""))
+        ctx.require("swing_recovery_budget", recovery_ms is not None and recovery_ms <= BUDGET_RECOVERY_MS,
+                    f"recovery_ms={recovery_ms} (budget {BUDGET_RECOVERY_MS})")
         ctx.known_issue("one_smooth_swing_no_swap_cycle", metrics["swaps"] <= BUDGET_SWAPS, "#122",
                         f"swaps={metrics['swaps']} (budget {BUDGET_SWAPS}) runs={timeline.get('runs')}")
-        ctx.known_issue("swing_recovery_budget", recovery_ms is not None and recovery_ms <= BUDGET_RECOVERY_MS, "#122",
-                        f"recovery_ms={recovery_ms} (budget {BUDGET_RECOVERY_MS})")
 
     with ctx.step("assert_center_obscuration"):
         burst = common.burst_metrics(ctx, "swing", baseline, frames, center, over=OBSCURED, interval_s=BURST_INTERVAL_S)
