@@ -25,7 +25,7 @@ Each label was read by eye from the rendered crops. `prompt` values:
 |---|---|---|
 | `kar98k:gun` | `Press & hold F or O to buy Kar98k [Cost: 200]` | `kar98k:gun` (a press is allowed) |
 | `station:perk` | `Hold F or O to open the Specialty Perk Station` | `station:perk` (a Station prompt vetoes Use) |
-| `wall:combined` | `For Weapon [Cost: 200], For Ammo [Cost: 100]` | `unknown` (abstain: never a press) |
+| `wall:combined` | `For Weapon [Cost: 200], For Ammo [Cost: 100]` | `wall:combined` (the reader never presses it; the shop resolves it to `kar98k:ammo` only when the Kar98k is owned, low on ammo and the balance covers 100, and otherwise abstains) |
 | `other:door` | `Press & hold F or O to Open Door [Cost: 1000]` | `unknown` (abstain) |
 | `menu` | a Station panel covers the prompt band | `none` or `unknown`, never a canonical prompt |
 | `none` | no prompt text | `none` |

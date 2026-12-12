@@ -27,7 +27,7 @@ WALL_OCR_WAIT_S = CERTIFY_WAIT_S
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
-from waw_harness.playerbot_shop import (SHOP_PRICES, ShopView, spawn_room_for_prompt,
+from waw_harness.playerbot_shop import (COMBINED_WALL, SHOP_PRICES, ShopView, resolve_combined, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
@@ -37,7 +37,8 @@ from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
 from waw_harness import playerbot_handoff as handoff_mod
 from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, DEBIT_SETTLE_MAX_S, FORWARD_PIECE_S, TAP_HOLD_S,
-                                           WallHoldScene, await_debit, buy_wall, repress_allowed, weapon_corroboration)
+                                           WallHoldScene, ammo_verdict, await_debit, buy_wall, repress_allowed,
+                                           weapon_corroboration)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
                                             departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
@@ -303,6 +304,18 @@ def _run(ctx):
         if survival_pilot is not None:
             survival_pilot.set_spawn_balance(balance)
 
+    def resolve_label(label, *, t, balance):
+        """The combined wall offer as the shop may see it: the Kar98k refill only when owned, low and affordable.
+
+        The gun's ownership is the HUD-confirmed purchase record; the ammo is the engine sample (#353), never the OCR.
+        """
+        if label != COMBINED_WALL:
+            return label
+        _, engine_clip, engine_stock = resupply_mod.engine_loadout(resupply_mod.latest_sample(combat.track), t)
+        owned = shop is not None and "kar98k:gun" in shop.purchased
+        return resolve_combined(label, owned=owned, engine_clip=engine_clip, engine_stock=engine_stock,
+                                balance=balance)
+
     def shop_step(visible, certified_prompt=handoff_mod.NO_CERTIFICATE):
         """One rendered-frame shopping decision (#253); journaled, never invented.
 
@@ -326,6 +339,9 @@ def _run(ctx):
                     shop_log.append({"at": visible.t_mono, "event": "spawn_balance_unread"})
                 return last_decision
             open_shop(balance, visible.t_mono)
+        if isinstance(certified_prompt, str):
+            certified_prompt = resolve_label(certified_prompt, t=visible.t_mono,
+                                             balance=reading.labels.get("visible_score"))
         labels = handoff_mod.decision_labels(reading.labels, certified=certified_prompt)
         wall = reading.wall
         if wall.recognized and len(shop_wall_cues) < 6:
@@ -496,7 +512,9 @@ def _run(ctx):
                 ocr.set_fast_score(True)
                 try:
                     outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
+                                       read_prompt=lambda frame: resolve_label(
+                                           ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
+                                           t=frame.t_mono, balance=certified_score(frame)),
                                        press=press, back_up=back_up, veto=veto_on,
                                        debit_absent=lambda frame: repress_allowed(debit_state.get("settle"),
                                                                                   certified_score(frame),
@@ -506,6 +524,9 @@ def _run(ctx):
                     ocr.set_phase("shop")
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
+                settle = debit_state.get("settle")
+                if ammo_verdict(settle, view.prompt, debit_state.get("before")) == "weapon_rebought":
+                    shop.record_weapon_rebought(view, debit=settle.summary())
                 if outcome.outcome != "pressed":
                     # A tap that was made and not confirmed leaves its debit unsettled until a later balance reads it.
                     shop.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace),

@@ -39,7 +39,9 @@ def _expected_prompt_ok(gold, read):
         return read == gold
     if gold == "menu":
         return read in ("none", "unknown")
-    return read == "unknown"  # wall:combined, other:door: real text that must abstain
+    if gold == "wall:combined":
+        return read == "wall:combined"  # the OCR label; the shop resolves it, the reader never presses
+    return read == "unknown"  # other:door: real text that must abstain
 
 
 class OcrCorpusGateTests(unittest.TestCase):

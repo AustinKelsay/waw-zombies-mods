@@ -291,6 +291,25 @@ class DebitSettle:
 
 
 WALL_WEAPON_NAMES = {"kar98k:gun": "Kar98k", "carbine:gun": "M1 Carbine"}
+# A Kar98k refill debit of exactly this much is the gun's price again: the wall sold the weapon, not ammo.
+REBUY_DEBIT = 200
+
+
+def ammo_verdict(settle, prompt, before) -> str | None:
+    """The verdict of a wall debit for ``prompt``: the DebitSettle state, except for the Kar98k refill.
+
+    A refill settled at exactly -100 is ``refill_confirmed``. A refill settled at -200 (the gun's price) is
+    ``weapon_rebought``: the wall sold the weapon again. Anything else keeps the DebitSettle state.
+    """
+    if settle is None:
+        return None
+    if prompt != "kar98k:ammo":
+        return settle.state
+    if settle.state == "confirmed":
+        return "refill_confirmed"
+    if settle.state == "wrong_amount" and type(before) is int and settle.settled == before - REBUY_DEBIT:
+        return "weapon_rebought"
+    return settle.state
 
 
 def repress_allowed(settle, frame_score, before) -> bool:
