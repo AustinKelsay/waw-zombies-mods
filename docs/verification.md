@@ -419,7 +419,7 @@ The release build has no force option. The host can disable the system with `gau
 | `directive_headhunter_factory` and `directive_headhunter_brute_factory` | Real shots measure 2× head and 0.7× body damage, 0.35× against Brute armour. The next map remembers and skips Headhunter. |
 | `directive_bargain_prototype` and `directive_bargain_sumpf` | 30 seconds of Prep. On Nacht the Box charges 475 and Broker costs 5,250 at the Class Altar. On Shi No Numa a Roguelite machine charges three quarters of the ordinary price. |
 | `directive_blitz_asylum` | On Verrückt in Roguelite, check round 13's initial spawn delay and a live zombie's base and effective speed. |
-| `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, the steady HUD peak must stay at or below 29. |
+| `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, Prep must fit in 31 HUD slots and the steady peak must stay at or below 29. |
 | `directive_stack_factory` | The host rolls two different rules for Stage 9 in Roguelite, skipping both previous rules. |
 
 For `directive_blackout_*`, inspect `blackout_fog.png` and `blackout_ammo.png` in each scenario bundle.
@@ -451,7 +451,9 @@ The December 11, 2026 Blackout checks used the isolated playtest profile.
 independent fresh Runs (one from each Start Map) using real map loads and the
 normal per-Stage map RNG. Each checks the announced destination against the
 HUD text, Stage Clear, Stage Transition, and the next Stage load for three
-handoffs. Stage Span and Prep Phase are accelerated, not the route. Each
+handoffs. The expected badge includes the rolled Directive names and the
+shorter destination format used when the badge would exceed 48 characters.
+Only Stage Span and Prep Phase are accelerated. Each
 Stage's evidence bundle attempts a rendered HUD frame and a Stage Clear
 frame; a blank renderer is recorded as missing visual evidence separately
 from the live HUD/arrival oracle. The Shi No Numa start uses Roguelite. The deterministic carryover
@@ -478,7 +480,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `classic_mode_isolation` | Classic control | `bz_enabled 0`: a real held F at the Perk Station spot opens nothing, zero `BZ_EVENT`, stock 500 points, no custom HUD. |
 | `solo_down_controls` | Solo controls | Real zombie claws: Quick Revive saves a lethal claw (charge 1 -> 0, no down), then an unprotected one counts a stock down (`player0downs`) and ends the game. `PLAYER_DOWNED` / `PERK_DOWN_RESET` never fire for the last standing player: stock `player_laststand()` parks on `waittill("forever")` before `notify("player_downed")`. |
 | `acid_stream_hue_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | `#288` | AI frozen and no bodies in view. The Acid Sprayer sprays by real held fire at four headings, aimed 30 degrees down: first right after the weapon is raised, then after 7 s of idle at each new heading. Each frame is checked per pixel against a bare frame taken at the same heading just before the trigger pull. Known red: the engine's own world-fire FX flare stock orange where the stream lands, whatever the flametable says. |
-| `war_club_swing` | `#122` | Wall buy by real F, real V swing: smash registers, weapon-swap timeline, recovery ms, and centre obscuration over a frame burst. |
+| `war_club_swing` | `#122` | Buy with F and swing with V. Require a hit, five edge markers, a readable centre and a return to the primary within 200 ms without an empty slot. Record the remaining engine swaps. |
 | `borrowed_war_club_grants`, `borrowed_blade_boomerang_grants` | `#237` | Nacht: buy Melee Slot gear by real F, arrange a full primary inventory (2 and 4 slots respectively; the latter buys both Mule Kick tiers by real click). Real V, then real F at the Kar98k wall and at the ready Mystery Box. A streaming read-only weapon trace and `SPECIAL_BORROWED_HANDOFF current=<item>` prove the buy is inside the loan window. Exact replaced gun, exact inventory, cap and new active gun must survive the delayed restore. Box draw is arranged through the test seam; accepting it is real input. |
 | `borrowed_stock_bowie` | `#237` | Der Riese: real War Club swing then real F at the stock Bowie wall. The stock switch guard may refuse Use during the loan; if so, require zero debit and unchanged inventory and retry once settled. If a handoff occurs, require the saved gun to be the real primary. Require the stock flourish in the weapon trace, restoration of the prior gun, exact inventory and debit, and the Bowie in the Melee Slot. |
 | `coop_borrowed_weapon_revive` (nightly, requires peer) | `#237` | Host and guest each take a real zombie claw at 1 HP while holding each Melee Slot loan, then their teammate revives by real held F. Require the handoff's `current=<item>` witness before accepting the attempt; assert full original weapon inventory, active primary and unchanged teammate inventory. Reports BLOCKED without a configured licensed peer. |
@@ -862,7 +864,17 @@ connected and received the handoff. It is a readout only: no client menu navigat
 partyless client. They prove the actual next-map load and Run/points continuity, not that a
 real party returns to its lobby. Offline tests exercise the stock-ordered lobby hand-back,
 explicit map override, and reset of the stock postgame state and transient arrival marker. The actual two-player acceptance scenario
-is `coop_gauntlet_transitions`. A same-account two-instance LAN browser did not discover the
+is `coop_gauntlet_transitions`. At Stages 2 and 3 it also checks the two-player Bounty target,
+fresh progress, payout amount and exclusion of the previous Stage’s Bounty. Before leaving Stage 2,
+a completed Bounty must have paid each slot once and spawned one Max Ammo. An expired Bounty must
+have paid neither slot.
+
+Each side of every co-op match saves a `*.fx_limits.json` beside the console log. The report counts all
+engine FX limit warnings and records the eight preceding game events for each of the first twelve warnings.
+These events help locate the burst in the original log. They cannot establish which effect caused it.
+`coop_client_visuals` fails on a limit warning from either player, even if both clients still draw the same colours.
+
+A same-account two-instance LAN browser did not discover the
 host on the development rig; a real one-player party reached Stage Init but the native engine
 rejected it before the first round ("There are not enough players to continue the game.").
 

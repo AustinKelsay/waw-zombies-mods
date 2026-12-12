@@ -10,9 +10,36 @@ every OS.
 from __future__ import annotations
 
 import re
+from collections import deque
 from dataclasses import asdict, dataclass
 
 from waw_harness.logtail import FATAL_LOG_PATTERNS
+
+FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
+
+
+def fx_limit_lines(text: str) -> list[str]:
+    return FX_LIMIT_RE.findall(text)
+
+
+def fx_limit_report(text: str) -> dict:
+    """Locate drops in either console. Nearby events are context, not a causal attribution."""
+    count = len(fx_limit_lines(text))
+    samples = []
+    if count:
+        # A busy co-op console can print thousands of unrelated lines between game events.
+        events = deque(maxlen=8)
+        for number, line in enumerate(text.splitlines(), 1):
+            if "BZ_EVENT|" in line or "GAUNTLET_EVENT|" in line:
+                if "GAUNTLET_EVENT|STAGE_INIT|" in line:
+                    events.clear()
+                events.append({"line": number, "event": line.strip()})
+            if FX_LIMIT_RE.search(line):
+                samples.append({"line": number, "warning": line.strip(), "events_before": list(events)})
+                if len(samples) == 12:
+                    break
+    return {"count": count, "samples": samples}
+
 
 _NAME = r"""['"](?P<name>[^'"]+)['"]"""
 _BARE = r"""['"]?(?P<name>[A-Za-z0-9_./\\-]+)['"]?"""

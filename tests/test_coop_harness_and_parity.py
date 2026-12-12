@@ -37,7 +37,7 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for response, expected, reason in (
-            ("build:0.17.0-dev", "0.17.0-dev", ""),
+            ("build:0.18.0-dev", "0.18.0-dev", ""),
             ("build:older", "older", "different_build"),
             ("", "none", "timeout"),
         ):
@@ -55,7 +55,7 @@ class ParityHandshakeTests(unittest.TestCase):
                     runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", response)
                 runtime.call(BZ_HOOKS_MOD, "bz_expire_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", "build:late")
-                fields = f"player=Guest;client_build={expected};host_build=0.17.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.18.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -68,8 +68,8 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for menu_arg, response, expected, reason in (
-            ("ui/scriptmenus/bz_parity.menu", "build:0.17.0-dev", "0.17.0-dev", ""),
-            ("-1", "build:0.17.0-dev", "0.17.0-dev", ""),
+            ("ui/scriptmenus/bz_parity.menu", "build:0.18.0-dev", "0.18.0-dev", ""),
+            ("-1", "build:0.18.0-dev", "0.18.0-dev", ""),
             ("bz_parity", "unexpected", "invalid", "invalid_response"),
         ):
             with self.subTest(menu_arg=menu_arg, response=response):
@@ -82,7 +82,7 @@ class ParityHandshakeTests(unittest.TestCase):
                 runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
-                fields = f"player=Guest;client_build={expected};host_build=0.17.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.18.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -167,6 +167,22 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_bounty_at_handoff_requires_one_payment_each_or_unpaid_expiry(self):
+        from waw_harness.coop import assert_bounty_settled
+        from waw_harness.scenarios import ScenarioFailure
+
+        host = "GAUNTLET_EVENT|BOUNTY_PAID|slot=0;amount=1500;score=3400\n"
+        guest = "GAUNTLET_EVENT|BOUNTY_PAID|slot=1;amount=1500;score=1500\n"
+        done = "GAUNTLET_EVENT|BOUNTY|id=untouchable;event=complete\n"
+        drop = "GAUNTLET_EVENT|BOUNTY_COMPLETE|id=untouchable;players=2;amount=1500;ammo=1\n"
+        expired = "GAUNTLET_EVENT|BOUNTY|id=untouchable;event=expired\n"
+        assert_bounty_settled(host + guest + done + drop, "untouchable", 1500)
+        assert_bounty_settled(expired, "untouchable", 1500)
+        for log in ("", expired + host, host + done + drop, host * 2 + done + drop,
+                    host + guest + done + drop * 2, host + guest + done + drop.replace("ammo=1", "ammo=0")):
+            with self.subTest(log=log), self.assertRaises(ScenarioFailure):
+                assert_bounty_settled(log, "untouchable", 1500)
+
     def test_mismatch_match_uses_the_separate_guest_command(self):
         from unittest.mock import Mock, patch
 
@@ -286,4 +302,6 @@ class PairedSessionTests(unittest.TestCase):
                 folder = outcome.bundle_dir / manifest["meta"]["roles"][role]
                 self.assertIn(f"dvar set player {role}", (folder / "matched.console.log").read_text())
                 self.assertEqual(json.loads((folder / "matched.dvars.json").read_text())["player"], role)
+                self.assertEqual(json.loads((folder / "matched.fx_limits.json").read_text()),
+                                 {"count": 0, "samples": []})
                 self.assertTrue((folder / "frames/handoff.png").is_file())

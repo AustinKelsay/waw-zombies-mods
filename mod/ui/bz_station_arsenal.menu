@@ -14,9 +14,9 @@
                    REQUISITIONS_ENABLED && dvarInt( stateDvar ) == BZ_ST_SHORT, BZ_ST_ROW, BZ_ST_RULE, BZ_ST_SHORT_INK) \
     BZ_ST_ROW_WHEN("", group "bz_station_inactive", bounds, -7, 42, BZ_ST_LIVE(valueDvar), \
                    REQUISITIONS_ENABLED && dvarInt( stateDvar ) == BZ_ST_LOCKED, BZ_ST_LOCKED_FILL, BZ_ST_LOCKED_EDGE, BZ_ST_LOCKED_INK) \
-    itemDef { rect titleRect type ITEM_TYPE_TEXT text title decoration visible when( REQUISITIONS_ENABLED ); \
+    itemDef { rect titleRect HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT text title decoration visible when( REQUISITIONS_ENABLED ); \
               BZ_ST_TEXT(BZ_ST_NAME_FONT, BZ_ST_NAME_SCALE, ITEM_ALIGN_LEFT, 0, 16, BZ_ST_INK) } \
-    itemDef { rect descRect type ITEM_TYPE_TEXT text description decoration visible when( REQUISITIONS_ENABLED ); \
+    itemDef { rect descRect HORIZONTAL_ALIGN_DEFAULT VERTICAL_ALIGN_DEFAULT type ITEM_TYPE_TEXT text description decoration visible when( REQUISITIONS_ENABLED ); \
               BZ_ST_TEXT(BZ_ST_BODY_FONT, BZ_ST_BODY_SCALE, ITEM_ALIGN_LEFT, 0, 14, BZ_ST_SECONDARY) }
 
 #define ARSENAL_SQUAD_ENABLED dvarInt( "ui_bz_companions_enabled" ) == 1

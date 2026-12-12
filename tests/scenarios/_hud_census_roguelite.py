@@ -8,8 +8,8 @@ on a far target round. The seeded ledger gives every Standard Perk at Tier 1 and
 The test build counts every live HUD element each client is sent (``probe hud_census``): WaW sends at most 31
 and silently drops the rest. Two windows are measured:
 
-- **Stage start** (map load to the end of the Prep Phase): the stock intro text, the Prep Phase banner, the
-  Roguelite machine list and a score popup come and go. Recorded; #407 leaves this spike above the cap.
+- **Stage start** (map load to the end of the Prep Phase): the Stage banner, machine list and score popup
+  must fit inside the 31 slots, even with every perk equipped.
 - **Steady** (``hud_peak_reset`` once the Prep Phase is over, then the Elites and the Power-up): asserted at
   most 29 (two spare). #407 merged the Companion SQUAD and order lines, shows the machine list only during the
   Prep Phase, and puts every live Elite on one line.
@@ -94,6 +94,7 @@ def run(ctx, kinds: tuple[str, ...]) -> None:
         start = pr.census(ctx, "stage_start")
         common.record(ctx, "hud_peak_stage_start",
                       {key: start.get(key) for key in ("elems", "peak", "peak_ms", "peak_mix")})
+        ctx.require("prep_within_hud_cap", 0 < int(start["peak"]) <= pr.HUD_CAP, str(start))
         # The steady window starts here: the round's own HUD only.
         ctx.send("hud_peak_reset")
 

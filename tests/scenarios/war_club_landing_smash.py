@@ -116,6 +116,7 @@ def trial(ctx, name: str, side: str, distance: int, *, jump: bool, expect_hit: b
             smash, hit, touched, after = swing_once(ctx, name, stand, target, jump=jump, yaw=yaw)
         common.record(ctx, name, {"smash": smash.fields, "stand": stand, "target": target, "hit": hit, "touched": touched, "after": [z.__dict__ for z in after]})
         ctx.require(f"{name}_landing_flag", smash.fields.get("landing") == ("1" if landing else "0"), smash.raw)
+        ctx.require(f"{name}_range_marks", smash.fields.get("range_marks") == ("8" if landing else "5"), smash.raw)
         ctx.require(f"{name}_radius", smash.fields.get("radius") == str(radius), smash.raw)
         ok = hit if expect_hit else not touched
         ctx.require(f"{name}_{'hit' if expect_hit else 'spared'}", ok, f"hit={hit} touched={touched} after={after} {smash.raw}")

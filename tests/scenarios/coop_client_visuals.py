@@ -19,7 +19,7 @@ import time
 
 import _visuals as visuals
 from waw_harness import capture
-from waw_harness.client_log import pair_asset_errors
+from waw_harness.client_log import fx_limit_lines, pair_asset_errors
 from waw_harness.coop import arrange, start_map, wait_parity
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
@@ -121,6 +121,11 @@ def check_fx(pair, results: dict, failures: list[str]) -> None:
 
 def check_logs(pair, map_name: str, results: dict, failures: list[str]) -> None:
     pair.cursors()
+    for role in ROLES:
+        limits = fx_limit_lines(pair.endpoints[role].tail.text)
+        results[f"fx_limits_{role}_{map_name}"] = len(limits)
+        if limits:
+            failures.append(f"#282 {role} on {map_name} hit {len(limits)} FX limits, first was {limits[0]}")
     paired = pair_asset_errors(pair.endpoints["guest"].tail.text, pair.endpoints["host"].tail.text)
     results[f"client_log_{map_name}"] = {"ok": paired.ok, "blocking": paired.summary(), "shared": len(paired.shared)}
     pair.bundles["guest"].write_json(f"asset_errors_{map_name}.json", paired.as_dict())

@@ -672,7 +672,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, is_heavy, smash
 	attacker.bz_war_club_cleaving = false;
 
 	bz_special_play_stock_fx( "war_club", ( smash_pos[0], smash_pos[1], p_org[2] + 20.0 ) );
-	bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius );
+	marked = bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius );
 	PlaySoundAtPosition( "couch_slam", smash_pos );
 	Earthquake( eq_scale, eq_dur, p_org, eq_rad );
 
@@ -684,6 +684,7 @@ bz_special_war_club_smash( attacker, primary_zombie, hit_origin, is_heavy, smash
 	fields[4] = bz_log_kv( "cleave_hits", cleave_hits );
 	fields[5] = bz_log_kv( "knockbacks", knockbacks );
 	fields[6] = bz_log_kv( "landing", maps\_bz_hooks::bz_bool_int( landing ) );
+	fields[7] = bz_log_kv( "range_marks", marked );
 	bz_log_emit( "SPECIAL_WAR_CLUB_SMASH", bz_log_join( fields ) );
 	maps\_bz_classes::bz_assassin_backstab_log( attacker, "war_club", rear_hits, rear_damage );
 
@@ -822,15 +823,6 @@ bz_special_war_club_arc_half_deg( is_heavy )
 	return 75.0;
 }
 
-bz_special_war_club_marker_steps( is_heavy )
-{
-	if ( IsDefined( is_heavy ) && is_heavy )
-	{
-		return 9;
-	}
-	return 7;
-}
-
 // Seconds from the club's swing starting on screen to its impact frame (#122).
 bz_special_war_club_impact_delay_sec()
 {
@@ -848,12 +840,13 @@ bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius )
 	view = attacker GetPlayerAngles();
 	base_yaw = view[1];
 	half = bz_special_war_club_arc_half_deg( is_heavy );
-	marks = bz_special_war_club_marker_steps( is_heavy );
+	// Keep both edges and the center while limiting overlapping debris bursts.
+	marks = 5;
 	marked = 0;
 	if ( landing )
 	{
 		half = 180.0;
-		marks = 12;
+		marks = 9; // Eight evenly spaced points, skipping the repeated endpoint below.
 	}
 	arcs = 1;
 	if ( !landing && maps\_bz_state::bz_state_get_class( attacker ) == "assassin" )
@@ -1035,7 +1028,8 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 		return;
 	}
 	self ShowViewModel();
-	wait( 0.30 );
+	// Begin the return at contact. The engine still spends a tick lowering the club.
+	wait( bz_special_war_club_impact_delay_sec() );
 	if ( !IsDefined( self ) )
 	{
 		return;
@@ -1048,13 +1042,22 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 			if ( !IsDefined( cur ) || cur == club )
 			{
 				self SwitchToWeapon( prev_weap );
+				// Give the switch a frame before taking the held item, so the engine
+				// can go straight to the primary instead of exposing an empty slot.
+				if ( ( self GetCurrentWeapon() ) == club )
+				{
+					wait( 0.05 );
+				}
 			}
 		}
 		else if ( !IsDefined( cur ) || cur == club )
 		{
 			bz_special_switch_back_to_primary( self );
 		}
-		self TakeWeapon( club );
+		if ( self HasWeapon( club ) )
+		{
+			self TakeWeapon( club );
+		}
 	}
 	self.bz_war_club_swinging = false;
 }

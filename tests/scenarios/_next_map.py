@@ -50,7 +50,10 @@ def require_hud_announcement(ctx, stage, *, label: str, expected: str | None = N
     ctx.require("next_map_is_different", destination in DISPLAYS and destination != fields.get("map"), stage.raw)
     if expected is not None:
         ctx.require("next_map_matches_test_route", destination == expected, stage.raw)
-    text = f"{label} - C{fields['cycle']} S{fields['stage']} | Next: {DISPLAYS[destination]}"
+    roll = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=stage.offset, timeout_s=60.0,
+                          cycle=fields["cycle"], stage=fields["stage"])
+    text = oracles.gauntlet_badge(label, int(fields["cycle"]), int(fields["stage"]),
+                                  roll.fields["ids"], DISPLAYS[destination])
     hud = ctx.wait_event("GAUNTLET_EVENT", "HUD_INIT", since=stage.offset, timeout_s=60.0,
                          cycle=fields["cycle"], stage=fields["stage"])
     ctx.require("hud_matches_announcement", hud.fields.get("text") == text, hud.raw)

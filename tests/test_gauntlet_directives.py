@@ -162,11 +162,15 @@ class PureRules(unittest.TestCase):
         self.assertLessEqual(len(self.call("directive_display_name", "headhunter")), 11)
 
     def test_longest_badge_stays_within_48_characters(self) -> None:
-        for ids in (["headhunter"], ["headhunter", "bargain_bin"], ["blackout", "bargain_bin"]):
+        from waw_harness.oracles import gauntlet_badge
+
+        for ids in ([], ["blitz"], ["marked"], ["headhunter"], ["headhunter", "bargain_bin"],
+                    ["blackout", "bargain_bin"]):
             suffix = self.call("badge_suffix", _arr(ids))
             for label in ("GAUNTLET", "ROGUELITE"):
                 for nxt in ("Nacht der Untoten", "Verruckt", "Shi No Numa", "Der Riese"):
                     text = self.gsc.call(HUD_MOD, "format_gauntlet_badge_text", 3, 12, 75, label, nxt, suffix)
+                    self.assertEqual(text, gauntlet_badge(label, 3, 12, ",".join(ids) or "none", nxt))
                     self.assertTrue(text.isascii())
                     self.assertIn(f"C3 S12{suffix}", text)
                     self.assertTrue(text.endswith(nxt) or (nxt == "Nacht der Untoten" and text.endswith("Nacht")))

@@ -78,7 +78,11 @@ class StageEconomy(unittest.TestCase):
         self.assertEqual(b.get_field("target"), 15)
         self.assertEqual(self.p.get_field("score"), 51500)
         self.assertEqual(guest.get_field("score"), 1530)
-        self.assertIn("BOUNTY DONE", tokens)
+        self.assertIn("BOUNTY 14/15 MELEE KILLS", tokens)
+        self.assertIn("BOUNTY DONE +1500", tokens)
+        self.assertEqual(self.g.player_bold_prints, [
+            (p, "BOUNTY COMPLETE: +1500 EACH") for p in (self.p, guest)
+        ])
         self.g.call(BOUNTY, "bounty_round_start", 14)
         self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "")
 
@@ -91,6 +95,33 @@ class StageEconomy(unittest.TestCase):
             self.g.call(BOUNTY, "bounty_round_end", n)
             self.assertEqual(self.p.get_field("score"), expected)
             self.g.call(BOUNTY, "bounty_round_start", n + 1)
+
+    def test_guest_hit_invalidates_team_round_and_both_get_one_retry_payout(self):
+        guest = FakeEntity("Guest", ent_num=1)
+        guest.set_field("score", 0)
+        self.g.players.append(guest)
+        refresh = []
+        self.g.level.set_field("bz_status_refresh_fn", self.g.register_py_callback(
+            "refresh", lambda _, player: refresh.append(player)))
+        self.start("untouchable")
+        self.g.call(BOUNTY, "bounty_round_start", 13)
+        refresh.clear()
+        for damage in (0, 10, 20):
+            ctx = fields(attacker=fields(animname="zombie"), damage=damage)
+            self.g.call(BOUNTY, "bounty_hurt", guest, ctx)
+            if not damage:
+                self.assertEqual(refresh, [])
+        self.assertEqual(refresh, [self.p, guest])
+        self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "BOUNTY HIT - RETRY NEXT ROUND")
+        self.g.call(BOUNTY, "bounty_round_end", 13)
+        self.assertEqual(self.g.player_bold_prints, [])
+        self.g.call(BOUNTY, "bounty_round_start", 14)
+        self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "BOUNTY 0/1 HITLESS ROUND")
+        self.assertEqual(refresh, [self.p, guest] * 2)
+        for _ in range(2):
+            self.g.call(BOUNTY, "bounty_round_end", 14)
+        self.assertEqual([p.get_field("score") for p in self.g.players], [51500, 1500])
+        self.assertEqual(refresh, [self.p, guest] * 3)
 
     def buy(self, item):
         return self.g.call(STATION, "bz_stations_buy_requisition", self.p, item).get_field("status")
@@ -230,6 +261,11 @@ class StageEconomy(unittest.TestCase):
             tokens.add(self.g.level.get_field("gauntlet_bounty_token"))
             self.g.call(HOOKS, "bz_points_modify", self.g.players[i % 4], 100, "death", "MOD_PISTOL_BULLET", "head")
         self.assertEqual(len(tokens), 11)
+        self.assertIn("BOUNTY 149/150 HEADSHOTS", tokens)
+        self.assertIn("BOUNTY DONE +4500", tokens)
+        self.assertEqual(self.g.player_bold_prints, [
+            (p, "BOUNTY COMPLETE: +4500 EACH + MAX AMMO") for p in self.g.players
+        ])
         self.assertEqual([p.get_field("score") for p in self.g.players], [54500, 4500, 4500, 4500])
         self.assertEqual(drops, [((1, 50, 10), "full_ammo")])
         self.assertEqual(sum("|BOUNTY_PAID|" in e for e in self.g.emitted_events), 4)

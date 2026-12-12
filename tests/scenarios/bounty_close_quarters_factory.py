@@ -26,6 +26,8 @@ def run(ctx):
         doubled = False
         for _ in range(30):
             if count == 14 and not doubled:
+                status = ctx.probe("hud")["status"]
+                ctx.require("last_kill_token", "BOUNTY 14/15 MELEE KILLS" in status, status)
                 pl.grab_powerup(ctx, "double_points")
                 doubled = True
             ctx.send("spawn_zombie_at {} {} {} target0 1".format(*el.KNIFE_TARGET))
@@ -49,5 +51,5 @@ def run(ctx):
         paid = ctx.tail.events_since(cursor, "GAUNTLET_EVENT", "BOUNTY_PAID")
         ctx.require("flat_reward", [p.fields["amount"] for p in paid] == ["1500"], str(paid))
         ctx.require("max_ammo", done.fields["ammo"] == "1", done.raw)
-        ctx.require("done_token", "BOUNTY DONE" in ctx.probe("hud")["status"], str(probe))
+        ctx.require("done_token", "BOUNTY DONE +1500" in ctx.probe("hud")["status"], str(probe))
         ctx.capture("paid")

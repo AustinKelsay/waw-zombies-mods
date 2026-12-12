@@ -642,7 +642,7 @@ class TestHeldMeleeLanding(SwingHitCase):
         self.gsc.async_driver = drive
         with self.assertRaises(StopWatcher):
             self.gsc.call_on(p, BZ_SPECIAL_MOD, "bz_special_watch_war_club_melee")
-        landings = [e.split("landing=")[1] for e in self.smashes()]
+        landings = [e.split("landing=", 1)[1].split(";", 1)[0] for e in self.smashes()]
         self.assertEqual(landings, ["1", "0"])
 
     def test_a_held_press_through_a_jump_does_not_invent_a_landing(self) -> None:
