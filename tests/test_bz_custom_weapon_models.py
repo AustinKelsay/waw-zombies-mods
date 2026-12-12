@@ -74,6 +74,179 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertIn(f"NUMFACES {len(mesh.faces)}\n", exported)
             self.assertIn(f"NUMMATERIALS {len(mesh.materials)}\n", exported)
 
+    def test_field_castings_keep_fittings_out_of_the_dials_and_service_doors(self) -> None:
+        for mesh in bz_models.build_all_meshes():
+            if mesh.name not in (*bz_models.CUSTOM_STATION_XMODELS, "bz_companion_rig"):
+                continue
+            doors, dials = [], []
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] not in ("mtl_bz_kiosk_frame", "mtl_bz_companion_steel"):
+                    continue
+                coords = [f.uv0, f.uv1, f.uv2]
+                self.assertTrue(all(0 < u < 1 and 0 < v < 1 for u, v in coords), mesh.name)
+                self.assertEqual(len({(u < 0.5, v < 0.5) for u, v in coords}), 1, mesh.name)
+                if f.uv0[1] < 0.5:
+                    (doors if f.uv0[0] < 0.5 else dials).append(f)
+            with self.subTest(asset=mesh.name):
+                self.assertEqual(len(doors), 0 if mesh.name == "bz_companion_rig" else 4)
+                for f in doors:
+                    self.assertGreater(mesh.verts[f.v0][0][1] * f.n0[1], 0)
+                has_gauge = mesh.name in ("bz_station_perks_kiosk", "bz_station_class_kiosk")
+                self.assertEqual(len(dials), 12 if has_gauge else 0)
+                self.assertTrue(all(face.n0[0] > 0.99 for face in dials))
+
+    def test_pap_pattern_leaves_dark_corner_for_plain_steel(self) -> None:
+        # Narrow fittings sample the corner of the first motif. A brass
+        # line here paints entire bands gold when wrapped around a model.
+        with tempfile.TemporaryDirectory() as tmp:
+            for tier in (1, 2):
+                spec = next(s for s in bz_models.MATERIAL_SPECS if s.name == f"mtl_bz_pap{tier}_steel")
+                bz_models.generate_material_textures(spec, Path(tmp), size=256)
+                pixels = (Path(tmp) / f"bz_pap{tier}_steel_c.tga").read_bytes()[18:]
+                red = pixels[2::4]
+                self.assertLess(max(red[y * 256 + x] for y in range(2, 10) for x in range(2, 10)), 70)
+                self.assertGreater(max(red), 110)
+
+    def test_instruments_are_fitted_and_follow_their_parent_across_finishes(self) -> None:
+        meshes = {m.name: m for m in bz_models.build_all_meshes()}
+        for family, asset in (("acid", "acid_sprayer"), ("cryo", "cryo_cannon"), ("xbow", "multi_crossbow")):
+            for view in ("viewmodel", "world"):
+                for tier in ("", "_pap1", "_pap2"):
+                    m = meshes[f"{view}_bz_{asset}{tier}"]
+                    with self.subTest(mesh=m.name):
+                        mat = m.materials.index(f"mtl_bz_{family}_glow{tier}")
+                        groups = {"lamp": [], "face": [], "proof": []}
+                        for f in m.faces:
+                            if f.mat_idx != mat:
+                                continue
+                            u, v = zip(f.uv0, f.uv1, f.uv2)
+                            if max(u) < 0.48:
+                                groups["lamp"].append(f)
+                                continue
+                            self.assertGreater(min(u), 0.52)
+                            if max(v) < 0.48:
+                                groups["face"].append(f)
+                            else:
+                                self.assertGreater(min(v), 0.52)
+                                groups["proof"].append(f)
+                        self.assertTrue(all(groups.values()))
+                        self.assertTrue(any(f.n0[0] < -0.99 for f in groups["face"]))
+                        expected_bone = 2 if family == "xbow" and view == "viewmodel" else 0
+                        for f in groups["proof"]:
+                            self.assertLess(f.n0[0], -0.99)
+                            for index in (f.v0, f.v1, f.v2):
+                                self.assertEqual(m.verts[index][1], expected_bone)
+
+    def test_dial_rims_have_a_continuous_brushed_finish(self) -> None:
+        # Opposing diagonals on the same strip used to sample different
+        # parts of the brass sheet, leaving a sawtooth around each dial.
+        for mesh in (bz_models.build_acid_sprayer("acid"), bz_models.build_cryo_cannon("cryo")):
+            rim = [f for f in mesh.faces if mesh.materials[f.mat_idx] == "mtl_bz_xbow_brass"
+                   and -0.99 < f.n0[0] < -0.85 and f.uv0[1] == 0.20]
+            self.assertGreaterEqual(len(rim), 24)
+            for a, b in zip(rim[::2], rim[1::2]):
+                self.assertEqual((a.v0, a.uv0, a.v2, a.uv2), (b.v0, b.uv0, b.v1, b.uv1))
+
+    def test_proof_marks_have_separate_strokes_after_downsampling(self) -> None:
+        # Integrate 4x4 blocks across the centre of each stamped diamond.
+        # A merged pair, muddy contrast or a missing plate must fail offline.
+        with tempfile.TemporaryDirectory() as tmp:
+            specs = {s.name: s for s in bz_models.MATERIAL_SPECS}
+            for family in ("cryo", "xbow", "acid"):
+                for tier in (1, 2):
+                    stem = f"bz_{family}_glow_pap{tier}"
+                    bz_models.generate_material_textures(specs["mtl_" + stem], Path(tmp), size=128)
+                    red = (Path(tmp) / f"{stem}_c.tga").read_bytes()[20::4]
+                    samples = [sum(red[128 * y + x] for y in range(94, 98)
+                                   for x in range(mid - 2, mid + 2)) / 16 for mid in (92, 96, 100)]
+                    with self.subTest(material=stem):
+                        if tier == 1:
+                            self.assertGreater(samples[1] - max(samples[0], samples[2]), 90)
+                        else:
+                            self.assertGreater(min(samples[0], samples[2]) - samples[1], 90)
+
+    def test_companion_markers_have_dark_backing_on_both_flanks(self) -> None:
+        rig = bz_models.build_companion_rig()
+        self.assertLessEqual(len(rig.verts), 900)
+        self.assertLessEqual(len(rig.faces), 650)
+        for side in (-1, 1):
+            # Project into body coordinates so a mirrored or inward-facing
+            # panel cannot pass just because the geometry exists.
+            panels = []
+            for face in rig.faces:
+                if rig.materials[face.mat_idx] != "mtl_bz_companion_iff":
+                    continue
+                lateral = bz_models.COMPANION_RIG_SPINE_LEFT
+                if bz_models.v_dot(face.n0, lateral) * side < 0.99:
+                    continue
+                if min(face.uv0[0], face.uv1[0], face.uv2[0]) < 0.5:
+                    continue
+                points = [rig.verts[i][0] for i in (face.v0, face.v1, face.v2)]
+                if all(bz_models.v_dot(p, lateral) * side > 5.9 for p in points):
+                    panels.append(face)
+            self.assertEqual(len(panels), 2, side)
+
+    def test_station_glass_texels_stay_square_on_the_mesh(self) -> None:
+        for kind, x, expected in (("perks", 9.55, 6), ("pap", 13.72, 2)):
+            mesh = bz_models.build_station_kiosk(f"bz_station_{kind}_kiosk", kind)
+            checked = 0
+            for f in mesh.faces:
+                if not mesh.materials[f.mat_idx].endswith("_glow"):
+                    continue
+                xyz = [mesh.verts[i][0] for i in (f.v0, f.v1, f.v2)]
+                if any(p[0] != x for p in xyz):
+                    continue
+                uv = [f.uv0, f.uv1, f.uv2]
+                scales = [math.dist(xyz[i], xyz[i - 1]) / math.dist(uv[i], uv[i - 1]) for i in range(3)]
+                self.assertAlmostEqual(min(scales), max(scales), places=4)
+                checked += 1
+            self.assertEqual(checked, expected)
+
+    def test_serum_tubes_and_transom_have_separate_atlas_lanes(self) -> None:
+        cabinet = bz_models.build_station_kiosk("bz_station_perks_kiosk", "perks")
+        panels = [face for face in cabinet.faces if cabinet.materials[face.mat_idx].endswith("_glow")]
+        counts = [0] * 4
+        for face in panels:
+            lanes = {int(u * 4) for u, _ in (face.uv0, face.uv1, face.uv2)}
+            self.assertEqual(len(lanes), 1)
+            lane = lanes.pop()
+            counts[lane] += 1
+            if lane < 3:
+                self.assertAlmostEqual(abs(cabinet.verts[face.v0][0][1] - (lane - 1) * 5.6), 0.68)
+        self.assertEqual(counts, [2, 2, 2, 24])
+        # The brightest stroke down the middle of each tube marks the meniscus.
+        levels = [max(range(100), key=lambda y: bz_models._station_serum((i + 0.5) / 4, y / 100, 0.5)[1])
+                  for i in range(3)]
+        self.assertLess(levels[1] + 10, levels[0])
+        self.assertLess(levels[0] + 10, levels[2])
+
+    def test_press_name_insert_is_separate_from_the_plasma_and_moving_bands(self) -> None:
+        press = bz_models.build_station_kiosk("bz_station_pap_kiosk", "pap")
+        roller = bz_models.build_press_roller()
+        insert_count = 0
+        for mesh in (press, roller):
+            for face in mesh.faces:
+                if not mesh.materials[face.mat_idx].endswith("_glow"):
+                    continue
+                u_values = [uv[0] for uv in (face.uv0, face.uv1, face.uv2)]
+                if all(mesh.verts[i][0][0] == 13.72 for i in (face.v0, face.v1, face.v2)):
+                    insert_count += 1
+                    self.assertGreater(min(u_values), 0.5)
+                else:
+                    self.assertLess(max(u_values), 0.5)
+        self.assertEqual(insert_count, 2)
+
+    def test_assembled_press_stays_within_the_station_budget(self) -> None:
+        press = bz_models.build_station_kiosk("bz_station_pap_kiosk", "pap")
+        drum = bz_models.build_press_roller()
+        self.assertLessEqual(len(press.faces) + 2 * len(drum.faces), 1150)
+        self.assertLessEqual(len(press.verts) + 2 * len(drum.verts), 1500)
+        self.assertLessEqual(set(drum.materials), set(press.materials))
+        self.assertEqual(len([f for f in drum.faces if drum.materials[f.mat_idx].endswith("_glow")]), 16)
+        for (x, y, z), _ in drum.verts:
+            self.assertLess(abs(x), 10.8)
+            self.assertLessEqual(math.hypot(y, z), 3.4)
+
     def test_mesh_complexity_and_material_mix(self) -> None:
         material_types = {s.name: s.material_type for s in bz_models.MATERIAL_SPECS}
         limits = {

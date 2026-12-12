@@ -35,3 +35,19 @@ The [new captures](../img/g/v0.14.0/) come from local WaW test runs on Nacht der
 - `roguelite_art_prototype` staged the eleven playable Perk Machines individually. Page 29 shows their round signs at the same scale.
 - `bonus_points_prototype` supplied the spinning stack of notes in the fog.
 - `boomerang_throw_fx` supplied the airborne blade. For video stills, the suffix is the zero-based frame at 30 fps. The guide uses Cryo Cannon 114, Multi-Crossbow 82, War Club 48 and 56, Portal Grenade 24 and Blade Boomerang 60.
+
+## Field refit
+
+The [eleven machine signs](../img/g/field-refit/) come from `roguelite_art_prototype` on Nacht der Untoten at 800 × 600. The camera looks down five degrees so the round lamp clears the list of perks. The test waits for round one before freezing the zombies, then checks the light in each saved picture. The guide uses its usual exposure adjustment and a circular crop.
+
+The same folder holds the four Station fronts, the first Acid Sprayer upgrade, the Portal Grenade in hand and the three hired Companions from `art_capture` at 800 × 600. The portal close-up uses frame 35 of the 30 fps throw. The recorder follows the game clock through expiry, so the recording can run longer than the eight seconds on the portal timer.
+
+## First-person finishes and moving press
+
+The [updated views](../img/g/field-refit/) come from the December 12, 2026 run of `art_capture` on Nacht der Untoten at 800 × 600. They show the first Acid Sprayer upgrade and the base Cryo Cannon and Multi-Crossbow. The press is the installed Station upstairs, with both rollers in place. The portal view comes from the same run, after the crystal settles above the light. The guide uses the same exposure adjustment as the other field photographs.
+
+The two reload stills use frames 96 and 50 of the Cryo Cannon and Multi-Crossbow recordings respectively. Frame numbers start at zero. The recorder saves 30 frames per second of real time and follows the game clock until each animation finishes.
+
+## Station glass and Companion markers
+
+The December 12 Station study on Nacht der Untoten refreshed the [Perk Station, Class Altar and press](../img/g/field-refit/) using the same cameras as `art_capture`. The press includes both rollers. The new squad photograph shows the wider side markers and dark backing. The comparison uses the original 800 × 600 frames. The guide applies its usual exposure adjustment. The backpack study in the guide and art book is a Blender render of the updated model.

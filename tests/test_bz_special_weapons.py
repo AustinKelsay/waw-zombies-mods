@@ -1364,6 +1364,32 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         self.assertEqual(gsc.played_sounds_at_pos, [])
         self.assertEqual(gsc.played_local_sounds, [])
 
+    def test_anchor_floats_in_place_then_spins_up_and_sinks_before_expiry(self) -> None:
+        _, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
+        _wall_buy(gsc, player, "portal_grenade")
+        portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
+        orb = portal.get_field("bz_anchor_model")
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_portal_think", portal, player)
+        self.assertEqual(orb.move_calls, [])  # flight still owns the model
+        self.assertEqual(orb.delete_count, 1)
+
+        _, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
+        _wall_buy(gsc, player, "portal_grenade")
+        portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
+        orb = portal.get_field("bz_anchor_model")
+        x, y, floor = portal.get_pos()
+        orb.set_field("bz_in_flight", False)
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_portal_think", portal, player)
+        self.assertEqual(portal.get_pos(), (x, y, floor))
+        self.assertEqual(orb.delete_count, 1)
+        self.assertTrue(orb.move_calls)
+        self.assertTrue(all(pt[:2] == (x, y) and dt == 0.1 for pt, dt in orb.move_calls))
+        heights = [pt[2] - floor for pt, _ in orb.move_calls]
+        self.assertGreater(max(heights), 45.5)
+        self.assertGreaterEqual(min(heights[:-15]), 41.8)
+        self.assertLess(heights[-1], 35)
+        self.assertGreater(orb.rotate_yaw_calls[-1][0], 2 * orb.rotate_yaw_calls[20][0])
+
     def test_one_portal_model_flies_then_settles_on_the_anchor(self) -> None:
         _, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
         _wall_buy(gsc, player, "portal_grenade")
@@ -1958,10 +1984,16 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
         self.assertFalse(bool(player.get_field("bz_boomerang_in_flight")))
         self.assertIn((player, "knife_pull_plr"), gsc.played_local_sounds)
 
-        # 22 total steps (11 outbound + 11 return) with smooth 135 deg/tick RotateRoll spin and no trail effect (O18/F19/F20)
+        # The three wings repeat every 120 degrees. At 20 Hz every step must
+        # advance less than half a wing so it cannot appear to turn backwards.
         self.assertEqual(len(blade.move_calls), 22)
         self.assertEqual(len(blade.rotate_roll_calls), 22)
-        self.assertTrue(all(deg == 135.0 and dt == 0.05 for deg, dt in blade.rotate_roll_calls))
+        spin = [deg for deg, dt in blade.rotate_roll_calls]
+        self.assertTrue(all(0 < deg < 60 and dt == 0.05 for deg, dt in blade.rotate_roll_calls))
+        self.assertTrue(all(a > b for a, b in zip(spin, spin[1:])))
+        self.assertGreater(spin[0], 50)
+        self.assertLess(spin[-1], 35)
+        self.assertGreater(sum(spin), 900)
         self.assertEqual(len(gsc.played_fx), 0)  # no zombie in reach: the blade flies without any effect
 
         # True oval arc: outbound bows left (+Y when aiming +X), return sweeps around & homes to moved player (30, 120)

@@ -419,7 +419,7 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .signs figure, .motion figure { min-width: 0; }
 .signs figure div, .motion figure div { position: relative; overflow: hidden; border: 1px solid var(--rule); }
 .signs figure div { width: 152px; height: 152px; margin: 10px auto 16px; border-radius: 50%; box-shadow: 0 4px 12px #0008; }
-.signs img { position: absolute; width: 1550px; top: -46px; left: 50%; transform: translateX(-50%); }
+.signs img { position: absolute; width: 1470px; top: -143px; left: 50%; transform: translateX(-50%); }
 .signs figcaption { text-align: center; font: 700 18px/1.2 var(--din); text-transform: uppercase; margin-top: 8px; }
 .signs figure:nth-child(n+7) figcaption, .sign-key h3 { color: var(--gold); }
 .sign-key { padding: 16px 12px; border-top: 2px solid var(--brass); }

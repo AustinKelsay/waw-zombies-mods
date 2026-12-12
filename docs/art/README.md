@@ -32,11 +32,12 @@ python3 scripts/preview_bz_models.py --transparent --out docs/art/field/studies 
 
 ## Current build inventory
 
-The sheets include earlier designs. For the current roster, see [the mesh generator](../../scripts/generate_bz_weapon_models.py) and [the Perk Machine generator](../../scripts/bz_vending_reskin.py). The build links **37 original meshes and 12 Perk Machine reskins**. The 26 HUD icons are separate.
+The sheets include earlier designs. For the current roster, see [the mesh generator](../../scripts/generate_bz_weapon_models.py) and [the Perk Machine generator](../../scripts/bz_vending_reskin.py). The build links **38 original meshes and 12 Perk Machine reskins**. The 26 HUD icons are separate.
 
 | Group | Count | What ships |
 |---|---:|---|
-| Core | 19 | Six first-person and six world models, three airborne forms, four Stations |
+| Core | 19 | Six first-person and six world models, three airborne forms, four Station cabinets |
+| Press | 1 | Two instances of the same rotating sleeve assembly |
 | Arsenal | 4 | Cluster Grenade first-person, world and detached models, plus the Bowie Knife wall display |
 | Pack-a-Punch | 12 | Acid Sprayer, Cryo Cannon and Multi-Crossbow, two upgrades each in both perspectives |
 | Other | 2 | Companion pack and Bonus Points |
@@ -77,6 +78,22 @@ The sheets include earlier designs. For the current roster, see [the mesh genera
 
 ---
 
+## Surface and motion checks
+
+The Station frames and the Companion pack each have one metal sheet. The upper half holds a service door and a porcelain dial. The lower half holds a bolted panel, warning paint and plain steel. Use a complete panel on broad faces. Keep the fittings inside the unmarked area so screw heads and numbers cannot repeat along a rail. The Pack-a-Punch sheets also reserve the top-left corner for plain steel.
+
+Check each Station from the front and at an angle. The Perk Station has three fixed fill levels and one continuous arch lamp. The Class Altar has a blue survey chart with three ringed pins and two brass pivots holding the shield. The press uses the left half of the violet sheet for the slit, sight tube and roller marks, and the right half for the 935 insert. The `station_glass` step of `art_capture` checks the colour in each photo. It samples the press above the rollers so their glow cannot hide a missing nameplate.
+
+The Companion pack has dark backing behind both side bars and the two rear chevrons. Check the markers as the torso turns in the Verrückt courtyard at 500 units. The side bars share the rear markings’ material and fog settings.
+
+The eleven Roguelite signs must keep separate lines on the longer names and leave the coin slot clear. Their fluted rims surround the same icons players see on the HUD.
+
+The Acid Sprayer, Cryo Cannon and Multi-Crossbow share a layout for their unlit textures. The left half carries the original lamps. On the right, the upper tile holds a dial or a painted reflection and the lower tile holds the 935, I or II mark. The needles are fixed. The marks on the Crossbow must move with its cassette during the reload.
+
+The Pack-a-Punch press uses two copies of one roller mesh. Each has four traction rings with violet marks. The rings rotate around the fixed axles for three seconds when the buyer closes the menu. Purchases in one visit share a cycle, as do overlapping visits in co-op. The cabinet and both moving parts together use 1,142 triangles. Run the `press_cycle` scenario on Nacht to inspect the assembled machine and its motion.
+
+The Portal crystal hovers about 44 units above the fixed trigger. In the final 1.5 seconds its cage spins faster and sinks. The Boomerang eases into the catch. The three wings repeat every 120 degrees, so the roll stays below 60 degrees per 50 ms step. Both animations reuse the existing models and effects.
+
 ## Previewing Generated Models
 
 `scripts/generate_bz_weapon_models.py` builds the original meshes. To see a model without launching the game, render it with headless Blender:
@@ -87,7 +104,7 @@ python3 scripts/preview_bz_models.py --out /tmp/previews --views left_three_quar
 
 Use `--all` in place of names to review all generated meshes. The previews use the generated colour maps under studio lights. Use `--flat` for silhouettes. Check fog, viewmodel framing and motion in WaW.
 
-Run `python3 scripts/verify_e2e.py --scenario art_capture roguelite_art_prototype` for first-person finishes, aimed views, world models, Stations, the pack on a hired squad and every playable Perk Machine under the same lighting. Inspect each run's `frames/` folder under `.smoke_logs/scenarios/`. The reloads, portal throw and War Club swing use 30 fps MP4 clips (ffmpeg with x11grab and libx264) to catch movement between stills. The automated checks verify staging and events. A passing scenario alone cannot establish that the art looks right.
+Run `python3 scripts/verify_e2e.py --scenario art_capture roguelite_art_prototype` for first-person finishes, aimed views, world models, Stations, the pack on a hired squad and every playable Perk Machine under the same lighting. Inspect each run's `frames/` folder under `.smoke_logs/scenarios/`. The reloads, full portal lifetime and War Club swing use 30 fps MP4 clips (ffmpeg with x11grab and libx264) to catch movement between stills. The automated checks verify staging and events. A passing scenario alone cannot establish that the art looks right.
 
 For placement on each map use `roguelite_spot_survey_*`. For motion and distance checks use `boomerang_throw_fx`, `war_club_swing`, `equipment_gauntlet_cluster`, `client_visual_calibration` and `companion_pack_gates_*`.
 
