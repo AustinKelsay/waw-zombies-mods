@@ -448,6 +448,7 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_class_kiosk" );
 	PrecacheModel( "bz_station_arsenal_kiosk" );
 	PrecacheModel( "bz_station_pap_kiosk" );
+	PrecacheModel( "bz_station_pap_roller" );
 	bz_wallbuy_pre_init();
 }
 
@@ -520,6 +521,46 @@ bz_stations_get_model_for_station( map_name, station_id )
 	return "";
 }
 
+// The two banks of traction rings share a mesh along local X. Its roll
+// axis points across the cabinet regardless of the Station's map yaw.
+bz_stations_fit_roller( station, height )
+{
+	pos = station.origin;
+	yaw = station.angles[1];
+	dir = AnglesToForward( ( 0, yaw, 0 ) );
+	roller = Spawn( "script_model", ( pos[0] + dir[0] * 8.6, pos[1] + dir[1] * 8.6, pos[2] + height ) );
+	roller.angles = ( 0, yaw + 90, 0 );
+	roller SetModel( "bz_station_pap_roller" );
+	roller SetContents( 0 );
+	roller NotSolid();
+	level.bz_station_entities[level.bz_station_entities.size] = roller;
+	return roller;
+}
+
+bz_stations_cycle_press()
+{
+	if ( !IsDefined( level.bz_stations ) || !IsDefined( level.bz_stations["pap"] ) )
+	{
+		return;
+	}
+	press = level.bz_stations["pap"];
+	if ( !IsDefined( press.lower_roller ) || !IsDefined( press.upper_roller ) )
+	{
+		return;
+	}
+
+	// Let simultaneous purchases share one cycle. Never interrupt a mover
+	// or delay the next purchase while the previous animation is finishing.
+	now = GetTime();
+	if ( IsDefined( press.cycle_end ) && now < press.cycle_end )
+	{
+		return;
+	}
+	press.cycle_end = now + 3000;
+	press.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
+	press.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
+}
+
 bz_stations_spawn_one( map_name, spec )
 {
 	pos = bz_stations_snap_to_floor( spec.origin );
@@ -570,6 +611,12 @@ bz_stations_spawn_one( map_name, spec )
 	if ( IsDefined( vis ) )
 	{
 		level.bz_station_entities[level.bz_station_entities.size] = vis;
+	}
+
+	if ( spec.id == "pap" && IsDefined( vis ) )
+	{
+		station.lower_roller = bz_stations_fit_roller( station, 26.2 );
+		station.upper_roller = bz_stations_fit_roller( station, 38.4 );
 	}
 
 	model_label = model_name;
@@ -1950,6 +1997,11 @@ bz_stations_close_for_player( player )
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
 	player closeMenu();
+	if ( IsDefined( player.bz_station_press_pending ) && player.bz_station_press_pending )
+	{
+		player.bz_station_press_pending = false;
+		bz_stations_cycle_press();
+	}
 	bz_stations_play_sound( player, "lid_close" );
 	return true;
 }
@@ -2006,6 +2058,7 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		help = "The press upgrades the weapon in your hands.";
 	}
+	player.bz_station_press_pending = false;
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
@@ -2500,6 +2553,19 @@ bz_stations_on_menu_response( player, menu, response )
 
 	if ( res.status == "ok" )
 	{
+		if ( category == "pap" )
+		{
+			// Start the visible cycle as the menu clears, even if the buyer
+			// spends several seconds reading the next upgrade.
+			if ( source == "ui" )
+			{
+				player.bz_station_press_pending = true;
+			}
+			else
+			{
+				bz_stations_cycle_press();
+			}
+		}
 		bz_stations_play_sound( player, "cha_ching" );
 		if ( IsDefined( res.cost ) && Int( res.cost ) > 0 && IsDefined( player.old_score ) )
 		{

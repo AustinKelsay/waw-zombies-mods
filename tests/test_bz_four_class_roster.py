@@ -360,8 +360,9 @@ class TestRetirementIsComplete(unittest.TestCase):
         Sheet 13's blued steel adds one club-only material.
         ADR-0011 retires the PaP Knife, PaP Bowie and PaP War Club models (6) and the Boomerang's PaP tiers (4),
         with their 6 glow/steel materials, adds the Bowie wall-buy model and the two Brawler icons.
-        Base Zombies ADR-0014 adds the Bonus Points Power-up model and its scrip paper material."""
-        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 37)
+        Base Zombies ADR-0014 adds the Bonus Points Power-up model and its scrip paper material.
+        The press uses one shared roller mesh with the existing Station materials."""
+        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 38)
         self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 77)
         self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
         self.assertEqual([m.name for m in bz_models.build_all_meshes()].count("bz_sapper_trap_fire"), 0)

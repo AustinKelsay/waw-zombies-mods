@@ -1911,10 +1911,6 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 
 	steps = 11;
 	step_dt = 0.05;
-	// 135 deg per 0.05s tick = 2700 deg/s (7.5 rev/s), visibly spinning in WaW's 20Hz snapshot
-	// stream instead of aliasing to a stationary pose like 720 deg/tick.
-	spin_deg = 135;
-
 	// Store pierced list on blade entity so WaW 1.7 GSC mutates it by reference
 	// across steps (GSC passes plain arrays by value).
 	blade.bz_pierced = [];
@@ -1966,6 +1962,9 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 			break;
 		}
 		t = ( s * 1.0 ) / ( steps * 1.0 );
+		// Three identical wings repeat every 120 degrees. Stay below a
+		// half-wing per snapshot, easing off through the turn.
+		spin_deg = 56.0 - 9.0 * t;
 		bow = 4.0 * t * ( 1.0 - t );
 		out_curve = bow * out_arc;
 		out_lift = bow * 10.0;
@@ -2037,6 +2036,8 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 		}
 		last_catch_pos = catch_pos;
 		t = ( s * 1.0 ) / ( steps * 1.0 );
+		// Continue the same roll, slowing as the blade reaches the hand.
+		spin_deg = 47.0 - 15.0 * t * t;
 		bow = 4.0 * t * ( 1.0 - t );
 		curve = bow * ret_arc;
 		ret_lift = bow * 8.0;
@@ -2455,7 +2456,7 @@ bz_special_portal_orb_arc( orb, start_pos, land_pos )
 			start_pos[2] + ( ( land_pos[2] - start_pos[2] ) * t ) + lift
 		);
 		orb MoveTo( pt, step_dt );
-		// Ease down to the same 240 degrees/second as the idle spin.
+		// Brake on approach before the slower hover takes over.
 		orb RotateYaw( 12.0 + ( steps - s ) * 9.0, step_dt );
 		wait( step_dt );
 	}
@@ -2724,6 +2725,8 @@ bz_special_portal_think( portal, owner )
 		duration = portal.bz_duration;
 	}
 
+	// Start at mid-height, rising. The trigger and floor effect stay fixed.
+	phase = 4;
 	elapsed = 0.0;
 	while ( elapsed < duration && IsDefined( portal ) && IsDefined( portal.bz_active ) && portal.bz_active )
 	{
@@ -2731,7 +2734,25 @@ bz_special_portal_think( portal, owner )
 		if ( IsDefined( portal.bz_anchor_model ) && !portal.bz_anchor_model.bz_in_flight &&
 			( !IsDefined( portal.bz_anchor_model.bz_special_deleted ) || !portal.bz_anchor_model.bz_special_deleted ) )
 		{
-			portal.bz_anchor_model RotateYaw( 24.0, 0.1 );
+			// Ease through the top and bottom of a 1.6 s hover without
+			// accumulating drift or issuing a second move during the throw.
+			t = phase / 8.0;
+			if ( t > 1.0 )
+			{
+				t = 2.0 - t;
+			}
+			lift = 4.0 * t * t * ( 3.0 - 2.0 * t ) - 2.0;
+			phase = ( phase + 1 ) % 16;
+
+			// In the final 1.5 s the cage winds up and drops toward the portal.
+			closing = 0.0;
+			if ( duration - elapsed < 1.5 )
+			{
+				closing = 1.0 - ( duration - elapsed ) / 1.5;
+			}
+			height = 44.0 + lift * ( 1.0 - closing ) - 13.0 * closing * closing;
+			portal.bz_anchor_model MoveTo( portal.origin + ( 0, 0, height ), 0.1 );
+			portal.bz_anchor_model RotateYaw( 12.0 + 23.0 * closing, 0.1 );
 		}
 		wait( 0.1 );
 		elapsed = elapsed + 0.1;

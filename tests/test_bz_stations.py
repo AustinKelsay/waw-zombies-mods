@@ -403,7 +403,56 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             for sid in EXPECTED_STATION_IDS:
                 self.assertIsNot(stations2[sid], UNDEFINED, f"Station {sid} did not spawn on {non_factory}")
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
-            self.assertEqual(len(_station_entities(gsc2.spawned_entities)), len(expected_ids) * 3, non_factory)
+            self.assertEqual(len(_station_entities(gsc2.spawned_entities)), len(expected_ids) * 3 + 2, non_factory)
+
+    def test_press_turns_only_on_payment_and_shares_an_active_cycle(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.player.give_weapon("thompson", make_current=True)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        press = self.gsc.level.get_field("bz_stations")["pap"]
+        rollers = [press.get_field(key) for key in ("lower_roller", "upper_roller")]
+
+        def buy(item):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_pap", "buy_pap:" + item)
+
+        self.player.set_field("score", 4999)
+        buy("single_pap")
+        for roller in rollers:
+            self.assertNotIn("rotate_roll_calls", roller.__dict__)
+        self.player.set_field("score", 10000)
+        buy("single_pap")
+        buy("double_pap")
+        self.assertEqual(self.player.get_field("score"), 0)
+        for roller, angle in zip(rollers, (-720, 720)):
+            self.assertEqual(roller.__dict__["rotate_roll_calls"], [(angle, 3, 0.35, 0.75)])
+
+    def test_press_waits_for_the_buyer_to_dismiss_the_menu(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.player.give_weapon("thompson", make_current=True)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        press = self.gsc.level.get_field("bz_stations")["pap"]
+        roller = press.get_field("upper_roller")
+        self.player.set_field("origin", press.get_field("origin"))
+        self.player.set_field("bz_menu_source", "ui")
+
+        def respond(action):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_pap", action)
+
+        for points in (4999, 10000):
+            self.player.set_field("score", points)
+            self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.player, "pap"))
+            respond("buy_pap:single_pap")
+            if points == 10000:
+                respond("buy_pap:double_pap")
+                self.assertEqual(self.player.get_field("score"), 0)
+            self.assertNotIn("rotate_roll_calls", roller.__dict__)
+            respond("close")
+            self.assertFalse(self.player.get_field("bz_station_press_pending"))
+        self.assertEqual(roller.__dict__["rotate_roll_calls"], [(720, 3, 0.35, 0.75)])
 
     def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
         self._enable_all_phase1()
@@ -418,8 +467,10 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
         tracked = _station_entities(self.gsc.level.get_field("bz_station_entities").to_list())
         expected = [st.get_field(part) for st in instances for part in ("anchor", "trigger", "model")]
+        press = primaries["pap"]
+        expected.extend([press.get_field("lower_roller"), press.get_field("upper_roller")])
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 12)
+        self.assertEqual(len({id(ent) for ent in tracked}), 14)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
@@ -441,7 +492,20 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             gsc.call(BZ_HOOKS_MOD, "bz_init")
 
             models = [e for e in _station_entities(gsc.spawned_entities) if e.classname == "script_model"]
-            expected_count = len(EXPECTED_STATION_IDS_BY_MAP.get(map_name, EXPECTED_STATION_IDS))
+            station_ids = EXPECTED_STATION_IDS_BY_MAP.get(map_name, EXPECTED_STATION_IDS)
+            rollers = [m for m in models if m.get_field("model") == "bz_station_pap_roller"]
+            self.assertEqual(len(rollers), 2 if "pap" in station_ids else 0)
+            if rollers:
+                press = gsc.level.get_field("bz_stations")["pap"]
+                yaw = press.get_field("angles")[1]
+                for roller, height in zip(rollers, (26.2, 38.4)):
+                    pos = press.get_field("origin")
+                    axis = roller.get_field("origin")
+                    self.assertAlmostEqual(axis[0] - pos[0], 8.6 * math.cos(math.radians(yaw)))
+                    self.assertAlmostEqual(axis[1] - pos[1], 8.6 * math.sin(math.radians(yaw)))
+                    self.assertAlmostEqual(axis[2] - pos[2], height)
+                    self.assertAlmostEqual(roller.get_field("angles")[1], yaw + 90)
+            expected_count = len(station_ids) + len(rollers)
             self.assertEqual(
                 len(models),
                 expected_count,

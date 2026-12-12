@@ -1377,7 +1377,13 @@ class TestVendingReskin(unittest.TestCase):
             with self.subTest(machine=spec.perk_id):
                 blank = bytearray([255]) * (size * size * 4)
                 px = vending.compose_body(blank, size, spec, mask=[])
-                rows = [px[y * size * 4:(y + 1) * size * 4] != blank[:size * 4] for y in range(size)]
+                # Separate the letters from the continuous enamel backing.
+                stride = size * 4
+                cutoff = int(0.39 * size) * stride
+                self.assertEqual(px[cutoff:], blank[cutoff:])
+                vending._enamel_plate(blank, size, spec)
+                self.assertLess(blank[(int(size * 0.32) * size + int(size * 0.67)) * 4], 200)
+                rows = [px[i:i + stride] != blank[i:i + stride] for i in range(0, len(px), stride)]
                 starts = sum(lit and not rows[y - 1] for y, lit in enumerate(rows))
                 self.assertEqual(starts, len(spec.lines))
                 self.assertFalse(any(rows[int(0.39 * size):]))

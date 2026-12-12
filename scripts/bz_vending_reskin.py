@@ -20,6 +20,7 @@ them (offline tests) a plain synthetic atlas stands in; ``build_mod.py`` refuses
 from __future__ import annotations
 
 import colorsys
+import math
 import re
 import struct
 import zipfile
@@ -47,7 +48,7 @@ STOCK_MATERIAL_ROLES: dict[str, str | None] = {
 NAME_FILL = (0.520, 0.272, 0.848, 0.416)     # "Drink Speed Cola" lettering on the front panel
 # The right side of the panel wraps behind the coin slot. Leave clearance for
 # the outline on two-line labels as well as the painted ICE COLD stencil.
-NAME_REGION = (0.535, 0.284, 0.812, 0.369)
+NAME_REGION = (0.550, 0.286, 0.798, 0.365)
 BADGE_CENTER = (0.7227, 0.5762)              # top badge (logo atlas) disc centre
 BADGE_RING = (0.168, 0.196)                  # inner/outer radius of the coloured ring
 BADGE_DISC = 0.168                           # icon disc radius
@@ -459,7 +460,9 @@ def erase_lettering(px: bytearray, size: int, box: tuple[float, float, float, fl
     avg = tuple(sum(c[i] for c in clean) // len(clean) for i in range(3))
     lettered = [(y * size + x) * 4 for (x, y) in sorted(mask)]
     for o in lettered:
-        grain = int((((o * 2654435761) >> 24) & 15) - 7)
+        # Avoid a regular diagonal screen on the exposed paint.
+        noise = (o * 2654435761) & 0xFFFFFFFF
+        grain = ((noise ^ (noise >> 17)) % 27) - 13
         for c in range(3):
             px[o + c] = max(0, min(255, avg[c] + grain))
 
@@ -472,14 +475,51 @@ def _darken(rgb: tuple[int, int, int], f: float) -> tuple[int, int, int]:
     return (int(rgb[0] * f), int(rgb[1] * f), int(rgb[2] * f))
 
 
+def _enamel_plate(px: bytearray, size: int, spec: VendingSpec) -> None:
+    """Stepped porcelain sign over the lettering, clear of the coin slot."""
+    # Lay out in stock atlas pixels so the bevel and fasteners stay round.
+    scale = size / 1024
+    cream = (220, 202, 161)
+    dark = (28, 25, 23)
+    paint = _darken(spec.rgb, 0.50)
+    for y in range(int(262 * scale), int(401 * scale)):
+        for x in range(int(530 * scale), int(850 * scale)):
+            dx, dy = abs((x + 0.5) / scale - 690), (y + 0.5) / scale - 333
+            # Clip the corners twice, leaving a short ear for each screw.
+            d = min(156 - dx, 62 - abs(dy), 190 - dx - abs(dy), 287 - 2 * dx + max(0, 27 - abs(dy)))
+            if d < -2:
+                continue
+            noise = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
+            grain = ((noise ^ (noise >> 13)) % 31) - 15
+            if d < 1.5:
+                color = dark
+            elif d < 5:
+                color = cream if dy < 0 else (137, 114, 77)
+            elif d < 8:
+                color = dark
+            elif d < 10:
+                color = _lighten(spec.rgb, 0.46)
+            else:
+                # A little rubbed paint along the return, diffuse grime below.
+                amount = (1.05 - dy / 320) * (0.92 + 0.08 * math.cos(dx / 34))
+                color = _darken(paint, amount)
+            if abs(dy) < 7 and dx > 139:
+                radius = math.hypot(dx - 146, dy)
+                if radius < 5:
+                    color = dark if radius > 3.6 or abs(dx - 146 + dy * 0.5) < 0.85 else cream
+            patina = 0.50 if d < 11 and grain < -12 else 0.86
+            tint = tuple(max(0, min(255, int(c + grain * 0.67))) for c in color)
+            _blend(px, size, x, y, tint, patina * min(1.0, (d + 2) * scale))
+
+
 def compose_body(
     base: bytearray, size: int, spec: VendingSpec, mask: list[tuple[int, float, float]] | None = None
 ) -> bytearray:
     px = bytearray(base)
     recolor_paint(px, spec.rgb, mask)
     erase_lettering(px, size, NAME_FILL)
-    # Light lettering in a thick near-black outline stays legible on a dimly lit machine.
-    draw_text(px, size, spec.lines, NAME_REGION, _lighten(spec.rgb, 0.66), (16, 14, 12), edge_scale=0.095)
+    _enamel_plate(px, size, spec)
+    draw_text(px, size, spec.lines, NAME_REGION, (255, 240, 196), (21, 18, 16), edge_scale=0.065)
     return px
 
 
@@ -502,6 +542,13 @@ def compose_logo(
                 # Cream enamel with a recessed rim. Keep the centre bright
                 # behind the same icon that appears on the player's HUD.
                 shade = 1.0 - 0.17 * (d / disc) ** 4 - 0.045 * (y - cy) / disc
+                # Fluted reflector inside the coloured rim. Keep the icon
+                # field plain and leave its alpha untouched.
+                if d > 0.70 * disc:
+                    theta = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
+                    shade *= 0.83 + 0.13 * math.cos(24 * theta)
+                    if 0.90 < d / disc < 0.94:
+                        shade *= 0.55
                 _blend(px, size, x, y, _darken((245, 239, 215), shade), 1.0)
             elif d <= r_out:
                 bevel = max(0.0, 1.0 - abs(d - r_out + 2) * 0.55)

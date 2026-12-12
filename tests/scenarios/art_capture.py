@@ -12,8 +12,10 @@ import time
 
 import generate_bz_weapon_models as models
 from _borrowed_weapons import wait_current
+from _box_union import held_clip
 import _common as common
 import _matrix
+from waw_harness.capture import read_png
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
@@ -42,17 +44,24 @@ WORLD_MODELS = (
 
 
 @contextmanager
-def motion(ctx, label, seconds=3):
+def motion(ctx, label, seconds=3, *, stop_on_exit=False):
     """The 300 ms flight and the club raise can fit between two ordinary PNG grabs."""
     x, y, width, height = ctx.client_region()
     path = ctx.evidence.frames_dir / f"{label}.mp4"
     with subprocess.Popen([
-        "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "x11grab", "-framerate", "30",
+        "ffmpeg", "-stdin" if stop_on_exit else "-nostdin", "-loglevel", "error", "-y", "-f", "x11grab", "-framerate", "30",
         "-video_size", f"{width}x{height}", "-i", f"{ctx.display}+{x},{y}", "-t", str(seconds),
         "-vf", "scale=960:-2", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(path),
-    ]) as recorder:
+    ], stdin=subprocess.PIPE if stop_on_exit else subprocess.DEVNULL) as recorder:
         time.sleep(0.6)
-        yield
+        try:
+            yield
+        finally:
+            if stop_on_exit:
+                ended_early = recorder.poll() is not None
+                recorder.communicate(input=b"q", timeout=10)
+        if stop_on_exit:
+            ctx.require(f"{label}_full_length", not ended_early, "recording stopped before the game clock")
         status = recorder.wait(timeout=seconds + 10)
     ctx.require(f"{label}_recorded", status == 0 and path.stat().st_size > 0, f"ffmpeg exit {status}")
 
@@ -73,17 +82,113 @@ def show_pose(mesh, angle):
     return f"show_model {mesh.name} {round(x)} {round(y)} {round(z)} {yaw}"
 
 
+def game_ms(ctx):
+    return int(ctx.send("ping").ack.fields["t"])
+
+
+def wait_until_ms(ctx, target):
+    """A slow software renderer can spend several real seconds on a second of game time."""
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        remaining = target - game_ms(ctx)
+        if remaining <= 0:
+            return
+        time.sleep(min(1.0, remaining / 1000))
+    ctx.fail(f"Game clock did not reach {target} ms")
+
+
 def equip(ctx, weapon):
     ctx.send(f"give_weapon {weapon}")
     wait_current(ctx, weapon)
-    time.sleep(2.7 if weapon.startswith("bz_cryo_cannon") else 1.5)
+    wait_until_ms(ctx, game_ms(ctx) + (2700 if weapon.startswith("bz_cryo_cannon") else 1500))
     ctx.refocus()
+
+
+def capture_reload(ctx, weapon):
+    """Record until the animation settles, including the motion after the ammo counter changes."""
+    full = held_clip(ctx)
+    with ctx.input.hold_button(1):
+        time.sleep(0.3)
+    wait_until_ms(ctx, game_ms(ctx) + 1000)
+    spent = held_clip(ctx)
+    ctx.require(f"{weapon}_spent", 0 < spent < full, f"clip {full} -> {spent}")
+    # The Cryo counter refills at 2.65 s, well before the six-second animation ends.
+    duration_ms = {"bz_cryo_cannon": 6000, "bz_multi_crossbow": 2000}[weapon]
+    with motion(ctx, f"reload_{weapon}", 60, stop_on_exit=True):
+        ctx.input.press("r", 0.18)
+        wait_until_ms(ctx, game_ms(ctx) + duration_ms + 650)
+        restored = held_clip(ctx)
+        ctx.require(f"{weapon}_restored", restored == full, f"clip {spent} -> {restored}, expected {full}")
+
+
+def capture_portal(ctx) -> None:
+    with ctx.step("portal_throw"):
+        common.buy_from_wall(ctx, "portal_grenade")
+        common.stand_at(ctx, (-140, 330, 1), 270, 10)
+        equip(ctx, "bz_portal_grenade")
+        ctx.capture("vm_bz_portal_grenade")
+        cursor = ctx.tail.cursor()
+        # Record the full lifetime, including the accelerated closing cue.
+        with motion(ctx, "portal_throw", 75, stop_on_exit=True):
+            with ctx.input.hold_button(1):
+                time.sleep(0.3)
+            opened = ctx.wait_event("BZ_EVENT", "SPECIAL_PORTAL_OPEN", since=cursor, timeout_s=6)
+            start = game_ms(ctx)
+            wait_until_ms(ctx, start + 1600)
+            ctx.capture("portal_settled")
+            wait_until_ms(ctx, start + int(opened.fields["duration"]) * 1000 + 500)
+            ctx.capture("portal_closed")
+
+
+def station_light_pixels(image, station):
+    """Measure the coloured glass in a centred, aspect-independent region of the saved frame."""
+    # Keep the press sample above the moving rollers. Their marks can still
+    # be visible if the 935 inlay has the wrong UVs or is completely dark.
+    top, bottom, lit = {
+        "perks": (0.16, 0.61, lambda r, g, b: g > 105 and g - r > 32 and g - b > 9),
+        "class": (0.36, 0.58, lambda r, g, b: b > 99 and b - r > 40 and b - g > 12),
+        "arsenal": (0.22, 0.53, lambda r, g, b: r > 85 and r - g > 30 and r - b > 42),
+        "pap": (0.27, 0.44, lambda r, g, b: b > 95 and b - g > 22 and r - g > 8),
+    }[station]
+    h = image.height
+    center, radius = image.width // 2, h // 8
+    return sum(lit(*image.pixel(x, y)[:3])
+               for y in range(int(h * top), int(h * bottom))
+               for x in range(center - radius, center + radius))
+
+
+def capture_stations(ctx):
+    """Photograph both faces at the same distance, with the complete installed press upstairs."""
+    x, y, z = SHOW_SPOT
+    common.stand_at(ctx, SHOW_SPOT, 0, 18)
+    for name in models.CUSTOM_STATION_XMODELS:
+        station = name.removeprefix("bz_station_").removesuffix("_kiosk")
+        for angled, suffix in ((False, ""), (True, "_angle")):
+            if station == "pap":
+                # The two separate rollers are missing from a bare cabinet.
+                pos, yaw = ((527, 713, 145), 235) if angled else ((478, 729, 145), 270)
+                common.stand_at(ctx, pos, yaw, 18)
+            else:
+                yaw = 215 if angled else 180
+                ctx.send(f"show_model {name} {x + 86} {y} {z} {yaw}")
+            wait_until_ms(ctx, game_ms(ctx) + 800)
+            frame = ctx.capture(name + suffix)
+            if station != "pap":
+                ctx.send("show_model clear")
+            image = read_png(frame.path)
+            pixels = station_light_pixels(image, station)
+            minimum = (image.height / 600) ** 2 * 160
+            ctx.require(f"{name}{suffix}_lit", pixels >= minimum,
+                        f"{pixels} lit pixels, expected at least {minimum:.0f}")
+        if station == "pap":
+            common.stand_at(ctx, SHOW_SPOT, 0, 18)
 
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
-        common.arrange_solo(ctx, points=50000)
-        time.sleep(1.0)
+        common.arrange_solo(ctx, points=50000, freeze=False)
+        ctx.wait_event("BZ_EVENT", "ROUND_START", since=0, timeout_s=120)
+        ctx.send("freeze_ai 1")
 
     for weapon in PRIMARIES:
         with ctx.step(f"held_{weapon}"):
@@ -92,25 +197,11 @@ def run(ctx) -> None:
             ctx.capture(f"vm_{weapon}")
             if weapon in ("bz_cryo_cannon", "bz_multi_crossbow"):
                 with ctx.input.hold_button(3):
-                    time.sleep(1.3)
+                    wait_until_ms(ctx, game_ms(ctx) + 1300)
                     ctx.capture(f"ads_{weapon}")
-                with ctx.input.hold_button(1):
-                    time.sleep(0.3)
-                time.sleep(0.8)
-                with motion(ctx, f"reload_{weapon}", 5):
-                    ctx.input.press("r", 0.18)
+                capture_reload(ctx, weapon)
 
-    with ctx.step("portal_throw"):
-        common.buy_from_wall(ctx, "portal_grenade")
-        common.stand_at(ctx, (-140, 330, 1), 270, 10)
-        equip(ctx, "bz_portal_grenade")
-        ctx.capture("vm_bz_portal_grenade")
-        cursor = ctx.tail.cursor()
-        with motion(ctx, "portal_throw"):
-            with ctx.input.hold_button(1):
-                time.sleep(0.3)
-        ctx.wait_event("BZ_EVENT", "SPECIAL_PORTAL_OPEN", since=cursor, timeout_s=6)
-        ctx.capture("portal_settled")
+    capture_portal(ctx)
 
     with ctx.step("war_club_swing"):
         common.buy_from_wall(ctx, "war_club")
@@ -133,15 +224,13 @@ def run(ctx) -> None:
                 time.sleep(0.6)
                 ctx.capture(f"wm_{name}{suffix}")
                 ctx.send("show_model clear")
-        for name in models.CUSTOM_STATION_XMODELS:
-            ctx.send(f"show_model {name} {x + 86} {y} {z} 180")
-            time.sleep(0.8)
-            ctx.capture(name)
-            ctx.send("show_model clear")
         ctx.send(f"show_model bz_companion_rig {x + 40} {y} {z + 40} 180")
         time.sleep(0.6)
         ctx.capture("wm_bz_companion_rig_loose")
         ctx.send("show_model clear")
+
+    with ctx.step("station_glass"):
+        capture_stations(ctx)
 
     plan = _matrix.PLANS["prototype"]
     spots = plan.stations
