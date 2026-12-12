@@ -209,3 +209,27 @@ class StageEconomy(unittest.TestCase):
         self.assertEqual(self.dv.get("gauntlet_bounty_last"), "sharpshooter")
         self.assertEqual(self.p.get_field("score"), 50000)
         self.assertTrue(any("event=expired" in row for row in self.g.emitted_events))
+
+    def test_four_player_sharpshooter_pays_once_at_finisher(self):
+        drops = []
+
+        def drop(_self, origin, name):
+            drops.append((origin, name))
+            return GscStruct()
+
+        self.g.level.set_field("bz_powerup_force_drop_fn", self.g.register_py_callback("drop", drop))
+        for slot in range(1, 4):
+            guest = FakeEntity(f"Guest{slot}", ent_num=slot)
+            guest.set_field("score", 0)
+            guest.set_field("origin", (slot, 50, 10))
+            self.g.players.append(guest)
+        b = self.start("sharpshooter", cycle=4, stage=13)
+        self.assertEqual(b.get_field("target"), 150)
+        tokens = set()
+        for i in range(151):
+            tokens.add(self.g.level.get_field("gauntlet_bounty_token"))
+            self.g.call(HOOKS, "bz_points_modify", self.g.players[i % 4], 100, "death", "MOD_PISTOL_BULLET", "head")
+        self.assertEqual(len(tokens), 11)
+        self.assertEqual([p.get_field("score") for p in self.g.players], [54500, 4500, 4500, 4500])
+        self.assertEqual(drops, [((1, 50, 10), "full_ammo")])
+        self.assertEqual(sum("|BOUNTY_PAID|" in e for e in self.g.emitted_events), 4)
