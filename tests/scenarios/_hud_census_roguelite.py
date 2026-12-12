@@ -39,19 +39,17 @@ MAP_NAME = "nazi_zombie_factory"
 
 
 def scenario(scenario_id: str, title: str) -> Scenario:
+    # Replace the saved target in place to stay within WaW's startup command limit.
+    dvars = dict(ws.run_dvars(1, 4, ORDER))
+    dvars.update(gauntlet_target_round=str(ws.START_ROUND + 10), gauntlet_roguelite="1",
+                 gauntlet_test_directive="marked", gauntlet_test_prep_duration=str(PREP_S),
+                 gauntlet_bz_perks=f"{OWNER}={PERKS_SEED}", gauntlet_bz_companions=f"{OWNER}={SQUAD_SEED}")
     return Scenario(
         id=scenario_id,
         title=title,
         map_name=MAP_NAME,
         tiers=("nightly",),
-        dvars=ws.run_dvars(
-            1, 4, ORDER,
-            ("gauntlet_roguelite", "1"),
-            ("gauntlet_test_target_round", str(ws.START_ROUND + 10)),
-            ("gauntlet_test_prep_duration", str(PREP_S)),
-            ("gauntlet_bz_perks", f"{OWNER}={PERKS_SEED}"),
-            ("gauntlet_bz_companions", f"{OWNER}={SQUAD_SEED}"),
-        ),
+        dvars=tuple(dvars.items()),
         launch_cmd="+map",
         fresh_boot=True,
         timeout_s=900.0,
@@ -73,6 +71,7 @@ def force(ctx, kind: str) -> str:
 def run(ctx, kinds: tuple[str, ...]) -> None:
     with ctx.step("arrive"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=60.0, map=MAP_NAME)
+        ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=stage.offset, timeout_s=15.0, ids="marked")
         restored = ctx.wait_event("BZ_EVENT", "GAUNTLET_BZ_RESTORED", since=stage.offset, timeout_s=60.0, map=MAP_NAME)
         common.record(ctx, "restored", restored.fields)
         ctx.require("full_kit_restored", (restored.fields.get("t1"), restored.fields.get("t2"),

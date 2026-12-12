@@ -247,7 +247,7 @@ bz_variants_get_brute()
 	v.tier = "elite";
 	v.kind = "brute";
 	v.animname = "zombie";
-	v.min_round = 12;
+	v.min_round = bz_variants_elite_min_round();
 	v.count_step = 6;
 	v.health_mult = 4;
 	v.extra_player_pct = 25;
@@ -258,7 +258,7 @@ bz_variants_get_brute()
 	v.burst_radius = 0;
 	v.burst_player_dmg = 0;
 	v.resist_fire_acid_pct = 100;
-	v.bounty = 200;
+	v.bounty = bz_variants_elite_bounty();
 	v.kill_points = v.bounty;
 	v.stall_ms = 20000;
 	v.callout = "BRUTE";
@@ -282,7 +282,7 @@ bz_variants_get_charger()
 	v.kind = "charger";
 	v.animname = "zombie";
 	v.move = "sprint";
-	v.min_round = 12;
+	v.min_round = bz_variants_elite_min_round();
 	v.count_step = 6;
 	v.health_mult = 2;
 	v.extra_player_pct = 25;
@@ -293,7 +293,7 @@ bz_variants_get_charger()
 	v.burst_radius = 0;
 	v.burst_player_dmg = 0;
 	v.resist_fire_acid_pct = 100;
-	v.bounty = 200;
+	v.bounty = bz_variants_elite_bounty();
 	v.kill_points = v.bounty;
 	v.stall_ms = 20000;
 	v.callout = "CHARGER";
@@ -318,7 +318,7 @@ bz_variants_get_volatile()
 	v.kind = "volatile";
 	v.animname = "zombie";
 	v.move = "stock";
-	v.min_round = 12;
+	v.min_round = bz_variants_elite_min_round();
 	v.count_step = 6;
 	v.health_mult = 3;
 	v.extra_player_pct = 25;
@@ -331,7 +331,7 @@ bz_variants_get_volatile()
 	v.burst_zombie_mult = 1;
 	v.burst_delay_ms = 750;
 	v.resist_fire_acid_pct = 25;
-	v.bounty = 200;
+	v.bounty = bz_variants_elite_bounty();
 	v.kill_points = v.bounty;
 	v.stall_ms = 20000;
 	v.callout = "VOLATILE";
@@ -895,13 +895,20 @@ bz_variants_base_rate( v )
 // variant without a rate_mult other than 1 keeps the stock rate untouched. Returns the base rate, or undefined.
 bz_variants_apply_rate( ai, v )
 {
-	if ( !IsDefined( v ) || !IsDefined( v.rate_mult ) || v.rate_mult == 1 )
+	if ( !IsDefined( v ) || !IsDefined( v.rate_mult ) || ( v.rate_mult == 1 && !IsDefined( ai.gauntlet_blitz ) ) )
 	{
 		return undefined;
 	}
 	rate = bz_variants_base_rate( v );
 	ai.bz_base_moveplaybackrate = rate;
-	ai.moveplaybackrate = rate;
+	if ( IsDefined( ai.gauntlet_blitz ) )
+	{
+		[[ level.bz_recompute_rate_fn ]]( ai );
+	}
+	else
+	{
+		ai.moveplaybackrate = rate;
+	}
 	return rate;
 }
 
@@ -1810,8 +1817,26 @@ bz_variants_elite_skip_reason( enabled, round_num, map_name, dog_round )
 	return "";
 }
 
+bz_variants_marked()
+{
+	return IsDefined( level.bz_elite_directive ) && level.bz_elite_directive == "marked";
+}
+
+bz_variants_elite_bounty()
+{
+	if ( bz_variants_marked() )
+	{
+		return 400;
+	}
+	return 200;
+}
+
 bz_variants_elite_min_round()
 {
+	if ( bz_variants_marked() )
+	{
+		return 8;
+	}
 	return 12;
 }
 
@@ -1828,7 +1853,16 @@ bz_variants_elite_count( round_num, players, dog_round, enabled )
 	{
 		return 0;
 	}
-	n = 1 + Int( ( r - bz_variants_elite_min_round() ) / 6 );
+	// Marked adds one to the ordinary schedule. Its early Elite does not move the 12/18/24 breakpoints.
+	n = 0;
+	if ( r >= 12 )
+	{
+		n = 1 + Int( ( r - 12 ) / 6 );
+	}
+	if ( bz_variants_marked() )
+	{
+		n++;
+	}
 	cap = 3;
 	if ( IsDefined( players ) && Int( players ) >= 3 )
 	{

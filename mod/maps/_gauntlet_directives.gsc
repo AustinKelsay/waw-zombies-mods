@@ -1,9 +1,6 @@
 // Zombie Gauntlet Directives (Zombie Gauntlet ADR-0005, spec #107): a rule twist the host rolls when a
 // Stage loads, announced in the Prep Phase and kept for the whole Stage.
 //
-// Tracer scope (#426): Headhunter only, from a one-entry pool, on Der Riese in Zombie Gauntlet, from
-// Stage 2. Gauntlet Roguelite and the other maps roll from an empty pool until the roll ticket widens it.
-//
 // Entry point: gauntlet_directives_stage_init( state, stage_info ), called once from
 // maps\_gauntlet_mode::on_stage_init() after stage_info is built and before the Prep Phase.
 //
@@ -18,7 +15,7 @@
 //   level.gauntlet_directives          array of active Directive ids this Stage (empty when none)
 //   level.gauntlet_directive_badge     badge suffix (" HEADHUNTER"), "" when none
 //   level.gauntlet_directive_prep_text Prep banner tail ("HEADHUNTER"), "" when none
-//   level.gauntlet_directive_prep_s    Prep Phase length override (undefined: none in the tracer)
+//   level.gauntlet_directive_prep_s    Prep Phase length override
 // Run dvar: gauntlet_directive_last (this Stage's ids, saved at Stage Clear; cleared with the Run).
 // Operator/test dvar: gauntlet_directives 0 turns the roll off (default on).
 //
@@ -28,11 +25,15 @@
 // Pure rules (offline contracts in tests/test_gauntlet_directives.py)
 // ---------------------------------------------------------------------------
 
-// Every Directive this build knows (the tracer ships one).
+// Every Directive this build knows.
 directive_known_ids()
 {
 	ids = [];
 	ids[ids.size] = "headhunter";
+	ids[ids.size] = "blitz";
+	ids[ids.size] = "bargain_bin";
+	ids[ids.size] = "marked";
+	ids[ids.size] = "blackout";
 	return ids;
 }
 
@@ -56,6 +57,22 @@ directive_display_name( id )
 	{
 		return "HEADHUNTER";
 	}
+	if ( id == "blackout" )
+	{
+		return "BLACKOUT";
+	}
+	if ( id == "marked" )
+	{
+		return "MARKED";
+	}
+	if ( id == "bargain_bin" )
+	{
+		return "BARGAIN BIN";
+	}
+	if ( id == "blitz" )
+	{
+		return "BLITZ";
+	}
 	return id;
 }
 
@@ -65,6 +82,22 @@ directive_effect_text( id )
 	if ( id == "headhunter" )
 	{
 		return "headshots 2x, body shots 0.7x";
+	}
+	if ( id == "blackout" )
+	{
+		return "heavy fog, Max Ammo every other round";
+	}
+	if ( id == "marked" )
+	{
+		return "more Elites from round 8, 400 points each";
+	}
+	if ( id == "bargain_bin" )
+	{
+		return "Box 475, 25% off Stations, 30s Prep";
+	}
+	if ( id == "blitz" )
+	{
+		return "faster horde, +25% hit and kill points";
 	}
 	return "";
 }
@@ -83,13 +116,26 @@ directive_count( stage, cycle )
 	return 1;
 }
 
-// Eligible Directives for a Stage on map_name. Tracer: Headhunter on Der Riese only.
+// Only admit Blackout where the fog has been checked in the engine (#429).
 directive_pool( map_name, start_round )
 {
 	pool = [];
-	if ( IsDefined( map_name ) && ToLower( "" + map_name ) == "nazi_zombie_factory" )
+	if ( !IsDefined( map_name ) )
 	{
-		pool[pool.size] = "headhunter";
+		return pool;
+	}
+	m = ToLower( "" + map_name );
+	if ( m != "nazi_zombie_prototype" && m != "nazi_zombie_asylum" && m != "nazi_zombie_sumpf" && m != "nazi_zombie_factory" )
+	{
+		return pool;
+	}
+	ids = directive_known_ids();
+	for ( i = 0; i < ids.size; i++ )
+	{
+		if ( ids[i] != "blackout" || m != "nazi_zombie_sumpf" )
+		{
+			pool[pool.size] = ids[i];
+		}
 	}
 	return pool;
 }
@@ -414,6 +460,10 @@ gauntlet_directives_stage_init( state, stage_info )
 	level.gauntlet_directive_badge = "";
 	level.gauntlet_directive_prep_text = "";
 	level.gauntlet_directive_prep_s = undefined;
+	level.gauntlet_spawn_delay_mult = undefined;
+	level.bz_price_pct = undefined;
+	level.bz_elite_directive = undefined;
+	level.gauntlet_blackout_last = undefined;
 	level.gauntlet_directive_round_announced = false;
 	level.gauntlet_directive_hits = 0;
 	level.gauntlet_directive_hits_head = 0;
@@ -431,8 +481,7 @@ gauntlet_directives_stage_init( state, stage_info )
 	previous = directive_parse_ids( GetDvar( "gauntlet_directive_last" ) );
 
 	pool = [];
-	// Tracer (#426): plain Zombie Gauntlet only; Gauntlet Roguelite joins with the roll ticket.
-	if ( directives_enabled() && GetDvarInt( "gauntlet_roguelite" ) != 1 )
+	if ( directives_enabled() )
 	{
 		pool = directive_pool( map_name, stage_info.start_round );
 	}
@@ -448,6 +497,20 @@ gauntlet_directives_stage_init( state, stage_info )
 	}
 
 	level.gauntlet_directives = ids;
+	if ( directive_active( "bargain_bin" ) )
+	{
+		level.bz_price_pct = 75;
+		level.gauntlet_directive_prep_s = 30;
+	}
+	if ( directive_active( "marked" ) )
+	{
+		level.bz_elite_directive = "marked";
+	}
+	if ( directive_active( "blitz" ) )
+	{
+		level.gauntlet_spawn_delay_mult = 0.75;
+		level thread blitz_watch_spawns();
+	}
 	level.gauntlet_directive_badge = badge_suffix( ids );
 	if ( ids.size > 0 )
 	{
@@ -497,6 +560,8 @@ directive_register_hooks()
 	[[ level.bz_register_hook_fn ]]( "actor_damage", ::directive_on_actor_damage, "core", true );
 	[[ level.bz_register_hook_fn ]]( "round_start", ::directive_on_round_start, "core" );
 	[[ level.bz_register_hook_fn ]]( "player_spawned", ::directive_on_player_spawned, "core" );
+	[[ level.bz_register_hook_fn ]]( "points_modify", ::directive_on_points, "core" );
+	[[ level.bz_register_hook_fn ]]( "box_cost_modify", ::directive_on_box, "core" );
 }
 
 // Next Stage skips this Stage's ids; written at Stage Clear, as gauntlet_roguelite_last is, so a Run
@@ -512,6 +577,12 @@ directive_announce_on_prep()
 {
 	level endon( "end_game" );
 	level waittill( "gauntlet_prep_phase_start" );
+	if ( directive_active( "blackout" ) )
+	{
+		// Raise the shared base once, before Lucky and the Elite drop planner read it.
+		level.zombie_vars["zombie_powerup_drop_max_per_round"] = 5;
+		SetExpFog( 128, 512, 0.03, 0.03, 0.04, 2.0 );
+	}
 	directive_announce_all( "prep" );
 }
 
@@ -551,6 +622,10 @@ directive_on_round_start( round_num )
 	if ( !IsDefined( level.gauntlet_directives ) || level.gauntlet_directives.size == 0 )
 	{
 		return;
+	}
+	if ( directive_active( "blackout" ) && IsDefined( level.gauntlet_stage_info ) )
+	{
+		blackout_drop( round_num - level.gauntlet_stage_info.start_round + 1 );
 	}
 	if ( IsDefined( level.gauntlet_directive_round_announced ) && level.gauntlet_directive_round_announced )
 	{
@@ -618,4 +693,86 @@ directive_on_actor_damage( zombie, ctx )
 	fields[6] = directive_kv( "total_mult", ctx.damage_mult );
 	fields[7] = directive_kv( "health", zombie.health );
 	directive_emit( "DIRECTIVE_EFFECT", fields );
+}
+
+// The Broker hook runs first. Cap the final cost instead of discounting it twice.
+directive_on_box( player, ctx )
+{
+	if ( directive_active( "bargain_bin" ) && ctx.cost > 475 )
+	{
+		ctx.cost = 475;
+	}
+}
+
+directive_on_points( player, ctx )
+{
+	if ( directive_active( "blitz" ) && ( ctx.source == "damage" || ctx.source == "damage_ads" || ctx.source == "death" ) )
+	{
+		ctx.multiplier = ctx.multiplier * 1.25;
+	}
+}
+
+// Set the base once per ordinary zombie. Recompose existing slows, and let a later Elite
+// promotion replace this base, including Brutes and Volatiles with a normal 1x rate.
+blitz_apply( z )
+{
+	if ( !IsDefined( z ) || !IsAlive( z ) || !IsDefined( z.animname ) || z.animname != "zombie" ||
+		IsDefined( z.bz_variant_id ) || IsDefined( z.gauntlet_blitz ) )
+	{
+		return;
+	}
+	z.gauntlet_blitz = true;
+	z.bz_base_moveplaybackrate = 1.15;
+	[[ level.bz_recompute_rate_fn ]]( z );
+}
+
+blitz_watch_spawns()
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_stage_clear" );
+	level endon( "gauntlet_run_wipe" );
+	while ( directive_active( "blitz" ) )
+	{
+		ai = GetAiSpeciesArray( "axis", "all" );
+		for ( i = 0; i < ai.size; i++ )
+		{
+			blitz_apply( ai[i] );
+		}
+		wait( 0.25 );
+	}
+}
+
+blackout_drop_round( ordinal )
+{
+	return ordinal == 2 || ordinal == 4 || ordinal == 6 || ordinal == 8;
+}
+
+blackout_drop( ordinal )
+{
+	if ( !blackout_drop_round( ordinal ) || !IsDefined( level.bz_powerup_force_drop_fn ) ||
+		( IsDefined( level.gauntlet_blackout_last ) && level.gauntlet_blackout_last == ordinal ) )
+	{
+		return;
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		p = players[i];
+		if ( !IsAlive( p ) || ( IsDefined( p.sessionstate ) && p.sessionstate != "playing" ) )
+		{
+			continue;
+		}
+		drop = [[ level.bz_powerup_force_drop_fn ]]( p.origin, "full_ammo" );
+		if ( IsDefined( drop ) )
+		{
+			level.gauntlet_blackout_last = ordinal;
+			fields = [];
+			fields[0] = "id=blackout";
+			fields[1] = "event=full_ammo";
+			fields[2] = directive_kv( "ordinal", ordinal );
+			fields[3] = directive_kv( "cap", level.zombie_vars["zombie_powerup_drop_max_per_round"] );
+			directive_emit( "DIRECTIVE_EFFECT", fields );
+			return;
+		}
+	}
 }

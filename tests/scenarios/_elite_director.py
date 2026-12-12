@@ -74,7 +74,7 @@ def gauntlet_scenario(sid: str, title: str, floor: Floor, *, cycle: int, stage: 
     """Boots the map as a Stage of a Run in progress, from ``start_round``, with a short Prep Phase."""
     short = floor.map_name.removeprefix("nazi_zombie_")
     others = [m for m in ("prototype", "asylum", "sumpf", "factory") if m != short]
-    extra = [("gauntlet_test_target_round", str(target_round)), ("gauntlet_test_prep_duration", str(PREP_S))]
+    extra = [("gauntlet_test_directive", "none"), ("gauntlet_test_target_round", str(target_round)), ("gauntlet_test_prep_duration", str(PREP_S))]
     if roguelite:
         extra.append(("gauntlet_roguelite", "1"))
     # One value per name: WaW's startup command buffer is bounded (see _hellhound_round).

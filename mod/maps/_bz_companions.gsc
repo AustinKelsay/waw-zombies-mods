@@ -72,7 +72,7 @@ bz_companions_register()
 
 bz_companions_get_hire_price()
 {
-	return 5000;
+	return maps\_bz_rules::bz_station_price( 5000 );
 }
 
 bz_companions_get_squad_cap()
@@ -1056,13 +1056,14 @@ bz_companions_restore( owner, raw )
 		restored = restored + comp.bz_tier_label;
 	}
 	bz_companions_sync_status_all();
-	if ( dropped == 1 )
+	if ( dropped > 0 )
 	{
-		owner thread maps\_bz_hooks::bz_tell_after_spawn_in( "1 Companion was left behind" );
-	}
-	else if ( dropped > 1 )
-	{
-		owner thread maps\_bz_hooks::bz_tell_after_spawn_in( dropped + " Companions were left behind" );
+		message = dropped + " Companions were left behind";
+		if ( dropped == 1 )
+		{
+			message = "1 Companion was left behind";
+		}
+		owner thread maps\_bz_hooks::bz_tell_after_spawn_in( message );
 	}
 	if ( restored == "" )
 	{

@@ -1,15 +1,13 @@
-"""Shared steps for the Gauntlet Directive scenarios (Gauntlet ADR-0005, spec #107, tracer #426).
-
-Each boots Der Riese as a Stage of a Run in progress, with a long test Prep Phase so real shots land on a
-pinned, known-health ``target0`` zombie before the first round spawns anything.
-"""
+"""Stage setup, display checks and Headhunter targets for both Gauntlet modes (ADR-0005, #107)."""
 
 from __future__ import annotations
 
 import _common as common
 import _elite as el
+import _elite_captures as views
 import _pack_leader as pl
 import _world_state as ws
+from waw_harness import capture
 from waw_harness.scenarios import Scenario
 
 FUNDS = 20000
@@ -28,7 +26,8 @@ def gauntlet_dvars(map_short: str, *, cycle: int, stage: int, start_round: int, 
                    prep_s: int = PREP_S, extra: tuple[tuple[str, str], ...] = ()) -> tuple[tuple[str, str], ...]:
     """Run dvars that resume ``map_short`` as ``stage`` from ``start_round`` (as _elite_director does)."""
     others = [m for m in ("prototype", "asylum", "sumpf", "factory") if m != map_short]
-    order = [*others[: stage - 1], map_short, *others[stage - 1:]]
+    index = (stage - 1) % 4
+    order = [*others[:index], map_short, *others[index:]]
     dvars = dict(ws.run_dvars(cycle, stage, order, ("gauntlet_test_target_round", str(target_round)),
                               ("gauntlet_test_prep_duration", str(prep_s)), *extra))
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
@@ -52,7 +51,7 @@ def require_roll(ctx, *, stage: int, forced: bool):
     ctx.require("headhunter_rolled", roll.fields.get("ids") == "headhunter", roll.raw)
     ctx.require("stage", roll.fields.get("stage") == str(stage), roll.raw)
     ctx.require("forced" if forced else "natural_roll", roll.fields.get("forced") == ("1" if forced else "0"), roll.raw)
-    ctx.require("der_riese_pool", forced or roll.fields.get("pool") == "headhunter", roll.raw)
+    ctx.require("der_riese_pool", "headhunter" in roll.fields["pool"].split(","), roll.raw)
     apply = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=10.0, event="apply")
     ctx.require("badge_suffix", apply.fields.get("badge") == "HEADHUNTER" and ";badge= HEADHUNTER" in apply.raw, apply.raw)
     return roll
@@ -105,3 +104,52 @@ def arrange_target(ctx) -> None:
     ctx.send("spawn_zombie_at {} {} {} target0 {}".format(*TARGET, TARGET_HEALTH))
     ctx.send("freeze_ai 1")
     pl.reload(ctx)
+
+
+def stage_scenario(kind, short, ids, *, rogue=False, start=7, prep=12, extra=(), stage=2, cycle=1):
+    options = [("gauntlet_roguelite", str(int(rogue))), *extra]
+    if ids:
+        options.append(("gauntlet_test_directive", ids))
+    return Scenario(id=f"directive_{kind}_{short}", title=f"{kind} on {short} in Gauntlet (Roguelite={rogue})",
+                    map_name=f"nazi_zombie_{short}", tiers=("nightly",), fresh_boot=True, launch_cmd="+map",
+                    dvars=gauntlet_dvars(short, cycle=cycle, stage=stage, start_round=start, target_round=start + 6,
+                                         prep_s=prep, extra=tuple(options)), timeout_s=600.0,
+                    render_timeout_s=0.0 if short == "sumpf" else 150.0, boot_timeout_s=240.0)
+
+
+def check_stage(ctx, ids):
+    roll = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=0, timeout_s=60.0)
+    common.record(ctx, "directive", roll.raw)
+    ctx.require("rolled", roll.fields.get("ids") == ids, roll.raw)
+    prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=roll.offset, timeout_s=90.0)
+    name = ids.upper().replace("_", " ").replace(",", "+")
+    ctx.wait_build_parity()
+    probe = ctx.probe("directive")
+    ctx.require("displayed", probe.get("prep") == name and name in probe.get("badge", ""), str(probe))
+    return prep
+
+
+def blackout(short, *, rogue):
+    return stage_scenario("blackout", short, "blackout", rogue=rogue, prep=15,
+                          extra=(("gauntlet_test_autoclear", "1"),))
+
+
+def check_blackout(ctx):
+    with ctx.step("fog"):
+        prep = check_stage(ctx, "blackout")
+        ctx.send("invuln 1")
+        # The fog transition takes two game seconds. Shi No Numa can also hold its intro
+        # over the running game for minutes, so require real scenery in the centre.
+        pl.wait_game_ms(ctx, 3000)
+        lit = views.wait_lit(ctx, views.DARK_INTRO_LIT_TIMEOUT_S if ctx.spec.map_name == "nazi_zombie_sumpf"
+                             else views.LIT_TIMEOUT_S)
+        ctx.require("visible_playfield", lit >= views.MIN_LUMA, str(lit))
+        frame = ctx.capture("blackout_fog")
+    with ctx.step("second_round_ammo"):
+        drop = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=prep.offset,
+                              timeout_s=150, event="full_ammo")
+        ctx.require("ordinal_and_cap", (drop.fields["ordinal"], drop.fields["cap"]) == ("2", "5"), drop.raw)
+        common.record(ctx, "forced_drop", drop.raw)
+        ctx.capture("blackout_ammo")
+        variance = capture.region_variance(capture.read_png(frame.path))
+        ctx.require("nonblank_fog_frame", variance >= 20, str(variance))

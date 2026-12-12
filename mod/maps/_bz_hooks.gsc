@@ -358,6 +358,7 @@ bz_ensure_default_modules_registered()
 	// Gauntlet modules (maps\_gauntlet_directives) register hooks through this local pointer, so they
 	// add no cross-file reference to _bz_hooks (WaW 1.7 MAX_PRECACHE_ENTRIES; Gauntlet ADR-0005).
 	level.bz_register_hook_fn = ::bz_register_hook;
+	level.bz_recompute_rate_fn = ::bz_recompute_zombie_move_rate;
 
 	// Zombie Variants first, so a variant's hit multiplier applies before Class and Perk damage saves.
 	maps\_bz_variants::bz_variants_register( bz_variants_api() );

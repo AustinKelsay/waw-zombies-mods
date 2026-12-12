@@ -36,14 +36,29 @@ format_gauntlet_badge_text( cycle, stage, target_round, mode_label, next_display
 		s = Int( stage );
 	}
 
-	text = label + " - C" + c + " S" + s;
+	text = "C" + c + " S" + s;
 	if ( IsDefined( directive_suffix ) && directive_suffix != "" )
 	{
 		text += directive_suffix;
 	}
 	if ( IsDefined( next_display ) && next_display != "" )
 	{
-		text += " | Next: " + next_display;
+		if ( text.size + next_display.size + 9 > 48 && next_display == "Nacht der Untoten" )
+		{
+			next_display = "Nacht";
+		}
+		if ( text.size + next_display.size + 9 > 48 )
+		{
+			text += " > " + next_display;
+		}
+		else
+		{
+			text += " | Next: " + next_display;
+		}
+	}
+	if ( text.size + label.size + 3 <= 48 || !IsDefined( directive_suffix ) || directive_suffix == "" )
+	{
+		return label + " - " + text;
 	}
 	return text;
 }

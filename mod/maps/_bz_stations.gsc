@@ -1884,7 +1884,8 @@ bz_stations_open_for_player( player, station_id, source )
 
 bz_stations_get_single_pap_price()
 {
-	return 5000;
+	rules = bz_stations_get_rules_api();
+	return [[ rules.bz_station_price ]]( 5000 );
 }
 
 bz_stations_try_buy_single_pap( player, weapon_name )
@@ -2725,7 +2726,8 @@ bz_wallbuy_price( item )
 {
 	if ( item == "pap_cluster" )
 	{
-		return bz_get_pap_upgrade_price( "pap_cluster" );
+		rules = bz_stations_get_rules_api();
+		return [[ rules.bz_get_pap_upgrade_price ]]( "pap_cluster", true );
 	}
 	return bz_get_special_gear_price( item );
 }
@@ -2776,7 +2778,7 @@ bz_wallbuy_purchase( player, item, source )
 	}
 	else if ( category == "pap" )
 	{
-		res = [[ state.bz_try_buy_pap_upgrade ]]( player, item, weapon_name, true );
+		res = [[ state.bz_try_buy_pap_upgrade ]]( player, item, weapon_name, true, true );
 	}
 	else
 	{

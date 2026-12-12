@@ -130,7 +130,7 @@ resolve_prep_phase_duration( stage_info )
 		return override_prep;
 	}
 
-	// A Directive may set its own Prep Phase length (Gauntlet ADR-0005); the tracer's Headhunter does not.
+	// A Directive may set its own Prep Phase length (Gauntlet ADR-0005).
 	if ( IsDefined( level.gauntlet_directive_prep_s ) && Int( level.gauntlet_directive_prep_s ) > 0 )
 	{
 		return Int( level.gauntlet_directive_prep_s );
@@ -440,6 +440,10 @@ apply_high_round_start( state, stage_info )
 		base_delay = level.zombie_vars["zombie_spawn_delay"];
 	}
 	spawn_delay = maps\_gauntlet_rules::calculate_zombie_spawn_delay( start_round, base_delay );
+	if ( IsDefined( level.gauntlet_spawn_delay_mult ) )
+	{
+		spawn_delay = spawn_delay * level.gauntlet_spawn_delay_mult;
+	}
 	level.zombie_vars["zombie_spawn_delay"] = spawn_delay;
 
 	init_high_round_chalk_hud( start_round );

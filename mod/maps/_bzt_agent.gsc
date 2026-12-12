@@ -2788,6 +2788,10 @@ bzt_agent_probe_ai()
 		if ( IsDefined( z ) && IsAlive( z ) )
 		{
 			out = out + ";z" + listed + "=" + bzt_agent_vec( z.origin ) + "/" + z.health;
+			if ( listed == 0 )
+			{
+				out += ";rate=" + bzt_agent_move_rate( z ) + ";base_rate=" + bzt_agent_base_rate( z );
+			}
 			listed++;
 		}
 	}

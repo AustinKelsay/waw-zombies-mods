@@ -165,6 +165,12 @@ bz_test_publish_client_stage( payload )
 	// Directive knob (Gauntlet ADR-0005): gauntlet_test_directive <id[,id]|none> forces this Stage's roll.
 	// The release seam publishes nothing.
 	level.gauntlet_test_directive = GetDvar( "gauntlet_test_directive" );
+	// A forced roll belongs to this Stage. Let the next map exercise normal selection.
+	// "none" keeps baseline scenarios free of modifiers for their whole Run.
+	if ( level.gauntlet_test_directive != "" && level.gauntlet_test_directive != "none" )
+	{
+		SetDvar( "gauntlet_test_directive", "" );
+	}
 	if ( GetDvarInt( "bzt_agent" ) != 1 )
 	{
 		return;

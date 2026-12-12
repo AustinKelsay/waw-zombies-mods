@@ -174,6 +174,9 @@ def require_station_spawns(ctx, plan: MapPlan) -> None:
 def visit_stations(ctx, plan: MapPlan) -> None:
     """Open each Station with real Use and exercise perk purchases by click."""
     score = int(ctx.probe("hud")["score"])
+    roll = ctx.tail.first_since(ctx.tail.map_cursor(), "GAUNTLET_EVENT", "DIRECTIVE")
+    bargain = roll is not None and "bargain_bin" in roll.fields["ids"].split(",")
+    price = common.JUGGERNOG_COST * 3 // 4 if bargain else common.JUGGERNOG_COST
     for station in plan.stations:
         with ctx.step(f"station_{station}"):
             common.open_station(ctx, station, spots=plan.stations)
@@ -181,10 +184,10 @@ def visit_stations(ctx, plan: MapPlan) -> None:
             if station == "perks":
                 event = common.click_item(ctx, station, "btn_perk_juggernog", "juggernog", spots=plan.stations)
                 common.close_station(ctx)
-                score = common.expect_purchase(ctx, event, status="ok", cost=common.JUGGERNOG_COST, score_before=score)
+                score = common.expect_purchase(ctx, event, status="ok", cost=price, score_before=score)
                 if plan is VERRUCKT:
                     common.buy_from_station(ctx, station, "btn_t2_juggernog", "juggernog",
-                                            cost=common.JUGGERNOG_T2_COST, score_before=score, spots=plan.stations)
+                                            cost=2 * price, score_before=score, spots=plan.stations)
             else:
                 common.close_station(ctx)
             hud = ctx.probe("hud")
@@ -277,6 +280,11 @@ def run_gauntlet(ctx, plan: MapPlan) -> None:
         common.record(ctx, "stage_init", stage.fields)
         want = str(CYCLE_ORDER.index(plan.map_name.removeprefix("nazi_zombie_")) + 1)
         ctx.require("stage_number", (stage.fields.get("cycle"), stage.fields.get("stage")) == ("1", want), stage.raw)
+        roll = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=stage.offset, timeout_s=15.0)
+        common.record(ctx, "directive", roll.raw)
+        pool = roll.fields["pool"].split(",")
+        expected = roll.fields["ids"] == "none" if want == "1" else roll.fields["ids"] in pool
+        ctx.require("natural_stage_rule", roll.fields["forced"] == "0" and expected, roll.raw)
         require_parity(ctx)
         require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=FUNDS)
