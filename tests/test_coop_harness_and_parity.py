@@ -167,6 +167,22 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_bounty_at_handoff_requires_one_payment_each_or_unpaid_expiry(self):
+        from waw_harness.coop import assert_bounty_settled
+        from waw_harness.scenarios import ScenarioFailure
+
+        host = "GAUNTLET_EVENT|BOUNTY_PAID|slot=0;amount=1500;score=3400\n"
+        guest = "GAUNTLET_EVENT|BOUNTY_PAID|slot=1;amount=1500;score=1500\n"
+        done = "GAUNTLET_EVENT|BOUNTY|id=untouchable;event=complete\n"
+        drop = "GAUNTLET_EVENT|BOUNTY_COMPLETE|id=untouchable;players=2;amount=1500;ammo=1\n"
+        expired = "GAUNTLET_EVENT|BOUNTY|id=untouchable;event=expired\n"
+        assert_bounty_settled(host + guest + done + drop, "untouchable", 1500)
+        assert_bounty_settled(expired, "untouchable", 1500)
+        for log in ("", expired + host, host + done + drop, host * 2 + done + drop,
+                    host + guest + done + drop * 2, host + guest + done + drop.replace("ammo=1", "ammo=0")):
+            with self.subTest(log=log), self.assertRaises(ScenarioFailure):
+                assert_bounty_settled(log, "untouchable", 1500)
+
     def test_mismatch_match_uses_the_separate_guest_command(self):
         from unittest.mock import Mock, patch
 

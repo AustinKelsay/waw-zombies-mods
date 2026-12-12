@@ -42,6 +42,23 @@ def assert_stage_entry(log: str, map_name: str, stage: int, run_id: str, start_r
     raise scenarios.ScenarioFailure(f"No STAGE_INIT for C1 S{stage} on {map_name}, run {run_id}, R{start_round}")
 
 
+def assert_bounty_settled(log: str, bounty_id: str, amount: int) -> None:
+    """Check a two-player Stage from its roll through Stage Clear, before the lobby handoff."""
+    events = parse_events(log, families=("GAUNTLET_EVENT",))
+    outcomes = [e.fields["event"] for e in events if e.event_type == "BOUNTY"
+                and e.fields.get("id") == bounty_id and e.fields.get("event") in ("complete", "expired")]
+    paid = sorted((e.fields.get("slot", ""), e.fields.get("amount", ""))
+                  for e in events if e.event_type == "BOUNTY_PAID")
+    drops = [e for e in events if e.event_type == "BOUNTY_COMPLETE"]
+    if outcomes == ["expired"] and not paid and not drops:
+        return
+    if (outcomes == ["complete"] and paid == [("0", str(amount)), ("1", str(amount))]
+            and len(drops) == 1 and drops[0].matches(id=bounty_id, players=2, amount=amount, ammo=1)):
+        return
+    raise scenarios.ScenarioFailure(
+        f"Unexpected {bounty_id} result {outcomes}, payments {paid}, rewards {[e.raw for e in drops]}")
+
+
 def player_records(reply: bridge.BridgeReply) -> dict[str, dict[str, str]]:
     records = reply.probe_records()
     players = {record["player"]: record for record in records if "player" in record}

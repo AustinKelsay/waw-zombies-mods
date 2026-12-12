@@ -863,7 +863,9 @@ partyless client. They prove the actual next-map load and Run/points continuity,
 real party returns to its lobby. Offline tests exercise the stock-ordered lobby hand-back,
 explicit map override, and reset of the stock postgame state and transient arrival marker. The actual two-player acceptance scenario
 is `coop_gauntlet_transitions`. At Stages 2 and 3 it also checks the two-player Bounty target,
-fresh progress, payout amount and exclusion of the previous Stage’s Bounty.
+fresh progress, payout amount and exclusion of the previous Stage’s Bounty. Before leaving Stage 2,
+a completed Bounty must have paid each slot once and spawned one Max Ammo. An expired Bounty must
+have paid neither slot.
 
 Each side of every co-op match saves a `*.fx_limits.json` beside the console log. The report counts all
 engine FX limit warnings and records the eight preceding game events for each of the first twelve warnings.

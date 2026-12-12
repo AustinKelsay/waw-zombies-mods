@@ -6,7 +6,7 @@ import random
 import secrets
 import time
 
-from waw_harness.coop import arrange, assert_stage_entry, start_map, wait_parity
+from waw_harness.coop import arrange, assert_bounty_settled, assert_stage_entry, start_map, wait_parity
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
 NACHT = "nazi_zombie_prototype"
@@ -82,6 +82,8 @@ def run(pair):
             cursors = pair.cursors()
             clear = pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_CLEAR", timeout=210,
                                    next_map=next_map, next_stage=stage)
+            if previous_bounty:
+                assert_bounty_settled(pair.host.tail.slice(boot["host"]), previous_bounty, 1500)
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION",
                            mode="coop", next_map=next_map, player_count=2)
             pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "TRANSITION_PATH", path="stage_clear",
