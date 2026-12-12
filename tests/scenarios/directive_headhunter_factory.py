@@ -1,6 +1,6 @@
 """#426. Headhunter on Der Riese in Zombie Gauntlet, Stage 2 (Gauntlet ADR-0005, #107).
 
-Boots Der Riese as Cycle 1 Stage 2 of a Run in progress from round 7, with a 120 s test Prep Phase. Asserts:
+Boots Der Riese as Cycle 1 Stage 2 of a Run in progress from round 7, with the ordinary 45 s Prep Phase. Asserts:
   - the Stage's forced roll is Headhunter (DIRECTIVE, then event=apply);
   - Prep Phase start announces it in bold, and the badge and Prep banner carry it (frame-captured, and
     probe directive reads both);
@@ -29,6 +29,8 @@ def run(ctx) -> None:
     with ctx.step("roll_and_prep_announcement"):
         roll = dv.require_roll(ctx, stage=2, forced=True)
         dv.require_prep_announcement(ctx, roll)
+        prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=roll.offset, timeout_s=10)
+        ctx.require("ordinary_prep", prep.fields["duration"] == "45", prep.raw)
 
     with ctx.step("body_shot_0_7x"):
         dv.arrange_target(ctx)
@@ -52,7 +54,7 @@ def run(ctx) -> None:
         ctx.send("freeze_ai 0")
 
     with ctx.step("first_round_announcement"):
-        announce = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=dv.PREP_S + 60.0,
+        announce = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE_EFFECT", since=roll.offset, timeout_s=180.0,
                                   event="announce", when="round")
         common.record(ctx, "announce_round", announce.raw)
         ctx.capture("first_round_announcement")

@@ -85,7 +85,7 @@ class PureRules(unittest.TestCase):
     def test_pool_on_every_stock_map(self):
         for m in MAPS:
             pool = _list(self.call("directive_pool", m, 13))
-            self.assertEqual(pool, CORE if m == "nazi_zombie_sumpf" else CORE + ["blackout"], m)
+            self.assertEqual(pool, CORE + ["blackout"], m)
         self.assertEqual(_list(self.call("directive_pool", "unknown", 13)), [])
         self.assertEqual(_list(self.call("directive_known_ids")), CORE + ["blackout"])
 

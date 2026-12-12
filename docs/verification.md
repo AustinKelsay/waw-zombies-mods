@@ -422,7 +422,6 @@ The release build has no force option. The host can disable the system with `gau
 | `directive_marked_factory` and `hud_census_three_elites_roguelite_factory` | An extra Elite in round 8 pays 400 on a player kill. With Marked, a full squad of Companions, all perks and three Elites, the steady HUD peak must stay at or below 29. |
 | `directive_stack_factory` | The host rolls two different rules for Stage 9 in Roguelite, skipping both previous rules. |
 
-To repeat the excluded Shi No Numa fog check, request `directive_blackout_sumpf` by exact name.
 For `directive_blackout_*`, inspect `blackout_fog.png` and `blackout_ammo.png` in each scenario bundle.
 Check nearby cover and open paths as well as the badge. A frame with just the HUD or the loading
 screen is insufficient. The log must show a successful forced Max Ammo on the second local round
@@ -435,7 +434,7 @@ The December 11, 2026 Blackout checks used the isolated playtest profile.
 | Nacht der Untoten | Roguelite | Pass. The bars, machine and floor stay clear as the courtyard darkens. |
 | Verrückt | Zombie Gauntlet | Pass. The doorway and barricade remain distinct from the far wall. |
 | Der Riese | Roguelite | Pass. The raised platform edge and the two lit arches remain visible. |
-| Shi No Numa | Zombie Gauntlet | Excluded. The intro stayed black through the 300-second visibility check despite confirmed ammo drops on local rounds 2, 4 and 6. Fog readability remains unverified. |
+| Shi No Numa | Zombie Gauntlet | Pass at 1280×720. The hut beams, floor openings and barrel stay visible. Earlier 800×600 runs never cleared the intro, so those frames were discarded. |
 
 ### Map World State (`#128`, Gauntlet ADR-0002)
 

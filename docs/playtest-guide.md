@@ -300,7 +300,7 @@ In Zombie Gauntlet and Gauntlet Roguelite, the host rolls the same rules for eve
 - **Blitz** makes ordinary zombies move 15% faster and cuts the delay between spawns by 25%. Hits and kills pay 25% more. Check that Elites keep their own speeds.
 - **Bargain Bin** gives everyone the 475-point Mystery Box price, including the Broker. The stock Box prompt can still show 950. Stations, Roguelite machines and Tier II at stock machines cost 25% less. Stock Tier I, wall buys, doors and debris stay at full price. Prep lasts 30 seconds instead of 45.
 - **Marked** adds one Elite per ordinary round from round 8, up to the usual limit. Each pays 400 points before bonuses.
-- **Blackout** skips Shi No Numa. On the other maps it brings heavy fog and raises the normal Power-up limit to five. A free Max Ammo drops by a player on rounds 2, 4, 6 and 8 of the Stage. It never pairs with Blitz. Report any map or room where you can’t see an approaching zombie in time.
+- **Blackout** brings heavy fog and raises the normal Power-up limit to five. A free Max Ammo drops by a player on rounds 2, 4, 6 and 8 of the Stage. It never pairs with Blitz. Report any map or room where you can’t see an approaching zombie in time.
 
 ## Gauntlet Roguelite
 

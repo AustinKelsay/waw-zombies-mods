@@ -129,15 +129,7 @@ directive_pool( map_name, start_round )
 	{
 		return pool;
 	}
-	ids = directive_known_ids();
-	for ( i = 0; i < ids.size; i++ )
-	{
-		if ( ids[i] != "blackout" || m != "nazi_zombie_sumpf" )
-		{
-			pool[pool.size] = ids[i];
-		}
-	}
-	return pool;
+	return directive_known_ids();
 }
 
 // Pairs that never stack: Blitz with Blackout (fast sprinters in fog are unreadable).

@@ -11,19 +11,18 @@ from waw_harness import capture
 from waw_harness.scenarios import Scenario
 
 FUNDS = 20000
-PREP_S = 120
 TARGET_HEALTH = 5000
 FLOOR = el.FLOOR
 SHOT_YAW = el.SHOT_YAW
 TARGET = el.SHOT_TARGET  # 160 units out from the open floor
 BODY_PITCHES = (7, 4, 11, 9, 2, 13)  # torso about 40 up at 160 units, from eye height
-HEAD_PITCHES = (0, -1, 1, -2, 2, -3, -1)
+HEAD_PITCHES = (-1, -2, 0, -3, 1)
 HEAD_LOCS = {"head", "helmet", "neck"}
 ANNOUNCE = "DIRECTIVE: HEADHUNTER - headshots 2x, body shots 0.7x"
 
 
 def gauntlet_dvars(map_short: str, *, cycle: int, stage: int, start_round: int, target_round: int,
-                   prep_s: int = PREP_S, extra: tuple[tuple[str, str], ...] = ()) -> tuple[tuple[str, str], ...]:
+                   prep_s: int = 0, extra: tuple[tuple[str, str], ...] = ()) -> tuple[tuple[str, str], ...]:
     """Run dvars that resume ``map_short`` as ``stage`` from ``start_round`` (as _elite_director does)."""
     others = [m for m in ("prototype", "asylum", "sumpf", "factory") if m != map_short]
     index = (stage - 1) % 4
@@ -85,17 +84,20 @@ def target_health(ctx) -> int | None:
 def shot_until(ctx, pitches, *, want_head: bool, ads: bool) -> tuple[object, int, int]:
     """Real pistol shots at the pinned target0 until a Headhunter hit of the wanted kind is logged.
     Returns (hit event, health before the shot, health after)."""
-    for pitch in pitches:
+    # A frozen zombie can lean to either side of its origin. At this distance two
+    # degrees cover about six units. Check the actual hit location after every shot.
+    offsets = (0, -2, 2) if want_head else (0,)
+    for yaw, pitch in ((SHOT_YAW + offset, pitch) for offset in offsets for pitch in pitches):
+        if pl.held_clip(ctx) == 0:
+            pl.reload(ctx)
         cursor = ctx.tail.cursor()
         before = target_health(ctx)
         pl.stand(ctx, FLOOR, SHOT_YAW)
-        ctx.send(f"face {SHOT_YAW} {pitch}")
+        ctx.send(f"face {yaw} {pitch}")
         el.fire(ctx, ads)
         hits = [e for e in effects(ctx, cursor, "hit") if (e.fields.get("loc") in HEAD_LOCS) == want_head]
         if hits:
             return hits[0], before, target_health(ctx)
-        if before is not None and target_health(ctx) not in (None, before):
-            pl.reload(ctx)  # a hit of the other kind landed; the next pitch tries again
     return None, 0, 0
 
 
