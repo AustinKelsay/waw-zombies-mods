@@ -3,6 +3,7 @@ import time
 
 import _common as common
 import _directive as dv
+from _next_map import wait_stage_init
 import _world_state as ws
 
 SCENARIO = dv.scenario(
@@ -23,8 +24,9 @@ def run(ctx):
         earned = ctx.wait_event("GAUNTLET_EVENT", "BOON", since=stage.offset, timeout_s=145, event="earned")
         ctx.require("one_credit", earned.fields["pending"] == "1" and earned.fields["owned"] == "0", earned.raw)
     with ctx.step("choose_during_prep"):
-        stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=earned.offset, timeout_s=210,
-                               map="nazi_zombie_prototype", stage="5")
+        stage = wait_stage_init(ctx, "nazi_zombie_prototype", earned.offset)
+        ctx.require("nacht_stage_five", stage.fields["map"] == "nazi_zombie_prototype" and
+                    stage.fields["stage"] == "5", stage.raw)
         offer = ctx.wait_event("GAUNTLET_EVENT", "BOON", since=stage.offset, timeout_s=60, event="offer")
         cards = offer.fields["offer"][1:]
         ctx.require("three_distinct", len(cards) == len(set(cards)) == 3 and set(cards) <= set("DSAHET"), offer.raw)
