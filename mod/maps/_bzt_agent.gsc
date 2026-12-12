@@ -56,7 +56,7 @@
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
 // whole round).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg|directive.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg|directive|bounty.
 // probe directive (#426): this Stage's Directive ids, the badge and Prep texts, the saved last roll and the
 // Headhunter hit counters. The roll knob is the dvar gauntlet_test_directive <id[,id]|none> (set at boot).
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
@@ -1367,6 +1367,18 @@ bzt_agent_probe( seq, toks, p )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_variant() );
 		return bzt_agent_result( true, "", "kind=variant" );
+	}
+	if ( kind == "bounty" )
+	{
+		data = "id=none";
+		if ( IsDefined( level.gauntlet_bounty ) )
+		{
+			b = level.gauntlet_bounty;
+			data = "id=" + b.id + ";target=" + b.target + ";progress=" + b.progress +
+				";token=" + bzt_agent_dash( level.gauntlet_bounty_token );
+		}
+		bzt_agent_emit( "PROBE", head + data );
+		return bzt_agent_result( true, "", "kind=bounty" );
 	}
 	if ( kind == "directive" )
 	{

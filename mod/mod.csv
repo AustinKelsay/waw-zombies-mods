@@ -21,6 +21,7 @@ rawfile,maps/_gauntlet_transition.gsc
 rawfile,maps/_gauntlet_world.gsc
 rawfile,maps/_gauntlet_roguelite.gsc
 rawfile,maps/_gauntlet_directives.gsc
+rawfile,maps/_gauntlet_bounties.gsc
 rawfile,maps/_gauntlet_mode.gsc
 rawfile,maps/_gauntlet_hud.gsc
 rawfile,maps/_gauntlet_bootstrap.gsc

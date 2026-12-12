@@ -1375,7 +1375,8 @@ bz_grenadier_on_wall_buy( player, weapon_name, origin, is_ammo )
 
 bz_grenadier_on_player_downed( player )
 {
-	if ( IsDefined( player.bz_grenade_totals ) )
+	// The perk reset runs first. Insurance keeps the perk and its reserve.
+	if ( IsDefined( player.bz_grenade_totals ) && !bz_grenadier_has( player ) )
 	{
 		bz_grenadier_reset( player );
 	}

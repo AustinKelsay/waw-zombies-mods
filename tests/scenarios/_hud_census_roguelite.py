@@ -72,6 +72,8 @@ def run(ctx, kinds: tuple[str, ...]) -> None:
     with ctx.step("arrive"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=60.0, map=MAP_NAME)
         ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=stage.offset, timeout_s=15.0, ids="marked")
+        bounty = ctx.wait_event("GAUNTLET_EVENT", "BOUNTY", since=stage.offset, timeout_s=60.0)
+        common.record(ctx, "active_bounty", bounty.raw)
         restored = ctx.wait_event("BZ_EVENT", "GAUNTLET_BZ_RESTORED", since=stage.offset, timeout_s=60.0, map=MAP_NAME)
         common.record(ctx, "restored", restored.fields)
         ctx.require("full_kit_restored", (restored.fields.get("t1"), restored.fields.get("t2"),

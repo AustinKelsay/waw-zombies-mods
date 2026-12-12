@@ -185,6 +185,12 @@ show_run_summary_overlay( summary, duration )
 	summary_fields[5] = maps\_gauntlet_log::kv( "total_rounds", summary.total_rounds_cleared );
 	// The final Stage's Directives (Gauntlet ADR-0005); built inline to add no script reference.
 	summary_fields[6] = "directives=" + run_summary_directives();
+	summary_fields[7] = "bounties=none";
+	if ( IsDefined( level.gauntlet_bounty ) )
+	{
+		b = level.gauntlet_bounty;
+		summary_fields[7] = "bounties=" + b.id + ":" + b.progress + "/" + b.target;
+	}
 	maps\_gauntlet_log::emit( "RUN_SUMMARY", maps\_gauntlet_log::join_fields( summary_fields ) );
 
 	huds = [];

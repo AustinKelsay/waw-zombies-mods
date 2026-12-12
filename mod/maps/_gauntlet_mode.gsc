@@ -251,10 +251,8 @@ on_stage_init()
 		reset_fields[3] = maps\_gauntlet_log::kv( "prev_run_id", state.run_id );
 		reset_fields[4] = maps\_gauntlet_log::kv( "map", current_map );
 		maps\_gauntlet_log::emit( "RUN_RESET", maps\_gauntlet_log::join_fields( reset_fields ) );
-
-		state = maps\_gauntlet_state::init_fresh_run( generate_run_id(), current_map );
 	}
-	else if ( !state.active )
+	if ( reset_reason != "" || !state.active )
 	{
 		state = maps\_gauntlet_state::init_fresh_run( generate_run_id(), current_map );
 	}
@@ -334,6 +332,7 @@ on_stage_ready( state, stage_info )
 
 	maps\_gauntlet_hud::init_gauntlet_hud( state, stage_info, level.gauntlet_effective_target_round );
 
+	maps\_gauntlet_bounties::bounty_start( state.stage, state.cycle, stage_info.start_round );
 	prep_duration = resolve_prep_phase_duration( stage_info );
 	if ( prep_duration > 0 )
 	{
@@ -505,7 +504,7 @@ run_prep_phase( state, stage_info, duration )
 	current_map = get_current_map_name();
 
 	start_fields = [];
-	start_fields[0] = maps\_gauntlet_log::kv( "cycle", state.cycle );
+	start_fields[0] = "cycle=" + state.cycle;
 	start_fields[1] = maps\_gauntlet_log::kv( "stage", state.stage );
 	start_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	start_fields[3] = maps\_gauntlet_log::kv( "duration", duration );
@@ -1056,6 +1055,11 @@ on_round_completed( completed_round )
 		return false;
 	}
 
+	if ( IsDefined( level.gauntlet_bounty_end_fn ) )
+	{
+		[[ level.gauntlet_bounty_end_fn ]]( completed_round );
+	}
+
 	if ( !maps\_gauntlet_rules::is_target_round_reached( completed_round, level.gauntlet_effective_target_round ) )
 	{
 		// Mid-Stage round-end checkpoint so any player who disconnects before
@@ -1064,6 +1068,10 @@ on_round_completed( completed_round )
 		return false;
 	}
 
+	if ( IsDefined( level.gauntlet_bounty_close_fn ) )
+	{
+		[[ level.gauntlet_bounty_close_fn ]]();
+	}
 	level.gauntlet_stage_cleared = true;
 	level notify( "gauntlet_stage_clear" );
 

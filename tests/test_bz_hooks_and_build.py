@@ -1634,7 +1634,7 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             )
             sc_patched = self.bm.inject_zombiemode_score_hooks(sc).decode("latin1")
             self.assertIn('cost = maps\\_bz_hooks::bz_points_modify( self, cost, "score" );', sc_patched)
-            self.assertIn("points = maps\\_bz_hooks::bz_points_modify( self, points, event );", sc_patched)
+            self.assertIn("points = maps\\_bz_hooks::bz_points_modify( self, points, event, mod, hit_location );", sc_patched)
             self.assertIn('IsDefined( level.zombie_vars["zombie_powerup_insta_kill_on"] )', sc_patched)
             self.assertNotIn("self achievement_notify(", sc_patched)
 

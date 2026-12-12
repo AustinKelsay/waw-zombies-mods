@@ -202,6 +202,7 @@ bz_perks_init()
 		return;
 	}
 	level.bz_perks_initialized = true;
+	level.bz_status_refresh_fn = ::bz_perks_update_hud;
 	level.bz_perks_hud_elems = [];
 	// #384: stock _zombiemode_perks and _gauntlet_perks lay out the shared perk row through this pointer.
 	level.bz_perk_row_layout_fn = ::bz_perks_layout_perk_row;
@@ -492,10 +493,16 @@ bz_perks_on_player_downed( player )
 	player.bz_dt2_active = false;
 	player.bz_extra_solo_revives = 0;
 	player.bz_max_primary_weapons = 2;
+	insured_caps = player.bz_weapon_max_reserve;
 	player.bz_weapon_max_reserve = [];
 	// Lose Double Ammo (2x) overflow on down, but clamp rather than erase surviving
 	// Double PaP (+50%) overflow because Double PaP persists across downs.
-	if ( IsDefined( player.bz_overflow_reserve ) )
+	if ( summary.insured && bz_state_has_apex( player, "double_ammo" ) )
+	{
+		// Keep the existing reserve without granting a refill.
+		player.bz_weapon_max_reserve = insured_caps;
+	}
+	else if ( IsDefined( player.bz_overflow_reserve ) )
 	{
 		ov_keys = GetArrayKeys( player.bz_overflow_reserve );
 		new_ov = [];
@@ -523,7 +530,10 @@ bz_perks_on_player_downed( player )
 		player.bz_overflow_reserve = [];
 	}
 	player.bz_invuln_until = 0;
-	player.bz_lucky_bonus = 0;
+	if ( !summary.insured )
+	{
+		player.bz_lucky_bonus = 0;
+	}
 	bz_lightweight_reset_air_state( player );
 
 	bz_perks_update_revive_state( player );
@@ -539,6 +549,7 @@ bz_perks_on_player_downed( player )
 	fields[3] = bz_log_kv( "cleared_apex", summary.cleared_apex.size );
 	fields[4] = bz_log_kv( "stripped_weapons", bz_perks_join_csv( stripped ) );
 	fields[5] = bz_log_kv( "max_weapons", summary.new_max_weapons );
+	fields[6] = bz_log_kv( "insured", summary.insured );
 	bz_log_emit( "PERK_DOWN_RESET", bz_log_join( fields ) );
 }
 
@@ -558,6 +569,10 @@ bz_perks_on_player_revived( player, reviver )
 	}
 
 	bz_state_ensure_init( player );
+	if ( bz_state_has_apex( player, "lightweight_heavy" ) )
+	{
+		bz_perks_update_lightweight_heavy( player );
+	}
 	max_weapons = bz_state_get_max_primary_weapons( player );
 	player.bz_max_primary_weapons = max_weapons;
 
@@ -1023,6 +1038,10 @@ bz_perks_on_item_purchased( ctx )
 	else if ( cat == "apex" )
 	{
 		bz_perks_apply_apex_perk( player, item_id );
+	}
+	else if ( cat == "requisition" )
+	{
+		bz_perks_update_hud( player );
 	}
 }
 
@@ -2353,6 +2372,19 @@ bz_perks_collect_hud_tokens( player )
 	if ( bz_perks_is_invulnerable( player ) )
 	{
 		tokens[tokens.size] = "INVULN";
+	}
+
+	if ( IsDefined( level.gauntlet_bounty_token ) && level.gauntlet_bounty_token != "" )
+	{
+		tokens[tokens.size] = level.gauntlet_bounty_token;
+	}
+	if ( IsDefined( player.gauntlet_adrenaline ) && player.gauntlet_adrenaline )
+	{
+		tokens[tokens.size] = "ADRENALINE";
+	}
+	if ( IsDefined( player.gauntlet_insured ) && player.gauntlet_insured )
+	{
+		tokens[tokens.size] = "INSURED";
 	}
 
 	// 7. Zombie Gauntlet Parked Equipment with its count and where it comes back (#388), through the

@@ -1,6 +1,6 @@
-# Playtest Guide: v0.16.0 (Stage Directives)
+# Playtest Guide: v0.17.0 (Bounties and Requisitions)
 
-What changed in recent builds, up to v0.16.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.17.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -10,7 +10,12 @@ What changed in recent builds, up to v0.16.0, and what to try. For a plain-langu
 
 ## What to try
 
-New in v0.16.0
+New in v0.17.0
+
+- Check the [Bounty](#bounties-and-requisitions) on STATUS with a teammate. Take turns adding kills, compare the reward on both screens, and try a late join.
+- At Stage 5, buy each Requisition and try buying it twice. Check the shared Supply Drop limit and the personal limits after a revive and at Stage Clear.
+
+From v0.16.0
 
 - Check the [Directives](#stage-directives) on arrival in both Gauntlet modes. Compare the badge with your teammate’s, including after a map change.
 - Reach Stage 9 with a full squad and check that you can see both rules, the next map and the Elite names.
@@ -145,7 +150,7 @@ Hold Use while facing a Station in Enhanced Mode or Zombie Gauntlet. These door 
 
 Der Riese uses the stock machine for Tier 1 and Double Pack-a-Punch. Every upgraded gun has a visible muzzle spark and its name with (PaP I) or (PaP II) in the HUD, including after a Stage change. Check that switching to a gun without an upgrade removes the mark. Link all three teleporters to open it. On Verrückt, the power switch opens the divider between the starting wings.
 
-The Squad Station hires and upgrades Companions only (ADR-0011). With Companions off it is not spawned. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
+The Squad Station hires and upgrades Companions. In both Gauntlet modes it also offers Requisitions, even with Companions off. The PaP Cluster Grenade moved to the Pack-a-Punch Station; on Der Riese it is a wall buy on the mainframe's west base wall that sells once Pack-a-Punch is linked.
 
 ## Wall buys
 
@@ -291,6 +296,27 @@ The Ray Gun's 1.25x multiplies with the other damage bonuses (Armor Piercing, Do
 - **Map World State:** bought doors and debris, and the power switch, are remembered per Stock Map for the rest of the Run. When a later Stage revisits a map, they are already open and on before the Prep Phase. Restoring them costs nothing. The first visit to each map starts closed. A Team Wipe or a new Run clears it. Nacht der Untoten and Shi No Numa have no power switch.
 - **Points Floor:** you start each Stage with at least 100 points x its first round, never less than 500 or more than 2,000 (round 7: 700; round 13: 1,300; round 20 and up: 2,000). If you have more, you keep it.
 - **Portal Grenade:** if you own it, you hold it with full charges from the start of the Prep Phase instead of getting it back at the next round start.
+
+## Bounties and Requisitions
+
+Both Gauntlet modes roll one optional squad Bounty from Stage 2, skipping the previous one. STATUS updates in steps. The squad size at Prep sets the target for that Stage. Only player kills count. Hellhounds count for the first two challenges.
+
+| Bounty | Cycle 1 | Cycle 2 onward |
+|---|---|---|
+| Sharpshooter | 40 headshot kills plus 20 per extra player | 60 plus 30 per extra player |
+| Close Quarters | 15 melee kills plus 8 per extra player | 20 plus 10 per extra player |
+| Untouchable | One full round without a zombie or Hellhound hurting any player | Same |
+| Elite Hunter | 3 Elite kills | 6 Elite kills |
+
+Elite Hunter requires a Stage starting at round 12 or higher, or 8 with Marked. Complete the challenge before leaving the map for one Max Ammo and a flat 1,500 points each, even if downed. The payout rises by 1,000 per Cycle to a maximum of 4,500. Missing it costs nothing.
+
+The Squad Station unlocks three Requisitions at Cycle 2 (Stage 5). Bargain Bin discounts each by 25%.
+
+- Supply Drop costs 4,000. The squad can call one Max Ammo per round, even at the normal drop limit.
+- Adrenaline costs 7,500. Deal 25% more damage through the end of the Stage, even after a down. Companions get no boost.
+- Apex Insurance costs 5,000. Keep every Apex Perk on your next down this Stage. Standard perks and upgrades still go away. A Second Chance save leaves the insurance intact.
+
+Adrenaline and Apex Insurance are each limited to one purchase per player per Stage. Neither carries to the next map.
 
 ## Stage Directives
 

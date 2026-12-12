@@ -778,11 +778,12 @@ bz_state_on_player_downed( player, current_primary_count )
 		}
 	}
 
+	summary.insured = IsDefined( player.gauntlet_insured ) && player.gauntlet_insured;
 	apex_ids = maps\_bz_rules::bz_get_apex_perk_ids();
 	for ( i = 0; i < apex_ids.size; i++ )
 	{
 		aid = apex_ids[i];
-		if ( bz_state_has_apex( player, aid ) )
+		if ( !summary.insured && bz_state_has_apex( player, aid ) )
 		{
 			summary.cleared_apex[summary.cleared_apex.size] = aid;
 		}
@@ -791,8 +792,16 @@ bz_state_on_player_downed( player, current_primary_count )
 	// Clear perks lost on down
 	player.bz_perks = [];
 	player.bz_perks_t2 = [];
-	player.bz_apex_perks = [];
-	player.bz_second_chance_ready = false;
+	if ( summary.insured )
+	{
+		// Do not re-arm a spent Second Chance or allow another insurance purchase.
+		player.gauntlet_insured = false;
+	}
+	else
+	{
+		player.bz_apex_perks = [];
+		player.bz_second_chance_ready = false;
+	}
 
 	new_max = 2;
 	excess = 0;
