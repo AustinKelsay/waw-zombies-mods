@@ -276,8 +276,8 @@ on_stage_init()
 	level.gauntlet_zombie_sampled = false;
 
 	init_fields = [];
-	init_fields[0] = maps\_gauntlet_log::kv( "cycle", state.cycle );
-	init_fields[1] = maps\_gauntlet_log::kv( "stage", state.stage );
+	init_fields[0] = "cycle=" + state.cycle;
+	init_fields[1] = "stage=" + state.stage;
 	init_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	init_fields[3] = maps\_gauntlet_log::kv( "start_round", stage_info.start_round );
 	init_fields[4] = maps\_gauntlet_log::kv( "target_round", effective_target_round );
@@ -459,8 +459,8 @@ apply_high_round_start( state, stage_info )
 	}
 
 	fields = [];
-	fields[0] = maps\_gauntlet_log::kv( "cycle", state.cycle );
-	fields[1] = maps\_gauntlet_log::kv( "stage", state.stage );
+	fields[0] = "cycle=" + state.cycle;
+	fields[1] = "stage=" + state.stage;
 	fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	fields[3] = maps\_gauntlet_log::kv( "start_round", start_round );
 	fields[4] = maps\_gauntlet_log::kv( "zombie_health", target_health );
@@ -505,7 +505,7 @@ run_prep_phase( state, stage_info, duration )
 
 	start_fields = [];
 	start_fields[0] = "cycle=" + state.cycle;
-	start_fields[1] = maps\_gauntlet_log::kv( "stage", state.stage );
+	start_fields[1] = "stage=" + state.stage;
 	start_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	start_fields[3] = maps\_gauntlet_log::kv( "duration", duration );
 	maps\_gauntlet_log::emit( "PREP_PHASE_START", maps\_gauntlet_log::join_fields( start_fields ) );
@@ -524,6 +524,7 @@ run_prep_phase( state, stage_info, duration )
 
 	level thread destroy_prep_huds_on_end_game( title_hud );
 
+	maps\_gauntlet_boons::boon_prep( true );
 	for ( remaining = duration; remaining > 0; remaining-- )
 	{
 		if ( IsDefined( level.intermission ) && level.intermission )
@@ -537,6 +538,7 @@ run_prep_phase( state, stage_info, duration )
 		wait( 1.0 );
 	}
 
+	maps\_gauntlet_boons::boon_prep( false );
 	level notify( "gauntlet_prep_phase_done" );
 
 	if ( IsDefined( title_hud ) )
@@ -550,8 +552,8 @@ run_prep_phase( state, stage_info, duration )
 	}
 
 	end_fields = [];
-	end_fields[0] = maps\_gauntlet_log::kv( "cycle", state.cycle );
-	end_fields[1] = maps\_gauntlet_log::kv( "stage", state.stage );
+	end_fields[0] = "cycle=" + state.cycle;
+	end_fields[1] = "stage=" + state.stage;
 	end_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	end_fields[3] = maps\_gauntlet_log::kv( "duration", duration );
 	maps\_gauntlet_log::emit( "PREP_PHASE_END", maps\_gauntlet_log::join_fields( end_fields ) );
@@ -821,6 +823,7 @@ apply_player_starting_points( player, start_round, current_map, is_late_join )
 	fields[5] = maps\_gauntlet_log::kv( "floor", roster_entry.floor );
 	maps\_gauntlet_log::emit( "POINTS_APPLIED", maps\_gauntlet_log::join_fields( fields ) );
 
+	maps\_gauntlet_boons::boon_restore( player, roster_entry.player_key );
 	maps\_gauntlet_perks::restore_player_perks( player, current_map );
 
 	if ( maps\_bz_hooks::bz_enabled() )
@@ -1208,6 +1211,7 @@ snapshot_all_players_points( current_map )
 		}
 		else
 		{
+			maps\_gauntlet_boons::boon_earn( player_key );
 			pts = get_player_score_safe( player );
 			maps\_gauntlet_state::record_player_points( guid, name, pts );
 
@@ -1263,8 +1267,8 @@ handle_stage_clear( completed_round )
 	level.gauntlet_state = next_state;
 
 	clear_fields = [];
-	clear_fields[0] = maps\_gauntlet_log::kv( "cycle", prev_state.cycle );
-	clear_fields[1] = maps\_gauntlet_log::kv( "stage", prev_state.stage );
+	clear_fields[0] = "cycle=" + prev_state.cycle;
+	clear_fields[1] = "stage=" + prev_state.stage;
 	clear_fields[2] = maps\_gauntlet_log::kv( "map", current_map );
 	clear_fields[3] = maps\_gauntlet_log::kv( "completed_round", completed_round );
 	clear_fields[4] = maps\_gauntlet_log::kv( "next_cycle", next_state.cycle );

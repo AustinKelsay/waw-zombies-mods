@@ -591,6 +591,10 @@ bz_pre_init()
 	level.bz_laststand_fn = ::bz_laststand_event;
 	bz_ensure_default_modules_registered();
 	PrecacheMenu( "bz_parity" );
+	if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
+	{
+		PrecacheMenu( "gauntlet_boons" );
+	}
 	bz_precache_element_weapons();
 
 	entries = get_hook_entries( "pre_init" );
@@ -1040,7 +1044,7 @@ bz_watch_build_parity()
 	level endon( "end_game" );
 	wait( 2.0 );
 	// openMenu replaces whatever menu is up: never displace a Station opened in the first 2 s (#149).
-	while ( IsDefined( self.bz_station_open ) && self.bz_station_open )
+	while ( ( IsDefined( self.bz_station_open ) && self.bz_station_open ) || IsDefined( self.gauntlet_boon_open ) )
 	{
 		wait( 0.25 );
 	}
@@ -1439,7 +1443,7 @@ bz_get_max_primary_weapons( player )
 
 // Returns the exact effective reserve cap for weapon_name:
 //   - Classic Mode (bz_enabled == 0): strictly 1x canonical stock reserve
-//   - Base Zombies: 1x base, 1.5x Double PaP, 2.0x Double Ammo, 3.0x both
+//   - Base Zombies: 1x base, 1.5x Double PaP, 2.0x Double Ammo, 3.0x both. Scavenger multiplies each by 1.2.
 bz_get_effective_max_stock( player, weapon_name )
 {
 	if ( !IsDefined( weapon_name ) || weapon_name == "" || weapon_name == "none" )
@@ -1459,7 +1463,7 @@ bz_get_effective_max_stock( player, weapon_name )
 
 	has_double_ammo = bz_perks_enabled() && bz_has_apex_safe( player, "double_ammo" );
 	is_double_pap = bz_pap_enabled() && bz_is_double_pap_safe( player, weapon_name );
-	mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap );
+	mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, player );
 	return Int( base_max * mult );
 }
 
@@ -1915,6 +1919,13 @@ bz_actor_damage_dispatch( zombie, eInflictor, eAttacker, iDamage, iDFlags, sMean
 		ctx.damage_mult = 1.25;
 	}
 
+	if ( IsDefined( eAttacker ) && IsDefined( eAttacker.gauntlet_boons ) && IsSubStr( eAttacker.gauntlet_boons, "D" ) &&
+		( !IsDefined( eAttacker.bz_companion_blow ) || !eAttacker.bz_companion_blow ) &&
+		( sHitLoc == "head" || sHitLoc == "helmet" || sHitLoc == "neck" ) )
+	{
+		ctx.damage_mult = ctx.damage_mult * 1.10;
+	}
+
 	entries = get_hook_entries( "actor_damage" );
 	if ( IsDefined( entries ) )
 	{
@@ -1987,6 +1998,11 @@ bz_points_modify( player, amount, source, mod, hit_loc )
 	ctx.source = source;
 	ctx.mod = mod;
 	ctx.hit_loc = hit_loc;
+
+	if ( IsDefined( player ) && IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "T" ) )
+	{
+		ctx.multiplier = 1.10;
+	}
 
 	entries = get_hook_entries( "points_modify" );
 	if ( IsDefined( entries ) )
@@ -2152,6 +2168,13 @@ bz_on_menu_response( player, menu, response )
 		IsDefined( response ) && response.size >= 6 && GetSubStr( response, 0, 6 ) == "build:" )
 	{
 		is_parity_menu = true;
+	}
+	if ( IsDefined( level.gauntlet_boon_response_fn ) && IsDefined( player.gauntlet_boon_open ) &&
+		( norm_menu == "gauntlet_boons" || norm_menu == "ui/scriptmenus/gauntlet_boons.menu" ||
+		  norm_menu == "-1" || norm_menu == "" ) && IsDefined( response ) && response.size >= 6 &&
+		GetSubStr( response, 0, 5 ) == "boon_" )
+	{
+		return [[ level.gauntlet_boon_response_fn ]]( player, response );
 	}
 	if ( is_parity_menu )
 	{
@@ -2358,6 +2381,10 @@ bz_recompute_player_speed( player )
 
 	ensure_player_modifier_tables( player );
 	scale = 1.0;
+	if ( IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "S" ) )
+	{
+		scale = 1.10;
+	}
 	for ( i = 0; i < player.bz_speed_mod_keys.size; i++ )
 	{
 		key = player.bz_speed_mod_keys[i];
@@ -2483,6 +2510,10 @@ bz_compute_player_max_health( player )
 	}
 
 	mult = 1.0;
+	if ( IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "H" ) )
+	{
+		mult = 1.10;
+	}
 	for ( i = 0; i < player.bz_hp_mult_keys.size; i++ )
 	{
 		key = player.bz_hp_mult_keys[i];

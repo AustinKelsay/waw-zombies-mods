@@ -118,6 +118,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         self.gsc.call(STATE_MOD, "record_player_points", 10001, "Dempsey", 18500)
         self.gsc.call(STATE_MOD, "record_player_points", 0, "Nikolai", 9200)
         self.dvars.set("gauntlet_bounty_last", "untouchable")
+        self.dvars.set("gauntlet_boons", "host=2|1|0S|0HAT")
         self.dvars.set("gauntlet_next_map", "nazi_zombie_sumpf")
         self.dvars.set("gauntlet_next_display", "Shi No Numa")
         self.dvars.set("gauntlet_lobby_status", "Next: Cycle 2 Stage 3 (Shi No Numa)")
@@ -139,6 +140,7 @@ class TestGauntletWipeGsc(unittest.TestCase):
         snap_before_wait = self.gsc.dvar_snapshots_at_wait[0]
         self.assertEqual(snap_before_wait.get("gauntlet_active"), "0")
         self.assertEqual(snap_before_wait.get("gauntlet_bounty_last"), "")
+        self.assertEqual(snap_before_wait.get("gauntlet_boons"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_player_points"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_next_map"), "")
         self.assertEqual(snap_before_wait.get("gauntlet_next_display"), "")

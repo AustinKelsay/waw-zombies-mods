@@ -118,6 +118,38 @@ class TestGauntletBzIntegration(unittest.TestCase):
             patched.index("level thread round_think();"),
         )
 
+    def test_boon_is_earned_at_cycle_clear_only_and_restored_by_guid(self):
+        dvars = _make_enhanced_dvars()
+        mode = GAUNTLET_MODE_MOD
+        boons = r"maps\_gauntlet_boons"
+        factory = GauntletBzRuntime(MOD_ROOT, dvars)
+        factory.level.set_field("script", "nazi_zombie_factory")
+        factory.call(BZ_HOOKS_MOD, "bz_init")
+        stage = factory.call(GAUNTLET_STATE_MOD, "init_fresh_run", "test", "nazi_zombie_factory")
+        stage.set_field("stage", 4)
+        factory.level.set_field("gauntlet_state", stage)
+        for guid in ("1001", "1002"):
+            player = _make_player(factory, guid, "Player" + guid)
+            factory.call(mode, "apply_player_starting_points", player, 16, "nazi_zombie_factory", False)
+        factory.call(mode, "checkpoint_all_players_points")
+        self.assertEqual(dvars.get("gauntlet_boons"), "")
+        factory.call(mode, "snapshot_all_players_points", "nazi_zombie_factory")
+        self.assertEqual(dvars.get("gauntlet_boons"), "g_1001=1|1|0|0;g_1002=1|1|0|0")
+        # Both picks are persisted before the next level loads. Reverse the join order.
+        dvars.set("gauntlet_boons", "g_1001=1|0|0S|0;g_1002=1|0|0H|0")
+        nacht = GauntletBzRuntime(MOD_ROOT, dvars)
+        nacht.level.set_field("script", "nazi_zombie_prototype")
+        nacht.call(BZ_HOOKS_MOD, "bz_init")
+        for guid, card in (("1002", "0H"), ("1001", "0S"), ("1003", "0")):
+            player = _make_player(nacht, guid, "Player" + guid)
+            nacht.call(mode, "apply_player_starting_points", player, 17, "nazi_zombie_prototype", True)
+            self.assertEqual(player.get_field("gauntlet_boons"), card)
+            self.assertEqual(player.get_field("maxhealth"), 110 if card == "0H" else 100)
+            if card == "0S":
+                self.assertAlmostEqual(player.get_field("bz_move_speed_scale"), 1.1)
+        nacht.call(GAUNTLET_STATE_MOD, "clear_run_state")
+        self.assertEqual(nacht.call(boons, "boon_load", "g_1001").get_field("owned"), "0")
+
     def test_cross_stage_persistence_solo_full_loadout(self) -> None:
         # Stage 1 (Nacht der Untoten): player acquires full BZ loadout
         dvars = _make_enhanced_dvars()
@@ -450,6 +482,7 @@ class TestGauntletBzIntegration(unittest.TestCase):
             "gauntlet_roguelite_last",
             "gauntlet_directive_last",
             "gauntlet_bounty_last",
+            "gauntlet_boons",
         )
         clear_m = re.search(r"#define\s+GAUNTLET_CLEAR_RUN_STATE_EXEC\b.*?(?:\n\n|\Z)", gauntlet_inc, re.DOTALL)
         self.assertIsNotNone(clear_m)

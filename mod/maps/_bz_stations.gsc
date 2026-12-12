@@ -1334,7 +1334,7 @@ bz_stations_get_element_target_stock( player, weap_name )
 	rules = bz_stations_get_rules_api();
 	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
 	is_dpap = bz_state_has_pap_upgrade( player, "double_pap", weap_name );
-	ammo_mult = [[ rules.bz_calc_reserve_ammo_mult ]]( has_double_ammo, is_dpap );
+	ammo_mult = [[ rules.bz_calc_reserve_ammo_mult ]]( has_double_ammo, is_dpap, player );
 
 	base_max = [[ rules.bz_get_element_base_reserve ]]( weap_name );
 	if ( !IsDefined( base_max ) || Int( base_max ) <= 0 )
@@ -1956,7 +1956,7 @@ bz_stations_close_for_player( player )
 
 bz_stations_open_for_player( player, station_id, source )
 {
-	if ( !bz_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
+	if ( !bz_enabled() || !IsDefined( player ) || IsDefined( player.gauntlet_boon_open ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
 	{
 		return false;
 	}

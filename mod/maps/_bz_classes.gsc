@@ -1298,7 +1298,7 @@ bz_medic_try_grant_weapon_ammo( target_player, weap, mag_fraction )
 
 	has_double_ammo = maps\_bz_state::bz_state_has_apex( target_player, "double_ammo" );
 	is_double_pap = maps\_bz_state::bz_state_is_weapon_double_pap( target_player, weap );
-	ammo_mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap );
+	ammo_mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, target_player );
 	eff_max = Int( max_stock * ammo_mult );
 
 	grant = Int( clip_size * mag_fraction );

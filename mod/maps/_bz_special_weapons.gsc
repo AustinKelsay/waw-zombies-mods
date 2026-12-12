@@ -886,9 +886,15 @@ bz_special_war_club_deferred_smash( full_circle )
 	level endon( "end_game" );
 
 	club = bz_special_war_club_weapon( self );
-	for ( t = 0; t < 12 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; t++ )
+	for ( t = 0; t < 16 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; t++ )
 	{
 		wait( 0.05 );
+	}
+	// Match the raise timeout in the restore thread. A cancelled switch
+	// must not deliver a late invisible swing after the player has moved on.
+	if ( !IsDefined( self ) || !self HasWeapon( club ) || ( self GetCurrentWeapon() ) != club )
+	{
+		return;
 	}
 	wait( bz_special_war_club_impact_delay_sec() );
 	if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )

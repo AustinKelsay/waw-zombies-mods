@@ -76,7 +76,7 @@ Three Cycle 2+ rows on the Squad (Arsenal) Station: Supply Drop (4,000; a Max Am
 ## Considered Options
 
 - **A new HUD line for the Directive.** Rejected: the heaviest Roguelite case is already at 31 of 31 elements (#384, #406).
-- **Stage Clear Boons (pick 1 of 3).** Deferred: it needs a menu during the lobby-assisted co-op transition, where stalls are hardest to test.
+- **Boons (v0.19.0).** The host credits each connected player at the end of a Cycle. Each player can take one Boon per Prep, starting on the next map. This keeps the lobby handoff independent of player input. The host stores the last credited Cycle, unspent picks, owned Boons and outstanding draw in the Run ledger keyed by player. Only a slot from the current open offer can be claimed. Escape and timeout retain that draw. Wipes and new Runs clear the ledger.
 - **Directives in Enhanced Mode.** Out of scope: Enhanced has no Stages.
 
 ## Consequences

@@ -242,7 +242,7 @@ bz_pap_apply_reserve_ammo( player, weapon_name )
 
 	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
 	is_dpap = bz_state_is_weapon_double_pap( player, weap );
-	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, is_dpap );
+	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, is_dpap, player );
 
 	base_max = maps\_bz_rules::bz_get_canonical_base_reserve( weap, WeaponMaxAmmo( weap ) );
 	if ( !IsDefined( base_max ) || Int( base_max ) <= 0 )
@@ -499,7 +499,7 @@ bz_pap_apply_double_pap_effect( player, weapon_name, console_source )
 	}
 
 	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
-	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, true );
+	ammo_mult = bz_calc_reserve_ammo_mult( has_double_ammo, true, player );
 	target_stock = bz_pap_apply_reserve_ammo( player, weap );
 
 	// The log records the Double PaP step alone; the Ray Gun factor is not part of the upgrade.
@@ -2586,9 +2586,9 @@ bz_is_infinite_single_item_weapon( weapon_name )
 	return maps\_bz_rules::bz_is_infinite_single_item_weapon( weapon_name );
 }
 
-bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap )
+bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, player )
 {
-	return maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap );
+	return maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, player );
 }
 
 bz_get_custom_pap_variant( weapon_name, tier )

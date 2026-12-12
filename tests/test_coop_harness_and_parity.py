@@ -37,7 +37,7 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for response, expected, reason in (
-            ("build:0.18.0-dev", "0.18.0-dev", ""),
+            ("build:0.19.0-dev", "0.19.0-dev", ""),
             ("build:older", "older", "different_build"),
             ("", "none", "timeout"),
         ):
@@ -55,7 +55,7 @@ class ParityHandshakeTests(unittest.TestCase):
                     runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", response)
                 runtime.call(BZ_HOOKS_MOD, "bz_expire_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", "build:late")
-                fields = f"player=Guest;client_build={expected};host_build=0.18.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.19.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -68,8 +68,8 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for menu_arg, response, expected, reason in (
-            ("ui/scriptmenus/bz_parity.menu", "build:0.18.0-dev", "0.18.0-dev", ""),
-            ("-1", "build:0.18.0-dev", "0.18.0-dev", ""),
+            ("ui/scriptmenus/bz_parity.menu", "build:0.19.0-dev", "0.19.0-dev", ""),
+            ("-1", "build:0.19.0-dev", "0.19.0-dev", ""),
             ("bz_parity", "unexpected", "invalid", "invalid_response"),
         ):
             with self.subTest(menu_arg=menu_arg, response=response):
@@ -82,7 +82,7 @@ class ParityHandshakeTests(unittest.TestCase):
                 runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
-                fields = f"player=Guest;client_build={expected};host_build=0.18.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.19.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]

@@ -31,7 +31,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.18.0"
+BZ_BUILD_VERSION = "0.19.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -2696,6 +2696,43 @@ def require_override_applies_damage(script_bytes: bytes, map_name: str) -> None:
         raise ValueError(f"{map_name} player_damage_override() does not apply its damage")
 
 
+SUMPF_ELECTRIC_TRAP = "maps/nazi_zombie_sumpf_trap_perk_electric.gsc"
+TRAP_COOLDOWNS = {
+    "maps/nazi_zombie_factory.gsc": 25,
+    "maps/nazi_zombie_asylum.gsc": 25,
+    SUMPF_ELECTRIC_TRAP: 90,
+    "maps/nazi_zombie_sumpf_trap_pendulum.gsc": 45,
+}
+
+
+def patch_engineer_cooldown(stock: bytes, rel: str) -> bytes:
+    """Snapshot the payer at purchase. Only shorten the wait after the trap shuts off."""
+    if rel not in TRAP_COOLDOWNS:
+        return stock
+    seconds = TRAP_COOLDOWNS[rel]
+    text = stock.decode("latin1")
+    stop = r'self\s+waittill\("leverUp"\);' if seconds == 45 else r"self\.zombie_dmg_trig\s+trigger_off\(\);"
+    cooldowns = list(re.finditer(rf"{stop}\s+wait\s*\((?P<time>{seconds}(?:\.0)?)\);", text))
+    if len(cooldowns) != 1:
+        raise ValueError(f"{rel}: expected one stock trap cooldown after shutdown")
+    cooldown = cooldowns[0]
+    charge = r"(?m)^([ \t]*)who maps\\_zombiemode_score::minus_to_player_score\( self\.zombie_cost \);"
+    buyers = list(re.finditer(charge, text[:cooldown.start()]))
+    if not buyers:
+        raise ValueError(f"{rel}: missing trap purchase before cooldown")
+    buyer = buyers[-1]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    indent = newline + buyer[1]
+    snapshot = (
+        f"{indent}trap_cooldown = {seconds};"
+        f'{indent}if ( GetDvarInt( "gauntlet_enabled" ) == 1 && IsDefined( who.gauntlet_boons ) && '
+        'IsSubStr( who.gauntlet_boons, "E" ) )'
+        f"{indent}{{{indent}\ttrap_cooldown = {seconds * 0.75};{indent}}}"
+    )
+    return (text[:buyer.end()] + snapshot + text[buyer.end():cooldown.start("time")]
+            + "trap_cooldown" + text[cooldown.end("time"):]).encode("latin1")
+
+
 SUMPF_SOLO_HIT_SCRIPTS = ("maps/nazi_zombie_sumpf_trap_pendulum.gsc",)  # the zipline's twin call is commented out in stock
 
 
@@ -4643,6 +4680,7 @@ def generate_staged_mod_csv(
                 "_laststand.gsc",
                 "_callbackglobal.gsc",
                 "nazi_zombie_sumpf_trap_pendulum.gsc",
+                "nazi_zombie_sumpf_trap_perk_electric.gsc",
                 "_gameskill.gsc",
                 "_zombiemode_tesla.gsc",
                 "_callbacks.csc",
@@ -5252,7 +5290,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         )
         dst = stage_dir / rawfile_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(patched_map_bytes)
+        dst.write_bytes(patch_engineer_cooldown(patched_map_bytes, rawfile_rel))
 
         zm_stock_bytes = extract_stock_zombiemode(map_name, steam_game, tools_root)
         zm_patched_bytes = inject_zombiemode_hooks(
@@ -5272,7 +5310,11 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         if map_name == "nazi_zombie_sumpf":
             for rel in SUMPF_SOLO_HIT_SCRIPTS:
                 stock = extract_stock_script(map_name, rel, steam_game, tools_root)
-                (stage_dir / rel).write_bytes(patch_sumpf_solo_hit(stock, rel))
+                patched = patch_sumpf_solo_hit(stock, rel)
+                (stage_dir / rel).write_bytes(patch_engineer_cooldown(patched, rel))
+            rel = SUMPF_ELECTRIC_TRAP
+            stock = extract_stock_script(map_name, rel, steam_game, tools_root)
+            (stage_dir / rel).write_bytes(patch_engineer_cooldown(stock, rel))
 
         stage_world_state_scripts(map_name, stage_dir, steam_game, tools_root)
 
