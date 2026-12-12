@@ -1672,7 +1672,7 @@ bz_calc_cos_degrees( degrees )
 	return out;
 }
 
-bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap )
+bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, player )
 {
 	mult = 1.0;
 
@@ -1684,6 +1684,11 @@ bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap )
 	if ( bz_is_true( is_double_pap ) )
 	{
 		mult = mult * 1.5;
+	}
+	if ( IsDefined( player ) && IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "A" ) )
+	{
+		// Scale before dividing to avoid truncating 3 * 1.2 * 200 to 719.
+		mult = ( mult * 6 ) / 5.0;
 	}
 
 	return mult;

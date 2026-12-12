@@ -738,6 +738,7 @@ class TestStockInjection(unittest.TestCase):
                 ("check_callbackglobal_override_applies_damage", {"side_effect": lambda b: b}),
                 ("require_override_applies_damage", {"return_value": None}),
                 ("patch_sumpf_solo_hit", {"side_effect": lambda b, rel: b}),
+                ("patch_engineer_cooldown", {"side_effect": lambda b, rel: b}),
                 ("check_gameskill_regen_fills_max_health", {"side_effect": lambda b: b}),
                 ("apply_bz_menu_patches", {}),
                 ("stage_frontend_beacons", {}),

@@ -1,0 +1,245 @@
+// Run-long, per-player upgrades. The host owns the draw, credit count and
+// selected cards. A leading 0 keeps empty lists intact through StrTok.
+boon_load( key )
+{
+	b = SpawnStruct();
+	b.key = key;
+	b.last_cycle = 0;
+	b.pending = 0;
+	b.owned = "0";
+	b.offer = "0";
+	raw = maps\_bz_gauntlet_bridge::get_dvar_entry( "gauntlet_boons", key );
+	if ( raw == "" )
+	{
+		return b;
+	}
+	parts = StrTok( raw, "|" );
+	if ( parts.size != 4 || parts[2].size > 7 || parts[3].size > 4 ||
+		parts[2][0] != "0" || parts[3][0] != "0" )
+	{
+		return b;
+	}
+	cards = parts[2] + parts[3];
+	seen = "";
+	for ( i = 0; i < cards.size; i++ )
+	{
+		if ( i == 0 || i == parts[2].size )
+		{
+			continue;
+		}
+		if ( !IsSubStr( "DSAHET", cards[i] ) || IsSubStr( seen, cards[i] ) )
+		{
+			return b;
+		}
+		seen = seen + cards[i];
+	}
+	if ( Int( parts[1] ) < 0 || Int( parts[1] ) + parts[2].size > 7 ||
+		Int( parts[0] ) < Int( parts[1] ) + parts[2].size - 1 || ( Int( parts[1] ) == 0 && parts[3] != "0" ) )
+	{
+		return b;
+	}
+	b.last_cycle = Int( parts[0] );
+	b.pending = Int( parts[1] );
+	b.owned = parts[2];
+	b.offer = parts[3];
+	return b;
+}
+
+boon_save( b, action )
+{
+	value = "" + b.last_cycle + "|" + b.pending + "|" + b.owned + "|" + b.offer;
+	if ( !maps\_bz_gauntlet_bridge::upsert_dvar_entry( "gauntlet_boons", b.key, value ) )
+	{
+		return false;
+	}
+	maps\_gauntlet_log::emit( "BOON", "player=" + b.key + ";event=" + action + ";cycle=" + b.last_cycle +
+		";pending=" + b.pending + ";owned=" + b.owned + ";offer=" + b.offer );
+	return true;
+}
+
+boon_earn( key )
+{
+	if ( !IsDefined( level.gauntlet_state ) || level.gauntlet_state.stage % 4 != 0 )
+	{
+		return;
+	}
+	b = boon_load( key );
+	if ( b.last_cycle >= level.gauntlet_state.cycle || b.pending + b.owned.size >= 7 )
+	{
+		return;
+	}
+	b.last_cycle = level.gauntlet_state.cycle;
+	b.pending++;
+	boon_save( b, "earned" );
+}
+
+boon_draw( b )
+{
+	deck = "DSAHET";
+	pool = [];
+	for ( i = 0; i < deck.size; i++ )
+	{
+		if ( !IsSubStr( b.owned, deck[i] ) )
+		{
+			pool[pool.size] = deck[i];
+		}
+	}
+	for ( n = pool.size; n > 0 && b.offer.size < 4; n-- )
+	{
+		index = RandomInt( n );
+		b.offer = b.offer + pool[index];
+		pool[index] = pool[n - 1];
+	}
+}
+
+boon_label( card )
+{
+	if ( card == "D" )
+		return "Deadeye     10 percent more headshot damage";
+	if ( card == "S" )
+		return "Sprinter     Move 10 percent faster";
+	if ( card == "A" )
+		return "Scavenger     Carry 20 percent more reserve ammo";
+	if ( card == "H" )
+		return "Survivor     10 percent more maximum health";
+	if ( card == "E" )
+		return "Engineer     Your traps cool down in 25 percent less time";
+	return "Tycoon     Earn 10 percent more points";
+}
+
+boon_apply( player, b )
+{
+	player.gauntlet_boons = b.owned;
+	if ( IsSubStr( b.owned, "S" ) )
+	{
+		maps\_bz_hooks::bz_recompute_player_speed( player );
+	}
+	if ( IsSubStr( b.owned, "H" ) )
+	{
+		maps\_bz_hooks::bz_recompute_player_max_health( player );
+	}
+}
+
+boon_restore( player, key )
+{
+	player.gauntlet_boon_key = key;
+	b = boon_load( key );
+	boon_apply( player, b );
+	if ( IsDefined( level.gauntlet_boon_prep ) && level.gauntlet_boon_prep )
+	{
+		boon_queue( player );
+	}
+}
+
+boon_queue( player )
+{
+	if ( !IsDefined( player.gauntlet_boon_key ) || IsDefined( player.gauntlet_boon_queued ) )
+	{
+		return;
+	}
+	b = boon_load( player.gauntlet_boon_key );
+	if ( b.pending > 0 )
+	{
+		player.gauntlet_boon_queued = true;
+		player thread boon_show();
+	}
+}
+
+boon_show()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	level endon( "gauntlet_prep_phase_done" );
+
+	// Let the build handshake finish and never replace an open Station.
+	wait( 2.5 );
+	while ( !IsAlive( self ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) ||
+		( IsDefined( self.bz_build_parity_pending ) && self.bz_build_parity_pending ) )
+	{
+		wait( 0.25 );
+	}
+	b = boon_load( self.gauntlet_boon_key );
+	if ( b.pending < 1 )
+	{
+		return;
+	}
+	if ( b.offer == "0" )
+	{
+		boon_draw( b );
+	}
+	if ( !boon_save( b, "offer" ) )
+	{
+		return;
+	}
+	for ( i = 1; i < b.offer.size; i++ )
+	{
+		self SetClientDvar( "ui_gb_" + i, boon_label( b.offer[i] ) );
+	}
+	self SetClientDvar( "ui_gb_count", b.offer.size - 1 );
+	wait( 0.1 );
+	if ( IsDefined( self.bz_station_open ) && self.bz_station_open )
+	{
+		return;
+	}
+	self.gauntlet_boon_open = b.offer;
+	self openMenu( "gauntlet_boons" );
+}
+
+boon_response( player, response )
+{
+	if ( !IsDefined( level.gauntlet_boon_prep ) || !level.gauntlet_boon_prep || !IsDefined( player.gauntlet_boon_open ) )
+	{
+		return false;
+	}
+	if ( response == "boon_later" )
+	{
+		player.gauntlet_boon_open = undefined;
+		return true;
+	}
+	b = boon_load( player.gauntlet_boon_key );
+	if ( b.pending <= 0 || b.offer != player.gauntlet_boon_open )
+	{
+		return false;
+	}
+	for ( i = 1; i < b.offer.size; i++ )
+	{
+		if ( response == "boon_" + i )
+		{
+			b.owned = b.owned + b.offer[i];
+			b.pending--;
+			b.offer = "0";
+			if ( !boon_save( b, "picked" ) )
+			{
+				return false;
+			}
+			player.gauntlet_boon_open = undefined;
+			boon_apply( player, b );
+			return true;
+		}
+	}
+	return false;
+}
+
+boon_prep( active )
+{
+	level.gauntlet_boon_prep = active;
+	level.gauntlet_boon_response_fn = ::boon_response;
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		p = players[i];
+		if ( active )
+		{
+			boon_queue( p );
+		}
+		else
+		{
+			p.gauntlet_boon_queued = undefined;
+			if ( IsDefined( p.gauntlet_boon_open ) )
+			{
+				p.gauntlet_boon_open = undefined;
+				p closeMenu();
+			}
+		}
+	}
+}

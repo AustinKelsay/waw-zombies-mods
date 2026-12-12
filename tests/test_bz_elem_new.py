@@ -540,6 +540,24 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertFalse(bool(z_cluster.get_field("bz_is_frozen")))
         self.assertTrue(z_cluster.get_field("bz_in_damage_dispatch"))
 
+    def test_acid_contact_bursts_share_a_limit_without_skipping_damage(self):
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
+        gsc.sim_time_ms = 5000
+        for i in range(12):
+            zombie = ElemNewFakeEntity(f"Z{i}", ent_num=30+i, is_player=False, origin=(0., 0., 0.))
+            zombie.set_field("health", 4000)
+            zombie.set_field("moveplaybackrate", 1.)
+            gsc.ai_enemies.append(zombie)
+        first = gsc.ai_enemies[0]
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_acid_contact_fx", first, "splash", 5000)
+        for ms, expected in ((5000, 4), (5449, 4), (5450, 8)):
+            gsc.sim_time_ms = ms
+            hits = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_apply_acid_direct_splash", player,
+                            GscArray([0., 0., 0.]), first, 100, "splash", GscStruct())
+            self.assertEqual(hits, 12)
+            self.assertEqual(len(gsc.played_fx_on_tag), expected)
+        self.assertTrue(all(len(z.damage_events) == 3 for z in gsc.ai_enemies))
+
     def test_acid_puddle_cap_evicts_oldest_puddle_cleanly_to_prevent_entity_spam(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
         gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.25, "position": GscArray([200.0, 0.0, 0.0])}

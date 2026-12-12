@@ -502,6 +502,29 @@ bz_elem_new_apply_acid_to_zombie( zombie, puddle )
 	return false;
 }
 
+// Stream contact and the puddle it creates often hit the same group in one
+// frame. Share the burst budget across players. Ground glow and damage are independent.
+bz_elem_new_acid_contact_fx( zombie, fx, now )
+{
+	if ( !IsDefined( fx ) || !IsAlive( zombie ) ||
+		( IsDefined( zombie.bz_acid_stream_fx_ms ) && now - zombie.bz_acid_stream_fx_ms < 450 ) )
+	{
+		return;
+	}
+	if ( !IsDefined( level.bz_acid_burst_start ) || now - level.bz_acid_burst_start >= 450 )
+	{
+		level.bz_acid_burst_start = now;
+		level.bz_acid_bursts = 0;
+	}
+	if ( level.bz_acid_bursts >= 4 )
+	{
+		return;
+	}
+	level.bz_acid_bursts++;
+	zombie.bz_acid_stream_fx_ms = now;
+	PlayFXOnTag( fx, zombie, bz_elem_new_get_zombie_torso_tag( zombie ) );
+}
+
 bz_elem_new_apply_acid_direct_splash( player, impact_pos, hit_ent, direct_dmg, splash_fx, puddle )
 {
 	if ( !IsDefined( player ) || !IsDefined( impact_pos ) )
@@ -544,10 +567,7 @@ bz_elem_new_apply_acid_direct_splash( player, impact_pos, hit_ent, direct_dmg, s
 			z.bz_damage_dispatch_time = now;
 			z DoDamage( final_direct_dmg, impact_pos, player );
 		}
-		if ( IsDefined( splash_fx ) && IsAlive( z ) )
-		{
-			PlayFXOnTag( splash_fx, z, bz_elem_new_get_zombie_torso_tag( z ) );
-		}
+		bz_elem_new_acid_contact_fx( z, splash_fx, now );
 		direct_hits = direct_hits + 1;
 	}
 
@@ -1852,12 +1872,8 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 
 		if ( !IsDefined( zombie.bz_acid_stream_fx_ms ) || ( now - Int( zombie.bz_acid_stream_fx_ms ) ) >= 450 )
 		{
-			zombie.bz_acid_stream_fx_ms = now;
 			acid_fx = bz_elem_new_resolve_acid_fx();
-			if ( IsDefined( acid_fx.impact_fx ) && IsAlive( zombie ) )
-			{
-				PlayFXOnTag( acid_fx.impact_fx, zombie, bz_elem_new_get_zombie_torso_tag( zombie ) );
-			}
+			bz_elem_new_acid_contact_fx( zombie, acid_fx.impact_fx, now );
 		}
 
 		if ( IsDefined( zombie.origin ) )

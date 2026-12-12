@@ -725,6 +725,22 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
+    def test_scavenger_refills_and_stacked_overflow(self):
+        weapon = "zombie_thompson"
+        self.gsc.weapon_max_ammo[weapon] = 600
+        self.p1.set_field("gauntlet_boons", "0A")
+        self.p1.give_weapon(weapon, stock=10, make_current=True)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_on_wall_buy", self.p1, weapon, (0, 0, 0), True)
+        self.assertEqual(self.p1.weapon_stock[weapon], 240)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_apex:double_ammo")
+        self.gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", self.p1, weapon)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_refill_ammo_for_player", self.p1, weapon)
+        self.assertEqual(self.p1.get_field("bz_overflow_reserve")[weapon], 120)
+        self.p1.weapon_stock[weapon] = 590
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_drain_overflow_reserve", self.p1)
+        self.assertEqual(self.p1.weapon_stock[weapon], 600)
+        self.assertEqual(self.p1.get_field("bz_overflow_reserve")[weapon], 110)
+
     def test_down_reset_strips_3rd_and_4th_mule_weapons_clears_perks_and_preserves_class_and_pap(self) -> None:
         # Equip full loadout: Titan class (2x HP), PaP Cluster, Brawler II, Double PaP thompson_upgraded,
         # Juggernog II (440 HP), Stamin-Up II, Mule Kick II (4 primaries), AP II, Speed Cola II,

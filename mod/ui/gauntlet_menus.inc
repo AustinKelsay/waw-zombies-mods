@@ -38,6 +38,7 @@
 	setdvar gauntlet_world_state ""; \
 	setdvar gauntlet_roguelite_last ""; \
 	setdvar gauntlet_directive_last ""; \
+	setdvar gauntlet_boons ""; \
 	setdvar gauntlet_bounty_last "";
 
 // Solo entry (Unified Zombie Gauntlet): enables Zombie Gauntlet + all shipped

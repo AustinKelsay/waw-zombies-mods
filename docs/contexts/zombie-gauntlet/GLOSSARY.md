@@ -52,6 +52,9 @@ _Avoid_: Goal round, Cap round, End round
 A 45-second grace window (30 seconds under Bargain Bin) at the start of any Stage that begins after Round 1 (every Stage except a Run's very first) during which zombies do not spawn, allowing players to open doors, acquire weapons, and buy perks before high-round combat begins.
 _Avoid_: Grace period, Warmup, Intermission
 
+**Boon**:
+A personal upgrade earned by finishing a Cycle in either Gauntlet mode. Choose one of up to three unowned Boons during Prep. Each lasts until the Run ends.
+
 **Points Floor**:
 The minimum points balance guaranteed to each player at the start of a Stage, scaled to that Stage's starting round, applied whenever their carried-over points fall below it.
 _Avoid_: Stipend, Starting cash, Bonus points

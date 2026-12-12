@@ -619,6 +619,16 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 self.assertAlmostEqual(timeline[-1][0], hidden_until, places=3)
                 self.assertFalse(timeline[-1][1])  # the swing itself is visible
 
+    def test_interrupted_club_raise_cannot_smash_after_returning_to_primary(self):
+        _, gsc, player = _setup_special_env()
+        self._equip_war_club(gsc, player)
+        player.current_weapon = "thompson"
+        gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash", False)
+        self.assertFalse(any("SPECIAL_WAR_CLUB_SMASH" in e for e in gsc.emitted_events))
+        player.give_weapon("bz_war_club", make_current=True)
+        gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash", False)
+        self.assertEqual(sum("SPECIAL_WAR_CLUB_SMASH" in e for e in gsc.emitted_events), 1)
+
     def test_issue_122_end_game_mid_swing_shows_the_viewmodel(self) -> None:
         _, gsc, p1 = _setup_special_env()
         self._equip_war_club(gsc, p1)

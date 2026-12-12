@@ -1,6 +1,6 @@
-# Playtest Guide: v0.18.0 (Gauntlet polish)
+# Playtest Guide: v0.19.0 (Gauntlet Boons)
 
-What changed in recent builds, up to v0.18.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.19.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -9,6 +9,17 @@ What changed in recent builds, up to v0.18.0, and what to try. For a plain-langu
 - Enhanced Mode and Zombie Gauntlet set everyone to 90 FOV, as in the last playtest. The host can change it with `set bz_fov <65-120>` in the console before starting the map; any other value falls back to 90, and a later change shows at each player's next spawn or revive. Classic Mode keeps the stock FOV.
 
 ## What to try
+
+### Boons
+
+New in v0.19.0
+
+- Clear Stage 4 in either Gauntlet mode. Pick one of three Boons in the next Prep. In co-op, make different picks. Verify both players keep their own benefits after a down and another map change.
+- Press Esc or let Prep expire. The same choices should return next Prep. Each completed Cycle earns one pick. You can spend one per Prep. Once you have four Boons, you’ll see two choices, then the final one. A team wipe clears them all.
+- Check Deadeye (+10% headshot damage), Sprinter (+10% movement speed), Scavenger (+20% reserve capacity on refills), Survivor (+10% maximum health), Engineer (25% less cooldown on traps you start) and Tycoon (+10% points earned). Check that the Bounty still pays its fixed amount.
+- Try two Acid Sprayers on a crowd. Check the puddle glow and watch for missing effects. Interrupt a War Club swing before it comes up and check for a late hit.
+
+### Gauntlet polish
 
 New in v0.18.0
 

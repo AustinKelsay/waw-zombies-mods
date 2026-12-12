@@ -509,7 +509,8 @@ bz_perks_on_player_downed( player )
 		for ( oi = 0; oi < ov_keys.size; oi++ )
 		{
 			ok = ov_keys[oi];
-			if ( maps\_bz_state::bz_state_is_weapon_double_pap( player, ok ) )
+			if ( maps\_bz_state::bz_state_is_weapon_double_pap( player, ok ) ||
+				( IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "A" ) ) )
 			{
 				cur_ov = Int( player.bz_overflow_reserve[ok] );
 				dpap_cap = bz_perks_calc_weapon_max_reserve( player, ok ) - Int( WeaponMaxAmmo( ok ) );
@@ -1416,7 +1417,7 @@ bz_perks_calc_weapon_max_reserve( player, weapon_name )
 
 	has_double_ammo = bz_state_has_apex( player, "double_ammo" );
 	is_double_pap = maps\_bz_state::bz_state_is_weapon_double_pap( player, w );
-	mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap );
+	mult = maps\_bz_rules::bz_calc_reserve_ammo_mult( has_double_ammo, is_double_pap, player );
 	return Int( base_max * mult );
 }
 
@@ -1602,13 +1603,20 @@ bz_perks_refill_ammo_for_player( player, weapon_name )
 	return updated;
 }
 
+// Both bonuses need the overflow ledger when the engine clamps stock ammo.
+bz_perks_has_reserve_bonus( player )
+{
+	return bz_state_has_apex( player, "double_ammo" ) ||
+		( IsDefined( player.gauntlet_boons ) && IsSubStr( player.gauntlet_boons, "A" ) );
+}
+
 bz_perks_on_wall_buy( player, weapon_name, origin, is_ammo )
 {
 	if ( !bz_perks_enabled() || !IsDefined( player ) )
 	{
 		return;
 	}
-	if ( !bz_state_has_apex( player, "double_ammo" ) )
+	if ( !bz_perks_has_reserve_bonus( player ) )
 	{
 		return;
 	}
@@ -2553,7 +2561,7 @@ bz_perks_player_monitor()
 
 		prev_order = self.bz_primary_weapon_order;
 		new_order = bz_perks_sync_weapon_order( self );
-		if ( bz_state_has_apex( self, "double_ammo" ) && IsDefined( prev_order ) && prev_order.size > 0 )
+		if ( bz_perks_has_reserve_bonus( self ) && IsDefined( prev_order ) && prev_order.size > 0 )
 		{
 			for ( wi = 0; wi < new_order.size; wi++ )
 			{
@@ -2685,7 +2693,7 @@ bz_perks_watch_max_ammo()
 	for ( ;; )
 	{
 		self waittill( "zmb_max_ammo" );
-		if ( bz_perks_enabled() && bz_state_has_apex( self, "double_ammo" ) )
+		if ( bz_perks_enabled() && bz_perks_has_reserve_bonus( self ) )
 		{
 			bz_perks_refill_ammo_for_player( self, "" );
 		}
