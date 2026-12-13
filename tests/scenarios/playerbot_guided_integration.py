@@ -200,13 +200,14 @@ def _run(ctx):
         15 frame gaps of 0.55 s each overlapped one 0.5 s walk piece. Pumping consumes the newest fresh frame and
         offers it to the scene reader, and never waits.
         """
-        frame = video.pump()
-        if frame is not None:
-            reader.offer(frame)
-        # Completed readings are recorded as the worker completes them, even while a certificate waits (#289 take 15).
-        timeline.drain("pump")
+        timeline.observe(video.pump(), "pump")
 
-    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame, hold_pump=pump_frames)
+    def next_frame():
+        # Navigation also takes fresh frames for turns without consulting a
+        # landmark. Those frames need the same independent scene coverage.
+        return timeline.observe(video.frame(), "control")
+
+    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=next_frame, hold_pump=pump_frames)
     # #253 shopping from rendered frames only. Labels are the committed visual
     # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
     # OCR reads the rendered text: no labelled exemplars (playerbot_ocr).
@@ -265,7 +266,6 @@ def _run(ctx):
 
         Every reading that shows the static facade also refreshes the shared last-seen side (#252).
         """
-        reader.offer(visible)
         timeline.drain("control")
         current = reader.latest()
         bounds = (current.station_wide or {}).get("facade_bounds") if current is not None else None
@@ -543,7 +543,6 @@ def _run(ctx):
     def repair_read():
         """A balance-only observation for the held Use's confirmation. No engine probe while Use is held."""
         frame = player.frame()
-        reader.offer(frame)
         return repair_trip.observe_frame(frame, reader.latest(), None, recognized=False)
 
     def repair_capture(observation):

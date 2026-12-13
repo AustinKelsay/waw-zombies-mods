@@ -143,6 +143,17 @@ class SceneTimeline:
         self.log = log
         self._last = None
 
+    def observe(self, frame, phase):
+        """Offer every delivered frame, even on a turn that needs no scene decision.
+
+        Only the reader's completions belong in the timeline. A poll with
+        no new frame can still collect a previously pending reading.
+        """
+        if frame is not None:
+            self.reader.offer(frame)
+        self.drain(phase)
+        return frame
+
     def drain(self, phase):
         """Append the newest completed reading if it is new; return it (or None when there is none yet)."""
         reading = self.reader.newest()
