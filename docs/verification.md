@@ -6,6 +6,14 @@ This runbook documents how operators and agents run the automated verification q
 
 ## Quick Commands
 
+### Native Wayland solo playtest on plebdev-ultra
+
+With WaW closed, run `python3 scripts/launch_solo.py` from the project root to open the audited build in `dist/release`. Add `--nacht` to start solo Roguelite directly. To compare with a saved release, pass its directory, for example `--package dist/v0.21.0`.
+
+The launcher selects the fastest active output by default. Use `--monitor HDMI-A-1` for the secondary screen or `--monitor DP-2` for the primary. Add `--check` to read the selected mode and verify the package without taking focus. Hyprland, GE-Proton11-12 and an initialized `~/Games/waw-zombies-dev/solo-playtest` are required. Each output keeps its own profile under `~/Games/waw-zombies-dev/native-solo`. The launcher copies the stock game there once and leaves Steam's game directory and prefix alone.
+
+Check the right and bottom edges during gameplay on each monitor after a cold start. The nightly `roguelite_sprint` scenario also compares walking with three two-second runs using real Shift and W input.
+
 ### Full hands-off quality gate (`plebdev-ultra`)
 
 Runs offline contract tests, compiles `mod.ff` + `waw_gauntlet.iwd`, and executes every in-engine Steam/Proton scenario sequentially. Every stage deploys into and launches from the isolated playtest prefix; the Steam prefix you play from is only written with `--deploy-steam`, so a gate run never overwrites a playtest copy:
