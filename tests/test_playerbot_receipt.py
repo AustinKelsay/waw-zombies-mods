@@ -94,6 +94,23 @@ class ReceiptTests(unittest.TestCase):
             dim = ocr.Picture(bright.width, bright.height, 3, bytes(pixels))
             self.assertEqual(shop.unchanged_panel(bright, dim), box == shop.NAME)
 
+    def test_station_description_cannot_set_the_fading_name_brightness(self):
+        # On the 720p menu the description begins at y=493. Its first
+        # pixels can be brighter than the entire dimmed Lightweight name.
+        def pulse(intensity, shift=0):
+            source = panel(cursor=True)
+            pixels = bytearray(source.pixels)
+            for y, x, value in ((473, 252, intensity), (484, 283 + shift, intensity),
+                                (493, 310, (201, 192, 172))):
+                i = (source.width * y + x) * 3
+                pixels[i:i + 3] = bytes(value)
+            return ocr.Picture(source.width, source.height, 3, bytes(pixels))
+
+        bright, dim = pulse((239, 231, 215)), pulse((163, 155, 141))
+        self.assertTrue(shop.unchanged_panel(bright, dim))
+        self.assertTrue(shop.unchanged_panel(dim, bright))
+        self.assertFalse(shop.unchanged_panel(bright, pulse((163, 155, 141), shift=1)))
+
 
 class InputTests(unittest.TestCase):
     def setUp(self):

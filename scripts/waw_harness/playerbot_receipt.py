@@ -11,6 +11,9 @@ from . import playerbot_ocr as ocr
 
 
 NAME = (252, 473, 378, 494)
+# The last scanline helps OCR resolve the descenders, but also catches
+# the non-pulsing description. Only the name may set the hover brightness.
+NAME_STROKES = (*NAME[:3], NAME[3] - 1)
 ACTION = (395, 474, 531, 496)
 POINTS = (899, 53, 1076, 83)
 MESSAGE = (214, 636, 856, 675)
@@ -108,7 +111,7 @@ def pointed_at_row(before, hovered, *, enabled: bool) -> bool:
 
 def unchanged_panel(verified, current) -> bool:
     """Recheck the five text bands at the input edge, allowing faint scene motion behind the panel."""
-    for band in (ocr.BANDS["title"], ocr.BANDS["close"], NAME, ACTION, POINTS):
+    for band in (ocr.BANDS["title"], ocr.BANDS["close"], NAME_STROKES, ACTION, POINTS):
         old, new = ocr.crop(verified, band), ocr.crop(current, band)
         if old is None or new is None or ocr.is_flat(old):
             return False
@@ -116,7 +119,7 @@ def unchanged_panel(verified, current) -> bool:
         for channel in range(3):
             prev = old.pixels[channel::old.channels]
             now = new.pixels[channel::new.channels]
-            if band == NAME:
+            if band == NAME_STROKES:
                 # Only the name pulses as the pointer settles. Compare its
                 # glyphs at the same brightness. Never rescale money digits.
                 if min(max(prev), max(now)) < 128:
