@@ -58,6 +58,35 @@ def _sample(fields, sid, home):
     return int(fields["time"]), swing, travel, lamp, cover, int(fields["hint_alpha"])
 
 
+def fitting_checks(sid, rows):
+    """Check phase against a second part in the same server snapshot."""
+    if sid == "perks":
+        tap = [(int(r["tap"]) + 180) % 360 - 180 for r in rows]
+        flow = [r["flow"] == "1" for r in rows]
+        pour = [int(r["pour"]) for r in rows]
+        return {
+            "valve_opens": any(a >= 21 and on and 33 <= d <= 35 for a, on, d in zip(tap, flow, pour)),
+            "valve_gates_stream": all((on and a > 0) or (not on and d == 0)
+                                      for a, on, d in zip(tap, flow, pour)),
+            "valve_closes": abs(tap[-1]) <= 1 and not flow[-1] and pour[-1] == 0,
+        }
+    if sid == "class":
+        ruler = [float(r["class_travel"]) for r in rows]
+        reader = [int(r["reader"]) / 10 for r in rows]
+        diagonal = math.hypot(17.2, 7.142, 2.60)
+        return {
+            "reader_sweeps": 0.85 * diagonal < max(reader) <= diagonal + 0.1,
+            "reader_on_ruler": all(abs(x - y * diagonal / 17.2) <= 0.11 for x, y in zip(reader, ruler)),
+            "reader_returns": reader[-1] == 0,
+        }
+    till = [int(r["till"]) / 10 for r in rows]
+    return {
+        "drawer_opens": 3.6 <= max(till) <= 3.9,
+        "drawer_with_shutter": any(x >= 3.6 and int(r["screen"]) >= 220 for x, r in zip(till, rows)),
+        "drawer_closes": till[-1] == 0,
+    }
+
+
 def check_station_audio(ctx):
     """The engine can reject a WAV after the script has successfully played its alias."""
     ctx.tail.poll()
@@ -142,6 +171,11 @@ def run(ctx):
                 rows = sample_cycle(ctx, sid, 2800)
                 samples = [_sample(fields, sid, home) for fields in rows]
                 common.record(ctx, sid + "_motion", samples)
+                keys = {"perks": ("tap", "flow", "pour"), "class": ("reader",), "arsenal": ("till",)}[sid]
+                fittings = [[int(r[key]) for key in ("time", *keys)] for r in rows]
+                common.record(ctx, sid + "_fittings", fittings)
+                for label, ok in fitting_checks(sid, rows).items():
+                    ctx.check(label, ok, str(fittings))
                 if sid == "perks":
                     # The two-second vent has ended. Both clouds should
                     # have resumed their original arc, even mid-drift.

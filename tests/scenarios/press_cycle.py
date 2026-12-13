@@ -34,6 +34,19 @@ def roller_checks(turns):
     }
 
 
+def drive_checks(turns, wheel):
+    """The wheel turns three times for two upper roller turns, in reverse."""
+    def wrap(angle):
+        return (angle + 180) % 360 - 180
+
+    return {
+        "flywheel_spins": any(abs(wrap(w)) > 80 for w in wheel),
+        # The probe truncates both angles to whole degrees.
+        "flywheel_gearing": all(abs(wrap(2 * w + 3 * a)) <= 5 for (a, _), w in zip(turns, wheel, strict=True)),
+        "flywheel_brakes": abs(wrap(wheel[-1])) <= 1,
+    }
+
+
 def run(ctx):
     spots = _matrix.PLANS["prototype"].stations
     with ctx.step("arrange"):
@@ -57,15 +70,19 @@ def run(ctx):
             travel = [float(row["pap_travel"]) for row in rows]
             jaw_gap = [int(row["jaw_gap"]) / 10.0 for row in rows]
             turns = [(int(row["upper"]), int(row["lower"])) for row in rows]
+            wheel = [int(row["wheel"]) for row in rows]
             opacity = [int(row["hint_alpha"]) for row in rows]
             ctx.capture("press_rest")
             common.record(ctx, "sample_ms", [int(row["time"]) for row in rows])
             common.record(ctx, "sight_band", travel)
             common.record(ctx, "guard_gap", jaw_gap)
             common.record(ctx, "roller_degrees", turns)
+            common.record(ctx, "wheel_degrees", wheel)
             common.record(ctx, "hint_opacity", opacity)
             for label, ok in roller_checks(turns).items():
                 ctx.check(label, ok, str(turns))
+            for label, ok in drive_checks(turns, wheel).items():
+                ctx.check(label, ok, str(list(zip(turns, wheel))))
             ctx.check("press_hint", any(34 <= a <= 36 for a in opacity) and opacity[-1] == 100, str(opacity))
             ctx.check("guards_close", 6.6 <= min(jaw_gap) <= 8.0, str(jaw_gap))
             ctx.check("guards_retract", abs(jaw_gap[-1] - 28.4) <= 0.2, str(jaw_gap))

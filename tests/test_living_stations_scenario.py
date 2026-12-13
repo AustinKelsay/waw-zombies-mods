@@ -148,6 +148,27 @@ class TestStationSampling(unittest.TestCase):
                       [(a, 0) for a, _ in turns], turns[:-2]):
             self.assertFalse(all(press_cycle.roller_checks(fault).values()), fault)
 
+    def test_flywheel_must_track_the_rollers_through_wrap_and_stop(self):
+        turns = [(60, 300), (141, -141), (280, 80), (359, 1), (720, 0)]
+        wheel = [270, -211, 300, -538, 0]
+        self.assertTrue(all(press_cycle.drive_checks(turns, wheel).values()))
+        for bad in [[0] * 5, [a for a, _ in turns], [*wheel[:-1], 180], wheel[::-1]]:
+            self.assertFalse(all(press_cycle.drive_checks(turns, bad).values()))
+
+    def test_fittings_must_move_in_phase_and_actually_return(self):
+        for sid, rows, fault in (
+            ("perks", [dict(tap=360, flow="0", pour=0), dict(tap=22, flow="1", pour=34),
+                       dict(tap=0, flow="0", pour=0)], dict(flow="1")),
+            ("class", [dict(reader=0, class_travel=0), dict(reader=94, class_travel=8.6),
+                       dict(reader=188, class_travel=17.2), dict(reader=0, class_travel=0)], dict(reader=30)),
+            ("arsenal", [dict(till=0, screen=0), dict(till=37, screen=224),
+                         dict(till=0, screen=0)], dict(till=3)),
+        ):
+            self.assertTrue(all(living_stations.fitting_checks(sid, rows).values()), sid)
+            for bad in ([rows[0]] * 4, rows[:-1], [rows[0] | fault, *rows[1:]] if sid != "arsenal"
+                        else [rows[0], rows[1] | dict(screen=0), rows[2]]):
+                self.assertFalse(all(living_stations.fitting_checks(sid, bad).values()), (sid, bad))
+
     def test_returning_dust_must_restore_orientation_even_if_its_position_is_right(self):
         # Both pivots are already drifting again when the last probe runs.
         sample = dict(dust=math.hypot(3.8, 3.5) / 2, dust_roll=23,

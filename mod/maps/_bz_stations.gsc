@@ -465,6 +465,11 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_seal" );
 	PrecacheModel( "bz_station_screen" );
 	PrecacheModel( "bz_station_jaw" );
+	PrecacheModel( "bz_station_tap" );
+	PrecacheModel( "bz_station_stream" );
+	PrecacheModel( "bz_station_reader" );
+	PrecacheModel( "bz_station_till" );
+	PrecacheModel( "bz_station_flywheel" );
 	PrecacheModel( "bz_room_vent" );
 	PrecacheModel( "bz_room_fan" );
 	PrecacheModel( "bz_room_relay" );
@@ -602,6 +607,10 @@ bz_stations_fit_parts( station )
 		station.dust = bz_stations_fit_part( station, "bz_station_motes", ( 12, -4, 43 ), 0, 0 );
 		station.dust_far = bz_stations_fit_part( station, "bz_station_motes", ( 14, 4, 37 ), 0, 147 );
 		station.sleeves = bz_stations_fit_part( station, "bz_station_sleeves", ( 10.1, 0, 35 ), 0, 0 );
+		station.tap = bz_stations_fit_part( station, "bz_station_tap", ( 11.05, 0, 21.4 ), 0, 0 );
+		station.stream = bz_stations_fit_part( station, "bz_station_stream", ( 11.4, 0, 21.25 ), 0, 0 );
+		station.stream Hide();
+		station.stream.bz_pouring = false;
 	}
 	else if ( station.id == "class" )
 	{
@@ -610,6 +619,7 @@ bz_stations_fit_parts( station )
 		station.slide = bz_stations_fit_part( station, "bz_station_plotter", ( 1.805, -8.6, 39.914 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_class_pilot", ( 7.2, 0, 18.92 ), 90, -22 );
 		station.seal = bz_stations_fit_part( station, "bz_station_seal", ( -7.8, 0, 52.7 ), 90, 0 );
+		station.reader = bz_stations_fit_part( station, "bz_station_reader", ( 5.376, -8.6, 38.614 ), 0, 0 );
 		station.pilot_time = 1.70;
 		front = 13;
 	}
@@ -618,6 +628,7 @@ bz_stations_fit_parts( station )
 		station.crank = bz_stations_fit_part( station, "bz_station_crank", ( 16.6, -17.2, 36.8 ), 0, -16 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_arsenal_pilot", ( 3.4, 0, 59.7 ), 90, -22 );
 		station.screen = bz_stations_fit_part( station, "bz_station_screen", ( -2.5, 0, 32.8 ), 0, 0 );
+		station.till = bz_stations_fit_part( station, "bz_station_till", ( 11.6, 0, 17.5 ), 0, 0 );
 		station.pilot_time = 2.05;
 		front = 14;
 	}
@@ -629,6 +640,7 @@ bz_stations_fit_parts( station )
 		station.pilot = bz_stations_fit_part( station, "bz_station_pap_pilot", ( 13.6, 0, 42.6 ), 90, -22 );
 		station.jaw_left = bz_stations_fit_part( station, "bz_station_jaw", ( 14.6, -14.2, 32.2 ), 0, 0 );
 		station.jaw_right = bz_stations_fit_part( station, "bz_station_jaw", ( 14.6, 14.2, 32.2 ), 0, 180 );
+		station.flywheel = bz_stations_fit_part( station, "bz_station_flywheel", ( 14.7, 0, 13.2 ), 0, 0 );
 		station.pilot_time = 1.50;
 		front = 15;
 	}
@@ -1213,6 +1225,28 @@ bz_stations_press_latch()
 	PlaySoundAtPosition( "bz_station_latch", self.origin );
 }
 
+// The last inch of the dose drops as the spindle reaches its stop. Hide
+// before resetting the stream so the return stroke never siphons it back.
+bz_stations_dispense( stream, yaw )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	stream endon( "death" );
+	wait 0.20;
+	self RotateTo( ( 0, yaw + 22, 0 ), 0.25, 0.05, 0.10 );
+	self waittill( "rotatedone" );
+	stream.bz_pouring = true;
+	stream Show();
+	stream MoveTo( stream.bz_home - ( 0, 0, 3.45 ), 0.15, 0.10, 0 );
+	stream waittill( "movedone" );
+	wait 0.45;
+	self RotateTo( ( 0, yaw, 0 ), 0.30, 0.05, 0.15 );
+	wait 0.20;
+	stream Hide();
+	stream.bz_pouring = false;
+	stream.origin = stream.bz_home;
+}
+
 bz_stations_cycle( sid )
 {
 	if ( !IsDefined( level.bz_stations ) || !IsDefined( level.bz_stations[sid] ) )
@@ -1239,6 +1273,7 @@ bz_stations_cycle( sid )
 	if ( sid == "perks" )
 	{
 		station.sleeves thread bz_stations_slide( ( 0, 0, 12 ), 0.55, 0.55, 0.95, false );
+		station.tap thread bz_stations_dispense( station.stream, station.angles[1] );
 		station.dust thread bz_stations_drift( true );
 		station.dust_far thread bz_stations_drift( true );
 		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25, true );
@@ -1247,11 +1282,16 @@ bz_stations_cycle( sid )
 	{
 		fwd = AnglesToForward( station.angles );
 		station.seal thread bz_stations_flip_seal();
-		station.slide thread bz_stations_slide( ( -17.2 * fwd[1], 17.2 * fwd[0], 0 ), 1.05, 0.25, 0.75, true );
+		across = ( 0 - fwd[1], fwd[0], 0 );
+		// Trace 7.6 units up the 20-degree glass as the ruler crosses it.
+		station.slide thread bz_stations_slide( across * 17.2, 1.05, 0.25, 0.75, true );
+		station.reader thread bz_stations_slide( across * 17.2 - fwd * 7.142 + ( 0, 0, 2.60 ), 1.05, 0.25, 0.75, false );
 	}
 	else if ( sid == "arsenal" )
 	{
 		station.screen thread bz_stations_slide( ( 0, 0, 22.5 ), 0.65, 0.55, 0.85, false );
+		fwd = AnglesToForward( station.angles );
+		station.till thread bz_stations_slide( fwd * 3.8, 0.65, 0.50, 0.95, false );
 		station.crank thread bz_stations_turn_crank();
 	}
 	else if ( sid == "pap" )
@@ -1265,6 +1305,7 @@ bz_stations_cycle( sid )
 		station.lower_roller thread bz_stations_press_latch();
 		station.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
 		station.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
+		station.flywheel RotateRoll( -1080, 3, 0.35, 0.75 );
 		station.slide thread bz_stations_slide( ( 0, 0, 10 ), 0.70, 0.65, 1.45, false );
 	}
 	bz_stations_signal( station, true );

@@ -2289,19 +2289,25 @@ bzt_agent_probe_station_motion( p )
 		if ( IsDefined( st.sleeves ) )
 		{
 			fields += ";sleeves=" + Int( Distance( st.sleeves.origin, st.sleeves.bz_home ) * 10 );
+			fields += ";tap=" + Int( st.tap.angles[1] - st.angles[1] );
+			fields += ";flow=" + bzt_agent_bool( st.stream.bz_pouring );
+			fields += ";pour=" + Int( Distance( st.stream.origin, st.stream.bz_home ) * 10 );
 		}
 		if ( IsDefined( st.seal ) )
 		{
 			fields += ";seal=" + Int( st.seal.angles[2] );
+			fields += ";reader=" + Int( Distance( st.reader.origin, st.reader.bz_home ) * 10 );
 		}
 		if ( IsDefined( st.screen ) )
 		{
 			fields += ";screen=" + Int( Distance( st.screen.origin, st.screen.bz_home ) * 10 );
+			fields += ";till=" + Int( Distance( st.till.origin, st.till.bz_home ) * 10 );
 		}
 		if ( IsDefined( st.jaw_left ) )
 		{
 			fields += ";jaw_gap=" + Int( Distance( st.jaw_left.origin, st.jaw_right.origin ) * 10 );
 			fields += ";upper=" + Int( st.upper_roller.angles[2] ) + ";lower=" + Int( st.lower_roller.angles[2] );
+			fields += ";wheel=" + Int( st.flywheel.angles[2] );
 		}
 		if ( IsDefined( st.needle ) )
 		{

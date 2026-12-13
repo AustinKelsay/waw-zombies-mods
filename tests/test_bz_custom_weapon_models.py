@@ -49,6 +49,11 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 "bz_station_seal": (24, 32, 3),
                 "bz_station_screen": (12, 12, 2),
                 "bz_station_jaw": (8, 12, 2),
+                "bz_station_tap": (28, 42, 1),
+                "bz_station_stream": (12, 16, 1),
+                "bz_station_reader": (60, 76, 2),
+                "bz_station_till": (74, 78, 4),
+                "bz_station_flywheel": (49, 70, 3),
                 "bz_station_sill": (8, 8, 1),
                 "bz_station_motes": (16, 16, 1),
                 "bz_room_tube": (24, 24, 2),
@@ -273,10 +278,10 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
     def test_assembled_kiosks_share_the_cabinet_budget(self) -> None:
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
         for sid, verts, tris, parts in (
-            ("perks", 1450, 1100, ("needle", "doser", "motes", "motes", "sleeves")),
-            ("class", 1350, 1000, ("needle", "plotter", "seal")),
-            ("arsenal", 1450, 1100, ("crank", "screen")),
-            ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float", "jaw", "jaw")),
+            ("perks", 1450, 1100, ("needle", "doser", "motes", "motes", "sleeves", "tap", "stream")),
+            ("class", 1350, 1000, ("needle", "plotter", "seal", "reader")),
+            ("arsenal", 1450, 1100, ("crank", "screen", "till")),
+            ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float", "jaw", "jaw", "flywheel")),
         ):
             cabinet = meshes[f"bz_station_{sid}_kiosk"]
             assembly = [cabinet, meshes["bz_station_sill"], meshes[f"bz_station_{sid}_pilot"]] + [meshes[f"bz_station_{part}"] for part in parts]
@@ -432,14 +437,47 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertLess(max(u), 0.98)
                 self.assertTrue(0.734 < min(v) < max(v) < 0.834)
                 regions.setdefault(mesh.name, []).append((min(u), min(v), max(u), max(v)))
-                if mesh.name == "bz_station_arsenal_kiosk":
+                if mesh.name in ("bz_station_arsenal_kiosk", "bz_station_till"):
                     self.assertGreater(f.n0[0], 0.99)
                 else:
                     self.assertGreater(f.n0[2], 0.9)
         self.assertEqual({k: len(v) for k, v in regions.items()},
-                         {"bz_station_class_kiosk": 4, "bz_station_arsenal_kiosk": 18})
-        self.assertEqual(len(set(regions["bz_station_arsenal_kiosk"])), 9)
+                         {"bz_station_class_kiosk": 4, "bz_station_arsenal_kiosk": 16, "bz_station_till": 2})
+        self.assertEqual(len(set(regions["bz_station_arsenal_kiosk"] + regions["bz_station_till"])), 9)
         self.assertEqual(len(set(regions["bz_station_class_kiosk"])), 1)
+
+    def test_only_the_nine_drawer_faces_use_the_recess_and_lock(self) -> None:
+        drawers = []
+        for mesh in bz_models.build_all_meshes():
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] != "mtl_bz_kiosk_frame":
+                    continue
+                u, v = zip(f.uv0, f.uv1, f.uv2)
+                if max(u) * 512 < 414 or min(u) * 512 > 492 or max(v) * 512 < 345 or min(v) * 512 > 378:
+                    continue
+                self.assertEqual((min(u), min(v), max(u), max(v)), bz_models._FIELD_UV["drawer"], mesh.name)
+                self.assertGreater(f.n0[0], 0.99)
+                drawers.append(mesh.name)
+        self.assertCountEqual(drawers, ["bz_station_arsenal_kiosk"] * 16 + ["bz_station_till"] * 2)
+
+    def test_cabinet_trim_keeps_bevels_exposed_edges_and_open_shells(self) -> None:
+        for closed in (False, True):
+            m = bz_models._Cabinet("fixture", "steel")
+            pivot = (4, -2, 7)
+            if closed:
+                m.add_beveled_box("steel", pivot, (6, 6, 6), 1, rot_xyz=(0, 20, 0))
+            else:
+                m.add_box("steel", pivot, (6, 6, 6), rot_xyz=(0, 20, 0), omit_back=True)
+            for name, x, z in (("hidden", 1, 0), ("lip", 2.9, 2.7), ("face", 3, 0), ("outside", 3.5, 1)):
+                corners = [(x, -0.2, z), (x, 0.2, z), (x if name == "face" else 0, 0, z + 0.2)]
+                points = [bz_models.v_add(pivot, bz_models.rot_y(v, 20)) for v in corners]
+                m.add_tri(name, *(m.add_vert(p) for p in points), (0, 0), (1, 0), (0, 1))
+            m.finish_metal()
+            expected = {"steel", "lip", "face", "outside"}
+            if not closed:
+                expected.add("hidden")
+            self.assertEqual({m.materials[f.mat_idx] for f in m.faces}, expected)
+            self.assertEqual({i for f in m.faces for i in (f.v0, f.v1, f.v2)}, set(range(len(m.verts))))
 
     def test_enamel_numbers_survive_the_first_mipmap(self) -> None:
         def enamel(x, y):
@@ -663,6 +701,42 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             for u, v in (face.uv0, face.uv1, face.uv2):
                 self.assertLessEqual(abs(u - 0.5), 0.011)
                 self.assertLessEqual(abs(v - 0.5), 0.021)
+
+    def test_station_internals_fit_their_full_strokes(self) -> None:
+        tap = bz_models.build_station_tap()
+        for degrees in range(23):
+            for point, _ in tap.verts:
+                x, _, z = bz_models.rot_z(point, degrees)
+                self.assertGreater(11.05 + x, 9.8)
+                self.assertLess(21.4 + z, 23.0)
+        stream = [p for p, _ in bz_models.build_station_stream().verts]
+        self.assertLess(max(math.hypot(x, y) for x, y, _ in stream), 0.33 * math.cos(math.pi / 8))
+        self.assertTrue(13.0 < 17.8 + min(p[2] for p in stream) < 13.4)
+
+        reader = bz_models.build_station_reader()
+        for step in range(21):
+            t = step / 20
+            center = (5.376 - 7.142 * t, -8.6 + 17.2 * t, 38.614 + 2.60 * t)
+            off = bz_models.v_sub(center, (1.6, 0, 39.35))
+            for pt, _ in reader.verts:
+                x, y, clearance = bz_models.rot_y(bz_models.v_add(off, pt), -20)
+                self.assertLess(abs(x), 7.4)
+                self.assertLess(abs(y), 9.8)
+                self.assertGreater(clearance, 0.73)
+        # At both glass targets the pin must pass under the ring's open centre.
+        for u, v in bz_models._CHART_PINS[1:]:
+            t = ((u - 0.5) * 19.6 + 8.6) / 17.2
+            self.assertAlmostEqual((v - 0.5) * 14.8, 3.8 - 7.6 * t, delta=0.02)
+
+        till = bz_models.build_station_till()
+        for (x, y, z), _ in till.verts:
+            self.assertLessEqual(11.6 + x + 3.8, 17)
+            self.assertLess(abs(y), 7.75)
+            self.assertLess(abs(z), 3.65)
+        wheel = bz_models.build_station_flywheel()
+        for (x, y, z), _ in wheel.verts:
+            self.assertLess(14.7 + x, 18)
+            self.assertLess(13.2 + math.hypot(y, z), 19)
 
     def test_press_rollers_fit_the_fixed_axles(self) -> None:
         drum = bz_models.build_press_roller()

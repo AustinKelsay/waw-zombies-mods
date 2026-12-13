@@ -53,10 +53,10 @@ STOCK_MAPS = (
 )
 EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
 STATION_PARTS = {
-    "perks": ("needle", "slide", "pilot", "dust", "dust_far", "sleeves", "sill"),
-    "class": ("needle", "slide", "pilot", "seal", "sill"),
-    "arsenal": ("crank", "pilot", "screen", "sill"),
-    "pap": ("lower_roller", "upper_roller", "slide", "pilot", "jaw_left", "jaw_right", "sill"),
+    "perks": ("needle", "slide", "pilot", "dust", "dust_far", "sleeves", "tap", "stream", "sill"),
+    "class": ("needle", "slide", "pilot", "seal", "reader", "sill"),
+    "arsenal": ("crank", "pilot", "screen", "till", "sill"),
+    "pap": ("lower_roller", "upper_roller", "slide", "pilot", "jaw_left", "jaw_right", "flywheel", "sill"),
 }
 EXPECTED_FACTORY_STATION_IDS = ("perks", "class", "arsenal")
 EXPECTED_STATION_IDS_BY_MAP = {
@@ -371,14 +371,14 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertIsNot(stations[sid], UNDEFINED, f"Station {sid} did not spawn on Der Riese")
         self.assertIs(stations["pap"], UNDEFINED, "Der Riese must NOT spawn duplicate standalone PaP station")
 
-        # Three cabinets with anchors and triggers, three sills, thirteen
+        # Three cabinets with anchors and triggers, three sills, seventeen
         # moving fittings and the valve body, wheel, cap and pressure hand.
         station_ents = _station_entities(self.gsc.spawned_entities)
-        self.assertEqual(len(station_ents), 29)
+        self.assertEqual(len(station_ents), 33)
         triggers = [e for e in station_ents if e.classname == "trigger_radius"]
         models = [e for e in station_ents if e.classname == "script_model"]
         self.assertEqual(len(triggers), 3)
-        self.assertEqual(len(models), 23)
+        self.assertEqual(len(models), 27)
         for mdl in models:
             self.assertTrue(bool(mdl.get_field("model")))
         for trig in triggers:
@@ -420,9 +420,11 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         self.player.set_field("bz_menu_source", "ui")
         for sid, buy, expected in (
-            ("perks", "buy_perk:juggernog", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_slide"]),
-            ("class", "buy_class:assassin", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_flip_seal"]),
-            ("arsenal", "buy_companion:hire", ["bz_stations_turn_crank", "bz_stations_slide"]),
+            ("perks", "buy_perk:juggernog", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_slide",
+                                           "bz_stations_dispense"]),
+            ("class", "buy_class:assassin", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_slide",
+                                           "bz_stations_flip_seal"]),
+            ("arsenal", "buy_companion:hire", ["bz_stations_turn_crank", "bz_stations_slide", "bz_stations_slide"]),
         ):
             station = self.gsc.level.get_field("bz_stations")[sid]
             self.player.set_field("origin", station.get_field("origin"))
@@ -462,11 +464,25 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                         self.assertEqual(stops[0][0], "movedone")
                         if part is station.get_field("sleeves"):
                             self.assertEqual(stops[0][1][2] - home[2], 12)
+                        elif part is station.get_field("till"):
+                            self.assertEqual(stops[0][1][2], home[2])
+                            self.assertAlmostEqual(_vec_dist(home, stops[0][1]), 3.8)
+                        elif part is station.get_field("reader"):
+                            self.assertAlmostEqual(stops[0][1][2] - home[2], 2.6)
+                            self.assertAlmostEqual(_vec_dist(home, stops[0][1]), math.hypot(17.2, 7.142, 2.6))
                         elif sid == "arsenal":
                             self.assertEqual(stops[0][1][2] - home[2], 22.5)
                         else:
                             self.assertAlmostEqual(_vec_dist(home, stops[0][1]), 20.8 if sid == "perks" else 17.2)
                         self.assertEqual(_vec_dist(home, part.get_field("origin")), 0)
+                    elif name == "bz_stations_dispense":
+                        stream = station.get_field("stream")
+                        self.assertEqual([event for event, _ in stops], ["rotatedone", "movedone"])
+                        self.assertAlmostEqual(stops[1][1][2], station.get_field("origin")[2] + 17.8)
+                        self.assertAlmostEqual(_vec_dist(part.get_field("angles"), station.get_field("angles")), 0)
+                        self.assertEqual(stream.get_field("origin"), stream.get_field("bz_home"))
+                        self.assertTrue(stream.hidden)
+                        self.assertFalse(stream.get_field("bz_pouring"))
                     else:
                         turns = part.__dict__["rotate_roll_calls"]
                         self.assertEqual(sum(degrees for degrees, *_ in turns), 0)
@@ -872,7 +888,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         press = self.gsc.level.get_field("bz_stations")["pap"]
-        rollers = [press.get_field(key) for key in ("lower_roller", "upper_roller")]
+        rollers = [press.get_field(key) for key in ("lower_roller", "upper_roller", "flywheel")]
 
         def buy(item):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_pap", "buy_pap:" + item)
@@ -891,7 +907,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.gsc.call_on(rollers[0], BZ_STATIONS_MOD, "bz_stations_press_latch")
         self.assertIn((rollers[0], "rotatedone"), self.gsc.waits)
         self.assertEqual([sound for sound, _ in self.gsc.station_sounds], ["bz_station_pap", "bz_station_latch"])
-        for roller, angle in zip(rollers, (-720, 720)):
+        for roller, angle in zip(rollers, (-720, 720, -1080)):
             self.assertEqual(roller.__dict__["rotate_roll_calls"], [(angle, 3, 0.35, 0.75)])
 
     def test_press_waits_for_the_buyer_to_dismiss_the_menu(self) -> None:
@@ -963,7 +979,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         idx = 3 + len(STATION_PARTS["perks"])
         expected[idx:idx] = [primaries["perks"].get_field(part) for part in ("room_body", "room_drive")]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 37)
+        self.assertEqual(len({id(ent) for ent in tracked}), 42)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
