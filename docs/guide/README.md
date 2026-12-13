@@ -74,7 +74,7 @@ Do this in the release PR, before tagging:
 1. **Version:** set `<meta name="guide-version">` in `guide.html` and [field.html](../art/field.html) to the new `BZ_BUILD_VERSION`, and update the cover ("Version X · Month YYYY") and the back-cover and art book folios ("· vX"). `tests/test_guide.py` fails until the versions match.
 2. **Feature pages:** update every page whose facts changed (prices, perks, weapons, modes, maps). Add pages for new features, and remove anything retired.
 3. **Glossary:** add any new term to the Contents page.
-4. **Timeline** (Part V, "Nineteen days"): add the release to the `items` list in the timeline script, and update the headline, the lede, the Part V opener and Contents wording, the day and playtest counts, and `DAYS` (the scale) if the span grew. Labels alternate above and below the line; check the last few do not touch.
+4. **Timeline** (Part V, "Twenty days"): add the release to the `items` list in the timeline script, and update the headline, the lede, the Part V opener and Contents wording, the day and playtest counts, and `DAYS` (the scale) if the span grew. Labels alternate above and below the line; check the last few do not touch.
 5. **What's Cooking:** move shipped items out, and refresh in-progress and next items from the issue tracker. The intro line names the current version and what it brings; keep it free of a ship date until the release is published.
 6. **Briefing stats** (page 2): recount perks, weapons, Companions and so on.
 7. **Build and review:** run `python3 scripts/build_guide.py --previews dist/guide/previews` and look at every changed page for overflow, clipped text, or a HUD fragment showing in a crop.
