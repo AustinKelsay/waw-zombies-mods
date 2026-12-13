@@ -6,8 +6,6 @@ client is already sent, counted or not. The census count before the fill is comp
 uncounted remainder (elements made by stock scripts the build does not stage) is measured, not guessed.
 """
 
-import time
-
 import _common as common
 import _perk_row as pr
 from waw_harness.scenarios import Scenario
@@ -23,13 +21,11 @@ SCENARIO = Scenario(
     timeout_s=240.0,
 )
 
-INTRO_TEXT_S = 15.0  # the location title's elements are gone by then
-
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=500)
-        time.sleep(INTRO_TEXT_S)
+        pr.wait_for_location_title(ctx, 15000)
 
     with ctx.step("fill"):
         result = pr.measure_free_slots(ctx, "calibration")

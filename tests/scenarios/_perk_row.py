@@ -24,6 +24,18 @@ HUD_BUDGET = 29  # #384: two spare under the cap
 SLOT_DRAWN = 0.3
 
 
+def wait_for_location_title(ctx, duration_ms: int) -> None:
+    """Let the map title finish in game time, even on a slow software display."""
+    start = now = int(ctx.send("ping").ack.fields["t"])
+    target = start + duration_ms
+    deadline = time.monotonic() + 60
+    while now < target:
+        time.sleep(min(2.0, (target - now) / 1000))
+        previous, now = now, int(ctx.send("ping").ack.fields["t"])
+        if now < previous or time.monotonic() >= deadline:
+            ctx.fail(f"Game clock stalled or reset while waiting for the location title ({start} -> {now})")
+
+
 def key_for(item: str) -> str:
     for perk, key in STOCK:
         if perk == item:
@@ -121,16 +133,17 @@ def cells_drawn(before: list, after: list) -> list[int]:
 def measure_free_slots(ctx, label: str, look=LOOK_UP_FACTORY) -> dict:
     """Census before, ``hud_fill FILL``, cells drawn on screen, then the fill removed. With one 31-element cap,
     the client is already sent ``31 - cells_drawn`` elements; ``uncounted`` is how many of them the census misses."""
-    census_probe = ctx.probe("hud_census")
-    census = dict(census_probe)
     before = fill_cell_images(ctx, f"{label}_before_fill", look)
+    # A teleport and 30 screenshots can take several seconds. Sample immediately
+    # before the fill so a title that expired during capture cannot inflate the count.
+    census = ctx.probe("hud_census")
     filled = ctx.send(f"hud_fill {FILL}")
     ctx.require(f"{label}_filled", f"filled={FILL}" in filled.ack.raw, filled.ack.raw)
     after = fill_cell_images(ctx, f"{label}_after_fill", look)
     ctx.capture(f"{label}_filled")
     drawn = cells_drawn(before, after)
     ctx.send("hud_fill 0")
-    elems = int(census_probe.get("elems", "0"))
+    elems = int(census["elems"])
     result = {"census_elems": elems, "cells_drawn": len(drawn), "cells": drawn,
               "sent_before_fill": HUD_CAP - len(drawn) if len(drawn) < FILL else None,
               "uncounted": (HUD_CAP - len(drawn) - elems) if len(drawn) < FILL else None, "census": census}

@@ -7,6 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for path in (REPO_ROOT / "scripts", REPO_ROOT / "tests" / "scenarios"):
@@ -19,6 +20,42 @@ from waw_harness.capture import Image  # noqa: E402
 
 
 class TestPerkRowHelpers(unittest.TestCase):
+    def test_location_title_uses_game_time_on_a_slow_display(self) -> None:
+        # The slow client had advanced only 9.95 game seconds after 15 real seconds.
+        ctx = Mock()
+        ctx.send.side_effect = [SimpleNamespace(ack=SimpleNamespace(fields={"t": str(t)}))
+                                for t in (3600, 13550, 18550, 18600)]
+        with patch.object(pr.time, "sleep"):
+            pr.wait_for_location_title(ctx, 15000)
+        self.assertEqual(ctx.send.call_args_list, [call("ping")] * 4)
+        ctx.fail.assert_not_called()
+
+    def test_location_title_cannot_wait_through_a_stall_or_a_map_restart(self) -> None:
+        for ticks, wall in [((3600, 3600), (0, 65)), ((3600, 100), (0, 1))]:
+            with self.subTest(ticks=ticks):
+                ctx = Mock()
+                ctx.send.side_effect = [SimpleNamespace(ack=SimpleNamespace(fields={"t": str(t)}))
+                                        for t in ticks]
+                ctx.fail.side_effect = RuntimeError
+                with patch.object(pr.time, "sleep"), patch.object(pr.time, "monotonic", side_effect=wall):
+                    with self.assertRaises(RuntimeError):
+                        pr.wait_for_location_title(ctx, 12000)
+
+    def test_hud_count_is_sampled_after_the_empty_pictures_and_just_before_fill(self) -> None:
+        ctx = Mock()
+        ctx.probe.return_value = {"elems": "11"}
+        ctx.send.return_value.ack.raw = "filled=30"
+        with patch.object(pr, "fill_cell_images", side_effect=ctx.photos), \
+             patch.object(pr, "cells_drawn", return_value=list(range(20))), \
+             patch.object(pr.common, "record"):
+            result = pr.measure_free_slots(ctx, "calibration")
+        self.assertEqual(ctx.mock_calls[:3], [
+            call.photos(ctx, "calibration_before_fill", pr.LOOK_UP_FACTORY),
+            call.probe("hud_census"),
+            call.send("hud_fill 30"),
+        ])
+        self.assertEqual(result["uncounted"], 0)
+
     def test_the_order_matches_the_gsc_catalog_and_stock_keys(self) -> None:
         rules = (REPO_ROOT / "mod" / "maps" / "_bz_rules.gsc").read_text(encoding="latin1")
 

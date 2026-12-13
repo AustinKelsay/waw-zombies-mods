@@ -7,8 +7,6 @@ checked in the frame, slot by slot against an empty-row control. The test build'
 the host's live HUD elements and its peak through the buys (WaW sends a client at most 31).
 """
 
-import time
-
 import _common as common
 import _perk_row as pr
 from waw_harness.scenarios import Scenario
@@ -33,14 +31,13 @@ BUY_ORDER = (
 )
 # Keep the pulsing light above the courtyard outside the row at both 4:3 and 16:9.
 LOOK_UP = (*common.FACTORY_OPEN_FLOOR, 225, -75)
-INTRO_TEXT_S = 12.0  # the location title overlaps the first slots after spawn
 
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         pr.require_row(ctx, "fresh_spawn", ())
-        time.sleep(INTRO_TEXT_S)
+        pr.wait_for_location_title(ctx, 12000)
         empty = pr.row_image(ctx, "empty", LOOK_UP)
         control = pr.row_image(ctx, "empty_again", LOOK_UP)
         pr.require_slots_stable(ctx, empty, control)

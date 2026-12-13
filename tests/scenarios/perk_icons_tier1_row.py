@@ -4,6 +4,7 @@ import time
 
 import _common as common
 import _matrix
+import _perk_row as pr
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
@@ -28,7 +29,6 @@ SLOT_DRAWN = 0.3
 # Pixel control: look up at the dark ceiling. Facing the Station the lane sits on flickering,
 # lamp-lit brown floor, where the gold Double Tap icon barely differs from the background.
 LOOK_UP = (1104, 400, 65, 90, -75)
-INTRO_TEXT_S = 12.0  # the location title overlaps slot 0 after spawn
 
 
 def slot_images(ctx, label: str):
@@ -47,7 +47,7 @@ def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         ctx.require("fresh_spawn_no_icons", ctx.probe("hud").get("icons") == "0", "icons on a fresh spawn")
-        time.sleep(INTRO_TEXT_S)
+        pr.wait_for_location_title(ctx, 12000)
         empty = slot_images(ctx, "empty")
         control = slot_images(ctx, "empty_again")
         for slot, (a, b) in enumerate(zip(empty, control)):
