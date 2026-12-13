@@ -241,6 +241,36 @@ def gallop(count: int = 4, *, animate: bool, scale_step: float = 0.0, spacing: f
     return frames
 
 
+class TestGaitCalibration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        with mock.patch.object(sys, "path", [str(REPO_ROOT / "tests/scenarios"), *sys.path]):
+            import client_visual_calibration
+        cls.calibration = client_visual_calibration
+
+    def test_wait_for_the_previous_crossing_before_reusing_the_actor(self) -> None:
+        ctx = mock.Mock()
+        ctx.evidence.steps = []
+        ctx.probe.side_effect = [
+            {"dog": "140,-420,0/268"}, {"dog": "140,-619,24/269"},
+            {"dog": "140,-639,26/269"}, {"dog": "140,-640,26/270"},
+        ]
+        with mock.patch.object(self.calibration.time, "sleep"):
+            self.calibration.finish_run(ctx, "observer", (140, -640, 1))
+        self.assertEqual(ctx.probe.call_count, 4)
+        ctx.fail.assert_not_called()
+
+    def test_a_missing_or_stranded_actor_does_not_count_as_arrival(self) -> None:
+        for data in ({}, {"dog": "140,-190,0/270"}):
+            ctx = mock.Mock()
+            ctx.evidence.steps = []
+            ctx.probe.return_value = data
+            ctx.fail.side_effect = AssertionError
+            with mock.patch.object(self.calibration.time, "sleep"), self.assertRaises(AssertionError):
+                self.calibration.finish_run(ctx, "host", (140, -640, 1))
+            self.assertLessEqual(ctx.probe.call_count, 25)
+
+
 class TestHellhoundGaitOracle(unittest.TestCase):
     def test_animating_limbs_pass(self) -> None:
         check = oracles.hellhound_gait_check(gallop(animate=True), yard())

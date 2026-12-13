@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for path in (REPO_ROOT / "scripts", REPO_ROOT / "tests" / "scenarios"):
@@ -13,6 +15,8 @@ for path in (REPO_ROOT / "scripts", REPO_ROOT / "tests" / "scenarios"):
 
 import _acid_puddle_fx as acid  # noqa: E402
 from waw_harness.capture import Image  # noqa: E402
+from waw_harness.logtail import LogTail  # noqa: E402
+from waw_harness.scenarios import ScenarioFailure  # noqa: E402
 
 
 def _image(width: int, height: int, paint) -> Image:
@@ -52,6 +56,108 @@ class TestFxLimitLines(unittest.TestCase):
         ])
         self.assertEqual(acid.fx_limit_lines("BZ_EVENT|ROUND_START|round=13\n"), [])
 
+    def test_accepts_spacing_variants_but_never_joins_warning_fragments(self) -> None:
+        line = "fx_elem_limit ( 2048 )  exceeded - not spawning fx elem"
+        log = f"^3WARNING: {line}\r\nFX_ELEM_LIMIT(2048)\nexceeded\nFX_ELEM_LIMIT(2048) exceededness\n"
+        self.assertEqual(acid.fx_limit_lines(log), [line])
+
+    def test_color_codes_count_as_a_warning_boundary_but_identifiers_do_not(self) -> None:
+        from waw_harness.client_log import fx_limit_report
+
+        warning = "FX_ELEM_LIMIT(2048) exceeded - not spawning fx elem"
+        log = f"MY_{warning}\r\n^1{warning}\r\n"
+        self.assertEqual(acid.fx_limit_lines(log), [warning])
+        self.assertEqual(fx_limit_report(log)["samples"], [
+            {"line": 2, "warning": "^1" + warning, "events_before": []},
+        ])
+
+
+class TestRoundPressure(unittest.TestCase):
+    START = "BZ_EVENT|ROUND_START|round=12;t=12000\n"
+    END = "BZ_EVENT|ROUND_START|round=13;t=81000\n"
+    HIT = "BZ_EVENT|ELEM_ACID_PUDDLE|player=A;active=8;fx=green;floor_flash=1;glow=1\n"
+
+    def test_batch_can_include_puddles_on_both_sides_of_each_round_marker(self):
+        tail = LogTail(None)
+        tail.feed(self.START + self.HIT + self.END)
+        cursor = tail.cursor()
+        tail.feed(self.HIT + self.START + self.HIT)
+        tail.feed(self.HIT.replace("flash=1", "flash=0") * 59 + self.END + self.HIT)
+        stats, checks = acid.round_pressure(tail, cursor, shooter="A")
+        self.assertEqual(stats["puddles"], 60)
+        self.assertEqual(stats["floor_flash_requests"], 1)
+        self.assertEqual(stats["floor_flashes_skipped"], 59)
+        self.assertEqual(stats["puddles_at_cap"], 60)
+        self.assertTrue(all(checks.values()), checks)
+        self.assertFalse(acid.round_pressure(tail, cursor, shooter="B")[1]["guest_only"])
+
+    def test_missing_or_interrupted_round_never_scores(self):
+        for log in (self.END, self.START, self.START + self.START + self.END):
+            tail = LogTail(None)
+            tail.feed(log)
+            with self.assertRaises(ScenarioFailure):
+                acid.round_pressure(tail, 0)
+
+    def test_reject_bad_counter_incomplete_telemetry_and_missing_glow(self):
+        for key, change in (("puddles_held_at_cap", ("active=8", "active=9")),
+                            ("nearby_flashes_shared", ("flash=1", "flash=?")),
+                            ("every_puddle_has_a_glow", ("glow=1", "glow=0"))):
+            tail = LogTail(None)
+            tail.feed(self.START + (self.HIT + self.HIT.replace("flash=1", "flash=0")) * 30
+                      + self.HIT.replace(*change) + self.END)
+            self.assertFalse(acid.round_pressure(tail, 0)[1][key])
+
+
+class TestSprayClock(unittest.TestCase):
+    def _run(self, rate, succeeds_at):
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        ctx = MagicMock()
+        ctx.send.side_effect = lambda command: SimpleNamespace(
+            ack=SimpleNamespace(fields={"t": str(17000 + int(rate * elapsed * 1000))}))
+        with patch.object(acid.time, "monotonic", lambda: elapsed), patch.object(acid.time, "sleep", advance):
+            passed = acid._spray(ctx, acid.STANDS["prototype"], lambda: elapsed >= succeeds_at, 12)
+        ctx.input.hold_button.return_value.__exit__.assert_called_once()
+        return passed, elapsed
+
+    def test_slow_renderer_does_not_spend_the_game_clock_on_wall_time(self):
+        self.assertEqual(self._run(0.5, 17), (True, 17))
+        self.assertEqual(self._run(1, 17), (False, 12))
+
+    def test_stopped_game_clock_is_bounded_and_releases_input(self):
+        self.assertEqual(self._run(0, 99), (False, 12 * acid.WALL_FACTOR))
+
+
+class TestGlowFrames(unittest.TestCase):
+    def test_slow_first_still_does_not_delay_second_check(self):
+        ctx = MagicMock()
+        clock = 12400
+        snaps = []
+
+        def wait(_, tick):
+            nonlocal clock
+            clock = max(clock, tick)
+
+        def capture(label):
+            nonlocal clock
+            snaps.append((label, clock))
+            if label == "glow_0":
+                clock += 850
+            return SimpleNamespace(path=label)
+
+        ctx.capture.side_effect = capture
+        with patch.object(acid, "game_ms", lambda _: clock), patch.object(acid, "wait_until_ms", wait), \
+                patch.object(acid, "motion"), patch.object(acid, "read_png", lambda name: name):
+            self.assertEqual(acid._glow_frames(ctx), ("glow_baseline", ["glow_0", "glow_1"], "glow_cleared"))
+        self.assertEqual(snaps, [("glow_baseline", 19400), ("glow_0", 26400), ("glow_1", 27400),
+                                 ("glow_cleared", 30400)])
+        ctx.input.hold_button.return_value.__exit__.assert_called_once()
+        ctx.require.assert_called_once_with("glow_window", True, "[3850, 4000]")
+
 
 class TestGreenFraction(unittest.TestCase):
     def test_bare_grey_floor_reads_zero(self) -> None:
@@ -68,6 +174,35 @@ class TestGreenFraction(unittest.TestCase):
 
 
 class TestGlowGain(unittest.TestCase):
+    def test_der_riese_requires_the_bright_pixels_to_stay_green_in_both_stills(self):
+        floor = _image(40, 40, lambda x, y: (44, 43, 45))
+        white = _image(40, 40, lambda x, y: (240, 240, 215))
+        green = _image(40, 40, lambda x, y: (45, 220, 42))
+        self.assertEqual(acid.stable_glow_gain(floor, white, white, floor), 1.0)
+        for first, second in ((white, white), (green, white), (white, green)):
+            self.assertEqual(acid.stable_glow_gain(floor, first, second, floor, require_green=True), 0.0)
+        self.assertEqual(acid.stable_glow_gain(floor, green, green, floor, require_green=True), 1.0)
+
+    def test_only_the_same_patch_brighter_than_both_clear_frames_counts(self):
+        floor = _image(80, 80, lambda x, y: (44, 43, 45))
+        left = _image(80, 80, lambda x, y: (190, 180, 80) if x < 28 else (44, 43, 45))
+        right = _image(80, 80, lambda x, y: (190, 180, 80) if x >= 28 else (44, 43, 45))
+        both = _image(80, 80, lambda x, y: (190, 180, 80))
+        # A change of illumination is still visible after the puddle expires.
+        self.assertGreater(acid.glow_gain(floor, right), acid.GLOW_MIN_GAIN)
+        self.assertEqual(acid.stable_glow_gain(floor, right, right, right), 0)
+        self.assertEqual(acid.stable_glow_gain(right, right, right, floor), 0)
+        self.assertEqual(acid.stable_glow_gain(floor, left, right, floor), 0)
+        # Only the left third turns off again. Mixed lighting must not hide the real glow.
+        self.assertAlmostEqual(acid.stable_glow_gain(floor, both, both, right), 1 / 3)
+        self.assertAlmostEqual(acid.stable_glow_gain(floor, left, both, floor), 1 / 3)
+
+    def test_resized_or_missing_floor_cannot_confirm_a_glow(self):
+        floor = _image(80, 80, lambda x, y: (0, 0, 0))
+        glow = _image(80, 80, lambda x, y: (170, 230, 210))
+        changed = _image(78, 80, lambda x, y: (0, 0, 0))
+        self.assertEqual(acid.stable_glow_gain(floor, glow, glow, changed), 0)
+
     def test_counts_only_pixels_that_brighten_over_the_bare_floor(self) -> None:
         floor = _image(40, 40, lambda x, y: (80, 80, 80))
         # A 10x10 pale glow (+120 luma) and a 10x10 patch that darkens (a corpse moving in) in a 40x40 frame.

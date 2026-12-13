@@ -249,6 +249,26 @@ class TestWinEndpoint(unittest.TestCase):
                                           clock=lambda: next(clock), open_timeout_s=60)
         return endpoint, api, launched, appdata
 
+    def test_mouse_hold_never_moves_the_view_and_releases_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            endpoint, api, _, _ = self._endpoint(tmp)
+            endpoint.open(())
+            self.addCleanup(endpoint.close)
+            api.events.clear()
+            endpoint.press("mouse1", 4.5)
+            self.assertEqual(api.events[1:], [("button_down",), ("button_up",)])
+            with self.assertRaises(win_client.WinClientError):
+                endpoint.press("mouse1", win_client.MAX_HOLD_S + 1)
+            api.events.clear()
+
+            def interrupted(seconds):
+                raise RuntimeError("interrupted")
+
+            endpoint.sleep = interrupted
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                endpoint.press("mouse1", 4.5)
+            self.assertEqual(api.events[1:], [("button_down",), ("button_up",)])
+
     def test_open_click_press_frame_close(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             endpoint, api, launched, appdata = self._endpoint(tmp)

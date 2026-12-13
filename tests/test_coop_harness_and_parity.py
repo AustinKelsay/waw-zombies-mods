@@ -212,7 +212,8 @@ class PairedSessionTests(unittest.TestCase):
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
         self.assertEqual({s.spec.id for s in selected}, {
-            "coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals",
+            "coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals", "coop_puddle_overlap",
+            "coop_puddle_round",
             "coop_class_persistence", "coop_borrowed_weapon_revive", "coop_melee_slot_revive",
         })
         self.assertTrue(all(s.spec.requires_peer and s.spec.tiers == ("nightly",) for s in selected))

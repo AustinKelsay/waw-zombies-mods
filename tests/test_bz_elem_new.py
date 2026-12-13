@@ -561,6 +561,125 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             self.assertEqual(len(gsc.played_fx_on_tag), expected)
         self.assertTrue(all(len(z.damage_events) == 3 for z in gsc.ai_enemies))
 
+    def test_overlapping_floor_flashes_share_one_window_without_dimming_puddles(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        guest = ElemNewFakeEntity("Guest", ent_num=1, is_player=True)
+        gsc.players.append(guest)
+        # A missing floor trace keeps the supplied position.
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        cases = ((player, 0, 0, True), (guest, 0, 0, False), (guest, 0, 48, True),
+                 (player, 599, 2, False), (guest, 600, 0, True))
+        for index, (owner, ms, x, visible) in enumerate(cases):
+            gsc.sim_time_ms = 5000 + ms
+            p = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_acid_sprayer_at", owner, "bz_acid_sprayer",
+                         GscArray([x, 0, 0]), UNDEFINED)
+            self.assertEqual(p.get_field("impact_flash"), visible)
+            events = [e for e in gsc.emitted_events if e.startswith("BZ_EVENT|ELEM_ACID_PUDDLE|")]
+            self.assertEqual(len(events), index + 1)
+            self.assertIn(f";floor_flash={int(visible)};glow=1", events[-1])
+            self.assertTrue(p.get_field("active"))
+            self.assertIs(p.get_field("owner"), owner)
+            self.assertEqual(len(gsc.triggered_fx_entities), index + 1)
+            self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, index + 1)
+        self.assertEqual(len(gsc.played_fx), 3)
+        self.assertEqual(sum(alias == "smoke_hiss" for alias, _ in gsc.played_sounds_at_pos), 5)
+
+    def test_watcher_fallback_alternates_flashes_without_engine_fire_events(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        flashes = []
+        # Without a fire event the fallback emits once every three watcher ticks.
+        # Continue through the cap so recycling a puddle cannot reset the gate.
+        for tick in range(36):
+            gsc.sim_time_ms = 5000 + tick * 150
+            puddle = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle",
+                              player, "bz_acid_sprayer", GscArray([10, 0, 0]), UNDEFINED, 450)
+            if tick % 3:
+                self.assertIs(puddle, UNDEFINED)
+            else:
+                flashes.append(puddle.get_field("impact_flash"))
+                self.assertIsNot(puddle.get_field("fx_ent"), UNDEFINED)
+        self.assertEqual(flashes, [True, False] * 6)
+        self.assertEqual(len(gsc.played_fx), 6)
+        self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, 8)
+
+    def test_fast_engine_events_cannot_reopen_a_flash_by_recycling_its_puddle(self) -> None:
+        _, gsc, _ = _setup_elem_new_env()
+        gsc.players.extend(ElemNewFakeEntity(f"Guest{i}", ent_num=i, is_player=True) for i in range(1, 4))
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        # A fire event can arrive before the fallback's next 450 ms tick.
+        # The fifth wave evicts the original sixteen-puddle pool's first entry.
+        for ms in (0, 100, 250, 400, 550, 600):
+            gsc.sim_time_ms = 5000 + ms
+            for index, owner in enumerate(gsc.players):
+                puddle = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_acid_sprayer_at", owner, "bz_acid_sprayer",
+                                  GscArray([index, 0, 0]), UNDEFINED)
+                self.assertEqual(puddle.get_field("impact_flash"), index == 0 and ms in (0, 600), (ms, index))
+        self.assertEqual(len(gsc.played_fx), 2)
+        self.assertEqual(len(gsc.triggered_fx_entities), 24)
+        self.assertEqual(sum(not fx.deleted for fx in gsc.spawned_fx_entities), 16)
+
+    def test_shared_flash_stays_at_its_original_spot_through_pool_churn(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+
+        def flash(x, ms):
+            gsc.sim_time_ms = 5000 + ms
+            puddle = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_fire_acid_sprayer_at", player, "bz_acid_sprayer",
+                              GscArray([x, 0, 0]), UNDEFINED)
+            return puddle.get_field("impact_flash")
+
+        self.assertTrue(flash(0, 0))
+        self.assertFalse(flash(47, 50))
+        for n in range(2, 11):
+            self.assertTrue(flash(94 + (n - 2) * 48, n * 50))
+        self.assertFalse(flash(0, 550))
+        self.assertTrue(flash(0, 600))
+
+    def test_flash_history_wraps_and_keeps_the_newest_and_oldest_unexpired_positions(self) -> None:
+        _, gsc, _ = _setup_elem_new_env()
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_ensure_level_tables")
+
+        def take(index, now):
+            return gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_take_acid_flash", GscArray([index * 48, 0, 0]), now)
+
+        # Four distinct requests on each of twelve frames. After wrapping,
+        # slot 0 is new and slot 4 is the oldest still inside the window.
+        for i in range(49):
+            self.assertTrue(take(i, 5000 + i // 4 * 50))
+        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 48)
+        self.assertFalse(take(48, 5600))
+        self.assertFalse(take(4, 5649))
+        self.assertTrue(take(4, 5650))
+        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 48)
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_on_end_game")
+        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 0)
+        self.assertTrue(take(48, 5650))
+
+    def test_four_streams_at_two_spots_share_flashes_and_clean_up_at_the_global_cap(self) -> None:
+        _, gsc, host = _setup_elem_new_env()
+        gsc.players.extend(ElemNewFakeEntity(f"Guest{i}", ent_num=i, is_player=True) for i in range(1, 4))
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        # Two pairs hit different spots at the same time. Alternate the
+        # first player each time so no one owns the shared effect.
+        for wave in range(8):
+            gsc.sim_time_ms = 5000 + wave * 450
+            for index in (range(4) if wave % 4 < 2 else reversed(range(4))):
+                pos = GscArray([index // 2 * 192, index % 2 * 12, 0])
+                gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle",
+                         gsc.players[index], "bz_acid_sprayer", pos, UNDEFINED, 450)
+            expected = min(16, (wave + 1) * 4)
+            self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, expected)
+            self.assertEqual(sum(not fx.deleted for fx in gsc.spawned_fx_entities), expected)
+        self.assertEqual(len(gsc.played_fx), 8)
+        self.assertEqual(len(gsc.triggered_fx_entities), 32)
+        self.assertIs(gsc.players[0], host)
+        for owner in gsc.players:
+            self.assertEqual(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_count_player_puddles", owner), 4)
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_on_end_game")
+        self.assertTrue(all(fx.deleted for fx in gsc.spawned_fx_entities))
+        self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, 0)
+
     def test_acid_puddle_cap_evicts_oldest_puddle_cleanly_to_prevent_entity_spam(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
         gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.25, "position": GscArray([200.0, 0.0, 0.0])}
@@ -726,6 +845,21 @@ class TestElementEmptyClipSafetyNet(unittest.TestCase):
 
 class TestCryoCannonWeapon(unittest.TestCase):
     """Seam 3: Cryo Cannon beam/cone freeze, 5.0s thaw, 2.50x shatter & PaP cone scaling."""
+
+    def test_cryo_glints_follow_each_body_and_use_distance_for_the_connecting_arc(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        fx = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
+        for i in range(16):
+            actor = ElemNewFakeEntity(f"Group{i}", ent_num=i + 10, is_player=False, origin=(30 * i, 0, 0))
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_freeze_zombie", actor, player, 5, fx.get_field("freeze_fx"))
+            self.assertTrue(actor.get_field("bz_is_frozen"))
+        self.assertEqual(len(gsc.played_fx_on_tag), 16)
+        self.assertEqual(gsc.played_fx, [])
+        for span, expected in ((40, [20]), (100, [35, 70])):
+            gsc.played_fx.clear()
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_play_cryo_arc_segment",
+                     GscArray([0, 0, 0]), GscArray([span, 0, 0]), fx)
+            self.assertEqual([pos[0] for _fx, pos in gsc.played_fx], expected)
 
     def test_cryo_cannon_freezes_cone_and_beam_zombies_and_restores_on_thaw(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
