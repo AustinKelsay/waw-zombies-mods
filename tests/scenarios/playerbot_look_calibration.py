@@ -271,6 +271,9 @@ def scenery(ctx, measurements):
         ctx.display, ctx.window, ctx.evidence.ensure() / ".spawn_probe.png",
         timeout_s=18, min_variance=1050,
     )
+    # The centre can already show the courtyard while the darker
+    # interior is still fading in. Give it half a second of game time.
+    snapshot_after(ctx, snapshot(ctx), 500)
     # The green illuminated Station facade is fixed scenery, distinct from the
     # concrete walls and window. Classification never returns a position or
     # chooses a turn; all trials use identical predetermined counts.

@@ -7,7 +7,8 @@ from tests.test_bz_hooks_and_build import SYNTHETIC_ZOMBIEMODE_FULL
 
 from build_mod import inject_map_hooks, inject_zombiemode_hooks
 from tests.waw_sim import GscSyntaxError, parse_source
-from tests.waw_sim.lints import lint_concurrency
+from tests.waw_sim.lints import call_name, event_name, lint_concurrency, walk
+from tests.waw_sim.parser import MethodCallExpr
 
 MOD_MAPS = Path(__file__).resolve().parent.parent / "mod" / "maps"
 
@@ -15,6 +16,8 @@ MOD_MAPS = Path(__file__).resolve().parent.parent / "mod" / "maps"
 # continues without holding the matching endon. Keep exceptions site-specific.
 OTHER_THREAD_NOTIFIES = {
     ("maps/_bz_stations", "bz_stations_drift", "bz_vent"),  # Cancel the prior drift before registering this one's endon.
+    ("maps/_bz_stations", "bz_stations_supply", "bz_mains"),  # Stop an ambient stroke before seating the powered indicator.
+    ("maps/_bz_stations", "bz_stations_offer", "bz_signal"),  # Replace the idle lamp driver on approach.
     ("maps/_bz_stations", "bz_stations_signal", "bz_signal"),  # Cancel an idle or response child before starting its replacement.
     ("maps/_bz_classes", "bz_class_apply", "bz_class_changed"),  # Replace prior class watchers.
     ("maps/_bz_hooks", "bz_apply_player_fov", "bz_apply_player_fov"),  # Replace an earlier FOV thread; own endon is registered after the notify.
@@ -48,6 +51,28 @@ class TestWawConcurrencyLints(unittest.TestCase):
                 violations.append(str(finding))
         self.assertEqual(violations, [])
         self.assertEqual(allowed, OTHER_THREAD_NOTIFIES, "Remove obsolete notify exceptions")
+
+    def test_only_child_threads_can_receive_station_power_and_lamp_cancellations(self) -> None:
+        # A synchronous call would bind endon to the caller too. Check the
+        # receivers as well as the specific notify sites allowed above.
+        functions = parse_source((MOD_MAPS / "_bz_stations.gsc").read_text(encoding="latin1"))
+        receivers = {
+            "bz_mains": {"bz_stations_contact", "bz_stations_pressure_band"},
+            "bz_signal": {"bz_stations_idle_pilot", "bz_stations_welcome", "bz_stations_response"},
+        }
+        children = set().union(*receivers.values())
+        guards = {event: set() for event in receivers}
+        started = set()
+        for name, function in functions.items():
+            for node in walk(function.body):
+                target = call_name(node)
+                if target == "endon" and event_name(node) in guards:
+                    guards[event_name(node)].add(name)
+                self.assertNotIn(target, children, f"{name} calls {target} synchronously")
+                if isinstance(node, MethodCallExpr) and node.threaded and node.method_name in children:
+                    started.add(node.method_name)
+        self.assertEqual(guards, receivers)
+        self.assertEqual(started, children)
 
     def test_foreach_is_rejected_as_syntax_but_allowed_in_comments_and_strings(self) -> None:
         parse_source('run() { /* foreach */ PrintLn("foreach"); }')
