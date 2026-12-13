@@ -647,7 +647,15 @@ purchase or change in points.
 `perk_recovery_factory` buys Titan, Quick Revive II, Juggernog II and Second Chance.
 Three lethal hits from natural zombies must spend Second Chance and then both Solo
 charges. Check for 440 health after each hit, unchanged icons and points, and a
-successful fourth perk purchase after the last save. This tests Solo interception.
+successful fourth perk purchase after the last save. The first approach can take
+up to two game minutes on a slow renderer. The harness stops waiting for a hit
+after five wall-clock minutes even if the game clock stalls.
+
+After each hit the test moves clear without overriding the perk timer. It checks
+the status at 0.5 seconds and again half a second after the two-second protection
+ends. In the six saved frames, look at the top right. The `visible_expiry` step
+checks that the remaining cyan text moves right into the space `INVULN` occupied.
+A blank or unchanged HUD fails. The text probe separately checks the charge count.
 The guest down, revive and repurchase path still needs `coop_down_revive_rebuy`.
 
 ### Player Bot Station calibration
