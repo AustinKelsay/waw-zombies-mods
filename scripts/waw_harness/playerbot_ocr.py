@@ -1,7 +1,7 @@
 """OCR readers for the rendered UI of the guided Player Bot take (#289 contract, 2026-12-10).
 
 Tesseract reads cropped bands of one rendered 1280x720 client frame: the interaction prompt, the
-Specialty Perk Station header and close text, the weapon name, and the HUD score, clip and reserve
+Station headers and close buttons, the weapon name, and the HUD score, clip and reserve
 digits. The pixel heuristics and digit bitmaps are gone. A reader that cannot run, or a band that
 tesseract cannot read, returns ``None`` (unknown), and every caller fails closed on that.
 
@@ -37,6 +37,11 @@ BANDS = {
 # Inside the ammo band (band-relative boxes): clip digits on the top row, reserve on the bottom row.
 AMMO_SPLIT = {"clip": (26, 0, 44, 20), "reserve": (46, 18, 90, 34)}
 
+# The four menus share two rows of header positions. The shorter Squad panel starts lower
+# and ends higher. Keep the original title/close bands for the single-band corpus (#289).
+PANEL_TITLES = ((225, 55, 700, 104), (225, 176, 530, 208))
+PANEL_CLOSES = ((862, 632, 1075, 675), (930, 405, 1075, 440))
+
 # Tesseract settings. Grayscale upscaling (no binarisation) read the real prompts best: a
 # binarised or top-hat band crashes tesseract's layout pass on many frames.
 UPSCALE = 3
@@ -47,7 +52,13 @@ TITLE_FUZZY = 0.75
 NAME_FUZZY = 0.8
 
 WEAPON_NAMES = ("Colt M1911", "Kar98k", "M1 Carbine")
-STATION_NAMES = {"station:perk": "specialty perk station"}
+# Prompt label -> rendered words, menu id. The Squad Station retains its old arsenal id.
+STATIONS = {
+    "station:perk": ("specialty perk station", "bz_station_perks"),
+    "station:class": ("class altar", "bz_station_class"),
+    "station:arsenal": ("squad station", "bz_station_arsenal"),
+    "station:pap": ("pack a punch station", "bz_station_pap"),
+}
 ABSTAIN = ("wall:combined", "other:door")  # real UI text that is never a purchase or a press
 
 
@@ -223,8 +234,20 @@ def _alnum_words(words) -> int:
     return sum(1 for text, conf in words if conf >= TEXT_CONF and len(re.sub(r"[^A-Za-z0-9]", "", text)) >= 3)
 
 
+def _station_labels(tokens, threshold):
+    labels = [label for label, (phrase, _) in STATIONS.items() if _has(tokens, phrase, threshold)]
+    # A bright edge across the Class Altar can split the two words into "Cl_a.ss'AILar".
+    # Check the joined spelling too, allowing one bad letter, never just "class" or "altar".
+    if "station:class" not in labels and any(
+        difflib.SequenceMatcher(None, "".join(tokens[i:i + n]), "classaltar").ratio() >= 0.9
+        for i in range(len(tokens)) for n in range(1, min(4, len(tokens) - i) + 1)
+    ):
+        labels.append("station:class")
+    return labels
+
+
 def classify_prompt(words) -> str:
-    """One interaction-prompt band's OCR words to ``kar98k:gun``, ``station:perk``, ``none``, or ``unknown``.
+    """One interaction-prompt band's OCR words to ``kar98k:gun``, a Station label, ``none``, or ``unknown``.
 
     ``wall:combined`` and ``other:door`` read as ``unknown``: real text, but never a press.
     """
@@ -233,8 +256,9 @@ def classify_prompt(words) -> str:
         return "unknown"  # wall:combined: the weapon and ammo options together (abstain)
     if _has(tokens, "open door"):
         return "unknown"  # other:door (abstain)
-    if _has(tokens, STATION_NAMES["station:perk"], 0.8):
-        return "station:perk"
+    stations = _station_labels(tokens, FUZZY)
+    if stations:
+        return stations[0] if len(stations) == 1 else "unknown"
     if _buy_kar(tokens):
         return "kar98k:gun"
     if _alnum_words(words):
@@ -243,7 +267,7 @@ def classify_prompt(words) -> str:
 
 
 def has_title(words) -> bool:
-    return _has(_tokens(words), "specialty perk station", TITLE_FUZZY)
+    return bool(_station_labels(_tokens(words), TITLE_FUZZY))
 
 
 def has_close(words) -> bool:
@@ -278,14 +302,14 @@ def is_flat(picture: Picture) -> bool:
 
 
 def read_prompt_band(picture: Picture) -> str:
-    """``kar98k:gun``, ``station:perk``, ``none``, or ``unknown`` for one prompt band (OCR, no heuristics)."""
+    """``kar98k:gun``, a Station label, ``none``, or ``unknown`` for one prompt band."""
     if is_flat(picture):
         return "unknown"
     return classify_prompt(read_words(picture, luma))
 
 
 def read_title_band(picture: Picture) -> bool:
-    """True when the SPECIALTY PERK STATION header is read in this band."""
+    """True when a Station header is read in this band."""
     return has_title(read_words(picture, luma))
 
 
@@ -326,7 +350,7 @@ _unavailable_logged = False
 
 
 def _read(frame, key, band, fn):
-    """``fn(picture)`` on the ``band`` of one frame, memoised under ``key``; any OCR failure reads ``None``."""
+    """Read one band or the frame itself (band=None), memoised by frame and key. Failures read None."""
     global _unavailable_logged
     entry = _cache.get(id(frame))
     if entry is None or entry[0] is not frame:
@@ -337,9 +361,8 @@ def _read(frame, key, band, fn):
     results = entry[1]
     if key in results:
         return results[key]
-    picture = None
     try:
-        picture = crop(frame, BANDS[band])
+        picture = crop(frame, BANDS[band]) if band is not None else frame
         result = fn(picture) if picture is not None else None
     except OcrUnavailable as exc:
         if not _unavailable_logged:
@@ -351,28 +374,54 @@ def _read(frame, key, band, fn):
 
 
 def read_prompt(frame) -> str | None:
-    """``kar98k:gun``, ``station:perk`` or ``none`` from the rendered prompt; ``None`` when unknown.
+    """``kar98k:gun``, a Station label or ``none`` from the rendered prompt. ``None`` when unknown.
 
     ``None`` covers real text that is not a purchase we make (the combined wall string, a door), a band
     tesseract cannot read, and a frame without the HUD client size. Only ``none`` means "no prompt".
     """
-    if station_panel_open(frame) is True:
+    if station_panel_open(frame) is not False:
         return None  # an open panel covers the prompt band: the prompt is hidden, never "none"
     label = _read(frame, "prompt", "prompt", read_prompt_band)
     return None if label in (None, "unknown") else label
 
 
+def _panel_words(frame, boxes):
+    """Stack both rows for one Tesseract call. A prompt certificate still costs at most three reads."""
+    strips = []
+    for box in boxes:
+        picture = crop(frame, box)
+        if picture is None:
+            return None
+        strips.append(_value_image(picture, luma, scale=2))
+    width = max(strip.width for strip in strips)
+    rows = [row.ljust(width, b"\xff") for strip in strips for row in strip.rows]
+    return _words(Image(width, len(rows), 1, rows), psm=6)
+
+
+def _panel_titles(frame):
+    words = _read(frame, "titles", None, lambda f: _panel_words(f, PANEL_TITLES))
+    return None if words is None else _station_labels(_tokens(words), TITLE_FUZZY)
+
+
+def _panel_close(frame):
+    words = _read(frame, "closes", None, lambda f: _panel_words(f, PANEL_CLOSES))
+    return None if words is None else has_close(words)
+
+
 def station_panel_open(frame) -> bool | None:
-    """True while the SPECIALTY PERK STATION panel is on screen, False when OCR reads it closed, None when unknown."""
-    title = _read(frame, "title", "title", read_title_band)
-    if title is None:
+    """A title OR a close button vetoes Use. An unreadable frame stays unknown."""
+    titles = _panel_titles(frame)
+    if titles is None:
         return None
-    if title:
-        return True
-    close = _read(frame, "close", "close", read_close_band)
-    if close is None:
+    return True if titles else _panel_close(frame)
+
+
+def read_station_panel(frame) -> str | None:
+    """Proof of a specific menu needs one unambiguous title AND Close in the same rendered frame."""
+    titles = _panel_titles(frame)
+    if not titles or len(titles) != 1 or not _panel_close(frame):
         return None
-    return bool(close)
+    return STATIONS[titles[0]][1]
 
 
 def _hud_visible(frame) -> bool:

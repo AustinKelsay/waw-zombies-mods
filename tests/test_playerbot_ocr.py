@@ -69,6 +69,16 @@ class PromptClassificationTests(unittest.TestCase):
         text = words("Hold", "F", "or", "O", "to", "open", "the", "Specialty", "Perk", "Station")
         self.assertEqual(ocr.classify_prompt(text), "station:perk")
 
+    def test_every_station_vetoes_a_wall_buy_under_its_current_name(self):
+        for prompt, label in (("Class Altar", "station:class"), ("Squad Station", "station:arsenal"),
+                              ("Pack-a-Punch Station", "station:pap")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(ocr.classify_prompt(words("Hold F or O to open the", prompt)), label)
+        self.assertEqual(ocr.classify_prompt(words("Hold F to open Station")), "unknown")
+        self.assertEqual(ocr.classify_prompt(words("Class Altar", "Squad Station")), "unknown")
+        self.assertEqual(ocr.classify_prompt(words("Hold F or O to open the", "Cl_a.ss'AILar:")), "station:class")
+        self.assertEqual(ocr.classify_prompt(words("Class:", "NONE")), "unknown")
+
     def test_the_combined_wall_string_is_real_text_and_abstains(self):
         text = words("For", "Weapon", "[Cost:", "200],", "For", "Ammo", "[Cost:", "100]")
         self.assertEqual(ocr.classify_prompt(text), "unknown")
@@ -117,10 +127,39 @@ class FailClosedTests(unittest.TestCase):
             f = frame()
             self.assertIsNone(ocr.read_prompt(f))
             self.assertIsNone(ocr.station_panel_open(f))
+            self.assertIsNone(ocr.read_station_panel(f))
             self.assertIsNone(ocr.read_score(f))
             self.assertIsNone(ocr.read_weapon(f))
             self.assertIsNone(ocr.read_clip(f))
             self.assertIsNone(ocr.read_reserve(f))
+
+    def test_a_named_panel_needs_both_title_and_close_from_the_same_frame(self):
+        for title, station in (("SPECIALTY PERK STATION", "perks"), ("SQUAD STATION", "arsenal"),
+                               ("CLASS ALTAR", "class"), ("PACK-A-PUNCH STATION", "pap")):
+            with self.subTest(title=title), mock.patch.object(
+                    ocr, "_words", side_effect=[words(title), words("CLOSE", "[ESC]")]) as read:
+                f = frame()
+                self.assertTrue(ocr.station_panel_open(f))
+                self.assertEqual(ocr.read_station_panel(f), "bz_station_" + station)
+                self.assertIsNone(ocr.read_prompt(f))
+                self.assertIsNone(ocr.read_score(f))
+                self.assertEqual(read.call_count, 2)
+
+    def test_an_ambiguous_panel_blocks_use_but_proves_no_identity(self):
+        for title, close in (("SQUAD STATION", ""), ("", "CLOSE [ESC]"),
+                             ("SQUAD STATION CLASS ALTAR", "CLOSE [ESC]")):
+            with self.subTest(title=title), mock.patch.object(ocr, "_words", side_effect=[words(title), words(close)]):
+                f = frame()
+                self.assertIsNone(ocr.read_station_panel(f))
+                self.assertTrue(ocr.station_panel_open(f))
+
+    def test_unreadable_panels_do_not_authorize_a_press(self):
+        with mock.patch.object(ocr, "_words", side_effect=ocr.OcrUnavailable("failed")), \
+                mock.patch.object(ocr, "read_prompt_band", return_value="kar98k:gun") as prompt:
+            f = frame()
+            self.assertIsNone(ocr.read_prompt(f))
+            prompt.assert_not_called()
+        self.assertIsNone(ocr.read_station_panel(frame(800, 600)))
 
     def test_a_tesseract_crash_on_a_band_is_unknown_for_that_reading_only(self):
         def crash(picture):

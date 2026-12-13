@@ -629,6 +629,33 @@ The trace reads the server position. To check the client’s view, record a clos
 - `companion_reactions` hires three soldiers. It sets initial headings, walks the owner with real movement keys, then gives a real Use order. Check the recorded angle traces, stationary feet and return to rest. Only the pack close-ups use staged poses. Also run `companion_footwork` and `companion_pack_gates_*` for movement, distance, fog and collision coverage.
 - For #282, run `acid_puddle_fx_budget_*` and `client_visual_calibration` for the solo baseline. Check the round 12 request counts, `puddle_glow.mp4` and both lit stills against the floor before and after the effect. The same patch must brighten and then clear again. On Der Riese it must stay green in both lit frames. With a configured peer, run `coop_client_visuals` for the two views, `coop_puddle_round` for a complete wave and `coop_puddle_overlap` for simultaneous streams. Run the [FX report](fx-pressure.md) on the host and guest logs from the same session. Retain the map and round, both sets of frames and counts per client. A clean solo log cannot clear a co-op issue.
 
+### Held Use and Solo recovery
+
+`station_hold_factory` visits each Der Riese Station twice. Each press stays down for
+1.25 seconds after the panel opens. On the first visit Escape dismisses the panel while
+Use is still down. The recording must show one open and one close per press, with no
+purchase or change in points.
+
+`perk_recovery_factory` buys Titan, Quick Revive II, Juggernog II and Second Chance.
+Three lethal hits from natural zombies must spend Second Chance and then both Solo
+charges. Check for 440 health after each hit, unchanged icons and points, and a
+successful fourth perk purchase after the last save. This tests Solo interception.
+The guest down, revive and repurchase path still needs `coop_down_revive_rebuy`.
+
+### Player Bot Station calibration
+
+Run `python3 scripts/verify_e2e.py --scenario station_readback_prototype` with a
+1280×720 client and English Tesseract data. This explicit diagnostic arranges the
+approaches and takes three frames per Station on Nacht. Look for the prompt, open
+panel, and restored prompt after Escape. Each reading in the step measurements
+includes the hash of its source frame.
+
+The OCR worker checks both the tall and short menu layouts. Either a header or a
+Close button blocks purchases. Identifying the panel requires one unambiguous
+header and a Close button in the same frame. Squad Station retains the internal
+id `bz_station_arsenal`. The Use event is checked separately. This diagnostic
+gives no credit for reaching the HELP door or earning points in the Player Bot run.
+
 ### Host-vs-client visuals (`#123`, `#131`)
 
 Two pure oracles in `scripts/waw_harness/oracles.py`, with synthetic red/green fixtures in `tests/test_waw_oracles.py`:
